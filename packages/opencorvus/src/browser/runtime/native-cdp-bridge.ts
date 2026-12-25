@@ -43,6 +43,9 @@ function encodeWsFrame(opcode: number, payload: Buffer, masked: boolean): Buffer
 function attachWsFrameCodec(socket: net.Socket, outgoingMasked: boolean, initialBytes?: Buffer): WsPeer {
   let buf: Buffer = initialBytes && initialBytes.length > 0 ? Buffer.from(initialBytes) : Buffer.alloc(0)
   let closed = false
+  let notified = false
+  let reason: string | undefined
+  let listener: WsPeer["onClose"]
   let fragOpcode = 0
   let fragChunks: Buffer[] = []
 
@@ -53,6 +56,10 @@ function attachWsFrameCodec(socket: net.Socket, outgoingMasked: boolean, initial
   }
 
   const peer: WsPeer = {
+    set onClose(callback: WsPeer["onClose"]) {
+      listener = callback
+      if (notified && listener) listener(reason)
+    },
     send(text: string) {
       sendFrame(0x1, text)
     },
@@ -68,10 +75,12 @@ function attachWsFrameCodec(socket: net.Socket, outgoingMasked: boolean, initial
     },
   }
 
-  const finish = (reason?: string) => {
-    if (closed) return
+  const finish = (message?: string) => {
+    if (notified) return
+    notified = true
     closed = true
-    peer.onClose?.(reason)
+    reason = message
+    listener?.(reason)
   }
 
   const drain = () => {
@@ -408,38 +417,27 @@ export async function openNativeRemoteDebuggingBridge(input: {
       sendUpstream({ id, method, params })
     })
 
-  let closeServer: (() => Promise<void>) | undefined
-  const teardown = async () => {
-    if (closed) return
+  let starting: ReturnType<typeof createLoopbackWebSocketServer> | undefined
+  let closing: Promise<void> | undefined
+  const teardown = (reason?: string) => {
+    if (closing) return closing
     closed = true
-    for (const pending of bridgePending.values()) {
-      pending.reject(
-        new Error("Browser closed the remote debugging connection before authorizing (click Allow in the browser prompt if shown)"),
-      )
-    }
-    bridgePending.clear()
-    clientPeer?.close()
-    clientPeer = undefined
-    upstream.close()
-    if (closeServer) await closeServer().catch(() => {})
+    closing = Promise.resolve().then(async () => {
+      const suffix = reason ? `: ${reason}` : ""
+      for (const pending of bridgePending.values()) {
+        pending.reject(new Error(`Browser closed the remote debugging connection${suffix} (check the browser Allow remote debugging prompt)`))
+      }
+      bridgePending.clear()
+      clientPeer?.close()
+      clientPeer = undefined
+      upstream.close()
+      const server = await starting?.catch(() => undefined)
+      await server?.close()
+    })
+    return closing
   }
 
-  upstream.onClose = (reason) => {
-    if (closed) return
-    const suffix = reason ? `: ${reason}` : ""
-    for (const pending of bridgePending.values()) {
-      pending.reject(
-        new Error(
-          `Browser closed the remote debugging connection${suffix} (check the browser Allow remote debugging prompt)`,
-        ),
-      )
-    }
-    bridgePending.clear()
-    closed = true
-    clientPeer?.close()
-    clientPeer = undefined
-    if (closeServer) void closeServer().catch(() => {})
-  }
+  upstream.onClose = (reason) => { void teardown(reason) }
 
   upstream.onMessage = (raw) => {
     let msg: CdpMessage
@@ -452,7 +450,7 @@ export async function openNativeRemoteDebuggingBridge(input: {
     if (typeof msg.id === "number" && bridgePending.has(msg.id)) {
       const pending = bridgePending.get(msg.id)!
       bridgePending.delete(msg.id)
-      if (msg.error) pending.reject(new Error(msg.error.message || JSON.stringify(msg.error)))
+      if (msg.error) pending.reject(new Error(msg.error.message || JSON.stringify(msg.error), { cause: msg.error }))
       else pending.resolve(msg.result ?? {})
       return
     }
@@ -462,13 +460,20 @@ export async function openNativeRemoteDebuggingBridge(input: {
       const createdId = typeof msg.result?.targetId === "string" ? msg.result.targetId : undefined
       if (createdId) {
         ownedTargetIds.add(createdId)
-        void bridgeRpc("Target.attachToTarget", { targetId: createdId, flatten: true }, 15_000)
+        void bridgeRpc("Target.attachToTarget", { targetId: createdId, flatten: true }, Math.min(timeoutMs, 15_000))
           .then((res) => {
-            if (typeof res.sessionId === "string") ownedSessionIds.add(res.sessionId)
+            if (!ownedTargetIds.has(createdId) || typeof res.sessionId !== "string" || !res.sessionId)
+              throw new Error("Target disappeared or attachment returned no session")
+            ownedSessionIds.add(res.sessionId)
             sendClient(msg)
           })
-          .catch(() => {
-            sendClient(msg)
+          .catch((error: unknown) => {
+            if (ownedTargetIds.delete(createdId)) {
+              void bridgeRpc("Target.closeTarget", { targetId: createdId }, 5_000).catch(() => {})
+            }
+            const cause = error instanceof Error ? error.cause as CdpMessage["error"] : undefined
+            sendClient({ id: msg.id, error: { code: cause?.code ?? -32000,
+              message: error instanceof Error ? error.message : String(error) } })
           })
         return
       }
@@ -565,7 +570,9 @@ export async function openNativeRemoteDebuggingBridge(input: {
     const version = await bridgeRpc("Browser.getVersion", {}, remaining())
     if (signal?.aborted) throw new Error("Browser remote debugging connection cancelled")
     await bridgeRpc("Target.setDiscoverTargets", { discover: true }, Math.min(remaining(), 10_000))
-    const server = await createLoopbackWebSocketServer((peer) => {
+    if (closed || signal?.aborted) throw new Error("Browser remote debugging connection cancelled")
+    starting = createLoopbackWebSocketServer((peer) => {
+      if (closed) return peer.close()
       clientPeer = peer
       peer.onMessage = (raw) => {
         let msg: CdpMessage
@@ -605,7 +612,8 @@ export async function openNativeRemoteDebuggingBridge(input: {
         void teardown()
       }
     })
-    closeServer = server.close
+    const server = await starting
+    if (closed || signal?.aborted) throw new Error("Browser remote debugging connection cancelled")
     signal?.removeEventListener("abort", onHandshakeAbort)
     return {
       endpointURL: server.endpointURL,

@@ -17,7 +17,7 @@ import { pushBounded, consoleLevel } from "./worker-entry.telemetry"
 import { randomUUID } from "node:crypto"
 import { invalidateSnapshot } from "./worker-entry.snap"
 import { FifoPermitPool } from "../util/queue"
-import { activeTabTarget, releaseOwnedBrowserResources } from "./execution"
+import { activeTabTarget, releaseOwnedBrowserResources, realViewport, releaseViewport } from "./execution"
 
 const identities = new WeakMap<Page, ReturnType<typeof readRealIdentity>>()
 
@@ -334,13 +334,14 @@ async function attachRealTab(session: ManagedSession, params: BrowserSessionPara
     if ((await realIdentity(page)).targetId !== target.targetId)
       throw new Error("Browser tab changed during attachment")
     signal.throwIfAborted()
+    let viewport: ManagedTab["viewport"]
     await withMutation(session, tabId, signal, async () => {
       await page.bringToFront()
-      if (params.viewport) await realViewport(page, params.viewport)
+      if (params.viewport) viewport = await realViewport(page, params.viewport)
     })
     signal.throwIfAborted()
     requireSession(session.ownerKey, session.sessionId)
-    const tab = registerTab(session, page, params.viewport, false, undefined, tabId)
+    const tab = registerTab(session, page, viewport, false, undefined, tabId)
     return { ...(await tabList(session, signal)), tab_id: tab.tabId }
   } catch (error) {
     // Cancellation may win before the extension has finished attaching.
@@ -349,51 +350,6 @@ async function attachRealTab(session: ManagedSession, params: BrowserSessionPara
     throw error
   } finally {
     stop.abort()
-  }
-}
-
-// Chromium scopes Emulation.setDeviceMetricsOverride to the owning CDP session
-// and reverts it when that session detaches. Keep one emulation session per
-// page while an override is active, and detach on reset or page close.
-const emulationSessions = new WeakMap<Page, CDPSession>()
-
-async function realViewport(page: Page, input: { reset: true } | { width: number; height: number }) {
-  const existing = emulationSessions.get(page)
-  const channel = existing ?? (await page.context().newCDPSession(page))
-  if (!existing) {
-    emulationSessions.set(page, channel)
-    page.once("close", () => {
-      if (emulationSessions.get(page) === channel) emulationSessions.delete(page)
-      void channel.detach().catch(() => {})
-    })
-  }
-  try {
-    if ("reset" in input) await channel.send("Emulation.clearDeviceMetricsOverride")
-    else await channel.send("Emulation.setDeviceMetricsOverride", { ...input, deviceScaleFactor: 0, mobile: false })
-    // A metrics command can complete before the renderer commits its resize.
-    // A background page can suspend animation frames even while CDP is live.
-    return await page.evaluate(async () => {
-      await new Promise<void>((resolve) => {
-        const finish = () => {
-          clearTimeout(timer)
-          window.removeEventListener("resize", finish)
-          resolve()
-        }
-        const timer = setTimeout(finish, 250)
-        window.addEventListener("resize", finish)
-        requestAnimationFrame(() => requestAnimationFrame(finish))
-      })
-      return { width: window.innerWidth, height: window.innerHeight }
-    })
-  } catch (error) {
-    if (emulationSessions.get(page) === channel) emulationSessions.delete(page)
-    await channel.detach().catch(() => {})
-    throw error
-  } finally {
-    if ("reset" in input) {
-      if (emulationSessions.get(page) === channel) emulationSessions.delete(page)
-      await channel.detach().catch(() => {})
-    }
   }
 }
 
@@ -651,10 +607,10 @@ async function nativeSelection(session: ManagedSession, signal: AbortSignal) {
 async function syncSelection(session: ManagedSession, returning: boolean, signal: AbortSignal) {
   await session.tabs.settled(signal)
   const previous = session.tabs.revision
-  const selected = await nativeSelection(session, signal)
+  const selected = await awaitWithAbort(nativeSelection(session, signal), signal)
   signal.throwIfAborted()
   const tab = selected ?? requireTab(session)
-  const title = returning ? await tab.page.title() : undefined
+  const title = returning ? await awaitWithAbort(tab.page.title(), signal) : undefined
   // Commit selection and reference invalidation together, after every
   // asynchronous operation that could race a new owner or a closed tab.
   signal.throwIfAborted()
@@ -748,25 +704,46 @@ export async function closeOwner(ownerKey: string) {
 }
 
 async function releaseTab(session: ManagedSession, tab: ManagedTab) {
+  await releaseViewport(tab.page)
   if (tab.ownsPage) await tab.page.close()
   else if (tab.browserTabId) await extensionCommand(session, "OpenCorvus.detachTab", tab.browserTabId)
 }
 
-async function navigationHistory(session: ManagedSession, tab: ManagedTab) {
+async function navigationHistory(session: ManagedSession, tab: ManagedTab, signal: AbortSignal) {
   const cast = session.screencast
   const shared = cast?.tab === tab ? cast.cdp : undefined
   let channel: CDPSession | undefined
   try {
     channel = shared ?? (await (tab.page as Page).context().newCDPSession(tab.page))
-    const { currentIndex, entries } = await channel!.send("Page.getNavigationHistory")
+    signal.throwIfAborted()
+    const { currentIndex, entries } = await awaitWithAbort(channel!.send("Page.getNavigationHistory"), signal)
     return { can_go_back: currentIndex > 0, can_go_forward: currentIndex + 1 < entries.length }
   } catch (error) {
+    signal.throwIfAborted()
     throw new BrowserUseError("BROWSER_ACTION_FAILED", "Browser navigation history unavailable.", {
       capability: "navigation_history",
       reason: String(error),
     })
   } finally {
     if (!shared) await channel?.detach().catch(() => {})
+  }
+}
+
+// Background renderers may be suspended. Target metadata comes from Chromium
+// and is keyed by the page session, independent of URL collisions or tab order.
+async function backgroundTitle(tab: ManagedTab, signal: AbortSignal) {
+  const cached = tab.heading?.navigation === tab.navigation ? tab.heading.title : ""
+  const channel = await tab.page.context().newCDPSession(tab.page).catch(() => undefined)
+  if (!channel) return cached
+  try {
+    signal.throwIfAborted()
+    const info = await awaitWithAbort(channel.send("Target.getTargetInfo"), signal)
+    return info.targetInfo?.title ?? cached
+  } catch {
+    signal.throwIfAborted()
+    return cached
+  } finally {
+    await channel.detach().catch(() => {})
   }
 }
 
@@ -782,12 +759,12 @@ async function tabList(session: ManagedSession, signal: AbortSignal) {
           ...(tab.openerTabId ? { opener_tab_id: tab.openerTabId } : {}),
           active: tab === selected,
           url: String(tab.page.url()),
-          title: String(await tab.page.title().catch(() => "")),
+          title: tab === selected ? await awaitWithAbort(tab.page.title(), signal) : await backgroundTitle(tab, signal),
           has_snapshot: Boolean(tab.latestSnapshotId),
         })),
       ),
       tabViewport(selected),
-      navigationHistory(session, selected),
+      navigationHistory(session, selected, signal),
     ])
     signal.throwIfAborted()
     const active = tabs.find((tab) => tab.active)!

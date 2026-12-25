@@ -33,11 +33,12 @@ test.each([
   expect(resolveProtocol({ providerID: "fixture", npm }).protocol).toBe(protocol)
 })
 
-test("model, provider, endpoint and legacy declarations resolve in precedence order", () => {
+test("model, provider and endpoint declarations resolve in precedence order", () => {
   const providerID = "azure"
   const npm = "@ai-sdk/azure"
-  expect(resolveProtocol({ providerID, npm, useCompletionUrls: true }).protocol).toBe("openai-chat")
-  expect(resolveProtocol({ providerID, npm, protocol: "openai-responses", useCompletionUrls: true }).protocol).toBe(
+  const legacy = { useCompletionUrls: true }
+  expect(resolveProtocol({ providerID, npm, ...legacy, catalogProtocol: "openai-responses" }).protocol).toBe("openai-responses")
+  expect(resolveProtocol({ providerID, npm, protocol: "openai-responses", ...legacy }).protocol).toBe(
     "openai-responses",
   )
   expect(resolveProtocol({ providerID, npm, catalogProtocol: "openai-chat" }).protocol).toBe("openai-chat")
@@ -347,6 +348,9 @@ test("Bedrock manual thinking variants bound budgetTokens and sdkOutputBudget pr
   expect(model.variants?.high).toEqual({ reasoningConfig: { type: "enabled", budgetTokens: 7_999 } })
   expect(model.variants?.max).toEqual({ reasoningConfig: { type: "enabled", budgetTokens: 15_999 } })
 
+  expect(ProviderTransform.sdkOutputBudget(model, 1, {
+    reasoningConfig: { type: "enabled", budgetTokens: 1024 }, trace: true,
+  })).toEqual({ maxOutputTokens: 1, options: { trace: true } })
   const split = ProviderTransform.sdkOutputBudget(model, 64_000, {
     reasoningConfig: { type: "enabled", budgetTokens: 16_000 },
   })
@@ -717,6 +721,14 @@ test("maxOutputTokens honors explicit config limit.output, caps catalog limits, 
   const contextOnly = await Provider.getModelGlobal("custom-gw", "astra-context-only", config)
   const undeclaredOpenAI = await Provider.getModelGlobal("custom-gw", "astra-undeclared", config)
   const undeclaredAnthropic = await Provider.getModelGlobal("custom-claude", "claude-undeclared", config)
+
+  const kimi = { ...undeclaredAnthropic,
+    capabilities: { ...undeclaredAnthropic.capabilities, reasoning: true },
+    api: { ...undeclaredAnthropic.api, id: "kimi-k2.5" } }
+  expect(ProviderTransform.options({ model: kimi, sessionID: "kimi" }).thinking)
+    .toEqual({ type: "enabled", budgetTokens: 16_000 })
+  expect(ProviderTransform.variants({ ...kimi, id: "claude-3-7-sonnet", api: { ...kimi.api, id: "claude-3-7-sonnet" } }))
+    .toMatchObject({ high: { thinking: { budgetTokens: 16_000 } }, max: { thinking: { budgetTokens: 31_999 } } })
 
   // Explicit user-configured limit.output is preserved without being silently truncated to 64,000.
   expect(ProviderTransform.maxOutputTokens(explicit128k, config)).toBe(128_000)

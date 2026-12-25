@@ -375,7 +375,22 @@ export class ExtensionBundle {
     return path.join(this.root, "relay-auth.json")
   }
 
-  constructor(readonly port: number) {}
+  constructor(readonly port: number, private readonly isCurrent: () => boolean = () => true) {}
+
+  async portSyncStatus() {
+    if (!this.isCurrent()) return "superseded"
+    if (!(await ExtensionBundle.installed())) return "not_installed"
+    try {
+      const token = await this.readToken()
+      if (!token) return "unpaired"
+      const stored = JSON.parse(await fs.readFile(path.join(this.installDir, "relay-config.json"), "utf8"))
+      const desired = extensionAddresses(this.port)
+      return stored.serverUrl === desired.serverUrl && stored.relayUrl === desired.relayUrl && stored.token === token
+        ? "synced" : "mismatch"
+    } catch {
+      return "failed"
+    }
+  }
 
   async exclusive<T>(operation: () => Promise<T>) {
     await fs.mkdir(this.root, { recursive: true, mode: 0o700 })
@@ -405,6 +420,7 @@ export class ExtensionBundle {
 
   // Called under the runtime-root lock, including the config mode mutation.
   async pair(rotate = false, install = false) {
+    if (!this.isCurrent()) throw new Error("Browser extension listener superseded")
     const existing = rotate ? undefined : await this.readToken()
     const token = existing ?? randomBytes(32).toString("hex")
     if (install || (!existing && (await ExtensionBundle.installed()))) {
@@ -418,26 +434,12 @@ export class ExtensionBundle {
   // Keep an already-installed unpacked extension aligned with the active local
   // listener port across restarts so users never have to re-pair manually.
   async syncPortIfInstalled(): Promise<boolean> {
-    if (!(await ExtensionBundle.installed())) return false
     return this.exclusive(async () => {
-      if (!(await ExtensionBundle.installed())) return false
+      if (!this.isCurrent() || !(await ExtensionBundle.installed())) return false
       const token = await this.readToken()
-      if (!token) return false
+      if (!token || await this.portSyncStatus() === "synced" || !this.isCurrent()) return false
       const configPath = path.join(this.installDir, "relay-config.json")
-      const desired = { ...extensionAddresses(this.port), token }
-      try {
-        const current = JSON.parse(await fs.readFile(configPath, "utf8")) as Record<string, unknown>
-        if (
-          current.serverUrl === desired.serverUrl &&
-          current.relayUrl === desired.relayUrl &&
-          current.token === desired.token
-        ) {
-          return false
-        }
-      } catch {
-        // Rewrite corrupted or unreadable relay-config.json below.
-      }
-      await Filesystem.writeAtomic(configPath, json(desired), 0o600)
+      await Filesystem.writeAtomic(configPath, json({ ...extensionAddresses(this.port), token }), 0o600)
       return true
     })
   }
@@ -447,26 +449,24 @@ export class ExtensionBundle {
     return extensionZip(files(this.port, token))
   }
 
-  private async verifyInstalledFiles(entries: Record<string, Buffer>) {
-    const dir = this.installDir
+  private async verifyInstalledFiles(entries: Record<string, Buffer>, dir: string) {
     if (!(await Filesystem.isDir(dir))) {
       throw new Error(`Browser extension directory does not exist after installation: ${dir}`)
     }
     for (const name of Object.keys(entries)) {
       const target = path.join(dir, name)
       const stat = await fs.stat(target).catch(() => undefined)
-      if (!stat?.isFile() || stat.size === 0) {
+      if (!stat?.isFile() || stat.size === 0 || !(await fs.readFile(target)).equals(entries[name])) {
         throw new Error(`Browser extension file missing after installation: ${target}`)
       }
     }
   }
 
-  private async replaceInPlace(entries: Record<string, Buffer>) {
-    const dir = this.installDir
-    await fs.mkdir(path.join(dir, "icons"), { recursive: true, mode: 0o700 })
-    for (const [name, bytes] of Object.entries(entries)) {
-      await Filesystem.writeAtomic(path.join(dir, name), bytes, 0o600)
-    }
+  private async previousBytes(file: string) {
+    return fs.readFile(file).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "ENOENT") throw error
+      return undefined
+    })
   }
 
   private async replace(entries: Record<string, Buffer>, newToken?: string) {
@@ -475,6 +475,7 @@ export class ExtensionBundle {
     await fs.mkdir(root, { recursive: true, mode: 0o700 })
     const stage = await fs.mkdtemp(path.join(root, ".install-"))
     const backup = path.join(root, ".previous-" + randomUUID())
+    const originals = new Map<string, Buffer | undefined>()
     let moved = false
     let published = false
     try {
@@ -482,6 +483,8 @@ export class ExtensionBundle {
       for (const [name, bytes] of Object.entries(entries)) {
         await fs.writeFile(path.join(stage, name), bytes, { mode: 0o600 })
       }
+      await this.verifyInstalledFiles(entries, stage)
+      if (!this.isCurrent()) throw new Error("Browser extension listener superseded")
       let updatedInPlace = false
       if (await Filesystem.exists(installDir)) {
         try {
@@ -492,24 +495,44 @@ export class ExtensionBundle {
           // unpacked folder prevents directory rename. Update each file
           // atomically in place instead of failing or losing the folder.
           if (!isWindowsDirectoryLockError(error)) throw error
-          await this.replaceInPlace(entries)
           updatedInPlace = true
-          published = true
+          await fs.mkdir(path.join(installDir, "icons"), { recursive: true, mode: 0o700 })
+          for (const [name, bytes] of Object.entries(entries)) {
+            const target = path.join(installDir, name)
+            originals.set(target, await this.previousBytes(target))
+            await Filesystem.writeAtomic(target, bytes, 0o600)
+          }
         }
       }
       if (!updatedInPlace) {
         await Filesystem.renameAfterTransientContention(stage, installDir)
         published = true
       }
-      if (newToken) await Filesystem.writeAtomic(this.auth, json({ token: newToken }), 0o600)
-      await this.verifyInstalledFiles(entries)
+      await this.verifyInstalledFiles(entries, installDir)
+      if (!this.isCurrent()) throw new Error("Browser extension listener superseded")
+      if (newToken) {
+        originals.set(this.auth, await this.previousBytes(this.auth))
+        await Filesystem.writeAtomic(this.auth, json({ token: newToken }), 0o600)
+        if (await this.readToken() !== newToken) throw new Error("Browser extension pairing verification failed")
+      }
+      if (!this.isCurrent()) throw new Error("Browser extension listener superseded")
     } catch (error) {
-      if (published && moved) {
-        await Filesystem.renameAfterTransientContention(installDir, stage).catch(() => {})
+      const failures: unknown[] = [error]
+      for (const [target, previous] of [...originals].reverse()) {
+        try {
+          if (previous) await Filesystem.writeAtomic(target, previous, 0o600)
+          else await fs.rm(target, { force: true })
+        } catch (failure) {
+          failures.push(failure)
+        }
       }
-      if (moved) {
-        await Filesystem.renameAfterTransientContention(backup, installDir).catch(() => {})
+      try {
+        if (published) await Filesystem.renameAfterTransientContention(installDir, stage)
+        if (moved) await Filesystem.renameAfterTransientContention(backup, installDir)
+      } catch (failure) {
+        failures.push(failure)
       }
+      if (failures.length > 1) throw new AggregateError(failures, "Extension installation and rollback failed")
       throw error
     } finally {
       await fs.rm(stage, { recursive: true, force: true }).catch(() => {})

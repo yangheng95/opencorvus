@@ -208,14 +208,14 @@ describe.serial("Remote Skill cache publication", () => {
     const supportingContent = "# Complete guide\n\nUse the fully published supporting evidence.\n"
     const fixture = await remoteSkillFixture({ name, supportingContent, truncateFirstSupportingResponse: true })
     const firstIssues: string[] = []
-    await Discovery.pull(fixture.source, (issue) => firstIssues.push(issue))
+    await Discovery.pull(fixture.source, (issue) => firstIssues.push(issue.message))
     expect(await fixture.firstDownloadEnded).toBe("cancelled")
     expect(firstIssues).toEqual([
       expect.stringContaining(`Remote Skill ${JSON.stringify(name)} from ${fixture.source} was ignored`),
     ])
 
     const retryIssues: string[] = []
-    const retrySnapshots = await Discovery.pull(fixture.source, (issue) => retryIssues.push(issue))
+    const retrySnapshots = await Discovery.pull(fixture.source, (issue) => retryIssues.push(issue.message))
     if (retrySnapshots.length !== 1) throw new Error(`Retry did not publish one snapshot: ${JSON.stringify(retryIssues)}`)
     expect({
       skillRequests: fixture.requestCount(`/${encodeURIComponent(name)}/SKILL.md`),
@@ -292,8 +292,8 @@ describe.serial("Remote Skill cache publication", () => {
     const leftIssues: string[] = []
     const rightIssues: string[] = []
     const [leftRoots, rightRoots] = await Promise.all([
-      Discovery.pull(left.source, (issue) => leftIssues.push(issue)),
-      Discovery.pull(right.source, (issue) => rightIssues.push(issue)),
+      Discovery.pull(left.source, (issue) => leftIssues.push(issue.message)),
+      Discovery.pull(right.source, (issue) => rightIssues.push(issue.message)),
     ])
     const leftRoot = leftRoots[0]
     const rightRoot = rightRoots[0]

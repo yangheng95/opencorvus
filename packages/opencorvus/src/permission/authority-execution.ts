@@ -8,14 +8,14 @@ import { TaskRootActivationSupersededError } from "@/engine/task-root-ingress-in
 import { taskIDForSession } from "@/engine/task-session-lineage"
 import { Instance, type ProjectDeletionAdmission } from "@/project/instance"
 import { createInstanceState } from "@/project/instance-state"
-import { Database, NotFoundError, and, asc, desc, eq, inArray, or, sql } from "@/storage/db"
+import { Database, NotFoundError, and, asc, eq, inArray, or, sql } from "@/storage/db"
 import { alias } from "drizzle-orm/sqlite-core"
 import { fn } from "@opencorvus-ai/util/fn"
 import { awaitWithAbort } from "@/util/abort"
 import { Lock } from "@/util/lock"
 import { AwaitTimeoutError, withTimeout } from "@/util/await-with-timeout"
 import { InteractionUserInput } from "@/memory/interaction-user-input"
-import { permissionDescriptor, readAttachmentRuleScope } from "./invocation"
+import { authorizedShell, permissionDescriptor, readAttachmentRuleScope } from "./invocation"
 import { PermissionExecutionResultTable, PermissionLedgerTable, PermissionPolicyTable } from "./permission.sql"
 import { resultFromDurable } from "./execution-result"
 import { SessionTable, MessageTable, ToolPartRequestTable, ToolPartOutcomeTable } from "@/session/session.sql"
@@ -31,7 +31,7 @@ import { permissionRequestOwnerBelongsToProject } from "./project-authority"
 import type { SessionLoop } from "@/session/loop"
 import { assertSessionDeletionAdmissionInTransaction, SessionDeletionRuntimeNotSettledError } from "@/session/deletion-cleanup"
 import { Request, type Waiter, Event, PermissionPausedError, type InvocationIdentity, Mode, log, Decision, StaleContinuationError, RejectedError, exactContinuation, OutcomeUnknownError, ExecutionAlreadySucceededError, executionContext, Reply, Resolution, UserReply, Reconciliation } from "./authority-contracts"
-import { decisionFor, settlePendingTerminationInTransaction, type LedgerRow, readInvocationFacts, activeGrant, requestFromRow, appendEvent, settleDecisionInTransaction, staleFor, rowBase, appendPermissionDecisionEventInTransaction, assertAttemptIdentity, requestFacts, activeGrantRequest } from "./authority-ledger"
+import { decisionFor, settlePendingTerminationInTransaction, type LedgerRow, readInvocationFacts, activeGrant, requestFromRow, appendEvent, settleDecisionInTransaction, staleFor, rowBase, appendPermissionDecisionEventInTransaction, assertAttemptIdentity, requestFacts } from "./authority-ledger"
 import { policyRevision, type InvocationPolicy, automaticDecision, pendingComputerChecks, requiresExplicitSandboxEscalationApproval, requestID, isWorkspaceAutoAdmitted, ledgerEventID } from "./authority-policy"
 import { assertSessionDeletionDeadline, awaitExecutionSettlement, executionFailureText, abandonEffectLease, executeUnderEffectLease, currentTaskForAttempt, appendEffectOutcome, completeExecution, readEffectLease } from "./authority-effects"
 
@@ -359,9 +359,11 @@ export async function authorizeAndExecute<T>(
 ): Promise<T> {
   signal?.throwIfAborted()
   let approved: ComputerSafetyCheck[] = []
-  const run = () => {
+  const run = (owner?: Request) => {
     signal?.throwIfAborted()
-    return execute(approved)
+    return owner?.providerKind === "builtin" && owner.toolName === "bash"
+      ? authorizedShell.run(owner, () => execute(approved))
+      : execute(approved)
   }
   if (input.projectID !== Instance.project.id) {
     throw new Error(
@@ -526,7 +528,7 @@ export async function authorizeAndExecute<T>(
     })
     if (publication) await publication.retry()
     if (fastOutcome.kind === "denied") throw new RejectedError(request.id, fastOutcome.reason, "automatic")
-    if (fastOutcome.kind === "allowed") return run()
+    if (fastOutcome.kind === "allowed") return run(request)
   }
 
   const attempt = attemptID(request.id)
@@ -544,25 +546,14 @@ export async function authorizeAndExecute<T>(
   await afterAuthorizationBeforeExecutionStartForTest?.(request)
   const processOwner = joinProcessLiveness(currentRuntimeOccurrenceID())
   try {
-    const existingStart = Database.use((db) =>
-      db
-        .select()
-        .from(PermissionLedgerTable)
-        .where(
-          and(eq(PermissionLedgerTable.attempt_id, attempt), eq(PermissionLedgerTable.event_type, "execution_started")),
-        )
-        .get(),
-    )
-    let lease = existingStart ? undefined : Database.immediateTransaction((db) => {
-      readInvocationFacts(db, request)
+    let lease = Database.immediateTransaction((db) => {
+      const facts = readInvocationFacts(db, request)
       assertAttemptIdentity(request, attempt)
-      const decision = db.select().from(PermissionLedgerTable).where(eq(PermissionLedgerTable.id, authority.id)).get()
-      if (!decision || decision.request_id !== request.id)
-        throw new Error(`Permission execution ${attempt} lost its canonical authorization`)
-      const started = db.select().from(PermissionLedgerTable).where(and(
-        eq(PermissionLedgerTable.attempt_id, attempt), eq(PermissionLedgerTable.event_type, "execution_started"),
-      )).get()
-      if (started) return
+      if (!facts || facts.authority?.id !== authority.id || facts.decision === "deny")
+        throw new StaleContinuationError(request.id, "Execution lost its canonical authorization")
+      // A concurrent first start owns settlement, including protocol task recovery.
+      if (facts.start) return
+      if (facts.retirement) throw new StaleContinuationError(request.id, facts.retirement.reason ?? undefined)
       if (currentControlLeaseInTransaction(db, "effect", attempt))
         throw new ProcessLivenessOwnerUnavailableError(`Permission execution ${attempt} has an effect lease without its canonical start`)
       processOwner.assertOwnedInTransaction(db, processOwner.occurrenceID)
@@ -600,7 +591,7 @@ export async function authorizeAndExecute<T>(
     const execution = { request, lease, active: true, recovering, mcpResultReceived: false }
     let result: T
     try {
-      result = await executeUnderEffectLease(lease, () => executionContext.run(execution, run))
+      result = await executeUnderEffectLease(lease, () => executionContext.run(execution, () => run(request)))
     } catch (error) {
       const task = currentTaskForAttempt(attempt)
       // A completed remote task can still be waiting for tasks/result.
@@ -889,26 +880,31 @@ export async function resumeApprovedContinuations() {
   let replayed = 0
   const retiredMessages = new Map<string, boolean>()
   for (const row of requested) {
-    const facts = requestFacts(row)
-    if (!facts.authority && !retiredMessages.has(row.message_id!)) {
-      try {
-        retireMessageContinuations({ sessionID: row.session_id!, messageID: row.message_id! })
-        retiredMessages.set(row.message_id!, true)
-      } catch (error) {
-        retiredMessages.set(row.message_id!, false)
-        log.error("permission message retirement failed", { projectID, messageID: row.message_id, error })
+    try {
+      const facts = requestFacts(row)
+      if (!facts.authority && !retiredMessages.has(row.message_id!)) {
+        try {
+          retireMessageContinuations({ sessionID: row.session_id!, messageID: row.message_id! })
+          retiredMessages.set(row.message_id!, true)
+        } catch (error) {
+          retiredMessages.set(row.message_id!, false)
+          log.error("permission message retirement failed", { projectID, messageID: row.message_id, error })
+        }
       }
-    }
-    if (retiredMessages.get(row.message_id!) === false) {
+      if (retiredMessages.get(row.message_id!) === false) {
+        outcome.retryable++
+        continue
+      }
+      if (!continuationReady(facts)) {
+        if (facts.retirement || staleFor(facts.request.id)) outcome.retired++
+        continue
+      }
+      replayed++
+      outcome[await recoverContinuation(facts.request)]++
+    } catch (error) {
       outcome.retryable++
-      continue
+      log.error("permission continuation qualification or recovery failed", { projectID, requestID: row.request_id, error })
     }
-    if (!continuationReady(facts)) {
-      if (facts.retirement || staleFor(facts.request.id)) outcome.retired++
-      continue
-    }
-    replayed++
-    outcome[await recoverContinuation(facts.request)]++
   }
   log.info("permission continuation recovery", {
     projectID,
@@ -920,53 +916,7 @@ export async function resumeApprovedContinuations() {
   return outcome
 }
 
-export async function history(projectID = Instance.project.id): Promise<LedgerRow[]> {
-  return Database.use((db) =>
-    db
-      .select()
-      .from(PermissionLedgerTable)
-      .where(permissionRequestOwnerBelongsToProject(projectID))
-      .orderBy(desc(sql`rowid`))
-      .all(),
-  )
-}
-
-export async function grants(projectID = Instance.project.id): Promise<LedgerRow[]> {
-  const rows = await history(projectID)
-  const inactive = new Set(
-    rows
-      .filter((row) => row.event_type === "revoked" || row.event_type === "expired")
-      .map((row) => row.source_event_id)
-      .filter((value): value is string => Boolean(value)),
-  )
-  return rows.filter((row) => row.event_type === "grant_created" && !inactive.has(row.id))
-}
-
-function terminateGrant(grantID: string, actorID: string, action: { type: "revoked" } | { type: "expired"; reason: string }) {
-  Database.immediateTransaction(db => {
-    const grant = db.select().from(PermissionLedgerTable).where(and(
-      eq(PermissionLedgerTable.id, grantID),
-      eq(PermissionLedgerTable.event_type, "grant_created"),
-      permissionRequestOwnerBelongsToProject(Instance.project.id),
-    )).get()
-    if (!grant) throw new NotFoundError({ message: `Permission grant not found: ${grantID}` })
-    const request = activeGrantRequest(db, grant)
-    if (!request) return
-    appendEvent(request, action.type, {
-      source_event_id: grant.id,
-      actor_id: actorID,
-      ...(action.type === "expired" ? { reason: action.reason } : {}),
-    })
-  })
-}
-
-export async function revoke(grantID: string, actorID = "local-operator"): Promise<void> {
-  terminateGrant(grantID, actorID, { type: "revoked" })
-}
-
-export async function expire(grantID: string, reason: string, actorID = "system"): Promise<void> {
-  terminateGrant(grantID, actorID, { type: "expired", reason })
-}
+export { history, grants, revoke, expire } from "./authority-grants"
 
 export async function settleStale(requestIDValue: string, reason: string, actorID = "system"): Promise<Resolution> {
   const { request, authority, decision } = requireRequestFacts(requestIDValue)

@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util"
 import fuzzysort from "fuzzysort"
 import { Config } from "../config/config"
 import { APICallError, NoSuchModelError, type LanguageModel } from "ai"
@@ -30,6 +31,7 @@ import {
   Model,
   ModelNotFoundError,
   InitError,
+  type Info,
   type ProviderState,
   log,
   type LanguageModelProvider,
@@ -41,16 +43,15 @@ import { globalStateFor, stateFor } from "./provider-state"
 
 async function getSDK(
   model: Model,
-  opts?: { config?: Config.Info; state?: Promise<ProviderState>; requestContext?: PhysicalRequestContext },
+  provider: Info,
+  s: ProviderState,
+  requestContext?: PhysicalRequestContext,
 ) {
-  const requestContext = opts?.requestContext
   try {
     using _ = log.time("getSDK", {
       providerID: model.providerID,
     })
-    const s = await (opts?.state ?? stateFor(opts?.config))
     const config = s.config
-    const provider = runnableProvider(s, model.providerID)!
     const options = { ...provider.options }
     const capabilities = protocolCapabilities(model)
     Object.assign(options, providerCredential(provider, undefined, s.credentialSources[model.providerID], model.api))
@@ -139,6 +140,13 @@ async function getSDK(
       if (headerActivity) opts.signal = headerActivity.signal
       let fetchActivity: ReturnType<typeof withStreamActivity> | undefined
       let response: Response
+      let owned: ReadableStream<Uint8Array> | null = null
+      let released = false
+      const release = () => {
+        if (released) return
+        released = true
+        capacity.release()
+      }
       try {
         if (anonymous) {
           const headers = new Headers(opts.headers)
@@ -147,8 +155,9 @@ async function getSDK(
         }
         prepareProviderRequest(model, opts, options)
         response = await fetchFn(input, providerFetchInit(opts, proxyUrl, customFetch ? requestContext : undefined))
-        headerActivity?.dispose()
+        owned = response.body
         opts.signal.throwIfAborted()
+        headerActivity?.dispose()
         opts.signal = baseSignal
         if (chunkMs) {
           fetchActivity = withStreamActivity({
@@ -158,22 +167,23 @@ async function getSDK(
           })
           opts.signal = fetchActivity.signal
         }
-        if (response.body) {
+        if (owned) {
           const observer = response.ok ? takeProviderResponseObserver(response) : undefined
           const body = {
-            source: response.body,
+            source: owned,
             onChunk: observer ? (chunk: Uint8Array) => observer.onChunk(chunk.byteLength) : undefined,
             onSettlement(settlement: ReadableStreamActivitySettlement, error?: ReadableStreamErrorFacts) {
               try {
                 observer?.onSettlement(settlement, error)
               } finally {
-                capacity.release()
+                release()
               }
             },
           }
           const wrapped = fetchActivity
             ? activityTrackedReadableStream({ ...body, activity: fetchActivity })
             : settlementTrackedReadableStream({ ...body, signal: opts.signal ?? undefined })
+          owned = wrapped
           observer?.onBind(requestContext && "streamRequest" in requestContext ? requestContext : undefined)
           response = new Response(wrapped, {
             status: response.status,
@@ -182,12 +192,18 @@ async function getSDK(
           })
         } else {
           fetchActivity?.dispose()
-          capacity.release()
+          release()
         }
       } catch (error) {
         headerActivity?.dispose()
         fetchActivity?.dispose()
-        capacity.release()
+        try {
+          await owned?.cancel(error)
+        } catch (cleanup) {
+          throw new AggregateError([error, cleanup], "Provider request and body cancellation failed", { cause: error })
+        } finally {
+          release()
+        }
         throw error
       }
       if (response.ok) return response
@@ -264,27 +280,11 @@ async function getSDK(
   }
 }
 
-export async function getLanguage(
+export async function resolveLanguageRoute(
   model: Model,
-  opts?: { config?: Config.Info; state?: Promise<ProviderState>; requestContext?: PhysicalRequestContext },
-): Promise<LanguageModel> {
-  // A delayed SDK step retains this caller's immutable provenance. Shared
-  // models and SDKs only own context-free declarative Provider state.
-  const caller = opts?.requestContext
-  const requestContext: PhysicalRequestContext | undefined = !caller
-    ? undefined
-    : "streamRequest" in caller
-      ? Object.freeze({
-          sessionID: caller.sessionID,
-          affinity: caller.affinity,
-          interaction: caller.interaction,
-          origin: caller.origin,
-          streamRequest: Object.freeze({ ...caller.streamRequest }),
-          ...(caller.activity ? { activity: Object.freeze({ ...caller.activity }) } : {}),
-        })
-      : Object.freeze({ origin: caller.origin })
-  const state = opts?.state ?? stateFor(opts?.config)
-  const s = await state
+  opts?: { config?: Config.Info; state?: Promise<ProviderState> },
+) {
+  const s = await (opts?.state ?? stateFor(opts?.config))
   const provider = runnableProvider(s, model.providerID)
   const canonical = provider?.models[model.id]
   if (!provider || !canonical) {
@@ -297,33 +297,78 @@ export async function getLanguage(
     throw new ModelNotFoundError({ providerID: model.providerID, modelID: model.id, suggestions })
   }
 
-  if (canonical.api.protocol !== model.api.protocol) {
-    throw new ProviderProtocolError("PROVIDER_PROTOCOL_UNSUPPORTED", "Model protocol changed after request preparation")
+  if (canonical.providerID !== model.providerID || canonical.id !== model.id ||
+      !isDeepStrictEqual(canonical.api, model.api) || !isDeepStrictEqual(canonical.limit, model.limit) ||
+      !isDeepStrictEqual(canonical.capabilities, model.capabilities)) {
+    throw new ProviderProtocolError("PROVIDER_PROTOCOL_UNSUPPORTED", "Physical model route changed after request preparation")
   }
-  const key = `${canonical.providerID}/${canonical.id}`
-  if (!requestContext && s.models.has(key)) return s.models.get(key)!
+  const physicalID = canonical.api.protocol === "bedrock-converse" && s.modelIDs[canonical.providerID]
+    ? s.modelIDs[canonical.providerID](canonical.api.id, provider.options)
+    : canonical.api.id
+  const route = Model.parse(canonical)
+  route.api.id = physicalID
+  Object.freeze(route.api)
+  Object.freeze(route.limit)
+  Object.freeze(route.capabilities.input)
+  Object.freeze(route.capabilities.output)
+  Object.freeze(route.capabilities.interleaved)
+  Object.freeze(route.capabilities)
+  Object.freeze(route.cost.cache)
+  Object.freeze(route.cost)
+  Object.freeze(route.headers)
+  Object.freeze(route.options)
+  Object.freeze(route)
+  const boundProvider = Object.freeze({
+    ...provider,
+    options: Object.freeze({ ...provider.options }),
+    models: Object.freeze({ ...provider.models, [route.id]: route }),
+  })
+  const key = JSON.stringify([route.providerID, route.id, route.api.id, route.api.url, route.api.protocol, route.api.npm])
+  return Object.freeze({ model: route, provider: boundProvider, language })
 
-  const sdk = await getSDK(canonical, { ...opts, state, requestContext })
+  async function language(caller?: PhysicalRequestContext): Promise<LanguageModel> {
+    // A delayed SDK step retains this caller's immutable provenance. Shared
+    // models and SDKs only own context-free declarative Provider state.
+    const requestContext: PhysicalRequestContext | undefined = !caller
+      ? undefined
+      : "streamRequest" in caller
+        ? Object.freeze({
+            sessionID: caller.sessionID,
+            affinity: caller.affinity,
+            interaction: caller.interaction,
+            origin: caller.origin,
+            streamRequest: Object.freeze({ ...caller.streamRequest }),
+            ...(caller.activity ? { activity: Object.freeze({ ...caller.activity }) } : {}),
+          })
+        : Object.freeze({ origin: caller.origin })
+    if (!requestContext && s.models.has(key)) return s.models.get(key)!
 
-  try {
-    const modelID =
-      canonical.api.protocol === "bedrock-converse" && s.modelIDs[canonical.providerID]
-        ? s.modelIDs[canonical.providerID](canonical.api.id, provider.options)
-        : canonical.api.id
-    const language = createProtocolModel(sdk, canonical.api.protocol, modelID, canonical.api.npm)
-    if (!requestContext) s.models.set(key, language)
-    return language
-  } catch (e) {
-    if (e instanceof NoSuchModelError)
-      throw new ModelNotFoundError(
-        {
-          modelID: canonical.id,
-          providerID: canonical.providerID,
-        },
-        { cause: e },
-      )
-    throw e
+    const sdk = await getSDK(route, boundProvider, s, requestContext)
+
+    try {
+      const language = createProtocolModel(sdk, route.api.protocol, route.api.id, route.api.npm)
+      if (!requestContext) s.models.set(key, language)
+      return language
+    } catch (e) {
+      if (e instanceof NoSuchModelError)
+        throw new ModelNotFoundError(
+          {
+            modelID: route.id,
+            providerID: route.providerID,
+          },
+          { cause: e },
+        )
+      throw e
+    }
   }
+}
+
+export async function getLanguage(
+  model: Model,
+  opts?: { config?: Config.Info; state?: Promise<ProviderState>; requestContext?: PhysicalRequestContext },
+): Promise<LanguageModel> {
+  const route = await resolveLanguageRoute(model, opts)
+  return route.language(opts?.requestContext)
 }
 
 export async function getLanguageGlobal(

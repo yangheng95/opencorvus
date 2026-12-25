@@ -7,6 +7,15 @@ import { Log } from "../util/log"
 import { Global } from "../global"
 import { Filesystem } from "../util/filesystem"
 
+export type DiscoveryIssue = {
+  sourceKind: "remote"
+  scanScope: "remote"
+  skillName?: string
+  locations: string[]
+  detail: string
+  message: string
+}
+
 export namespace Discovery {
   const log = Log.create({ service: "skill-discovery" })
   const SNAPSHOT_MANIFEST = ".opencorvus-remote-skill-snapshot.json"
@@ -306,10 +315,13 @@ export namespace Discovery {
     }
   }
 
-  export async function pull(url: string, onIssue?: (message: string) => void): Promise<string[]> {
+  export async function pull(url: string, onIssue?: (issue: DiscoveryIssue) => void): Promise<string[]> {
     const result: string[] = []
     const source = normalizeSource(url)
     const index = new URL("index.json", source).href
+
+    const report = (message: string, detail: string, skillName?: string, locations = [index]) =>
+      onIssue?.({ sourceKind: "remote", scanScope: "remote", skillName, locations, detail, message })
 
     log.info("fetching index", { url: index })
     let data: z.infer<typeof Index>
@@ -318,7 +330,7 @@ export namespace Discovery {
       data = Index.parse(JSON.parse(new TextDecoder().decode(indexBytes)))
     } catch (error) {
       log.warn("invalid or unavailable index", { url: index, error })
-      onIssue?.(`Remote Skill index ${index} is unavailable or invalid.`)
+      report(`Remote Skill index ${index} is unavailable or invalid.`, error instanceof Error ? error.message : String(error))
       return result
     }
 
@@ -331,7 +343,11 @@ export namespace Discovery {
 
     for (const skill of data.skills) {
       if (duplicateNames.has(skill.name)) {
-        onIssue?.(`Remote Skill index ${index} contains duplicate identity ${JSON.stringify(skill.name)}.`)
+        if (names.delete(skill.name)) {
+          const locations = data.skills.flatMap((entry, i) => entry.name === skill.name ? [`${index}#/skills/${i}`] : [])
+          report(`Remote Skill index ${index} contains duplicate identity ${JSON.stringify(skill.name)}.`,
+            "Duplicate remote skill identity", skill.name, locations)
+        }
         continue
       }
       try {
@@ -339,7 +355,7 @@ export namespace Discovery {
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
         log.error("failed to publish remote Skill snapshot", { source, skill: skill.name, error })
-        onIssue?.(`Remote Skill ${JSON.stringify(skill.name)} from ${source} was ignored: ${message}`)
+        report(`Remote Skill ${JSON.stringify(skill.name)} from ${source} was ignored: ${message}`, message, skill.name, [source, index])
       }
     }
 

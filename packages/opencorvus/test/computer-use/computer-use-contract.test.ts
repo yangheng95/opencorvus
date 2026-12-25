@@ -1096,8 +1096,8 @@ describe("Native Computer Use — service lifecycle, stale fence, takeover, and 
         const disc = await service.discover(owner, { action: "list_windows", on_screen_only: false })
         const discJson = JSON.parse(disc.output)
         expect(discJson.windows).toHaveLength(2)
-        const selfWin = discJson.windows.find((w: any) => w.window_id === "102")
-        const notepadWin = discJson.windows.find((w: any) => w.window_id === "101")
+        const selfWin = discJson.windows.find((w: { window_id: string }) => w.window_id === "102")
+        const notepadWin = discJson.windows.find((w: { window_id: string }) => w.window_id === "101")
         expect(selfWin.blocked_reason).toBe("self_control_protected")
         expect(notepadWin.blocked_reason).toBeUndefined()
 
@@ -1637,6 +1637,21 @@ describe("Native Computer Use — service lifecycle, stale fence, takeover, and 
               code: "COMPUTER_OUTCOME_UNKNOWN",
               details: { previousStep: 0, previousKind: "click", effect: "SuspectedNoop", committed: "NotCommitted" },
             },
+          })
+
+          const fresh = await service.observe("w5_owner",
+            { session_id: sessionId, mode: "window", pid: 6001, window_id: "201", include_screenshot: false, diff: false },
+            { config: {} })
+          const terminal = await service.act("w5_owner", {
+            session_id: sessionId, snapshot_id: fresh.metadata.computer.snapshotId,
+            actions: [{ kind: "click", scope: "window", button: "left", element_token: "el_1" }],
+            return_observe: "tree",
+          }, { config: {} })
+          expect(JSON.parse(terminal.output.split("\n\n")[0])).toMatchObject({
+            ok: false, completed_actions: [{ kind: "click", detail: { action: { committed: "NotCommitted" } } }],
+            failed_action: { index: 0, kind: "click", code: "COMPUTER_OUTCOME_UNKNOWN",
+              details: { effect: "SuspectedNoop", committed: "NotCommitted" } },
+            observe: expect.anything(),
           })
 
           // 3. clipboard_read fences untrusted clipboard content outside trusted JSON receipt

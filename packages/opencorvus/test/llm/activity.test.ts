@@ -906,11 +906,11 @@ describe("LLM semantic activity", () => {
     expect(isCompletedReplyToUserMessage(makeReply("stop"), "msg_u1")).toBe(true)
   })
 
-  test("withLLMActivity honors an explicit caller idleMs even when ctx.protocol is set", async () => {
+  test.each([undefined, false, 0] as const)("explicit caller idleMs remains authoritative with chunkTimeout %s", async (chunkTimeout) => {
     const started = Date.now()
     await expect(
       withLLMActivity(
-        { sessionID: "ses_w6_idle", provider: "openai", model: "gpt-5.4", protocol: "openai-chat" },
+        { sessionID: "ses_w6_idle", transport: { chunkTimeout }, provider: "openai", model: "gpt-5.4", protocol: "openai-chat" },
         { ...DefaultLLMActivityPolicy, idleMs: 60, maxRetries: { default: 0 } },
         new AbortController().signal,
         async (run) => {

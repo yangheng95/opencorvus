@@ -1,3 +1,5 @@
+import { resolveLanguageRoute } from "./provider-language"
+import { globalStateFor } from "./provider-state"
 import { collectLLMText, NonReplayableLLMActivityPolicy } from "../llm/activity"
 import { LanguageProtocol } from "./protocol"
 import { protocolSupportedBySdk, resolveProtocol } from "./protocol-resolver"
@@ -121,13 +123,6 @@ function providerAllowsSavedKey(
   return allowed.has(requestedApi)
 }
 
-async function scopedLanguage(model: Provider.Model, scope: ProviderOperationScope, config: Config.Info) {
-  const requestContext = { origin: "agent" } as const
-  return scope.global
-    ? Provider.getLanguageGlobal(model, config, requestContext)
-    : Provider.getLanguage(model, { config, requestContext })
-}
-
 function asRecord(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined
 }
@@ -154,14 +149,14 @@ function extractDiscoveredModelLimit(
     positiveInteger(limitObj?.context) ??
     positiveInteger(limitsObj?.max_context_window_tokens) ??
     positiveInteger(capabilitiesLimits?.max_context_window_tokens) ??
-    positiveInteger(topProvider?.context_length) ??
-    (google ? positiveInteger(record.inputTokenLimit) : undefined)
+    positiveInteger(topProvider?.context_length)
 
   const input =
     positiveInteger(record.max_input_tokens) ??
     positiveInteger(limitObj?.input) ??
     positiveInteger(limitsObj?.max_prompt_tokens) ??
-    positiveInteger(capabilitiesLimits?.max_prompt_tokens)
+    positiveInteger(capabilitiesLimits?.max_prompt_tokens) ??
+    (google ? positiveInteger(record.inputTokenLimit) : undefined)
 
   const output =
     positiveInteger(record.max_output_tokens) ??
@@ -247,7 +242,6 @@ export async function discoverProviderModels(
       npm: candidateNpm,
       catalogProtocol: input.npm ? undefined : endpoint?.api.protocol,
       authProtocol: saved?.type === "oauth" ? endpoint?.api.protocol : undefined,
-      useCompletionUrls: settings?.options?.useCompletionUrls,
     })
     const { apiKey, authToken } = providerCredential(provider, explicitKey, projection?.credentialSource, {
       protocol,
@@ -461,23 +455,28 @@ export async function testProviderConnection(
 
   let output = ""
   try {
-    const model = provider.models[selectedModelID]
-    const language = ProviderLLM.wrapModel(await scopedLanguage(model, scope, config), model)
+    const route = await resolveLanguageRoute(provider.models[selectedModelID], {
+      config, state: scope.global ? globalStateFor(config) : undefined,
+    })
+    const { model } = route
+    const language = ProviderLLM.wrapModel(await route.language({ origin: "agent" }), model)
     const auth = await Auth.get(providerID)
     const isCodexOauth = providerID === "openai" && auth?.type === "oauth" && !isChatGptTokenSharingCredential(auth)
     scope.signal?.throwIfAborted()
     const defaults = ProviderTransform.options({
       model,
       sessionID: "provider-connectivity",
-      providerOptions: provider.options,
+      providerOptions: route.provider.options,
     })
+    const budget = ProviderTransform.sdkOutputBudget(model,
+      isCodexOauth ? undefined : Math.min(64, ProviderTransform.maxOutputTokens(model, config) ?? 64), defaults)
     const text = await collectLLMText({
       context: {
         sessionID: "provider-connectivity",
         provider: providerID,
         model: model.id,
         protocol: model.api.protocol,
-        transport: provider.options,
+        transport: route.provider.options,
       },
       external: operationSignal(scope.signal, 30_000),
       policy: NonReplayableLLMActivityPolicy,
@@ -488,11 +487,11 @@ export async function testProviderConnection(
         streamText({
           model: language,
           usagePurpose: "provider-connectivity",
-          ...(isCodexOauth ? {} : { maxOutputTokens: 64 }),
+          maxOutputTokens: budget.maxOutputTokens,
           abortSignal: run.signal,
           messages: [{ role: "user", content: "Reply with OK." }],
           providerOptions: ProviderTransform.providerOptions(model, {
-            ...defaults,
+            ...budget.options,
             ...(isCodexOauth ? { instructions: "You are a coding assistant. Reply concisely." } : {}),
           }),
         }),

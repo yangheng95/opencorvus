@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test"
+import { expect, spyOn, test } from "bun:test"
 import crypto from "node:crypto"
 import fs from "node:fs/promises"
 import http from "node:http"
@@ -214,7 +214,7 @@ function encodeServerWsTextFrame(text: string): Buffer {
 }
 
 function startMockCdpServer(
-  handler: (msg: Record<string, unknown>, send: (payload: Record<string, unknown>) => void, closeSocket: () => void) => void,
+  handler: (msg: Record<string, unknown>, send: (payload: Record<string, unknown>) => void, closeSocket: (reason?: string) => void) => void,
 ): Promise<{ endpointURL: string; close: () => Promise<void> }> {
   const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
   const server = http.createServer((_req, res) => {
@@ -234,8 +234,10 @@ function startMockCdpServer(
     const send = (payload: Record<string, unknown>) => {
       if (!socket.destroyed) socket.write(encodeServerWsTextFrame(JSON.stringify(payload)))
     }
-    const closeSocket = () => {
-      if (!socket.destroyed) socket.end()
+    const closeSocket = (reason?: string) => {
+      if (socket.destroyed) return
+      if (reason) socket.write(Buffer.concat([Buffer.from([0x88, 2 + Buffer.byteLength(reason), 3, 232]), Buffer.from(reason)]))
+      else socket.end()
     }
     const drain = () => {
       while (buf.length >= 2) {
@@ -380,4 +382,59 @@ test("openNativeRemoteDebuggingBridge isolates created targets and popups from p
   } finally {
     await hanging.close()
   }
+})
+
+test("WebSocket close frame notifies the bridge with its physical close reason", async () => {
+  const cdp = await startMockCdpServer((_request, _send, close) => close("browser stopped"))
+  try {
+    const peer = await connectLoopbackWebSocket(cdp.endpointURL)
+    const closed = Promise.withResolvers<string | undefined>()
+    peer.onClose = closed.resolve
+    peer.send(JSON.stringify({ id: 1, method: "Browser.getVersion" }))
+    expect(await closed.promise).toBe("browser stopped")
+  } finally { await cdp.close() }
+})
+
+test("cancellation during loopback listen joins the newly created server", async () => {
+  const cdp = await startMockCdpServer(({ id }, send) => send({ id, result: {} }))
+  const controller = new AbortController()
+  const create = http.createServer
+  const closed = Promise.withResolvers<string>()
+  using intercept = spyOn(http, "createServer").mockImplementation((...args: Parameters<typeof create>) => {
+    const server = create(...args)
+    server.once("listening", () => controller.abort())
+    server.once("close", () => closed.resolve("released"))
+    return server
+  })
+  try {
+    await expect(openNativeRemoteDebuggingBridge({ endpointURL: cdp.endpointURL, signal: controller.signal }))
+      .rejects.toThrow(/cancelled/)
+    expect(await closed.promise).toBe("released")
+  } finally { await cdp.close() }
+})
+
+test.each(["denied", "timeout"])("creation reports attachment %s and releases its exact target", async (scenario) => {
+  const released = Promise.withResolvers<unknown>()
+  const cdp = await startMockCdpServer(({ id, method, params }, send) => {
+    if (method === "Target.attachToTarget") {
+      if (scenario === "denied") send({ id, error: { code: -32003, message: "access denied" } })
+      return
+    }
+    if (method === "Target.closeTarget") released.resolve(params)
+    send({ id, result: method === "Target.createTarget" ? { targetId: "created" } : {} })
+  })
+  try {
+    const bridge = await openNativeRemoteDebuggingBridge({ endpointURL: cdp.endpointURL, timeoutMs: 500 })
+    try {
+      const client = await connectLoopbackWebSocket(bridge.endpointURL)
+      const received = Promise.withResolvers<unknown>()
+      client.onMessage = raw => received.resolve(JSON.parse(raw))
+      client.send(JSON.stringify({ id: 6, method: "Target.createTarget", params: { url: "about:blank" } }))
+      expect(await received.promise).toEqual({ id: 6, error: scenario === "denied"
+        ? { code: -32003, message: "access denied" }
+        : { code: -32000, message: "Browser CDP Target.attachToTarget timed out after 500ms" } })
+      expect(await released.promise).toEqual({ targetId: "created" })
+      client.close()
+    } finally { await bridge.close() }
+  } finally { await cdp.close() }
 })

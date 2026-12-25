@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks"
 import { permissionProjectGrantEligible } from "./ledger-facts"
 import { COMPUTER_PROTOCOL, COMPUTER_TOOL, computerSafetyChecks } from "@/provider/computer-tool"
 import { getBuiltinToolManifest, type BuiltinToolManifestEntry } from "@/tool/tool-manifest"
@@ -293,11 +294,19 @@ function filesystemScope(toolName: string, args: unknown, readTarget?: string): 
   }
 }
 
+// Propagate the approved scope through inline and durable execution alike.
+export const authorizedShell = new AsyncLocalStorage<{
+  id: string
+  sessionID: string
+  scope: Record<string, unknown>
+}>()
+
 async function shellScope(args: unknown, config?: Config.Info, sessionID?: string): Promise<Record<string, unknown>> {
   const input = inputRecord(args)
-  const { cwd } = PersistentShellRegistry.planWorkdir(Instance.directory, {
+  const shellID = typeof input.shell_id === "string" ? input.shell_id.trim() : undefined
+  const { cwd, existing } = PersistentShellRegistry.planWorkdir(Instance.directory, {
     workdir: typeof input.workdir === "string" ? input.workdir : undefined,
-    shell_id: typeof input.shell_id === "string" ? input.shell_id : undefined,
+    shell_id: shellID,
   }, sessionID)
   const workingDirectory = canonicalPath(cwd)
   if (!workingDirectory) throw new Error("Permission shell working directory is required")
@@ -318,6 +327,13 @@ async function shellScope(args: unknown, config?: Config.Info, sessionID?: strin
       shell,
       workingDirectory,
     })),
+    ...(shellID ? {
+      shell_id: shellID,
+      shell_occurrence: existing?.occurrence ?? null,
+      shell_cwd: existing ? canonicalPath(existing.cwd) : null,
+      reset_shell: input.reset_shell === true,
+      explicit_workdir: Boolean(input.workdir),
+    } : {}),
     background: input.background === true,
     timeout: typeof input.timeout === "number" ? input.timeout : undefined,
     ...(escalated ? { sandbox_permissions: "require_escalated" as const, justification } : {}),

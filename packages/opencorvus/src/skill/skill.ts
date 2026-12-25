@@ -112,8 +112,8 @@ export namespace Skill {
       locations: z.array(z.string()).optional(),
       authoritative: z.string().optional(),
       authoritativeScope: z.enum(["builtin", "canonical", "project"]).optional(),
-      scanScope: z.enum(["project", "global"]).optional(),
-      sourceKind: z.enum(["opencorvus", "configured", "configured_not_dir", "remote"]).optional(),
+      scanScope: z.enum(["project", "global", "remote"]).optional(),
+      sourceKind: z.enum(["opencorvus", "configured", "configured_not_dir", "remote", "external"]).optional(),
       detail: z.string().optional(),
     })
     .strict()
@@ -559,7 +559,10 @@ export namespace Skill {
       }
     }
 
-    const addSkill = async (match: string) => {
+    const scanScopeFor = (location: string) =>
+      projectScope && Filesystem.contains(projectScope.worktree, location) ? "project" as const : "global" as const
+    const addSkill = async (match: string, sourceKind: "opencorvus" | "configured" | "remote") => {
+      const scanScope = sourceKind === "remote" ? "remote" : scanScopeFor(match)
       let skill: Info | undefined
       try {
         skill = await readSkill(match)
@@ -573,6 +576,7 @@ export namespace Skill {
               : String(error)
         warn({
           kind: "invalid_explicit_skill",
+          sourceKind, scanScope,
           path: invalidPath,
           message: `Explicit Skill at ${invalidPath} was ignored: ${detail}`,
           detail,
@@ -585,6 +589,7 @@ export namespace Skill {
         duplicateLocations.push(skill.location)
         warn({
           kind: "duplicate_explicit_skill",
+          sourceKind, scanScope, detail: "Duplicate explicit skill identity",
           path: skill.location,
           message: `Explicit Skill name ${JSON.stringify(skill.name)} is duplicated by ${duplicateLocations.join(" and ")}. Every explicit definition was ignored.`,
           skillName: skill.name,
@@ -596,6 +601,7 @@ export namespace Skill {
       if (existing?.builtin || (existing?.location.startsWith("genome:") && Boolean(builtinSource(skill.name)))) {
         warn({
           kind: "explicit_skill_shadowed",
+          sourceKind, scanScope,
           path: skill.location,
           message: `Explicit Skill ${JSON.stringify(skill.name)} at ${skill.location} was ignored because built-in Skill ${existing.location} is authoritative.`,
           skillName: skill.name,
@@ -615,6 +621,7 @@ export namespace Skill {
         quarantinedExplicitLocations.set(skill.name, locations)
         warn({
           kind: "duplicate_explicit_skill",
+          sourceKind, scanScope, detail: "Duplicate explicit skill identity",
           path: skill.location,
           message: `Explicit Skill name ${JSON.stringify(skill.name)} is duplicated by ${locations.join(" and ")}. Every explicit definition was ignored.`,
           skillName: skill.name,
@@ -628,6 +635,7 @@ export namespace Skill {
 
     const readExternalCandidate = async (
       match: string,
+      scanScope: "project" | "global",
       ecosystem: ExternalSkillEcosystem,
     ): Promise<ExternalSkillCandidate | undefined> => {
       if (isMissionSkillLocation(match, projectScope?.directory)) return undefined
@@ -645,6 +653,7 @@ export namespace Skill {
               : String(error)
         warn({
           kind: "invalid_external_skill",
+          sourceKind: "external", scanScope, locations: [match],
           path: invalidPath,
           message: `Automatically discovered Skill at ${invalidPath} was ignored: ${detail}`,
           detail,
@@ -675,13 +684,13 @@ export namespace Skill {
           kind: "external_skill_scan_failed",
           path: root,
           message: `Automatic ${scope} Skill discovery at ${root} was ignored: ${detail}`,
-          scanScope: scope,
+          scanScope: scope, sourceKind: "external", locations: [root],
           detail,
         })
         return
       }
       for (const match of matches.sort()) {
-        const candidate = await readExternalCandidate(match, ecosystem)
+        const candidate = await readExternalCandidate(match, scope, ecosystem)
         if (candidate) out.push(candidate)
       }
     }
@@ -709,13 +718,13 @@ export namespace Skill {
           kind: "explicit_skill_scan_failed",
           path: dir,
           message: `Explicit OpenCorvus Skill discovery at ${dir} was ignored: ${detail}`,
-          sourceKind: "opencorvus",
+          sourceKind: "opencorvus", scanScope: scanScopeFor(dir), locations: [dir],
           detail,
         })
         continue
       }
       for (const match of matches) {
-        await addSkill(match)
+        await addSkill(match, "opencorvus")
       }
     }
 
@@ -729,7 +738,7 @@ export namespace Skill {
           kind: "explicit_skill_scan_failed",
           path: resolved,
           message: `Configured Skill path was ignored because it is not a directory: ${resolved}`,
-          sourceKind: "configured_not_dir",
+          sourceKind: "configured_not_dir", scanScope: scanScopeFor(resolved), locations: [resolved], detail: "Not a directory",
         })
         continue
       }
@@ -750,13 +759,13 @@ export namespace Skill {
           kind: "explicit_skill_scan_failed",
           path: resolved,
           message: `Configured Skill discovery at ${resolved} was ignored: ${detail}`,
-          sourceKind: "configured",
+          sourceKind: "configured", scanScope: scanScopeFor(resolved), locations: [resolved],
           detail,
         })
         continue
       }
       for (const match of matches) {
-        await addSkill(match)
+        await addSkill(match, "configured")
       }
     }
 
@@ -765,11 +774,11 @@ export namespace Skill {
       let list: string[]
       try {
         list = await SkillReadDiagnostics.phase("skill.remote", () =>
-          Discovery.pull(url, (message) =>
+          Discovery.pull(url, (issue) =>
             warn({
               kind: "skill_source_failed",
               path: url,
-              message,
+              ...issue,
             }),
           ),
         )
@@ -779,7 +788,7 @@ export namespace Skill {
           kind: "skill_source_failed",
           path: url,
           message: `Remote Skill source ${url} was ignored: ${detail}`,
-          sourceKind: "remote",
+          sourceKind: "remote", scanScope: "remote", locations: [url],
           detail,
         })
         continue
@@ -801,13 +810,13 @@ export namespace Skill {
             kind: "explicit_skill_scan_failed",
             path: dir,
             message: `Remote Skill directory ${dir} was ignored: ${detail}`,
-            sourceKind: "remote",
+            sourceKind: "remote", scanScope: "remote", locations: [dir],
             detail,
           })
           continue
         }
         for (const match of matches) {
-          await addSkill(match)
+          await addSkill(match, "remote")
         }
       }
     }
@@ -840,9 +849,10 @@ export namespace Skill {
         )
       }
 
-      const emitDuplicateWarning = ({ name, location, locations }: { name: string; location: string; locations: string[] }) => {
+      const emitDuplicateWarning = (scanScope: "project" | "global") => ({ name, location, locations }: { name: string; location: string; locations: string[] }) => {
         warn({
           kind: "duplicate_external_skill",
+          sourceKind: "external", scanScope, detail: "Duplicate external skill identity",
           path: location,
           message: `Automatically discovered Skill name ${JSON.stringify(name)} is duplicated by ${locations.join(" and ")}. Every automatic definition in that scope was ignored.`,
           skillName: name,
@@ -850,8 +860,8 @@ export namespace Skill {
         })
       }
 
-      const resolvedProject = await deduplicateExternalScopeCandidates(projectCandidates, emitDuplicateWarning)
-      const resolvedGlobal = await deduplicateExternalScopeCandidates(globalCandidates, emitDuplicateWarning)
+      const resolvedProject = await deduplicateExternalScopeCandidates(projectCandidates, emitDuplicateWarning("project"))
+      const resolvedGlobal = await deduplicateExternalScopeCandidates(globalCandidates, emitDuplicateWarning("global"))
 
       const shadow = (entry: ResolvedExternalSkillEntry, source: "canonical" | "project", owner: string) => {
         const { name, location } = entry.candidate.skill

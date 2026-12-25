@@ -227,7 +227,6 @@ export async function buildState(
                   model.provider?.npm || provider.npm
                     ? undefined
                     : (existingModel?.api.protocol ?? modelsDev[providerID]?.protocol),
-                useCompletionUrls: provider.options?.useCompletionUrls,
               }),
               url:
                 providerID === "github-copilot" && savedAuth[providerID]?.type === "oauth"
@@ -494,7 +493,6 @@ export async function buildState(
             protocol: configProvider?.protocol,
             npm: effectiveNpm,
             authProtocol: binding,
-            useCompletionUrls: configProvider?.options?.useCompletionUrls,
             catalogProtocol: override?.npm || configProvider?.npm ? undefined : model.api.protocol,
           }),
         )
@@ -650,7 +648,7 @@ async function cachedState(
   if (existing) return existing
   const next = init()
     .then((state) => {
-      if (state.issues.some((issue) => issue.phase === "catalog.read" || issue.phase === "plugin.catalog"))
+      if (state.issues.some((issue) => issue.phase === "catalog.read" || issue.phase === "plugin.catalog" || issue.phase === "plugin.models"))
         states.delete(source, next)
       return state
     })

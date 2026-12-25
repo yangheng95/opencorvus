@@ -306,6 +306,7 @@ describe.serial("External cross-ecosystem Skill, instruction, and command discov
         expect(duplicateWarnings).toHaveLength(1)
         expect(duplicateWarnings[0]).toMatchObject({
           kind: "duplicate_external_skill",
+          scanScope: "project", sourceKind: "external", detail: "Duplicate external skill identity",
           skillName: "divergent-skill",
         })
         expect(duplicateWarnings[0]?.locations).toEqual(expect.arrayContaining([conflictA.filepath, conflictB.filepath]))

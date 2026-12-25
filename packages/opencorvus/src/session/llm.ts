@@ -1,3 +1,5 @@
+import { resolveLanguageRoute } from "@/provider/provider-language"
+import { globalStateFor } from "@/provider/provider-state"
 import { isChatGptTokenSharingCredential } from "@/plugin/openai/codex"
 import { mergeProviderHeaders } from "@/provider/provider-fetch"
 import { isOriginalUserMessage } from "@opencorvus-ai/util/conversation-history"
@@ -202,9 +204,13 @@ export namespace LLM {
 
   /** Prepare once; budget inspection and transmission consume this exact request. */
   export async function prepare(input: StreamInput): Promise<PreparedStream> {
+    const config = input.config ?? (await EffectiveConfig.effective({ sessionID: input.sessionID }))
+    const route = await resolveLanguageRoute(input.model, {
+      config, state: input.globalScope ? globalStateFor(config) : undefined,
+    })
+    input = { ...input, model: route.model }
     const streamRequest = streamRequestIdentity(input)
     const requestID = streamRequest.requestID
-    const config = input.config ?? (await EffectiveConfig.effective({ sessionID: input.sessionID }))
     const agent = input.agent
     const l = log
       .clone()
@@ -232,15 +238,8 @@ export namespace LLM {
       streamRequest,
       ...(input.activity ? { activity: input.activity } : {}),
     }
-    const [language, provider, auth] = await Promise.all([
-      input.globalScope
-        ? Provider.getLanguageGlobal(input.model, config, requestContext)
-        : Provider.getLanguage(input.model, { config, requestContext }),
-      input.globalScope
-        ? Provider.getProviderGlobal(input.model.providerID, config)
-        : Provider.getProvider(input.model.providerID, { config }),
-      Auth.get(input.model.providerID),
-    ])
+    const provider = route.provider
+    const [language, auth] = await Promise.all([route.language(requestContext), Auth.get(input.model.providerID)])
 
     const tools = input.toolsPreResolved ? input.tools : resolveTools(input)
     const nativeComputer = isComputerDeclaration(tools[COMPUTER_TOOL])
@@ -305,7 +304,10 @@ export namespace LLM {
         toolChoice,
       },
     )
-    const sdkOutput = ProviderTransform.sdkOutputBudget(input.model, params.maxOutputTokens, requestOptions)
+    const requested = params.maxOutputTokens
+    const effectiveOutputTokens = requested !== undefined && Number.isFinite(requested) && requested >= 1
+      ? Math.min(Math.floor(requested), maxOutputTokens ?? Infinity) : maxOutputTokens
+    const sdkOutput = ProviderTransform.sdkOutputBudget(input.model, effectiveOutputTokens, requestOptions)
     const providerOptions = ProviderTransform.providerOptions(input.model, sdkOutput.options)
     const requestHeaders = mergeProviderHeaders({
       ...(input.model.providerID.startsWith("opencorvus")
@@ -320,7 +322,7 @@ export namespace LLM {
     const contextBudget = ContextBudget.forRequest({
       config,
       model: input.model,
-      effectiveOutputTokens: params.maxOutputTokens,
+      effectiveOutputTokens,
     })
     const requestMessages = input.messages
     let prevalidatedBudget:
@@ -366,7 +368,7 @@ export namespace LLM {
       system,
       tools,
       contextBudget,
-      maxOutputTokens: params.maxOutputTokens,
+      maxOutputTokens: effectiveOutputTokens,
       recordValidatedBudget(estimate) {
         prevalidatedBudget = estimate
       },
@@ -473,7 +475,7 @@ export namespace LLM {
                 stepKey: requestID + ":" + step.stepNumber,
                 attempt: (input.activity?.attempt ?? 0) + 1,
               }
-              const quote = RsiBudgetLedger.quote(input.model, params.maxOutputTokens)
+              const quote = RsiBudgetLedger.quote(input.model, effectiveOutputTokens)
               const callID = RsiBudgetLedger.reserve(accounting, identity.stepKey, identity.attempt, quote)
               input.abort.throwIfAborted()
               RsiBudgetLedger.sent(accounting, callID)

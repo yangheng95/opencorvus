@@ -1,3 +1,5 @@
+// Use the installed dispatcher implementation. Bun’s built-in undici shim does not implement Agent.connect.
+import { Agent, buildConnector, fetch as dispatchFetch, type RequestInit as DispatchInit } from "undici/index.js"
 import type dns from "node:dns"
 import { lookup as dnsLookup } from "node:dns/promises"
 import http from "node:http"
@@ -225,6 +227,24 @@ function parseAuthority(authority: string, defaultPort: number): { host: string;
     return { host: normalizeHostname(parsed.hostname), port }
   } catch {
     return undefined
+  }
+}
+
+// Keep the URL authority for HTTP Host and certificate verification. Only
+// the socket destination changes. Each redirect owns an independent dispatcher.
+export async function fetchPinned(url: string, init: RequestInit, address: string): Promise<Response> {
+  const connect = buildConnector({})
+  const dispatcher = new Agent({
+    connect(options, callback) {
+      connect({ ...options, hostname: address, servername: options.hostname }, callback)
+    },
+  })
+  try {
+    const response = await dispatchFetch(url, { ...init as DispatchInit, dispatcher, redirect: "manual" })
+    return response as unknown as Response
+  } finally {
+    // Graceful close waits for consumption or cancellation of the live body.
+    void dispatcher.close().catch(() => dispatcher.destroy())
   }
 }
 

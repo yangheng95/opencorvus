@@ -43,6 +43,7 @@ const NativeRemoteDebuggingStatus = z
 const Status = z
   .strictObject({
     installed: z.boolean(),
+    portSync: z.enum(["pending", "synced", "mismatch", "superseded", "failed", "not_installed", "unpaired"]),
     installDir: z.string(),
     extensionVersion: z.string(),
     connected: z.boolean(),
@@ -85,6 +86,7 @@ async function status(relay: BrowserExtensionRelay) {
     ...current,
     extensionVersion: current.extensionVersion ?? EXTENSION_VERSION,
     installed,
+    portSync: await relay.portSyncStatus(),
     installDir,
     relayUrl: extensionAddresses(relay.port).relayUrl,
     storeUrl: store && URL.canParse(store) && new URL(store).protocol === "https:" ? store : null,
@@ -128,7 +130,7 @@ export function BrowserExtensionRoutes() {
         operationId: "global.browserExtension.status",
         responses: statusResponses,
       }),
-      async (c) => c.json(await status(c.env.extensionRelay)),
+      async (c) => c.json(await c.env.extensionRelay.bundle.exclusive(() => status(c.env.extensionRelay))),
     )
     .post(
       "/install",

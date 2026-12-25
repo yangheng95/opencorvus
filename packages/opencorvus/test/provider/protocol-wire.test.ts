@@ -1,3 +1,6 @@
+import { ContextBudget } from "@/session/context-budget"
+import { Plugin } from "@/plugin"
+import { globalStateFor } from "@/provider/provider-state"
 import { Auth } from "@/auth"
 import { discoverProviderModels } from "@/provider/operations"
 import { DigitalOceanAuthPlugin } from "@/plugin/digitalocean"
@@ -100,7 +103,14 @@ function reply(protocol: LanguageProtocol) {
 }
 
 const image = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
-type Capture = { url: URL; headers: Headers; body: Record<string, any> }
+type Capture = { url: URL; headers: Headers; body: {
+  stream: boolean
+  messages: { reasoning_content?: string; content: { content: unknown[] }[] }[]
+  input: { role: string; type: string; output: unknown }[]
+  stream_options: { include_usage: boolean }
+  contents: { parts: { functionResponse: { parts: { inlineData: { data: string } }[] } }[] }[]
+  generationConfig: { thinkingConfig: unknown }
+} }
 
 async function wire(
   protocol: LanguageProtocol,
@@ -1030,7 +1040,66 @@ test("discoverProviderModels extracts context and output limits from OpenAI-comp
     models: ["gemini-2.5-pro"],
     count: 1,
     modelMetadata: {
-      "gemini-2.5-pro": { limit: { context: 1_048_576, output: 65_536 } },
+      "gemini-2.5-pro": { limit: { input: 1_048_576, output: 65_536 } },
     },
   })
+})
+
+test("a prepared route rejects physical model, endpoint and limit drift on the same protocol", async () => {
+  const config = Config.Info.parse({ enabled_providers: ["route"], provider: {
+    route: { protocol: "openai-chat", api: "https://route.invalid/v1", models: { one: { id: "physical" } } },
+  } })
+  const model = await Provider.getModelGlobal("route", "one", config)
+  for (const changed of [
+    { ...model, api: { ...model.api, id: "different" } },
+    { ...model, api: { ...model.api, url: "https://different.invalid" } },
+    { ...model, limit: { ...model.limit, output: 128 } },
+  ]) {
+    await expect(Provider.getLanguageGlobal(changed, config)).rejects.toMatchObject({ code: "PROVIDER_PROTOCOL_UNSUPPORTED" })
+  }
+  const limits = { ...model, limit: { context: 0, input: 1_048_576, output: 65_536 } }
+  expect(ContextBudget.usable({ model: limits, config })).toBe(1_048_576)
+  const fields = { max_tokens: 1024, max_output_tokens: 1024, max_completion_tokens: 1024, maxOutputTokens: 1024,
+    generationConfig: { maxOutputTokens: 1024 }, inferenceConfig: { maxTokens: 1024 } }
+  const request = { method: "POST", body: JSON.stringify(fields) }
+  prepareProviderRequest(model, request, { body: JSON.parse(request.body.replaceAll("1024", "8192")) })
+  expect(JSON.parse(request.body)).toEqual(fields)
+})
+
+test("cancellation at response acquisition releases the physical body once", async () => {
+  const controller = new AbortController()
+  const cancelled: unknown[] = []
+  const reason = new DOMException("cancel at headers", "AbortError")
+  const config = Config.Info.parse({ enabled_providers: ["early"], provider: {
+    early: { protocol: "openai-chat", api: "https://early.invalid/v1", models: { one: {} },
+      options: { fetch: async () => {
+        const response = new Response(new ReadableStream({ cancel: error => { cancelled.push(error) } }))
+        controller.abort(reason)
+        return response
+      } } },
+  } })
+  const model = await Provider.getModelGlobal("early", "one", config)
+  const language = await Provider.getLanguageGlobal(model, config, { origin: "agent" })
+  if (typeof language === "string" || language.specificationVersion !== "v4") throw new Error("Requires V4")
+  await expect(language.doStream({ abortSignal: controller.signal,
+    prompt: [{ role: "user", content: [{ type: "text", text: "stream" }] }],
+  })).rejects.toMatchObject({ name: "AbortError" })
+  expect(cancelled).toEqual([reason])
+})
+
+test("remote projection recovers with the same configuration after transient model discovery failure", async () => {
+  const config = Config.Info.parse({ enabled_providers: ["openai"], provider: { openai: { options: { apiKey: "test-discovery" } } } })
+  let calls = 0
+  using hooks = spyOn(Plugin, "listGlobalProviderHooks").mockResolvedValue([{ provider: {
+    id: "openai", remoteModels: true,
+    models: async (provider) => {
+      if (++calls === 1) throw new Error("remote unavailable")
+      return provider.models
+    },
+  } }])
+  const failed = await globalStateFor(config)
+  expect(failed.issues).toContainEqual(expect.objectContaining({ phase: "plugin.models", providerID: "openai" }))
+  const recovered = await globalStateFor(config)
+  expect(Object.keys(recovered.providers.openai.models).length).toBeGreaterThan(0)
+  expect(await globalStateFor(config)).toBe(recovered)
 })

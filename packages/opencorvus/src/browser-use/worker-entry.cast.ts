@@ -111,8 +111,8 @@ async function startScreencast(session: ManagedSession, tab: ManagedTab, occurre
           tabId: tab.tabId,
           mimeType: "image/jpeg",
           dataBase64: frame.data,
-          width: tab.page.viewportSize()?.width ?? frame.metadata?.deviceWidth ?? viewport.width,
-          height: tab.page.viewportSize()?.height ?? frame.metadata?.deviceHeight ?? viewport.height,
+          width: frame.metadata?.deviceWidth ?? viewport.width,
+          height: frame.metadata?.deviceHeight ?? viewport.height,
           url: tab.page.url(),
           title: tab.heading?.navigation === tab.navigation ? tab.heading.title : "",
           timestamp: lastSent,
@@ -159,7 +159,8 @@ async function startScreencast(session: ManagedSession, tab: ManagedTab, occurre
 async function tabViewport(tab: ManagedTab) {
   const viewport = await configureTabViewport(tab.page, { required: false })
   if (!viewport) throw new BrowserUseError("BROWSER_WORKER_ERROR", "Cannot read browser viewport.")
-  return viewport
+  tab.viewport = viewport
+  return tab.viewport
 }
 
 export { publishSelectedPage, stopScreencast, tabViewport, startScreencast, activateTab }

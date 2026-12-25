@@ -98,6 +98,11 @@ export function mergeProviderHeaders(...sources: (Record<string, string> | undef
 const protectedFields = new Set([
   "model",
   "modelId",
+  "max_tokens",
+  "max_output_tokens",
+  "max_completion_tokens",
+  "maxOutputTokens",
+  "maxTokens",
   "messages",
   "input",
   "contents",
@@ -127,6 +132,12 @@ export function prepareProviderRequest(model: Model, init: BunFetchRequestInit, 
     let body = JSON.parse(encoded)
     if (options.body) {
       const overlay = Object.fromEntries(Object.entries(options.body).filter(([key]) => !protectedFields.has(key)))
+      for (const [key, field] of [["generationConfig", "maxOutputTokens"], ["inferenceConfig", "maxTokens"]] as const) {
+        const nested = overlay[key]
+        if (!Object.hasOwn(overlay, key)) continue
+        if (!nested || typeof nested !== "object" || Array.isArray(nested)) delete overlay[key]
+        else overlay[key] = Object.fromEntries(Object.entries(nested).filter(([name]) => name !== field))
+      }
       body = mergeDeep(body, overlay)
     }
     if (model.api.protocol === "open-responses") {

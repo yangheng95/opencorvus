@@ -156,6 +156,10 @@ export function localRelayRequest(request: Request, server: Pick<Bun.Server<unkn
 // the active browser for this process. Worker tickets never enter public input.
 export class BrowserExtensionRelay {
   private static active?: BrowserExtensionRelay
+  private static readonly listeners = new Map<string, BrowserExtensionRelay>()
+  private readonly listenerRoot: string
+  private syncing = true
+  private syncFailed = false
   private readonly waiting = new Set<Channel>()
   private readonly tickets = new Map<string, { timer: ReturnType<typeof setTimeout>; policy: OriginPolicy }>()
   private peer?: Peer
@@ -163,8 +167,18 @@ export class BrowserExtensionRelay {
   readonly bundle: ExtensionBundle
 
   constructor(readonly port: number) {
-    this.bundle = new ExtensionBundle(port)
-    void this.bundle.syncPortIfInstalled().catch(() => {})
+    this.bundle = new ExtensionBundle(port, () => BrowserExtensionRelay.listeners.get(this.listenerRoot) === this)
+    this.listenerRoot = this.bundle.root
+    BrowserExtensionRelay.listeners.set(this.listenerRoot, this)
+    void this.bundle.syncPortIfInstalled()
+      .catch(() => { this.syncFailed = true })
+      .finally(() => { this.syncing = false })
+  }
+
+  async portSyncStatus() {
+    const status = await this.bundle.portSyncStatus()
+    if (status !== "mismatch") return status
+    return this.syncing ? "pending" : this.syncFailed ? "failed" : status
   }
 
   static available(policy: OriginPolicy) {
@@ -237,6 +251,7 @@ export class BrowserExtensionRelay {
 
   dispose() {
     this.disposed = true
+    if (BrowserExtensionRelay.listeners.get(this.listenerRoot) === this) BrowserExtensionRelay.listeners.delete(this.listenerRoot)
     this.disconnect()
     for (const socket of this.waiting) socket.close(1001)
     this.waiting.clear()

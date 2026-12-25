@@ -14,7 +14,7 @@ export const LanguageProtocol = z.enum([
 export type LanguageProtocol = z.infer<typeof LanguageProtocol>
 
 export const DEFAULT_HEADER_TIMEOUT_MS = 300_000
-const phaseTimeout = z.union([z.number().int().positive(), z.literal(false)]).optional()
+const phaseTimeout = z.union([z.number().int().nonnegative(), z.literal(false)]).optional()
 export const ProviderTransportOptions = z.object({
   timeout: z.union([z.number().int().min(DEFAULT_HEADER_TIMEOUT_MS), z.literal(false)]).optional(),
   headerTimeout: phaseTimeout,

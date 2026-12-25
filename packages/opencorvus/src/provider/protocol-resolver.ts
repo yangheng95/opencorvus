@@ -64,7 +64,6 @@ export type ProtocolInput = {
   catalogProtocol?: LanguageProtocol
   endpoints?: readonly string[]
   npm?: string
-  useCompletionUrls?: boolean
   authProtocol?: LanguageProtocol
 }
 
@@ -94,7 +93,6 @@ export function resolveProtocol(input: ProtocolInput) {
   const protocol =
     explicit ??
     input.authProtocol ??
-    (input.useCompletionUrls && methods?.includes("openai-chat") ? "openai-chat" : undefined) ??
     input.catalogProtocol ??
     advertised[0] ??
     (input.providerID === "google-ai-plan" ? "google-interactions" : undefined) ??

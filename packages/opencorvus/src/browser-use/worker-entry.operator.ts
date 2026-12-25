@@ -1,3 +1,5 @@
+import { awaitWithAbort } from "../util/abort"
+import { DEFAULT_VIEWPORT } from "./worker-entry.registry"
 import type { ManagedSession, ManagedTab } from "./worker-entry.model"
 import {
   type BrowserOperatorInputAction,
@@ -58,7 +60,7 @@ async function handleOperatorInput(
       break
   }
   signal.throwIfAborted()
-  const [title, history] = await Promise.all([tab.page.title().catch(() => ""), navigationHistory(session, tab)])
+  const [title, history] = await awaitWithAbort(Promise.all([tab.page.title().catch(() => ""), navigationHistory(session, tab, signal)]), signal)
   signal.throwIfAborted()
   if (action.kind !== "move" && action.kind !== "wheel") publishSelectedPage(session, tab)
   return { url: tab.page.url(), title, ...history }
@@ -66,22 +68,20 @@ async function handleOperatorInput(
 
 async function handleSetViewport(session: ManagedSession, tab: ManagedTab, input: unknown, signal: AbortSignal) {
   const request = BrowserOperatorViewport.parse(input)
-  const viewport =
-    session.mode === "extension" || session.mode === "remote_debugging" || "reset" in request
-      ? await realViewport(tab.page, request)
-      : await configureTabViewport(tab.page, { requested: request, required: true })
-  tab.viewport = viewport
-  session.viewport = session.mode === "extension" || session.mode === "remote_debugging" || "reset" in request ? undefined : viewport
+  const viewport = !session.ownsContext
+    ? await realViewport(tab.page, request)
+    : await configureTabViewport(tab.page, { requested: "reset" in request ? DEFAULT_VIEWPORT : request, required: true })
+  tab.viewport = !session.ownsContext && "reset" in request ? undefined : viewport
   invalidateSnapshot(tab)
   if (session.screencast?.tab === tab) await startScreencast(session, tab, session.screencast.occurrence)
   signal.throwIfAborted()
-  return { viewport, url: tab.page.url(), title: await tab.page.title() }
+  return { viewport, url: tab.page.url(), title: await awaitWithAbort(tab.page.title(), signal) }
 }
 
 async function handleCaptureScreenshot(tab: ManagedTab, fullPage: boolean, signal: AbortSignal) {
   const navigation = tab.navigation
   const shot = await captureViewportScreenshot(tab, navigation, signal, true, fullPage)
-  const title = await tab.page.title()
+  const title = await awaitWithAbort(tab.page.title(), signal)
   assertCaptureStillCurrent(tab, navigation)
   return { ...shot, title }
 }

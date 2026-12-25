@@ -1,3 +1,5 @@
+import { isSyntheticPosixPath, resolveSandboxConfiguredPath, resolveCanonicalConfiguredPath, resolveCanonicalPathSync, extractPathBasename, isProtectedDotenvPath } from "./paths"
+export { resolveCanonicalPathSync } from "./paths"
 import { SandboxModeSchema, type SandboxMode } from "./mode"
 import {ProjectReplayContext} from "@/project/instance-context"
 import { createHash } from "node:crypto"
@@ -13,6 +15,7 @@ import { disposeHttpResponseBody, fetchHttpResponseOwner, type HttpResponseOwner
 import { isHttpWebpageUrl } from "@/util/web-url"
 import { which } from "@/util/which"
 import {
+  fetchPinned,
   isDomainAllowed,
   isLoopbackHost,
   isPrivateOrLoopbackHost,
@@ -117,81 +120,6 @@ class SandboxNetworkDeniedError extends Error {
     super(detail)
     this.name = "SandboxNetworkDeniedError"
   }
-}
-
-function isSyntheticPosixPath(value: string): boolean {
-  return process.platform === "win32" && value.startsWith("/") && !value.startsWith("//")
-}
-
-function joinSandboxPath(base: string, relativePart: string, forcePosixSeparators = false): string {
-  if (isSyntheticPosixPath(base)) {
-    return path.posix.resolve(base, relativePart.replaceAll("\\", "/"))
-  }
-  const normalizedRelative =
-    forcePosixSeparators && process.platform !== "win32" ? relativePart.replaceAll("\\", "/") : relativePart
-  return Filesystem.normalizeWindowsPath(path.resolve(base, normalizedRelative))
-}
-
-function resolveSandboxConfiguredPath(rawPath: string, workspaceRoot: string, homeDir?: string): string {
-  const trimmed = rawPath.trim()
-  if (!trimmed) return ""
-  const effectiveHome = Filesystem.windowsPath(homeDir ?? Global.Path.home)
-  if (trimmed === "~") return effectiveHome
-  if (trimmed.startsWith("~/") || trimmed.startsWith("~\\")) {
-    const forcePosixSeparators = trimmed.startsWith("~\\")
-    const relativePart = trimmed.slice(2).replace(/^[\\/]+/, "")
-    if (!relativePart) return effectiveHome
-    return joinSandboxPath(effectiveHome, relativePart, forcePosixSeparators)
-  }
-  const translated = Filesystem.windowsPath(trimmed)
-  if (isSyntheticPosixPath(translated)) {
-    return path.posix.normalize(translated)
-  }
-  if (path.isAbsolute(translated)) {
-    return Filesystem.normalizeWindowsPath(path.resolve(translated))
-  }
-  const anchor = Filesystem.windowsPath(workspaceRoot)
-  return joinSandboxPath(anchor, translated, false)
-}
-
-function resolveCanonicalConfiguredPath(rawPath: string, workspaceRoot: string, homeDir?: string): string {
-  const resolved = resolveSandboxConfiguredPath(rawPath, workspaceRoot, homeDir)
-  if (!resolved || isSyntheticPosixPath(resolved)) return resolved
-  return resolveCanonicalPathSync(resolved)
-}
-
-/**
- * Resolve a filesystem path through its nearest existing ancestor using native
- * realpath so symlinks inside the workspace cannot escape sandbox boundaries.
- */
-export function resolveCanonicalPathSync(targetPath: string): string {
-  const translated = Filesystem.windowsPath(targetPath)
-  let current = Filesystem.normalizeWindowsPath(path.resolve(translated))
-  const missingSegments: string[] = []
-  while (true) {
-    try {
-      const real = fs.realpathSync.native(current)
-      return Filesystem.normalizeWindowsPath(path.resolve(real, ...missingSegments))
-    } catch (error) {
-      const code = error && typeof error === "object" && "code" in error ? (error as { code?: unknown }).code : undefined
-      if (code !== "ENOENT" && code !== "ENOTDIR") {
-        throw error
-      }
-      const parent = path.dirname(current)
-      if (parent === current) return Filesystem.normalizeWindowsPath(path.resolve(translated))
-      missingSegments.unshift(path.basename(current))
-      current = parent
-    }
-  }
-}
-
-function extractPathBasename(targetPath: string): string {
-  return (targetPath.split(/[\\/]/).filter(Boolean).pop() ?? "").toLowerCase()
-}
-
-function isProtectedDotenvPath(targetPath: string): boolean {
-  const base = extractPathBasename(targetPath)
-  return base === ".env" || (base.startsWith(".env.") && base !== ".env.example" && base !== ".env.sample" && base !== ".env.template")
 }
 
 function collectSensitiveTargets(
@@ -382,14 +310,14 @@ function assertNetworkUrlAllowed(
  * allowlist checks when sandbox domain filtering is active, blocking DNS
  * rebinding to internal/loopback addresses before host fetch connects.
  */
-async function assertNetworkHostResolvedAllowed(
+async function resolveNetworkDestination(
   rawPolicy: z.input<typeof SandboxPolicySchema>,
   targetUrl: string,
   options?: {
     enforceDefaultMode?: boolean
     lookup?: (hostname: string) => Promise<readonly { address: string; family: number }[]>
   },
-): Promise<void> {
+): Promise<string | undefined> {
   assertNetworkUrlAllowed(rawPolicy, targetUrl, options)
   const policy = SandboxPolicySchema.parse(rawPolicy)
   if (policy.allowNetwork || policy.allowedDomains.length === 0) return
@@ -402,18 +330,21 @@ async function assertNetworkHostResolvedAllowed(
     const normalized = normalizeHostname(entry)
     return normalized.length > 0 && !normalized.startsWith("*.") && normalized === hostname && isPrivateOrLoopbackHost(normalized)
   })
-  if (explicitPrivateMatch) return
 
   let addresses: readonly { address: string; family: number }[]
   try {
     addresses = options?.lookup
       ? await options.lookup(hostname)
       : await dnsLookup(hostname, { all: true })
-  } catch {
-    return
+  } catch (cause) {
+    throw new SandboxNetworkDeniedError(policy.mode, targetUrl, hostname,
+      `Sandbox DNS resolution failed for '${hostname}': ${String(cause)}`)
+  }
+  if (!addresses.length || addresses.some(({ address, family }) => !net.isIP(address) || net.isIP(address) !== family)) {
+    throw new SandboxNetworkDeniedError(policy.mode, targetUrl, hostname, `Sandbox DNS resolution returned invalid addresses for '${hostname}'`)
   }
   for (const entry of addresses) {
-    if (isPrivateOrLoopbackHost(entry.address)) {
+    if (!explicitPrivateMatch && isPrivateOrLoopbackHost(entry.address)) {
       throw new SandboxNetworkDeniedError(
         policy.mode,
         targetUrl,
@@ -422,6 +353,11 @@ async function assertNetworkHostResolvedAllowed(
       )
     }
   }
+  return addresses[0]!.address
+}
+
+async function assertNetworkHostResolvedAllowed(...args: Parameters<typeof resolveNetworkDestination>): Promise<void> {
+  await resolveNetworkDestination(...args)
 }
 
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308])
@@ -452,19 +388,15 @@ async function fetchWithRedirectGuard(input: {
           : `Redirect target must start with http:// or https://: ${currentUrl}`,
       )
     }
-    assertNetworkUrlAllowed(input.policy, currentUrl, { enforceDefaultMode: input.enforceDefaultMode })
-    if (!input.skipDnsResolution) {
-      await assertNetworkHostResolvedAllowed(input.policy, currentUrl, { enforceDefaultMode: input.enforceDefaultMode })
-    }
+    const options = { enforceDefaultMode: input.enforceDefaultMode }
+    const address = input.skipDnsResolution
+      ? assertNetworkUrlAllowed(input.policy, currentUrl, options)
+      : await resolveNetworkDestination(input.policy, currentUrl, options)
     input.signal.throwIfAborted()
-    const owner = await fetchHttpResponseOwner(
-      (requestSignal) =>
-        fetch(currentUrl, {
-          ...(input.buildInit ? input.buildInit(requestSignal) : { signal: requestSignal, headers: input.headers }),
-          redirect: "manual",
-        }),
-      input.signal,
-    )
+    const owner = await fetchHttpResponseOwner((requestSignal) => {
+      const init = input.buildInit?.(requestSignal) ?? { signal: requestSignal, headers: input.headers }
+      return address ? fetchPinned(currentUrl, init, address) : fetch(currentUrl, { ...init, redirect: "manual" })
+    }, input.signal)
     const { response } = owner
     if (REDIRECT_STATUSES.has(response.status)) {
       const location = response.headers.get("location")?.trim()

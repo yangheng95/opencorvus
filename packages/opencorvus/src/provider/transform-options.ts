@@ -125,12 +125,12 @@ export function options(input: {
   // Enable thinking by default for kimi-k2.5/k2p5 models using anthropic SDK
   const modelId = input.model.api.id.toLowerCase()
   if (
-    protocol === "anthropic-messages" &&
+    protocol === "anthropic-messages" && (maxOutputTokens(input.model) ?? 0) > 1024 &&
     (modelId.includes("k2p5") || modelId.includes("kimi-k2.5") || modelId.includes("kimi-k2p5"))
   ) {
     result["thinking"] = {
       type: "enabled",
-      budgetTokens: Math.min(16_000, Math.floor(input.model.limit.output / 2 - 1)),
+      budgetTokens: thinkingBudget(input.model, "high"),
     }
   }
 
@@ -443,6 +443,11 @@ export function maxOutputTokens(model: ProviderModel, config?: OutputLimitConfig
   return undefined
 }
 
+export function thinkingBudget(model: ProviderModel, level: "high" | "max") {
+  const total = maxOutputTokens(model) ?? OUTPUT_TOKEN_MAX
+  return level === "max" ? Math.min(31_999, total - 1) : Math.min(16_000, Math.max(1024, Math.floor(total / 2 - 1)))
+}
+
 /**
  * Translate OpenCorvus's total output budget into the `maxOutputTokens` and
  * reasoning budget passed to the underlying AI SDK adapter.
@@ -458,10 +463,12 @@ export function sdkOutputBudget(
   totalMaxOutputTokens: number | undefined,
   options: Record<string, unknown>,
 ): { maxOutputTokens: number | undefined; options: Record<string, unknown> } {
-  if (totalMaxOutputTokens === undefined || model.api.protocol !== "bedrock-converse") {
+  if (totalMaxOutputTokens === undefined || !["anthropic-messages", "bedrock-converse"].includes(model.api.protocol)) {
     return { maxOutputTokens: totalMaxOutputTokens, options }
   }
-  const reasoning = options.reasoningConfig
+  const bedrock = model.api.protocol === "bedrock-converse"
+  const field = bedrock ? "reasoningConfig" : "thinking"
+  const reasoning = options[field]
   if (!reasoning || typeof reasoning !== "object" || Array.isArray(reasoning)) {
     return { maxOutputTokens: totalMaxOutputTokens, options }
   }
@@ -476,14 +483,16 @@ export function sdkOutputBudget(
   }
   const total = Math.max(1, Math.floor(totalMaxOutputTokens))
   const clampedBudget = Math.min(Math.floor(config.budgetTokens), Math.max(0, total - 1))
-  if (clampedBudget <= 0) {
-    return { maxOutputTokens: totalMaxOutputTokens, options }
+  if (clampedBudget < 1024) {
+    const adjusted = { ...options }
+    delete adjusted[field]
+    return { maxOutputTokens: total, options: adjusted }
   }
-  const sdkMax = Math.max(1, total - clampedBudget)
+  const sdkMax = bedrock ? total - clampedBudget : total
   const adjustedOptions =
     clampedBudget === config.budgetTokens
       ? options
-      : { ...options, reasoningConfig: { ...config, budgetTokens: clampedBudget } }
+      : { ...options, [field]: { ...config, budgetTokens: clampedBudget } }
   return { maxOutputTokens: sdkMax, options: adjustedOptions }
 }
 

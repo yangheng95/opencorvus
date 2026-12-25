@@ -1,3 +1,4 @@
+import { thinkingBudget, maxOutputTokens, OUTPUT_TOKEN_MAX } from "./transform-options"
 import { isResponses, protocolCapabilities } from "./protocol-resolver"
 import type { ProviderModel } from "./model-schema"
 import { GLM_EVALUATION_TEMPERATURE, THINKING_MODEL_TOP_P } from "./sampling"
@@ -208,17 +209,18 @@ export function variants(model: ProviderModel): Record<string, Record<string, un
         )
       }
 
+      if ((maxOutputTokens(model) ?? OUTPUT_TOKEN_MAX) <= 1024) return {}
       return {
         high: {
           thinking: {
             type: "enabled",
-            budgetTokens: Math.min(16_000, Math.floor(model.limit.output / 2 - 1)),
+            budgetTokens: thinkingBudget(model, "high"),
           },
         },
         max: {
           thinking: {
             type: "enabled",
-            budgetTokens: Math.min(31_999, model.limit.output - 1),
+            budgetTokens: thinkingBudget(model, "max"),
           },
         },
       }
@@ -241,18 +243,18 @@ export function variants(model: ProviderModel): Record<string, Record<string, un
       // For Anthropic models on Bedrock, use reasoningConfig with budgetTokens
       // bounded against the model's declared output limit (matching direct Anthropic).
       if (model.api.id.includes("anthropic")) {
-        const limit = model.limit.output > 0 ? model.limit.output : 64_000
+        if ((maxOutputTokens(model) ?? OUTPUT_TOKEN_MAX) <= 1024) return {}
         return {
           high: {
             reasoningConfig: {
               type: "enabled",
-              budgetTokens: Math.min(16_000, Math.floor(limit / 2 - 1)),
+              budgetTokens: thinkingBudget(model, "high"),
             },
           },
           max: {
             reasoningConfig: {
               type: "enabled",
-              budgetTokens: Math.min(31_999, limit - 1),
+              budgetTokens: thinkingBudget(model, "max"),
             },
           },
         }

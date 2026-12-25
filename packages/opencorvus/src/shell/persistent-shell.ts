@@ -1,3 +1,6 @@
+import { buildPersistentPosixWorkerScript, buildPersistentPowerShellWorkerScript, posixShellQuote, powerShellSingleQuote } from "./persistent-worker"
+export { buildPersistentPosixWorkerScript, buildPersistentPowerShellWorkerScript, POWERSHELL_UTF8 } from "./persistent-worker"
+import { joinPhysicalAndOutputSettlement } from "./process-supervisor/settlement"
 import { Buffer } from "node:buffer"
 import { randomUUID } from "node:crypto"
 import path from "node:path"
@@ -24,6 +27,7 @@ const DEFAULT_IDLE_LEASE_MS = 60 * 60 * 1_000
 const STANDALONE_STATE_KEY = "__standalone_persistent_shell_registry__"
 
 export interface PersistentShellSnapshot {
+  readonly occurrence?: string
   readonly sessionID: string
   readonly shellID: string
   readonly commandID?: string
@@ -60,6 +64,9 @@ type BackgroundSettlementHandler = (event: PersistentShellBackgroundSettledEvent
 type FrameStop = { kind: "timeout" | "exit" } | { kind: "abort"; reason: unknown }
 
 export interface PersistentShellExecuteResult {
+  readonly reused?: boolean
+  readonly policyDrifted?: boolean
+  readonly sandboxBackend?: string
   readonly commandID?: string
   readonly stdout: string
   readonly stderr: string
@@ -79,9 +86,13 @@ export interface PersistentShellSpawnInput {
   readonly env: NodeJS.ProcessEnv
   readonly sandboxFingerprint?: string
   readonly sandboxBackend?: string
+  readonly deadlineAt?: number
+  readonly acquireResources?: () => Promise<() => Promise<void>>
   readonly wrapCommand?: (workerScript: string) => string
   readonly spawn: (options: {
     command: string
+    signal: AbortSignal
+    deadlineAt?: number
     shell: string
     cwd: string
     env: NodeJS.ProcessEnv
@@ -95,11 +106,12 @@ interface ActiveFrameHandler {
   readonly token: string
   onStdoutChunk(text: string): void
   onStderrChunk(text: string): void
-  onProcessExit(exitCode: number | null): void
-  onProcessError(error: unknown): void
+  onProcessExit(exitCode: number | null, failure?: unknown): void
 }
 
 interface ManagedPersistentShell {
+  readonly occurrence: string
+  evicting?: boolean
   readonly key: string
   readonly sessionID: string
   readonly shellID: string
@@ -121,6 +133,7 @@ interface ManagedPersistentShell {
   idleTimer?: ReturnType<typeof setTimeout>
   activeFrame?: ActiveFrameHandler
   disposing?: Promise<void>
+  drained?: Promise<void>
 }
 
 interface PersistentShellRegistryState {
@@ -150,122 +163,6 @@ export function detectPersistentShellFlavor(shellPath: string): PersistentShellF
 
 export function isPersistentShellSupported(shellPath: string): boolean {
   return detectPersistentShellFlavor(shellPath) !== "unsupported"
-}
-
-function posixShellQuote(value: string): string {
-  return `'${value.replace(/'/g, `'\\''`)}'`
-}
-
-function powerShellSingleQuote(value: string): string {
-  return `'${value.replace(/'/g, "''")}'`
-}
-
-/**
- * Pure-POSIX persistent command worker loop:
- * - Duplicates the host control pipe onto FD 3 and redirects command stdin (FD 0)
- *   to `/dev/null` so child processes never block on or steal bytes from the control stream;
- * - Enables alias expansion on Bash (`shopt -s expand_aliases`) while prefixing loop
- *   primitives with `\` so user aliases cannot shadow `read` or `printf`;
- * - Emits dual-stream completion sentinels on both stdout (FD 1, carrying `$?` and `$PWD`)
- *   and stderr (FD 2) so both kernel pipes drain deterministically in FIFO order without
- *   merging stdout and stderr.
- */
-export function buildPersistentPosixWorkerScript(): string {
-  return [
-    `exec 3<&0 </dev/null`,
-    `if [ -n "\${BASH_VERSION:-}" ]; then shopt -s expand_aliases 2>/dev/null || true; fi`,
-    `__oc_nl='`,
-    `'`,
-    `__oc_had_u=0`,
-    `while IFS=' ' \\read -r __oc_tag __oc_tok __oc_lines <&3; do`,
-    `  [ "$__oc_tag" = "__OC_BEGIN__" ] || continue`,
-    `  __oc_cmd=""`,
-    `  __oc_i=0`,
-    `  while [ "$__oc_i" -lt "$__oc_lines" ]; do`,
-    `    IFS= \\read -r __oc_line <&3 || break 2`,
-    `    if [ "$__oc_i" -eq 0 ]; then`,
-    `      __oc_cmd="$__oc_line"`,
-    `    else`,
-    `      __oc_cmd="\${__oc_cmd}\${__oc_nl}\${__oc_line}"`,
-    `    fi`,
-    `    __oc_i=$((__oc_i + 1))`,
-    `  done`,
-    `  [ "$__oc_had_u" = 1 ] && set -u`,
-    `  { eval "$__oc_cmd"; } 3<&-`,
-    `  __oc_ec=$?`,
-    `  case "$-" in *u*) __oc_had_u=1; set +u ;; *) __oc_had_u=0 ;; esac`,
-    `  __oc_pwd="$PWD"`,
-    `  if [ -n "\${MSYSTEM:-}" ] || [ "\${OSTYPE:-}" = "msys" ] || [ "\${OSTYPE:-}" = "cygwin" ]; then`,
-    `    __oc_win_pwd=$(builtin pwd -W 2>/dev/null) && [ -n "$__oc_win_pwd" ] && __oc_pwd="$__oc_win_pwd"`,
-    `  fi`,
-    `  \\printf '\\n__OC_OUT_%s__:%d:%s\\n' "$__oc_tok" "$__oc_ec" "$__oc_pwd"`,
-    `  \\printf '\\n__OC_ERR_%s__\\n' "$__oc_tok" >&2`,
-    `done`,
-  ].join("\n")
-}
-
-export const POWERSHELL_UTF8 =
-  "[Console]::InputEncoding = [Console]::OutputEncoding = $OutputEncoding = [System.Text.UTF8Encoding]::new($false)"
-
-/**
- * Native PowerShell (`pwsh` 7+ and Windows PowerShell 5.1) persistent command worker loop:
- * - Forces UTF-8 without BOM across Console input, output, and native pipeline `$OutputEncoding`;
- * - Dot-sources each framed command block (`. ([scriptblock]::Create($__oc_cmd)) | Out-Default`)
- *   inside the persistent session scope so `$env:*`, local variables, functions, aliases,
- *   virtual environments, and `Set-Location` working directories survive across turns;
- * - Emits the identical dual-stream `__OC_OUT_<token>__:<exitCode>:<pwd>` and `__OC_ERR_<token>__`
- *   completion sentinels as the POSIX worker.
- */
-export function buildPersistentPowerShellWorkerScript(): string {
-  return [
-    POWERSHELL_UTF8,
-    `$ErrorActionPreference = 'Continue'`,
-    `$__oc_in = [System.IO.StreamReader]::new([Console]::OpenStandardInput(), [Console]::InputEncoding)`,
-    `while ($true) {`,
-    `  $__oc_hdr = $__oc_in.ReadLine()`,
-    `  if ($null -eq $__oc_hdr) { break }`,
-    `  if ($__oc_hdr -notmatch '^__OC_BEGIN__ ([A-Za-z0-9]+) (\\d+)$') { continue }`,
-    `  $__oc_tok = $Matches[1]`,
-    `  $__oc_n = [int]$Matches[2]`,
-    `  $__oc_buf = [System.Collections.Generic.List[string]]::new($__oc_n)`,
-    `  $__oc_eof = $false`,
-    `  for ($__oc_i = 0; $__oc_i -lt $__oc_n; $__oc_i++) {`,
-    `    $__oc_ln = $__oc_in.ReadLine()`,
-    `    if ($null -eq $__oc_ln) { $__oc_eof = $true; break }`,
-    `    $__oc_buf.Add($__oc_ln)`,
-    `  }`,
-    `  if ($__oc_eof) { break }`,
-    `  $__oc_cmd = [string]::Join("` + "`n" + `", $__oc_buf)`,
-    `  $__oc_err0 = $global:Error.Count`,
-    `  $global:LASTEXITCODE = $null`,
-    `  $__oc_threw = $false`,
-    `  $__oc_ok = $true`,
-    `  try {`,
-    `    . ([scriptblock]::Create($__oc_cmd)) | Out-Default`,
-    `    $__oc_ok = $?`,
-    `  } catch {`,
-    `    [Console]::Error.WriteLine(($_ | Out-String).TrimEnd())`,
-    `    $__oc_threw = $true`,
-    `  }`,
-    `  if ($__oc_threw) {`,
-    `    $__oc_ec = if ($null -ne $global:LASTEXITCODE -and [int]$global:LASTEXITCODE -ne 0) { [int]$global:LASTEXITCODE } else { 1 }`,
-    `  } elseif ($null -ne $global:LASTEXITCODE) {`,
-    `    $__oc_ec = [int]$global:LASTEXITCODE`,
-    `  } elseif (-not $__oc_ok -or $global:Error.Count -gt $__oc_err0) {`,
-    `    $__oc_ec = 1`,
-    `  } else {`,
-    `    $__oc_ec = 0`,
-    `  }`,
-    `  $__oc_loc = Get-Location`,
-    `  $__oc_pwd = if ($__oc_loc.ProviderPath) { $__oc_loc.ProviderPath } else { $__oc_loc.Path }`,
-    `  [Console]::Out.Flush()`,
-    `  [Console]::Out.Write("` + "`n__OC_OUT_${__oc_tok}__:${__oc_ec}:${__oc_pwd}`n" + `")`,
-    `  [Console]::Out.Flush()`,
-    `  [Console]::Error.Flush()`,
-    `  [Console]::Error.Write("` + "`n__OC_ERR_${__oc_tok}__`n" + `")`,
-    `  [Console]::Error.Flush()`,
-    `}`,
-  ].join("\n")
 }
 
 function shellKey(sessionID: string, shellID: string): string {
@@ -320,6 +217,7 @@ async function destroyShellEntry(
       : undefined
     try {
       await ProcessSupervisor.terminateAndWaitForExit(entry.supervisor, `persistent shell (${entry.shellID}): ${reason}`)
+      await entry.drained
     } catch (error) {
       errors.push(error)
     }
@@ -478,7 +376,7 @@ async function ensurePersistentShell(
   let evict: ManagedPersistentShell | undefined
   if (sessionFull || total >= MAX_TOTAL_SHELLS) {
     evict = (sessionFull ? local : entries)
-      .filter((entry) => entry.closed || (!entry.busy && !s.keyQueues.has(entry.key)))
+      .filter((entry) => !entry.evicting && !entry.busy && !s.keyQueues.has(entry.key))
       .sort(evictionOrder)[0]
     if (!evict) {
       throw new Error(
@@ -492,11 +390,24 @@ async function ensurePersistentShell(
   // Reserve before either physical cleanup or startup yields to another key.
   const queue = s.keyQueues.get(key)!
   queue.starting = true
+  if (evict) evict.evicting = true
   try {
     if (evict) await destroyShellEntry(s, evict, sessionFull ? "session shell cap eviction" : "global shell cap eviction")
     signal.throwIfAborted()
-    return await startPersistentShell(s, sessionID, shellID, spawnInput, signal)
+    const closeResources = spawnInput.acquireResources ? await spawnInput.acquireResources() : spawnInput.closeResources
+    try {
+      signal.throwIfAborted()
+      return await startPersistentShell(s, sessionID, shellID, { ...spawnInput, closeResources }, signal)
+    } catch (error) {
+      try {
+        await closeResources?.()
+      } catch (cleanup) {
+        throw new AggregateError([error, cleanup], "Persistent worker startup and resource cleanup failed")
+      }
+      throw error
+    }
   } finally {
+    if (evict) evict.evicting = false
     queue.starting = false
   }
 }
@@ -515,6 +426,8 @@ async function startPersistentShell(
   const effectiveWorker = spawnInput.wrapCommand ? spawnInput.wrapCommand(rawWorker) : rawWorker
   const supervisor = await spawnInput.spawn({
     command: effectiveWorker,
+    signal,
+    deadlineAt: spawnInput.deadlineAt,
     shell: spawnInput.shell,
     cwd: spawnInput.cwd,
     env: spawnInput.env,
@@ -526,6 +439,7 @@ async function startPersistentShell(
   const now = Date.now()
   const entry: ManagedPersistentShell = {
     key,
+    occurrence: randomUUID(),
     sessionID,
     shellID,
     shell: spawnInput.shell,
@@ -533,7 +447,6 @@ async function startPersistentShell(
     sandboxBackend: spawnInput.sandboxBackend,
     supervisor,
     inputSink: nodeProcessByteSink(supervisor.stdin),
-    closeResources: spawnInput.closeResources,
     cwd: spawnInput.cwd,
     createdAt: now,
     lastUsedAt: now,
@@ -556,28 +469,28 @@ async function startPersistentShell(
     const text = stderrDecoder.write(chunk)
     if (text) entry.activeFrame?.onStderrChunk(text)
   })
-  supervisor.exited.then(
-    (code) => {
-      const remOut = stdoutDecoder.end()
-      if (remOut) entry.activeFrame?.onStdoutChunk(remOut)
-      const remErr = stderrDecoder.end()
-      if (remErr) entry.activeFrame?.onStderrChunk(remErr)
-      entry.closed = true
-      entry.activeFrame?.onProcessExit(code)
-      if (!entry.disposing) void destroyShellEntry(s, entry, "worker exited").catch((error) => log.error("Persistent shell cleanup failed", { error }))
-    },
-    (error) => {
-      entry.closed = true
-      entry.activeFrame?.onProcessError(error)
-      if (!entry.disposing) void destroyShellEntry(s, entry, "worker error").catch((error) => log.error("Persistent shell cleanup failed", { error }))
-    },
+  // Exit closes admission immediately, but decoders own the pipes until EOF.
+  const closeAdmission = () => { entry.closed = true }
+  void supervisor.exited.then(closeAdmission, closeAdmission)
+  const finish = (code: number | null, failure?: unknown) => {
+    const remOut = stdoutDecoder.end()
+    if (remOut) entry.activeFrame?.onStdoutChunk(remOut)
+    const remErr = stderrDecoder.end()
+    if (remErr) entry.activeFrame?.onStderrChunk(remErr)
+    entry.activeFrame?.onProcessExit(code, failure)
+    if (!entry.disposing) void destroyShellEntry(s, entry, "worker exited").catch((error) => log.error("Persistent shell cleanup failed", { error }))
+  }
+  entry.drained = joinPhysicalAndOutputSettlement(supervisor).then(
+    async () => finish(await supervisor.exited),
+    (error) => finish(null, error),
   )
 
-  s.byKey.set(key, entry)
   if (signal.aborted) {
     await destroyShellEntry(s, entry, "cancelled during shell startup")
     signal.throwIfAborted()
   }
+  entry.closeResources = spawnInput.closeResources
+  s.byKey.set(key, entry)
   armIdleLease(s, entry)
   return entry
 }
@@ -759,7 +672,6 @@ function startFrameOnEntry(
       cancelTimeout?.()
       if (detachTimer) clearTimeout(detachTimer)
       input.abort.removeEventListener("abort", onAbort)
-      entry.activeFrame = undefined
       // An exit observed during an existing stop or reset belongs to that
       // operation. A command that exits its own worker still owes a receipt.
       const closing = Boolean(entry.disposing)
@@ -772,13 +684,14 @@ function startFrameOnEntry(
             entry.cwd = parsedPwd
             armIdleLease(s, entry)
           }
+          if (stop?.kind === "abort" || stop?.kind === "timeout") parsedExitCode = null
           entry.busy = false
           entry.lastUsedAt = Date.now()
           entry.lastExitCode = parsedExitCode
           entry.commandCount += 1
           if (!closing && stop?.kind === "timeout") command.termination = stop.kind
           if (command.commandID) {
-            if (!closing && (!stop || stop.kind === "timeout" || stop.kind === "exit") && input.onBackgroundSettled) {
+            if (!closing && stop?.kind !== "abort" && input.onBackgroundSettled) {
               const outputTail = entry.output.notificationTail(outputStart)
               const settledEvent: PersistentShellBackgroundSettledEvent = {
                 sessionID: entry.sessionID,
@@ -828,6 +741,7 @@ function startFrameOnEntry(
           if (command.commandID) log.error("Background shell settlement failed", { shellID: entry.shellID, error: failure })
           else reject(failure)
         } finally {
+          entry.activeFrame = undefined
           // Readers waiting at the end need the settled page and its delivery callback.
           entry.output.notify()
           resolveFrameDone()
@@ -891,7 +805,7 @@ function startFrameOnEntry(
           stderrScanCursor = Math.max(stderrScanCursor, stderrBufStart + stderrBuf.length - errMarkerMaxLen)
         }
       }
-      if (stdoutDone && stderrDone) {
+      if (stdoutDone && stderrDone && !entry.closed) {
         finalize()
       }
     }
@@ -913,7 +827,7 @@ function startFrameOnEntry(
         flushSafeLivePrefix("stderr")
         trimBoundedBuffer("stderr")
       },
-      onProcessExit(code) {
+      onProcessExit(code, failure) {
         if (!stdoutDone) {
           const endCursor = stdoutBufStart + stdoutBuf.length
           if (endCursor > stdoutEmittedCursor) {
@@ -932,11 +846,13 @@ function startFrameOnEntry(
           }
           cleanStderr = formatRetainedStream(stderrBuf, stderrDroppedBytes, "stderr")
         }
-        parsedExitCode ??= code
-        finalize({ kind: "exit" })
-      },
-      onProcessError(error) {
-        finalize({ kind: "error", error })
+        // Termination belongs to the worker. Only a natural exit can supply a command code.
+        if (!settled) parsedExitCode ??= code
+        if (failure) {
+          parsedExitCode = null
+          emitCleanDelta("stderr", `\n${String(failure)}\n`)
+          finalize({ kind: "error", error: failure })
+        } else finalize({ kind: "exit" })
       },
     }
 
@@ -964,6 +880,7 @@ async function execute(input: FrameInput & {
   sessionID: string
   shellID: string
   reset?: boolean
+  validateAuthorization?: (occurrence: string | null, cwd: string, workerCwd?: string) => void
   spawnInput: PersistentShellSpawnInput
 }): Promise<PersistentShellExecuteResult> {
   input.abort.throwIfAborted()
@@ -977,6 +894,7 @@ async function execute(input: FrameInput & {
   // Interrupt a detached frame immediately, but register the new operation
   // before waiting for cleanup so retirement also owns a pending reset.
   const running = input.reset ? s.byKey.get(key) : undefined
+  if (running?.busy && !running.closed) input.validateAuthorization?.(running.occurrence, input.explicitWorkdir ?? running.cwd, running.cwd)
   const interrupt = running?.busy && !running.closed
     ? Promise.allSettled([destroyShellEntry(s, running, "explicit reset_shell")])
     : undefined
@@ -988,6 +906,12 @@ async function execute(input: FrameInput & {
         abort.throwIfAborted()
       }
       const existing = s.byKey.get(key)
+      const authorizedEntry = interrupt && (!existing || existing === running) ? running : existing?.closed ? undefined : existing
+      input.validateAuthorization?.(
+        authorizedEntry?.occurrence ?? null,
+        input.explicitWorkdir ?? authorizedEntry?.cwd ?? input.spawnInput.cwd,
+        authorizedEntry?.cwd,
+      )
       const policyDrifted = Boolean(
         existing &&
           !existing.closed &&
@@ -1002,7 +926,9 @@ async function execute(input: FrameInput & {
         await destroyShellEntry(s, activeEntry, "cancelled during shell startup")
       }
       const frame = startFrameOnEntry(s, activeEntry, { ...input, abort })
-      frame.immediate.then(resolve, reject)
+      frame.immediate.then(result => resolve({
+        ...result, reused: activeEntry === existing, policyDrifted, sandboxBackend: activeEntry.sandboxBackend,
+      }), reject)
       await frame.frameDone
     }, input.abort).catch(reject)
   })
@@ -1059,6 +985,7 @@ function planWorkdir(root: string, input: { workdir?: string; shell_id?: string 
 
 function shellSnapshot(entry: ManagedPersistentShell): PersistentShellSnapshot {
   return {
+    occurrence: entry.occurrence,
     sessionID: entry.sessionID,
     shellID: entry.shellID,
     commandID: entry.lastCommand.commandID,

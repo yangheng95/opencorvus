@@ -1,5 +1,5 @@
 import { PNG } from "pngjs"
-import type { Page } from "playwright-core"
+import type { CDPSession, Page } from "playwright-core"
 import { abortAfterAny, awaitWithAbort } from "../util/abort"
 import {
   BROWSER_RPC_TIMEOUT_MS,
@@ -11,6 +11,57 @@ import {
   type BrowserWorkerCancel,
   type BrowserWorkerRequest,
 } from "./protocol"
+
+// Chromium scopes Emulation.setDeviceMetricsOverride to the owning CDP session
+// and reverts it when that session detaches. Keep one emulation session per
+// page while an override is active, and detach on reset or page close.
+const emulationSessions = new WeakMap<Page, { channel: CDPSession; dispose: () => Promise<void> }>()
+
+export async function realViewport(page: Page, input: { reset: true } | { width: number; height: number }) {
+  let owner = emulationSessions.get(page)
+  if (!owner) {
+    const channel = await page.context().newCDPSession(page)
+    const close = () => { void dispose() }
+    const dispose = async () => {
+      if (emulationSessions.get(page)?.channel !== channel) return
+      emulationSessions.delete(page)
+      page.off("close", close)
+      await channel.detach().catch(() => {})
+    }
+    owner = { channel, dispose }
+    emulationSessions.set(page, owner)
+    page.once("close", close)
+  }
+  const { channel, dispose } = owner
+  try {
+    if ("reset" in input) await channel.send("Emulation.clearDeviceMetricsOverride")
+    else await channel.send("Emulation.setDeviceMetricsOverride", { width: input.width, height: input.height, deviceScaleFactor: 0, mobile: false })
+    // A metrics command can complete before the renderer commits its resize.
+    // A background page can suspend animation frames even while CDP is live.
+    return await page.evaluate(async () => {
+      await new Promise<void>((resolve) => {
+        const finish = () => {
+          clearTimeout(timer)
+          window.removeEventListener("resize", finish)
+          resolve()
+        }
+        const timer = setTimeout(finish, 250)
+        window.addEventListener("resize", finish)
+        requestAnimationFrame(() => requestAnimationFrame(finish))
+      })
+      return { width: window.innerWidth, height: window.innerHeight }
+    })
+  } catch (error) {
+    await dispose()
+    throw error
+  } finally {
+    if ("reset" in input) await dispose()
+  }
+}
+
+export async function releaseViewport(page: Page) {
+  await emulationSessions.get(page)?.dispose()
+}
 
 export async function acquireAttachedContext<Context>(
   browser: {
@@ -84,7 +135,7 @@ export async function configureTabViewport(
 ): Promise<{ width: number; height: number } | undefined> {
   const { requested, required } = options
   if (requested) await page.setViewportSize(requested)
-  const viewport = page.viewportSize()
+  const viewport = emulationSessions.has(page as Page) ? null : page.viewportSize()
   if (requested) {
     if (!viewport || viewport.width !== requested.width || viewport.height !== requested.height) {
       throw new BrowserUseError("BROWSER_WORKER_ERROR", "Tab viewport could not be established.", {
@@ -149,7 +200,7 @@ export class BrowserTabs<T extends { tabId: string; openerTabId?: string }> {
       await this.settled(signal)
       const revision = this.revision
       try {
-        const result = await read(revision)
+        const result = await awaitWithAbort(read(revision), signal)
         signal.throwIfAborted()
         if (revision === this.revision) return result
       } catch (error) {

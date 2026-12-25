@@ -564,14 +564,14 @@ export async function withLLMActivity<T>(
   if (ctx.protocol || ctx.transport || policy === DefaultLLMActivityPolicy || policy === NonReplayableLLMActivityPolicy) {
     const { headerMs, chunkMs } = transportTimeouts(ctx.provider, ctx.transport, ctx.protocol)
     const hasCustomFirstByte = policy.firstByteMs !== DefaultLLMActivityPolicy.firstByteMs
-    const hasCustomIdle = policy.idleMs !== DefaultLLMActivityPolicy.idleMs
+    const hasCustomIdle = policy !== DefaultLLMActivityPolicy && policy !== NonReplayableLLMActivityPolicy
     const hasExplicitTransportChunk =
-      ctx.transport?.chunkTimeout !== undefined || ctx.transport?.timeout !== undefined
+      chunkMs > 0 && (ctx.transport?.chunkTimeout !== undefined || ctx.transport?.timeout !== undefined)
     const firstByteMs = hasCustomFirstByte ? policy.firstByteMs : headerMs || policy.totalMs
     const idleMs = !hasCustomIdle
       ? Math.max(policy.idleMs, firstByteMs, chunkMs || policy.totalMs)
       : hasExplicitTransportChunk
-        ? Math.max(policy.idleMs, chunkMs || policy.totalMs)
+        ? Math.max(policy.idleMs, chunkMs)
         : policy.idleMs
     policy = { ...policy, firstByteMs, idleMs, totalMs: Math.max(policy.totalMs, firstByteMs + idleMs) }
   }

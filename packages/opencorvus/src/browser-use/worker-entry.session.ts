@@ -1,3 +1,4 @@
+import { awaitWithAbort } from "../util/abort"
 import z from "zod"
 import type { ManagedSession, PlaywrightBrowser, PlaywrightContext, ManagedTab, BrowserNetworkPolicy } from "./worker-entry.model"
 import { type BrowserSessionParams, BrowserSessionParamsSchema, type BrowserMode, BrowserUseError } from "./protocol"
@@ -50,12 +51,12 @@ async function openTab(session: ManagedSession, params: BrowserSessionParams, si
     }
     const real = session.mode === "extension"
     const browserTabId = real ? (await realIdentity(page)).tabId : undefined
-    const viewport = real
-      ? params.viewport && (await realViewport(page, params.viewport))
+    const requested = params.viewport ?? session.viewport
+    const viewport = !session.ownsContext
+      ? requested && (await realViewport(page, requested))
       : await configureTabViewport(page, {
-          requested:
-            session.ownsContext && params.action === "open" ? undefined : (params.viewport ?? session.viewport),
-          required: session.ownsContext,
+          requested: params.action === "open" ? undefined : requested,
+          required: true,
         })
     signal.throwIfAborted()
     requireSession(session.ownerKey, session.sessionId)
@@ -303,7 +304,7 @@ async function handleSession(
   // a concurrent popup arriving while closing this tab must survive.
   const target = params.tab_id ? requireTab(session, params.tab_id) : undefined
   if (target) {
-    const viewport = await tabViewport(target).catch(() => undefined)
+    const viewport = await awaitWithAbort(tabViewport(target).catch(() => undefined), signal)
     removeListeners(target)
     try {
       await releaseTab(session, target)

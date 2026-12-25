@@ -1,5 +1,6 @@
+import { tabViewport } from "@/browser-use/worker-entry.cast"
 import { expect, spyOn, test } from "bun:test"
-import { BrowserTabs } from "@/browser-use/execution"
+import { BrowserTabs, BrowserWorkerCalls, realViewport } from "@/browser-use/execution"
 import { BrowserUseError, browserCancellation, DEFAULT_BROWSER_USE_CONFIG } from "@/browser-use/protocol"
 import { PhysicalTabPool, ExtensionCdpClient, ExtensionTab } from "@/browser-use/extension-cdp"
 import { BrowserRuntimeHost } from "@/browser-use/runtime-host"
@@ -553,4 +554,50 @@ test("screencast discards pre-navigation coalesced frames when main frame naviga
 
   await stopScreencast(session)
   await closeSession(session, "complete")
+})
+
+test("emulation owns reported dimensions and releases the channel and close listener on every reset", async () => {
+  const session = open("geometry")
+  const tab = add(session, "authoritative")
+  const baseline = tab.page.listenerCount("close")
+  let released = 0
+  const size = { width: 1200, height: 720 }
+  tab.page.context = () => ({ newCDPSession: async () => ({
+    send: async () => ({}), detach: async () => { released++ },
+  }) })
+  tab.page.evaluate = async () => size
+  try {
+    for (let i = 1; i <= 2; i++) {
+      expect(await realViewport(tab.page, size)).toEqual(size)
+      expect(await tabViewport(tab)).toEqual(size)
+      expect(tab.page.listenerCount("close")).toBe(baseline + 1)
+      await realViewport(tab.page, { reset: true })
+      expect(tab.page.listenerCount("close")).toBe(baseline)
+      expect(released).toBe(i)
+    }
+  } finally { await closeSession(session, "complete") }
+})
+
+test("tab enumeration uses background target metadata and settles a stalled selected history at deadline", async () => {
+  const session = open("readback")
+  const selected = add(session, "selected")
+  const background = add(session, "background")
+  session.tabs.select(selected)
+  background.page.title = () => new Promise<string>(() => {})
+  background.page.context = () => ({ newCDPSession: async () => ({
+    send: async () => ({ targetInfo: { title: "browser title" } }), detach: async () => {},
+  }) })
+  const calls = new BrowserWorkerCalls()
+  const tabs = () => calls.run({ id: "list", ownerKey: session.ownerKey, method: "session",
+    deadlineMs: Date.now() + 150 }, signal => tabList(session, signal))
+  try {
+    expect((await tabs()).tabs.map(tab => tab.title)).toEqual(["selected", "browser title"])
+    const original = selected.page.context
+    selected.page.context = () => ({ newCDPSession: async () => ({
+      send: async () => new Promise(() => {}), detach: async () => {},
+    }) })
+    await expect(tabs()).rejects.toMatchObject({ code: "BROWSER_OPERATION_TIMEOUT" })
+    selected.page.context = original
+    expect(await tabs()).toMatchObject({ title: "selected", can_go_back: false })
+  } finally { await closeSession(session, "complete") }
 })

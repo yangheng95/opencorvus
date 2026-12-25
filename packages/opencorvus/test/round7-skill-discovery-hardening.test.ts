@@ -29,7 +29,7 @@ describe("Round 7 remote Skill Discovery hardening", () => {
     }) as unknown as typeof fetch
 
     const issues: string[] = []
-    const snapshots = await Discovery.pull("https://skills.example.test/catalog/", (issue) => issues.push(issue))
+    const snapshots = await Discovery.pull("https://skills.example.test/catalog/", (issue) => issues.push(issue.message))
     expect(snapshots).toEqual([])
     expect(seenSignal).toBeInstanceOf(AbortSignal)
     expect(bodyCancelled).toBe(true)
@@ -56,7 +56,7 @@ describe("Round 7 remote Skill Discovery hardening", () => {
     globalThis.fetch = (async () => new Response(body, { status: 200 })) as unknown as typeof fetch
 
     const issues: string[] = []
-    const snapshots = await Discovery.pull("https://skills.example.test/oversized-index/", (issue) => issues.push(issue))
+    const snapshots = await Discovery.pull("https://skills.example.test/oversized-index/", (issue) => issues.push(issue.message))
     expect(snapshots).toEqual([])
     expect(bodyCancelled).toBe(true)
     expect(chunksServed).toBeLessThanOrEqual(6)
@@ -88,7 +88,7 @@ describe("Round 7 remote Skill Discovery hardening", () => {
     }) as unknown as typeof fetch
 
     const issues: string[] = []
-    const snapshots = await Discovery.pull("https://skills.example.test/oversized-file/", (issue) => issues.push(issue))
+    const snapshots = await Discovery.pull("https://skills.example.test/oversized-file/", (issue) => issues.push(issue.message))
     expect(snapshots).toEqual([])
     expect(skillBodyCancelled).toBe(true)
     expect(issues[0]).toContain("exceeds")
@@ -110,7 +110,7 @@ describe("Round 7 remote Skill Discovery hardening", () => {
     }) as unknown as typeof fetch
 
     const issues: string[] = []
-    const snapshots = await Discovery.pull("https://skills.example.test/traversal/", (issue) => issues.push(issue))
+    const snapshots = await Discovery.pull("https://skills.example.test/traversal/", (issue) => issues.push(issue.message))
     expect(snapshots).toEqual([])
     expect(requestedUrls).toEqual(["https://skills.example.test/traversal/index.json"])
     expect(issues).toHaveLength(3)
@@ -144,7 +144,7 @@ describe("Round 7 remote Skill Discovery hardening", () => {
     }) as unknown as typeof fetch
 
     const issues: string[] = []
-    const snapshots = await Discovery.pull(source, (issue) => issues.push(issue))
+    const snapshots = await Discovery.pull(source, (issue) => issues.push(issue.message))
     expect(issues).toEqual([])
     expect(snapshots).toHaveLength(1)
 

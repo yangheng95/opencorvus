@@ -1,4 +1,6 @@
-import { expect, test } from "bun:test"
+import { BrowserExtensionRelay } from "@/browser-use/extension-relay"
+import { Filesystem } from "@/util/filesystem"
+import { expect, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { Script } from "node:vm"
@@ -280,6 +282,7 @@ test("localhost admission, pairing, rotation, paused control and pre-paired ZIP"
     expect(Object.keys(status).sort()).toEqual(
       [
         "installed",
+        "portSync",
         "installDir",
         "extensionVersion",
         "connected",
@@ -297,7 +300,7 @@ test("localhost admission, pairing, rotation, paused control and pre-paired ZIP"
         "nativeRemoteDebugging",
       ].sort(),
     )
-    expect(status).toMatchObject({ installed: true, connected: false, currentMode: "extension" })
+    expect(status).toMatchObject({ installed: true, portSync: "synced", connected: false, currentMode: "extension" })
     expect(Array.isArray(status.detectedBrowsers)).toBe(true)
     expect(typeof status.nativeRemoteDebugging.available).toBe("boolean")
     expect((await fs.stat(status.installDir)).isDirectory()).toBe(true)
@@ -312,6 +315,7 @@ test("localhost admission, pairing, rotation, paused control and pre-paired ZIP"
     const current = await (await fetch(base + "status")).json()
     expect(current).toEqual({
       installed: true,
+      portSync: "synced",
       connected: false,
       paused: false,
       tabs: [],
@@ -492,4 +496,55 @@ test("detectInstalledBrowsers and openInstalledBrowser discover and launch Chrom
     inspectUrl: "brave://inspect/#remote-debugging",
   })
   expect(launched).toEqual([{ executable: "open", args: ["-a", "/Applications/Brave Browser.app"] }])
+})
+
+test.each(["rename", "locked"])("extension %s rotation restores previous files and pairing on failed auth publication", async mode => {
+  const root = await Global.createTemporaryDirectory("bundle-auth-")
+  try {
+    await Global.provideRoot(root, async () => {
+      const bundle = new ExtensionBundle(7791)
+      const paired = await bundle.exclusive(() => bundle.pair(false, true))
+      const config = path.join(bundle.installDir, "relay-config.json")
+      const previous = await fs.readFile(config, "utf8")
+      const publish = Filesystem.writeAtomic
+      let injected = false
+      using fail = spyOn(Filesystem, "writeAtomic").mockImplementation(async (...args) => {
+        await publish(...args)
+        if (!injected && path.basename(args[0]) === "relay-auth.json") {
+          injected = true
+          throw new Error("pairing publication interrupted")
+        }
+      })
+      const rename = Filesystem.renameAfterTransientContention
+      using contention = spyOn(Filesystem, "renameAfterTransientContention").mockImplementation(async (...args) => {
+        if (mode === "locked" && process.platform === "win32" && args[0] === bundle.installDir)
+          throw Object.assign(new Error("held by browser"), { code: "EBUSY" })
+        await rename(...args)
+      })
+      await expect(bundle.exclusive(() => bundle.pair(true, true))).rejects.toThrow("pairing publication interrupted")
+      expect(await fs.readFile(config, "utf8") === previous).toBe(true)
+      expect(await bundle.readToken() === paired.token).toBe(true)
+      expect(await bundle.portSyncStatus()).toBe("synced")
+    })
+  } finally { await fs.rm(root, { recursive: true, force: true }) }
+})
+
+test("a late relay sync observes the latest committed listener at its runtime root", async () => {
+  const root = await Global.createTemporaryDirectory("listener-order-")
+  try {
+    await Global.provideRoot(root, async () => {
+      const bundle = new ExtensionBundle(7792)
+      await bundle.exclusive(() => bundle.pair(false, true))
+      const first = new BrowserExtensionRelay(7793)
+      const latest = new BrowserExtensionRelay(7794)
+      try {
+        await latest.bundle.syncPortIfInstalled()
+        await first.bundle.syncPortIfInstalled()
+        expect(await first.portSyncStatus()).toBe("superseded")
+        expect(await latest.portSyncStatus()).toBe("synced")
+        const config = JSON.parse(await fs.readFile(path.join(bundle.installDir, "relay-config.json"), "utf8"))
+        expect(config.serverUrl).toBe("http://127.0.0.1:7794")
+      } finally { first.dispose(); latest.dispose() }
+    })
+  } finally { await fs.rm(root, { recursive: true, force: true }) }
 })
