@@ -1,4 +1,7 @@
 import "./assembly"
+import { AsyncLocalStorage } from "node:async_hooks"
+import { withKeyedLock } from "@/util/lock"
+import { Log } from "@/util/log"
 import type { Config } from "@/config/config"
 import { Instance } from "@/project/instance"
 import { createInstanceState } from "@/project/instance-state"
@@ -28,6 +31,16 @@ type SessionConnection = {
   generation: string
   attachment?: ScopedConnectionInput
 }
+
+const log = Log.create({ service: "host-session-mcp" })
+const replacements = createInstanceState(
+  () => new Map<string, Promise<unknown>>(), undefined, "host-session-mcp-replacements",
+)
+const preparing = new AsyncLocalStorage<{
+  owners: Map<string, SessionConnection>
+  sessionID: string
+  staged: Map<string, SessionConnection>
+}>()
 
 const connectionOwners = createInstanceState(
   () => new Map<string, SessionConnection>(),
@@ -82,67 +95,80 @@ export namespace HostSessionMcpRuntime {
     return attachments(sessionID).map(([, entry]) => entry.attachment!.key)
   }
 
-  /** Build the complete inventory before publishing anything to this Session. */
+  /** Only the initializing command catalog sees the staged inventory. Publish
+   * the complete set and logical ACP state in one synchronous commit. */
   export async function attachSessionServers(
     sessionID: string,
     servers: Record<string, Config.Mcp>,
     signal: AbortSignal,
+    initialize?: () => Promise<(detach: () => Promise<void>) => void>,
   ) {
-    const owners = connectionOwners()
-    const staged = new Map<string, SessionConnection>()
-    const prior = attachments(sessionID)
-    const detach = async () => {
-      const results = await Promise.allSettled([...staged].map(async ([key, entry]) => {
-        if (owners.get(key) === entry) owners.delete(key)
-        await entry.owner.close()
-      }))
-      const errors = results.flatMap(result => result.status === "rejected" ? [result.reason] : [])
-      if (errors.length) throw new AggregateError(errors, "ACP session MCP release failed")
-    }
-    try {
-      for (const [name, mcp] of Object.entries(servers)) {
-        signal.throwIfAborted()
-        const key = ownerKey(`mcp:${name}`, sessionID)
-        const connectionIdentity = "acp:" + projectServerOwnerID(sessionID, name)
-        const owner = createScopedConnectionOwner(connectionIdentity)
-        const scope: ScopedConnectionInput = {
-          key: name, mcp, cwd: Instance.directory, connectionIdentity, connectionOwner: owner,
-          credentialAuthority: { kind: "independent" }, processAuthority: hostProcessAuthority(Instance.directory),
-        }
-        staged.set(key, { owner, generation: scopedConnectionGeneration(scope), attachment: scope })
-        await inspectScopedCapabilitySnapshot({ ...scope, signal })
+    return withKeyedLock(replacements(), sessionID, async () => {
+      const owners = connectionOwners()
+      const generation = crypto.randomUUID()
+      const staged = new Map<string, SessionConnection>()
+      let commit: ((detach: () => Promise<void>) => void) | undefined
+      const detach = async () => {
+        const results = await Promise.allSettled([...staged].map(async ([key, entry]) => {
+          if (owners.get(key) === entry) owners.delete(key)
+          await entry.owner.close()
+        }))
+        const errors = results.flatMap(result => result.status === "rejected" ? [result.reason] : [])
+        if (errors.length) throw new AggregateError(errors, "ACP session MCP release failed")
       }
-      signal.throwIfAborted()
-    } catch (error) {
       try {
-        await detach()
-      } catch (cleanup) {
-        throw new AggregateError([error, cleanup], "ACP session MCP attachment failed")
+        for (const [name, mcp] of Object.entries(servers)) {
+          signal.throwIfAborted()
+          const key = ownerKey(`mcp:${name}`, sessionID)
+          const connectionIdentity = "acp:" + generation + ":" + projectServerOwnerID(sessionID, name)
+          const owner = createScopedConnectionOwner(connectionIdentity)
+          const scope: ScopedConnectionInput = {
+            key: name, mcp, cwd: Instance.directory, connectionIdentity, connectionOwner: owner,
+            credentialAuthority: { kind: "independent" }, processAuthority: hostProcessAuthority(Instance.directory),
+          }
+          staged.set(key, { owner, generation: scopedConnectionGeneration(scope), attachment: scope })
+          await inspectScopedCapabilitySnapshot({ ...scope, signal })
+        }
+        signal.throwIfAborted()
+        if (initialize) commit = await preparing.run({ owners, sessionID, staged }, initialize)
+        signal.throwIfAborted()
+        if (connectionOwners() !== owners) throw new CatalogBindingStaleError([sessionID])
+      } catch (error) {
+        try {
+          await detach()
+        } catch (cleanup) {
+          throw new AggregateError([error, cleanup], "ACP session MCP attachment failed")
+        }
+        throw error
       }
-      throw error
-    }
-    const displaced = new Set<ScopedConnectionOwner>()
-    for (const [key, entry] of prior) {
-      if (owners.get(key) !== entry) continue
-      owners.delete(key)
-      displaced.add(entry.owner)
-    }
-    for (const [key, entry] of staged) {
-      const old = owners.get(key)
-      if (old) displaced.add(old.owner)
-      owners.set(key, entry)
-    }
-    const closed = await Promise.allSettled([...displaced].map(owner => owner.close()))
-    const errors = closed.flatMap(result => result.status === "rejected" ? [result.reason] : [])
-    if (errors.length) {
-      await detach()
-      throw new AggregateError(errors, "Could not release previous session MCP attachment")
-    }
-    return detach
+      const prior = new Map(attachments(sessionID))
+      for (const key of staged.keys()) {
+        const old = owners.get(key)
+        if (old) prior.set(key, old)
+      }
+      for (const key of prior.keys()) owners.delete(key)
+      for (const [key, entry] of staged) owners.set(key, entry)
+      try {
+        commit?.(detach)
+      } catch (error) {
+        for (const [key, entry] of prior) owners.set(key, entry)
+        await detach()
+        throw error
+      }
+
+      const closed = await Promise.allSettled([...prior.values()].map(entry => entry.owner.close()))
+      for (const result of closed) {
+        if (result.status === "rejected") log.error("Previous session MCP release failed", { sessionID, error: result.reason })
+      }
+      return detach
+    }, undefined, signal)
   }
 
   export function attachedPrompts(sessionID: string) {
-    const capabilities = attachments(sessionID).flatMap(([key, entry]) => {
+    const candidate = preparing.getStore()
+    const inventory = candidate?.sessionID === sessionID && candidate.owners === connectionOwners()
+      ? [...candidate.staged] : attachments(sessionID)
+    const capabilities = inventory.flatMap(([key, entry]) => {
       const scope = entry.attachment!
       return entry.owner.catalogSnapshot().entries.flatMap(server =>
         server.inventory.prompt_definitions.map(prompt => ({
@@ -412,9 +438,11 @@ export namespace HostSessionMcpRuntime {
   }
 
   export async function dispose(sessionID: string): Promise<void> {
-    const ownedKinds = [...connectionOwners().keys()]
-      .filter((key) => key.endsWith(`:${sessionID}`))
-      .map((key) => key.slice(0, -`:${sessionID}`.length) as HostSessionRuntimeKind)
-    await settleOwners(sessionID, ownedKinds)
+    return withKeyedLock(replacements(), sessionID, async () => {
+      const ownedKinds = [...connectionOwners().keys()]
+        .filter((key) => key.endsWith(`:${sessionID}`))
+        .map((key) => key.slice(0, -`:${sessionID}`.length) as HostSessionRuntimeKind)
+      await settleOwners(sessionID, ownedKinds)
+    })
   }
 }

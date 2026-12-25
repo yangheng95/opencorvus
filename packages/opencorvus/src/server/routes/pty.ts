@@ -224,7 +224,7 @@ export const PtyRoutes = lazy(() =>
               },
             },
           },
-          ...errors(404),
+          ...errors(400, 404),
         },
       }),
       validator("param", z.object({ ptyID: z.string() })),

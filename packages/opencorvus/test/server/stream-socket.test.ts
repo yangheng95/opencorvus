@@ -505,3 +505,21 @@ test("stream-socket matches text/event-stream case-insensitively and treats pref
     terminal: { code: 1000, reason: "stream-done" },
   })
 })
+
+test("listener disposal during a pending stream body returns the canonical listener receipt", async () => {
+  const transport = createStreamSocketTransport(() => new Response("ok"))
+  const body = Promise.withResolvers<ArrayBuffer>()
+  const request = new Request("http://localhost/global/transport/stream", {
+    method: "POST",
+    headers: { [STREAM_SOCKET_METHOD_HEADER]: "POST", [STREAM_SOCKET_TARGET_HEADER]: "/event" },
+  })
+  request.arrayBuffer = () => body.promise
+  const preparing = transport.prepare(request)
+  transport.dispose()
+  body.resolve(new ArrayBuffer(0))
+  const response = await preparing
+  expect({ status: response.status, error: await response.json() }).toEqual({
+    status: 503,
+    error: { name: "StreamTransportError", data: { code: "listener-required", message: "A WebSocket listener is required" } },
+  })
+})

@@ -31,6 +31,26 @@ export {
   ChannelIngressOwnerConflictError,
 } from "./ingress/inspection"
 
+class ChannelIngressPayloadConflictError extends Error {
+  override readonly name = "ChannelIngressPayloadConflictError"
+
+  constructor(readonly requestID: string, readonly acceptedID: string) {
+    super("Channel ingress request " + requestID + " replay changed its payload")
+  }
+
+  toObject() {
+    return {
+      name: this.name,
+      data: {
+        code: "CHANNEL_INGRESS_PAYLOAD_CONFLICT",
+        message: this.message,
+        requestID: this.requestID,
+        acceptedID: this.acceptedID,
+      },
+    }
+  }
+}
+
 class ChannelIngressProjectContextConflictError extends Error {
   override readonly name = "ChannelIngressProjectContextConflictError"
   constructor(
@@ -89,7 +109,7 @@ export namespace ChannelIngress {
             request_id: current.request_id,
           })
           if (JSON.stringify(payload(original)) !== serialized) {
-            throw new Error(`Channel ingress request ${input.request_id} replay changed its payload`)
+            throw new ChannelIngressPayloadConflictError(input.request_id, current.id)
           }
           return { row: current, created: false as const }
         }

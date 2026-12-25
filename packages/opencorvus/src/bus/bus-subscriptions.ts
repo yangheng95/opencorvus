@@ -61,6 +61,7 @@ export type OwnedPublication = {
   current: Publication
   pending?: Promise<void>
   error?: unknown
+  unpersistedRetryAt?: number
   retryTimer?: ReturnType<typeof setTimeout>
   retryEpoch: number
 }

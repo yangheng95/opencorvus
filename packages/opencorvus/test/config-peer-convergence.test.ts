@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import path from "node:path"
 import { mkdir, readFile, writeFile } from "node:fs/promises"
-import { GlobalBus } from "@/bus/global"
+import { GlobalBus, type GlobalEvent } from "@/bus/global"
 import { Config } from "@/config/config"
 import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
 import { Instance } from "@/project/instance"
@@ -786,3 +786,50 @@ describe.serial("cross-process Config convergence", () => {
     }
   }, 90_000)
 })
+
+test.each([false, true])("a held projection follows the final observed reversal (retry %s)", async retry => {
+  await using project = await memoryProject()
+  await using other = await memoryProject()
+  const entered = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
+  const events: string[] = []
+  const listener = (event: GlobalEvent) => {
+    if (event.directory !== project.path || event.payload.type !== Config.Event.ProjectChanged.type) return
+    events.push(Config.Info.parse(event.payload.properties).username!)
+  }
+  const target = await Instance.provide({ directory: project.path, fn: async () => {
+    await Config.updateProjectPatch({ username: "before" })
+    return Config.projectConfigFile()
+  } })
+  let attempts = 0
+  Config.TestHooks.beforePeerRuntimeSettlement = async ({ directory, config }) => {
+    if (directory !== project.path || config.username !== "desired") return
+    attempts++
+    entered.resolve()
+    await release.promise
+    if (retry && attempts === 1) throw new Error("retry desired generation")
+  }
+  GlobalBus.on("event", listener)
+  try {
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const observe = async (username: string) => {
+        await writeFile(target, JSON.stringify({ username }))
+        expect((await Config.get()).username).toBe(username)
+      }
+      await observe("desired")
+      await within("held peer transition", entered.promise)
+      await observe("superseded")
+      await observe("desired")
+      const independent = await Instance.provide({ directory: other.path, fn: () => Config.updateProjectPatch({ username: "other" }) })
+      expect(independent.username).toBe("other")
+      release.resolve()
+      if (retry) await Config.getForProjectRuntime().catch(() => undefined)
+      expect((await Config.getForProjectRuntime()).username).toBe("desired")
+      expect({ events, attempts }).toEqual({ events: ["desired"], attempts: retry ? 2 : 1 })
+    } })
+  } finally {
+    release.resolve()
+    GlobalBus.off("event", listener)
+    Config.TestHooks.beforePeerRuntimeSettlement = undefined
+  }
+}, 60_000)

@@ -12,7 +12,8 @@ import { Message } from "@/session/message"
 import { MessageTable } from "@/session/session.sql"
 import { SessionStatus } from "@/session/status"
 import { Server } from "@/server/server"
-import { Database, eq } from "@/storage/db"
+import { durableAttemptProjection } from "@/bus/outbox-facts"
+import { Database, eq, sql } from "@/storage/db"
 import { memoryDirectory, resetMemoryDatabase } from "./fixture/memory"
 
 const ReceiptEvent = BusEvent.define("test.bus.durable-receipt", z.object({ value: z.string() }))
@@ -537,3 +538,34 @@ describe("durable Bus publication outbox", () => {
     })
   })
 })
+
+test("retry receipt insertion failure retains the current exponential delay and occurrence", async () => {
+  await using project = await memoryDirectory()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const attempts: { id: string; time: number }[] = []
+    const unsubscribe = Bus.subscribe(ReceiptEvent, payload => {
+      attempts.push({ id: payload.occurrenceID, time: Date.now() })
+      if (attempts.length === 2) {
+        Database.use(db => db.run(sql`CREATE TEMP TRIGGER reject_second_attempt
+          BEFORE INSERT ON bus_publication_attempt_receipt
+          WHEN NEW.error = 'Durable Bus publication failed for test.bus.durable-receipt'
+          BEGIN SELECT RAISE(ABORT, 'controlled metadata failure'); END`))
+      }
+      if (attempts.length === 3) Database.use(db => db.run(sql`DROP TRIGGER reject_second_attempt`))
+      if (attempts.length <= 3) throw new Error("attempt " + attempts.length)
+    }, { durableID: "test.retry.metadata", effect: "idempotent_by_occurrence" })
+    try {
+      const publication = Bus.publishOwned(ReceiptEvent, { value: "retained" })
+      await publication.catch(() => undefined)
+      const id = publication.occurrenceID
+      await waitForPublication(id)
+      expect(attempts.map(entry => entry.id)).toEqual([id, id, id, id])
+      expect(attempts[2]!.time - attempts[1]!.time).toBeGreaterThanOrEqual(480)
+      expect(durableAttemptProjection(id)).toMatchObject({ count: 2, error: "Durable Bus publication failed for test.bus.durable-receipt" })
+      expect(durableAttemptProjection(id)!.retry_at).toBeGreaterThanOrEqual(attempts[2]!.time + 500)
+    } finally {
+      Database.use(db => db.run(sql`DROP TRIGGER IF EXISTS reject_second_attempt`))
+      unsubscribe()
+    }
+  } })
+}, 30_000)

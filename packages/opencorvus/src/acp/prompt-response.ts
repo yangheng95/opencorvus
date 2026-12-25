@@ -4,10 +4,20 @@ import { buildHardErrorFromFinalMessage } from "@/runtime/run-error"
 import { isSettledReplyToUserMessage } from "@/session/completed-reply"
 import { Message } from "@/session/message"
 
+export type CancellationDisposition = "cancelled" | "pending" | "already_settled"
+
+export function cancellationDisposition(accepted: boolean, settled: boolean): CancellationDisposition {
+  return accepted ? "cancelled" : settled ? "already_settled" : "pending"
+}
+
 export function acpCompactionResponse(input: {
   sessionID: string
   response: { data?: boolean; error?: unknown }
+  cancellation?: CancellationDisposition
 }): PromptResponse {
+  if (input.cancellation === "cancelled" && input.response.data !== true) {
+    return { stopReason: "cancelled", _meta: {} }
+  }
   if (input.response.error !== undefined) {
     throw RequestError.internalError(
       { sessionID: input.sessionID, error: input.response.error },

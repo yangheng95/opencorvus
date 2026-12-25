@@ -169,7 +169,11 @@ function advancePendingPeerTransition(directory: string, pending: RuntimeTransit
 
 function queueCurrentConfigAfterPending(directory: string, config: Info): void {
   const pending = pendingPeerTransitions.get(directory)
-  if (!pending || runtimeConfigsEqual(pending.after, config)) return
+  if (!pending) return
+  if (runtimeConfigsEqual(pending.after, config)) {
+    queuedPeerTargets.delete(directory)
+    return
+  }
   queuedPeerTargets.set(directory, structuredClone(config) as Info)
 }
 
@@ -187,7 +191,7 @@ export async function settleProjectRuntimeTransition(
       await apply()
       settled = pending.after
     } catch (error) {
-      queuedPeerTargets.set(transition.directory, transition.after)
+      queueCurrentConfigAfterPending(transition.directory, transition.after)
       writerRetryDirectories.add(transition.directory)
       ensurePeerConvergenceMonitor()
       schedulePendingPeerTransition(transition.directory)

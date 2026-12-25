@@ -6,6 +6,10 @@ import { NotFoundError } from "@/storage/db"
 import { rightSidebarConversationSelectedTaskID } from "@/chat/session"
 import { WorkerTurnDescriptor } from "@/agent/worker-turn-descriptor"
 
+// A live summarize request joins its harness-created control. The durable
+// control and execution lease remain the authority for interrupt admission.
+export const compactionRequests = new Map<string, { sessionID: string; controlID?: string }>()
+
 export const log = Log.create({ service: "server" })
 
 export const MissionSessionAuthorityConflict = namedErrorResponse(

@@ -61,81 +61,79 @@ const HTML_CALLBACK = OauthCallbackPage.bootstrap({
 })
 
 async function startOAuthServer(): Promise<object> {
-  if (!oauthServer.current) {
-    await oauthServer.start(
-      () =>
-        createServer((req, res) => {
-          const url = new URL(req.url || "/", `http://localhost:${OAUTH_PORT}`)
+  const { lease } = await oauthServer.startAndLease(
+    () =>
+      createServer((req, res) => {
+        const url = new URL(req.url || "/", `http://localhost:${OAUTH_PORT}`)
 
-          if (req.method === "GET" && url.pathname === OAUTH_REDIRECT_PATH) {
-            res.writeHead(200, { "Content-Type": "text/html" })
-            res.end(HTML_CALLBACK)
-            return
-          }
+        if (req.method === "GET" && url.pathname === OAUTH_REDIRECT_PATH) {
+          res.writeHead(200, { "Content-Type": "text/html" })
+          res.end(HTML_CALLBACK)
+          return
+        }
 
-          if (req.method === "POST" && url.pathname === OAUTH_TOKEN_PATH) {
-            const chunks: Buffer[] = []
-            req.on("data", (chunk: Buffer) => chunks.push(chunk))
-            req.on("end", () => {
-              const raw = Buffer.concat(chunks).toString("utf8")
-              let body: Record<string, string>
-              try {
-                body = JSON.parse(raw)
-              } catch (error) {
-                pendingOAuth.reject(error instanceof Error ? error : new Error(String(error)))
-                res.writeHead(400, { "Content-Type": "application/json" })
-                res.end(JSON.stringify({ error: "invalid_callback_json" }))
-                return
-              }
-              if (!pendingOAuth.current) {
-                res.writeHead(409, { "Content-Type": "application/json" })
-                res.end(JSON.stringify({ error: "no_pending_oauth" }))
-                return
-              }
-              if (body.error) {
-                const message = body.error_description || body.error || "OAuth error"
-                pendingOAuth.reject(new Error(String(message)))
-                res.writeHead(200, { "Content-Type": "application/json" })
-                res.end(JSON.stringify({ ok: true }))
-                return
-              }
-              if (!body.access_token) {
-                pendingOAuth.reject(new Error("Missing access_token in callback"))
-                res.writeHead(400, { "Content-Type": "application/json" })
-                res.end(JSON.stringify({ error: "missing_access_token" }))
-                return
-              }
-              if (body.state !== pendingOAuth.current.context.state) {
-                pendingOAuth.reject(new Error("Invalid state - potential CSRF attack"))
-                res.writeHead(400, { "Content-Type": "application/json" })
-                res.end(JSON.stringify({ error: "invalid_state" }))
-                return
-              }
-              const expires = parseInt(body.expires_in || "0", 10)
-              const current = pendingOAuth.claim()
-              if (!current) {
-                res.writeHead(409, { "Content-Type": "application/json" })
-                res.end(JSON.stringify({ error: "oauth_callback_already_processing" }))
-                return
-              }
-              current.resolve({
-                access_token: body.access_token,
-                expires_in: Number.isFinite(expires) && expires > 0 ? expires : 60 * 60 * 24 * 30,
-                state: body.state,
-              })
+        if (req.method === "POST" && url.pathname === OAUTH_TOKEN_PATH) {
+          const chunks: Buffer[] = []
+          req.on("data", (chunk: Buffer) => chunks.push(chunk))
+          req.on("end", () => {
+            const raw = Buffer.concat(chunks).toString("utf8")
+            let body: Record<string, string>
+            try {
+              body = JSON.parse(raw)
+            } catch (error) {
+              pendingOAuth.reject(error instanceof Error ? error : new Error(String(error)))
+              res.writeHead(400, { "Content-Type": "application/json" })
+              res.end(JSON.stringify({ error: "invalid_callback_json" }))
+              return
+            }
+            if (!pendingOAuth.current) {
+              res.writeHead(409, { "Content-Type": "application/json" })
+              res.end(JSON.stringify({ error: "no_pending_oauth" }))
+              return
+            }
+            if (body.error) {
+              const message = body.error_description || body.error || "OAuth error"
+              pendingOAuth.reject(new Error(String(message)))
               res.writeHead(200, { "Content-Type": "application/json" })
               res.end(JSON.stringify({ ok: true }))
+              return
+            }
+            if (!body.access_token) {
+              pendingOAuth.reject(new Error("Missing access_token in callback"))
+              res.writeHead(400, { "Content-Type": "application/json" })
+              res.end(JSON.stringify({ error: "missing_access_token" }))
+              return
+            }
+            if (body.state !== pendingOAuth.current.context.state) {
+              pendingOAuth.reject(new Error("Invalid state - potential CSRF attack"))
+              res.writeHead(400, { "Content-Type": "application/json" })
+              res.end(JSON.stringify({ error: "invalid_state" }))
+              return
+            }
+            const expires = parseInt(body.expires_in || "0", 10)
+            const current = pendingOAuth.claim()
+            if (!current) {
+              res.writeHead(409, { "Content-Type": "application/json" })
+              res.end(JSON.stringify({ error: "oauth_callback_already_processing" }))
+              return
+            }
+            current.resolve({
+              access_token: body.access_token,
+              expires_in: Number.isFinite(expires) && expires > 0 ? expires : 60 * 60 * 24 * 30,
+              state: body.state,
             })
-            return
-          }
+            res.writeHead(200, { "Content-Type": "application/json" })
+            res.end(JSON.stringify({ ok: true }))
+          })
+          return
+        }
 
-          res.writeHead(404)
-          res.end("Not found")
-        }),
-      (server, ready) => server.listen(OAUTH_PORT, ready),
-    )
-  }
-  return oauthServer.acquire()
+        res.writeHead(404)
+        res.end("Not found")
+      }),
+    (server, ready) => server.listen(OAUTH_PORT, ready),
+  )
+  return lease
 }
 
 async function stopOAuthServer(lease?: object) {

@@ -326,6 +326,11 @@ export function effectiveTimeout(mcp?: Config.Mcp, globalTimeout?: number): numb
   return mcp?.timeout ?? globalTimeout ?? DEFAULT_TIMEOUT
 }
 
+/** One budget for the complete remote task, including progress resets and result delivery. */
+export function mcpTaskDeadline(timeout: number) {
+  return Date.now() + Math.min(timeout, 2_147_483_647)
+}
+
 export function mcpRequestOptions(timeout: number, signal?: AbortSignal): RequestOptions {
   return {
     signal,

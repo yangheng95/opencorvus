@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
-import { ChannelIngress, ChannelIngressOwnerConflictError, ChannelIngressProcessingError } from "@/channel/ingress"
+import { ChannelIngress, ChannelIngressConflict, ChannelIngressOwnerConflictError, ChannelIngressProcessingError } from "@/channel/ingress"
 import { ChannelIngressAcceptedTable, ChannelIngressOutcomeTable } from "@/channel/channel.sql"
 import { Bus } from "@/bus"
 import { BusPublicationOutboxTable } from "@/bus/bus.sql"
@@ -429,7 +429,7 @@ describe("Channel original effect recovery", () => {
           admitted: current.time_activated >= accepted.time_created,
           prior: originalLeaseID,
         }).toEqual({ result, admitted: true, prior: expect.any(String) })
-        const history = Database.allFinalized<any>(
+        const history = Database.allFinalized<{ id: string; target_id: string }>(
           "SELECT id,target_id FROM engine_control_activation_lease ORDER BY rowid",
         )
           .filter((row) => row.target_id === accepted.id)
@@ -463,6 +463,24 @@ describe("Channel original effect recovery", () => {
           data: { code: "CHANNEL_INGRESS_PROCESSING", diagnostic: { owner: "current", requestID: input.request_id } },
         })
         const result = await first
+        const { ChannelRoutes } = await import("@/server/routes/channel")
+        const { serverErrorResponse } = await import("@/server/error-handler")
+        const { Hono } = await import("hono")
+        const app = new Hono().onError(serverErrorResponse).route("/channel", ChannelRoutes())
+        const replay = await app.request("/channel/message", {
+          method: "POST", headers: { "content-type": "application/json" },
+          body: JSON.stringify({ ...input, text: "changed answer" }),
+        })
+        expect(replay.status).toBe(409)
+        const conflict = ChannelIngressConflict.parse(await replay.json())
+        expect(conflict).toMatchObject({
+          name: "ChannelIngressPayloadConflictError",
+          data: { code: "CHANNEL_INGRESS_PAYLOAD_CONFLICT", requestID: input.request_id },
+        })
+        const accepted = Database.use(db => db.select().from(ChannelIngressAcceptedTable)
+          .where(eq(ChannelIngressAcceptedTable.request_id, input.request_id)).get())
+        expect(accepted).toMatchObject({ input: { text: input.text } })
+        expect(conflict.data).toMatchObject({ acceptedID: accepted!.id })
         await expect(waiting).resolves.toEqual([[input.text]])
         await expect(ChannelIngress.message(input)).resolves.toEqual(result)
       },

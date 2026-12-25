@@ -1,11 +1,22 @@
 type RuntimeHandoff = { releaseHandoff(commit?: boolean): void | Promise<void> }
 
+/** One rejected settlement shared by stop, managed shutdown and runtime transfer. */
+export class ListenerSettlementError extends AggregateError {
+  override readonly name = "ListenerSettlementError"
+
+  constructor(readonly listenerStopped: boolean, failures: unknown[]) {
+    super(failures, (listenerStopped ? "Listener stopped with cleanup failures" : "Listener stop failed") +
+      ": " + failures.map(error => error instanceof Error ? error.message : String(error)).join(", "))
+  }
+}
+
 /** The runtime's real cancellation boundary releases handlers which may be
  * holding listener drain. Both operations retain their original owner until
  * joined; a failed drain rolls back only the exact completed handoff. */
 export async function settleRuntimeAndQuiesceListener<T extends RuntimeHandoff>(input: {
   settle(onRuntimeCancellationRequested: () => void): Promise<T>
   quiesce(): Promise<void>
+  commitStopped?: (release: RuntimeHandoff["releaseHandoff"]) => Promise<void>
 }): Promise<T> {
   const cancellation = Promise.withResolvers<void>()
   let cancellationRequested = false
@@ -34,7 +45,11 @@ export async function settleRuntimeAndQuiesceListener<T extends RuntimeHandoff>(
   if (listener.status === "rejected") {
     const failures: unknown[] = [listener.reason]
     try {
-      await runtime.value.releaseHandoff(false)
+      // A physically stopped listener cannot resume admission. Finish its
+      // original handoff before propagating the exact cleanup disposition.
+      const stopped = listener.reason instanceof ListenerSettlementError && listener.reason.listenerStopped
+      if (stopped && input.commitStopped) await input.commitStopped(runtime.value.releaseHandoff)
+      else await runtime.value.releaseHandoff(stopped)
     } catch (error) {
       failures.push(error)
     }

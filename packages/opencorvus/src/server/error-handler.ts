@@ -48,6 +48,7 @@ const NAMED_ERROR_STATUS: ReadonlyMap<string, ContentfulStatusCode> = new Map<st
   ["ChannelIngressOutcomeUnknownError", 409],
   ["ChannelIngressProcessingError", 409],
   ["ChannelIngressOwnerConflictError", 409],
+  ["ChannelIngressPayloadConflictError", 409],
   ["ChannelIngressProjectContextConflictError", 409],
   ["SchedulerProjectOwnerError", 409],
   ["WorktreeOccurrenceChangedError", 409],

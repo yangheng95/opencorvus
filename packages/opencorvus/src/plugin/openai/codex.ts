@@ -349,11 +349,13 @@ async function bindPortWithRetry(
   create: () => ReturnType<typeof createServer>,
   port: number,
   attempts: number,
-): Promise<number> {
+) {
   for (let attempt = 0; attempt < attempts; attempt++) {
     try {
-      await oauthServer.start(create, (server, ready) => server.listen(port, "localhost", ready))
-      return port
+      const { server, lease } = await oauthServer.startAndLease(create, (server, ready) => server.listen(port, "localhost", ready))
+      const address = server.address()
+      if (!address || typeof address === "string") throw new Error("OpenAI OAuth callback listener has no TCP address")
+      return { port: address.port, lease }
     } catch (error) {
       if (!isAddressInUse(error)) throw error
       if (attempt === 0 && port === OAUTH_PORT) {
@@ -367,14 +369,6 @@ async function bindPortWithRetry(
 }
 
 async function startOAuthServer(): Promise<{ port: number; redirectUri: string; lease: object }> {
-  if (oauthServer.current) {
-    return {
-      port: activeOAuthPort,
-      redirectUri: `http://localhost:${activeOAuthPort}/auth/callback`,
-      lease: oauthServer.acquire(),
-    }
-  }
-
   const create = () =>
     createServer((req, res) => {
       const url = new URL(req.url || "/", `http://localhost:${activeOAuthPort}`)
@@ -440,12 +434,13 @@ async function startOAuthServer(): Promise<{ port: number; redirectUri: string; 
       res.end("Not found")
     })
 
+  let binding: Awaited<ReturnType<typeof bindPortWithRetry>>
   try {
-    activeOAuthPort = await bindPortWithRetry(create, OAUTH_PORT, OAUTH_BIND_ATTEMPTS)
+    binding = await bindPortWithRetry(create, OAUTH_PORT, OAUTH_BIND_ATTEMPTS)
   } catch (error) {
     if (!isAddressInUse(error)) throw error
     try {
-      activeOAuthPort = await bindPortWithRetry(create, OAUTH_FALLBACK_PORT, OAUTH_BIND_ATTEMPTS)
+      binding = await bindPortWithRetry(create, OAUTH_FALLBACK_PORT, OAUTH_BIND_ATTEMPTS)
     } catch (fallbackError) {
       if (isAddressInUse(fallbackError)) {
         throw new Error(
@@ -456,10 +451,11 @@ async function startOAuthServer(): Promise<{ port: number; redirectUri: string; 
     }
   }
 
+  activeOAuthPort = binding.port
   return {
     port: activeOAuthPort,
     redirectUri: `http://localhost:${activeOAuthPort}/auth/callback`,
-    lease: oauthServer.acquire(),
+    lease: binding.lease,
   }
 }
 

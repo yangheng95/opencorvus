@@ -163,7 +163,17 @@ export class ManagedOAuthListenerOwner<Server extends ManagedListener> {
     return this.server
   }
 
+  async startAndLease(create: () => Server, listen: (server: Server, ready: () => void) => void) {
+    for (;;) {
+      const server = await this.start(create, listen)
+      // A stop may have been admitted while the resolved start was queued.
+      if (this.stopping || this.server !== server) continue
+      return { server, lease: this.acquire() }
+    }
+  }
+
   acquire(): object {
+    if (this.stopping || !this.server) throw new Error("OAuth listener is unavailable")
     const lease = {}
     this.lease = lease
     return lease

@@ -23,7 +23,7 @@ export namespace ChannelRegistry {
 
   export async function list() {
     const config = await Config.get()
-    await ChannelSupervisor.initialize(config)
+    const managed = await ChannelSupervisor.initialize(config)
     return Info.array().parse(
       await Promise.all(
         ChannelCatalog.map(async (item) => {
@@ -33,7 +33,9 @@ export namespace ChannelRegistry {
               ? { runtime_status: "unavailable", runtime_detail: item.implementation.reason }
               : state.diagnostic
                 ? { runtime_status: "error", runtime_detail: state.diagnostic.message }
-                : await ChannelSupervisor.channelStatus(item.id)
+                : managed.status === "disabled"
+                  ? { runtime_status: managed.status, runtime_detail: managed.detail }
+                  : await ChannelSupervisor.channelStatus(item.id)
           return {
             id: item.id,
             name: item.name,

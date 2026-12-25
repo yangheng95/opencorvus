@@ -339,9 +339,8 @@ async function documentDiagnostics(
     const client = await getOrStartClient({ ...input, resolvedSpec: spec, signal })
     signal?.throwIfAborted()
     if (!client) return
-    const document = await client.syncDocument(input.filePath, input.content)
     const timeout = (input.config && input.config.diagnostics_timeout_ms) || (mode === "edit" ? DEFAULT_DIAGNOSTICS_TIMEOUT_MS : 800)
-    return { client, uri: document.uri, ...await client.waitForDiagnostics(document, timeout, signal) }
+    return { client, ...await client.documentDiagnostics(input.filePath, input.content, true, timeout, signal) }
   }
   const [local, server] = await Promise.all([
     javascriptBindingDiagnostics(path.extname(input.filePath).toLowerCase(), input.content).catch(() => undefined),
@@ -533,9 +532,8 @@ async function inspectDocument(input: EditorDocument, file: string, resolved?: L
     file: input.path, server: "ts", diagnostics: scripts.diagnostics(input.workspaceRoot, file, input.content, service.idle),
   }
   const { client, text } = service
-  const document = await client.syncDocument(file, text, false)
   const timeout = (input.config && input.config.diagnostics_timeout_ms) || DEFAULT_EDITOR_DIAGNOSTICS_TIMEOUT_MS
-  const result = await client.waitForDiagnostics(document, timeout, input.signal)
+  const result = await client.documentDiagnostics(file, text, false, timeout, input.signal)
   for (const item of result.diagnostics.slice(0, scripts.maxDiagnostics)) {
     diagnostics.push({
       ...editorRange(item.range), message: item.message, source: item.source ?? client.id, code: item.code,

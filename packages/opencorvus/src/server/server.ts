@@ -1,11 +1,17 @@
 import "@/application/composition"
+import {
+  InvalidInitGitParameterError as invalidInitGit,
+  isTaskCreateRequest,
+  parseTaskCreateInitGit,
+  prepareTaskCreateDirectory,
+  validateTaskCreateBodyBeforeDirectoryPrepare,
+} from "./task-create-preflight"
 import { Log } from "../util/log"
 import { initializeContinuousGoals } from "@/continuous-goal/controller"
 import { generateOpenApi, projectRoutes, routeInventoryApp as buildRouteInventory } from "./openapi"
 import { Hono } from "hono"
 import { cors } from "hono/cors"
 import { basicAuth } from "hono/basic-auth"
-import { HTTPException } from "hono/http-exception"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { routeRequiresProjectDirectory, STREAM_SOCKET_PATH } from "@opencorvus-ai/transport-protocol"
 import { requireServerUrl, setServerUrl } from "./runtime-url"
@@ -14,12 +20,10 @@ import { Flag } from "../flag/flag"
 import { lazy } from "@opencorvus-ai/util/lazy"
 import { InstanceBootstrap } from "../project/bootstrap"
 import { Instance, InstanceProcessAdmissionClosedError, runOutsideInstanceContext } from "../project/instance"
-import { Project } from "../project/project"
 import { createStreamSocketTransport, streamSocketWebSocketHandler, type StreamSocketOwner } from "./stream-socket"
 import { BrowserExtensionRelay, CDP_SOCKET, EXTENSION_SOCKET, localRelayRequest, type RelaySocketOwner } from "@/browser-use/extension-relay"
 import { StreamTransportRoutes } from "./routes/transport"
 import z from "zod"
-import { mkdir } from "node:fs/promises"
 import { AuthRoutes } from "./routes/auth"
 import { GlobalRoutes } from "./routes/global"
 import { MDNS } from "./mdns"
@@ -31,12 +35,10 @@ import { SkillReadDiagnostics } from "@/skill/read-diagnostics"
 import { Database } from "@/storage/db"
 import { configureCorsOrigins, isAllowedCorsOrigin, isAllowedRequestOrigin } from "./cors"
 import { ServeRuntimeMemoryMetrics } from "@/runtime/memory-metrics"
-import { settleRuntimeAndQuiesceListener } from "./stop"
+import { ListenerSettlementError, settleRuntimeAndQuiesceListener } from "./stop"
 import { ProcessSupervisor } from "@/shell/process-supervisor"
 import { selectProjectDirectory } from "./directory"
 import { Filesystem } from "@/util/filesystem"
-import { Worktree } from "@/worktree"
-import { CreateTaskInput } from "@/engine/model"
 import { installInProcessServerApp } from "./in-process-client"
 import { projectRouteContextKind } from "./project-route-context"
 import { PersistedProjectContext } from "@/server/persisted-project-context"
@@ -601,13 +603,7 @@ export namespace Server {
       host: z.string().optional(),
     }),
   )
-  export const InvalidInitGitParameterError = NamedError.create(
-    "InvalidInitGitParameterError",
-    z.object({
-      value: z.string(),
-      message: z.string(),
-    }),
-  )
+  export const InvalidInitGitParameterError = invalidInitGit
 
   let projectRoutesApp: Hono | undefined
   let projectRoutesAppPromise: Promise<Hono> | undefined
@@ -639,46 +635,6 @@ export namespace Server {
 
   export async function routeInventoryApp(): Promise<Hono> {
     return buildRouteInventory(await import("./routes/app"))
-  }
-
-  function isTaskCreateRequest(routePath: string, method: string) {
-    return method.toUpperCase() === "POST" && routePath === "/task"
-  }
-
-  function parseTaskCreateInitGit(value: string | undefined) {
-    if (value === undefined) return true
-    if (value === "true") return true
-    if (value === "false") return false
-    throw new InvalidInitGitParameterError({
-      value,
-      message: `Invalid init-git query parameter "${value}". Use "true" or "false".`,
-    })
-  }
-
-  async function prepareTaskCreateDirectory(input: { directory: string; initGit: boolean }) {
-    if (Project.isGitRepo(input.directory)) return
-    if (!input.initGit) {
-      throw new Worktree.NotGitError({
-        message: `Cannot create a task in ${input.directory}: the directory is not a git repository and init-git=false.`,
-      })
-    }
-    await mkdir(input.directory, { recursive: true })
-    await Project.initGit(input.directory)
-  }
-
-  async function validateTaskCreateBodyBeforeDirectoryPrepare(request: Request) {
-    let body: unknown
-    try {
-      body = await request.clone().json()
-    } catch (error) {
-      throw new HTTPException(400, {
-        message: error instanceof Error ? error.message : String(error),
-      })
-    }
-    const parsed = CreateTaskInput.safeParse(body)
-    if (!parsed.success) {
-      throw new HTTPException(400, { message: parsed.error.message })
-    }
   }
 
   export const App: () => Hono = lazy(() => {
@@ -927,7 +883,6 @@ export namespace Server {
       let listenerStopped = false
       let quiesceOperation: Promise<void> | undefined
       let stopOperation: Promise<void> | undefined
-      let cleanupFailures: unknown[] = []
       const quiesce = (closeActiveConnections = true) => {
         if (quiesceOperation) return quiesceOperation
         const operation = (async () => {
@@ -952,43 +907,37 @@ export namespace Server {
           }
           if (shouldPublishMDNS) {
             try {
-              MDNS.unpublish()
+              if (!MDNS.unpublish()) throw new Error("mDNS unpublish failed")
             } catch (error) {
               failures.push(error)
             }
           }
+          const cleanup = (run: () => void) => {
+            try {
+              run()
+            } catch (error) {
+              failures.push(error)
+            }
+          }
+          cleanup(() => streamSockets.dispose())
+          cleanup(() => extensionRelay.dispose())
           try {
             if (listenerStopFailuresForTest > 0) {
               listenerStopFailuresForTest -= 1
               throw new Error("injected server listener stop failure")
             }
-            streamSockets.dispose()
-            extensionRelay.dispose()
             await originalStop(closeActiveConnections)
             listenerStopped = true
-            rsiGate?.commit()
-            releaseNativeControl?.()
           } catch (error) {
             failures.push(error)
           }
-          if (!listenerStopped) {
-            try {
-              rsiGate?.rollback()
-            } catch (error) {
-              failures.push(error)
-            }
-            if (failures.length === 1) throw failures[0]
-            throw new AggregateError(failures, "Server listener and cleanup stop failed")
+          if (listenerStopped) {
+            cleanup(() => rsiGate?.commit())
+            cleanup(() => releaseNativeControl?.())
+          } else {
+            cleanup(() => rsiGate?.rollback())
           }
-          cleanupFailures = failures
-          if (failures.length > 0) {
-            log.error("server cleanup failed after listener quiesced", {
-              error:
-                failures.length === 1
-                  ? failures[0]
-                  : new AggregateError(failures, "Server cleanup failed after listener quiesced"),
-            })
-          }
+          if (failures.length) throw new ListenerSettlementError(listenerStopped, failures)
         })()
         quiesceOperation = operation
         void operation.catch(() => {
@@ -1009,16 +958,13 @@ export namespace Server {
                 onRuntimeCancellationRequested,
               }),
             quiesce: () => quiesce(closeActiveConnections),
+            commitStopped: releaseRuntimeHandoff,
           })
           await releaseRuntimeHandoff(terminated.releaseHandoff)
-          if (cleanupFailures.length === 1) throw cleanupFailures[0]
-          if (cleanupFailures.length > 1) {
-            throw new AggregateError(cleanupFailures, "Server cleanup failed after listener stopped")
-          }
         })()
         stopOperation = operation
         void operation.catch(() => {
-          if (stopOperation === operation) stopOperation = undefined
+          if (!listenerStopped && stopOperation === operation) stopOperation = undefined
         })
         return operation
       }

@@ -59,6 +59,7 @@ export async function claimRefresh(
     if ((observed.tokenGeneration ?? "") !== generation || !claim) throw new Error("MCP OAuth refresh was superseded")
     if (claim.outcome === "uncertain" || claim.deadline <= Date.now()) throw new RefreshExchangeUncertainError()
     await sleepAbortable(40, signal)
+    signal?.throwIfAborted()
     observed = await get(authKey)
   }
 }

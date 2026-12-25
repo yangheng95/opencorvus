@@ -46,6 +46,7 @@ const Control = z.discriminatedUnion("kind", [
     surface: z.enum(["session", "chat", "work"]),
     clearInbox: z.boolean(), inputMessageID: z.string().min(1).nullable(),
     expectedInputMessageID: z.string().min(1).optional(),
+    expectedControlID: z.string().min(1).optional(),
     expectedUpdatedAt: z.number().optional(),
   }),
   z.strictObject({ kind: z.literal("list"), sessionID: z.string().min(1) }),
@@ -129,7 +130,7 @@ function requestFor(control: Control, owner: Authority, signal: AbortSignal) {
     headers.set(inputHeader, control.inputMessageID ?? "")
     headers.set("content-type", "application/json")
     body = JSON.stringify(control.surface === "session"
-      ? { clearInbox: control.clearInbox, expectedInputMessageID: control.expectedInputMessageID }
+      ? { clearInbox: control.clearInbox, expectedInputMessageID: control.expectedInputMessageID, expectedControlID: control.expectedControlID }
       : control.expectedInputMessageID
         ? { stopKind: "foreground", expectedInputMessageID: control.expectedInputMessageID }
         : { stopKind: "background", expectedUpdatedAt: control.expectedUpdatedAt })
@@ -296,8 +297,9 @@ function unavailable() {
 
 export function sessionAbortPeer(
   request: Request, sessionID: string, surface: "session" | "chat" | "work", clearInbox = false, expectedInputMessageID?: string, expectedUpdatedAt?: number,
+  expectedControlID?: string,
 ) {
-  return nativeControlPeer(request, { kind: "abort", sessionID, surface, clearInbox, inputMessageID: null, expectedInputMessageID, expectedUpdatedAt })
+  return nativeControlPeer(request, { kind: "abort", sessionID, surface, clearInbox, inputMessageID: null, expectedInputMessageID, expectedUpdatedAt, expectedControlID })
 }
 
 export function nativeControlPeer(request: Request, control: Control) {
@@ -310,7 +312,7 @@ export function nativeControlPeer(request: Request, control: Control) {
   }
   if (owner.owner_occurrence_id === local.occurrenceID) {
     if (generation && generation !== owner.generation) return unavailable()
-    if (generation && control.kind === "abort") {
+    if (generation && control.kind === "abort" && !control.expectedControlID) {
       const expected = request.headers.get(inputHeader)
       const current = SessionStatus.executionOccurrence(control.sessionID)
       if (control.expectedInputMessageID && current?.inputMessageID !== control.expectedInputMessageID)

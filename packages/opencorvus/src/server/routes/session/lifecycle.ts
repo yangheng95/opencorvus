@@ -27,7 +27,11 @@ import {
 } from "@/mission/public-session-authority"
 import { HttpQueryBoolean } from "@/server/query-schema"
 import { Identifier } from "@/id/id"
-import { log, MissionSessionAuthorityConflict } from "./shared"
+import { SessionControl } from "@/session/control"
+import { currentControlLease } from "@/engine/control-lease"
+import { SessionPromptOwner } from "@/session/prompt/owner"
+import { SessionPromptState } from "@/session/prompt/state"
+import { compactionRequests, log, MissionSessionAuthorityConflict } from "./shared"
 
 const SessionCopyBadRequest = {
   description: "Invalid copy request or archived/nested side conversation source",
@@ -39,6 +43,7 @@ const SessionCopyBadRequest = {
 const AbortBody = z.object({
   clearInbox: z.boolean().optional(),
   expectedInputMessageID: Identifier.schema("message").optional(),
+  expectedControlID: Identifier.schema("session_control").optional(),
 }).strict()
 
 export function SessionLifecycleRoutes() {
@@ -411,11 +416,28 @@ export function SessionLifecycleRoutes() {
         const session = await assertActiveProjectSession(sessionID)
         assertPublicSessionOperationAuthority(session, "session.abort")
         const { clearInbox, expectedInputMessageID } = parsedAbortBody.data
-        const peer = sessionAbortPeer(c.req.raw, sessionID, "session", clearInbox, expectedInputMessageID)
+        const requestID = c.req.header("x-opencorvus-compaction-request")
+        const pending = requestID ? compactionRequests.get(requestID) : undefined
+        if (requestID !== undefined && (pending?.sessionID !== sessionID || !pending.controlID)) return c.json(false)
+        const expectedControlID = pending?.controlID ?? parsedAbortBody.data.expectedControlID
+        const peer = sessionAbortPeer(c.req.raw, sessionID, "session", clearInbox, expectedInputMessageID, undefined, expectedControlID)
         if (peer) return peer
         const port = await Plugin.openHarnessPort(session.id)
         // Opening the port yields. Check the physical occurrence afterwards,
         // in the same synchronous pass as the driver's interrupt admission.
+        if (expectedControlID !== undefined) {
+          const control = SessionControl.get(expectedControlID)
+          const lease = currentControlLease("session_control", expectedControlID)
+          const owner = SessionPromptOwner.current(sessionID)
+          if (
+            control?.sessionID !== sessionID ||
+            control.status !== "pending" ||
+            control.kind !== "manual_summarize" ||
+            !lease || lease.expires_at <= Date.now() ||
+            lease.owner_occurrence_id !== owner?.generation ||
+            owner.generation !== SessionPromptState.localOwnerGeneration(sessionID, session.directory)
+          ) return c.json(false)
+        }
         if (expectedInputMessageID !== undefined) {
           const current = SessionStatus.executionOccurrence(session.id)
           if (current?.inputMessageID !== expectedInputMessageID || !current.status || !SessionStatus.isExecuting(current.status))

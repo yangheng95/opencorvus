@@ -46,6 +46,8 @@ const MAX_PENDING_TICKETS = 256
 
 /** One listener's temporary admissions and response readers, never a business event source. */
 export function createStreamSocketTransport(dispatch: (request: Request) => Promise<Response> | Response) {
+  let disposed = false
+  const unavailable = () => failure(503, "listener-required", "A WebSocket listener is required")
   const tickets = new Map<string, Ticket>()
   const owners = new Set<StreamSocketOwner>()
 
@@ -62,6 +64,7 @@ export function createStreamSocketTransport(dispatch: (request: Request) => Prom
   }
 
   async function prepare(request: Request): Promise<Response> {
+    if (disposed) return unavailable()
     const method = request.headers.get(STREAM_SOCKET_METHOD_HEADER)
     const path = request.headers.get(STREAM_SOCKET_TARGET_HEADER)
     const base = new URL(request.url)
@@ -80,6 +83,7 @@ export function createStreamSocketTransport(dispatch: (request: Request) => Prom
     )
       return failure(400, "invalid-target", "The stream target must belong to this server")
     const body = await request.arrayBuffer()
+    if (disposed) return unavailable()
     if (method === "GET" && body.byteLength)
       return failure(400, "invalid-body", "GET streams require an empty request body")
     evictExpiredTickets()
@@ -119,6 +123,7 @@ export function createStreamSocketTransport(dispatch: (request: Request) => Prom
       upgrade(request: Request, options: { data: StreamSocketOwner; headers: Record<string, string> }): boolean
     },
   ): Response | undefined {
+    if (disposed) return unavailable()
     const origin = request.headers.get("origin")
     if (!isAllowedRequestOrigin(origin ?? undefined, request.headers.get("host") ?? undefined))
       return failure(403, "origin-forbidden", "The WebSocket Origin is not allowed")
@@ -234,6 +239,7 @@ export function createStreamSocketTransport(dispatch: (request: Request) => Prom
     prepare,
     upgrade,
     dispose() {
+      disposed = true
       for (const ticket of tickets.values()) {
         clearTimeout(ticket.timer)
         ticket.controller.abort()

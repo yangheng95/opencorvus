@@ -63,7 +63,7 @@ export const ChannelRoutes = lazy(() =>
             description: "Original ingress evidence",
             content: { "application/json": { schema: resolver(ChannelIngressInspection) } },
           },
-          ...errors(404),
+          ...errors(400, 404),
         },
       }),
       validator("param", z.object({ platform: ChannelId, requestID: z.string().min(1) })),
@@ -117,7 +117,7 @@ export const ChannelRoutes = lazy(() =>
               },
             },
           },
-          ...errors(404),
+          ...errors(400, 404),
         },
       }),
       validator(
@@ -164,7 +164,7 @@ export const ChannelRoutes = lazy(() =>
             },
           },
           409: {
-            description: "The original outcome is unknown, still processing, or belongs to a conflicting project occurrence.",
+            description: "The original outcome is unknown, still processing, has a different payload, or belongs to a conflicting project occurrence.",
             content: { "application/json": { schema: resolver(ChannelIngressConflict) } },
           },
           ...errors(400),
@@ -229,6 +229,8 @@ export const ChannelRoutes = lazy(() =>
         },
       }),
       async (c) => {
+        const disabled = ChannelSupervisor.disabledByProfile()
+        if (disabled) return c.json(disabled)
         await Config.getForProjectRuntime()
         return c.json(await ChannelSupervisor.restart())
       },

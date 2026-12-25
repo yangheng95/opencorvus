@@ -1,3 +1,4 @@
+import { awaitWithAbort } from "@/util/abort"
 import { runErrorObject } from "../run-error"
 import type { OpenCorvusClient, FilePartInput, OutputFormat } from "@opencorvus-ai/sdk"
 import { parseModelReference } from "../../provider/model-ref"
@@ -96,7 +97,7 @@ export async function submit(sdk: OpenCorvusClient, input: Submission, signal: A
 
 export type Interruption =
   | { outcome: "accepted" | "already_settled" | "occurrence_changed" }
-  | { outcome: "transport_failed"; error: string }
+  | { outcome: "transport_failed" | "uncertain"; error: string }
 
 export function interruptionMessage(result: Interruption) {
   switch (result.outcome) {
@@ -106,6 +107,8 @@ export function interruptionMessage(result: Interruption) {
       return local("The turn already ended", "该轮次已结束")
     case "occurrence_changed":
       return local("A different turn is active", "当前执行的是另一轮输入")
+    case "uncertain":
+      return local("Interruption settlement uncertain · ", "中断结果未确定 · ") + result.error
     case "transport_failed":
       return local("Interruption failed · ", "中断请求失败 · ") + result.error
   }
@@ -115,18 +118,18 @@ export async function interrupt(
   sdk: OpenCorvusClient,
   sessionID: string,
   expectedInputMessageID: string,
+  signal = AbortSignal.timeout(10_000),
 ): Promise<Interruption> {
-  const signal = AbortSignal.timeout(10000)
   try {
     const accepted = await runRequest(
       "session.abort",
-      sdk.session.abort({ sessionID, expectedInputMessageID }, { signal }),
+      awaitWithAbort(sdk.session.abort({ sessionID, expectedInputMessageID }, { signal }), signal),
     )
     if (accepted) return { outcome: "accepted" }
     // Peer-aware activity distinguishes a settled input from a successor.
-    const tree = await runRequest("session.conversation", sdk.session.conversation({ sessionID }, { signal }))
+    const tree = await runRequest("session.conversation", awaitWithAbort(sdk.session.conversation({ sessionID }, { signal }), signal))
     return { outcome: tree.board.status === "active" ? "occurrence_changed" : "already_settled" }
   } catch (cause) {
-    return { outcome: "transport_failed", error: String(runErrorObject(cause).data.message) }
+    return { outcome: signal.aborted ? "uncertain" : "transport_failed", error: String(runErrorObject(cause).data.message) }
   }
 }

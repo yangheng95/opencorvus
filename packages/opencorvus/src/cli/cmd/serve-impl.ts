@@ -228,21 +228,35 @@ async function publishStartupFailure(args: ArgumentsCamelCase<ServeOptions>, err
   }
 }
 
+export function installServeDiagnostics() {
+  const exception = (error: unknown) => console.error("[serve] uncaughtException:", error)
+  const rejection = (error: unknown) => console.error("[serve] unhandledRejection:", error)
+  process.on("uncaughtException", exception)
+  process.on("unhandledRejection", rejection)
+  return () => {
+    process.off("uncaughtException", exception)
+    process.off("unhandledRejection", rejection)
+  }
+}
+
 export async function handleServeCommand(args: ArgumentsCamelCase<ServeOptions>) {
   // A launcher waiting on the receipt must learn about EVERY terminal
   // outcome, including the ones that happen before a listener is attempted:
   // an invalid managed argument, network option resolution, the restart
   // handoff. Without this, those failures were indistinguishable from a
   // server that was simply slow.
+  const disposeDiagnostics = installServeDiagnostics()
   try {
-    return await handleServeCommandInner(args)
+    return await handleServeCommandInner(args, disposeDiagnostics)
   } catch (error) {
     await publishStartupFailure(args, error)
     throw error
+  } finally {
+    disposeDiagnostics()
   }
 }
 
-async function handleServeCommandInner(args: ArgumentsCamelCase<ServeOptions>) {
+async function handleServeCommandInner(args: ArgumentsCamelCase<ServeOptions>, disposeDiagnostics: () => void) {
   // When launched as default entry (double-click), hide console window
   const isDefaultMode = !process.argv.slice(2).some((a) => a === "serve")
   if (isDefaultMode) {
@@ -276,13 +290,6 @@ async function handleServeCommandInner(args: ArgumentsCamelCase<ServeOptions>) {
     process.env.OPENCORVUS_PROJECT_DIR = projectDir
     console.log(`Project directory (sandbox): ${projectDir}`)
   }
-
-  process.on("uncaughtException", (err) => {
-    console.error("[serve] uncaughtException:", err)
-  })
-  process.on("unhandledRejection", (err) => {
-    console.error("[serve] unhandledRejection:", err)
-  })
 
   if (childHandoff) await waitForRestartBind(childHandoff)
 
@@ -364,6 +371,7 @@ async function handleServeCommandInner(args: ArgumentsCamelCase<ServeOptions>) {
     let transfer: Server.RuntimeTransferHandle | undefined
     const operation = settleRuntimeAndQuiesceListener({
       settle: (ready) => settleCurrentProcessExecution(request, ready),
+      commitStopped: Server.releaseRuntimeHandoff,
       quiesce: () =>
         stopServerWithTimeout({
           stop: () => {
@@ -460,7 +468,10 @@ async function handleServeCommandInner(args: ArgumentsCamelCase<ServeOptions>) {
         }
         throw error
       })
-      .finally(() => clearTimeout(timer))
+      .finally(() => {
+        clearTimeout(timer)
+        disposeDiagnostics()
+      })
     shutdownPromise = shutdown
     void shutdown.then(
       () => {

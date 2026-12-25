@@ -72,3 +72,30 @@ describe("ChannelSupervisor physical runtime receipt", () => {
     }
   })
 })
+
+test("cli-minimal exposes the configuration catalog and disables every managed activation", async () => {
+  await using project = await memoryDirectory()
+  const previous = process.env.OPENCORVUS_RUNTIME_PROFILE
+  process.env.OPENCORVUS_RUNTIME_PROFILE = "cli-minimal"
+  try {
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const { ChannelRegistry } = await import("@/channel/registry")
+      const config = { channel: { matrix: { enabled: true, homeserver: "http://localhost", token: crypto.randomUUID() } } }
+      const disabled = { status: "disabled", running: false, channels: [], detail: expect.stringContaining("cli-minimal") }
+      expect(await ChannelSupervisor.initialize(config)).toMatchObject(disabled)
+      expect(await ChannelSupervisor.sync(config)).toMatchObject(disabled)
+      expect(await ChannelSupervisor.restart()).toMatchObject(disabled)
+      const { ChannelRoutes } = await import("@/server/routes/channel")
+      const response = await ChannelRoutes().request("/runtime/restart", { method: "POST" })
+      expect(response.status).toBe(200)
+      expect(await response.json()).toMatchObject(disabled)
+      expect((await ChannelRegistry.list()).find(row => row.id === "matrix")).toMatchObject({
+        id: "matrix", runtime_status: "disabled", runtime_detail: disabled.detail,
+      })
+    } })
+  } finally {
+    if (previous === undefined) delete process.env.OPENCORVUS_RUNTIME_PROFILE
+    else process.env.OPENCORVUS_RUNTIME_PROFILE = previous
+    await Instance.disposeAll()
+  }
+})

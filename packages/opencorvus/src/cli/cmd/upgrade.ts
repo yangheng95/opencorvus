@@ -23,7 +23,6 @@ export const UpgradeCommand = cmd({
     if (method === "unknown") {
       process.exitCode = ExitCode.FAILURE
       prompts.log.error(`opencorvus is not running from a native installation: ${process.execPath}`)
-      prompts.outro("Done")
       return
     }
     prompts.log.info("Using method: " + method)
@@ -49,7 +48,6 @@ export const UpgradeCommand = cmd({
         prompts.log.error(outcome.error.data.stderr || outcome.error.data.message)
       } else if (outcome.error instanceof Error) prompts.log.error(outcome.error.message)
       else prompts.log.error(String(outcome.error))
-      prompts.outro("Done")
       return
     }
     spinner.stop(`Upgrade complete (${outcome.receipt.observedVersion})`)

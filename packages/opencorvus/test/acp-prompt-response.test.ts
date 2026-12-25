@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import type { SessionMessageResponse } from "@opencorvus-ai/sdk"
-import { acpCompactionResponse, acpPromptResponse } from "@/acp/prompt-response"
+import { acpCompactionResponse, acpPromptResponse, cancellationDisposition } from "@/acp/prompt-response"
 import { Message } from "@/session/message"
 
 const identity = { sessionID: "ses_acp_contract", inputMessageID: "msg_acp_input" }
@@ -151,4 +151,12 @@ test("ACP compaction completion comes from the public boolean result", () => {
     data: { sessionID: identity.sessionID },
     message: expect.stringContaining("compaction did not complete"),
   })
+})
+
+test("abort receipts distinguish pending admission from settled and accepted cancellation", () => {
+  expect(cancellationDisposition(false, false)).toBe("pending")
+  expect(cancellationDisposition(false, true)).toBe("already_settled")
+  expect(cancellationDisposition(true, false)).toBe("cancelled")
+  expect(acpCompactionResponse({ ...identity, response: { data: false }, cancellation: "cancelled" }).stopReason).toBe("cancelled")
+  expect(acpCompactionResponse({ ...identity, response: { data: true }, cancellation: "already_settled" }).stopReason).toBe("end_turn")
 })

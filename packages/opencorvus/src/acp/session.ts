@@ -31,7 +31,16 @@ export class ACPSessionManager {
     else this.sessions.delete(sessionId)
   }
 
-  async create(
+  commit(state: ACPSessionState) {
+    this.sessions.set(state.id, state)
+    return state
+  }
+
+  async create(...args: Parameters<ACPSessionManager["prepareCreate"]>) {
+    return this.commit(await this.prepareCreate(...args))
+  }
+
+  async prepareCreate(
     cwd: string,
     mcpServers: McpServer[],
     model: ACPSessionState["model"],
@@ -60,11 +69,10 @@ export class ACPSessionManager {
     }
     log.info("creating_session", sessionLogSummary(state))
 
-    this.sessions.set(sessionId, state)
     return state
   }
 
-  async load(
+  async prepareLoad(
     sessionId: string,
     cwd: string,
     mcpServers: McpServer[],
@@ -93,7 +101,6 @@ export class ACPSessionManager {
     }
     log.info("loading_session", sessionLogSummary(state))
 
-    this.sessions.set(sessionId, state)
     return state
   }
 

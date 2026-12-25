@@ -160,80 +160,78 @@ const HTML_SUCCESS = OauthCallbackPage.success({ provider: "Snowflake" })
 const htmlError = (message: string) => OauthCallbackPage.error(message, { provider: "Snowflake" })
 
 async function startOAuthServer(): Promise<object> {
-  if (!oauthServer.current) {
-    const server = await oauthServer.start(
-      () =>
-        createServer((req, res) => {
-          const host = req.headers.host || `${OAUTH_CALLBACK_HOST}:${oauthServerPort ?? 0}`
-          const url = new URL(req.url || "/", `http://${host}`)
+  const { server, lease } = await oauthServer.startAndLease(
+    () =>
+      createServer((req, res) => {
+        const host = req.headers.host || `${OAUTH_CALLBACK_HOST}:${oauthServerPort ?? 0}`
+        const url = new URL(req.url || "/", `http://${host}`)
 
-          if (url.pathname !== OAUTH_CALLBACK_PATH) {
-            res.writeHead(404)
-            res.end("Not found")
-            return
-          }
+        if (url.pathname !== OAUTH_CALLBACK_PATH) {
+          res.writeHead(404)
+          res.end("Not found")
+          return
+        }
 
-          const state = url.searchParams.get("state")
-          const code = url.searchParams.get("code")
-          const error = url.searchParams.get("error")
-          const errorDescription = url.searchParams.get("error_description")
+        const state = url.searchParams.get("state")
+        const code = url.searchParams.get("code")
+        const error = url.searchParams.get("error")
+        const errorDescription = url.searchParams.get("error_description")
 
-          // CSRF guard: validate state before processing any callback
-          if (!pendingOAuth.current || state !== pendingOAuth.current.context.state) {
-            const message = "Invalid state - potential CSRF attack"
-            pendingOAuth.reject(new Error(message))
-            res.writeHead(400, { "Content-Type": "text/html" })
-            res.end(htmlError(message))
-            return
-          }
+        // CSRF guard: validate state before processing any callback
+        if (!pendingOAuth.current || state !== pendingOAuth.current.context.state) {
+          const message = "Invalid state - potential CSRF attack"
+          pendingOAuth.reject(new Error(message))
+          res.writeHead(400, { "Content-Type": "text/html" })
+          res.end(htmlError(message))
+          return
+        }
 
-          const current = pendingOAuth.claim()
-          if (!current) {
-            res.writeHead(409, { "Content-Type": "text/html" })
-            res.end(htmlError("OAuth callback is already being processed"))
-            return
-          }
+        const current = pendingOAuth.claim()
+        if (!current) {
+          res.writeHead(409, { "Content-Type": "text/html" })
+          res.end(htmlError("OAuth callback is already being processed"))
+          return
+        }
 
-          if (error) {
-            const message = errorDescription || error
-            current.reject(new Error(message))
-            res.writeHead(200, { "Content-Type": "text/html" })
-            res.end(htmlError(message))
-            return
-          }
-
-          if (!code) {
-            const message = "Missing authorization code"
-            current.reject(new Error(message))
-            res.writeHead(400, { "Content-Type": "text/html" })
-            res.end(htmlError(message))
-            return
-          }
-
-          exchangeCodeForToken(current.context.account, code, current.context.pkce, current.signal)
-            .then((tokens) => current.resolve(tokens))
-            .catch((err) => current.reject(err instanceof Error ? err : new Error(String(err))))
-
+        if (error) {
+          const message = errorDescription || error
+          current.reject(new Error(message))
           res.writeHead(200, { "Content-Type": "text/html" })
-          res.end(HTML_SUCCESS)
-        }),
-      (candidate, ready) => {
-        candidate.listen(0, OAUTH_CALLBACK_HOST, () => {
-          const address = candidate.address()
-          if (!address || typeof address === "string") {
-            candidate.emit("error", new Error("Unable to resolve Snowflake OAuth callback port"))
-            return
-          }
-          oauthServerPort = address.port
-          ready()
-        })
-      },
-    )
-    const address = server.address()
-    if (!address || typeof address === "string") throw new Error("Unable to resolve Snowflake OAuth callback port")
-    oauthServerPort = address.port
-  }
-  return oauthServer.acquire()
+          res.end(htmlError(message))
+          return
+        }
+
+        if (!code) {
+          const message = "Missing authorization code"
+          current.reject(new Error(message))
+          res.writeHead(400, { "Content-Type": "text/html" })
+          res.end(htmlError(message))
+          return
+        }
+
+        exchangeCodeForToken(current.context.account, code, current.context.pkce, current.signal)
+          .then((tokens) => current.resolve(tokens))
+          .catch((err) => current.reject(err instanceof Error ? err : new Error(String(err))))
+
+        res.writeHead(200, { "Content-Type": "text/html" })
+        res.end(HTML_SUCCESS)
+      }),
+    (candidate, ready) => {
+      candidate.listen(0, OAUTH_CALLBACK_HOST, () => {
+        const address = candidate.address()
+        if (!address || typeof address === "string") {
+          candidate.emit("error", new Error("Unable to resolve Snowflake OAuth callback port"))
+          return
+        }
+        oauthServerPort = address.port
+        ready()
+      })
+    },
+  )
+  const address = server.address()
+  if (!address || typeof address === "string") throw new Error("Unable to resolve Snowflake OAuth callback port")
+  oauthServerPort = address.port
+  return lease
 }
 
 async function stopOAuthServer(lease?: object) {

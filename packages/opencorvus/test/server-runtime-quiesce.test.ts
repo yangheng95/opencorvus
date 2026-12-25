@@ -169,3 +169,51 @@ describe("runtime cancellation and listener quiescence", () => {
     })
   })
 })
+
+test("physically stopped listeners release their original handoff and expose the shared cleanup error", async () => {
+  const committed: boolean[] = []
+  const failure = new Lifecycle.ListenerSettlementError(true, [new Error("mDNS unpublish failed")])
+  const joined = Lifecycle.settleRuntimeAndQuiesceListener({
+    async settle(ready) {
+      ready()
+      return { releaseHandoff(commit = true) { committed.push(commit) } }
+    },
+    async quiesce() { throw failure },
+  })
+  await expect(joined).rejects.toBe(failure)
+  expect(committed).toEqual([true])
+  expect(failure).toMatchObject({ listenerStopped: true, errors: [expect.objectContaining({ message: "mDNS unpublish failed" })] })
+})
+
+test("a failed multicast DNS withdrawal remains a cleanup failure even if destruction succeeds", async () => {
+  const { createMDNSPublisher } = await import("@/server/mdns")
+  const phases: string[] = []
+  const publisher = createMDNSPublisher(() => ({
+    publish: () => ({ on() {} }),
+    unpublishAll() { phases.push("withdraw"); throw new Error("withdraw failed") },
+    destroy() { phases.push("destroy") },
+  }))
+  expect(publisher.publish(8765)).toBe(true)
+  expect(publisher.unpublish()).toBe(false)
+  expect(phases).toEqual(["withdraw", "destroy"])
+})
+
+test("the listener and direct stop share the exact physical cleanup failure", async () => {
+  const { Server } = await import("@/server/server")
+  const { MDNS } = await import("@/server/mdns")
+  const { spyOn } = await import("bun:test")
+  const publish = spyOn(MDNS, "publish").mockReturnValue(true)
+  const unpublish = spyOn(MDNS, "unpublish").mockReturnValue(false)
+  try {
+    const server = Server.listen({ hostname: "127.0.0.2", port: 0, randomPort: true, mdns: true })
+    const transfer = Server.beginRuntimeTransfer(server)
+    const error = await transfer.quiesced.catch((failure: unknown) => failure)
+    expect(error).toBeInstanceOf(Lifecycle.ListenerSettlementError)
+    expect(error).toMatchObject({ listenerStopped: true, message: expect.stringContaining("mDNS unpublish failed") })
+    await expect(server.stop(true)).rejects.toBe(error)
+    expect(unpublish.mock.calls.length).toBe(1)
+  } finally {
+    publish.mockRestore()
+    unpublish.mockRestore()
+  }
+}, 60_000)

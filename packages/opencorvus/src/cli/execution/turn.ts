@@ -1,3 +1,4 @@
+import { awaitWithAbort } from "@/util/abort"
 import { runErrorObject } from "../run-error"
 import { setTimeout as delay } from "node:timers/promises"
 import type { OpenCorvusClient } from "@opencorvus-ai/sdk"
@@ -34,6 +35,7 @@ export async function turn(
         receipt: (row: Awaited<ReturnType<typeof submit>>) => void
       }),
   accepted?: () => void,
+  onInterruption?: (receipt: Awaited<ReturnType<typeof interrupt>>, executingInput: string) => void,
 ) {
   validateSubmission(input.command, input.format)
   const { sessionID, messageID } = input
@@ -65,7 +67,11 @@ export async function turn(
     failure = reason
     const needsInput = reason && typeof reason === "object" && "name" in reason && reason.name === "InteractionRequired"
     if ((signal.aborted && submitted) || (needsInput && active)) {
-      stopping = interrupt(sdk, sessionID, executingInput)
+      const expected = executingInput
+      stopping = interrupt(sdk, sessionID, expected).then(receipt => {
+        onInterruption?.(receipt, expected)
+        return receipt
+      })
     }
     ready.reject(reason)
     events.abort()
@@ -146,7 +152,7 @@ export async function turn(
     await configure(sdk, sessionID, policy, request.signal)
     request.signal.throwIfAborted()
     submitted = true
-    const reply = await submit(sdk, input, request.signal)
+    const reply = await awaitWithAbort(submit(sdk, input, request.signal), request.signal)
     if (failure) throw failure
     if (reply.info.sessionID !== sessionID || !acceptsInput(reply.info, messageID)) throw new Error(t("wrongReply"))
     if (reply.info.error) throw reply.info.error
@@ -176,12 +182,14 @@ export async function turn(
           ? reason.name
           : receipt.outcome === "accepted"
             ? "Interrupted"
-            : receipt.outcome === "transport_failed"
+            : receipt.outcome === "transport_failed" || receipt.outcome === "uncertain"
               ? "InterruptionFailed"
               : "InterruptionDeclined",
         data: {
           ...reason.data,
           ...(interrupted && { message: interruptionMessage(receipt) }),
+          inputMessageID: messageID,
+          expectedInputMessageID: executingInput,
           interruption: receipt,
         },
       }

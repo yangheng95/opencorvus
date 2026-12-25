@@ -1,3 +1,4 @@
+import { awaitWithAbort } from "@/util/abort"
 import { createOpenCorvusClient, type OpenCorvusClient } from "@opencorvus-ai/sdk"
 import { stat } from "node:fs/promises"
 import { t } from "../interactive/i18n"
@@ -47,4 +48,27 @@ export async function withTarget<T>(
       ),
     context,
   )
+}
+
+/** Cancellation belongs to the turn. Bound only the subsequent join of
+ * the interruption, event drain and (for local targets) runtime handoff. */
+export async function joinTarget<T>(
+  target: Promise<T>,
+  signal: AbortSignal,
+  uncertain: () => unknown,
+  graceMs = 15_000,
+) {
+  const settlement = new AbortController()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const cancel = () => {
+    timer = setTimeout(() => settlement.abort(uncertain()), graceMs)
+  }
+  if (signal.aborted) cancel()
+  else signal.addEventListener("abort", cancel, { once: true })
+  try {
+    return await awaitWithAbort(target, settlement.signal)
+  } finally {
+    clearTimeout(timer)
+    signal.removeEventListener("abort", cancel)
+  }
 }

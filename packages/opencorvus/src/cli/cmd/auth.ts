@@ -1,3 +1,4 @@
+import { ExitCode } from "../exit"
 import { commands } from "../command-info"
 import { local, number, localized, t } from "../interactive/i18n"
 import { cmd } from "./cmd"
@@ -486,6 +487,7 @@ export const AuthLogoutCommand = cmd({
     const credentials = await Auth.all().then((x) => Object.entries(x))
     prompts.intro(local("Remove credential", "移除凭据"))
     if (credentials.length === 0) {
+      process.exitCode = ExitCode.FAILURE
       prompts.log.error(local("No credentials found", "未找到凭据，可使用 opencorvus auth login 添加。"))
       return
     }

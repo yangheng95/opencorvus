@@ -1,3 +1,4 @@
+import { sleepAbortable, abortAfterAny, awaitWithAbort } from "@/util/abort"
 import z from "zod/v4"
 import {
   type CallToolResult,
@@ -16,6 +17,7 @@ import {
   type AppToolBinding,
   type ToolAuthorityBinding,
   mcpRequestOptions,
+  mcpTaskDeadline,
 } from "./contracts"
 import { Config } from "../config/config"
 import {
@@ -166,7 +168,9 @@ export async function callToolWithTaskRecovery(input: {
   signal?: AbortSignal
 }): Promise<CallToolResult> {
   const { client, tool, signal } = input
-  const options = { ...mcpRequestOptions(input.timeout), signal }
+  signal?.throwIfAborted()
+  const deadline = mcpTaskDeadline(input.timeout)
+  const options = mcpRequestOptions(input.timeout, signal)
   let { task } = PermissionEffects.requireMcpExecutionContext()
   if (!task) {
     const params = { name: tool.name, arguments: input.args }
@@ -176,39 +180,47 @@ export async function callToolWithTaskRecovery(input: {
     }
     const created = await client.request({ method: "tools/call", params }, CreateTaskResultSchema, {
       ...options,
+      maxTotalTimeout: input.timeout,
       task: {},
     })
     task = PermissionEffects.recordMcpTask(created.task)
   }
 
-  while (task.status === "working") {
-    const pollInterval = task.pollInterval ?? 1_000
-    await new Promise<void>((resolve, reject) => {
-      const finish = () => {
-        if (signal) signal.removeEventListener("abort", aborted)
-        resolve()
-      }
-      const timer = setTimeout(finish, pollInterval)
-      const aborted = () => {
-        clearTimeout(timer)
-        reject(signal?.reason ?? new Error("MCP task recovery was aborted"))
-      }
-      if (signal?.aborted) aborted()
-      else signal?.addEventListener("abort", aborted, { once: true })
-    })
-    task = PermissionEffects.recordMcpTask(await client.experimental.tasks.getTask(task.taskId, options))
+  const taskId = task.taskId
+  const expired = () => new McpError(ErrorCode.RequestTimeout, "MCP task " + taskId + " exceeded its execution deadline", { taskId })
+  const remaining = deadline - Date.now()
+  if (remaining <= 0) throw expired()
+  const budget = abortAfterAny(remaining, ...(signal ? [signal] : []))
+  const request = () => {
+    budget.signal.throwIfAborted()
+    const ms = deadline - Date.now()
+    if (ms <= 0) throw expired()
+    return { ...mcpRequestOptions(ms, budget.signal), maxTotalTimeout: ms }
   }
-  if (task.status === "failed" || task.status === "cancelled") {
-    throw new McpError(
-      ErrorCode.InternalError,
-      `MCP task ${task.taskId} ended as ${task.status}: ${task.statusMessage ?? "no status message"}`,
-    )
-  }
+  let response: unknown
+  try {
+    while (task.status === "working") {
+      await sleepAbortable(Math.min(Math.max(1, task.pollInterval ?? 1_000), deadline - Date.now()), budget.signal)
+      const status = await awaitWithAbort(client.experimental.tasks.getTask(taskId, request()), budget.signal)
+      task = PermissionEffects.recordMcpTask(status)
+    }
+    if (task.status === "failed" || task.status === "cancelled") {
+      throw new McpError(
+        ErrorCode.InternalError,
+        `MCP task ${taskId} ended as ${task.status}: ${task.statusMessage ?? "no status message"}`,
+      )
+    }
 
-  // Both completed and input_required use the result channel. The latter
-  // also carries requests for input until the operation reaches a terminal state.
-  const response = await client.experimental.tasks.getTaskResult(task.taskId, ResultSchema, options)
-  PermissionEffects.markMcpTaskResultReceived()
+    // Only a received result consumes recovery eligibility, including input_required.
+    response = await awaitWithAbort(client.experimental.tasks.getTaskResult(taskId, ResultSchema, request()), budget.signal)
+    PermissionEffects.markMcpTaskResultReceived()
+  } catch (error) {
+    signal?.throwIfAborted()
+    if (budget.signal.aborted || Date.now() >= deadline) throw expired()
+    throw error
+  } finally {
+    budget.clearTimeout()
+  }
   const parsed = CallToolResultSchema.safeParse(response)
   if (!parsed.success)
     throw new McpError(ErrorCode.InvalidParams, `Invalid result for ${tool.name}: ${z.prettifyError(parsed.error)}`)

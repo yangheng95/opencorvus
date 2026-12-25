@@ -1,4 +1,5 @@
 import type { ChannelRuntime } from "@opencorvus-ai/channel-runtime"
+import { resolveRuntimeProfile } from "@/runtime/extension-host"
 import { Global } from "@/global"
 import { Instance } from "@/project/instance"
 import { Flag } from "@/flag/flag"
@@ -51,7 +52,21 @@ export namespace ChannelSupervisor {
     "channel-supervisor",
   )
 
+  export function disabledByProfile() {
+    const profile = resolveRuntimeProfile()
+    if (profile.features.channelSupervisor) return
+    return {
+      status: "disabled" as const,
+      detail: "Managed channel runtime disabled by profile " + profile.id + ".",
+      channels: [] as string[],
+      logs: [] as string[],
+      running: false,
+    }
+  }
+
   export async function sync(config?: Record<string, unknown>) {
+    const disabled = disabledByProfile()
+    if (disabled) return disabled
     const current = await state()
     return withLifecycleOwner(current, async () => {
       const next = desired(config)
@@ -69,6 +84,8 @@ export namespace ChannelSupervisor {
   }
 
   export async function initialize(config: Record<string, unknown>) {
+    const disabled = disabledByProfile()
+    if (disabled) return disabled
     const current = await state()
     if (current.plan) {
       // A concurrent first read can already have accepted the plan.
@@ -88,6 +105,8 @@ export namespace ChannelSupervisor {
   }
 
   export async function restart() {
+    const disabled = disabledByProfile()
+    if (disabled) return disabled
     const current = await state()
     return withLifecycleOwner(current, async () => {
       const plan = current.plan
@@ -98,10 +117,12 @@ export namespace ChannelSupervisor {
   }
 
   export async function status() {
-    return snapshot(await state())
+    return disabledByProfile() ?? snapshot(await state())
   }
 
   export async function channelStatus(id: string) {
+    const disabled = disabledByProfile()
+    if (disabled) return { runtime_status: disabled.status, runtime_detail: disabled.detail }
     const current = await state()
     const view = snapshot(current)
     const failure = current.runtime?.health.failedChannels.find((item) => item.channel === id)
@@ -113,7 +134,7 @@ export namespace ChannelSupervisor {
   }
 
   export async function handles(id: string) {
-    return snapshot(await state()).channels.includes(id)
+    return (await status()).channels.includes(id)
   }
 }
 

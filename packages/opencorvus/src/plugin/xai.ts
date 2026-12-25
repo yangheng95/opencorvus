@@ -299,11 +299,7 @@ const oauthServer = new ManagedOAuthListenerOwner<ReturnType<typeof createServer
 const pendingOAuth = new ManagedOAuthCallbackOwner<{ pkce: PkceCodes; state: string }, TokenResponse>()
 
 async function startOAuthServer(): Promise<{ port: number; redirectUri: string; lease: object }> {
-  if (oauthServer.current) {
-    return { port: OAUTH_PORT, redirectUri: REDIRECT_URI, lease: oauthServer.acquire() }
-  }
-
-  await oauthServer.start(
+  const { lease } = await oauthServer.startAndLease(
     () =>
       createServer((req, res) => {
         const reqUrl = req.url || "/"
@@ -384,7 +380,7 @@ async function startOAuthServer(): Promise<{ port: number; redirectUri: string; 
     (server, ready) => server.listen(OAUTH_PORT, OAUTH_HOST, ready),
   )
 
-  return { port: OAUTH_PORT, redirectUri: REDIRECT_URI, lease: oauthServer.acquire() }
+  return { port: OAUTH_PORT, redirectUri: REDIRECT_URI, lease }
 }
 
 async function stopOAuthServer(lease?: object) {

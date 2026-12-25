@@ -288,3 +288,150 @@ test("a termination signal while reading the CLI pipe yields the interrupted ter
     child.stdin.end()
   }
 })
+
+test("command timeout joins interruption and target cleanup before publishing the occurrence", () => {
+  const code = [
+    'import { mock } from "bun:test"',
+    'const phases = []',
+    'mock.module("./src/cli/bootstrap", () => ({ bootstrap: async (_, execute) => {',
+    '  try { return await execute() } finally { await Bun.sleep(20); phases.push("released") }',
+    '} }))',
+    'const { sessionAgent } = await import("./src/cli/execution/session")',
+    'mock.module("./src/cli/execution/session", () => ({ sessionAgent, sessionTitle: async () => undefined, selectSession: async target => ({ target, session: { id: "ses_timeout" } }) }))',
+    'mock.module("./src/cli/execution/events", () => ({ acceptsInput: () => true, projection: () => ({ owns: () => true }), sessionOf: () => "", subscribe: async (_, signal, observe) => { await observe({ type: "server.connected" }); await new Promise(resolve => signal.addEventListener("abort", resolve, {once:true})) } }))',
+    'mock.module("./src/cli/execution/interactions", () => ({ interactions: () => ({ snapshot: async () => {}, waiting: new Map() }) }))',
+    'mock.module("./src/cli/execution/actions", () => ({ validateSubmission() {}, configure: async () => {}, submit: async () => new Promise(() => {}), interrupt: async (_, sessionID, messageID) => { await Bun.sleep(30); phases.push(messageID); return { outcome: "accepted" } }, interruptionMessage: () => "" }))',
+    'const { run } = await import("./src/cli/execution/run")',
+    'await run({ words: ["hello"], requestId: "msg_timeout", format: "json", timeout: 1500 })',
+    'console.log(JSON.stringify(phases))',
+  ].join("\n")
+  const child = Bun.spawnSync([process.execPath, "-e", code], { cwd: root, stdin: "ignore", env: currentTestChildEnvironment(), timeout: 20000 })
+  expect(child.exitCode, child.stderr.toString()).toBe(1)
+  const rows = child.stdout.toString().trim().split(/\r?\n/).map(row => JSON.parse(row))
+  expect(rows).toEqual([
+    expect.objectContaining({ type: "error", error: { name: "TimeoutError", data: expect.objectContaining({
+      sessionID: "ses_timeout", inputMessageID: "msg_timeout", cleanup: "settled", interruption: { outcome: "accepted" },
+    }) } }),
+    ["msg_timeout", "released"],
+  ])
+}, 30_000)
+
+test("an unresponsive target has an explicit bounded uncertainty receipt", async () => {
+  const { joinTarget } = await import("@/cli/execution/target")
+  const receipt = { sessionID: "ses_pending", inputMessageID: "msg_pending", cleanup: "uncertain" }
+  await expect(joinTarget(new Promise(() => {}), AbortSignal.abort(), () => receipt, 10)).rejects.toBe(receipt)
+})
+
+test("rewind JSON returns a single structured missing-preview error", () => {
+  const child = Bun.spawnSync([process.execPath, "src/index.ts", "session", "rewind", "ses_wave", "--to", "msg_wave", "--apply", "--json"], {
+    cwd: root, env: currentTestChildEnvironment(), stdin: "ignore",
+  })
+  expect(child.exitCode).toBe(1)
+  expect(JSON.parse(child.stdout.toString())).toEqual({ error: { name: "RewindPreviewRequiredError", message: expect.any(String) } })
+})
+
+test("serve diagnostics release exactly their installed listeners on teardown", async () => {
+  const { installServeDiagnostics } = await import("@/cli/cmd/serve-impl")
+  const counts = () => [process.listenerCount("uncaughtException"), process.listenerCount("unhandledRejection")]
+  const initial = counts()
+  const dispose = installServeDiagnostics()
+  try {
+    expect(counts()).toEqual(initial.map(count => count + 1))
+  } finally {
+    dispose()
+  }
+  expect(counts()).toEqual(initial)
+})
+
+test("an empty logout store is a command failure", () => {
+  const child = Bun.spawnSync([process.execPath, "-e", [
+    'import { mock } from "bun:test"',
+    'mock.module("./src/auth", () => ({ Auth: { all: async () => ({}) } }))',
+    'mock.module("./src/provider/models", () => ({ ModelsDev: {} }))',
+    'mock.module("./src/provider/auth", () => ({ ProviderAuth: {} }))',
+    'const { AuthLogoutCommand } = await import("./src/cli/cmd/auth")',
+    'await AuthLogoutCommand.handler({})',
+  ].join("\n")], { cwd: root, stdin: "ignore", env: currentTestChildEnvironment() })
+  expect(child.exitCode).toBe(1)
+  expect(child.stdout.toString() + child.stderr.toString()).toMatch(/No credentials found|未找到凭据/)
+})
+
+test("upgrade failure terminates with the reported installation error", () => {
+  const child = Bun.spawnSync([process.execPath, "-e", [
+    'import { mock } from "bun:test"',
+    'mock.module("./src/installation", () => ({ Installation: { VERSION: "1", method: async () => "native", UpgradeFailedError: class extends Error {}, upgrade: async () => { throw new Error("installer rejected") } } }))',
+    'const messages = []',
+    'const record = message => messages.push(message)',
+    'mock.module("@clack/prompts", () => ({ intro: record, outro: record, log: { info: record, error: record }, spinner: () => ({ start: record, stop: record }) }))',
+    'const { UpgradeCommand } = await import("./src/cli/cmd/upgrade")',
+    'await UpgradeCommand.handler({ target: "2" })',
+    'console.log(JSON.stringify(messages.slice(-2)))',
+  ].join("\n")], { cwd: root, stdin: "ignore", env: currentTestChildEnvironment() })
+  expect(child.exitCode, child.stderr.toString()).toBe(1)
+  expect(JSON.parse(child.stdout.toString().trim().split(/\r?\n/).at(-1)!)).toEqual(["Upgrade failed", "installer rejected"])
+})
+
+test("an attached command waits for its delayed server interruption receipt at the deadline", async () => {
+  const phases: string[] = []
+  const done = Promise.withResolvers<void>()
+  const server = Bun.serve({
+    hostname: "127.0.0.1", port: 0,
+    async fetch(request) {
+      const route = new URL(request.url).pathname
+      if (route === "/session") return Response.json({ id: "ses_delayed", kind: "assistant" })
+      if (route === "/event") return new Response(new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('data: {"type":"server.connected","properties":{}}\n\n'))
+        },
+      }), { headers: { "content-type": "text/event-stream" } })
+      if (route.endsWith("/conversation")) return Response.json({ pendingPermissions: [], pendingQuestions: [] })
+      if (route.endsWith("/message")) {
+        const input = await request.json() as { messageID: string }
+        phases.push("submitted " + input.messageID)
+        await done.promise
+        return Response.json({})
+      }
+      if (route.endsWith("/abort")) {
+        const input = await request.json() as { expectedInputMessageID: string }
+        await Bun.sleep(120)
+        phases.push("accepted " + input.expectedInputMessageID)
+        done.resolve()
+        return Response.json(true)
+      }
+      return new Response(route, { status: 404 })
+    },
+  })
+  try {
+    const child = Bun.spawn([process.execPath, "-e", [
+      'import { run } from "./src/cli/execution/run"',
+      'await run({ attach: process.env.TEST_TARGET, format: "json", timeout: 1800, requestId: "msg_delayed", words: ["hello"] })',
+    ].join("\n")], {
+      cwd: root, stdin: "ignore", stdout: "pipe", stderr: "pipe",
+      env: currentTestChildEnvironment({ TEST_TARGET: server.url.origin }),
+    })
+    const [exit, output, diagnostic] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()])
+    expect(exit, diagnostic).toBe(1)
+    expect(JSON.parse(output)).toMatchObject({ type: "error", error: { name: "TimeoutError", data: {
+      sessionID: "ses_delayed", inputMessageID: "msg_delayed", interruption: { outcome: "accepted" }, cleanup: "settled",
+    } } })
+    expect(phases).toEqual(["submitted msg_delayed", "accepted msg_delayed"])
+  } finally {
+    done.resolve()
+    await server.stop(true)
+  }
+}, 30_000)
+
+test("failed managed startup unwinds the process diagnostic subscriptions", () => {
+  const child = Bun.spawnSync([process.execPath, "-e", [
+    'process.argv.push("serve")',
+    'const { handleServeCommand } = await import("./src/cli/cmd/serve-impl")',
+    'const counts = () => [process.listenerCount("uncaughtException"), process.listenerCount("unhandledRejection")]',
+    'const before = counts()',
+    'const failure = await handleServeCommand({ "parent-pid": -1 }).catch(error => error.message)',
+    'console.log(JSON.stringify({ before, after: counts(), failure }))',
+  ].join("\n")], { cwd: root, stdin: "ignore", env: currentTestChildEnvironment() })
+  expect(child.exitCode, child.stderr.toString()).toBe(0)
+  const receipt = JSON.parse(child.stdout.toString().trim().split(/\r?\n/).at(-1)!)
+  expect(receipt.after).toEqual(receipt.before)
+  expect(receipt.failure).toBe("Managed serve requires a positive safe-integer --parent-pid")
+})

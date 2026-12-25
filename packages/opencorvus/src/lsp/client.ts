@@ -1,3 +1,4 @@
+import { withKeyedLock } from "@/util/lock"
 import { awaitWithAbort } from "@/util/abort"
 import path from "node:path"
 import { pathToFileURL, fileURLToPath } from "node:url"
@@ -112,6 +113,7 @@ export class LspClient {
   private pending = new Map<number, PendingRequest>()
   private buffer: Buffer<ArrayBufferLike> = Buffer.alloc(0)
   private writeQueue: Promise<void> = Promise.resolve()
+  private readonly documentQueue = new Map<string, Promise<unknown>>()
   private documentVersions = new Map<string, number>()
   private diagnosticsByUri = new Map<string, { version: number; diagnostics: LspDiagnostic[] }>()
   private diagnosticWaiters = new Map<string, Set<() => void>>()
@@ -419,7 +421,28 @@ export class LspClient {
     }
   }
 
-  async syncDocument(filePath: string, text: string, saved = true, signal?: AbortSignal): Promise<SyncedDocument> {
+  private withDocument<T>(
+    filePath: string, text: string, saved: boolean, signal: AbortSignal | undefined,
+    query: (document: SyncedDocument) => Promise<T>,
+  ) {
+    return withKeyedLock(this.documentQueue, filePathToUri(filePath), async () => {
+      const document = await this.synchronize(filePath, text, saved, signal)
+      signal?.throwIfAborted()
+      return query(document)
+    }, this.requestTimeoutMs, signal)
+  }
+
+  syncDocument(filePath: string, text: string, saved = true, signal?: AbortSignal) {
+    return this.withDocument(filePath, text, saved, signal, async document => document)
+  }
+
+  documentDiagnostics(filePath: string, text: string, saved: boolean, timeout: number, signal?: AbortSignal) {
+    return this.withDocument(filePath, text, saved, signal, async document => ({
+      uri: document.uri, ...await this.waitForDiagnostics(document, timeout, signal),
+    }))
+  }
+
+  private async synchronize(filePath: string, text: string, saved: boolean, signal?: AbortSignal): Promise<SyncedDocument> {
     await this.ready(signal)
     signal?.throwIfAborted()
     const uri = filePathToUri(filePath)
@@ -524,9 +547,9 @@ export class LspClient {
   }
 
   async definition(filePath: string, text: string, position: LspPosition, signal?: AbortSignal, saved = true): Promise<unknown> {
-    signal?.throwIfAborted()
-    const { uri } = await this.syncDocument(filePath, text, saved, signal)
-    return this.sendRequest("textDocument/definition", { textDocument: { uri }, position }, this.requestTimeoutMs, signal)
+    return this.withDocument(filePath, text, saved, signal, ({ uri }) => {
+      return this.sendRequest("textDocument/definition", { textDocument: { uri }, position }, this.requestTimeoutMs, signal)
+    })
   }
 
   async references(
@@ -536,30 +559,30 @@ export class LspClient {
     includeDeclaration = true,
     signal?: AbortSignal,
   ): Promise<unknown> {
-    signal?.throwIfAborted()
-    const { uri } = await this.syncDocument(filePath, text, true, signal)
-    return this.sendRequest(
-      "textDocument/references",
-      {
-        textDocument: { uri },
-        position,
-        context: { includeDeclaration },
-      },
-      this.requestTimeoutMs,
-      signal,
-    )
+    return this.withDocument(filePath, text, true, signal, ({ uri }) => {
+      return this.sendRequest(
+        "textDocument/references",
+        {
+          textDocument: { uri },
+          position,
+          context: { includeDeclaration },
+        },
+        this.requestTimeoutMs,
+        signal,
+      )
+    })
   }
 
   async hover(filePath: string, text: string, position: LspPosition, signal?: AbortSignal, saved = true): Promise<unknown> {
-    signal?.throwIfAborted()
-    const { uri } = await this.syncDocument(filePath, text, saved, signal)
-    return this.sendRequest("textDocument/hover", { textDocument: { uri }, position }, this.requestTimeoutMs, signal)
+    return this.withDocument(filePath, text, saved, signal, ({ uri }) => {
+      return this.sendRequest("textDocument/hover", { textDocument: { uri }, position }, this.requestTimeoutMs, signal)
+    })
   }
 
   async documentSymbols(filePath: string, text: string, signal?: AbortSignal): Promise<unknown> {
-    signal?.throwIfAborted()
-    const { uri } = await this.syncDocument(filePath, text, true, signal)
-    return this.sendRequest("textDocument/documentSymbol", { textDocument: { uri } }, this.requestTimeoutMs, signal)
+    return this.withDocument(filePath, text, true, signal, ({ uri }) => {
+      return this.sendRequest("textDocument/documentSymbol", { textDocument: { uri } }, this.requestTimeoutMs, signal)
+    })
   }
 
   async workspaceSymbols(query: string, signal?: AbortSignal): Promise<unknown> {

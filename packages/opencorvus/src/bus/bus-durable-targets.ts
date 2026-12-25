@@ -1,5 +1,5 @@
 import { busRuntimeID } from "./peer-change"
-import { Database, and, asc, eq, inArray, isNotNull, isNull } from "../storage/db"
+import { Database, and, sql, eq, inArray, isNotNull, isNull } from "../storage/db"
 import { BusPublicationDeliveryReceiptTable, BusPublicationDeliveryTable, BusPublicationOutboxTable } from "./bus.sql"
 import { Identifier } from "@/id/id"
 import {
@@ -43,24 +43,16 @@ export async function dispatchDurableTargets(
   row: DurableRow, payload: Envelope, phase: DurablePhase, targets: DurableTarget[], deferSettlement = false,
 ) {
   const activeIDs = new Set(targets.map((target) => target.id))
-  const deliveryOutcome = (subscriberID: string) =>
-    Database.use((db) => {
-      const outcomes = db
-        .select({ outcome: BusPublicationDeliveryReceiptTable.outcome })
-        .from(BusPublicationDeliveryReceiptTable)
-        .where(
-          and(
-            eq(BusPublicationDeliveryReceiptTable.occurrence_id, payload.occurrenceID),
-            eq(BusPublicationDeliveryReceiptTable.phase, phase),
-            eq(BusPublicationDeliveryReceiptTable.subscriber_id, subscriberID),
-          ),
-        )
-        .orderBy(asc(BusPublicationDeliveryReceiptTable.time_created), asc(BusPublicationDeliveryReceiptTable.id))
-        .all()
-      if (outcomes.some((receipt) => receipt.outcome === "succeeded")) return "succeeded" as const
-      if (outcomes.some((receipt) => receipt.outcome === "ignored")) return "ignored" as const
-      return outcomes.at(-1)?.outcome
-    })
+  function terminalDelivery(db: Database.TxOrDb, subscriberID: string) {
+    const receipt = BusPublicationDeliveryReceiptTable
+    const terminal = db.select({ id: receipt.id }).from(receipt).where(and(
+      eq(receipt.occurrence_id, payload.occurrenceID),
+      eq(receipt.phase, phase),
+      eq(receipt.subscriber_id, subscriberID),
+      inArray(receipt.outcome, ["succeeded", "ignored"]),
+    ))
+    return db.get<{ settled: number }>(sql`SELECT EXISTS ${terminal} AS settled`)?.settled === 1
+  }
   await commitDeliveryTransaction((db) => {
     const stale = db
       .select()
@@ -75,18 +67,7 @@ export async function dispatchDurableTargets(
       .all()
     for (const receipt of stale) {
       if (activeIDs.has(receipt.subscriber_id)) continue
-      const settled = db
-        .select({ outcome: BusPublicationDeliveryReceiptTable.outcome })
-        .from(BusPublicationDeliveryReceiptTable)
-        .where(
-          and(
-            eq(BusPublicationDeliveryReceiptTable.occurrence_id, payload.occurrenceID),
-            eq(BusPublicationDeliveryReceiptTable.phase, phase),
-            eq(BusPublicationDeliveryReceiptTable.subscriber_id, receipt.subscriber_id),
-          ),
-        )
-        .all()
-        .some((row) => row.outcome === "succeeded" || row.outcome === "ignored")
+      const settled = terminalDelivery(db, receipt.subscriber_id)
       if (!settled)
         db.insert(BusPublicationDeliveryReceiptTable)
           .values({
@@ -138,8 +119,7 @@ export async function dispatchDurableTargets(
 
   const failures: unknown[] = []
   for (const target of targets) {
-    const prior = deliveryOutcome(target.id)
-    if (prior === "succeeded" || prior === "ignored") continue
+    if (Database.use((db) => terminalDelivery(db, target.id))) continue
     await beforeDurableDeliveryLeaseForTest?.({ occurrenceID: payload.occurrenceID, phase, subscriberID: target.id })
     const deliveryID = `${payload.occurrenceID}\0${phase}\0${target.id}`
     const ownerID = `bus:${busRuntimeID}`
@@ -148,19 +128,7 @@ export async function dispatchDurableTargets(
     // leftover. Reusing one would have been a way of tolerating a lease that
     // nothing handed back.
     const lease = await commitDeliveryTransaction((db) => {
-      const terminal = db
-        .select({ id: BusPublicationDeliveryReceiptTable.id })
-        .from(BusPublicationDeliveryReceiptTable)
-        .where(
-          and(
-            eq(BusPublicationDeliveryReceiptTable.occurrence_id, payload.occurrenceID),
-            eq(BusPublicationDeliveryReceiptTable.phase, phase),
-            eq(BusPublicationDeliveryReceiptTable.subscriber_id, target.id),
-            inArray(BusPublicationDeliveryReceiptTable.outcome, ["succeeded", "ignored"]),
-          ),
-        )
-        .get()
-      if (terminal) return undefined
+      if (terminalDelivery(db, target.id)) return undefined
       return acquireLease(db, deliveryID, ownerID)
     })
     if (!lease) continue
@@ -335,10 +303,7 @@ export async function dispatchDurableTargets(
       )
       .all(),
   )
-  const durablePending = durableRequests.filter((entry) => {
-    const outcome = deliveryOutcome(entry.id)
-    return outcome !== "succeeded" && outcome !== "ignored"
-  })
+  const durablePending = Database.use((db) => durableRequests.filter((entry) => !terminalDelivery(db, entry.id)))
   if (durablePending.some((entry) => !activeIDs.has(entry.id))) {
     failures.push(new Error(`Durable Bus ${phase} subscriber is unavailable for ${payload.occurrenceID}`))
   }

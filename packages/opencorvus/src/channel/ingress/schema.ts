@@ -105,6 +105,15 @@ export const ChannelIngressConflict = z
       data: z.object({ code: z.literal("CHANNEL_INGRESS_PROCESSING"), ...diagnostic }),
     }),
     z.object({
+      name: z.literal("ChannelIngressPayloadConflictError"),
+      data: z.object({
+        code: z.literal("CHANNEL_INGRESS_PAYLOAD_CONFLICT"),
+        message: z.string(),
+        requestID: z.string(),
+        acceptedID: z.string(),
+      }),
+    }),
+    z.object({
       name: z.literal("ChannelIngressOwnerConflictError"),
       data: z.object({ code: z.literal("CHANNEL_INGRESS_OWNER_CONFLICT"), ...diagnostic }),
     }),

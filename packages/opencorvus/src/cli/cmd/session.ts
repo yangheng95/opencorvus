@@ -485,11 +485,15 @@ const SessionRewindCommand = cmd({
   handler: async (args) => {
     const { SessionRewind } = await import("../../session/rewind")
     const { bootstrap } = await import("../bootstrap")
+    const fail = (name: string, message: string) => {
+      process.exitCode = ExitCode.FAILURE
+      if (args.json) process.stdout.write(JSON.stringify({ error: { name, message } }) + EOL)
+      else UI.error(message)
+    }
+    if ((args.apply || args.fork) && !args.previewToken) {
+      return fail("RewindPreviewRequiredError", t("needPreview"))
+    }
     await bootstrap(process.cwd(), async () => {
-      if ((args.apply || args.fork) && !args.previewToken) {
-        process.exitCode = ExitCode.FAILURE
-        return UI.error(t("needPreview"))
-      }
       const result = await SessionRewind.rewindAndFork({
         expectedPreviewToken: args.previewToken,
         sessionID: args.sessionID,
@@ -497,9 +501,9 @@ const SessionRewindCommand = cmd({
         applyFiles: Boolean(args.apply),
         forkConversation: Boolean(args.fork),
       }).catch((error) => {
-        if (error?.name !== "RewindPreviewStaleError") throw error
-        process.exitCode = ExitCode.FAILURE
-        UI.error(t("stalePreviewFlag"))
+        if (error?.name === "RewindPreviewStaleError") return fail(error.name, t("stalePreviewFlag"))
+        if (!args.json) throw error
+        return fail(error instanceof Error ? error.name : "Error", error instanceof Error ? error.message : String(error))
       })
       if (!result) return
       if (args.json) {

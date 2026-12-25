@@ -24,6 +24,7 @@ export class AcpEvents {
   protected eventAbort = new AbortController()
   protected eventStarted = false
   protected toolProgress = new Map<string, string | undefined>()
+  protected readonly preparingAttachments = new Set<Promise<unknown>>()
   protected serverAttachments = new Map<string, () => Promise<void>>()
   protected permissionQueues = new Map<string, Promise<void>>()
   protected projectedPermissionRequests = new Set<string>()
@@ -55,6 +56,7 @@ export class AcpEvents {
 
   private async release(reason?: unknown) {
     this.eventAbort.abort(reason)
+    await Promise.allSettled(this.preparingAttachments)
     const attachments = [...this.serverAttachments.values()]
     this.serverAttachments.clear()
     await Promise.all([
@@ -232,18 +234,17 @@ export class AcpEvents {
   private async hydrateActiveSessions() {
     await Promise.all(this.sessionManager.active().map(async ({ id, cwd }) => {
       try {
-        await this.hydratePendingPermissions(id, cwd)
+        for (const permission of await this.pendingPermissions(id, cwd)) this.projectPermissionRequest(permission)
       } catch (error) {
         if (!this.eventAbort.signal.aborted) log.error("ACP permission hydration failed", { sessionID: id, error })
       }
     }))
   }
 
-  protected async hydratePendingPermissions(sessionID: string, directory: string): Promise<void> {
-    for (const permission of await durablePendingPermissionsForSession({ sdk: this.sdk, sessionID, directory, signal: this.eventAbort.signal })) {
-      this.projectPermissionRequest(permission)
-    }
+  protected pendingPermissions(sessionID: string, directory: string) {
+    return durablePendingPermissionsForSession({ sdk: this.sdk, sessionID, directory, signal: this.eventAbort.signal })
   }
+
   protected async processMessage(message: SessionMessageResponse, directory: string) {
     log.debug("process message", message)
     if (message.info.role !== "assistant" && message.info.role !== "user") return

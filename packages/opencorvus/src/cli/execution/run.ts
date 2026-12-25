@@ -10,7 +10,7 @@ import { progress, type OutputOptions } from "../output/progress"
 import { outputSchema, saveResult, finalResult } from "../output/result"
 import { sanitize, renderMarkdown } from "../terminal/markdown"
 import { capabilities } from "../terminal/capabilities"
-import { withTarget } from "./target"
+import { joinTarget, withTarget } from "./target"
 import { local } from "../interactive/i18n"
 import { resolveReview, reviewSummary, type Review } from "./review"
 import { validateSubmission, type Policy } from "./actions"
@@ -73,7 +73,10 @@ export function validateAutomation(args: Options) {
 export async function run(args: Options) {
   let sessionID: string | undefined
   const controller = new AbortController()
-  const timeout = new AbortController()
+  let inputMessageID: string | undefined
+  let interruption: import("./actions").Interruption | undefined
+  let expectedInputMessageID: string | undefined
+  let cleanup: "pending" | "settled" | "uncertain" | "failed" | undefined
   const cancel = () =>
     controller.abort({ name: "Interrupted", data: { message: local("Interrupted", "已中断"), sessionID } })
   process.on("SIGINT", cancel)
@@ -95,7 +98,6 @@ export async function run(args: Options) {
         data: { message: local("Command timed out", "命令超时"), timeout: args.timeout, sessionID },
       }
       controller.abort(reason)
-      timeout.abort(reason)
     }
     if (deadline) {
       if (Date.now() >= deadline) expire()
@@ -104,7 +106,7 @@ export async function run(args: Options) {
     controller.signal.throwIfAborted()
     if (args.continuation && !args.session && !args.last && !args.pick)
       throw new Error(local("Provide a session ID or --last", "请提供会话标识或 --last"))
-    const schema = args.outputSchema ? await awaitWithAbort(outputSchema(args.outputSchema), timeout.signal) : undefined
+    const schema = args.outputSchema ? await awaitWithAbort(outputSchema(args.outputSchema), controller.signal) : undefined
     const agent = await resolveRunAgent(args.agent)
     const prompt =
       args.command && !args.review
@@ -115,15 +117,17 @@ export async function run(args: Options) {
     if (!args.continuation && !text.trim() && !args.file?.length && !args.image?.length && !args.command)
       throw new Error(local("You must provide a message, a file, or a command", "请提供消息、文件或命令"))
     controller.signal.throwIfAborted()
-    const inputMessageID = args.requestId ?? Identifier.ascending("message")
-    const pending = await awaitWithAbort(
+    const messageID = args.requestId ?? Identifier.ascending("message")
+    inputMessageID = messageID
+    cleanup = "pending"
+    const pending = await joinTarget(
       withTarget(args, async (initial) => {
         const comparison = args.review && (await resolveReview(initial, args.review, controller.signal))
         const title = await sessionTitle(args, text)
         controller.signal.throwIfAborted()
         const ms = stallTimeout()
         const signal = ms ? AbortSignal.any([controller.signal, AbortSignal.timeout(ms)]) : controller.signal
-        const { target, session } = await selectSession(initial, { ...args, title, requestId: inputMessageID }, signal)
+        const { target, session } = await selectSession(initial, { ...args, title, requestId: messageID }, signal)
         sessionID = session.id
         if (args.continuation && !text.trim() && !args.file?.length && !args.image?.length && !args.command) {
           return {
@@ -149,7 +153,7 @@ export async function run(args: Options) {
             target.sdk,
             {
               sessionID,
-              messageID: inputMessageID,
+              messageID,
               maxSteps: args.maxTurns,
               appendSystemPrompt: args.appendSystemPrompt,
               text: comparison ? JSON.stringify({ ...comparison, focus: prepared.text }) : prepared.text,
@@ -163,6 +167,12 @@ export async function run(args: Options) {
             args,
             display.emit,
             controller.signal,
+            undefined,
+            undefined,
+            (receipt, expected) => {
+              interruption = receipt
+              expectedInputMessageID = expected
+            },
           )
           const result = finalResult(reply, schema)
           return { kind: "reply" as const, result, display, info: reply.info }
@@ -170,8 +180,13 @@ export async function run(args: Options) {
           display.clear()
         }
       }),
-      timeout.signal,
+      controller.signal,
+      () => {
+        cleanup = "uncertain"
+        return controller.signal.reason
+      },
     )
+    cleanup = "settled"
     // Local targets settle their runtime and release ownership before publication.
     controller.signal.throwIfAborted()
     if (pending.kind === "session") {
@@ -192,6 +207,17 @@ export async function run(args: Options) {
   } catch (cause) {
     const received = runErrorObject(cause)
     const error = received.data.interruption ? received : runErrorObject(controller.signal.reason ?? cause)
+    if (error.name === "TimeoutError" && inputMessageID) {
+      if (cleanup === "pending") cleanup = cause instanceof AggregateError ? "failed" : "settled"
+      error.data = {
+        ...error.data, sessionID, inputMessageID, expectedInputMessageID, cleanup,
+        interruption: interruption ?? error.data.interruption ?? { outcome: cleanup === "uncertain" ? "uncertain" : "not_submitted" },
+        ...(cleanup === "failed" && { cleanupError: received.data.message }),
+      }
+      if (cleanup === "uncertain" || interruption?.outcome === "uncertain") {
+        error.data.message += local(" · settlement uncertain for ", " · 清理状态未确定 ") + inputMessageID
+      }
+    }
     if (error.name === "UICancelledError") return
     if (args.format === "json") writeRunError(error, sessionID)
     else

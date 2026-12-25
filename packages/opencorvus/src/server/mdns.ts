@@ -69,6 +69,7 @@ export function createMDNSPublisher(
     if (!destroyed) return false
 
     if (publication === owned) publication = undefined
+    if (failures.length) return false
     logger.info("mDNS service unpublished")
     return true
   }

@@ -99,7 +99,7 @@ function callbackUri(server: ReturnType<typeof createServer>): string {
 }
 
 async function startCallbackServer(): Promise<{ lease: object; redirectUri: string }> {
-  const server = await oauthServer.start(
+  const { server, lease } = await oauthServer.startAndLease(
     () =>
       createServer((request, response) => {
         const url = new URL(request.url ?? "/", "http://127.0.0.1")
@@ -128,7 +128,7 @@ async function startCallbackServer(): Promise<{ lease: object; redirectUri: stri
       }),
     (server, ready) => server.listen(GitlabAuthTestHooks.oauthPort ?? 8080, "127.0.0.1", ready),
   )
-  return { lease: oauthServer.acquire(), redirectUri: callbackUri(server) }
+  return { lease, redirectUri: callbackUri(server) }
 }
 
 function waitForCallback(state: string, lease: object): OAuthCallbackLease<CallbackResult> {

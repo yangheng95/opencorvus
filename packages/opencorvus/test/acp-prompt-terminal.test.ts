@@ -1780,3 +1780,56 @@ test("ACP compaction reports the actual non-reducing summary failure", async () 
     message: expect.stringContaining("compaction request failed"),
   })
 }, 60_000)
+
+test("ACP cancellation joins the executing manual compaction control before admitting a successor", async () => {
+  await using env = await environment()
+  const sessionId = await env.create("normal")
+  await env.client.prompt({ sessionId, prompt: [{ type: "text", text: "Source for a manual summary." }] })
+  await env.client.setSessionConfigOption({ sessionId, configId: "model", value: "acp-terminal/cancel" })
+  const pending = env.client.prompt({ sessionId, prompt: [{ type: "text", text: "/compact keep evidence" }] })
+  await env.cancelStarted
+  const control = SessionControl.pending(sessionId).find(item => item.kind === "manual_summarize")!
+  expect(control.payload).toMatchObject({ focus: "keep evidence" })
+  await env.client.cancel({ sessionId })
+  expect(await pending).toMatchObject({ stopReason: "cancelled" })
+  await env.cancelClosed
+  expect(SessionControl.get(control.id)).toMatchObject({ id: control.id, status: "failed" })
+  await env.client.setSessionConfigOption({ sessionId, configId: "model", value: "acp-terminal/normal" })
+  expect(await env.client.prompt({ sessionId, prompt: [{ type: "text", text: "Independent prompt." }] }))
+    .toMatchObject({ stopReason: "end_turn" })
+}, 60_000)
+
+test("a declined abort during admission retains the exact prompt until its server reply settles", async () => {
+  await using env = await environment()
+  const sessionId = await env.create("cancel")
+  const { PublicSessionExecutionTestHooks } = await import("@/server/routes/session/execution")
+  const entered = Promise.withResolvers<string>()
+  const release = Promise.withResolvers<void>()
+  PublicSessionExecutionTestHooks.afterInitialOwnerRead = async input => {
+    if (input.sessionID !== sessionId) return
+    entered.resolve(input.messageID)
+    await release.promise
+  }
+  const abort = spyOn(env.sdk.session, "abort")
+  try {
+    const pending = env.client.prompt({ sessionId, prompt: [{ type: "text", text: "hold admission" }] })
+    const messageID = await entered.promise
+    await env.client.cancel({ sessionId })
+    await withTimeout((async () => {
+      while (!abort.mock.results.length) await Bun.sleep(5)
+    })(), 5000, "exact abort before admission")
+    const first = abort.mock.results[0]!
+    if (first.type !== "return") throw new Error("Expected an abort receipt")
+    expect(await first.value).toMatchObject({ data: false })
+    const overlap = await env.client.prompt({ sessionId, prompt: [{ type: "text", text: "overlap" }] }).catch(error => error)
+    expect(overlap).toMatchObject({ code: -32602, message: expect.stringContaining("already active") })
+    release.resolve()
+    expect(await pending).toMatchObject({ stopReason: "cancelled" })
+    expect(abort.mock.calls.length).toBeGreaterThan(1)
+    expect([...new Set(abort.mock.calls.map(([input]) => input?.expectedInputMessageID))]).toEqual([messageID])
+  } finally {
+    release.resolve()
+    abort.mockRestore()
+    PublicSessionExecutionTestHooks.afterInitialOwnerRead = undefined
+  }
+}, 60_000)

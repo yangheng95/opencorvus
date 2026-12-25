@@ -1,6 +1,7 @@
 import { HostSessionMcpRuntime } from "@/mcp/host-session-runtime"
 import { RequestError, type Agent as ACPAgent, type AgentSideConnection, type AvailableCommand, type AuthenticateRequest, type AuthMethod, type CancelNotification, type ForkSessionRequest, type ForkSessionResponse, type InitializeRequest, type InitializeResponse, type ListSessionsRequest, type ListSessionsResponse, type LoadSessionRequest, type NewSessionRequest, type PromptRequest, type ResumeSessionRequest, type ResumeSessionResponse, type SessionInfo, type SetSessionConfigOptionRequest, type SetSessionModeRequest, type SetSessionModeResponse } from "@agentclientprotocol/sdk"
-import { acpCompactionResponse, acpPromptResponse } from "./prompt-response"
+import { sleepAbortable } from "@/util/abort"
+import { acpCompactionResponse, acpPromptResponse, cancellationDisposition, type CancellationDisposition } from "./prompt-response"
 import type { ACPConfig, ACPSessionState } from "./types"
 import { Identifier } from "../id/id"
 import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
@@ -19,9 +20,16 @@ import { defaultModel, resolveAcpPrimaryMode, resolvePersistedAcpPrimaryMode, de
 import { parseUri, isHttpUri } from "./agent-content"
 import { AcpEvents } from "./agent-events"
 
+type PromptOccurrence = {
+  inputMessageID: string
+  controller: AbortController
+  done: AbortController
+  directory?: string
+  compactionRequest?: string
+  cancellation?: Promise<CancellationDisposition>
+}
+
 export namespace ACP {
-
-
 
   export async function init({ sdk: _sdk }: { sdk: OpenCorvusClient }) {
     return {
@@ -96,8 +104,7 @@ export namespace ACP {
           defaultModeID: primarySurface.defaultModeID,
         })
 
-        // Store ACP session state
-        const state = await this.sessionManager.create(params.cwd, params.mcpServers, model, modeId)
+        const state = await this.sessionManager.prepareCreate(params.cwd, params.mcpServers, model, modeId)
         sessionId = state.id
 
         log.info("creating_session", { sessionId, mcpServers: params.mcpServers.length })
@@ -108,10 +115,9 @@ export namespace ACP {
             mcpServers: params.mcpServers,
             sessionId,
           },
-          { model, primarySurface },
+          { model, primarySurface, state },
         )
 
-        await this.hydratePendingPermissions(sessionId, directory)
         return {
           sessionId,
           configOptions: load.configOptions,
@@ -123,7 +129,6 @@ export namespace ACP {
           errorValue: e,
           sessionId,
           directory,
-          previousState: undefined,
           deletePersistent: sessionId !== undefined,
         })
       }
@@ -132,8 +137,6 @@ export namespace ACP {
     async loadSession(params: LoadSessionRequest) {
       const directory = params.cwd
       const sessionId = params.sessionId
-      const previousState = this.sessionManager.snapshot(sessionId)
-      const previousAttachment = this.serverAttachments.get(sessionId)
 
       try {
         const [model, messages] = await Promise.all([
@@ -143,8 +146,7 @@ export namespace ACP {
         const primarySurface = await this.loadPrimarySurface(directory, sessionId, messages)
         const modeId = resolvePersistedAcpPrimaryMode({ ...primarySurface, messages })
 
-        // Store ACP session state
-        await this.sessionManager.load(sessionId, params.cwd, params.mcpServers, model, modeId)
+        const state = await this.sessionManager.prepareLoad(sessionId, params.cwd, params.mcpServers, model, modeId)
 
         log.info("load_session", { sessionId, mcpServers: params.mcpServers.length })
 
@@ -154,17 +156,8 @@ export namespace ACP {
             mcpServers: params.mcpServers,
             sessionId,
           },
-          { model, primarySurface },
+          { model, primarySurface, state, messages, replay: true },
         )
-
-        // Replay the same history snapshot used to restore the exact Primary identity.
-        for (const msg of messages) {
-          log.debug("replay message", msg)
-          await this.processMessage(msg, directory)
-        }
-
-        await sendUsageUpdate(this.connection, this.sdk, sessionId, directory, messages)
-        await this.hydratePendingPermissions(sessionId, directory)
 
         return result
       } catch (e) {
@@ -172,8 +165,6 @@ export namespace ACP {
           errorValue: e,
           sessionId,
           directory,
-          previousState,
-          previousAttachment,
           deletePersistent: false,
         })
       }
@@ -222,7 +213,6 @@ export namespace ACP {
       const directory = params.cwd
       const mcpServers = params.mcpServers ?? []
       let sessionId: string | undefined
-      let previousState: ACPSessionState | undefined
 
       try {
         const model = await defaultModel(this.config, directory, params.sessionId)
@@ -242,11 +232,11 @@ export namespace ACP {
         }
 
         sessionId = forked.id
-        previousState = this.sessionManager.snapshot(sessionId)
+
         const messages = await this.loadSessionHistory(directory, sessionId)
         const primarySurface = await this.loadPrimarySurface(directory, sessionId, messages)
         const modeId = resolvePersistedAcpPrimaryMode({ ...primarySurface, messages })
-        await this.sessionManager.load(sessionId, directory, mcpServers, model, modeId)
+        const state = await this.sessionManager.prepareLoad(sessionId, directory, mcpServers, model, modeId)
 
         log.info("fork_session", { sessionId, mcpServers: mcpServers.length })
 
@@ -256,16 +246,8 @@ export namespace ACP {
             mcpServers,
             sessionId,
           },
-          { model, primarySurface },
+          { model, primarySurface, state, messages, replay: true },
         )
-
-        for (const msg of messages) {
-          log.debug("replay message", msg)
-          await this.processMessage(msg, directory)
-        }
-
-        await sendUsageUpdate(this.connection, this.sdk, sessionId, directory, messages)
-        await this.hydratePendingPermissions(sessionId, directory)
 
         return mode
       } catch (e) {
@@ -273,7 +255,6 @@ export namespace ACP {
           errorValue: e,
           sessionId,
           directory,
-          previousState,
           deletePersistent: sessionId !== undefined,
         })
       }
@@ -283,8 +264,6 @@ export namespace ACP {
       const directory = params.cwd
       const sessionId = params.sessionId
       const mcpServers = params.mcpServers ?? []
-      const previousState = this.sessionManager.snapshot(sessionId)
-      const previousAttachment = this.serverAttachments.get(sessionId)
 
       try {
         const [model, messages] = await Promise.all([
@@ -293,7 +272,7 @@ export namespace ACP {
         ])
         const primarySurface = await this.loadPrimarySurface(directory, sessionId, messages)
         const modeId = resolvePersistedAcpPrimaryMode({ ...primarySurface, messages })
-        await this.sessionManager.load(sessionId, directory, mcpServers, model, modeId)
+        const state = await this.sessionManager.prepareLoad(sessionId, directory, mcpServers, model, modeId)
 
         log.info("resume_session", { sessionId, mcpServers: mcpServers.length })
 
@@ -303,11 +282,8 @@ export namespace ACP {
             mcpServers,
             sessionId,
           },
-          { model, primarySurface },
+          { model, primarySurface, state, messages },
         )
-
-        await sendUsageUpdate(this.connection, this.sdk, sessionId, directory, messages)
-        await this.hydratePendingPermissions(sessionId, directory)
 
         return result
       } catch (e) {
@@ -315,13 +291,10 @@ export namespace ACP {
           errorValue: e,
           sessionId,
           directory,
-          previousState,
-          previousAttachment,
           deletePersistent: false,
         })
       }
     }
-
 
     private async loadPrimarySurface(
       directory: string,
@@ -386,7 +359,13 @@ export namespace ACP {
 
     private async loadSessionMode(
       params: LoadSessionRequest,
-      input: { model: { providerID: string; modelID: string }; primarySurface: AcpPrimarySurface },
+      input: {
+        model: { providerID: string; modelID: string }
+        primarySurface: AcpPrimarySurface
+        state: ACPSessionState
+        messages?: SessionMessageResponse[]
+        replay?: boolean
+      },
     ) {
       const directory = params.cwd
       const model = input.model
@@ -395,15 +374,15 @@ export namespace ACP {
       const providers = await this.sdk.config.providers({ directory }).then((x) => x.data!.providers)
       const availableModels = buildAvailableModels(providers)
       const availableVariants = modelVariants(availableModels, model)
-      let variant = this.sessionManager.getVariant(sessionId)
+      let variant = input.state.variant
       if (variant && !availableVariants.includes(variant)) {
         variant = undefined
-        this.sessionManager.setVariant(sessionId, undefined)
+        input.state.variant = undefined
       }
       const base = `${model.providerID}/${model.modelID}`
       const modes = {
-        availableModes: selectableAcpModes(input.primarySurface, this.sessionManager.get(sessionId).modeId),
-        currentModeId: this.sessionManager.get(sessionId).modeId,
+        availableModes: selectableAcpModes(input.primarySurface, input.state.modeId),
+        currentModeId: input.state.modeId,
       }
 
       const mcpServers: Record<string, Config.Mcp> = Object.create(null)
@@ -437,80 +416,75 @@ export namespace ACP {
         }
       }
 
-      const commands = await Instance.provide({ directory, fn: async () => {
-        const detach = await HostSessionMcpRuntime.attachSessionServers(sessionId, mcpServers, this.eventAbort.signal)
-        this.serverAttachments.set(sessionId, detach)
-        this.eventAbort.signal.throwIfAborted()
-        return Command.catalog(sessionId)
-      } })
-      const availableCommands = commands.map(({ name, description, hints, arguments: args }): AvailableCommand => {
-        const command = { name, description: description ?? "" }
-        const placeholders = args?.map(({ name, required }) => (required ? `<${name}>` : `[${name}]`))
-        const hint = placeholders?.join(" ") ?? (hints.length > 0 ? "[arguments]" : "")
-        return hint ? { ...command, input: { hint } } : command
-      })
-      if (!availableCommands.some(({ name }) => name === "compact")) {
-        availableCommands.push({ name: "compact", description: "compact the session" })
-      }
-
-      const availableCommandsTimer = setTimeout(() => {
-        if (this.eventAbort.signal.aborted) return
-        void this.connection
-          .sessionUpdate({
-            sessionId,
-            update: {
-              sessionUpdate: "available_commands_update",
-              availableCommands,
-            },
-          })
-          .catch((error) => {
-            log.error("failed to send available commands update", { error, sessionId })
-          })
-      }, 0)
-      ;(availableCommandsTimer as ReturnType<typeof setTimeout> & { unref?: () => void }).unref?.()
-
-      return {
+      const result = {
         sessionId,
         configOptions: modelConfigOptions(variant ? `${base}/${variant}` : base, availableModels),
         modes,
         _meta: buildVariantMeta({ model, variant, availableVariants }),
       }
-    }
 
-    private async cleanupRejectedSessionInitialization(params: {
-      sessionId: string | undefined
-      directory: string
-      previousState: ACPSessionState | undefined
-      previousAttachment?: () => Promise<void>
-      deletePersistent: boolean
-    }) {
-      if (!params.sessionId) return
-      const detach = this.serverAttachments.get(params.sessionId)
-      this.sessionManager.restore(params.sessionId, params.previousState)
-      if (detach && detach !== params.previousAttachment) {
-        this.serverAttachments.delete(params.sessionId)
-        await detach()
+      const preparation = Instance.provide({ directory, fn: () =>
+        HostSessionMcpRuntime.attachSessionServers(sessionId, mcpServers, this.eventAbort.signal, async () => {
+          const commands = await Command.catalog(sessionId)
+          const availableCommands = commands.map(({ name, description, hints, arguments: args }): AvailableCommand => {
+            const command = { name, description: description ?? "" }
+            const placeholders = args?.map(({ name, required }) => (required ? `<${name}>` : `[${name}]`))
+            const hint = placeholders?.join(" ") ?? (hints.length > 0 ? "[arguments]" : "")
+            return hint ? { ...command, input: { hint } } : command
+          })
+          if (!availableCommands.some(({ name }) => name === "compact")) {
+            availableCommands.push({ name: "compact", description: "compact the session" })
+          }
+
+          if (input.replay) {
+            for (const message of input.messages ?? []) await this.processMessage(message, directory)
+          }
+          if (input.messages) await sendUsageUpdate(this.connection, this.sdk, sessionId, directory, input.messages)
+          const pending = await this.pendingPermissions(sessionId, directory)
+          return (detach) => {
+            this.sessionManager.commit(input.state)
+            this.serverAttachments.set(sessionId, detach)
+            for (const permission of pending) this.projectPermissionRequest(permission)
+            const availableCommandsTimer = setTimeout(() => {
+              if (this.eventAbort.signal.aborted || this.serverAttachments.get(sessionId) !== detach) return
+              void this.connection
+                .sessionUpdate({
+                  sessionId,
+                  update: {
+                    sessionUpdate: "available_commands_update",
+                    availableCommands,
+                  },
+                })
+                .catch((error) => {
+                  log.error("failed to send available commands update", { error, sessionId })
+                })
+            }, 0)
+            availableCommandsTimer.unref?.()
+          }
+        }),
+      })
+      this.preparingAttachments.add(preparation)
+      try {
+        await preparation
+        return result
+      } finally {
+        this.preparingAttachments.delete(preparation)
       }
-      if (!params.deletePersistent) return
-      await this.sdk.session.delete(
-        {
-          sessionID: params.sessionId,
-          directory: params.directory,
-        },
-        { throwOnError: true },
-      )
     }
 
     private async cleanupRejectedSessionInitializationAndThrow(params: {
       errorValue: unknown
       sessionId: string | undefined
       directory: string
-      previousState: ACPSessionState | undefined
-      previousAttachment?: () => Promise<void>
       deletePersistent: boolean
     }): Promise<never> {
       try {
-        await this.cleanupRejectedSessionInitialization(params)
+        if (params.deletePersistent && params.sessionId) {
+          await this.sdk.session.delete(
+            { sessionID: params.sessionId, directory: params.directory },
+            { throwOnError: true },
+          )
+        }
       } catch (cleanupError) {
         throw new AggregateError(
           [params.errorValue, cleanupError],
@@ -576,28 +550,31 @@ export namespace ACP {
       this.sessionManager.setMode(params.sessionId, modeId)
     }
 
-    private readonly prompts = new Map<string, { inputMessageID: string; controller: AbortController; submitted: boolean }>()
+    private readonly prompts = new Map<string, PromptOccurrence>()
 
     async prompt(params: PromptRequest) {
       const sessionID = params.sessionId
       const previous = this.prompts.get(sessionID)
-      if (previous && !previous.controller.signal.aborted) {
+      if (previous) {
         throw RequestError.invalidParams({ sessionID }, "A prompt is already active in this session")
       }
-      const occurrence = { inputMessageID: Identifier.ascending("message"), controller: new AbortController(), submitted: false }
+      const occurrence: PromptOccurrence = {
+        inputMessageID: Identifier.ascending("message"), controller: new AbortController(), done: new AbortController(),
+      }
       this.prompts.set(sessionID, occurrence)
       const signal = AbortSignal.any([this.eventAbort.signal, occurrence.controller.signal])
       try {
         return await this.runPrompt(params, occurrence, signal)
       } catch (error) {
-        if (!occurrence.submitted && signal.aborted) return { stopReason: "cancelled" as const, _meta: {} }
+        if (!occurrence.directory && signal.aborted) return { stopReason: "cancelled" as const, _meta: {} }
         throw error
       } finally {
+        occurrence.done.abort()
         if (this.prompts.get(sessionID) === occurrence) this.prompts.delete(sessionID)
       }
     }
 
-    private async runPrompt(params: PromptRequest, occurrence: { inputMessageID: string; submitted: boolean }, signal: AbortSignal) {
+    private async runPrompt(params: PromptRequest, occurrence: PromptOccurrence, signal: AbortSignal) {
       const sessionID = params.sessionId
       const { inputMessageID } = occurrence
       signal.throwIfAborted()
@@ -637,16 +614,22 @@ export namespace ACP {
           throw RequestError.invalidParams({ command: cmd.name }, `Unknown command: ${cmd.name}`)
         }
         signal.throwIfAborted()
+        occurrence.directory = directory
+        occurrence.compactionRequest = crypto.randomUUID()
         const response = await this.config.sdk.session.summarize({
           sessionID,
           focus: cmd.args || undefined,
           directory,
           providerID: model.providerID,
           modelID: model.modelID,
-        }, { signal })
-        signal.throwIfAborted()
+        }, {
+          signal: this.eventAbort.signal,
+          headers: { "x-opencorvus-compaction-request": occurrence.compactionRequest },
+        })
+        occurrence.done.abort()
+        const cancellation = await occurrence.cancellation
         await sendUsageUpdate(this.connection, this.sdk, sessionID, directory)
-        return acpCompactionResponse({ sessionID, response })
+        return acpCompactionResponse({ sessionID, response, cancellation })
       }
 
       const parts: Array<
@@ -730,7 +713,7 @@ export namespace ACP {
       }
 
       signal.throwIfAborted()
-      occurrence.submitted = true
+      occurrence.directory = directory
       const selection = { sessionID, messageID: inputMessageID, agent, directory, variant }
       const response = cmd
         ? await this.sdk.session.command({
@@ -741,6 +724,8 @@ export namespace ACP {
             model: model.providerID + "/" + model.modelID,
           }, { signal: this.eventAbort.signal })
         : await this.sdk.session.prompt({ ...selection, model, parts }, { signal: this.eventAbort.signal })
+      occurrence.done.abort()
+      await occurrence.cancellation
       if (cmd && response.error) {
         const invalidArguments = Command.ArgumentsError.Schema.safeParse(response.error)
         if (invalidArguments.success) {
@@ -758,17 +743,30 @@ export namespace ACP {
       const occurrence = this.prompts.get(params.sessionId)
       if (!occurrence) return
       occurrence.controller.abort()
-      if (!occurrence.submitted) return
-      const session = this.sessionManager.get(params.sessionId)
-      await this.config.sdk.session.abort(
-        {
-          sessionID: params.sessionId,
-          directory: session.cwd,
-          expectedInputMessageID: occurrence.inputMessageID,
-        },
-        { throwOnError: true },
-      )
+      const directory = occurrence.directory
+      if (!directory || occurrence.done.signal.aborted) return
+      occurrence.cancellation ??= this.interrupt(params.sessionId, directory, occurrence)
+      await occurrence.cancellation
+    }
+
+    private async interrupt(sessionID: string, directory: string, occurrence: PromptOccurrence): Promise<CancellationDisposition> {
+      const { compactionRequest, done } = occurrence
+      while (!done.signal.aborted) {
+        const receipt = await this.sdk.session.abort({
+          sessionID, directory,
+          ...(!compactionRequest && { expectedInputMessageID: occurrence.inputMessageID }),
+        }, {
+          throwOnError: true,
+          signal: this.eventAbort.signal,
+          ...(compactionRequest && { headers: { "x-opencorvus-compaction-request": compactionRequest } }),
+        })
+        const result = cancellationDisposition(receipt.data, done.signal.aborted)
+        if (result !== "pending") return result
+        // The public request may still be admitting this exact input. Never
+        // broaden a declined abort to a session-wide interrupt.
+        await sleepAbortable(50, done.signal)
+      }
+      return "already_settled"
     }
   }
-
 }

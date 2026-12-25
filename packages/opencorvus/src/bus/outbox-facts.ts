@@ -1,4 +1,4 @@
-import { Database, and, asc, eq, inArray, notExists, or, sql } from "../storage/db"
+import { Database, and, eq, inArray, notExists, or, sql } from "../storage/db"
 import {
   BusPublicationAttemptReceiptTable,
   BusPublicationDeliveryReceiptTable,
@@ -119,19 +119,21 @@ export async function preserveUnavailablePublication(row: DurableRow, reason: "o
   })
 }
 
-export function durableAttemptReceipts(id: string) {
+export function durableAttemptProjection(id: string) {
+  const attempts = BusPublicationAttemptReceiptTable
+  // SQLite selects the error from the row supplying the single MAX aggregate.
   return Database.use((db) =>
     db
-      .select()
-      .from(BusPublicationAttemptReceiptTable)
-      .where(eq(BusPublicationAttemptReceiptTable.occurrence_id, id))
-      .orderBy(asc(BusPublicationAttemptReceiptTable.time_created), asc(BusPublicationAttemptReceiptTable.id))
-      .all(),
+      .select({
+        count: sql<number>`count(*)`,
+        retry_at: sql<number>`max(${attempts.retry_at})`,
+        error: attempts.error,
+      })
+      .from(attempts)
+      .where(eq(attempts.occurrence_id, id))
+      .groupBy(attempts.occurrence_id)
+      .get(),
   )
-}
-
-export function durableAttemptProjection(id: string) {
-  return durableAttemptReceipts(id).at(-1)
 }
 
 export function phaseSettled(row: DurableRow, phase: DurablePhase) {

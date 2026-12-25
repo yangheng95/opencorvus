@@ -335,3 +335,42 @@ describe("host-owned native Session MCP composition", () => {
     }
   }, 60_000)
 })
+
+test("session replacements publish whole generations and a rejected catalog preserves the committed prompts", async () => {
+  const { default: path } = await import("node:path")
+  await using project = await memoryProject()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const id = "ses_generation"
+    const attach = (name: string, initialize?: () => Promise<() => void>) =>
+      HostSessionMcpRuntime.attachSessionServers(id, {
+        [name]: { type: "local", command: [process.execPath, path.join(import.meta.dir, "../fixture/acp-editor-mcp.ts"), name] },
+      }, new AbortController().signal, initialize)
+    const original = await attach("original")
+    const snapshot = HostSessionMcpRuntime.catalogSnapshots(id)[0]!.owner.owner_id
+    const held = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    const replacing = attach("rejected", async () => {
+      held.resolve()
+      await release.promise
+      expect(HostSessionMcpRuntime.attachedPrompts(id)["rejected:editor_report"]?.description).toBe("rejected")
+      throw new Error("command catalog rejected")
+    })
+    await held.promise
+    expect(HostSessionMcpRuntime.attachedServerNames(id)).toEqual(["original"])
+    release.resolve()
+    const rejection = await replacing.catch((error: unknown) => error)
+    if (rejection instanceof AggregateError) throw rejection
+    expect(rejection).toMatchObject({ message: "command catalog rejected" })
+    expect(HostSessionMcpRuntime.catalogSnapshots(id).map(row => row.owner.owner_id)).toEqual([snapshot])
+    const prompt = HostSessionMcpRuntime.attachedPrompts(id)["original:editor_report"]!
+    expect((await prompt.read({ date: "2026-12-25" })).messages[0]?.content)
+      .toMatchObject({ text: "Read the 2026-12-25 report for all topics." })
+    const [alpha, beta] = await Promise.all([attach("alpha"), attach("beta")])
+    await original()
+    await alpha()
+    expect(HostSessionMcpRuntime.attachedServerNames(id)).toEqual(["beta"])
+    expect(Object.keys(HostSessionMcpRuntime.attachedPrompts(id))).toEqual(["beta:editor_report"])
+    await beta()
+    expect(HostSessionMcpRuntime.catalogSnapshots(id)).toEqual([])
+  } })
+}, 60_000)

@@ -3,8 +3,8 @@ import { awaitWithAbort } from "@/util/abort"
 import { currentProjectDirectory } from "../project/instance-context"
 import { BusEvent } from "./bus-event"
 import { busRuntimeID, recordPeerChange } from "./peer-change"
-import { DurableBusSubscriptionIdentityConflictError, GlobalBus } from "./global"
-import { isBusTraceEnabled, traceBus } from "../util/debug-trace"
+import { GlobalBus } from "./global"
+import { registerSubscription } from "./register-subscription"
 import { randomUUID } from "node:crypto"
 import {
   RuntimeExecutionAdmissionClosedError,
@@ -30,9 +30,7 @@ import {
   durableRow,
   publicationOwner,
   assertPublicationOwner,
-  ownerVerifierID,
   preserveUnavailablePublication,
-  durableAttemptReceipts,
   durableAttemptProjection,
   phaseSettled,
   unfinishedPublication,
@@ -50,7 +48,6 @@ const {
   matchingSubscriptions,
   occurrenceID,
   causationContext,
-  runtimeSubscriberPrefix,
 } = subscriptions
 type OwnedPublication = subscriptions.OwnedPublication
 type Subscription = subscriptions.Subscription
@@ -64,7 +61,6 @@ export namespace Bus {
   export type Causation = subscriptions.Causation
   export const withCausation = subscriptions.withCausation
 
-  let subscriptionSequence = 0
   export type Publication = subscriptions.Publication
 
   type ProcessSettlementScope = {
@@ -248,9 +244,13 @@ export namespace Bus {
     }
     if (entry.retryTimer) return
     const retryEpoch = ++entry.retryEpoch
-    let retryAt = Date.now() + 250
+    const now = Date.now()
+    let retryAt = entry.unpersistedRetryAt && entry.unpersistedRetryAt > now ? entry.unpersistedRetryAt : now + 250
     try {
-      retryAt = durableAttemptProjection(entry.occurrenceID)?.retry_at ?? retryAt
+      const persisted = durableAttemptProjection(entry.occurrenceID)?.retry_at
+      if (persisted !== undefined && persisted > now) {
+        retryAt = Math.max(persisted, entry.unpersistedRetryAt ?? 0)
+      }
     } catch (error) {
       entry.error = error
       log.warn("durable Bus retry schedule metadata read failed", {
@@ -278,14 +278,14 @@ export namespace Bus {
           }),
         )
       },
-      Math.min(2_147_483_647, Math.max(0, retryAt - Date.now())),
+      Math.min(2_147_483_647, Math.max(1, retryAt - Date.now())),
     )
     entry.retryTimer.unref()
   }
 
   function recordDurablePublicationFailure(entry: OwnedPublication, error: unknown): void {
     if (!durableOutboxExists(entry.occurrenceID)) return
-    const attempt = durableAttemptReceipts(entry.occurrenceID).length + 1
+    const attempt = (durableAttemptProjection(entry.occurrenceID)?.count ?? 0) + 1
     const exponential = Math.min(30_000, 250 * 2 ** Math.min(16, attempt - 1))
     let jitterHash = attempt >>> 0
     for (let index = 0; index < entry.occurrenceID.length; index += 1) {
@@ -293,6 +293,8 @@ export namespace Bus {
     }
     const jitter = Math.floor((exponential * (jitterHash % 25)) / 100)
     const now = Date.now()
+    const retryAt = now + exponential + jitter
+    entry.unpersistedRetryAt = retryAt
     Database.use((db) =>
       db
         .insert(BusPublicationAttemptReceiptTable)
@@ -300,11 +302,12 @@ export namespace Bus {
           id: Identifier.ascending("call"),
           occurrence_id: entry.occurrenceID,
           error: error instanceof Error ? error.message : String(error),
-          retry_at: now + exponential + jitter,
+          retry_at: retryAt,
           time_created: now,
         })
         .run(),
     )
+    entry.unpersistedRetryAt = undefined
   }
 
   function cancelOwnedPublicationRetry(entry: OwnedPublication) {
@@ -315,6 +318,7 @@ export namespace Bus {
 
   function trackOwnedPublication(entry: OwnedPublication, publication: Publication) {
     entry.current = publication
+    entry.unpersistedRetryAt = undefined
     entry.error = undefined
     let pending!: Promise<void>
     pending = publication
@@ -970,7 +974,7 @@ export namespace Bus {
     callback: (event: Envelope<z.infer<Definition["properties"]>, Definition["type"]>) => unknown | Promise<unknown>,
     options?: { durableID: string; effect: "idempotent_by_occurrence" },
   ) {
-    return raw(def.type, event => callback(event as Envelope<z.output<Definition["properties"]>, Definition["type"]>), options, undefined, callback)
+    return registerSubscription(def.type, event => callback(event as Envelope<z.output<Definition["properties"]>, Definition["type"]>), options, undefined, callback)
   }
 
   export class TransactionalPublicationRequiredError extends Error {
@@ -998,7 +1002,7 @@ export namespace Bus {
         throw new TypeError(`Transactional Bus subscriber ${options.durableID} must complete synchronously`)
       }
     }
-    return raw(
+    return registerSubscription(
       def.type,
       (event) => {
         throw new TransactionalPublicationRequiredError(event.occurrenceID, options.durableID)
@@ -1036,7 +1040,7 @@ export namespace Bus {
     callback: (event: Envelope<Record<string, unknown>>) => unknown | Promise<unknown>,
     options?: WildcardSubscription,
   ) {
-    return raw("*", event => callback(recordEnvelope(event)), options, undefined, callback)
+    return registerSubscription("*", event => callback(recordEnvelope(event)), options, undefined, callback)
   }
 
   export function subscriptionStats() {
@@ -1121,83 +1125,5 @@ export namespace Bus {
           })
       })
     }
-  }
-
-  function raw(
-    type: string,
-    callback: (event: Envelope) => unknown | Promise<unknown>,
-    scope?: WildcardSubscription,
-    transaction?: Subscription["transaction"],
-    callbackIdentity: unknown = callback,
-  ) {
-    const options = scope && "durableID" in scope ? scope : undefined
-    if (options?.durableID === ownerVerifierID)
-      throw new TypeError(`${ownerVerifierID} is the host publication validator`)
-    log.debug("subscribing", { type })
-    if (isBusTraceEnabled()) {
-      const stack = new Error().stack
-        ?.split("\n")
-        .slice(2, 6)
-        .map((x) => x.trim())
-        .join(" | ")
-      traceBus({
-        phase: "subscribe",
-        type,
-        callback: callback.name || "anonymous",
-        source: stack,
-      })
-    }
-    const current = state()
-    const subscriptions = current.subscriptions
-    const durableKey = options ? `${type}\u0000${options.durableID}` : undefined
-    if (durableKey) {
-      const existing = current.durableSubscriptions.get(durableKey)
-      if (
-        existing &&
-        (existing.callbackIdentity !== callbackIdentity || Boolean(existing.transaction) !== Boolean(transaction))
-      ) {
-        throw new DurableBusSubscriptionIdentityConflictError({
-          channel: `local:${type}`,
-          durableID: options!.durableID,
-        })
-      }
-      if (existing) return createUnsubscribe(existing)
-    }
-    const source = new Error().stack
-      ?.split("\n")
-      .slice(2, 6)
-      .map((x) => x.trim())
-      .join(" | ")
-    const subscription: Subscription = {
-      callback,
-      callbackIdentity,
-      matches: !options && scope && "matches" in scope ? scope.matches : undefined,
-      requiresProjection: options?.requiresProjection,
-      transaction,
-      id: options?.durableID ?? `${runtimeSubscriberPrefix}${++subscriptionSequence}`,
-      durable: options !== undefined,
-      effectContract: options?.effect,
-      source,
-    }
-    if (durableKey) current.durableSubscriptions.set(durableKey, subscription)
-    let match = subscriptions.get(type) ?? []
-    match.push(subscription)
-    subscriptions.set(type, match)
-
-    function createUnsubscribe(target: Subscription) {
-      return () => {
-        log.debug("unsubscribing", { type })
-        const match = subscriptions.get(type)
-        if (!match) return
-        const index = match.indexOf(target)
-        if (index === -1) return
-        match.splice(index, 1)
-        if (durableKey && current.durableSubscriptions.get(durableKey) === target) {
-          current.durableSubscriptions.delete(durableKey)
-        }
-        if (match.length === 0) subscriptions.delete(type)
-      }
-    }
-    return createUnsubscribe(subscription)
   }
 }

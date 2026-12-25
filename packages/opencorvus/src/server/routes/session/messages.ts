@@ -18,7 +18,10 @@ import { NamedError } from "@opencorvus-ai/util/error"
 import { SessionContext } from "@/session/context"
 import { SessionRewind } from "@/session/rewind"
 import { SessionRewindApplyError } from "@/session/fork-errors"
-import { MissionSessionAuthorityConflict } from "./shared"
+import { SessionControl } from "@/session/control"
+import { SessionPrompt } from "@/session/prompt"
+import { CompactionHandoff } from "@/session/compaction-handoff"
+import { compactionRequests, MissionSessionAuthorityConflict } from "./shared"
 
 async function mutateContent<T>(sessionID: string, mutate: () => Promise<T>) {
   Session.assertExternalMutationAllowed(sessionID)
@@ -53,6 +56,7 @@ export function SessionMessageRoutes() {
             description: "Successfully retrieved diff",
             content: { "application/json": { schema: resolver(Snapshot.FileDiff.array()) } },
           },
+          ...errors(400),
           404: namedErrorResponse("Session or message not found", "NotFoundError"),
           500: {
             description: "Recorded snapshot comparison failed",
@@ -120,20 +124,41 @@ export function SessionMessageRoutes() {
         const body = c.req.valid("json")
         const session = await getActiveProjectSession(sessionID)
         assertPublicSessionOperationAuthority(session, "session.summarize")
-        const receipt = await SessionContext.provide(session, () =>
-          provideInitializedProjectExecution({
-            directory: session.directory,
-            fn: async () =>
-              (await Plugin.openHarnessPort(sessionID)).submit({
-                type: "compact",
-                model: { providerID: body.providerID, modelID: body.modelID },
-                auto: body.auto,
-                ...(body.focus ? { focus: body.focus } : {}),
-                wait: true,
-              }),
-          }),
-        )
-        return c.json(receipt.detail?.validSummary === true)
+        const requestID = c.req.header("x-opencorvus-compaction-request")
+        if (requestID && compactionRequests.has(requestID)) return c.json(badRequestBody("Duplicate compaction request"), 400)
+        const pending: { sessionID: string; controlID?: string } = { sessionID }
+        if (requestID) compactionRequests.set(requestID, pending)
+        try {
+          const success = await SessionContext.provide(session, () =>
+            provideInitializedProjectExecution({
+              directory: session.directory,
+              fn: async () => {
+                const receipt = await (await Plugin.openHarnessPort(sessionID)).submit({
+                  type: "compact",
+                  model: { providerID: body.providerID, modelID: body.modelID },
+                  auto: body.auto,
+                  ...(body.focus ? { focus: body.focus } : {}),
+                  wait: !requestID,
+                })
+                if (!requestID) return receipt.detail?.validSummary === true
+                const controlID = receipt.detail?.controlID
+                const control = typeof controlID === "string" ? SessionControl.get(controlID) : undefined
+                const source = control?.payload.source_user_message_id
+                if (!control || control.sessionID !== sessionID || typeof source !== "string") {
+                  throw new Error("Compaction admission did not identify its Session control and source")
+                }
+                pending.controlID = control.id
+                const summary = await SessionPrompt.loop({
+                  sessionID, result_mode: "summary", summary_source_message_id: source, summary_control_id: control.id,
+                })
+                return CompactionHandoff.isCheckpoint(summary)
+              },
+            }),
+          )
+          return c.json(success)
+        } finally {
+          if (requestID) compactionRequests.delete(requestID)
+        }
       },
     )
 

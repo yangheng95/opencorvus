@@ -328,3 +328,21 @@ test("an interrupted peer refresh remains uncertain until new credential admissi
     generation: fresh.tokenGeneration, tokens: fresh.tokens!, clientInfo: fresh.tokenClientInfo,
   }, 1000)).toMatchObject({ ownerID: expect.any(String) })
 }, 30_000)
+
+test("an aborted refresh waiter yields its original reason while the owner commits the next generation", async () => {
+  const revision = await McpAuth.beginCredentialLease(AUTH_KEY)
+  const tokens = { issuer: "https://issuer.fixture.test", accessToken: "first", refreshToken: "rotate" }
+  await McpAuth.updateTokens(AUTH_KEY, tokens, undefined, revision)
+  const snapshot = { generation: (await McpAuth.get(AUTH_KEY))!.tokenGeneration, tokens, clientInfo: undefined }
+  const claim = await McpAuth.claimRefresh(AUTH_KEY, revision, snapshot, 5000)
+  if (!("ownerID" in claim)) throw new Error("expected refresh owner")
+  const controller = new AbortController()
+  const waiter = McpAuth.claimRefresh(AUTH_KEY, revision, snapshot, 5000, controller.signal)
+  const reason = new Error("waiter interrupted")
+  await Bun.sleep(15)
+  controller.abort(reason)
+  await expect(waiter).rejects.toBe(reason)
+  const next = { ...tokens, accessToken: "second" }
+  await McpAuth.updateTokens(AUTH_KEY, next, undefined, revision, undefined, undefined, { ...snapshot, ownerID: claim.ownerID })
+  expect(await McpAuth.claimRefresh(AUTH_KEY, revision, snapshot, 5000)).toMatchObject({ committed: { tokens: next } })
+})
