@@ -137,16 +137,21 @@
    ───────────────────────────────────────────────────────────── */
 
 .rail-notice-tray {
+  --rail-notice-inline-inset: calc(var(--ui-left-rail-body-inline-inset) + var(--ui-left-rail-section-inline-inset));
+
   position: fixed;
-  inset-inline-start: calc(var(--ui-left-rail-body-inline-inset) + var(--ui-left-rail-section-inline-inset));
+  inset-inline-start: var(--rail-notice-inline-inset);
   bottom: calc(48px * var(--ui-scale));
   z-index: var(--ui-z-toast);
   display: flex;
   flex-direction: column;
   align-items: stretch;
   gap: var(--ui-gap-3xs);
-  width: min(calc(220px * var(--ui-scale)), calc(100vw - calc(36px * var(--ui-scale))));
-  max-width: calc(100vw - calc(36px * var(--ui-scale)));
+  width: min(
+    calc(var(--ui-sidebar-width) - (2 * var(--rail-notice-inline-inset))),
+    calc(100vw - (2 * var(--rail-notice-inline-inset)))
+  );
+  max-width: calc(100vw - (2 * var(--rail-notice-inline-inset)));
   padding: var(--ui-gap-xs);
   border: 0;
   border-radius: var(--oc-radius-medium);
@@ -347,16 +352,25 @@ body:has(#leftActivityShell[data-collapsed="true"]) .rail-notice-item__trigger {
 }
 
 .oc-popover.rail-notice-popover {
+  --rail-notice-inline-inset: calc(var(--ui-left-rail-body-inline-inset) + var(--ui-left-rail-section-inline-inset));
+
   z-index: var(--ui-z-toast);
   display: flex;
   flex-direction: column;
   gap: var(--ui-gap-sm);
-  width: min(calc(468px * var(--ui-scale)), calc(100vw - calc(24px * var(--ui-scale))));
+  width: min(
+    max(calc(468px * var(--ui-scale)), calc(var(--ui-sidebar-width) - (2 * var(--rail-notice-inline-inset)))),
+    calc(100vw - calc(24px * var(--ui-scale)))
+  );
   max-height: min(calc(560px * var(--ui-scale)), 76vh);
   padding: var(--ui-gap-md) var(--ui-gap-lg);
   border-radius: var(--oc-radius-large);
   color: var(--text);
   transform-origin: bottom left;
+}
+
+body:has(#leftActivityShell[data-collapsed="true"]) .oc-popover.rail-notice-popover {
+  width: min(calc(468px * var(--ui-scale)), calc(100vw - calc(24px * var(--ui-scale))));
 }
 
 .rail-notice-popover__header {

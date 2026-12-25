@@ -10327,11 +10327,13 @@ original cancellation reason remains available in the diagnostic details.
 
 `#providerDiscoveryBubbleHost` mounts a single shared `RailNoticeTray`
 (`.rail-notice-tray`, defined in `components/ui/RailNoticeCard.tsx`) anchored in
-the bottom-left corner above the sidebar footer (aligning to the expanded left
-rail footprint, compacting horizontally into a single bottom-left floating
-capsule when the sidebar is collapsed, hiding cleanly when empty or while
-Settings is open, and reserving exact vertical scroll clearance in
-`.work-ledger-projects-scroll` and `.mailbox-panel__body` by active item count).
+the bottom-left corner above the sidebar footer (dynamically tracking
+`--ui-sidebar-width` minus the symmetric left-rail inset so the card expands
+and contracts live with the resizable left column, compacting horizontally into
+a single bottom-left floating capsule when the sidebar is collapsed, hiding
+cleanly when empty or while Settings is open, and reserving exact vertical
+scroll clearance in `.work-ledger-projects-scroll` and `.mailbox-panel__body`
+by active item count).
 Both `BrowserExtensionInstallPrompt` and `ProviderDiscoveryBanner` render
 through the same `RailNoticeItem` primitive with unified single-row trigger
 anatomy (icon, semantic status dot `accent | ok | warn | error`, concise label,
