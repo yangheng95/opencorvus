@@ -23,7 +23,7 @@ import { t } from "../utils/i18n"
 import {
   settingsStore,
   setSettingsStore,
-  bumpDirectoryEpoch,
+  saveSettings,
   bumpWorkspaceEpoch,
 } from "../store/settings"
 import { boardStore, setBoardStore, loadTasks, clearTasksForMissingDirectory, activeTaskID } from "../store/board"
@@ -39,7 +39,6 @@ import {
   beginWorkspaceSelection,
   ownsWorkspaceSelection,
 } from "./workspace"
-import { workspaceRestoreDirectory } from "../store/settings"
 import { selectTask } from "./task"
 import { workspaceLocationFromSearch, WorkspaceLocationError, type ClientWorkspaceLocation, type WorkspaceLocation } from "./workspace-location"
 import { reportError, formatErrorDetails } from "./diagnostics"
@@ -385,18 +384,117 @@ export function teardownApp(): void {
 
 // ── Workspace restoration ──
 
+type GlobalTaskLookupResult =
+  | { kind: "found"; directory: string }
+  | { kind: "absent" }
+  | { kind: "superseded" }
+
+async function lookupGlobalTaskDirectory(
+  taskID: string,
+  authority: ApiAuthority,
+  selectionEpoch: number,
+): Promise<GlobalTaskLookupResult> {
+  const query = new URLSearchParams({ taskID, limit: "1" })
+  const result = await apiJson<{ tasks?: { task?: { id?: string; directory?: string } }[] }>(`global/tasks?${query}`, {
+    authority,
+  })
+  if (!isApiAuthorityCurrent(authority) || !ownsWorkspaceSelection(selectionEpoch)) return { kind: "superseded" }
+  if (!Array.isArray(result?.tasks)) {
+    throw new Error("Invalid global/tasks response: tasks must be an array")
+  }
+  const match = result.tasks.find((item) => item?.task?.id === taskID)
+  if (!match) return { kind: "absent" }
+  const directory = typeof match.task?.directory === "string" ? match.task.directory.trim() : ""
+  if (!directory) throw new WorkspaceLocationError(`Task ${taskID} is unavailable in the global task index`)
+  return { kind: "found", directory }
+}
+
 async function restoreTaskSelection(taskID: string, authority: ApiAuthority): Promise<boolean> {
   const selectionEpoch = beginWorkspaceSelection()
   try {
     let directory: string | undefined
     if (taskID) {
-      const query = new URLSearchParams({ taskID, limit: "1" })
-      const result = await apiJson<{ tasks: { task: { id: string; directory: string } }[] }>(`global/tasks?${query}`, { authority })
-      if (!isApiAuthorityCurrent(authority) || !ownsWorkspaceSelection(selectionEpoch)) return false
-      directory = result.tasks.find((item) => item.task.id === taskID)?.task.directory?.trim()
-      if (!directory) throw new WorkspaceLocationError(`Task ${taskID} is unavailable in the global task index`)
+      const lookup = await lookupGlobalTaskDirectory(taskID, authority, selectionEpoch)
+      if (lookup.kind === "superseded") return false
+      if (lookup.kind === "absent") {
+        throw new WorkspaceLocationError(`Task ${taskID} is unavailable in the global task index`)
+      }
+      directory = lookup.directory
     }
     await selectTask(taskID, { directory, selectionEpoch, authority })
+  } catch (error) {
+    if (!isApiAuthorityCurrent(authority) || !ownsWorkspaceSelection(selectionEpoch)) return false
+    throw error
+  }
+  return isApiAuthorityCurrent(authority) && ownsWorkspaceSelection(selectionEpoch) && activeTaskID() === taskID
+}
+
+async function retireUnavailableSavedTaskPreference(
+  taskID: string,
+  workspaceDirectory: string,
+  authority: ApiAuthority,
+  selectionEpoch: number,
+): Promise<void> {
+  if (!isApiAuthorityCurrent(authority) || !ownsWorkspaceSelection(selectionEpoch)) return
+  AppLog.warn("workspace", "Saved workspace task no longer exists; retiring stale startup preference", {
+    taskID,
+    workspaceDirectory,
+  })
+  if (boardStore.selectedSource?.kind === "task" || boardStore.board?.task) {
+    await selectTask("", { selectionEpoch, authority })
+    return
+  }
+  if (settingsStore.workspaceTaskID.trim() !== taskID) return
+  try {
+    await saveSettings({
+      overrides: { workspaceTaskID: "", workspaceDirectory: "" },
+      fields: ["workspaceTaskID", "workspaceDirectory"],
+      prepare: async () => ({
+        assertCurrent: () => {
+          if (
+            !isApiAuthorityCurrent(authority) ||
+            !ownsWorkspaceSelection(selectionEpoch) ||
+            settingsStore.workspaceTaskID.trim() !== taskID
+          ) {
+            throw new DOMException("Stale workspace task retirement superseded", "AbortError")
+          }
+        },
+        onConfirmed: () => {
+          if (
+            isApiAuthorityCurrent(authority) &&
+            ownsWorkspaceSelection(selectionEpoch) &&
+            settingsStore.workspaceTaskID.trim() === taskID
+          ) {
+            setSettingsStore({ workspaceTaskID: "", workspaceDirectory: "" })
+          }
+          return undefined
+        },
+        release: () => {},
+      }),
+    })
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") return
+    AppLog.warn("workspace", "Failed to persist retirement of unavailable saved workspace task", {
+      taskID,
+      error: error instanceof Error ? error.message : String(error),
+    })
+  }
+}
+
+async function restoreSavedTaskPreference(
+  taskID: string,
+  workspaceDirectory: string,
+  authority: ApiAuthority,
+): Promise<boolean> {
+  const selectionEpoch = beginWorkspaceSelection()
+  try {
+    const lookup = await lookupGlobalTaskDirectory(taskID, authority, selectionEpoch)
+    if (lookup.kind === "superseded") return false
+    if (lookup.kind === "absent") {
+      await retireUnavailableSavedTaskPreference(taskID, workspaceDirectory, authority, selectionEpoch)
+      return false
+    }
+    await selectTask(taskID, { directory: lookup.directory, selectionEpoch, authority })
   } catch (error) {
     if (!isApiAuthorityCurrent(authority) || !ownsWorkspaceSelection(selectionEpoch)) return false
     throw error
@@ -438,42 +536,26 @@ export async function restoreInitialWorkspaceLocation(
  */
 export async function restoreInitialWorkspace(authority = captureApiAuthority()): Promise<boolean> {
   if (!isApiAuthorityCurrent(authority)) return false
-  const { workspaceTaskID, workspaceDirectory, directory: activeDir } = settingsStore
+  const { workspaceTaskID, workspaceDirectory } = settingsStore
 
   // Skip if a workspace selection is already in progress (epoch > 0).
   if (settingsStore.workspaceEpoch > 0) return false
   if (boardStore.selectedSource?.kind === "session") return false
 
-  const base = activeDir || ""
-  const directory = workspaceRestoreDirectory(workspaceDirectory || "")
-  const moved = !!directory && !!base && directory !== base
-
-  if (moved) {
-    // Reflect directory change so reactive components see the updated value.
-    setSettingsStore("directory", directory)
-    syncApiConfig()
-    bumpDirectoryEpoch()
-  }
-
   // Restore the saved identity through its exact reader, independently of the
   // paginated activity list. An empty preference keeps the current Home.
+  // Cross-project switching is owned by selectTask -> applyDirectory so project
+  // scope data stays consistent and never leaks a mutated directory on failure.
   const taskID = workspaceTaskID.trim()
 
   if (taskID) {
     if (activeTaskID() !== taskID || !boardStore.board) {
-      if (!(await restoreTaskSelection(taskID, authority))) return false
+      if (!(await restoreSavedTaskPreference(taskID, workspaceDirectory, authority))) return false
     }
     if (!isApiAuthorityCurrent(authority)) return false
     // body.dataset.workspace/connection is updated reactively by main.tsx createEffect.
     bumpWorkspaceEpoch()
     return true
-  }
-
-  if (moved) {
-    // Could not find the task — roll back the directory change.
-    setSettingsStore("directory", base)
-    syncApiConfig()
-    bumpDirectoryEpoch()
   }
 
   if (boardStore.selectedSource?.kind === "task" || boardStore.board?.task) {

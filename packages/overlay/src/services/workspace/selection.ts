@@ -194,6 +194,16 @@ export async function applyDirectory(next: string, options: ApplyDirectoryOption
       stopSSE()
       clearSelectedWorkItem()
     }
+    const clearSavedTask =
+      boardStore.selectedSource?.kind !== "task" &&
+      Boolean(settingsStore.workspaceTaskID || settingsStore.workspaceDirectory)
+    if (clearSavedTask) {
+      setSettingsStore({ workspaceTaskID: "", workspaceDirectory: "" })
+      if (options.persist !== false) {
+        await saveSettings({ fields: ["workspaceTaskID", "workspaceDirectory"] })
+        if (!owns()) return false
+      }
+    }
     // Selecting the same project can retire a startup read or the independent
     // provider request, even after the other scoped readers have completed.
     if (next && appStore.connected && activeProjectDirectory() === next &&

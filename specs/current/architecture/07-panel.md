@@ -95,8 +95,18 @@ a locator still discovers its default and restores its existing saved preference
 An empty saved Task preference keeps the discovered Project Home and its creation
 actions. A saved Task identity uses the existing exact global reader independently
 of activity-list paging, archive visibility or status; list order and an active
-Task do not create a navigation intent. A failed exact read retains the current
-localized resource diagnostic rather than selecting a different Task.
+Task do not create a navigation intent. When that exact global read succeeds and
+definitively confirms the saved Task no longer exists, the client retires the
+stale `workspaceTaskID`/`workspaceDirectory` preference under its current
+authority and selection epoch and remains on the discovered Project Home rather
+than selecting another Task or blocking launch with a workspace-link error.
+Genuine exact-read or hydration failures still retain the current localized
+resource diagnostic without erasing the saved preference, and explicit
+`?taskID=...` URLs continue to report `WorkspaceLocationError` when their target
+is absent. Navigating within the same project to Project Home, a Chat/Work
+Session or a Mission, archiving/deleting the saved Task, or leaving/deleting a
+referenced Project (matched by normalized directory key) clears stale saved Task
+pointers.
 The visible-period monitor distinguishes transport health from a completed
 workspace recovery, so a healthy probe by another caller or an initialization
 failure cannot retire pending recovery. It is registered after the initial

@@ -386,7 +386,12 @@ function removeTaskProjection(taskID: string): void {
 async function reconcileRemovedTaskAfterCommit(taskID: string, operation: "archive" | "delete"): Promise<void> {
   try {
     removeTaskProjection(taskID)
-    if (activeTaskID() === taskID) await selectTask("", { selectionEpoch: beginWorkspaceSelection() })
+    if (activeTaskID() === taskID) {
+      await selectTask("", { selectionEpoch: beginWorkspaceSelection() })
+    } else if (settingsStore.workspaceTaskID.trim() === taskID) {
+      setSettingsStore({ workspaceTaskID: "", workspaceDirectory: "" })
+      await saveSettings({ fields: ["workspaceTaskID", "workspaceDirectory"] })
+    }
   } catch (error) {
     AppLog.error("task", t("committed.refresh"), {
       taskID,

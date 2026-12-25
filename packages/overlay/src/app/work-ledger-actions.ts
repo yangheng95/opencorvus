@@ -197,16 +197,14 @@ export async function deleteWorkLedgerProject(
       ? `project:delete:${outcome.result.projectID}`
       : `project:delete:already-absent:${projectDirectory}`
   runPostCommitUiEffect({ id: `${diagnosticID}:close`, title: t("committed.project") }, () => {
-    if (activeDirectory().trim() === projectDirectory) {
-      void leaveUnavailableProject(projectDirectory).catch((error) => {
-        reportError({
-          id: `${diagnosticID}:directory-free-workspace`,
-          title: t("committed.workspace"),
-          message: formatErrorSummary(error),
-          details: formatErrorDetails(error),
-        })
+    void leaveUnavailableProject(projectDirectory).catch((error) => {
+      reportError({
+        id: `${diagnosticID}:directory-free-workspace`,
+        title: t("committed.workspace"),
+        message: formatErrorSummary(error),
+        details: formatErrorDetails(error),
       })
-    }
+    })
   })
   runPostCommitUiEffect({ id: `${diagnosticID}:refresh`, title: t("committed.project") }, () => {
     refreshWorkLedgerViews()

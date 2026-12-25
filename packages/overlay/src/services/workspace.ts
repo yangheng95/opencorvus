@@ -156,27 +156,39 @@ export async function leaveUnavailableProject(directory: string): Promise<void> 
   const unavailableKey = projectDirectoryKey(unavailableDirectory)
   const ownsRuntimeDirectory = projectDirectoryKey(activeDirectory()) === unavailableKey
   const ownsPersistedDirectory = projectDirectoryKey(settingsStore.directory) === unavailableKey
-  if (!ownsRuntimeDirectory && !ownsPersistedDirectory) return
-  const savedDirectory =
-    projectDirectoryKey(settingsStore.savedDirectory) === unavailableKey ? "" : settingsStore.savedDirectory
+  const ownsSavedDirectory = projectDirectoryKey(settingsStore.savedDirectory) === unavailableKey
+  const ownsWorkspaceDirectory = projectDirectoryKey(settingsStore.workspaceDirectory) === unavailableKey
+  if (!ownsRuntimeDirectory && !ownsPersistedDirectory && !ownsSavedDirectory && !ownsWorkspaceDirectory) return
+  const savedDirectory = ownsSavedDirectory ? "" : settingsStore.savedDirectory
   if (ownsRuntimeDirectory) {
     recoveryEpoch = batch(() => {
       const epoch = beginWorkspaceSelection()
       enterDirectoryFreeWorkspace(savedDirectory, epoch)
       return epoch
     })
+    await saveSettings({ fields: ["directory", "workspaceTaskID", "workspaceDirectory"] })
   } else {
     // A selected Task or Session can temporarily own another live Project
     // while settings still retain this removed directory. Clear only the
-    // persisted restore context so the unrelated live selection is preserved.
-    setSettingsStore({
-      directory: "",
-      savedDirectory,
-      workspaceTaskID: "",
-      workspaceDirectory: "",
-    })
+    // persisted restore fields referencing the removed project so the
+    // unrelated live selection is preserved.
+    const fields: ("directory" | "workspaceTaskID" | "workspaceDirectory")[] = []
+    const updates: Partial<
+      Pick<typeof settingsStore, "directory" | "savedDirectory" | "workspaceTaskID" | "workspaceDirectory">
+    > = {}
+    if (ownsPersistedDirectory) updates.directory = ""
+    if (ownsSavedDirectory) {
+      updates.savedDirectory = ""
+      fields.push("directory")
+    }
+    if (ownsPersistedDirectory || ownsWorkspaceDirectory) {
+      updates.workspaceTaskID = ""
+      updates.workspaceDirectory = ""
+      fields.push("workspaceTaskID", "workspaceDirectory")
+    }
+    setSettingsStore(updates)
+    if (fields.length > 0) await saveSettings({ fields })
   }
-  await saveSettings({ fields: ["directory", "workspaceTaskID", "workspaceDirectory"] })
   if (recoveryEpoch !== undefined && ownsWorkspaceSelection(recoveryEpoch) && isApiAuthorityCurrent(authority))
     refreshDirectoryFreeConfig(authority, recoveryEpoch)
 }
