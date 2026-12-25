@@ -4,6 +4,60 @@
 
 ## 未发布
 
+## 0.3.11 - 2026-12-25
+
+### zh-CN
+
+#### 升级前请读
+
+- 桌面正式版只接收更高版本的正式版，测试版可以接收更高版本的测试版或正式版。安装 0.3.11 后会继续跟随正式通道，更新下载完成后请确认重启以安装。
+- 从 0.3.10 或更早的第二代数据库（OCV2）版本升级时，应用会自动备份原库并执行非破坏性 OCV2 v27 升级（新增自进化操作回执序列并自动清理过时触发器与重建派生索引），原有会话、任务、模型配置与产物全部保留，无需手动清理数据。
+
+#### 新增
+
+- 设置页「模型服务商」为自定义模型新增独立的「最大输入（`limit.input`）」编辑项，与「上下文长度（`limit.context`）」「最大输出（`limit.output`）」三列并行配置、校验、单独清除与补丁保存，并在上下文预算与悬浮状态栏中精确计算可用容量。
+- 新增页面级原生免插件直连桥接（Native CDP Bridge），在复用 Chrome / Edge 144+ 已登录标签页时自动过滤冻结或休眠标签页，防止握手阻塞；右侧「浏览器」停靠栏改为按需展示并统一实时连接视图。
+- 技能发现接口与「已安装技能」面板新增 9 类结构化告警元数据与 `remote`/`external` 来源标记；桌面启动恢复页为 `DATABASE_ARCHIVE_PENDING` 新增中英双语专用引导，清晰区分待续恢复日志与已保存备份目录。
+- 浏览器插件状态投影完整接入后端 7 态端口同步契约（`pending`、`synced`、`mismatch`、`superseded`、`failed`、`not_installed`、`unpaired`），在设置页、安装提示与停靠栏提供一致的双语恢复引导。
+
+#### 调整
+
+- 全面加固核心运行时与并发可靠性：收口提示词执行、待机唤醒、上下文压缩、调度器事务时钟租约、任务事件重放水位（任务水合携带配对 `lastLiveSequence` 与 `liveEpoch`）、受限令牌沙箱与持久终端生命周期；同步更新 OpenAPI 与支持标准流式服务端推送事件（SSE）的 JavaScript SDK。
+- 优化桌面端交互与本地化一致性：为终端、搜索框、表单与对话框补齐输入法组合（IME）守卫及焦点归属恢复，为无边框编辑器控件补齐清晰的键盘聚焦态（`focus-visible`）；统一复数计数权威与实时语言切换反馈，跨窗口工作台账未读水位按服务与账号身份单调合并；改进官网落地页底部行动区默认可见性、首屏章节无障碍状态及架构探索器对比度与标签排版。
+- 加固 Rust 桌面监管器、原生预览地址内部主机名校验（与共享 `transport-protocol` 校验对齐）、原生服务实例代次（`occurrenceId`）校验、桌面更新下载进度代次归属与本地连接凭据保护。
+
+#### 修复
+
+- 修复数据库升级重建派生索引前未先清理过时触发器可能导致的校验受阻，修正 FTS5 全文检索表物理所有权与 `--rebuild-fts` 准入，以及项目身份收敛与删除后 `memory_fts` 归属漂移和同名重建项目误继承旧定时任务的问题。
+- 修复快速切换项目时浏览器模式写入串写到错误项目及静默吞错的问题、原生预览首次挂载提交非法内部地址后地址栏锁死的问题、瞬态状态探测失败误断开活跃浏览器连接的问题、模型发现将 `limit.input` 误折入 `limit.context` 的问题，以及流式模型路由覆写调用方每请求选项（如原生压缩 `store` / `compactionTrigger`）和延迟冻结请求上下文的竞态。
+- 修复 Mission 关闭遗留已入队未回复调度唤醒、配置反转误重放过期目标、MCP 刷新取消后仍轮询及共享应用事件流重连绑定已退役首产物、持久终端容量驱逐忽略已关闭会话、文件编辑格式化回滚误覆盖外部写入、混合换行精确替换偏移、工作树回收忽略本地被忽略用户文件，以及自进化跨页签已结算快照过期与取消操作 ID 漂移等问题。
+
+### en-US
+
+#### Before upgrading
+
+- Stable desktop builds receive only newer stable releases, while beta builds can receive newer beta or stable releases. Installing 0.3.11 keeps you on the stable channel; confirm the restart after the download finishes to install the update.
+- Upgrading from 0.3.10 or an earlier OCV2 release automatically backs up your database and performs a non-destructive OCV2 v27 migration (adding self-evolution operation receipt revisions and clearing stale triggers before rebuilding derived indexes). All existing sessions, tasks, provider configurations, and artifacts are preserved with no manual cleanup required.
+
+#### Added
+
+- Added an independent **Max input (`limit.input`)** field alongside **Context window (`limit.context`)** and **Max output (`limit.output`)** in Settings → Providers for custom models, supporting independent editing, validation, clearing, patch-only saves, and accurate context-budget calculations across discovery and the Floating Status HUD.
+- Added a filtering page-level Native CDP Bridge for Chrome / Edge 144+ Native Connect that bypasses frozen or sleeping tabs to prevent attach deadlocks, paired with a streamlined on-demand Browser right dock.
+- Added structured discovery warning metadata (9 warning kinds plus `remote` and `external` provenance) in the Skill discovery API and Installed Skills UI, and added dedicated bilingual `DATABASE_ARCHIVE_PENDING` startup recovery copy distinguishing pending archive journals from saved backup directories.
+- Wired all seven backend browser-extension `portSync` states (`pending`, `synced`, `mismatch`, `superseded`, `failed`, `not_installed`, `unpaired`) into localized setup and recovery guidance across Settings, prompts, and the right dock.
+
+#### Changed
+
+- Hardened core runtime concurrency and ownership across prompt execution, standby wakes, context compaction, transactional scheduler leases, paired task hydration watermarks (`lastLiveSequence` / `liveEpoch`), restricted-token sandboxes, and persistent shells; regenerated OpenAPI and the WHATWG-streaming JavaScript SDK with strict typing across all runtime and script trees.
+- Improved desktop interaction quality and bilingual consistency: added IME composition guards and generation-aware focus restoration across terminal, search, forms, and dialogs; added consistent `focus-visible` states on borderless editor controls; unified plural count interpolation and reactive locale switching; made cross-window Work Ledger unread watermarks monotonic per server/account identity; and improved website landing CTA default visibility, chapter accessibility (`aria-current`), and architecture explorer contrast.
+- Hardened the Rust desktop supervisor, shared native preview internal-host validation (`transport-protocol`), required native server `occurrenceId` verification, download-occurrence ownership for desktop update progress, and local connection credential handling.
+
+#### Fixed
+
+- Fixed database migrations failing to drop stale triggers before rebuilding derived indexes, aligned FTS5 table physical ownership and `--rebuild-fts` admission, synchronized `memory_fts` across project convergence and deletion with canonical ownership checks, and retired deleted projects' automations so recreated project IDs cannot inherit old schedules.
+- Fixed browser-mode updates leaking across project switches with suppressed errors, native preview address bars remaining stuck after rejected initial mounts, transient status failures disconnecting live browser sessions, custom model discovery collapsing `limit.input` into `limit.context`, and streaming language route resolution overwriting per-request model options (such as native compaction `store` / `compactionTrigger`) or snapshotting request context after awaiting route resolution.
+- Fixed Mission closure leaving committed unanswered scheduler wakes stranded, config reversals replaying superseded peer targets, cancelled MCP auth refresh waiters continuing to poll, shared MCP App streams pinning reconnects to a retired first artifact, persistent shell capacity eviction skipping closed shells, file-mutation formatter rollbacks clobbering external writes, mixed-newline exact replacement offsets, worktree garbage collection ignoring user-owned ignored files, and stale settled RSI snapshots or drifting cancel operation IDs across tabs.
+
 ## 0.3.10 - 2026-12-24
 
 ### zh-CN
