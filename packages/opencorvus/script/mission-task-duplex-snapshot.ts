@@ -3,7 +3,10 @@ import { EngineTaskTable } from "@/engine/engine.sql"
 import { projectTaskRowsInTransaction } from "@/engine/store"
 import { PublishableInteractiveArtifactPayload } from "@/interactive-artifact/schema"
 import { projectProtocolDeliveryInTransaction } from "@/protocol/delivery-projection"
-import { ProtocolInboxTable } from "@/protocol/protocol.sql"
+import { eq } from "drizzle-orm"
+import { latestTaskSettlementEventIDInTransaction } from "@/mission/acceptance-ledger"
+import { currentTaskObservationAnchorInTransaction } from "@/engine/task-observation"
+import { ProtocolEventTable, ProtocolInboxTable } from "@/protocol/protocol.sql"
 import {
   MessageTable,
   PartTable,
@@ -388,7 +391,20 @@ export function projectMissionTaskDuplexControlStateInTransaction(
   now = Date.now(),
 ) {
   return {
-    tasks: projectTaskRowsInTransaction(db, input.tasks),
+    tasks: projectTaskRowsInTransaction(db, input.tasks).map((task) => {
+      const anchor = currentTaskObservationAnchorInTransaction(db, task.id)
+      const eventID = latestTaskSettlementEventIDInTransaction(db, task.id)
+      const boundary = eventID ? db
+        .select({ type: ProtocolEventTable.type, at: ProtocolEventTable.emitted_at, id: ProtocolEventTable.id })
+        .from(ProtocolEventTable)
+        .where(eq(ProtocolEventTable.id, eventID))
+        .get() : undefined
+      return {
+        ...task,
+        anchor,
+        settlement: anchor.settled && task.activity_status === "inactive" && !task.stopping ? boundary : undefined,
+      }
+    }),
     inboxes: input.inboxes.map((row) => projectProtocolDeliveryInTransaction(db, row, now)),
     toolParts: input.toolRequests
       .map((row) => projectToolPartInTransaction(db, row))
@@ -405,7 +421,7 @@ export function missionTaskDuplexProgressKey(
   const terminalDeliveries = input.inboxes.filter(
     (row) => row.status === "delivered" || row.status === "dead_letter",
   ).length
-  const terminalTasks = input.tasks.filter((row) => row.time_completed !== null).length
+  const terminalTasks = input.tasks.filter((row) => row.settlement?.type === "task.settled").length
   return `${input.tasks.length}:${input.schedulerEventCount}:${terminalDeliveries}:${terminalTasks}:${input.missionCompleted ? 1 : 0}`
 }
 

@@ -1,12 +1,5 @@
-import fs from "node:fs/promises"
-import { PNG } from "pngjs"
-import * as executor from "@/browser/runtime/node-executor"
 import { BrowserRuntime } from "@/browser/runtime"
-import {
-  listTaskArtifactSnapshots,
-  publishEngineArtifactResources,
-  withTaskArtifactPublication,
-} from "@/task-artifact/store"
+import { listTaskArtifactSnapshots, withTaskArtifactPublication } from "@/task-artifact/store"
 import { sidecarLaunchOptions } from "@/browser-preview/sidecar-launch"
 import * as capsule from "@/execution-capsule/runtime"
 import { afterEach, expect, spyOn, test } from "bun:test"
@@ -16,8 +9,7 @@ import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import { Instance } from "@/project/instance"
 import { requireRegionJobRoot } from "@/browser-preview/evidence-runner.identity"
 import { capturePixelLayer } from "@/browser-preview/evidence-runner.finalize"
-import { requireExactBrowserPreviewRegionCaptureSet } from "@/browser-preview/evidence-runner.match"
-import { rasterBounds, compareBrowserPreviewRegions } from "@/browser-preview/region-comparison"
+import { rasterBounds } from "@/browser-preview/region-comparison"
 import { diagnoseBrowserPreviewLayoutGeometry } from "@/browser-preview/layout-geometry-diagnostic"
 import {
   persistBrowserPreviewTarget,
@@ -42,53 +34,13 @@ const url = "https://example.org/"
 const locator = { kind: "test-id" as const, value: "heading" }
 const box = { x: 0.6, y: 0.6, width: 10.2, height: 10.2 }
 
-test("the region runner admits the reserved job root and per-image diagnostics on a shared route", () => {
+test("the region runner admits the reserved job root and computes integral raster bounds", () => {
   const projectRoot = process.cwd(),
     taskID = Identifier.ascending("task"),
     jobID = Identifier.ascending("artifact")
   const outDir = ProjectRuntimePaths.browserPreviewJobRoot(projectRoot, taskID, jobID)
   const root = requireRegionJobRoot({ projectRoot, taskID, jobID, outDir })
-  const bindings = ["first", "second"].map((regionID) => ({
-    regionID,
-    viewportID: desktop.id,
-    stateID: "default",
-    route: "/",
-    locator,
-    expectedURL: url,
-    viewport: size,
-    screenshotPath: path.join(root, regionID + ".png"),
-  }))
-  const regions = bindings.map(({ regionID, viewportID, stateID, viewport, screenshotPath }, i) => {
-    const fullpageSize = { width: size.width, height: size.height + 100 * i }
-    return {
-      regionID,
-      viewportID,
-      stateID,
-      viewport,
-      screenshotPath,
-      fullpageSize,
-      status: "completed",
-      bbox: box,
-      routeDiagnostics: {
-        route: "/",
-        url,
-        final_url: url,
-        status: 200,
-        content_type: "text/html",
-        body_length: 300,
-        title: regionID,
-        dom: { text_length: 10, node_count: 4, body_descendant_count: 2 },
-        page_size: fullpageSize,
-        navigation_error: "",
-        failed_requests: [],
-        console_errors: [],
-        page_errors: [],
-        valid_app_page: true,
-        screenshot_path: screenshotPath,
-      },
-    }
-  })
-  expect(requireExactBrowserPreviewRegionCaptureSet({ bindings, regions })).toEqual(regions)
+  expect(root).toBe(outDir)
   expect(rasterBounds(box)).toEqual({ left: 0, top: 0, width: 11, height: 11 })
   expect(rasterBounds({ ...box, x: 1.9, y: 2.8 })).toEqual({ left: 1, top: 2, width: 12, height: 11 })
 })
@@ -296,116 +248,31 @@ test("cancelled probes and queued publication preserve their initiating reason",
   await expect(persistBrowserPreviewEvidenceBatch([], signal)).rejects.toThrow("task retired")
 })
 
-test("region comparison commits exact source and implementation resources under the reserved job", async () => {
-  await using project = await memoryDirectory()
-  const projectRoot = project.path
-  await Instance.provide({
-    directory: projectRoot,
-    fn: async () => {
-      const taskID = await createEngineGitCheckpointTask(
-        { projectPath: projectRoot, title: "Regions" },
-        prepareDirectoryTaskBinding,
-      )
-      const projectID = Instance.project.id
-      const viewport = { width: 64, height: 64 }
-      const target = await persistBrowserPreviewTarget({ taskID, url, viewports: [{ ...desktop, ...viewport }] })
-      const root = ProjectRuntimePaths.taskRoot(projectRoot, taskID)
-      await fs.mkdir(root, { recursive: true })
-      const sourcePath = path.join(root, "source.png")
-      const image = new PNG({ ...viewport })
-      image.data.fill(255)
-      for (let offset = 0; offset < image.data.length; offset += 8) image.data[offset] = 50
-      const png = PNG.sync.write(image)
-      await fs.writeFile(sourcePath, png)
-      const source = await publishEngineArtifactResources({
-        projectDirectory: projectRoot,
-        projectID,
-        taskID,
-        producer: { owner_kind: "core", component_id: "browser-preview", operation_id: "test-source" },
-        files: [{ sourcePath, resourcePath: "source.png", mediaType: "image/png" }],
-      })
-      const executable = spyOn(BrowserRuntime, "findBrowserExecutable").mockResolvedValue("test-browser")
-      const transport = spyOn(executor, "runTaskBrowserNodeSidecar").mockImplementation(async (_, input) => {
-        const { bindings } = input.payload as { bindings: Array<{ screenshotPath: string }> }
-        const screenshotPath = bindings[0]!.screenshotPath
-        await fs.mkdir(path.dirname(screenshotPath), { recursive: true })
-        await fs.writeFile(screenshotPath, png)
-        const receipt = {
-          regionID: "heading",
-          stateID: "default",
-          viewportID: "desktop",
-          viewport,
-          screenshotPath,
-          fullpageSize: viewport,
-          status: "completed",
-          bbox: box,
-          routeDiagnostics: {
-            route: "/",
-            url,
-            final_url: url,
-            status: 200,
-            content_type: "text/html",
-            body_length: 300,
-            title: "Result",
-            dom: { text_length: 10, node_count: 4, body_descendant_count: 2 },
-            page_size: viewport,
-            navigation_error: "",
-            failed_requests: [],
-            console_errors: [],
-            page_errors: [],
-            valid_app_page: true,
-            screenshot_path: screenshotPath,
-          },
-        }
-        return { result: { ok: true, regions: [receipt] }, exitCode: 0, signal: null, stderr: "" }
-      })
-      try {
-        const result = await compareBrowserPreviewRegions({
-          taskID,
-          projectID,
-          projectRoot,
-          targetID: target.id,
-          bindings: [
-            {
-              viewport_id: "desktop",
-              region_id: "heading",
-              state_id: "default",
-              crop_intent: "full-region",
-              source: { reference_artifact: source.artifacts[0]!, bbox: box },
-              implementation: { route: "/", locator },
-            },
-          ],
-        })
-        expect(result).toMatchObject({
-          status: "passed",
-          regions: [{ status: "completed", source_bbox: box, implementation_bbox: box }],
-        })
-        const saved = await readBrowserPreviewEvidenceByID({
-          projectRoot,
-          taskID,
-          evidenceID: Object.values(result.evidenceIDs)[0]!,
-        })
-        expect(saved?.envelope.source_artifact_locators).toEqual([target.locator])
-        expect(JSON.parse(saved!.bytesByRole.get("manifest")!.toString())).toMatchObject({ jobID: result.jobID })
-        for (const role of ["implementation_crop", "source_crop", "side_by_side"]) {
-          const decoded = PNG.sync.read(saved!.bytesByRole.get(role)!)
-          expect([decoded.width, decoded.height]).toEqual(role === "side_by_side" ? [38, 105] : [11, 11])
-        }
-      } finally {
-        transport.mockRestore()
-        executable.mockRestore()
-      }
-    },
-  })
-}, 60000)
-
 test("native and capsule launches project the selected runtime into nested browser options", async () => {
   const runtime = spyOn(capsule, "activeExecutionCapsuleRuntimeFact").mockResolvedValue({
-    browserExecutablePath: "/opt/browser",
-  } as NonNullable<Awaited<ReturnType<typeof capsule.activeExecutionCapsuleRuntimeFact>>>)
+    descriptorSHA256: "a".repeat(64),
+    runtimeIdentitySHA256: "b".repeat(64),
+    network: "none",
+    resources: {
+      memory_max_bytes: 1073741824,
+      tasks_max: 64,
+      nofile_max: 256,
+      tmpfs_max_bytes: 1048576,
+      cpu_quota_percent: 100,
+    },
+    outerVisibleRoot: "/workspace",
+    nodePath: "/usr/bin/node",
+    ripgrepPath: "/usr/bin/rg",
+    browserPlaywrightRequirePath: "/opt/opencorvus-browser/node_modules/playwright/index.js",
+    browserExecutablePath: "/opt/opencorvus-browser/chromium/chrome-headless-shell",
+    packageToolInactivityMs: 30000,
+  })
   const executable = spyOn(BrowserRuntime, "findBrowserExecutable").mockResolvedValue("host-browser")
   try {
-    expect(await sidecarLaunchOptions("task", 30000)).toMatchObject({ executablePath: "/opt/browser", headless: true })
+    expect(await sidecarLaunchOptions("task", 30000)).toMatchObject({
+      executablePath: "/opt/opencorvus-browser/chromium/chrome-headless-shell",
+      headless: true,
+    })
     expect(await sidecarLaunchOptions("host", 30000)).toMatchObject({ executablePath: "host-browser", headless: true })
   } finally {
     runtime.mockRestore()

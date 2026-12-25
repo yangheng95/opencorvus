@@ -1390,14 +1390,14 @@ describe("Project directory integrity", () => {
         Database.transaction(() =>
           ProtocolStore.appendEventInTransaction({
             kind: "event",
-            type: "task.completed",
+            type: "task.settled",
             aggregate: "task",
             aggregate_id: taskID,
             task_id: null,
             session_id: root.id,
             source: "test",
             emitted_at: now + 6,
-            payload: { execution_epoch: 1 },
+            payload: { ingressID: Identifier.ascending("artifact"), dispositionID: Identifier.ascending("artifact"), summary: "Task ingress settled" },
           }),
         )
       },

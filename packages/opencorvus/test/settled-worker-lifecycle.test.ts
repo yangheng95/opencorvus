@@ -148,13 +148,13 @@ async function establishWorker() {
   const complete = () =>
     ProtocolStore.appendEvent({
       kind: "event",
-      type: "task.completed",
+      type: "task.settled",
       aggregate: "task",
       aggregate_id: taskID,
       session_id: root.id,
       source: "test",
       emitted_at: Date.now() + 1,
-      payload: { execution_epoch: 1 },
+      payload: { ingressID: Identifier.ascending("artifact"), dispositionID: Identifier.ascending("artifact"), summary: "Task ingress settled" },
     })
   return { taskID, root, worker, turn, settle, complete }
 }

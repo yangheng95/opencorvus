@@ -21,7 +21,23 @@ type LandingDownloads = {
   readonly groups: readonly DownloadGroup[]
 }
 
-const PLATFORM_LABEL: Record<DownloadAsset["platform"], string> = {
+export function downloadArchitecture(architecture?: string, bitness?: string) {
+  if (bitness && bitness !== "64") return
+  switch (architecture?.toLowerCase()) {
+    case "arm64":
+    case "aarch64":
+      return "arm64"
+    case "arm":
+      return bitness === "64" ? "arm64" : undefined
+    case "x86":
+      return bitness === "64" ? "x64" : undefined
+    case "x86_64":
+    case "x64":
+      return "x64"
+  }
+}
+
+export const PLATFORM_LABEL: Record<DownloadAsset["platform"], string> = {
   windows: "Windows",
   macos: "macOS",
   linux: "Linux",

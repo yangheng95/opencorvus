@@ -10,7 +10,14 @@ import path from "node:path"
 import { randomUUID } from "node:crypto"
 import { bootstrapIsolatedTestRuntime, applyIsolatedTestUserEnvironment } from "@opencorvus-ai/util/test-runtime-environment"
 import { prepareTestProcessSupervisor } from "./prepare-test-process-supervisor"
-import { assertCopiedOAuthAccess, CredentialRedactor, RealProviderAudit } from "./real-provider-audit"
+import z from "zod"
+import {
+  ChatStart,
+  ChatMessages,
+  assertCopiedOAuthAccess,
+  CredentialRedactor,
+  RealProviderAudit,
+} from "./real-provider-audit"
 
 const prefix = "INTERACTIVE_RENDERERS_REAL_"
 assert.equal(process.env[`${prefix}ALLOW_REAL_PROVIDER`], "1", "Explicit real Provider authorization is required")
@@ -42,7 +49,7 @@ let failure: unknown
 const evidence: Record<string, unknown> = { root, pid: process.pid, model, reviewStop, maxRequests: 12, inactivityMs: 180_000 }
 const persist = async (status: string) => {
   await fs.mkdir(path.dirname(resultPath), { recursive: true })
-  await fs.writeFile(resultPath, redactor.redact(JSON.stringify({ ...evidence, status, requests: audit?.requests ?? [] }, null, 2)))
+  await fs.writeFile(resultPath, redactor.serialize({ ...evidence, status, requests: audit?.requests ?? [] }, 2))
 }
 using auditLifetime = new DisposableStack()
 try {
@@ -78,56 +85,97 @@ try {
   audit.localOrigins.add(server.url.origin)
   evidence.pageURL = new URL("/ui/", server.url).href
   evidence.preflight = await audit.preflight({ serverURL: server.url, model, inactivityMs: 180_000, activity: SessionStatus.getActivity })
-  const request = async (route: string, body?: unknown, projectDirectory?: string): Promise<any> => {
+  const request = async (route: string, body?: unknown, projectDirectory?: string): Promise<unknown> => {
     const url = new URL(route, server.url)
     if (projectDirectory) url.searchParams.set("directory", projectDirectory)
-    const response = await fetch(url, { method: body === undefined ? "GET" : "POST", headers: { "content-type": "application/json" },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(15_000) })
+    const response = await fetch(url, {
+      method: body === undefined ? "GET" : "POST",
+      headers: { "content-type": "application/json" },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      signal: AbortSignal.timeout(15_000),
+    })
     const decoded = await response.json()
     assert(response.ok, `${route}: HTTP${response.status} ${JSON.stringify(decoded)}`)
     return decoded
   }
-  const chat = await request("/global/chat/start", { requestID: randomUUID(), model, text:
-    "请为依赖升级的真实视觉验收发布两个交互产物。通过实际 publish_interactive_artifact 工具分别发布：" +
-    "1) diagram@1，标题『依赖升级流程』，Mermaid flowchart LR：基线检查→升级依赖→真实验收；使用中文节点。" +
-    "2) timeline@1，标题『验收时间线』，三个 point 项：2026-10-05T01:00:00Z 基线检查、02:00:00Z 升级依赖、03:00:00Z 真实验收。" +
-    "均用 schemaVersion 1。完成两次发布后用一句话回复，正常结束本次 Chat。只发布这两个产物，不启动 Task 或 Mission。" })
+  const chat = ChatStart.parse(
+    await request("/global/chat/start", {
+      requestID: randomUUID(),
+      model,
+      text:
+        "请为依赖升级的真实视觉验收发布两个交互产物。通过实际 publish_interactive_artifact 工具分别发布：" +
+        "1) diagram@1，标题『依赖升级流程』，Mermaid flowchart LR：基线检查→升级依赖→真实验收；使用中文节点。" +
+        "2) timeline@1，标题『验收时间线』，三个 point 项：2026-10-05T01:00:00Z 基线检查、02:00:00Z 升级依赖、03:00:00Z 真实验收。" +
+        "均用 schemaVersion 1。完成两次发布后用一句话回复，正常结束本次 Chat。只发布这两个产物，不启动 Task 或 Mission。",
+    }),
+  )
   evidence.chat = chat
   await persist("running_actual_chat")
   let previous = ""
   let lastActivity = Date.now()
   for (;;) {
-    const messages = await request(`/session/${chat.session.id}/message`, undefined, chat.session.directory)
+    const messages = ChatMessages.parse(
+      await request(`/session/${chat.session.id}/message`, undefined, chat.session.directory),
+    )
     const status = SessionStatus.getActivity(chat.session.id)
     const execution = SessionStatus.getExecution(chat.session.id, chat.messageID)
     const next = JSON.stringify({ messages, status, execution })
     if (next !== previous) { previous = next; lastActivity = Date.now() }
     assert(!audit.exhausted, "Actual request budget exhausted")
-    const assistants = messages.filter((message: any) => message.info.role === "assistant" && message.info.parentID === chat.messageID)
-    const error = assistants.find((message: any) => message.info.error)?.info.error
+    const assistants = messages.filter(
+      (message) => message.info.role === "assistant" && message.info.parentID === chat.messageID,
+    )
+    const error = assistants.find((message) => message.info.error)?.info.error
     if (error) throw new Error(`RENDERER_CHAT_ERROR: ${JSON.stringify(error)}`)
-    const refs = assistants.flatMap((message: any) => message.parts.filter((part: any) => part.type === "interactive-artifact")
-      .map((part: any) => ({ artifactID: part.artifactID, messageID: message.info.id, part })))
-    if (assistants.some((message: any) => message.info.time.completed && message.info.finish === "stop") && refs.length >= 2) {
+    const refs = assistants.flatMap((message) =>
+      message.parts
+        .filter((part) => part.type === "interactive-artifact")
+        .map((part) => ({ artifactID: part.artifactID, messageID: message.info.id, part })),
+    )
+    if (
+      assistants.some((message) => message.info.time.completed && message.info.finish === "stop") &&
+      refs.length >= 2
+    ) {
       const owner = SessionPromptState.capturePromptOwner(chat.session.id, chat.session.directory)
       assert(owner, "Persistent Chat retains its physical controller owner")
       assert.equal(SessionStatus.executionOccurrence(chat.session.id)?.inputMessageID, chat.messageID)
       assert.equal(SessionStatus.executionOccurrence(chat.session.id)?.owner, owner)
-      for (const assistant of assistants) assert(assistant.info.acceptedInputMessageIDs.includes(chat.messageID), "Reply owns the accepted input")
-      await Instance.provide({ directory: chat.session.directory, fn: () =>
-        SessionStatus.waitForExecutionSettlement({ sessionID: chat.session.id, inputMessageID: chat.messageID, owner }) })
-      const artifacts = await Promise.all(refs.map(async (ref: any) => {
-        const artifact = await request(`/session/${chat.session.id}/interactive-artifact/${ref.artifactID}`, undefined, chat.session.directory)
-        assert.equal(artifact.messageID, ref.messageID, "Artifact belongs to the actual producing message")
-        assert.equal(artifact.sessionID, chat.session.id, "Artifact belongs to the accepted Chat")
-        const payload = InteractiveArtifactPayload.parse(artifact.payload)
-        return { ...ref, artifact, payload }
-      }))
+      for (const assistant of assistants) audit.requireReply(model, chat.session.id, chat.messageID, assistant.info)
+      await Instance.provide({
+        directory: chat.session.directory,
+        fn: () =>
+          SessionStatus.waitForExecutionSettlement({
+            sessionID: chat.session.id,
+            inputMessageID: chat.messageID,
+            owner,
+          }),
+      })
+      const artifacts = await Promise.all(
+        refs.map(async (ref) => {
+          assert(ref.artifactID)
+          const artifact = z
+            .object({ messageID: z.string(), sessionID: z.string(), payload: z.unknown() })
+            .parse(
+              await request(
+                `/session/${chat.session.id}/interactive-artifact/${ref.artifactID}`,
+                undefined,
+                chat.session.directory,
+              ),
+            )
+          assert.equal(artifact.messageID, ref.messageID, "Artifact belongs to the actual producing message")
+          assert.equal(artifact.sessionID, chat.session.id, "Artifact belongs to the accepted Chat")
+          const payload = InteractiveArtifactPayload.parse(artifact.payload)
+          return { ...ref, artifact, payload }
+        }),
+      )
       assert.deepEqual(artifacts.map((item) => item.payload.renderer).sort(), ["diagram@1", "timeline@1"])
       evidence.messages = messages
       evidence.artifacts = artifacts
-      evidence.execution = { inputMessageID: chat.messageID, status: SessionStatus.getExecution(chat.session.id, chat.messageID),
-        disposition: "reply_settled_persistent_standby" }
+      evidence.execution = {
+        inputMessageID: chat.messageID,
+        status: SessionStatus.getExecution(chat.session.id, chat.messageID),
+        disposition: "reply_settled_persistent_standby",
+      }
       evidence.backendQualification = "passed"
       break
     }

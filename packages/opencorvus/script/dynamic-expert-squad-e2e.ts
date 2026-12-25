@@ -1,3 +1,4 @@
+import { collectTaskHistory } from "./task-history"
 import { createHash, randomBytes } from "node:crypto"
 import { execFileSync } from "node:child_process"
 import { RealProviderAudit, CredentialRedactor } from "./real-provider-audit"
@@ -59,10 +60,21 @@ const runtime: {
   ProcessSupervisor?: { disposeLiveProcessesUnder(directory: string): Promise<unknown> }
 } = {}
 let primaryFailure: unknown
-let result: JsonObject = { status: "running", model, maxRequests, evidenceRoot: root }
+let result: { status: string; [field: string]: unknown } = { status: "running", model, maxRequests, evidenceRoot: root }
 
-type JsonObject = Record<string, any>
-type TranscriptMessage = { info: JsonObject & { id: string; sessionID: string; role: string }; parts: JsonObject[] }
+type TranscriptMessage = Awaited<ReturnType<typeof collectTaskHistory>>[number]
+type DynamicTool = {
+  type: "tool"
+  id: string
+  callID: string
+  tool: string
+  state: {
+    status: string
+    time?: { start: number }
+    output: string
+    input: { message_ids: string[]; filePath?: string }
+  }
+}
 
 async function requiredEmbeddedDynamicPackage() {
   const { getLoadedBuiltInPackages } = await import("../src/expert-squad/builtin")
@@ -174,7 +186,7 @@ try {
     { recoverStartedTaskExecutions, assertStartedTaskProjectRecoverySucceeded },
     { Instance },
     { Database },
-    { MessageTable, ProviderActivityOutcomeTable, ProviderActivityRequestTable },
+    { ProviderActivityOutcomeTable, ProviderActivityRequestTable },
     { ProcessSupervisor },
     { WorkerTurnDescriptor },
     { findDispatchLineageByCollectionMember },
@@ -228,7 +240,7 @@ try {
     return await fetch(url, { ...init, headers, signal: AbortSignal.timeout(30_000) })
   }
 
-  async function requestJSON<T = JsonObject>(route: string, init: RequestInit = {}): Promise<T> {
+  async function requestJSON<T>(route: string, init: RequestInit = {}): Promise<T> {
     const response = await request(route, init)
     const body = await response.text()
     if (!response.ok) throw new Error(`${init.method ?? "GET"} ${route} failed ${response.status}: ${body}`)
@@ -244,7 +256,7 @@ try {
                 messageID: String(message.info.id),
                 sessionID: String(message.info.sessionID),
                 agent: String(message.info.agent),
-                part,
+                part: part as DynamicTool,
               },
             ]
           : [],
@@ -298,7 +310,8 @@ try {
         cacheWrite: 0,
         total: 0,
       })
-      const tokens = message.info.tokens ?? {}
+      const tokens = message.info.tokens
+      if (!tokens) throw new Error("Missing persisted token usage")
       current.input += tokenValue(tokens.input)
       current.output += tokenValue(tokens.output)
       current.reasoning += tokenValue(tokens.reasoning)
@@ -330,8 +343,11 @@ try {
     return { byAgent, total, requests: taskRequests, outcomes: taskOutcomes }
   }
 
-  const providerCatalog = await requestJSON("/provider")
-  const provider = (providerCatalog.all as JsonObject[]).find((entry) => entry.id === providerID)
+  const providerCatalog = await requestJSON<{
+    all: Array<{ id: string; models: Record<string, { api: { id: string } }> }>
+    connected: string[]
+  }>("/provider")
+  const provider = providerCatalog.all.find((entry) => entry.id === providerID)
   const projectedModelIDs = Object.keys(provider?.models ?? {})
   if (!projectedModelIDs.includes(modelID))
     throw new Error("Authorized model is missing from the isolated catalog projection")
@@ -372,15 +388,17 @@ try {
   result.taskID = taskID
   process.stdout.write(`[dynamic-e2e] task=${taskID} package=${installed.packageDigest}\n`)
 
-  let board: JsonObject = {}
+  const { TaskBoard } = await import("@/engine/model-task")
+  const { currentTaskObservationAnchor } = await import("@/engine/task-observation")
+  let board!: ReturnType<typeof TaskBoard.parse>
   let transcript: TranscriptMessage[] = []
   let lastSignature = ""
   let inactivityDeadline = Date.now() + INACTIVITY_MS
   while (Date.now() < inactivityDeadline) {
     if (audit.exhausted) throw new Error("E2E_REQUEST_BUDGET_EXHAUSTED")
-    ;[board, transcript] = await Promise.all([
-      requestJSON(`/task/${taskID}/board`),
-      requestJSON<TranscriptMessage[]>(`/task/${taskID}/transcript`),
+    ;;[board, transcript] = await Promise.all([
+      requestJSON(`/task/${taskID}/board`).then((value) => TaskBoard.parse(value)),
+      collectTaskHistory(taskID, requestJSON),
     ])
     const interactions = await requestJSON<Array<{ id: string; status: string }>>(`/task/${taskID}/interactions`)
     const pending = interactions.filter((interaction) => interaction.status === "pending")
@@ -412,11 +430,21 @@ try {
         2,
       ),
     )
-    if (["completed", "failed", "cancelled"].includes(String(board.task?.status))) break
+    if (board.task.status === "inactive" && !board.task.cancellation && currentTaskObservationAnchor(taskID).settled)
+      break
     await Bun.sleep(POLL_MS)
   }
-  if (board.task?.status !== "completed") {
-    throw new Error(`Dynamic E2E did not complete: status=${String(board.task?.status)}.`)
+  if (
+    !board ||
+    board.task.status !== "inactive" ||
+    board.task.cancellation ||
+    !currentTaskObservationAnchor(taskID).settled ||
+    board.task.id !== taskID ||
+    board.executionProjection.taskID !== taskID ||
+    !board.executionProjection.occurrences.length ||
+    board.executionProjection.stopBoundaries.length
+  ) {
+    throw new Error(`Dynamic E2E did not complete: status=${String(board?.task?.status)}.`)
   }
 
   const tools = toolParts(transcript)
@@ -453,7 +481,7 @@ try {
   if (!Array.isArray(team) || team.length !== 2) {
     throw new Error(`Visible frontier Tool input has an invalid structured team: ${JSON.stringify(team)}`)
   }
-  const teamProjection = team.map((member: JsonObject) => ({
+  const teamProjection = team.map((member) => ({
     name: member.name,
     target: member.target,
     depends_on: member.depends_on,
@@ -601,30 +629,16 @@ try {
       `Orchestrator did not read every exact worker final message: expected=${JSON.stringify([...finalWorkerRefs.keys()])} observed=${JSON.stringify([...readRefs])}`,
     )
   }
-  const completedTaskDecisions = tools.filter(
-    (entry) =>
-      entry.agent === "orchestrator" &&
-      entry.part.tool === "manage_task" &&
-      entry.part.state?.status === "completed" &&
-      entry.part.state.input?.action === "complete_task",
+  const final = transcript.findLast(
+    ({ info }) => info.agent === "orchestrator" && info.role === "assistant" && info.time.completed,
   )
-  if (completedTaskDecisions.length !== 1) {
-    throw new Error(`Expected one completed complete_task decision, observed ${completedTaskDecisions.length}.`)
-  }
-  const completionSummary = String(completedTaskDecisions[0]!.part.state.input?.summary ?? "")
-  const completionEvidenceRefs = new Set(
-    (completedTaskDecisions[0]!.part.state.input?.evidence_locators ?? [])
-      .filter((locator: JsonObject) => locator?.source === "session_message")
-      .map((locator: JsonObject) => `${locator.session_id}:${locator.message_id}`),
-  )
-  if (
-    completionEvidenceRefs.size !== finalWorkerRefs.size ||
-    [...finalWorkerRefs.keys()].some((reference) => !completionEvidenceRefs.has(reference))
-  ) {
-    throw new Error(
-      `Task completion did not bind every exact worker final Message: expected=${JSON.stringify([...finalWorkerRefs.keys()])} observed=${JSON.stringify([...completionEvidenceRefs])}`,
-    )
-  }
+  if (!final || final.info.id !== currentTaskObservationAnchor(taskID).latestOrchestratorMessageID)
+    throw new Error("Missing settled orchestrator reply")
+  const completionSummary = final.parts
+    .filter((part) => part.type === "text")
+    .map((part) => part.text)
+    .join("\n")
+  const completionEvidenceRefs = readRefs
   for (const required of [
     "ORION_CODE=17",
     "ORION_COLOR=amber",

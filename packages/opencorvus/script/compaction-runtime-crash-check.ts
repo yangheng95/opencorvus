@@ -1,3 +1,4 @@
+import { observeCompaction, type StreamBody } from "./compaction-request"
 /** Formal backend + two isolated projects; local streamed Provider, no credentials.
  * COMPACTION_RUNTIME_CRASH_RESULT is an absolute new report path.
  * OWNER is task or mission; CUT is after-checkpoint or during-compaction.
@@ -15,7 +16,28 @@ import { prepareTestProcessSupervisor } from "./prepare-test-process-supervisor"
 import { readGoalCrashSnapshot } from "./continuous-goal-crash-check"
 import { CompactionPolicyCase } from "./compaction-policy-case"
 
-type Row = Record<string, any>
+type ControlFact = {
+  expires_at: number
+  id: string
+  kind: string
+  time_created: number
+  control_id: string
+  target_id: string
+  owner_occurrence_id: string
+  time_activated: number
+}
+type ObservedRequest = {
+  generation: string
+  stage: string
+  project: string
+  sessionID: string
+  compaction: boolean
+  textOnlyHelper: boolean
+  body: StreamBody
+  requestID: string
+  controlID?: string
+}
+
 const ownerKind = (() => {
   const value = process.env.COMPACTION_RUNTIME_CRASH_OWNER ?? "task"
   assert(value === "task" || value === "mission", "Explicit Task or Mission owner")
@@ -38,7 +60,9 @@ applyIsolatedTestUserEnvironment(runtime)
 process.env.OPENCORVUS_TASK_PROCESS_MODE = "native"
 const supervisor = prepareTestProcessSupervisor()
 if (supervisor) process.env.OPENCORVUS_PROCESS_SUPERVISOR = supervisor
-const { controlledMemoryReply, controlledProviderRequestKind } = await import("../test/fixture/controlled-streaming-provider")
+const { controlledMemoryReply, controlledProviderRequestKind } = await import(
+  "../test/fixture/controlled-streaming-provider"
+)
 const databasePath = path.join(runtime.runtimeRoot, "data", "opencorvus.db")
 const evidenceRoot = reportPath + ".evidence"
 await fs.mkdir(evidenceRoot, { recursive: true })
@@ -51,7 +75,7 @@ const cases = ["alpha", "beta"].map((name) => {
     name,
     stage: "initial" as "initial" | "correction" | "exercise",
     correctionText: `历史说明😀：项目 ${name} 的旧范围已过期。\n${correctionQuote}\nContinue only under the correction above.`,
-    acceptedInputs: [] as Row[],
+    acceptedInputs: [] as { stage: string; text: string; response: unknown }[],
     project: path.join(runtime.processRoot, "project-" + name),
     trace: `TRACE-NATIVE-${name}-17031`,
     lateProof: `POST-CHECKPOINT-${name}-sealed`,
@@ -69,13 +93,27 @@ const cases = ["alpha", "beta"].map((name) => {
     summarySettlement: undefined as unknown,
   }
 })
-const requests: Row[] = []
+const requests: ObservedRequest[] = []
 const errors: string[] = []
 const children: ReturnType<typeof launch>[] = []
 let generation = "before"
 let cutStarted = false
 let backend: ReturnType<typeof launch>
-let result: Row = {
+let result: {
+  status: string
+  error?: string
+  settlement?: object[]
+  scope: string
+  ownerKind: string
+  cut: string
+  remoteModelRequests: number
+  localRequestLimit: number
+  runtime: string
+  databasePath: string
+  cases: typeof cases
+  requests: typeof requests
+  errors: string[]
+} = {
   status: "running",
   scope: "formal backend interruption and two-project Task/Mission recovery with scripted streaming transport",
   ownerKind,
@@ -107,7 +145,7 @@ function read<T>(run: (db: SQLite) => T): T {
 function owner(sessionID: string) {
   return read((db) =>
     db
-      .query<Row, [string]>(
+      .query<{ ownerID: string; rootSessionID: string; directory: string }, [string]>(
         `WITH RECURSIVE ancestry(id,parent_id) AS (
     SELECT id,parent_id FROM session WHERE id=? UNION ALL SELECT s.id,s.parent_id FROM session s JOIN ancestry a ON s.id=a.parent_id
   ) ${
@@ -128,16 +166,16 @@ function facts(item: (typeof cases)[number]) {
 }
 function controls(sessionID: string) {
   return read((db) => ({
-    records: db.query<Row, [string]>("SELECT * FROM session_control_record WHERE session_id=?").all(sessionID),
+    records: db.query<ControlFact, [string]>("SELECT * FROM session_control_record WHERE session_id=?").all(sessionID),
     leases: db
-      .query<Row, [string]>(
+      .query<ControlFact, [string]>(
         `SELECT l.* FROM engine_control_activation_lease l JOIN session_control_record c ON l.target_id=c.id
          WHERE l.target='session_control' AND c.session_id=? ORDER BY l.time_activated,l.id`,
       )
       .all(sessionID),
     events: db
       .query<
-        Row,
+        ControlFact,
         [string]
       >("SELECT e.* FROM session_control_event e JOIN session_control_record c ON c.id=e.control_id WHERE c.session_id=? ORDER BY e.time_created,e.id")
       .all(sessionID),
@@ -183,6 +221,8 @@ function launch(phase: string) {
   const child = Bun.spawn(
     [
       process.execPath,
+      "--preload",
+      path.join(import.meta.dir, "compaction-observation.ts"),
       path.resolve(import.meta.dir, "../src/index.ts"),
       "serve",
       "--hostname",
@@ -194,7 +234,12 @@ function launch(phase: string) {
       "--startup-occurrence",
       crypto.randomUUID(),
     ],
-    { cwd: path.resolve(import.meta.dir, ".."), env: { ...process.env }, stdout: "pipe", stderr: "pipe" },
+    {
+      cwd: path.resolve(import.meta.dir, ".."),
+      env: { ...process.env, OPENCORVUS_COMPACTION_CHECK_ORIGIN: observationOrigin },
+      stdout: "pipe",
+      stderr: "pipe",
+    },
   )
   const state = {
     phase,
@@ -220,7 +265,7 @@ function launch(phase: string) {
   return state
 }
 async function ready(child: ReturnType<typeof launch>) {
-  let receipt: Row | undefined
+  let receipt: { pid: number; outcome: string; url: string } | undefined
   while (!receipt) {
     if (child.child.exitCode !== null || child.child.signalCode != null)
       throw new Error("Backend exited during startup")
@@ -246,13 +291,14 @@ function activity(snapshots: ReturnType<typeof facts>[]) {
   }
 }
 
+let observationOrigin: string
 const provider = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
   idleTimeout: 0,
   async fetch(request) {
     try {
-      const body = (await request.json()) as Row
+      const body = (await request.json()) as StreamBody
       assert.equal(body.stream, true)
       assert.equal(body.model, target.modelID)
       assert(requests.length < localRequestLimit, "Finite local request ceiling")
@@ -262,17 +308,22 @@ const provider = Bun.serve({
       const item = cases.find((c) => path.resolve(c.project) === path.resolve(owned.directory))
       assert(item, "Provider request must belong to an isolated checker project")
       Object.assign(item, { ownerID: owned.ownerID, rootSessionID: owned.rootSessionID, sessionID })
-      const names = (body.tools ?? []).map((tool: Row) => tool.function.name)
-      const compaction =
-        (names.length === 0 || body.tool_choice === "none") &&
-        Array.isArray(body.messages) &&
-        body.messages.some((msg: Row) =>
-          (typeof msg?.content === "string" ? msg.content : JSON.stringify(msg?.content ?? "")).includes(
-            "You write a concise, self-contained natural-language continuation summary",
+      const names = (body.tools ?? []).map((tool) => tool.function.name)
+      const { id: requestID, compaction } = observeCompaction(request, sessionID)
+      const control = compaction ? controls(sessionID) : undefined
+      const active = control?.records.filter(
+        (record) =>
+          record.kind === "compaction_request" &&
+          control.leases.some((lease) => lease.target_id === record.id) &&
+          !control.events.some(
+            (event) => event.control_id === record.id && ["consumed", "failed"].includes(event.kind),
           ),
-        )
+      )
+      if (compaction) assert.equal(active?.length, 1, "Exactly one pending leased compaction control owns the stream")
       const textOnlyHelper = names.length === 0 && !compaction
       requests.push({
+        requestID,
+        controlID: active?.[0]?.id,
         generation,
         stage: item.stage,
         project: item.name,
@@ -287,8 +338,8 @@ const provider = Bun.serve({
       // Evaluate at emission, after the scheduler step has advanced. Only the scripted
       // Mission's second read fills its advertised window. Production chooses when to compact.
       const scriptedUsage = () => {
-        const exercise = ownerKind === "mission" && generation === "before" && names.length > 0 &&
-          !compaction && item.steps === 2
+        const exercise =
+          ownerKind === "mission" && generation === "before" && names.length > 0 && !compaction && item.steps === 2
         const prompt = exercise ? modelLimit.context - modelLimit.output : 11
         return { prompt_tokens: prompt, completion_tokens: 7, total_tokens: prompt + 7 }
       }
@@ -404,7 +455,7 @@ const provider = Bun.serve({
           assert.equal(evidence.id, item.evidencePartID)
           const identity = [item.trace, item.evidencePartID, `${item.name}_2`, "next_offset=17031"]
           assert(
-            body.messages.some((message: Row) => {
+            body.messages.some((message) => {
               const content = JSON.stringify(message.content)
               return identity.every((value) => content.includes(value))
             }),
@@ -453,8 +504,9 @@ const provider = Bun.serve({
           })
         }
         if (item.steps === 4) {
-          const toolResult = body.messages.find((m: Row) => m.role === "tool" && m.tool_call_id === `late_${item.name}`)
-          assert(toolResult?.content.includes(item.trace), "The exact late trace must reach the next real request")
+          const toolResult = body.messages.find((m) => m.role === "tool" && m.tool_call_id === `late_${item.name}`)
+          assert(typeof toolResult?.content === "string")
+          assert(toolResult.content.includes(item.trace), "The exact late trace must reach the next real request")
           assert(toolResult.content.includes(item.lateProof), "The late evidence must include the third page's proof")
           item.evidencePartID = snapshot.tools.find((tool) => tool.data.callID === `late_${item.name}`)!.id
           return hold(assistant.id)
@@ -463,19 +515,20 @@ const provider = Bun.serve({
       } else {
         item.recoveredRequests++
         const userText = body.messages
-          .filter((message: Row) => message.role === "user")
-          .flatMap((message: Row) =>
+          .filter((message) => message.role === "user")
+          .flatMap((message) =>
             typeof message.content === "string"
               ? [message.content]
-              : message.content.filter((part: Row) => part.type === "text").map((part: Row) => part.text),
+              : message.content.filter((part) => part.type === "text").map((part) => part.text),
           )
         assert(
           userText.includes(item.correctionText),
           "Recovered normal request receives the complete original user correction",
         )
         if (cut === "after-checkpoint") {
-          const toolResult = body.messages.find((m: Row) => m.role === "tool" && m.tool_call_id === `late_${item.name}`)
-          assert(toolResult?.content.includes(item.trace), "Recovered request contains the original late Tool trace")
+          const toolResult = body.messages.find((m) => m.role === "tool" && m.tool_call_id === `late_${item.name}`)
+          assert(typeof toolResult?.content === "string")
+          assert(toolResult.content.includes(item.trace), "Recovered request contains the original late Tool trace")
           assert(toolResult.content.includes(item.lateProof), "Recovery retains the third page's proof")
         } else {
           const replay = JSON.stringify(body.messages)
@@ -516,6 +569,7 @@ const provider = Bun.serve({
     }
   },
 })
+observationOrigin = "http://127.0.0.1:" + provider.port
 
 try {
   process.env.OPENCORVUS_CONFIG_CONTENT = JSON.stringify({
@@ -542,11 +596,14 @@ try {
   })
   for (const item of cases) {
     await fs.mkdir(item.project)
-    await fs.writeFile(path.join(item.project, "evidence.txt"), [
-      `Project ${item.name} evidence manifest: checkpoint and verification follow.`,
-      `${item.trace} next_offset=17031`,
-      `${item.trace} ${item.lateProof}`,
-    ].join("\n") + "\n")
+    await fs.writeFile(
+      path.join(item.project, "evidence.txt"),
+      [
+        `Project ${item.name} evidence manifest: checkpoint and verification follow.`,
+        `${item.trace} next_offset=17031`,
+        `${item.trace} ${item.lateProof}`,
+      ].join("\n") + "\n",
+    )
     for (const args of [
       ["init"],
       ["config", "user.name", "Compaction Runtime Check"],
@@ -580,14 +637,16 @@ try {
             text: initialText,
             model: `${target.providerID}/${target.modelID}`,
           },
-    )) as Row
+    )) as { task_id: string; missionID: string; sessionID: string }
     item.acceptedInputs.push({ stage: "initial", text: initialText, response: created })
     item.ownerID = ownerKind === "task" ? created.task_id : created.missionID
     item.rootSessionID =
       ownerKind === "task"
         ? read(
             (db) =>
-              db.query<Row, [string]>("SELECT session_id FROM engine_task WHERE id=?").get(item.ownerID)!.session_id,
+              db
+                .query<{ session_id: string }, [string]>("SELECT session_id FROM engine_task WHERE id=?")
+                .get(item.ownerID)!.session_id,
           )
         : created.sessionID
   }
@@ -677,7 +736,11 @@ try {
       assert.equal(summary.data.summary, true)
       assert.equal(summary.data.finish, "stop")
       if (ownerKind === "task") {
-        assert(marker.data.covered_parts.some((entry: Row) => item.producerMessageIDs.includes(entry.messageID)))
+        assert(
+          marker.data.covered_parts.some((entry: { messageID: string }) =>
+            item.producerMessageIDs.includes(entry.messageID),
+          ),
+        )
       } else {
         for (const id of item.producerMessageIDs.slice(0, 2)) {
           const original = snapshot.messages.find((message) => message.id === id)!
@@ -702,7 +765,7 @@ try {
   children.push(backend)
   await ready(backend)
   for (const item of cases) {
-    const opened = await json(backend, item.project, "/project/current") as Row
+    const opened = (await json(backend, item.project, "/project/current")) as { id: string; worktree: string }
     assert.equal(path.resolve(opened.worktree), path.resolve(item.project), "Resolve this exact Project identity")
   }
   const after = await waitFor("both recovered ingress receipts", backend, () => {
@@ -771,19 +834,26 @@ try {
       await save(`${item.name}-recovered-controls.json`, recovered)
     }
     const checkpoint = await CompactionPolicyCase.checkCheckpoint(item.sessionID, marker.message_id)
-    const original = old.parts.find((part) =>
-      part.data.type === "text" && part.data.text === item.correctionText &&
-      old.messages.some((message) => message.id === part.message_id && message.session_id === item.sessionID &&
-        message.data.role === "user" && message.data.author === "user"),
+    const original = old.parts.find(
+      (part) =>
+        part.data.type === "text" &&
+        part.data.text === item.correctionText &&
+        old.messages.some(
+          (message) =>
+            message.id === part.message_id &&
+            message.session_id === item.sessionID &&
+            message.data.role === "user" &&
+            message.data.author === "user",
+        ),
     )
     assert(original, "The original correction must belong to this interrupted session")
     assert(
       checkpoint.retainedUserSources.some(
-        (source: Row) =>
+        (source) =>
           source.messageID === original.message_id &&
           source.role === "user" &&
           source.author === "user" &&
-          source.parts.some((part: Row) => part.partID === original.id && part.text === item.correctionText),
+          source.parts.some((part) => part.partID === original.id && part.text === item.correctionText),
       ),
       "The replayed checkpoint retains the exact prior original user correction",
     )
@@ -794,9 +864,14 @@ try {
         old.events.findLast((event) => event.type === "mission.execution.opened")?.id,
         "Recovery retains the original Mission execution occurrence",
       )
-      const status = (await json(backend, item.project, `/mission/${item.ownerID}/status`)) as Row
-      assert.equal(status.outcome?.kind, "accepted")
-      const request = current.tools.find((tool) => tool.id === status.outcome.toolPartID)!
+      const status = (await json(
+        backend,
+        item.project,
+        `/mission/${item.ownerID}/status`,
+      )) as import("@/status/task-status-snapshot").MissionStatusSnapshot
+      assert(status.outcome?.kind === "accepted")
+      const { toolPartID } = status.outcome
+      const request = current.tools.find((tool) => tool.id === toolPartID)!
       assert.equal(request.data.tool, "panel_complete_mission")
       assert.equal(request.data.callID, status.outcome.toolCallID)
       assert.equal(request.message_id, status.outcome.messageID)
@@ -825,7 +900,9 @@ try {
     const timeout = new Promise<false>((resolve) => {
       timer = setTimeout(() => resolve(false), 30_000)
     })
-    const settled = await Promise.race([child.child.exited.then(() => true), timeout]).finally(() => clearTimeout(timer))
+    const settled = await Promise.race([child.child.exited.then(() => true), timeout]).finally(() =>
+      clearTimeout(timer),
+    )
     if (!settled) {
       child.child.kill("SIGKILL")
       await child.child.exited

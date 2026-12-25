@@ -1,3 +1,4 @@
+import {ContinuousGoalView} from "@/continuous-goal/schema"
 import fs from "node:fs/promises"
 import path from "node:path"
 import os from "node:os"
@@ -133,7 +134,7 @@ try {
       ...(body ? { body: JSON.stringify(body) } : {}),
     })
     if (!response.ok) throw new Error(route + " " + response.status + ": " + (await response.text()))
-    return response.json() as Promise<any>
+    return response.json() as Promise<{session:{id:string;directory:string};sessionID:string;task_id:string}>
   }
   if (review) {
     Object.assign(result, {
@@ -205,14 +206,14 @@ try {
       })
       ownerID = started.task_id
       const board = await json("/task/" + ownerID)
-      sessionID = board.sessionID ?? board.session_id ?? board.task?.sessionID ?? board.task?.session_id
+      sessionID = board.sessionID
     }
     Object.assign(result, { ownerID, sessionID, directory, request })
     await save("server.json", result)
-    let goal: any
+    let goal: ContinuousGoalView | undefined
     while (Date.now() < deadline) {
       if (audit.exhausted) throw new Error("Real Provider request budget reached.")
-      goal = await json("/continuous-goal/" + kind + "/" + ownerID, undefined, directory)
+      goal = ContinuousGoalView.optional().parse(await json("/continuous-goal/" + kind + "/" + ownerID, undefined, directory))
       result.goal = goal
       if (goal) {
         const { goalScopeSessionIDs, resolveGoalOwner } = await import("@/continuous-goal/store")
@@ -220,7 +221,7 @@ try {
         const settled = await Instance.provide({
           directory,
           fn: async () =>
-            goalScopeSessionIDs(resolveGoalOwner(goal.owner)).every((id) => !SessionPromptOwner.activeExecution(id)),
+            goalScopeSessionIDs(resolveGoalOwner(goal!.owner)).every((id) => !SessionPromptOwner.activeExecution(id)),
         })
         if (settled && goal.status === "complete") break
         if (settled && ["blocked", "budget_limited", "paused"].includes(goal.status))
@@ -237,7 +238,7 @@ try {
       directory,
       fn: async () => {
         const sessions = await Session.treeInProject({ sessionID, projectID: goal.projectID })
-        const transcripts = []
+        const transcripts: {sessionID:string;messages:{info:import("@/session/message").Message.Info;parts:object[]}[]}[] = []
         for (const id of sessions) {
           const messages = (await Session.messages({ sessionID: id })).map((message) => ({
             info: message.info,

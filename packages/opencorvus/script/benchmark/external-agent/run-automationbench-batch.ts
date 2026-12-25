@@ -1,10 +1,12 @@
+import type { Attempt, Batch } from "./evidence-model"
+import { batchArtifactName, publishAtomic } from "./batch-artifact"
 import { currentLeaseOwner, observeLeaseOwner } from "./lease-owner"
 import crypto from "node:crypto"
 import fs from "node:fs/promises"
 import path from "node:path"
 import lockfile from "proper-lockfile"
 import { readBenchmarkSourceEvidence } from "./source-evidence"
-import { ProviderError } from "../../../src/provider/error"
+import { CredentialRedactor, parseProviderFile } from "../../real-provider-audit"
 import {
   acquireBenchmarkResourceWithAdmission,
   auditBenchmarkBunRuntime,
@@ -48,7 +50,8 @@ const required = (name: string) => {
   if (!value) throw new Error(`--${name} is required`)
   return path.resolve(value)
 }
-if (process.platform !== "linux" || process.getuid?.() !== 0) throw new Error("Batch coordinator requires the WSL2 root boundary")
+if (process.platform !== "linux" || process.getuid?.() !== 0)
+  throw new Error("Batch coordinator requires the WSL2 root boundary")
 const rootPackage = JSON.parse(
   await fs.readFile(path.resolve(import.meta.dir, "../../../../../package.json"), "utf8"),
 ) as { packageManager?: unknown }
@@ -61,11 +64,12 @@ if (!runtimeAudit.passed) {
 }
 const python = required("python")
 const sourceData = required("source-data")
+const redactor = new CredentialRedactor()
+redactor.collectSavedAuth(parseProviderFile(await fs.readFile(path.join(sourceData, "auth.json"), "utf8"), "auth.json"))
 const output = required("output")
 const baseRestrictedShell = required("base-restricted-shell")
 const extendedRestrictedShell = required("extended-restricted-shell")
 const controlRoot = required("control-root")
-const evaluatorRoot = path.dirname(path.dirname(python))
 const batchIndexes = automationBenchCoordinatorBatchIndexes(values.get("batch-index") ?? "")
 const caseSet = required("case-set")
 const model =
@@ -89,7 +93,10 @@ if (!source.worktree_clean) throw new Error("Benchmark coordinator requires a cl
 const executionIdentity = {
   commit: source.commit,
   benchmark_bundle_sha256: source.benchmark_bundle_sha256,
-  case_set_manifest_sha256: crypto.createHash("sha256").update(await fs.readFile(caseSet)).digest("hex"),
+  case_set_manifest_sha256: crypto
+    .createHash("sha256")
+    .update(await fs.readFile(caseSet))
+    .digest("hex"),
 }
 if (
   !Number.isInteger(manifest.selection?.count) ||
@@ -105,7 +112,8 @@ const selectedBatches = batchIndexes.map((batchIndex) => {
   const cases = manifest.cases
     .filter((item) => item.batch_index === batchIndex)
     .sort((left, right) => left.case_index - right.case_index)
-  if (cases.length !== 5) throw new Error(`Frozen batch ${batchIndex} must contain five cases inside the selected manifest`)
+  if (cases.length !== 5)
+    throw new Error(`Frozen batch ${batchIndex} must contain five cases inside the selected manifest`)
   return {
     batchIndex,
     cases,
@@ -117,27 +125,30 @@ await Promise.all([
   fs.mkdir(output, { recursive: true, mode: 0o700 }),
   fs.mkdir(controlRoot, { recursive: true, mode: 0o700 }),
 ])
-if (output === controlRoot || output.startsWith(`${controlRoot}${path.sep}`) || controlRoot.startsWith(`${output}${path.sep}`)) {
+if (
+  output === controlRoot ||
+  output.startsWith(`${controlRoot}${path.sep}`) ||
+  controlRoot.startsWith(`${output}${path.sep}`)
+) {
   throw new Error("Evidence and control roots must be distinct non-nested private directories")
 }
 
 const protectedRootAudits = await Promise.all(
   [output, controlRoot].map(async (target) => {
     const [lstat, realpath, stat] = await Promise.all([fs.lstat(target), fs.realpath(target), fs.stat(target)])
-    if (!lstat.isDirectory() || realpath !== target || stat.uid !== 0) throw new Error(`Benchmark protected root is unsafe: ${target}`)
+    if (!lstat.isDirectory() || realpath !== target || stat.uid !== 0)
+      throw new Error(`Benchmark protected root is unsafe: ${target}`)
     await fs.chmod(target, 0o700)
     return { path: target, realpath, uid: stat.uid, mode: "700", passed: true }
   }),
 )
 const caseSetBytes = await fs.readFile(caseSet)
-const evidenceCaseSetPath = path.join(
-  output,
-  `automationbench-case-set-${manifest.selection.count}.json`,
-)
+const evidenceCaseSetPath = path.join(output, `automationbench-case-set-${manifest.selection.count}.json`)
 await fs.writeFile(evidenceCaseSetPath, caseSetBytes, { flag: "wx" }).catch(async (error: NodeJS.ErrnoException) => {
   if (error.code !== "EEXIST") throw error
   const existing = await fs.readFile(evidenceCaseSetPath)
-  if (!existing.equals(caseSetBytes)) throw new Error("Evidence root contains a different frozen AutomationBench case set")
+  if (!existing.equals(caseSetBytes))
+    throw new Error("Evidence root contains a different frozen AutomationBench case set")
 })
 const catalogLockPath = path.join(controlRoot, "catalog.lock")
 await fs.open(catalogLockPath, "a").then((handle) => handle.close())
@@ -153,7 +164,7 @@ type BatchContext = (typeof selectedBatches)[number] & {
   remainingSlots?: number
   launchedByWave?: Array<Array<Awaited<ReturnType<typeof runTrial>>>>
   complete?: boolean
-  preexistingByProfile?: Record<Profile, Map<number, Record<string, any>>>
+  preexistingByProfile?: Record<Profile, Map<number, Attempt>>
   batchOutcomes?: Array<{
     launched: Array<Awaited<ReturnType<typeof runTrial>>>
     eligible: Array<{ case_index: number; profile: Profile; run_id: string }>
@@ -186,13 +197,18 @@ try {
     if (staleAuthorization !== undefined && observeLeaseOwner(staleAuthorization?.coordinator) !== "dead_or_reused") {
       throw new Error("A live or unobservable batch authorization exists while acquiring the coordinator lock")
     }
-    await fs.rm(activeAuthorizationPath, { force: true })
     const batchRunID = crypto.randomUUID()
     contexts.push({
       ...selected,
       batchRunID,
-      planPath: path.join(planDirectory, `batch-${String(selected.batchIndex).padStart(2, "0")}-${batchRunID}-plan.json`),
-      receiptPath: path.join(planDirectory, `batch-${String(selected.batchIndex).padStart(2, "0")}-${batchRunID}-receipt.json`),
+      planPath: path.join(
+        planDirectory,
+        batchArtifactName(selected.batchIndex, batchRunID, "plan", manifest.selection.count),
+      ),
+      receiptPath: path.join(
+        planDirectory,
+        batchArtifactName(selected.batchIndex, batchRunID, "receipt", manifest.selection.count),
+      ),
       activeAuthorizationPath,
       receiptWritten: false,
     })
@@ -223,12 +239,13 @@ async function refreshCatalog() {
     admission,
     maxWaitMs: benchmarkRunnerShutdownGraceMs(),
     isContended: (error) => (error as NodeJS.ErrnoException)?.code === "ELOCKED",
-    acquire: () => lockfile.lock(catalogLockPath, {
-      realpath: false,
-      stale: 60_000,
-      update: 10_000,
-      retries: 0,
-    }),
+    acquire: () =>
+      lockfile.lock(catalogLockPath, {
+        realpath: false,
+        stale: 60_000,
+        update: 10_000,
+        retries: 0,
+      }),
   })
   try {
     admission.assertOpen()
@@ -262,12 +279,13 @@ async function refreshCatalog() {
         new Response(child.stderr).text(),
         new Response(child.stdout).text(),
       ])
-      if (exitCode !== 0) throw new Error(`Evidence catalog refresh failed: ${stderr.trim() || exitCode}`)
+      if (exitCode !== 0)
+        throw new Error(`Evidence catalog refresh failed: ${redactor.diagnostic(stderr.trim()) || exitCode}`)
       return JSON.parse(await fs.readFile(path.join(output, "evidence-catalog.json"), "utf8")) as {
-        attempts: Array<Record<string, any>>
-        candidates: Array<Record<string, any>>
-        leaderboard: Array<Record<string, any>>
-        batches: Array<Record<string, any>>
+        attempts: Array<Attempt>
+        candidates: Array<Attempt>
+        leaderboard: Array<Attempt>
+        batches: Batch[]
       }
     } finally {
       activeChildren.delete(child)
@@ -279,9 +297,9 @@ async function refreshCatalog() {
 
 function waveCandidateByCase(
   catalog: {
-    attempts: Array<Record<string, any>>
-    candidates: Array<Record<string, any>>
-    leaderboard: Array<Record<string, any>>
+    attempts: Array<Attempt>
+    candidates: Array<Attempt>
+    leaderboard: Array<Attempt>
   },
   profile: Profile,
   context: BatchContext,
@@ -302,7 +320,7 @@ function waveCandidateByCase(
 
 async function ensureBatchAuthorization(context: BatchContext) {
   if (!context.planSHA256) throw new Error(`Batch ${context.batchIndex} plan identity is unavailable`)
-  context.authorizationPromise ??= fs.writeFile(
+  context.authorizationPromise ??= publishAtomic(
     context.activeAuthorizationPath,
     JSON.stringify(
       {
@@ -316,7 +334,6 @@ async function ensureBatchAuthorization(context: BatchContext) {
       null,
       2,
     ) + "\n",
-    { encoding: "utf8", flag: "wx" },
   )
   await context.authorizationPromise
 }
@@ -327,11 +344,12 @@ async function runTrial(context: BatchContext, item: FrozenCase, profile: Profil
     baseCount: AUTOMATIONBENCH_BASE_RESTRICTED_SHELL_CASE_COUNT,
     extendedCount: manifest.selection.count,
   })
-  const restrictedShell = restrictedShellSource === "restricted-agent-shell-base.sh"
-    ? baseRestrictedShell
-    : restrictedShellSource === "restricted-agent-shell.sh"
-      ? extendedRestrictedShell
-      : undefined
+  const restrictedShell =
+    restrictedShellSource === "restricted-agent-shell-base.sh"
+      ? baseRestrictedShell
+      : restrictedShellSource === "restricted-agent-shell.sh"
+        ? extendedRestrictedShell
+        : undefined
   if (!restrictedShell) throw new Error(`Case ${item.case_index} has no restricted Agent shell authority`)
   const args = [
     process.execPath,
@@ -381,11 +399,7 @@ async function runTrial(context: BatchContext, item: FrozenCase, profile: Profil
       onTimeout: () => stopChild(child),
     })
     const stderrPromise = new Response(child.stderr).text()
-    const [exitCode, stdout, stderr] = await Promise.all([
-      child.exited,
-      stdoutPromise,
-      stderrPromise,
-    ])
+    const [exitCode, stdout, stderr] = await Promise.all([child.exited, stdoutPromise, stderrPromise])
     const terminalEvent = stdout
       .split(/\r?\n/)
       .filter(Boolean)
@@ -404,7 +418,7 @@ async function runTrial(context: BatchContext, item: FrozenCase, profile: Profil
       exit_code: exitCode,
       run_id: terminalEvent?.result?.run?.id ?? terminalEvent?.failure?.run?.id ?? null,
       run_status: terminalEvent?.result?.run?.status ?? terminalEvent?.failure?.run?.status ?? null,
-      stderr_tail: ProviderError.redactSensitiveProviderText(stderr).slice(-2000),
+      stderr_tail: redactor.diagnostic(stderr).slice(-2000),
     }
   } finally {
     activeChildren.delete(child)
@@ -421,7 +435,7 @@ function batchOutcomes(
       .map((slot) => waveCandidateByCase(catalogAfter, slot.profile, context).get(slot.case_index))
       .filter(Boolean)
       .map((record) => ({
-        case_index: record!.benchmark.case_index,
+        case_index: Number(record!.benchmark.case_index),
         profile: record!.opencorvus.profile,
         run_id: record!.run_id,
       }))
@@ -431,12 +445,13 @@ function batchOutcomes(
     }
   })
   return {
-    complete: outcomes.every((outcome, offset) =>
-      auditAutomationBenchBatchSettlement({
-        expected: context.waves[offset]!,
-        launched: outcome.launched,
-        eligible: outcome.eligible,
-      }).passed,
+    complete: outcomes.every(
+      (outcome, offset) =>
+        auditAutomationBenchBatchSettlement({
+          expected: context.waves[offset]!,
+          launched: outcome.launched,
+          eligible: outcome.eligible,
+        }).passed,
     ),
     outcomes,
   }
@@ -445,28 +460,24 @@ function batchOutcomes(
 const settlementRequests = new Set<BatchContext>()
 const receiptPublicationPending = new Set<BatchContext>()
 
-async function writeBatchReceipt(
-  context: BatchContext,
-  rolling: ReturnType<typeof batchOutcomes>,
-) {
+async function writeBatchReceipt(context: BatchContext, rolling: ReturnType<typeof batchOutcomes>) {
   context.batchOutcomes = rolling.outcomes
   context.complete = rolling.complete
   await fs.writeFile(
     context.receiptPath,
-    JSON.stringify(
+    redactor.diagnosticJSON(
       {
         schema_version: 1,
         batch_run_id: context.batchRunID,
         batch_index: context.batchIndex,
         status: rolling.complete ? "completed" : "failed",
         finished_at: Date.now(),
-        signal: rolling.complete ? undefined : admission.signal() ?? null,
+        signal: rolling.complete ? undefined : (admission.signal() ?? null),
         ...Object.fromEntries(rolling.outcomes.map((outcome, index) => [`wave_${index + 1}`, outcome])),
         error: rolling.complete
           ? undefined
           : { name: "Error", message: `Rolling batch ${context.batchIndex} contains an unsettled or unsealed trial` },
       },
-      null,
       2,
     ) + "\n",
     { encoding: "utf8", flag: "wx" },
@@ -595,7 +606,7 @@ try {
         exit_code: -1,
         run_id: null,
         run_status: "coordinator_failed",
-        stderr_tail: ProviderError.redactSensitiveProviderText(error instanceof Error ? error.message : String(error)).slice(-2000),
+        stderr_tail: redactor.diagnostic(error instanceof Error ? error.message : String(error)).slice(-2000),
       }))
       context.launchedByWave![waveIndex - 1]!.push(outcome)
       context.remainingSlots = (context.remainingSlots ?? 1) - 1
@@ -609,32 +620,37 @@ try {
       return outcome
     },
     {
-      shouldStart: () =>
-        admission.isOpen() &&
-        !schedulingFailure &&
-        !settlementDrain.failure(),
+      shouldStart: () => admission.isOpen() && !schedulingFailure && !settlementDrain.failure(),
     },
   )
   await settlementDrain.waitForIdle()
   const unstarted = scheduled.filter((outcome) => outcome.status === "rejected").length
   if (schedulingFailure || settlementDrain.failure() || unstarted > 0) {
-    throw schedulingFailure ?? settlementDrain.failure() ?? new Error(`${unstarted} queued AutomationBench trials were not started`)
+    throw (
+      schedulingFailure ??
+      settlementDrain.failure() ??
+      new Error(`${unstarted} queued AutomationBench trials were not started`)
+    )
   }
-  const failedBatchIndexes = contexts.filter((context) => context.complete !== true).map((context) => context.batchIndex)
+  const failedBatchIndexes = contexts
+    .filter((context) => context.complete !== true)
+    .map((context) => context.batchIndex)
   if (failedBatchIndexes.length > 0) {
     throw new Error(`Rolling batches ${failedBatchIndexes.join(",")} contain unsettled or unsealed trials`)
   }
 } catch (error) {
   for (const context of contexts.filter((item) => !item.receiptWritten)) {
-    const outcomes = context.batchOutcomes ?? partialAutomationBenchBatchOutcomes({
-      waveCount: context.waves.length,
-      launchedByWave: context.launchedByWave,
-    })
+    const outcomes =
+      context.batchOutcomes ??
+      partialAutomationBenchBatchOutcomes({
+        waveCount: context.waves.length,
+        launchedByWave: context.launchedByWave,
+      })
     await fs.mkdir(planDirectory, { recursive: true }).catch(() => undefined)
     await fs
       .writeFile(
         context.receiptPath,
-        JSON.stringify(
+        redactor.diagnosticJSON(
           {
             schema_version: 1,
             batch_run_id: context.batchRunID,
@@ -645,7 +661,6 @@ try {
             ...Object.fromEntries(outcomes.map((outcome, index) => [`wave_${index + 1}`, outcome])),
             error: error instanceof Error ? { name: error.name, message: error.message } : { name: "UnknownError" },
           },
-          null,
           2,
         ) + "\n",
         { encoding: "utf8", flag: "wx" },
@@ -655,7 +670,7 @@ try {
       })
     context.receiptWritten = true
   }
-  throw error
+  throw new Error(redactor.diagnostic(String(error)))
 } finally {
   await Promise.all([...activeChildren].map((child) => stopChild(child)))
   await Promise.all(contexts.map((context) => fs.rm(context.activeAuthorizationPath, { force: true })))

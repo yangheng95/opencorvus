@@ -1,3 +1,5 @@
+import { collectTaskHistory } from "./task-history"
+import type { RequirementSetArtifactPayload } from "@/requirements/types"
 import fs from "node:fs/promises"
 import path from "node:path"
 import {
@@ -123,12 +125,30 @@ type ToolObservation = {
   input?: unknown
 }
 
-function sameRegisteredRequirement(left: any, right: any): boolean {
-  return ["id", "type", "description", "acceptance", "non_goals"].every((key) => left?.[key] === right?.[key])
+function sameRegisteredRequirement(left: unknown, right: unknown): boolean {
+  return ["id", "type", "description", "acceptance", "non_goals"].every(
+    (key) =>
+      left &&
+      right &&
+      typeof left === "object" &&
+      typeof right === "object" &&
+      Object.hasOwn(left, key) &&
+      Object.hasOwn(right, key) &&
+      Reflect.get(left, key) === Reflect.get(right, key),
+  )
 }
 
-function sameRegisteredDecision(left: any, right: any): boolean {
-  return ["key", "value", "reason"].every((key) => left?.[key] === right?.[key])
+function sameRegisteredDecision(left: unknown, right: unknown): boolean {
+  return ["key", "value", "reason"].every(
+    (key) =>
+      left &&
+      right &&
+      typeof left === "object" &&
+      typeof right === "object" &&
+      Object.hasOwn(left, key) &&
+      Object.hasOwn(right, key) &&
+      Reflect.get(left, key) === Reflect.get(right, key),
+  )
 }
 
 function exactMultisetMatch<T>(left: T[], right: T[], same: (left: T, right: T) => boolean): boolean {
@@ -143,7 +163,7 @@ function exactMultisetMatch<T>(left: T[], right: T[], same: (left: T, right: T) 
 }
 
 function artifactMatchesSessionRegistrations(input: {
-  payload: any
+  payload: RequirementSetArtifactPayload
   tools: ToolObservation[]
   sessionID: string
   afterOrder?: number
@@ -181,12 +201,19 @@ function messageText(parts: Array<Record<string, unknown>>): string {
     .join("\n")
 }
 
+const { TaskBoard } = await import("@/engine/model-task")
+const { RequirementSetArtifactPayloadSchema } = await import("@/requirements/types")
+async function readBoard(taskID: string) {
+  const board = TaskBoard.parse(await requestJSON<unknown>("/task/" + taskID + "/board"))
+  if (board.task.id !== taskID || board.executionProjection.taskID !== taskID)
+    throw new Error("Task board identity mismatch")
+  return board
+}
+
 async function taskObservations(taskID: string) {
   const [board, transcript, interactions] = await Promise.all([
-    requestJSON<any>(`/task/${taskID}/board`),
-    requestJSON<Array<{ info: Record<string, unknown>; parts: Array<Record<string, any>> }>>(
-      `/task/${taskID}/transcript`,
-    ),
+    readBoard(taskID),
+    collectTaskHistory(taskID, requestJSON),
     requestJSON<
       Array<{
         id: string
@@ -217,7 +244,13 @@ async function taskObservations(taskID: string) {
     messages.push({ id: messageID, sessionID, agent, role, timeCreated })
     const text = messageText(message.parts as Array<Record<string, unknown>>).trim()
     if (text) texts.push({ sessionID, agent, text })
-    for (const part of message.parts) {
+    for (const raw of message.parts) {
+      const part = raw as {
+        type: string
+        callID?: string
+        tool?: string
+        state?: { time?: { end?: number }; status?: string; input?: unknown }
+      }
       if (part.type !== "tool") continue
       tools.push({
         sessionID,
@@ -232,15 +265,16 @@ async function taskObservations(taskID: string) {
       })
     }
   }
-  const requirementSets = (board.artifacts as Array<any>).filter((artifact) => artifact.kind === "requirement_set")
-  const coordinationActions = (board.artifacts as Array<any>).filter(
-    (artifact) => artifact.kind === "agent_coordination_action",
-  )
-  const status = String(board.task.status)
+  const requirementSets = board.artifacts
+    .filter((artifact) => artifact.kind === "requirement_set")
+    .map((row) => ({ ...row, payload: RequirementSetArtifactPayloadSchema.parse(row.payload) }))
+  const coordinationActions = board.artifacts.filter((artifact) => artifact.kind === "agent_coordination_action")
+
   return {
     task: {
-      time_updated: board.task.updatedAt ?? board.task.time?.updated ?? 0,
-      time_completed: ["completed", "failed", "cancelled"].includes(status) ? 1 : null,
+      time_updated: board.task.time.updated,
+      status: board.task.status,
+      cancellation: board.task.cancellation,
     },
     tools,
     messages,
@@ -265,7 +299,7 @@ async function waitForObservation<T>(input: {
     const signature = JSON.stringify({
       taskUpdated: observation.task.time_updated,
       interactions: observation.interactions.map((item) => [item.id, item.status]),
-      requirementSets: observation.requirementSets.map((item) => [item.id, item.revision]),
+      requirementSets: observation.requirementSets.map((item) => [item.id, item.locator.catalog_revision]),
       tools: observation.tools.map((item) => [item.sessionID, item.tool, item.status]),
       messages: observation.messages.map((item) => [item.id, item.role]),
       texts: observation.texts.map((item) => [item.sessionID, item.text.length]),
@@ -277,7 +311,7 @@ async function waitForObservation<T>(input: {
         JSON.stringify({
           event: "activity",
           label: input.label,
-          taskStatus: observation.task.time_completed ? "terminal" : "active",
+          taskStatus: observation.task.status,
           interactions: observation.interactions.map((item) => ({ id: item.id, status: item.status })),
           requirementSets: observation.requirementSets.length,
           tools: observation.tools.length,
@@ -290,18 +324,35 @@ async function waitForObservation<T>(input: {
 }
 
 async function cancelBenchmarkTask(taskID: string) {
-  await Promise.race([
-    (async () => {
-      const board = await requestJSON<any>(`/task/${taskID}/board`)
-      if (["completed", "failed", "cancelled"].includes(String(board.task.status))) return
-      await requestJSON(`/task/${taskID}/cancel`, {
+  const { TaskCancellationProjection } = await import("@/engine/cancellation-origin")
+  const { currentTaskObservationAnchor } = await import("@/engine/task-observation")
+  const current = await readBoard(taskID)
+  if (current.task.status === "inactive" && currentTaskObservationAnchor(taskID).settled) return
+  const stop =
+    current.task.cancellation ??
+    TaskCancellationProjection.parse(
+      await requestJSON<unknown>("/task/" + taskID + "/cancel", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ surface: "api", reason: "benchmark observation completed" }),
-      })
-    })(),
-    Bun.sleep(10_000),
-  ])
+        body: JSON.stringify({ surface: "api", reason: "benchmark observation complete" }),
+      }),
+    )
+  const { settledTaskStopProjection } = await import("@/engine/cancellation-projection")
+  const deadline = Date.now() + INACTIVITY_MS
+  while (Date.now() < deadline) {
+    const board = await readBoard(taskID)
+    const boundary = board.executionProjection.stopBoundaries.at(-1)
+    if (
+      board.task.status === "inactive" &&
+      !board.task.cancellation &&
+      boundary &&
+      settledTaskStopProjection(taskID, boundary.eventID)?.requestEventID === stop.requestEventID &&
+      currentTaskObservationAnchor(taskID).settled
+    )
+      return
+    await Bun.sleep(POLL_MS)
+  }
+  throw new Error("Task stop wave timed out")
 }
 
 async function runAmbiguousCase() {
@@ -390,7 +441,7 @@ async function runAmbiguousCase() {
         )
         const laterRequirementAction = observation.coordinationActions.find(
           (artifact) =>
-            artifact.id !== first.selected.requirementAction.id &&
+            artifact.id !== first.selected.requirementAction?.id &&
             artifact.payload?.target_session_id === first.selected.handoff.sessionID &&
             artifact.payload?.target_agent === "requirement-engineer" &&
             artifact.payload?.action === "ask_user" &&
@@ -465,7 +516,7 @@ async function runAmbiguousCase() {
   }
 }
 
-function assertConcreteSemanticCoverage(payload: any) {
+function assertConcreteSemanticCoverage(payload: RequirementSetArtifactPayload) {
   const evidence = JSON.stringify(payload).toLowerCase()
   const acceptanceEvidence = payload.requirements
     .map((requirement) => `${requirement.description}\n${requirement.acceptance}`)

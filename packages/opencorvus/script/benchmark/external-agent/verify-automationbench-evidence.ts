@@ -1,3 +1,7 @@
+import { parseProviderFile } from "../../real-provider-audit"
+import { decodeBatchArtifact, readBatchReceipt } from "./batch-artifact"
+import type { Board, TranscriptMessage, BenchmarkIdentity, Terminal, Attempt, Batch } from "./evidence-model"
+import { decodeBenchmarkEvents } from "./event-record"
 import crypto from "node:crypto"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -136,7 +140,8 @@ async function verifyManifest(directory: string, runID: unknown, runKey: unknown
   return manifest as typeof manifest & { redacted_from_manifest_sha256?: string }
 }
 
-async function replayScore(directory: string, payload: Record<string, any>) {
+async function replayScore(directory: string, payload: Terminal) {
+  if (!payload.benchmark.domain) throw new Error("Missing benchmark domain")
   const expected = {
     partial_credit: payload.benchmark.diagnostic_metrics?.partial_credit ?? payload.benchmark.metrics?.partial_credit,
     task_completed_correctly:
@@ -207,7 +212,7 @@ for (const expected of paperManifest.files) {
 }
 
 const protectedSecrets = sourceAuthSecretLeaves(
-  JSON.parse(await fs.readFile(path.join(sourceData, "auth.json"), "utf8")),
+  parseProviderFile(await fs.readFile(path.join(sourceData, "auth.json"), "utf8"), "auth.json"),
 )
 if (protectedSecrets.length === 0) throw new Error("Source auth did not contain recognized credential leaves")
 const caseSetBytes = await fs.readFile(caseSetPath)
@@ -215,7 +220,7 @@ const caseSetSHA256 = digest(caseSetBytes)
 const caseSet = JSON.parse(caseSetBytes.toString("utf8")) as {
   package_tree_sha256: string
   selection: { count: number; dataset_index_sha256: string }
-  cases: Array<Record<string, any>>
+  cases: BenchmarkIdentity[]
 }
 const caseSetCanonicalSHA256 = digest(JSON.stringify(caseSet))
 if (
@@ -223,9 +228,7 @@ if (
   caseSet.selection.count < 5 ||
   caseSet.selection.count % 5 !== 0 ||
   caseSet.cases?.length !== caseSet.selection.count ||
-  caseSet.cases.some(
-    (item, index) => item.case_index !== index + 1 || item.batch_index !== Math.floor(index / 5) + 1,
-  )
+  caseSet.cases.some((item, index) => item.case_index !== index + 1 || item.batch_index !== Math.floor(index / 5) + 1)
 ) {
   throw new Error("Verifier requires an ordered AutomationBench manifest with five-case batches")
 }
@@ -262,9 +265,9 @@ if (secretFindings.length > 0) {
 
 const catalog = JSON.parse(await fs.readFile(path.join(root, "evidence-catalog.json"), "utf8")) as {
   scope?: { profiles?: string[]; model?: string; launch_mode?: string; case_count?: number }
-  attempts: Array<Record<string, any>>
-  leaderboard: Array<Record<string, any>>
-  batches: Array<Record<string, any>>
+  attempts: Array<Attempt>
+  leaderboard: Array<Attempt>
+  batches: Batch[]
 }
 if (catalog.scope?.model !== model || catalog.scope?.launch_mode !== "mission") {
   throw new Error("Catalog primary model/launch mode does not match the Mission verifier")
@@ -304,7 +307,7 @@ for (const runID of legacyTraceRunIDs) {
   }
 }
 const independentlyRawEligible: string[] = []
-const independentAttempts: Array<Record<string, any>> = []
+const independentAttempts: Array<Attempt> = []
 for (const attempt of catalog.attempts) {
   const directory = path.join(root, attempt.evidence_directory)
   if (attempt.evidence_status === "orphan_unsealed") {
@@ -326,7 +329,7 @@ for (const attempt of catalog.attempts) {
   const terminalPath = names.includes("failure.json")
     ? path.join(directory, "failure.json")
     : path.join(directory, "result.json")
-  const payload = JSON.parse(await fs.readFile(terminalPath, "utf8")) as Record<string, any>
+  const payload = JSON.parse(await fs.readFile(terminalPath, "utf8")) as Terminal
   const runManifest = await verifyManifest(directory, undefined, undefined)
   const permanentlyInvalid =
     (names.includes("failure.json") && names.includes("result.json")) ||
@@ -453,10 +456,15 @@ for (const attempt of catalog.attempts) {
     missionRecord: board.mission,
     missionStatus: board.mission_status,
     missionTranscript,
-    taskTranscripts: taskBoards.map((task: any) => ({
+    taskTranscripts: taskBoards.map((task: { task_id: string; board: Board; transcript: TranscriptMessage[] }) => ({
       task_id: task.task_id,
+      observation: task.board.observation,
       lifecycle_status: task.board?.task?.status,
-      transcript: taskTranscripts.find((candidate: any) => candidate.task_id === task.task_id)?.transcript ?? [],
+      transcript:
+        taskTranscripts.find(
+          (candidate: { task_id: string; board: Board; transcript: TranscriptMessage[] }) =>
+            candidate.task_id === task.task_id,
+        )?.transcript ?? [],
     })),
   })
   const missionLineageAudit = auditMissionEvidenceLineage({
@@ -530,14 +538,12 @@ for (const attempt of catalog.attempts) {
     !missionLineageAudit.passed ||
     !missionCollectionsAudit.passed ||
     !promptCompositionAudit.passed ||
-    JSON.stringify(promptCompositionAudit) !==
-      JSON.stringify(payload.opencorvus.prompt_composition_audit ?? null) ||
+    JSON.stringify(promptCompositionAudit) !== JSON.stringify(payload.opencorvus.prompt_composition_audit ?? null) ||
     !traceScopeAudit.passed ||
     Number(payload.opencorvus.trace_events ?? -1) !== trace.length ||
     JSON.stringify(taskOutcomeAudit) !== JSON.stringify(payload.opencorvus.mission_outcome_audit ?? null) ||
     !terminalQuiescenceAudit.passed ||
-    JSON.stringify(terminalQuiescenceAudit) !==
-      JSON.stringify(payload.opencorvus.terminal_quiescence_audit ?? null) ||
+    JSON.stringify(terminalQuiescenceAudit) !== JSON.stringify(payload.opencorvus.terminal_quiescence_audit ?? null) ||
     !bindingAudit.passed ||
     JSON.stringify(workflowBindings) !== JSON.stringify(payload.opencorvus.workflow_bindings ?? null) ||
     JSON.stringify(selectedWorkflowIDs) !== JSON.stringify(payload.opencorvus.selected_workflow_ids ?? null)
@@ -604,10 +610,7 @@ for (const attempt of catalog.attempts) {
   if (!scorerReplayEvidenceAudit.passed) {
     throw new Error(`Scorer replay mismatch for ${attempt.run_id}: ${scorerReplayEvidenceAudit.violations.join(", ")}`)
   }
-  const events = eventText
-    .split(/\r?\n/)
-    .filter(Boolean)
-    .map((line) => JSON.parse(line))
+  const events = decodeBenchmarkEvents(eventText)
   const toolAudit = summarizeBenchmarkToolEvents(events)
   if (
     !toolAudit.sequenceValid ||
@@ -632,7 +635,7 @@ for (const attempt of catalog.attempts) {
     "unpricedCalls",
     "modelCalls",
   ]) {
-    if (usage[field as keyof typeof usage] !== payload.opencorvus.tokens[field]) {
+    if (usage[field as keyof typeof usage] !== payload.opencorvus.tokens?.[field as keyof typeof usage]) {
       throw new Error(`Provider ledger mismatch (${field}): ${attempt.run_id}`)
     }
   }
@@ -648,11 +651,11 @@ const verifiedBatches = await Promise.all(
     .map(async (planPath) => {
       const planBytes = await fs.readFile(planPath)
       const plan = JSON.parse(planBytes.toString("utf8"))
+      const identity = decodeBatchArtifact(path.basename(planPath), caseSet.selection.count)
+      if (identity?.kind !== "plan" || identity.index !== plan.batch_index || identity.runID !== plan.batch_run_id)
+        throw new Error("Batch plan and manifest identity disagree")
       const prefix = planPath.slice(0, -"-plan.json".length)
-      const receipt = await fs
-        .readFile(`${prefix}-receipt.json`, "utf8")
-        .then(JSON.parse)
-        .catch(() => undefined)
+      const receipt = await readBatchReceipt(planPath, identity, caseSet.selection.count)
       const planSchemaAudit = auditAutomationBenchBatchPlanSchema(plan)
       if (!planSchemaAudit.passed) {
         const planSHA256 = digest(planBytes)
@@ -712,9 +715,7 @@ for (let pass = 0; pass < verifiedBatches.length; pass++) {
   for (const batch of verifiedBatches.filter((item) => item.audit.passed === true && item.adoptedRunIDs.length > 0)) {
     const dependenciesPassed = batch.adoptedRunIDs.every((runID) =>
       verifiedBatches.some(
-        (candidate) =>
-          candidate.batchRunID !== batch.batchRunID &&
-          candidate.referencedRunIDs.has(runID),
+        (candidate) => candidate.batchRunID !== batch.batchRunID && candidate.referencedRunIDs.has(runID),
       ),
     )
     if (!dependenciesPassed) {
@@ -757,6 +758,7 @@ const batchRedactionAudits = await Promise.all(
       const targetFileName = redactionFileName.replace(/-redaction-receipt\.json$/, "-receipt.json")
       const targetPath = path.join(path.dirname(redactionPath), targetFileName)
       return auditBatchReceiptRedaction({
+        caseCount: caseSet.selection.count,
         redactionFileName,
         redactionReceipt: JSON.parse(await fs.readFile(redactionPath, "utf8")),
         targetFileName,
@@ -816,12 +818,11 @@ if (finalMode) {
   }
   for (const profile of finalProfiles) {
     const rows = selectedRows.filter((attempt) => attempt.opencorvus?.profile === profile)
-    const indexes = rows.map((attempt) => attempt.benchmark?.case_index).sort((left, right) => left - right)
+    const indexes = rows
+      .map((attempt) => attempt.benchmark?.case_index)
+      .sort((left, right) => Number(left) - Number(right))
     const expected = Array.from({ length: caseSet.selection.count }, (_, index) => index + 1)
-    if (
-      rows.length !== caseSet.selection.count ||
-      JSON.stringify(indexes) !== JSON.stringify(expected)
-    ) {
+    if (rows.length !== caseSet.selection.count || JSON.stringify(indexes) !== JSON.stringify(expected)) {
       throw new Error(
         `Final ${profile} matrix does not cover exact cases 1 through ${caseSet.selection.count} at repetition 1`,
       )

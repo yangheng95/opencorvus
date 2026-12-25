@@ -164,7 +164,8 @@ describe("Round 9 Pty.create rollback contract", () => {
           command: "sh",
           args: [],
           env: {},
-        } as Awaited<ReturnType<typeof TerminalProfile.resolve>>)
+          icon: "terminal",
+        })
         const startSpy = spyOn(PtyHost, "startPrepared").mockResolvedValue({
           id: fakeID,
           running: true,
@@ -235,8 +236,14 @@ describe("Round 9 McpOAuthCallback broker proof strictness", () => {
         return McpOAuthCallback.ensureRunning()
       })
 
-      expect(binding.generation).not.toBe(generation)
-      expect(new URL(binding.redirectUrl).port).not.toBe(String(peer.port))
+      const persisted = await Global.provideRoot(root, () => Bun.file(path.join(Global.Path.data, "mcp-oauth-callback-broker.json")).json())
+      expect(persisted).toMatchObject({protocol:1, generation:binding.generation, port:Number(new URL(binding.redirectUrl).port)})
+      const challenge = "confirm-live-broker"
+      const proof = createHmac("sha256", Buffer.from(persisted.secret, "hex")).update("1:" + persisted.generation + ":" + challenge).digest("hex")
+      const endpoint = new URL(binding.redirectUrl)
+      endpoint.pathname = "/mcp/oauth/broker-proof"
+      endpoint.searchParams.set("challenge", challenge)
+      expect(await (await fetch(endpoint)).json()).toMatchObject({generation:binding.generation, proof})
     } finally {
       await McpOAuthCallback.stop()
       peer.stop(true)
@@ -267,8 +274,14 @@ describe("Round 9 McpOAuthCallback broker proof strictness", () => {
         return McpOAuthCallback.ensureRunning()
       })
 
-      expect(binding.generation).not.toBe(generation)
-      expect(new URL(binding.redirectUrl).port).not.toBe(String(peer.port))
+      const persisted = await Global.provideRoot(root, () => Bun.file(path.join(Global.Path.data, "mcp-oauth-callback-broker.json")).json())
+      expect(persisted).toMatchObject({protocol:1, generation:binding.generation, port:Number(new URL(binding.redirectUrl).port)})
+      const challenge = "confirm-live-broker"
+      const proof = createHmac("sha256", Buffer.from(persisted.secret, "hex")).update("1:" + persisted.generation + ":" + challenge).digest("hex")
+      const endpoint = new URL(binding.redirectUrl)
+      endpoint.pathname = "/mcp/oauth/broker-proof"
+      endpoint.searchParams.set("challenge", challenge)
+      expect(await (await fetch(endpoint)).json()).toMatchObject({generation:binding.generation, proof})
     } finally {
       await McpOAuthCallback.stop()
       peer.stop(true)

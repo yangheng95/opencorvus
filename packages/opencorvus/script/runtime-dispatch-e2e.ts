@@ -5,7 +5,8 @@ import path from "node:path"
 import { createHash } from "node:crypto"
 import { execFileSync } from "node:child_process"
 import { bootstrapIsolatedTestRuntime, applyIsolatedTestUserEnvironment } from "@opencorvus-ai/util/test-runtime-environment"
-import { RealProviderAudit } from "./real-provider-audit"
+import z from "zod"
+import { RealProviderAudit, CredentialRedactor, selectedCredential } from "./real-provider-audit"
 import { prepareTestProcessSupervisor } from "./prepare-test-process-supervisor"
 
 // This checker executes real streaming Provider calls and production HTTP routes.
@@ -34,7 +35,7 @@ const root = await fs.mkdtemp(path.join(isolated.processRoot, "dispatch-e2e-"))
 const home = path.join(root, "runtime")
 const project = path.join(root, "project")
 const resultPath = path.join(root, "result.json")
-const secrets: string[] = []
+const redactor = new CredentialRedactor()
 const result: Record<string, unknown> = {
   schema: "opencorvus/runtime-dispatch-e2e@1",
   caseID: scenario.caseID,
@@ -60,7 +61,7 @@ const requests = audit.requests
 const nativeFetch = audit.nativeFetch
 const errorText = (error: unknown) => {
   let text = error instanceof Error ? `${error.name}: ${error.message}` : String(error)
-  for (const value of secrets) text = text.replaceAll(value, "[REDACTED]")
+  text = redactor.redact(text)
   return text.slice(0, 4000)
 }
 
@@ -76,15 +77,7 @@ try {
   await fs.mkdir(path.join(home, "data"), { recursive: true })
   await fs.mkdir(project, { recursive: true })
   const auth = JSON.parse(await fs.readFile(source, "utf8"))
-  assert(auth.openai, "The authorized Provider credential is unavailable")
-  const collectSecrets = (value: unknown): void => {
-    if (!value || typeof value !== "object") return
-    for (const [key, item] of Object.entries(value)) {
-      if (/key|token|access|refresh|secret/i.test(key) && typeof item === "string" && item.length >= 8) secrets.push(item)
-      else if (item && typeof item === "object") collectSecrets(item)
-    }
-  }
-  collectSecrets(auth)
+  selectedCredential(auth, "openai", redactor)
   await fs.copyFile(source, path.join(home, "data", "auth.json"))
   await fs.copyFile(path.join(path.dirname(source), "models.json"), path.join(home, "data", "models.json"))
   await fs.writeFile(path.join(project, "README.md"), "# Isolated bookshop demonstration\nOnly local fictional demo data; no publication, accounts or purchases.\n")
@@ -128,40 +121,71 @@ try {
   audit.localOrigins.add(server.url.origin)
   result.serverURL = server.url.toString()
   console.log(`[dispatch-e2e] isolated server=${server.url} result=${resultPath}`)
+  const { sessionIDsForTask } = await import("@/engine/store")
+  const { currentTaskObservationAnchor } = await import("@/engine/task-observation")
+  const { TaskBoard } = await import("@/engine/model-task")
   const request = async (route: string, body?: unknown, directory = project) => {
     const url = new URL(route, server!.url)
     url.searchParams.set("directory", directory)
     const response = await nativeFetch(url, {
       method: body === undefined ? "GET" : "POST",
-      headers: { "content-type": "application/json", "x-opencorvus-directory": directory, "x-opencorvus-request-id": crypto.randomUUID() },
+      headers: {
+        "content-type": "application/json",
+        "x-opencorvus-directory": directory,
+        "x-opencorvus-request-id": crypto.randomUUID(),
+      },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       signal: AbortSignal.timeout(15_000),
     })
     assert(response.ok, `${route} HTTP ${response.status}: ${(await response.clone().text()).slice(0, 1000)}`)
-    return await response.json() as any
+    return await response.json()
   }
   result.phase = "provider_preflight"
-  result.preflight = await audit.preflight({ serverURL: server.url, model, inactivityMs, activity: SessionStatus.getActivity })
-  result.phase = "task_execution"
-  const created = await request("/task?init-git=true", {
-    title: scenario.title, request: scenario.request,
-    source: "runtime-dispatch-e2e", productPillar: "code", promptProfile: scenario.promptProfile, model,
+  result.preflight = await audit.preflight({
+    serverURL: server.url,
+    model,
+    inactivityMs,
+    activity: SessionStatus.getActivity,
   })
+  result.phase = "task_execution"
+  const created = z.object({ task_id: z.string() }).parse(
+    await request("/task?init-git=true", {
+      title: scenario.title,
+      request: scenario.request,
+      source: "runtime-dispatch-e2e",
+      productPillar: "code",
+      promptProfile: scenario.promptProfile,
+      model,
+    }),
+  )
   const taskID = created.task_id
   assert.equal(typeof taskID, "string")
   result.taskID = taskID
   let signature = ""
   lastActivity = Date.now()
   while (true) {
-    const board = await request(`/task/${taskID}/board`)
-    const debug = await request(`/task/${taskID}/debug/task-root-ingresses`)
+    const board = TaskBoard.parse(await request(`/task/${taskID}/board`))
+    const owned = new Set(sessionIDsForTask(taskID))
+    const debug = z
+      .object({ status: z.string(), entries: z.array(z.unknown()) })
+      .parse(await request(`/task/${taskID}/debug/task-root-ingresses`))
     assert.equal(debug.status, "available", "Ingress evidence must be available")
     const snapshot = Database.use((db) => ({
-      sessions: db.all(sql`SELECT id,kind,time_updated FROM session WHERE project_id=(SELECT project_id FROM engine_task WHERE id=${taskID})`) as any[],
-      lineages: db.all(sql`SELECT id,payload FROM engine_artifact WHERE task_id=${taskID} AND kind='dispatch_lineage'`) as any[],
-      settlements: db.all(sql`SELECT id,payload FROM engine_artifact WHERE task_id=${taskID} AND kind='dispatch_settlement'`) as Array<{ id: string; payload: unknown }>,
-      outcomes: db.all(sql`SELECT r.id,r.message_id,r.data AS request,o.data AS outcome,p.result FROM tool_part_request r JOIN message m ON m.id=r.message_id JOIN session s ON s.id=m.session_id LEFT JOIN tool_part_outcome o ON o.request_part_id=r.id LEFT JOIN permission_execution_result p ON p.attempt_id=json_extract(o.data,'$.resultAttemptID') WHERE s.project_id=(SELECT project_id FROM engine_task WHERE id=${taskID})`) as any[],
+      sessions: db.all(
+        sql`SELECT id,kind,time_updated FROM session WHERE project_id=(SELECT project_id FROM engine_task WHERE id=${taskID})`,
+      ) as Array<{ id: string; kind: string; time_updated: number }>,
+      lineages: db.all(
+        sql`SELECT id,payload FROM engine_artifact WHERE task_id=${taskID} AND kind='dispatch_lineage'`,
+      ) as Array<{ id: string; payload: string }>,
+      settlements: db.all(
+        sql`SELECT id,payload FROM engine_artifact WHERE task_id=${taskID} AND kind='dispatch_settlement'`,
+      ) as Array<{ id: string; payload: unknown }>,
+      outcomes: db.all(
+        sql`SELECT s.id AS session_id,r.id,r.message_id,r.data AS request,o.data AS outcome,p.result FROM tool_part_request r JOIN message m ON m.id=r.message_id JOIN session s ON s.id=m.session_id LEFT JOIN tool_part_outcome o ON o.request_part_id=r.id LEFT JOIN permission_execution_result p ON p.attempt_id=json_extract(o.data,'$.resultAttemptID') WHERE s.project_id=(SELECT project_id FROM engine_task WHERE id=${taskID})`,
+      ) as Array<{ id: string; message_id: string; session_id: string; outcome: string }>,
     }))
+    snapshot.sessions = snapshot.sessions.filter((row) => owned.has(row.id))
+    snapshot.outcomes = snapshot.outcomes.filter((row) => owned.has(row.session_id))
     const messages = await Promise.all([...new Set(snapshot.outcomes.map((row) => row.message_id))].map(async (messageID) => {
       const owner = Database.use((db) => db.get(sql`SELECT session_id FROM message WHERE id=${messageID}`)) as { session_id: string }
       return MessageStore.get({ sessionID: owner.session_id, messageID })
@@ -170,9 +194,14 @@ try {
       if (part.type !== "tool" || part.state.status !== "completed" || !["dispatch_agent", "dispatch_agents"].includes(part.tool)) return []
       const value = JSON.parse(part.state.output)
       if (part.tool === "dispatch_agent") return value.kind === "infrastructure_failure" ? [{ toolPartID: part.id, ...value }] : []
-      return value.members.flatMap((member: any) => member.status === "failed"
-        ? [{ toolPartID: part.id, memberIndex: member.member_index, failure: member.failure }]
-        : member.outcome.kind === "infrastructure_failure" ? [{ toolPartID: part.id, memberIndex: member.member_index, ...member.outcome }] : [])
+      return value.members.flatMap(
+        (member: { member_index: number; status: string; failure?: unknown; outcome: { kind: string } }) =>
+          member.status === "failed"
+            ? [{ toolPartID: part.id, memberIndex: member.member_index, failure: member.failure }]
+            : member.outcome.kind === "infrastructure_failure"
+              ? [{ toolPartID: part.id, memberIndex: member.member_index, ...member.outcome }]
+              : [],
+      )
     }))
     const settlements = snapshot.settlements.map((row) => {
       const payload = parseDispatchSettlementPayload(typeof row.payload === "string" ? JSON.parse(row.payload) : row.payload, row.id)
@@ -188,58 +217,121 @@ try {
     const next = JSON.stringify({ status: board.task.status, sessions: snapshot.sessions, outcomes: snapshot.outcomes.map((row) => [row.id, row.outcome]), children, activity })
     if (next !== signature) { signature = next; lastActivity = Date.now() }
     result.observation = { taskStatus: board.task.status, ingress: debug.entries, children, failures: failed, activity }
-    result.requests = requests
-    await fs.writeFile(resultPath, JSON.stringify(result, null, 2) + "\n")
+    result.requests = requests.filter((entry) => {
+      const id = entry.response_reader.requestContext?.sessionID
+      return id && owned.has(id)
+    })
+    await fs.writeFile(resultPath, redactor.serialize(result, 2) + "\n")
     if (failed.length) throw new Error(`DISPATCH_INFRASTRUCTURE_FAILURE: ${JSON.stringify(failed)}`)
     if (audit.exhausted) throw new Error("E2E_REQUEST_BUDGET_EXHAUSTED")
-    if (board.task.status === "completed") {
-      assert(children.length > 0 && children.every((child) => child.sessionExists), "Completed delivery requires real worker Sessions")
+    if (board.task.status === "inactive" && !board.task.cancellation && currentTaskObservationAnchor(taskID).settled) {
+      assert.equal(board.executionProjection.taskID, taskID)
+      assert.equal(board.task.id, taskID)
+      assert(board.executionProjection.occurrences.length && !board.executionProjection.stopBoundaries.length)
+      assert(
+        children.length > 0 && children.every((child) => child.sessionExists),
+        "Completed delivery requires real worker Sessions",
+      )
       const facts = Database.use((db) => ({
-        descriptors: db.all(sql`SELECT id,session_id,payload FROM worker_turn_descriptor WHERE task_id=${taskID}`) as any[],
-        artifacts: db.all(sql`SELECT id,kind,payload FROM engine_artifact WHERE task_id=${taskID}`) as any[],
+        descriptors: db.all(
+          sql`SELECT id,session_id,payload FROM worker_turn_descriptor WHERE task_id=${taskID}`,
+        ) as Array<{ id: string; session_id: string; payload: string }>,
+        artifacts: db.all(sql`SELECT id,kind,payload FROM engine_artifact WHERE task_id=${taskID}`) as Array<{
+          id: string
+          kind: string
+          payload: string
+        }>,
       }))
-      const parsed = (row: any) => typeof row.payload === "string" ? JSON.parse(row.payload) : row.payload
-      const settled: Array<{ dispatchID: string; descriptorID: string; settlementID: string; finalMessageID: string; kind: string }> = []
+      const parsed = (row: { payload: string }) =>
+        typeof row.payload === "string" ? JSON.parse(row.payload) : row.payload
+      const settled: Array<{
+        dispatchID: string
+        descriptorID: string
+        settlementID: string
+        finalMessageID: string
+        kind: string
+      }> = []
       for (const child of children) {
-        const descriptor = facts.descriptors.find((row) => row.session_id === child.sessionID && parsed(row).dispatchTurn?.current_dispatch_id === child.dispatchID)
+        const descriptor = facts.descriptors.find(
+          (row) =>
+            row.session_id === child.sessionID && parsed(row).dispatchTurn?.current_dispatch_id === child.dispatchID,
+        )
         assert(descriptor, `Dispatch ${child.dispatchID} requires its exact persisted worker descriptor`)
-        const settlement = facts.artifacts.find((row) => row.kind === "dispatch_settlement" && parsed(row).dispatch_id === child.dispatchID)
+        const settlement = facts.artifacts.find(
+          (row) => row.kind === "dispatch_settlement" && parsed(row).dispatch_id === child.dispatchID,
+        )
         assert(settlement, `Dispatch ${child.dispatchID} requires a final settlement`)
         const outcome = parsed(settlement).outcome
         assert.equal(outcome.session_id, child.sessionID, "Settlement must name the exact child")
         if (outcome.kind === "coordination") {
-          const coordination = facts.artifacts.find((row) => row.id === outcome.coordination_request.request_id && row.kind === "agent_coordination_request")
+          const coordination = facts.artifacts.find(
+            (row) => row.id === outcome.coordination_request.request_id && row.kind === "agent_coordination_request",
+          )
           assert(coordination, `Dispatch ${child.dispatchID} requires its durable coordination request`)
-          result.acceptance = { dispatch: "passed", workerSettlement: "pending_coordination_review", delivery: "pending", artifacts: "pending", visual: "pending", nativePackage: "not_run" }
-          result.status = "task_completed_acceptance_pending"
+          result.acceptance = {
+            dispatch: "passed",
+            workerSettlement: "pending_coordination_review",
+            delivery: "pending",
+            artifacts: "pending",
+            visual: "pending",
+            nativePackage: "not_run",
+          }
+          result.status = "task_settled_acceptance_pending"
           continue
         }
-        if (outcome.kind === "infrastructure_failure") throw new Error(`DISPATCH_INFRASTRUCTURE_FAILURE: ${JSON.stringify(outcome)}`)
+        if (outcome.kind === "infrastructure_failure")
+          throw new Error(`DISPATCH_INFRASTRUCTURE_FAILURE: ${JSON.stringify(outcome)}`)
         assert(outcome.final_message_id, `Dispatch ${child.dispatchID} requires a real final worker message`)
         const final = await MessageStore.get({ sessionID: child.sessionID, messageID: outcome.final_message_id })
-        assert(final.info.role === "assistant" && final.info.time.completed && final.parts.length > 0, "Worker final output must be durable and inspectable")
-        settled.push({ dispatchID: child.dispatchID, descriptorID: descriptor.id, settlementID: settlement.id, finalMessageID: final.info.id, kind: outcome.kind })
+        assert(
+          final.info.role === "assistant" && final.info.time.completed && final.parts.length > 0,
+          "Worker final output must be durable and inspectable",
+        )
+        assert(owned.has(child.sessionID))
+        const { parentID } = final.info
+        const turn = board.executionProjection.occurrences.find(
+          (turn) => turn.sessionID === child.sessionID && turn.inputMessageID === parentID,
+        )
+        assert(turn, "Worker reply requires the exact persisted input occurrence")
+        audit.requireReply(model, child.sessionID, turn.inputMessageID, final.info)
+        settled.push({
+          dispatchID: child.dispatchID,
+          descriptorID: descriptor.id,
+          settlementID: settlement.id,
+          finalMessageID: final.info.id,
+          kind: outcome.kind,
+        })
       }
       const adapters = [...new Set(facts.descriptors.map((row) => parsed(row).identity.dispatchAdapterID))]
       result.adapterEvidence = adapters
-      const adapterCoverage = runtimeAdapterCoverage(facts.descriptors.map((row) => ({
-        adapterID: parsed(row).identity.dispatchAdapterID,
-        outcomeKind: settled.find((item) => item.descriptorID === row.id)?.kind,
-      })))
+      const adapterCoverage = runtimeAdapterCoverage(
+        facts.descriptors.map((row) => ({
+          adapterID: parsed(row).identity.dispatchAdapterID,
+          outcomeKind: settled.find((item) => item.descriptorID === row.id)?.kind,
+        })),
+      )
       result.adapterCoverage = adapterCoverage
       for (const expected of scenario.requiredAdapters) {
-        assert(adapterCoverage.some((row) => row.adapterID === expected && row.status === "terminal_success"),
-          `Required adapter ${expected} must have an exact descriptor and verified terminal_success settlement`)
+        assert(
+          adapterCoverage.some((row) => row.adapterID === expected && row.status === "terminal_success"),
+          `Required adapter ${expected} must have an exact descriptor and verified terminal_success settlement`,
+        )
       }
       result.workerEvidence = settled
       result.artifactInventory = facts.artifacts.map((row) => ({ id: row.id, kind: row.kind }))
-      result.acceptance = { dispatch: "passed", workerSettlement: settled.length === children.length ? "passed" : "pending_coordination_review", delivery: "pending", artifacts: "pending", visual: "pending", nativePackage: "not_run" }
+      result.acceptance = {
+        dispatch: "passed",
+        workerSettlement: settled.length === children.length ? "passed" : "pending_coordination_review",
+        delivery: "pending",
+        artifacts: "pending",
+        visual: "pending",
+        nativePackage: "not_run",
+      }
       // Task terminality is one checkpoint. Delivery/workflow/artifact and human
       // rendered inspection remain explicit obligations, never an inferred pass.
-      result.status = "task_completed_acceptance_pending"
+      result.status = "task_settled_acceptance_pending"
       break
     }
-    if (["failed", "cancelled"].includes(board.task.status)) throw new Error(`TASK_TERMINAL_${board.task.status}`)
     if (Date.now() - lastActivity > inactivityMs) throw new Error("E2E_MEANINGFUL_INACTIVITY")
     await Bun.sleep(500)
   }
@@ -257,10 +349,10 @@ try {
     try { await fs.rm(path.join(home, "data", name), { force: true }) } catch (error) { cleanup.push(errorText(error)) }
   }
   result.finishedAt = new Date().toISOString()
-  result.requests = requests
+  result.observedRequestCount = requests.length
   result.cleanup = cleanup.length ? { status: "failed", errors: cleanup } : { status: "passed" }
   if (cleanup.length) process.exitCode = 1
-  await fs.writeFile(resultPath, JSON.stringify(result, null, 2) + "\n")
+  await fs.writeFile(resultPath, redactor.serialize(result, 2) + "\n")
   console.log(`[dispatch-e2e] ${result.status} requests=${requests.length} result=${resultPath}`)
   if (result.error) console.log(errorText(result.error))
 }

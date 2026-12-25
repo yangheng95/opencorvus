@@ -1,12 +1,12 @@
+import * as providerLanguage from "@/provider/provider-language"
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
-import fs from "node:fs/promises"
 import { pathToFileURL } from "node:url"
 import path from "node:path"
 import z from "zod"
+import { AgentCoordinationActionOutcomeFactSchema } from "../src/engine/agent-coordination-facts"
 import { sessionRuntimeFromNativeAgent, sessionRuntimeWithResolvedModel } from "../src/agent/session-agent-runtime"
 import { WorkerTurnDescriptor } from "../src/agent/worker-turn-descriptor"
 import { HostAgentRegistry } from "../src/agent/host-agent-registry"
-import { Bus } from "../src/bus"
 import { BusPublicationOutboxTable } from "../src/bus/bus.sql"
 import { Config } from "../src/config/config"
 import { requireTask } from "../src/engine/store"
@@ -45,7 +45,6 @@ import { Identifier } from "../src/id/id"
 import { MCP } from "../src/mcp"
 import {
   createExactOrchestratorTool,
-  createExactOrchestratorTool,
   AgentCoordinationToolTestHooks,
   OrchestratorToolsTestHooks,
 } from "../src/orchestrator/tools"
@@ -64,7 +63,6 @@ import { AutomationTable } from "../src/scheduler/automation.sql"
 import { SessionProcessor } from "../src/session/processor"
 import { SessionLoop } from "../src/session/loop"
 import { SessionRuntimeContractStore } from "../src/session/runtime-contract"
-import { withTimeout } from "../src/util/await-with-timeout"
 import { Question } from "../src/question"
 import { joinProcessLiveness } from "../src/engine/process-liveness"
 import { currentRuntimeOccurrenceID } from "../src/runtime/process-occurrence"
@@ -77,7 +75,6 @@ import {
   withHandoffDrainToolResultControl,
   withImmediateParkToolResultControl,
 } from "../src/session/tool-result-control"
-import { RequestOrchestratorDecisionTool } from "../src/tool/request-orchestrator-decision"
 import { Tool } from "../src/tool/tool"
 import {
   bindToolExecutionMode,
@@ -88,9 +85,8 @@ import {
 import { WaitTool } from "../src/tool/wait"
 import { bindNativeTaskTool, nativeTaskToolBindingOf } from "../src/tool/native-task-tool-binding"
 import { textSHA256 } from "../src/expert-squad/projection-hash"
-import { and, Database, DatabaseUnavailableError, eq, inArray, sql } from "../src/storage/db"
+import { and, Database, eq, inArray, sql } from "../src/storage/db"
 import { AgentCoordinationActionSupersededError } from "../src/engine/agent-coordination-errors"
-import { ProtocolEventTable } from "../src/protocol/protocol.sql"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 import { persistEstablishedTask } from "./fixture/engine-task"
 import { ProviderToolNameCollisionError } from "../src/tool/provider-name-authority"
@@ -118,7 +114,7 @@ const model = {
   },
   api: { id: "tool-result-control", npm: "@ai-sdk/anthropic" },
   options: {},
-} as any
+} as Provider.Model
 
 function insertRawCoordinationOutcomePayload(input: {
   db: Database.TxOrDb
@@ -144,7 +140,7 @@ function insertRawCoordinationOutcomePayload(input: {
       task_id: input.taskID,
       kind: "agent_coordination_action_outcome",
       label,
-      payload: sql`${input.payloadText}` as never,
+      payload: sql`${input.payloadText}`,
       ...metadata,
       catalog_metadata_sha256: engineArtifactCatalogMetadataSHA256({
         artifact_id: input.id,
@@ -165,28 +161,46 @@ function insertRawCoordinationOutcomePayload(input: {
 async function codingTurn(title: string, text?: string, selected: { id: string; providerID: string } = model) {
   const session = await Session.create({ kind: "assistant", title })
   const user = await Session.updateMessage({
-    id: Identifier.ascending("message"), sessionID: session.id, role: "user", author: "coding",
-    time: { created: Date.now() }, agent: "coding", model: { providerID: selected.providerID, modelID: selected.id },
+    id: Identifier.ascending("message"),
+    sessionID: session.id,
+    role: "user",
+    author: "coding",
+    time: { created: Date.now() },
+    agent: "coding",
+    model: { providerID: selected.providerID, modelID: selected.id },
   })
   if (user.role !== "user") throw new Error("Expected the control input")
   if (text) {
     await Session.updatePart({
-      id: Identifier.ascending("part"), sessionID: session.id, messageID: user.id,
-      type: "text", text, kind: "user_content",
+      id: Identifier.ascending("part"),
+      sessionID: session.id,
+      messageID: user.id,
+      type: "text",
+      text,
+      kind: "user_content",
     })
   }
   const assistant = await Session.updateMessage({
-    id: Identifier.ascending("message"), parentID: user.id, sessionID: session.id,
-    role: "assistant", author: "coding", agent: "coding",
+    id: Identifier.ascending("message"),
+    parentID: user.id,
+    sessionID: session.id,
+    role: "assistant",
+    author: "coding",
+    agent: "coding",
     path: { cwd: Instance.directory, root: Instance.directory },
-    cost: 0, tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
-    modelID: selected.id, providerID: selected.providerID, time: { created: Date.now() },
+    cost: 0,
+    tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+    modelID: selected.id,
+    providerID: selected.providerID,
+    time: { created: Date.now() },
   })
   if (assistant.role !== "assistant") throw new Error("Expected the control reply")
   return { session, user, assistant }
 }
 
-type ProjectedSchedulerInstrumentation = (tools: Record<string, any>) => void
+type ProjectedSchedulerInstrumentation = (
+  tools: Record<string, NonNullable<ReturnType<typeof createExactOrchestratorTool>>>,
+) => void
 
 async function projectedSchedulerSurface(input: {
   projectPath: string
@@ -242,7 +256,9 @@ async function projectedSchedulerSurface(input: {
   let user: Message.Info
   if (input.taskActivation) {
     const ingress = Database.use((db) =>
-      db.select().from(EngineTaskRootIngressTable)
+      db
+        .select()
+        .from(EngineTaskRootIngressTable)
         .where(eq(EngineTaskRootIngressTable.task_id, taskID))
         .orderBy(EngineTaskRootIngressTable.sequence, EngineTaskRootIngressTable.id)
         .get(),
@@ -255,14 +271,10 @@ async function projectedSchedulerSurface(input: {
       leaseMilliseconds: 120_000,
       assertControlOwnerInTransaction: () => undefined,
     })
-    if (!activation.acquired) throw new Error(`Projected scheduler Task ${taskID} could not acquire its creation ingress`)
+    if (!activation.acquired)
+      throw new Error(`Projected scheduler Task ${taskID} could not acquire its creation ingress`)
     activationID = activation.activationID
-    const control = currentOrchestratorControlMessage(
-      { taskCreation: { taskID } },
-      taskID,
-      ingress.id,
-      ingress.id,
-    )
+    const control = currentOrchestratorControlMessage({ taskCreation: { taskID } }, taskID, ingress.id, ingress.id)
     if (!control) throw new Error(`Projected scheduler Task ${taskID} has no creation control Message`)
     user = await Session.updateMessage({
       id: control.messageID,
@@ -318,9 +330,7 @@ async function projectedSchedulerSurface(input: {
     time: { created: now },
     ...(activationID ? { activationID } : {}),
   }
-  const owner = MCP.createScopedConnectionOwner(
-    `orchestrator:${taskID}:${session.id}`,
-  )
+  const owner = MCP.createScopedConnectionOwner(`orchestrator:${taskID}:${session.id}`)
   const dispatchAgents = [...skillProjection.schedulerOnlyAgents, ...skillProjection.projectedAgents]
   const materializeBuiltIn = (toolID: string) =>
     createExactOrchestratorTool({
@@ -348,7 +358,7 @@ async function projectedSchedulerSurface(input: {
         return [toolID, exact] as const
       }),
     ),
-  ) as Record<string, any>
+  ) as Record<string, NonNullable<ReturnType<typeof createExactOrchestratorTool>>>
   input.instrument?.(projectedTools)
   const firstProjectedTool = Object.values(projectedTools)[0]
   if (input.injectStructuredOutput && !firstProjectedTool) {
@@ -363,11 +373,12 @@ async function projectedSchedulerSurface(input: {
         projectedToolIDs: Object.freeze([...skillProjection.projectedToolIDs, "StructuredOutput"].sort()),
         projectedScheduler: Object.freeze({
           ...skillProjection.projectedScheduler,
-          builtInToolIDs: Object.freeze([...skillProjection.projectedScheduler.builtInToolIDs, "StructuredOutput"].sort()),
-          projectedToolIDs: Object.freeze([
-            ...skillProjection.projectedScheduler.projectedToolIDs,
-            "StructuredOutput",
-          ].sort()),
+          builtInToolIDs: Object.freeze(
+            [...skillProjection.projectedScheduler.builtInToolIDs, "StructuredOutput"].sort(),
+          ),
+          projectedToolIDs: Object.freeze(
+            [...skillProjection.projectedScheduler.projectedToolIDs, "StructuredOutput"].sort(),
+          ),
         }),
       }) as typeof skillProjection)
     : skillProjection
@@ -397,30 +408,30 @@ async function projectedSchedulerSurface(input: {
   let runtimeInstalled = false
   try {
     SessionRuntimeContractStore.set(session.id, {
-    identity: {
-      identityKind: "projected-scheduler",
-      sessionID: session.id,
-      ...schedulerCapability.identity,
-      expertSquadID: schedulerCapability.expertSquadID,
-      packageRevision: schedulerCapability.packageRevision,
-      taskID,
-      contractKind: "orchestrator-wake",
-      installedAt: now,
-    },
-    skillProjection: runtimeSkillProjection,
-    harnessGrants,
-    projectDirectory: input.projectPath,
-    includeMcpTools: false,
-    system: [],
-    systemMode: "complete",
-    resources: {
-      mcp: owner,
-      tools: createRuntimeToolOwner({
-        leaves: testRuntimeToolFactories(runtimeProjectedTools, "projected", {
-          source: "scheduler-projection",
+      identity: {
+        identityKind: "projected-scheduler",
+        sessionID: session.id,
+        ...schedulerCapability.identity,
+        expertSquadID: schedulerCapability.expertSquadID,
+        packageRevision: schedulerCapability.packageRevision,
+        taskID,
+        contractKind: "orchestrator-wake",
+        installedAt: now,
+      },
+      skillProjection: runtimeSkillProjection,
+      harnessGrants,
+      projectDirectory: input.projectPath,
+      includeMcpTools: false,
+      system: [],
+      systemMode: "complete",
+      resources: {
+        mcp: owner,
+        tools: createRuntimeToolOwner({
+          leaves: testRuntimeToolFactories(runtimeProjectedTools, "projected", {
+            source: "scheduler-projection",
+          }),
         }),
-      }),
-    },
+      },
     })
     runtimeInstalled = true
     const runtime = sessionRuntimeFromNativeAgent(await HostAgentRegistry.get("orchestrator", { config }))
@@ -498,7 +509,7 @@ async function projectedWorkerDecisionSurface(input: { projectPath: string }) {
     }),
   })
   const session = await Session.create({
-    kind: projection.workerCapability.identity.sessionKind as any,
+    kind: projection.workerCapability.identity.sessionKind,
     parentID: root.id,
     title: "Projected worker control occurrence",
   })
@@ -519,10 +530,7 @@ async function projectedWorkerDecisionSurface(input: { projectPath: string }) {
     text: "Request one exact scheduler decision.",
   })
   if (user.role !== "user" || userPart.type !== "text") throw new Error("Expected the worker control text")
-  const owner = MCP.createScopedConnectionOwner(
-    `worker:${taskID}:${session.id}`,
-  )
-  const contextTools = {}
+  const owner = MCP.createScopedConnectionOwner(`worker:${taskID}:${session.id}`)
   const projected = { projectedTools: {}, stageTools: {} }
   const workerHarnessGrants = PromptProfileResolver.workerHarnessGrants({
     taskID,
@@ -594,7 +602,10 @@ async function projectedWorkerDecisionSurface(input: { projectPath: string }) {
       },
     },
   })
-  await Session.updateMessage({ ...user, extra: { workerTurnDescriptor: { id: descriptor.id, hash: descriptor.hash } } })
+  await Session.updateMessage({
+    ...user,
+    extra: { workerTurnDescriptor: { id: descriptor.id, hash: descriptor.hash } },
+  })
   SessionRuntimeContractStore.set(session.id, {
     identity: {
       identityKind: "projected-worker",
@@ -745,26 +756,23 @@ async function productionCoordinationResponder(input: {
       ...input.worker.scheduler.skillProjection.schedulerOnlyAgents,
       ...input.worker.scheduler.skillProjection.projectedAgents,
     ],
-  }) as any
+  })
   if (!respond?.execute) throw new Error("respond_agent_coordination is unavailable")
-  return {
-    orchestrator,
-    assistant,
-    part,
-    execute: () =>
-      respond.execute(args, {
-        toolCallId: input.callID,
-        messages: [],
-        abortSignal: new AbortController().signal,
-        opencorvus: {
-          sessionID: orchestrator.id,
-          messageID: assistant.id,
-          toolCallID: input.callID,
-          toolPartID: part.id,
-          visibleToolName: "respond_agent_coordination",
-        },
-      }),
+  const execute = respond.execute
+  const options = {
+    context: {},
+    toolCallId: input.callID,
+    messages: [],
+    abortSignal: new AbortController().signal,
+    opencorvus: {
+      sessionID: orchestrator.id,
+      messageID: assistant.id,
+      toolCallID: input.callID,
+      toolPartID: part.id,
+      visibleToolName: "respond_agent_coordination",
+    },
   }
+  return { orchestrator, assistant, part, execute: () => execute(args, options) }
 }
 
 function exactCoordinationForRequest(taskID: string, requestID: string) {
@@ -807,23 +815,45 @@ describe("single Tool-result turn-control protocol", () => {
   })
 
   test("treats a completed immediate-park Tool outcome as the durable reply boundary", () => {
-    const userMessageID = "message:parked-input"
-    expect(SessionLoop.TestHooks.isSettledReplyToUserMessage({
+    const userMessageID = Identifier.ascending("message")
+    const sessionID = Identifier.ascending("session")
+    const messageID = Identifier.ascending("message")
+    const parked: Message.WithParts = {
       info: {
-        id: "message:parked-assistant",
+        id: messageID,
+        sessionID,
         role: "assistant",
+        agent: "coding",
+        author: "coding",
         parentID: userMessageID,
+        modelID: model.id,
+        providerID: model.providerID,
+        path: { cwd: process.cwd(), root: process.cwd() },
+        cost: 0,
+        tokens: { input: 0, output: 0, total: 0, reasoning: 0, cache: { read: 0, write: 0 } },
         time: { created: 1, completed: 2 },
         finish: "tool-calls",
       },
-      parts: [{
-        type: "tool",
-        state: {
-          status: "completed",
-          metadata: withImmediateParkToolResultControl({ jobID: "automation:parked-reply" }),
+      parts: [
+        {
+          id: Identifier.ascending("part"),
+          callID: "call-park",
+          type: "tool",
+          sessionID,
+          messageID,
+          tool: "wait",
+          state: {
+            status: "completed",
+            input: {},
+            output: "Scheduled",
+            title: "Wait Scheduled",
+            time: { start: 1, end: 2 },
+            metadata: withImmediateParkToolResultControl({ jobID: "automation:parked-reply" }),
+          },
         },
-      }],
-    } as any, userMessageID)).toBe(true)
+      ],
+    }
+    expect(SessionLoop.TestHooks.isSettledReplyToUserMessage(parked, userMessageID)).toBe(true)
   })
 
   test("a live typed park completes its visible ToolPart and stops the current stream", async () => {
@@ -841,33 +871,64 @@ describe("single Tool-result turn-control protocol", () => {
         const processor = SessionProcessor.create({ assistantMessage: assistant, sessionID: session.id, model, abort })
         const input = { duration_ms: 60_000, reason: "Build pending" }
         const requests: string[][] = []
-        using provider = await serveModel(model, (_step, names) => {
+        using _provider = await serveModel(model, (_step, names) => {
           requests.push(names)
           return [call("call_live_park", "wait", input)]
         })
+        using _route = spyOn(providerLanguage, "resolveLanguageRoute").mockImplementation(async (selected) => ({
+          model: selected,
+          provider: await Provider.getProvider(selected.providerID),
+          language: () => Provider.getLanguage(selected),
+        }))
         const { tools } = await resolveTestCapabilityTools({
-          agent, agentID: "coding", model, session, assistant, processor, config,
-          messages: await Session.messages({ sessionID: session.id }), activeLocalRefs: ["wait"],
+          agent,
+          agentID: "coding",
+          model,
+          session,
+          assistant,
+          processor,
+          config,
+          messages: await Session.messages({ sessionID: session.id }),
+          activeLocalRefs: ["wait"],
         })
         const disposition = await processor.process({
-          user, agentID: "coding", agent, abort, sessionID: session.id, system: [],
-          messages: [{ role: "user", content: text }], tools, model,
+          user,
+          agentID: "coding",
+          agent,
+          abort,
+          sessionID: session.id,
+          system: [],
+          messages: [{ role: "user", content: text }],
+          tools,
+          model,
         })
+        if (assistant.error) throw new Error(JSON.stringify(assistant.error))
         expect(requests).toEqual([expect.arrayContaining(["wait"])])
         Database.close()
         const persisted = await MessageStore.get({ sessionID: session.id, messageID: assistant.id })
-        const part = persisted.parts.find(p => p.type === "tool" && p.callID === "call_live_park")
+        const part = persisted.parts.find((p) => p.type === "tool" && p.callID === "call_live_park")
         if (part?.type !== "tool" || part.state.status !== "completed") throw new Error("Expected a completed wait")
-        const delay = Database.use(db => db.select().from(AutomationTable)
-          .where(eq(AutomationTable.tool_part_id, part.id)).get())
+        const delay = Database.use((db) =>
+          db.select().from(AutomationTable).where(eq(AutomationTable.tool_part_id, part.id)).get(),
+        )
         expect(delay).toMatchObject({ kind: "delay", session_id: session.id, due_at: expect.any(Number) })
-        expect({ disposition, finish: persisted.info.role === "assistant" && persisted.info.finish, state: part.state })
-          .toMatchObject({
-            disposition: "stop", finish: "tool-calls",
-            state: { input, title: "Wait Scheduled", metadata: withImmediateParkToolResultControl({
-              jobID: delay!.definition_id, nextRun: delay!.due_at, mode: "session",
-            }) },
-          })
+        expect({
+          disposition,
+          finish: persisted.info.role === "assistant" && persisted.info.finish,
+          state: part.state,
+        }).toMatchObject({
+          disposition: "stop",
+          finish: "tool-calls",
+          state: {
+            input,
+            title: "Wait Scheduled",
+            metadata: withImmediateParkToolResultControl({
+              jobID: delay!.definition_id,
+              nextRun: delay!.due_at,
+              mode: "session",
+            }),
+          },
+        })
         expect(await completedReplyToUserMessage(session.id, user.id, false)).toEqual(persisted)
       },
     })
@@ -920,9 +981,11 @@ describe("single Tool-result turn-control protocol", () => {
         const persisted = await MessageStore.get({ sessionID: session.id, messageID: assistant.id })
         const states = persisted.parts
           .filter((part) => part.type === "tool")
-          .map(({ callID, state }) => state.status === "completed"
-            ? { callID, status: state.status, metadata: state.metadata }
-            : { callID, status: state.status })
+          .map(({ callID, state }) =>
+            state.status === "completed"
+              ? { callID, status: state.status, metadata: state.metadata }
+              : { callID, status: state.status },
+          )
         expect({ park, handoff, states }).toEqual({
           park: { kind: "immediate_park" },
           handoff: {
@@ -1044,7 +1107,9 @@ describe("single Tool-result turn-control protocol", () => {
           permissionMode: "ask",
           activeLocalRefs: ["wait"],
           taskActivation: true,
-          instrument(raw) { nativeOrigin = nativeTaskToolBindingOf(raw.wait) },
+          instrument(raw) {
+            nativeOrigin = nativeTaskToolBindingOf(raw.wait)
+          },
         })
         const wait = fixture.tools.wait
         if (!wait?.execute) throw new Error("Projected scheduler orchestrator wait is unavailable")
@@ -1053,17 +1118,28 @@ describe("single Tool-result turn-control protocol", () => {
           { toolCallId: "call_orchestrator_wait", messages: [], context: {}, abortSignal: fixture.abort },
         )
         const automations = Database.use((db) =>
-          db.select().from(EngineTaskWaitRegistrationTable)
-            .where(eq(EngineTaskWaitRegistrationTable.task_id, fixture.taskID)).all(),
+          db
+            .select()
+            .from(EngineTaskWaitRegistrationTable)
+            .where(eq(EngineTaskWaitRegistrationTable.task_id, fixture.taskID))
+            .all(),
         )
-        expect({ control: toolResultControl((result as any).metadata), automations }).toMatchObject({
+        expect({ control: toolResultControl(toolMetadata(result)), automations }).toMatchObject({
           control: { kind: "immediate_park" },
           automations: [expect.objectContaining({ task_id: fixture.taskID })],
         })
         expect(automations).toHaveLength(1)
-        expect(nativeOrigin).toEqual({taskID:fixture.taskID,sessionID:fixture.session.id,toolName:"wait",providerKind:"builtin"})
+        expect(nativeOrigin).toEqual({
+          taskID: fixture.taskID,
+          sessionID: fixture.session.id,
+          toolName: "wait",
+          providerKind: "builtin",
+        })
         expect(authorization.mock.calls.find(([input]) => input.toolName === "wait")?.[0]).toMatchObject({
-          sessionID:fixture.session.id,toolName:"wait",providerKind:"builtin",providerID:"wait",
+          sessionID: fixture.session.id,
+          toolName: "wait",
+          providerKind: "builtin",
+          providerID: "wait",
         })
         authorization.mockRestore()
         await SessionRuntimeContractStore.dispose(fixture.session.id)
@@ -1085,15 +1161,12 @@ describe("single Tool-result turn-control protocol", () => {
           evidence_locators: [],
           severity: "blocked" as const,
         }
-        const created = await fixture.executeWorkerTool(
-          "request_orchestrator_decision",
-          args,
-          "call_worker_decision",
-        )
-        const createdControl = toolResultControl((created as any).metadata)
-        const request = createdControl?.kind === "handoff_drain"
-          ? findAgentCoordinationRequest({ taskID: fixture.taskID, requestID: createdControl.request_id })
-          : undefined
+        const created = await fixture.executeWorkerTool("request_orchestrator_decision", args, "call_worker_decision")
+        const createdControl = toolResultControl(toolMetadata(created))
+        const request =
+          createdControl?.kind === "handoff_drain"
+            ? findAgentCoordinationRequest({ taskID: fixture.taskID, requestID: createdControl.request_id })
+            : undefined
         expect({ createdControl, request }).toMatchObject({
           createdControl: {
             kind: "handoff_drain",
@@ -1342,7 +1415,7 @@ describe("single Tool-result turn-control protocol", () => {
           },
           "call_coordination_continuation_request",
         )
-        const requestControl = toolResultControl((requestResult as any).metadata)
+        const requestControl = toolResultControl(toolMetadata(requestResult))
         if (requestControl?.kind !== "handoff_drain") throw new Error("Worker request did not produce handoff control")
         const sourceDescriptor = WorkerTurnDescriptor.latestForSession(worker.session.id)
         if (!sourceDescriptor?.payload.dispatchTurn) {
@@ -1380,14 +1453,19 @@ describe("single Tool-result turn-control protocol", () => {
           ...worker.scheduler.skillProjection.schedulerOnlyAgents,
           ...worker.scheduler.skillProjection.projectedAgents,
         ]
-        const select = (toolID: string) => createExactOrchestratorTool({
-          toolID,
-          taskID: worker.taskID,
-          agentSessionID: orchestrator.id,
-          sendSchedulerMessage,
-          dispatchAgents,
-        })
-        const runTool = async (toolName: "respond_agent_coordination" | "dispatch_agent", callID: string, args: any) => {
+        const select = (toolID: string) =>
+          createExactOrchestratorTool({
+            toolID,
+            taskID: worker.taskID,
+            agentSessionID: orchestrator.id,
+            sendSchedulerMessage,
+            dispatchAgents,
+          })
+        const runTool = async (
+          toolName: "respond_agent_coordination" | "dispatch_agent",
+          callID: string,
+          args: Parameters<NonNullable<NonNullable<ReturnType<typeof createExactOrchestratorTool>>["execute"]>>[0],
+        ) => {
           const part = await Session.updatePart({
             id: Identifier.ascending("part"),
             sessionID: orchestrator.id,
@@ -1400,6 +1478,7 @@ describe("single Tool-result turn-control protocol", () => {
           return {
             part,
             options: {
+              context: {},
               toolCallId: callID,
               messages: [],
               abortSignal: new AbortController().signal,
@@ -1425,14 +1504,23 @@ describe("single Tool-result turn-control protocol", () => {
           responseArgs,
         )
         const surface = { tools: { dispatch_agent: select("dispatch_agent") } }
-        const respond = select("respond_agent_coordination") as any
-        const pendingReceipt = JSON.parse(await respond.execute(responseArgs, responseExecution.options))
+        const respond = select("respond_agent_coordination")
+        if (!respond?.execute) throw new Error("Missing coordination responder")
+        const rawReceipt = await respond.execute(responseArgs, responseExecution.options)
+        if (typeof rawReceipt !== "string") throw new Error("Expected coordination response")
+        const pendingReceipt = JSON.parse(rawReceipt)
         const { action } = exactCoordinationForRequest(worker.taskID, requestControl.request_id)
         expect(pendingReceipt).toMatchObject({
-          status: "pending", request_id: requestControl.request_id, response_id: action.payload.response_id,
-          continuation: { target: worker.projection.workerCapability.identity.agentID,
+          status: "pending",
+          request_id: requestControl.request_id,
+          response_id: action.payload.response_id,
+          continuation: {
+            target: worker.projection.workerCapability.identity.agentID,
             work_scope: worker.dispatchLineage.payload.work_scope,
-            turn: { kind: "continuation", authority: { kind: "coordination_action", coordination_action_id: action.payload.action_id } },
+            turn: {
+              kind: "continuation",
+              authority: { kind: "coordination_action", coordination_action_id: action.payload.action_id },
+            },
           },
         })
         const target = dispatchAgents.find(
@@ -1654,7 +1742,8 @@ describe("single Tool-result turn-control protocol", () => {
               },
             },
           })
-          expect((durableOutcome?.payload as any)?.result).toEqual({
+          const receipt = AgentCoordinationActionOutcomeFactSchema.parse(durableOutcome?.payload)
+          expect(receipt.result).toEqual({
             dispatch_lineage_id: continuation?.artifactID,
             dispatch_id: continuation?.dispatchID,
             dispatch_session_id: worker.session.id,
@@ -1667,11 +1756,11 @@ describe("single Tool-result turn-control protocol", () => {
           const duplicateReceiptOutcomeID = Identifier.ascending("artifact")
           const duplicateReceiptAt = Date.now()
           const duplicateReceiptPayload = {
-            ...(durableOutcome.payload as Record<string, unknown>),
+            ...receipt,
             outcome_id: duplicateReceiptOutcomeID,
             created_at: duplicateReceiptAt,
             result: {
-              ...((durableOutcome.payload as any).result as Record<string, unknown>),
+              ...receipt.result,
               dispatch_lineage_id: Identifier.ascending("artifact"),
             },
           }
@@ -1718,8 +1807,9 @@ describe("single Tool-result turn-control protocol", () => {
             },
             `call_request_${decision}`,
           )
-          const requestControl = toolResultControl((requestResult as any).metadata)
-          if (requestControl?.kind !== "handoff_drain") throw new Error("Worker request did not produce handoff control")
+          const requestControl = toolResultControl(toolMetadata(requestResult))
+          if (requestControl?.kind !== "handoff_drain")
+            throw new Error("Worker request did not produce handoff control")
           const responder = await productionCoordinationResponder({
             worker,
             requestID: requestControl.request_id,
@@ -1822,7 +1912,7 @@ describe("single Tool-result turn-control protocol", () => {
           },
           "call_request_old_epoch_recovery",
         )
-        const requestControl = toolResultControl((requestResult as any).metadata)
+        const requestControl = toolResultControl(toolMetadata(requestResult))
         if (requestControl?.kind !== "handoff_drain") throw new Error("Worker request did not produce handoff control")
         const responder = await productionCoordinationResponder({
           worker,
@@ -1841,7 +1931,9 @@ describe("single Tool-result turn-control protocol", () => {
           message: "Execute the exact ask_user action if this Task execution still owns it.",
           reason: "Production race acceptance for ask_user",
         })
-        expect(findAgentCoordinationAction({ taskID: worker.taskID, actionID: committedResponse.payload.action_id })).toMatchObject({
+        expect(
+          findAgentCoordinationAction({ taskID: worker.taskID, actionID: committedResponse.payload.action_id }),
+        ).toMatchObject({
           payload: { status: "pending", action: "ask_user" },
         })
 
@@ -1938,101 +2030,71 @@ describe("single Tool-result turn-control protocol", () => {
       await Instance.provide({
         directory: project.path,
         fn: async () => {
-        EngineService.init()
-        let effectAdmissions = 0
-        using _effectAdmission = AgentCoordinationToolTestHooks.replaceEffectAdmission(() => {
-          effectAdmissions += 1
-        })
-        const worker = await projectedWorkerDecisionSurface({ projectPath: project.path })
-        const requestResult = await worker.executeWorkerTool(
-          "request_orchestrator_decision",
-          {
-            summary: "Preserve the exact operator decision across recovery",
-            details: "The action outcome may commit before the Session ToolPart completes.",
-            blocking: true,
-            requested_decision: "Ask the operator once and replay the durable answer",
-            evidence_locators: [],
-            severity: "blocked",
-          },
-          "call_request_completed_ask_user_recovery",
-        )
-        const requestControl = toolResultControl((requestResult as any).metadata)
-        if (requestControl?.kind !== "handoff_drain") throw new Error("Worker request did not produce handoff control")
-        const responder = await productionCoordinationResponder({
-          worker,
-          requestID: requestControl.request_id,
-          decision: "ask_user",
-          callID: "call_completed_ask_user_recovery",
-        })
-        const priorQuestionTimeout = process.env.OPENCORVUS_QUESTION_TIMEOUT_MS
-        using _questionTimeout = {
-          [Symbol.dispose]() {
-            if (priorQuestionTimeout === undefined) delete process.env.OPENCORVUS_QUESTION_TIMEOUT_MS
-            else process.env.OPENCORVUS_QUESTION_TIMEOUT_MS = priorQuestionTimeout
-          },
-        }
-        if (terminalStatus === "expired") process.env.OPENCORVUS_QUESTION_TIMEOUT_MS = "1"
-        const firstExecution = responder.execute()
-        let question: Awaited<ReturnType<typeof Question.list>>[number] | undefined
-        for (let attempt = 0; attempt < 80 && !question; attempt += 1) {
-          question = (await Question.list()).find((candidate) => candidate.sessionID === responder.orchestrator.id)
-          if (!question) await Bun.sleep(25)
-        }
-        if (!question) throw new Error("Production ask_user did not publish its exact Question")
-        if (terminalStatus === "answered") {
-          await Question.reply({ requestID: question.id, answers: [["retain-exact-decision"]] })
-        } else if (terminalStatus === "rejected") {
-          await Question.reject(question.id)
-        }
-        const firstOutput = await firstExecution
-        const expectedOutput =
-          terminalStatus === "answered"
-            ? "retain-exact-decision"
-            : terminalStatus === "expired"
-              ? "automatic deadline elapsed without an operator decision"
-              : "user rejected the question"
-        expect(firstOutput).toContain(expectedOutput)
-        const { action } = exactCoordinationForRequest(worker.taskID, requestControl.request_id)
-        expect(action.payload).toMatchObject({
-          status: "completed",
-          action: "ask_user",
-          result: {
-            question_id: question.id,
-            interaction_status: terminalStatus,
-          },
-        })
-        const before = Database.use((db) => ({
-          outcomes: db
-            .select({ id: EngineArtifactTable.id })
-            .from(EngineArtifactTable)
-            .where(
-              and(
-                eq(EngineArtifactTable.task_id, worker.taskID),
-                eq(EngineArtifactTable.kind, "agent_coordination_action_outcome"),
-              ),
-            )
-            .all(),
-          terminals: db
-            .select({ id: BusPublicationOutboxTable.occurrence_id })
-            .from(BusPublicationOutboxTable)
-            .where(eq(BusPublicationOutboxTable.occurrence_id, `bus-occurrence:question-terminal:${question.id}`))
-            .all(),
-        }))
-
-        expect(await SessionLoop.terminalizeRecoveredIncompleteAssistant(responder.orchestrator.id)).toBe(true)
-        const recoveredSnapshot = JSON.stringify(await Session.messages({ sessionID: responder.orchestrator.id }))
-        expect(await SessionLoop.terminalizeRecoveredIncompleteAssistant(responder.orchestrator.id)).toBe(false)
-        expect(JSON.stringify(await Session.messages({ sessionID: responder.orchestrator.id }))).toBe(recoveredSnapshot)
-        const recovered = (await Session.messages({ sessionID: responder.orchestrator.id })).find(
-          (entry) => entry.info.id === responder.assistant.id,
-        )
-        const recoveredPart = recovered?.parts.find(
-          (entry) => entry.type === "tool" && entry.callID === responder.part.callID,
-        )
-        expect({
-          finish: recovered?.info.role === "assistant" ? recovered.info.finish : undefined,
-          part: recoveredPart,
-          facts: Database.use((db) => ({
+          EngineService.init()
+          let effectAdmissions = 0
+          using _effectAdmission = AgentCoordinationToolTestHooks.replaceEffectAdmission(() => {
+            effectAdmissions += 1
+          })
+          const worker = await projectedWorkerDecisionSurface({ projectPath: project.path })
+          const requestResult = await worker.executeWorkerTool(
+            "request_orchestrator_decision",
+            {
+              summary: "Preserve the exact operator decision across recovery",
+              details: "The action outcome may commit before the Session ToolPart completes.",
+              blocking: true,
+              requested_decision: "Ask the operator once and replay the durable answer",
+              evidence_locators: [],
+              severity: "blocked",
+            },
+            "call_request_completed_ask_user_recovery",
+          )
+          const requestControl = toolResultControl(toolMetadata(requestResult))
+          if (requestControl?.kind !== "handoff_drain")
+            throw new Error("Worker request did not produce handoff control")
+          const responder = await productionCoordinationResponder({
+            worker,
+            requestID: requestControl.request_id,
+            decision: "ask_user",
+            callID: "call_completed_ask_user_recovery",
+          })
+          const priorQuestionTimeout = process.env.OPENCORVUS_QUESTION_TIMEOUT_MS
+          using _questionTimeout = {
+            [Symbol.dispose]() {
+              if (priorQuestionTimeout === undefined) delete process.env.OPENCORVUS_QUESTION_TIMEOUT_MS
+              else process.env.OPENCORVUS_QUESTION_TIMEOUT_MS = priorQuestionTimeout
+            },
+          }
+          if (terminalStatus === "expired") process.env.OPENCORVUS_QUESTION_TIMEOUT_MS = "1"
+          const firstExecution = responder.execute()
+          let question: Awaited<ReturnType<typeof Question.list>>[number] | undefined
+          for (let attempt = 0; attempt < 80 && !question; attempt += 1) {
+            question = (await Question.list()).find((candidate) => candidate.sessionID === responder.orchestrator.id)
+            if (!question) await Bun.sleep(25)
+          }
+          if (!question) throw new Error("Production ask_user did not publish its exact Question")
+          if (terminalStatus === "answered") {
+            await Question.reply({ requestID: question.id, answers: [["retain-exact-decision"]] })
+          } else if (terminalStatus === "rejected") {
+            await Question.reject(question.id)
+          }
+          const firstOutput = await firstExecution
+          const expectedOutput =
+            terminalStatus === "answered"
+              ? "retain-exact-decision"
+              : terminalStatus === "expired"
+                ? "automatic deadline elapsed without an operator decision"
+                : "user rejected the question"
+          expect(firstOutput).toContain(expectedOutput)
+          const { action } = exactCoordinationForRequest(worker.taskID, requestControl.request_id)
+          expect(action.payload).toMatchObject({
+            status: "completed",
+            action: "ask_user",
+            result: {
+              question_id: question.id,
+              interaction_status: terminalStatus,
+            },
+          })
+          const before = Database.use((db) => ({
             outcomes: db
               .select({ id: EngineArtifactTable.id })
               .from(EngineArtifactTable)
@@ -2048,20 +2110,53 @@ describe("single Tool-result turn-control protocol", () => {
               .from(BusPublicationOutboxTable)
               .where(eq(BusPublicationOutboxTable.occurrence_id, `bus-occurrence:question-terminal:${question.id}`))
               .all(),
-          })),
-        }).toMatchObject({
-          finish: "tool-calls",
-          part: {
-            type: "tool",
-            state: {
-              status: "completed",
-              output: expect.stringContaining(expectedOutput),
+          }))
+
+          expect(await SessionLoop.terminalizeRecoveredIncompleteAssistant(responder.orchestrator.id)).toBe(true)
+          const recoveredSnapshot = JSON.stringify(await Session.messages({ sessionID: responder.orchestrator.id }))
+          expect(await SessionLoop.terminalizeRecoveredIncompleteAssistant(responder.orchestrator.id)).toBe(false)
+          expect(JSON.stringify(await Session.messages({ sessionID: responder.orchestrator.id }))).toBe(
+            recoveredSnapshot,
+          )
+          const recovered = (await Session.messages({ sessionID: responder.orchestrator.id })).find(
+            (entry) => entry.info.id === responder.assistant.id,
+          )
+          const recoveredPart = recovered?.parts.find(
+            (entry) => entry.type === "tool" && entry.callID === responder.part.callID,
+          )
+          expect({
+            finish: recovered?.info.role === "assistant" ? recovered.info.finish : undefined,
+            part: recoveredPart,
+            facts: Database.use((db) => ({
+              outcomes: db
+                .select({ id: EngineArtifactTable.id })
+                .from(EngineArtifactTable)
+                .where(
+                  and(
+                    eq(EngineArtifactTable.task_id, worker.taskID),
+                    eq(EngineArtifactTable.kind, "agent_coordination_action_outcome"),
+                  ),
+                )
+                .all(),
+              terminals: db
+                .select({ id: BusPublicationOutboxTable.occurrence_id })
+                .from(BusPublicationOutboxTable)
+                .where(eq(BusPublicationOutboxTable.occurrence_id, `bus-occurrence:question-terminal:${question.id}`))
+                .all(),
+            })),
+          }).toMatchObject({
+            finish: "tool-calls",
+            part: {
+              type: "tool",
+              state: {
+                status: "completed",
+                output: expect.stringContaining(expectedOutput),
+              },
             },
-          },
-          facts: before,
-        })
-        expect(effectAdmissions).toBe(1)
-        await SessionRuntimeContractStore.dispose(worker.session.id)
+            facts: before,
+          })
+          expect(effectAdmissions).toBe(1)
+          await SessionRuntimeContractStore.dispose(worker.session.id)
         },
       })
     },
@@ -2086,7 +2181,7 @@ describe("single Tool-result turn-control protocol", () => {
           },
           "call_request_old_epoch_redispatch",
         )
-        const requestControl = toolResultControl((requestResult as any).metadata)
+        const requestControl = toolResultControl(toolMetadata(requestResult))
         if (requestControl?.kind !== "handoff_drain") throw new Error("Worker request did not produce handoff control")
         const responder = await productionCoordinationResponder({
           worker,
@@ -2170,8 +2265,9 @@ describe("single Tool-result turn-control protocol", () => {
             },
             `call_request_same_epoch_${boundary}`,
           )
-          const requestControl = toolResultControl((requestResult as any).metadata)
-          if (requestControl?.kind !== "handoff_drain") throw new Error("Worker request did not produce handoff control")
+          const requestControl = toolResultControl(toolMetadata(requestResult))
+          if (requestControl?.kind !== "handoff_drain")
+            throw new Error("Worker request did not produce handoff control")
           const responder = await productionCoordinationResponder({
             worker,
             requestID: requestControl.request_id,
@@ -2272,7 +2368,9 @@ describe("single Tool-result turn-control protocol", () => {
     await expect(
       coordinator.run("ordinary", async () => {
         effects++
-        assertToolResultControlPreserved(toolResultControl(committed), { [TOOL_RESULT_CONTROL_METADATA_KEY]: { kind: "malformed" } })
+        assertToolResultControlPreserved(toolResultControl(committed), {
+          [TOOL_RESULT_CONTROL_METADATA_KEY]: { kind: "malformed" },
+        })
       }),
     ).rejects.toBeInstanceOf(InvalidToolResultControlError)
     await expect(
@@ -2293,7 +2391,9 @@ describe("single Tool-result turn-control protocol", () => {
       const ordinary = coordinator.run("ordinary", async () => {
         await ordinaryGate
         if (settlement === "mutated-control") {
-          assertToolResultControlPreserved(toolResultControl(committed), { [TOOL_RESULT_CONTROL_METADATA_KEY]: { kind: "malformed" } })
+          assertToolResultControlPreserved(toolResultControl(committed), {
+            [TOOL_RESULT_CONTROL_METADATA_KEY]: { kind: "malformed" },
+          })
         }
         return { metadata: committed }
       })
@@ -2322,7 +2422,7 @@ describe("single Tool-result turn-control protocol", () => {
         async execute() {
           return { title: "terminal", output: "terminal", metadata: withImmediateParkToolResultControl({}) }
         },
-      } as any,
+      },
       "turn_control_exclusive",
     )
     const prepared = SessionLoop.prepareProviderTool({
@@ -2352,7 +2452,7 @@ describe("single Tool-result turn-control protocol", () => {
     expect(exclusiveStarted).toBeFalse()
     releaseOrdinary()
     await ordinary
-    expect(toolResultControl(((await terminal) as any).metadata)).toEqual({ kind: "immediate_park" })
+    expect(toolResultControl(toolMetadata(await terminal))).toEqual({ kind: "immediate_park" })
     await expect(coordinator.run("ordinary", async () => ({ metadata: {} }))).rejects.toBeInstanceOf(
       ToolTurnExecutionConflictError,
     )
@@ -2382,15 +2482,17 @@ describe("single Tool-result turn-control protocol", () => {
             if (!originalReadContext?.execute || !originalWait?.execute) {
               throw new Error("Base scheduler projection did not build read_context and wait")
             }
+            const read = originalReadContext.execute
+            const wait = originalWait.execute
             raw.read_context = bindToolExecutionMode(
               {
                 ...originalReadContext,
-                async execute(args: unknown, options: unknown) {
+                async execute(args: unknown, options: import("ai").ToolExecutionOptions<unknown>) {
                   ordinaryEffects++
                   order.push("ordinary:start")
                   markOrdinaryStarted()
                   await ordinaryGate
-                  const result = await originalReadContext.execute(args, options)
+                  const result = await read(args, options)
                   order.push("ordinary:end")
                   return result
                 },
@@ -2400,22 +2502,28 @@ describe("single Tool-result turn-control protocol", () => {
             raw.wait = bindToolExecutionMode(
               {
                 ...originalWait,
-                async execute(args: unknown, options: unknown) {
+                async execute(args: unknown, options: import("ai").ToolExecutionOptions<unknown>) {
                   waitEffects++
                   order.push("exclusive:start")
-                  return originalWait.execute(args, options)
+                  return wait(args, options)
                 },
               },
               toolExecutionModeOf(originalWait),
             )
             const readOrigin = nativeTaskToolBindingOf(originalReadContext)
             const waitOrigin = nativeTaskToolBindingOf(originalWait)
-            if (!readOrigin || !waitOrigin) throw new Error("Instrumented Core tools must retain their exact native origins")
+            if (!readOrigin || !waitOrigin)
+              throw new Error("Instrumented Core tools must retain their exact native origins")
             bindNativeTaskTool(raw.read_context, readOrigin)
             bindNativeTaskTool(raw.wait, waitOrigin)
             expect([nativeTaskToolBindingOf(raw.read_context), nativeTaskToolBindingOf(raw.wait)]).toEqual([
-              {taskID:readOrigin.taskID,sessionID:readOrigin.sessionID,toolName:"read_context",providerKind:"internal"},
-              {taskID:waitOrigin.taskID,sessionID:waitOrigin.sessionID,toolName:"wait",providerKind:"builtin"},
+              {
+                taskID: readOrigin.taskID,
+                sessionID: readOrigin.sessionID,
+                toolName: "read_context",
+                providerKind: "internal",
+              },
+              { taskID: waitOrigin.taskID, sessionID: waitOrigin.sessionID, toolName: "wait", providerKind: "builtin" },
             ])
           },
         })
@@ -2455,15 +2563,18 @@ describe("single Tool-result turn-control protocol", () => {
           ),
         ).rejects.toBeInstanceOf(ToolTurnExecutionConflictError)
         const automations = Database.use((db) =>
-          db.select().from(EngineTaskWaitRegistrationTable)
-            .where(eq(EngineTaskWaitRegistrationTable.task_id, fixture.taskID)).all(),
+          db
+            .select()
+            .from(EngineTaskWaitRegistrationTable)
+            .where(eq(EngineTaskWaitRegistrationTable.task_id, fixture.taskID))
+            .all(),
         )
         const persisted = await MessageStore.get({ sessionID: fixture.session.id, messageID: fixture.assistant.id })
         expect({
           order,
           ordinaryEffects,
           waitEffects,
-          control: toolResultControl((waitResult as any).metadata),
+          control: toolResultControl(toolMetadata(waitResult)),
           automations,
           parts: persisted.parts
             .filter((part): part is Message.ToolPart => part.type === "tool" && part.tool !== "capability_search")
@@ -2479,11 +2590,14 @@ describe("single Tool-result turn-control protocol", () => {
             { callID: "call_projected_wait", status: "running" },
           ],
         })
-        expect(["read_context","wait"].map(name=>authorization.mock.calls.find(([input])=>input.toolName===name)?.[0]))
-          .toEqual([
-            expect.objectContaining({toolName:"read_context",providerKind:"internal",providerID:"read_context"}),
-            expect.objectContaining({toolName:"wait",providerKind:"builtin",providerID:"wait"}),
-          ])
+        expect(
+          ["read_context", "wait"].map(
+            (name) => authorization.mock.calls.find(([input]) => input.toolName === name)?.[0],
+          ),
+        ).toEqual([
+          expect.objectContaining({ toolName: "read_context", providerKind: "internal", providerID: "read_context" }),
+          expect.objectContaining({ toolName: "wait", providerKind: "builtin", providerID: "wait" }),
+        ])
         authorization.mockRestore()
         expect(automations).toHaveLength(1)
         await SessionRuntimeContractStore.dispose(fixture.session.id)
@@ -2536,7 +2650,9 @@ describe("single Tool-result turn-control protocol", () => {
           choices: ["allow_once", "deny"],
           timeCreated: Date.now(),
         })
-        const stream = mockPreparedStream(async () => { throw (new Error("park recovery must not start a model turn")) })
+        const stream = mockPreparedStream(async () => {
+          throw new Error("park recovery must not start a model turn")
+        })
         try {
           await SessionLoop.resumePermissionContinuation(request)
           const first = await MessageStore.get({ sessionID: session.id, messageID: assistant.id })
@@ -2604,7 +2720,10 @@ describe("single Tool-result turn-control protocol", () => {
           options: {},
           tools: { global: ["capability_search", "wait"] },
         })
-        const { session, assistant } = await codingTurn("Plugin control preservation", "Preserve the host-owned wait control result.")
+        const { session, assistant } = await codingTurn(
+          "Plugin control preservation",
+          "Preserve the host-owned wait control result.",
+        )
         const abort = new AbortController().signal
         const processor = SessionProcessor.create({ assistantMessage: assistant, sessionID: session.id, model, abort })
         const executionSurface = async () => {
@@ -2622,7 +2741,10 @@ describe("single Tool-result turn-control protocol", () => {
           const wait = tools.wait
           if (!wait?.execute) throw new Error("Wait Tool was not projected")
           return (reason: string, callID: string, signal: AbortSignal = abort) =>
-            wait.execute!({ duration_ms: 1_000, reason }, { toolCallId: callID, messages: [], context: {}, abortSignal: signal })
+            wait.execute!(
+              { duration_ms: 1_000, reason },
+              { toolCallId: callID, messages: [], context: {}, abortSignal: signal },
+            )
         }
 
         const removeSurface = await executionSurface()
@@ -2655,14 +2777,30 @@ describe("single Tool-result turn-control protocol", () => {
 
         const ordinarySurface = await executionSurface()
         const cancellation = new Error("Cancelled before wait authorization")
-        await expect(ordinarySurface("ordinary-aborted-wait", "call_plugin_ordinary", AbortSignal.abort(cancellation)))
-          .rejects.toBe(cancellation)
+        await expect(
+          ordinarySurface("ordinary-aborted-wait", "call_plugin_ordinary", AbortSignal.abort(cancellation)),
+        ).rejects.toBe(cancellation)
         const persisted = await MessageStore.get({ sessionID: session.id, messageID: assistant.id })
-        expect(persisted.parts).toEqual(expect.arrayContaining([
-          expect.objectContaining({ type: "tool", callID: "call_plugin_remove", state: expect.objectContaining({ status: "running" }) }),
-          expect.objectContaining({ type: "tool", callID: "call_plugin_change", state: expect.objectContaining({ status: "running" }) }),
-        ]))
+        expect(persisted.parts).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              type: "tool",
+              callID: "call_plugin_remove",
+              state: expect.objectContaining({ status: "running" }),
+            }),
+            expect.objectContaining({
+              type: "tool",
+              callID: "call_plugin_change",
+              state: expect.objectContaining({ status: "running" }),
+            }),
+          ]),
+        )
       },
     })
   }, 120_000)
 })
+
+function toolMetadata(result: unknown) {
+  if (!result || typeof result !== "object" || !("metadata" in result)) throw new Error("Missing tool result metadata")
+  return result.metadata
+}

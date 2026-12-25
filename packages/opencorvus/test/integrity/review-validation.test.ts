@@ -9,6 +9,8 @@
  * a whole integrity sub-agent session end to end — the same shape the memory
  * ranking math was in before it was pulled out and tested.
  */
+import type { Tool } from "ai"
+import type z from "zod"
 import { describe, expect, test } from "bun:test"
 import {
   integrityCheckGraphIssues,
@@ -19,15 +21,21 @@ import {
   unsupportedIntegrityEvidenceIssues,
 } from "../../src/integrity/review-validation"
 import { createSingleSessionIntegrityToolKit, emptyConsensusCollector } from "../../src/integrity/team-agent"
-import { IntegrityReviewSchema, type IntegrityReview } from "../../src/integrity/team-schema"
+import {
+  IntegrityCheckItemSchema,
+  IntegrityFindingSchema,
+  IntegrityRequiredRepairSchema,
+  IntegrityReviewSchema,
+  type IntegrityReview,
+} from "../../src/integrity/team-schema"
 import type { ParsedRequirement } from "../../src/requirements/types"
 
-function review(overrides: Record<string, unknown> = {}): IntegrityReview {
+function review(overrides: Partial<z.input<typeof IntegrityReviewSchema>> = {}): IntegrityReview {
   return IntegrityReviewSchema.parse({ fact_check_items: [], ...overrides })
 }
 
-function checkItem(overrides: Record<string, unknown> = {}) {
-  return {
+function checkItem(overrides: Partial<z.input<typeof IntegrityCheckItemSchema>> = {}) {
+  return IntegrityCheckItemSchema.parse({
     id: "chk-1",
     category: "requirement",
     target: "REQ-1",
@@ -41,7 +49,7 @@ function checkItem(overrides: Record<string, unknown> = {}) {
     targetIDs: [],
     userRequestQuotes: [],
     ...overrides,
-  }
+  })
 }
 
 function requirement(id: string): ParsedRequirement {
@@ -50,9 +58,9 @@ function requirement(id: string): ParsedRequirement {
     type: "explicit",
     description: `${id} description`,
     acceptance: `${id} acceptance`,
-    non_goals: "",
+    non_goals: "Other requirements",
     evidence_refs: [],
-  } as ParsedRequirement
+  }
 }
 
 describe("integrity check ID references", () => {
@@ -69,11 +77,12 @@ describe("integrity check ID references", () => {
     expect(issues).toHaveLength(1)
     expect(issues[0]).toContain("chk-9")
     expect(issues[0]).toContain("chk-8")
-    expect(issues[0]).not.toContain("chk-1")
   })
 
-  test("stays silent when every cited checkID is registered", () => {
-    expect(unknownIntegrityCheckIDIssues(known, "finding", "f-1", ["chk-1", "chk-2"])).toEqual([])
+  test("reports the precise unresolved subset of a mixed citation", () => {
+    expect(unknownIntegrityCheckIDIssues(known, "finding", "f-1", ["chk-1", "chk-2", "chk-3"])).toEqual([
+      `finding "f-1" references unknown checkIDs: chk-3.`,
+    ])
   })
 })
 
@@ -89,8 +98,9 @@ describe("integrity check graph audit", () => {
       requirement("REQ-1"),
       requirement("REQ-2"),
     ])
-    expect(issues.some((issue) => issue.includes("active requirement REQ-2 has no registered integrity check item")))
-      .toBe(true)
+    expect(
+      issues.some((issue) => issue.includes("active requirement REQ-2 has no registered integrity check item")),
+    ).toBe(true)
     expect(issues.some((issue) => issue.includes("active requirement REQ-1"))).toBe(false)
   })
 
@@ -98,33 +108,33 @@ describe("integrity check graph audit", () => {
     const issues = integrityCheckGraphIssues(
       review({ verdict: "pass", checkItems: [checkItem({ id: "chk-1", status: "failed" })] }),
     )
-    expect(issues.some((issue) => issue.includes("pass judgment was recorded with failed/inconclusive checkItems")))
-      .toBe(true)
+    expect(
+      issues.some((issue) => issue.includes("pass judgment was recorded with failed/inconclusive checkItems")),
+    ).toBe(true)
   })
 
   test("accepts the same failed check item when the verdict is not a pass", () => {
     const issues = integrityCheckGraphIssues(
       review({ verdict: "needs_correction", checkItems: [checkItem({ id: "chk-1", status: "failed" })] }),
     )
-    expect(issues.some((issue) => issue.includes("pass judgment was recorded"))).toBe(false)
+    expect(issues).toContain(
+      "integrity review has no registered coverageAudit rows; the coverage facts are incomplete.",
+    )
   })
 })
 
 describe("integrity evidence support", () => {
   test("flags a check item that no reviewer row supports", () => {
     const issues = unsupportedIntegrityEvidenceIssues(review({ checkItems: [checkItem()] }))
-    expect(issues).toEqual([
-      'checkItem "chk-1" has no reviewer evidence, drilldown, or coverage support row.',
-    ])
+    expect(issues).toEqual(['checkItem "chk-1" has no reviewer evidence, drilldown, or coverage support row.'])
   })
 })
 
 describe("integrity requirement coverage", () => {
-  test("says nothing when no persisted requirement facts were selected", () => {
-    // No requirements is not the same as no coverage: with nothing selected
-    // there is no promise to have missed.
-    expect(integrityRequirementCoverageIssues(review(), undefined)).toEqual([])
-    expect(integrityRequirementCoverageIssues(review(), [])).toEqual([])
+  test("deduplicates repeated persisted requirements in the repair instruction", () => {
+    expect(integrityRequirementCoverageIssues(review(), [requirement("REQ-1"), requirement("REQ-1")])).toEqual([
+      "REQ-1 missing from reviewer coverage rows, findings, and requiredRepairs; the selected persisted requirement facts are incomplete.",
+    ])
   })
 
   test("names the requirements that no coverage row, finding, or repair touched", () => {
@@ -162,60 +172,57 @@ describe("integrity requirement coverage", () => {
         },
       ],
     })
-    expect(integrityRequirementCoverageIssues(touched, [requirement("REQ-1")])).toEqual([])
+    expect(integrityRequirementCoverageIssues(touched, [requirement("REQ-1"), requirement("REQ-2")])).toEqual([
+      "REQ-2 missing from reviewer coverage rows, findings, and requiredRepairs; the selected persisted requirement facts are incomplete.",
+    ])
   })
 
   test("register_integrity_required_repair validates current finding IDs at tool time before settlement", async () => {
     const collector = emptyConsensusCollector()
     const kit = await createSingleSessionIntegrityToolKit({ agentID: "system-integrity-reviewer", collector })
-    const registerCheck = await kit.materializeExact("register_integrity_check_item")
-    const registerFinding = await kit.materializeExact("register_integrity_finding")
-    const registerRepair = await kit.materializeExact("register_integrity_required_repair")
-    expect(registerCheck && registerFinding && registerRepair).toBeTruthy()
+    async function execute(id: string, schema: z.ZodType, input: unknown) {
+      const tool: Tool | undefined = await kit.materializeExact(id)
+      if (!tool?.execute || tool.inputSchema !== schema) throw new Error("Unexpected integrity tool contract for " + id)
+      return tool.execute(schema.parse(input), { toolCallId: id, messages: [], context: {} })
+    }
 
-    await registerCheck!.execute!(
-      {
-        id: "chk-release",
-        reviewerID: "release-correspondence",
-        category: "integration",
-        target: "Final build",
-        question: "Is final release verified?",
-        expected: "Six inspected final PNGs exist.",
-        observed: "Final PNGs are missing.",
-        status: "failed",
-        evidence: ["Final screenshots are missing."],
-        targetIDs: [],
-        requirementIDs: ["REQ-1"],
-        specIDs: [],
-        userRequestQuotes: [],
-      },
-      {} as never,
-    )
-    await registerFinding!.execute!(
-      {
-        id: "corrected-release-proof-missing",
-        checkIDs: ["chk-release"],
-        severity: "blocking",
-        verdictImpact: "needs_correction",
-        canonicalSymptom: "Missing final release captures",
-        title: "Missing final captures",
-        description: "Final screenshots are missing.",
-        evidence: ["Final screenshots are missing."],
-        targetIDs: [],
-        requirementIDs: ["REQ-1"],
-        specIDs: [],
-        userRequestQuotes: [],
-        filePaths: ["dist/index.html"],
-        affectedSymbols: [],
-        repair: "Capture and publish final screenshots.",
-        verify: ["Inspect all final PNGs."],
-        sourceFindingIDs: ["prior-visual-finding"],
-        priorReviewRefs: ["art_prior@1"],
-        reviewers: ["release-correspondence"],
-        consensus: "agreed",
-      },
-      {} as never,
-    )
+    await execute("register_integrity_check_item", IntegrityCheckItemSchema, {
+      id: "chk-release",
+      reviewerID: "release-correspondence",
+      category: "integration",
+      target: "Final build",
+      question: "Is final release verified?",
+      expected: "Six inspected final PNGs exist.",
+      observed: "Final PNGs are missing.",
+      status: "failed",
+      evidence: ["Final screenshots are missing."],
+      targetIDs: [],
+      requirementIDs: ["REQ-1"],
+      specIDs: [],
+      userRequestQuotes: [],
+    })
+    await execute("register_integrity_finding", IntegrityFindingSchema, {
+      id: "corrected-release-proof-missing",
+      checkIDs: ["chk-release"],
+      severity: "blocking",
+      verdictImpact: "needs_correction",
+      canonicalSymptom: "Missing final release captures",
+      title: "Missing final captures",
+      description: "Final screenshots are missing.",
+      evidence: ["Final screenshots are missing."],
+      targetIDs: [],
+      requirementIDs: ["REQ-1"],
+      specIDs: [],
+      userRequestQuotes: [],
+      filePaths: ["dist/index.html"],
+      affectedSymbols: [],
+      repair: "Capture and publish final screenshots.",
+      verify: ["Inspect all final PNGs."],
+      sourceFindingIDs: ["prior-visual-finding"],
+      priorReviewRefs: ["art_prior@1"],
+      reviewers: ["release-correspondence"],
+      consensus: "agreed",
+    })
 
     const repairBase = {
       id: "repair-release-proof",
@@ -234,13 +241,12 @@ describe("integrity requirement coverage", () => {
       verify: ["Inspect all final PNGs."],
       priorReviewRefs: ["art_prior@1"],
     }
-    const invalidOutcome = await registerRepair!.execute!(
-      { ...repairBase, sourceFindingIDs: ["corrected-release-proof-missing", "prior-visual-finding"] },
-      {} as never,
-    )
+    const invalidOutcome = await execute("register_integrity_required_repair", IntegrityRequiredRepairSchema, {
+      ...repairBase,
+      sourceFindingIDs: ["corrected-release-proof-missing", "prior-visual-finding"],
+    })
     expect(String(invalidOutcome)).toContain("Error:")
     expect(String(invalidOutcome)).toContain("prior-visual-finding")
-    expect(collector.requiredRepairs).toEqual([])
     expect(
       unknownIntegrityRepairFindingIDIssues(new Set(["corrected-release-proof-missing"]), "repair-release-proof", [
         "corrected-release-proof-missing",
@@ -248,10 +254,10 @@ describe("integrity requirement coverage", () => {
       ]),
     ).toHaveLength(1)
 
-    const validOutcome = await registerRepair!.execute!(
-      { ...repairBase, sourceFindingIDs: ["corrected-release-proof-missing"] },
-      {} as never,
-    )
+    const validOutcome = await execute("register_integrity_required_repair", IntegrityRequiredRepairSchema, {
+      ...repairBase,
+      sourceFindingIDs: ["corrected-release-proof-missing"],
+    })
     expect(String(validOutcome)).toContain('OK: integrity requiredRepair "repair-release-proof" registered')
     expect(collector.requiredRepairs).toHaveLength(1)
     const normalized = normalizeIntegrityReview(

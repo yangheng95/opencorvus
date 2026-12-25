@@ -782,181 +782,198 @@ const video = copy.hero.video
 </style>
 
 <script>
-  /* --------------------------------------------------------- scroll reveals */
-  const revealTargets = document.querySelectorAll<HTMLElement>(".oc-reveal")
-  if (revealTargets.length) {
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      revealTargets.forEach((element) => (element.dataset.revealed = "true"))
-    } else {
-      const observer = new IntersectionObserver(
-        (entries) => {
-          for (const entry of entries) {
-            if (!entry.isIntersecting) continue
-            ;(entry.target as HTMLElement).dataset.revealed = "true"
-            observer.unobserve(entry.target)
-          }
-        },
-        { rootMargin: "0px 0px -10% 0px", threshold: 0.05 },
-      )
-      revealTargets.forEach((element) => observer.observe(element))
-    }
-  }
-
-  /* ------------------------------------------------- click-to-play YouTube */
-  const videoRoot = document.querySelector<HTMLElement>("[data-oc-video]")
-  if (videoRoot) {
-    const youtubeId = videoRoot.dataset.youtubeId ?? ""
-    const iframeTitle = videoRoot.dataset.iframeTitle ?? "OpenCorvus Product Film"
-    const stage = videoRoot.querySelector<HTMLElement>("[data-oc-video-stage]")
-    const trigger = videoRoot.querySelector<HTMLButtonElement>("[data-oc-video-trigger]")
-    const chapters = [...videoRoot.querySelectorAll<HTMLButtonElement>("[data-oc-video-chapter]")]
-
-    const mountPlayer = (startSeconds: number) => {
-      if (!stage || !youtubeId) return
-      const params = new URLSearchParams({
-        autoplay: "1",
-        rel: "0",
-        modestbranding: "1",
-        playsinline: "1",
-      })
-      if (startSeconds > 0) params.set("start", String(startSeconds))
-      const src = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(youtubeId)}?${params.toString()}`
-
-      const existing = stage.querySelector<HTMLIFrameElement>("iframe")
-      if (existing) {
-        existing.src = src
+  import { downloadArchitecture, PLATFORM_LABEL } from "../lib/landing-downloads"
+  try {
+    /* --------------------------------------------------------- scroll reveals */
+    const revealTargets = document.querySelectorAll<HTMLElement>(".oc-reveal")
+    if (revealTargets.length) {
+      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        revealTargets.forEach((element) => (element.dataset.revealed = "true"))
       } else {
-        const iframe = document.createElement("iframe")
-        iframe.src = src
-        iframe.title = iframeTitle
-        iframe.allow =
-          "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-        iframe.referrerPolicy = "strict-origin-when-cross-origin"
-        iframe.allowFullscreen = true
-        stage.replaceChildren(iframe)
-      }
-
-      for (const btn of chapters) {
-        const active = Number(btn.dataset.seconds ?? "0") === startSeconds
-        if (active) btn.dataset.active = "true"
-        else delete btn.dataset.active
+        const observer = new IntersectionObserver(
+          (entries) => {
+            for (const entry of entries) {
+              if (!entry.isIntersecting) continue
+              ;(entry.target as HTMLElement).dataset.revealed = "true"
+              observer.unobserve(entry.target)
+            }
+          },
+          { rootMargin: "0px 0px -10% 0px", threshold: 0.05 },
+        )
+        revealTargets.forEach((element) => observer.observe(element))
+        revealTargets.forEach((element) => element.classList.add("oc-reveal-ready"))
       }
     }
-
-    trigger?.addEventListener("click", () => mountPlayer(0))
-    for (const btn of chapters) {
-      btn.addEventListener("click", () => {
-        const sec = Math.max(0, Number(btn.dataset.seconds ?? "0") || 0)
-        mountPlayer(sec)
-      })
-    }
+  } catch (error) {
+    console.warn("Scroll reveal unavailable", error)
   }
+  try {
+    /* ------------------------------------------------- click-to-play YouTube */
+    const videoRoot = document.querySelector<HTMLElement>("[data-oc-video]")
+    if (videoRoot) {
+      const youtubeId = videoRoot.dataset.youtubeId ?? ""
+      const iframeTitle = videoRoot.dataset.iframeTitle ?? "OpenCorvus Product Film"
+      const stage = videoRoot.querySelector<HTMLElement>("[data-oc-video-stage]")
+      const trigger = videoRoot.querySelector<HTMLButtonElement>("[data-oc-video-trigger]")
+      const chapters = [...videoRoot.querySelectorAll<HTMLButtonElement>("[data-oc-video-chapter]")]
 
-  /* --------------------------------------------------- platform detect */
-  const downloadRoot = document.querySelector<HTMLElement>("[data-oc-download]")
-  if (downloadRoot) {
-    const primary = downloadRoot.querySelector<HTMLAnchorElement>("[data-oc-download-primary]")
-    const label = downloadRoot.querySelector<HTMLElement>("[data-oc-download-label]")
-    const menu = downloadRoot.querySelector<HTMLDetailsElement>("[data-oc-download-menu]")
+      const mountPlayer = (startSeconds: number) => {
+        if (!stage || !youtubeId) return
+        const params = new URLSearchParams({
+          autoplay: "1",
+          rel: "0",
+          modestbranding: "1",
+          playsinline: "1",
+        })
+        if (startSeconds > 0) params.set("start", String(startSeconds))
+        const src = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(youtubeId)}?${params.toString()}`
 
-    const PLATFORM_LABEL: Record<string, string> = { windows: "Windows", macos: "macOS", linux: "Linux" }
+        const existing = stage.querySelector<HTMLIFrameElement>("iframe")
+        if (existing) {
+          existing.src = src
+        } else {
+          const iframe = document.createElement("iframe")
+          iframe.src = src
+          iframe.title = iframeTitle
+          iframe.allow =
+            "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+          iframe.referrerPolicy = "strict-origin-when-cross-origin"
+          iframe.allowFullscreen = true
+          const restoreFocus = trigger === document.activeElement
+          stage.replaceChildren(iframe)
+          if (restoreFocus) iframe.focus({ preventScroll: true })
+        }
 
-    type DetectedDownloadTarget = { platform: string; architecture?: string }
-
-    const namedPlatform = (value: string | undefined) => {
-      const text = (value ?? "").toLowerCase()
-      if (text.includes("win")) return "windows"
-      if (text.includes("mac")) return "macos"
-      if (text.includes("linux") || text.includes("x11") || text.includes("cros")) return "linux"
-      return null
-    }
-
-    async function detect(): Promise<DetectedDownloadTarget | null> {
-      const uaData = (
-        navigator as Navigator & {
-          userAgentData?: {
-            platform?: string
-            getHighEntropyValues?: (hints: string[]) => Promise<{ platform?: string; architecture?: string; bitness?: string }>
+        for (const btn of chapters) {
+          const active = Number(btn.dataset.seconds ?? "0") === startSeconds
+          if (active) {
+            btn.dataset.active = "true"
+            btn.setAttribute("aria-current", "true")
+          } else {
+            delete btn.dataset.active
+            btn.removeAttribute("aria-current")
           }
         }
-      ).userAgentData
-      const coarsePlatform =
-        namedPlatform(uaData?.platform) ?? namedPlatform(navigator.platform) ?? namedPlatform(navigator.userAgent)
-      if (!uaData?.getHighEntropyValues) return coarsePlatform ? { platform: coarsePlatform } : null
+      }
 
-      try {
-        const hints = await uaData.getHighEntropyValues(["platform", "architecture", "bitness"])
-        const platform = namedPlatform(hints.platform ?? uaData.platform) ?? coarsePlatform
-        if (!platform) return null
-        if (hints.architecture === "arm") return { platform, architecture: "arm64" }
-        if (hints.architecture === "x86" && hints.bitness === "64") return { platform, architecture: "x64" }
-        return { platform }
-      } catch {
-        return coarsePlatform ? { platform: coarsePlatform } : null
+      trigger?.addEventListener("click", () => mountPlayer(0))
+      for (const btn of chapters) {
+        btn.addEventListener("click", () => {
+          const sec = Math.max(0, Number(btn.dataset.seconds ?? "0") || 0)
+          mountPlayer(sec)
+        })
       }
     }
+  } catch (error) {
+    console.warn("Video player unavailable", error)
+  }
+  try {
+    /* --------------------------------------------------- platform detect */
+    const downloadRoot = document.querySelector<HTMLElement>("[data-oc-download]")
+    if (downloadRoot) {
+      const primary = downloadRoot.querySelector<HTMLAnchorElement>("[data-oc-download-primary]")
+      const label = downloadRoot.querySelector<HTMLElement>("[data-oc-download-label]")
+      const menu = downloadRoot.querySelector<HTMLDetailsElement>("[data-oc-download-menu]")
 
-    if (primary && menu) {
-      primary.addEventListener("click", (event) => {
-        if (primary.dataset.ocDownloadReady === "true") return
-        event.preventDefault()
-        menu.open = true
-        menu.querySelector("summary")?.focus()
-      })
-    }
+      type DetectedDownloadTarget = { platform: keyof typeof PLATFORM_LABEL; architecture?: string }
 
-    void (async () => {
-      const target = await detect()
-      if (!target || !primary || !label) return
-
-      const platformAssets = Array.from(
-        downloadRoot.querySelectorAll<HTMLAnchorElement>(
-          `[data-oc-download-asset][data-oc-download-platform="${target.platform}"]`,
-        ),
-      )
-      const architectures = new Set(platformAssets.map((asset) => asset.dataset.ocDownloadArchitecture))
-      const architecture = target.architecture ?? (architectures.size === 1 ? [...architectures][0] : undefined)
-      if (!architecture) return
-
-      const match = platformAssets.find((asset) => asset.dataset.ocDownloadArchitecture === architecture)
-      if (!match) return
-
-      const verb = downloadRoot.dataset.downloadVerb ?? ""
-      const version = match.dataset.ocDownloadVersion ?? downloadRoot.dataset.downloadVersion ?? ""
-      const format = match.dataset.ocDownloadFormat ?? ""
-      const fileName = match.dataset.ocDownloadFile ?? ""
-      primary.href = match.href
-      primary.download = fileName
-      primary.title = fileName
-      primary.dataset.ocDownloadReady = "true"
-      label.textContent = `${verb} ${PLATFORM_LABEL[target.platform] ?? target.platform} · ${architecture} · ${format} · ${version}`.trim()
-      match.dataset.detected = "true"
-    })()
-
-    if (menu) {
-      const panel = menu.querySelector<HTMLElement>(".oc-download-panel")
-      const placeMenu = () => {
-        if (!menu.open || !panel) return
-        const bounds = downloadRoot.getBoundingClientRect()
-        const above = Math.max(0, bounds.top - 80)
-        const below = Math.max(0, window.innerHeight - bounds.bottom - 16)
-        const upward = above >= below
-        panel.style.maxHeight = `${Math.min(420, upward ? above : below)}px`
-        panel.style.top = upward ? "auto" : "calc(100% + 8px)"
-        panel.style.bottom = upward ? "calc(100% + 8px)" : "auto"
+      const namedPlatform = (value: string | undefined) => {
+        const text = (value ?? "").toLowerCase()
+        if (text.includes("win")) return "windows"
+        if (text.includes("mac")) return "macos"
+        if (text.includes("linux") || text.includes("x11") || text.includes("cros")) return "linux"
+        return null
       }
-      menu.addEventListener("toggle", placeMenu)
-      window.addEventListener("resize", placeMenu)
-      window.addEventListener("scroll", placeMenu, { passive: true })
-      document.addEventListener("click", (event) => {
-        if (menu.open && event.target instanceof Node && !downloadRoot.contains(event.target)) menu.open = false
-      })
-      document.addEventListener("keydown", (event) => {
-        if (event.key === "Escape" && menu.open) {
-          menu.open = false
-          menu.querySelector("summary")?.focus()
+
+      async function detect(): Promise<DetectedDownloadTarget | null> {
+        const uaData = (
+          navigator as Navigator & {
+            userAgentData?: {
+              platform?: string
+              getHighEntropyValues?: (
+                hints: string[],
+              ) => Promise<{ platform?: string; architecture?: string; bitness?: string }>
+            }
+          }
+        ).userAgentData
+        const coarsePlatform =
+          namedPlatform(uaData?.platform) ?? namedPlatform(navigator.platform) ?? namedPlatform(navigator.userAgent)
+        if (!uaData?.getHighEntropyValues) return coarsePlatform ? { platform: coarsePlatform } : null
+
+        try {
+          const hints = await uaData.getHighEntropyValues(["platform", "architecture", "bitness"])
+          const platform = namedPlatform(hints.platform ?? uaData.platform) ?? coarsePlatform
+          if (!platform) return null
+          return { platform, architecture: downloadArchitecture(hints.architecture, hints.bitness) }
+        } catch {
+          return coarsePlatform ? { platform: coarsePlatform } : null
         }
-      })
+      }
+
+      if (primary && menu) {
+        primary.addEventListener("click", (event) => {
+          if (primary.dataset.ocDownloadReady === "true") return
+          event.preventDefault()
+          menu.open = true
+          menu.querySelector("summary")?.focus()
+        })
+      }
+
+      void (async () => {
+        const target = await detect()
+        if (!target || !primary || !label) return
+
+        const platformAssets = Array.from(
+          downloadRoot.querySelectorAll<HTMLAnchorElement>(
+            `[data-oc-download-asset][data-oc-download-platform="${target.platform}"]`,
+          ),
+        )
+        const architecture = target.architecture
+        if (!architecture) return
+
+        const match = platformAssets.find((asset) => asset.dataset.ocDownloadArchitecture === architecture)
+        if (!match) return
+
+        const verb = downloadRoot.dataset.downloadVerb ?? ""
+        const version = match.dataset.ocDownloadVersion ?? downloadRoot.dataset.downloadVersion ?? ""
+        const format = match.dataset.ocDownloadFormat ?? ""
+        const fileName = match.dataset.ocDownloadFile ?? ""
+        primary.href = match.href
+        primary.download = fileName
+        primary.title = fileName
+        primary.dataset.ocDownloadReady = "true"
+        label.textContent =
+          `${verb} ${PLATFORM_LABEL[target.platform] ?? target.platform} · ${architecture} · ${format} · ${version}`.trim()
+        match.dataset.detected = "true"
+      })().catch((error) => console.warn("Platform detection unavailable", error))
+
+      if (menu) {
+        const panel = menu.querySelector<HTMLElement>(".oc-download-panel")
+        const placeMenu = () => {
+          if (!menu.open || !panel) return
+          const bounds = downloadRoot.getBoundingClientRect()
+          const above = Math.max(0, bounds.top - 80)
+          const below = Math.max(0, window.innerHeight - bounds.bottom - 16)
+          const upward = above >= below
+          panel.style.maxHeight = `${Math.min(420, upward ? above : below)}px`
+          panel.style.top = upward ? "auto" : "calc(100% + 8px)"
+          panel.style.bottom = upward ? "calc(100% + 8px)" : "auto"
+        }
+        menu.addEventListener("toggle", placeMenu)
+        window.addEventListener("resize", placeMenu)
+        window.addEventListener("scroll", placeMenu, { passive: true })
+        document.addEventListener("click", (event) => {
+          if (menu.open && event.target instanceof Node && !downloadRoot.contains(event.target)) menu.open = false
+        })
+        document.addEventListener("keydown", (event) => {
+          if (event.key === "Escape" && menu.open) {
+            menu.open = false
+            menu.querySelector("summary")?.focus()
+          }
+        })
+      }
     }
+  } catch (error) {
+    console.warn("Download options unavailable", error)
   }
 </script>

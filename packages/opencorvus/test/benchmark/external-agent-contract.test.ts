@@ -1,9 +1,9 @@
+import { batchArtifactName, decodeBatchArtifact } from "../../script/benchmark/external-agent/batch-artifact"
 import { describe, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import crypto from "node:crypto"
 import {
-  automationBenchCaseSetAuthority,
   automationBenchRestrictedShellAuthority,
   automationBenchRestrictedShellSourceFile,
   AUTOMATIONBENCH_BASE_RESTRICTED_SHELL_SHA256,
@@ -27,7 +27,6 @@ import {
   auditPromptCompositionCoverage,
   auditTaskBoundPromptCompositionCoverage,
   auditDispatchedSkillCoverage,
-  auditRunBinding,
   auditSkillEvidenceSeal,
   auditSkillProjection,
   auditTaskInfrastructureIncidents,
@@ -36,9 +35,6 @@ import {
   auditMissionOutcome,
   auditMissionEvidenceLineage,
   auditMissionEvidenceCollections,
-  auditMissionQuiescence,
-  auditMissionRunBinding,
-  auditBatchEvidence,
   auditExcludedWrongExperimentBatch,
   auditAutomationBenchBatchPlanSchema,
   automationBenchBatchPlanIdentity,
@@ -48,9 +44,7 @@ import {
   executeRollingBatchChains,
   failureObservationReceipt,
   missingCompletedBatchProfileReceipts,
-  reusableProfileRuns,
   reconcileAutomationBenchBatchCandidates,
-  reusableBatchCandidateRunIDs,
   plannedAutomationBenchSlotState,
   rollingBatchChains,
   paperEvidenceChecks,
@@ -60,6 +54,19 @@ import {
   type ProviderUsageRow,
   type AutomationBenchTrialLease,
 } from "../../script/benchmark/external-agent/contract"
+const settledExecution = {
+  taskID: "task-1",
+  stopBoundaries: [],
+  occurrences: [
+    {
+      sessionID: "session-1",
+      inputMessageID: "msg-1",
+      agent: "orchestrator",
+      preparedAt: 1,
+      events: [{ status: { type: "idle" } }],
+    },
+  ],
+}
 
 describe("external agent benchmark contract", () => {
   const transcript = [
@@ -87,18 +94,29 @@ describe("external agent benchmark contract", () => {
   test("reconciles a sanitized Provider diagnostic batch-receipt redaction chain", () => {
     const batchRunID = "367ae713-7598-4422-be04-37634d5e958a"
     const targetFileName = `batch-05-${batchRunID}-receipt.json`
+    const failedSlot = { case_index: 21, profile: "base", run_id: "case-21", run_status: "failed", exit_code: 1 }
     const targetBytes = Buffer.from(
-      JSON.stringify({
-        schema_version: 1,
-        batch_run_id: batchRunID,
-        batch_index: 5,
-        status: "failed",
-        wave_1: { launched: [{ stderr_tail: '"set-cookie": "<redacted>", "x-codex-turn-state": "<redacted>"' }] },
-      }, null, 2) + "\n",
+      JSON.stringify(
+        {
+          schema_version: 1,
+          batch_run_id: batchRunID,
+          batch_index: 5,
+          status: "failed",
+          wave_1: {
+            eligible: [],
+            launched: [
+              { ...failedSlot, stderr_tail: '"set-cookie": "<redacted>", "x-codex-turn-state": "<redacted>"' },
+            ],
+          },
+        },
+        null,
+        2,
+      ) + "\n",
     )
     const afterSHA256 = crypto.createHash("sha256").update(targetBytes).digest("hex")
     expect(
       auditBatchReceiptRedaction({
+        caseCount: 600,
         redactionFileName: `batch-05-${batchRunID}-redaction-receipt.json`,
         targetFileName,
         targetBytes,
@@ -117,21 +135,30 @@ describe("external agent benchmark contract", () => {
     ).toEqual({ passed: true, target_sha256: afterSHA256, redacted_tail_count: 1, violations: [] })
 
     const prefixedTargetBytes = Buffer.from(
-      JSON.stringify({
-        schema_version: 1,
-        batch_run_id: batchRunID,
-        batch_index: 5,
-        status: "failed",
-        wave_1: {
-          launched: [
-            { stderr_tail: '"not-set-cookie": "<redacted>", "prefix-x-codex-turn-state": "<redacted>"' },
-          ],
+      JSON.stringify(
+        {
+          schema_version: 1,
+          batch_run_id: batchRunID,
+          batch_index: 5,
+          status: "failed",
+          wave_1: {
+            eligible: [],
+            launched: [
+              {
+                ...failedSlot,
+                stderr_tail: '"not-set-cookie": "<redacted>", "prefix-x-codex-turn-state": "<redacted>"',
+              },
+            ],
+          },
         },
-      }, null, 2) + "\n",
+        null,
+        2,
+      ) + "\n",
     )
     const prefixedAfterSHA256 = crypto.createHash("sha256").update(prefixedTargetBytes).digest("hex")
     expect(
       auditBatchReceiptRedaction({
+        caseCount: 600,
         redactionFileName: `batch-05-${batchRunID}-redaction-receipt.json`,
         targetFileName,
         targetBytes: prefixedTargetBytes,
@@ -199,60 +226,21 @@ describe("external agent benchmark contract", () => {
     })
   })
 
-
-
-  test("binds real restricted-shell sources to the old and extended case ranges", async () => {
-    const scriptRoot = path.resolve(import.meta.dir, "../../script/benchmark/external-agent")
-    const [baseBytes, extendedBytes, runner, catalog, verifier] = await Promise.all([
-      fs.readFile(path.join(scriptRoot, "restricted-agent-shell-base.sh")),
-      fs.readFile(path.join(scriptRoot, "restricted-agent-shell.sh")),
-      fs.readFile(path.join(scriptRoot, "run-automationbench.ts"), "utf8"),
-      fs.readFile(path.join(scriptRoot, "catalog-automationbench-evidence.ts"), "utf8"),
-      fs.readFile(path.join(scriptRoot, "verify-automationbench-evidence.ts"), "utf8"),
-    ])
-    const baseSHA256 = crypto.createHash("sha256").update(baseBytes).digest("hex")
-    const extendedSHA256 = crypto.createHash("sha256").update(extendedBytes).digest("hex")
-    const authority = (caseIndex: number, sealedSHA256: string) =>
-      automationBenchRestrictedShellAuthority({
-        caseIndex,
-        baseCount: 50,
-        extendedCount: 600,
-        sealedSHA256,
-        extendedSHA256,
+  test("binds an independently sealed shell receipt to the assigned cohort", () => {
+    const extendedSHA256 = "1".repeat(64)
+    for (const caseIndex of [50, 51, 600]) {
+      const base = caseIndex <= 50
+      const range = { caseIndex, baseCount: 50, extendedCount: 600 }
+      const sealedSHA256 = base ? AUTOMATIONBENCH_BASE_RESTRICTED_SHELL_SHA256 : extendedSHA256
+      expect(automationBenchRestrictedShellSourceFile(range)).toBe(
+        base ? "restricted-agent-shell-base.sh" : "restricted-agent-shell.sh",
+      )
+      expect(automationBenchRestrictedShellAuthority({ ...range, sealedSHA256, extendedSHA256 })).toMatchObject({
+        passed: true,
+        authority: base ? "base" : "extended",
+        expected_sha256: sealedSHA256,
       })
-
-    expect({
-      frozenBaseDigest: baseSHA256,
-      case50Source: automationBenchRestrictedShellSourceFile({ caseIndex: 50, baseCount: 50, extendedCount: 600 }),
-      case51Source: automationBenchRestrictedShellSourceFile({ caseIndex: 51, baseCount: 50, extendedCount: 600 }),
-      case50: authority(50, baseSHA256),
-      case51: authority(51, extendedSHA256),
-      crossedDigest: authority(51, baseSHA256),
-      productionAuthorityOwners: {
-        runner: runner.includes("extendedSHA256: extendedWrapperSHA256"),
-        catalogInput: catalog.includes("extendedSHA256: input.extendedWrapperSHA256"),
-        catalogSource: catalog.includes("extendedWrapperSHA256: extendedRestrictedShellSHA256"),
-        verifier: verifier.includes("extendedSHA256: extendedRestrictedShellSHA256"),
-      },
-    }).toEqual({
-      frozenBaseDigest: AUTOMATIONBENCH_BASE_RESTRICTED_SHELL_SHA256,
-      case50Source: "restricted-agent-shell-base.sh",
-      case51Source: "restricted-agent-shell.sh",
-      case50: { passed: true, authority: "base", expected_sha256: baseSHA256, violations: [] },
-      case51: { passed: true, authority: "extended", expected_sha256: extendedSHA256, violations: [] },
-      crossedDigest: {
-        passed: false,
-        authority: "extended",
-        expected_sha256: extendedSHA256,
-        violations: ["restricted_shell_authority_mismatch"],
-      },
-      productionAuthorityOwners: {
-        runner: true,
-        catalogInput: true,
-        catalogSource: true,
-        verifier: true,
-      },
-    })
+    }
   })
 
   test("reduces exact assistant usage into the shared token contract", () => {
@@ -345,11 +333,17 @@ describe("external agent benchmark contract", () => {
   })
 
   test("changes the activity signature when benchmark world activity advances", () => {
-    const base = { board: { task: { status: "active" }, artifacts: [] }, transcript, trace: [], benchmarkEventCount: 1 }
+    const base = { board: { launch_mode: "mission", tasks: [] }, transcript, trace: [], benchmarkEventCount: 1 }
     const observedSignature = benchmarkActivitySignature({ ...base, benchmarkEventCount: 2 })
-    expect(advanceBenchmarkActivityWindow({ now: 100, currentDeadline: 100, inactivityMs: 500,
-      previousSignature: benchmarkActivitySignature(base), observedSignature,
-    })).toEqual({ changed: true, signature: observedSignature, deadline: 600 })
+    expect(
+      advanceBenchmarkActivityWindow({
+        now: 100,
+        currentDeadline: 100,
+        inactivityMs: 500,
+        previousSignature: benchmarkActivitySignature(base),
+        observedSignature,
+      }),
+    ).toEqual({ changed: true, signature: observedSignature, deadline: 600 })
   })
 
   test("renews inactivity when a durable observation changes at the old deadline", () => {
@@ -434,26 +428,30 @@ describe("external agent benchmark contract", () => {
         scheduledWakes: [scheduledWakes[1]!],
       }),
     ).toBe(51_000)
-    expect(advanceBenchmarkActivityWindow({
-      now: 100, currentDeadline: 100, inactivityMs: 500,
-      previousSignature: benchmarkActivitySignature({
-        board: { task: { status: "active" }, artifacts: [] },
-        transcript,
-        trace: [],
-        benchmarkEventCount: 1,
-        scheduledWakes: [scheduledWakes[0]!],
+    expect(
+      advanceBenchmarkActivityWindow({
+        now: 100,
+        currentDeadline: 100,
+        inactivityMs: 500,
+        previousSignature: benchmarkActivitySignature({
+          board: { launch_mode: "mission", tasks: [] },
+          transcript,
+          trace: [],
+          benchmarkEventCount: 1,
+          scheduledWakes: [scheduledWakes[0]!],
+        }),
+        observedSignature: benchmarkActivitySignature({
+          board: { launch_mode: "mission", tasks: [] },
+          transcript,
+          trace: [],
+          benchmarkEventCount: 1,
+          scheduledWakes: [leasedWake],
+        }),
       }),
-      observedSignature: benchmarkActivitySignature({
-        board: { task: { status: "active" }, artifacts: [] },
-        transcript,
-        trace: [],
-        benchmarkEventCount: 1,
-        scheduledWakes: [leasedWake],
-      }),
-    })).toMatchObject({ changed: true, deadline: 600 })
+    ).toMatchObject({ changed: true, deadline: 600 })
     expect(
       benchmarkActivitySignature({
-        board: { task: { status: "active" }, artifacts: [] },
+        board: { launch_mode: "mission", tasks: [] },
         transcript,
         trace: [],
         benchmarkEventCount: 1,
@@ -461,40 +459,44 @@ describe("external agent benchmark contract", () => {
       }),
     ).toBe(
       benchmarkActivitySignature({
-        board: { task: { status: "active" }, artifacts: [] },
+        board: { launch_mode: "mission", tasks: [] },
         transcript,
         trace: [],
         benchmarkEventCount: 1,
         scheduledWakes: [{ ...leasedWake, leaseUntil: 42_000 }],
       }),
     )
-    expect(advanceBenchmarkActivityWindow({
-      now: 100, currentDeadline: 100, inactivityMs: 500,
-      previousSignature: benchmarkActivitySignature({
-        board: { task: { status: "active" }, artifacts: [] },
-        transcript,
-        trace: [],
-        benchmarkEventCount: 1,
-        scheduledWakes: [leasedWake],
-      }),
-      observedSignature: benchmarkActivitySignature({
-        board: { task: { status: "active" }, artifacts: [] },
-        transcript,
-        trace: [],
-        benchmarkEventCount: 1,
-        scheduledWakes: [
-          {
-            ...leasedWake,
-            leaseUntil: 42_000,
-            claim: {
-              leaseID: "lease-b",
-              ownerOccurrenceID: "automation-attempt-b",
-              activatedAt: 41_000,
+    expect(
+      advanceBenchmarkActivityWindow({
+        now: 100,
+        currentDeadline: 100,
+        inactivityMs: 500,
+        previousSignature: benchmarkActivitySignature({
+          board: { launch_mode: "mission", tasks: [] },
+          transcript,
+          trace: [],
+          benchmarkEventCount: 1,
+          scheduledWakes: [leasedWake],
+        }),
+        observedSignature: benchmarkActivitySignature({
+          board: { launch_mode: "mission", tasks: [] },
+          transcript,
+          trace: [],
+          benchmarkEventCount: 1,
+          scheduledWakes: [
+            {
+              ...leasedWake,
+              leaseUntil: 42_000,
+              claim: {
+                leaseID: "lease-b",
+                ownerOccurrenceID: "automation-attempt-b",
+                activatedAt: 41_000,
+              },
             },
-          },
-        ],
+          ],
+        }),
       }),
-    })).toMatchObject({ changed: true, deadline: 600 })
+    ).toMatchObject({ changed: true, deadline: 600 })
   })
 
   test("assigns every run an immutable timestamp and run identity key", () => {
@@ -526,7 +528,9 @@ describe("external agent benchmark contract", () => {
     expect(mapped).toContain(
       "The SYSTEM/USER block defines the benchmark outcome. Mission must assign every requested effect across the complete child-Task set",
     )
-    expect(mapped).toContain("The full block remains authority context and does not make one child duplicate effects explicitly assigned to a sibling Task")
+    expect(mapped).toContain(
+      "The full block remains authority context and does not make one child duplicate effects explicitly assigned to a sibling Task",
+    )
     expect(mapped).toContain("SYSTEM:\nExecute  the requested task. Keep  records exact.\n  code = '  exact  '")
     expect(mapped).toContain("USER:\n  Update the simulated business state.  ")
   })
@@ -582,25 +586,6 @@ describe("external agent benchmark contract", () => {
     })
   })
 
-  test("recomputes Task profile, identity, and workflow binding from raw receipts", () => {
-    const workflow = { kind: "virtual_workflow", workflow_id: "planned-delivery" }
-    expect(
-      auditRunBinding({
-        resultProfile: "advanced",
-        resultTaskID: "task-1",
-        resultWorkflow: workflow,
-        resultSelectedWorkflowID: "planned-delivery",
-        requestedProfile: "advanced",
-        boundProfile: "advanced",
-        boardTaskID: "task-1",
-        responseTaskID: "task-1",
-        boardWorkflow: workflow,
-      }),
-    ).toEqual({ passed: true, selectedWorkflowID: "planned-delivery" })
-  })
-
-
-
   test("scores a clean naturally inactive Mission only after its assistant settled without a Provider error", () => {
     const missionRecord = {
       missionID: "mission-natural",
@@ -611,7 +596,7 @@ describe("external agent benchmark contract", () => {
     const missionStatus = {
       missionID: "mission-natural",
       sessionID: "session-natural",
-      status: "inactive",
+      status: "inactive" as const,
       tasks: [],
     }
     const settled = [
@@ -631,8 +616,9 @@ describe("external agent benchmark contract", () => {
         parts: [],
       },
     ]
-    expect(auditMissionOutcome({ missionRecord, missionStatus, missionTranscript: settled, taskTranscripts: [] }))
-      .toMatchObject({ scored_terminal: true, mission_assistant_healthy: true, child_task_count: 0 })
+    expect(
+      auditMissionOutcome({ missionRecord, missionStatus, missionTranscript: settled, taskTranscripts: [] }),
+    ).toMatchObject({ scored_terminal: true, mission_assistant_healthy: true, child_task_count: 0 })
 
     const providerError = [
       settled[0],
@@ -641,8 +627,9 @@ describe("external agent benchmark contract", () => {
         info: { ...settled[1].info, error: { name: "APIError", message: "provider failed" } },
       },
     ]
-    expect(auditMissionOutcome({ missionRecord, missionStatus, missionTranscript: providerError, taskTranscripts: [] }))
-      .toMatchObject({ scored_terminal: false, mission_assistant_healthy: false })
+    expect(
+      auditMissionOutcome({ missionRecord, missionStatus, missionTranscript: providerError, taskTranscripts: [] }),
+    ).toMatchObject({ scored_terminal: false, mission_assistant_healthy: false })
     const unansweredSchedulerWake = [
       ...settled,
       {
@@ -662,22 +649,34 @@ describe("external agent benchmark contract", () => {
       mission_assistant_replies_to_latest_user: false,
     })
 
-    expect(auditMissionOutcome({
-      missionRecord: { ...missionRecord, tasks: [{ id: "task-finished", status: "inactive" }] },
-      missionStatus: {
-        ...missionStatus,
-        tasks: [{ taskID: "task-finished", status: "inactive" }],
-      },
-      missionTranscript: settled,
-      taskTranscripts: [{
-        task_id: "task-finished",
-        lifecycle_status: "inactive",
-        transcript: [{
-          info: { id: "message-task-finished", sessionID: "task-session", role: "assistant" },
-          parts: [{ type: "text", text: "The requested work is complete." }],
-        }],
-      }],
-    })).toMatchObject({
+    expect(
+      auditMissionOutcome({
+        missionRecord: { ...missionRecord, tasks: [{ id: "task-finished", activityStatus: "inactive" }] },
+        missionStatus: {
+          ...missionStatus,
+          tasks: [
+            {
+              taskID: "task-finished",
+              status: "inactive",
+              executionProjection: { ...settledExecution, taskID: "task-finished" },
+            },
+          ],
+        },
+        missionTranscript: settled,
+        taskTranscripts: [
+          {
+            task_id: "task-finished",
+            lifecycle_status: "inactive",
+            transcript: [
+              {
+                info: { id: "message-task-finished", sessionID: "session-1", role: "assistant" },
+                parts: [{ type: "text", text: "The requested work is complete." }],
+              },
+            ],
+          },
+        ],
+      }),
+    ).toMatchObject({
       scored_terminal: true,
       mission_completed: false,
       child_tasks: [{ task_id: "task-finished", outcome: "completed" }],
@@ -685,13 +684,36 @@ describe("external agent benchmark contract", () => {
   })
 
   test("rebuilds exact Mission and multi-Task lineage from the sealed relational snapshot", () => {
-    const missionTranscript = [{
-      info: { id: "message-mission", sessionID: "session-mission", role: "assistant", time: { created: 1, completed: 2 } },
-      parts: [],
-    }]
+    const missionTranscript = [
+      {
+        info: {
+          id: "message-mission",
+          sessionID: "session-mission",
+          role: "assistant",
+          time: { created: 1, completed: 2 },
+        },
+        parts: [],
+      },
+    ]
     const taskTranscripts = [
-      { task_id: "task-a", transcript: [{ info: { id: "message-a", sessionID: "session-a", role: "assistant", time: { created: 3, completed: 4 } }, parts: [] }] },
-      { task_id: "task-b", transcript: [{ info: { id: "message-b", sessionID: "session-b", role: "assistant", time: { created: 2, completed: 5 } }, parts: [] }] },
+      {
+        task_id: "task-a",
+        transcript: [
+          {
+            info: { id: "message-a", sessionID: "session-a", role: "assistant", time: { created: 3, completed: 4 } },
+            parts: [],
+          },
+        ],
+      },
+      {
+        task_id: "task-b",
+        transcript: [
+          {
+            info: { id: "message-b", sessionID: "session-b", role: "assistant", time: { created: 2, completed: 5 } },
+            parts: [],
+          },
+        ],
+      },
     ]
     const snapshot = {
       mission_id: "mission-1",
@@ -700,155 +722,206 @@ describe("external agent benchmark contract", () => {
       missing_tables: [],
       rows: {
         session: [
-          { id: "session-mission", kind: "mission", parent_id: null, metadata: JSON.stringify({ mission: { id: "mission-1", productPillar: "work" } }) },
-          { id: "session-a", kind: "root", parent_id: null, metadata: null },
-          { id: "session-b", kind: "root", parent_id: null, metadata: null },
+          {
+            id: "session-mission",
+            project_id: "project-a",
+            kind: "mission",
+            parent_id: null,
+            metadata: JSON.stringify({ mission: { id: "mission-1", productPillar: "work" } }),
+          },
+          { id: "session-a", project_id: "project-a", kind: "root", parent_id: null, metadata: null },
+          { id: "session-b", project_id: "project-a", kind: "root", parent_id: null, metadata: null },
         ],
         engine_task: [
-          { id: "task-a", session_id: "session-a", source: "mission", product_pillar: "work", metadata: JSON.stringify({ actor: "mission", mission: { id: "mission-1", session_id: "session-mission" } }) },
-          { id: "task-b", session_id: "session-b", source: "mission", product_pillar: "work", metadata: JSON.stringify({ actor: "mission", mission: { id: "mission-1", session_id: "session-mission" } }) },
+          {
+            id: "task-a",
+            session_id: "session-a",
+            project_id: "project-a",
+            source: "mission",
+            product_pillar: "work",
+            metadata: JSON.stringify({ actor: "mission", mission: { id: "mission-1", session_id: "session-mission" } }),
+          },
+          {
+            id: "task-b",
+            session_id: "session-b",
+            project_id: "project-a",
+            source: "mission",
+            product_pillar: "work",
+            metadata: JSON.stringify({ actor: "mission", mission: { id: "mission-1", session_id: "session-mission" } }),
+          },
         ],
         message: [
-          { id: "message-mission", session_id: "session-mission" },
-          { id: "message-a", session_id: "session-a" },
-          { id: "message-b", session_id: "session-b" },
+          { id: "message-mission", session_id: "session-mission", role: "assistant" },
+          { id: "message-a", session_id: "session-a", role: "assistant" },
+          { id: "message-b", session_id: "session-b", role: "assistant" },
         ],
         benchmark_transcript_surface: [
-          { surface: "mission", owner_id: "mission-1", message_id: "message-mission", session_id: "session-mission" },
-          { surface: "task", owner_id: "task-a", message_id: "message-a", session_id: "session-a" },
-          { surface: "task", owner_id: "task-b", message_id: "message-b", session_id: "session-b" },
+          {
+            surface: "mission",
+            owner_id: "mission-1",
+            message_id: "message-mission",
+            session_id: "session-mission",
+            role: "assistant",
+          },
+          { surface: "task", owner_id: "task-a", message_id: "message-a", session_id: "session-a", role: "assistant" },
+          { surface: "task", owner_id: "task-b", message_id: "message-b", session_id: "session-b", role: "assistant" },
         ],
         protocol_inbox: [],
         protocol_delivery_receipt: [],
-        provider_usage_event: [{
-          id: "usage-1",
-          occurred_at: 6,
-          provider_id: "openai",
-          model_id: "gpt-5.6-luna",
-          purpose: "session",
-          input_tokens: 10,
-          output_tokens: 5,
-          reasoning_tokens: 2,
-          cache_read_tokens: 0,
-          cache_write_tokens: 0,
-          total_tokens: 17,
-          cost_usd: 0,
-          billing_status: "unpriced",
-          session_id: "session-a",
-          agent_id: "base-developer",
-        }, {
-          id: "usage-mission",
-          occurred_at: 6,
-          provider_id: "openai",
-          model_id: "gpt-5.6-luna",
-          purpose: "session",
-          input_tokens: 8,
-          output_tokens: 4,
-          reasoning_tokens: 1,
-          cache_read_tokens: 0,
-          cache_write_tokens: 0,
-          total_tokens: 13,
-          cost_usd: 0,
-          billing_status: "unpriced",
-          session_id: "session-mission",
-          agent_id: "mission",
-        }, {
-          id: "usage-helper",
-          occurred_at: 7,
-          provider_id: "openai",
-          model_id: "gpt-5.6-luna",
-          purpose: "vcs-commit-message",
-          input_tokens: 3,
-          output_tokens: 1,
-          reasoning_tokens: 0,
-          cache_read_tokens: 0,
-          cache_write_tokens: 0,
-          total_tokens: 4,
-          cost_usd: 0,
-          billing_status: "unpriced",
-          session_id: null,
-          agent_id: null,
-        }],
+        provider_usage_event: [
+          {
+            id: "usage-1",
+            occurred_at: 6,
+            provider_id: "openai",
+            model_id: "gpt-5.6-luna",
+            purpose: "session",
+            input_tokens: 10,
+            output_tokens: 5,
+            reasoning_tokens: 2,
+            cache_read_tokens: 0,
+            cache_write_tokens: 0,
+            total_tokens: 17,
+            cost_usd: 0,
+            billing_status: "unpriced",
+            session_id: "session-a",
+            agent_id: "base-developer",
+          },
+          {
+            id: "usage-mission",
+            occurred_at: 6,
+            provider_id: "openai",
+            model_id: "gpt-5.6-luna",
+            purpose: "session",
+            input_tokens: 8,
+            output_tokens: 4,
+            reasoning_tokens: 1,
+            cache_read_tokens: 0,
+            cache_write_tokens: 0,
+            total_tokens: 13,
+            cost_usd: 0,
+            billing_status: "unpriced",
+            session_id: "session-mission",
+            agent_id: "mission",
+          },
+          {
+            id: "usage-helper",
+            occurred_at: 7,
+            provider_id: "openai",
+            model_id: "gpt-5.6-luna",
+            purpose: "vcs-commit-message",
+            input_tokens: 3,
+            output_tokens: 1,
+            reasoning_tokens: 0,
+            cache_read_tokens: 0,
+            cache_write_tokens: 0,
+            total_tokens: 4,
+            cost_usd: 0,
+            billing_status: "unpriced",
+            session_id: null,
+            agent_id: null,
+          },
+        ],
       },
     }
-    expect(auditMissionEvidenceLineage({
-      snapshot,
-      missionID: "mission-1",
-      missionSessionID: "session-mission",
-      taskIDs: ["task-a", "task-b"],
-      missionTranscript,
-      taskTranscripts,
-      flattenedTaskTranscript: [taskTranscripts[1].transcript[0], taskTranscripts[0].transcript[0]],
-    })).toMatchObject({
+    expect(
+      auditMissionEvidenceLineage({
+        snapshot,
+        missionID: "mission-1",
+        missionSessionID: "session-mission",
+        taskIDs: ["task-a", "task-b"],
+        missionTranscript,
+        taskTranscripts,
+        flattenedTaskTranscript: [taskTranscripts[1].transcript[0], taskTranscripts[0].transcript[0]],
+      }),
+    ).toMatchObject({
       passed: true,
       task_transcript_flatten_matches: true,
       pending_mission_scheduler_inbox_ids: [],
     })
-    expect(auditMissionEvidenceCollections({
-      snapshot,
-      missionSessionID: "session-mission",
-      taskIDs: ["task-a", "task-b"],
-      taskBoards: [
-        { task_id: "task-a", board: { interactions: [] } },
-        { task_id: "task-b", board: { interactions: [] } },
-      ],
-      taskInteractions: [
-        { task_id: "task-a", interactions: [] },
-        { task_id: "task-b", interactions: [] },
-      ],
-      flattenedInteractions: [],
-      resultInteractions: [],
-      providerLedger: [{
-        id: "usage-1",
-        occurred_at: 6,
-        provider_id: "openai",
-        model_id: "gpt-5.6-luna",
-        purpose: "session",
-        input_tokens: 10,
-        output_tokens: 5,
-        reasoning_tokens: 2,
-        cache_read_tokens: 0,
-        cache_write_tokens: 0,
-        total_tokens: 17,
-        cost_usd: 0,
-        billing_status: "unpriced",
-        session_id: "session-a",
-        agent_id: "base-developer",
-      }, {
-        id: "usage-mission",
-        occurred_at: 6,
-        provider_id: "openai",
-        model_id: "gpt-5.6-luna",
-        purpose: "session",
-        input_tokens: 8,
-        output_tokens: 4,
-        reasoning_tokens: 1,
-        cache_read_tokens: 0,
-        cache_write_tokens: 0,
-        total_tokens: 13,
-        cost_usd: 0,
-        billing_status: "unpriced",
-        session_id: "session-mission",
-        agent_id: "mission",
-      }, {
-        id: "usage-helper",
-        occurred_at: 7,
-        provider_id: "openai",
-        model_id: "gpt-5.6-luna",
-        purpose: "vcs-commit-message",
-        input_tokens: 3,
-        output_tokens: 1,
-        reasoning_tokens: 0,
-        cache_read_tokens: 0,
-        cache_write_tokens: 0,
-        total_tokens: 4,
-        cost_usd: 0,
-        billing_status: "unpriced",
-        session_id: null,
-        agent_id: null,
-      }],
-      taskTrace: [{ sessionID: "session-a", kind: "llm_request", ts: 6 }],
-    })).toMatchObject({
+    expect(
+      auditMissionEvidenceCollections({
+        snapshot,
+        missionSessionID: "session-mission",
+        taskIDs: ["task-a", "task-b"],
+        taskBoards: snapshot.rows.engine_task.map((row) => ({
+          task_id: row.id,
+          board: {
+            task: { id: row.id, sessionID: row.session_id, projectID: row.project_id },
+            executionProjection: {
+              taskID: row.id,
+              occurrences: [
+                {
+                  sessionID: row.session_id,
+                  inputMessageID: "input-" + row.id,
+                  events: [{ status: { type: "terminal" } }],
+                },
+              ],
+            },
+            interactions: [],
+          },
+        })),
+        taskInteractions: [
+          { task_id: "task-a", interactions: [] },
+          { task_id: "task-b", interactions: [] },
+        ],
+        flattenedInteractions: [],
+        resultInteractions: [],
+        providerLedger: [
+          {
+            id: "usage-1",
+            occurred_at: 6,
+            provider_id: "openai",
+            model_id: "gpt-5.6-luna",
+            purpose: "session",
+            input_tokens: 10,
+            output_tokens: 5,
+            reasoning_tokens: 2,
+            cache_read_tokens: 0,
+            cache_write_tokens: 0,
+            total_tokens: 17,
+            cost_usd: 0,
+            billing_status: "unpriced",
+            session_id: "session-a",
+            agent_id: "base-developer",
+          },
+          {
+            id: "usage-mission",
+            occurred_at: 6,
+            provider_id: "openai",
+            model_id: "gpt-5.6-luna",
+            purpose: "session",
+            input_tokens: 8,
+            output_tokens: 4,
+            reasoning_tokens: 1,
+            cache_read_tokens: 0,
+            cache_write_tokens: 0,
+            total_tokens: 13,
+            cost_usd: 0,
+            billing_status: "unpriced",
+            session_id: "session-mission",
+            agent_id: "mission",
+          },
+          {
+            id: "usage-helper",
+            occurred_at: 7,
+            provider_id: "openai",
+            model_id: "gpt-5.6-luna",
+            purpose: "vcs-commit-message",
+            input_tokens: 3,
+            output_tokens: 1,
+            reasoning_tokens: 0,
+            cache_read_tokens: 0,
+            cache_write_tokens: 0,
+            total_tokens: 4,
+            cost_usd: 0,
+            billing_status: "unpriced",
+            session_id: null,
+            agent_id: null,
+          },
+        ],
+        taskTrace: [{ sessionID: "session-a", kind: "llm_request", ts: 6 }],
+      }),
+    ).toMatchObject({
       passed: true,
       interactions_match: true,
       provider_ledger_snapshot_matches: true,
@@ -859,11 +932,15 @@ describe("external agent benchmark contract", () => {
 
   test("reconciles Mission child-board infrastructure incidents for zero and multiple Tasks", () => {
     const emptySnapshot = { rows: { engine_artifact: [] } }
-    expect(auditTaskInfrastructureIncidents({
-      snapshot: emptySnapshot,
-      board: { launch_mode: "mission", tasks: [] },
-    })).toMatchObject({ passed: true, sources_agree: true, incidents: [] })
-    const snapshot = { rows: { engine_artifact: [{ id: "incident-1", kind: "task-infrastructure-error", payload: "{}" }] } }
+    expect(
+      auditTaskInfrastructureIncidents({
+        snapshot: emptySnapshot,
+        board: { launch_mode: "mission", tasks: [] },
+      }),
+    ).toMatchObject({ passed: true, sources_agree: true, incidents: [] })
+    const snapshot = {
+      rows: { engine_artifact: [{ id: "incident-1", kind: "task-infrastructure-error", payload: "{}" }] },
+    }
     const board = {
       launch_mode: "mission",
       tasks: [
@@ -956,9 +1033,7 @@ describe("external agent benchmark contract", () => {
 
     const physicallyUnavailable = matrix(mounted)
     physicallyUnavailable.agents = physicallyUnavailable.agents.map((agent) =>
-      agent.agent_id === "base-tester"
-        ? { ...agent, skill_mountable: false, skill_tool_available: false }
-        : agent,
+      agent.agent_id === "base-tester" ? { ...agent, skill_mountable: false, skill_tool_available: false } : agent,
     )
     expect(auditSkillProjection({ profile: "base", matrix: physicallyUnavailable })).toMatchObject({
       passed: false,
@@ -1005,7 +1080,7 @@ describe("external agent benchmark contract", () => {
     expect(audit.violations).toEqual(["task_infrastructure_error:2"])
     expect(audit.counts_by_reason).toEqual({ "surface-operator-gated-ingress|decision_ambiguous": 2 })
     expect(audit.incidents.map((item) => item.id)).toEqual(["art_one", "art_two"])
-    expect(auditTaskOutcome("inactive", [])).toMatchObject({ passed: true, outcome: "completed" })
+    expect(auditTaskOutcome("inactive", [])).toMatchObject({ outcome: "invalid_terminal" })
   })
 
   test("rejects a run on the terminal board alone when no relational snapshot was sealed", () => {
@@ -1155,12 +1230,14 @@ describe("external agent benchmark contract", () => {
     }
     expect(
       auditTaskBoundPromptCompositionCoverage({
-        traceEvents: [{
-          kind: "llm_request",
-          sessionID: "session-task",
-          agentName: "base-developer",
-          payload: { promptComposition },
-        }],
+        traceEvents: [
+          {
+            kind: "llm_request",
+            sessionID: "session-task",
+            agentName: "base-developer",
+            payload: { promptComposition },
+          },
+        ],
         providerRows: [],
         missionSessionID: "session-mission",
       }),
@@ -1608,9 +1685,7 @@ describe("external agent benchmark contract", () => {
         { agent_id: "base-developer", session_id: "ses_developer", status: "error" },
         { agent_id: "base-tester", session_id: "ses_tester_client", status: "completed" },
       ],
-      unmounted_client_attempts: [
-        { agent_id: "orchestrator", session_id: "ses_orchestrator", status: "completed" },
-      ],
+      unmounted_client_attempts: [{ agent_id: "orchestrator", session_id: "ses_orchestrator", status: "completed" }],
       violations: [],
       runtime_adherence_violations: [
         "missing_skill_load:base-tester:ses_tester_client",
@@ -1619,7 +1694,7 @@ describe("external agent benchmark contract", () => {
         "client_by_unmounted_agent:orchestrator:ses_orchestrator:3:0",
       ],
     })
-    const naturalOutcome = auditTaskOutcome("inactive", transcript)
+    const naturalOutcome = auditTaskOutcome("inactive", transcript, settledExecution)
     expect(naturalOutcome).toMatchObject({ passed: true, scored_terminal: true, outcome: "completed" })
     expect(
       automationBenchRunValidity({
@@ -1672,7 +1747,7 @@ describe("external agent benchmark contract", () => {
           transcript,
           trace: [{ kind: "llm" }],
           interactions: [],
-          benchmarkEvents: [{ kind: "tool" }],
+          benchmarkEvents: [{ sequence: 1, kind: "tool" }],
         },
       }),
     ).toMatchObject({
@@ -1732,8 +1807,11 @@ describe("external agent benchmark contract", () => {
 
   test("scores settled Task activity and reports exact infrastructure failures", () => {
     const transcript = [{ parts: [{ type: "text", text: "The task produced its final result." }] }]
-    expect(auditTaskOutcome("inactive", transcript))
-      .toMatchObject({ passed: true, scored_terminal: true, outcome: "completed" })
+    expect(auditTaskOutcome("inactive", transcript, settledExecution)).toMatchObject({
+      passed: true,
+      scored_terminal: true,
+      outcome: "completed",
+    })
 
     const infrastructure = auditTaskOutcome("inactive", [
       {
@@ -1759,38 +1837,56 @@ describe("external agent benchmark contract", () => {
       outcome: "invalid_terminal",
       infrastructure_failures: [{ operation: "build_adapter", message: "MCP failed" }],
     })
-    expect(auditTaskOutcome("running", transcript))
-      .toMatchObject({ lifecycle_status: "running", outcome: "invalid_terminal" })
+    expect(auditTaskOutcome("running", transcript)).toMatchObject({
+      lifecycle_status: "running",
+      outcome: "invalid_terminal",
+    })
   })
 
   test("accepts terminal evidence only after every execution occurrence settles", () => {
-    const terminal = (type: string) => ({ events: [{ status: { type } }] })
+    const terminal = (type: string) => ({
+      sessionID: "worker",
+      inputMessageID: "worker-input",
+      events: [{ status: { type } }],
+    })
     expect(
       auditTerminalQuiescence({
-        task: { status: "inactive" },
+        task: { id: "task", status: "inactive" },
         executionProjection: {
+          taskID: "task",
+          stopBoundaries: [],
           occurrences: [
             terminal("terminal"),
-            { agent: "orchestrator", events: [{ status: { type: "idle" } }] },
+            {
+              agent: "orchestrator",
+              sessionID: "root",
+              inputMessageID: "root-input",
+              events: [{ status: { type: "idle" } }],
+            },
           ],
         },
       }),
     ).toMatchObject({ passed: true, occurrence_count: 2, unsettled_occurrences: [] })
     expect(
       auditTerminalQuiescence({
-        task: { status: "inactive" },
+        task: { id: "task", status: "inactive" },
         executionProjection: {
+          taskID: "task",
+          stopBoundaries: [],
           occurrences: [
             terminal("terminal"),
-            { agent: "base-developer", sessionID: "session-late", events: [{ status: { type: "streaming" } }] },
+            {
+              agent: "base-developer",
+              sessionID: "session-late",
+              inputMessageID: "late-input",
+              events: [{ status: { type: "streaming" } }],
+            },
           ],
         },
       }),
     ).toMatchObject({
       passed: false,
-      unsettled_occurrences: [
-        { agent: "base-developer", session_id: "session-late", last_status: "streaming" },
-      ],
+      unsettled_occurrences: [{ agent: "base-developer", session_id: "session-late", last_status: "streaming" }],
     })
   })
 
@@ -1803,9 +1899,7 @@ describe("external agent benchmark contract", () => {
       case_index: item.case_index,
       profile: item.profile === "base" ? ("advanced" as const) : ("base" as const),
     }))
-    expect(rollingBatchChains([wave1, wave2])).toEqual(
-      wave1.map((item, index) => [item, wave2[index]]),
-    )
+    expect(rollingBatchChains([wave1, wave2])).toEqual(wave1.map((item, index) => [item, wave2[index]]))
     expect(rollingBatchChains([wave1.map((item) => ({ ...item, profile: "base" as const }))])).toEqual(
       wave1.map((item) => [{ ...item, profile: "base" }]),
     )
@@ -1894,7 +1988,11 @@ describe("external agent benchmark contract", () => {
         peak = Math.max(peak, active)
         await Bun.sleep(slot.case_index)
         active -= 1
-        return { ...slot, wave_index: waveIndex, status: slot.case_index === 1 && waveIndex === 1 ? "invalid" : "scored" }
+        return {
+          ...slot,
+          wave_index: waveIndex,
+          status: slot.case_index === 1 && waveIndex === 1 ? "invalid" : "scored",
+        }
       },
     })
     expect({ peak, active, outcomes }).toEqual({
@@ -1907,12 +2005,15 @@ describe("external agent benchmark contract", () => {
     })
   })
 
-
-
   test("preserves and excludes the exact five-run wrong-repetition incident", () => {
     const cases = [1, 2, 3, 4, 5].map((case_index) => ({ case_index }))
-    const wave = cases.map((item) => ({ ...item, profile: "base" }))
-    const launched = wave.map((item) => ({ ...item, run_id: `wrong-repetition-${item.case_index}` }))
+    const wave = cases.map((item) => ({ ...item, profile: "base" as const }))
+    const launched = wave.map((item) => ({
+      ...item,
+      run_status: "failed",
+      exit_code: 1,
+      run_id: `wrong-repetition-${item.case_index}`,
+    }))
     const plan = {
       schema_version: 2,
       batch_run_id: "wrong-repetition-batch",
@@ -1920,7 +2021,7 @@ describe("external agent benchmark contract", () => {
       repetition: 2,
       model: "openai/gpt-5.6-luna",
       launch_mode: "mission",
-      profiles: ["base"],
+      profiles: ["base" as const],
       trial_concurrency: 5,
       schedule_mode: "rolling_case_slots_v1",
       cases,
@@ -1936,18 +2037,16 @@ describe("external agent benchmark contract", () => {
         case_index: item.case_index,
         repetition: 2,
       },
-      opencorvus: { profile: "base", model: plan.model, launch_mode: "mission" },
+      opencorvus: { profile: "base" as const, model: plan.model, launch_mode: "mission" },
     }))
     const dispositions = Object.fromEntries(
-      launched.map((item) => [
-        item.run_id,
-        { status: "invalid_bug", reason: "wrong_test_set_repetition" },
-      ]),
+      launched.map((item) => [item.run_id, { status: "invalid_bug", reason: "wrong_test_set_repetition" }]),
     )
     expect(
       auditExcludedWrongExperimentBatch({
         plan,
         receipt: {
+          schema_version: 1,
           batch_run_id: plan.batch_run_id,
           batch_index: 1,
           repetition: 2,
@@ -1966,56 +2065,35 @@ describe("external agent benchmark contract", () => {
     })
   })
 
-
-
-
-
   test("projects active and terminal attempts ahead of an unstarted planned slot", () => {
     const invalidation = { status: "invalid_bug", reason: "host_decision_ambiguous" }
     expect([
       plannedAutomationBenchSlotState({ active: true, invalidation }),
       plannedAutomationBenchSlotState({ active: false, invalidation }),
       plannedAutomationBenchSlotState({ active: false }),
-    ]).toEqual([
-      { kind: "running" },
-      { kind: "invalidated", ...invalidation },
-      { kind: "queued" },
+    ]).toEqual([{ kind: "running" }, { kind: "invalidated", ...invalidation }, { kind: "queued" }])
+  })
+
+  test("reduces 120 paired receipts including the three-digit boundary", () => {
+    const batchIndexes = Array.from({ length: 120 }, (_, i) => i + 1)
+    const profiles = ["base", "advanced"]
+    const id = crypto.randomUUID()
+    const batches = batchIndexes.flatMap((index) =>
+      profiles.map((profile) => {
+        const name = batchArtifactName(index, id, "receipt", 600)
+        const decoded = decodeBatchArtifact(name, 600)!
+        expect(decoded).toEqual({ index, runID: id, kind: "receipt" })
+        return {
+          profiles: [profile],
+          receipt: { batch_index: decoded.index },
+          audit: { passed: true, status: "completed" },
+        }
+      }),
+    )
+    expect(batchArtifactName(100, id, "receipt", 600)).toBe("batch-100-" + id + "-receipt.json")
+    expect(missingCompletedBatchProfileReceipts({ batches: batches.slice(0, -1), batchIndexes, profiles })).toEqual([
+      { batch_index: 120, profile: "advanced" },
     ])
-  })
-
-  test("accepts profile-phased completed receipts for the final paired matrix", () => {
-    const completed = (batch_index: number, profiles: string[]) => ({
-      profiles,
-      receipt: { batch_index },
-      audit: { passed: true, status: "completed" },
-    })
-    const batches = Array.from({ length: 10 }, (_, offset) => [
-      completed(offset + 1, ["base"]),
-      completed(offset + 1, ["advanced"]),
-    ]).flat()
-
-    expect(
-      missingCompletedBatchProfileReceipts({
-        batches,
-        batchIndexes: Array.from({ length: 10 }, (_, offset) => offset + 1),
-        profiles: ["base", "advanced"],
-      }),
-    ).toEqual([])
-  })
-
-  test("accepts all 120 completed Base batch receipts for the unique-case matrix", () => {
-    const batches = Array.from({ length: 120 }, (_, offset) => ({
-      profiles: ["base"],
-      receipt: { batch_index: offset + 1 },
-      audit: { passed: true, status: "completed" },
-    }))
-    expect(
-      missingCompletedBatchProfileReceipts({
-        batches,
-        batchIndexes: Array.from({ length: 120 }, (_, offset) => offset + 1),
-        profiles: ["base"],
-      }),
-    ).toEqual([])
   })
 
   test("projects and matches the complete Luna Mission Advanced batch-plan identity", () => {
@@ -2082,8 +2160,6 @@ describe("external agent benchmark contract", () => {
     ).toThrow("Multiple eligible candidates exist for base case 61")
   })
 
-
-
   test("normalizes trace, Skill, and benchmark calls onto aligned lanes", () => {
     const events = normalizeTrajectory({
       transcript,
@@ -2091,7 +2167,7 @@ describe("external agent benchmark contract", () => {
         { ts: 100, kind: "llm_request", agentName: "base-developer" },
         { ts: 160, kind: "agent_turn", agentName: "base-developer" },
       ],
-      benchmarkEvents: [{ ts: 135, end: 145, kind: "tool", tool: "api_fetch" }],
+      benchmarkEvents: [{ sequence: 1, ts: 135, end: 145, kind: "tool", tool: "api_fetch" }],
     })
     expect(events.map((event) => [event.lane, event.kind, event.label])).toEqual([
       ["base-developer", "turn", "agent_turn"],

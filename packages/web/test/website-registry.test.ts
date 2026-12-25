@@ -5,7 +5,13 @@ import os from "node:os"
 import path from "node:path"
 import { LEGACY_SCHEMA_CHECKSUM, SCHEMA_CHECKSUM, WebsiteRegistry, inspectWebsiteRegistrySchema, readWebsiteRegistrySeed } from "../src/lib/website-registry"
 import { importWebsiteRegistryPublication } from "../src/lib/website-registry-import"
-import { WebsiteRegistryConflictError, WebsiteRegistryIntegrityError } from "../src/lib/website-registry-contract"
+import {
+  WebsiteRegistryMissingError,
+  WebsiteRegistryCounterError,
+  WebsiteRegistryStorageError,
+  WebsiteRegistryConflictError,
+  WebsiteRegistryIntegrityError,
+} from "../src/lib/website-registry-contract"
 import { canonicalWebsiteRegistryJSON } from "../src/lib/website-registry-contract"
 import { validateWebsiteRegistrySeed } from "../src/lib/website-registry-seed-validation"
 import { ExpertSquadRegistry } from "../../opencorvus/src/expert-squad/registry"
@@ -74,7 +80,7 @@ async function singlePackagePublication(
 
 beforeAll(async () => {
   root = await mkdtemp(path.join(os.tmpdir(), "opencorvus-website-registry-"))
-  registry = await WebsiteRegistry.open(path.join(root, "registry.sqlite3"), path.join(root, "data"))
+  registry = await WebsiteRegistry.provision(path.join(root, "registry.sqlite3"), path.join(root, "data"))
 })
 
 afterAll(async () => {
@@ -123,7 +129,7 @@ test("rejects a seed whose disposition facts were swapped outside the signed cat
 for (const id of ["advanced", "base", "dynamic", "research-studio", "squad-sdk"]) {
   test(`activates a new immutable ${id} revision while retaining the prior revision`, async () => {
     const sequenceRoot = await mkdtemp(path.join(os.tmpdir(), "opencorvus-website-revision-sequence-"))
-    const sequenceRegistry = await WebsiteRegistry.open(
+    const sequenceRegistry = await WebsiteRegistry.provision(
       path.join(sequenceRoot, "registry.sqlite3"),
       path.join(sequenceRoot, "data"),
     )
@@ -247,8 +253,22 @@ test(
 
     const exact = records[0]!
     const archive = registry.archive(exact.identity.namespace, exact.identity.id, exact.identity.version, exact.identity.digest)!
-    const archiveFile = await registry.verifiedArchive(archive, true)
-    expect((await readFile(archiveFile)).byteLength).toBe(archive.bytes)
+    const archiveFile = path.join(root, "data", archive.relativePath)
+    const response = await registry.archiveResponse(archive)
+    const saved = archiveFile + ".saved"
+    await rename(archiveFile, saved)
+    try {
+      await Bun.write(archiveFile, Buffer.alloc(archive.bytes))
+      expect(
+        createHash("sha256")
+          .update(new Uint8Array(await response.arrayBuffer()))
+          .digest("hex"),
+      ).toBe(archive.sha256)
+      await expect(registry.archiveResponse(archive)).rejects.toBeInstanceOf(WebsiteRegistryIntegrityError)
+    } finally {
+      await rm(archiveFile, { force: true })
+      await rename(saved, archiveFile)
+    }
     expect(
       registry.sqlite
         .query<{ response_count: number }, [number]>(
@@ -278,7 +298,7 @@ test(
     const missingPath = `${archiveFile}.missing-probe`
     await rename(archiveFile, missingPath)
     try {
-      await expect(registry.readiness()).rejects.toBeInstanceOf(WebsiteRegistryIntegrityError)
+      await expect(registry.readiness()).rejects.toBeInstanceOf(WebsiteRegistryStorageError)
     } finally {
       await rename(missingPath, archiveFile)
     }
@@ -291,7 +311,7 @@ test(
 
     registry.sqlite.run("DELETE FROM revision_download_counter WHERE revision_id = ?", [archive.revisionID])
     await expect(registry.readiness()).rejects.toBeInstanceOf(WebsiteRegistryIntegrityError)
-    await expect(registry.verifiedArchive(archive, true)).rejects.toBeInstanceOf(WebsiteRegistryIntegrityError)
+    await expect(registry.archiveResponse(archive)).rejects.toBeInstanceOf(WebsiteRegistryCounterError)
     registry.sqlite.run("INSERT INTO revision_download_counter(revision_id, response_count) VALUES (?, ?)", [archive.revisionID, 1])
     expect(await registry.readiness()).toMatchObject({ status: "ready" })
 
@@ -317,7 +337,10 @@ test(
 
 test("keeps schema version 1 while counting page views by month and all time", async () => {
   const viewRoot = await mkdtemp(path.join(os.tmpdir(), "opencorvus-site-views-"))
-  const viewRegistry = await WebsiteRegistry.open(path.join(viewRoot, "registry.sqlite3"), path.join(viewRoot, "data"))
+  const viewRegistry = await WebsiteRegistry.provision(
+    path.join(viewRoot, "registry.sqlite3"),
+    path.join(viewRoot, "data"),
+  )
   try {
     const seed = await readWebsiteRegistrySeed(path.join(generatedRoot, "website-registry-seed.json"))
     await importWebsiteRegistryPublication(viewRegistry, seed, distributionRoot)
@@ -354,7 +377,7 @@ test("resets the exact legacy v1 fingerprint into the current v1 fingerprint at 
   const databasePath = path.join(resetRoot, "registry.sqlite3")
   const targetPath = path.join(resetRoot, "registry-reset.sqlite3")
   const dataRoot = path.join(resetRoot, "data")
-  let legacy = await WebsiteRegistry.open(databasePath, dataRoot)
+  let legacy = await WebsiteRegistry.provision(databasePath, dataRoot)
   try {
     const seed = await readWebsiteRegistrySeed(path.join(generatedRoot, "website-registry-seed.json"))
     await importWebsiteRegistryPublication(legacy, seed, distributionRoot)
@@ -414,7 +437,7 @@ test("prepareForAtomicSwap leaves one movable file with the write-ahead log fold
   const swapRoot = await mkdtemp(path.join(os.tmpdir(), "opencorvus-atomic-swap-"))
   const databasePath = path.join(swapRoot, "registry.sqlite3")
   try {
-    const registry = await WebsiteRegistry.open(databasePath, path.join(swapRoot, "data"))
+    const registry = await WebsiteRegistry.provision(databasePath, path.join(swapRoot, "data"))
     registry.sqlite.run("UPDATE site_view_summary SET total_views = ?, updated_at = ? WHERE singleton = 1", [7, 1])
     expect(await exists(`${databasePath}-wal`)).toBe(true)
 
@@ -447,7 +470,7 @@ test("a checkpoint that cannot finish is reported, not swallowed", async () => {
   let reader: WebsiteRegistry | undefined
   let registry: WebsiteRegistry | undefined
   try {
-    registry = await WebsiteRegistry.open(databasePath, path.join(busyRoot, "data"))
+    registry = await WebsiteRegistry.provision(databasePath, path.join(busyRoot, "data"))
     registry.sqlite.run("UPDATE site_view_summary SET total_views = ?, updated_at = ? WHERE singleton = 1", [3, 1])
 
     reader = await WebsiteRegistry.open(databasePath, path.join(busyRoot, "data"))
@@ -465,3 +488,30 @@ test("a checkpoint that cannot finish is reported, not swallowed", async () => {
     await rm(busyRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
   }
 }, 30_000)
+
+test("runtime opens require provisioning and schema inspection verifies actual objects", async () => {
+  const databasePath = path.join(root, "provision-test.sqlite3")
+  await expect(WebsiteRegistry.open(databasePath, root)).rejects.toBeInstanceOf(WebsiteRegistryMissingError)
+  expect(inspectWebsiteRegistrySchema(databasePath)).toBe("absent")
+  const db = await WebsiteRegistry.provision(databasePath, root)
+  try {
+    db.recordView(Date.UTC(2026, 10, 30) / 1000)
+    expect(db.recordView(Date.UTC(2026, 11, 1) / 1000)).toEqual({ month: "2026-12", monthViews: 1, totalViews: 2 })
+    db.sqlite.run("DELETE FROM registry_state")
+    const seed = await readWebsiteRegistrySeed(path.join(generatedRoot, "website-registry-seed.json"))
+    await expect(importWebsiteRegistryPublication(db, seed, distributionRoot)).rejects.toThrow(
+      "Missing active publication pointer",
+    )
+    db.sqlite.exec("CREATE TABLE unauthorized (value TEXT)")
+    expect(() => inspectWebsiteRegistrySchema(databasePath)).toThrow(WebsiteRegistryIntegrityError)
+  } finally {
+    db.close()
+  }
+})
+
+test("registry inspection distinguishes an inaccessible target from malformed SQLite", async () => {
+  const malformed = path.join(root, "malformed.sqlite3")
+  await Bun.write(malformed, "This is a malformed registry database.")
+  expect(() => inspectWebsiteRegistrySchema(malformed)).toThrow(WebsiteRegistryIntegrityError)
+  await expect(WebsiteRegistry.open(root, root)).rejects.toBeInstanceOf(WebsiteRegistryStorageError)
+})

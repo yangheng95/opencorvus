@@ -3,7 +3,6 @@
 import { $ } from "bun"
 import fs from "fs"
 import path from "path"
-import os from "os"
 import { fileURLToPath } from "url"
 import { preparePackageBuildEnvironment } from "../../../script/package-build-environment"
 import { runTimedStage } from "../../../script/timed-stage"
@@ -328,24 +327,24 @@ for (const item of targets) {
     throw new Error(`Missing Bun runtime for target '${runtimeName(item)}' at '${executablePath}'`)
   }
 
-  const compile: Record<string, unknown> = {
+  const compile = {
     autoloadBunfig: false,
     autoloadDotenv: false,
     autoloadTsconfig: true,
     autoloadPackageJson: true,
-    target: compileTarget,
+    target: compileTarget as Bun.Build.CompileTarget,
     outfile: `dist/${name}/${artifactExecutableName(item.os)}`,
     execArgv: [`--user-agent=opencorvus/${Script.version}`, "--use-system-ca", "--"],
     windows: {},
+    ...(executablePath ? {executablePath}:{}),
   }
-  if (executablePath) compile.executablePath = executablePath
 
   await runTimedStage(`${name} executable compile`, async () => {
     await Bun.build({
       tsconfig: "./tsconfig.json",
       sourcemap: artifactSourcemap(),
       external: artifactExternalModules(),
-      compile: compile as any,
+      compile,
       ...artifactBundleOptions(buildFlavor),
       plugins: embeddedOverlayUi ? [embeddedOverlayUi.plugin] : [],
       define: artifactCompileDefines({

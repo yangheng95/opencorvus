@@ -161,5 +161,5 @@ export async function validateWebsiteRegistrySeed(seed: WebsiteRegistrySeed, sou
   if (catalogEntries.size !== validated.length) {
     throw new WebsiteRegistryIntegrityError("Signed catalog and registry seed contain different package identities")
   }
-  return { catalogBytes, packages: validated }
+  return { seed, catalogBytes, packages: validated }
 }

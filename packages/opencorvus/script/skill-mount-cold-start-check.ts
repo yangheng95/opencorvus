@@ -34,10 +34,37 @@ export function benchmarkInput(args: readonly string[]): BenchmarkInput {
   assert(Number.isInteger(port) && port > 0 && port <= 65535, "Valid loopback port is required")
   return { profile, output: path.resolve(output), ...(runRoot ? { runRoot: path.resolve(runRoot) } : {}), port }
 }
-export function observedRequestID(rows: readonly Record<string, any>[], responseID?: string | null): string {
-  const starts = rows.filter((row) => row.service === "server" && row.data?.path === "/skill/mounts" && row.data?.status === "started")
+type Row = {
+  service: string
+  time: string
+  level: string
+  message: string
+  data: {
+    source?: string
+    path: string
+    status: string
+    method?: string
+    requestID: string
+    statusCode: number
+    duration: number
+    phase: string
+    disposition?: string
+    spanID: string
+    http?: { requestID: string | null }
+  }
+}
+export function observedRequestID(
+  rows: readonly { service: string; data: Pick<Row["data"], "path" | "status" | "requestID"> }[],
+  responseID?: string | null,
+): string {
+  const starts = rows.filter(
+    (row) => row.service === "server" && row.data?.path === "/skill/mounts" && row.data?.status === "started",
+  )
   if (responseID) {
-    assert(starts.some((row) => row.data?.requestID === responseID), "Response request identity must have an observed start")
+    assert(
+      starts.some((row) => row.data?.requestID === responseID),
+      "Response request identity must have an observed start",
+    )
     return responseID
   }
   assert.equal(starts.length, 1, "Uncorrelated concurrent request starts cannot identify a timeout")
@@ -50,11 +77,18 @@ export function clientFailure(error: unknown): "client-timeout" | "caller-aborte
   if (error.name === "AbortError") return "caller-aborted"
   throw error
 }
-export function backendReceipt(rows: readonly Record<string, any>[], requestID: string) {
-  const completed = rows.filter((row) => row.service === "server" && row.data?.requestID === requestID && row.data?.status === "completed")
+export function backendReceipt(
+  rows: readonly { service: string; data: Pick<Row["data"], "status" | "requestID" | "statusCode" | "duration"> }[],
+  requestID: string,
+) {
+  const completed = rows.filter(
+    (row) => row.service === "server" && row.data?.requestID === requestID && row.data?.status === "completed",
+  )
   assert(completed.length <= 1, "Exact request must have one backend completion")
   const row = completed[0]
-  return row ? { outcome: "settled" as const, status: row.data?.statusCode as number, duration: row.data?.duration as number } : undefined
+  return row
+    ? { outcome: "settled" as const, status: row.data?.statusCode as number, duration: row.data?.duration as number }
+    : undefined
 }
 export class OrdinaryProjectBoundaryError extends Error {
   readonly expected: string
@@ -103,16 +137,30 @@ export function ordinarySkillSource(
   }
   throw new OrdinarySkillSourceError()
 }
-export function safeMatrixCounts(matrix: Pick<SkillMount.Matrix, "scope" | "active_profile" | "skills" | "agents" | "matrix" | "unmounted_count">) {
+export function safeMatrixCounts(matrix: {
+  scope: string
+  active_profile: string
+  skills: { source_type: string; risk: { level: string } }[]
+  agents: { agent_id: string; base_role: string }[]
+  matrix: { agent_id: string; grants: unknown[] }[]
+  unmounted_count: number
+}) {
   const sources: Record<string, number> = {}
   const risks: Record<string, number> = {}
   for (const skill of matrix.skills) {
     sources[skill.source_type] = (sources[skill.source_type] ?? 0) + 1
     risks[skill.risk.level] = (risks[skill.risk.level] ?? 0) + 1
   }
-  return { scope: matrix.scope, activeProfile: matrix.active_profile, totalSkills: matrix.skills.length,
-    sources, risks, agents: matrix.agents.map((agent) => ({ id: agent.agent_id, role: agent.base_role })),
-    grants: matrix.matrix.map((row) => ({ agent: row.agent_id, grants: row.grants.length })), unmounted: matrix.unmounted_count }
+  return {
+    scope: matrix.scope,
+    activeProfile: matrix.active_profile,
+    totalSkills: matrix.skills.length,
+    sources,
+    risks,
+    agents: matrix.agents.map((agent) => ({ id: agent.agent_id, role: agent.base_role })),
+    grants: matrix.matrix.map((row) => ({ agent: row.agent_id, grants: row.grants.length })),
+    unmounted: matrix.unmounted_count,
+  }
 }
 
 async function main() {
@@ -186,7 +234,7 @@ const result: Record<string, unknown> = {
       : "Actual isolated fixture source HTTP; no ordinary source-set qualification",
 }
 const cases = result.cases as Array<Record<string, unknown>>
-type Row = Record<string, any>
+
 
 async function portFree() {
   const probe = net.createServer()
@@ -625,7 +673,7 @@ async function occurrence(input: Awaited<ReturnType<typeof fixture>>, mode: "ser
         )
       await fs.writeFile(path.join(output, `${prefix}.phases.json`), JSON.stringify(selected, null, 2), { flag: "wx" })
       fact.diagnosticRows = selected.length
-      const diagnostics = selected.filter((row) => row.service === "skill-read-diagnostics")
+      const diagnostics = rows.filter((row) => row.service === "skill-read-diagnostics")
       const initializations = diagnostics.filter(
         (row) => row.data?.phase === "state.initialize" && row.data?.status === "completed",
       )

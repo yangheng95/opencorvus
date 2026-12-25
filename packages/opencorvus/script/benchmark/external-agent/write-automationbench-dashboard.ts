@@ -1,3 +1,4 @@
+import type { RuntimeIdentity } from "./evidence-model"
 import crypto from "node:crypto"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -37,9 +38,7 @@ type BatchPlan = {
   cases: Array<{ case_index: number; task: string }>
   profiles: Profile[]
   waves: Array<Array<{ case_index: number; profile: Profile }>>
-  preexisting_eligible?: Partial<
-    Record<Profile, Array<{ run_id: string; case_index: number; profile: Profile }>>
-  >
+  preexisting_eligible?: Partial<Record<Profile, Array<{ run_id: string; case_index: number; profile: Profile }>>>
 }
 
 type CatalogAttempt = {
@@ -103,7 +102,10 @@ const [brandLogoLight, brandLogoDark] = await Promise.all([
 ])
 
 async function readJSON<T>(file: string): Promise<T | undefined> {
-  return fs.readFile(file, "utf8").then(JSON.parse).catch(() => undefined) as Promise<T | undefined>
+  return fs
+    .readFile(file, "utf8")
+    .then(JSON.parse)
+    .catch(() => undefined) as Promise<T | undefined>
 }
 
 async function walk(directory: string): Promise<string[]> {
@@ -204,9 +206,7 @@ if (catalog?.scope && (catalog.scope.model !== model || catalog.scope.launch_mod
 const activeBatchRunIDs = activeAutomationBenchBatchRunIDs(activeLeases?.active ?? [], anchoredPlans)
 const currentPlans = (
   await Promise.all(
-    allFiles
-      .filter((file) => /-plan\.json$/.test(path.basename(file)))
-      .map((file) => readJSON<BatchPlan>(file)),
+    allFiles.filter((file) => /-plan\.json$/.test(path.basename(file))).map((file) => readJSON<BatchPlan>(file)),
   )
 )
   .filter((item): item is BatchPlan => Boolean(item && activeBatchRunIDs.has(item.batch_run_id)))
@@ -219,7 +219,7 @@ const verified = (catalog?.primary_leaderboard ?? catalog?.leaderboard ?? [])
     (record) =>
       profiles.includes(record.opencorvus.profile) &&
       record.opencorvus.model === model &&
-      (record.opencorvus as Record<string, any>).launch_mode === "mission",
+      (record.opencorvus as RuntimeIdentity).launch_mode === "mission",
   )
   .sort((left, right) => Number(left.benchmark.case_index) - Number(right.benchmark.case_index))
 const verifiedRunIDs = new Set(verified.map((record) => String(record.run_id)))
@@ -252,7 +252,9 @@ const currentResults = (
   )
 )
   .filter(
-    (item): item is {
+    (
+      item,
+    ): item is {
       file: string
       payload: DashboardResult
       manifest: EvidenceManifest
@@ -276,7 +278,9 @@ const currentResults = (
     const attempt = catalogAttempts.get(runID)
     return (
       dispositions?.runs?.[runID] === undefined &&
-      (attempt === undefined || attempt.raw_leaderboard_eligible === true || attempt.batch_candidate_eligible === true) &&
+      (attempt === undefined ||
+        attempt.raw_leaderboard_eligible === true ||
+        attempt.batch_candidate_eligible === true) &&
       attempt?.permanent_invalidation?.invalid !== true &&
       !item.names.some(
         (name) =>
@@ -298,7 +302,11 @@ const active = (activeLeases?.active ?? []).filter(
   (item) => profiles.includes(item.profile) && currentBatchRunIDs.has(item.batch_run_id),
 )
 const slotKey = (caseIndex: unknown, profile: unknown) => `${Number(caseIndex)}:${String(profile)}`
-const activeSlots = new Set(active.map((item) => slotKey(currentCases.find((entry) => entry.task === item.case_id.split(":", 2)[1])?.case_index, item.profile)))
+const activeSlots = new Set(
+  active.map((item) =>
+    slotKey(currentCases.find((entry) => entry.task === item.case_id.split(":", 2)[1])?.case_index, item.profile),
+  ),
+)
 const verifiedBySlot = new Map(
   verified.map((record) => [slotKey(record.benchmark.case_index, record.opencorvus.profile), record]),
 )
@@ -308,10 +316,9 @@ const pendingBySlot = new Map(
 const adoptedCandidateBySlot = new Map(
   profiles.flatMap((profile) =>
     currentPlans.flatMap((currentPlan) =>
-      (currentPlan.preexisting_eligible?.[profile] ?? []).map((record) => [
-        slotKey(record.case_index, record.profile),
-        record.run_id,
-      ] as const),
+      (currentPlan.preexisting_eligible?.[profile] ?? []).map(
+        (record) => [slotKey(record.case_index, record.profile), record.run_id] as const,
+      ),
     ),
   ),
 )
@@ -340,10 +347,7 @@ for (const attempt of catalog?.attempts ?? []) {
   invalidatedBySlot.set(key, { status, reason: String(attempt.reason ?? ""), startedAt })
 }
 const planned = currentPlans.flatMap((currentPlan) => currentPlan.waves.flat())
-const displayRecords = [
-  ...verified,
-  ...adoptedRecords.filter((record) => !verifiedRunIDs.has(String(record.run_id))),
-]
+const displayRecords = [...verified, ...adoptedRecords.filter((record) => !verifiedRunIDs.has(String(record.run_id)))]
 for (const slot of planned) {
   const key = slotKey(slot.case_index, slot.profile)
   if (!verifiedBySlot.has(key) && pendingBySlot.has(key)) displayRecords.push(pendingBySlot.get(key)!)
@@ -358,7 +362,8 @@ const summaries = profiles.map((profile) => {
   const rows = verified.filter((record) => record.opencorvus.profile === profile)
   const total = (selector: (record: DashboardRecord) => number | undefined) => {
     const values = rows.map(selector)
-    if (values.length === 0 || values.some((value) => typeof value !== "number" || !Number.isFinite(value))) return undefined
+    if (values.length === 0 || values.some((value) => typeof value !== "number" || !Number.isFinite(value)))
+      return undefined
     return (values as number[]).reduce((sum, value) => sum + value, 0)
   }
   const mean = (selector: (record: DashboardRecord) => number | undefined) => {
@@ -418,11 +423,12 @@ const plannedRows = planned
       active: activeSlots.has(key),
       invalidation: invalidatedBySlot.get(key),
     })
-    const status = state.kind === "running"
-      ? "running"
-      : state.kind === "invalidated"
-        ? `${state.status.replaceAll("_", " ")} · ${state.reason}`
-        : "queued"
+    const status =
+      state.kind === "running"
+        ? "running"
+        : state.kind === "invalidated"
+          ? `${state.status.replaceAll("_", " ")} · ${state.reason}`
+          : "queued"
     return `<tr><td>${slot.case_index}</td><td>${escapeHTML(task)}</td><td>${escapeHTML(slot.profile)}</td><td>${escapeHTML(status)}</td></tr>`
   })
   .join("\n")
@@ -516,7 +522,7 @@ const html = `<!doctype html>
       ])
       .join("\n    ")}
   </section>
-  <div class="progress" role="progressbar" aria-valuenow="${coverage}" aria-valuemin="0" ${targetSlots === undefined ? '' : `aria-valuemax="${targetSlots}"`} aria-label="Verified profile trials"><div></div></div>
+  <div class="progress" role="progressbar" aria-valuenow="${coverage}" aria-valuemin="0" ${targetSlots === undefined ? "" : `aria-valuemax="${targetSlots}"`} aria-label="Verified profile trials"><div></div></div>
 
   <h2>Strict pass rate · official metric</h2>
   <div class="bars">
@@ -562,4 +568,6 @@ await fs.mkdir(path.dirname(dashboard), { recursive: true })
 const temporary = `${dashboard}.tmp-${process.pid}-${Date.now()}`
 await fs.writeFile(temporary, html, "utf8")
 await fs.rename(temporary, dashboard)
-process.stdout.write(JSON.stringify({ dashboard, verified: coverage, pending: currentResults.length, active: active.length }) + "\n")
+process.stdout.write(
+  JSON.stringify({ dashboard, verified: coverage, pending: currentResults.length, active: active.length }) + "\n",
+)

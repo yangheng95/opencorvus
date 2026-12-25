@@ -233,11 +233,11 @@ describe("destructive control event independence", () => {
         })
 
         expect({
-          deleted,
+          deletionReceipt: deleted,
           publicTask: findTask(fixture.taskID),
           ...destructiveControlProjection(fixture.taskID, fixture.providerRequestID),
         }).toEqual({
-          deleted: true,
+          deletionReceipt: true,
           publicTask: undefined,
           activity: undefined,
           retainedTaskID: fixture.taskID,

@@ -1,32 +1,54 @@
-import type { APIRoute } from "astro"
+import { apiError } from "../../../../../../../../../lib/website-api"
+import type { APIContext } from "astro"
 import { getWebsiteRegistry } from "../../../../../../../../../lib/website-registry"
 
 export const prerender = false
 
-export const GET: APIRoute = async ({ params }) => {
-  const registry = await getWebsiteRegistry()
-  const descriptor = registry.archive(params.namespace ?? "", params.id ?? "", params.version ?? "", params.packageDigest ?? "")
-  if (!descriptor) {
-    return Response.json({ error: { code: "registry_revision_not_found", message: "The exact immutable revision is not part of the active publication." } }, { status: 404, headers: { "cache-control": "no-store" } })
-  }
+import {
+  archiveParams,
+  WebsiteRegistryCounterError,
+  WebsiteRegistryIntegrityError,
+} from "../../../../../../../../../lib/website-registry-contract"
+export const GET = async ({ params, request }: Pick<APIContext, "params" | "request">) => {
+  const identity = archiveParams.safeParse(params)
+  if (!identity.success)
+    return apiError(request, 400, "registry_invalid_revision", "Invalid archive identity.", "归档版本标识无效。")
+  const { namespace, id, version, packageDigest } = identity.data
   try {
-    const file = await registry.verifiedArchive(descriptor, true)
-    return new Response(Bun.file(file).stream(), {
-      status: 200,
-      headers: {
-        "content-type": "application/zip",
-        "content-length": String(descriptor.bytes),
-        "content-disposition": `attachment; filename="${descriptor.filename.replaceAll('"', '')}"`,
-        "cache-control": "public, max-age=31536000, immutable",
-        etag: `"${descriptor.sha256}"`,
-        "x-content-type-options": "nosniff",
-        "x-opencorvus-archive-sha256": descriptor.sha256,
-      },
-    })
+    const registry = await getWebsiteRegistry()
+    const descriptor = registry.archive(namespace, id, version, packageDigest)
+    if (!descriptor)
+      return apiError(
+        request,
+        404,
+        "registry_revision_not_found",
+        "This revision is outside the active publication.",
+        "当前发布中没有此版本。",
+      )
+    return await registry.archiveResponse(descriptor)
   } catch (error) {
-    return Response.json(
-      { error: { code: "registry_archive_integrity_failure", message: "The archive failed integrity verification before the response started." } },
-      { status: 503, headers: { "cache-control": "no-store" } },
+    if (error instanceof WebsiteRegistryCounterError)
+      return apiError(
+        request,
+        503,
+        "registry_archive_counter_failure",
+        "Download counting is unavailable.",
+        "下载计数暂不可用。",
+      )
+    if (error instanceof WebsiteRegistryIntegrityError)
+      return apiError(
+        request,
+        503,
+        "registry_archive_integrity_failure",
+        "Archive integrity verification failed.",
+        "归档文件完整性校验失败。",
+      )
+    return apiError(
+      request,
+      503,
+      "registry_archive_storage_failure",
+      "Archive storage is unavailable.",
+      "归档存储暂不可用。",
     )
   }
 }

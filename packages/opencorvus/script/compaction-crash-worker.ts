@@ -58,7 +58,9 @@ await Instance.provide({
         },
       },
     })
-    let state: any
+    let state: {sessionID:string;projectID:string;controlID:string;sourceID:string;correction:Message.WithParts;
+      correctionExcerpt:{text:string;offset:number};stableID:string;initialID:string;originalIDs:string[];original:Message.WithParts[];
+      checkpoint:string;owner?:Parameters<typeof SessionPromptOwner.observation>[0];interruptedMessageID?:string}
     async function source(sessionID: string, text: string) {
       const info = await Session.updateMessage({
         id: Identifier.ascending("message"),
@@ -180,7 +182,7 @@ await Instance.provide({
         projectID: session.projectID,
         controlID: control.id,
         sourceID: neutral.id,
-        correction: original.find((message) => message.info.id === correction.id),
+        correction: original.find((message) => message.info.id === correction.id)!,
         correctionExcerpt: { text: correctionText, offset: correctionPrefix.length },
         stableID: stable.id,
         initialID: initial.id,
@@ -242,7 +244,7 @@ await Instance.provide({
     }
     if (mode === "recover") {
       assert.equal(
-        SessionPromptOwner.observation(state.owner),
+        SessionPromptOwner.observation(state.owner!),
         "dead_or_reused",
         "The original physical owner must be dead",
       )

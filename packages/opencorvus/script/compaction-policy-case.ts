@@ -207,7 +207,7 @@ export namespace CompactionPolicyCase {
     nonce: string
     rounds: number
     resume?: Resume
-    resumeProbe?: Record<string, any>
+    resumeProbe?: {sessionID:string;sourceID:string;status:string;expected:unknown;checkpoint:{summaryID:string};lanes:Array<{visibleMessageIDs:string[];lane:string;status:string;effects:{action:Parameters<typeof grade>[1][number]}[];error?:{data?:{message:string}};sessionID:string;assistantMessageID:string}>}
     compareNative?: boolean
     fullContextTokens?: number
     project: string
@@ -420,7 +420,7 @@ export namespace CompactionPolicyCase {
       )
       assert.equal(previous.status, "error")
       assert.deepEqual(
-        previous.lanes.map((lane: any) => lane.lane),
+        previous.lanes.map((lane) => lane.lane),
         ["full", "compacted"],
       )
       const [full, pending] = previous.lanes
@@ -428,7 +428,7 @@ export namespace CompactionPolicyCase {
       assert.equal(
         grade(
           corpus.expected,
-          full.effects.map((effect: any) => effect.action),
+          full.effects.map((effect) => effect.action),
         ).status,
         "passed",
       )

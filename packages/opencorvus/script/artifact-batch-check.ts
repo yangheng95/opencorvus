@@ -34,9 +34,9 @@ const provider = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
   async fetch(request) {
-    const body = (await request.json()) as any
+    const body = (await request.json()) as {stream:boolean;tools?:{function:{name:string}}[];messages:{role:string;content:string}[]}
     assert.equal(body.stream, true)
-    const names = (body.tools ?? []).map((item: any) => item.function?.name)
+    const names = (body.tools ?? []).map((item) => item.function?.name)
     const memory = controlledProviderRequestKind(body.messages ?? []) === "memory"
     let content = "ARTIFACT_BATCH_OK"
     let call: { name: string; args: unknown } | undefined
@@ -55,15 +55,15 @@ const provider = Bun.serve({
           args: { queries: [0, 1].map((index) => ({ taskID, page_number: 1, labels: [`Batch evidence ${index}`] })) },
         }
       if (phase === 2) {
-        const last = body.messages.filter((item: any) => item.role === "tool").at(-1)?.content
+        const last = body.messages.filter((item) => item.role === "tool").at(-1)?.content
         let result = typeof last === "string" ? JSON.parse(last) : last
         if (result?.output) result = JSON.parse(result.output)
-        const entries = result.results.flatMap((item: any) => item.value.entries)
+        const entries = result.results.flatMap((item: {value:{entries:Array<{artifact_locator_ref:string}>}}) => item.value.entries)
         assert.equal(entries.length, 2)
         call = {
           name: "panel_read_task_artifact",
           args: {
-            reads: entries.map((entry: any) => ({
+            reads: entries.map((entry: {artifact_locator_ref:string}) => ({
               taskID,
               artifact_transport_version: 2,
               artifact_locator_ref: entry.artifact_locator_ref,

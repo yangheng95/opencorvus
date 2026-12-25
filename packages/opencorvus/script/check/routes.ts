@@ -197,9 +197,7 @@ function normalizeRuntimePath(input: string) {
 
 async function runtimeRoutes() {
   const { Server } = await import("../../src/server/server")
-  const app = (await Server.routeInventoryApp()) as unknown as {
-    routes: Array<{ method: string; path: string }>
-  }
+  const app = await Server.routeInventoryApp()
   const routes = new Set<string>()
   for (const route of app.routes) {
     if (!HTTP_METHODS.has(route.method)) continue

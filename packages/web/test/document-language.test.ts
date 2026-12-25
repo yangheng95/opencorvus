@@ -1,16 +1,19 @@
 import { expect, test } from "bun:test"
 import { getStarlightEcConfigPreprocessor } from "../node_modules/@astrojs/starlight/integrations/expressive-code/preprocessor"
 
-const useTranslations = () => Object.assign(() => "", { exists: () => false })
+import { StarlightConfigSchema } from "../node_modules/@astrojs/starlight/utils/user-config"
+import { createTranslationSystem } from "../node_modules/@astrojs/starlight/utils/createTranslationSystem"
+
+const starlightConfig = await StarlightConfigSchema.parseAsync({
+  title: "OpenCorvus",
+  locales: { root: { lang: "en", label: "English" }, "zh-cn": { lang: "zh-CN", label: "简体中文" } },
+})
 const configuration = {
   docsPath: "/workspace/docs/",
-  starlightConfig: {
-    defaultLocale: { lang: "en" },
-    locales: { root: { lang: "en" }, "zh-cn": { lang: "zh-CN" } },
-    isMultilingual: true,
-  },
-  useTranslations,
-} as unknown as Parameters<typeof getStarlightEcConfigPreprocessor>[0]
+  starlightConfig,
+  useTranslations: await createTranslationSystem(starlightConfig, {}),
+}
+
 async function configuredResolver(docsPath: string) {
   const preprocess = getStarlightEcConfigPreprocessor({ ...configuration, docsPath })
   const options = await preprocess({

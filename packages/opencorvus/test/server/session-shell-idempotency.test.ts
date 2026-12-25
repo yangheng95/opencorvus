@@ -1,3 +1,8 @@
+import z from "zod"
+type ShellReply = {
+  info: Message.Assistant & { error: { data: { message: string } } }
+  parts: Array<{ id: string; state: { status: string; failure?: { kind: string }; output?: string } }>
+}
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { Hono } from "hono"
 import { createHash } from "node:crypto"
@@ -26,6 +31,37 @@ import { SessionEventLog } from "../../src/session/event-log"
 import { ProcessSupervisor } from "../../src/shell/process-supervisor"
 import { acquireControlLease, releaseControlLease } from "../../src/engine/control-lease"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+
+const initializedPair = z.object({ sessionID: Identifier.schema("session") })
+const claimedPair = z.object({ result: z.enum(["claimed", "conflict"]), label: z.string() })
+const inspectedPair = z.strictObject({
+  userCount: z.number().int(),
+  assistantCount: z.number().int(),
+  toolCount: z.number().int(),
+  ownedToolCount: z.number().int(),
+  exactLeaseCount: z.number().int(),
+  shellLeaseRowCount: z.number().int(),
+})
+const routeReply = z.looseObject({
+  status: z.number().int(),
+  assistantID: Identifier.schema("message"),
+  toolState: z.string(),
+})
+const busyReply = z.strictObject({ status: z.literal(409), errorName: z.literal("PublicSessionExecutionBusyError") })
+const releasedPair = z.strictObject({ result: z.literal("released"), label: z.string() })
+
+async function readPair<T>(
+  child: { exited: Promise<number>; stdout: ReadableStream; stderr: ReadableStream },
+  schema: z.ZodType<T>,
+) {
+  const [exitCode, stdout, stderr] = await Promise.all([
+    child.exited,
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+  ])
+  expect(exitCode, stderr).toBe(0)
+  return schema.parse(JSON.parse(stdout.trim()))
+}
 
 const model = { providerID: "test", modelID: "direct-session-shell" }
 
@@ -201,15 +237,6 @@ describe("public Session shell identity", () => {
       children.push(child)
       return child
     }
-    const read = async (child: ReturnType<typeof spawn>) => {
-      const [exitCode, stdout, stderr] = await Promise.all([
-        child.exited,
-        new Response(child.stdout).text(),
-        new Response(child.stderr).text(),
-      ])
-      expect(exitCode, stderr).toBe(0)
-      return JSON.parse(stdout.trim()) as Record<string, unknown>
-    }
     const waitFor = async (name: string) => {
       const target = path.join(barrier, name)
       const deadline = Date.now() + 30_000
@@ -220,15 +247,15 @@ describe("public Session shell identity", () => {
     }
 
     try {
-      const initialized = await read(spawn("init"))
-      const sessionID = String(initialized.sessionID)
+      const initialized = await readPair(spawn("init"), initializedPair)
+      const sessionID = initialized.sessionID
       const messageID = Identifier.ascending("message")
       const first = spawn("claim", sessionID, messageID, "first")
       const second = spawn("claim", sessionID, messageID, "second")
       await Promise.all([waitFor("first.ready"), waitFor("second.ready")])
       await writeFile(path.join(barrier, "release"), "release")
-      const results = await Promise.all([read(first), read(second)])
-      const inspected = await read(spawn("inspect", sessionID, messageID))
+      const results = await Promise.all([readPair(first, claimedPair), readPair(second, claimedPair)])
+      const inspected = await readPair(spawn("inspect", sessionID, messageID), inspectedPair)
 
       expect({
         results: results.map((result) => result.result).sort(),
@@ -288,15 +315,6 @@ describe("public Session shell identity", () => {
       children.push(child)
       return child
     }
-    const read = async (child: ReturnType<typeof spawn>) => {
-      const [exitCode, stdout, stderr] = await Promise.all([
-        child.exited,
-        new Response(child.stdout).text(),
-        new Response(child.stderr).text(),
-      ])
-      expect(exitCode, stderr).toBe(0)
-      return JSON.parse(stdout.trim()) as Record<string, unknown>
-    }
     const waitFor = async (name: string) => {
       const target = path.join(barrier, name)
       const deadline = Date.now() + 30_000
@@ -307,8 +325,8 @@ describe("public Session shell identity", () => {
     }
 
     try {
-      const initialized = await read(spawn("init"))
-      const sessionID = String(initialized.sessionID)
+      const initialized = await readPair(spawn("init"), initializedPair)
+      const sessionID = initialized.sessionID
       const messageID = Identifier.ascending("message")
       const effectFile = path.join(project.path, "cross-process-shell-route-effect.txt").replaceAll("\\", "/")
       const command = `bun -e "require('fs').appendFileSync('${effectFile}','ran;'); await Bun.sleep(2000)"`
@@ -321,8 +339,8 @@ describe("public Session shell identity", () => {
       await writeFile(path.join(barrier, "second-route.continue"), "continue")
       await waitFor("second-route.busy")
       await writeFile(path.join(barrier, "first-route.shell-owner.continue"), "continue")
-      const results = await Promise.all([read(first), read(second)])
-      const inspected = await read(spawn("inspect", sessionID, messageID))
+      const results = await Promise.all([readPair(first, routeReply), readPair(second, routeReply)])
+      const inspected = await readPair(spawn("inspect", sessionID, messageID), inspectedPair)
       const effectRuns = ((await readFile(effectFile, "utf8").catch(() => "")).match(/ran;/g) ?? []).length
 
       expect({
@@ -389,15 +407,6 @@ describe("public Session shell identity", () => {
       children.push(child)
       return child
     }
-    const read = async (child: ReturnType<typeof spawn>) => {
-      const [exitCode, stdout, stderr] = await Promise.all([
-        child.exited,
-        new Response(child.stdout).text(),
-        new Response(child.stderr).text(),
-      ])
-      expect(exitCode, stderr).toBe(0)
-      return JSON.parse(stdout.trim()) as Record<string, unknown>
-    }
     const waitFor = async (name: string) => {
       const target = path.join(barrier, name)
       const deadline = Date.now() + 30_000
@@ -408,8 +417,8 @@ describe("public Session shell identity", () => {
     }
 
     try {
-      const initialized = await read(spawn("init"))
-      const sessionID = String(initialized.sessionID)
+      const initialized = await readPair(spawn("init"), initializedPair)
+      const sessionID = initialized.sessionID
       const waiter = spawn(
         "route-after-owner-snapshot",
         sessionID,
@@ -417,7 +426,7 @@ describe("public Session shell identity", () => {
         "waiter",
         "echo uncorrelated",
       )
-      const waiterOutcome = read(waiter)
+      const waiterOutcome = readPair(waiter, busyReply)
       await waitFor("waiter.ready")
       await writeFile(path.join(barrier, "release"), "release")
       await Promise.race([
@@ -441,7 +450,7 @@ describe("public Session shell identity", () => {
         },
         settledWithinMilliseconds: true,
       })
-      expect(await read(standby)).toEqual({ result: "released", label: "standby" })
+      expect(await readPair(standby, releasedPair)).toEqual({ result: "released", label: "standby" })
     } finally {
       for (const child of children) {
         child.kill()
@@ -519,7 +528,7 @@ describe("public Session shell identity", () => {
           const app = new Hono().route("/session", SessionRoutes())
           app.onError(serverErrorResponse)
           const response = await shellRequest(app, session.id, body)
-          const interrupted = (await response.json()) as any
+          const interrupted = (await response.json()) as ShellReply
           await Bun.sleep(1_000)
 
           expect({
@@ -577,9 +586,9 @@ describe("public Session shell identity", () => {
           const app = new Hono().route("/session", SessionRoutes())
           app.onError(serverErrorResponse)
           const response = await shellRequest(app, session.id, body)
-          const interrupted = (await response.json()) as any
+          const interrupted = (await response.json()) as ShellReply
           const replayResponse = await shellRequest(app, session.id, body)
-          const replay = (await replayResponse.json()) as any
+          const replay = (await replayResponse.json()) as ShellReply
 
           expect({
             status: response.status,
@@ -634,15 +643,17 @@ describe("public Session shell identity", () => {
               }
               return get(input)
             }
-            using read = spyOn(MessageStore, "get").mockImplementation(Object.assign(readInput, get))
+            using _read = spyOn(MessageStore, "get").mockImplementation(Object.assign(readInput, get))
             return await send()
           })()
-          const first = (await firstResponse.json()) as any
+          const first = (await firstResponse.json()) as ShellReply
           const stored = await Session.messages({ sessionID: session.id })
           expect({
             status: firstResponse.status,
-            roles: stored.map(message => message.info.role),
-            tool: stored.flatMap(message => message.parts.flatMap(part => part.type === "tool" ? [part.state.status] : [])),
+            roles: stored.map((message) => message.info.role),
+            tool: stored.flatMap((message) =>
+              message.parts.flatMap((part) => (part.type === "tool" ? [part.state.status] : [])),
+            ),
             effects: await commandRuns(),
           }).toEqual({ status: 200, roles: ["user", "assistant"], tool: ["completed"], effects: 1 })
           expect(first).toMatchObject({
@@ -651,7 +662,7 @@ describe("public Session shell identity", () => {
           })
 
           const retryResponse = await send()
-          const retry = (await retryResponse.json()) as any
+          const retry = (await retryResponse.json()) as ShellReply
           expect({
             status: retryResponse.status,
             sameAssistant: retry.info.id === first.info.id,
@@ -661,15 +672,19 @@ describe("public Session shell identity", () => {
             sameAssistant: true,
             commandRuns: 1,
           })
-          expect(ProtocolStore.latestSessionOccurrenceEvent(session.id, "agent.execution.lifecycle", messageID)?.payload?.status)
-            .toEqual({ type: "terminal", reason: "completed", final_message_id: first.info.id })
+          expect(
+            ProtocolStore.latestSessionOccurrenceEvent(session.id, "agent.execution.lifecycle", messageID)?.payload
+              ?.status,
+          ).toEqual({ type: "terminal", reason: "completed", final_message_id: first.info.id })
           expect(await readFile(effectFile, "utf8")).toBe(effect)
           const imported = await Session.create({ kind: "assistant", title: "Replayed command text" })
           await SessionEventLog.importJsonl(imported.id, await SessionEventLog.exportJsonl(session.id))
           for (const copy of [session, imported, await Session.fork({ sessionID: imported.id })]) {
             const messages = await Session.messages({ sessionID: copy.id })
-            expect(messages.find(m => m.info.role === "user")?.parts).toMatchObject([{ type: "text", text: body.command }])
-            expect(messages.flatMap(m => m.parts).find(p => p.type === "tool")).toMatchObject({
+            expect(messages.find((m) => m.info.role === "user")?.parts).toMatchObject([
+              { type: "text", text: body.command },
+            ])
+            expect(messages.flatMap((m) => m.parts).find((p) => p.type === "tool")).toMatchObject({
               state: { status: "completed", input: { command: body.command } },
             })
           }
@@ -705,9 +720,9 @@ describe("public Session shell identity", () => {
         app.onError(serverErrorResponse)
 
         const response = await shellRequest(app, session.id, body)
-        const recovered = (await response.json()) as any
+        const recovered = (await response.json()) as ShellReply
         const replayResponse = await shellRequest(app, session.id, body)
-        const replay = (await replayResponse.json()) as any
+        const replay = (await replayResponse.json()) as ShellReply
         const commandRuns = ((await readFile(effectFile, "utf8").catch(() => "")).match(/ran;/g) ?? []).length
 
         expect({
@@ -731,8 +746,10 @@ describe("public Session shell identity", () => {
           replayAssistant: occurrence.assistant.id,
           commandRuns: 0,
         })
-        expect(ProtocolStore.latestSessionOccurrenceEvent(session.id, "agent.execution.lifecycle", body.messageID)?.payload?.status)
-          .toMatchObject({ type: "terminal", reason: "error", final_message_id: occurrence.assistant.id })
+        expect(
+          ProtocolStore.latestSessionOccurrenceEvent(session.id, "agent.execution.lifecycle", body.messageID)?.payload
+            ?.status,
+        ).toMatchObject({ type: "terminal", reason: "error", final_message_id: occurrence.assistant.id })
       },
     })
   })
@@ -827,7 +844,7 @@ describe("public Session shell identity", () => {
           app.onError(serverErrorResponse)
 
           const response = await shellRequest(app, session.id, body)
-          const inFlight = (await response.json()) as any
+          const inFlight = (await response.json()) as ShellReply
           expect({
             status: response.status,
             sameAssistant: inFlight.info.id === occurrence.assistant.id,
@@ -850,7 +867,7 @@ describe("public Session shell identity", () => {
             }),
           ).toBe(true)
           const abandonedResponse = await shellRequest(app, session.id, body)
-          const abandoned = (await abandonedResponse.json()) as any
+          const abandoned = (await abandonedResponse.json()) as ShellReply
           expect({
             status: abandonedResponse.status,
             sameAssistant: abandoned.info.id === occurrence.assistant.id,
@@ -918,18 +935,22 @@ describe("public Session shell identity", () => {
           const imported = await Session.create({ kind: "assistant", title: "Shell evidence copy" })
           await SessionEventLog.importJsonl(imported.id, await SessionEventLog.exportJsonl(session.id))
           const fork = await Session.fork({ sessionID: session.id })
-          const owners: { sessionID: string; partID: string; child: ReturnType<typeof observedProcessOccurrence> }[] = []
+          const owners: { sessionID: string; partID: string; child: ReturnType<typeof observedProcessOccurrence> }[] =
+            []
           for (const item of [session, imported, fork]) {
-            const parts = (await Session.messages({ sessionID: item.id })).flatMap(message => message.parts)
-            const tool = parts.find(part => part.type === "tool")!
-            expect(tool.state).toMatchObject({ status: "running", metadata: SessionShell.processChildOwnershipMetadata(childOccurrence) })
+            const parts = (await Session.messages({ sessionID: item.id })).flatMap((message) => message.parts)
+            const tool = parts.find((part) => part.type === "tool")!
+            expect(tool.state).toMatchObject({
+              status: "running",
+              metadata: SessionShell.processChildOwnershipMetadata(childOccurrence),
+            })
             const owner = SessionShell.processOwnership(tool)
             if (owner) owners.push({ sessionID: item.id, partID: tool.id, child: owner.child })
           }
           expect(owners).toEqual([{ sessionID: session.id, partID: occurrence.part.id, child: childOccurrence }])
 
           const liveResponse = await shellRequest(app, session.id, body)
-          const live = (await liveResponse.json()) as any
+          const live = (await liveResponse.json()) as ShellReply
           expect({
             status: liveResponse.status,
             sameAssistant: live.info.id === occurrence.assistant.id,
@@ -944,7 +965,7 @@ describe("public Session shell identity", () => {
             await Bun.sleep(20)
           }
           const endedResponse = await shellRequest(app, session.id, body)
-          const ended = (await endedResponse.json()) as any
+          const ended = (await endedResponse.json()) as ShellReply
           expect({
             status: endedResponse.status,
             sameAssistant: ended.info.id === occurrence.assistant.id,
@@ -979,9 +1000,9 @@ describe("public Session shell identity", () => {
           const app = new Hono().route("/session", SessionRoutes())
           app.onError(serverErrorResponse)
           const response = await shellRequest(app, session.id, body)
-          const failed = (await response.json()) as any
+          const failed = (await response.json()) as ShellReply
           const replayResponse = await shellRequest(app, session.id, body)
-          const replay = (await replayResponse.json()) as any
+          const replay = (await replayResponse.json()) as ShellReply
 
           expect({
             status: response.status,
@@ -1002,8 +1023,15 @@ describe("public Session shell identity", () => {
             sameAssistant: true,
             spawnCalls: 1,
           })
-          expect(ProtocolStore.latestSessionOccurrenceEvent(session.id, "agent.execution.lifecycle", body.messageID)?.payload?.status)
-            .toMatchObject({ type: "terminal", reason: "error", final_message_id: failed.info.id, error: failed.info.error.data.message })
+          expect(
+            ProtocolStore.latestSessionOccurrenceEvent(session.id, "agent.execution.lifecycle", body.messageID)?.payload
+              ?.status,
+          ).toMatchObject({
+            type: "terminal",
+            reason: "error",
+            final_message_id: failed.info.id,
+            error: failed.info.error.data.message,
+          })
         } finally {
           spawn.mockRestore()
           provider.mockRestore()
@@ -1017,40 +1045,60 @@ describe("public Session shell identity", () => {
     const provider = startControlledStreamingProvider({ autoRelease: true })
     try {
       await writeControlledProject(project.path, model, provider.apiURL, { permission_mode: "full_access" })
-      await Instance.provide({ directory: project.path, fn: async () => {
-        const session = await Session.create({ kind: "assistant", title: "Shell progress ownership" })
-        const messageID = Identifier.ascending("message")
-        const body = publicShellBody(messageID,
-          `bun -e "require('fs').appendFileSync('shell-receipt.txt','once'); process.stdout.write('receipt'); process.exitCode=7"`)
-        const app = new Hono().route("/session", SessionRoutes()).onError(serverErrorResponse)
-        using previews = spyOn(Session, "appendToolProgress")
-        Database.use((db) => db.run(sql.raw(`CREATE TEMP TRIGGER reject_shell_preview BEFORE INSERT ON tool_part_progress
-          WHEN json_extract(NEW.metadata, '$.output_bytes') > 0 BEGIN SELECT RAISE(ABORT, 'preview rejected'); END`)))
-        try {
-          const first = await shellRequest(app, session.id, body)
-          const replay = await shellRequest(app, session.id, body)
-          expect([first.status, replay.status]).toEqual([200, 200])
-          expect(previews.mock.calls.map(([input]) => input.metadata?.output_bytes)).toContain(7)
-          expect(await readFile(path.join(project.path, "shell-receipt.txt"), "utf8")).toBe("once")
-          const result = Message.WithParts.parse(await first.json())
-          const stored = (await Session.messages({ sessionID: session.id })).find((message) => message.info.id === result.info.id)
-          for (const response of [result, Message.WithParts.parse(await replay.json()), stored]) {
-            const tool = response?.parts[0]
-            if (tool?.type !== "tool" || tool.state.status !== "completed") throw new Error("Expected the completed command")
-            expect(JSON.parse(shellCommandOutput(tool.state.output, 7))).toEqual({ stdout: "receipt", stderr: "" })
-            expect(response).toMatchObject({
-              info: { id: result.info.id, parentID: messageID, finish: "stop" },
-              parts: [{ tool: "bash", state: {
-                status: "completed", metadata: { exit: 7, output_bytes: 7 },
-              } }],
-            })
+      await Instance.provide({
+        directory: project.path,
+        fn: async () => {
+          const session = await Session.create({ kind: "assistant", title: "Shell progress ownership" })
+          const messageID = Identifier.ascending("message")
+          const body = publicShellBody(
+            messageID,
+            `bun -e "require('fs').appendFileSync('shell-receipt.txt','once'); process.stdout.write('receipt'); process.exitCode=7"`,
+          )
+          const app = new Hono().route("/session", SessionRoutes()).onError(serverErrorResponse)
+          using previews = spyOn(Session, "appendToolProgress")
+          Database.use((db) =>
+            db.run(
+              sql.raw(`CREATE TEMP TRIGGER reject_shell_preview BEFORE INSERT ON tool_part_progress
+          WHEN json_extract(NEW.metadata, '$.output_bytes') > 0 BEGIN SELECT RAISE(ABORT, 'preview rejected'); END`),
+            ),
+          )
+          try {
+            const first = await shellRequest(app, session.id, body)
+            const replay = await shellRequest(app, session.id, body)
+            expect([first.status, replay.status]).toEqual([200, 200])
+            expect(previews.mock.calls.map(([input]) => input.metadata?.output_bytes)).toContain(7)
+            expect(await readFile(path.join(project.path, "shell-receipt.txt"), "utf8")).toBe("once")
+            const result = Message.WithParts.parse(await first.json())
+            const stored = (await Session.messages({ sessionID: session.id })).find(
+              (message) => message.info.id === result.info.id,
+            )
+            for (const response of [result, Message.WithParts.parse(await replay.json()), stored]) {
+              const tool = response?.parts[0]
+              if (tool?.type !== "tool" || tool.state.status !== "completed")
+                throw new Error("Expected the completed command")
+              expect(JSON.parse(shellCommandOutput(tool.state.output, 7))).toEqual({ stdout: "receipt", stderr: "" })
+              expect(response).toMatchObject({
+                info: { id: result.info.id, parentID: messageID, finish: "stop" },
+                parts: [
+                  {
+                    tool: "bash",
+                    state: {
+                      status: "completed",
+                      metadata: { exit: 7, output_bytes: 7 },
+                    },
+                  },
+                ],
+              })
+            }
+            expect(
+              ProtocolStore.latestSessionOccurrenceEvent(session.id, "agent.execution.lifecycle", messageID)?.payload
+                ?.status,
+            ).toEqual({ type: "terminal", reason: "completed", final_message_id: result.info.id })
+          } finally {
+            Database.use((db) => db.run(sql.raw("DROP TRIGGER reject_shell_preview")))
           }
-          expect(ProtocolStore.latestSessionOccurrenceEvent(session.id, "agent.execution.lifecycle", messageID)?.payload?.status)
-            .toEqual({ type: "terminal", reason: "completed", final_message_id: result.info.id })
-        } finally {
-          Database.use((db) => db.run(sql.raw("DROP TRIGGER reject_shell_preview")))
-        }
-      } })
+        },
+      })
     } finally {
       await provider.server.stop(true)
     }
@@ -1075,7 +1123,7 @@ describe("public Session shell identity", () => {
           const app = new Hono().route("/session", SessionRoutes())
           app.onError(serverErrorResponse)
           const response = await shellRequest(app, session.id, body)
-          const failed = (await response.json()) as any
+          const failed = (await response.json()) as ShellReply
           const effect = await readFile(effectFile, "utf8").catch(() => "")
 
           expect({
@@ -1124,7 +1172,7 @@ describe("public Session shell identity", () => {
           const app = new Hono().route("/session", SessionRoutes())
           app.onError(serverErrorResponse)
           const response = await shellRequest(app, session.id, body)
-          const failed = (await response.json()) as any
+          const failed = (await response.json()) as ShellReply
           const durable = await Session.messages({ sessionID: session.id })
           const assistant = durable.find((message) => message.info.id === failed.info.id)
           const tool = assistant?.parts.find((candidate) => candidate.type === "tool") as Message.ToolPart | undefined
@@ -1180,7 +1228,7 @@ describe("public Session shell identity", () => {
         app.onError(serverErrorResponse)
 
         const response = await shellRequest(app, session.id, body)
-        const completed = (await response.json()) as any
+        const completed = (await response.json()) as ShellReply
         expect({
           status: response.status,
           sameAssistant: completed.info.id === occurrence.assistant.id,
@@ -1221,7 +1269,7 @@ describe("public Session shell identity", () => {
         app.onError(serverErrorResponse)
 
         const response = await shellRequest(app, session.id, body)
-        const completed = (await response.json()) as any
+        const completed = (await response.json()) as ShellReply
         expect({
           status: response.status,
           sameAssistant: completed.info.id === occurrence.assistant.id,
@@ -1237,8 +1285,10 @@ describe("public Session shell identity", () => {
           toolState: "error",
           failureKind: "process-execution-interrupted",
         })
-        expect(ProtocolStore.latestSessionOccurrenceEvent(session.id, "agent.execution.lifecycle", body.messageID)?.payload?.status)
-          .toMatchObject({ type: "terminal", reason: "error", final_message_id: occurrence.assistant.id })
+        expect(
+          ProtocolStore.latestSessionOccurrenceEvent(session.id, "agent.execution.lifecycle", body.messageID)?.payload
+            ?.status,
+        ).toMatchObject({ type: "terminal", reason: "error", final_message_id: occurrence.assistant.id })
       },
     })
   })

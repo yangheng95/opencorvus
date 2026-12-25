@@ -4,7 +4,6 @@ import { execFile } from "node:child_process"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { promisify } from "node:util"
-import { createHash } from "node:crypto"
 import z from "zod"
 import { parseFrontmatter } from "../src/util/frontmatter"
 import { Skill } from "../src/skill/skill"
@@ -121,8 +120,12 @@ async function checkCatalog(profileID: WorkArtifactProfileID): Promise<{
   )
   const matrix = GENERATED_WORK_ARTIFACT_QUALIFICATION_MATRIX.find((entry) => entry.profile === profile.id)
   if (
-    matrix?.runtime.lock_revision !==
-      createHash("sha256").update(JSON.stringify(WORK_ARTIFACT_RUNTIME_LOCK)).digest("hex") ||
+    matrix?.runtime.id !== runtime.id ||
+    matrix.runtime.version !== runtime.version ||
+    matrix.runtime.source_commit !== runtime.source.commit ||
+    matrix.tool_schema_revision !== profile.toolSchemaRevision ||
+    matrix.qualification !== profile.qualification ||
+    JSON.stringify(matrix.tools) !== JSON.stringify(WORK_ARTIFACT_TOOL_IDS.map(id=>({id}))) ||
     JSON.stringify(matrix?.targets.map(({ os, arch }) => ({ os, arch }))) !== JSON.stringify(profile.releaseTargets)
   ) {
     throw new Error("Generated Work Artifact qualification matrix does not match the runtime lock")

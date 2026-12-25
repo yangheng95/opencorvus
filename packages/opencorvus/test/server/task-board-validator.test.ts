@@ -1,3 +1,4 @@
+import { TaskBoard as BoardSchema } from "../../src/engine/model-task"
 import { afterEach, expect, spyOn, test } from "bun:test"
 import { Bus } from "@/bus"
 import { Config } from "@/config/config"
@@ -82,7 +83,7 @@ for (const replyFirst of [true, false]) test(`Task permission projects the canon
     let stop: () => void
     if (replyFirst) { stop = reply(); EngineInteraction.subscribe() }
     else { EngineInteraction.subscribe(); stop = reply() }
-    const notifications: any[] = []
+    const notifications: Array<Parameters<Parameters<typeof ProtocolStore.subscribeEvents>[0]>[0]> = []
     const subscription = ProtocolStore.subscribeEvents(event => { notifications.push(event) },
       { aggregate: "task", taskID, types: ["interaction.resolved"] })
     try {
@@ -94,8 +95,8 @@ for (const replyFirst of [true, false]) test(`Task permission projects the canon
       await subscription.drain()
       const facts = Database.use(db => readPermissionRequestFacts(db, request!.id))!
       const response = await Server.App().request(`/task/${taskID}/board`, { headers: { "x-opencorvus-directory": project.path } })
-      const board = await response.json() as any
-      expect({ result, status: response.status, interactions: board.interactions.map((item: any) => ({
+      const board = BoardSchema.parse(await response.json())
+      expect({ result, status: response.status, interactions: board.interactions.map((item) => ({
         externalID: item.externalID, status: item.status, response: item.response, resolved: item.time.resolved,
       })) }).toEqual({ result: "actual task callback result", status: 200, interactions: [{ externalID: request!.id,
         status: "answered", response: { decision: "allow_task" }, resolved: facts.authority!.time_created }] })
@@ -155,7 +156,7 @@ test("real HTTP Board uses its complete weak entity tag for GET lists, wildcard,
   const headers = { "x-opencorvus-directory": project.path, origin: "http://localhost:5173" }
   try {
     const first = await fetch(url, { headers }),
-      board = (await first.json()) as any
+      board = BoardSchema.parse(await first.json())
     expect(first.status).toBe(200)
     const tag = first.headers.get("etag")!
     expect({ tag, version: board.snapshotVersion }).toEqual({
@@ -224,7 +225,7 @@ test("same-millisecond Task Permission termination refreshes its actual ledger-b
         async () => "completed",
       ).catch((error) => error)
       const request = await asked
-      const notifications: any[] = []
+      const notifications: Array<Parameters<Parameters<typeof ProtocolStore.subscribeEvents>[0]>[0]> = []
       const subscription = ProtocolStore.subscribeEvents(
         (event) => {
           notifications.push(event)
@@ -234,8 +235,8 @@ test("same-millisecond Task Permission termination refreshes its actual ledger-b
       const headers = { "x-opencorvus-directory": project.path }
       try {
         const before = await Server.App().request(`/task/${taskID}/board`, { headers })
-        const old = (await before.json()) as any
-        expect(old.interactions.map((item: any) => ({ externalID: item.externalID, status: item.status }))).toEqual([
+        const old = BoardSchema.parse(await before.json())
+        expect(old.interactions.map((item) => ({ externalID: item.externalID, status: item.status }))).toEqual([
           { externalID: request.id, status: "pending" },
         ])
         const pendingFact = (await PermissionAuthority.list()).find((item) => item.id === request.id)!
@@ -261,7 +262,7 @@ test("same-millisecond Task Permission termination refreshes its actual ledger-b
           headers: { ...headers, "if-none-match": before.headers.get("etag")! },
         })
         expect(updated.status).toBe(200)
-        const board = (await updated.json()) as any
+        const board = BoardSchema.parse(await updated.json())
         expect(board.interactions[0]).toMatchObject({
           id: old.interactions[0].id,
           externalID: request.id,
@@ -276,9 +277,9 @@ test("same-millisecond Task Permission termination refreshes its actual ledger-b
           },
           time: { created: pendingFact.timeCreated, resolved: pendingFact.timeCreated },
         })
-        expect(board.snapshotVersion).toBe(updated.headers.get("etag"))
+        expect(board.snapshotVersion).toBe(updated.headers.get("etag")!)
         const standalone = await Server.App().request(`/session/${root.id}/conversation`, { headers })
-        expect(((await standalone.json()) as any).pendingPermissions).toEqual([])
+        expect(((await standalone.json()) as {pendingPermissions:unknown[]}).pendingPermissions).toEqual([])
       } finally {
         subscription()
         await PermissionAuthority.cancelPendingForSession(root.id, "contract finished")
@@ -321,8 +322,8 @@ test("a real denied Permission retains its operator decision in the public Task 
       const response = await Server.App().request(`/task/${taskID}/board`, {
         headers: { "x-opencorvus-directory": project.path },
       })
-      const board = await response.json() as any
-      expect({ status: response.status, interactions: board.interactions.map((item: any) => ({
+      const board = BoardSchema.parse(await response.json())
+      expect({ status: response.status, interactions: board.interactions.map((item) => ({
         externalID: item.externalID, status: item.status, response: item.response, resolved: item.time.resolved,
       })) }).toEqual({ status: 200, interactions: [{
         externalID: request!.id, status: "rejected", response: { decision: "deny" }, resolved: facts.authority!.time_created,
@@ -341,7 +342,7 @@ test("Task-ID record reads retain their owner while an explicit execution Projec
   const ordinary = await Server.App().request(`/task/${taskID}/board`, {
     headers: { "x-opencorvus-directory": other.path },
   })
-  const ordinaryBody = (await ordinary.json()) as any
+  const ordinaryBody = BoardSchema.parse(await ordinary.json())
   console.log("Board non-conditional Project response", {
     status: ordinary.status,
     requestedTaskID: taskID,
@@ -350,7 +351,7 @@ test("Task-ID record reads retain their owner while an explicit execution Projec
     bodyProjectID: ordinaryBody.project?.id,
   })
   const ownerProjectID = await Instance.provide({ directory: owner.path, fn: () => Instance.project.id })
-  expect({ status: ordinary.status, taskID: ordinaryBody.task.id, projectID: ordinaryBody.project.id }).toEqual({
+  expect({ status: ordinary.status, taskID: ordinaryBody.task.id, projectID: ordinaryBody.project?.id }).toEqual({
     status: 200,
     taskID,
     projectID: ownerProjectID,
@@ -387,29 +388,29 @@ test("actual Project public fields change the Board response and invalidate its 
       const { taskID } = await taskFixture()
       const headers = { "x-opencorvus-directory": project.path }
       const first = await Server.App().request(`/task/${taskID}/board`, { headers })
-      const before = (await first.json()) as any,
+      const before = BoardSchema.parse(await first.json()),
         tag = first.headers.get("etag")!
       await Project.update({ projectID: Instance.project.id, name: "Public project revised" })
       const response = await Server.App().request(`/task/${taskID}/board`, {
         headers: { ...headers, "if-none-match": tag },
       })
       expect(response.status).toBe(200)
-      const after = (await response.json()) as any
-      expect({ name: after.project.name, taskID: after.task.id, version: after.snapshotVersion }).toEqual({
+      const after = BoardSchema.parse(await response.json())
+      expect({ name: after.project?.name, taskID: after.task.id, version: after.snapshotVersion }).toEqual({
         name: "Public project revised",
         taskID,
-        version: response.headers.get("etag"),
+        version: response.headers.get("etag")!,
       })
-      expect(before.project.id).toBe(after.project.id)
+      expect(before.project?.id).toBe(after.project?.id)
       await EngineService.updateTaskTitle(taskID, "Actual Task title revised")
       const taskChanged = await Server.App().request(`/task/${taskID}/board`, {
         headers: { ...headers, "if-none-match": after.snapshotVersion },
       })
-      const changed = (await taskChanged.json()) as any
+      const changed = BoardSchema.parse(await taskChanged.json())
       expect({ status: taskChanged.status, title: changed.task.title, version: changed.snapshotVersion }).toEqual({
         status: 200,
         title: "Actual Task title revised",
-        version: taskChanged.headers.get("etag"),
+        version: taskChanged.headers.get("etag")!,
       })
       const repeated = await Server.App().request(`/task/${taskID}/board`, { headers })
       expect(await repeated.json()).toEqual(changed)

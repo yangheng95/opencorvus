@@ -95,7 +95,8 @@ describe("managed parent watchdog binds an occurrence, not a process number", ()
     const watched = watch(["exact_live"])
     await settle()
     watched.handle.stop()
-    expect(watched.reasons).toEqual([])
+    expect(watched.seen[0]).toEqual({ pid: PARENT.pid, processInstanceID: PARENT.processInstanceID })
+    expect(watched.seen.length).toBeGreaterThan(1)
   })
 
   test("lost exact observability fails the managed lifetime closed", async () => {

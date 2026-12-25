@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { parseFrontmatter } from "../src/util/frontmatter"
@@ -9,7 +8,7 @@ import {
   WorkArtifactProfileRegistry,
   type WorkArtifactProfileID,
 } from "../src/work-artifact/profile-registry"
-import { officeCliRuntime } from "../src/work-artifact/runtime/runtime-lock"
+import { officeCliRuntime, officeCliRuntimeIdentity } from "../src/work-artifact/runtime/runtime-lock"
 import { WORK_ARTIFACT_RUNTIME_LOCK } from "./work-artifact-runtime-lock"
 
 export const WORK_ARTIFACT_QUALIFICATION_MATRIX_PATH = "src/work-artifact/qualification-matrix.generated.ts"
@@ -45,7 +44,7 @@ async function qualificationMatrix(profileID: WorkArtifactProfileID) {
       id: runtime.id,
       version: runtime.version,
       source_commit: runtime.source.commit,
-      lock_revision: createHash("sha256").update(JSON.stringify(WORK_ARTIFACT_RUNTIME_LOCK)).digest("hex"),
+      lock_revision: officeCliRuntimeIdentity(WORK_ARTIFACT_RUNTIME_LOCK).lockRevision,
     },
     limits: profile.limits,
     targets,

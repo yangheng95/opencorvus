@@ -1813,12 +1813,12 @@ describe("durable continuous goal contracts", () => {
         Database.immediateTransaction(() =>
           ProtocolStore.appendEventInTransaction({
             kind: "event",
-            type: "task.completed",
+            type: "task.settled",
             aggregate: "task",
             aggregate_id: owner.id,
             session_id: root.id,
             source: "test",
-            payload: { execution_epoch: 1 },
+            payload: { ingressID: Identifier.ascending("artifact"), dispositionID: Identifier.ascending("artifact"), summary: "Task ingress settled" },
           }),
         )
         const { EngineService } = await import("@/task-api")

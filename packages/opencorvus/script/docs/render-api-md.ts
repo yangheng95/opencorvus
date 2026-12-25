@@ -75,8 +75,11 @@ function firstSegment(p: string): string {
   return seg.toLowerCase()
 }
 
-function requestBodyFields(op: any, schemas: Record<string, unknown>): string[] {
-  const schema = op?.requestBody?.content?.["application/json"]?.schema
+type DocumentSpec = Awaited<ReturnType<typeof import("../../src/cli/cmd/generate").generateOpenApiSpec>>
+type Operation = NonNullable<NonNullable<DocumentSpec["paths"]>[string]["get"]>
+function requestBodyFields(op: Operation, schemas: Record<string, unknown>): string[] {
+  const body = op.requestBody
+  const schema = body && "content" in body ? body.content?.["application/json"]?.schema : undefined
   if (!schema || typeof schema !== "object") return []
   return Array.from(requestSchemaPropertyNames(schema, schemas)).sort()
 }
@@ -113,7 +116,13 @@ function schemaRefName(ref: string): string {
 
 function namedErrorNamesFromSchema(schema: unknown, out = new Set<string>()): Set<string> {
   if (!schema || typeof schema !== "object") return out
-  const node = schema as Record<string, any>
+  const node = schema as {
+    $ref?: string
+    properties?: { name?: { const?: unknown } }
+    anyOf?: unknown[]
+    oneOf?: unknown[]
+    allOf?: unknown[]
+  }
   if (typeof node.$ref === "string") out.add(schemaRefName(node.$ref))
   const nameConst = node.properties?.name?.const
   if (typeof nameConst === "string") out.add(nameConst)
@@ -125,21 +134,21 @@ function namedErrorNamesFromSchema(schema: unknown, out = new Set<string>()): Se
   return out
 }
 
-function responseErrorNames(op: any): string[] {
+function responseErrorNames(op: Operation): string[] {
   const names = new Set<string>()
   for (const [status, response] of Object.entries(op?.responses ?? {})) {
     if (!/^[45]\d\d$/.test(status)) continue
-    const schema = (response as any)?.content?.["application/json"]?.schema
+    const schema = response && "content" in response ? response.content?.["application/json"]?.schema : undefined
     namedErrorNamesFromSchema(schema, names)
   }
   return Array.from(names).sort()
 }
 
-function collectOps(spec: any): Op[] {
+function collectOps(spec: DocumentSpec): Op[] {
   const out: Op[] = []
   for (const [pth, item] of Object.entries(spec.paths ?? {})) {
     for (const m of HTTP_METHODS) {
-      const op = (item as any)?.[m]
+      const op = item?.[m]
       if (!op || typeof op !== "object") continue
       if (!op.operationId) throw new Error(`OpenAPI operation ${m.toUpperCase()} ${pth} is missing operationId`)
       out.push({
@@ -148,9 +157,12 @@ function collectOps(spec: any): Op[] {
         operationId: op.operationId,
         summary: typeof op.summary === "string" ? op.summary : undefined,
         requestBodyFields: requestBodyFields(op, spec.components?.schemas ?? {}),
-        requiredQueryFields: op.operationId === "file.delete" ? (op.parameters ?? [])
-          .filter((param: { in: string; required?: boolean }) => param.in === "query" && param.required)
-          .map((param: { name: string }) => param.name) : [],
+        requiredQueryFields:
+          op.operationId === "file.delete"
+            ? (op.parameters ?? []).flatMap((param) =>
+                "in" in param && param.in === "query" && param.required ? [param.name] : [],
+              )
+            : [],
         errorNames: responseErrorNames(op),
       })
     }

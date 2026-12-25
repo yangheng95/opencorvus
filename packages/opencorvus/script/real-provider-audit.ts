@@ -1,12 +1,30 @@
+import z from "zod"
+import { Auth } from "../src/auth"
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
 import { ProviderError } from "../src/provider/error"
-import { registerProviderResponseObserver, type ProviderRequestContext } from "../src/util/provider-response-observation"
-import { transportErrorFacts, type ReadableStreamActivitySettlement, type ReadableStreamErrorFacts, type TransportErrorFacts } from "../src/util/stream-activity"
+import {
+  registerProviderResponseObserver,
+  type ProviderRequestContext,
+} from "../src/util/provider-response-observation"
+import {
+  transportErrorFacts,
+  type ReadableStreamActivitySettlement,
+  type ReadableStreamErrorFacts,
+  type TransportErrorFacts,
+} from "../src/util/stream-activity"
 
 export interface ProviderResponseReaderObservation {
   boundary: "provider-source-reader"
-  state: "awaiting_response" | "awaiting_binding" | "reading" | "settled" | "body_absent" | "http_error" | "fetch_failed" | "binding_failed"
+  state:
+    | "awaiting_response"
+    | "awaiting_binding"
+    | "reading"
+    | "settled"
+    | "body_absent"
+    | "http_error"
+    | "fetch_failed"
+    | "binding_failed"
   receivedAt?: number
   boundAt?: number
   chunkCount?: number
@@ -152,7 +170,9 @@ export class CopiedOAuthCredentialExpiredError extends Error {
 
 export class CopiedOAuthRefreshForbiddenError extends Error {
   override readonly name = "CopiedOAuthRefreshForbiddenError"
-  constructor() { super("Copied OAuth authority cannot refresh the source credential generation") }
+  constructor() {
+    super("Copied OAuth authority cannot refresh the source credential generation")
+  }
 }
 
 export function assertCopiedOAuthAccess(expiresAt: number) {
@@ -183,32 +203,62 @@ function nullableSchema(value: unknown): boolean | undefined {
   if (Object.hasOwn(schema, "$ref") || Object.hasOwn(schema, "not") || Object.hasOwn(schema, "allOf")) return undefined
   const types = ["object", "array", "string", "number", "integer", "boolean", "null"]
   if (typeof schema.type === "string" && types.includes(schema.type)) return schema.type === "null"
-  if (Array.isArray(schema.type) && schema.type.length > 0 && schema.type.every((type) => typeof type === "string" && types.includes(type))) return schema.type.includes("null")
+  if (
+    Array.isArray(schema.type) &&
+    schema.type.length > 0 &&
+    schema.type.every((type) => typeof type === "string" && types.includes(type))
+  )
+    return schema.type.includes("null")
   const union = Object.hasOwn(schema, "anyOf") ? schema.anyOf : schema.oneOf
   if (!Array.isArray(union) || union.length === 0) return undefined
   // Recognize explicit immediate branches only; nested or unresolved domains
   // are unknown diagnostics, not a second schema normalizer.
   let unknown = false
   for (const branch of union) {
-    if (!branch || typeof branch !== "object" || Array.isArray(branch)) { unknown = true; continue }
+    if (!branch || typeof branch !== "object" || Array.isArray(branch)) {
+      unknown = true
+      continue
+    }
     const node = branch as Record<string, unknown>
-    if (Object.hasOwn(node, "$ref") || Object.hasOwn(node, "not") || Object.hasOwn(node, "allOf") || Object.hasOwn(node, "anyOf") || Object.hasOwn(node, "oneOf")) { unknown = true; continue }
+    if (
+      Object.hasOwn(node, "$ref") ||
+      Object.hasOwn(node, "not") ||
+      Object.hasOwn(node, "allOf") ||
+      Object.hasOwn(node, "anyOf") ||
+      Object.hasOwn(node, "oneOf")
+    ) {
+      unknown = true
+      continue
+    }
     if (node.type === "null") return true
-    if (Array.isArray(node.type) && node.type.length > 0 && node.type.every((type) => typeof type === "string" && types.includes(type))) {
+    if (
+      Array.isArray(node.type) &&
+      node.type.length > 0 &&
+      node.type.every((type) => typeof type === "string" && types.includes(type))
+    ) {
       if (node.type.includes("null")) return true
     } else if (typeof node.type !== "string" || !types.includes(node.type)) unknown = true
   }
   return unknown ? undefined : false
 }
 
-function projectSchemaShape(owner: Record<string, unknown>, path: ProviderToolSchemaShape["path"]): ProviderToolSchemaShape {
+function projectSchemaShape(
+  owner: Record<string, unknown>,
+  path: ProviderToolSchemaShape["path"],
+): ProviderToolSchemaShape {
   const value = owner.parameters
-  const shape: ProviderToolSchemaShape = { path, strict: schemaBoolean(owner, "strict"), rootKind: "unknown", additionalProperties: "unknown" }
+  const shape: ProviderToolSchemaShape = {
+    path,
+    strict: schemaBoolean(owner, "strict"),
+    rootKind: "unknown",
+    additionalProperties: "unknown",
+  }
   if (!Object.hasOwn(owner, "parameters") || typeof value === "boolean") return shape
   if (!value || typeof value !== "object" || Array.isArray(value)) return { ...shape, rootKind: "invalid" }
   const schema = value as Record<string, unknown>
   const kinds = ["object", "array", "string", "number", "integer", "boolean", "null"] as const
-  if (Object.hasOwn(schema, "type")) shape.rootKind = kinds.find((kind) => kind === schema.type) ?? (Array.isArray(schema.type) ? "unknown" : "invalid")
+  if (Object.hasOwn(schema, "type"))
+    shape.rootKind = kinds.find((kind) => kind === schema.type) ?? (Array.isArray(schema.type) ? "unknown" : "invalid")
   shape.additionalProperties = schemaBoolean(schema, "additionalProperties")
   if (schema.properties && typeof schema.properties === "object" && !Array.isArray(schema.properties)) {
     const values = Object.values(schema.properties)
@@ -237,7 +287,10 @@ export type ProviderToolDeclarations = {
   }>
 }
 
-function projectToolDeclarations(parsed: Record<string, unknown>, redactor: CredentialRedactor): ProviderToolDeclarations {
+function projectToolDeclarations(
+  parsed: Record<string, unknown>,
+  redactor: CredentialRedactor,
+): ProviderToolDeclarations {
   if (!Object.hasOwn(parsed, "tools")) return { state: "absent", entries: [] }
   if (parsed.tools === null) return { state: "null", entries: [] }
   if (!Array.isArray(parsed.tools)) return { state: "invalid", entries: [] }
@@ -247,28 +300,69 @@ function projectToolDeclarations(parsed: Record<string, unknown>, redactor: Cred
     if (!/^[A-Za-z0-9_-]{1,64}$/.test(value)) return { state: "invalid" }
     return { state: "present", value }
   }
-  return { state: "array", entries: parsed.tools.map((tool, index) => {
-    const names: ProviderToolDeclarations["entries"][number]["names"] = []
-    const schema_shapes: ProviderToolSchemaShape[] = []
-    if (!tool || typeof tool !== "object" || Array.isArray(tool))
-      return { index, type_state: "invalid", name_state: "absent", names, schema_shapes }
-    if (Object.hasOwn(tool, "parameters") || Object.hasOwn(tool, "name") || (tool.type === "function" && !Object.hasOwn(tool, "function"))) schema_shapes.push(projectSchemaShape(tool, "parameters"))
-    if (Object.hasOwn(tool, "name")) names.push({ path: "name", ...identifier(tool.name) })
-    if (Object.hasOwn(tool, "function")) {
-      const fn = tool.function
-      if (fn && typeof fn === "object" && !Array.isArray(fn)) {
-        schema_shapes.push(projectSchemaShape(fn, "function.parameters"))
-        if (Object.hasOwn(fn, "name")) names.push({ path: "function.name", ...identifier(fn.name) })
-      } else names.push({ path: "function.name", state: "invalid" })
-    }
-    const type = Object.hasOwn(tool, "type") ? identifier(tool.type) : { state: "absent" as const, value: undefined }
-    return { index, ...(type.value === undefined ? {} : { type: type.value }), type_state: type.state,
-      name_state: names.length ? "observed" : "absent", names, schema_shapes }
-  }) }
+  return {
+    state: "array",
+    entries: parsed.tools.map((tool, index) => {
+      const names: ProviderToolDeclarations["entries"][number]["names"] = []
+      const schema_shapes: ProviderToolSchemaShape[] = []
+      if (!tool || typeof tool !== "object" || Array.isArray(tool))
+        return { index, type_state: "invalid", name_state: "absent", names, schema_shapes }
+      if (
+        Object.hasOwn(tool, "parameters") ||
+        Object.hasOwn(tool, "name") ||
+        (tool.type === "function" && !Object.hasOwn(tool, "function"))
+      )
+        schema_shapes.push(projectSchemaShape(tool, "parameters"))
+      if (Object.hasOwn(tool, "name")) names.push({ path: "name", ...identifier(tool.name) })
+      if (Object.hasOwn(tool, "function")) {
+        const fn = tool.function
+        if (fn && typeof fn === "object" && !Array.isArray(fn)) {
+          schema_shapes.push(projectSchemaShape(fn, "function.parameters"))
+          if (Object.hasOwn(fn, "name")) names.push({ path: "function.name", ...identifier(fn.name) })
+        } else names.push({ path: "function.name", state: "invalid" })
+      }
+      const type = Object.hasOwn(tool, "type") ? identifier(tool.type) : { state: "absent" as const, value: undefined }
+      return {
+        index,
+        ...(type.value === undefined ? {} : { type: type.value }),
+        type_state: type.state,
+        name_state: names.length ? "observed" : "absent",
+        names,
+        schema_shapes,
+      }
+    }),
+  }
 }
 
+export const ChatStart = z.object({
+  session: z.object({ id: z.string().min(1), directory: z.string() }),
+  messageID: z.string().min(1),
+})
+export const ChatMessages = z.array(
+  z.looseObject({
+    info: z.looseObject({
+      id: z.string(),
+      sessionID: z.string(),
+      role: z.string(),
+      parentID: z.string().optional(),
+      acceptedInputMessageIDs: z.array(z.string()).optional(),
+      error: z.unknown().optional(),
+      finish: z.string().optional(),
+      time: z.looseObject({ completed: z.number().optional() }),
+    }),
+    parts: z.array(z.looseObject({ type: z.string(), text: z.string().optional(), artifactID: z.string().optional() })),
+  }),
+)
+
 export class RealProviderAudit implements Disposable {
-  readonly requests: Array<{ model: string; streaming: true; status?: number; input_evidence?: ProviderInputEvidence; tool_declarations?: ProviderToolDeclarations; response_reader: ProviderResponseReaderObservation }> = []
+  readonly requests: Array<{
+    model: string
+    streaming: true
+    status?: number
+    input_evidence?: ProviderInputEvidence
+    tool_declarations?: ProviderToolDeclarations
+    response_reader: ProviderResponseReaderObservation
+  }> = []
   readonly localOrigins = new Set<string>()
   readonly nativeFetch = globalThis.fetch
   exhausted = false
@@ -282,15 +376,24 @@ export class RealProviderAudit implements Disposable {
     }
   }
 
-  constructor(readonly modelID: string, readonly maxRequests: number | null, readonly onUpdate?: () => void,
+  constructor(
+    readonly modelID: string,
+    readonly maxRequests: number | null,
+    readonly onUpdate?: () => void,
     readonly authority?: { copiedOAuthExpiresAt: number },
     observation?: { probes: unknown; redactor: CredentialRedactor },
-    toolDeclarations?: { redactor: CredentialRedactor }) {
-    assert(maxRequests === null || (Number.isSafeInteger(maxRequests) && maxRequests >= 0), "Request budget must be null or a nonnegative integer")
+    toolDeclarations?: { redactor: CredentialRedactor },
+  ) {
+    assert(
+      maxRequests === null || (Number.isSafeInteger(maxRequests) && maxRequests >= 0),
+      "Request budget must be null or a nonnegative integer",
+    )
     if (authority) assertCopiedOAuthAccess(authority.copiedOAuthExpiresAt)
     const observeInput = observation ? registerInputObservation(observation) : undefined
     if (toolDeclarations && !(toolDeclarations.redactor instanceof CredentialRedactor))
-      throw new ProviderAuditProbeConfigurationError("Tool declaration observation requires its initialized CredentialRedactor")
+      throw new ProviderAuditProbeConfigurationError(
+        "Tool declaration observation requires its initialized CredentialRedactor",
+      )
     this.#wrapped = Object.assign(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = input instanceof Request ? input.url : String(input)
       let entry: (typeof this.requests)[number] | undefined
@@ -298,11 +401,17 @@ export class RealProviderAudit implements Disposable {
         // A copy has access authority only. Refreshing it would fork the source's
         // rotating credential generation into an independent, disposable store.
         if (authority) assertCopiedOAuthAccess(authority.copiedOAuthExpiresAt)
-        const body = typeof init?.body === "string" ? init.body : input instanceof Request ? await input.clone().text() : undefined
+        const body =
+          typeof init?.body === "string" ? init.body : input instanceof Request ? await input.clone().text() : undefined
         if (body) {
-          let parsed: any
-          try { parsed = JSON.parse(body) } catch {}
-          if (authority && (parsed?.grant_type === "refresh_token" || new URLSearchParams(body).get("grant_type") === "refresh_token")) {
+          let parsed: { model?: string; stream?: boolean; grant_type?: string } | undefined
+          try {
+            parsed = JSON.parse(body)
+          } catch {}
+          if (
+            authority &&
+            (parsed?.grant_type === "refresh_token" || new URLSearchParams(body).get("grant_type") === "refresh_token")
+          ) {
             throw new CopiedOAuthRefreshForbiddenError()
           }
           if (parsed?.model) {
@@ -313,10 +422,15 @@ export class RealProviderAudit implements Disposable {
               this.#publish()
               throw new Error("E2E_REQUEST_BUDGET_EXHAUSTED")
             }
-            entry = { model: parsed.model, streaming: true,
+            entry = {
+              model: parsed.model,
+              streaming: true,
               response_reader: { boundary: "provider-source-reader", state: "awaiting_response" },
-              ...(toolDeclarations ? { tool_declarations: projectToolDeclarations(parsed, toolDeclarations.redactor) } : {}),
-              ...(observeInput ? { input_evidence: observeInput(body, parsed) } : {}) }
+              ...(toolDeclarations
+                ? { tool_declarations: projectToolDeclarations(parsed, toolDeclarations.redactor) }
+                : {}),
+              ...(observeInput ? { input_evidence: observeInput(body, parsed) } : {}),
+            }
             this.requests.push(entry)
             this.#publish(entry)
           }
@@ -345,7 +459,8 @@ export class RealProviderAudit implements Disposable {
           try {
             registerProviderResponseObserver(response, {
               onBind: (context) => {
-                if (observed.state !== "awaiting_binding") throw new Error("Response reader observation already has its owner")
+                if (observed.state !== "awaiting_binding")
+                  throw new Error("Response reader observation already has its owner")
                 observed.state = "reading"
                 observed.boundAt = Date.now()
                 observed.chunkCount = 0
@@ -354,8 +469,16 @@ export class RealProviderAudit implements Disposable {
                 observed.lastByteReadAt = null
                 const identityRedactor = observation?.redactor ?? toolDeclarations?.redactor
                 if (!context) observed.identityState = "unknown"
-                else if ([context.sessionID, ...Object.values(context.streamRequest), ...Object.values(context.activity ?? {}).filter((value): value is string => typeof value === "string")]
-                  .some((value) => identityRedactor?.containsCredential(value))) observed.identityState = "redacted"
+                else if (
+                  [
+                    context.sessionID,
+                    ...Object.values(context.streamRequest),
+                    ...Object.values(context.activity ?? {}).filter(
+                      (value): value is string => typeof value === "string",
+                    ),
+                  ].some((value) => identityRedactor?.containsCredential(value))
+                )
+                  observed.identityState = "redacted"
                 else {
                   observed.identityState = "observed"
                   observed.requestContext = {
@@ -369,7 +492,8 @@ export class RealProviderAudit implements Disposable {
                 this.#publish(entry)
               },
               onChunk: (byteLength) => {
-                if (observed.state !== "reading") throw new Error("Response reader observation requires its bound reader")
+                if (observed.state !== "reading")
+                  throw new Error("Response reader observation requires its bound reader")
                 observed.chunkCount! += 1
                 observed.byteCount! += byteLength
                 if (byteLength > 0) {
@@ -383,7 +507,9 @@ export class RealProviderAudit implements Disposable {
                 observed.terminal = { kind, at: Date.now(), ...(error ? { error: { ...error } } : {}) }
                 this.#publish(entry)
               },
-              onObservationError: () => { observed.observationError = "callback_failed" },
+              onObservationError: () => {
+                observed.observationError = "callback_failed"
+              },
             })
           } catch {
             observed.state = "binding_failed"
@@ -398,6 +524,41 @@ export class RealProviderAudit implements Disposable {
 
   [Symbol.dispose]() {
     if (globalThis.fetch === this.#wrapped) globalThis.fetch = this.nativeFetch
+  }
+
+  requireReply(
+    model: string,
+    sessionID: string,
+    inputID: string,
+    reply: {
+      id: string
+      sessionID: string
+      parentID?: string
+      acceptedInputMessageIDs?: string[]
+    },
+    from = 0,
+  ) {
+    assert.equal(reply.sessionID, sessionID)
+    assert(
+      reply.parentID === inputID && reply.acceptedInputMessageIDs?.includes(inputID),
+      "Persisted reply must own the accepted input",
+    )
+    const entry = this.requests.slice(from).find(({ status, model: actual, response_reader: reader }) => {
+      const caller = reader.requestContext
+      return (
+        status === 200 &&
+        actual === this.modelID &&
+        reader.identityState === "observed" &&
+        (reader.byteCount ?? 0) > 0 &&
+        caller?.sessionID === sessionID &&
+        caller.activity?.assistantMessageID === reply.id &&
+        caller.streamRequest.requestID === inputID &&
+        caller.streamRequest.apiModelID === actual &&
+        model === caller.streamRequest.providerID + "/" + caller.streamRequest.modelID
+      )
+    })
+    assert(entry, "Missing matching streamed Provider request for the persisted reply")
+    return entry.response_reader.requestContext!.streamRequest.requestID
   }
 
   async preflight(input: {
@@ -418,23 +579,52 @@ export class RealProviderAudit implements Disposable {
         signal: AbortSignal.timeout(input.inactivityMs),
       })
       assert(response.ok, `Provider preflight ${route}: HTTP ${response.status}`)
-      return await response.json() as any
+      return await response.json()
     }
     const firstRequest = this.requests.length
-    const chat = await request("/global/chat/start", { requestID: crypto.randomUUID(), text: "Reply with OK.", model: input.model })
+    const chat = ChatStart.parse(
+      await request("/global/chat/start", {
+        requestID: crypto.randomUUID(),
+        text: "Reply with OK.",
+        model: input.model,
+      }),
+    )
     let signature = ""
     let lastActivity = Date.now()
     for (;;) {
-      const messages = await request(`/session/${chat.session.id}/message`, undefined, chat.session.directory)
-      const assistant = messages.find((entry: any) => entry.info.role === "assistant" && entry.info.parentID === chat.messageID)
+      const messages = ChatMessages.parse(
+        await request(`/session/${chat.session.id}/message`, undefined, chat.session.directory),
+      )
+      const assistant = messages.findLast(
+        (entry) =>
+          entry.info.role === "assistant" &&
+          entry.info.sessionID === chat.session.id &&
+          entry.info.parentID === chat.messageID &&
+          entry.info.acceptedInputMessageIDs?.includes(chat.messageID),
+      )
       const next = JSON.stringify({ messages, activity: input.activity(chat.session.id) })
-      if (next !== signature) { signature = next; lastActivity = Date.now() }
+      if (next !== signature) {
+        signature = next
+        lastActivity = Date.now()
+      }
       if (this.exhausted) throw new Error("E2E_REQUEST_BUDGET_EXHAUSTED")
       if (assistant?.info.error) throw new Error(`PROVIDER_PREFLIGHT: ${JSON.stringify(assistant.info.error)}`)
       if (assistant?.info.time.completed) {
-        assert(assistant.parts.some((part: any) => part.type === "text" && part.text.trim()), "Credential preflight must receive a persisted streamed reply")
-        assert(this.requests.slice(firstRequest).some((entry) => entry.status === 200), "Actual outgoing model request must be observed")
-        return { sessionID: chat.session.id as string, credential: "usable", catalog: "projected", actualModel: this.modelID, streaming: true }
+        assert(
+          assistant.parts.some((part) => part.type === "text" && part.text?.trim()),
+          "Credential preflight must receive a persisted streamed reply",
+        )
+        const requestID = this.requireReply(input.model, chat.session.id, chat.messageID, assistant.info, firstRequest)
+        return {
+          sessionID: chat.session.id,
+          requestID,
+          inputMessageID: chat.messageID,
+          assistantMessageID: assistant.info.id,
+          credential: "usable",
+          catalog: "projected",
+          actualModel: this.modelID,
+          streaming: true,
+        }
       }
       if (Date.now() - lastActivity > input.inactivityMs) throw new Error("PROVIDER_PREFLIGHT_INACTIVITY")
       await new Promise((resolve) => setTimeout(resolve, input.pollIntervalMs ?? 500))
@@ -448,7 +638,7 @@ const processAuditState = globalThis as typeof globalThis & { [processAuditIdent
 
 /** One audit per process, shared by the explicit checker and its loaded plugin. */
 export function installProcessProviderAudit(create: () => ProcessProviderAudit): ProcessProviderAudit {
-  return processAuditState[processAuditIdentity] ??= create()
+  return (processAuditState[processAuditIdentity] ??= create())
 }
 
 export function requireProcessProviderAudit(): ProcessProviderAudit {
@@ -461,13 +651,29 @@ export function requireProcessProviderAudit(): ProcessProviderAudit {
 export class CredentialRedactor {
   readonly #values = new Set<string>()
 
+  collectSavedAuth(value: unknown) {
+    const entries = savedCredentials(value)
+    for (const { info } of Object.values(entries)) {
+      if (!info) continue
+      for (const leaf of credentialValues(info)) this.#values.add(leaf)
+      this.collect(info)
+    }
+    return entries
+  }
+
   collect(value: unknown): void {
     if (!value || typeof value !== "object") return
     for (const [key, item] of Object.entries(value)) {
-      const segments = key.replace(/([a-z0-9])([A-Z])/g, "$1_$2").split(/[^a-zA-Z0-9]+/).filter(Boolean)
+      const segments = key
+        .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+        .split(/[^a-zA-Z0-9]+/)
+        .filter(Boolean)
       const credentialField = segments.some((_, index) => {
         const suffix = segments.slice(index).join("_")
-        return ProviderError.isStructuredCredentialField(suffix) || ["key", "access", "refresh"].includes(suffix.toLowerCase())
+        return (
+          ProviderError.isStructuredCredentialField(suffix) ||
+          ["key", "access", "refresh"].includes(suffix.toLowerCase())
+        )
       })
       if (credentialField && typeof item === "string" && item.length > 0) {
         this.#values.add(item)
@@ -489,6 +695,14 @@ export class CredentialRedactor {
     return this.encodings().some((value) => text.includes(value))
   }
 
+  diagnosticJSON(value: unknown, space?: number) {
+    return JSON.stringify(value, (_key, item) => (typeof item === "string" ? this.diagnostic(item) : item), space)
+  }
+
+  diagnostic(text: string): string {
+    return ProviderError.redactSensitiveProviderText(this.redact(text))
+  }
+
   redact(text: string): string {
     for (const value of this.encodings()) text = text.replaceAll(value, "[REDACTED]")
     return text
@@ -497,8 +711,65 @@ export class CredentialRedactor {
   /** Audit field names are schema-owned. Redact their string values before JSON
    * escaping, preserving typed counters and valid syntax even for numeric secrets. */
   serialize(value: unknown, space?: number): string {
-    const serialized = JSON.stringify(value, (_key, item) => typeof item === "string" ? this.redact(item) : item, space)
+    const serialized = JSON.stringify(
+      value,
+      (_key, item) => (typeof item === "string" ? this.redact(item) : item),
+      space,
+    )
     if (serialized === undefined) throw new Error("Audit output must be JSON serializable")
     return serialized
   }
+}
+
+/** Never expose JSON parser excerpts from files containing credentials. */
+export function parseProviderFile(raw: string, file: "auth.json" | "models.json"): unknown {
+  try {
+    return JSON.parse(raw)
+  } catch {
+    throw new Error("Invalid Provider JSON in " + file)
+  }
+}
+
+function savedCredentials(value: unknown) {
+  const result = z
+    .record(z.string(), z.object({ generation: z.string().uuid(), info: Auth.Info.optional() }))
+    .safeParse(value)
+  if (!result.success) throw new Error("Invalid saved Provider credentials")
+  return result.data
+}
+
+function credentialValues(info: Auth.Info) {
+  switch (info.type) {
+    case "api":
+      return [info.key].filter(Boolean)
+    case "oauth":
+      return [info.access, info.refresh].filter(Boolean)
+    case "wellknown":
+      return [info.key, info.token].filter(Boolean)
+    case "external":
+      return []
+  }
+}
+
+export function sourceAuthSecretLeaves(value: unknown) {
+  return Object.values(savedCredentials(value))
+    .flatMap(({ info }) => (info ? credentialValues(info) : []))
+    .map((value, index) => ({ label: "source_auth_secret_" + (index + 1), value }))
+}
+
+export function selectedCredential(value: unknown, providerID: string, redactor: CredentialRedactor) {
+  const entries = redactor.collectSavedAuth(value)
+  const info = Object.hasOwn(entries, providerID) && entries[providerID].info
+  if (
+    !info ||
+    info.type === "external" ||
+    (info.type === "api"
+      ? !info.key.trim()
+      : info.type === "oauth"
+        ? !info.access.trim()
+        : !info.token.trim() || !info.key.trim())
+  )
+    throw new Error("Selected Provider has no usable saved credential")
+  if (info.type === "oauth") assertCopiedOAuthAccess(info.expires)
+  return info
 }

@@ -226,6 +226,7 @@ async function exerciseTransportClients(baseUrl: string, input: {
       },
     )
     const cliNotice = Promise.withResolvers<string>()
+    if (!(cli.stdout instanceof ReadableStream) || !(cli.stderr instanceof ReadableStream)) throw new Error("Checker requires piped output")
     const cliOutput = readCliLines(cli.stdout)
     const cliError = new Response(cli.stderr).text()
     const cliReply = (async () => {
@@ -447,6 +448,7 @@ async function resolveSessionTools(title: string, activeLocalRefs: readonly stri
     providerID: model.providerID,
     time: { created: Date.now() },
   })
+  if (assistant.role !== "assistant" || user.role !== "user") throw new Error("Unexpected checker Message roles")
   const abort = new AbortController().signal
   const processor = SessionProcessor.create({ assistantMessage: assistant, sessionID: session.id, model, abort })
   const harnessGrants = await SessionLoop.resolveOccurrenceHarnessGrants({
@@ -497,7 +499,7 @@ async function resolveSessionTools(title: string, activeLocalRefs: readonly stri
       {
         toolCallId: `call_permission_check_reveal_${offset}_${Identifier.ascending("part")}`,
         messages: [],
-        abortSignal: abort,
+        abortSignal: abort, context:{},
       },
     )
     tools = await resolve()
@@ -507,7 +509,7 @@ async function resolveSessionTools(title: string, activeLocalRefs: readonly stri
 }
 
 async function executeTool(
-  tool: { execute?: (input: any, options: any) => Promise<any> },
+  tool: import("ai").Tool,
   input: unknown,
   callID: string,
   abortSignal: AbortSignal,
@@ -515,7 +517,8 @@ async function executeTool(
 ) {
   if (!tool.execute) throw new Error(`SessionLoop Tool ${callID} has no execute adapter`)
   markActivity(`execute:${callID}:start`)
-  const result = await tool.execute(input, { toolCallId: callID, messages: [], abortSignal })
+  const result = await tool.execute(input, { toolCallId: callID, messages: [], abortSignal,context:{} })
+  if (!result || typeof result !== "object" || !("output" in result) || typeof result.output!=="string") throw new Error("Expected completed Tool output")
   if (processor) {
     await processor.completeRecoveredToolPart({
       toolCallID: callID,
@@ -769,7 +772,7 @@ async function main() {
           "schedule create",
         )
         await completeSyntheticAssistant(target.assistant)
-        const scheduledReceipt = JSON.parse(String((scheduled as any)?.output ?? "{}"))
+        const scheduledReceipt = JSON.parse(String((scheduled as {output:string})?.output ?? "{}"))
         const automationId = scheduledReceipt?.automationId
         if (typeof automationId !== "string" || typeof scheduledReceipt.revisionId !== "string") {
           throw new Error(`Schedule Tool did not return its automation identity: ${JSON.stringify(scheduled)}`)
@@ -937,8 +940,8 @@ async function main() {
       !JSON.stringify(evidence.computer).includes("not found") ||
       !JSON.stringify(evidence.browserStatus).includes("permission-check-missing-session") ||
       !JSON.stringify(evidence.schedule).includes("Permission checker future schedule") ||
-      !evidence.plugin.some((entry: any) => entry.phase === "before" && entry.tool === "write") ||
-      !evidence.plugin.some((entry: any) => entry.phase === "after" && entry.tool === "write") ||
+      !evidence.plugin.some((entry: {phase:string;tool:string}) => entry.phase === "before" && entry.tool === "write") ||
+      !evidence.plugin.some((entry: {phase:string;tool:string}) => entry.phase === "after" && entry.tool === "write") ||
       evidence.pending !== 1 ||
       !evidence.providers.includes("mcp") ||
       !evidence.providers.includes("mcp_app") ||
@@ -959,7 +962,7 @@ async function main() {
     }
     // `mcp_task_status` belongs to the restarted poll and is asserted after MCP
     // task recovery below, where it is actually produced.
-    for (const required of ["requested", "allowed_once", "execution_started", "mcp_task_created", "execution_succeeded"]) {
+    for (const required of ["requested", "allowed_once", "execution_started", "mcp_task_created", "execution_succeeded"] as const) {
       if (!evidence.events.includes(required)) throw new Error(`Permission checker missed ledger event ${required}`)
     }
     await Instance.provide({

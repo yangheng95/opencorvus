@@ -1,4 +1,8 @@
-import { orchestratorControlOccurrenceIdentity } from "../src/engine/control-message-identity"
+import {
+  observedProcessOccurrence,
+  observeRuntimeProcessOccurrence,
+  type RuntimeProcessOccurrenceInfo,
+} from "@/runtime/process-occurrence"
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { CredentialRedactor, RealProviderAudit, assertCopiedOAuthAccess } from "./real-provider-audit"
@@ -16,6 +20,14 @@ import { prepareTestProcessSupervisor } from "./prepare-test-process-supervisor"
 import { CreateTaskInput } from "../src/engine/model"
 import { PromptProfile } from "../src/agent/prompt-profile"
 import { Config } from "../src/config/config"
+
+function processOwners(pids: number[]) {
+  return pids.map((pid) => {
+    const owner = observedProcessOccurrence(pid)
+    if (!owner) throw new Error("Cannot identify supervised process " + pid)
+    return owner
+  })
+}
 
 const ALLOW_REAL_PROVIDER = "TASK_CONTROL_CHECK_ALLOW_REAL_PROVIDER"
 const AUTH_SOURCE = "TASK_CONTROL_CHECK_AUTH_SOURCE"
@@ -38,7 +50,12 @@ function checkerInlineConfig(): string {
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
     throw new Error("OPENCORVUS_CONFIG_CONTENT must be a JSON object for the Task-control checker")
   }
-  return JSON.stringify({ ...(parsed as Record<string, unknown>), permission_mode: "full_access", model, small_model: model })
+  return JSON.stringify({
+    ...(parsed as Record<string, unknown>),
+    permission_mode: "full_access",
+    model,
+    small_model: model,
+  })
 }
 
 type StreamEvent = {
@@ -59,9 +76,14 @@ type TaskRootIngress = {
   projection: { state: string; boundary?: string }
 }
 type Board = {
-  task: { status: string; cancellation?: { requestEventID?: string } }
+  task: {
+    status: "running" | "inactive"
+    cancellation?: import("zod").infer<typeof import("@/engine/cancellation-origin").TaskCancellationProjection>
+  }
   artifacts: BoardArtifact[]
   executionProjection: {
+    taskID: string
+    stopBoundaries: { eventID: string; settledAt: number }[]
     occurrences: Array<{ sessionID: string; agent?: string; kind?: string; latest?: { status?: { type?: string } } }>
   }
 }
@@ -80,7 +102,7 @@ type Checkpoint = {
     lifecycleEventID: string
     wakeID: string
     lifecycleEmittedAt: number
-    taskCompletedAt: number
+    taskSettledAt: number
   }
   progressIngressID: string
   recoveryIngressIDs: [string, string]
@@ -103,7 +125,7 @@ type Checkpoint = {
   recoveryActivationAfterListenerMs?: number
   recoveryActivationOwnerOccurrenceIDs?: string[]
   cancellationWorkerProcess?: { live: number; owners: Record<string, { count: number; pids: number[] }> }
-  inheritedProcessPIDs?: number[]
+  processOwners: RuntimeProcessOccurrenceInfo[]
 }
 
 class ActivityStream {
@@ -334,15 +356,41 @@ async function runDriver() {
     if (!authSource) throw new Error(`${AUTH_SOURCE} must explicitly name the authorized credential file`)
     redactor.collect(JSON.parse(await fs.readFile(authSource, "utf8")))
     await copyAuthorityFile(authSource, path.join(runtimeRoot, "runtime", "data", "auth.json"))
-    await copyAuthorityFile(path.join(path.dirname(path.resolve(authSource)), "models.json"), path.join(runtimeRoot, "runtime", "data", "models.json"))
+    await copyAuthorityFile(
+      path.join(path.dirname(path.resolve(authSource)), "models.json"),
+      path.join(runtimeRoot, "runtime", "data", "models.json"),
+    )
     const repositoryRoot = execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim()
-    await fs.writeFile(path.join(runtimeRoot, "source.patch"), execFileSync("git", ["diff", "HEAD", "--", "packages", "expert-squads", "script"], { cwd: repositoryRoot }))
-    await fs.writeFile(path.join(runtimeRoot, "run.json"), JSON.stringify({ maxRequests, budgetScope: "all-phases-cumulative", sourceSHA: execFileSync("git", ["rev-parse", "HEAD"], { cwd: repositoryRoot, encoding: "utf8" }).trim(), model: process.env[MODEL], runtime: { executable: process.execPath, bun: Bun.version }, checkerSHA256: createHash("sha256").update(await fs.readFile(import.meta.filename)).digest("hex"), auditSHA256: createHash("sha256").update(await fs.readFile(path.join(import.meta.dir, "real-provider-audit.ts"))).digest("hex") }, null, 2))
+    await fs.writeFile(
+      path.join(runtimeRoot, "source.patch"),
+      execFileSync("git", ["diff", "HEAD", "--", "packages", "expert-squads", "script"], { cwd: repositoryRoot }),
+    )
+    await fs.writeFile(
+      path.join(runtimeRoot, "run.json"),
+      JSON.stringify(
+        {
+          maxRequests,
+          budgetScope: "all-phases-cumulative",
+          sourceSHA: execFileSync("git", ["rev-parse", "HEAD"], { cwd: repositoryRoot, encoding: "utf8" }).trim(),
+          model: process.env[MODEL],
+          runtime: { executable: process.execPath, bun: Bun.version },
+          checkerSHA256: createHash("sha256")
+            .update(await fs.readFile(import.meta.filename))
+            .digest("hex"),
+          auditSHA256: createHash("sha256")
+            .update(await fs.readFile(path.join(import.meta.dir, "real-provider-audit.ts")))
+            .digest("hex"),
+        },
+        null,
+        2,
+      ),
+    )
     process.stdout.write(`[task-control evidence] root=${runtimeRoot}\n`)
     for (const phase of ["seed-ingress", "seed-cancellation", "verify"]) {
       await runPhaseProcess(phase, runtimeRoot, isolatedRuntime, remainingBudget, redactor)
       const receipt = JSON.parse(await fs.readFile(path.join(runtimeRoot, `${phase}.audit.json`), "utf8"))
-      if (!Array.isArray(receipt.requests) || (remainingBudget !== null && receipt.requests.length > remainingBudget)) throw new Error("Invalid phase request accounting")
+      if (!Array.isArray(receipt.requests) || (remainingBudget !== null && receipt.requests.length > remainingBudget))
+        throw new Error("Invalid phase request accounting")
       if (remainingBudget !== null) remainingBudget -= receipt.requests.length
     }
   } catch (error) {
@@ -351,28 +399,70 @@ async function runDriver() {
     let cleanupFailure: unknown
     const validatedRoot = assertTemporaryRoot(runtimeRoot)
     for (const name of ["auth.json", "models.json"]) {
-      try { await fs.rm(path.join(validatedRoot, "runtime", "data", name), { force: true }) } catch (error) { cleanupFailure = error }
+      try {
+        await fs.rm(path.join(validatedRoot, "runtime", "data", name), { force: true })
+      } catch (error) {
+        cleanupFailure = error
+      }
     }
-    const phaseAudits = await Promise.all(["seed-ingress", "seed-cancellation", "verify"].map(async (phase) => {
-      try { return JSON.parse(await fs.readFile(path.join(validatedRoot, `${phase}.audit.json`), "utf8")) }
-      catch (error) { return { phase, status: "unavailable", error: error instanceof Error ? error.message : String(error) } }
-    }))
+    const phaseAudits = await Promise.all(
+      ["seed-ingress", "seed-cancellation", "verify"].map(async (phase) => {
+        try {
+          return JSON.parse(await fs.readFile(path.join(validatedRoot, `${phase}.audit.json`), "utf8"))
+        } catch (error) {
+          return { phase, status: "unavailable", error: error instanceof Error ? error.message : String(error) }
+        }
+      }),
+    )
     const budgetExhausted = phaseAudits.some((audit) => audit?.status === "budget_exhausted")
     if (!primaryFailure && phaseAudits.some((audit) => audit.status !== "passed")) {
-      primaryFailure = new Error(budgetExhausted ? "E2E_REQUEST_BUDGET_EXHAUSTED" : "Task-control phase audit is incomplete")
+      primaryFailure = new Error(
+        budgetExhausted ? "E2E_REQUEST_BUDGET_EXHAUSTED" : "Task-control phase audit is incomplete",
+      )
     }
-    await fs.writeFile(path.join(validatedRoot, "driver-result.json"), redactor.redact(JSON.stringify({ maxRequests, budgetScope: "all-phases-cumulative", observedRequests: phaseAudits.reduce((sum, audit) => sum + (Array.isArray(audit.requests) ? audit.requests.length : 0), 0), accountingComplete: phaseAudits.every((audit) => Array.isArray(audit.requests)), status: budgetExhausted ? "budget_exhausted" : primaryFailure ? "failed" : "passed", error: primaryFailure instanceof Error ? primaryFailure.message : primaryFailure === undefined ? undefined : String(primaryFailure), credentialCleanup: cleanupFailure ? "failed" : "passed", phases: phaseAudits }, null, 2)))
+    await fs.writeFile(
+      path.join(validatedRoot, "driver-result.json"),
+      redactor.redact(
+        JSON.stringify(
+          {
+            maxRequests,
+            budgetScope: "all-phases-cumulative",
+            observedRequests: phaseAudits.reduce(
+              (sum, audit) => sum + (Array.isArray(audit.requests) ? audit.requests.length : 0),
+              0,
+            ),
+            accountingComplete: phaseAudits.every((audit) => Array.isArray(audit.requests)),
+            status: budgetExhausted ? "budget_exhausted" : primaryFailure ? "failed" : "passed",
+            error:
+              primaryFailure instanceof Error
+                ? primaryFailure.message
+                : primaryFailure === undefined
+                  ? undefined
+                  : String(primaryFailure),
+            credentialCleanup: cleanupFailure ? "failed" : "passed",
+            phases: phaseAudits,
+          },
+          null,
+          2,
+        ),
+      ),
+    )
     process.stdout.write(`[task-control evidence] retained=${validatedRoot}\n`)
     // runtimeRoot is nested under the isolation owner after TEMP is rebound.
     // Retain that owner as evidence too; deleting it would erase this run.
     const cleanupFailures = [cleanupFailure].filter((value) => value !== undefined)
     if (primaryFailure && cleanupFailures.length > 0) {
       throw new AggregateError(
-        [primaryFailure, ...cleanupFailures].map((error) => new Error(redactor.redact(error instanceof Error ? error.message : String(error)))),
+        [primaryFailure, ...cleanupFailures].map(
+          (error) => new Error(redactor.redact(error instanceof Error ? error.message : String(error))),
+        ),
         "Task-control checker failed and cleanup left residue",
       )
     }
-    if (primaryFailure) throw new Error(redactor.redact(primaryFailure instanceof Error ? primaryFailure.message : String(primaryFailure)))
+    if (primaryFailure)
+      throw new Error(
+        redactor.redact(primaryFailure instanceof Error ? primaryFailure.message : String(primaryFailure)),
+      )
     if (cleanupFailures.length === 1) throw cleanupFailures[0]
     if (cleanupFailures.length > 1)
       throw new AggregateError(cleanupFailures, "Task-control checker cleanup left residue")
@@ -380,7 +470,8 @@ async function runDriver() {
 }
 
 async function runServerPhase(phase: string, runtimeRoot: string) {
-  if (!["seed-ingress", "seed-cancellation", "verify"].includes(phase)) throw new Error("Unknown Task-control checker phase")
+  if (!["seed-ingress", "seed-cancellation", "verify"].includes(phase))
+    throw new Error("Unknown Task-control checker phase")
   const projectDirectory = path.join(runtimeRoot, "project")
   const checkpointPath = path.join(runtimeRoot, CHECKPOINT_FILE)
   const openCorvusRuntimeRoot = path.join(runtimeRoot, "runtime")
@@ -398,8 +489,15 @@ async function runServerPhase(phase: string, runtimeRoot: string) {
   if (!credential) throw new Error("Authorized Provider credential is unavailable in the isolated runtime")
   const copiedAuthority = credential.type === "oauth" ? { copiedOAuthExpiresAt: credential.expires } : undefined
   if (copiedAuthority) assertCopiedOAuthAccess(copiedAuthority.copiedOAuthExpiresAt)
-  using audit = new RealProviderAudit(selectedModel.slice(separator + 1), JSON.parse(process.env.TASK_CONTROL_CHECK_MAX_REQUESTS ?? "256"), undefined, copiedAuthority)
-  process.stdout.write(`[task-control phase] ${phase} credential-present kind=${credential.type} copied-oauth-refresh=forbidden\n`)
+  using audit = new RealProviderAudit(
+    selectedModel.slice(separator + 1),
+    JSON.parse(process.env.TASK_CONTROL_CHECK_MAX_REQUESTS ?? "256"),
+    undefined,
+    copiedAuthority,
+  )
+  process.stdout.write(
+    `[task-control phase] ${phase} credential-present kind=${credential.type} copied-oauth-refresh=forbidden\n`,
+  )
   const [
     { Provider },
     { SessionStatus },
@@ -412,7 +510,7 @@ async function runServerPhase(phase: string, runtimeRoot: string) {
     { ProtocolStore },
     { Session },
     { listOwnedPromptSessionsForTask },
-    { listStartedIncompleteTaskIDs },
+    { listRecoverableTaskIDs },
   ] = await Promise.all([
     import("@/provider/provider"),
     import("@/session/status"),
@@ -427,11 +525,15 @@ async function runServerPhase(phase: string, runtimeRoot: string) {
     import("@/engine/runtime"),
     import("@/engine/store"),
   ])
-  const promptProfile = await Instance.provideProjectIdentity({ directory: projectDirectory, fn: async () => {
-    const projected = await Provider.getModel(selectedModel.slice(0, separator), selectedModel.slice(separator + 1))
-    if (projected.api.id !== audit.modelID) throw new Error("Authorized model is not projected to the exact requested API model")
-    return PromptProfile.activeID(await Config.get())
-  } })
+  const promptProfile = await Instance.provideProjectIdentity({
+    directory: projectDirectory,
+    fn: async () => {
+      const projected = await Provider.getModel(selectedModel.slice(0, separator), selectedModel.slice(separator + 1))
+      if (projected.api.id !== audit.modelID)
+        throw new Error("Authorized model is not projected to the exact requested API model")
+      return PromptProfile.activeID(await Config.get())
+    },
+  })
   const listeningServer = await listenWithRecoveredServerRuntime({
     options: { hostname: "127.0.0.1", port: 0, randomPort: true },
     recover: async () => {
@@ -455,7 +557,7 @@ async function runServerPhase(phase: string, runtimeRoot: string) {
     url.searchParams.set("directory", projectDirectory)
     return url
   }
-  const json = async <T>(url: URL, init?: RequestInit, expectedStatus?: number): Promise<T> => {
+  const json = async <T,>(url: URL, init?: RequestInit, expectedStatus?: number): Promise<T> => {
     const response = await fetch(url, init)
     if (!response.ok) {
       throw new Error(`${init?.method ?? "GET"} ${url.pathname} failed ${response.status}: ${await response.text()}`)
@@ -494,15 +596,18 @@ async function runServerPhase(phase: string, runtimeRoot: string) {
       },
       202,
     )
-  const cancel = (requestID: string) =>
-    json<{ status: string; requestEventID: string }>(
-      taskUrl("/cancel"),
-      {
-        method: "POST",
-        headers: { "content-type": "application/json", "x-opencorvus-request-id": requestID },
-        body: JSON.stringify({ surface: "api", reason: "real task-control checker cancellation" }),
-      },
-      202,
+  const { TaskCancellationProjection } = await import("@/engine/cancellation-origin")
+  const cancel = async (requestID: string) =>
+    TaskCancellationProjection.parse(
+      await json<unknown>(
+        taskUrl("/cancel"),
+        {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-opencorvus-request-id": requestID },
+          body: JSON.stringify({ surface: "api", reason: "real task-control checker cancellation" }),
+        },
+        202,
+      ),
     )
   const createTask = async (input: { title: string; request: string }) => {
     const createUrl = new URL(`${base}/task`)
@@ -511,20 +616,27 @@ async function runServerPhase(phase: string, runtimeRoot: string) {
     return await json<{ task_id: string }>(createUrl, {
       method: "POST",
       headers: { "content-type": "application/json", "x-opencorvus-request-id": `task-control-${Date.now()}` },
-      body: JSON.stringify(CreateTaskInput.parse({
-        productPillar: "code",
-        promptProfile,
-        source: "task-control-check",
-        title: input.title,
-        request: input.request,
-        ...(process.env[MODEL]?.trim() ? { model: process.env[MODEL]!.trim() } : {}),
-      })),
+      body: JSON.stringify(
+        CreateTaskInput.parse({
+          productPillar: "code",
+          promptProfile,
+          source: "task-control-check",
+          title: input.title,
+          request: input.request,
+          ...(process.env[MODEL]?.trim() ? { model: process.env[MODEL]!.trim() } : {}),
+        }),
+      ),
     })
   }
 
   try {
     if (phase === "seed-ingress") {
-      const preflight = await audit.preflight({ serverURL: server.url, model: selectedModel, inactivityMs: INACTIVITY_MS, activity: SessionStatus.getActivity })
+      const preflight = await audit.preflight({
+        serverURL: server.url,
+        model: selectedModel,
+        inactivityMs: INACTIVITY_MS,
+        activity: SessionStatus.getActivity,
+      })
       await fs.writeFile(path.join(runtimeRoot, "provider-preflight.json"), JSON.stringify(preflight, null, 2))
       const lifecycleAccepted = await createTask({
         title: "Real terminal lifecycle convergence",
@@ -556,10 +668,13 @@ async function runServerPhase(phase: string, runtimeRoot: string) {
           if (!lifecycle) return undefined
           const ingresses = await debugProjection()
           const wake = ingresses.find(
-            (ingress) => ingress.sourceID === lifecycle.id && (ingress.projection.state === "resolved" || (ingress.projection.state === "terminal_inapplicable" && ingress.projection.boundary === "closed")),
+            (ingress) =>
+              ingress.sourceID === lifecycle.id &&
+              (ingress.projection.state === "resolved" ||
+                (ingress.projection.state === "terminal_inapplicable" && ingress.projection.boundary === "closed")),
           )
           if (!wake) return undefined
-          if (current.task.status !== "completed") {
+          if (current.task.status !== "inactive" || current.task.cancellation) {
             const root = current.executionProjection.occurrences.find(
               (occurrence) => occurrence.sessionID !== childSessionID && occurrence.kind === "orchestrator",
             )
@@ -568,7 +683,7 @@ async function runServerPhase(phase: string, runtimeRoot: string) {
               .filter((occurrence) => occurrence.kind !== "orchestrator")
               .every((occurrence) => occurrence.latest?.status?.type === "terminal")
             if (
-              current.task.status === "active" &&
+              current.task.status === "running" &&
               root?.latest?.status?.type === "idle" &&
               allWorkersTerminal &&
               !pendingWake
@@ -579,43 +694,36 @@ async function runServerPhase(phase: string, runtimeRoot: string) {
             }
             return undefined
           }
-          const completed = ProtocolStore.listTaskEvents(taskID).find((event) => event.type === "task.completed")
-          if (!completed || completed.time.emitted < lifecycle.time.emitted) return undefined
-          const decision = current.artifacts.find((artifact) => artifact.kind === "task_completion_decision")
-          if (!decision) throw new Error("Task completion requires a durable decision")
-          const rootMessages = await Session.messages({ sessionID: String(decision.payload!.orchestrator_session_id) })
-          const completionMessage = rootMessages.find((message) => message.info.id === decision.payload!.orchestrator_message_id)
-          const parentID = completionMessage?.info.role === "assistant" ? completionMessage.info.parentID : undefined
-          const parent = rootMessages.find((message) => message.info.id === parentID)
-          const identity = parent?.info.role === "user" ? parent.info.extra?.orchestrator_control_ingress as { ingress_id?: string; predecessor_id?: string } | undefined : undefined
-          // Completion follows the last verified worker result in a workflow,
-          // which need not be its first implementation dispatch.
-          const completionWake = ingresses.find((ingress) => ingress.ingressID === identity?.ingress_id)
-          if (completionWake && completionWake.projection.state !== "resolved" &&
-            !(completionWake.projection.state === "terminal_inapplicable" && completionWake.projection.boundary === "closed")) return undefined
-          const completionLifecycle = ProtocolStore.listTaskEvents(taskID).find((event) =>
-            event.id === completionWake?.sourceID && event.type === "agent.execution.lifecycle" &&
-            (event.payload?.status as { type?: string; reason?: string } | undefined)?.type === "terminal" &&
-            (event.payload?.status as { reason?: string } | undefined)?.reason === "completed")
-          const finalMessageID = (completionLifecycle?.payload?.status as { final_message_id?: string } | undefined)?.final_message_id
-          const finalWorkerSessionID = completionLifecycle?.sessionID
-          if (!completionWake || !completionLifecycle || !finalWorkerSessionID || !finalMessageID ||
-            completed.time.emitted < completionLifecycle.time.emitted ||
-            !current.artifacts.some((artifact) => artifact.kind === "dispatch_lineage" && artifact.payload?.child_session_id === finalWorkerSessionID) ||
-            !Array.isArray(decision.payload?.evidence_locators) || !decision.payload.evidence_locators.some((locator: any) =>
-              locator.source === "session_message" && locator.session_id === finalWorkerSessionID && locator.message_id === finalMessageID)) {
-            throw new Error("Task completion requires the exact completed worker lifecycle and Message evidence for its control wake")
-          }
-          if (!identity?.predecessor_id || parent?.info.id !== orchestratorControlOccurrenceIdentity(completionWake.ingressID, identity.predecessor_id).messageID) {
-            throw new Error("Task completion must belong to the exact terminal lifecycle control wake")
-          }
+          const completed = ProtocolStore.listTaskEvents(taskID).findLast((event) => event.type === "task.settled")
+          if (
+            !completed ||
+            completed.time.emitted < lifecycle.time.emitted ||
+            completed.payload?.ingressID !== wake.ingressID
+          )
+            return undefined
+          const { currentTaskObservationAnchor } = await import("@/engine/task-observation")
+          const anchor = currentTaskObservationAnchor(taskID)
+          if (!anchor.settled || !anchor.latestOrchestratorMessageID || current.executionProjection.taskID !== taskID)
+            return undefined
+          const finalWorkerSessionID = lifecycle.sessionID
+          const finalMessageID = (lifecycle.payload?.status as { final_message_id?: string }).final_message_id
+          if (!finalMessageID || finalWorkerSessionID !== childSessionID)
+            throw new Error("Worker settlement lacks final message")
+          const messages = await Session.messages({ sessionID: childSessionID })
+          if (
+            !messages.some(
+              ({ info }) =>
+                info.id === finalMessageID && info.role === "assistant" && info.time.completed && !info.error,
+            )
+          )
+            throw new Error("Worker settlement is missing its persisted reply")
           return {
             taskID,
             childSessionID: finalWorkerSessionID,
-            lifecycleEventID: completionLifecycle.id,
-            wakeID: completionWake.ingressID,
-            lifecycleEmittedAt: completionLifecycle.time.emitted,
-            taskCompletedAt: completed.time.emitted,
+            lifecycleEventID: lifecycle.id,
+            wakeID: wake.ingressID,
+            lifecycleEmittedAt: lifecycle.time.emitted,
+            taskSettledAt: completed.time.emitted,
           }
         },
       )
@@ -632,7 +740,9 @@ async function runServerPhase(phase: string, runtimeRoot: string) {
       const stream = await openStream()
       const workerProcessObserved = stream.waitFor("real Task-owned worker tool process", async () => {
         const metrics = ProcessSupervisor.taskMetricsSnapshot(taskID)
-        return metrics.live > 0 ? metrics : undefined
+        return metrics.live > 0
+          ? { metrics, owners: processOwners(Object.values(metrics.owners).flatMap((owner) => owner.pids)) }
+          : undefined
       })
       const dispatched = await stream.waitFor("detached live worker with idle root ingress owner", async () => {
         const current = await board()
@@ -647,7 +757,7 @@ async function runServerPhase(phase: string, runtimeRoot: string) {
           ? { childSessionID: childSessionID! }
           : undefined
       })
-      const workerProcess = await workerProcessObserved
+      const { metrics: workerProcess, owners: workerOwners } = await workerProcessObserved
 
       const progressStartedAt = performance.now()
       const progress = await sendMessage("What is running right now? Answer without stopping the worker.")
@@ -696,10 +806,18 @@ async function runServerPhase(phase: string, runtimeRoot: string) {
         childSessionID: dispatched.childSessionID,
         progressRunningWithinMs,
         workerProcess,
+        processOwners: workerOwners,
       }
       await fs.writeFile(checkpointPath, JSON.stringify(checkpoint), "utf8")
       void progressRunning
-      writeFileSync(path.join(runtimeRoot, `${phase}.audit.json`), JSON.stringify({ phase, status: audit.exhausted ? "budget_exhausted" : "passed", requests: audit.requests }, null, 2))
+      writeFileSync(
+        path.join(runtimeRoot, `${phase}.audit.json`),
+        JSON.stringify(
+          { phase, status: audit.exhausted ? "budget_exhausted" : "passed", requests: audit.requests },
+          null,
+          2,
+        ),
+      )
       process.exit(0)
     }
 
@@ -721,7 +839,9 @@ async function runServerPhase(phase: string, runtimeRoot: string) {
         const activationTimes = ingresses.map((ingress) => ingress?.activations.at(-1)?.activatedAt ?? 0)
         const ownerOccurrenceIDs = ingresses.map((ingress) => ingress?.activations.at(-1)?.ownerOccurrenceID)
         if (ownerOccurrenceIDs.some((owner) => owner !== recoveryOwnerOccurrenceID)) {
-          throw new Error("Recovery requires both accepted inputs to execute under the current physical process occurrence")
+          throw new Error(
+            "Recovery requires both accepted inputs to execute under the current physical process occurrence",
+          )
         }
         const firstActivation = ingresses[0]?.activations.find(
           (activation) => activation.ownerOccurrenceID === recoveryOwnerOccurrenceID,
@@ -731,21 +851,35 @@ async function runServerPhase(phase: string, runtimeRoot: string) {
           ? { activationTimes, firstActivation, ownerOccurrenceIDs: ownerOccurrenceIDs as string[] }
           : undefined
       })
-      const admission = Database.use((db) => db.select({
-        assistantMessageID: MessageTable.id,
-        assistantCreatedAt: MessageTable.time_created,
-        providerRequestID: ProviderActivityRequestTable.id,
-        providerStartedAt: ProviderActivityRequestTable.time_created,
-      }).from(MessageTable).innerJoin(ProviderActivityRequestTable, eq(ProviderActivityRequestTable.assistant_message_id, MessageTable.id))
-        .where(sql`json_extract(${MessageTable.data}, '$.activationID') = ${recovered.firstActivation.activationID}`)
-        .orderBy(asc(ProviderActivityRequestTable.time_created), asc(ProviderActivityRequestTable.id)).get())
-      if (!admission) throw new Error("The first recovered activation requires its real assistant and streamed Provider activity")
+      const admission = Database.use((db) =>
+        db
+          .select({
+            assistantMessageID: MessageTable.id,
+            assistantCreatedAt: MessageTable.time_created,
+            providerRequestID: ProviderActivityRequestTable.id,
+            providerStartedAt: ProviderActivityRequestTable.time_created,
+          })
+          .from(MessageTable)
+          .innerJoin(
+            ProviderActivityRequestTable,
+            eq(ProviderActivityRequestTable.assistant_message_id, MessageTable.id),
+          )
+          .where(sql`json_extract(${MessageTable.data}, '$.activationID') = ${recovered.firstActivation.activationID}`)
+          .orderBy(asc(ProviderActivityRequestTable.time_created), asc(ProviderActivityRequestTable.id))
+          .get(),
+      )
+      if (!admission)
+        throw new Error("The first recovered activation requires its real assistant and streamed Provider activity")
       const recoveryActivationAfterListenerMs = recovered.firstActivation.activatedAt - listenerPublishedAt
       const recoveryExecutionAfterListenerMs = admission.assistantCreatedAt - listenerPublishedAt
       if (recoveryExecutionAfterListenerMs >= 5_000) {
-        throw new Error(`First recovered execution admission took ${recoveryExecutionAfterListenerMs}ms after listener publication`)
+        throw new Error(
+          `First recovered execution admission took ${recoveryExecutionAfterListenerMs}ms after listener publication`,
+        )
       }
-      process.stdout.write(`[task-control phase] ${phase} first recovered execution after listener=${recoveryExecutionAfterListenerMs}ms\n`)
+      process.stdout.write(
+        `[task-control phase] ${phase} first recovered execution after listener=${recoveryExecutionAfterListenerMs}ms\n`,
+      )
       const inherited = await ProcessSupervisor.spawnTaskCommand(
         { taskID, cwd: projectDirectory },
         {
@@ -771,6 +905,11 @@ async function runServerPhase(phase: string, runtimeRoot: string) {
           return metrics.owners["task-control-inherited-stream"]?.count ? metrics : undefined
         },
       )
+      const priorOwners = processOwners([
+        inherited.pid,
+        inheritedChildPID,
+        ...Object.values(cancellationWorkerProcess.owners).flatMap((owner) => owner.pids),
+      ])
       const cancellationStartedAt = performance.now()
       const cancellationRequestedAt = Date.now()
       const receipt = await cancel("task-control-cancel-first")
@@ -804,11 +943,18 @@ async function runServerPhase(phase: string, runtimeRoot: string) {
           cancellationRequestEventEmittedAt,
           cancellationRequestedAt,
           cancellationWorkerProcess,
-          inheritedProcessPIDs: [inherited.pid, inheritedChildPID],
+          processOwners: [...checkpoint.processOwners, ...priorOwners],
         }),
         "utf8",
       )
-      writeFileSync(path.join(runtimeRoot, `${phase}.audit.json`), JSON.stringify({ phase, status: audit.exhausted ? "budget_exhausted" : "passed", requests: audit.requests }, null, 2))
+      writeFileSync(
+        path.join(runtimeRoot, `${phase}.audit.json`),
+        JSON.stringify(
+          { phase, status: audit.exhausted ? "budget_exhausted" : "passed", requests: audit.requests },
+          null,
+          2,
+        ),
+      )
       process.exit(0)
     }
 
@@ -816,35 +962,76 @@ async function runServerPhase(phase: string, runtimeRoot: string) {
     process.stdout.write(`[task-control phase] ${phase} awaiting terminal cancellation\n`)
     await waitForPolling(
       "terminal cancellation after backend restart",
-      async () => ((await board()).task.status === "cancelled" ? true : undefined),
+      async () => {
+        const current = await board()
+        return current.task.status === "inactive" &&
+          !current.task.cancellation &&
+          current.executionProjection.stopBoundaries.length
+          ? true
+          : undefined
+      },
       15_000,
     )
-    const cancellationTerminal = ProtocolStore.listTaskEvents(taskID).find((event) => event.type === "task.cancelled")
-    if (!cancellationTerminal || checkpoint.cancellationRequestEventEmittedAt === undefined) throw new Error("Cancellation timing requires exact request and terminal events")
-    const cancellationTerminalWithinMs = cancellationTerminal.time.emitted - checkpoint.cancellationRequestEventEmittedAt
+    const cancellationTerminal = ProtocolStore.listTaskEvents(taskID).find(
+      (event) => event.type === "task.stop.settled" && event.causationID === checkpoint.cancellationRequestEventID,
+    )
+    if (!cancellationTerminal || checkpoint.cancellationRequestEventEmittedAt === undefined)
+      throw new Error("Cancellation timing requires exact request and terminal events")
+    const cancellationTerminalWithinMs =
+      cancellationTerminal.time.emitted - checkpoint.cancellationRequestEventEmittedAt
     const cancellationObservedAfterTerminalMs = Date.now() - cancellationTerminal.time.emitted
     if (cancellationTerminalWithinMs < 0) throw new Error("Cancellation terminal precedes its request")
     if (cancellationTerminalWithinMs >= 15_000) {
       throw new Error(`Cancellation terminal convergence took ${cancellationTerminalWithinMs}ms across restart`)
     }
     const dispatchSettlements = (await board()).artifacts.filter((artifact) => artifact.kind === "dispatch_settlement")
-    const promptOwners = await Instance.provide({ directory: projectDirectory, fn: async () => listOwnedPromptSessionsForTask(taskID) })
-    const startedIncomplete = await Instance.provide({ directory: projectDirectory, fn: async () => listStartedIncompleteTaskIDs({ projectID: Instance.project.id }) })
-    if (promptOwners.length || startedIncomplete.includes(taskID)) throw new Error("Cancelled Task must have a settled physical execution frontier")
-    const duplicate = await cancel("task-control-cancel-duplicate")
-    if (duplicate.requestEventID !== checkpoint.cancellationRequestEventID) {
-      throw new Error("Duplicate cancellation did not reuse the canonical request occurrence")
-    }
+    const promptOwners = await Instance.provide({
+      directory: projectDirectory,
+      fn: async () => listOwnedPromptSessionsForTask(taskID),
+    })
+    const recoverable = await Instance.provide({
+      directory: projectDirectory,
+      fn: async () => listRecoverableTaskIDs({ projectID: Instance.project.id }),
+    })
+    const { taskActivityInTransaction, taskWorkInTransaction } = await import("@/engine/task-observation")
+    const physical = Database.readSnapshot((db) => ({
+      activity: taskActivityInTransaction(db, taskID),
+      work: taskWorkInTransaction(db, taskID),
+    }))
+    if (
+      physical.work !== "settled" ||
+      physical.activity.activity_status !== "inactive" ||
+      physical.activity.stopping ||
+      promptOwners.length ||
+      recoverable.includes(taskID)
+    )
+      throw new Error("Cancelled Task must have a settled physical execution frontier")
+    const { settledTaskStopProjection } = await import("@/engine/cancellation-projection")
+    const stop = settledTaskStopProjection(taskID, cancellationTerminal.id)
+    if (!stop || stop.requestEventID !== checkpoint.cancellationRequestEventID)
+      throw new Error("Persisted stop wave does not match the admitted request")
     const events = ProtocolStore.listTaskEvents(taskID)
-    const requestEvents = events.filter((event) => event.type === "task.cancellation.requested")
-    const terminalEvents = events.filter((event) => event.type === "task.cancelled")
+    const requestEvents = events.filter(
+      (event) => event.type === "task.stop.requested" && event.id === stop.requestEventID,
+    )
+    const terminalEvents = events.filter(
+      (event) => event.type === "task.stop.settled" && event.causationID === checkpoint.cancellationRequestEventID,
+    )
     if (requestEvents.length !== 1 || terminalEvents.length !== 1) {
       throw new Error(
         `Cancellation cardinality mismatch: requests=${requestEvents.length}, terminals=${terminalEvents.length}`,
       )
     }
     const finalBoard = await board()
-    const ingressDispositions = (await debugProjection()).map((ingress) => ({ id: ingress.ingressID, label: ingress.projection.state }))
+    if (
+      finalBoard.executionProjection.taskID !== taskID ||
+      finalBoard.executionProjection.stopBoundaries.at(-1)?.eventID !== cancellationTerminal.id
+    )
+      throw new Error("Restart observed the wrong stop boundary")
+    const ingressDispositions = (await debugProjection()).map((ingress) => ({
+      id: ingress.ingressID,
+      label: ingress.projection.state,
+    }))
     const unsettledIngresses = ingressDispositions.filter(
       (ingress) => !["resolved", "terminal_inapplicable"].includes(ingress.label),
     )
@@ -854,20 +1041,12 @@ async function runServerPhase(phase: string, runtimeRoot: string) {
     const processMetrics = ProcessSupervisor.metricsSnapshot()
     const taskProcessMetrics = ProcessSupervisor.taskMetricsSnapshot(taskID)
     if (taskProcessMetrics.live !== 0)
-      throw new Error(`Cancellation left Task-owned supervised processes live: ${JSON.stringify({ taskProcessMetrics, processMetrics })}`)
-    const oldProcessPIDs = [
-      ...Object.values(checkpoint.workerProcess?.owners ?? {}).flatMap((owner) => owner.pids),
-      ...Object.values(checkpoint.cancellationWorkerProcess?.owners ?? {}).flatMap((owner) => owner.pids),
-      ...(checkpoint.inheritedProcessPIDs ?? []),
-    ]
-    const survivingOldPIDs = oldProcessPIDs.filter((pid) => {
-      try {
-        process.kill(pid, 0)
-        return true
-      } catch {
-        return false
-      }
-    })
+      throw new Error(
+        `Cancellation left Task-owned supervised processes live: ${JSON.stringify({ taskProcessMetrics, processMetrics })}`,
+      )
+    const survivingOldPIDs = checkpoint.processOwners
+      .filter((owner) => observeRuntimeProcessOccurrence(owner) !== "dead_or_reused")
+      .map((owner) => owner.pid)
     if (survivingOldPIDs.length > 0) {
       throw new Error(`Cancellation/restart left prior-process PID(s) live: ${survivingOldPIDs.join(", ")}`)
     }
@@ -893,7 +1072,7 @@ async function runServerPhase(phase: string, runtimeRoot: string) {
         progressRunningWithinMs: checkpoint.progressRunningWithinMs,
         workerProcess: checkpoint.workerProcess,
         cancellationWorkerProcess: checkpoint.cancellationWorkerProcess,
-        inheritedProcessPIDs: checkpoint.inheritedProcessPIDs,
+        processOwners: checkpoint.processOwners,
         survivingOldPIDs,
         workerRemainedLiveThroughProgress: true,
         cancellationRequestEventID: checkpoint.cancellationRequestEventID,
@@ -904,7 +1083,7 @@ async function runServerPhase(phase: string, runtimeRoot: string) {
         cancellationTerminalEvents: terminalEvents.length,
         ingressDispositions,
         dispatchSettlements,
-        physicalExecutionFrontier: { status: "settled", promptOwners, startedIncomplete },
+        physicalExecutionFrontier: { ...physical, promptOwners, recoverable },
         processMetrics,
         taskProcessMetrics,
         restartPhases: ["pending_ingress", "pending_cancellation"],
@@ -945,17 +1124,13 @@ async function runServerPhase(phase: string, runtimeRoot: string) {
                 })),
               )
             ).filter((session) => session.messages.length > 0)
-            const rootSessionID = current.artifacts
-              .filter((artifact) => artifact.kind === "task_root_ingress")
-              .map((artifact) => artifact.payload?.root_session_id)
-              .find((value): value is string => typeof value === "string")
             const ownedPromptSessions = listOwnedPromptSessionsForTask(taskID)
             const evidence = {
               phase,
               taskID,
               currentProjectID: Instance.project.id,
               taskStatus: current.task.status,
-              startedIncompleteTaskIDs: listStartedIncompleteTaskIDs({ projectID: Instance.project.id }),
+              recoverableTaskIDs: listRecoverableTaskIDs({ projectID: Instance.project.id }),
               ownedPromptSessions,
               processMetrics: ProcessSupervisor.metricsSnapshot(),
               taskProcessMetrics: ProcessSupervisor.taskMetricsSnapshot(taskID),
@@ -1013,7 +1188,18 @@ async function runServerPhase(phase: string, runtimeRoot: string) {
     } catch (error) {
       cleanupFailures.push(error)
     }
-    await fs.writeFile(path.join(runtimeRoot, `${phase}.audit.json`), JSON.stringify({ phase, status: audit.exhausted ? "budget_exhausted" : primaryFailure ? "failed" : "passed", requests: audit.requests }, null, 2))
+    await fs.writeFile(
+      path.join(runtimeRoot, `${phase}.audit.json`),
+      JSON.stringify(
+        {
+          phase,
+          status: audit.exhausted ? "budget_exhausted" : primaryFailure ? "failed" : "passed",
+          requests: audit.requests,
+        },
+        null,
+        2,
+      ),
+    )
     if (primaryFailure && cleanupFailures.length > 0) {
       throw new AggregateError([primaryFailure, ...cleanupFailures], "Task-control phase failed during cleanup")
     }

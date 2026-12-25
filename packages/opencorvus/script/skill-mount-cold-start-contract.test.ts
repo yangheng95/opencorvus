@@ -36,7 +36,7 @@ test("safe complete-source counts preserve all supplied categories and role gran
   const input = {
     scope: "project", active_profile: "base", skills: [skill("builtin", "low"), skill("builtin", "low"), skill("config_path", "high")],
     agents: [{ agent_id: "root", base_role: "orchestrator" }], matrix: [{ agent_id: "root", grants: [{}, {}] }], unmounted_count: 1,
-  } as unknown as Parameters<typeof safeMatrixCounts>[0]
+  } satisfies Parameters<typeof safeMatrixCounts>[0]
   assert.deepEqual(safeMatrixCounts(input), { scope: "project", activeProfile: "base", totalSkills: 3,
     sources: { builtin: 2, config_path: 1 }, risks: { low: 2, high: 1 }, agents: [{ id: "root", role: "orchestrator" }],
     grants: [{ agent: "root", grants: 2 }], unmounted: 1 })

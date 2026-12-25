@@ -2,7 +2,6 @@ import { afterAll, describe, expect, test } from "bun:test"
 import { Hono } from "hono"
 import { Identifier } from "@/id/id"
 import { assertSessionDeleteTargets } from "@/cli/cmd/session"
-import { Database } from "@/storage/db"
 import { ControlMessage } from "@/control/message"
 import {
   assertPublicSessionCreateAuthority,
@@ -12,13 +11,10 @@ import {
 } from "@/mission/public-session-authority"
 import { ensureMissionSession } from "@/mission/session"
 import { Instance } from "@/project/instance"
-import { TaskQueueTable } from "@/scheduler/task-queue.sql"
 import { serverErrorResponse } from "@/server/error-handler"
 import { PersistedProjectContext } from "@/server/persisted-project-context"
 import { PanelRoutes } from "@/server/routes/panel"
 import { SessionRoutes } from "@/server/routes/session"
-import { Session } from "@/session"
-import { SessionStatus } from "@/session/status"
 import { createPanelUIRequestToolContext, PanelTool } from "@/tool/panel"
 import { resetMemoryDatabase, memoryProject } from "./fixture/memory"
 
@@ -231,7 +227,7 @@ describe("Mission public Session authority", () => {
         })
         const app = new Hono().route("/panel", PanelRoutes())
         app.onError(serverErrorResponse)
-        const body = { surface: "panel", sessionID: mission.id, text: "Continue through Mission authority." }
+        const body = { surface: "panel" as const, sessionID: mission.id, text: "Continue through Mission authority." }
 
         for (const suffix of ["/message", "/message/stream"]) {
           const response = await app.fetch(

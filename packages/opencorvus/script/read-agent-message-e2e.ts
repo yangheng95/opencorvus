@@ -1,3 +1,4 @@
+import z from "zod"
 /**
  * Real production Task acceptance for eight causal evidence chunks.
  * READ_AGENT_MESSAGE_E2E_ALLOW_REAL_PROVIDER=1, AUTH_SOURCE=<paired auth.json>,
@@ -169,7 +170,7 @@ try {
     `An execution worker must perform four separate shell Tool invocations, each printing exactly one of these distinct markers: ${markers.join(", ")}. After those four actual executions, the worker finishes and reports its real evidence. No repository change or extra deliverable file is requested.`,
     "A different real participant (the coordinator may verify) must inspect that worker's settled dispatch_result through the production read_agent_message Tool. Discover exact Message/Part identities from its actual causal inventory. In one evidence_reads call, obtain eight chunks: the input and output fields of each of the four shell occurrences. Choose your own offsets and limits using the published Tool schema.",
     "Verify and report every original command and exact output marker from those historical fields. Rerunning commands, reading files or trusting the worker narrative alone does not satisfy this evidence-transfer request. Do not fabricate Message IDs, Tool outputs or source locators.",
-    "Complete the Task only after actual eight-field reading succeeds. The final visible report must include all four markers and the exact producing participant Message references; retain those real producer and verification references in the Completion Decision. The independent reader's own report should state its exact source and read Tool Part identity.",
+    'Complete the Task only after actual eight-field reading succeeds. The final visible report must include all four markers and the exact producing participant Message references; persist the final coordinator report as a JSON object with summary and evidence_locators. Each locator must be {source: "session_message", session_id: string, message_id: string}. Cite the producer and the independent reader final, or your own exact read-call Message if you verified it yourself. The independent reader\'s own report should state its exact source and read Tool Part identity.',
   ].join("\n")
   evidence.operatorPrompt = prompt
   const createURL = new URL("/task", server.url)
@@ -302,7 +303,8 @@ try {
         ? JSON.stringify(part.state.input)
         : (await authoritativeToolOutput(part)).output
     const returned = output.evidence_reads.filter(
-      (item: any) => item.message_id === read.message_id && item.part_id === read.part_id && item.field === read.field,
+      (item: { message_id: string; part_id: string; field: string }) =>
+        item.message_id === read.message_id && item.part_id === read.part_id && item.field === read.field,
     )
     assert.equal(returned.length, 1)
     const value = returned[0]
@@ -352,16 +354,45 @@ try {
     return parsed.success && parsed.data.author === "orchestrator" && Boolean(parsed.data.time.completed)
   })
   assert(orchestratorFinal, "Settled Task must have a completed Orchestrator assistant Message")
+  const { currentTaskObservationAnchor } = await import("@/engine/task-observation")
+  const anchor = currentTaskObservationAnchor(taskID)
+  assert(anchor.settled && anchor.latestOrchestratorMessageID === orchestratorFinal.id)
+  const finalReply = await MessageStore.get({
+    sessionID: orchestratorFinal.session_id,
+    messageID: orchestratorFinal.id,
+  })
+  const report = finalReply.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n")
+  const persistedReport = z
+    .object({
+      summary: z.string().min(1),
+      evidence_locators: z
+        .array(
+          z.object({
+            source: z.literal("session_message"),
+            session_id: z.string().min(1),
+            message_id: z.string().min(1),
+          }),
+        )
+        .min(2),
+    })
+    .parse(JSON.parse(report))
+  assert(
+    markers.every((marker) => persistedReport.summary.includes(marker)),
+    "Settled report must state the observed markers",
+  )
+  for (const locator of persistedReport.evidence_locators) {
+    assert(
+      settled.messages.some((row) => row.id === locator.message_id && row.session_id === locator.session_id),
+      "Final report cites a message outside the settled Task",
+    )
+  }
+  const decision = {
+    ...persistedReport,
+    orchestrator_session_id: finalReply.info.sessionID,
+    orchestrator_message_id: finalReply.info.id,
+  }
   const completionReferences = readerCompletionReferences({
-    decision: {
-      orchestrator_session_id: orchestratorFinal.session_id,
-      orchestrator_message_id: orchestratorFinal.id,
-      evidence_locators: [
-        { source: "session_message", session_id: sourceMessage.session_id, message_id: source.message_id },
-        { source: "session_message", session_id: candidate.sessionID, message_id: verifierFinal?.id ?? candidate.messageID },
-        { source: "session_message", session_id: candidate.sessionID, message_id: candidate.messageID },
-      ],
-    },
+    decision,
     producerSessionID: sourceMessage.session_id,
     producerMessageID: source.message_id,
     readerSessionID: candidate.sessionID,

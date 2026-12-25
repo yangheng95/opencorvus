@@ -31,7 +31,7 @@ if (command === "reset-v1") {
   await stat(resolvedTarget).then(() => { throw new Error("reset-v1 target already exists") }).catch((error) => {
     if (!(error && typeof error === "object" && "code" in error && error.code === "ENOENT")) throw error
   })
-  const resetRegistry = await WebsiteRegistry.open(resolvedTarget, resolvedData)
+  const resetRegistry = await WebsiteRegistry.provision(resolvedTarget, resolvedData)
   try {
     const seed = await readWebsiteRegistrySeed(path.resolve(seedFile))
     await importWebsiteRegistryPublication(resetRegistry, seed, path.resolve(sourceRoot))
@@ -53,7 +53,9 @@ if (command === "reset-v1") {
   process.exit(0)
 }
 
-const registry = await WebsiteRegistry.open(resolvedDatabase, resolvedData)
+const registry = command === "import" && inspectWebsiteRegistrySchema(resolvedDatabase) === "absent"
+  ? await WebsiteRegistry.provision(resolvedDatabase,resolvedData)
+  : await WebsiteRegistry.open(resolvedDatabase,resolvedData)
 try {
   if (command === "import") {
     const seedFile = option("--seed")

@@ -17,7 +17,11 @@ test("a complete native batch authorizes the entire typed plan", () => {
       summary: { total: 2, executed: 2, succeeded: 2, failed: 0, skipped: 0 },
     },
   }
-  expect(assertCompleteWorkArtifactBatch(result, 2)).toBeUndefined()
+  const admit = (plan: readonly string[]) => {
+    assertCompleteWorkArtifactBatch(result, plan.length)
+    return result.data.results.map(item => ({ operation: plan[item.index], succeeded: item.success }))
+  }
+  expect(admit(["create", "save"])).toEqual([{operation:"create", succeeded:true}, {operation:"save", succeeded:true}])
 })
 test("a partial native batch returns the explicit authoring error with repair evidence", () => {
   const result = {

@@ -165,7 +165,7 @@ try {
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
     })
-    return { status: response.status, body: (await response.json()) as any }
+    return { status: response.status, body: (await response.json()) as {missionID:string;sessionID:string;pendingPrompt?:{text:string};created?:boolean} }
   }
   const draft = await request("/mission/draft", {
     title: "Atomic manual draft acceptance",

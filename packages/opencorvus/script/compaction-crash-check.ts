@@ -1,3 +1,4 @@
+import { observeCompaction, type StreamBody } from "./compaction-request"
 /** Credential-free physical crash checker. Scripted loopback responses prove storage/recovery, not model reasoning. */
 import assert from "node:assert/strict"
 import fs from "node:fs/promises"
@@ -40,7 +41,7 @@ const server = Bun.serve({
   port: 0,
   async fetch(request) {
     const [, key, mode] = new URL(request.url).pathname.split("/")
-    const body = (await request.json()) as Record<string, unknown>
+    const body = (await request.json()) as StreamBody
     assert.equal(body.stream, true)
     assert.equal(body.model, "checkpoint")
     const rows = requests.get(key!)
@@ -57,18 +58,16 @@ const server = Bun.serve({
         choices: [{ index: 0, delta, finish_reason: finish }],
       })}\n\n`
     const source = JSON.parse(await fs.readFile(sourcePaths.get(key!)!, "utf8"))
-    const correction = source.correction.parts.find((part: any) => part.type === "text")
+    const correction = source.correction.parts.find((part: { type: string; text: string }) => part.type === "text")
     const excerpt = source.correctionExcerpt
     assert.equal(correction.text.slice(excerpt.offset, excerpt.offset + excerpt.text.length), excerpt.text)
-    const messages = body.messages as any[]
-    const tools = (body.tools ?? []).map((tool: any) => tool.function.name)
-    const isCompaction =
-      (tools.length === 0 || body.tool_choice === "none") &&
-      messages.some((msg: any) =>
-        (typeof msg?.content === "string" ? msg.content : JSON.stringify(msg?.content ?? "")).includes(
-          "You write a concise, self-contained natural-language continuation summary",
-        ),
-      )
+    const messages = body.messages
+    const { id, compaction: isCompaction } = observeCompaction(request, source.sessionID)
+    observed.requestID = id
+    if (isCompaction) {
+      assert(source.controlID, "Compaction requires a persisted control")
+      observed.controlID = source.controlID
+    }
     if (isCompaction) {
       observed.helperStep = "summary"
     } else {
@@ -77,7 +76,9 @@ const server = Bun.serve({
         .flatMap((message) =>
           typeof message.content === "string"
             ? [message.content]
-            : message.content.filter((part: any) => part.type === "text").map((part: any) => part.text),
+            : message.content
+                .filter((part: { type: string; text: string }) => part.type === "text")
+                .map((part: { type: string; text: string }) => part.text),
         )
       assert(
         text.some((item) => item.includes(excerpt.text)),
@@ -143,7 +144,24 @@ async function scenario(cut: string, kind: string) {
   const scope = await createManagedTemporaryDirectory(runtime.processRoot, `${key}-`)
   const directory = path.join(scope, "project")
   const statePath = path.join(scope, "state.json")
-  const report: Record<string, any> = { cut, kind, status: "running", scope, phases: [] }
+  const report: {
+    cut: string
+    kind: string
+    status: string
+    scope: string
+    requests?: object[]
+    settlementConfirmed?: boolean
+    source?: unknown
+    error?: unknown
+    phases: Array<{
+      mode: string
+      exitCode: number | undefined
+      settlementConfirmed: boolean
+      failure?: unknown
+      stderr: string
+      events: Array<{ stage: string; after?: unknown; snapshot?: unknown }>
+    }>
+  } = { cut, kind, status: "running", scope, phases: [] }
   cases.push(report)
   requests.set(key, [])
   sourcePaths.set(key, statePath)
@@ -163,6 +181,7 @@ async function scenario(cut: string, kind: string) {
     for (const mode of ["cut", "recover", "inspect"]) {
       const childEnv: NodeJS.ProcessEnv = {
         ...isolatedTestChildEnvironment(runtime),
+        OPENCORVUS_COMPACTION_CHECK_ORIGIN: "http://127.0.0.1:" + server.port,
         OPENCORVUS_HOME: path.join(scope, "runtime"),
         OPENCORVUS_TASK_PROCESS_MODE: "native",
       }
@@ -173,6 +192,8 @@ async function scenario(cut: string, kind: string) {
         executable: process.execPath,
         args: [
           `--config=${path.resolve(import.meta.dir, "../test/empty-bunfig.toml")}`,
+          "--preload",
+          path.join(import.meta.dir, "compaction-observation.ts"),
           path.join(import.meta.dir, "compaction-crash-worker.ts"),
           mode,
           cut,
@@ -207,11 +228,12 @@ async function scenario(cut: string, kind: string) {
       assert.equal(result.failure, undefined)
       assert.equal(result.exitCode, mode === "cut" ? 81 + cuts.indexOf(cut) : 0, `${key}/${mode}: see phase stderr`)
     }
-    const recovered = report.phases[1].events.find((event: any) => event.stage === "recovered")
-    const inspected = report.phases[2].events.find((event: any) => event.stage === "inspect")
+    const recovered = report.phases[1].events.find((event) => event.stage === "recovered")
+    const inspected = report.phases[2].events.find((event) => event.stage === "inspect")
+    assert(inspected && recovered)
     assert.deepEqual(inspected.snapshot, recovered.after, "Another fresh process must reconstruct the same checkpoint")
     const phaseRequests = requests.get(key)!
-    const compactions = phaseRequests.filter((item: any) => item.helperStep === "summary")
+    const compactions = phaseRequests.filter((item) => item.helperStep === "summary")
     const continuations = phaseRequests.filter((item) => !compactions.includes(item))
     assert.deepEqual(
       compactions.map((item) => item.mode),

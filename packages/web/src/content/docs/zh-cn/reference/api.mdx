@@ -127,7 +127,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 
 | 方法 | 路径 | 说明 | operationId |
 |---|---|---|---|
-| GET | `/command` | 列出命令 错误: `CommandProjectionChangedError`, `UnknownError`. | `command.list` |
+| GET | `/command` | 列出命令 错误: `BadRequestError`, `CommandProjectionChangedError`, `UnknownError`. | `command.list` |
 | GET | `/config` | 读取配置 错误: `AuthReadError`, `NonCanonicalConfigFileError`. | `config.get` |
 | PATCH | `/config` | 通过 JSON 合并补丁更新配置 错误: `AuthReadError`, `BadRequestError`, `NonCanonicalConfigFileError`, `ProjectConfigCommittedReconcileError`, `ProjectEnvironmentConflictError`. | `config.update` |
 | GET | `/config/prompt` | 列出提示词目录 错误: `AuthReadError`. | `config.prompt` |
@@ -263,7 +263,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | DELETE | `/session/{sessionID}` | 删除会话 错误: `BadRequestError`, `MissionSessionAuthorityError`, `NotFoundError`, `SessionDeletionInProgressError`, `TaskArtifactDeletionCommittedError`, `TaskBoundSessionDeletionError`, `TaskCancellationIncompleteError`, `UnknownError`. | `session.delete` |
 | GET | `/session/{sessionID}` | 读取会话 错误: `BadRequestError`, `NotFoundError`. | `session.get` |
 | PATCH | `/session/{sessionID}` | 更新会话 请求体: `time`, `title`; 错误: `BadRequestError`, `MissionSessionAuthorityError`, `NotFoundError`. | `session.update` |
-| POST | `/session/{sessionID}/abort` | 中止会话 请求体: `clearInbox`, `expectedInputMessageID`; 错误: `BadRequestError`, `MissionSessionAuthorityError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `session.abort` |
+| POST | `/session/{sessionID}/abort` | 中止会话 请求体: `clearInbox`, `expectedControlID`, `expectedInputMessageID`; 错误: `BadRequestError`, `MissionSessionAuthorityError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `session.abort` |
 | GET | `/session/{sessionID}/children` | 列出子会话 错误: `BadRequestError`, `NotFoundError`. | `session.children` |
 | POST | `/session/{sessionID}/command` | 发送命令 请求体: `agent`, `appendSystemPrompt`, `arguments`, `command`, `maxSteps`, `messageID`, `model`, `parts`, `variant`; 错误: `AttachmentMediaTypeConflictError`, `BadRequestError`, `CommandArgumentsError`, `CommandProjectionChangedError`, `MissionSessionAuthorityError`, `NotFoundError`, `PublicSessionExecutionBusyError`, `PublicSessionPromptIdentityConflictError`. | `session.command` |
 | POST | `/session/{sessionID}/composer-prediction` | 为已完成的对话预测下一条可选消息 请求体: `assistantMessageID`, `inputMessageID`, `trigger`; 错误: `BadRequestError`, `NotFoundError`. | `session.composerPrediction` |
@@ -272,7 +272,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | GET | `/session/{sessionID}/context` | 检查会话上下文诊断信息 错误: `BadRequestError`, `NotFoundError`. | `session.context` |
 | GET | `/session/{sessionID}/conversation` | 加载会话对话状态 错误: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `session.conversation` |
 | GET | `/session/{sessionID}/conversation/history` | 分页读取较早的会话记录 错误: `BadRequestError`, `NotFoundError`. | `session.conversation.history` |
-| GET | `/session/{sessionID}/diff` | 获取消息差异 错误: `NotFoundError`, `SnapshotIntegrityError`, `UnknownError`. | `session.diff` |
+| GET | `/session/{sessionID}/diff` | 获取消息差异 错误: `BadRequestError`, `NotFoundError`, `SnapshotIntegrityError`, `UnknownError`. | `session.diff` |
 | GET | `/session/{sessionID}/events` | 订阅会话事件 错误: `BadRequestError`, `NotFoundError`, `UnknownError`. | `session.events` |
 | POST | `/session/{sessionID}/fork` | 创建会话分支 请求体: `isolation`, `messageID`, `purpose`, `settledOnly`, `throughMessageID`, `title`; 错误: `BadRequestError`, `IncompleteSessionForkError`, `MissionSessionAuthorityError`, `NotFoundError`, `SideChatSourceError`, `TaskBoundSessionForkError`, `WorktreeNotGitError`. | `session.fork` |
 | GET | `/session/{sessionID}/forks` | 列出会话分支 错误: `BadRequestError`, `NotFoundError`. | `session.forks` |
@@ -343,10 +343,10 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 |---|---|---|---|
 | GET | `/channel` | 列出渠道 | `channel.list` |
 | POST | `/channel/attachment` | 创建临时渠道附件链接 请求体: `data`, `filename`, `mime`; 错误: `BadRequestError`. | `channel.attachment.create` |
-| GET | `/channel/attachment/{id}` | 读取临时渠道附件 错误: `NotFoundError`. | `channel.attachment.get` |
+| GET | `/channel/attachment/{id}` | 读取临时渠道附件 错误: `BadRequestError`, `NotFoundError`. | `channel.attachment.get` |
 | POST | `/channel/delivery` | 核对渠道出站分片并记录提供方回执 请求体: `command`, `platform`; 错误: `BadRequestError`. | `channel.delivery` |
 | POST | `/channel/message` | 处理渠道消息 请求体: `allow_create`, `attachments`, `channel`, `model`, `platform`, `reply_to`, `request_id`, `source`, `task_id`, `text`, `thread`, `user_id`; 错误: `BadRequestError`, `ChannelIngressConflict`. | `channel.message` |
-| GET | `/channel/message/{platform}/{requestID}` | 读取渠道原始接收证据 错误: `NotFoundError`. | `channel.messageInspect` |
+| GET | `/channel/message/{platform}/{requestID}` | 读取渠道原始接收证据 错误: `BadRequestError`, `NotFoundError`. | `channel.messageInspect` |
 | GET | `/channel/runtime` | 获取受管渠道运行时 | `channel.runtime` |
 | POST | `/channel/runtime/restart` | 重启受管渠道运行时 | `channel.runtime.restart` |
 
@@ -579,7 +579,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | GET | `/pty/{ptyID}` | 读取伪终端会话 错误: `NotFoundError`. | `pty.get` |
 | PUT | `/pty/{ptyID}` | 更新伪终端会话 请求体: `size`, `title`; 错误: `BadRequestError`, `NotFoundError`. | `pty.update` |
 | POST | `/pty/{ptyID}/input` | 写入伪终端输入 请求体: `data`; 错误: `BadRequestError`, `NotFoundError`. | `pty.input` |
-| GET | `/pty/{ptyID}/output` | 流式读取伪终端输出 错误: `NotFoundError`, `UnknownError`. | `pty.output` |
+| GET | `/pty/{ptyID}/output` | 流式读取伪终端输出 错误: `BadRequestError`, `NotFoundError`, `UnknownError`. | `pty.output` |
 | POST | `/terminal/open` | 打开系统终端 请求体: `cwd`, `profileID`; 错误: `BadRequestError`. | `terminal.open` |
 | GET | `/terminal/profiles` | 列出系统终端配置 错误: `BadRequestError`. | `terminal.profiles` |
 

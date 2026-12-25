@@ -56,8 +56,16 @@ const websiteRegistryPackageSchema = z.object({
       nodes: z.array(workflowNodeSchema),
     }),
   ),
-  projectedCapabilities: z.object({ skills: z.number().int().nonnegative(), tools: z.number().int().nonnegative(), mcp: z.number().int().nonnegative() }),
-  packageOwnedCapabilities: z.object({ skills: z.number().int().nonnegative(), tools: z.number().int().nonnegative(), mcp: z.number().int().nonnegative() }),
+  projectedCapabilities: z.object({
+    skills: z.number().int().nonnegative(),
+    tools: z.number().int().nonnegative(),
+    mcp: z.number().int().nonnegative(),
+  }),
+  packageOwnedCapabilities: z.object({
+    skills: z.number().int().nonnegative(),
+    tools: z.number().int().nonnegative(),
+    mcp: z.number().int().nonnegative(),
+  }),
   configuration: z.object({ fields: z.number().int().nonnegative(), required: z.number().int().nonnegative() }),
   disposition: z.enum(["embedded_already_available", "bundled_market_importable"]),
   archive: z.object({
@@ -66,14 +74,16 @@ const websiteRegistryPackageSchema = z.object({
     bytes: z.number().int().positive(),
     files: z.number().int().positive(),
   }),
-  locales: z.array(
-    z.object({
-      locale: z.enum(["en", "zh-CN"]),
-      label: z.string().min(1),
-      description: z.string(),
-      selectorSummary: z.string(),
-    }),
-  ).length(2),
+  locales: z
+    .array(
+      z.object({
+        locale: z.enum(["en", "zh-CN"]),
+        label: z.string().min(1),
+        description: z.string(),
+        selectorSummary: z.string(),
+      }),
+    )
+    .length(2),
   factsSha256: sha256,
 })
 
@@ -96,6 +106,7 @@ export const websiteRegistrySeedSchema = z.object({
 export type WebsiteRegistrySeed = z.infer<typeof websiteRegistrySeedSchema>
 export type WebsiteRegistrySeedPackage = WebsiteRegistrySeed["packages"][number]
 export type ValidatedWebsiteRegistrySeed = {
+  seed: WebsiteRegistrySeed
   catalogBytes: Uint8Array
   packages: Array<{ entry: WebsiteRegistrySeedPackage; archiveBytes: Uint8Array }>
 }
@@ -124,3 +135,12 @@ export class WebsiteRegistryConflictError extends Error {
 export class WebsiteRegistryIntegrityError extends Error {
   override readonly name = "WebsiteRegistryIntegrityError"
 }
+
+export const squadParams = websiteRegistryPackageSchema.shape.identity.pick({ namespace: true, id: true })
+export const archiveParams = squadParams.extend({
+  version: websiteRegistryPackageSchema.shape.identity.shape.version,
+  packageDigest: websiteRegistryPackageSchema.shape.identity.shape.digest,
+})
+export class WebsiteRegistryMissingError extends Error {}
+export class WebsiteRegistryStorageError extends Error {}
+export class WebsiteRegistryCounterError extends Error {}

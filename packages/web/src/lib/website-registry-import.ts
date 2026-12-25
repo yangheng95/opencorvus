@@ -8,5 +8,5 @@ export async function importWebsiteRegistryPublication(
   sourceRoot: string,
 ) {
   const validated = await validateWebsiteRegistrySeed(seed, sourceRoot)
-  return registry.importValidatedPublication(seed, validated)
+  return registry.importValidatedPublication(validated)
 }

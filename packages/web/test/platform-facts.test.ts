@@ -37,3 +37,49 @@ describe("platform facts generator data", () => {
     }
   })
 })
+
+import { downloadArchitecture } from "../src/lib/landing-downloads"
+import { registryPage } from "../src/lib/website-api"
+
+test("selects an installer only with unambiguous 64-bit architecture", () => {
+  expect([
+    downloadArchitecture("arm", "64"),
+    downloadArchitecture("x86", "64"),
+    downloadArchitecture("arm64"),
+    downloadArchitecture("arm"),
+    downloadArchitecture("arm", "32"),
+  ]).toEqual(["arm64", "x64", "arm64", undefined, undefined])
+})
+import { GET as list } from "../src/pages/api/registry/v1/squads/index"
+import { GET as detail } from "../src/pages/api/registry/v1/squads/[namespace]/[id]"
+import { GET as archive } from "../src/pages/api/registry/v1/squads/[namespace]/[id]/[version]/[packageDigest]/archive"
+import { requireViewRecord } from "../src/lib/site-views"
+
+test("validates complete page bounds and returns localized errors", async () => {
+  expect(registryPage(new URLSearchParams("limit=100&offset=5"))).toEqual({ limit: 100, offset: 5 })
+  for (const query of ["limit=2x", "limit=101", "offset=-1", "offset=2.1"]) {
+    const response = await list({ request: new Request("http://localhost/?locale=zh-CN&" + query) })
+    expect([response.status, await response.json()]).toEqual([
+      400,
+      { error: { code: "registry_invalid_page", message: "每页数量须为 1 至 100 的整数，偏移量须为非负整数。" } },
+    ])
+  }
+})
+test("detail, archive and view handlers return localized structured errors", async () => {
+  const request = new Request("http://localhost/", { headers: { "accept-language": "zh-CN" } })
+  const invalid = await detail({ request, params: { namespace: "builtin", id: "" } })
+  expect(await invalid.json()).toEqual({ error: { code: "registry_invalid_squad", message: "专家团标识无效。" } })
+  const badDigest = await archive({
+    request: new Request("http://localhost/"),
+    params: { namespace: "builtin", id: "base", version: "1", packageDigest: "f" },
+  })
+  expect(await badDigest.json()).toEqual({
+    error: { code: "registry_invalid_revision", message: "Invalid archive identity." },
+  })
+  const views = requireViewRecord({ request, url: new URL(request.url) })!
+  expect([views.status, views.headers.get("content-language"), await views.json()]).toEqual([
+    403,
+    "zh-CN",
+    { error: { code: "site_view_origin_rejected", message: "仅允许从本站同源页面记录访问量。" } },
+  ])
+})

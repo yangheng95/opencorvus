@@ -348,12 +348,12 @@ describe("independent continuous goal persistence and authority audit", () => {
             Database.immediateTransaction(() =>
               ProtocolStore.appendEventInTransaction({
                 kind: "event",
-                type: "task.completed",
+                type: "task.settled",
                 aggregate: "task",
                 aggregate_id: owner.id,
                 session_id: session.id,
                 source: "test",
-                payload: { execution_epoch: 1 },
+                payload: { ingressID: Identifier.ascending("artifact"), dispositionID: Identifier.ascending("artifact"), summary: "Task ingress settled" },
               }),
             )
           const { EngineService } = await import("@/task-api")
@@ -486,12 +486,12 @@ describe("independent continuous goal persistence and authority audit", () => {
         Database.immediateTransaction(() =>
           ProtocolStore.appendEventInTransaction({
             kind: "event",
-            type: "task.completed",
+            type: "task.settled",
             aggregate: "task",
             aggregate_id: task.owner.id,
             session_id: task.session.id,
             source: "test",
-            payload: { execution_epoch: 1 },
+            payload: { ingressID: Identifier.ascending("artifact"), dispositionID: Identifier.ascending("artifact"), summary: "Task ingress settled" },
           }),
         )
         const { EngineService } = await import("@/task-api")

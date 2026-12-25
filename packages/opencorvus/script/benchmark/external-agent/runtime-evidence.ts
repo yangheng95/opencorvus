@@ -84,7 +84,7 @@ const SNAPSHOT_TABLE_COLUMNS: Record<string, string[]> = {
 function messageEvidenceProjection(db: SQLite) {
   const sha = (value: unknown) =>
     typeof value === "string" ? crypto.createHash("sha256").update(value).digest("hex").slice(0, 16) : null
-  const messages = queryAllFinalized<Record<string, any>>(
+  const messages = queryAllFinalized<{ id: string; session_id: string; role: string; _body: string }>(
     db,
     `SELECT id, session_id, time_created, time_updated,
               json_extract(data, '$.role')         AS role,
@@ -101,7 +101,14 @@ function messageEvidenceProjection(db: SQLite) {
               data AS _body
          FROM message`,
   ).map(({ _body, ...row }) => ({ ...row, data_sha256: sha(_body) }))
-  const parts = queryAllFinalized<Record<string, any>>(
+  const parts = queryAllFinalized<{
+    id: string
+    message_id: string
+    type: string
+    tool: string
+    state_status: string
+    _body: string
+  }>(
     db,
     `SELECT id, message_id, time_created,
               json_extract(data, '$.type')         AS type,
@@ -113,7 +120,14 @@ function messageEvidenceProjection(db: SQLite) {
               data AS _body
          FROM part`,
   ).map(({ _body, ...row }) => ({ ...row, data_sha256: sha(_body) }))
-  const toolParts = queryAllFinalized<Record<string, any>>(
+  const toolParts = queryAllFinalized<{
+    id: string
+    message_id: string
+    type: string
+    tool: string
+    state_status: string
+    _body: string
+  }>(
     db,
     `SELECT r.id, r.message_id, r.time_created, 'tool' AS type,
             json_extract(r.data, '$.tool') AS tool,

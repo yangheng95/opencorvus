@@ -689,8 +689,8 @@ while (Date.now() < activityDeadline.deadlineMs) {
         allSourceToolsCompleted,
         exactTaskTargetAuthors,
         missionAck: Boolean(missionAck),
-        taskACompleted: taskA.time_completed !== null,
-        taskBCompleted: taskB.time_completed !== null,
+        taskACompleted: taskA.settlement?.type === "task.settled",
+        taskBCompleted: taskB.settlement?.type === "task.settled",
         terminalReceiptsDelivered,
         terminalWakeRepliesCompleted,
         exactSchedulerEventSet,
@@ -727,8 +727,8 @@ while (Date.now() < activityDeadline.deadlineMs) {
         allSourceToolsCompleted &&
         exactTaskTargetAuthors &&
         missionAck &&
-        taskA.time_completed !== null &&
-        taskB.time_completed !== null &&
+        taskA.settlement?.type === "task.settled" &&
+        taskB.settlement?.type === "task.settled" &&
         terminalReceiptsDelivered &&
         terminalOrder &&
         terminalWakeRepliesCompleted &&
@@ -759,7 +759,7 @@ while (Date.now() < activityDeadline.deadlineMs) {
             missionCompletedAtMs: acceptedOutcome.timeRecorded,
             tasks: [taskA, taskB].map((task) => ({
               createdAtMs: task.time_created,
-              completedAtMs: task.time_completed!,
+              completedAtMs: task.settlement!.at,
             })),
             schedulerEvents: snapshot.events.map((event) => ({ emittedAtMs: event.emitted_at })),
             messages: snapshot.messages.map((message) => ({

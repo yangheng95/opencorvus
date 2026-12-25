@@ -1,20 +1,29 @@
+import { batchArtifactName, decodeBatchArtifact, decodeBatchReceipt, publishAtomic } from "./batch-artifact"
+import z from "zod"
 import crypto from "node:crypto"
 import fs from "node:fs/promises"
 import path from "node:path"
-import { ProviderError } from "../../../src/provider/error"
+import { CredentialRedactor } from "../../real-provider-audit"
+const redactor = new CredentialRedactor()
 
 const receiptValue = process.argv[2]
 if (!receiptValue || process.argv.length !== 3) {
   throw new Error("Usage: bun redact-automationbench-batch-receipt.ts <batch-receipt.json>")
 }
 const receiptPath = path.resolve(receiptValue)
-const fileMatch = /^batch-(\d{2})-([a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})-receipt\.json$/.exec(
-  path.basename(receiptPath),
+const root = path.dirname(path.dirname(receiptPath))
+const manifests = (await fs.readdir(root)).filter((name) => /^automationbench-case-set-\d+\.json$/.test(name))
+if (manifests.length !== 1) throw new Error("Expected one frozen case set")
+const manifest = z
+  .object({ selection: z.object({ count: z.number().int() }), cases: z.array(z.unknown()) })
+  .parse(JSON.parse(await fs.readFile(path.join(root, manifests[0]), "utf8")))
+if (manifest.cases.length !== manifest.selection.count) throw new Error("Invalid frozen case count")
+const fileMatch = decodeBatchArtifact(path.basename(receiptPath), manifest.selection.count)
+if (fileMatch?.kind !== "receipt") throw new Error("Redaction requires a batch receipt")
+const redactionReceiptPath = path.join(
+  path.dirname(receiptPath),
+  batchArtifactName(fileMatch.index, fileMatch.runID, "redaction-receipt", manifest.selection.count),
 )
-if (!fileMatch) {
-  throw new Error("Redaction target must be one AutomationBench batch receipt")
-}
-const redactionReceiptPath = receiptPath.replace(/-receipt\.json$/, "-redaction-receipt.json")
 await fs.stat(redactionReceiptPath).then(
   () => {
     throw new Error("Batch receipt already has a redaction chain")
@@ -24,17 +33,17 @@ await fs.stat(redactionReceiptPath).then(
   },
 )
 const before = await fs.readFile(receiptPath)
-const receipt = JSON.parse(before.toString("utf8")) as Record<string, any>
-if (receipt.batch_run_id !== fileMatch[2] || Number(receipt.batch_index) !== Number(fileMatch[1])) {
+const receipt = decodeBatchReceipt(before.toString("utf8"))
+if (receipt.batch_run_id !== fileMatch.runID || receipt.batch_index !== fileMatch.index) {
   throw new Error("Batch receipt filename and durable batch identity do not match")
 }
 let changed = 0
-for (const waveName of ["wave_1", "wave_2"]) {
+for (const waveName of ["wave_1", "wave_2"] as const) {
   const launched = receipt[waveName]?.launched
   if (!Array.isArray(launched)) continue
   for (const item of launched) {
     if (typeof item?.stderr_tail !== "string") continue
-    const safe = ProviderError.redactSensitiveProviderText(item.stderr_tail)
+    const safe = redactor.diagnostic(item.stderr_tail)
     if (safe !== item.stderr_tail) changed++
     item.stderr_tail = safe
   }
@@ -53,11 +62,6 @@ const redactionReceipt = {
   before_sha256: sha256(before),
   after_sha256: sha256(after),
 }
-const temporary = path.join(path.dirname(receiptPath), `.${path.basename(receiptPath)}.${crypto.randomUUID()}.tmp`)
-await fs.writeFile(temporary, after, { mode: 0o600 })
-await fs.writeFile(redactionReceiptPath, JSON.stringify(redactionReceipt, null, 2) + "\n", {
-  encoding: "utf8",
-  flag: "wx",
-})
-await fs.rename(temporary, receiptPath)
+await publishAtomic(receiptPath, after)
+await publishAtomic(redactionReceiptPath, JSON.stringify(redactionReceipt, null, 2) + "\n")
 process.stdout.write(JSON.stringify({ receipt: receiptPath, redaction_receipt: redactionReceiptPath, changed }) + "\n")

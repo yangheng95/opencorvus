@@ -1,3 +1,4 @@
+import { BridgeScore } from "./bridge-contract"
 import crypto from "node:crypto"
 import fs from "node:fs/promises"
 import os from "node:os"
@@ -62,8 +63,14 @@ try {
     await fs.mkdir(project, { recursive: true })
     await fs.mkdir(socketDirectory)
     await fs.mkdir(home, { mode: 0o700 })
-    await fs.copyFile(path.join(import.meta.dir, "automationbench_tool.py"), path.join(project, "automationbench_tool.py"))
-    await fs.writeFile(path.join(project, ".automationbench-tool.json"), JSON.stringify({ socket_path: socketPath }) + "\n")
+    await fs.copyFile(
+      path.join(import.meta.dir, "automationbench_tool.py"),
+      path.join(project, "automationbench_tool.py"),
+    )
+    await fs.writeFile(
+      path.join(project, ".automationbench-tool.json"),
+      JSON.stringify({ socket_path: socketPath }) + "\n",
+    )
     await fs.writeFile(path.join(project, "trial-marker"), `trial-${index + 1}\n`)
     await chownTree(project, uid)
     await fs.chown(socketDirectory, uid, uid)
@@ -93,7 +100,17 @@ try {
     bridge.stdin.write(`${adminToken}\n`)
     bridge.stdin.end()
     const bridgeReady = await ready(bridge)
-    trials.push({ uid, directory, project, home, socketDirectory, socketPath, adminToken, bridge, adminURL: `http://127.0.0.1:${bridgeReady.port}` })
+    trials.push({
+      uid,
+      directory,
+      project,
+      home,
+      socketDirectory,
+      socketPath,
+      adminToken,
+      bridge,
+      adminURL: `http://127.0.0.1:${bridgeReady.port}`,
+    })
   }
 
   const probes = await Promise.all(
@@ -141,16 +158,21 @@ try {
         method: "POST",
         headers: { authorization: `Bearer ${trial.adminToken}`, "content-type": "application/json" },
         body: "{}",
-      }).then((response) => response.json()),
+      }).then(async (response) => BridgeScore.parse(await response.json())),
     ),
   )
-  if (scores.some((score: any) => score.tool_attempts !== 1 || score.tool_succeeded !== 1 || score.tool_failed !== 0)) {
+  if (scores.some((score) => score.tool_attempts !== 1 || score.tool_succeeded !== 1 || score.tool_failed !== 0)) {
     throw new Error(
-      `A trial tool ledger observed sibling or missing calls: ${JSON.stringify(scores.map((score: any) => ({ attempts: score.tool_attempts, succeeded: score.tool_succeeded, failed: score.tool_failed })))}`,
+      `A trial tool ledger observed sibling or missing calls: ${JSON.stringify(scores.map((score) => ({ attempts: score.tool_attempts, succeeded: score.tool_succeeded, failed: score.tool_failed })))}`,
     )
   }
   process.stdout.write(
-    JSON.stringify({ ok: true, trials: probes.length, unique_uids: new Set(probes.map((item) => item.uid)).size, cross_trial: "blocked" }) + "\n",
+    JSON.stringify({
+      ok: true,
+      trials: probes.length,
+      unique_uids: new Set(probes.map((item) => item.uid)).size,
+      cross_trial: "blocked",
+    }) + "\n",
   )
 } finally {
   for (const trial of trials) trial.bridge.kill()

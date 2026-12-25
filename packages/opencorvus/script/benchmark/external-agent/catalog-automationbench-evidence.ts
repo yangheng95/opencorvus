@@ -1,3 +1,7 @@
+import { parseProviderFile } from "../../real-provider-audit"
+import { decodeBatchArtifact, readBatchReceipt } from "./batch-artifact"
+import type { Board, TranscriptMessage, Terminal, Attempt } from "./evidence-model"
+import { decodeBenchmarkEvents } from "./event-record"
 import crypto from "node:crypto"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -42,70 +46,8 @@ const SCORER_REPLAY_CONCURRENCY = 5
 
 type Profile = "base" | "advanced"
 
-type Result = {
-  run: { id?: string; key?: string; started_at: number; finished_at?: number; duration_ms?: number; status: string }
-  benchmark: {
-    name: string
-    version: string
-    domain?: string
-    task: string
-    metrics: { partial_credit: number; task_completed_correctly: number } | null
-    tool_calls?: number
-    package_tree_sha256?: string
-    task_contract_sha256?: string
-    case_index?: number
-    batch_index?: number
-    repetition?: number
-    example_id?: string | number
-    case_set_manifest_sha256?: string
-    case_set_canonical_sha256?: string
-    dataset_index_sha256?: string
-    harness_request_sha256?: string
-    tool_attempts?: number
-    tool_succeeded?: number
-    tool_failed?: number
-  }
-  opencorvus: {
-    commit?: string
-    source?: { worktree_clean?: boolean; benchmark_bundle_sha256?: string; dirty_paths?: string[] }
-    task_id?: string | null
-    task_ids?: string[]
-    mission_id?: string | null
-    mission_session_id?: string | null
-    launch_mode?: string
-    lifecycle_status?: string
-    profile: string
-    model: string
-    tokens?: Record<string, number>
-    modelCalls?: number
-    sessions?: number
-    agents?: string[]
-    profile_audit?: { passed?: boolean }
-    isolation_audit?: { passed?: boolean }
-    mission_outcome_audit?: { scored_terminal?: boolean }
-    terminal_quiescence_audit?: { passed?: boolean }
-    skill?: {
-      name?: string
-      projection?: { passed?: boolean }
-      dispatched_coverage?: { passed?: boolean }
-    }
-  }
-}
-
-type Failure = {
-  run: { id?: string; key?: string; started_at: number; failed_at?: number; status: string; stage?: string }
-  benchmark: { name: string; version: string; task: string }
-  opencorvus: {
-    profile: string
-    model: string
-    launch_mode?: string
-    mission_id?: string | null
-    mission_session_id?: string | null
-    task_id?: string | null
-    task_ids?: string[]
-  }
-  error?: { name?: string; message?: string }
-}
+type Result = Terminal
+type Failure = Terminal
 
 async function arguments_() {
   const values = new Map<string, string>()
@@ -161,7 +103,10 @@ async function walk(directory: string): Promise<string[]> {
 }
 
 async function sha256(file: string) {
-  return crypto.createHash("sha256").update(await fs.readFile(file)).digest("hex")
+  return crypto
+    .createHash("sha256")
+    .update(await fs.readFile(file))
+    .digest("hex")
 }
 
 async function inspectManifest(directory: string, payload: Result | Failure, isResult: boolean) {
@@ -248,11 +193,27 @@ async function inspectProviderLedger(directory: string, result: Result | undefin
   if (!result) return { required: false, passed: true }
   const ledgerPath = path.join(directory, "provider-usage-ledger.json")
   const raw = await fs.readFile(ledgerPath, "utf8").catch(() => undefined)
-  if (!raw) return { required: result.opencorvus.source?.worktree_clean === true, passed: false, reason: "provider_ledger_missing" }
+  if (!raw)
+    return {
+      required: result.opencorvus.source?.worktree_clean === true,
+      passed: false,
+      reason: "provider_ledger_missing",
+    }
   const rows = JSON.parse(raw) as ProviderUsageRow[]
   const aggregate = summarizeProviderUsageRows(rows)
   const expected = result.opencorvus.tokens ?? {}
-  const fields = ["input", "output", "reasoning", "cacheRead", "cacheWrite", "total", "costUSD", "pricedCalls", "unpricedCalls", "modelCalls"]
+  const fields = [
+    "input",
+    "output",
+    "reasoning",
+    "cacheRead",
+    "cacheWrite",
+    "total",
+    "costUSD",
+    "pricedCalls",
+    "unpricedCalls",
+    "modelCalls",
+  ]
   const mismatches = fields.filter((field) => aggregate[field as keyof typeof aggregate] !== expected[field])
   const identityAudit = providerUsageMatchesModel(rows, model)
   const identityMismatch = !identityAudit.passed
@@ -268,13 +229,17 @@ async function inspectProviderLedger(directory: string, result: Result | undefin
   }
 }
 
-async function inspectPermanentInvalidation(directory: string, manifest: Record<string, any>) {
+async function inspectPermanentInvalidation(
+  directory: string,
+  manifest: Parameters<typeof permanentRunInvalidation>[1],
+) {
   const names = await fs.readdir(directory)
   return permanentRunInvalidation(names, manifest)
 }
 
 async function replayScorer(directory: string, result: Result, python: string) {
-  const benchmark = result.benchmark as any
+  const benchmark = result.benchmark
+  if (!benchmark.domain) throw new Error("Missing benchmark domain")
   const expected = {
     partial_credit: benchmark.diagnostic_metrics?.partial_credit ?? benchmark.metrics?.partial_credit,
     task_completed_correctly:
@@ -308,7 +273,11 @@ async function replayScorer(directory: string, result: Result, python: string) {
   )
   child.stdin.write(JSON.stringify(expected))
   child.stdin.end()
-  const [exitCode, stdout] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()])
+  const [exitCode, stdout] = await Promise.all([
+    child.exited,
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+  ])
   if (exitCode !== 0) throw new Error("independent_scorer_replay_failed")
   return JSON.parse(stdout)
 }
@@ -358,7 +327,7 @@ async function inspectRawRunEvidence(
       fs.readFile(path.join(directory, "opencorvus-trace.json"), "utf8").then(JSON.parse),
       fs
         .readFile(path.join(directory, "automationbench-events.jsonl"), "utf8")
-        .then((text) => text.split(/\r?\n/).filter(Boolean).map((line) => JSON.parse(line))),
+        .then((text) => decodeBenchmarkEvents(text)),
       fs.readFile(path.join(directory, "scorer-replay-audit.json"), "utf8").then(JSON.parse),
       fs.readFile(path.join(directory, "sandbox-isolation-audit.json"), "utf8").then(JSON.parse),
       fs.readFile(path.join(directory, "protected-root-isolation-audit.json"), "utf8").then(JSON.parse),
@@ -371,7 +340,11 @@ async function inspectRawRunEvidence(
         .then(JSON.parse)
         .catch(() => undefined),
     ])
-    if (result.opencorvus.launch_mode !== "mission" || receipt.launch_mode !== "mission" || board.launch_mode !== "mission") {
+    if (
+      result.opencorvus.launch_mode !== "mission" ||
+      receipt.launch_mode !== "mission" ||
+      board.launch_mode !== "mission"
+    ) {
       throw new Error("mission_launch_mode_missing")
     }
     const taskBoards = Array.isArray(board.tasks) ? board.tasks : []
@@ -392,19 +365,25 @@ async function inspectRawRunEvidence(
     const profilePassed = bindingAudit.passed
     const { workflowBindings, selectedWorkflowIDs } = missionWorkflowEvidence(taskBoards)
     const workflowPassed =
-      JSON.stringify(workflowBindings) === JSON.stringify((result.opencorvus as any).workflow_bindings ?? null) &&
-      JSON.stringify(selectedWorkflowIDs) ===
-        JSON.stringify((result.opencorvus as any).selected_workflow_ids ?? null)
-    const requestHash = crypto.createHash("sha256").update(String(receipt.request?.text ?? "")).digest("hex")
+      JSON.stringify(workflowBindings) === JSON.stringify(result.opencorvus.workflow_bindings ?? null) &&
+      JSON.stringify(selectedWorkflowIDs) === JSON.stringify(result.opencorvus.selected_workflow_ids ?? null)
+    const requestHash = crypto
+      .createHash("sha256")
+      .update(String(receipt.request?.text ?? ""))
+      .digest("hex")
     const taskOutcomeAudit = auditMissionOutcome({
       missionRecord: board.mission,
       missionStatus: board.mission_status,
       missionTranscript,
-      taskTranscripts: taskBoards.map((task: any) => ({
+      taskTranscripts: taskBoards.map((task: { task_id: string; board: Board; transcript: TranscriptMessage[] }) => ({
         task_id: task.task_id,
+        observation: task.board.observation,
         lifecycle_status: task.board?.task?.status,
         transcript:
-          taskTranscripts.find((candidate: any) => candidate.task_id === task.task_id)?.transcript ?? [],
+          taskTranscripts.find(
+            (candidate: { task_id: string; board: Board; transcript: TranscriptMessage[] }) =>
+              candidate.task_id === task.task_id,
+          )?.transcript ?? [],
       })),
     })
     const missionLineageAudit = auditMissionEvidenceLineage({
@@ -423,9 +402,7 @@ async function inspectRawRunEvidence(
       taskBoards,
       taskInteractions,
       flattenedInteractions: interactions,
-      resultInteractions: Array.isArray((result.opencorvus as any).interactions)
-        ? (result.opencorvus as any).interactions
-        : [],
+      resultInteractions: Array.isArray(result.opencorvus.interactions) ? result.opencorvus.interactions : [],
       providerLedger,
       taskTrace: trace,
     })
@@ -436,21 +413,18 @@ async function inspectRawRunEvidence(
     })
     const promptCompositionPassed =
       promptCompositionAudit.passed &&
-      JSON.stringify((result.opencorvus as any).prompt_composition_audit ?? null) ===
-        JSON.stringify(promptCompositionAudit)
+      JSON.stringify(result.opencorvus.prompt_composition_audit ?? null) === JSON.stringify(promptCompositionAudit)
     const traceScopeAudit = auditTaskTraceScopeSeal({
       taskIDs: Array.isArray(result.opencorvus.task_ids) ? result.opencorvus.task_ids.map(String) : [],
       traceEvents: trace,
       tracedSessionIDs: missionCollectionsAudit.traced_task_session_ids,
-      declaredScope: (result.opencorvus as any).trace_scope,
+      declaredScope: result.opencorvus.trace_scope,
       legacyDefaultBoundAttested: input.legacyTraceRunIDs.has(String(result.run.id ?? "")),
     })
-    const traceScopePassed =
-      Number((result.opencorvus as any).trace_events ?? -1) === trace.length &&
-      traceScopeAudit.passed
+    const traceScopePassed = Number(result.opencorvus.trace_events ?? -1) === trace.length && traceScopeAudit.passed
     const taskOutcomePassed =
       taskOutcomeAudit.passed &&
-      JSON.stringify((result.opencorvus as any).mission_outcome_audit ?? null) === JSON.stringify(taskOutcomeAudit)
+      JSON.stringify(result.opencorvus.mission_outcome_audit ?? null) === JSON.stringify(taskOutcomeAudit)
     const terminalQuiescenceAudit = auditMissionQuiescence({
       missionRecord: board.mission,
       missionStatus: board.mission_status,
@@ -458,8 +432,7 @@ async function inspectRawRunEvidence(
     })
     const terminalQuiescencePassed =
       terminalQuiescenceAudit.passed &&
-      JSON.stringify((result.opencorvus as any).terminal_quiescence_audit ?? null) ===
-        JSON.stringify(terminalQuiescenceAudit)
+      JSON.stringify(result.opencorvus.terminal_quiescence_audit ?? null) === JSON.stringify(terminalQuiescenceAudit)
     const taskInfrastructureAudit = auditTaskInfrastructureIncidents({ snapshot: runtimeSnapshot, board })
     const taskInfrastructurePassed = taskInfrastructureAudit.passed
     const skillSeal = await auditSkillEvidenceSeal({
@@ -505,12 +478,12 @@ async function inspectRawRunEvidence(
     const replayAudit = auditScorerReplayEvidence({
       sealed: scorerReplay,
       independent: input.independentReplay.value,
-      exampleID: (result.benchmark as any).example_id,
+      exampleID: result.benchmark.example_id,
     })
     const replayPassed = replayAudit.passed
-    const expectedAgentUID = 60_000 + Number((result.benchmark as any).case_index)
+    const expectedAgentUID = 60_000 + Number(result.benchmark.case_index)
     const restrictedShellAuthority = automationBenchRestrictedShellAuthority({
-      caseIndex: (result.benchmark as any).case_index,
+      caseIndex: result.benchmark.case_index,
       baseCount: input.baseCaseCount,
       extendedCount: input.extendedCaseCount,
       sealedSHA256: sandboxAudit.wrapper_sha256,
@@ -636,9 +609,7 @@ if (
   caseSet.selection.count < 5 ||
   caseSet.selection.count % 5 !== 0 ||
   caseSet.cases?.length !== caseSet.selection.count ||
-  caseSet.cases.some(
-    (item, index) => item.case_index !== index + 1 || item.batch_index !== Math.floor(index / 5) + 1,
-  )
+  caseSet.cases.some((item, index) => item.case_index !== index + 1 || item.batch_index !== Math.floor(index / 5) + 1)
 ) {
   throw new Error("Catalog requires an ordered AutomationBench manifest with five-case batches")
 }
@@ -646,7 +617,7 @@ const caseSetArtifacts = [path.join(root, `automationbench-case-set-${caseSet.se
 await verifySelectedCaseSet({ python: cli.python, manifest: cli.caseSet, sha256: caseSetSHA256 })
 await fs.writeFile(caseSetArtifacts[0]!, caseSetBytes)
 const protectedSecrets = sourceAuthSecretLeaves(
-  JSON.parse(await fs.readFile(path.join(cli.sourceData, "auth.json"), "utf8")),
+  parseProviderFile(await fs.readFile(path.join(cli.sourceData, "auth.json"), "utf8"), "auth.json"),
 )
 const dispositions = JSON.parse(
   await fs.readFile(path.join(root, "run-dispositions.json"), "utf8").catch(() => '{"runs":{}}'),
@@ -660,7 +631,7 @@ if ((legacyTraceAttestation.runs?.length ?? 0) > 0 && !legacyTraceAttestationAud
 }
 const legacyTraceRunIDs = new Set(legacyTraceAttestationAudit.run_ids)
 const files = await walk(root)
-const records: Array<Record<string, any>> = []
+const records: Array<Attempt> = []
 const terminalDirectorySet = new Set(
   files
     .filter((item) => ["result.json", "failure.json"].includes(path.basename(item)))
@@ -697,7 +668,7 @@ for (const { directory, payload, isResult, terminalAmbiguous } of terminalEntrie
   const manifest = await inspectManifest(directory, payload, isResult)
   const permanentInvalidation = terminalAmbiguous
     ? { invalid: true, reason: "multiple_terminal_records" }
-    : await inspectPermanentInvalidation(directory, manifest as Record<string, any>)
+    : await inspectPermanentInvalidation(directory, manifest)
   const ledgerAudit = await inspectProviderLedger(directory, result, cli.model)
   const rawEvidenceAudit = await inspectRawRunEvidence(directory, result, {
     sourceData: cli.sourceData,
@@ -711,14 +682,14 @@ for (const { directory, payload, isResult, terminalAmbiguous } of terminalEntrie
   })
   const costEvidence = await inspectAutomationBenchTerminalCostEvidence({
     directory,
-    payload: payload as Record<string, any>,
+    payload: payload,
     isResult,
     model: cli.model,
   })
-  const frozenCase = caseSet.cases.find((item) => item.case_index === (payload.benchmark as any).case_index)
+  const frozenCase = caseSet.cases.find((item) => item.case_index === payload.benchmark.case_index)
   const cohortIdentityAudit = auditAutomationBenchTerminalCohortIdentity({
-    benchmark: payload.benchmark as Record<string, any>,
-    opencorvus: payload.opencorvus as Record<string, any>,
+    benchmark: payload.benchmark,
+    opencorvus: payload.opencorvus,
     selectedCase: frozenCase,
     model: cli.model,
     manifestSHA256: caseSetSHA256,
@@ -733,9 +704,25 @@ for (const { directory, payload, isResult, terminalAmbiguous } of terminalEntrie
     manifestVerified: manifest.verified === true,
     providerLedgerVerified: ledgerAudit.passed === true,
     profileVerified:
-      result?.opencorvus.profile_audit?.passed === true && (rawEvidenceAudit as any).profile_passed === true,
+      result?.opencorvus.profile_audit?.passed === true &&
+      (
+        rawEvidenceAudit as {
+          profile_passed?: boolean
+          isolation?: { passed: boolean }
+          reason?: string
+          task_infrastructure_audit?: unknown
+        }
+      ).profile_passed === true,
     isolationVerified:
-      result?.opencorvus.isolation_audit?.passed === true && (rawEvidenceAudit as any).isolation?.passed === true,
+      result?.opencorvus.isolation_audit?.passed === true &&
+      (
+        rawEvidenceAudit as {
+          profile_passed?: boolean
+          isolation?: { passed: boolean }
+          reason?: string
+          task_infrastructure_audit?: unknown
+        }
+      ).isolation?.passed === true,
     benchmarkIdentityVerified: benchmarkIdentityPassed,
     rawEvidenceVerified: rawEvidenceAudit.passed === true,
   })
@@ -744,9 +731,16 @@ for (const { directory, payload, isResult, terminalAmbiguous } of terminalEntrie
     manifest.verified !== true
       ? manifest.reason
       : ledgerAudit.passed !== true
-        ? ((ledgerAudit as any).reason ?? "provider_ledger_mismatch")
+        ? ((ledgerAudit as { reason?: string }).reason ?? "provider_ledger_mismatch")
         : rawEvidenceAudit.passed !== true
-          ? ((rawEvidenceAudit as any).reason ?? "raw_evidence_mismatch")
+          ? ((
+              rawEvidenceAudit as {
+                profile_passed?: boolean
+                isolation?: { passed: boolean }
+                reason?: string
+                task_infrastructure_audit?: unknown
+              }
+            ).reason ?? "raw_evidence_mismatch")
           : result?.opencorvus.profile_audit?.passed !== true
             ? "profile_audit_failed"
             : result?.opencorvus.isolation_audit?.passed !== true
@@ -781,15 +775,24 @@ for (const { directory, payload, isResult, terminalAmbiguous } of terminalEntrie
   // snapshots. This sits below an explicit operator disposition, which is a
   // deliberate human classification, and above the generic evidence branch,
   // which would otherwise absorb it as `invalid_evidence`.
-  const taskInfrastructureAudit = (rawEvidenceAudit as any).task_infrastructure_audit as
+  const taskInfrastructureAudit = (
+    rawEvidenceAudit as {
+      profile_passed?: boolean
+      isolation?: { passed: boolean }
+      reason?: string
+      task_infrastructure_audit?: unknown
+    }
+  ).task_infrastructure_audit as
     | { passed: boolean; violations: string[]; counts_by_reason: Record<string, number> }
     | undefined
   const taskInfrastructureFaulted = taskInfrastructureAudit?.passed === false
   const taskInfrastructureReason = taskInfrastructureFaulted
-    ? `host_${Object.keys(taskInfrastructureAudit?.counts_by_reason ?? {})
-        .sort()
-        .join("+")
-        .replaceAll("|", "_") || "task_infrastructure_error"}`
+    ? `host_${
+        Object.keys(taskInfrastructureAudit?.counts_by_reason ?? {})
+          .sort()
+          .join("+")
+          .replaceAll("|", "_") || "task_infrastructure_error"
+      }`
     : undefined
   const evidenceStatus = permanentInvalidation.invalid
     ? "invalid_bug"
@@ -864,7 +867,7 @@ for (const file of files.filter(
   const directory = path.dirname(file)
   const started = JSON.parse(await fs.readFile(file, "utf8")) as Failure
   const manifest = await inspectManifest(directory, started, false)
-  const permanentInvalidation = await inspectPermanentInvalidation(directory, manifest as Record<string, any>)
+  const permanentInvalidation = await inspectPermanentInvalidation(directory, manifest)
   records.push({
     run_id: started.run.id ?? path.basename(directory),
     run_key: started.run.key ?? path.relative(root, directory).replaceAll("\\", "/"),
@@ -909,13 +912,19 @@ const batchRedactionAudits = await Promise.all(
       const targetFileName = redactionFileName.replace(/-redaction-receipt\.json$/, "-receipt.json")
       const targetPath = path.join(path.dirname(redactionPath), targetFileName)
       const audit = auditBatchReceiptRedaction({
+        caseCount: caseSet.selection.count,
         redactionFileName,
         redactionReceipt: JSON.parse(await fs.readFile(redactionPath, "utf8")),
         targetFileName,
         targetBytes: await fs.readFile(targetPath),
       })
-      if (!audit.passed) throw new Error(`Batch redaction audit failed for ${redactionFileName}: ${audit.violations.join(", ")}`)
-      return { file: path.relative(root, redactionPath).replaceAll("\\", "/"), target: path.relative(root, targetPath).replaceAll("\\", "/"), ...audit }
+      if (!audit.passed)
+        throw new Error(`Batch redaction audit failed for ${redactionFileName}: ${audit.violations.join(", ")}`)
+      return {
+        file: path.relative(root, redactionPath).replaceAll("\\", "/"),
+        target: path.relative(root, targetPath).replaceAll("\\", "/"),
+        ...audit,
+      }
     }),
 )
 const batchAudits = await Promise.all(
@@ -924,11 +933,11 @@ const batchAudits = await Promise.all(
     .map(async (planPath) => {
       const planBytes = await fs.readFile(planPath)
       const plan = JSON.parse(planBytes.toString("utf8"))
+      const identity = decodeBatchArtifact(path.basename(planPath), caseSet.selection.count)
+      if (identity?.kind !== "plan" || identity.index !== plan.batch_index || identity.runID !== plan.batch_run_id)
+        throw new Error("Batch plan and manifest identity disagree")
       const prefix = planPath.slice(0, -"-plan.json".length)
-      const receipt = await fs
-        .readFile(`${prefix}-receipt.json`, "utf8")
-        .then(JSON.parse)
-        .catch(() => undefined)
+      const receipt = await readBatchReceipt(planPath, identity, caseSet.selection.count)
       const waveCompletion = await fs
         .readFile(`${prefix}-wave-1-complete.json`, "utf8")
         .then(JSON.parse)
@@ -954,9 +963,7 @@ for (let pass = 0; pass < batchAudits.length; pass++) {
   for (const batch of batchAudits.filter((item) => item.audit.passed === true && item.adopted_run_ids.length > 0)) {
     const dependenciesPassed = batch.adopted_run_ids.every((runID) =>
       batchAudits.some(
-        (candidate) =>
-          candidate.batch_run_id !== batch.batch_run_id &&
-          candidate.referenced_run_ids.includes(runID),
+        (candidate) => candidate.batch_run_id !== batch.batch_run_id && candidate.referenced_run_ids.includes(runID),
       ),
     )
     if (!dependenciesPassed) {
@@ -972,9 +979,7 @@ for (let pass = 0; pass < batchAudits.length; pass++) {
   if (!changed) break
 }
 for (const record of records.filter((item) => item.leaderboard_eligible)) {
-  const candidateBatch = batchAudits.find(
-    (item) => item.referenced_run_ids.includes(String(record.run_id)),
-  )
+  const candidateBatch = batchAudits.find((item) => item.referenced_run_ids.includes(String(record.run_id)))
   record.batch_candidate_eligible = candidateBatch !== undefined
   const completedBatch = batchAudits.find(
     (item) =>
@@ -1044,14 +1049,12 @@ function summarizeProfile(profile: "base" | "advanced") {
           0,
         )
       : null,
-    benchmark_attempts_total: costComplete ? measuredCostAttempts.reduce(
-      (sum, record) => sum + Number(record.cost_evidence?.benchmark_attempts ?? 0),
-      0,
-    ) : null,
-    benchmark_failed_total: costComplete ? measuredCostAttempts.reduce(
-      (sum, record) => sum + Number(record.cost_evidence?.benchmark_failed ?? 0),
-      0,
-    ) : null,
+    benchmark_attempts_total: costComplete
+      ? measuredCostAttempts.reduce((sum, record) => sum + Number(record.cost_evidence?.benchmark_attempts ?? 0), 0)
+      : null,
+    benchmark_failed_total: costComplete
+      ? measuredCostAttempts.reduce((sum, record) => sum + Number(record.cost_evidence?.benchmark_failed ?? 0), 0)
+      : null,
     duration_ms_total: costComplete ? durationTotal : null,
     duration_ms_mean: costComplete && terminalAttempts.length > 0 ? durationTotal / terminalAttempts.length : null,
   }
@@ -1147,10 +1150,12 @@ const lines = [
   "| ---: | ---: | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
   ...primaryEligible.map((record) => {
     const metrics = record.benchmark.metrics
+    if (!metrics) throw new Error("Eligible trial is missing scores")
     const tokens = record.opencorvus.tokens
-    const traceGrade = record.raw_evidence_audit?.trace_scope_audit?.mode === "complete_post_quiescence"
-      ? "independent complete"
-      : "legacy operator-attested"
+    const traceGrade =
+      record.raw_evidence_audit?.trace_scope_audit?.mode === "complete_post_quiescence"
+        ? "independent complete"
+        : "legacy operator-attested"
     return `| ${record.benchmark.case_index} | ${record.benchmark.batch_index} | ${record.opencorvus.profile} | ${record.benchmark.task} | ${traceGrade} | ${strictScore(metrics.task_completed_correctly)} | ${percent(metrics.partial_credit)} | ${integer(tokens?.total)} | ${integer(tokens?.modelCalls)} | ${integer(record.benchmark.tool_attempts)} | ${integer(record.benchmark.tool_failed)} | ${duration(record.duration_ms)} |`
   }),
   "",

@@ -13,7 +13,89 @@ import { latestAuditSnapshotFiles } from "./audit-snapshot"
 import { Identifier } from "../src/id/id"
 
 type Owner = { kind: "task" | "mission"; id: string; sessionID: string }
-type Row = Record<string, any>
+type WakeReason = {
+  source: string
+  openedEventID: string
+  deadOwnerGeneration: string
+  interruptedAssistantMessageIDs: string[]
+}
+type FactData = {
+  summary?: boolean
+  time: { created: number; completed: number; end: number }
+  type: string
+  text: string
+  role: string
+  author: string
+  finish: string
+  error?: { name: string }
+  outcome: string
+  tool: string
+  callID: string
+  acceptedInputMessageIDs?: string[]
+  parentID: string
+  extra?: {
+    task_root_message?: { source: string }
+    orchestrator_control_ingress?: { ingress_id: string }
+    wake_reason?: WakeReason
+  }
+  covered_parts: Array<{ messageID: string }>
+}
+type Row = {
+  source_id: string
+  id: string
+  type: string
+  session_id: string
+  project_id: string
+  parent_id: string
+  task_id: string
+  message_id: string
+  aggregate_id: string
+  time_created: number
+  time_updated: number
+  request_part_id: string
+  creator_tool_part_id: string
+  metadata: string
+  data: string
+  payload: string
+  owner_pid: number
+  generation: string
+  occurred_at: number
+  total_tokens: number
+  provider_id: string
+  model_id: string
+  target_id: string
+  owner_occurrence_id: string
+}
+type DecodedFact = Omit<Row, "data" | "payload"> & {
+  data: FactData
+  payload: { assistantMessageID?: string; goal_id: string; input: { status: string }; ingressID: string }
+}
+type Audit = {
+  pid?: number
+  exhausted?: boolean
+  requests: import("./real-provider-audit").RealProviderAudit["requests"]
+}
+type Reply = {
+  info: {
+    id: string
+    sessionID: string
+    role: string
+    time: { created: number; completed?: number }
+    error?: unknown
+    parentID: string
+    acceptedInputMessageIDs: string[]
+  }
+  parts: Array<{
+    id: string
+    tool: string
+    callID: string
+    text: string
+    type: string
+    state: { status: string; output: string; input: { task_acceptances: { evidence_read_refs: string[] }[] } }
+  }>
+}
+type MissionOutcome = { kind: string; messageID: string; toolCallID: string; toolPartID: string }
+
 type Snapshot = ReturnType<typeof readGoalCrashSnapshot>
 
 export function readGoalCrashSnapshot(databasePath: string, owner: Owner) {
@@ -43,11 +125,11 @@ export function readGoalCrashSnapshot(databasePath: string, owner: Owner) {
     const taskScopes = tasks.map((task) => ({ taskID: task.id, sessionIDs: scope([task.session_id]) }))
     const ids = scope(roots)
     const placeholders = ids.map(() => "?").join(",")
-    const decoded = (rows: Row[]): Row[] =>
+    const decoded = (rows: Row[]): DecodedFact[] =>
       rows.map((row) => ({
         ...row,
-        ...(row.data ? { data: JSON.parse(row.data) } : {}),
-        ...(row.payload ? { payload: JSON.parse(row.payload) } : {}),
+        data: row.data && JSON.parse(row.data),
+        payload: row.payload && JSON.parse(row.payload),
       }))
     const messages = decoded(
       db
@@ -159,8 +241,8 @@ export function readGoalCrashSnapshot(databasePath: string, owner: Owner) {
 
 export function crashCandidate(
   facts: Snapshot,
-  audit: Row,
-  recoveredInput?: { inputID: string; reason?: Row },
+  audit: Audit,
+  recoveredInput?: { inputID: string; reason?: WakeReason },
   childScenario = false,
 ) {
   if (facts.continuations.length !== 1 || facts.updates.at(-1)?.payload.input.status === "complete") return
@@ -173,7 +255,13 @@ export function crashCandidate(
   for (const [index, request] of (audit.requests ?? []).entries()) {
     const reader = request.response_reader
     const context = reader.requestContext
-    if (reader.state !== "reading" || reader.byteCount <= 0 || !context || !facts.ids.includes(context.sessionID))
+    if (
+      reader.state !== "reading" ||
+      !reader.byteCount ||
+      !reader.firstByteReadAt ||
+      !context ||
+      !facts.ids.includes(context.sessionID)
+    )
       continue
     const assistant = facts.messages.find((message) => message.id === context.activity?.assistantMessageID)
     if (
@@ -222,14 +310,14 @@ export function crashCandidate(
     )
     if (!physicalInput) continue
     const progress = facts.parts
-      .filter((part) => part.message_id === assistant.id && part.time_updated >= reader.firstByteReadAt)
+      .filter((part) => part.message_id === assistant.id && part.time_updated >= reader.firstByteReadAt!)
       .map((part) => ({
         id: part.id,
         type: part.data.type,
         characters: typeof part.data.text === "string" ? part.data.text.length : 0,
       }))
     const toolIDs = facts.tools
-      .filter((tool) => tool.message_id === assistant.id && tool.time_created >= reader.firstByteReadAt)
+      .filter((tool) => tool.message_id === assistant.id && tool.time_created >= reader.firstByteReadAt!)
       .map((tool) => tool.id)
     if (!progress.some((part) => part.characters > 0) && toolIDs.length === 0) continue
     const promptOwner = facts.promptOwners.find((row) => row.session_id === assistant.session_id)
@@ -260,7 +348,7 @@ export function crashCandidate(
 
 export function recoveryCandidate(
   facts: Snapshot,
-  audit: Row,
+  audit: Audit,
   cut: NonNullable<ReturnType<typeof crashCandidate>>,
   pid: number,
 ) {
@@ -316,7 +404,7 @@ export function recoveryCandidate(
 }
 
 /** Progress facts, excluding renewable leases, owner heartbeats and sampling timestamps. */
-export function goalCrashActivity(facts: Snapshot, audit: Row) {
+export function goalCrashActivity(facts: Snapshot, audit: Audit) {
   return {
     messages: facts.messages.map((row) => ({ id: row.id, data: row.data })),
     parts: facts.parts.map((row) => ({ id: row.id, data: row.data })),
@@ -325,7 +413,7 @@ export function goalCrashActivity(facts: Snapshot, audit: Row) {
     protocol: facts.events.map((row) => ({ id: row.id, type: row.type, payload: row.payload })),
     taskProtocol: (facts.taskEvents ?? []).map((row) => ({ id: row.id, type: row.type, payload: row.payload })),
     usageIDs: facts.usage.map((row) => row.id),
-    requests: (audit.requests ?? []).map((request: Row) => ({
+    requests: (audit.requests ?? []).map((request) => ({
       model: request.model,
       status: request.status,
       state: request.response_reader.state,
@@ -446,7 +534,36 @@ async function main() {
   let before: Snapshot | undefined
   let cut: ReturnType<typeof crashCandidate>
   let recoveryEvidence: ReturnType<typeof recoveryCandidate>
-  const result: Row = { ...manifest, status: "running", crashes: [], recoveries: [] }
+  const result: typeof manifest & {
+    status: string
+    crashes: Array<{
+      generation: number
+      pid: number
+      startedAt: number
+      killAt: number
+      exitedAt: number
+      exitCode: number | null
+      signalCode: NodeJS.Signals | null
+      requestCount: number
+      cumulativeRequests: number
+      cut: NonNullable<ReturnType<typeof crashCandidate>>
+      usageIDs: string[]
+    }>
+    recoveries: object[]
+    preflight?: unknown
+    owner?: Owner
+    recoveryEvidence?: unknown
+    recoveredUsageIDs?: string[]
+    recoveryStartedAt?: number
+    publicOwnerOutcome?: MissionOutcome | { status: string }
+    child?: unknown
+    completionReceipt?: unknown
+    goal?: unknown
+    interruptedUsage?: string
+    error?: string
+    totalRequests?: number
+    requestReaders?: unknown[]
+  } = { ...manifest, status: "running", crashes: [], recoveries: [] }
   function start(phase: string, used: number) {
     let startup = true
     const receipt = path.join(evidenceRoot, `${phase}-startup.json`)
@@ -503,7 +620,7 @@ async function main() {
       },
     }
   }
-  async function auditAt(root: string): Promise<Row> {
+  async function auditAt(root: string): Promise<Audit> {
     const files = await latestAuditSnapshotFiles(root, "provider")
     assert(files.length <= 1, "One formal serve process owns each physical Provider audit")
     return files.length ? JSON.parse(await fs.readFile(files[0]!, "utf8")) : { requests: [] }
@@ -530,13 +647,17 @@ async function main() {
     }
   }
   async function ready(child: ReturnType<typeof start>) {
-    const receipt = await waitFor<Row>("formal server startup", child, async () => {
-      const value = await fs
-        .readFile(child.receipt, "utf8")
-        .then(JSON.parse)
-        .catch(() => undefined)
-      return { activity: value ?? null, value }
-    })
+    const receipt = await waitFor<{ outcome: string; pid: number; url: string }>(
+      "formal server startup",
+      child,
+      async () => {
+        const value = await fs
+          .readFile(child.receipt, "utf8")
+          .then(JSON.parse)
+          .catch(() => undefined)
+        return { activity: value ?? null, value }
+      },
+    )
     assert.equal(receipt.outcome, "listening")
     assert.equal(receipt.pid, child.child.pid)
     child.url = receipt.url
@@ -545,7 +666,7 @@ async function main() {
       JSON.stringify({ stage: "server_ready", kind, phase: child.phase, pid: child.child.pid, url: child.url }),
     )
   }
-  async function json(child: ReturnType<typeof start>, route: string, body?: unknown, directory = project) {
+  async function json<T>(child: ReturnType<typeof start>, route: string, body?: unknown, directory = project) {
     const url = new URL(route, child.url)
     url.searchParams.set("directory", directory)
     const response = await fetch(url, {
@@ -555,7 +676,7 @@ async function main() {
       signal: AbortSignal.timeout(30_000),
     })
     assert(response.ok, `${route}: ${response.status} ${response.ok ? "" : await response.text()}`)
-    return response.json() as Promise<Row>
+    return response.json() as Promise<T>
   }
   try {
     await fs.mkdir(path.dirname(authTarget), { recursive: true })
@@ -565,23 +686,30 @@ async function main() {
     const first = start("before", 0)
     children.push(first)
     await ready(first)
-    const catalog = await json(first, "/provider")
-    const projected = catalog.all.find((provider: Row) => provider.id === sourceModel.split("/")[0])?.models[
+    const catalog = await json<{ all: { id: string; models: Record<string, { api: { id: string } }> }[] }>(
+      first,
+      "/provider",
+    )
+    const projected = catalog.all.find((provider) => provider.id === sourceModel.split("/")[0])?.models[
       sourceModel.split("/")[1]!
     ]
     assert.equal(projected?.api?.id, sourceModel.split("/")[1], "Exact target model projection")
-    const preflight = await json(first, "/global/chat/start", {
-      requestID: crypto.randomUUID(),
-      model: sourceModel,
-      text: "Reply with OK.",
-    })
+    const preflight = await json<{ session: { id: string; directory: string }; messageID: string }>(
+      first,
+      "/global/chat/start",
+      {
+        requestID: crypto.randomUUID(),
+        model: sourceModel,
+        text: "Reply with OK.",
+      },
+    )
     await waitFor("credential preflight", first, async () => {
-      const messages = (await json(
+      const messages = await json<Reply[]>(
         first,
         `/session/${preflight.session.id}/message`,
         undefined,
         preflight.session.directory,
-      )) as unknown as Row[]
+      )
       const audit = await auditAt(first.auditRoot)
       assert.equal(audit.exhausted, false, "Preflight within request ceiling")
       const reply = messages.find(
@@ -592,8 +720,15 @@ async function main() {
       return {
         activity: { messages, audit: audit.requests },
         value:
-          reply?.parts.some((part: Row) => part.type === "text" && part.text.trim()) &&
-          audit.requests.some((entry: Row) => entry.status === 200)
+          reply?.parts.some((part) => part.type === "text" && part.text.trim()) &&
+          audit.requests.some(
+            (entry) =>
+              entry.status === 200 &&
+              entry.response_reader.requestContext?.sessionID === preflight.session.id &&
+              entry.response_reader.requestContext.streamRequest.requestID === preflight.messageID &&
+              entry.response_reader.requestContext.activity?.assistantMessageID === reply.info.id &&
+              reply.info.acceptedInputMessageIDs.includes(preflight.messageID),
+          )
             ? true
             : undefined,
       }
@@ -606,7 +741,7 @@ async function main() {
     }
     await save("preflight.json", result.preflight)
     if (kind === "task") {
-      const created = await json(first, "/task", {
+      const created = await json<{ task_id: string }>(first, "/task", {
         requestID: crypto.randomUUID(),
         productPillar: "code",
         title: "持续目标真实崩溃恢复",
@@ -627,7 +762,7 @@ async function main() {
         db.close()
       }
     } else {
-      const created = await json(first, "/mission/wake", {
+      const created = await json<{ sessionID: string }>(first, "/mission/wake", {
         requestID: crypto.randomUUID(),
         productPillar: "work",
         text: request,
@@ -736,11 +871,14 @@ async function main() {
         }
       }
       const status = facts.updates.at(-1)?.payload.input.status
-      if (["blocked", "paused"].includes(status)) throw new Error("Goal stopped after recovery: " + status)
+      if (status && ["blocked", "paused"].includes(status)) throw new Error("Goal stopped after recovery: " + status)
       const completion =
         kind === "task"
           ? facts.events.find(
-              (row) => row.type === "task.completed" && row.payload.execution_epoch === cut!.ingress!.execution_epoch,
+              (row) =>
+                row.type === "task.settled" &&
+                row.aggregate_id === owner!.id &&
+                facts.ingresses.some((ingress) => ingress.id === row.payload.ingressID),
             )
           : facts.outcomes.find(
               (outcome) =>
@@ -750,7 +888,7 @@ async function main() {
                 ),
             )
       const live = facts.messages.filter((message) => message.data.role === "assistant" && !message.data.time.completed)
-      const reading = audit.requests.some((entry: Row) =>
+      const reading = audit.requests.some((entry) =>
         ["awaiting_response", "awaiting_binding", "reading"].includes(entry.response_reader.state),
       )
       const latestReply = facts.messages
@@ -761,7 +899,9 @@ async function main() {
         .at(-1)
       const replySettled =
         kind === "task" ||
-        (latestReply?.data.finish === "stop" && latestReply.data.time.completed >= completion?.data.time.end)
+        (latestReply?.data.finish === "stop" &&
+          completion &&
+          latestReply.data.time.completed >= completion.data.time.end)
       return {
         activity: goalCrashActivity(facts, audit),
         value: status === "complete" && completion && replySettled && live.length === 0 && !reading ? facts : undefined,
@@ -805,7 +945,10 @@ async function main() {
       )
       assert(interrupted.data.time.completed >= crash.killAt, "Interrupted settlement follows actual kill")
     }
-    const goal = await json(second, `/continuous-goal/${kind}/${owner!.id}`)
+    const goal = await json<import("@/continuous-goal/schema").ContinuousGoalView>(
+      second,
+      `/continuous-goal/${kind}/${owner!.id}`,
+    )
     assert.equal(goal.status, "complete")
     assert.equal(goal.turnsAccepted, final.continuations.length)
     assert(goal.turnsAccepted <= turnBudget, "Accepted goal turns within explicit budget")
@@ -826,23 +969,22 @@ async function main() {
     result.recoveryStartedAt = second.startedAt
     if (kind === "mission") {
       const missionID = JSON.parse(final.session.metadata).mission.id
-      const status = await json(second, `/mission/${missionID}/status`)
+      const status = await json<{ outcome: MissionOutcome }>(second, `/mission/${missionID}/status`)
       assert.equal(status.outcome?.kind, "accepted", "Public Mission completion authority")
       result.publicOwnerOutcome = status.outcome
     } else {
-      const task = await json(second, `/task/${owner!.id}`)
-      assert.equal(task.status, "completed", "Public Task completion authority")
-      assert.equal(task.executionLifecycle.epoch, cut!.ingress!.execution_epoch, "Public current Task epoch")
+      const task = await json<{ status: string }>(second, `/task/${owner!.id}`)
+      assert.equal(task.status, "inactive", "Public Task activity authority")
       result.publicOwnerOutcome = task
     }
-    const transcripts: { sessionID: string; messages: Row[] }[] = []
+    const transcripts: { sessionID: string; messages: Reply[] }[] = []
     for (const id of final.ids) {
-      const transcript = (await json(second, `/session/${id}/message`)) as unknown as Row[]
+      const transcript = await json<Reply[]>(second, `/session/${id}/message`)
       transcripts.push({
         sessionID: id,
         messages: transcript.map((entry) => ({
           ...entry,
-          parts: entry.parts.filter((part: Row) => part.type !== "reasoning"),
+          parts: entry.parts.filter((part) => part.type !== "reasoning"),
         })),
       })
     }
@@ -852,18 +994,19 @@ async function main() {
           (message) =>
             message.info.role === "assistant" &&
             message.info.time.created >= before!.messages.find((row) => row.id === cut!.assistantID)!.time_created &&
-            message.parts.some((part: Row) => part.type === "text" && part.text.trim()),
+            message.parts.some((part) => part.type === "text" && part.text.trim()),
         ),
       ),
       "Real visible output after interrupted automatic turn",
     )
     if (kind === "mission") {
       const outcome = result.publicOwnerOutcome
+      assert(outcome && "messageID" in outcome)
       const message = transcripts
         .flatMap((entry) => entry.messages)
         .find((entry) => entry.info.id === outcome.messageID)
       const part = message?.parts.find(
-        (entry: Row) =>
+        (entry) =>
           entry.id === outcome.toolPartID &&
           entry.callID === outcome.toolCallID &&
           entry.tool === "panel_complete_mission",
@@ -882,7 +1025,7 @@ async function main() {
           "Exact single production-created child",
         )
         assert.deepEqual(
-          receipt.task_acceptances.map((acceptance: Row) => acceptance.task_id),
+          receipt.task_acceptances.map((acceptance: { task_id: string }) => acceptance.task_id),
           [cut!.childTask!.id],
         )
         const acceptance = receipt.task_acceptances[0]
@@ -893,20 +1036,22 @@ async function main() {
           cut!.ingress,
           "Child original ingress retained",
         )
-        const task = await json(second, `/task/${cut!.childTask!.id}`)
+        const task = await json<{ status: string }>(second, `/task/${cut!.childTask!.id}`)
         assert.equal(task.status, "inactive")
         const reads = transcripts
           .filter((entry) => entry.sessionID === owner!.sessionID)
           .flatMap((entry) => entry.messages)
           .flatMap((message) => message.parts)
           .filter(
-            (part: Row) =>
+            (part) =>
               part.type === "tool" && part.tool === "panel_read_task_artifact" && part.state.status === "completed",
           )
-          .flatMap((part: Row) => JSON.parse(part.state.output).results.map((row: Row) => row.value))
+          .flatMap((part) => JSON.parse(part.state.output).results.map((row: { value: unknown }) => row.value))
         const refs = part.state.input.task_acceptances[0].evidence_read_refs as string[]
         assert(refs.length > 0, "Mission supplied real artifact read references")
-        const acceptedReads = refs.map((ref) => reads.find((read: Row) => read.artifact_read_ref === ref))
+        const acceptedReads = refs.map((ref) =>
+          reads.find((read: { artifact_read_ref: string }) => read.artifact_read_ref === ref),
+        )
         assert(acceptedReads.every(Boolean), "Every accepted reference originates in a completed Mission read")
         assert(acceptance.evidence_locators.length > 0, "Accepted Mission receipt contains actual artifact locators")
         const scope = final.taskScopes.find((scope) => scope.taskID === cut!.childTask!.id)!
@@ -949,7 +1094,11 @@ async function main() {
     if (owner) await save("failed-facts.json", redactedSnapshot(readGoalCrashSnapshot(databasePath, owner)))
     console.error(redactor.redact(String(error)))
   } finally {
-    const settlement: Row = { processes: [], ports: [], credentialPairRemoved: false }
+    const settlement: { processes: object[]; ports: object[]; credentialPairRemoved: boolean; endedAt?: number } = {
+      processes: [],
+      ports: [],
+      credentialPairRemoved: false,
+    }
     for (const child of children) {
       if (child.child.exitCode === null && child.child.signalCode == null) child.child.kill("SIGTERM")
       const exited = await Promise.race([child.child.exited.then(() => true), Bun.sleep(30_000).then(() => false)])
@@ -964,8 +1113,8 @@ async function main() {
         signalCode: child.child.signalCode,
         forcedCleanup: !exited,
       })
-      await fs.writeFile(path.join(evidenceRoot, child.phase + "-stdout.log"), await child.stdout)
-      await fs.writeFile(path.join(evidenceRoot, child.phase + "-stderr.log"), await child.stderr)
+      await fs.writeFile(path.join(evidenceRoot, child.phase + "-stdout.log"), redactor.diagnostic(await child.stdout))
+      await fs.writeFile(path.join(evidenceRoot, child.phase + "-stderr.log"), redactor.diagnostic(await child.stderr))
     }
     for (const url of new Set(children.map((child) => child.url).filter(Boolean)))
       settlement.ports.push({
@@ -977,9 +1126,7 @@ async function main() {
       })
     const audits = await Promise.all(auditRoots.map(auditAt))
     result.totalRequests = audits.reduce((sum, entry) => sum + entry.requests.length, 0)
-    result.requestReaders = audits.flatMap((entry) =>
-      entry.requests.map((request: Row) => ({ pid: entry.pid, ...request })),
-    )
+    result.requestReaders = audits.flatMap((entry) => entry.requests.map((request) => ({ pid: entry.pid, ...request })))
     await fs.rm(authTarget, { force: true })
     await fs.rm(modelsTarget, { force: true })
     settlement.credentialPairRemoved = (

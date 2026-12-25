@@ -66,7 +66,38 @@ process.env.OPENCORVUS_TEST_PROCESS_ROOT = root
 process.env.OPENCORVUS_CONFIG_CONTENT = JSON.stringify({ permission_mode: "full_access", model, small_model: model })
 process.env.OPENCORVUS_TASK_PROCESS_MODE = "native"
 const inactivityMs = 180_000
-const report: Record<string, any> = { phase, model, maxRequests, inactivityMs, root, startedAt: Date.now(), cases: [] }
+type DeliveryCase = {
+  kind: string
+  entry: string
+  project: string
+  prompt: string
+  startedAt: number
+  requestsBefore: number
+  sessionID?: string
+  taskID?: string
+  finalResponse?: unknown
+  lifecycle?: unknown
+  settledAt?: number
+  requestsAfter?: number
+  grade?: { passed: boolean }
+}
+const report: {
+  phase: string
+  model: string
+  maxRequests: number | null
+  inactivityMs: number
+  root: string
+  startedAt: number
+  cases: DeliveryCase[]
+  status?: string
+  preflight?: unknown
+  requests?: RealProviderAudit["requests"]
+  endedAt?: number
+  consumerScope?: string
+  registeredCasesAgree?: boolean
+  error?: unknown
+  cleanup?: unknown
+} = { phase, model, maxRequests, inactivityMs, root, startedAt: Date.now(), cases: [] }
 let cleanup: (() => Promise<void>) | undefined
 let failure: unknown
 let audit: RealProviderAudit | undefined
@@ -159,7 +190,7 @@ try {
       response.ok,
       `${route}: HTTP ${response.status}: ${redactor.redact(await response.clone().text()).slice(0, 1000)}`,
     )
-    return (await response.json()) as any
+    return (await response.json()) as { id: string; task_id: string }
   }
   // Catalog resolution and credential usability are distinct checks before either task.
   const preflightProject = path.join(root, "preflight")
@@ -196,7 +227,7 @@ try {
     ])
       execFileSync("git", args, { cwd: project, stdio: "ignore", windowsHide: true })
     const prompt = `Repair the supplied project according to CONTRACT.md. Deliver the complete deliverable.pyz, maintainable source and concise handoff. Work directly in this project without delegation.\n\n${setup.contract}`
-    const row: Record<string, any> = {
+    const row: DeliveryCase = {
       kind,
       entry,
       project,
@@ -247,7 +278,7 @@ try {
     while (Date.now() - lastActivity < inactivityMs) {
       assert(!audit.exhausted, "E2E_REQUEST_BUDGET_EXHAUSTED")
       if (responseError) throw responseError
-      let snapshot: any
+      let snapshot: { messages: unknown[]; activity: unknown; taskActivity?: string; lifecycle?: unknown }
       if (sessionID) {
         snapshot = {
           messages: await Instance.provide({
@@ -315,7 +346,7 @@ try {
       row.grade = JSON.parse(await fs.readFile(gradeFile, "utf8"))
     }
     process.stdout.write(
-      `[delivery-scope] ${phase}/${kind} passed=${row.grade.passed} requests=${audit.requests.length}\n`,
+      `[delivery-scope] ${phase}/${kind} passed=${row.grade?.passed} requests=${audit.requests.length}\n`,
     )
     await write("result.json", { ...report, requests: audit.requests, status: "running" })
   }
@@ -355,8 +386,7 @@ try {
   report.status = failure || cleanupErrors.length ? "execution_failed" : "completed"
   report.consumerScope =
     "Per-case registered inputs and independently derived outputs; completion is not universal contract certification"
-  report.registeredCasesAgree =
-    report.cases.length === cases.length && report.cases.every((row: any) => row.grade?.passed)
+  report.registeredCasesAgree = report.cases.length === cases.length && report.cases.every((row) => row.grade?.passed)
   report.error =
     failure instanceof Error
       ? { name: failure.name, message: failure.message }

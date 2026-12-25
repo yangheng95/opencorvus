@@ -662,7 +662,7 @@
   animation: oc-enter 0.8s ease-out backwards;
 }
 
-.oc-reveal {
+.oc-reveal.oc-reveal-ready {
   opacity: 0;
   transform: translateY(16px);
   transition:
@@ -680,7 +680,7 @@
     animation: none;
   }
 
-  .oc-reveal {
+  .oc-reveal.oc-reveal-ready {
     opacity: 1;
     transform: none;
     transition: none;
