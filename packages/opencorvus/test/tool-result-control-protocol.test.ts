@@ -1,4 +1,3 @@
-import * as providerLanguage from "@/provider/provider-language"
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { pathToFileURL } from "node:url"
 import path from "node:path"
@@ -875,11 +874,6 @@ describe("single Tool-result turn-control protocol", () => {
           requests.push(names)
           return [call("call_live_park", "wait", input)]
         })
-        using _route = spyOn(providerLanguage, "resolveLanguageRoute").mockImplementation(async (selected) => ({
-          model: selected,
-          provider: await Provider.getProvider(selected.providerID),
-          language: () => Provider.getLanguage(selected),
-        }))
         const { tools } = await resolveTestCapabilityTools({
           agent,
           agentID: "coding",

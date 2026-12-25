@@ -1,7 +1,6 @@
 import z from "zod"
 import { currentTaskObservationAnchor } from "@/engine/task-observation"
 import { EngineService } from "@/task-api"
-import * as providerLanguage from "@/provider/provider-language"
 import { ExpertSquadConversationAuthoring } from "@/expert-squad/conversation-authoring"
 import { buildExpertSquadAuthorDefinition } from "@/tool/expert-squad-author"
 import { afterEach, expect, spyOn, test } from "bun:test"
@@ -503,11 +502,7 @@ test(
           },
         })
         await Provider.getModel(model.providerID, model.modelID)
-        const resolve = providerLanguage.resolveLanguageRoute
-        const languageSpy = spyOn(providerLanguage, "resolveLanguageRoute").mockImplementation(async (...args) => ({
-          ...(await resolve(...args)),
-          language: async () => language,
-        }))
+        const languageSpy = spyOn(Provider, "getLanguage").mockResolvedValue(language)
         try {
           const text =
             "Publish one durable operation receipt, preserve it across disconnection, and independently verify final delivery."

@@ -321,6 +321,8 @@ export async function resolveLanguageRoute(
     : canonical.api.id
   const route = Model.parse(canonical)
   route.api.id = physicalID
+  route.options = { ...route.options, ...model.options }
+  route.headers = { ...route.headers, ...model.headers }
   Object.freeze(route.api)
   Object.freeze(route.limit)
   Object.freeze(route.capabilities.input)

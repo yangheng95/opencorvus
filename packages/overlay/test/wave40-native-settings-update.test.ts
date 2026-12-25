@@ -71,7 +71,7 @@ test("settings sends the authored fields and projects the native committed docum
 })
 
 test("install rejection projects the exact recovered server and retains the installation diagnostic", async () => {
-  const info = { url: "http://127.0.0.1:27888", pid: 781, port: 27888 }
+  const info = { url: "http://127.0.0.1:27888", pid: 781, port: 27888, occurrenceId: "local-27888-01" }
   const failure = {
     code: "DESKTOP_UPDATE_INSTALL_FAILED",
     message: "install failed",

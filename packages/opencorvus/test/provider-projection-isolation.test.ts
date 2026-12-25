@@ -114,6 +114,7 @@ test("empty model option defaults produce independent authored values for each p
 test("initial reasoning variants retain their source values and each projection owns later edits", () => {
   const source = declaration()
   source.npm = "@ai-sdk/anthropic"
+  source.models.reasoning.limit.output = 4000
   const first = Provider.fromModelsDevProvider(source)
   const second = Provider.fromModelsDevProvider(source)
   const model = first.models.reasoning
@@ -121,14 +122,14 @@ test("initial reasoning variants retain their source values and each projection 
   model.capabilities.reasoning = false
   model.limit.output = 10
   expect(model.variants).toEqual({
-    high: { thinking: { type: "enabled", budgetTokens: 499 } },
-    max: { thinking: { type: "enabled", budgetTokens: 999 } },
+    high: { thinking: { type: "enabled", budgetTokens: 1999 } },
+    max: { thinking: { type: "enabled", budgetTokens: 3999 } },
   })
   model.variants.high.thinking.budgetTokens = 77
   expect({
     first: model.variants.high.thinking.budgetTokens,
     second: second.models.reasoning.variants.high.thinking.budgetTokens,
-  }).toEqual({ first: 77, second: 499 })
+  }).toEqual({ first: 77, second: 1999 })
 })
 
 test("authored reasoning variants serialize and clone as the model's current writable value", () => {
@@ -146,8 +147,9 @@ test("authored reasoning variants serialize and clone as the model's current wri
 test("frozen models retain readable defaults and sealed models retain their authored reasoning value", () => {
   const source = declaration()
   source.npm = "@ai-sdk/anthropic"
+  source.models.reasoning.limit.output = 4000
   const frozen = Object.freeze(Provider.fromModelsDevProvider(source).models.reasoning)
-  expect(structuredClone(frozen).variants.high.thinking.budgetTokens).toBe(499)
+  expect(structuredClone(frozen).variants.high.thinking.budgetTokens).toBe(1999)
   const sealed = Object.seal(Provider.fromModelsDevProvider(source).models.reasoning)
   sealed.variants = { authored: { budget: 256 } }
   expect(sealed.variants).toEqual({ authored: { budget: 256 } })

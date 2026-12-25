@@ -1,5 +1,3 @@
-import { resolveLanguageRoute } from "@/provider/provider-language"
-import { globalStateFor } from "@/provider/provider-state"
 import { isChatGptTokenSharingCredential } from "@/plugin/openai/codex"
 import { mergeProviderHeaders } from "@/provider/provider-fetch"
 import { isOriginalUserMessage } from "@opencorvus-ai/util/conversation-history"
@@ -205,10 +203,6 @@ export namespace LLM {
   /** Prepare once; budget inspection and transmission consume this exact request. */
   export async function prepare(input: StreamInput): Promise<PreparedStream> {
     const config = input.config ?? (await EffectiveConfig.effective({ sessionID: input.sessionID }))
-    const route = await resolveLanguageRoute(input.model, {
-      config, state: input.globalScope ? globalStateFor(config) : undefined,
-    })
-    input = { ...input, model: route.model }
     const streamRequest = streamRequestIdentity(input)
     const requestID = streamRequest.requestID
     const agent = input.agent
@@ -238,8 +232,15 @@ export namespace LLM {
       streamRequest,
       ...(input.activity ? { activity: input.activity } : {}),
     }
-    const provider = route.provider
-    const [language, auth] = await Promise.all([route.language(requestContext), Auth.get(input.model.providerID)])
+    const [language, provider, auth] = await Promise.all([
+      input.globalScope
+        ? Provider.getLanguageGlobal(input.model, config, requestContext)
+        : Provider.getLanguage(input.model, { config, requestContext }),
+      input.globalScope
+        ? Provider.getProviderGlobal(input.model.providerID, config)
+        : Provider.getProvider(input.model.providerID, { config }),
+      Auth.get(input.model.providerID),
+    ])
 
     const tools = input.toolsPreResolved ? input.tools : resolveTools(input)
     const nativeComputer = isComputerDeclaration(tools[COMPUTER_TOOL])

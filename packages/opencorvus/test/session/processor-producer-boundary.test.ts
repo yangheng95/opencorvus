@@ -11,7 +11,6 @@ import { EngineConfig } from "@/engine/config"
 import { Identifier } from "@/id/id"
 import { DefaultLLMActivityPolicy } from "@/llm/activity"
 import { Provider } from "@/provider/provider"
-import * as providerLanguage from "@/provider/provider-language"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
 import { SessionProcessor } from "@/session/processor"
@@ -488,11 +487,7 @@ test("a redelivered Tool call executes once while distinct call IDs keep their o
 }, 60_000)
 
 function useStreamLanguage(language: MockLanguageModelV3) {
-  const resolve = providerLanguage.resolveLanguageRoute
-  return spyOn(providerLanguage, "resolveLanguageRoute").mockImplementation(async (...args) => ({
-    ...await resolve(...args),
-    language: async () => language,
-  }))
+  return spyOn(Provider, "getLanguage").mockResolvedValue(language)
 }
 
 function toolCallModel(calls: (string | { name: string; id: string })[]) {

@@ -376,7 +376,7 @@ async function ensurePersistentShell(
   let evict: ManagedPersistentShell | undefined
   if (sessionFull || total >= MAX_TOTAL_SHELLS) {
     evict = (sessionFull ? local : entries)
-      .filter((entry) => !entry.evicting && !entry.busy && !s.keyQueues.has(entry.key))
+      .filter((entry) => !entry.evicting && (entry.closed || (!entry.busy && !s.keyQueues.has(entry.key))))
       .sort(evictionOrder)[0]
     if (!evict) {
       throw new Error(
