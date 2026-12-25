@@ -164,7 +164,7 @@ export function createSkillController(scope: ResourceScope) {
           (read) =>
             read && {
               ...read,
-              discovery: { ...read.discovery, pending: false, failure: { error } },
+              discovery: { pending: false, issues: previous?.discovery.issues, failure: { error } },
             },
         )
       }

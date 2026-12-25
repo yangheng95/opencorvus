@@ -1,3 +1,4 @@
+import { decodeNativeResult } from "@opencorvus-ai/transport-protocol"
 import { afterEach, beforeEach, expect, test } from "bun:test"
 import { apiUrl, captureApiAuthority, configure, getServerUrl } from "../src/services/api-state"
 import {
@@ -46,7 +47,7 @@ async function start(serverUrl: string, host: HostTransport["kind"] = "browser",
     capabilities: HOST_CAPABILITIES[host],
     async native(command) {
       if (command.kind === "settings.load") return structuredClone(persisted)
-      if (command.kind === "server.info") return { kind: "ready", value: { port: 7879, url: "http://127.0.0.1:7879", pid: 1234 } }
+      if (command.kind === "server.info") return decodeNativeResult("server.info", { kind: "ready", value: { port: 7879, url: "http://127.0.0.1:7879", pid: 1234, occurrenceId: "local-7879-01" } })
       if (command.kind !== "settings.save") throw new Error(`Unexpected settings action: ${command.kind}`)
       await beforeWrite?.()
       persisted = host === "tauri"
@@ -113,7 +114,7 @@ test("a queued managed port change remains authorized after a same-endpoint save
 test("explicit managed ownership publishes a new sidecar port and preserves workspace", async () => {
   const persisted = await start("http://127.0.0.1:7878", "tauri")
   const expected = { ...persisted(), serverUrl: "http://127.0.0.1:7879" }
-  expect(await syncLocalServerUrl()).toEqual({ port: 7879, url: expected.serverUrl, pid: 1234 })
+  expect(await syncLocalServerUrl()).toEqual({ port: 7879, url: expected.serverUrl, pid: 1234, occurrenceId: "local-7879-01" })
   expect(persisted()).toEqual(expected)
   expect(settingsStore).toMatchObject({ serverUrl: expected.serverUrl, autoServer: true, savedDirectory: project })
 })

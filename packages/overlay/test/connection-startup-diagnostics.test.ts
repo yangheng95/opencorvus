@@ -1,3 +1,4 @@
+import { decodeNativeResult } from "@opencorvus-ai/transport-protocol"
 import { afterEach, beforeEach, describe, expect, test } from "bun:test"
 
 import { captureApiAuthority, configure } from "../src/services/api"
@@ -133,10 +134,10 @@ describe("managed server startup diagnostics", () => {
     installTransport({
       native(command) {
         if (command.kind === "server.info") {
-          return { kind: "ready", value: { port: 7878, url: "http://127.0.0.1:7878",
-            pid: 456,
+          return decodeNativeResult("server.info", { kind: "ready", value: { port: 7878, url: "http://127.0.0.1:7878",
+            pid: 456, occurrenceId: "local-7878-01",
             sidecarLogPath: "C:\\logs\\sidecar-health.log",
-          } }
+          } })
         }
         return undefined
       },
@@ -158,7 +159,7 @@ describe("managed server startup diagnostics", () => {
   }, 0)
 
   test("background health probe preserves online presentation until it settles", async () => {
-    const { checkConnection } = await import("../src/services/connection")
+    const { checkConnection, syncLocalServerUrl } = await import("../src/services/connection")
     let releaseHealth!: () => void
     const healthPending = new Promise<void>((resolve) => {
       releaseHealth = resolve
@@ -166,7 +167,7 @@ describe("managed server startup diagnostics", () => {
     installTransport({
       native(command) {
         if (command.kind === "server.info") {
-          return { kind: "ready", value: { port: 7878, url: "http://127.0.0.1:7878", pid: 456 } }
+          return decodeNativeResult("server.info", { kind: "ready", value: { port: 7878, url: "http://127.0.0.1:7878", pid: 456, occurrenceId: "local-7878-02" } })
         }
         return undefined
       },
@@ -175,6 +176,7 @@ describe("managed server startup diagnostics", () => {
         return { healthy: true, version: "local", paths: { database: "db", data: "data", home: "home" } }
       },
     })
+    await syncLocalServerUrl()
     setConnectionStatus("online")
 
     const probe = checkConnection({ background: true })

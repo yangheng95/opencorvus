@@ -1,3 +1,5 @@
+import { resolveModelContextLimit } from "../src/utils/floating-status-telemetry"
+import { configDraftMergePatch } from "../src/services/config"
 import { describe, expect, test } from "bun:test"
 import { readProviderTestResult } from "../src/services/llm"
 import {
@@ -527,7 +529,7 @@ describe("provider declaration edits", () => {
       env: "LOCAL_MODEL_KEY, ALTERNATE_MODEL_KEY",
       models: "qwen3-next:80b",
       modelProtocols: new Map(),
-      modelLimits: new Map([["qwen3-next:80b", { context: "123456", output: "4096" }]]),
+      modelLimits: new Map([["qwen3-next:80b", { input: "", context: "123456", output: "4096" }]]),
       transport: {
         headerTimeout: "", chunkTimeout: "", encoding: "", supportsMultiPartToolContent: "",
         headers: '{\n  "x-local-route": "audit"\n}', body: "",
@@ -694,8 +696,8 @@ describe("provider declaration edits", () => {
         },
       },
     })
-    expect(initial.modelLimits.get("astra-1m")).toEqual({ context: "1050000", output: "128000" })
-    expect(initial.modelLimits.get("custom-bare")).toBeUndefined()
+    expect(initial.modelLimits.get("astra-1m")).toEqual({ input: "922000", context: "1050000", output: "128000" })
+    expect(initial.modelLimits.size).toBe(1)
 
     // Discovery populates blank fields without overwriting existing saved limits.
     const mergedLimits = mergeDiscoveredProviderModelLimits(initial.modelLimits, {
@@ -703,9 +705,9 @@ describe("provider declaration edits", () => {
       "custom-bare": { limit: { context: 131_072, output: 32_768 } },
       "discovered-new": { limit: { input: 64_000, output: 8_192 } },
     })
-    expect(mergedLimits.get("astra-1m")).toEqual({ context: "1050000", output: "128000" })
-    expect(mergedLimits.get("custom-bare")).toEqual({ context: "131072", output: "32768" })
-    expect(mergedLimits.get("discovered-new")).toEqual({ context: "64000", output: "8192" })
+    expect(mergedLimits.get("astra-1m")).toEqual({ input: "922000", context: "1050000", output: "128000" })
+    expect(mergedLimits.get("custom-bare")).toEqual({ input: "", context: "131072", output: "32768" })
+    expect(mergedLimits.get("discovered-new")).toEqual({ input: "64000", context: "", output: "8192" })
 
     const current = {
       ...original,
@@ -729,9 +731,9 @@ describe("provider declaration edits", () => {
         ...initial,
         models: "astra-1m\ncustom-bare\ndiscovered-new",
         modelLimits: new Map([
-          ["astra-1m", { context: "1050000", output: "65536" }],
-          ["custom-bare", { context: "131072", output: "" }],
-          ["discovered-new", { context: "64000", output: "8192" }],
+          ["astra-1m", { input: "922000", context: "1050000", output: "65536" }],
+          ["custom-bare", { input: "", context: "131072", output: "" }],
+          ["discovered-new", { input: "64000", context: "", output: "8192" }],
         ]),
       },
     })
@@ -749,7 +751,7 @@ describe("provider declaration edits", () => {
       "discovered-new": {
         name: "discovered-new",
         tool_call: true,
-        limit: { context: 64_000, output: 8_192 },
+        limit: { input: 64_000, output: 8_192 },
       },
     })
 
@@ -762,19 +764,19 @@ describe("provider declaration edits", () => {
       values: {
         ...reloaded,
         modelLimits: new Map([
-          ["astra-1m", { context: "1050000", output: "65536" }],
-          ["custom-bare", { context: "", output: "" }],
-          ["discovered-new", { context: "", output: "" }],
+          ["astra-1m", { input: "922000", context: "1050000", output: "65536" }],
+          ["custom-bare", { input: "", context: "", output: "" }],
+          ["discovered-new", { input: "", context: "", output: "" }],
         ]),
       },
     })
-    expect(cleared.models?.["custom-bare"]?.limit).toBeUndefined()
-    expect(cleared.models?.["discovered-new"]?.limit).toBeUndefined()
+    expect(cleared.models?.["custom-bare"]).toEqual({ name: "Custom Bare", tool_call: true })
+    expect(cleared.models?.["discovered-new"]).toEqual({ name: "discovered-new", tool_call: true })
 
     // Invalid positive integer input maps to a typed ProviderModelLimitError.
     let err: unknown
     try {
-      parseProviderModelLimits(["custom-bare"], new Map([["custom-bare", { context: "0", output: "" }]]))
+      parseProviderModelLimits(["custom-bare"], new Map([["custom-bare", { input: "", context: "0", output: "" }]]))
     } catch (error) {
       err = error
     }
@@ -824,10 +826,29 @@ describe("provider declaration edits", () => {
         initial,
         values: {
           ...initial,
-          modelLimits: new Map([["qwen3-next:80b", { context: "256000", output: "4096" }]]),
+          modelLimits: new Map([["qwen3-next:80b", { input: "", context: "256000", output: "4096" }]]),
         },
         apiKey: "",
       }),
     ).toBe(true)
   })
+})
+
+test("independent limits survive discovery, partial edits, clear patches and reopening", () => {
+  const current = { models: { a: { limit: { input: 700, context: 1000, output: 100 } } } }
+  const initial = providerFormValues(current)
+  const limits = mergeDiscoveredProviderModelLimits(initial.modelLimits, {
+    b: { limit: { input: 33 } }, c: { limit: { context: 44 } },
+  })
+  limits.set("a", { input: "", context: "1000", output: "100" })
+  const values = { ...initial, models: "a\nb\nc", modelLimits: limits }
+  expect(isProviderFormDirty({ id: "local", initial, values, apiKey: "" })).toBe(true)
+  const saved = applyProviderForm({ id: "local", initial, current, values })
+  expect(configDraftMergePatch({ provider: { local: current } }, { provider: { local: saved } }))
+    .toMatchObject({ provider: { local: { models: { a: { limit: { input: null } } } } } })
+  expect(providerFormValues(saved).modelLimits).toEqual(limits)
+  const catalog = { all: [{ id: "local", models: saved.models }] }
+  expect(resolveModelContextLimit(catalog, "local/b")).toBe(33)
+  expect(resolveModelContextLimit(catalog, "local/c")).toBe(44)
+  expect(resolveModelContextLimit({ all: [{ id: "local", models: current.models }] }, "local/a")).toBe(1000)
 })

@@ -8,22 +8,10 @@ import {
   parseAutomationRecurrence,
 } from "../../../services/automation-recurrence"
 import {
-  AutomationWriteUnconfirmedError,
-  AutomationStatusUnconfirmedError,
-  changeAutomationStatus,
-  createAutomation,
-  deleteAutomation,
-  editAutomation,
-  hasPendingAutomationRun,
-  listAutomationRuns,
-  listAutomations,
-  automationErrorName,
-  manualRunFailure,
-  runAutomationNow,
-  type AutomationTarget,
-  type AutomationRunSession,
-  type AutomationRunView,
-  type AutomationView,
+  AutomationWriteUnconfirmedError, AutomationStatusUnconfirmedError, changeAutomationStatus,
+  createAutomation, deleteAutomation, editAutomation, hasPendingAutomationRun, listAutomationRuns,
+  listAutomations, automationErrorName, manualRunFailure, runAutomationNow, type AutomationTarget,
+  type AutomationRunSession, type AutomationView,
 } from "../../../services/automations"
 import { resolveAutomationProjectTargets } from "../../../services/automation-project-targets"
 import { loadDiscoveredProjects } from "../../../services/workspace"
@@ -32,26 +20,16 @@ import { loadProviderInfo } from "../../../services/config-load"
 import { closeConfigDialog } from "../../../services/config-dialog-control"
 import { workLedgerSessionExecution } from "../../../services/work-ledger"
 import { subscribeWorkLedgerChanges } from "../../../services/sse"
-import { localeTag, t } from "../../../utils/i18n"
+import { t } from "../../../utils/i18n"
 import { randomUUID } from "../../../utils/random-id"
-import { projectDirectoryHints } from "../../../utils/project-directory"
-import { matchesSearchTerms } from "../../../services/text-search"
 import {
-  type AutomationError,
-  type AutomationFilter,
-  type AutomationScopeFilter,
-  type AutomationProjectRead,
-  type AutomationMutationOwner,
-  type AutomationRunState,
-  type AutomationRefreshRequest,
-  type AutomationSuggestion,
-  type ScheduledAutomationsPanelProps,
-  type ScheduledAutomationsController,
-  projectOptionLabel,
-  recurrenceSummary,
+  type AutomationError, type AutomationProjectRead, type AutomationMutationOwner,
+  type AutomationRunState, type AutomationRefreshRequest, type AutomationSuggestion,
+  type ScheduledAutomationsPanelProps, type ScheduledAutomationsController, projectOptionLabel,
   automationFailure,
 } from "./model"
 import { createAutomationDraft, isAutomationEditDirty } from "./draft"
+import { createAutomationListProjection } from "./list-projection"
 
 const DUE_REFRESH_GRACE_MS = 1_500
 const DUE_REFRESH_RETRY_MS = 1_000
@@ -96,15 +74,12 @@ export function createScheduledAutomationsController(
     }
     return entries
   })
-  const projectHints = createMemo(() => projectDirectoryHints([...projectsByID().values()]))
-  const projectListFormat = createMemo(() => new Intl.ListFormat(localeTag(), { style: "short" }))
+  const list = createAutomationListProjection(automations, projectsByID, projectRead)
+  const { setSearch, setFilter, setScopeFilter } = list
   const projectReadIssue = createMemo(() => {
     const state = projectRead()
     return state.status === "failed" || state.status === "retrying" ? state : undefined
   })
-  const [search, setSearch] = createSignal("")
-  const [filter, setFilter] = createSignal<AutomationFilter>("all")
-  const [scopeFilter, setScopeFilter] = createSignal<AutomationScopeFilter>("all")
 
   let listRequest: AbortController | undefined
   let runRequest: AbortController | undefined
@@ -125,73 +100,6 @@ export function createScheduledAutomationsController(
       ? state
       : undefined
   })
-  const scopedAutomations = createMemo(() => automations().filter((automation) =>
-    (filter() === "all" || automation.status === filter()) &&
-    (scopeFilter() === "all" || automation.target.scope === scopeFilter()),
-  ))
-  const searchQuery = () => search().trim()
-  const projectSearchIncomplete = () => Boolean(searchQuery()) && projectRead().status !== "ready" &&
-    scopedAutomations().some(({ target }) => target.scope === "project")
-  const sessionTitles = createMemo(() => {
-    const owners = new Map<string, Set<string>>()
-    for (const { targetSession } of automations()) {
-      if (!targetSession) continue
-      const matches = owners.get(targetSession.title) ?? new Set<string>()
-      matches.add(targetSession.id)
-      owners.set(targetSession.title, matches)
-    }
-    return owners
-  })
-  const filteredAutomations = createMemo(() => {
-    const query = searchQuery()
-    if (!query) return scopedAutomations()
-    return scopedAutomations().filter(({ name, prompt, recurrence, target, targetSession }) => {
-      const parsed = parseAutomationRecurrence(recurrence)
-      const wallTime = parsed.preset === "custom" ? undefined : parsed.time
-      const fields = [name, prompt, recurrenceSummary(parsed), recurrence, wallTime]
-      if (target.scope === "session") {
-        fields.push(target.sessionId, targetSession?.title, targetSession?.directory)
-      } else if (target.scope === "project") {
-        for (const id of target.projectIds) {
-          const project = projectsByID().get(id)
-          fields.push(id, project?.name, project?.directory)
-        }
-      }
-      return matchesSearchTerms(query, fields)
-    })
-  })
-  function projectTargetLabel(id: string): string {
-    const project = projectsByID().get(id)
-    if (!project) return id
-    const hint = projectHints().get(project.directory)
-    return hint ? t("automations.project_target_with_hint", { name: project.name, directory: hint }) : project.name
-  }
-
-  function targetLabel({ target, targetSession }: AutomationView): string {
-    if (target.scope === "session") {
-      if (!targetSession) return t("automations.session_target_with_id", {
-        name: t("automations.session_target_unavailable"), session: target.sessionId,
-      })
-      const { title } = targetSession
-      if (!title.trim()) return t("automations.session_target_exact", { session: target.sessionId })
-      return (sessionTitles().get(title)?.size ?? 0) > 1
-        ? t("automations.session_target_with_id", { name: title, session: target.sessionId }) : title
-    }
-    if (target.scope === "global") return t("automations.scope.global")
-    return projectListFormat().format(target.projectIds.map(projectTargetLabel))
-  }
-
-  function runProjectLabel(run: AutomationRunView): string | undefined {
-    return run.targetScope === "project" && run.targetProjectId
-      ? projectTargetLabel(run.targetProjectId)
-      : undefined
-  }
-  function deletionLabel(automation: AutomationView): string {
-    return automation.target.scope === "global"
-      ? t("automations.delete_named", { name: automation.name })
-      : t("automations.delete_named_in_target", { name: automation.name, target: targetLabel(automation) })
-  }
-  const filtersActive = createMemo(() => Boolean(searchQuery()) || filter() !== "all" || scopeFilter() !== "all")
   const initialLoadError = createMemo(() => {
     const problem = error()
     return automations().length === 0 && problem?.source === "list-load" ? problem : null
@@ -924,11 +832,10 @@ export function createScheduledAutomationsController(
   return {
     refs, loading, saving, busyAction, runningAutomationID, hasUnconfirmedRun, showForm, creating, editDirty, displayedError,
     initialLoadError, feedbackRetryPending, statusNeedsCheck, deletionNeedsRetry, listActionDisabled,
-    automationsByID, selectedID, selected, selectedRunState, filteredAutomations, filtersActive, search,
-    setSearch, filter, setFilter, scopeFilter, setScopeFilter, clearFilters, targetLabel, runProjectLabel,
-    deletionLabel, loadRuns, selectAutomation, beginCreate, beginSuggestion, returnToList, beginEdit, cancelForm,
+    automationsByID, selectedID, selected, selectedRunState, ...list, clearFilters,
+    loadRuns, selectAutomation, beginCreate, beginSuggestion, returnToList, beginEdit, cancelForm,
     submitForm, stopWaiting, performRun, performStatusChange, confirmRemoveAutomation, openRunSession,
     sessionTargetID, sessionTargetTitle, missingOpenedSession, projectRead, projectsByID,
-    projectReadIssue, projectSearchIncomplete, loadProjectChoices, timeZoneOptions, ...fields,
+    projectReadIssue, loadProjectChoices, timeZoneOptions, ...fields,
   }
 }

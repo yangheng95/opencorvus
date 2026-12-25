@@ -29,7 +29,7 @@ export function createBrowserSessions(sessionID: () => string, directory: () => 
   createEffect(() => {
     const key = scope()
     if (!key) return
-    onCleanup(listenNativeControlChanges(key.id, { kind: "browser", refresh: refetch }))
+    onCleanup(listenNativeControlChanges({ sessionID: key.id, authority: key.authority, directory: key.directory }, { kind: "browser", refresh: refetch }))
     onCleanup(listenCompletedConversationTools(
       key.id, ["browser_session", "browser_act", "browser_observe", "browser_eval"], refetch,
     ))

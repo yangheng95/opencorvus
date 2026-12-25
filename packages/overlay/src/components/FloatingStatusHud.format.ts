@@ -16,11 +16,11 @@ import { formatPercent, localeTag, t, tc } from "../utils/i18n"
 export const formatCompactTokens = (value: number) => compactTokens(value, localeTag())
 
 export function formatTokenCountCompact(value: number): string {
-  return tc("floating_hud.token_count", Math.round(value), { count: formatCompactTokens(value) })
+  return tc("floating_hud.token_count", Math.round(value), { tokens: formatCompactTokens(Math.round(value)) })
 }
 
 export function formatTokenCountExact(value: number, locale: string): string {
-  return tc("floating_hud.token_count", Math.round(value), { count: formatExactTokens(value, locale) })
+  return tc("floating_hud.token_count", Math.round(value), { tokens: formatExactTokens(Math.round(value), locale) })
 }
 
 export function formatCompactChars(chars: number): string {

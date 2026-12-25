@@ -25,7 +25,7 @@ import {
 import { onProviderMutation, publishProviderMutation, type ProviderMutation } from "./provider-mutation"
 import { activeDirectory } from "./workspace"
 import { formatErrorDetails } from "../utils/error-details"
-import { t } from "../utils/i18n"
+import { feedbackText, t, type LocalizedFeedback } from "../utils/i18n"
 import { AppLog } from "../utils/log"
 import { nativeConfirm, nativeOpen, nativePrompt, nativeSelect } from "../utils/native"
 
@@ -216,7 +216,7 @@ interface DiscoveryStoreSnapshot {
 const [discoverySnapshot, setDiscoverySnapshot] = createSignal<DiscoveryStoreSnapshot | null>(null)
 const [scanningDiscovery, setScanningDiscovery] = discoverySignal(false)
 const [busyProviderIDs, setBusyProviderIDs] = discoverySignal<Set<string>>(new Set())
-const [discoveryError, setDiscoveryError] = discoverySignal<string | null>(null)
+const [discoveryError, setDiscoveryError] = discoverySignal<LocalizedFeedback | { cause: unknown } | null>(null)
 const [activationReceipts, setActivationReceipts] = discoverySignal<Map<string, ProviderActivationReceipt>>(new Map())
 
 let scanSequence = 0
@@ -264,7 +264,9 @@ export function isDiscoveryProviderBusy(providerID: string): boolean {
 }
 
 export function currentDiscoveryError(): string | null {
-  return discoveryError()
+  const failure = discoveryError()
+  if (!failure) return null
+  return "cause" in failure ? formatErrorDetails(failure.cause) : feedbackText(failure)
 }
 
 export function clearDiscoveryError(): void {
@@ -385,7 +387,7 @@ export async function dismissDiscoveryFingerprints(
     }
     setDiscoveryError(null)
   } catch (error) {
-    if (owns()) setDiscoveryError(formatErrorDetails(error))
+    if (owns()) setDiscoveryError({ cause: error })
   }
 }
 
@@ -425,13 +427,13 @@ export async function activateDiscoveredProvider(
         return next
       })
     } else if (owns() && !result.connected) {
-      setDiscoveryError(t("discovery.error.no_models_projected", { provider: result.providerName }))
+      setDiscoveryError({ key: "discovery.error.no_models_projected", vars: { provider: result.providerName } })
     }
 
     return result
   } catch (error) {
     if (owns()) {
-      setDiscoveryError(formatErrorDetails(error))
+      setDiscoveryError({ cause: error })
     }
     return null
   } finally {
@@ -456,7 +458,7 @@ function buildDiscoveryAuthCallbacks(owns: () => boolean): AuthDialogCallbacks {
     showLlmNotice: (message, tone = "info", _duration, link) => {
       if (!owns()) return
       void nativeMessage(message, { title: t("llm.title"), kind: tone, link }).catch((error) => {
-        if (owns()) setDiscoveryError(formatErrorDetails(error))
+        if (owns()) setDiscoveryError({ cause: error })
       })
     },
     onAuthCancelled: (providerID) => {
@@ -484,7 +486,7 @@ export async function authenticateDiscoveredProvider(item: ProviderDiscoveryItem
     let authenticated = false
 
     if (item.providerID === GOOGLE_AI_PLAN && !methods.some((method) => method.type === "oauth")) {
-      setDiscoveryError(t("provider.google_ai_plan.unavailable"))
+      setDiscoveryError({ key: "provider.google_ai_plan.unavailable" })
       return false
     }
     if (methods.length > 0) {
@@ -571,7 +573,7 @@ export async function authenticateDiscoveredProvider(item: ProviderDiscoveryItem
     return true
   } catch (error) {
     if (owns()) {
-      setDiscoveryError(formatErrorDetails(error))
+      setDiscoveryError({ cause: error })
     }
     return false
   } finally {
@@ -609,7 +611,7 @@ export async function useDiscoveredModel(input: {
     return true
   } catch (error) {
     if (owns()) {
-      setDiscoveryError(formatErrorDetails(error))
+      setDiscoveryError({ cause: error })
     }
     return false
   } finally {

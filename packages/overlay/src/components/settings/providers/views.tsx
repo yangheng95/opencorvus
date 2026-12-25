@@ -1,26 +1,18 @@
 import { Feedback } from "../../ui/Feedback"
 import { For, Show } from "solid-js"
-import { formatNumber, t, tc } from "../../../utils/i18n"
-import { isFormSubmitShortcut } from "../../../utils/keyboard"
+import { formatNumber, t } from "../../../utils/i18n"
 import { appStore } from "../../../store/app"
-import { PROVIDER_ENCODINGS, validateProviderFormApi } from "../../../services/provider-form"
 import { activeDirectory } from "../../../services/workspace"
 import { workLedgerProject } from "../../../services/work-ledger"
 import { GOOGLE_AI_PLAN, providerApiKeyConfigured, providerConnected, providerLabel } from "../../../services/llm"
 import { Icon } from "../../ui/Icon"
-import { AutoGrowTextarea } from "../../ui/AutoGrowTextarea"
 import { Badge } from "../../ui/Badge"
 import { Button } from "../../ui/Button"
-import { Checkbox } from "../../ui/Checkbox"
 import { ArmedConfirmButton } from "../../ui/ArmedConfirmButton"
 import { DropdownMenu } from "../../ui/DropdownMenu"
-import { Disclosure } from "../../ui/Disclosure"
 import { SearchField } from "../../ui/SearchField"
-import { SelectField } from "../../ui/SelectField"
-import { TextField } from "../../ui/TextField"
 import { SettingsProjectScope } from "../SettingsProjectScope"
 import { SettingsDetailSection, SettingsEmpty, SettingsGroup, SettingsPanel, SettingsRow } from "../layout"
-import { handleInlineFormEscape } from "../inline-form-escape"
 import {
   activateDiscoveredProvider,
   authenticateDiscoveredProvider,
@@ -38,120 +30,26 @@ import {
   discoveryBadgeTone, discoveryStatusText, discoveryModelCountText,
 } from "./model"
 import { createProviderViewModel, RefreshTimestamp, ProviderMessages, ProviderMark, ConnectionFeedback } from "./provider-view-model"
-
-function TransportFields(props: { controller: ProvidersController }) {
-  const { saving, transport, transportError, edit } = props.controller
-  const automatic = () => ({ value: "auto", label: t("provider.form.transport.auto") })
-  return (
-    <>
-      <div class="provider-transport-grid">
-        <For each={["headerTimeout", "chunkTimeout"] as const}>
-          {(key) => {
-            const label = () => t(`provider.form.transport.${key}`)
-            const disabled = () => transport()[key] === false
-            return (
-              <div class="provider-timeout-field">
-                <TextField.Root as="label" invalid={transportError() === key}>
-                  <TextField.Label>{label()}</TextField.Label>
-                  <TextField.Input
-                    disabled={saving() || disabled()}
-                    inputmode="numeric"
-                    spellcheck={false}
-                    autocomplete="off"
-                    placeholder={t(disabled() ? "provider.form.transport.off" : "provider.form.transport.auto")}
-                    value={transport()[key] || ""}
-                    onInput={(event) => edit.transport(key, event.currentTarget.value)}
-                  />
-                </TextField.Root>
-                <Checkbox
-                  disabled={saving()}
-                  checked={disabled()}
-                  aria-label={t("provider.form.transport.disable_named", { name: label() })}
-                  onChange={(checked) => edit.transport(key, checked ? false : "")}
-                >
-                  {t("provider.form.transport.disable")}
-                </Checkbox>
-              </div>
-            )
-          }}
-        </For>
-        <TextField.Root>
-          <TextField.Label>{t("provider.form.transport.encoding")}</TextField.Label>
-          <SelectField
-            disabled={saving()}
-            ariaLabel={t("provider.form.transport.encoding")}
-            value={transport().encoding || "auto"}
-            options={[automatic(), ...PROVIDER_ENCODINGS.map((value) => ({ value, label: t(`provider.form.encoding.${value}`) }))]}
-            onChange={(value) => edit.transport("encoding", PROVIDER_ENCODINGS.find((item) => item === value) ?? "")}
-          />
-        </TextField.Root>
-        <TextField.Root>
-          <TextField.Label>{t("provider.form.transport.multipart")}</TextField.Label>
-          <SelectField
-            disabled={saving()}
-            ariaLabel={t("provider.form.transport.multipart")}
-            value={transport().supportsMultiPartToolContent || "auto"}
-            options={[
-              automatic(),
-              { value: "true", label: t("provider.form.transport.on") },
-              { value: "false", label: t("provider.form.transport.off") },
-            ]}
-            onChange={(value) => edit.transport("supportsMultiPartToolContent",
-              value === "true" || value === "false" ? value : "")}
-          />
-        </TextField.Root>
-      </div>
-      <For each={["headers", "body"] as const}>
-        {(key) => (
-          <TextField.Root as="label" invalid={transportError() === key}>
-            <TextField.Label>{t(`provider.form.transport.${key}`)}</TextField.Label>
-            <AutoGrowTextarea
-              class="provider-models-textarea"
-              disabled={saving()}
-              spellcheck={false}
-              autocomplete="off"
-              rows={2}
-              placeholder={t(`provider.form.transport.${key}_placeholder`)}
-              value={transport()[key]}
-              onInput={(event) => edit.transport(key, event.currentTarget.value)}
-            />
-          </TextField.Root>
-        )}
-      </For>
-    </>
-  )
-}
+import { ProviderEditor } from "./ProviderEditor"
 
 export function ProvidersView(props: { controller: ProvidersController }) {
   const controller = props.controller
+  const view = createProviderViewModel(controller)
+  const { elements, ApiKeyEditor, canBrowseProviders, searchKeyboardHintID, providerNavigation } = view
   const {
-    elements, modelsLabelID, ProtocolSelect, ApiKeyEditor, canBrowseProviders, searchKeyboardHintID,
-    providerNavigation,
-  } = createProviderViewModel(controller)
-  const {
-    refs, saving, editing, showAdd, testing, testResults, authing, disconnecting, deletingProviders, formError,
-    refreshingProviders, refreshingModels, lastProvidersRefreshedAt, lastModelsRefreshedAt, providerRefreshError,
-    modelRefreshError, providerSearch, setProviderSearch, expandedCatalogProviderID, setExpandedCatalogProviderID,
-    discoveringModels, discoveredModelCount, loadingProviderInfo, providerInfoRetry, providerInfoBusy,
-    providerInfoIssues, providerInfoFeedbackVisible, providerScope, handleRefreshCatalog, retryProviderInfo,
-    handleRefreshModels, handleTest, handleAuth, handleDisconnect, formId, formName, formApi, formEnvKey,
-    formApiKey, formModels, modelIDs, modelLimits, modelLimitError, edit, formApiValidation, apiErrorKey, apiInvalid,
-    formDirty, transportError, startAdd, startEdit, formProviderId,
-    handleDiscoverModels, handleSave, apiKeyPlaceholder, handleDelete, closeProviderForm, providerEntries,
-    catalogEntries, filteredDiscoveryItems, totalProviderCount, visibleProviderCount, hasProviderSearch,
-    configuredProviderCount, catalogProviderCount, catalogAvailable, configuredUnavailable,
+    refs, saving, showAdd, testing, testResults, authing, disconnecting, deletingProviders, formError,
+    refreshingProviders, refreshingModels, lastProvidersRefreshedAt, lastModelsRefreshedAt,
+    providerRefreshError, modelRefreshError, providerSearch, setProviderSearch, expandedCatalogProviderID,
+    setExpandedCatalogProviderID, loadingProviderInfo, providerInfoRetry, providerInfoBusy,
+    providerInfoIssues, providerInfoFeedbackVisible, providerScope, handleRefreshCatalog,
+    retryProviderInfo, handleRefreshModels, handleTest, handleAuth, handleDisconnect, startAdd,
+    startEdit, handleDelete, providerEntries, catalogEntries, filteredDiscoveryItems, totalProviderCount,
+    visibleProviderCount, hasProviderSearch, configuredProviderCount, catalogProviderCount,
+    catalogAvailable, configuredUnavailable,
   } = controller
   const authLabel = (id: string) => id === GOOGLE_AI_PLAN
     ? t(providerConnected(id) ? "provider.google_ai_plan.reconnect" : "provider.google_ai_plan.connect")
     : t("llm.auth_connect")
-  const canSubmitProviderForm = () =>
-    !saving() &&
-    Boolean(formProviderId()) &&
-    formApiValidation().ok &&
-    !transportError() &&
-    !modelLimitError() &&
-    (!editing() || formDirty())
-
   return (
     <SettingsPanel class="general-panel provider-panel" ref={(element) => { elements.panel = element }}>
       <SettingsGroup class="provider-settings-flat">
@@ -684,282 +582,7 @@ export function ProvidersView(props: { controller: ProvidersController }) {
         </Show>
 
         {/* ── Add / Edit Form ── */}
-        <Show when={showAdd()}>
-          <div
-            class="provider-add-card"
-            ref={(element) => { refs.providerForm = element }}
-            aria-busy={saving() || undefined}
-            onKeyDown={(event) => {
-              if (handleInlineFormEscape(event, () => closeProviderForm(true), saving())) return
-              const target = event.target
-              if (target instanceof HTMLTextAreaElement) {
-                if (isFormSubmitShortcut(event, true)) {
-                  event.preventDefault()
-                  if (canSubmitProviderForm()) void handleSave()
-                }
-                return
-              }
-              if (target instanceof HTMLInputElement && target.type !== "checkbox" && target.type !== "radio") {
-                if (isFormSubmitShortcut(event, false)) {
-                  event.preventDefault()
-                  if (canSubmitProviderForm()) void handleSave()
-                }
-              }
-            }}
-          >
-            <h4 class="provider-add-title oc-section-heading">
-              {editing() ? t("provider.form.edit_title", { id: editing() ?? "" }) : t("provider.form.add_title")}
-            </h4>
-
-            <TextField.Root as="label" invalid={apiInvalid()}>
-              <TextField.Label>{t("provider.form.api_label")}</TextField.Label>
-              <TextField.Input
-                disabled={saving()}
-                ref={(element) => { refs.providerFormApiInput = element }}
-                type="url"
-                spellcheck={false}
-                autocomplete="off"
-                data-ui="provider-form-api"
-                required={formApiValidation().changed}
-                placeholder={t("provider.form.api_placeholder", { value: "https://my-gateway.com/v1" })}
-                value={formApi()}
-                onInput={(e) => edit.api(e.currentTarget.value)}
-              />
-              <Show when={apiErrorKey()}>
-                {(key) => <TextField.ErrorMessage role="alert">{t(key())}</TextField.ErrorMessage>}
-              </Show>
-            </TextField.Root>
-
-            <TextField.Root>
-              <TextField.Label>{t("provider.form.protocol_label")}</TextField.Label>
-              <ProtocolSelect />
-            </TextField.Root>
-
-            <Show when={formProviderId() !== GOOGLE_AI_PLAN} fallback={
-              <TextField.Description>{t("provider.google_ai_plan.hint")}</TextField.Description>
-            }>
-              <TextField.Root as="label">
-                <TextField.Label>{t("provider.api_key.label")}</TextField.Label>
-                <TextField.Input
-                  disabled={saving()}
-                  type="password"
-                  spellcheck={false}
-                  autocomplete="off"
-                  data-ui="provider-form-api-key"
-                  placeholder={apiKeyPlaceholder(editing() ?? undefined)}
-                  value={formApiKey()}
-                  onInput={(e) => edit.apiKey(e.currentTarget.value)}
-                />
-              </TextField.Root>
-            </Show>
-
-            <Disclosure.Root class="provider-advanced-fields" variant="surface">
-              <Disclosure.Trigger class="provider-advanced-summary">
-                <span>{t("provider.form.advanced")}</span>
-                <span class="provider-advanced-derived">
-                  {t("provider.form.advanced_id", { id: formProviderId() || t("provider.form.advanced_id_pending") })}
-                </span>
-              </Disclosure.Trigger>
-
-              <Disclosure.Content class="provider-advanced-grid">
-                <Show when={!editing()}>
-                  <TextField.Root as="label">
-                    <TextField.Label>{t("provider.form.id_label")}</TextField.Label>
-                    <TextField.Input
-                      disabled={saving()}
-                      type="text"
-                      spellcheck={false}
-                      autocomplete="off"
-                      data-ui="provider-form-id"
-                      placeholder={t("provider.form.id_placeholder", { value: "opentoken" })}
-                      value={formId()}
-                      onInput={(e) => edit.id(e.currentTarget.value)}
-                    />
-                  </TextField.Root>
-                </Show>
-
-                <TextField.Root as="label">
-                  <TextField.Label>{t("provider.form.name_label")}</TextField.Label>
-                  <TextField.Input
-                    disabled={saving()}
-                    type="text"
-                    autocomplete="off"
-                    data-ui="provider-form-name"
-                    placeholder={t("provider.form.name_placeholder", { value: "OpenToken CN2" })}
-                    value={formName()}
-                    onInput={(e) => edit.name(e.currentTarget.value)}
-                  />
-                </TextField.Root>
-
-                <TextField.Root as="label">
-                  <TextField.Label>{t("provider.form.env_label")}</TextField.Label>
-                  <TextField.Input
-                    disabled={saving()}
-                    type="text"
-                    spellcheck={false}
-                    autocomplete="off"
-                    data-ui="provider-form-env"
-                    placeholder={t("provider.form.env_placeholder", { value: "OPENTOKEN_API_KEY" })}
-                    value={formEnvKey()}
-                    onInput={(e) => edit.envKey(e.currentTarget.value)}
-                  />
-                </TextField.Root>
-                <TransportFields controller={controller} />
-              </Disclosure.Content>
-            </Disclosure.Root>
-            <Show when={transportError()}>
-              {(field) => <Feedback tone="error">{t(`provider.form.transport.invalid.${field()}`)}</Feedback>}
-            </Show>
-
-            <TextField.Root>
-              <div class="provider-model-field-head">
-                <TextField.Label id={modelsLabelID}>{t("provider.form.models_label")}</TextField.Label>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  tone="neutral"
-                  onClick={() => void handleDiscoverModels()}
-                  disabled={saving() || discoveringModels() || !validateProviderFormApi(formApi()).ok}
-                  aria-busy={discoveringModels() || undefined}
-                  data-testid="provider-discover-models"
-                >
-                  <Icon name="refresh" />
-                  {discoveringModels() ? t("provider.form.discover.running") : t("provider.form.discover.button")}
-                </Button>
-              </div>
-              <TextField.Description class="provider-form-hint">{t("provider.form.models_hint")}</TextField.Description>
-              <AutoGrowTextarea
-                disabled={saving()}
-                class="provider-models-textarea"
-                aria-labelledby={modelsLabelID}
-                rows={2}
-                spellcheck={false}
-                autocomplete="off"
-                data-ui="provider-form-models"
-                placeholder={t("provider.form.models_placeholder")}
-                value={formModels()}
-                onInput={(e) => edit.models(e.currentTarget.value)}
-              />
-            </TextField.Root>
-
-            <Show when={discoveredModelCount() !== null}>
-              <Feedback tone="success">{tc("provider.form.discover.success", discoveredModelCount()!)}</Feedback>
-            </Show>
-
-            <Show when={modelIDs().length}>
-              <p class="provider-form-hint">{t("provider.form.model_test_hint")}</p>
-              <div class="provider-model-list" role="group" aria-label={t("provider.form.model_protocols")}>
-                <For each={modelIDs()}>
-                  {(id) => {
-                    const limits = () => modelLimits().get(id) ?? { context: "", output: "" }
-                    const limitErr = () => modelLimitError()
-                    return (
-                      <div class="provider-model-row" data-testid={`provider-model-row-${id}`}>
-                        <span class="provider-model-id" title={id}>{id}</span>
-                        <ProtocolSelect modelID={id} />
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          tone="neutral"
-                          disabled={saving() || !controller.canTestModel(id) || testing().has(editing())}
-                          aria-busy={testing().get(editing()) === id || undefined}
-                          title={t(controller.canTestModel(id) ? "provider.test.button_title" : "provider.form.save_before_test")}
-                          aria-label={t("provider.form.model_test", { id })}
-                          onClick={() => void handleTest(editing(), id)}
-                        >
-                          {t(testing().get(editing()) === id ? "provider.test.testing" : "provider.test.button")}
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          tone="neutral"
-                          disabled={saving()}
-                          aria-label={t("provider.form.model_remove", { id })}
-                          title={t("provider.form.model_remove", { id })}
-                          onClick={() => edit.models(modelIDs().filter((item) => item !== id).join("\n"))}
-                        >
-                          <Icon name="close" size="compact" />
-                        </Button>
-                        <div class="provider-model-limits">
-                          <TextField.Root
-                            as="label"
-                            class="provider-model-limit-field"
-                            invalid={limitErr()?.modelID === id && limitErr()?.field === "context"}
-                          >
-                            <TextField.Label>{t("provider.form.model_limits_context")}</TextField.Label>
-                            <TextField.Input
-                              disabled={saving()}
-                              inputmode="numeric"
-                              spellcheck={false}
-                              autocomplete="off"
-                              aria-label={t("provider.form.model_limits_context_aria", { id })}
-                              placeholder={t("provider.form.model_limits_context_placeholder")}
-                              value={limits().context}
-                              data-testid={`provider-model-context-${id}`}
-                              onInput={(event) => edit.modelLimit(id, "context", event.currentTarget.value)}
-                            />
-                          </TextField.Root>
-                          <TextField.Root
-                            as="label"
-                            class="provider-model-limit-field"
-                            invalid={limitErr()?.modelID === id && limitErr()?.field === "output"}
-                          >
-                            <TextField.Label>{t("provider.form.model_limits_output")}</TextField.Label>
-                            <TextField.Input
-                              disabled={saving()}
-                              inputmode="numeric"
-                              spellcheck={false}
-                              autocomplete="off"
-                              aria-label={t("provider.form.model_limits_output_aria", { id })}
-                              placeholder={t("provider.form.model_limits_output_placeholder")}
-                              value={limits().output}
-                              data-testid={`provider-model-output-${id}`}
-                              onInput={(event) => edit.modelLimit(id, "output", event.currentTarget.value)}
-                            />
-                          </TextField.Root>
-                        </div>
-                        <Show when={testResults().get(editing())?.targetModelID === id && testResults().get(editing())}>
-                          {(result) => <ConnectionFeedback observation={result()} />}
-                        </Show>
-                      </div>
-                    )
-                  }}
-                </For>
-              </div>
-            </Show>
-
-            <Show when={modelLimitError()}>
-              {(err) => (
-                <Feedback tone="error">
-                  {t(`provider.form.model_limits_invalid.${err().field}`, { id: err().modelID })}
-                </Feedback>
-              )}
-            </Show>
-
-            <Show when={formError()}>{(messages) => <ProviderMessages messages={messages()} />}</Show>
-
-            <div class="dialog-actions compact provider-form-actions">
-              <Button type="button" variant="outline" size="md" tone="neutral" disabled={saving()} onClick={() => closeProviderForm(true)}>
-                {t("common.cancel")}
-              </Button>
-              <Button
-                type="button"
-                variant="solid"
-                size="md"
-                tone="accent"
-                data-ui="provider-form-submit"
-                onClick={handleSave}
-                disabled={!canSubmitProviderForm()}
-                aria-busy={saving() || undefined}
-              >
-                {saving() ? t("common.saving") : editing() ? t("provider.form.update") : t("provider.form.add")}
-              </Button>
-            </div>
-          </div>
-        </Show>
+        <ProviderEditor controller={controller} view={view} />
         <Show when={catalogEntries().size > 0 && providerScope()} keyed>
           <SettingsDetailSection
             class="provider-flat-section provider-catalog-section"

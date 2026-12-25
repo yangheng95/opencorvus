@@ -125,6 +125,39 @@ export async function patchConfig(diff: NonNullable<ConfigUpdateData["body"]>, o
   return await writeConfigPatch(captureConfigWriter(options, "project"), diff)
 }
 
+/** Project settings commit as one patch. The relay card also sets the global default. */
+export async function saveBrowserMode(
+  mode: NonNullable<NonNullable<ConfigSnapshot["browser"]>["mode"]>,
+  target:
+    | { scope: "project"; owner: ConfigRequestOptions; patch: NonNullable<ConfigUpdateData["body"]> }
+    | { scope: "default"; authority: ApiAuthority; current: () => boolean },
+) {
+  const project = target.scope === "project"
+  const authority = project ? target.owner.authority ?? captureApiAuthority() : target.authority
+  const epoch = boardStore.selectEpoch
+  const directory = (project ? target.owner.directory ?? "" : activeProjectDirectory()).trim()
+  const current = () => isApiAuthorityCurrent(authority) && boardStore.selectEpoch === epoch &&
+    activeProjectDirectory().trim() === directory &&
+    (project ? !!directory && (target.owner.isCurrentDirectory?.(directory) ?? true) && (target.owner.ownsResponse?.() ?? true) : target.current())
+  const check = () => {
+    if (!current()) throw new Error("Browser mode selection changed")
+  }
+  check()
+  const previous = appStore.config?.browser?.mode
+  const reconcile = directory && previous && previous !== mode
+  if (!project) {
+    await patchGlobalConfig({ browser: { mode } }, { authority, ownsResponse: current })
+    check()
+  }
+  if (project || reconcile) {
+    const patch = project ? target.patch : {}
+    const browser = { ...(isRecord(patch.browser) ? patch.browser : {}), mode }
+    await patchConfig({ ...patch, browser }, { directory, authority, ownsResponse: current })
+    check()
+  }
+  return current
+}
+
 export function readGlobalConfig(authority: ApiAuthority, signal: AbortSignal) {
   return apiJson<GlobalConfigGetResponse>(captureConfigWriter({ authority }, "global").path, { authority, signal })
 }

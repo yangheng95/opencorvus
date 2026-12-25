@@ -100,7 +100,7 @@ export const InteractiveArtifactRoutes = lazy(() =>
       describeRoute({
         summary: "Subscribe to MCP App capability changes",
         description:
-          "Authorize with one message-owned MCP App artifact, then stream session artifact lifecycle changes and project MCP capability changes for Overlay-side exact artifact and server filtering.",
+          "Authorize each connection with a currently subscribed message-owned MCP App artifact, then stream session artifact lifecycle changes and project MCP capability changes for Overlay-side exact artifact and server filtering.",
         operationId: "interactiveArtifact.eventsMcpApp",
         responses: {
           ...sseEncodingResponses,

@@ -1,0 +1,331 @@
+.file-editor-outline {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  max-height: calc(220px * var(--ui-scale));
+  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  background: var(--chat-canvas);
+}
+
+.file-editor-outline__bar {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-gap-xs);
+  padding: var(--ui-gap-xs) var(--ui-gap-md);
+  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+}
+
+.file-editor-outline__search {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.file-editor-outline__count {
+  flex: 0 0 auto;
+  padding: var(--ui-gap-3xs) var(--ui-gap-xs);
+  border-radius: var(--oc-radius-pill);
+  background: var(--surface-inset);
+  color: var(--text-muted);
+  font-family: var(--mono);
+  font-size: var(--ui-font-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+.file-editor-outline__list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  padding: var(--ui-gap-xs);
+  gap: var(--ui-gap-3xs);
+}
+
+.file-editor-outline__item {
+  --outline-depth: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--ui-gap-sm);
+  width: 100%;
+  min-width: 0;
+  padding: var(--ui-gap-xs) var(--ui-gap-sm);
+  padding-inline-start: calc(var(--ui-gap-sm) + var(--outline-depth) * var(--ui-gap-md));
+  border: 0;
+  border-radius: var(--oc-radius-sm);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--ui-font-caption);
+  text-align: start;
+  cursor: pointer;
+  transition: background-color var(--ui-duration-fast) var(--ui-timing-standard);
+}
+
+.file-editor-outline__item:is(:hover, :focus-visible) {
+  background: var(--surface-hover);
+}
+
+.file-editor-outline__kind {
+  flex: 0 0 auto;
+  padding: var(--ui-gap-3xs) var(--ui-gap-xs);
+  border-radius: var(--oc-radius-xs);
+  background: var(--surface-inset);
+  color: var(--accent-fg);
+  font-family: var(--mono);
+  font-size: var(--ui-font-caption);
+  text-transform: uppercase;
+}
+
+.file-editor-outline__name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-strong);
+  font-weight: var(--ui-font-weight-medium);
+}
+
+.file-editor-outline__line {
+  flex: 0 0 auto;
+  color: var(--text-muted);
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.file-editor-outline__empty {
+  padding: var(--ui-gap-md);
+  text-align: center;
+  color: var(--text-muted);
+  font-size: var(--ui-font-caption);
+}
+
+.file-editor-text-toolbar {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-gap-xs) var(--ui-gap-sm);
+  padding: var(--ui-gap-xs) var(--ui-gap-md);
+  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  background: var(--chat-canvas);
+}
+
+.file-editor-toolbar-toggle.oc-button {
+  --oc-button-color: var(--text-soft);
+  border-radius: var(--oc-radius-pill);
+}
+
+.file-editor-toolbar-toggle.oc-button[data-active="true"] {
+  --oc-button-bg: var(--surface-pill-active);
+  --oc-button-color: var(--text-strong);
+  --oc-button-border: var(--oc-border-width) solid var(--border-strong);
+}
+
+.file-editor-table-preview {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.file-editor-table-preview .msg-artifact-table__toolbar,
+.file-editor-table-preview .msg-artifact-table__pagination {
+  flex: 0 0 auto;
+}
+
+.file-editor-table-preview .msg-artifact-table__toolbar .search-field {
+  width: min(100%, calc(360px * var(--ui-scale)));
+}
+
+.file-editor-table-preview .msg-artifact-table__sort {
+  padding-inline: var(--ui-gap-lg);
+}
+
+.file-editor-table-preview .msg-artifact-table__scroll {
+  flex: 1 1 0;
+  max-height: none;
+  min-height: 0;
+  overscroll-behavior: contain;
+}
+
+.file-editor-markdown-preview {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--ui-gap-lg);
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.file-editor-markdown-preview > .msg-text {
+  margin: 0;
+}
+
+.file-editor-html-preview {
+  --preview-width: 100%;
+  --preview-height: 100%;
+  flex: 1 1 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  border: 0;
+  color-scheme: light;
+  background: canvas;
+}
+
+.file-editor-html-preview[inert] {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+  pointer-events: none;
+  width: var(--preview-width);
+  height: var(--preview-height);
+}
+
+.file-editor-section-feedback {
+  margin: var(--ui-gap-sm) var(--ui-gap-lg) 0;
+}
+
+.md-document-image-slot,
+.md-document-image {
+  display: block;
+  max-width: 100%;
+}
+
+.md-document-image-loading {
+  display: inline-flex;
+  align-items: center;
+  min-height: 64px;
+  color: var(--text-soft);
+}
+
+.md-document-image .oc-feedback__diagnostic {
+  max-block-size: min(30vh, calc(200px * var(--ui-scale)));
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.file-editor-load-feedback {
+  margin: var(--ui-gap-lg);
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* Resource diagnostics share this column with a working preview. */
+.file-editor-load-feedback:has(+ .file-editor-html-preview) {
+  max-block-size: 45%;
+}
+
+.file-editor-load-feedback:has(+ .file-editor-html-preview) .oc-feedback__diagnostic {
+  max-block-size: min(18vh, calc(128px * var(--ui-scale)));
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.file-editor-failure-path {
+  margin-bottom: var(--ui-gap-sm);
+  overflow-wrap: anywhere;
+  font-family: var(--mono);
+  font-size: var(--ui-font-caption);
+  color: var(--text-soft);
+}
+
+.file-editor-image {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  container-type: size;
+  display: grid;
+  place-items: center;
+  padding: var(--ui-gap-lg);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+/* Keep the source corners and the focus ring intact even on thin strips. */
+.file-editor-image :is(.msg-image-trigger, .md-img) {
+  border-radius: 0;
+}
+
+/* A standalone file can use the whole reader, up to its natural size. */
+.file-editor-image .md-img {
+  max-width: 100cqw;
+  max-height: 100cqh;
+  margin: 0;
+}
+
+.file-editor-svg__image {
+  max-width: 100cqw;
+  max-height: 100cqh;
+  object-fit: contain;
+  display: block;
+}
+
+.file-editor-media {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  padding: var(--ui-gap-xl);
+  overflow: auto;
+}
+
+.file-editor-media__audio {
+  width: min(100%, calc(480px * var(--ui-scale)));
+}
+
+.file-editor-media__video {
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: var(--oc-radius-medium);
+  background: var(--surface-inset);
+}
+
+.file-editor-html-attachment-frame {
+  flex: 1 1 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  border: 0;
+  background: canvas;
+  color-scheme: light;
+}
+
+.right-dock-artifact-activity {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  padding: var(--ui-gap-md);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.file-editor-pdf {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+}
+
+.file-editor-pdf .msg-artifact-pdf {
+  height: 100%;
+  min-height: 0;
+  max-height: none;
+  overscroll-behavior: contain;
+}
+
+.file-editor-pdf .msg-artifact-file__toolbar:focus-visible {
+  outline: var(--oc-border-width) solid var(--accent);
+  outline-offset: calc(-1 * var(--oc-border-width));
+}

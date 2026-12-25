@@ -1,7 +1,9 @@
+import { commitSelectedLiveCursor, resetSelectedLiveCursor } from "../src/services/selected-stream-cursor"
+import * as conversation from "../src/services/conversation"
 import { afterEach, expect, spyOn, test } from "bun:test"
 
 import { HOST_CAPABILITIES } from "../src/services/host-transport"
-import type { HostTransport, StreamHandlers, StreamOpenRequest, TransportRequest } from "../src/services/host-transport"
+import type { HostTransport, StreamHandlers, StreamOpenRequest } from "../src/services/host-transport"
 import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
 import { retrySelectedStream, startSSE, stopSSE } from "../src/services/sse"
 import { STREAM_RECONNECT_DELAY_MS } from "../src/services/host-transport"
@@ -11,10 +13,11 @@ import * as messages from "../src/store/messages"
 import type { BoardSource } from "../src/store/board"
 
 const TASK_ID = "tsk_live_replay_reopen"
-const CONVERSATION_TAIL_PATH = `task/${TASK_ID}/conversation`
 
+const directory = "/tmp/live-replay-project"
 afterEach(() => {
   stopSSE()
+  resetSelectedLiveCursor()
   setBoardStore("selectedSource", null)
   __setHostTransportForTest(undefined)
 })
@@ -29,17 +32,14 @@ async function waitFor(predicate: () => boolean, timeoutMilliseconds = 2000): Pr
 
 test("a live-replay-expired close reopens immediately instead of paying the failure backoff", async () => {
   const opens: Array<{ request: StreamOpenRequest; handlers: StreamHandlers }> = []
-  const requestedPaths: string[] = []
+  using merge = spyOn(conversation, "mergeLatestConversationTail").mockImplementation(async () => {
+    commitSelectedLiveCursor({ epoch: 9, sequence: 11 })
+    setBoardStore("taskSequence", 4)
+  })
   const transport: HostTransport = {
     kind: "browser",
     capabilities: HOST_CAPABILITIES.browser,
-    async request(input: TransportRequest) {
-      requestedPaths.push(input.path)
-      // Reopening after an expired live replay re-reads the conversation tail
-      // first. This test observes only *when* that work starts, so the reply
-      // itself is irrelevant.
-      throw new Error("transport request is not served by this test")
-    },
+    async request() { throw new Error("Unexpected request") },
     openStream(request, handlers) {
       opens.push({ request, handlers })
       return { close() {} }
@@ -69,7 +69,16 @@ test("a live-replay-expired close reopens immediately instead of paying the fail
   )
   opens[0]!.handlers.onClose?.("server-close")
 
-  await waitFor(() => requestedPaths.includes(CONVERSATION_TAIL_PATH))
+  await waitFor(() => opens.length === 2)
+  expect(merge.mock.calls[0]?.[0]).toBe(TASK_ID)
+  expect(opens[1]!.request.query).toEqual({ directory, after: "4", after_live: "11", after_live_epoch: "9" })
+  opens[1]!.handlers.onEvent(JSON.stringify({
+    type: "agent.updated", task_id: TASK_ID, emittedAt: 1100, live_sequence: 12, live_epoch: 9,
+  }))
+  opens[1]!.handlers.onClose?.("offline")
+  retrySelectedStream()
+  await waitFor(() => opens.length === 3)
+  expect(opens[2]!.request.query).toMatchObject({ after_live: "12", after_live_epoch: "9" })
   // The server directed this reopen and answered us while doing it, so the
   // failure backoff must not apply — waiting it out is what left the live
   // stream dark long enough to paint the disconnected banner.

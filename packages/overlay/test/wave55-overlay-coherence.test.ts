@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test"
 import { configure, renewApiAuthority } from "../src/services/api"
+import { selectedLiveReplayQuery } from "../src/services/selected-stream-cursor"
 import { loadConversation, mergeLatestConversationTail } from "../src/services/conversation"
 import { handleTaskListNotification, routeSSEEvent } from "../src/services/events"
 import { HOST_CAPABILITIES, type TransportRequest, type TransportResponse } from "../src/services/host-transport"
@@ -53,7 +54,7 @@ const page = (cursor: number) => ({
 })
 const snapshot = () => ({
   ...page(500),
-  lastSequence: 504,
+  lastSequence: 504, lastLiveSequence: 0, liveEpoch: 1,
   board,
   transcript: [],
   turnArtifacts: [],
@@ -133,6 +134,7 @@ test("each committed replay page publishes its consumed cursor before the next b
     return page(Number(query.after) + 2)
   })
   expect(await loadConversation(source, { directory, signal: parent.signal })).toBe(504)
+  expect(selectedLiveReplayQuery()).toEqual({ after_live: "0", after_live_epoch: "1" })
   await mergeLatestConversationTail(taskID, { directory, signal: parent.signal })
   const reads = [
     ["500", "504", 500],

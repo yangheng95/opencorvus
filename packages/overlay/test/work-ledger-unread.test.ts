@@ -1,3 +1,5 @@
+import { appStore, setAppStore } from "../src/store/app"
+import { apiPrincipal, configure } from "../src/services/api-state"
 import { afterEach, beforeEach, expect, test } from "bun:test"
 import type { WorkLedgerChatRow, WorkLedgerMissionRow, WorkLedgerTaskRow } from "../src/services/work-ledger"
 import {
@@ -184,4 +186,35 @@ test("unread watermarks isolate servers and raise baseline when pruning bounded 
   expect(isWorkLedgerRowUnread(row2, serverA)).toBe(false)
   expect(isWorkLedgerRowUnread(row3, serverA)).toBe(false)
   expect(isWorkLedgerRowUnread({ ...row1, lastSettledAt: 400 }, serverA)).toBe(true)
+})
+
+test("same endpoint separates accounts and reconciles concurrent acknowledgements before writes", () => {
+  const endpoint = "http://127.0.0.1:4096"
+  const original = apiPrincipal()
+  const paths = appStore.enginePaths
+  try {
+    configure({ username: "ledger-first" })
+    syncWorkLedgerUnreadBaseline([], endpoint)
+    const one = chatRow({ id: "one", lastSettledAt: 10 })
+    const two = chatRow({ id: "two", lastSettledAt: 20 })
+    const key = localStorage.key(0)!
+    const peer = JSON.parse(localStorage.getItem(key)!)
+    markWorkLedgerRowSeen(one, endpoint)
+    peer[Object.keys(peer)[0]].seenSettledAt["chat:two"] = 20
+    localStorage.setItem(key, JSON.stringify(peer))
+    markWorkLedgerRowSeen(chatRow({ id: "third", lastSettledAt: 30 }), endpoint)
+    __resetWorkLedgerUnreadForTest()
+    const persisted = JSON.parse(localStorage.getItem(key)!)
+    expect(persisted[Object.keys(peer)[0]].seenSettledAt).toEqual({ "chat:one": 10, "chat:two": 20, "chat:third": 30 })
+    setAppStore("enginePaths", { database: "/other/database", data: "/other", home: "/other" })
+    syncWorkLedgerUnreadBaseline([], endpoint)
+    expect(isWorkLedgerRowUnread(one, endpoint)).toBe(true)
+    setAppStore("enginePaths", paths)
+    configure({ username: "ledger-second" })
+    syncWorkLedgerUnreadBaseline([], endpoint)
+    expect([one, two].filter(row => isWorkLedgerRowUnread(row, endpoint))).toEqual([one, two])
+  } finally {
+    setAppStore("enginePaths", paths)
+    configure({ username: original })
+  }
 })

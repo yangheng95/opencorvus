@@ -94,7 +94,7 @@ const snapshot = () => ({
   agentView: { sessions: [], messages: [], topLevelExecutionIDs: [] },
   turnArtifacts: [],
   history,
-  lastSequence: 4,
+  lastSequence: 4, lastLiveSequence: 11, liveEpoch: 9,
   eventReplay: { cursor: 4, latestSequence: 4, limit: 8, complete: true },
 })
 const ok = (body: unknown, headers: Record<string, string> = {}) => ({ ok: true, status: 200, body, headers })
@@ -229,7 +229,7 @@ test("same-task recovery preserves the committed page cursor and tail merge cons
   expect({ pages, resumed }).toEqual({ pages: ["2", "1000"], resumed: [4] })
 })
 
-test("an expired handshake suppresses live replay once then reopens at the consumed cursor", async () => {
+test("an expired handshake resumes at the hydrated watermark then advances to the consumed cursor", async () => {
   const streams: { input: StreamOpenRequest; handlers: StreamHandlers }[] = []
   const reopened = deferred<void>()
   const resumed = deferred<void>()
@@ -250,7 +250,7 @@ test("an expired handshake suppresses live replay once then reopens at the consu
   first.onClose!("expired")
   retrySelectedStream()
   await reopened.promise
-  expect(streams[1]!.input.query).toEqual({ directory, after: "7" })
+  expect(streams[1]!.input.query).toEqual({ directory, after: "7", after_live: "11", after_live_epoch: "9" })
   const next = streams[1]!.handlers
   next.onOpen!()
   next.onEvent(JSON.stringify({ type: "agent.updated", task_id: taskID, emittedAt: 1100, live_sequence: 12, live_epoch: 9 }))

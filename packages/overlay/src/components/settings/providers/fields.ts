@@ -121,9 +121,9 @@ export function createProviderFields(invalidateDiscovery: () => void) {
     modelLimit(id: string, field: keyof ProviderModelLimitFields, value: string) {
       invalidateDiscovery()
       const next = new Map(modelLimits())
-      const current = next.get(id) ?? { context: "", output: "" }
+      const current = next.get(id) ?? { input: "", context: "", output: "" }
       const updated = { ...current, [field]: value }
-      if (updated.context || updated.output) next.set(id, updated)
+      if (updated.input || updated.context || updated.output) next.set(id, updated)
       else next.delete(id)
       setModelLimits(next)
     },

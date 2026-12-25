@@ -133,7 +133,7 @@ export function t(key: string, vars?: Record<string, unknown>): string {
 }
 
 export function tc(key: string, count: number, vars?: Record<string, unknown>): string {
-  const params = { ...vars, count: vars?.count ?? count }
+  const params = { ...vars, count }
   const value = runtimeLocaleValue(key, "plural object")
   if (value === undefined) return fillTemplate(key, params)
   if (record(value)) {

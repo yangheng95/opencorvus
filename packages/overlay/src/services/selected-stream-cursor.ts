@@ -4,8 +4,11 @@ export function resetSelectedLiveCursor(): void {
   cursor = undefined
 }
 
-export function selectedLiveReplayQuery(options: { include?: boolean } = {}): Record<string, string> {
-  if (options.include === false) return {}
+export function commitSelectedLiveCursor(watermark: { sequence: number; epoch: number }): void {
+  cursor = watermark
+}
+
+export function selectedLiveReplayQuery(): Record<string, string> {
   return cursor
     ? { after_live: String(cursor.sequence), after_live_epoch: String(cursor.epoch) }
     : { after_live: "0" }

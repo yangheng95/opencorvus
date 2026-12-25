@@ -1,6 +1,6 @@
 import type { BrowserExtensionStatus } from "@opencorvus-ai/sdk"
 
-export type BrowserExtensionState = "not_installed" | "waiting_connection" | "paused" | "connected"
+export type BrowserExtensionState = BrowserExtensionStatus["portSync"] | "paused" | "connected"
 export type BrowserExtensionBrowserId = "chrome" | "edge" | "brave" | "chromium" | "arc"
 export type BrowserExtensionShortcutPlatform = "mac" | "other"
 
@@ -103,11 +103,17 @@ export function detectBrowserExtensionShortcutPlatform(platformHint?: string): B
 }
 
 export function deriveBrowserExtensionState(
-  status: Pick<BrowserExtensionStatus, "connected" | "paused" | "installed">,
+  status: Pick<BrowserExtensionStatus, "connected" | "paused" | "portSync" | "installed">,
 ): BrowserExtensionState {
   // An extension loaded from the private ZIP can connect without an unpacked directory.
   if (status.connected) return status.paused ? "paused" : "connected"
-  return status.installed ? "waiting_connection" : "not_installed"
+  return status.portSync
+}
+
+export function browserExtensionPortIssue(status: Pick<BrowserExtensionStatus, "portSync"> | undefined) {
+  const kind = status?.portSync
+  if (!kind || kind === "synced" || kind === "not_installed") return
+  return { kind, canRegenerate: kind === "mismatch" || kind === "failed" || kind === "unpaired" }
 }
 
 export function browserExtensionTabs(status: Pick<BrowserExtensionStatus, "tabs" | "relayUrl">) {
@@ -189,13 +195,12 @@ export interface BrowserExtensionPromptMonitorInput {
   dismissed: boolean
   popoverOpen: boolean
   retiredAfterConnect: boolean
-  statusUnavailable: boolean
 }
 
 export function shouldMonitorBrowserExtensionPrompt(input: BrowserExtensionPromptMonitorInput): boolean {
   if (!input.connected) return false
   if (input.popoverOpen) return true
-  return !input.dismissed && !input.retiredAfterConnect && !input.statusUnavailable
+  return !input.dismissed && !input.retiredAfterConnect
 }
 
 export interface BrowserExtensionPromptVisibilityInput extends BrowserExtensionPromptMonitorInput {
@@ -205,8 +210,8 @@ export interface BrowserExtensionPromptVisibilityInput extends BrowserExtensionP
 export function shouldShowBrowserExtensionPrompt(input: BrowserExtensionPromptVisibilityInput): boolean {
   if (!input.connected || input.dismissed) return false
   if (input.popoverOpen) return true
-  if (input.retiredAfterConnect || input.statusUnavailable) return false
-  return input.state === "not_installed" || input.state === "waiting_connection"
+  if (input.retiredAfterConnect) return false
+  return !!input.state && input.state !== "connected" && input.state !== "paused"
 }
 
 export interface BrowserExtensionNoticePresentation {
@@ -233,7 +238,7 @@ export function browserExtensionNoticePresentation(
       titleKey: "browser_extension.prompt.title_connected",
     }
   }
-  if (state === "waiting_connection" || state === "paused") {
+  if (state && state !== "not_installed") {
     return {
       tone: "warn",
       badgeKey: "browser_extension.prompt.badge_waiting",

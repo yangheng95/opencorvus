@@ -1,0 +1,281 @@
+.file-editor-code {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-height: 0;
+  width: 100%;
+  background: var(--chat-canvas);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: var(--ui-font-code);
+  line-height: var(--ui-line-height-normal);
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.file-editor-view {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.file-editor-language {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: flex-start;
+  flex-shrink: 0;
+  column-gap: var(--ui-gap-xs);
+  padding: var(--ui-gap-xs) var(--ui-gap-md);
+  border-top: var(--oc-border-width) solid var(--divider-soft);
+  background: var(--chat-canvas);
+  color: var(--text-muted);
+  font-family: var(--font);
+  font-size: var(--ui-font-caption);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.file-editor-language::-webkit-scrollbar {
+  display: none;
+}
+
+.file-editor-language > * {
+  flex-shrink: 0;
+}
+
+.file-editor-status-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-gap-3xs);
+  min-width: 0;
+  font-family: var(--mono);
+  font-size: var(--ui-font-caption);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.file-editor-status-cursor {
+  flex: 0 0 auto;
+  padding: var(--ui-gap-3xs) var(--ui-gap-xs);
+  border: 0;
+  border-radius: var(--oc-radius-xs);
+  background: transparent;
+  cursor: pointer;
+  transition:
+    background-color var(--ui-duration-fast) var(--ui-timing-standard),
+    color var(--ui-duration-fast) var(--ui-timing-standard);
+}
+
+.file-editor-status-cursor:hover,
+.file-editor-status-cursor:focus-visible {
+  background: var(--surface-hover);
+  color: var(--text-strong);
+  outline: none;
+}
+
+.file-editor-status-cursor:focus-visible {
+  box-shadow: 0 0 0 var(--oc-border-width) var(--accent);
+}
+
+.file-editor-status-selection {
+  color: var(--accent-fg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.file-editor-status-eol,
+.file-editor-status-indent {
+  flex: 0 0 auto;
+  padding: var(--ui-gap-3xs) var(--ui-gap-xs);
+  border-radius: var(--oc-radius-xs);
+  background: transparent;
+  border: var(--oc-border-width) solid transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition:
+    background-color var(--ui-duration-fast) var(--ui-timing-standard),
+    color var(--ui-duration-fast) var(--ui-timing-standard);
+}
+
+.file-editor-status-eol:not(:disabled):is(:hover, :focus-visible),
+.file-editor-status-indent:not(:disabled):is(:hover, :focus-visible) {
+  background: var(--surface-hover);
+  color: var(--text-strong);
+  outline: none;
+}
+
+.file-editor-status-eol:disabled,
+.file-editor-status-indent:disabled {
+  cursor: default;
+  opacity: 0.72;
+}
+
+.file-editor-status-toggle {
+  flex: 0 0 auto;
+  padding: var(--ui-gap-3xs) var(--ui-gap-xs);
+  border-radius: var(--oc-radius-xs);
+  border: var(--oc-border-width) solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition:
+    background-color var(--ui-duration-fast) var(--ui-timing-standard),
+    border-color var(--ui-duration-fast) var(--ui-timing-standard),
+    color var(--ui-duration-fast) var(--ui-timing-standard);
+}
+
+.file-editor-status-toggle:not(:disabled):is(:hover, :focus-visible) {
+  background: var(--surface-hover);
+  color: var(--text-strong);
+  outline: none;
+}
+
+:is(.file-editor-status-eol, .file-editor-status-indent, .file-editor-status-toggle):not(:disabled):focus-visible {
+  box-shadow: var(--oc-control-focus-shadow);
+  outline: var(--oc-border-width) solid var(--accent);
+  outline-offset: var(--oc-border-width);
+}
+
+.file-editor-status-toggle[aria-pressed="true"] {
+  border-color: var(--border-strong);
+  background: var(--surface-pill-active);
+  color: var(--text-strong);
+}
+
+@container file-editor-pane (width < 480px) {
+  .file-editor-language {
+    padding: var(--ui-gap-xs) var(--ui-gap-sm);
+    column-gap: var(--ui-gap-xs);
+  }
+
+  .file-editor-status-cursor,
+  .file-editor-status-eol,
+  .file-editor-status-indent,
+  .file-editor-status-toggle {
+    padding-inline: var(--ui-gap-3xs);
+  }
+
+  .file-editor-language .editor-problem-count {
+    padding-inline: 0;
+  }
+
+  .file-editor-language [data-ui="code-editor-whitespace"],
+  .file-editor-language .file-editor-font-controls {
+    display: none;
+  }
+}
+
+@container file-editor-pane (width < 340px) {
+  .file-editor-language .file-editor-status-eol {
+    display: none;
+  }
+}
+
+.file-editor-status-toggle:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.file-editor-font-controls {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+}
+
+.file-editor-language-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-inline-start: auto;
+  font-family: var(--mono);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.file-editor-search-feedback {
+  margin-inline-end: auto;
+  color: var(--text);
+}
+
+.file-editor-code .cm-editor {
+  height: 100%;
+  min-height: 0;
+  background: var(--chat-canvas);
+  color: var(--text);
+  font-size: var(--ui-font-code);
+}
+
+.file-editor-code .cm-highlightSpace {
+  background-image: radial-gradient(circle at 50% 55%, color-mix(in srgb, var(--text-muted) 55%, transparent) 1px, transparent 1.2px);
+}
+
+.file-editor-code .cm-trailingSpace {
+  background-color: color-mix(in srgb, var(--warn) 26%, transparent);
+  border-radius: var(--oc-radius-xs);
+}
+
+.file-editor-code .cm-scroller {
+  line-height: var(--ui-line-height-normal);
+}
+
+.file-editor-code .cm-content {
+  padding: var(--ui-gap-lg) var(--ui-gap-lg);
+  min-height: 100%;
+  caret-color: var(--accent);
+}
+
+.file-editor-code .cm-gutters {
+  background: var(--chat-canvas);
+  color: var(--text-muted);
+  border-right: 0;
+}
+
+/* Caret, selection, active line and the citation band are owned by the shared
+   CodeMirror theme in components/ui/code-editor-theme.ts — theme rules beat the
+   library's light-only base theme, which plain CSS here could not reliably do. */
+
+.file-editor-code .cm-focused {
+  outline: none;
+}
+
+.file-editor-empty {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: var(--ui-gap-md);
+  padding: var(--ui-gap-2xl);
+  color: var(--text-muted);
+  text-align: center;
+  background: var(--chat-canvas);
+}
+
+.file-editor-empty > p {
+  max-width: 100%;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.file-editor-binary-download-feedback {
+  align-self: stretch;
+  text-align: start;
+}
+
+.file-editor-binary-download-feedback .oc-feedback__diagnostic {
+  max-block-size: min(25vh, calc(180px * var(--ui-scale)));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.file-editor-error {
+  flex: 0 0 auto;
+  min-height: 0;
+  max-height: 45%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}

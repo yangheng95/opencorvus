@@ -76,14 +76,18 @@ test("separate project streams retain scope and last-consumer closure releases t
   expect(opens.length).toBe(3)
 })
 
-test("a dropped shared stream reconnects and delivers a new recovery boundary", async () => {
+test("session reconnect admits the remaining artifact and delivers its lifecycle", async () => {
   const { opens, subscribe } = setup()
   const events: McpAppHostEvent[] = []
-  subscribe("one", events)
+  const first = subscribe("one", [])
+  subscribe("two", events)
   opens[0].handlers.onEvent(JSON.stringify({ type: "mcp-app.connected" }))
   opens[0].handlers.onClose?.("server-close")
+  first.close("consumer-dispose")
   await new Promise((resolve) => setTimeout(resolve, STREAM_RECONNECT_DELAY_MS + 100))
+  expect(opens[1].request.path).toBe("session/session-one/interactive-artifact/two/mcp-app/events")
   opens[1].handlers.onEvent(JSON.stringify({ type: "mcp-app.connected" }))
-  expect(events).toEqual([{ type: "mcp-app.connected" }, { type: "mcp-app.connected" }])
-  expect(opens[1].request).toEqual(opens[0].request)
+  opens[1].handlers.onEvent(JSON.stringify({ type: "mcp-app.lifecycle_changed", artifactID: "two" }))
+  expect(events).toEqual([{ type: "mcp-app.connected" }, { type: "mcp-app.connected" },
+    { type: "mcp-app.lifecycle_changed", artifactID: "two" }])
 }, 5000)

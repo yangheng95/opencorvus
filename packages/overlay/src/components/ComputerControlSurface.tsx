@@ -3,8 +3,9 @@ import {
   getComputerOwnership,
   returnComputerControl,
   takeOverComputer,
-  type ComputerIdentity,
+  type ComputerIdentity, type ComputerOwner,
 } from "../services/computer"
+import { activeProjectDirectory } from "../services/project-directory"
 import { captureApiAuthority } from "../services/api-state"
 import { listenCompletedConversationTools } from "../services/subagent-conversation"
 import { listenNativeControlChanges } from "../services/native-control-events"
@@ -16,7 +17,7 @@ function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-function createControl(identity: ComputerIdentity) {
+function createControl(identity: ComputerOwner) {
   const [status, { mutate, refetch }] = createResource(() => getComputerOwnership(identity))
   const ownership = () => (status.error ? undefined : status())
   const [operation, setOperation] = createSignal<"takeover" | "return">()
@@ -29,7 +30,7 @@ function createControl(identity: ComputerIdentity) {
   }
   const active = createMemo(() => Boolean(ownership()))
   createEffect(() => {
-    if (active()) onCleanup(listenNativeControlChanges(identity.sessionID, { kind: "computer", refresh: invalidate }))
+    if (active()) onCleanup(listenNativeControlChanges(identity, { kind: "computer", refresh: invalidate }))
   })
   onCleanup(listenCompletedConversationTools(
     identity.sessionID, ["computer_session", "computer_observe", "computer_act"], invalidate,
@@ -65,8 +66,8 @@ function createControl(identity: ComputerIdentity) {
 type SharedControl = ReturnType<typeof createControl> & { viewers: number; dispose: () => void }
 const controls = new Map<string, SharedControl>()
 
-function retainControl(identity: ComputerIdentity): SharedControl {
-  const key = JSON.stringify([captureApiAuthority().revision, identity.sessionID, identity.computerID, identity.displayID])
+function retainControl(identity: ComputerOwner): SharedControl {
+  const key = JSON.stringify([identity.authority.revision, identity.directory, identity.sessionID, identity.computerID, identity.displayID])
   let control = controls.get(key)
   if (!control) {
     control = createRoot((dispose) => ({ ...createControl(identity), viewers: 0, dispose }))
@@ -85,6 +86,7 @@ function retainControl(identity: ComputerIdentity): SharedControl {
 
 export function ComputerControlSurface(props: ComputerIdentity) {
   const control = createMemo(() => retainControl({
+    authority: captureApiAuthority(), directory: activeProjectDirectory().trim(),
     sessionID: props.sessionID,
     computerID: props.computerID,
     displayID: props.displayID,

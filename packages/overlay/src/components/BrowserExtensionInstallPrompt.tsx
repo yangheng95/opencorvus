@@ -3,7 +3,7 @@ import { captureApiAuthority } from "../services/api"
 import { openConfigDialog } from "../services/config-dialog-control"
 import { appStore } from "../store/app"
 import {
-  browserExtensionNoticePresentation,
+  browserExtensionNoticePresentation, browserExtensionPortIssue,
   dismissBrowserExtensionPrompt,
   isNativeRemoteDebuggingActive,
   isNativeRemoteDebuggingReady,
@@ -11,8 +11,9 @@ import {
   shouldMonitorBrowserExtensionPrompt,
   shouldShowBrowserExtensionPrompt,
 } from "../utils/browser-extension"
-import { localeTag, t, tc } from "../utils/i18n"
-import { BrowserExtensionCard, createBrowserExtensionMonitor } from "./BrowserExtensionCard"
+import { t, tc } from "../utils/i18n"
+import { BrowserExtensionCard } from "./BrowserExtensionCard"
+import { createBrowserExtensionMonitor } from "./BrowserExtensionFeed"
 import type { BadgeTone } from "./ui/Badge"
 import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
@@ -22,13 +23,10 @@ export function BrowserExtensionInstallPrompt() {
   const [dismissed, setDismissed] = createSignal(readBrowserExtensionPromptDismissed())
   const [open, setOpen] = createSignal(false)
   const [retiredAfterConnect, setRetiredAfterConnect] = createSignal(false)
-  const [statusUnavailable, setStatusUnavailable] = createSignal(false)
-
   createEffect(() => {
     captureApiAuthority()
     setOpen(false)
     setRetiredAfterConnect(false)
-    setStatusUnavailable(false)
   })
 
   const monitorEnabled = createMemo(() =>
@@ -37,7 +35,6 @@ export function BrowserExtensionInstallPrompt() {
       dismissed: dismissed(),
       popoverOpen: open(),
       retiredAfterConnect: retiredAfterConnect(),
-      statusUnavailable: statusUnavailable(),
     }),
   )
   const monitor = createBrowserExtensionMonitor(monitorEnabled)
@@ -52,25 +49,17 @@ export function BrowserExtensionInstallPrompt() {
     }
   })
 
-  createEffect(() => {
-    const feed = monitor()
-    if (!feed || open()) return
-    if (feed.failed() && !feed.status()) {
-      setStatusUnavailable(true)
-    }
-  })
-
   const visible = createMemo(() =>
     shouldShowBrowserExtensionPrompt({
       connected: appStore.connected,
       dismissed: dismissed(),
       popoverOpen: open(),
       retiredAfterConnect: retiredAfterConnect(),
-      statusUnavailable: statusUnavailable(),
       state: state(),
     }),
   )
 
+  const portIssue = createMemo(() => browserExtensionPortIssue(status()))
   const presentation = createMemo(() => {
     const info = status()
     if (isNativeRemoteDebuggingActive(info)) {
@@ -97,21 +86,31 @@ export function BrowserExtensionInstallPrompt() {
         tone: "ok",
         label: tc("browser_extension.connected", info.tabCount, {
           browser: info.browserName || t("browser.live.browser"),
-          count: info.tabCount.toLocaleString(localeTag()),
         }),
       }
     }
-    if (isNativeRemoteDebuggingReady(info)) {
+    if ((currentState === "not_installed" || currentState === "synced") && isNativeRemoteDebuggingReady(info)) {
       return {
         tone: "ok",
         label: t("browser_extension.native.available_badge"),
       }
     }
     return {
-      tone: currentState === "waiting_connection" || currentState === "paused" ? "warn" : "neutral",
+      tone: currentState !== "not_installed" ? "warn" : "neutral",
       label: t(`browser_extension.${currentState}`),
     }
   })
+
+  const promptTitle = () => {
+    if (monitor()?.failed()) return t("browser_extension.read_failed")
+    const issue = portIssue()
+    return issue ? t(`browser_extension.help.${issue.kind}`) : t(presentation().titleKey)
+  }
+  const promptBadge = () => {
+    if (monitor()?.failed()) return t("browser_extension.status_unavailable")
+    const issue = portIssue()
+    return issue ? t(`browser_extension.${issue.kind}`) : t(presentation().badgeKey)
+  }
 
   function handleDismiss(): void {
     dismissBrowserExtensionPrompt()
@@ -132,9 +131,9 @@ export function BrowserExtensionInstallPrompt() {
         tone={presentation().tone}
         icon="web-search"
         label={t("browser_extension.prompt.label")}
-        badge={t(presentation().badgeKey)}
-        triggerAriaLabel={t(presentation().titleKey)}
-        triggerTitle={t(presentation().titleKey)}
+        badge={promptBadge()}
+        triggerAriaLabel={promptTitle()}
+        triggerTitle={promptTitle()}
         dismissAriaLabel={t("browser_extension.prompt.dismiss")}
         onDismiss={handleDismiss}
         regionAriaLabel={t("browser_extension.prompt.aria_label")}

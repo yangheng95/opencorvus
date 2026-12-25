@@ -20,120 +20,39 @@ import { type SkillItem, type FormSelectOption } from "./model"
 import { type SkillLoadIssue } from "../../../services/extensions"
 import { skillSourceBadge, skillRemoveKind, skillRemovable, isRemoteUrl, runPanelAction } from "./presentation"
 
-function skillIssueScopeLabel(scope: "builtin" | "canonical" | "project" | "global"): string {
-  switch (scope) {
-    case "builtin":
-      return t("skill.issue_scope.builtin")
-    case "canonical":
-      return t("skill.issue_scope.canonical")
-    case "project":
-      return t("skill.issue_scope.project")
-    case "global":
-      return t("skill.issue_scope.global")
-  }
-}
-
 function formatSkillIssueDetail(issue: SkillLoadIssue): string {
-  switch (issue.kind) {
-    case "duplicate_external_skill":
-      if (issue.skillName && issue.locations?.length) {
-        return t("skill.issue_message.duplicate_external_skill", {
-          name: issue.skillName,
-          locations: issue.locations.join(t("skill.issue_list_separator")),
-        })
-      }
-      return issue.message
-    case "duplicate_explicit_skill":
-      if (issue.skillName && issue.locations?.length) {
-        return t("skill.issue_message.duplicate_explicit_skill", {
-          name: issue.skillName,
-          locations: issue.locations.join(t("skill.issue_list_separator")),
-        })
-      }
-      return issue.message
-    case "external_skill_shadowed":
-      if (issue.skillName && issue.authoritative && issue.authoritativeScope) {
-        return t("skill.issue_message.external_skill_shadowed", {
-          name: issue.skillName,
-          path: issue.path,
-          scope: skillIssueScopeLabel(issue.authoritativeScope),
-          authoritative: issue.authoritative,
-        })
-      }
-      return issue.message
-    case "explicit_skill_shadowed":
-      if (issue.skillName && issue.authoritative && issue.authoritativeScope) {
-        return t("skill.issue_message.explicit_skill_shadowed", {
-          name: issue.skillName,
-          path: issue.path,
-          scope: skillIssueScopeLabel(issue.authoritativeScope),
-          authoritative: issue.authoritative,
-        })
-      }
-      return issue.message
-    case "invalid_external_skill":
-      if (issue.detail) {
-        return t("skill.issue_message.invalid_external_skill", { path: issue.path, detail: issue.detail })
-      }
-      return issue.message
-    case "invalid_explicit_skill":
-      if (issue.detail) {
-        return t("skill.issue_message.invalid_explicit_skill", { path: issue.path, detail: issue.detail })
-      }
-      return issue.message
-    case "external_skill_scan_failed":
-      if (issue.scanScope && issue.detail) {
-        return t("skill.issue_message.external_skill_scan_failed", {
-          scope: skillIssueScopeLabel(issue.scanScope),
-          path: issue.path,
-          detail: issue.detail,
-        })
-      }
-      return issue.message
-    case "explicit_skill_scan_failed":
-      if (issue.sourceKind === "configured_not_dir") {
-        return t("skill.issue_message.explicit_skill_not_directory", { path: issue.path })
-      }
-      if (issue.sourceKind === "remote" && issue.detail) {
-        return t("skill.issue_message.remote_skill_scan_failed", { path: issue.path, detail: issue.detail })
-      }
-      if (issue.detail) {
-        return t("skill.issue_message.explicit_skill_scan_failed", { path: issue.path, detail: issue.detail })
-      }
-      return issue.message
-    case "skill_source_failed":
-      if (issue.detail) {
-        return t("skill.issue_message.skill_source_failed", { path: issue.path, detail: issue.detail })
-      }
-      return issue.message
-    default:
-      return issue.message
-  }
-}
-
-function skillIssueKindLabel(kind: string): string {
+  const kind = issue.kind
+  const path = issue.path
   switch (kind) {
-    case "invalid_external_skill":
-      return t("skill.issue_kind.invalid_external_skill")
     case "duplicate_external_skill":
-      return t("skill.issue_kind.duplicate_external_skill")
-    case "external_skill_shadowed":
-      return t("skill.issue_kind.external_skill_shadowed")
-    case "external_skill_scan_failed":
-      return t("skill.issue_kind.external_skill_scan_failed")
-    case "invalid_explicit_skill":
-      return t("skill.issue_kind.invalid_explicit_skill")
     case "duplicate_explicit_skill":
-      return t("skill.issue_kind.duplicate_explicit_skill")
+      if (issue.skillName && issue.locations?.length) return t(`skill.issue_message.${kind}`, {
+        name: issue.skillName, locations: issue.locations.join(t("skill.issue_list_separator")),
+      })
+      break
+    case "external_skill_shadowed":
     case "explicit_skill_shadowed":
-      return t("skill.issue_kind.explicit_skill_shadowed")
+      if (issue.skillName && issue.authoritative && issue.authoritativeScope) return t(`skill.issue_message.${kind}`, {
+        name: issue.skillName, path, scope: t(`skill.issue_scope.${issue.authoritativeScope}`), authoritative: issue.authoritative,
+      })
+      break
+    case "external_skill_scan_failed":
+      if (issue.scanScope) return t("skill.issue_message.external_skill_scan_failed", {
+        path, scope: t(`skill.issue_scope.${issue.scanScope}`),
+      })
+      break
     case "explicit_skill_scan_failed":
-      return t("skill.issue_kind.explicit_skill_scan_failed")
+      if (issue.sourceKind === "configured_not_dir") return t("skill.issue_message.explicit_skill_not_directory", { path })
+      if (issue.sourceKind === "remote") return t("skill.issue_message.remote_skill_scan_failed", { path })
+      return t("skill.issue_message.explicit_skill_scan_failed", { path })
+    case "invalid_external_skill":
+    case "invalid_explicit_skill":
     case "skill_source_failed":
-      return t("skill.issue_kind.skill_source_failed")
+      return t(`skill.issue_message.${kind}`, { path })
     default:
-      return kind
+      return kind satisfies never
   }
+  return t("skill.issue_incomplete", { path })
 }
 
 export function InstalledSkills(input: { model: SkillModel }) {
@@ -484,9 +403,11 @@ export function InstalledSkills(input: { model: SkillModel }) {
                   tone="warning"
                   class="skill-load-issue"
                   data-ui="skill-load-issue"
+                  details={[issue.message, issue.detail, issue.sourceKind, issue.scanScope, issue.skillName,
+                    issue.authoritative, ...(issue.locations ?? [])].filter(Boolean).join("\n")}
                   title={
                     <span class="skill-load-issue__head">
-                      <span class="skill-load-issue__kind">{skillIssueKindLabel(issue.kind)}</span>
+                      <span class="skill-load-issue__kind">{t(`skill.issue_kind.${issue.kind}`)}</span>
                       <Show when={issue.path}>
                         <code class="skill-load-issue__path" title={issue.path}>
                           {issue.path}

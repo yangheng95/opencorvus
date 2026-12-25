@@ -1,0 +1,120 @@
+.pane-resizer {
+  position: relative;
+  flex: 0 0 var(--ui-resizer-width);
+  min-width: var(--ui-resizer-width);
+  background: transparent;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+  pointer-events: auto;
+  z-index: var(--ui-z-sticky);
+}
+
+.pane-resizer[hidden] {
+  display: none;
+}
+
+.pane-resizer[data-disabled="true"] {
+  cursor: default;
+  pointer-events: none;
+}
+
+.pane-resizer::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(-5px * var(--ui-scale));
+  right: calc(-5px * var(--ui-scale));
+  cursor: col-resize;
+}
+
+.pane-resizer:focus-visible,
+.pane-resizer[data-active="true"] {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.pane-resizer:focus-visible {
+  outline: var(--oc-border-width) solid var(--accent);
+  outline-offset: calc(1px * var(--ui-scale));
+}
+
+.pane-resizer[data-disabled="true"]::after {
+  cursor: default;
+}
+
+body[data-resizing="true"] {
+  cursor: col-resize;
+  user-select: none;
+}
+
+body[data-resizing="true"] *,
+body[data-resizing="true"] .pane-resizer,
+body[data-resizing="true"] .pane-resizer::after {
+  cursor: col-resize;
+}
+
+.panel {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  padding: 0;
+  background: transparent;
+}
+
+.panel-body {
+  flex: 1;
+  display: flex;
+  flex-direction: row;
+  min-height: 0;
+  overflow: hidden;
+  gap: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-top: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  position: relative;
+}
+
+.workspace-page-stack {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.workspace-primary-page {
+  grid-area: 1 / 1;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
+
+.workspace-primary-page[data-active="false"] {
+  visibility: hidden;
+  opacity: var(--ui-opacity-hidden);
+}
+
+.sections,
+.task-scope-panel,
+.config-dialog-layout {
+  --section-stack-gap: calc(6px * var(--ui-scale));
+  --section-field-gap: calc(4px * var(--ui-scale));
+  --section-row-gap: calc(6px * var(--ui-scale));
+  --section-control-height: calc(34px * var(--ui-scale));
+  --section-badge-height: calc(20px * var(--ui-scale));
+  --section-head-padding-y: calc(6px * var(--ui-scale));
+  --section-head-padding-x: calc(12px * var(--ui-scale));
+  --section-body-padding-x: calc(12px * var(--ui-scale));
+  --section-body-padding-y: calc(10px * var(--ui-scale));
+  --section-input-padding-y: calc(7px * var(--ui-scale));
+  --section-input-padding-x: calc(11px * var(--ui-scale));
+}

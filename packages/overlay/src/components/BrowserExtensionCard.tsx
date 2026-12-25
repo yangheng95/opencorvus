@@ -1,23 +1,17 @@
 import { Key } from "@solid-primitives/keyed"
-import { batch, createEffect, createMemo, createSignal, onCleanup, Show } from "solid-js"
-import type { BrowserExtensionStatus } from "@opencorvus-ai/sdk"
+import { createEffect, createMemo, createSignal, onCleanup, Show } from "solid-js"
 import { appStore } from "../store/app"
-import { captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../services/api"
 import {
-  browserExtensionDownloadUrl, getBrowserExtensionStatus, installBrowserExtension,
-  openBrowserExtensionTarget, requestBrowserExtensionPairingToken, revealBrowserExtensionFolder,
-  uninstallBrowserExtension,
+  browserExtensionDownloadUrl, openBrowserExtensionTarget, requestBrowserExtensionPairingToken,
+  revealBrowserExtensionFolder, uninstallBrowserExtension,
 } from "../services/browser-extension"
 import { copyText } from "../services/clipboard"
-import { patchConfig, patchGlobalConfig } from "../services/config"
-import { loadConfigInfo } from "../services/config-load"
-import { activeProjectDirectory } from "../services/project-directory"
+import { saveBrowserMode } from "../services/config"
 import { downloadZipArchive } from "../services/project-archive"
 import {
-  browserExtensionPath, browserExtensionTabs, browserExtensionTargets, deriveBrowserExtensionState,
-  detectBrowserExtensionShortcutPlatform, isNativeRemoteDebuggingActive, isNativeRemoteDebuggingReady,
-  resolveBrowserExtensionTarget,
-  type BrowserExtensionBrowserId, type BrowserExtensionState, type BrowserExtensionTabItem,
+  browserExtensionPath, browserExtensionPortIssue, browserExtensionTabs, browserExtensionTargets,
+  detectBrowserExtensionShortcutPlatform, isNativeRemoteDebuggingReady, resolveBrowserExtensionTarget,
+  type BrowserExtensionBrowserId, type BrowserExtensionTabItem,
 } from "../utils/browser-extension"
 import { localeTag, t, tc } from "../utils/i18n"
 import { nativeConfirm, nativeOpen } from "../utils/native"
@@ -27,190 +21,7 @@ import { Disclosure } from "./ui/Disclosure"
 import { Icon } from "./ui/Icon"
 import { SegmentedControl } from "./ui/SegmentedControl"
 import { StatusIndicator } from "./ui/StatusIndicator"
-
-function extensionFeed(authority: ApiAuthority) {
-  const [status, setStatus] = createSignal<BrowserExtensionStatus>()
-  const [failed, setFailed] = createSignal(false)
-  const [configFailed, setConfigFailed] = createSignal(false)
-  const [busy, setBusy] = createSignal(false)
-  const [installNotice, setInstallNotice] = createSignal("")
-  const [installError, setInstallError] = createSignal("")
-  const state = (): BrowserExtensionState | undefined => {
-    const current = status()
-    return current ? deriveBrowserExtensionState(current) : undefined
-  }
-  let timer: ReturnType<typeof setTimeout> | undefined
-  let revision = 0
-  let reading = false
-  const pausePollers = new Set<() => boolean>()
-  const current = () => shared === feed && isApiAuthorityCurrent(authority)
-  const pollingPaused = () => {
-    for (const check of pausePollers) {
-      if (check()) return true
-    }
-    return false
-  }
-
-  function clearInstallFeedback() {
-    batch(() => {
-      setInstallNotice("")
-      setInstallError("")
-    })
-  }
-
-  function schedule() {
-    clearTimeout(timer)
-    if (!current()) return
-    if (pollingPaused()) {
-      timer = setTimeout(schedule, 1000)
-      return
-    }
-    const currentState = state()
-    const nativeActive = isNativeRemoteDebuggingActive(status())
-    const delay =
-      !failed() && (currentState === "connected" || nativeActive)
-        ? 5000
-        : !failed() && currentState === "not_installed"
-          ? 3000
-          : 2000
-    timer = setTimeout(refresh, delay)
-  }
-
-  function publish(next: BrowserExtensionStatus) {
-    if (!current()) return
-    revision++
-    reading = false
-    batch(() => {
-      setFailed(false)
-      setStatus(next)
-      if (deriveBrowserExtensionState(next) === "connected") {
-        setInstallNotice("")
-        setInstallError("")
-      }
-    })
-    if (current()) schedule()
-  }
-
-  async function syncMode() {
-    const issues = await loadConfigInfo(undefined, { authority })
-    const failed = issues.some((issue) => issue.resource === "config")
-    if (current()) setConfigFailed(failed)
-    return !failed
-  }
-
-  async function install(enableMode: boolean, options?: { onModeChanged?: () => void }) {
-    if (busy() || !current()) return false
-    setBusy(true)
-    clearInstallFeedback()
-    try {
-      const next = await installBrowserExtension({ enableMode }, authority)
-      if (!current()) return false
-      publish(next)
-      if (enableMode) {
-        const synced = await syncMode()
-        if (synced && current()) options?.onModeChanged?.()
-        if (current()) setInstallNotice("browser_extension.prepared")
-      } else if (current()) {
-        setInstallNotice("browser_extension.updated")
-      }
-      return true
-    } catch {
-      if (current()) setInstallError("browser_extension.action_failed")
-      return false
-    } finally {
-      if (current()) setBusy(false)
-    }
-  }
-
-  function refresh() {
-    if (pollingPaused()) {
-      schedule()
-      return Promise.resolve()
-    }
-    return readStatus(true)
-  }
-
-  async function readStatus(observeModeChange: boolean) {
-    if (reading || !current()) return
-    reading = true
-    const request = ++revision
-    let next: BrowserExtensionStatus
-    try {
-      next = await getBrowserExtensionStatus(authority)
-    } catch {
-      if (request !== revision || !current()) return
-      reading = false
-      setFailed(true)
-      if (current()) schedule()
-      return
-    }
-    if (request !== revision || !current()) return
-    // Another window can install or remove the plugin. Re-read the
-    // effective project config only on a change, preserving its overrides.
-    const previous = status()?.currentMode ?? appStore.config?.browser?.mode ?? "isolated"
-    publish(next)
-    if (observeModeChange && (previous !== next.currentMode || configFailed())) {
-      await syncMode().catch(() => {
-        if (current()) setConfigFailed(true)
-      })
-    }
-  }
-
-  const feed = {
-    authority, status, state, failed, configFailed, syncMode, busy, setBusy, install,
-    installNotice, installError, clearInstallFeedback, publish, refresh, current, subscribers: 0,
-    pausePollers,
-    refreshAfterChange({ observeModeChange = false } = {}) {
-      reading = false
-      return readStatus(observeModeChange)
-    },
-    dispose() {
-      clearTimeout(timer)
-      window.removeEventListener("focus", refresh)
-    },
-  }
-  window.addEventListener("focus", refresh)
-  return feed
-}
-
-// The same local relay serves settings and every open Dock tab. Only the
-// status snapshot is shared. Pairing secrets live inside the requesting card.
-type Feed = ReturnType<typeof extensionFeed>
-let shared: Feed | undefined
-
-export function refreshBrowserExtensionTabs() {
-  // A queued close can finish after its dock unmounts while settings is still watching.
-  void shared?.refreshAfterChange({ observeModeChange: true })
-}
-
-export function createBrowserExtensionMonitor(
-  enabled: () => boolean = () => true,
-  options?: { pausePolling?: () => boolean },
-) {
-  const [monitor, setMonitor] = createSignal<Feed>()
-  createEffect(() => {
-    if (!enabled() || !appStore.connected) return
-    const authority = captureApiAuthority()
-    if (shared?.authority.revision !== authority.revision) {
-      shared?.dispose()
-      shared = extensionFeed(authority)
-    }
-    const feed = shared
-    const pauseCheck = options?.pausePolling
-    if (pauseCheck) feed.pausePollers.add(pauseCheck)
-    setMonitor(feed)
-    if (++feed.subscribers === 1) void feed.refresh()
-    onCleanup(() => {
-      if (pauseCheck) feed.pausePollers.delete(pauseCheck)
-      setMonitor(undefined)
-      if (--feed.subscribers === 0 && shared === feed) {
-        feed.dispose()
-        shared = undefined
-      }
-    })
-  })
-  return monitor
-}
+import { createBrowserExtensionMonitor, type BrowserExtensionFeed } from "./BrowserExtensionFeed"
 
 interface CardProps {
   variant?: "settings" | "dock" | "prompt"
@@ -251,10 +62,10 @@ export function BrowserExtensionCard(props: CardProps) {
   )
 }
 
-function ExtensionControls(props: CardProps & { feed: Feed }) {
+function ExtensionControls(props: CardProps & { feed: BrowserExtensionFeed }) {
   const feed = props.feed
   const { status, state, authority } = feed
-  const disabled = () => props.disabled || feed.busy()
+  const disabled = () => props.disabled || feed.busy() || !status()
   const [token, setToken] = createSignal("")
   const [notice, setNotice] = createSignal("")
   const [error, setError] = createSignal("")
@@ -264,6 +75,7 @@ function ExtensionControls(props: CardProps & { feed: Feed }) {
     if (props.initialMethod) setSetupMethod(props.initialMethod)
   })
   const [nativeInspectCopiedUrl, setNativeInspectCopiedUrl] = createSignal("")
+  const [launch, setLaunch] = createSignal<"opened" | "open_failed">()
   const [step1CopiedUrl, setStep1CopiedUrl] = createSignal("")
   const [step3PathCopied, setStep3PathCopied] = createSignal(false)
   const [step3OpenedFolder, setStep3OpenedFolder] = createSignal(false)
@@ -286,8 +98,13 @@ function ExtensionControls(props: CardProps & { feed: Feed }) {
     if (explicit) return explicit
     if (nativeActive()) return "native"
     if (state() === "connected" || state() === "paused") return "extension"
-    if (status()?.installed && !nativeReady()) return "extension"
+    if (status() && state() !== "not_installed" && (!nativeReady() || state() !== "synced")) return "extension"
     return "native"
+  })
+  const launchTarget = createMemo(() => `${activeMethod()}:${selectedBrowser().id}`)
+  createEffect(() => {
+    launchTarget()
+    setLaunch(undefined)
   })
   const tabs = createMemo(() => {
     const current = status()
@@ -309,6 +126,7 @@ function ExtensionControls(props: CardProps & { feed: Feed }) {
     if (disabled() || !active()) return
     feed.setBusy(true)
     feed.clearInstallFeedback()
+    setLaunch(undefined)
     setNotice("")
     setError("")
     try {
@@ -331,89 +149,55 @@ function ExtensionControls(props: CardProps & { feed: Feed }) {
     }
   }
 
-  async function handleNativeOpenOrCopy() {
-    if (disabled() || !active()) return
+  function openOrCopy(page: "inspectUrl" | "extensionsUrl") {
     const target = selectedBrowser()
-    feed.setBusy(true)
-    feed.clearInstallFeedback()
-    setNotice("")
-    setError("")
-    try {
-      const copied = await copyText(target.inspectUrl).then(() => true, () => false)
-      if (target.detected) {
-        await openBrowserExtensionTarget({ browser: target.id }, authority).catch(() => undefined)
-      }
-      if (!active()) return
-      if (copied) {
-        setNativeInspectCopiedUrl(target.inspectUrl)
-      } else {
-        setError("browser_extension.copy_failed")
-      }
-    } finally {
-      feed.setBusy(false)
-    }
+    const setCopied = page === "inspectUrl" ? setNativeInspectCopiedUrl : setStep1CopiedUrl
+    return run(async () => {
+      setCopied("")
+      const [copyResult, launchResult] = await Promise.allSettled([
+        copyText(target[page]),
+        target.detected ? openBrowserExtensionTarget({ browser: target.id }, authority) : undefined,
+      ])
+      if (!active() || selectedBrowser().id !== target.id) return
+      if (copyResult.status === "fulfilled") setCopied(target[page])
+      else setError("browser_extension.copy_failed")
+      if (target.detected) setLaunch(launchResult.status === "fulfilled" && launchResult.value?.opened ? "opened" : "open_failed")
+    })
   }
 
   async function persistBrowserMode(nextMode: "remote_debugging" | "extension") {
-    await patchGlobalConfig({ browser: { mode: nextMode } }, { authority })
-    // Reconcile active project override so the effective browser mode switches immediately.
-    const activeDir = activeProjectDirectory().trim()
-    if (activeDir && appStore.config?.browser?.mode && appStore.config.browser.mode !== nextMode) {
-      await patchConfig({ browser: { mode: nextMode } }, { authority, directory: activeDir }).catch(() => undefined)
+    try {
+      const current = await saveBrowserMode(nextMode, { scope: "default", authority, current: active })
+      if (!current()) return false
+      const [synced] = await Promise.all([feed.syncMode(), feed.refreshAfterChange()])
+      if (!current() || !synced || feed.failed() || appStore.config?.browser?.mode !== nextMode) {
+        throw new Error("Browser mode could not be confirmed")
+      }
+      props.onModeChanged?.()
+      return current()
+    } catch {
+      if (active()) setError("browser_extension.mode_failed")
+      return false
     }
-    await Promise.all([syncMode(), feed.refreshAfterChange()])
   }
 
   async function enableNativeRemoteDebugging() {
-    await persistBrowserMode("remote_debugging")
-    if (active()) setNotice("browser_extension.native.enabled_notice")
+    if (await persistBrowserMode("remote_debugging") && active()) setNotice("browser_extension.native.enabled_notice")
   }
 
   async function connectNativeInOneClick() {
-    if (disabled() || !active()) return
-    const needsEnable = !nativeActive() || appStore.config?.browser?.mode !== "remote_debugging"
-    if (needsEnable) {
-      feed.setBusy(true)
-      feed.clearInstallFeedback()
-      setNotice("")
-      setError("")
-      try {
-        await persistBrowserMode("remote_debugging")
-      } catch {
-        // Still allow explicit direct session open even if config persistence failed.
-      } finally {
-        feed.setBusy(false)
-      }
-    }
-    if (active()) props.onConnectNative?.()
-  }
-
-  async function handleStep1OpenOrCopy() {
-    if (disabled() || !active()) return
-    const target = selectedBrowser()
-    feed.setBusy(true)
-    feed.clearInstallFeedback()
-    setNotice("")
-    setError("")
-    try {
-      const copied = await copyText(target.extensionsUrl).then(() => true, () => false)
-      if (target.detected) {
-        await openBrowserExtensionTarget({ browser: target.id }, authority).catch(() => undefined)
-      }
-      if (!active()) return
-      if (copied) {
-        setStep1CopiedUrl(target.extensionsUrl)
-      } else {
-        setError("browser_extension.copy_failed")
-      }
-    } finally {
-      feed.setBusy(false)
-    }
+    await run(async () => {
+      if ((!nativeActive() || appStore.config?.browser?.mode !== "remote_debugging") &&
+          !await persistBrowserMode("remote_debugging")) return
+      if (active() && nativeActive() && !feed.failed()) props.onConnectNative?.()
+      else if (active()) setError("browser_extension.mode_failed")
+    })
   }
 
   async function handleStep3CopyPath() {
     if (disabled() || !active()) return
     feed.clearInstallFeedback()
+    setLaunch(undefined)
     setNotice("")
     setError("")
     try {
@@ -439,6 +223,7 @@ function ExtensionControls(props: CardProps & { feed: Feed }) {
     if (disabled() || !active()) return
     setNotice("")
     setError("")
+    setLaunch(undefined)
     setSetupMethod("extension")
     await feed.install(enableMode, { onModeChanged: () => { if (active()) props.onModeChanged?.() } })
   }
@@ -480,19 +265,18 @@ function ExtensionControls(props: CardProps & { feed: Feed }) {
         <div class="browser-extension__header">
           <div class="browser-extension__row" role="status">
             <strong>{t("browser_extension.title")}</strong>
-            <Show when={!feed.failed() && status()}>
+            <Show when={status()}>
               {(info) =>
-                <Badge tone={state() === "connected" || nativeActive() || nativeReady() ? "ok" : state() === "paused" ? "warn" : "neutral"}>
-                  {nativeActive()
+                <Badge tone={state() === "connected" || (activeMethod() === "native" && nativeReady()) ? "ok" : state() === "not_installed" ? "neutral" : "warn"}>
+                  {activeMethod() === "native" && nativeActive()
                     ? t("browser_extension.native.connected_badge", {
                         browser: info().nativeRemoteDebugging.activeBrowser?.name || t("browser.live.browser"),
                       })
                     : state() === "connected"
                       ? tc("browser_extension.connected", info().tabCount, {
                           browser: info().browserName || t("browser.live.browser"),
-                          count: info().tabCount.toLocaleString(localeTag()),
                         })
-                      : nativeReady()
+                      : activeMethod() === "native" && nativeReady()
                         ? t("browser_extension.native.available_badge")
                         : t(`browser_extension.${state()}`)}
                 </Badge>}
@@ -513,17 +297,29 @@ function ExtensionControls(props: CardProps & { feed: Feed }) {
                 </Button>
               )}
             </Show>
-            <Button type="button" variant="ghost" size="icon" tone="neutral" disabled={disabled()}
+            <Button type="button" variant="ghost" size="icon" tone="neutral" disabled={props.disabled || feed.busy()}
               aria-label={t("common.refresh")} title={t("common.refresh")} onClick={() => void feed.refresh()}>
               <Icon name="refresh" size="compact" />
             </Button>
           </div>
         </div>
       </Show>
+      <Show when={visibleError()}>{(key) => <span role="alert">{t(key())}</span>}</Show>
       <Show when={feed.failed()}><span role="alert">{t("browser_extension.read_failed")}</span></Show>
       <Show when={feed.configFailed()}><span role="alert">{t("browser_extension.config_failed")}</span></Show>
       <Show when={status()} fallback={<Show when={!feed.failed()}>{t("browser.live.loading")}</Show>}>
         {(info) => <>
+          <Show when={launch()}>{result =>
+            <span role={result() === "opened" ? "status" : "alert"}>{t(`browser_extension.${result()}`)}</span>
+          }</Show>
+          <Show when={activeMethod() === "extension" && browserExtensionPortIssue(info())}>{issue => <>
+            <span class="browser-extension__warning" role="status">{t(`browser_extension.help.${issue().kind}`)}</span>
+            <Show when={issue().canRegenerate}>
+              <Button type="button" size="sm" variant="outline" tone="neutral" disabled={disabled()} onClick={() => void install(false)}>
+                {t("browser_extension.update")}
+              </Button>
+            </Show>
+          </>}</Show>
           <Show when={activeMethod() === "native" && nativeReady()}>
             <Show
               when={props.variant === "dock" && props.onConnectNative}
@@ -565,7 +361,7 @@ function ExtensionControls(props: CardProps & { feed: Feed }) {
               }
             >
               <div class="browser-extension__dock-ready" data-ui="browser-native-ready">
-                <Badge tone="ok">{t("browser_extension.native.connected_badge", { browser: nativeBrowserLabel() })}</Badge>
+                <Badge tone="ok">{t("browser_extension.native.available_badge")}</Badge>
                 <div class="browser-extension__ready-copy">
                   <strong>{t("browser_extension.native.connect_browser", { browser: nativeBrowserLabel() })}</strong>
                   <span class="browser-extension__hint">{t("browser_extension.native.dock_hint")}</span>
@@ -576,7 +372,7 @@ function ExtensionControls(props: CardProps & { feed: Feed }) {
                     variant="solid"
                     size="sm"
                     tone="accent"
-                    disabled={disabled() || feed.failed()}
+                    disabled={disabled()}
                     data-ui="browser-native-connect-live-btn"
                     onClick={() => void connectNativeInOneClick()}
                   >
@@ -653,7 +449,7 @@ function ExtensionControls(props: CardProps & { feed: Feed }) {
                         disabled={disabled()}
                         data-ui="browser-native-open-btn"
                         aria-label={t("browser_extension.copy_page", { url: selectedBrowser().inspectUrl })}
-                        onClick={() => void handleNativeOpenOrCopy()}
+                        onClick={() => void openOrCopy("inspectUrl")}
                       >
                         <Icon name={selectedBrowser().detected ? "open-external" : "copy"} size="compact" />
                         {selectedBrowser().detected
@@ -751,13 +547,12 @@ function ExtensionControls(props: CardProps & { feed: Feed }) {
           </Show>
 
           <Show when={visibleNotice()}>{(key) => <span class="browser-extension__success" role="status">{t(key())}</span>}</Show>
-          <Show when={visibleError()}>{(key) => <span role="alert">{t(key())}</span>}</Show>
 
           <Show when={state() === "paused"}>
             <span class="browser-extension__warning">{t("browser_extension.resume")}</span>
           </Show>
 
-          <Show when={activeMethod() === "extension" && state() === "waiting_connection"}>
+          <Show when={activeMethod() === "extension" && state() === "synced"}>
             <div class="browser-extension__wizard" data-ui="browser-extension-wizard">
               <div class="browser-extension__picker" data-ui="browser-extension-browser-picker">
                 <span class="browser-extension__picker-label">{t("browser_extension.picker_label")}</span>
@@ -802,7 +597,7 @@ function ExtensionControls(props: CardProps & { feed: Feed }) {
                         disabled={disabled()}
                         data-ui="browser-extension-step-open-btn"
                         aria-label={t("browser_extension.copy_page", { url: selectedBrowser().extensionsUrl })}
-                        onClick={() => void handleStep1OpenOrCopy()}
+                        onClick={() => void openOrCopy("extensionsUrl")}
                       >
                         <Icon name={selectedBrowser().detected ? "open-external" : "copy"} size="compact" />
                         {selectedBrowser().detected
@@ -932,7 +727,7 @@ function ExtensionControls(props: CardProps & { feed: Feed }) {
               }
             >
               <div class="browser-extension__row">
-                <Button type="button" variant="solid" size="sm" tone="accent" disabled={disabled() || feed.failed()}
+                <Button type="button" variant="solid" size="sm" tone="accent" disabled={disabled()}
                   data-ui="browser-extension-connect-live-btn" onClick={() => props.onConnect?.()}>
                   <Icon name="web-search" size="compact" />{t("browser_extension.connect")}
                 </Button>
@@ -949,7 +744,7 @@ function ExtensionControls(props: CardProps & { feed: Feed }) {
                 {(tab) => <li data-active={tab().active} data-attached={tab().attached}>
                   <Show when={props.variant === "dock" && props.onConnectTab} fallback={<BrowserExtensionTabContent tab={tab()} />}>
                     <button type="button" class="browser-extension__tab-btn" data-ui="browser-extension-tab-btn"
-                      data-browser-tab-id={tab().id} disabled={disabled() || feed.failed()}
+                      data-browser-tab-id={tab().id} disabled={disabled()}
                       aria-label={t("browser_extension.connect_tab", { title: tab().title })}
                       onClick={() => props.onConnectTab?.(tab().id)}>
                       <BrowserExtensionTabContent tab={tab()} />
@@ -976,7 +771,7 @@ function ExtensionControls(props: CardProps & { feed: Feed }) {
               </Disclosure.Trigger>
               <Disclosure.Content>
                 <div class="browser-extension__row">
-                  <Show when={state() !== "waiting_connection" && info().installed}>
+                  <Show when={state() !== "synced" && info().installed}>
                     <Button type="button" size="sm" variant="outline" tone="neutral" disabled={disabled()}
                       data-ui="browser-extension-reveal-btn" onClick={() => void run(() => revealBrowserExtensionFolder(authority))}>
                       <Icon name="folder-open" size="compact" />{t("browser_extension.reveal")}

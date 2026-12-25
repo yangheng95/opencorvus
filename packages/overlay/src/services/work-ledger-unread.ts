@@ -1,5 +1,6 @@
+import { appStore } from "../store/app"
 import { createSignal } from "solid-js"
-import { getServerUrl } from "./api"
+import { apiPrincipal, captureApiAuthority, getServerUrl } from "./api-state"
 import {
   workLedgerPresentationStatus,
   type WorkLedgerItemRow,
@@ -33,8 +34,9 @@ function storageHandle(): Storage | null {
 }
 
 function normalizeServerKey(serverUrl: string | undefined): string {
-  const trimmed = (serverUrl ?? "").trim().replace(/\/+$/, "")
-  return trimmed || "default"
+  captureApiAuthority()
+  const endpoint = new URL(serverUrl || getServerUrl())
+  return JSON.stringify([endpoint.origin, endpoint.pathname.replace(/\/+$/, ""), appStore.enginePaths?.database, apiPrincipal()])
 }
 
 function validPositiveNumber(value: unknown): number | undefined {
@@ -80,16 +82,23 @@ function ensureStorageListener(): void {
   storageListenerAttached = true
   window.addEventListener("storage", (event) => {
     if (event.key !== STORAGE_KEY) return
-    cachedStore = parseStoredState(event.newValue)
-    setUnreadRevision((revision) => revision + 1)
+    const incoming = parseStoredState(event.newValue)
+    writeStore(mergeStores(cachedStore ?? {}, incoming))
   })
+}
+
+function readStoredValue(storage: Storage | null): string | null {
+  try {
+    return storage?.getItem(STORAGE_KEY) ?? null
+  } catch {
+    return null
+  }
 }
 
 function readStore(): StoredUnreadState {
   ensureStorageListener()
   if (cachedStore) return cachedStore
-  const storage = storageHandle()
-  cachedStore = parseStoredState(storage ? storage.getItem(STORAGE_KEY) : null)
+  cachedStore = parseStoredState(readStoredValue(storageHandle()))
   return cachedStore
 }
 
@@ -116,20 +125,41 @@ function pruneServerState(state: ServerUnreadState, maxEntries = MAX_SEEN_ENTRIE
 
 function pruneStoredServers(store: StoredUnreadState): StoredUnreadState {
   const entries = Object.entries(store)
-  if (entries.length <= MAX_STORED_SERVERS) return store
-  entries.sort((left, right) => right[1].touchedAt - left[1].touchedAt)
+  entries.sort((left, right) => right[1].touchedAt - left[1].touchedAt || left[0].localeCompare(right[0]))
   return Object.fromEntries(entries.slice(0, MAX_STORED_SERVERS))
 }
 
+function mergeStores(left: StoredUnreadState, right: StoredUnreadState): StoredUnreadState {
+  const result: StoredUnreadState = {}
+  for (const key of new Set([...Object.keys(left), ...Object.keys(right)])) {
+    const a = left[key]
+    const b = right[key]
+    const baselineAt = Math.max(a?.baselineAt ?? 0, b?.baselineAt ?? 0)
+    const seenSettledAt: Record<string, number> = {}
+    const entries = Object.keys({ ...a?.seenSettledAt, ...b?.seenSettledAt }).sort()
+    for (const row of entries) {
+      const stamp = Math.max(a?.seenSettledAt[row] ?? 0, b?.seenSettledAt[row] ?? 0)
+      if (stamp > baselineAt) seenSettledAt[row] = stamp
+    }
+    result[key] = pruneServerState({
+      baselineAt, seenSettledAt, touchedAt: Math.max(a?.touchedAt ?? 0, b?.touchedAt ?? 0),
+    })
+  }
+  return pruneStoredServers(result)
+}
+
 function writeStore(next: StoredUnreadState): void {
-  const bounded = pruneStoredServers(next)
-  cachedStore = bounded
   const storage = storageHandle()
-  if (storage) {
+  // Re-read synchronously before writing. An overlapping write is reconciled
+  // by the storage listener. Canonical ordering makes the repair idempotent.
+  const raw = readStoredValue(storage)
+  cachedStore = mergeStores(next, parseStoredState(raw))
+  const serialized = JSON.stringify(cachedStore)
+  if (storage && raw !== serialized) {
     try {
-      storage.setItem(STORAGE_KEY, JSON.stringify(bounded))
+      storage.setItem(STORAGE_KEY, serialized)
     } catch {
-      // Best-effort persistence: retain in-memory unread state even when storage quota is unavailable.
+      // A full storage quota still permits in-memory acknowledgements.
     }
   }
   setUnreadRevision((revision) => revision + 1)

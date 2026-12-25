@@ -12,7 +12,7 @@ import { formatBrowserScreenshotForChat, sendContextToChat } from "../services/r
 import { browserDockOpenInput, browserDockScopeTransition } from "../utils/browser-dock"
 import type { BrowserExtensionTabItem } from "../utils/browser-extension"
 import { mapLiveCanvasPointToViewport, mapViewportRectToCanvas } from "../utils/browser-viewport"
-import { localeTag, t } from "../utils/i18n"
+import { feedbackText, type LocalizedFeedback, localeTag, t } from "../utils/i18n"
 import { isImeKeyboardEvent, isPlainEscapeKey } from "../utils/keyboard"
 import { randomUUID } from "../utils/random-id"
 import { createBrowserDevTools } from "./BrowserDevToolsDrawer"
@@ -22,7 +22,7 @@ import { Button } from "./ui/Button"
 import { DropdownMenu } from "./ui/DropdownMenu"
 import { Icon } from "./ui/Icon"
 
-type Connection = LiveTarget & { ownedLiveSession: boolean }
+type Connection = LiveTarget & { ownedLiveSession: boolean; mode: BrowserTargetMode }
 type Viewport = BrowserTabs["viewport"]
 type Dock = ReturnType<typeof createDockBrowser>
 export type BrowserTargetMode = "isolated" | "extension" | "remote_debugging"
@@ -31,20 +31,22 @@ export function createDockBrowser(props: {
   active: () => boolean
   sessionID: () => string | undefined
   directory: () => string
-  enabled: () => boolean
   targetMode: () => BrowserTargetMode
   onExtensionActivity?: () => void
 }) {
   const standalone = "dock_" + randomUUID()
   const scope = createMemo(() => ({
-    sessionID: props.sessionID() || standalone, directory: props.directory(), authority: captureApiAuthority(),
+    sessionID: props.sessionID() || standalone, directory: props.directory().trim(), authority: captureApiAuthority(),
   }))
   const sessions = createBrowserSessions(() => props.active() && props.directory() ? props.sessionID() || "" : "", props.directory)
   const [connection, setConnection] = createSignal<Connection>()
   const [state, setState] = createSignal<BrowserTabs>()
   const [capture, setCapture] = createSignal<BrowserScreenshot>()
-  const [error, setError] = createSignal("")
-  const [opening, setOpening] = createSignal(false)
+  const [failure, setError] = createSignal<string | LocalizedFeedback>("")
+  const error = () => feedbackText(failure())
+  const [openingMode, setOpeningMode] = createSignal<BrowserTargetMode>()
+  const opening = () => openingMode() !== undefined
+  const activeMode = () => connection()?.mode ?? openingMode()
   const [retry, setRetry] = createSignal(0)
   const current = createMemo(() => state()?.tabs.find((item) => item.active))
   const agent = createMemo(() => {
@@ -52,7 +54,6 @@ export function createDockBrowser(props: {
     const candidates = sessions.items().filter((item) => item.ownership === "agent")
     return candidates.find((item) => item.mode === props.targetMode()) ?? candidates[0]
   })
-  let mode = props.targetMode()
   let generation = 0
   let tail = Promise.resolve()
   let openAbort: AbortController | undefined
@@ -61,10 +62,10 @@ export function createDockBrowser(props: {
     openAbort?.abort()
     openAbort = undefined
     const old = untrack(connection)
-    const afterClose = mode === "extension" ? props.onExtensionActivity : undefined
+    const afterClose = old?.mode === "extension" ? props.onExtensionActivity : undefined
     batch(() => {
       setConnection(undefined)
-      setOpening(false)
+      setOpeningMode(undefined)
       setState(undefined)
       setCapture(undefined)
       setError("")
@@ -84,13 +85,6 @@ export function createDockBrowser(props: {
       })
     } else if (old && inProject(old)) afterClose?.()
   }
-  function syncTarget() {
-    const next = props.targetMode()
-    if (mode === next) return
-    disconnect()
-    mode = next
-  }
-  createEffect(syncTarget)
   createEffect(on(scope, (next, previous) => {
     if (previous && browserDockScopeTransition(previous, next, standalone, connection()) === "disconnect") disconnect()
   }))
@@ -98,7 +92,7 @@ export function createDockBrowser(props: {
 
   function report(cause: unknown) {
     if (cause instanceof ProjectDirectoryRequiredError) {
-      setError(t("browser_preview.live.project_required"))
+      setError({ key: "browser_preview.live.project_required" })
       return
     }
     setError(cause instanceof Error ? cause.message : String(cause))
@@ -107,7 +101,7 @@ export function createDockBrowser(props: {
   // Keep transport ordering even when a wheel burst, a key chord and a tab
   // switch arrive before the first fetch resolves. Retired work cannot write.
   function inProject(owner: Pick<LiveTarget, "directory" | "authority">) {
-    return isApiAuthorityCurrent(owner.authority) && owner.directory === props.directory()
+    return isApiAuthorityCurrent(owner.authority) && owner.directory === props.directory().trim()
   }
   function enqueue(work: (valid: () => boolean) => Promise<void>) {
     const id = generation
@@ -140,27 +134,25 @@ export function createDockBrowser(props: {
       if (!valid()) return
       if ("closed" in result) return disconnect(false)
       update(result)
-      if (operation && mode === "extension") props.onExtensionActivity?.()
+      if (operation && target.mode === "extension") props.onExtensionActivity?.()
     })
   }
 
-  function attach(browserSessionID: string) {
-    syncTarget()
+  function attach(browserSessionID: string, mode: BrowserTargetMode) {
     disconnect()
-    setConnection({ ...scope(), browserSessionID, ownedLiveSession: false })
+    setConnection({ ...scope(), browserSessionID, mode, ownedLiveSession: false })
     void tabs()
   }
 
   function navigate(url: string | undefined, viewport?: Viewport, browserTabId?: number) {
-    syncTarget()
     if (connection() || opening()) return url ? input({ kind: "navigate", url }) : Promise.resolve()
     const origin = scope()
     if (!origin.directory.trim()) {
-      setError(t("browser_preview.live.project_required"))
+      setError({ key: "browser_preview.live.project_required" })
       return Promise.resolve()
     }
-    const targetMode = mode
-    setOpening(true)
+    const targetMode = props.targetMode()
+    setOpeningMode(targetMode)
     setError("")
     return enqueue(async (valid) => {
       const controller = new AbortController()
@@ -168,7 +160,7 @@ export function createDockBrowser(props: {
       try {
         const input = browserDockOpenInput({ sessionID: origin.sessionID, mode: targetMode, url, viewport, browserTabId })
         const result = await openBrowserSession(input, origin.authority, origin.directory, controller.signal)
-        const target = { ...origin, browserSessionID: result.sessionId, ownedLiveSession: true }
+        const target = { ...origin, browserSessionID: result.sessionId, ownedLiveSession: true, mode: targetMode }
         if (!valid()) {
           await closeBrowserSession(target)
           return
@@ -179,7 +171,7 @@ export function createDockBrowser(props: {
         })
       } finally {
         if (openAbort === controller) openAbort = undefined
-        if (valid()) setOpening(false)
+        if (valid()) setOpeningMode(undefined)
         if (valid() && targetMode === "extension") props.onExtensionActivity?.()
       }
     })
@@ -246,7 +238,7 @@ export function createDockBrowser(props: {
 
   const devtools = createBrowserDevTools({
     target: connection,
-    active: () => props.active() && props.enabled(),
+    active: () => props.active(),
     tabId: () => state()?.tabId,
     url: () => current()?.url,
     evaluate: (expression, complete) => {
@@ -282,7 +274,7 @@ export function createDockBrowser(props: {
   const { frame } = createBrowserLiveStream(() => {
     retry()
     const target = connection()
-    return props.active() && props.enabled() && target && inProject(target) ? target : undefined
+    return props.active() && target && inProject(target) ? target : undefined
   }, {
     frame(next) {
       const target = connection()
@@ -296,8 +288,8 @@ export function createDockBrowser(props: {
     close(_, failed) {
       const target = connection()
       if (!target) return
-      if (!failed) setError(t("browser.live.closed"))
-      if (mode === "extension") {
+      if (!failed) setError({ key: "browser.live.closed" })
+      if (target.mode === "extension") {
         props.onExtensionActivity?.()
         // A quick pause/resume can fall between two relay snapshots. A
         // stream ending alone does not distinguish that from a network drop.
@@ -311,7 +303,7 @@ export function createDockBrowser(props: {
   })
 
   return {
-    state, current, frame, agent, opening, error, capture, attach, navigate, openRealBrowser, attachRealTab,
+    activeMode, state, current, frame, agent, opening, error, capture, attach, navigate, openRealBrowser, attachRealTab,
     disconnect, input, ownership, screenshot, devtools,
     refreshRealTabs: props.onExtensionActivity,
     resize: (viewport: Viewport) => changeViewport(viewport),
@@ -321,7 +313,7 @@ export function createDockBrowser(props: {
     clearCapture: () => setCapture(undefined),
     sendCapture: (shot: BrowserScreenshot) => {
       if (sendContextToChat(formatBrowserScreenshotForChat(shot))) setCapture(undefined)
-      else setError(t("browser_preview.live.chat_unavailable"))
+      else setError({ key: "browser_preview.live.chat_unavailable" })
     },
     reconnect: () => {
       setError("")

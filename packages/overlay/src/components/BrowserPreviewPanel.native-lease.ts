@@ -1,9 +1,9 @@
 import { reportError as reportDiagnostic, formatErrorDetails } from "../services/diagnostics"
 import { feedbackText, t, type LocalizedFeedback } from "../utils/i18n"
-import { createEffect, createMemo, createSignal, onCleanup } from "solid-js"
+import { createEffect, createMemo, createSignal, onCleanup, untrack } from "solid-js"
 import { type BrowserPreviewViewportID } from "../services/browser-preview"
 import {
-  browserPreviewNativeCurrentPageAvailable, browserPreviewNativeNavigationAvailable,
+  browserPreviewNativeCurrentPageAvailable, browserPreviewNativeNavigationAvailable, browserPreviewNativeUrlNavigationAvailable,
   browserPreviewNativeSurfaceAvailable, BrowserPreviewNativeSyncError, closeBrowserPreviewNativeSurface,
   teardownBrowserPreview, getBrowserPreviewNativeCurrentPage, navigateBrowserPreviewNativeSurface,
   setBrowserPreviewNativeZoom, setNativeSelectionEnabled, syncBrowserPreviewNativeSurface,
@@ -36,9 +36,10 @@ export function createBrowserNativeLease(
   props: BrowserPreviewPanelProps,
   { runNativeLeaseTransition, awaitNativeTransitions }: ReturnType<typeof createNativeTransitions>,
   evidence: ReturnType<typeof createBrowserEvidence>,
-  { viewportID, browserTabRequested, manualNavigationRequest, setBrowserMenuError }: {
+  { viewportID, browserTabRequested, manualNavigationRequest, settleNavigation, setBrowserMenuError }: {
     viewportID: () => BrowserPreviewViewportID
     browserTabRequested: () => boolean
+    settleNavigation: (id: number) => void
     manualNavigationRequest: () => { id: number; url: string } | undefined
     setBrowserMenuError: (error: LocalizedFeedback) => void
   },
@@ -171,6 +172,8 @@ export function createBrowserNativeLease(
     if (!activeNativeLease || (expected && activeNativeLease !== expected)) return undefined
     const detached = activeNativeLease
     activeNativeLease = undefined
+    const request = untrack(manualNavigationRequest)
+    if (request && detached.scope.mountKey === "operator-browser-tab") settleNavigation(request.id)
     setNativeLeaseRevision((value) => value + 1)
     lastNativePreviewSyncKey = ""
     nativePreviewSyncSequence += 1
@@ -269,16 +272,18 @@ export function createBrowserNativeLease(
     return `${lease.key}:${browserPreviewNativeBoundsKey(bounds)}`
   }
 
-  const nativePreviewNavigationReady = createMemo(() => {
+  const surfaceReady = createMemo(() => {
     nativePreviewSyncing()
     const syncKey = currentNativePreviewSyncKey()
     return Boolean(
       syncKey &&
         lastNativePreviewSyncKey === syncKey &&
-        browserPreviewNativeNavigationAvailable() &&
         !previewActionPending(),
     )
   })
+
+  const nativePreviewNavigationReady = () => surfaceReady() && browserPreviewNativeNavigationAvailable()
+  const nativeUrlNavigationReady = () => surfaceReady() && browserPreviewNativeUrlNavigationAvailable()
 
   const scheduleNativePreviewSync = () => {
     syncNativePreviewOnFrame.schedule()
@@ -433,6 +438,7 @@ export function createBrowserNativeLease(
     if (!scope || !element || nativeSurfaceOccluded) return
     const existingTransitionFailure = nativeLeaseTransitionFailure()
     if (existingTransitionFailure !== undefined) {
+      if (scope.manualRequestID !== undefined) settleNavigation(scope.manualRequestID)
       if (propagateFailure) throw existingTransitionFailure.error
       return
     }
@@ -455,6 +461,7 @@ export function createBrowserNativeLease(
     if (nativePanelDisposed || scope !== nativePreviewScope() || nativeSurfaceOccluded) return
     const transitionFailure = nativeLeaseTransitionFailure()
     if (transitionFailure !== undefined) {
+      if (scope.manualRequestID !== undefined) settleNavigation(scope.manualRequestID)
       if (propagateFailure) throw transitionFailure.error
       return
     }
@@ -465,6 +472,7 @@ export function createBrowserNativeLease(
       try {
         if (detached) await releaseNativeLease(detached)
       } catch (error) {
+        if (scope.manualRequestID !== undefined) settleNavigation(scope.manualRequestID)
         if (propagateFailure) throw error
         return
       }
@@ -549,7 +557,7 @@ export function createBrowserNativeLease(
   function runNativePreviewNavigation(
     operation: (lease: BrowserPreviewNativeLease) => Promise<void>,
   ): Promise<void> | undefined {
-    if (!nativePreviewNavigationReady()) return undefined
+    if (!surfaceReady()) return undefined
     const syncKey = currentNativePreviewSyncKey()
     const lease = currentNativeLease()
     if (!syncKey || !lease) return undefined
@@ -566,6 +574,7 @@ export function createBrowserNativeLease(
   }
 
   function navigateNativePreview(action: BrowserPreviewNativeNavigationAction): void {
+    if (!nativePreviewNavigationReady()) return
     runNativePreviewNavigation((lease) => navigateBrowserPreviewNativeSurface(browserPreviewNativeOwner(lease), action))
   }
 
@@ -577,6 +586,8 @@ export function createBrowserNativeLease(
   const unregisterNativeSurfaceHooks = registerNativeSurfaceOcclusionHooks({
     hide: async () => {
       nativeSurfaceOccluded = true
+      const request = untrack(manualNavigationRequest)
+      if (request) settleNavigation(request.id)
       const lease = detachNativeLease()
       try {
         if (lease) await releaseNativeLease(lease)
@@ -834,7 +845,7 @@ export function createBrowserNativeLease(
   }
 
   return {
-    setNativeCurrentPage, nativePreviewError, nativePreviewScope, viewports, nativePreviewNavigationReady,
+    setNativeCurrentPage, nativePreviewError, nativePreviewScope, viewports, nativePreviewNavigationReady, nativeUrlNavigationReady,
     navigateNativePreview, currentNativeLease, runNativePreviewNavigation, nativeCurrentPage,
     nativePreviewZoomActive, zoomFactor, zoomPercentLabel, nodeSelectionEnabled, adjustZoom, resetZoom,
     clearNodeSelection, startNodeSelection, setNativePreviewError, nativePreviewCleanupError,

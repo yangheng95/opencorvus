@@ -1,5 +1,4 @@
 import type { SearchAddon, ISearchResultChangeEvent } from "@xterm/addon-search"
-import type { Terminal } from "@xterm/xterm"
 import { createMemo, createSignal } from "solid-js"
 import { terminalSearchDecorations } from "../../services/theme"
 import { localeTag, t } from "../../utils/i18n"
@@ -26,8 +25,8 @@ export function createTerminalSearch(options: {
   viewport: () => HTMLDivElement | undefined
   addon: () => SearchAddon | undefined
   input: () => HTMLInputElement | undefined
-  terminal: () => Terminal | undefined
-  disposed?: () => boolean
+  captureFocusOwner: () => () => boolean
+  restoreTerminalFocus: () => void
 }) {
   const [searchOpen, setSearchOpen] = createSignal(false)
   const [searchQuery, setSearchQuery] = createSignal("")
@@ -97,14 +96,15 @@ export function createTerminalSearch(options: {
     const next = !searchOpen()
     setSearchOpen(next)
     if (next) {
+      const owns = options.captureFocusOwner()
       queueMicrotask(() => {
-        if (options.disposed?.() || !searchOpen()) return
+        if (!owns() || !searchOpen()) return
         const input = options.input()
         if (input?.isConnected) input.focus({ preventScroll: true })
       })
     } else {
       options.addon()?.clearDecorations()
-      options.terminal()?.focus()
+      options.restoreTerminalFocus()
     }
   }
 

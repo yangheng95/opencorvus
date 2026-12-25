@@ -1,45 +1,9 @@
-import {
-  ErrorBoundary, For, Show, Suspense, createComponent, createEffect, createMemo,
-  createResource, createSignal, on, onCleanup,
-} from "solid-js"
-import type { Accessor, Component, JSX } from "solid-js"
-// Settings panels are the largest components in the app and none of them render
-// until the operator opens this page and selects their tab, so they load on
-// that click instead of riding in the startup bundle.
-const ExpertSquadPanel = createSettingsPanel(() => import("./settings/ExpertSquadPanel"))
-const ExpertSquadMarketPanel = createSettingsPanel(() => import("./settings/ExpertSquadMarketPanel"))
-const ConversationCapabilityPanel = createSettingsPanel(() => import("./settings/ConversationCapabilityPanel"))
-const McpResourceManagementPanel = createSettingsPanel(async () => ({
-  default: (await import("./settings/SkillMarketPanel")).McpResourceManagementPanel,
-}))
-const BrowserComputerPanel = createSettingsPanel(() => import("./settings/BrowserComputerPanel"))
-const SkillResourceManagementPanel = createSettingsPanel(async () => ({
-  default: (await import("./settings/SkillMarketPanel")).SkillResourceManagementPanel,
-}))
-const ChannelsPanel = createSettingsPanel(() => import("./settings/ChannelsPanel"))
-const MissionSkillPanel = createSettingsPanel(() => import("./settings/MissionSkillPanel"))
-const ProvidersPanel = createSettingsPanel(() => import("./settings/ProvidersPanel"))
-const GeneralPanel = createSettingsPanel(() => import("./settings/GeneralPanel"))
-const AppearancePanel = createSettingsPanel(() => import("./settings/AppearancePanel"))
-const NetworkPanel = createSettingsPanel(() => import("./settings/NetworkPanel"))
-const ArchivePanel = createSettingsPanel(() => import("./settings/ArchivePanel"))
-const ScheduledAutomationsPanel = createSettingsPanel(() => import("./settings/ScheduledAutomationsPanel"))
-const MemoryContextPanel = createSettingsPanel(async () => ({
-  default: (await import("./settings/MemoryContextPanel")).MemoryContextPanel,
-}))
-const DesktopUpdatePanel = createSettingsPanel(() => import("./settings/DesktopUpdatePanel"))
-const ReleaseNotesPanel = createSettingsPanel(() => import("./settings/ReleaseNotesPanel"))
-const UsagePanel = createSettingsPanel(() => import("./settings/UsagePanel"))
-import { SettingsEmpty, SettingsPanel, SettingsRow, SettingsSurface } from "./settings/layout"
-import { Disclosure } from "./ui/Disclosure"
+import { For, Show, createEffect, createMemo, createSignal, on, onCleanup } from "solid-js"
+import type { Accessor, JSX } from "solid-js"
+import { SettingsEmpty } from "./settings/layout"
 import { Button } from "./ui/Button"
-import { Feedback } from "./ui/Feedback"
-import { LinkButton } from "./ui/LinkButton"
 import { createSearchResultNavigation, SearchField } from "./ui/SearchField"
 import { Tab, TabList, TabPanel, Tabs } from "./ui/Tabs"
-import { appStore } from "../store/app"
-import { boardStore } from "../store/board"
-import { settingsStore } from "../store/settings"
 import { closeConfigDialog, setConfigSidebarWidth, switchConfigTab } from "../services/config-dialog-control"
 import { captureApiAuthority } from "../services/api"
 import { activeProjectDirectory } from "../services/project-directory"
@@ -51,20 +15,9 @@ import {
   type ConfigDialogTab,
   type ConfigSection,
 } from "../store/dialog"
-import { getHostTransport } from "../services/host-transport-runtime"
-import { formatErrorDetails } from "../services/diagnostics"
 import { matchesSearchTerms, normalizeSearchText } from "../services/text-search"
-import { localeTag, t } from "../utils/i18n"
+import { t } from "../utils/i18n"
 import { isImeKeyboardEvent } from "../utils/keyboard"
-import {
-  AUTHOR_EMAIL,
-  AUTHOR_GITHUB_URL,
-  AUTHOR_HOMEPAGE_URL,
-  PROJECT_ISSUES_URL,
-  PROJECT_URL,
-} from "../utils/project-links"
-import { OVERLAY_VERSION } from "../utils/version"
-import { BrandLogo } from "./BrandLogo"
 import { currentUIScale } from "../utils/layout-tokens"
 import { useHotkey } from "../solid/hotkey"
 import { createAnimationFrameScheduler } from "../utils/animation-frame"
@@ -77,54 +30,7 @@ import {
 import type { AutomationRunSession } from "../services/automations"
 import type { ConversationExperience } from "../services/conversation-capability"
 import type { WorkLedgerItemRow } from "../services/work-ledger"
-
-function createSettingsPanel<Props extends object>(load: () => Promise<{ default: Component<Props> }>): Component<Props> {
-  return (props) => {
-    const [panel, { refetch }] = createResource(load)
-    return (
-      <ErrorBoundary
-        fallback={(error, reset) => (
-          <SettingsPanel>
-            <Feedback
-              tone="error"
-              title={t("settings.page_load_failed")}
-              details={formatErrorDetails(error)}
-              actions={
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  tone="neutral"
-                  aria-disabled={panel.loading || undefined}
-                  aria-busy={panel.loading || undefined}
-                  onClick={() => {
-                    if (panel.loading) return
-                    void refetch()
-                    reset()
-                  }}
-                >
-                  {t(panel.loading ? "common.retrying" : "common.retry")}
-                </Button>
-              }
-            >
-              {t("settings.page_load_retry")}
-            </Feedback>
-          </SettingsPanel>
-        )}
-      >
-        <Suspense
-          fallback={
-            <SettingsPanel>
-              <Feedback>{t("settings.page_loading")}</Feedback>
-            </SettingsPanel>
-          }
-        >
-          <Show when={panel()}>{(loaded) => createComponent(loaded().default, props)}</Show>
-        </Suspense>
-      </ErrorBoundary>
-    )
-  }
-}
+import { createConfigPanels, ScheduledAutomationsPanel } from "./ConfigPanels"
 
 interface ConfigTabDef extends ConfigSection {
   icon: IconName
@@ -188,13 +94,6 @@ const CONFIG_NAV_GROUPS: Array<{ labelKey: string; tabs: ConfigTabDef[] }> = [
 ]
 const PRODUCT_INFO_TABS = ["changelog", "about"].map((id) => CONFIG_TAB_BY_ID.get(id as ConfigDialogTab)!)
 
-const ABOUT_LINKS: Array<{ href: string; icon: IconName; label: () => string }> = [
-  { href: PROJECT_URL, icon: "github", label: () => t("about.source_code") },
-  { href: AUTHOR_HOMEPAGE_URL, icon: "web-search", label: () => t("about.homepage") },
-  { href: `mailto:${AUTHOR_EMAIL}`, icon: "mailbox", label: () => t("about.email") },
-  { href: PROJECT_ISSUES_URL, icon: "info-circle", label: () => t("about.issues") },
-]
-
 function activePanelBodyID(tab: ConfigDialogTab): string {
   switch (tab) {
     case "general":
@@ -244,18 +143,6 @@ function configTabID(tab: ConfigDialogTab): string {
 
 function configPanelID(tab: ConfigDialogTab): string {
   return tab === "channel" ? "channelSection" : `config-panel-${tab}`
-}
-
-function runtimeTypeLabel(): string {
-  const hostKind = getHostTransport().kind
-  return t(hostKind === "tauri" ? "about.runtime_tauri" : "about.runtime_browser")
-}
-
-function loadedTaskCountLabel(): string {
-  if (!activeProjectDirectory()) return t("about.rt_tasks_no_project")
-  if (!appStore.connected || boardStore.tasksError) return t("about.rt_unavailable")
-  if (!boardStore.tasksLoaded) return t("about.rt_tasks_not_loaded")
-  return boardStore.tasks.length.toLocaleString(localeTag())
 }
 
 interface ResizableOptions {
@@ -385,15 +272,6 @@ export function ConfigDialogHost(props: ConfigDialogHostProps) {
     return width === undefined ? undefined : Math.round(width)
   }
 
-  const aboutTechnicalRows = createMemo(() => {
-    const rows: Array<[string, string]> = [
-      [t("about.rt_core"), appStore.coreVersion || t("about.rt_unavailable")],
-      [t("about.rt_server"), settingsStore.serverUrl || "-"],
-      [t("about.rt_pid"), typeof appStore.serverPid === "number" ? String(appStore.serverPid) : "-"],
-      [t("about.rt_directory"), settingsStore.directory || "-"],
-    ]
-    return rows
-  })
   const activeConfigTab = createMemo(() => dialogStore.config.activeTab)
   const [scheduledAuthor, setScheduledAuthor] = createSignal<{ revision: number; retain: Accessor<boolean> }>()
   const scheduledVisible = () => dialogStore.config.open && activeConfigTab() === "scheduled"
@@ -536,168 +414,10 @@ export function ConfigDialogHost(props: ConfigDialogHostProps) {
     ),
   )
 
-  const renderActivePanel = (tab: Exclude<ConfigDialogTab, "scheduled">) => {
-    switch (tab) {
-      case "general":
-        return <GeneralPanel />
-      case "appearance":
-        return <AppearancePanel />
-      case "code":
-        return (
-          <ConversationCapabilityPanel
-            experience="chat"
-            directory={activeProjectDirectory}
-            onMcpSectionReady={revealMcpAssignments}
-          />
-        )
-      case "work":
-        return (
-          <ConversationCapabilityPanel
-            experience="work"
-            directory={activeProjectDirectory}
-            onMcpSectionReady={revealMcpAssignments}
-          />
-        )
-      case "expert-squad-install":
-        return <ExpertSquadMarketPanel />
-      case "expert-squad":
-        return <ExpertSquadPanel />
-      case "channel":
-        return <ChannelsPanel directory={activeProjectDirectory()} />
-      case "skill":
-        return <SkillResourceManagementPanel directory={activeProjectDirectory} />
-      case "mission-skill":
-        return <MissionSkillPanel />
-      case "mcp":
-        return (
-          <McpResourceManagementPanel directory={activeProjectDirectory} onOpenMcpAssignment={openMcpAssignment} />
-        )
-      case "browser-computer":
-        return <BrowserComputerPanel />
-      case "memory":
-        return <MemoryContextPanel />
-      case "network":
-        return <NetworkPanel />
-      case "providers":
-        return <ProvidersPanel />
-      case "usage":
-        return <UsagePanel />
-      case "archive":
-        return <ArchivePanel onOpenItem={props.onOpenArchivedItem} />
-      case "changelog":
-        return <ReleaseNotesPanel />
-      case "about": {
-        const capabilities = getHostTransport().capabilities
-        return (
-          <SettingsPanel class="about-panel">
-            <section class="about-hero">
-              <div class="about-hero__identity">
-                <div class="about-hero__mark" aria-hidden="true">
-                  <BrandLogo />
-                </div>
-                <div class="about-hero__copy">
-                  <span class="about-hero__eyebrow">{t("about.product_label")}</span>
-                  <strong>OpenCorvus</strong>
-                  <span class="about-hero__byline">
-                    {t("about.by")}{" "}
-                    <a href={AUTHOR_GITHUB_URL} target="_blank" rel="noopener noreferrer">
-                      杨恒
-                    </a>
-                  </span>
-                </div>
-                <span class="about-hero__version">
-                  {t("about.rt_overlay")} · v{OVERLAY_VERSION}
-                </span>
-              </div>
-              <div class="about-hero__statement">
-                <p class="about-hero__slogan">{t("about.slogan")}</p>
-                <p class="about-hero__note">{t("about.self_built")}</p>
-              </div>
-              <nav class="about-hero__links" aria-label={t("about.links")}>
-                <For each={ABOUT_LINKS}>
-                  {(link) => (
-                    <LinkButton
-                      variant="outline"
-                      size="sm"
-                      tone="neutral"
-                      href={link.href}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      <Icon name={link.icon} size="compact" />
-                      {link.label()}
-                    </LinkButton>
-                  )}
-                </For>
-              </nav>
-            </section>
-
-            <section class="about-runtime" aria-label={t("about.runtime")}>
-              <header class="about-section-heading">{t("about.runtime")}</header>
-              <div class="about-runtime__summary">
-                <div>
-                  <span>{t("about.rt_connection")}</span>
-                  <strong data-state={appStore.connectionStatus}>
-                    {appStore.connectionStatus === "online"
-                      ? t("about.rt_connected")
-                      : appStore.connectionStatus === "connecting"
-                        ? t("titlebar.connection.connecting")
-                        : t("about.rt_disconnected")}
-                  </strong>
-                </div>
-                <div>
-                  <span>{t("about.runtime_type")}</span>
-                  <strong>{runtimeTypeLabel()}</strong>
-                </div>
-                <div>
-                  <span>{t("about.rt_tasks")}</span>
-                  <strong>{loadedTaskCountLabel()}</strong>
-                </div>
-              </div>
-              <Disclosure.Root class="about-disclosure">
-                <Disclosure.Trigger indicatorPosition="end">{t("about.technical_details")}</Disclosure.Trigger>
-                <Disclosure.Content>
-                  <SettingsSurface id="aboutRuntimeGrid">
-                    <For each={aboutTechnicalRows()}>{(row) => <SettingsRow title={row[0]} value={row[1]} />}</For>
-                  </SettingsSurface>
-                </Disclosure.Content>
-              </Disclosure.Root>
-            </section>
-            <SettingsSurface class="about-card">
-              <SettingsRow
-                title={t("releases.title")}
-                desc={t("releases.about_description")}
-                actions={
-                  <Button variant="outline" size="sm" tone="neutral" onClick={openReleaseNotes}>
-                    {t("releases.read")}
-                  </Button>
-                }
-              />
-            </SettingsSurface>
-            <DesktopUpdatePanel />
-            <Disclosure.Root class="about-disclosure about-shortcuts">
-              <Disclosure.Trigger indicatorPosition="end">{t("about.shortcuts")}</Disclosure.Trigger>
-              <Disclosure.Content>
-                <SettingsSurface>
-                  <Show when={capabilities.nativeCommands["devtools.toggle"]}>
-                    <SettingsRow align="center" title={t("about.shortcut_devtools")} actions={<kbd>F12</kbd>} />
-                  </Show>
-                  <Show when={capabilities.ui.overlayZoomHotkeys}>
-                    <SettingsRow align="center" title={t("about.shortcut_zoom_in")} actions={<kbd>Ctrl +</kbd>} />
-                    <SettingsRow align="center" title={t("about.shortcut_zoom_out")} actions={<kbd>Ctrl -</kbd>} />
-                    <SettingsRow align="center" title={t("about.shortcut_zoom_reset")} actions={<kbd>Ctrl 0</kbd>} />
-                  </Show>
-                  <SettingsRow align="center" title={t("about.shortcut_send")} actions={<kbd>Enter</kbd>} />
-                  <SettingsRow align="center" title={t("about.shortcut_newline")} actions={<kbd>Shift+Enter</kbd>} />
-                  <SettingsRow align="center" title={t("about.shortcut_close")} actions={<kbd>Esc</kbd>} />
-                </SettingsSurface>
-              </Disclosure.Content>
-            </Disclosure.Root>
-          </SettingsPanel>
-        )
-      }
-    }
-  }
+  const renderActivePanel = createConfigPanels({
+    onOpenArchivedItem: (row, trigger) => props.onOpenArchivedItem(row, trigger),
+    openReleaseNotes, revealMcpAssignments, openMcpAssignment,
+  })
 
   let resizeHandle: HTMLDivElement | undefined
   let resizeStartWidth = 0

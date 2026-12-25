@@ -556,22 +556,15 @@ function McpAppInstance(props: McpAppArtifactProps & { authority: ApiAuthority }
     })
     frame.srcdoc = sourceDocument
     frame.allow = buildAllowAttribute(permissions)
+    const owner = { authority, sessionID: props.sessionID, artifactID: props.artifactID, directory: props.directory }
     eventStream = openMcpAppHostEventStream({
-      authority,
-      sessionID: props.sessionID,
-      artifactID: props.artifactID,
-      directory: props.directory,
+      ...owner,
       onEvent(event) {
         if (!owns() || teardownPromise) return
         if (event.type === "mcp-app.connected" || event.type === "mcp-app.lifecycle_changed") {
-          if (event.type === "mcp-app.lifecycle_changed" && event.artifactID !== props.artifactID) return
+          if (event.type === "mcp-app.lifecycle_changed" && event.artifactID !== owner.artifactID) return
           void refreshLifecycle(
-            () => loadSessionInteractiveArtifact({
-              authority,
-              sessionID: props.sessionID,
-              artifactID: props.artifactID,
-              directory: props.directory,
-            }),
+            () => loadSessionInteractiveArtifact(owner),
             (artifact) => {
               if (artifact.payload.renderer === "mcp-app@1") {
                 setRefreshError(undefined)

@@ -142,6 +142,7 @@ export async function requestMcpApp<T>(input: {
 export type { McpAppHostEvent }
 
 type McpAppEventSubscriber = {
+  artifactID: string
   onEvent: (event: McpAppHostEvent) => void
   onError: (error: unknown) => void
 }
@@ -179,9 +180,11 @@ export function openMcpAppHostEventStream(input: {
 }): StreamHandle {
   const authority = input.authority ?? captureApiAuthority()
   assertApiAuthorityCurrent(authority)
-  const key = `${input.directory}\u0000${input.sessionID}`
+  const directory = input.directory.trim()
+  const sessionID = input.sessionID
+  const key = JSON.stringify([directory, sessionID])
   const token = Symbol(input.artifactID)
-  const subscriber = { onEvent: input.onEvent, onError: input.onError }
+  const subscriber = { artifactID: input.artifactID, onEvent: input.onEvent, onError: input.onError }
   let shared = sharedMcpAppEventStreams.get(key)
   if (shared && !isApiAuthorityCurrent(shared.authority)) {
     sharedMcpAppEventStreams.delete(key)
@@ -198,12 +201,16 @@ export function openMcpAppHostEventStream(input: {
     }
     const connect = () => {
       if (!isApiAuthorityCurrent(authority) || sharedMcpAppEventStreams.get(key) !== next) return
+      // The connection is shared by a session, but every admission needs
+      // an artifact still owned by a mounted subscriber.
+      const admission = subscribers.values().next().value
+      if (!admission) return
       next.connectedEvent = undefined
       next.handle = getHostTransport().openStream(
         {
           authority,
-          path: `session/${encodeURIComponent(input.sessionID)}/interactive-artifact/${encodeURIComponent(input.artifactID)}/mcp-app/events`,
-          query: { directory: input.directory },
+          path: `session/${encodeURIComponent(sessionID)}/interactive-artifact/${encodeURIComponent(admission.artifactID)}/mcp-app/events`,
+          query: { directory },
         },
         {
           onEvent(data) {

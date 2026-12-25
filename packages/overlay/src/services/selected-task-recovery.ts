@@ -6,7 +6,6 @@ import {
   hydrateTaskConversation,
   mergeLatestConversationTail,
 } from "./conversation"
-import { resetSelectedLiveCursor } from "./selected-stream-cursor"
 import {
   recordConversationRecoveryAborted,
   recordConversationRecoveryFailed,
@@ -41,7 +40,6 @@ export type RestartSelectedTaskStream = (
   after: number,
   options: {
     authority?: ApiAuthority
-    replayLive?: boolean
     directory: string
     connectionStatus?: Extract<SseConnectionStatus, "connecting" | "reconnecting">
   },
@@ -100,19 +98,6 @@ function resumeSequence(): number {
   return Math.max(0, Math.floor(Number(boardStore.taskSequence) || 0))
 }
 
-function cannotReplayWithoutFullRefresh(reason: string): boolean {
-  const normalized = reason.trim().toLowerCase()
-  return (
-    normalized === "task.replay_expired" ||
-    (normalized.includes("replay expired") && !isLiveReplayExpiredReason(reason))
-  )
-}
-
-function isLiveReplayExpiredReason(reason: string): boolean {
-  const normalized = reason.trim().toLowerCase()
-  return normalized === "task.live_replay_expired" || normalized.includes("live replay expired")
-}
-
 export async function recoverSelectedTaskConversation(
   reason: string,
   requestedTaskID: string,
@@ -146,28 +131,23 @@ export async function recoverSelectedTaskConversation(
 
   try {
     assertCurrentRecovery(taskID, generation, controller.signal, authority, selectionEpoch)
-    if (cannotReplayWithoutFullRefresh(reason)) {
-      throw new Error(`Selected task recovery refused full conversation refresh after load: ${reason}`)
-    }
-    const replayLive = !isLiveReplayExpiredReason(reason)
+    const expired = reason === "task.live_replay_expired"
     const directory = conversationSourceDirectory({ kind: "task", id: taskID })
-    if (!replayLive) resetSelectedLiveCursor()
     // Same-task restarts retain the committed timeline and its page reader.
-    if (replayLive) cancelConversationReplay()
+    if (!expired) cancelConversationReplay()
     if (options.requireFreshBoard === true) {
       await loadBoard({ requireFresh: true, authority })
       assertCurrentRecovery(taskID, generation, controller.signal, authority, selectionEpoch)
     }
-    if (!replayLive) {
+    if (expired) {
       await mergeLatestConversationTail(taskID, { directory, signal: controller.signal, authority })
       assertCurrentRecovery(taskID, generation, controller.signal, authority, selectionEpoch)
     }
     const sequence = resumeSequence()
     restartStream({ kind: "task", id: taskID }, sequence, {
       authority,
-      replayLive,
       directory,
-      connectionStatus: replayLive ? "reconnecting" : "connecting",
+      connectionStatus: expired ? "connecting" : "reconnecting",
     })
     recordConversationRecoverySucceeded({
       channel: "selected-task-recovery",
@@ -235,7 +215,6 @@ export async function recoverSelectedTaskAfterRewindClear(
   run = (async () => {
     try {
       assertCurrentRecovery(taskID, generation, controller.signal, authority, selectionEpoch)
-      resetSelectedLiveCursor()
       const directory = conversationSourceDirectory({ kind: "task", id: taskID })
       await hydrateTaskConversation(taskID, {
         authority,

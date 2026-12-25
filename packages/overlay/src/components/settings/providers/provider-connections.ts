@@ -620,9 +620,7 @@ export function createProviderConnections() {
         return
       }
       setFormModels((existing) => mergeDiscoveredProviderModels(existing, result.models))
-      if (result.modelMetadata) {
-        setModelLimits((existing) => mergeDiscoveredProviderModelLimits(existing, result.modelMetadata))
-      }
+      setModelLimits((existing) => mergeDiscoveredProviderModelLimits(existing, result.modelMetadata))
       setDiscoveredModelCount(result.count)
     } catch (e) {
       if (ownsResponse()) setFormError(feedback("provider.form.discover.failed", formatErrorDetails(e)))

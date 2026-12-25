@@ -15,6 +15,7 @@ export * from "./composer-intent"
 export * from "./conversation-projection"
 export * from "./route-policy"
 export * from "./native-commands"
+export { isHttpBrowserPreviewUrl } from "./native/preview"
 
 export * from "./tool-results"
 export * from "./task-requests"

@@ -2,7 +2,8 @@ import { type BrowserPreviewPanelProps } from "./BrowserPreviewPanel.contract"
 import type { createNativeTransitions } from "./BrowserPreviewPanel.commands"
 import { createBrowserEvidence } from "./BrowserPreviewPanel.evidence"
 import { createBrowserNativeLease } from "./BrowserPreviewPanel.native-lease"
-import { createBrowserNavigation, createBrowserNavigationState } from "./BrowserPreviewPanel.navigation"
+import { createBrowserNavigation } from "./BrowserPreviewPanel.navigation"
+import { createBrowserNavigationState } from "./BrowserPreviewPanel.core"
 
 export function createBrowserPreviewPanelController(
   props: BrowserPreviewPanelProps,

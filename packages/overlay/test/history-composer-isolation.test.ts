@@ -115,7 +115,7 @@ function history() {
     agentView: { sessions: [], messages: [], topLevelExecutionIDs: [] },
     turnArtifacts: [],
     events: [],
-    lastSequence: 7,
+    lastSequence: 7, lastLiveSequence: 0, liveEpoch: 1,
     eventReplay: { cursor: 7, latestSequence: 7, complete: true, limit: 8, sinceTimestamp: null },
     history: { oldestTimestamp: 1100, oldestOrderKey: orderKey, oldestMessageID: messageID, hasMore: false, limit: 8 },
   }

@@ -25,7 +25,6 @@ const TREE_WRITER_NOOP_TYPES = new Set([
   "session.diff",
   "session.inbox.updated",
   "session.bridge.persist_failed",
-  "task.replay_expired",
   "task.live_replay_expired",
   "task.stop.requested",
   "agent.updated",

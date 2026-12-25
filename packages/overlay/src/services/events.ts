@@ -371,15 +371,6 @@ export function routeSSEEvent(event: ConversationEvent, recovery: SelectedTaskRe
     return true
   }
 
-  // Replay buffer expiry is loud. Do not full-refresh the loaded transcript:
-  // that clears cardTreeStore and causes the observed scroll jump.
-  if (type === "task.replay_expired") {
-    const taskID: string = activeTaskID() || ""
-    if (taskID) scheduleSelectedTaskRecovery(recovery, "task.replay_expired", taskID)
-    markHandledSelectedLiveEvent(event, false)
-    return true
-  }
-
   const properties = eventProperties(event)
   if (type === "task.rewound") {
     const taskID = eventTaskID(event)
@@ -509,12 +500,6 @@ export function handleTaskListNotification(
   const taskID = eventTaskID(event)
   if (boardStore.taskSwitching && taskID && taskID === activeTaskID()) {
     scheduleTaskList(BOARD_EVENT_DEBOUNCE)
-    return
-  }
-  if (type === "task.replay_expired") {
-    if (taskID && taskID === activeTaskID()) {
-      scheduleSelectedTaskRecovery(recovery, "task.replay_expired", taskID)
-    }
     return
   }
   const sequence = eventSequence(event)

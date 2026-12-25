@@ -10,7 +10,7 @@ import type {
   GlobalSkillMarketSearchResponse,
   McpProjectStatusResponse,
   McpStatusResponse,
-  SkillInstalledResponse,
+  SkillInstalledResponse, SkillIssuesResponse,
   SkillMountsResponse,
   SkillUpdateData,
   SkillUpdateResponse,
@@ -174,18 +174,7 @@ export interface ExtensionLoadIssue {
   message: string
 }
 
-export interface SkillLoadIssue {
-  kind: string
-  path: string
-  message: string
-  skillName?: string
-  locations?: string[]
-  authoritative?: string
-  authoritativeScope?: "builtin" | "canonical" | "project"
-  scanScope?: "project" | "global"
-  sourceKind?: "opencorvus" | "configured" | "configured_not_dir" | "remote"
-  detail?: string
-}
+export type SkillLoadIssue = SkillIssuesResponse[number]
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -240,32 +229,21 @@ export async function loadSkillIssues(options: DirectoryOwnedRequestOptions = {}
   if (!Array.isArray(issues)) {
     throw new Error("skill/issues returned a non-array payload")
   }
-  return issues.flatMap((candidate) => {
-    if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) return []
-    const issue = candidate as Record<string, unknown>
-    if (typeof issue.kind !== "string" || typeof issue.path !== "string" || typeof issue.message !== "string") return []
-    const parsed: SkillLoadIssue = { kind: issue.kind, path: issue.path, message: issue.message }
-    if (typeof issue.skillName === "string") parsed.skillName = issue.skillName
-    if (Array.isArray(issue.locations) && issue.locations.every((item) => typeof item === "string")) {
-      parsed.locations = issue.locations as string[]
-    }
-    if (typeof issue.authoritative === "string") parsed.authoritative = issue.authoritative
-    if (issue.authoritativeScope === "builtin" || issue.authoritativeScope === "canonical" || issue.authoritativeScope === "project") {
-      parsed.authoritativeScope = issue.authoritativeScope
-    }
-    if (issue.scanScope === "project" || issue.scanScope === "global") parsed.scanScope = issue.scanScope
-    if (
-      issue.sourceKind === "opencorvus" ||
-      issue.sourceKind === "configured" ||
-      issue.sourceKind === "configured_not_dir" ||
-      issue.sourceKind === "remote"
-    ) {
-      parsed.sourceKind = issue.sourceKind
-    }
-    if (typeof issue.detail === "string") parsed.detail = issue.detail
-    return [parsed]
+  return issues.map((issue: unknown, index): SkillLoadIssue => {
+    if (!issue || typeof issue !== "object" || !("kind" in issue) ||
+      typeof issue.kind !== "string" || !Object.hasOwn(skillIssueKinds, issue.kind) ||
+      !("path" in issue) || typeof issue.path !== "string" || !("message" in issue) || typeof issue.message !== "string" ||
+      ("locations" in issue && (!Array.isArray(issue.locations) || issue.locations.some(value => typeof value !== "string"))))
+      throw new TypeError(`Invalid skill discovery issue at index ${index}`)
+    return issue as SkillLoadIssue
   })
 }
+
+const skillIssueKinds = {
+  invalid_external_skill: true, duplicate_external_skill: true, external_skill_shadowed: true,
+  external_skill_scan_failed: true, invalid_explicit_skill: true, duplicate_explicit_skill: true,
+  explicit_skill_shadowed: true, explicit_skill_scan_failed: true, skill_source_failed: true,
+} satisfies Record<SkillLoadIssue["kind"], true>
 
 export async function loadSkillMountMatrix(options: SkillMountRequestOptions = {}): Promise<AgentSkillMountMatrix> {
   options = { ...options, authority: options.authority ?? captureApiAuthority() }

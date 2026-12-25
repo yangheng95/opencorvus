@@ -138,7 +138,7 @@ export interface GlobalTodayTotalsLike {
 export interface ProviderCatalogLike {
   all?: ReadonlyArray<{
     id?: string
-    models?: Record<string, { id?: string; limit?: { context?: number } } | undefined>
+    models?: Record<string, { id?: string; limit?: { context?: number; input?: number } } | undefined>
   }>
 }
 
@@ -338,16 +338,20 @@ export function formatCompactModelName(modelRef: string): string {
 }
 
 function lookupProviderModelContextLimit(
-  models: Record<string, { id?: string; limit?: { context?: number } } | undefined> | undefined,
+  models: Record<string, { id?: string; limit?: { context?: number; input?: number } } | undefined> | undefined,
   modelID: string,
 ): number | null {
   if (!models) return null
-  const direct = finiteNonNegative(models[modelID]?.limit?.context)
+  // Match session diagnostics: display the raw window separately from the
+  // server's usableLimitTokens (after output reserve, input and config caps).
+  const windowSize = (limit?: { context?: number; input?: number }) =>
+    finiteNonNegative(limit?.context) || finiteNonNegative(limit?.input)
+  const direct = windowSize(models[modelID]?.limit)
   if (direct > 0) return direct
   for (const key of Object.keys(models)) {
     const entry = models[key]
     if (entry?.id === modelID) {
-      const limit = finiteNonNegative(entry.limit?.context)
+      const limit = windowSize(entry.limit)
       if (limit > 0) return limit
     }
   }

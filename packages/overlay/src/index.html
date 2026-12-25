@@ -404,7 +404,10 @@
     <link rel="stylesheet" href="styles/surfaces/usage.css" />
     <link rel="stylesheet" href="styles/surfaces/workspace.01-foundation.css" />
     <link rel="stylesheet" href="styles/surfaces/workspace.02-editor-shell.css" />
-    <link rel="stylesheet" href="styles/surfaces/workspace.03-editor-layout.css" />
+    <link rel="stylesheet" href="styles/surfaces/workspace.03a-editor-preview.css" />
+    <link rel="stylesheet" href="styles/surfaces/workspace.03b-editor-code.css" />
+    <link rel="stylesheet" href="styles/surfaces/workspace.03c-comparison.css" />
+    <link rel="stylesheet" href="styles/surfaces/workspace.03d-pane-layout.css" />
     <link rel="stylesheet" href="styles/surfaces/workspace.04-dock-foundation.css" />
     <link rel="stylesheet" href="styles/surfaces/workspace.05-dock-tabs.css" />
     <link rel="stylesheet" href="styles/surfaces/workspace.06-overflow-launcher.css" />
@@ -577,7 +580,10 @@
           resolveApplicationReady(generation)
         }
 
-        const failureCopy = (kind) => {
+        const pendingArchive = (value) => value.errorCode === "DATABASE_ARCHIVE_PENDING"
+        const failureCopy = (value) => {
+          if (pendingArchive(value)) return [copy.archivePendingTitle, copy.archivePendingDescription]
+          const kind = value.failureKind
           switch (kind) {
             case "databaseLocked": return [copy.failureLockedTitle, copy.failureLockedDescription]
             case "databaseVersionAhead": return [copy.failureVersionAheadTitle, copy.failureVersionAheadDescription]
@@ -614,25 +620,26 @@
         const renderRecovery = () => {
           const value = currentProgress
           const failed = value.phase === "failed"
+          const pending = pendingArchive(value)
           recovery.hidden = actions.hidden = !failed
           element("backup").hidden = !value.backupPath
-          element("backup-label").textContent = copy.backupLocationLabel
+          element("backup-label").textContent = pending ? copy.journalPath : copy.backupLocationLabel
           element("backup-path").textContent = value.backupPath || ""
           element("summary").textContent = copy.technicalDetails
           element("diagnostic").textContent = failed ? value.message || "" : ""
           retry.textContent = copy.retry
           log.textContent = copy.viewLog
           log.hidden = !value.logPath
-          backups.textContent = copy.openBackups
+          backups.textContent = pending ? copy.openJournal : copy.openBackups
           backups.hidden = !value.backupPath && !value.databasePath
-          archive.textContent = copy.archiveAndReset
+          archive.textContent = pending ? copy.resumeArchive : copy.archiveAndReset
           archive.hidden = !failed || !["databaseMigrationBlocked", "databaseCorrupt"].includes(value.failureKind)
-          element("archive-title").textContent = copy.archiveConfirmTitle
-          element("archive-description").textContent = copy.archiveConfirmDescription
+          element("archive-title").textContent = pending ? copy.archivePendingTitle : copy.archiveConfirmTitle
+          element("archive-description").textContent = pending ? copy.archivePendingDescription : copy.archiveConfirmDescription
           element("open-error").textContent = openError ? copy.openFailed + "\n" + openError : ""
           element("archive-error").textContent = archiveError ? copy.archiveFailed + "\n" + archiveError : ""
           cancel.textContent = copy.archiveCancel
-          confirm.textContent = archiving ? copy.archiving : copy.archiveConfirmAction
+          confirm.textContent = archiving ? copy.archiving : pending ? copy.resumeArchive : copy.archiveConfirmAction
           retry.disabled = archive.disabled = cancel.disabled = archiving
           log.disabled = backups.disabled = confirm.disabled = archiving || !tauri
         }
@@ -643,7 +650,7 @@
           const percent = total > 0 ? Math.round((completed / total) * 100) : 0
           const failed = value.phase === "failed"
           const [heading, explanation] = failed
-            ? failureCopy(value.failureKind) ?? [copy.failedTitle, copy.failedDescription]
+            ? failureCopy(value) ?? [copy.failedTitle, copy.failedDescription]
             : [copy.preparingTitle, copy.preparingDescription]
           title.textContent = heading
           description.textContent = explanation
@@ -671,7 +678,7 @@
           currentProgress = value
           openError = ""
           setConfirmation(false)
-          details.open = value.phase === "failed" && !failureCopy(value.failureKind)
+          details.open = value.phase === "failed" && !failureCopy(value)
           renderProgress()
           if (value.phase === "ready") loadApplication()
         }

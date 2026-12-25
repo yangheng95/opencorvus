@@ -5,6 +5,7 @@ import { validator } from "@/server/validator"
 import { HttpTaskHistoryQuery, HttpTaskTranscriptQuery, HttpTaskSessionQuery } from "../query-schema"
 import z from "zod"
 import {
+  conversationLiveWatermark,
   executionProjectionLifecycleEvents,
   projectConversationAgentView,
   projectHistoryAgentView,
@@ -90,7 +91,10 @@ export function TaskConversationRoutes() {
             description: "Task conversation hydrate payload",
             content: {
               "application/json": {
-                schema: resolver(TaskConversationHydration),
+                schema: resolver(TaskConversationHydration.extend({
+                  lastLiveSequence: TaskConversationSessionPage.shape.lastLiveSequence,
+                  liveEpoch: TaskConversationSessionPage.shape.liveEpoch,
+                })),
               },
             },
           },
@@ -103,6 +107,7 @@ export function TaskConversationRoutes() {
       async (c) => {
         const taskID = c.req.valid("param").taskID
         const query = c.req.valid("query")
+        const watermark = conversationLiveWatermark(taskID, ProtocolStore)
         const { sessionIDs } = await taskSessionIDs(taskID)
         const rewindCursor = taskRewindCursor(taskID)
         const tailLimit = query.tail_limit ?? CONVERSATION_TAIL_MESSAGE_LIMIT
@@ -167,6 +172,7 @@ export function TaskConversationRoutes() {
           occurrences,
         )
         return c.json({
+          ...watermark,
           lastSequence: latestSequence,
           board,
           transcript: projectConversationTransportTranscript(transcript),
@@ -209,8 +215,9 @@ export function TaskConversationRoutes() {
         const { after_live_sequence: afterLiveSequence, after_live_epoch: afterLiveEpoch } = cursors
         // Rewinding changes membership without producing live Message events.
         // A historical snapshot has no live cursor to resume after a clear.
-        const liveEpoch = rewindCursor == null ? ProtocolStore.currentTaskLiveEpoch() : 0
-        const lastLiveSequence = rewindCursor == null ? ProtocolStore.currentTaskLiveSequence(taskID) : 0
+        const { liveEpoch, lastLiveSequence } = rewindCursor == null
+          ? conversationLiveWatermark(taskID, ProtocolStore)
+          : { liveEpoch: 0, lastLiveSequence: 0 }
         const replay = !cursors.before && rewindCursor == null && afterLiveSequence !== undefined &&
           afterLiveEpoch !== undefined && afterLiveSequence <= lastLiveSequence
           ? ProtocolStore.listTaskLiveEventsAfter(taskID, afterLiveSequence, { liveEpoch: afterLiveEpoch })

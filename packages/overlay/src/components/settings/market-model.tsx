@@ -1,5 +1,5 @@
 import { createEffect, createMemo, createResource, createSignal, onCleanup } from "solid-js"
-import { localeTag, t, tc } from "../../utils/i18n"
+import { feedbackText, type LocalizedFeedback, localeTag, t, tc } from "../../utils/i18n"
 import { captureApiAuthority, isApiAuthorityCurrent } from "../../services/api"
 import {
   expertSquadCatalogScopeIdentity,
@@ -55,8 +55,14 @@ async function sha256Hex(bytes: ArrayBuffer): Promise<string> {
 export function createMarketModel() {
   const [installationScope, setInstallationScope] = createSignal<ExpertSquadInstallationScope>("global")
   const [busyAction, setBusyAction] = createSignal<BusyAction | null>(null)
-  const [error, setError] = createSignal("")
-  const [notice, setNotice] = createSignal("")
+  const [failure, setError] = createSignal<LocalizedFeedback | { cause: unknown }>()
+  const [message, setNotice] = createSignal<LocalizedFeedback>()
+  const notice = () => feedbackText(message())
+  const error = () => {
+    const value = failure()
+    if (!value) return ""
+    return "cause" in value ? formatErrorSummary(value.cause) : feedbackText(value)
+  }
   const [galleryQuery, setGalleryQuery] = createSignal("")
   const [debouncedQuery, setDebouncedQuery] = createSignal("")
   const [galleryPillar, setGalleryPillar] = createSignal<"all" | "code" | "work">("all")
@@ -200,7 +206,7 @@ export function createMarketModel() {
       setAppendedCursor(page.next_cursor ?? null)
     } catch (caught) {
       if (!disposed && marketSource() === source && isApiAuthorityCurrent(source.authority)) {
-        setError(formatErrorSummary(caught))
+        setError({ cause: caught })
       }
     } finally {
       if (!disposed && marketSource() === source && isApiAuthorityCurrent(source.authority)) setLoadingMore(false)
@@ -268,8 +274,8 @@ export function createMarketModel() {
       pendingArchiveScope = null
     })
     setBusyAction(null)
-    setNotice("")
-    setError("")
+    setNotice(undefined)
+    setError(undefined)
   })
   const captureInstallScope = (targetScope = installationScope()): CapturedInstallScope | null => {
     const project = settingsScope()
@@ -290,8 +296,8 @@ export function createMarketModel() {
     if (!captured) return
     const { targetScope } = captured
     setBusyAction("import-folder")
-    setError("")
-    setNotice("")
+    setError(undefined)
+    setNotice(undefined)
     try {
       const sourceDirectory = await pickDirectory(captured.directory)
       if (!sourceDirectory.trim() || !ownsInstall(captured)) return
@@ -302,9 +308,9 @@ export function createMarketModel() {
         installationScope: targetScope,
       })
       if (!ownsInstall(captured)) return
-      setNotice(t("expert_squad.local_installed", { id: result.after.id }))
+      setNotice({ key: "expert_squad.local_installed", vars: { id: result.after.id } })
     } catch (caught) {
-      if (ownsInstall(captured)) setError(formatErrorSummary(caught))
+      if (ownsInstall(captured)) setError({ cause: caught })
     } finally {
       finishInstall(captured)
     }
@@ -327,8 +333,8 @@ export function createMarketModel() {
     }
     const { targetScope } = captured
     setBusyAction("import-archive")
-    setError("")
-    setNotice("")
+    setError(undefined)
+    setNotice(undefined)
     try {
       const archiveBase64 = await blobToBase64(file)
       if (!ownsInstall(captured)) return
@@ -340,9 +346,9 @@ export function createMarketModel() {
         installationScope: targetScope,
       })
       if (!ownsInstall(captured)) return
-      setNotice(t("expert_squad.local_installed", { id: result.after.id }))
+      setNotice({ key: "expert_squad.local_installed", vars: { id: result.after.id } })
     } catch (caught) {
-      if (ownsInstall(captured)) setError(formatErrorSummary(caught))
+      if (ownsInstall(captured)) setError({ cause: caught })
     } finally {
       if (ownsInstall(captured) && refs.archiveInput) refs.archiveInput.value = ""
       finishInstall(captured)
@@ -354,22 +360,22 @@ export function createMarketModel() {
     if (!captured) return
     const { targetScope } = captured
     setBusyAction(`market:${entry.id}`)
-    setError("")
-    setNotice("")
+    setError(undefined)
+    setNotice(undefined)
     try {
       const outcome = await installExpertSquadMarketPackage(captured.directory, entry, targetScope, captured.authority)
       if (!ownsInstall(captured)) return
       if (outcome.kind === "receipt") {
-        setNotice(t("expert_squad.local_installed", { id: outcome.receipt.after.id }))
+        setNotice({ key: "expert_squad.local_installed", vars: { id: outcome.receipt.after.id } })
       } else if (outcome.kind === "confirmed") {
-        setNotice(t("expert_squad.market_install_confirmed_without_receipt", { id: entry.id }))
+        setNotice({ key: "expert_squad.market_install_confirmed_without_receipt", vars: { id: entry.id } })
       } else {
-        setError(t("expert_squad.market_install_unconfirmed", { id: entry.id }))
+        setError({ key: "expert_squad.market_install_unconfirmed", vars: { id: entry.id } })
       }
       void retryMarketRead()
     } catch (caught) {
       if (ownsInstall(captured)) {
-        setError(formatErrorSummary(caught))
+        setError({ cause: caught })
       }
     } finally {
       finishInstall(captured)
@@ -384,8 +390,8 @@ export function createMarketModel() {
     const owns = () => ownsInstall(captured) && expertSquadInstallHandoff() === handoff
 
     setBusyAction(`handoff:${installationScope}`)
-    setError("")
-    setNotice("")
+    setError(undefined)
+    setNotice(undefined)
     try {
       const bytes = await downloadExpertSquadInstallArchive(handoff)
       if (!owns()) return
@@ -416,9 +422,9 @@ export function createMarketModel() {
         throw new Error("Exact Expert Squad import receipt does not match the hosted handoff target")
       }
       clearExpertSquadInstallHandoff(handoff)
-      setNotice(t("expert_squad.hosted_handoff_installed", { id: result.after.id }))
+      setNotice({ key: "expert_squad.hosted_handoff_installed", vars: { id: result.after.id } })
     } catch (caught) {
-      if (owns()) setError(formatErrorSummary(caught))
+      if (owns()) setError({ cause: caught })
     } finally {
       finishInstall(captured)
     }

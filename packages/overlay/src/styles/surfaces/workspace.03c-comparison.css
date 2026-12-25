@@ -1,0 +1,178 @@
+.file-editor-compare-feedback {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.file-editor-compare-feedback > .oc-feedback__actions {
+  align-self: flex-start;
+}
+
+.dialog-form.file-comparison-frame {
+  overflow: hidden;
+}
+
+.file-comparison-frame > .dialog-header,
+.file-comparison-frame > .dialog-actions {
+  flex-shrink: 0;
+}
+
+.file-comparison-content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-gap-md);
+  min-height: 0;
+  overflow: auto;
+}
+
+.file-comparison-context {
+  display: grid;
+  gap: var(--ui-gap-xs);
+  padding: var(--ui-gap-md) var(--ui-gap-lg);
+  border-radius: var(--oc-radius-large);
+  background: var(--surface-inset);
+  border: 0;
+}
+
+.file-editor-dialog-path,
+.file-comparison-hint {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.file-editor-dialog-path {
+  color: var(--text-strong);
+  font-family: var(--mono);
+  font-size: var(--ui-font-caption);
+  white-space: pre-wrap;
+}
+
+.file-editor-unsaved-dialog .dialog-form {
+  max-width: calc(480px * var(--ui-scale));
+}
+
+.file-editor-unsaved-dialog .file-editor-dialog-path {
+  padding: var(--ui-gap-md) var(--ui-gap-lg);
+  border-radius: var(--oc-radius-large);
+  background: var(--surface-inset);
+  border: 0;
+}
+
+.file-editor-unsaved-dialog .oc-button[data-ui="file-editor-leave-cancel"] {
+  margin-inline-end: auto;
+}
+
+.file-comparison-context .file-editor-dialog-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-comparison-hint {
+  color: var(--text-soft);
+  font-size: var(--ui-font-caption);
+}
+
+.file-comparison-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ui-gap-sm);
+  min-height: calc(120px * var(--ui-scale));
+  padding: var(--ui-gap-xl);
+  border-radius: var(--oc-radius-large);
+  border: 0;
+  background: var(--surface-inset);
+  color: var(--text-muted);
+  font-size: var(--ui-font-body);
+}
+
+.file-comparison-refresh {
+  margin-inline-end: auto;
+}
+
+.file-comparison-content > .oc-segmented {
+  flex-wrap: wrap;
+  align-self: flex-start;
+}
+
+.file-comparison-labels {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--ui-gap-md);
+  font-size: var(--ui-font-caption);
+  font-weight: var(--ui-font-weight-medium);
+}
+
+.file-comparison-labels > :first-child {
+  color: var(--diff-del-fg);
+}
+
+.file-comparison-labels > :last-child {
+  color: var(--good);
+}
+
+.file-comparison-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--ui-gap-sm);
+  color: var(--text-soft);
+  font-size: var(--ui-font-caption);
+}
+
+.comparison-versions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  height: clamp(16em, 46vh, 40em);
+  border-top: var(--oc-border-width) solid var(--border);
+}
+
+.comparison-version {
+  padding: var(--ui-gap-md) var(--ui-gap-lg);
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+  scrollbar-gutter: stable;
+}
+
+.comparison-version + .comparison-version {
+  border-inline-start: var(--oc-border-width) solid var(--border);
+}
+
+.comparison-image-label {
+  color: var(--text-soft);
+  font-size: var(--ui-font-caption);
+}
+
+.comparison-version [data-review-current] {
+  --review-color: var(--diff-del-fg);
+  outline-offset: var(--ui-gap-3xs);
+}
+
+.comparison-version + .comparison-version [data-review-current] {
+  --review-color: var(--diff-add-fg);
+}
+
+.comparison-version [data-review-current="changed"] {
+  background: color-mix(in srgb, var(--review-color) 10%, transparent);
+  outline: var(--oc-border-width) solid var(--review-color);
+}
+
+.comparison-version [data-review-current="before"] {
+  box-shadow: 0 calc(-2px * var(--ui-scale)) var(--review-color);
+}
+
+.comparison-version [data-review-current="after"] {
+  box-shadow: 0 calc(2px * var(--ui-scale)) var(--review-color);
+}
+
+.file-comparison-diff {
+  flex: 0 0 auto;
+  min-height: calc(160px * var(--ui-scale));
+  overflow: clip;
+  border: var(--oc-border-width) solid var(--divider-soft);
+  border-radius: var(--oc-radius-large);
+}

@@ -1,3 +1,4 @@
+import { commitSelectedLiveCursor } from "./selected-stream-cursor"
 import type {
   SessionConversationResponse, TaskConversationResponse, TaskConversationEventsResponse,
   TaskConversationHistoryResponse, VisibleMessageWithParts,
@@ -461,6 +462,13 @@ async function continueConversationReplay(
   return replay
 }
 
+function readTaskWatermark(data: object) {
+  const sequence = requireNonnegativeInteger("lastLiveSequence" in data ? data.lastLiveSequence : undefined, "lastLiveSequence")
+  const epoch = requireNonnegativeInteger("liveEpoch" in data ? data.liveEpoch : undefined, "liveEpoch")
+  if (!epoch) throw new Error("Task conversation requires a positive live epoch")
+  return { sequence, epoch }
+}
+
 export async function hydrateTaskConversation(
   taskID: string,
   options: {
@@ -540,6 +548,7 @@ export async function hydrateConversation(
         : { cursor: 0, latestSequence: 0, complete: true, limit: CONVERSATION_HISTORY_PAGE_LIMIT, sinceTimestamp: null }
     const history = parseHistoryState(data?.history)
     const rewindCursor = parseRewindCursor("rewindCursor" in board ? board.rewindCursor : undefined)
+    const watermark = source.kind === "task" ? readTaskWatermark(data) : undefined
     if (source.kind === "task") requireNonnegativeInteger("lastSequence" in data ? data.lastSequence : undefined, "lastSequence")
     const preparedQuestions = prepareQuestionSnapshot(
       pendingQuestions,
@@ -587,6 +596,7 @@ export async function hydrateConversation(
         applyConversationTurnArtifacts(turnArtifacts)
         assertActive()
         setTaskSequence(replay.cursor)
+        if (watermark) commitSelectedLiveCursor(watermark)
       } catch (error) {
         if (isApiAuthorityCurrent(authority) && epoch === replayEpoch)
           rollbackConversationProjection(`${hydrateCause}-rollback`, options.scrollIntent ?? "preserve")
@@ -662,6 +672,7 @@ export async function mergeLatestConversationTail(
     const history = parseHistoryState(data?.history)
     const replay = parseEventReplay(data?.eventReplay)
     const rewindCursor = parseRewindCursor("rewindCursor" in board ? board.rewindCursor : undefined)
+    const watermark = readTaskWatermark(data)
     requireNonnegativeInteger(data?.lastSequence, "lastSequence")
     if (projectDirectoryKey(hydratedTaskDirectory(board, selectedTaskID)) !== projectDirectoryKey(directory))
       throw new Error("Conversation tail directory mismatch")
@@ -696,6 +707,7 @@ export async function mergeLatestConversationTail(
         applyConversationTurnArtifacts(turnArtifacts)
         assertActive()
         setTaskSequence(replay.cursor)
+        commitSelectedLiveCursor(watermark)
       } catch (error) {
         if (isApiAuthorityCurrent(authority) && epoch === tailMergeEpoch)
           rollbackConversationProjection("conversation-tail-merge-rollback")

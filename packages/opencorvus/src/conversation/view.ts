@@ -61,6 +61,13 @@ interface ConversationMessageView {
   placement: ConversationSessionView["placement"]
 }
 
+/** Read both values synchronously, before enumerating sessions or reading messages.
+ * A live write during hydration must still be eligible for replay. */
+export function conversationLiveWatermark(taskID: string, store: Pick<typeof import("@/protocol/store").ProtocolStore,
+  "currentTaskLiveEpoch" | "currentTaskLiveSequence">) {
+  return { liveEpoch: store.currentTaskLiveEpoch(), lastLiveSequence: store.currentTaskLiveSequence(taskID) }
+}
+
 export interface ConversationView {
   topLevelSessionIDs: string[]
   sessions: ConversationSessionView[]

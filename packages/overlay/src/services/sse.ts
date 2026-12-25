@@ -35,7 +35,7 @@ import {
   mergeLatestConversationTail,
   registerConversationSourceDirectory,
 } from "./conversation"
-import { resetSelectedLiveCursor, selectedLiveReplayQuery } from "./selected-stream-cursor"
+import { selectedLiveReplayQuery } from "./selected-stream-cursor"
 import { AppLog } from "../utils/log"
 import {
   pauseSelectedTaskSseActivity,
@@ -66,7 +66,6 @@ export interface SseReconnectDeps {
   restart: (source: BoardSource, after: number, options?: SseStartOptions) => void
   scheduleRetry: (fn: () => void, ms: number) => void
   retryDelayMs: number
-  replayLive?: boolean
   connectionStatus?: Extract<SseConnectionStatus, "connecting" | "reconnecting">
   beforeRestart?: (taskID: string, sequence: number) => void | Promise<void>
   afterRestart?: (taskID: string, sequence: number) => void | Promise<void>
@@ -74,7 +73,6 @@ export interface SseReconnectDeps {
 
 export interface SseStartOptions {
   authority?: ApiAuthority
-  replayLive?: boolean
   directory?: string
   connectionStatus?: Extract<SseConnectionStatus, "connecting" | "reconnecting">
   /** Initial selection opens already launch `projectComposerModelFromSession`
@@ -227,9 +225,7 @@ export async function performSseReconnect(deps: SseReconnectDeps): Promise<void>
     deps.restart(
       { kind: "task", id: deps.taskID },
       nextSequence,
-      deps.replayLive === false
-        ? { authority, replayLive: false, directory, connectionStatus: deps.connectionStatus ?? "reconnecting" }
-        : { authority, directory, connectionStatus: deps.connectionStatus ?? "reconnecting" },
+      { authority, directory, connectionStatus: deps.connectionStatus ?? "reconnecting" },
     )
     await deps.afterRestart?.(deps.taskID, nextSequence)
   } catch (err) {
@@ -289,7 +285,7 @@ function observeSseReconnect(owner: string, promise: Promise<void>): void {
 
 /**
  * A `task.live_replay_expired` close is not a failure: the server is up, it
- * answered us, and it asked us to reopen with a reset live cursor. Paying the
+ * answered us, and it asked us to reopen with a fresh snapshot cursor. Paying the
  * failure backoff for a handshake the server itself directed leaves the live
  * stream dark for three seconds with nothing wrong.
  */
@@ -351,7 +347,6 @@ export function startSSE(source: BoardSource, after = 0, options: SseStartOption
   setSseStatus(options.connectionStatus ?? "connecting")
   const taskID = source.kind === "task" ? source.id : ""
   sseTaskID = taskID
-  const replayLive = options.replayLive !== false
   const directory = options.directory?.trim()
     ? registerConversationSourceDirectory(source, options.directory)
     : conversationSourceDirectory(source)
@@ -417,9 +412,6 @@ export function startSSE(source: BoardSource, after = 0, options: SseStartOption
           isCurrent: owns,
           resumeAfter: () => boardStore.taskSequence,
           restart: startSSE,
-          // Suppression belongs to the expired handshake only. The next open
-          // uses the last event actually consumed on this connection.
-          replayLive: !liveReplayExpiredClose,
           connectionStatus: liveReplayExpiredClose ? "connecting" : failureStatus(),
           beforeRestart: liveReplayExpiredClose
             ? (restartedTaskID) => mergeLatestConversationTail(restartedTaskID, { directory, authority })
@@ -439,7 +431,7 @@ export function startSSE(source: BoardSource, after = 0, options: SseStartOption
       query: {
         directory,
         ...(source.kind === "task" && after > 0 ? { after: String(after) } : {}),
-        ...(source.kind === "task" ? selectedLiveReplayQuery({ include: replayLive }) : {}),
+        ...(source.kind === "task" ? selectedLiveReplayQuery() : {}),
       },
     },
     {
@@ -484,7 +476,6 @@ export function startSSE(source: BoardSource, after = 0, options: SseStartOption
           }
           if (event.type === "task.live_replay_expired") {
             liveReplayExpiredClose = true
-            resetSelectedLiveCursor()
           }
           const handled = routeSSEEvent(event, selectedTaskRecoveryScheduler)
           if (!handled) {

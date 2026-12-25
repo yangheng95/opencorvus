@@ -46,17 +46,11 @@ export interface ProviderTransportFields {
   body: string
 }
 
-export interface ProviderModelLimitFields {
-  context: string
-  output: string
-}
-
+export const modelLimitFields = ["input", "context", "output"] as const
+export type ProviderModelLimitFields = Record<typeof modelLimitFields[number], string>
+type ModelLimit = Partial<Record<keyof ProviderModelLimitFields, number>>
 export interface DiscoveredModelLimitMetadata {
-  limit?: {
-    context?: number
-    input?: number
-    output?: number
-  }
+  limit?: ModelLimit
 }
 
 export interface ProviderFormValues {
@@ -168,13 +162,11 @@ export function mergeDiscoveredProviderModelLimits(
   for (const [id, meta] of Object.entries(discovered)) {
     const limit = meta?.limit
     if (!limit) continue
-    const discoveredContext = positiveLimitText(limit.context ?? limit.input)
-    const discoveredOutput = positiveLimitText(limit.output)
-    if (!discoveredContext && !discoveredOutput) continue
-    const current = next.get(id) ?? { context: "", output: "" }
-    const context = current.context.trim() ? current.context : discoveredContext
-    const output = current.output.trim() ? current.output : discoveredOutput
-    if (context || output) next.set(id, { context, output })
+    const draft = { input: "", context: "", output: "", ...next.get(id) }
+    for (const field of modelLimitFields) {
+      if (!draft[field].trim()) draft[field] = positiveLimitText(limit[field])
+    }
+    if (modelLimitFields.some(field => draft[field])) next.set(id, draft)
   }
   return next
 }
@@ -207,9 +199,10 @@ export function providerFormValues(
   const modelLimits = new Map<string, ProviderModelLimitFields>()
   for (const [id, model] of Object.entries(config.models ?? {})) {
     if (model?.provider?.protocol) modelProtocols.set(id, model.provider.protocol)
+    const input = positiveLimitText(model?.limit?.input)
     const context = positiveLimitText(model?.limit?.context)
     const output = positiveLimitText(model?.limit?.output)
-    if (context || output) modelLimits.set(id, { context, output })
+    if (input || context || output) modelLimits.set(id, { input, context, output })
   }
   return {
     name: typeof config.name === "string" ? config.name : "",
@@ -258,20 +251,18 @@ function parseModelLimitField(
 export function parseProviderModelLimits(
   modelIDs: Iterable<string>,
   limits: ReadonlyMap<string, ProviderModelLimitFields> | undefined,
-): Map<string, { context?: number; output?: number }> {
-  const parsed = new Map<string, { context?: number; output?: number }>()
+): Map<string, ModelLimit> {
+  const parsed = new Map<string, ModelLimit>()
   if (!limits) return parsed
   for (const modelID of modelIDs) {
     const entry = limits.get(modelID)
     if (!entry) continue
-    const context = parseModelLimitField(modelID, "context", entry.context)
-    const output = parseModelLimitField(modelID, "output", entry.output)
-    if (context !== undefined || output !== undefined) {
-      parsed.set(modelID, {
-        ...(context !== undefined ? { context } : {}),
-        ...(output !== undefined ? { output } : {}),
-      })
+    const limit: ModelLimit = {}
+    for (const field of modelLimitFields) {
+      const value = parseModelLimitField(modelID, field, entry[field])
+      if (value !== undefined) limit[field] = value
     }
+    if (Object.keys(limit).length) parsed.set(modelID, limit)
   }
   return parsed
 }
@@ -401,8 +392,7 @@ export function applyProviderForm(input: {
     !initial || initialIDs.size !== selectedIDs.size || [...selectedIDs].some((modelID) =>
       !initialIDs.has(modelID) ||
       initial.modelProtocols.get(modelID) !== values.modelProtocols.get(modelID) ||
-      initialLimits.get(modelID)?.context !== submittedLimits.get(modelID)?.context ||
-      initialLimits.get(modelID)?.output !== submittedLimits.get(modelID)?.output)
+      modelLimitFields.some(field => initialLimits.get(modelID)?.[field] !== submittedLimits.get(modelID)?.[field]))
   if (changedModels) {
     const models = next.models ?? {}
     for (const modelID of initialIDs) {
@@ -435,17 +425,13 @@ export function applyProviderForm(input: {
       }
       const prevLimit = initialLimits.get(modelID)
       const nextLimit = submittedLimits.get(modelID)
-      const contextChanged = isNewModel ? nextLimit?.context !== undefined : prevLimit?.context !== nextLimit?.context
-      const outputChanged = isNewModel ? nextLimit?.output !== undefined : prevLimit?.output !== nextLimit?.output
-      if (contextChanged || outputChanged) {
-        const limit: Record<string, number | undefined> = { ...(model.limit ?? {}) }
-        if (contextChanged) {
-          if (nextLimit?.context !== undefined) limit.context = nextLimit.context
-          else delete limit.context
-        }
-        if (outputChanged) {
-          if (nextLimit?.output !== undefined) limit.output = nextLimit.output
-          else delete limit.output
+      const changes = modelLimitFields.filter(field => prevLimit?.[field] !== nextLimit?.[field])
+      if (changes.length) {
+        const limit: ModelLimit = { ...model.limit }
+        for (const field of changes) {
+          const value = nextLimit?.[field]
+          if (value === undefined) delete limit[field]
+          else limit[field] = value
         }
         if (Object.keys(limit).length) model.limit = limit as NonNullable<typeof model.limit>
         else delete model.limit
@@ -481,8 +467,8 @@ export function isProviderFormDirty(input: {
   const initialIDs = new Set(providerModelIDs(initial.models))
   const selectedIDs = new Set(providerModelIDs(values.models))
   if (initialIDs.size !== selectedIDs.size) return true
-  let initialLimits: Map<string, { context?: number; output?: number }>
-  let submittedLimits: Map<string, { context?: number; output?: number }>
+  let initialLimits: Map<string, ModelLimit>
+  let submittedLimits: Map<string, ModelLimit>
   try {
     initialLimits = parseProviderModelLimits(initialIDs, initial.modelLimits)
     submittedLimits = parseProviderModelLimits(selectedIDs, values.modelLimits)
@@ -492,8 +478,7 @@ export function isProviderFormDirty(input: {
   for (const modelID of selectedIDs) {
     if (!initialIDs.has(modelID)) return true
     if (initial.modelProtocols.get(modelID) !== values.modelProtocols.get(modelID)) return true
-    if (initialLimits.get(modelID)?.context !== submittedLimits.get(modelID)?.context) return true
-    if (initialLimits.get(modelID)?.output !== submittedLimits.get(modelID)?.output) return true
+    if (modelLimitFields.some(field => initialLimits.get(modelID)?.[field] !== submittedLimits.get(modelID)?.[field])) return true
   }
   return false
 }

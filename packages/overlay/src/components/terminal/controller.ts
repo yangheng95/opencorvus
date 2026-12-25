@@ -1,3 +1,4 @@
+import { isImeKeyboardEvent } from "../../utils/keyboard"
 import { FitAddon } from "@xterm/addon-fit"
 import { SearchAddon } from "@xterm/addon-search"
 import { Terminal, type IDisposable, type ILink } from "@xterm/xterm"
@@ -23,7 +24,7 @@ export { createTerminalPanelController } from "./panel"
 
 export function createTerminalPaneController(props: TerminalPaneProps) {
   const {
-    pane, updateSession, disposeSession, isDisposed, currentSession, ownsInput, primary, blocks, setBlocks,
+    pane, updateSession, disposeSession, captureFocusOwner, restoreTerminalFocus, currentSession, ownsInput, primary, blocks, setBlocks,
     historyOpen, setHistoryOpen, operationFailure, publishReceipt, profiles, selectedProfileID, customTitle,
     setCustomTitle, renaming, renameDraft, setRenameDraft, status, truncationNotice, exitCode, errorDetails,
     errorSummary, enqueueInput, setSearchResults, search, hasSelection, setHasSelection, scrolledUp, setScrolledUp,
@@ -124,7 +125,7 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
     })
 
     pane.terminal.attachCustomKeyEventHandler((event) => {
-      if (event.type !== "keydown") return true
+      if (event.type !== "keydown" || isImeKeyboardEvent(event)) return true
       const mod = event.ctrlKey || event.metaKey
       const key = event.key.toLowerCase()
       if (event.ctrlKey && event.shiftKey && !event.altKey && event.code === "Digit5") return false
@@ -241,9 +242,8 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
   createEffect(() => {
     if (props.active() && props.focused) {
       fitScheduler.schedule()
-      queueMicrotask(() => {
-        if (!isDisposed() && props.focused && !search.searchOpen() && !renaming()) pane.terminal?.focus()
-      })
+      const owns = captureFocusOwner()
+      queueMicrotask(() => restoreTerminalFocus(owns))
     } else {
       setHistoryOpen(false)
     }
@@ -279,6 +279,10 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
   })
 
   const bindings = {
+    restoreTerminalFocus,
+    set root(value: HTMLElement) {
+      pane.root = value
+    },
     get capture() {
       return pane.capture
     },

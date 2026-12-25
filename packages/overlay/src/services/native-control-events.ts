@@ -1,4 +1,6 @@
-import { captureApiAuthority, isApiAuthorityCurrent } from "./api-state"
+import { isWindowsPath, normalizeServerPath } from "../utils/server-path"
+import { projectDirectoryKey } from "../utils/project-directory"
+import { type ApiAuthority, isApiAuthorityCurrent } from "./api-state"
 import { STREAM_RECONNECT_DELAY_MS, type StreamHandle } from "./host-transport"
 import { getHostTransport } from "./host-transport-runtime"
 
@@ -8,9 +10,15 @@ const channels = new Map<string, Channel>()
 
 /** Only mounted controls need peer invalidations. A single browser list can
  * back the menu and several history cards in the same conversation. */
-export function listenNativeControlChanges(sessionID: string, subscriber: Subscriber) {
-  const authority = captureApiAuthority()
-  const key = JSON.stringify([authority.revision, sessionID])
+export function listenNativeControlChanges(
+  owner: Readonly<{ authority: ApiAuthority; directory: string; sessionID: string }>,
+  subscriber: Subscriber,
+) {
+  const { authority, sessionID } = owner
+  const path = owner.directory.trim()
+  if (!path) throw new Error("Native control requires a project directory")
+  const directory = normalizeServerPath(path, isWindowsPath(path))
+  const key = JSON.stringify([authority.revision, projectDirectoryKey(directory), sessionID])
   const existing = channels.get(key)
   const channel: Channel = existing ?? { listeners: new Set() }
   channel.listeners.add(subscriber)
@@ -20,7 +28,7 @@ export function listenNativeControlChanges(sessionID: string, subscriber: Subscr
     const connect = () => {
       if (!current()) return
       channel.handle = getHostTransport().openStream(
-        { authority, path: `session/${encodeURIComponent(sessionID)}/native-control-events` },
+        { authority, path: `session/${encodeURIComponent(sessionID)}/native-control-events`, query: { directory } },
         {
           onEvent(data) {
             if (!current()) return
@@ -33,6 +41,7 @@ export function listenNativeControlChanges(sessionID: string, subscriber: Subscr
           },
           onClose(_reason, info) {
             if (current() && info?.current !== false) {
+              clearTimeout(channel.retry)
               channel.retry = setTimeout(connect, STREAM_RECONNECT_DELAY_MS)
             }
           },

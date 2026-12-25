@@ -1,13 +1,14 @@
 import { batch, createEffect, createMemo, createResource, createSignal, onCleanup, Show, untrack } from "solid-js"
 import { appStore } from "../../store/app"
-import { currentProjectConfigRequestOptions, patchConfig, projectConfigWriteEvidence } from "../../services/config"
+import { currentProjectConfigRequestOptions, saveBrowserMode, projectConfigWriteEvidence } from "../../services/config"
 import { captureApiAuthority, isApiAuthorityCurrent } from "../../services/api"
 import { getComputerHealth, summarizeComputerHealth } from "../../services/computer"
 import { activeProjectDirectory } from "../../services/project-directory"
 import { t } from "../../utils/i18n"
 import { formatErrorDetails, formatErrorSummary } from "../../utils/error-details"
 import { isFormSubmitShortcut } from "../../utils/keyboard"
-import { BrowserExtensionCard, createBrowserExtensionMonitor } from "../BrowserExtensionCard"
+import { BrowserExtensionCard } from "../BrowserExtensionCard"
+import { createBrowserExtensionMonitor } from "../BrowserExtensionFeed"
 import { Badge } from "../ui/Badge"
 import { Button } from "../ui/Button"
 import { Feedback } from "../ui/Feedback"
@@ -246,11 +247,11 @@ export default function BrowserComputerPanel() {
     const parsedDenylist = parseAppDenylist(appDenylist())
 
     try {
-      await patchConfig(
-        {
+      await saveBrowserMode(browserMode(), {
+        scope: "project", owner,
+        patch: {
           browser: {
             enabled: browserEnabled(),
-            mode: browserMode(),
             cdp_endpoint: trimmedEndpoint || null,
             allow_private_network: allowPrivateNetwork(),
             headless: browserHeadless(),
@@ -262,8 +263,7 @@ export default function BrowserComputerPanel() {
             app_denylist: parsedDenylist,
           },
         },
-        owner,
-      )
+      })
       if (!mounted || scope() !== owner) return
       accepted()
       setSaveNotice(revision === editRevision ? "automation.saved" : "settings.earlier_saved")

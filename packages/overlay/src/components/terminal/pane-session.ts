@@ -65,6 +65,7 @@ export function createPaneSession(props: TerminalPaneProps) {
   const primary = props.paneIndex === 0
   const pane: {
     capture?: ReturnType<typeof captureTerminalCommands>
+    root?: HTMLElement
     viewportHost?: HTMLDivElement
     searchInputRef?: HTMLInputElement
     renameInputRef?: HTMLInputElement
@@ -121,12 +122,26 @@ export function createPaneSession(props: TerminalPaneProps) {
       setErrorDetails(formatErrorDetails(error))
     },
   })
+  function captureFocusOwner() {
+    const generation = sessionGeneration
+    const original = document.activeElement
+    return () => {
+      const focus = document.activeElement
+      return !disposed && generation === sessionGeneration && props.active() && props.focused &&
+        !!pane.root?.isConnected && (focus === document.body || pane.root.contains(focus) || props.toolbar.contains(focus)) &&
+        (focus === original || focus === document.body || pane.viewportHost?.contains(focus) === true)
+    }
+  }
+
+  function restoreTerminalFocus(owns = captureFocusOwner()) {
+    if (owns() && !renaming() && !search.searchOpen()) pane.terminal?.focus()
+  }
+
   const { setSearchResults, ...search } = createTerminalSearch({
     viewport: () => pane.viewportHost,
     addon: () => pane.searchAddon,
     input: () => pane.searchInputRef,
-    terminal: () => pane.terminal,
-    disposed: () => disposed,
+    captureFocusOwner, restoreTerminalFocus,
   })
   const [hasSelection, setHasSelection] = createSignal(false)
   const [scrolledUp, setScrolledUp] = createSignal(false)
@@ -140,11 +155,12 @@ export function createPaneSession(props: TerminalPaneProps) {
   }
 
   function runCommandInTerminal(command: string) {
+    const owns = captureFocusOwner()
     const submit = (target?: TerminalLaunch) => {
       if (disposed || status() !== "running" || !ownsTerminalInput(target, activeSessionRef, sessionGeneration)) return
       pane.capture?.onCommand(command)
       enqueueInput(`${command}\r`)
-      pane.terminal?.focus()
+      restoreTerminalFocus(owns)
     }
     if (status() === "running") submit(activeSessionRef)
     else if (status() !== "starting" && status() !== "disconnected" && status() !== "missing") {
@@ -315,8 +331,9 @@ export function createPaneSession(props: TerminalPaneProps) {
     const generation = ++renameGeneration
     setRenameDraft(resolvedTitle())
     setRenaming(true)
+    const owns = captureFocusOwner()
     queueMicrotask(() => {
-      if (disposed || generation !== renameGeneration || !renaming()) return
+      if (!owns() || generation !== renameGeneration || !renaming()) return
       pane.renameInputRef?.focus({ preventScroll: true })
       pane.renameInputRef?.select()
     })
@@ -330,7 +347,7 @@ export function createPaneSession(props: TerminalPaneProps) {
     // Claim the editor before removing its input. A resulting blur cannot resubmit.
     setRenaming(false)
     if (intent !== "blur" && props.active() && props.focused && target && !target.exited &&
-        activeSessionRef === target && isApiAuthorityCurrent(target.authority)) pane.terminal?.focus()
+        activeSessionRef === target && isApiAuthorityCurrent(target.authority)) restoreTerminalFocus()
     if (intent === "cancel" || !nextTitle || nextTitle === resolvedTitle()) return
     if (!target || target.exited || !isApiAuthorityCurrent(target.authority)) {
       setOperationFailure({ operation: "rename", error: t("terminal.stream_error") })
@@ -398,6 +415,7 @@ export function createPaneSession(props: TerminalPaneProps) {
     const text = fromSelection ? selection : cleanTerminalOutputForCopy(readRecentTerminalBufferText(pane.terminal), 80)
     if (!text) return
     const generation = sessionGeneration
+    const owns = captureFocusOwner()
     void terminalReceipt("copy", () => copyText(exportOutput(text))).then((receipt) => {
       if (disposed || generation !== sessionGeneration) return
       publishReceipt(receipt)
@@ -406,7 +424,7 @@ export function createPaneSession(props: TerminalPaneProps) {
       if (copyFeedbackTimer) clearTimeout(copyFeedbackTimer)
       copyFeedbackTimer = setTimeout(() => setCopiedSelection(false), 1600)
       if (fromSelection) pane.terminal?.clearSelection()
-      pane.terminal?.focus()
+      restoreTerminalFocus(owns)
     })
   }
 
@@ -691,12 +709,11 @@ export function createPaneSession(props: TerminalPaneProps) {
     clearTab()
   }
 
-  const isDisposed = () => disposed
   const currentSession = () => activeSessionRef
   const ownsInput = (target: TerminalLaunch) => !disposed && ownsTerminalInput(target, activeSessionRef, sessionGeneration)
 
   return {
-    pane, updateSession, disposeSession, isDisposed, currentSession, ownsInput, primary, blocks, setBlocks,
+    pane, updateSession, disposeSession, captureFocusOwner, restoreTerminalFocus, currentSession, ownsInput, primary, blocks, setBlocks,
     historyOpen, setHistoryOpen, operationFailure, publishReceipt, profiles, selectedProfileID, customTitle,
     setCustomTitle, renaming, renameDraft, setRenameDraft, status, truncationNotice, exitCode, errorDetails,
     errorSummary, enqueueInput, setSearchResults, search, hasSelection, setHasSelection, scrolledUp, setScrolledUp,

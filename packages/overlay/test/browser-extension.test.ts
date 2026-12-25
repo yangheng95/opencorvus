@@ -18,9 +18,9 @@ import {
 } from "../src/utils/browser-extension"
 
 test("projects installation, waiting, paused and ready states including a paired ZIP", () => {
-  const status = { installed: false, connected: false, paused: false }
+  const status = { portSync: "not_installed" as const, installed: false, connected: false, paused: false }
   expect(deriveBrowserExtensionState(status)).toBe("not_installed")
-  expect(deriveBrowserExtensionState({ ...status, installed: true })).toBe("waiting_connection")
+  expect(deriveBrowserExtensionState({ ...status, installed: true, portSync: "synced" })).toBe("synced")
   const live = { ...status, installed: true, connected: true }
   expect(deriveBrowserExtensionState({ ...live, paused: true })).toBe("paused")
   expect(deriveBrowserExtensionState(live)).toBe("connected")
@@ -112,12 +112,11 @@ test("computes proactive prompt monitoring and visibility across installation li
     dismissed: false,
     popoverOpen: false,
     retiredAfterConnect: false,
-    statusUnavailable: false,
   }
   expect(shouldMonitorBrowserExtensionPrompt(active)).toBe(true)
   expect(shouldShowBrowserExtensionPrompt({ ...active, state: undefined })).toBe(false)
   expect(shouldShowBrowserExtensionPrompt({ ...active, state: "not_installed" })).toBe(true)
-  expect(shouldShowBrowserExtensionPrompt({ ...active, state: "waiting_connection" })).toBe(true)
+  expect(shouldShowBrowserExtensionPrompt({ ...active, state: "synced" })).toBe(true)
   expect(shouldShowBrowserExtensionPrompt({ ...active, state: "connected" })).toBe(false)
   expect(shouldShowBrowserExtensionPrompt({ ...active, state: "paused" })).toBe(false)
 
@@ -130,13 +129,13 @@ test("computes proactive prompt monitoring and visibility across installation li
   expect(shouldMonitorBrowserExtensionPrompt(retiredClosed)).toBe(false)
   expect(shouldShowBrowserExtensionPrompt(retiredClosed)).toBe(false)
 
-  // Explicit dismissal and unavailable remote listeners stop background monitoring and hide the prompt.
+  // Explicit dismissal stops background monitoring and hide the prompt.
   const dismissed = { ...active, dismissed: true, state: "not_installed" as const }
   expect(shouldMonitorBrowserExtensionPrompt(dismissed)).toBe(false)
   expect(shouldShowBrowserExtensionPrompt(dismissed)).toBe(false)
 
-  const unavailable = { ...active, statusUnavailable: true, state: undefined }
-  expect(shouldMonitorBrowserExtensionPrompt(unavailable)).toBe(false)
+  const unavailable = { ...active, state: undefined }
+  expect(shouldMonitorBrowserExtensionPrompt(unavailable)).toBe(true)
   expect(shouldShowBrowserExtensionPrompt(unavailable)).toBe(false)
 
   const offline = { ...active, connected: false, state: "not_installed" as const }
@@ -155,7 +154,7 @@ test("projects unified rail notice tone, badge and title keys across extension s
     badgeKey: "browser_extension.prompt.badge_installing",
     titleKey: "browser_extension.prompt.title",
   })
-  expect(browserExtensionNoticePresentation("waiting_connection", false)).toEqual({
+  expect(browserExtensionNoticePresentation("synced", false)).toEqual({
     tone: "warn",
     badgeKey: "browser_extension.prompt.badge_waiting",
     titleKey: "browser_extension.prompt.title_waiting",

@@ -14,6 +14,8 @@ export type ComputerActiveTarget = {
   title: string
 }
 
+export type ComputerOwner = Readonly<ComputerIdentity & { directory: string; authority: ApiAuthority }>
+
 export type ComputerOwnership = {
   sessionId: string
   ownerSessionID: string
@@ -84,12 +86,14 @@ export function summarizeComputerHealth(report: ComputerHealthReport): ComputerH
   }
 }
 
-async function request(path: string, identity: ComputerIdentity): Promise<ComputerOwnership | null> {
+async function request(path: string, identity: ComputerOwner): Promise<ComputerOwnership | null> {
   try {
-    return await apiJson<ComputerOwnership>(`computer/${path}`, {
+    const { directory, authority, ...target } = identity
+    return await apiJson<ComputerOwnership>(directoryScopedPath(`computer/${path}`, directory), {
+      authority,
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(identity),
+      body: JSON.stringify(target),
     })
   } catch (error) {
     if (error instanceof ApiError && error.status === 400) {
@@ -116,14 +120,14 @@ export function getComputerHealth(
   })
 }
 
-export function getComputerOwnership(identity: ComputerIdentity) {
+export function getComputerOwnership(identity: ComputerOwner) {
   return request("status", identity)
 }
 
-export function takeOverComputer(identity: ComputerIdentity) {
+export function takeOverComputer(identity: ComputerOwner) {
   return request("takeover", identity)
 }
 
-export function returnComputerControl(identity: ComputerIdentity) {
+export function returnComputerControl(identity: ComputerOwner) {
   return request("return", identity)
 }

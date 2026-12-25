@@ -2,6 +2,7 @@ import { expect, test } from "bun:test"
 import { emptyUsageAggregate } from "../src/utils/format-usage"
 import {
   deriveFloatingTelemetrySnapshot,
+  resolveModelContextLimit, computeContextWindowMetrics,
   disambiguateSubagentCompositionRows,
   latestPromptForSessionCards,
   resolveConversationContextSessionTarget,
@@ -504,6 +505,21 @@ test("deriveFloatingTelemetrySnapshot falls back to usableLimitTokens as runtime
     tokens: 230_400,
     widthPct: 90,
   })
+
+  // Session diagnostics own the usable prompt capacity, including output
+  // reserves and input caps. Catalog values describe the raw window.
+  for (const [limit, raw, usable] of [
+    [{ input: 80_000 }, 80_000, 80_000],
+    [{ context: 64_000, output: 64_000 }, 64_000, 48_000],
+    [{ context: 1_050_000, input: 922_000, output: 128_000 }, 1_050_000, 922_000],
+  ] as const) {
+    const catalog = { all: [{ id: "custom", models: { item: { limit } } }] }
+    const metrics = computeContextWindowMetrics({
+      composition: { ...baseComposition, usableLimitTokens: usable },
+      limitTokens: resolveModelContextLimit(catalog, "custom/item"),
+    })
+    expect(metrics).toMatchObject({ limitTokens: raw, usableLimitTokens: usable, usableRemainingTokens: usable - 25_600 })
+  }
 
   const configuredBudgetSnapshot = deriveFloatingTelemetrySnapshot({
     preferredScope: "session",

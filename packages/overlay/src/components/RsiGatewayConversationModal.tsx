@@ -1,5 +1,5 @@
 import { Key } from "@solid-primitives/keyed"
-import { createEffect, createMemo, createSignal, Match, onCleanup, Show, Switch } from "solid-js"
+import { createEffect, createMemo, createSignal, untrack, Match, onCleanup, Show, Switch } from "solid-js"
 import { ApiError, captureApiAuthority, isApiAuthorityCurrent, onAuthChange } from "../services/api"
 import { rsiRevision, wakeInbox } from "../services/rsi-event-inbox"
 import {
@@ -93,13 +93,17 @@ function createConversationReader() {
     const matches = (data: RsiConversationSnapshot) =>
       data.correlationID === id && data.scope === target.scope && data.projectID === target.projectID
 
+    const revisionAtRead = untrack(rsiRevision)
     // The first stream frame is a fresh snapshot, including anything emitted during the initial read.
     void fetchRsiConversation(id, { authority, signal: controller.signal }).then(
       (data) => {
         if (!current()) return
         if (!matches(data)) return setLoadError(true)
         setSnapshot(applyRsiConversationStreamEvent(null, { type: "conversation.connected", snapshot: data }))
-        if (rsiConversationSettled(data.status)) return
+        if (rsiConversationSettled(data.status)) {
+          if (revisionAtRead !== rsiRevision()) retry()
+          return
+        }
         dispose = connectRsiConversationStream(id, authority, {
           onConnection: (connected) => setReconnecting(!connected),
           onError: () => setReconnecting(true),
@@ -114,6 +118,14 @@ function createConversationReader() {
         if (current()) setLoadError(true)
       },
     )
+  })
+  // The stream retires on settlement. Only the selected settled correlation
+  // needs a fresh rollback projection when another window changes deployment.
+  createEffect((previous: number | undefined) => {
+    const revision = rsiRevision()
+    const selected = untrack(snapshot)
+    if (previous !== undefined && revision !== previous && selected && rsiConversationSettled(selected.status)) retry()
+    return revision
   })
   const conversations = createMemo(() => {
     const selected = snapshot()
@@ -191,6 +203,8 @@ export function RsiGatewayConversationModal() {
     const target = rsiGatewayConversationTarget()
     if (!target || busy()) return
     const data = snapshot()
+    const cancelID = action === "cancel" ? data?.activeOperationID : undefined
+    if (action === "cancel" && !cancelID) return
     const authority = captureApiAuthority()
     const current = () => target === rsiGatewayConversationTarget() && isApiAuthorityCurrent(authority)
     const base = { scope: target.scope, projectID: target.projectID, authority }
@@ -230,9 +244,10 @@ export function RsiGatewayConversationModal() {
         }
         const input = { ...base, expected: pointer.deployment }
         if (action === "cancel") {
-          const activeID = snapshot()?.activeOperationID
-          if (!activeID) return
-          operation = await cancelRsiOperation(activeID, input)
+          const selected = snapshot()
+          if (!cancelID || selected?.correlationID !== target.correlationID || selected?.activeOperationID !== cancelID) return
+          operation = await cancelRsiOperation(cancelID, input)
+          if (snapshot()?.activeOperationID !== cancelID) return
         } else {
           operation = await triggerRsiEvolution({ ...input, mode: "curate", ...(guidance ? { note: guidance } : {}) })
         }
@@ -250,7 +265,7 @@ export function RsiGatewayConversationModal() {
       })
       if (action === "rollback") retry()
     } catch (error) {
-      if (!current()) return
+      if (!current() || (action === "cancel" && snapshot()?.activeOperationID !== cancelID)) return
       const conflict = error instanceof ApiError && error.status === 409
       setNotice({ tone: "error", key: conflict ? "rsi.operation.refresh" : "rsi.action_failed", diagnostic: String(error) })
       if (conflict) retry()

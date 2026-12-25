@@ -30,7 +30,8 @@ const desktopUpdateInfo = () => desktopUpdateCheck().info ?? null
 function publishUpdateInfo(info: DesktopUpdateInfo, checkedAt: number) {
   setDesktopUpdateCheck({ status: info.available ? "available" : "latest", checkedAt, info })
 }
-const [desktopUpdateDownloading, setDesktopUpdateDownloading] = createSignal(false)
+const [activeDownload, setActiveDownload] = createSignal<{ id: number; version: string; unlisten?: () => void }>()
+const desktopUpdateDownloading = () => activeDownload() !== undefined
 const [desktopUpdateInstalling, setDesktopUpdateInstalling] = createSignal(false)
 const [desktopUpdateProgress, setDesktopUpdateProgress] = createSignal<DesktopUpdateProgress | null>(null)
 const [operationError, setOperationError] = createSignal<unknown>()
@@ -41,8 +42,7 @@ function desktopUpdateError(): string {
   return error == null ? "" : errorMessage(error)
 }
 
-type ProgressSubscription = { registered?: Promise<void>; unlisten?: () => void }
-let progressListener: ProgressSubscription | undefined
+let nextDownloadID = 0
 let updateMonitor: VisibilityInterval | undefined
 let lastAutomaticCheck = 0
 const UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1000
@@ -59,30 +59,26 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-async function ensureProgressListener(): Promise<boolean> {
-  if (!progressListener) {
-    const subscription: ProgressSubscription = {}
-    progressListener = subscription
-    subscription.registered = listenTauriEvent<unknown>("overlay:desktop-update-progress", (event) => {
-      if (progressListener !== subscription) return
-      try {
-        setDesktopUpdateProgress(parseDesktopUpdateProgress(event.payload))
-      } catch (error) {
-        setOperationError(() => error)
-      }
-    }).then((unlisten) => {
-      if (progressListener === subscription) subscription.unlisten = unlisten
-      else unlisten()
-    })
-  }
-  const owner = progressListener
+function observeProgress(id: number, payload: unknown) {
+  const owner = activeDownload()
+  const previous = desktopUpdateProgress()
+  if (!owner || owner.id !== id || !previous || previous.finished) return
   try {
-    await owner.registered
-    return progressListener === owner
+    const next = parseDesktopUpdateProgress(payload)
+    if (next.version !== owner.version || next.downloadedBytes < previous.downloadedBytes) return
+    const totalBytes = next.totalBytes ?? previous.totalBytes
+    if (totalBytes !== undefined && (next.downloadedBytes > totalBytes ||
+      (previous.totalBytes !== undefined && previous.totalBytes !== totalBytes))) return
+    setDesktopUpdateProgress({ ...next, totalBytes })
   } catch (error) {
-    if (progressListener === owner) progressListener = undefined
-    throw error
+    setOperationError(() => error)
   }
+}
+
+function retireDownload() {
+  const owner = activeDownload()
+  setActiveDownload(undefined)
+  owner?.unlisten?.()
 }
 
 export function desktopUpdateSupported(): boolean {
@@ -110,20 +106,27 @@ export async function checkDesktopUpdate(options: { background?: boolean; downlo
 }
 
 export async function downloadDesktopUpdate(): Promise<void> {
-  if (desktopUpdateDownloading() || desktopUpdateInstalling()) return
+  if (desktopUpdateChecking() || desktopUpdateDownloading() || desktopUpdateInstalling()) return
   const version = desktopUpdateInfo()?.version
   if (!version) throw new DesktopUpdatePayloadError("version")
-  setDesktopUpdateDownloading(true)
+  const id = ++nextDownloadID
+  const owner: NonNullable<ReturnType<typeof activeDownload>> = { id, version }
+  setActiveDownload(owner)
   setDesktopUpdateProgress({ version, downloadedBytes: 0, finished: false })
   setOperationError(undefined)
   try {
-    if (!(await ensureProgressListener())) return
+    const unlisten = await listenTauriEvent<unknown>("overlay:desktop-update-progress", event => observeProgress(id, event.payload))
+    if (activeDownload()?.id !== id) return unlisten()
+    owner.unlisten = unlisten
     const response = await getHostTransport().native({ kind: "desktopUpdate.download", expectedVersion: version })
+    if (activeDownload()?.id !== id) return
+    if (response.version !== version || !response.available || response.downloadedBytes === undefined)
+      throw new DesktopUpdatePayloadError("prepared update")
     publishUpdateInfo(response, desktopUpdateCheck().checkedAt ?? Date.now())
   } catch (error) {
-    setOperationError(() => error)
+    if (activeDownload()?.id === id) setOperationError(() => error)
   } finally {
-    setDesktopUpdateDownloading(false)
+    if (activeDownload()?.id === id) retireDownload()
   }
 }
 
@@ -229,12 +232,10 @@ export function startDesktopUpdateMonitor(): void {
 }
 
 export function stopDesktopUpdateMonitor(): void {
-  const owner = progressListener
-  progressListener = undefined
+  retireDownload()
   updateMonitor?.dispose()
   updateMonitor = undefined
   lastAutomaticCheck = 0
-  owner?.unlisten?.()
 }
 
 export {

@@ -40,17 +40,19 @@ export type BrowserRealTransport = "remote_debugging" | "extension"
 export type BrowserLiveStageKind = "live" | "live-connecting" | "live-error" | "extension" | "empty"
 
 /**
- * Resolves the concrete live browser transport for a user-selected dock bucket.
+ * Select a transport for a new connection. Active sessions keep their admitted mode.
  * Choosing "real" never locks onto an unready transport when the other real
  * browser path becomes ready.
  */
 export function resolveDockTargetMode(input: {
   bucket: BrowserDockBucket
+  activeMode?: "isolated" | BrowserRealTransport
   configuredMode?: string
   preferredReal?: BrowserRealTransport
   nativeRemoteReady: boolean
   extensionConnected: boolean
 }): "isolated" | BrowserRealTransport {
+  if (input.activeMode) return input.activeMode
   if (input.bucket === "isolated") return "isolated"
   if (input.preferredReal === "extension" && input.extensionConnected) return "extension"
   if (input.preferredReal === "remote_debugging" && input.nativeRemoteReady) return "remote_debugging"
