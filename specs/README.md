@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [OpenCorvus 第十二轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 67–71）](records/2026-12/2026-12-25-round12-systemic-coherence-audit-and-consolidation.md)
 - [真实浏览器免插件直连卡死根因修复（过滤式 `NativeCdpBridge`）与右侧「浏览器」面板按需显示重构方案](records/2026-12/2026-12-24-native-cdp-bridge-and-browser-panel-redesign.md)
 - [OpenCorvus 0.3.10 正式版发布](records/2026-12/2026-12-24-release-0.3.10.md)
 - [自定义模型上下文/输出上限配置、发现提取与输出截断修复方案](records/2026-12/2026-12-24-custom-model-limits-and-output-cap.md)
