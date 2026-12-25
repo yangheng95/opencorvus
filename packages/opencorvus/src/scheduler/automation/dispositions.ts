@@ -8,7 +8,7 @@ import { AutomationRunReceiptTable, AutomationRunTable } from "../automation.sql
 import { missionSchedulerOccurrenceDisposition, type MissionSchedulerOccurrenceDisposition } from "@/protocol/delivery"
 import { Database, and, eq } from "@/storage/db"
 import { SessionTable } from "@/session/session.sql"
-import { currentControlLeaseInTransaction, releaseControlLeaseInTransaction } from "@/engine/control-lease"
+import { ownedControlLeaseInTransaction, releaseControlLeaseInTransaction } from "@/engine/control-lease"
 import { AutomationRunningConflictError } from "./contracts"
 import { appendAutomationTombstoneInTransaction } from "./tombstone"
 import { Identifier } from "@/id/id"
@@ -46,7 +46,6 @@ export function settleDelayedDisposition(
   closureEventID: string | null,
   disposition: NonNullable<AutomationRunRow["disposition"]> = "mission_closed",
 ): void {
-  const now = Date.now()
   Database.immediateTransaction((db) => {
     const existing = db
       .select()
@@ -64,8 +63,8 @@ export function settleDelayedDisposition(
       }
       return
     }
-    const lease = currentControlLeaseInTransaction(db, "automation", job.id)
-    if (!lease || lease.owner_occurrence_id !== owner || lease.expires_at <= now) {
+    const { lease, now } = ownedControlLeaseInTransaction(db, "automation", job.id, owner)
+    if (!lease) {
       throw new AutomationRunningConflictError({
         message: `Automation ${job.id} lost its lease before terminal disposition`,
         automationID: job.id,

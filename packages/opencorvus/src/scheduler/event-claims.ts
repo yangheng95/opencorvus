@@ -3,7 +3,11 @@ import { MessageTable } from "@/session/session.sql"
 import { createHash } from "node:crypto"
 import { EventJobFireTable, EventJobTable } from "./event.sql"
 import { currentEventFireHeadForOccurrenceInTransaction, projectEventFireInTransaction } from "./event-projection"
-import { acquireControlLeaseInTransaction, currentControlLeaseInTransaction, renewControlLease } from "@/engine/control-lease"
+import {
+  acquireControlLeaseInTransaction,
+  ownedControlLeaseInTransaction,
+  renewControlLeaseInTransaction,
+} from "@/engine/control-lease"
 import { schedulerEventWakeReasonJSONPath } from "@/protocol/scheduler-event-wake-reason"
 import { assertSchedulerProjectOwner } from "./project-owner"
 import { type EventJobFire, FIRE_LEASE_MS } from "./event-contracts"
@@ -18,8 +22,8 @@ import { type EventJobFire, FIRE_LEASE_MS } from "./event-contracts"
  * validated.
  */
 export function claimFire(fireID: string, ownerID: string): EventJobFire | undefined {
-  const now = Date.now()
   return Database.immediateTransaction((db) => {
+    const now = Date.now()
     const candidate = db
       .select({ fire: EventJobFireTable, projectID: EventJobTable.project_id })
       .from(EventJobFireTable)
@@ -50,17 +54,18 @@ export function claimFire(fireID: string, ownerID: string): EventJobFire | undef
 }
 
 export function renewFireLease(fireID: string, ownerID: string): boolean {
-  const now = Date.now()
-  const lease = Database.use((db) => currentControlLeaseInTransaction(db, "event_fire", fireID))
-  if (!lease || lease.owner_occurrence_id !== ownerID || lease.expires_at <= now) return false
-  renewControlLease({
-    target: "event_fire",
-    targetID: fireID,
-    leaseID: lease.id,
-    ownerOccurrenceID: ownerID,
-    leaseMilliseconds: FIRE_LEASE_MS,
+  return Database.immediateTransaction((db) => {
+    const { lease } = ownedControlLeaseInTransaction(db, "event_fire", fireID, ownerID)
+    if (!lease) return false
+    renewControlLeaseInTransaction(db, {
+      target: "event_fire",
+      targetID: fireID,
+      leaseID: lease.id,
+      ownerOccurrenceID: ownerID,
+      leaseMilliseconds: FIRE_LEASE_MS,
+    })
+    return true
   })
-  return true
 }
 
 export class EventWakeOwnershipConflictError extends Error {

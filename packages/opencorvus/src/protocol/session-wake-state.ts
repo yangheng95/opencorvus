@@ -1,5 +1,5 @@
 import { Message } from "@/session/message"
-import { MessageTable } from "@/session/session.sql"
+import { MessageTable, unfinishedLocalAssistantSql } from "@/session/session.sql"
 import { and, eq, sql, type Database, type SQL } from "@/storage/db"
 import { ProtocolDeliveryReceiptTable, ProtocolEventTable, ProtocolInboxTable } from "./protocol.sql"
 import { SchedulerMessageWakeReason } from "./scheduler-message-wake-reason"
@@ -127,6 +127,21 @@ export function schedulerWakeMessageMatchesInTransaction(
   const reason = SchedulerMessageWakeReason.safeParse(info.data.extra?.wake_reason)
   if (!reason.success) return false
   return reason.data.eventID === input.eventID && reason.data.inboxID === input.inboxID
+}
+
+/** An interrupted batch can have more than one accepted scheduler input.
+ * Select only unfinished assistant rows that actually accepted this input. */
+export function unfinishedSchedulerRepliesInTransaction(
+  db: Database.TxOrDb,
+  sessionID: string,
+  messageID: string,
+) {
+  return db.select({ messageID: MessageTable.id }).from(MessageTable)
+    .where(and(
+      eq(MessageTable.session_id, sessionID),
+      unfinishedLocalAssistantSql(),
+      assistantAcceptsInputSql({ data: sql`${MessageTable.data}`, userMessageID: sql`${messageID}` }),
+    )).all()
 }
 
 export function completedSchedulerWakeReplyExistsInTransaction(

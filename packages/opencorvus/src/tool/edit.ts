@@ -8,7 +8,7 @@ import { File } from "../file"
 import { publishFileChanges } from "./publish-file-changes"
 import { FileTime } from "../file/time"
 import { Instance } from "../project/instance"
-import { replaceExact } from "@/util/replace-exact"
+import { replaceEditSpan } from "@/util/replace-exact"
 import { FileCheckpoints } from "@/snapshot/checkpoint"
 import { LspManager } from "@/lsp/manager"
 import { assertExternalDirectory, writeScope } from "./external-directory"
@@ -16,10 +16,6 @@ import { executionFiles, executionProcessAuthority } from "./execution-files"
 import { Format } from "../format"
 import { decodeUtf8Text } from "@opencorvus-ai/util/text-decoding"
 import { Filesystem } from "../util/filesystem"
-
-function normalizeLineEndings(text: string): string {
-  return text.replaceAll("\r\n", "\n")
-}
 
 export function detectLineEnding(text: string): "\n" | "\r\n" {
   let crlfCount = 0
@@ -31,11 +27,6 @@ export function detectLineEnding(text: string): "\n" | "\r\n" {
     }
   }
   return crlfCount > lfOnlyCount ? "\r\n" : "\n"
-}
-
-function convertToLineEnding(text: string, ending: "\n" | "\r\n") {
-  if (ending === "\n") return text
-  return text.replaceAll("\n", "\r\n")
 }
 
 const EditHunkSchema = z
@@ -128,8 +119,8 @@ export const EditTool = Tool.define("edit", {
         await mutations.create(filePath, submittedBytes)
         let afterBytes: Uint8Array
         try {
-          const result = await mutations.format(filePath, () =>
-            Format.file(filePath, processAuthority, { trigger: "tool_write" }),
+          const result = await mutations.format(filePath, candidate =>
+            Format.file(candidate, processAuthority, { trigger: "tool_write" }),
           )
           if (typeof result.formatted === "object") formatting = result.formatted.warning
           afterBytes = result.afterBytes
@@ -159,10 +150,8 @@ export const EditTool = Tool.define("edit", {
       let working = contentOld
       for (let index = 0; index < hunks.length; index += 1) {
         const hunk = hunks[index]!
-        const old = convertToLineEnding(normalizeLineEndings(hunk.oldString), ending)
-        const next = convertToLineEnding(normalizeLineEndings(hunk.newString), ending)
         try {
-          working = replaceExact(working, old, next, hunk.replaceAll)
+          working = replaceEditSpan(working, hunk.oldString, hunk.newString, ending, hunk.replaceAll)
         } catch (error) {
           if (hasBatchEdits) {
             const detail = error instanceof Error ? error.message : String(error)
@@ -179,8 +168,8 @@ export const EditTool = Tool.define("edit", {
       await mutations.update(filePath, beforeBytes, submittedBytes)
       let afterBytes: Uint8Array
       try {
-        const result = await mutations.format(filePath, () =>
-          Format.file(filePath, processAuthority, { trigger: "tool_write" }),
+        const result = await mutations.format(filePath, candidate =>
+          Format.file(candidate, processAuthority, { trigger: "tool_write" }),
         )
         if (typeof result.formatted === "object") formatting = result.formatted.warning
         afterBytes = result.afterBytes

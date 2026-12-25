@@ -234,8 +234,8 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
             }
 
             if (edited) {
-              const { formatted, afterBytes } = await mutations.format(edited, () =>
-                Format.file(edited, processAuthority, { trigger: "tool_write" }),
+              const { formatted, afterBytes } = await mutations.format(edited, candidate =>
+                Format.file(candidate, processAuthority, { trigger: "tool_write" }),
               )
               if (typeof formatted === "object") formatting.push(formatted.warning)
               const committed = afterBytes.toString("utf-8")

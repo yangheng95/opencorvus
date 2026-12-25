@@ -5,7 +5,7 @@ import z from "zod"
 import { and, inArray, type AnyColumn } from "drizzle-orm"
 import type { AnySQLiteTable } from "drizzle-orm/sqlite-core"
 import { NamedError } from "@opencorvus-ai/util/error"
-import { Database, eq } from "@/storage/db"
+import { Database, eq, sql } from "@/storage/db"
 import { AttachmentStore } from "@/storage/attachment-store"
 import { AutomationProjectTargetTable, AutomationRunTable, AutomationTable } from "@/scheduler/automation.sql"
 import { BusPublicationOutboxTable } from "@/bus/bus.sql"
@@ -438,6 +438,7 @@ export namespace ProjectIdentityConvergence {
           .where(eq(ProjectTable.id, canonicalProjectID))
           .run()
         for (const duplicateProjectID of duplicateProjectIDs) {
+          db.run(sql`UPDATE memory_fts SET project_id = ${canonicalProjectID} WHERE project_id = ${duplicateProjectID}`)
           db.delete(ProjectTable).where(eq(ProjectTable.id, duplicateProjectID)).run()
         }
         releaseProjectMaintenanceFencesInTransaction(db, { operationID: maintenanceOperationID })

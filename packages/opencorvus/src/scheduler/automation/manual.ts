@@ -94,7 +94,6 @@ export async function runNowFromTool(
   signal?: AbortSignal,
 ): Promise<AutomationFireHistoryView> {
   signal?.throwIfAborted()
-  const now = runtimeState.claimClockForTest?.() ?? Date.now()
   const fireID = Identifier.deterministic("automation", `automation-manual-fire-v1\0${causation.occurrence.toolPartID}`)
   const retry = Symbol("manual-automation-session-owner-observation-changed")
   const receipt = (() => {
@@ -117,6 +116,7 @@ export async function runNowFromTool(
           ? SessionPromptOwner.observeCurrent(observedDefinition.session_id)
           : undefined
       const result = Database.immediateTransaction((db) => {
+        const now = runtimeState.claimClockForTest?.() ?? Date.now()
         const existing = db
           .select()
           .from(AutomationFireTable)
@@ -191,7 +191,7 @@ export async function runNowFromTool(
   })()
   // Only the durable frontier owns delivery. A Tool may itself be holding the last permit.
   const frontier = Database.use((db) => currentAutomationFireFrontierInTransaction(db, id))
-  if (frontier?.fire_id === fireID && frontier.available_at <= now) {
+  if (frontier?.fire_id === fireID && frontier.available_at <= (runtimeState.claimClockForTest?.() ?? Date.now())) {
     void executeDueFire(id, fireID, signal).catch((error) => {
       if (!signal?.aborted || error instanceof AggregateError)
         log.error("manual Tool Fire execution failed", { id, fireID, error })
@@ -216,9 +216,8 @@ export async function runNowWithExecutor(
       automationID: id,
     })
   }
-  const now = Date.now()
   const owner = `manual:${process.pid}:${fireID}`
-  const row = claim(id, owner, now, true, fireID)
+  const row = claim(id, owner, true, fireID)
   if (!row) {
     const accepted = manualApiRunReceipt(id, fireID)
     if (accepted) return accepted
@@ -227,7 +226,7 @@ export async function runNowWithExecutor(
       automationID: id,
     })
   }
-  const executedFireID = await executeFire(row, owner, now)
+  const executedFireID = await executeFire(row, owner, row.claimedAt)
   if (executedFireID !== fireID) throw new Error(`Automation ${id} settled a different Fire ${executedFireID}`)
   const runs = manualApiRunReceipt(id, fireID)
   if (!runs) throw new Error(`Automation ${id} lost its accepted Fire ${fireID}`)

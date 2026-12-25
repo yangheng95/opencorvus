@@ -16,7 +16,9 @@ import { WorkspaceTable } from "@/workspace/workspace.sql"
 import { Workspace } from "@/workspace/workspace"
 import { Worktree } from "@/worktree"
 import { CANCEL_INGRESS_SETTLE_INACTIVITY_MS, EngineService } from "@/task-api"
-import { Database, eq } from "@/storage/db"
+import { retireProjectAutomationsInTransaction } from "@/scheduler/automation/commands"
+import { retireProjectEventsInTransaction } from "@/scheduler/event-definitions"
+import { Database, eq, sql } from "@/storage/db"
 import { Filesystem } from "@/util/filesystem"
 import { compareCanonicalStrings } from "@/util/canonical-digest"
 import type { TaskCancellationOrigin } from "@/engine/cancellation-origin"
@@ -416,6 +418,10 @@ function deleteProjectRows(
       .where(eq(SessionTable.project_id, projectID))
       .all()
       .map((row) => row.id)
+    const retiredAt = Date.now()
+    retireProjectAutomationsInTransaction(db, projectID, retiredAt)
+    retireProjectEventsInTransaction(db, projectID, retiredAt)
+    db.run(sql`DELETE FROM memory_fts WHERE project_id = ${projectID}`)
     db.delete(EngineTaskTable).where(eq(EngineTaskTable.project_id, projectID)).run()
     db.delete(SessionTable).where(eq(SessionTable.project_id, projectID)).run()
     db.delete(ProjectTable).where(eq(ProjectTable.id, admission.projectID)).run()

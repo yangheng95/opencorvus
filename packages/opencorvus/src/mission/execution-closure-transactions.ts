@@ -2,12 +2,11 @@ import { createHash } from "node:crypto"
 import z from "zod"
 import { ProtocolStore } from "@/protocol/store"
 import { ProtocolDeliveryReceiptTable, ProtocolEventTable, ProtocolInboxTable } from "@/protocol/protocol.sql"
-import { schedulerWakeMessageMatchesInTransaction } from "@/protocol/session-wake-state"
+import { activeSchedulerMissionOpenedEventIDSql, schedulerSessionWakeHasNoSettledReplySql, schedulerWakeMessageMatchesInTransaction } from "@/protocol/session-wake-state"
 import { Database, and, desc, eq, gt, lt, sql } from "@/storage/db"
 import { Identifier } from "@/id/id"
 import { NamedError } from "@opencorvus-ai/util/error"
-import { MessageTable, SessionTable } from "@/session/session.sql"
-import { settledRecoveryReplyPredicateSql } from "@/session/reply-boundary"
+import { SessionTable } from "@/session/session.sql"
 import { sessionDeletedInTransaction } from "@/session/retention-read"
 import { canonicalDigestSource } from "@/util/canonical-digest"
 import { Config } from "@/config/config"
@@ -237,16 +236,16 @@ export function appendMissionExecutionClosureInTransaction(
   return closureFromEvent(event)!
 }
 
-export function assertMissionSchedulerWakesSettledForClosureInTransaction(
+export function unansweredMissionSchedulerWakeInTransaction(
   db: Database.TxOrDb,
   closure: MissionExecutionClosure,
-): void {
-  Database.requireActiveTransaction("assertMissionSchedulerWakesSettledForClosureInTransaction")
+) {
+  Database.requireActiveTransaction("unansweredMissionSchedulerWakeInTransaction")
   if (closure.state !== "closing") {
     throw new Error(`Mission wake terminal assertion requires closing state, got ${closure.state}`)
   }
   const closingEvent = db
-    .select({ seq: ProtocolEventTable.seq })
+    .select({ seq: ProtocolEventTable.seq, emittedAt: ProtocolEventTable.emitted_at })
     .from(ProtocolEventTable)
     .where(eq(ProtocolEventTable.id, closure.eventID))
     .get()
@@ -311,20 +310,13 @@ export function assertMissionSchedulerWakesSettledForClosureInTransaction(
         eq(ProtocolInboxTable.actor_id, closure.sessionID),
         eq(ProtocolEventTable.type, "scheduler.message"),
         gt(ProtocolEventTable.seq, openedEvent.seq),
+        eq(activeSchedulerMissionOpenedEventIDSql(), openedEvent.id),
         lt(ProtocolEventTable.seq, closingEvent.seq),
         sql`json_extract(${ProtocolDeliveryReceiptTable.receipt}, '$.kind') = 'session_wake'`,
-        sql`NOT EXISTS (
-          SELECT 1
-          FROM ${MessageTable} AS scheduler_terminal_reply
-          WHERE scheduler_terminal_reply.session_id = ${closure.sessionID}
-            AND ${settledRecoveryReplyPredicateSql({
-              data: sql`scheduler_terminal_reply.data`,
-              messageID: sql`scheduler_terminal_reply.id`,
-              userMessageID,
-            })}
-        )`,
+        schedulerSessionWakeHasNoSettledReplySql(),
       ),
     )
+    .orderBy(ProtocolEventTable.seq, ProtocolInboxTable.id)
     .limit(1)
     .get()
   if (!unsettled) return
@@ -340,9 +332,7 @@ export function assertMissionSchedulerWakesSettledForClosureInTransaction(
       `Scheduler inbox ${unsettled.inboxID} session wake Message occurrence is invalid during Mission closure`,
     )
   }
-  throw new Error(
-    `Mission ${closure.missionID} scheduler wake ${unsettled.inboxID} has no terminal assistant reply before closed`,
-  )
+  return { ...unsettled, terminalAt: closingEvent.emittedAt }
 }
 export function closedWakeError(terminal: Extract<MissionExecutionClosure, { state: "closing" | "closed" }>, message: string) {
   const { missionID, sessionID, state, operationID, eventID: closureEventID } = terminal

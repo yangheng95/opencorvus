@@ -53,7 +53,7 @@ import {
   assertMissionRetentionAdmissionInTransaction,
   commitMissionRetentionGateInTransaction,
   appendMissionExecutionClosureInTransaction,
-  assertMissionSchedulerWakesSettledForClosureInTransaction,
+  unansweredMissionSchedulerWakeInTransaction,
   closedWakeError,
 } from "./execution-closure-transactions"
 
@@ -781,7 +781,20 @@ async function settleMissionClosing(
     await projectExecution.get().cleanup()
     deadline.signal.throwIfAborted()
     await afterCloseLeaseAcquiredForTest?.(ownedClosing)
-    await executeMissionClosingEffects({ closure: ownedClosing, signal: deadline.signal })
+    await executeMissionClosingEffects({
+      closure: ownedClosing,
+      signal: deadline.signal,
+      assertOwner(db) {
+        assertControlLeaseInTransaction(db, {
+          target: "lifecycle", targetID, leaseID: acquired.lease.id, ownerOccurrenceID, now: Date.now(),
+        })
+        const current = currentMissionExecutionClosureInTransaction(db, closing.sessionID)
+        if (current?.state !== "closing" || current.eventID !== closing.eventID ||
+            SessionPromptOwner.currentInTransaction(db, closing.sessionID)) {
+          throw new Error(`Mission closure ${closing.eventID} lost exclusive wake settlement authority`)
+        }
+      },
+    })
     if (renewalFailure) throw renewalFailure
     deadline.signal.throwIfAborted()
     const pauseGoal = closing.source === "mission.archive" ? await sessionExecution.get().archiveGoal() : undefined
@@ -823,7 +836,8 @@ async function settleMissionClosing(
           `Mission ${closing.missionID} still has active child Task before closed: ${activeChildID}`,
         )
       }
-      assertMissionSchedulerWakesSettledForClosureInTransaction(db, current)
+      const pending = unansweredMissionSchedulerWakeInTransaction(db, current)
+      if (pending) throw new Error(`Scheduler wake ${pending.inboxID} remains unsettled before closed`)
       const result = appendMissionExecutionClosureInTransaction({
         missionID: closing.missionID,
         sessionID: closing.sessionID,

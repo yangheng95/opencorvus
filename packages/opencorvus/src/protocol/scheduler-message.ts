@@ -38,7 +38,6 @@ import { installSchedulerMessageDrainSignal, signalSchedulerMessageDrain } from 
 import { RuntimeExecutionAdmissionClosedError } from "@/runtime/execution-settlement"
 import {
   admitMissionExecutionWake,
-  currentMissionExecutionClosure,
   MissionExecutionClosingError,
   MissionExecutionWakeClosedError,
 } from "@/mission/execution-closure"
@@ -581,8 +580,6 @@ async function drainSchedulerRecipientFrontier(input: {
           if (item.kind === "session") return drainMissionRecipient(item.actorID, input.signal)
           if (item.kind === "task") return drainTaskRecipient(item.actorID, input.signal)
           const { wake } = item
-          const closure = currentMissionExecutionClosure(wake.sessionID)
-          if (closure?.state === "closing" || closure?.state === "closed") return
           try {
             if (!schedulerSessionWakeNeedsRecovery(wake)) return
           } catch (error) {

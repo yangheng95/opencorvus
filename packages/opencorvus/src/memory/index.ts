@@ -289,7 +289,7 @@ export namespace Memory {
   function insertFile(db: Database.TxOrDb, projectId: string, metadata: ReturnType<typeof fileMetadata>) {
     const id = Identifier.ascending("memory")
     const row = db.insert(MemoryFileTable).values({ id, project_id: projectId, ...metadata }).returning().get()
-    log.info("created memory file", { id, title: row.title, source: row.source, kind: row.kind, key: row.key })
+    log.info("created memory file", { id, titleLength: row.title.length, source: row.source, kind: row.kind, keyLength: row.key?.length })
     return row
   }
 

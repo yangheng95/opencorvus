@@ -1,3 +1,4 @@
+import { readBoundedRegularFile } from "@/task-artifact/verified-window"
 import * as nativeFiles from "node:fs/promises"
 import { readTextFilePage } from "./text-file"
 import { Tool } from "./tool"
@@ -7,6 +8,7 @@ import { cancellableBatch, FifoPermitPool } from "@/util/queue"
 
 export const nativeToolFiles = Object.freeze({
   readTextPage: readTextFilePage,
+  readBounded: readBoundedRegularFile,
   access: nativeFiles.access,
   copyFile: nativeFiles.copyFile,
   cp: nativeFiles.cp,

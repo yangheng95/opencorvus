@@ -5,7 +5,7 @@ import {
   type AutomationRow,
 } from "../automation-projection"
 import { Database, eq } from "@/storage/db"
-import { currentControlLeaseInTransaction, releaseControlLeaseInTransaction } from "@/engine/control-lease"
+import { activeControlLeaseInTransaction, releaseControlLeaseInTransaction } from "@/engine/control-lease"
 import {
   AutomationFireAttemptReceiptTable,
   AutomationFireTable,
@@ -33,18 +33,17 @@ export async function fail(
   executionStartedAt?: number,
 ): Promise<boolean> {
   await runtimeState.failurePersistenceHookForTest?.("before")
-  const now = Date.now()
   const step = Math.max(job.failure_count + 1, job.attempt_ordinal)
-  const retryAt = step >= MAX_FIRE_ATTEMPTS ? null : automationRetryAt(step, now)
   const msg = err instanceof Error ? err.message : String(err)
 
-  const finalized = Database.immediateTransaction((tx) =>
-    settleFailureInTransaction(tx, job, owner, msg, retryAt, now, executionStartedAt),
-  )
+  const { finalized, retryAt } = Database.immediateTransaction((tx) => {
+    const now = Date.now()
+    const retryAt = step >= MAX_FIRE_ATTEMPTS ? null : automationRetryAt(step, now)
+    return { finalized: settleFailureInTransaction(tx, job, owner, msg, retryAt, now, executionStartedAt), retryAt }
+  })
   if (!finalized) return false
   log.error("automation execution failed", {
     jobId: job.id,
-    name: job.name,
     error: msg,
     ...(retryAt === null ? { exhausted: true } : { retryAt: new Date(retryAt).toISOString() }),
   })
@@ -61,8 +60,8 @@ export function settleFailureInTransaction(
   now: number,
   executionStartedAt?: number,
 ): boolean {
-  const lease = currentControlLeaseInTransaction(tx, "automation", job.id)
-  if (!lease || lease.owner_occurrence_id !== owner || lease.expires_at <= now) return false
+  const lease = activeControlLeaseInTransaction(tx, "automation", job.id, now)?.lease
+  if (!lease || lease.owner_occurrence_id !== owner) return false
   const fire = job.pending_fire_id
     ? tx.select().from(AutomationFireTable).where(eq(AutomationFireTable.id, job.pending_fire_id)).get()
     : undefined
@@ -75,7 +74,12 @@ export function settleFailureInTransaction(
   } else if (job.kind === "recurring" && job.recurrence) {
     const latest = latestAutomationDefinitionInTransaction(tx, job.id)
     if (fire?.origin === "scheduled" && latest?.id === job.revision_id && latest.status === "active") {
-      ensureScheduledAutomationFireFrontierInTransaction(tx, latest, Recurrence.nextRun(job.recurrence, now), now)
+      ensureScheduledAutomationFireFrontierInTransaction(
+        tx,
+        latest,
+        Recurrence.nextRun(job.recurrence, Math.max(fire.scheduled_due_at, now)),
+        now,
+      )
     } else if (fire && latest?.id === job.revision_id) {
       restoreScheduledAutomationFireFrontierInTransaction(tx, latest)
     }

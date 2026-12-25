@@ -26,7 +26,7 @@ export async function execute(
       throw new Error(`Automation ${job.id} execution requires its exact claimed Fire`)
     }
     const fireID = fire.id
-    log.info("executing automation", { jobId: job.id, fireID, name: job.name, prompt: job.prompt.slice(0, 100) })
+    log.info("executing automation", { jobId: job.id, fireID, promptLength: job.prompt.length })
 
     const leaseFence = createAutomationLeaseFence(job.id, owner, fireID)
     using inactivityFence = await createSchedulerExecutionInactivityFence({

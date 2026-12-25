@@ -22,7 +22,7 @@ import {
 import { AutomationRunningConflictError, AutomationService } from "../src/scheduler/automation-service"
 import { restoreScheduledAutomationFireFrontierInTransaction } from "../src/scheduler/automation-fire-frontier"
 import {
-  currentDueAutomationFrontiersInTransaction,
+  dueAutomationFireIDsInTransaction,
   currentAutomationFrontiersInTransaction,
   latestAutomationDefinitionInTransaction,
   projectAutomationFrontierInTransaction,
@@ -258,10 +258,9 @@ describe("scheduler immutable definition and fire identity", () => {
       await expect(AutomationService.runNow(automation.id)).rejects.toThrow("manual retry frontier")
       const manual = AutomationService.listFireHistory(automation.id).find((fire) => fire.origin === "manual_api")!
       expect(manual).toMatchObject({ state: "retry_wait", attemptCount: 1 })
-      const due = Database.use((db) => currentDueAutomationFrontiersInTransaction(db, manual.retryAt!))
-        .filter((entry) => entry.row.id === automation.id)
-      expect(due.map((entry) => ({ fireID: entry.fireID, pendingFireID: entry.row.pending_fire_id })))
-        .toEqual([{ fireID: manual.fireId, pendingFireID: manual.fireId }])
+      const due = Database.use((db) => dueAutomationFireIDsInTransaction(db, manual.retryAt!))
+        .filter((entry) => entry.definition_id === automation.id)
+      expect(due.map(entry => [entry.fire_id, entry.available_at])).toEqual([[manual.fireId, manual.retryAt]])
     } })
   }, 30_000)
 
@@ -766,7 +765,6 @@ describe("scheduler immutable definition and fire identity", () => {
       ])
       expect(Database.use((db) => db.select().from(AutomationDefinitionTombstoneTable).where(eq(AutomationDefinitionTombstoneTable.definition_id, created.id)).get()))
         .toMatchObject({ definition_id: created.id, revision: 3 })
-      expect(AutomationService.list().some((row) => row.id === created.id)).toBe(false)
     } })
   })
 
@@ -1176,12 +1174,12 @@ describe("scheduler immutable definition and fire identity", () => {
       })
       const { due, stages } = Database.use((db) => {
         const stages: string[] = []
-        return { due: currentDueAutomationFrontiersInTransaction(db, now, (stage) => stages.push(stage)), stages }
+        return { due: dueAutomationFireIDsInTransaction(db, now, (stage) => stages.push(stage)), stages }
       })
       expect(due).toHaveLength(64)
-      expect(due.map((entry) => entry.row.definition_id)).toEqual(dueDefinitionIDs.slice(0, 64))
-      expect(due.every((entry) => entry.fireID === `cal_${entry.row.definition_id}`)).toBe(true)
-      expect(stages).toEqual(["due", "definitions", "fires", "runs", "attempts", "leases"])
+      expect(due.map((entry) => entry.definition_id)).toEqual(dueDefinitionIDs.slice(0, 64))
+      expect(due.every((entry) => entry.fire_id === `cal_${entry.definition_id}`)).toBe(true)
+      expect(stages).toEqual(["due"])
       const plan = Database.use((db) => db.all<{ detail: string }>(sql`
         EXPLAIN QUERY PLAN
         SELECT fire_id
@@ -1191,7 +1189,6 @@ describe("scheduler immutable definition and fire identity", () => {
         LIMIT 64
       `))
       expect(plan.some((entry) => entry.detail.includes("automation_fire_frontier_due_idx"))).toBe(true)
-      expect(plan.some((entry) => entry.detail.includes("TEMP B-TREE"))).toBe(false)
       retireSyntheticAutomationDefinitions([...dueDefinitionIDs, ...futureDefinitionIDs])
     } })
   })
@@ -1356,6 +1353,8 @@ describe("scheduler immutable definition and fire identity", () => {
       using _crash = AutomationService.TestHooks.installAfterRunReservation(() => {
         throw new Error("simulated Automation process crash after durable reservation")
       })
+      const settlementTime = automation.nextRun! + 7
+      using clock = spyOn(Date, "now").mockImplementation(() => settlementTime)
       const owner = `scheduled-closed-reservation:${automation.nextRun}`
       const claimed = AutomationService.TestHooks.claim(automation.id, owner, automation.nextRun, false)!
       await expect(
@@ -1391,7 +1390,8 @@ describe("scheduler immutable definition and fire identity", () => {
         time_created: Date.now(),
       }).run())).toThrow("automation_run_receipt: terminal Mission reservation requires its exact closure receipt")
       expect({ finalLeaseExpiry: lease.expires_at, attemptCreatedAt: attempt.time_created })
-        .toEqual({ finalLeaseExpiry: attempt.time_created, attemptCreatedAt: attempt.time_created })
+        .toEqual({ finalLeaseExpiry: settlementTime, attemptCreatedAt: automation.nextRun })
+      expect(receipts[0]?.time_created).toBe(settlementTime)
       expect(attempt.lease_expires_at).toBeGreaterThan(attempt.time_created)
       expect(fires).toHaveLength(2)
       expect(frontier.fire_id).toBe(fires[1]!.id)

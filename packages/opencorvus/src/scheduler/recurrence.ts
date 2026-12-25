@@ -20,7 +20,7 @@ export namespace Recurrence {
 
   // Inclusive bounds for numeric selectors. Negative ordinals count backwards.
   const selectors = new Map<string, [number, number]>([
-    ["BYMONTH", [1, 12]], ["BYHOUR", [0, 23]], ["BYMINUTE", [0, 59]], ["BYSECOND", [0, 60]],
+    ["BYMONTH", [1, 12]], ["BYHOUR", [0, 23]], ["BYMINUTE", [0, 59]], ["BYSECOND", [0, 59]],
     ["BYMONTHDAY", [-31, 31]], ["BYYEARDAY", [-366, 366]], ["BYWEEKNO", [-53, 53]], ["BYSETPOS", [-366, 366]],
   ])
 
@@ -40,8 +40,13 @@ export namespace Recurrence {
         for (const date of value.split(",")) assertCalendarDate(rule, date)
       }
       if (property === "RRULE" || property === "EXRULE") {
+        const fields = new Set<string>()
         for (const field of value.toUpperCase().split(";")) {
-          const [name, raw = ""] = field.split("=")
+          const [name, raw, extra] = field.split("=")
+          if (!name || !raw || extra !== undefined || fields.has(name)) invalid(rule, "Invalid or duplicate rule part " + field)
+          fields.add(name)
+          if (name === "FREQ" && !/^(YEARLY|MONTHLY|WEEKLY|DAILY|HOURLY|MINUTELY|SECONDLY)$/.test(raw))
+            invalid(rule, "Invalid recurrence frequency " + raw)
           if (name === "UNTIL") assertCalendarDate(rule, raw)
           const range = selectors.get(name)
           if (range) {
@@ -59,6 +64,8 @@ export namespace Recurrence {
             }
           }
         }
+        if (!fields.has("FREQ")) invalid(rule, "A recurrence rule requires one FREQ")
+        if (fields.has("COUNT") && fields.has("UNTIL")) invalid(rule, "COUNT and UNTIL are mutually exclusive")
       }
     }
     const timeZone = start[1]

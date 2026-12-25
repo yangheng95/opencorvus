@@ -37,6 +37,7 @@ import { Config } from "@/config/config"
 import { Provider } from "@/provider/provider"
 import { runInTargetProject } from "./wake"
 import { currentControlLeaseInTransaction } from "@/engine/control-lease"
+import { assertSchedulerProjectOwner } from "../project-owner"
 import { appendAutomationTombstoneInTransaction } from "./tombstone"
 
 export async function create(
@@ -145,12 +146,13 @@ async function createAutomation(
 
   const accepted = Database.immediateTransaction(readAccepted)
   if (accepted) return accepted
-  await assertPublicInput(input)
-  const now = Date.now()
+  const projects = await assertPublicInput(input)
   const recurrence = Recurrence.normalize(input.recurrence)
   return Database.immediateTransaction((tx) => {
     const accepted = readAccepted(tx)
     if (accepted) return accepted
+    for (const project of projects) assertSchedulerProjectOwner(tx, { ...project, occurrenceID: id }, false)
+    const now = Date.now()
     tx.insert(AutomationTable)
       .values({
         id,
@@ -282,12 +284,13 @@ async function updateAutomation(
   if (observed.kind === "accepted") return observed.row
   const { next } = observed
   const { status: _status, ...merged } = next
-  await assertPublicInput(CreateAutomationBody.parse(merged))
+  const projects = await assertPublicInput(CreateAutomationBody.parse(merged))
   const recurrence = Recurrence.normalize(next.recurrence)
-  const committedAt = Date.now()
   return Database.immediateTransaction((tx) => {
+    const committedAt = Date.now()
     const accepted = readAccepted(tx)
     if (accepted) return accepted
+    for (const project of projects) assertSchedulerProjectOwner(tx, { ...project, occurrenceID: revisionID }, false)
     const latest = assertMutationDefinitionInTransaction(tx, input.id, input.expectedRevisionId)
     tx.insert(AutomationTable)
       .values({
@@ -393,16 +396,12 @@ async function assertPublicInput(input: CreateAutomationInput) {
   if (input.target.scope === "session") {
     await Session.get(input.target.sessionId)
   }
-  if (input.target.scope === "project") {
-    const projectIds = input.target.projectIds
-    const projects = Database.use((db) =>
-      projectIds.map((projectID) =>
-        db.select({ id: ProjectTable.id }).from(ProjectTable).where(eq(ProjectTable.id, projectID)).get(),
-      ),
-    )
-    if (projects.some((project) => !project))
-      throw new NotFoundError({ message: "Automation target project not found" })
-  }
+  const ids = input.target.scope === "project" ? input.target.projectIds : []
+  const projects = Database.use(db => ids.map(projectID => {
+    const row = db.select({ generation: ProjectTable.generation }).from(ProjectTable).where(eq(ProjectTable.id, projectID)).get()
+    if (!row) throw new NotFoundError({ message: "Automation target project not found" })
+    return { projectID, generation: row.generation }
+  }))
   if (input.model && input.target.scope === "global") {
     const modelInput = input.model
     const config = await Config.getGlobal()
@@ -443,6 +442,7 @@ async function assertPublicInput(input: CreateAutomationInput) {
       })
     }
   }
+  return projects
 }
 
 export function deletionReceiptInTransaction(
@@ -557,4 +557,36 @@ function removeAutomation(
     publishAutomationDefinitionChange({ automationID: id, change: "deleted" })
     return { id, name: latest.name }
   })
+}
+
+/** Retire only current revisions. An in-flight Fire retains its immutable target set
+ * and the same mutation fence as an explicit edit or delete. */
+export function retireProjectAutomationsInTransaction(db: Database.TxOrDb, projectID: string, now: number) {
+  const candidates = db.select({ id: AutomationTable.id, definitionID: AutomationTable.definition_id })
+    .from(AutomationProjectTargetTable)
+    .innerJoin(AutomationTable, eq(AutomationTable.id, AutomationProjectTargetTable.automation_revision_id))
+    .where(eq(AutomationProjectTargetTable.project_id, projectID)).all()
+  for (const { id, definitionID } of candidates) {
+    if (latestAutomationDefinitionInTransaction(db, definitionID)?.id !== id) continue
+    const row = assertMutationDefinitionInTransaction(db, definitionID, id)
+    const target = targetForRevision(db, { revisionID: id, scope: row.scope, sessionID: row.session_id })
+    if (target.scope !== "project") throw new Error(`Automation ${id} has inconsistent project targets`)
+    const siblings = target.projectIds.filter(candidate => candidate !== projectID)
+    if (!siblings.length) {
+      appendAutomationTombstoneInTransaction(db, row, now)
+      publishAutomationDefinitionChange({ automationID: definitionID, change: "deleted" })
+      continue
+    }
+    const due = projectAutomationFrontierInTransaction(db, row).scheduled_due_at
+    const revision = {
+      ...row, id: Identifier.ascending("automation"), revision: row.revision + 1,
+      tool_part_id: null, tool_input_digest: null, time_created: now,
+    }
+    db.insert(AutomationTable).values(revision).run()
+    db.insert(AutomationProjectTargetTable).values(siblings.map((project_id, position) => ({
+      automation_revision_id: revision.id, project_id, position,
+    }))).run()
+    ensureScheduledAutomationFireFrontierInTransaction(db, revision, revision.status === "active" ? due : null, now)
+    publishAutomationDefinitionChange({ automationID: definitionID, change: "updated" })
+  }
 }

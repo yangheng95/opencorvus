@@ -12,7 +12,7 @@ import {
   sha256,
   deepFreeze,
 } from "./filesystem"
-import { readRegularFile, indexResource, BATCH_VERIFY_CONCURRENCY } from "./verified-window"
+import { readRegularFile, indexResource, BATCH_VERIFY_CONCURRENCY, FileExtentExceededError } from "./verified-window"
 import { assertManagedDirectoryPath, ownerFile, assertTaskArtifactReadAuthority } from "./authority"
 import {
   TaskArtifactRelativePathSchema,
@@ -52,10 +52,16 @@ async function listReservedPublicationSequences(scope: TaskArtifactReadAuthority
   })
   const sequences = await mapBounded(candidates, BATCH_VERIFY_CONCURRENCY, async ({ name, sequence }) => {
     signal?.throwIfAborted()
-    const bytes = await readRegularFile(path.join(root, name), `TaskArtifactStore publication sequence ${name}`, undefined, signal)
-    if (Buffer.from(bytes).toString("utf8") !== `${name}\n`) {
-      throw new ArtifactIntegrityError(`TaskArtifactStore: publication sequence reservation ${name} is corrupt`)
-    }
+    const expected = `${name}\n`
+    const corrupt = () => new ArtifactIntegrityError(`TaskArtifactStore: publication sequence reservation ${name} is corrupt`)
+    const bytes = await readRegularFile(
+      path.join(root, name), `TaskArtifactStore publication sequence ${name}`, undefined, signal, Buffer.byteLength(expected),
+    ).catch(error => {
+      // The reservation has a canonical length. Oversize is corrupt durable evidence.
+      if (error instanceof FileExtentExceededError) throw corrupt()
+      throw error
+    })
+    if (Buffer.from(bytes).toString("utf8") !== expected) throw corrupt()
     return sequence
   })
   signal?.throwIfAborted()

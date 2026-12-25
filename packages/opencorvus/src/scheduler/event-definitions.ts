@@ -56,6 +56,16 @@ function appendEventDefinitionTombstoneInTransaction(
     .run()
 }
 
+export function retireProjectEventsInTransaction(db: Database.TxOrDb, projectID: string, now: number) {
+  let afterDefinitionID: string | undefined
+  while (true) {
+    const page = currentEventDefinitionPageInTransaction(db, { projectID, afterDefinitionID })
+    for (const row of page.rows) appendEventDefinitionTombstoneInTransaction(db, row, now)
+    if (!page.hasMore) return
+    afterDefinitionID = page.rows.at(-1)!.definition_id
+  }
+}
+
 export function list(projectID: string): EventJobView[] {
   const rows = Database.use((db) => {
     const selected: Array<typeof EventJobTable.$inferSelect> = []

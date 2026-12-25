@@ -303,3 +303,29 @@ test("a snapshot column returns the existing binary-input error contract", async
       .rejects.toThrow("Column is only available for text files")
   } })
 }, 30_000)
+
+test("local binary snapshot admission rejects an oversized regular file", async () => {
+  await using project = await memoryProject()
+  const limit = AttachmentStore.MAX_LOCAL_FILE_ATTACHMENT_BYTES
+  const filePath = path.join(project.path, "large.bin")
+  await fs.writeFile(filePath, "")
+  await fs.truncate(filePath, limit + 1)
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const read = await ReadTool.init()
+    await expect(read.execute({ filePath, asAttachment: true }, await context()))
+      .rejects.toThrow(`Local attachment ${filePath} exceeds ${limit} bytes`)
+  } })
+}, 30_000)
+
+test("the edit tool changes the literal LF block inside a CRLF-dominated file", async () => {
+  await using project = await memoryProject()
+  const filePath = path.join(project.path, "mixed.txt")
+  const before = "start\r\nfirst\r\nsecond\r\nfirst\nsecond\nend"
+  await fs.writeFile(filePath, before)
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const ctx = { ...await context(), executionSurface: Tool.executionSurface(["read", "edit"], []) }
+    await (await ReadTool.init()).execute({ filePath }, ctx)
+    await (await EditTool.init()).execute({ filePath, oldString: "first\nsecond", newString: "three\nfour" }, ctx)
+    expect(await fs.readFile(filePath, "utf8")).toBe("start\r\nfirst\r\nsecond\r\nthree\nfour\nend")
+  } })
+}, 30_000)

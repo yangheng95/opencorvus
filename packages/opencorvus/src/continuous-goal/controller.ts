@@ -1,5 +1,5 @@
 import { runWithIndependentProjectIdentity } from "@/project/independent-project-identity"
-import { inspectGoalFrontier, admitGoalContinuation } from "./admission"
+import { taskGoalRecoveryReady, inspectGoalFrontier, admitGoalContinuation } from "./admission"
 import { Database, eq } from "@/storage/db"
 import { Instance } from "@/project/instance"
 import { MessageTable } from "@/session/session.sql"
@@ -204,12 +204,15 @@ function planGoalReconciliation(scope: GoalScope, { goal, previous }: GoalExecut
   if (goal.status === "complete" || goal.status === "paused" || goal.status === "blocked")
     return { outcome: goal.status }
   if (goal.status === "budget_limited" && !previous) return { outcome: goal.status }
-  const { frontier, running } = inspectGoalFrontier(scope, goal)
+  const { frontier, running, parked } = inspectGoalFrontier(scope, goal)
+  if (parked) return { outcome: "waiting" }
   if (!frontier && previous) {
     const identity = goalContinuationIdentity(previous)
     if (scope.latestInput()?.id === identity.messageID) {
       if (running) return { outcome: "running" }
-      if (owner.kind !== "task") {
+      if (owner.kind === "task") {
+        if (!taskGoalRecoveryReady(owner, identity.messageID)) return { outcome: "waiting" }
+      } else {
         // An interrupted physical attempt leaves the same accepted turn outstanding, even at its budget limit.
         const wake = { sessionID: owner.sessionID, messageID: identity.messageID }
         if (Database.use((db) => settledRecoveryReplyExistsInTransaction(db, wake))) return { outcome: "settled_control" }

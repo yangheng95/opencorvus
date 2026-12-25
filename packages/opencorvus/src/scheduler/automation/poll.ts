@@ -1,12 +1,13 @@
 import {
   runtimeState,
+  log,
   POLL_INTERVAL_MS,
   executionPermits,
   executionCapacity,
   acquireExecutionPermit,
 } from "./runtime-state"
 import { Database } from "@/storage/db"
-import { currentDueAutomationFrontiersInTransaction } from "../automation-projection"
+import { dueAutomationFireIDsInTransaction } from "../automation-projection"
 import { settledWork } from "@/util/queue"
 import { Identifier } from "@/id/id"
 import { claim } from "./claim"
@@ -28,6 +29,7 @@ export async function poll(signal?: AbortSignal): Promise<void> {
 
 async function run(now: number, signal?: AbortSignal): Promise<void> {
   signal?.throwIfAborted()
+  const failed = new Set<string>()
   let active = 0
   let wakeRequested = false
   let wakeWaiter: (() => void) | undefined
@@ -57,7 +59,7 @@ async function run(now: number, signal?: AbortSignal): Promise<void> {
   async function* dueFrontiers() {
     let cursor: { effectiveDueAt: number; definitionID: string; fireID: string } | undefined
     while (true) {
-      const page = Database.readSnapshot((db) => currentDueAutomationFrontiersInTransaction(db, now, undefined, cursor))
+      const page = Database.readSnapshot((db) => dueAutomationFireIDsInTransaction(db, now, undefined, cursor))
       if (page.length === 0) {
         if (active === 0) return
         await waitForWake()
@@ -67,10 +69,11 @@ async function run(now: number, signal?: AbortSignal): Promise<void> {
       }
       for (const candidate of page) {
         cursor = {
-          effectiveDueAt: candidate.effectiveDueAt,
-          definitionID: candidate.row.id,
-          fireID: candidate.fireID,
+          effectiveDueAt: candidate.available_at,
+          definitionID: candidate.definition_id,
+          fireID: candidate.fire_id,
         }
+        if (failed.has(candidate.fire_id)) continue
         active++
         yield candidate
       }
@@ -88,7 +91,15 @@ async function run(now: number, signal?: AbortSignal): Promise<void> {
     },
     run: async (candidate) => {
       try {
-        await executeDueFire(candidate.row.id, candidate.fireID, signal)
+        await executeDueFire(candidate.definition_id, candidate.fire_id, signal)
+      } catch (error) {
+        failed.add(candidate.fire_id)
+        log.error("automation frontier failed", {
+          definitionID: candidate.definition_id,
+          fireID: candidate.fire_id,
+          error,
+        })
+        throw error
       } finally {
         active--
         wake()
@@ -104,11 +115,10 @@ export async function executeDueFire(id: string, fireID: string, signal?: AbortS
   try {
     await runtimeState.afterExecutionPermitForTest?.()
     signal?.throwIfAborted()
-    const now = (runtimeState.claimClockForTest ?? Date.now)()
-    const owner = `${process.pid}:${now}:${Identifier.ascending("call")}`
-    const job = claim(id, owner, now, false, fireID)
+    const owner = `${process.pid}:${Identifier.ascending("call")}`
+    const job = claim(id, owner, false, fireID)
     if (!job) return
-    const execution = executeWithRuntimeSettlement(job, owner, now, execute, signal, release, () => {
+    const execution = executeWithRuntimeSettlement(job, owner, job.claimedAt, execute, signal, release, () => {
       signal?.throwIfAborted()
       return fireID
     })

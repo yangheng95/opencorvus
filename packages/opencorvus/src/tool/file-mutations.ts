@@ -77,6 +77,13 @@ async function rollback(error: unknown, actions: Undo[]): Promise<never> {
       failures.push({ file: action.file, cause })
     }
   }
+  if (
+    failures.length === 1 &&
+    FileWriteConflictError.isInstance(error) &&
+    failures[0]!.file === error.data.path &&
+    FileWriteConflictError.isInstance(failures[0]!.cause)
+  )
+    throw error
   if (failures.length) throw new FileRollbackError(error, restored, failures)
   throw error
 }
@@ -199,7 +206,7 @@ async function replace(
   file: string,
   expected: Revision,
   bytes: Uint8Array,
-  journal?: { undo: Undo[]; onRestore: () => void; signal: AbortSignal },
+  journal?: { undo: Undo[]; onRestore?: () => void; signal: AbortSignal },
   mode = expected.stamp.mode,
 ): Promise<Publication> {
   const staged = path.join(path.dirname(expected.target), `.oc-write-${randomUUID()}.tmp`)
@@ -215,7 +222,7 @@ async function replace(
   const published = intent(undo, file, async () => {
     const current = await reconcile(files, file, publication)
     await replace(files, file, current, expected.bytes, undefined, expected.stamp.mode)
-    journal?.onRestore()
+    journal?.onRestore?.()
   })
   try {
     await verify(files, staged, candidate)
@@ -265,28 +272,34 @@ export function fileMutations(files: ToolFiles, ctx: Pick<Tool.Context, "session
     intent(file: string, restore: Undo["restore"]) {
       return intent(undo, file, restore)
     },
-    async format<T>(file: string, format: () => Promise<T>) {
+    async format<T>(file: string, format: (candidate: string) => Promise<T>) {
       const publication = published.get(file)
       if (!publication) throw mutationConflict(file)
       const before = await reconcile(files, file, publication)
       ctx.abort.throwIfAborted()
-      const result = await format()
-      if (result) {
-        // A real formatter may atomically replace the inode, including on
-        // warning. The checkpoint and the undo action share this exact read.
-        const after = await snapshot(files, file, !!before.link)
-        if (
-          after.parent !== before.parent ||
-          after.target !== before.target ||
-          (before.link && (!after.link || !same(before.link, after.link)))
-        )
-          throw mutationConflict(file)
-        publication.verified = after
-      } else {
-        await verify(files, file, before)
+      // Formatters can replace the inode even on warnings. Only grant them a
+      // private sibling, retaining the destination's verified rollback revision.
+      const candidate = path.join(path.dirname(before.target), `.oc-format-${randomUUID()}${path.extname(file)}`)
+      await exclusive(files, candidate, before.bytes, before.stamp.mode)
+      try {
+        const formatted = await format(candidate)
+        const after = await snapshot(files, candidate, false)
+        ctx.abort.throwIfAborted()
+        if (after.bytes.equals(before.bytes)) await verify(files, file, before)
+        else {
+          const committed = await replace(files, file, before, after.bytes, {
+            undo: [],
+            signal: ctx.abort,
+          })
+          publication.verified = committed.verified
+        }
+        return { formatted, afterBytes: Buffer.from(publication.verified!.bytes) }
+      } catch (error) {
+        await reconcile(files, file, publication)
+        throw error
+      } finally {
+        await files.rm(candidate, { force: true })
       }
-      ctx.abort.throwIfAborted()
-      return { formatted: result, afterBytes: Buffer.from(publication.verified!.bytes) }
     },
     async create(file: string, bytes: Uint8Array) {
       ctx.abort.throwIfAborted()

@@ -75,6 +75,7 @@ export const GlobTool = Tool.define("glob", {
         offset,
         limit,
         hasMore,
+        truncated: capped,
       },
       output: output.join("\n"),
     }

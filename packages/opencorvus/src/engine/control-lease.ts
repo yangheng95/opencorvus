@@ -148,6 +148,19 @@ export function activeControlLeaseInTransaction(
   if (current && isActiveControlLease(current, now)) return current
 }
 
+/** Sample authority only after the writer reservation, independently of scheduled occurrence time. */
+export function ownedControlLeaseInTransaction(
+  db: Database.TxOrDb,
+  target: EngineControlActivationTarget,
+  targetID: string,
+  owner: string,
+) {
+  Database.requireActiveTransaction("ownedControlLeaseInTransaction")
+  const now = Date.now()
+  const current = activeControlLeaseInTransaction(db, target, targetID, now)
+  return { now, lease: current?.lease.owner_occurrence_id === owner ? current.lease : undefined }
+}
+
 export type ControlLeaseAcquisition = { acquired: true; lease: ControlLease } | { acquired: false; lease: ControlLease }
 
 export interface AcquireControlLeaseInput {
@@ -209,7 +222,7 @@ export function acquireControlLeaseInTransaction(
 }
 
 export function acquireControlLease(input: AcquireControlLeaseInput): ControlLeaseAcquisition {
-  return Database.immediateTransaction((db) => acquireControlLeaseInTransaction(db, input))
+  return Database.immediateTransaction((db) => acquireControlLeaseInTransaction(db, { ...input, now: Date.now() }))
 }
 
 export function currentControlLease(target: EngineControlActivationTarget, targetID: string): ControlLease | undefined {
@@ -266,7 +279,7 @@ export function releaseControlLeaseInTransaction(db: Database.TxOrDb, input: Con
 }
 
 export function releaseControlLease(input: ControlLeaseFence): boolean {
-  return Database.immediateTransaction((db) => releaseControlLeaseInTransaction(db, input))
+  return Database.immediateTransaction((db) => releaseControlLeaseInTransaction(db, { ...input, now: Date.now() }))
 }
 
 /**

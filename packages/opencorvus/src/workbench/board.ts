@@ -51,6 +51,7 @@ import { parseProcessRecoveryFactContext } from "@/engine/process-recovery-fact"
 import { projectTaskTeamSnapshot } from "@/engine/team-collaboration"
 import { StreamRequestIdentity } from "@/session/stream-request"
 
+const BOARD_HISTORY_LIMIT = 256
 const CONTROL_BOARD_BYTES = 1024 * 1024
 const BOARD_SUMMARY_LIMIT = 4000
 const BOARD_ARTIFACT_STRING_LIMIT = 1200
@@ -97,13 +98,54 @@ export function compileBoard(input: { taskID: string }) {
     ...artifactMetadata(item),
     payload: undefined as Record<string, unknown> | undefined,
   }))
-  const projection = { ...board, artifacts: entries }
-  // Reserve the exact JSON wire size of the opaque version and every locator.
-  // Only optional previews compete for the remaining bytes, newest first.
+  const projection = {
+    ...board,
+    executionProjection: {
+      ...board.executionProjection,
+      stopBoundaries: board.executionProjection.stopBoundaries.slice(-BOARD_HISTORY_LIMIT),
+      occurrences: conversationExecutionWindow(board.executionProjection.occurrences)
+        .filter((item, index, all) => index >= all.length - BOARD_HISTORY_LIMIT || item.latest?.status.type !== "terminal")
+        .map(item => ({ ...item, events: item.events.slice(-CONVERSATION_TAIL_MESSAGE_LIMIT) })),
+    },
+    artifacts: entries,
+  }
+  // Reserve the wire cost of current state, including the fixed-width version.
+  // Shed oldest history before considering optional artifact previews.
   let remaining = CONTROL_BOARD_BYTES - Buffer.byteLength(JSON.stringify({
     ...projection, snapshotVersion: boardVersion("0".repeat(64)),
   }))
-  const firstPreview = Math.max(0, artifacts.length - CONVERSATION_TAIL_MESSAGE_LIMIT)
+  const execution = projection.executionProjection
+  for (const history of [
+    ...execution.occurrences.map(item => item.events),
+    execution.stopBoundaries,
+    projection.channels,
+    projection.processIncidents,
+    entries,
+  ]) {
+    if (remaining >= 0) break
+    let count = 0
+    while (remaining < 0 && count < history.length) {
+      remaining += Buffer.byteLength(JSON.stringify(history[count])) + Number(count + 1 < history.length)
+      count++
+    }
+    history.splice(0, count)
+  }
+  // Preserve every active execution and pending interaction even under history pressure.
+  function retainCurrent<T>(items: T[], current: (item: T) => boolean) {
+    let length = items.length
+    return items.filter(item => {
+      if (remaining >= 0 || current(item)) return true
+      remaining += Buffer.byteLength(JSON.stringify(item)) + Number(--length > 0)
+      return false
+    })
+  }
+  if (remaining < 0) {
+    execution.occurrences = retainCurrent(execution.occurrences, item => item.latest?.status.type !== "terminal")
+    projection.interactions = retainCurrent(projection.interactions, item => item.status === "pending")
+  }
+  if (remaining < 0) throw new RangeError(`Task ${input.taskID} current board state exceeds ${CONTROL_BOARD_BYTES} bytes`)
+  const removed = artifacts.length - entries.length
+  const firstPreview = Math.max(removed, artifacts.length - CONVERSATION_TAIL_MESSAGE_LIMIT)
   for (let i = artifacts.length - 1; i >= firstPreview && remaining > 0; i--) {
     const item = artifacts[i]!
     const payload = item.kind === "build_host_observation"
@@ -112,16 +154,16 @@ export function compileBoard(input: { taskID: string }) {
     if (!payload) continue
     const cost = ',"payload":'.length + Buffer.byteLength(JSON.stringify(payload))
     if (cost > remaining) continue
-    entries[i]!.payload = payload as Record<string, unknown>
+    entries[i - removed]!.payload = payload as Record<string, unknown>
     remaining -= cost
   }
   return versionedBoard(projection)
 }
 
-function recentArtifactIDs(db: Database.TxOrDb, taskID: string) {
+function recentArtifactIDs(db: Database.TxOrDb, taskID: string, limit = CONVERSATION_TAIL_MESSAGE_LIMIT) {
   const a = EngineArtifactTable
   return db.select({ id: a.id }).from(a).where(eq(a.task_id, taskID))
-    .orderBy(desc(a.time_created), desc(a.id)).limit(CONVERSATION_TAIL_MESSAGE_LIMIT)
+    .orderBy(desc(a.time_created), desc(a.id)).limit(limit)
 }
 
 /** Conversation refreshes never materialize the control board's diagnostic payloads. */
@@ -175,7 +217,7 @@ function readTaskFacts(
       : sql`CASE WHEN ${facts} OR (${a.kind} != 'task-infrastructure-error'
           AND ${inArray(a.id, recentArtifactIDs(db, task.id))}) THEN ${a.payload} END`.mapWith(a.payload)
     return db.select({ ...getColumns(a), payload }).from(a)
-      .where(and(eq(a.task_id, task.id), purpose === "conversation" ? facts : undefined))
+      .where(and(eq(a.task_id, task.id), purpose === "conversation" ? facts : sql`(${facts} OR ${inArray(a.id, recentArtifactIDs(db, task.id, BOARD_HISTORY_LIMIT))})`))
       .orderBy(a.time_created, a.id).all()
   })
   const executionProjection = taskExecutionProjectionForTask(task.id, { sessions: agentSessions })
@@ -215,8 +257,8 @@ function buildBoard(taskID: string, agentSessions: readonly ConversationAgentSes
       .select()
       .from(EngineChannelBindingTable)
       .where(eq(EngineChannelBindingTable.task_id, task.id))
-      .orderBy(EngineChannelBindingTable.time_created)
-      .all(),
+      .orderBy(desc(EngineChannelBindingTable.time_created), desc(EngineChannelBindingTable.id))
+      .limit(CONVERSATION_TAIL_MESSAGE_LIMIT).all().reverse(),
   )
   const pendingInteractions = interactions.filter((item) => item.status === "pending")
   const currentFailure = boardFailure({
@@ -240,7 +282,7 @@ function buildBoard(taskID: string, agentSessions: readonly ConversationAgentSes
   const project = Project.get(task.project_id)
   return {
     lastSequence,
-    artifacts,
+    artifacts: purpose === "control" ? artifacts.slice(-BOARD_HISTORY_LIMIT) : artifacts,
     ...fields,
     ...(hasTeamData ? { team: teamSnapshot } : {}),
     project: project
@@ -250,7 +292,9 @@ function buildBoard(taskID: string, agentSessions: readonly ConversationAgentSes
           worktree: project.worktree,
         }
       : undefined,
-    interactions: interactions.map(viewInteraction),
+    interactions: interactions.filter((item, index) =>
+      item.status === "pending" || index >= interactions.length - CONVERSATION_TAIL_MESSAGE_LIMIT,
+    ).map(viewInteraction),
     channels: bindings.map((item) => ({
       id: item.id,
       platform: item.platform,
@@ -266,7 +310,7 @@ function buildBoard(taskID: string, agentSessions: readonly ConversationAgentSes
     overview,
     brief: {
       content: brief.content,
-      updated_at: brief.updatedAt ?? Date.now(),
+      updated_at: brief.updatedAt ?? task.time_updated,
     },
   }
 }
@@ -294,7 +338,7 @@ function readInfrastructureIncidents(taskID: string) {
     timeCreated: sql<number>`${a.time_created}`,
   }).from(sql`${a} INDEXED BY ${sql.raw(INCIDENT_INDEX)}`)
     .where(sql`${a.task_id} = ${taskID} AND ${a.kind} = 'task-infrastructure-error'`)
-    .orderBy(a.time_created, a.id).all())
+    .orderBy(desc(a.time_created), desc(a.id)).limit(BOARD_HISTORY_LIMIT).all().reverse())
 }
 
 function taskProcessIncidents(
@@ -303,7 +347,8 @@ function taskProcessIncidents(
   infrastructureRows: ReturnType<typeof readInfrastructureIncidents>,
 ) {
   const streamRows = ProtocolStore.listTaskScopedEventRowsByType(taskID, "session.error", {
-    order: "emitted_asc",
+    order: "emitted_desc",
+    limit: BOARD_HISTORY_LIMIT,
   }).map((row) => ({
     eventID: row.id,
     sessionID: row.session_id,
@@ -431,7 +476,7 @@ function taskProcessIncidents(
     !incident.assistantMessageID || !recovered.has(`${incident.sessionID}\0${incident.assistantMessageID}`))
   return [...independentStreamIncidents, ...infrastructureIncidents, ...lifecycleIncidents].sort(
     (left, right) => left.emittedAt - right.emittedAt || left.id.localeCompare(right.id),
-  )
+  ).slice(-BOARD_HISTORY_LIMIT)
 }
 
 function clipBoard(input: string) {

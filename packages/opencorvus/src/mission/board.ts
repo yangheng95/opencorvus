@@ -1,6 +1,6 @@
 import z from "zod"
 import { isDeepStrictEqual } from "node:util"
-import { Database, and, desc, eq } from "@/storage/db"
+import { Database, and, desc, eq, sql } from "@/storage/db"
 import { MessageTable, ToolPartRequestTable as PartTable } from "@/session/session.sql"
 import { projectToolPartInTransaction } from "@/session/tool-part-facts"
 import { Message } from "@/session/message"
@@ -16,6 +16,7 @@ import type { MissionSession } from "./session"
 import {
   MissionBlockActionInput,
   MissionBlockReceipt,
+  MISSION_OUTCOME_TASK_LIMIT,
   MissionCompletionActionInput,
   MissionCompletionReceipt,
   MissionOutcomeFact,
@@ -54,78 +55,136 @@ function deriveMissionBoardLane(input: MissionBoardProjectionInput): z.infer<typ
       lane: "running",
       matches:
         input.interruptible ||
-        input.taskActivityStates.some((task) => task.activityStatus === "running" || task.cancellationStatus === "cancelling"),
+        input.taskActivityStates.some(
+          (task) => task.activityStatus === "running" || task.cancellationStatus === "cancelling",
+        ),
     },
     {
       lane: "review",
       matches:
         input.taskActivityStates.length > 0 &&
-        input.taskActivityStates.every((task) => task.activityStatus === "inactive" && task.cancellationStatus === "none"),
+        input.taskActivityStates.every(
+          (task) => task.activityStatus === "inactive" && task.cancellationStatus === "none",
+        ),
     },
     { lane: "backlog", matches: true },
   ]
   return rules.find((rule) => rule.matches)!.lane
 }
 
-function orderedAfter(
-  candidate: { timeCreated: number; id: string },
-  reference: { timeCreated: number; id: string },
-): boolean {
-  return (
-    candidate.timeCreated > reference.timeCreated ||
-    (candidate.timeCreated === reference.timeCreated && candidate.id > reference.id)
-  )
+const OUTCOME_PAGE = 32
+
+type MissionBoardOwner = Pick<MissionSession, "id" | "missionID" | "projectID">
+
+function latestMissionInput(session: MissionBoardOwner) {
+  let cursor: { timeCreated: number; id: string } | undefined
+  while (true) {
+    const before = cursor
+    const messages = Database.use((db) =>
+      db
+        .select({ id: MessageTable.id, timeCreated: MessageTable.time_created, data: MessageTable.data })
+        .from(MessageTable)
+        .where(
+          and(
+            eq(MessageTable.session_id, session.id),
+            sql`json_extract(${MessageTable.data}, '$.role') = 'user'`,
+            sql`(json_extract(${MessageTable.data}, '$.author') = 'user' OR
+          json_extract(${MessageTable.data}, '$.extra.wake_reason.source') IN
+          ('scheduler.automation', 'mission.operator', 'conversation.handoff', 'api.chat'))`,
+            before && sql`(${MessageTable.time_created}, ${MessageTable.id}) < (${before.timeCreated}, ${before.id})`,
+          ),
+        )
+        .orderBy(desc(MessageTable.time_created), desc(MessageTable.id))
+        .limit(OUTCOME_PAGE)
+        .all(),
+    )
+    const latestUser = messages.find((message) => {
+      if (message.data.role !== "user") return false
+      if (message.data.author === "user") return true
+      const extra = (message.data as { extra?: { wake_reason?: unknown } }).extra
+      const wake = SessionWakeReason.safeParse(extra?.wake_reason)
+      if (wake.success && wake.data.source === "scheduler.automation") {
+        const reason = wake.data
+        const delay = Database.use((db) =>
+          db
+            .select({ id: AutomationFireTable.id })
+            .from(AutomationFireTable)
+            .innerJoin(AutomationTable, eq(AutomationTable.id, AutomationFireTable.automation_revision_id))
+            .where(
+              and(
+                eq(AutomationFireTable.id, reason.fireID),
+                eq(AutomationTable.definition_id, reason.jobID),
+                eq(AutomationTable.kind, "delay"),
+                eq(AutomationTable.session_id, session.id),
+                eq(AutomationTable.project_id, session.projectID),
+              ),
+            )
+            .get(),
+        )
+        return delay === undefined
+      }
+      return wake.success && ["mission.operator", "conversation.handoff", "api.chat"].includes(wake.data.source)
+    })
+    if (latestUser || messages.length < OUTCOME_PAGE) return latestUser
+    cursor = messages.at(-1)!
+  }
 }
 
-export function currentMissionOutcome(session: Pick<MissionSession,"id"|"missionID"|"projectID">): MissionOutcomeFactValue | undefined {
-  const messages = Database.use((db) =>
-    db
-      .select({ id: MessageTable.id, timeCreated: MessageTable.time_created, data: MessageTable.data })
-      .from(MessageTable)
-      .where(eq(MessageTable.session_id, session.id))
-      .orderBy(desc(MessageTable.time_created), desc(MessageTable.id))
-      .all(),
-  )
-  const latestUser = messages.find((message) => {
-    if (message.data.role !== "user") return false
-    if (message.data.author === "user") return true
-    const extra = (message.data as { extra?: { wake_reason?: unknown } }).extra
-    const wake = SessionWakeReason.safeParse(extra?.wake_reason)
-    if (wake.success && wake.data.source === "scheduler.automation") {
-      const reason = wake.data
-      const delay = Database.use((db) => db.select({ id: AutomationFireTable.id }).from(AutomationFireTable)
-        .innerJoin(AutomationTable, eq(AutomationTable.id, AutomationFireTable.automation_revision_id))
-        .where(and(eq(AutomationFireTable.id, reason.fireID), eq(AutomationTable.definition_id, reason.jobID),
-          eq(AutomationTable.kind, "delay"), eq(AutomationTable.session_id, session.id),
-          eq(AutomationTable.project_id, session.projectID))).get())
-      return delay === undefined
+function* missionOutcomeParts(session: MissionBoardOwner) {
+  const latest = latestMissionInput(session)
+  let cursor: { time: number; messageID: string; partTime: number; id: string } | undefined
+  const m = MessageTable
+  const p = PartTable
+  while (true) {
+    const before = cursor
+    const rows = Database.use((db) =>
+      db
+        .select({
+          part: p,
+          messageID: m.id,
+          messageTimeCreated: m.time_created,
+        })
+        .from(m)
+        .innerJoin(p, eq(p.message_id, m.id))
+        .where(
+          and(
+            eq(m.session_id, session.id),
+            sql`json_extract(${m.data}, '$.role') = 'assistant'`,
+            sql`json_extract(${p.data}, '$.tool') IN ('panel_block_mission','panel_complete_mission')`,
+            latest && sql`(${m.time_created}, ${m.id}) > (${latest.timeCreated}, ${latest.id})`,
+            before &&
+              sql`(${m.time_created}, ${m.id}, ${p.time_created}, ${p.id}) <
+          (${before.time}, ${before.messageID}, ${before.partTime}, ${before.id})`,
+          ),
+        )
+        .orderBy(desc(m.time_created), desc(m.id), desc(p.time_created), desc(p.id))
+        .limit(OUTCOME_PAGE)
+        .all(),
+    )
+    for (const row of rows)
+      yield { ...row, projected: Database.use((db) => projectToolPartInTransaction(db, row.part)) }
+    if (rows.length < OUTCOME_PAGE) return
+    const last = rows.at(-1)!
+    cursor = {
+      time: last.messageTimeCreated,
+      messageID: last.messageID,
+      partTime: last.part.time_created,
+      id: last.part.id,
     }
-    return wake.success && ["mission.operator", "conversation.handoff", "api.chat"].includes(wake.data.source)
-  })
+  }
+}
+
+export function currentMissionOutcome(session: MissionBoardOwner): MissionOutcomeFactValue | undefined {
   const currentTasks = Database.use((db) =>
-    db.select({ id: EngineTaskTable.id }).from(EngineTaskTable)
+    db
+      .select({ id: EngineTaskTable.id })
+      .from(EngineTaskTable)
       .where(currentMissionTasks({ projectID: session.projectID, missionID: session.missionID, sessionID: session.id }))
+      .limit(MISSION_OUTCOME_TASK_LIMIT + 1)
       .all(),
   )
-  const parts = Database.use((db) =>
-    db
-      .select({
-        part: PartTable,
-        messageID: PartTable.message_id,
-        messageTimeCreated: MessageTable.time_created,
-        messageData: MessageTable.data,
-      })
-      .from(PartTable)
-      .innerJoin(MessageTable, eq(PartTable.message_id, MessageTable.id))
-      .where(eq(MessageTable.session_id, session.id))
-      .orderBy(desc(MessageTable.time_created), desc(MessageTable.id), desc(PartTable.time_created), desc(PartTable.id))
-      .all()
-      .map((row) => ({ ...row, projected: projectToolPartInTransaction(db, row.part) })),
-  )
-
-  for (const row of parts) {
-    if (row.messageData.role !== "assistant") continue
-    if (latestUser && !orderedAfter({ id: row.messageID, timeCreated: row.messageTimeCreated }, latestUser)) continue
+  if (currentTasks.length > MISSION_OUTCOME_TASK_LIMIT) return
+  for (const row of missionOutcomeParts(session)) {
     const part = Message.ToolPart.safeParse(row.projected)
     if (!part.success || part.data.state.status !== "completed") continue
     const blocked = part.data.tool === "panel_block_mission"
@@ -181,15 +240,17 @@ export function currentMissionOutcome(session: Pick<MissionSession,"id"|"mission
       summary = currentInput.data.summary
     }
     const reviewedIDs = new Set(receiptRows.map((review) => review.task_id))
-    if (reviewedIDs.size !== receiptRows.length || reviewedIDs.size !== currentTasks.length ||
+    if (
+      reviewedIDs.size !== receiptRows.length ||
+      reviewedIDs.size !== currentTasks.length ||
       currentTasks.some((task) => {
         const review = receiptRows.find((entry) => entry.task_id === task.id)
         const currentAnchor = currentTaskObservationAnchor(task.id)
         return !review || !currentAnchor.settled || !sameTaskObservationAnchor(review.task_observation, currentAnchor)
-      })) continue
-    const receiptInputRows = receiptRows.map(
-      ({ task_observation: _observation, ...review }) => review,
+      })
     )
+      continue
+    const receiptInputRows = receiptRows.map(({ task_observation: _observation, ...review }) => review)
     const receiptByTaskID = new Map(receiptRows.map((review) => [review.task_id, review]))
     const resolvedAcceptances = resolveMissionArtifactReadAcceptancesBeforeCompletion({
       sessionID: session.id,

@@ -1,6 +1,6 @@
 import { type AutomationTarget } from "./contracts"
 import { GlobalCreationAllocation } from "@/project/global-creation-allocation"
-import { type AutomationRow } from "../automation-projection"
+import { latestAutomationDefinitionInTransaction, type AutomationRow } from "../automation-projection"
 import { Database, NotFoundError, eq } from "@/storage/db"
 import { targetForRevision } from "./views"
 import { Session } from "@/session"
@@ -94,9 +94,15 @@ export async function executionTargets(job: AutomationRow, fireID: string): Prom
       },
     ]
   }
-  return target.projectIds.map((projectID) => {
-    const project = Database.use((db) => db.select().from(ProjectTable).where(eq(ProjectTable.id, projectID)).get())
-    if (!project) return { scope: "project" as const, projectID, disposition: "target_deleted" as const }
-    return { scope: "project" as const, projectID, generation: project.generation, directory: project.worktree }
+  return Database.readSnapshot(db => {
+    // A retired revision can still be read in history. It cannot bind a new generation.
+    const current = latestAutomationDefinitionInTransaction(db, job.id)
+    return target.projectIds.map((projectID): ExecutionTarget => {
+      const project = current?.id === job.revision_id
+        ? db.select().from(ProjectTable).where(eq(ProjectTable.id, projectID)).get()
+        : undefined
+      if (!project) return { scope: "project", projectID, disposition: "target_deleted" }
+      return { scope: "project", projectID, generation: project.generation, directory: project.worktree }
+    })
   })
 }

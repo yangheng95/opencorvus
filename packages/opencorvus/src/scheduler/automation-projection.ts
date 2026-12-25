@@ -1,4 +1,4 @@
-import { Database, and, desc, eq, gt, inArray, sql } from "@/storage/db"
+import { Database, and, desc, eq, gt, sql } from "@/storage/db"
 import { AutomationFireTable, AutomationRunTable, AutomationTable } from "./automation.sql"
 import {
   type AutomationRunRow,
@@ -419,20 +419,14 @@ type DueAutomationFireFact = {
   available_at: number
 }
 
-export type DueAutomationFrontier = {
-  fireID: string
-  effectiveDueAt: number
-  row: AutomationRow
-}
-
-export function currentDueAutomationFrontiersInTransaction(
+export function dueAutomationFireIDsInTransaction(
   db: Database.TxOrDb,
   now: number,
   observe?: AutomationFrontierQueryObserver,
   cursor?: { effectiveDueAt: number; definitionID: string; fireID: string },
-): DueAutomationFrontier[] {
+): DueAutomationFireFact[] {
   observe?.("due")
-  const due = db.all<DueAutomationFireFact>(sql`
+  return db.all<DueAutomationFireFact>(sql`
     SELECT fire_id,automation_revision_id,definition_id,available_at
     FROM automation_fire_frontier INDEXED BY automation_fire_frontier_due_idx
     WHERE available_at<=${now}
@@ -440,36 +434,4 @@ export function currentDueAutomationFrontiersInTransaction(
     ORDER BY available_at,definition_id,fire_id
     LIMIT ${AUTOMATION_FRONTIER_PAGE_SIZE}
   `)
-  if (due.length === 0) return []
-  observe?.("definitions")
-  const definitions = db
-    .select()
-    .from(AutomationTable)
-    .where(
-      inArray(
-        AutomationTable.id,
-        due.map((entry) => entry.automation_revision_id),
-      ),
-    )
-    .all()
-  const definitionByID = new Map(definitions.map((definition) => [definition.id, definition]))
-  const entries = automationFrontierEntriesForDefinitionsInTransaction(
-    db,
-    due.map((entry) => {
-      const definition = definitionByID.get(entry.automation_revision_id)
-      if (!definition || definition.definition_id !== entry.definition_id) {
-        throw new Error(`Automation due Fire ${entry.fire_id} lost its immutable definition revision`)
-      }
-      return definition
-    }),
-    observe,
-  )
-  const rowByRevision = new Map(entries.map((entry) => [entry.row.revision_id, entry.row]))
-  return due.map((entry) => {
-    const row = rowByRevision.get(entry.automation_revision_id)
-    if (!row || row.scheduled_due_at === null) {
-      throw new Error(`Automation due Fire ${entry.fire_id} has no current scheduled frontier`)
-    }
-    return { fireID: entry.fire_id, effectiveDueAt: entry.available_at, row }
-  })
 }

@@ -12,9 +12,9 @@ import * as definitions from "./event-definitions"
 import { resolveCausation } from "./event-causation"
 
 export function acceptOccurrence(event: EventEnvelope, beforeInsert: () => void) {
-  const now = Date.now()
   let replayed = false
   const fires = Database.immediateTransaction((db) => {
+    const now = Date.now()
     assertSchedulerProjectOwner(db, {
       occurrenceID: event.occurrenceID,
       projectID: Instance.project.id,

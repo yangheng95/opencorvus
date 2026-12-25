@@ -10,7 +10,7 @@ import { executionTargets, type ExecutionTarget } from "./targets"
 import { deterministicAutomationID } from "../automation-identity"
 import { automationTargetIdentity } from "./target-identity"
 import { Database, eq, inArray } from "@/storage/db"
-import { currentControlLeaseInTransaction, releaseControlLeaseInTransaction } from "@/engine/control-lease"
+import { ownedControlLeaseInTransaction, releaseControlLeaseInTransaction } from "@/engine/control-lease"
 import { AutomationRunningConflictError, publishAutomationExecutionChange } from "./contracts"
 import { ensureAutomationFireInTransaction, settleAutomationFireAttemptReservedInTransaction } from "./attempts"
 import { AutomationRunReceiptTable, AutomationRunTable } from "../automation.sql"
@@ -39,7 +39,7 @@ import { MissionExecutionWakeClosedError, MissionExecutionWakeNotOpenedError } f
 import { automationRetryAt } from "./failure"
 
 export async function executeRecurring(
-  { job, owner, now, fire, inactivityFence }: FireExecution,
+  { job, owner, fire, inactivityFence }: FireExecution,
   takePermit: () => (() => void) | undefined,
 ): Promise<string> {
   const { id: fireID, scheduled_due_at: scheduledDue } = fire
@@ -50,8 +50,8 @@ export async function executeRecurring(
   const runIDs = targets.map((target) => deterministicAutomationID("atr", fireID, automationTargetIdentity(target)))
   await runtimeState.beforeRunReservationForTest?.()
   const terminalAtReservation = Database.immediateTransaction((db) => {
-    const lease = currentControlLeaseInTransaction(db, "automation", job.id)
-    if (!lease || lease.owner_occurrence_id !== owner || lease.expires_at <= Date.now()) {
+    const { lease, now } = ownedControlLeaseInTransaction(db, "automation", job.id, owner)
+    if (!lease) {
       throw new AutomationRunningConflictError({
         message: `Automation ${job.id} lost its execution lease before fire reservation`,
         automationID: job.id,
@@ -96,7 +96,7 @@ export async function executeRecurring(
           kind: "automation_run",
           projectID: target.projectID!,
           targetID: inserted.id,
-          acceptedAt: Date.now(),
+          acceptedAt: now,
         })
       if (inserted && reservation.kind === "mission_closed") {
         terminalReceipts.push({
@@ -151,7 +151,7 @@ export async function executeRecurring(
         ensureScheduledAutomationFireFrontierInTransaction(
           db,
           latest,
-          Recurrence.nextRun(job.recurrence!, completedAt),
+          Recurrence.nextRun(job.recurrence!, Math.max(scheduledDue, completedAt)),
           completedAt,
         )
       } else {
@@ -191,15 +191,15 @@ export async function executeRecurring(
     | { kind: "owner_unresolved" }
     | { kind: "superseded" }
     | Extract<MissionSchedulerOccurrenceDisposition, { kind: "mission_closed" }>
-  const completionLease = (tx: Database.TxOrDb, committedAt: number) => {
-    const lease = currentControlLeaseInTransaction(tx, "automation", job.id)
-    if (!lease || lease.owner_occurrence_id !== owner || lease.expires_at <= committedAt) {
+  const completionLease = (tx: Database.TxOrDb) => {
+    const { lease, now: committedAt } = ownedControlLeaseInTransaction(tx, "automation", job.id, owner)
+    if (!lease) {
       throw new AutomationRunningConflictError({
         message: `Automation ${job.id} lost its execution lease before completion`,
         automationID: job.id,
       })
     }
-    return lease
+    return { lease, committedAt }
   }
   const recordResult = (
     tx: Database.TxOrDb,
@@ -246,107 +246,112 @@ export async function executeRecurring(
       .map((run) => run.id),
   )
   const deferred = new Map<number, PromiseSettledResult<TargetResult>>()
-  await inactivityFence.runDelegated("target execution", () => settledWork<ExecutionTarget, TargetResult>({
-    concurrency: executionPermits.limit,
-    items: targets,
-    onSettled(result, index) {
-      if (!outstanding.delete(runIDs[index]!)) {
-        if (result.status === "rejected") throw result.reason
-        return
-      }
-      // The final pending member advances the Fire frontier atomically.
-      // Retry times also belong to that transaction, after all peers settle.
-      if (!outstanding.size || result.status === "rejected") {
-        deferred.set(index, result)
-        return
-      }
-      Database.immediateTransaction((tx) => {
-        const now = Date.now()
-        completionLease(tx, now)
-        recordResult(tx, index, result, now, null)
-        publishAutomationExecutionChange(job.id)
-      })
-    },
-    run: async (target, index) => {
-      using targetFence = inactivityFence.child("Automation target " + runIDs[index], "execution permit")
-      const release = (index === 0 ? takePermit() : undefined) ?? (await acquireExecutionPermit(targetFence.signal))
-      targetFence.touch("wake admission")
-      const reserved = reservedRuns.get(runIDs[index]!)
-      try {
-        if (reserved?.outcome === "succeeded") {
-          if (!reserved.session_id) throw new Error(`Succeeded Automation run ${reserved.id} has no Session authority`)
-          return { kind: "succeeded" as const, sessionID: reserved.session_id }
+  await inactivityFence.runDelegated("target execution", () =>
+    settledWork<ExecutionTarget, TargetResult>({
+      concurrency: executionPermits.limit,
+      items: targets,
+      onSettled(result, index) {
+        if (!outstanding.delete(runIDs[index]!)) {
+          if (result.status === "rejected") throw result.reason
+          return
         }
-        if (reserved?.outcome === "disposition") {
-          if (
-            reserved.disposition === "target_deleted" ||
-            reserved.disposition === "owner_unresolved" ||
-            reserved.disposition === "superseded"
+        // The final pending member advances the Fire frontier atomically.
+        // Retry times also belong to that transaction, after all peers settle.
+        if (!outstanding.size || result.status === "rejected") {
+          deferred.set(index, result)
+          return
+        }
+        Database.immediateTransaction((tx) => {
+          const { committedAt: now } = completionLease(tx)
+          recordResult(tx, index, result, now, null)
+          publishAutomationExecutionChange(job.id)
+        })
+      },
+      run: async (target, index) => {
+        using targetFence = inactivityFence.child("Automation target " + runIDs[index], "execution permit")
+        const release = (index === 0 ? takePermit() : undefined) ?? (await acquireExecutionPermit(targetFence.signal))
+        targetFence.touch("wake admission")
+        const reserved = reservedRuns.get(runIDs[index]!)
+        try {
+          if (reserved?.outcome === "succeeded") {
+            if (!reserved.session_id)
+              throw new Error(`Succeeded Automation run ${reserved.id} has no Session authority`)
+            return { kind: "succeeded" as const, sessionID: reserved.session_id }
+          }
+          if (reserved?.outcome === "disposition") {
+            if (
+              reserved.disposition === "target_deleted" ||
+              reserved.disposition === "owner_unresolved" ||
+              reserved.disposition === "superseded"
+            )
+              return { kind: reserved.disposition }
+            if (reserved.disposition !== "mission_closed" || !reserved.closure_event_id) {
+              throw new Error(`Automation run ${reserved.id} has an invalid terminal disposition`)
+            }
+            const exact = missionDispositionForAutomationRun(reserved)
+            if (exact?.kind !== "mission_closed" || exact.closureEventID !== reserved.closure_event_id) {
+              throw new Error(`Automation run ${reserved.id} has a conflicting Mission closure disposition`)
+            }
+            return exact
+          }
+          if (!reserved) throw new Error(`Automation run ${runIDs[index]} was not reserved`)
+          const ownerDisposition = Database.use((db) =>
+            schedulerProjectDisposition(db, {
+              projectID: reserved.project_id,
+              generation: reserved.target_project_generation,
+            }),
           )
-            return { kind: reserved.disposition }
-          if (reserved.disposition !== "mission_closed" || !reserved.closure_event_id) {
-            throw new Error(`Automation run ${reserved.id} has an invalid terminal disposition`)
+          if (ownerDisposition) return { kind: ownerDisposition }
+          const missionDisposition = missionDispositionForAutomationRun(reserved)
+          if (missionDisposition?.kind === "mission_closed") return missionDisposition
+          const existing = findAutomationWake(job.id, fireID, target)
+          if (existing) {
+            return {
+              kind: "succeeded" as const,
+              sessionID: await resumeAutomationWake(existing, targetFence, reserved.id, job.id, fireID, owner),
+            }
           }
-          const exact = missionDispositionForAutomationRun(reserved)
-          if (exact?.kind !== "mission_closed" || exact.closureEventID !== reserved.closure_event_id) {
-            throw new Error(`Automation run ${reserved.id} has a conflicting Mission closure disposition`)
-          }
-          return exact
-        }
-        if (!reserved) throw new Error(`Automation run ${runIDs[index]} was not reserved`)
-        const ownerDisposition = Database.use((db) =>
-          schedulerProjectDisposition(db, {
-            projectID: reserved.project_id,
-            generation: reserved.target_project_generation,
-          }),
-        )
-        if (ownerDisposition) return { kind: ownerDisposition }
-        const missionDisposition = missionDispositionForAutomationRun(reserved)
-        if (missionDisposition?.kind === "mission_closed") return missionDisposition
-        const existing = findAutomationWake(job.id, fireID, target)
-        if (existing) {
           return {
             kind: "succeeded" as const,
-            sessionID: await resumeAutomationWake(existing, targetFence, reserved.id, job.id, fireID, owner),
+            ...(await executePublicWake(job, target, fireID, runIDs[index]!, owner, targetFence.signal, targetFence)),
           }
+        } catch (error) {
+          const ownerDisposition = reserved
+            ? Database.use((db) =>
+                schedulerProjectDisposition(db, {
+                  projectID: reserved.project_id,
+                  generation: reserved.target_project_generation,
+                }),
+              )
+            : undefined
+          if (ownerDisposition) return { kind: ownerDisposition }
+          const missionAdmissionRejected =
+            MissionExecutionWakeClosedError.isInstance(error) ||
+            MissionExecutionWakeNotOpenedError.isInstance(error) ||
+            MissionSchedulerOccurrenceClosedError.isInstance(error)
+          if (missionAdmissionRejected && reserved) {
+            const disposition = missionDispositionForAutomationRun(reserved)
+            if (disposition?.kind === "mission_closed") return disposition
+          }
+          if (reserved && operatorStoppedTarget(error, reserved.session_id)) return { kind: "superseded" as const }
+          throw error
+        } finally {
+          release()
         }
-        return {
-          kind: "succeeded" as const,
-          ...(await executePublicWake(job, target, fireID, runIDs[index]!, owner, targetFence.signal, targetFence)),
-        }
-      } catch (error) {
-        const ownerDisposition = reserved
-          ? Database.use((db) =>
-              schedulerProjectDisposition(db, {
-                projectID: reserved.project_id,
-                generation: reserved.target_project_generation,
-              }),
-            )
-          : undefined
-        if (ownerDisposition) return { kind: ownerDisposition }
-        const missionAdmissionRejected =
-          MissionExecutionWakeClosedError.isInstance(error) ||
-          MissionExecutionWakeNotOpenedError.isInstance(error) ||
-          MissionSchedulerOccurrenceClosedError.isInstance(error)
-        if (missionAdmissionRejected && reserved) {
-          const disposition = missionDispositionForAutomationRun(reserved)
-          if (disposition?.kind === "mission_closed") return disposition
-        }
-        if (reserved && operatorStoppedTarget(error, reserved.session_id)) return { kind: "superseded" as const }
-        throw error
-      } finally {
-        release()
-      }
-    },
-  }))
-  const committedAt = Date.now()
+      },
+    }),
+  )
   const failures = [...deferred.values()].filter((result) => result.status === "rejected")
   const exhausted = Math.max(job.failure_count + 1, job.attempt_ordinal) >= MAX_FIRE_ATTEMPTS
-  const retryAt = failures.length && !exhausted ? automationRetryAt(job.failure_count + 1, committedAt) : null
-  const nextRun = retryAt ? retryAt : reschedule ? Recurrence.nextRun(job.recurrence, committedAt) : job.next_run
   inactivityFence.touch("durable fire settlement")
-  Database.immediateTransaction((tx) => {
-    const lease = completionLease(tx, committedAt)
+  const { retryAt, nextRun } = Database.immediateTransaction((tx) => {
+    const { lease, committedAt } = completionLease(tx)
+    const retryAt = failures.length && !exhausted ? automationRetryAt(job.failure_count + 1, committedAt) : null
+    const nextRun = retryAt
+      ? retryAt
+      : reschedule
+        ? Recurrence.nextRun(job.recurrence!, Math.max(scheduledDue, committedAt))
+        : job.next_run
     if (retryAt) {
       deferAutomationFireFrontierInTransaction(tx, {
         definitionID: job.id,
@@ -385,11 +390,11 @@ export async function executeRecurring(
       now: committedAt,
     })
     publishAutomationExecutionChange(job.id)
+    return { retryAt, nextRun }
   })
   log.info("automation fire completed", {
     jobId: job.id,
     fireID,
-    name: job.name,
     targets: targets.length,
     failures: failures.length,
     nextRun: nextRun === null ? null : new Date(nextRun).toISOString(),

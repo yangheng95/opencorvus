@@ -28,7 +28,7 @@ import z from "zod"
  *
  *   1. NOT registered as a Task-owned sandbox.
  *   2. directory mtime older than `retentionDays` (default 3).
- *   3. clean: `git status --porcelain` empty (no uncommitted, no untracked).
+ *   3. clean: `git status --ignored --porcelain` empty (including ignored files).
  *   4. no in-transit commits: nothing on HEAD that is not yet merged into
  *      the project's primary branch.
  *
@@ -127,7 +127,7 @@ export namespace WorktreeGC {
     })
   }
 
-  async function gitClean(directory: string, signal?: AbortSignal): Promise<boolean> {
+  export async function gitClean(directory: string, signal?: AbortSignal): Promise<boolean> {
     const status = await gitSourceStatus({
       cwd: directory,
       timeoutProfile: "default",
@@ -135,7 +135,13 @@ export namespace WorktreeGC {
     }).catch(() => undefined)
     // Probe failure with a present .git linkage is uncertainty → not clean.
     if (!status || status.exitCode !== 0) return false
-    return status.stdout.length === 0
+    if (status.stdout.length) return false
+    // The source snapshot deliberately excludes ignored entries. Destructive
+    // reclamation must account for these even when the repository is merged.
+    const ignored = await runGit(["ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z"], {
+      cwd: directory, timeoutProfile: "default", abort: signal,
+    }).catch(() => undefined)
+    return ignored?.exitCode === 0 && ignored.stdout.length === 0
   }
 
   async function merged(primaryDir: string, primaryHead: string, head: string, signal?: AbortSignal) {

@@ -2,7 +2,7 @@ import { type FireExecution, runtimeState, log } from "./runtime-state"
 import { deterministicAutomationID } from "../automation-identity"
 import { Session } from "@/session"
 import { Database, NotFoundError, eq } from "@/storage/db"
-import { currentControlLeaseInTransaction, releaseControlLeaseInTransaction } from "@/engine/control-lease"
+import { ownedControlLeaseInTransaction, releaseControlLeaseInTransaction } from "@/engine/control-lease"
 import { AutomationRunningConflictError } from "./contracts"
 import { ensureAutomationFireInTransaction, settleAutomationFireAttemptReservedInTransaction } from "./attempts"
 import { AutomationRunReceiptTable, AutomationRunTable } from "../automation.sql"
@@ -17,7 +17,7 @@ import { executeDelayedWake, operatorStoppedTarget, assertAutomationRunProjectOw
 import { MissionExecutionWakeClosedError, MissionExecutionWakeNotOpenedError } from "@/mission/execution-closure"
 import { MissionSchedulerOccurrenceClosedError } from "@/protocol/delivery"
 
-export async function executeDelay({ job, owner, now, fire, inactivityFence }: FireExecution): Promise<string> {
+export async function executeDelay({ job, owner, fire, inactivityFence }: FireExecution): Promise<string> {
   const { id: fireID, scheduled_due_at: scheduledDue } = fire
   const executionSignal = inactivityFence.signal
   const runID = deterministicAutomationID("atr", fireID, "delay")
@@ -28,8 +28,8 @@ export async function executeDelay({ job, owner, now, fire, inactivityFence }: F
   })
   if (!targetSession) {
     Database.immediateTransaction((db) => {
-      const lease = currentControlLeaseInTransaction(db, "automation", job.id)
-      if (!lease || lease.owner_occurrence_id !== owner || lease.expires_at <= Date.now()) {
+      const { lease, now } = ownedControlLeaseInTransaction(db, "automation", job.id, owner)
+      if (!lease) {
         throw new AutomationRunningConflictError({
           message: `Automation ${job.id} lost its lease before deleted-target settlement`,
           automationID: job.id,
@@ -42,7 +42,7 @@ export async function executeDelay({ job, owner, now, fire, inactivityFence }: F
         now,
         origin: fire.origin,
       })
-      settleAutomationFireAttemptReservedInTransaction(db, job, Date.now())
+      settleAutomationFireAttemptReservedInTransaction(db, job, now)
       db.insert(AutomationRunTable)
         .values({
           id: runID,
@@ -57,7 +57,7 @@ export async function executeDelay({ job, owner, now, fire, inactivityFence }: F
         db.select().from(AutomationRunTable).where(eq(AutomationRunTable.id, runID)).get()!,
       )
       const latest = latestAutomationDefinitionInTransaction(db, job.id)
-      if (latest?.id === job.revision_id) appendAutomationTombstoneInTransaction(db, latest, Date.now())
+      if (latest?.id === job.revision_id) appendAutomationTombstoneInTransaction(db, latest, now)
       if (projected.outcome === "running" || projected.outcome === "retry_wait") {
         db.insert(AutomationRunReceiptTable)
           .values({
@@ -65,7 +65,7 @@ export async function executeDelay({ job, owner, now, fire, inactivityFence }: F
             run_id: runID,
             outcome: "disposition",
             disposition: "target_deleted",
-            time_created: Date.now(),
+            time_created: now,
           })
           .run()
       }
@@ -74,14 +74,14 @@ export async function executeDelay({ job, owner, now, fire, inactivityFence }: F
         targetID: job.id,
         leaseID: lease.id,
         ownerOccurrenceID: owner,
-        now: Date.now(),
+        now,
       })
     })
     return fireID
   }
   Database.immediateTransaction((db) => {
-    const lease = currentControlLeaseInTransaction(db, "automation", job.id)
-    if (!lease || lease.owner_occurrence_id !== owner || lease.expires_at <= Date.now()) {
+    const { lease, now } = ownedControlLeaseInTransaction(db, "automation", job.id, owner)
+    if (!lease) {
       throw new AutomationRunningConflictError({
         message: `Automation ${job.id} lost its lease before delay reservation`,
         automationID: job.id,
@@ -193,14 +193,13 @@ export async function executeDelay({ job, owner, now, fire, inactivityFence }: F
     settleDelayedDisposition(job, runID, owner, disposition.closureEventID)
     return fireID
   }
-  const completedAt = Date.now()
   // One terminal transaction: the succeeded receipt, the one-shot
   // tombstone and the end of this fire's lease are the same fact, so a
   // lost fence must leave none of them behind.
   Database.immediateTransaction((db) => {
     assertAutomationRunProjectOwner(db, run, false)
-    const lease = currentControlLeaseInTransaction(db, "automation", job.id)
-    if (!lease || lease.owner_occurrence_id !== owner || lease.expires_at <= completedAt) {
+    const { lease, now: completedAt } = ownedControlLeaseInTransaction(db, "automation", job.id, owner)
+    if (!lease) {
       throw new AutomationRunningConflictError({
         message: `Automation ${job.id} lost its execution lease before one-shot completion`,
         automationID: job.id,
@@ -240,7 +239,6 @@ export async function executeDelay({ job, owner, now, fire, inactivityFence }: F
   log.info("automation triggered session wake", {
     jobId: job.id,
     fireID,
-    name: job.name,
     ...outcome,
     nextRun: "completed",
   })

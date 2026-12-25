@@ -126,8 +126,8 @@ export const WriteTool = Tool.define("write", {
         let afterBytes: Uint8Array
         let contentNew: string
         try {
-          const result = await mutations.format(filepath, () =>
-            Format.file(filepath, processAuthority, { trigger: "tool_write" }),
+          const result = await mutations.format(filepath, candidate =>
+            Format.file(candidate, processAuthority, { trigger: "tool_write" }),
           )
           if (typeof result.formatted === "object") formatting = result.formatted.warning
           afterBytes = result.afterBytes

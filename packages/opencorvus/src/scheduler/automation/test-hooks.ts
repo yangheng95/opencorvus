@@ -11,7 +11,9 @@ import { executeWithRuntimeSettlement } from "./settlement"
 export const TestHooks = {
   runNowWithExecutor,
   acquireExecutionPermit,
-  claim,
+  claim(id: string, owner: string, now: number, force = false, requestedFireID?: string) {
+    return claim(id, owner, force, requestedFireID, () => now)
+  },
   runDueWithSignal(signal: AbortSignal): Promise<void> {
     return poll(signal)
   },

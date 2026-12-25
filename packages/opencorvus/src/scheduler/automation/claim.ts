@@ -13,7 +13,7 @@ import {
 } from "../automation-fire-frontier"
 import { Identifier } from "@/id/id"
 import { acquireControlLeaseInTransaction } from "@/engine/control-lease"
-import { HEARTBEAT_BUSY_RETRY_MS, log, LEASE_MS } from "./runtime-state"
+import { HEARTBEAT_BUSY_RETRY_MS, log, LEASE_MS, runtimeState } from "./runtime-state"
 import { ensureAutomationFireInTransaction, reserveAutomationFireAttemptInTransaction } from "./attempts"
 
 export function activeAutomationSessionExecutionInTransaction(
@@ -36,7 +36,13 @@ export function activeAutomationSessionExecutionInTransaction(
  * away from: no fire owner runs, yet update, delete, manual rerun and due
  * selection all keep seeing the target as running until the lease expires.
  */
-export function claim(id: string, owner: string, now: number, force = false, requestedFireID?: string) {
+export function claim(
+  id: string,
+  owner: string,
+  force = false,
+  requestedFireID?: string,
+  clock = runtimeState.claimClockForTest ?? Date.now,
+) {
   const manualFireID = force ? (requestedFireID ?? manualApiFireID(id)) : undefined
   const retry = Symbol("automation-session-owner-observation-changed")
   while (true) {
@@ -48,8 +54,18 @@ export function claim(id: string, owner: string, now: number, force = false, req
         ? SessionPromptOwner.observeCurrent(observedDefinition.session_id)
         : undefined
     const result = Database.immediateTransaction((db) => {
+      const now = clock()
       const persisted = latestAutomationDefinitionInTransaction(db, id)
       if (persisted?.id !== observedDefinition?.id) return retry
+      const frontier = currentAutomationFireFrontierInTransaction(db, id)
+      if (
+        !force &&
+        requestedFireID &&
+        frontier?.fire_id === requestedFireID &&
+        (!persisted || frontier.automation_revision_id !== persisted.id)
+      ) {
+        throw new Error(`Automation due Fire ${requestedFireID} lost its immutable definition revision`)
+      }
       if (!persisted) return undefined
       if (
         manualFireID &&
@@ -61,7 +77,6 @@ export function claim(id: string, owner: string, now: number, force = false, req
       )
         return undefined
       const projected = projectAutomationFrontierInTransaction(db, persisted)
-      const frontier = currentAutomationFireFrontierInTransaction(db, id)
       if (!force && (!frontier || frontier.automation_revision_id !== persisted.id)) return undefined
       if (force && projected.pending_fire_id) return undefined
       if (!force && (frontier!.available_at > now || (requestedFireID && frontier!.fire_id !== requestedFireID))) {
@@ -70,8 +85,13 @@ export function claim(id: string, owner: string, now: number, force = false, req
       const exactScheduledFire = frontier
         ? db.select().from(AutomationFireTable).where(eq(AutomationFireTable.id, frontier.fire_id)).get()
         : undefined
-      if (!force && (!exactScheduledFire || exactScheduledFire.automation_revision_id !== persisted.id)) {
-        return undefined
+      if (
+        !force &&
+        (!exactScheduledFire ||
+          exactScheduledFire.automation_revision_id !== persisted.id ||
+          projected.scheduled_due_at === null)
+      ) {
+        throw new Error(`Automation due Fire ${frontier!.fire_id} has no current scheduled frontier`)
       }
       if (!force && persisted.status !== "active" && exactScheduledFire!.origin === "scheduled") return undefined
       const activeExecutionResult = activeAutomationSessionExecutionInTransaction(db, persisted, observedOwner)
@@ -149,6 +169,7 @@ export function claim(id: string, owner: string, now: number, force = false, req
       const claimed = projectAutomationFrontierInTransaction(db, persisted)
       return {
         ...claimed,
+        claimedAt: now,
         lease_owner: acquired.lease.owner_occurrence_id,
         lease_until: acquired.lease.expires_at,
       }

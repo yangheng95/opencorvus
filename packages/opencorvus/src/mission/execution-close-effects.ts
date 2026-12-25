@@ -8,12 +8,14 @@ import { MessageStore } from "@/session/message-store"
 import { SessionPromptOwner } from "@/session/prompt/owner"
 import { SessionPromptState } from "@/session/prompt/state"
 import { createExecutionCancellationOrigin, type ExecutionCancellationOrigin } from "@/session/prompt/cancellation"
+import { unfinishedSchedulerRepliesInTransaction } from "@/protocol/session-wake-state"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
 import { Database, and, desc, eq, lt } from "@/storage/db"
 import { Identifier } from "@/id/id"
 import { Session } from "@/session"
 import { awaitWithAbort } from "@/util/abort"
 import { requireMissionSession, type MissionSession } from "./session"
+import { unansweredMissionSchedulerWakeInTransaction } from "./execution-closure-transactions"
 import type { MissionExecutionClosure } from "./execution-closure"
 import {
   readActionableMissionProcessRecoveryWake,
@@ -25,6 +27,7 @@ let beforeChildTaskCancellationForTest: ((taskID: string) => void | Promise<void
 type ClosingInput = {
   closure: Extract<MissionExecutionClosure, { state: "closing" }>
   signal: AbortSignal
+  assertOwner(db: Database.TxOrDb): void
 }
 
 type ClosingSession = ClosingInput & {
@@ -131,40 +134,68 @@ async function settleMissionProcessRecoveryWake(input: ClosingSession): Promise<
     )
   }
 
+  await cancelMissionWake(input, "recovery", recovery.messageID, occurrence.terminalAt)
+}
+
+async function cancelMissionWake(input: ClosingSession, kind: "scheduler" | "recovery", messageID: string, terminalAt: number) {
   const persisted = await MessageStore.get({
     sessionID: input.closure.sessionID,
-    messageID: recovery.messageID,
+    messageID,
   })
   if (persisted.info.role !== "user") {
-    throw new Error(`Mission recovery Message ${recovery.messageID} changed participant role during close`)
+    throw new Error(`Mission wake Message ${messageID} changed participant role during close`)
   }
   input.signal.throwIfAborted()
   const { session } = input
   const error = new Message.AbortedError({
-    message: `Mission ${input.closure.missionID} recovery wake ${recovery.messageID} was settled by close ${input.closure.eventID}`,
-    cancellation: createExecutionCancellationOrigin({ ...input.origin, messageID: recovery.messageID }),
+    message: `Mission ${input.closure.missionID} wake ${messageID} was settled by close ${input.closure.eventID}`,
+    cancellation: createExecutionCancellationOrigin({ ...input.origin, messageID }),
   }).toObject()
-  await Session.beginAssistantReply({
+  await Session.beginAssistantReplyWithCommit({
     id: Identifier.deterministic(
       "message",
-      `mission-recovery-close-settlement-v1\0${recovery.messageID}\0${input.closure.eventID}`,
+      `mission-${kind}-close-settlement-v1\0${messageID}\0${input.closure.eventID}`,
     ),
     sessionID: session.id,
     role: "assistant",
     author: persisted.info.agent,
     agent: persisted.info.agent,
-    parentID: recovery.messageID,
-    acceptedInputMessageIDs: [recovery.messageID],
+    parentID: messageID,
+    acceptedInputMessageIDs: [messageID],
     providerID: persisted.info.model.providerID,
     modelID: persisted.info.model.modelID,
     ...(persisted.info.variant ? { variant: persisted.info.variant } : {}),
     path: { cwd: session.directory, root: session.directory },
-    time: { created: occurrence.terminalAt, completed: occurrence.terminalAt },
+    time: { created: terminalAt, completed: terminalAt },
     finish: "error",
     error,
     cost: 0,
     tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+  }, (db) => {
+    input.signal.throwIfAborted()
+    input.assertOwner(db)
   })
+}
+
+async function settleSchedulerWakes(input: ClosingSession) {
+  while (true) {
+    input.signal.throwIfAborted()
+    const wake = Database.immediateTransaction((db) => {
+      input.assertOwner(db)
+      const pending = unansweredMissionSchedulerWakeInTransaction(db, input.closure)
+      if (!pending) return
+      const replies = unfinishedSchedulerRepliesInTransaction(db, input.session.id, pending.messageID)
+      return { ...pending, replies }
+    })
+    if (!wake) return
+    if (wake.replies.length) {
+      await sessionExecution.get().terminalize(input.session.id, input.signal,
+        wake.replies.map(reply => ({ ...reply, completedAt: wake.terminalAt })))
+      // Re-read the shared settlement predicate after recovering any interrupted Tool effects.
+      continue
+    }
+    await cancelMissionWake(input, "scheduler", wake.messageID, wake.terminalAt)
+  }
 }
 
 export async function executeMissionClosingEffects(input: ClosingInput): Promise<void> {
@@ -182,6 +213,7 @@ export async function executeMissionClosingEffects(input: ClosingInput): Promise
   } as const
   const scope = { ...input, session, origin: createExecutionCancellationOrigin({ ...cause, targetSessionID: session.id }) }
   await settleMissionPrompt(scope)
+  await settleSchedulerWakes(scope)
   await settleMissionProcessRecoveryWake(scope)
 
   const origin: TaskCancellationOrigin = { ...cause, sessionID: session.id }

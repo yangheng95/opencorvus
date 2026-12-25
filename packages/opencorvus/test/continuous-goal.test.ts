@@ -29,7 +29,9 @@ import {
   hasActiveTaskControlRuntime,
   persistTaskRootMessageIngressInTransaction,
 } from "@/engine/task-root-ingress-delivery"
-import { acceptTaskRootIngressInTransaction } from "@/engine/task-root-fact-store"
+import { currentOrchestratorControlMessage } from "@/orchestrator/agent"
+import { createTaskWait } from "@/engine/task-wait"
+import { acceptTaskRootIngressInTransaction, acquireTaskRootIngressLease } from "@/engine/task-root-fact-store"
 import { recordTaskRootIngressDispositionInTransaction } from "@/engine/task-root-ingress-disposition"
 import { Identifier } from "@/id/id"
 import { SessionStatus } from "@/session/status"
@@ -830,6 +832,9 @@ describe("durable continuous goal contracts", () => {
             role: "user",
             author: "goal-controller",
             agent: kind === "task" ? "orchestrator" : kind,
+            ...(kind === "task" ? { extra: { task_root_message: {
+              protocol: "task-root-message", kind: "goal-controller", taskID: owner.id, source: "continuous_goal",
+            } } } : {}),
             model: { providerID: "contract-provider", modelID: "contract-model" },
             time: { created: now },
           })
@@ -866,6 +871,48 @@ describe("durable continuous goal contracts", () => {
           }
           expect(await selected()).toEqual(ready)
           SessionInbox.remove({ sessionID: owner.sessionID, itemID: queued.item.id })
+          if (kind === "task") {
+            const ingressID = taskRootIngressID({ taskID: owner.id, source: "message", sourceID: identity.messageID })
+            const lease = acquireTaskRootIngressLease({
+              ingressID, ownerOccurrenceID: "waiting-goal", now: Date.now(), leaseMilliseconds: 60_000,
+              assertControlOwnerInTransaction: () => undefined,
+            })
+            if (!lease.acquired) throw new Error("Expected an actionable goal input")
+            const messageID = Identifier.ascending("message")
+            const { id: sessionID } = await Session.create({ kind: "orchestrator", parentID: owner.sessionID, title: "Goal wait" })
+            const control = currentOrchestratorControlMessage({
+              rootMessage: { messageID: identity.messageID, kind: "goal-controller" },
+            }, owner.id, ingressID, lease.predecessorID)!
+            await Session.persistMessage({
+              info: {
+                id: control.messageID, sessionID, role: "user", author: "orchestrator", agent: "orchestrator",
+                model: { providerID: "contract-provider", modelID: "contract-model" },
+                time: { created: Date.now() }, extra: control.extra,
+              },
+              parts: [{ id: control.partID, sessionID, messageID: control.messageID, type: "text",
+                text: control.text, kind: "control", source: "system" }],
+            })
+            await Session.updateMessage({
+              id: messageID, sessionID, parentID: control.messageID, role: "assistant",
+              agent: "orchestrator", author: "orchestrator", activationID: lease.activationID,
+              providerID: "contract-provider", modelID: "contract-model",
+              path: { cwd: project.path, root: project.path }, cost: 0, time: { created: Date.now() },
+              tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+            })
+            const toolPartID = Identifier.ascending("part"), toolCallID = Identifier.ascending("call")
+            const reason = "await response"
+            await Session.updatePart({
+              id: toolPartID, sessionID, messageID, type: "tool", callID: toolCallID, tool: "wait",
+              state: { status: "running", input: { duration_ms: 60000, reason }, time: { start: Date.now() } },
+            })
+            expect(createTaskWait({
+              taskID: owner.id, projectID: owner.projectID, durationMs: 60000, reason,
+              occurrence: { sessionID, messageID, toolPartID, toolCallID },
+            })).toMatchObject({ status: "scheduled", taskID: owner.id })
+            expect(await reconcileContinuousGoal(owner)).toBe("waiting")
+            expect(await selected()).toEqual([`${anchor.kind}:${anchor.id}`])
+            expect(readContinuousGoal(owner)).toMatchObject({ turnsAccepted: 1, status: "budget_limited" })
+          }
           if (kind !== "task") {
             const reply = {
               sessionID: owner.sessionID,
@@ -919,7 +966,8 @@ describe("durable continuous goal contracts", () => {
             },
             "user",
           )
-          expect(await selected()).toEqual(ready)
+          // Raising the budget leaves an accepted Task wait with its original owner.
+          expect(await selected()).toEqual(kind === "task" ? [`${anchor.kind}:${anchor.id}`] : ready)
           const blocked = updateContinuousGoal(
             owner,
             {

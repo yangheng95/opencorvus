@@ -73,7 +73,7 @@ function gltfUsesOnlyEmbeddedResources(value: unknown): boolean {
     const current = pending.pop()
     if (!current || typeof current !== "object") continue
     if (Array.isArray(current)) {
-      pending.push(...current)
+      for (const item of current) pending.push(item)
       continue
     }
     for (const [key, child] of Object.entries(current as Record<string, unknown>)) {
@@ -84,10 +84,31 @@ function gltfUsesOnlyEmbeddedResources(value: unknown): boolean {
   return true
 }
 
+function binaryGltfJson(bytes: Buffer) {
+  const invalid = () => new Error("Invalid binary glTF 2.0 container")
+  if (bytes.length < 20 || bytes.readUInt32LE(0) !== 0x46546c67 ||
+      bytes.readUInt32LE(4) !== 2 || bytes.readUInt32LE(8) !== bytes.length) throw invalid()
+  let json: Buffer | undefined
+  for (let start = 12; start < bytes.length;) {
+    if (start + 8 > bytes.length) throw invalid()
+    const size = bytes.readUInt32LE(start)
+    const type = bytes.readUInt32LE(start + 4)
+    const end = start + 8 + size
+    if (size % 4 !== 0 || end > bytes.length) throw invalid()
+    if (type === 0x4e4f534a) {
+      if (start !== 12 || !size) throw invalid()
+      json = bytes.subarray(start + 8, end)
+    } else if (!json || (type === 0x004e4942 && start !== 20 + json.length)) throw invalid()
+    start = end
+  }
+  if (!json) throw invalid()
+  return json
+}
+
 function validateEmbeddedGltf(bytes: Buffer) {
   let document: unknown
   try {
-    document = JSON.parse(bytes.toString("utf8"))
+    document = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes))
   } catch {
     throw new Error("3D model glTF attachment must contain valid JSON")
   }
@@ -148,8 +169,8 @@ export async function validateInteractiveArtifact(
       if (canonical.sha !== reference.sha || canonical.size !== reference.size || canonical.mime !== reference.mime) {
         throw new Error(`attachment payload does not match canonical metadata: ${reference.url}`)
       }
-      if (payload.renderer === "model-3d@1" && reference === payload.source && reference.mime.toLowerCase() === "model/gltf+json") {
-        validateEmbeddedGltf(bytes)
+      if (payload.renderer === "model-3d@1" && reference === payload.source) {
+        validateEmbeddedGltf(reference.mime.toLowerCase() === "model/gltf-binary" ? binaryGltfJson(bytes) : bytes)
       }
       signal?.throwIfAborted()
     }, signal)

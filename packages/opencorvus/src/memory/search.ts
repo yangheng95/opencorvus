@@ -119,6 +119,8 @@ export namespace MemorySearch {
       JOIN memory_file mf ON mf.id = mc.file_id
       WHERE memory_fts MATCH ${query}
         AND memory_fts.project_id = ${input.projectId}
+        AND mc.project_id = ${input.projectId}
+        AND mf.project_id = ${input.projectId}
         ${kindFilter}
         ${sourceFilter}
     `
@@ -198,7 +200,7 @@ export namespace MemorySearch {
       return result
     })
     log.info("full-text search", {
-      query: input.query,
+      queryLength: input.query.length,
       projectId: input.projectId,
       kinds: input.kinds?.join(","),
       resultUnit: input.resultUnit ?? "chunk",

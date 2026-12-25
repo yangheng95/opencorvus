@@ -13,9 +13,11 @@ import {
   settledRecoveryReplyExistsInTransaction,
   settledRecoveryReplyPredicateSql,
 } from "@/session/completed-reply"
+import { EngineTaskRootIngressTable } from "@/engine/engine.sql"
+import { projectTaskRootIngress } from "@/engine/task-root-fact-store"
 import { isTaskStopping } from "@/engine/task-stop-fence"
 import { pendingInteractionCounts } from "@/engine/store"
-import { taskRootIngressContinuationFrontier } from "@/engine/task-root-ingress-delivery"
+import { readTaskRootIngressEvidence, taskRootIngressContinuationFrontier } from "@/engine/task-root-ingress-delivery"
 import {
   assertTaskDispatchesSettledInTransaction,
   TaskDispatchSettlementPendingError,
@@ -125,10 +127,34 @@ export function inspectGoalFrontier(scope: GoalScope, goal?: ContinuousGoalView,
   if (candidates.some(({ id, execution }) => execution && SessionPromptOwner.activeExecution(id)))
     return { running: true }
   // A claimed input still belongs to the user while its message is being prepared.
+  if (scope.owner.kind === "task" && taskGoalParked(scope.owner.id)) return { parked: true }
   const inboxes = candidates.filter((row) => row.inbox).map((row) => row.id)
   if (SessionInbox.hasPending(inboxes, { includeClaim: true })) return { running: false }
   const supervised = candidates.some(({ id }) => background.has(id))
   return { frontier: idleGoalFrontier(scope, goal, supervised, options?.now) }
+}
+
+function taskGoalParked(taskID: string) {
+  if ((pendingInteractionCounts([taskID]).get(taskID) ?? 0) > 0) return true
+  if (listCurrentTaskWaits({ taskID, limit: 1 }).length) return true
+  try {
+    Database.use((db) => assertTaskDispatchesSettledInTransaction(db, taskID))
+  } catch (error) {
+    if (error instanceof TaskDispatchSettlementPendingError) return true
+    throw error
+  }
+  return isTaskStopping(taskID)
+}
+
+export function taskGoalRecoveryReady(owner: GoalOwner, messageID: string) {
+  const ingress = EngineTaskRootIngressTable
+  return Database.transaction(db => {
+    const row = db.select({ id: ingress.id }).from(ingress).where(and(
+      eq(ingress.project_id, owner.projectID), eq(ingress.task_id, owner.id),
+      eq(ingress.source, "message"), eq(ingress.source_id, messageID),
+    )).get()
+    return row !== undefined && projectTaskRootIngress(row.id, Date.now(), readTaskRootIngressEvidence).state === "ready"
+  })
 }
 
 function idleGoalFrontier(
@@ -139,16 +165,7 @@ function idleGoalFrontier(
 ) {
   const { owner } = scope
   if (owner.kind === "task") {
-    if ((pendingInteractionCounts([owner.id]).get(owner.id) ?? 0) > 0) return undefined
-    if (listCurrentTaskWaits({ taskID: owner.id, limit: 1 }).length) return undefined
-    try {
-      Database.use((db) => assertTaskDispatchesSettledInTransaction(db, owner.id))
-    } catch (error) {
-      if (error instanceof TaskDispatchSettlementPendingError) return undefined
-      throw error
-    }
-    if (isTaskStopping(owner.id)) return undefined
-    return taskRootIngressContinuationFrontier(owner.id)
+    return taskRootIngressContinuationFrontier(owner.id, now)
   }
   if (owner.kind === "mission") {
     if (scope.hasRunningTasks()) return undefined

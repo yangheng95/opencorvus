@@ -148,6 +148,9 @@ test("Bun ESM and Node CommonJS use the same named-zone instants under three hos
 
 test("recurrence validates calendar fields and positive counts before computing the frontier", () => {
   for (const rule of [
+    ...["COUNT=1", "FREQ=DAILY;FREQ=WEEKLY", "FREQ=DAILY;BYHOUR=1;byhour=3",
+      "FREQ=DAILY;COUNT=2;UNTIL=20260401T090000Z", "FREQ=DAILY;BYSECOND=1,60",
+    ].map(parts => "DTSTART:20260201T090000Z\nRRULE:" + parts),
     "DTSTART:20260231T090000Z\nRRULE:FREQ=DAILY",
     "DTSTART:20260201T090000Z\nRRULE:FREQ=DAILY;INTERVAL=0",
     "DTSTART:20260201T090000Z\nRRULE:FREQ=DAILY;COUNT=-1",

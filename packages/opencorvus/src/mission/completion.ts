@@ -29,11 +29,13 @@ export const MissionCompletionTaskAcceptance = z
   })
   .strict()
 
+export const MISSION_OUTCOME_TASK_LIMIT = 128
+
 export const MissionCompletionInput = z.object({
   summary: z.string().trim().min(1).max(4_000).describe("Concise user-facing summary of the accepted Mission outcome."),
   task_acceptances: z
     .array(MissionCompletionTaskAcceptanceInput)
-    .max(128)
+    .max(MISSION_OUTCOME_TASK_LIMIT)
     .describe(
       "Complete current Mission child-Task acceptance set. Empty is valid only when Mission completed bounded coordination without child Tasks.",
     ),
@@ -46,7 +48,7 @@ export const MissionCompletionActionInput = MissionCompletionInput.extend({
 export const MissionCompletionReceipt = z
   .object({
     summary: MissionCompletionInput.shape.summary,
-    task_acceptances: z.array(MissionCompletionTaskAcceptance).max(128),
+    task_acceptances: z.array(MissionCompletionTaskAcceptance).max(MISSION_OUTCOME_TASK_LIMIT),
     kind: z.literal("mission_completed"),
     mission_id: z.string().min(1),
     mission_session_id: z.string().min(1),
@@ -81,7 +83,7 @@ export const MissionBlockInput = z.object({
   unresolved_criteria: z.array(z.string().trim().min(1).max(1_000)).min(1).max(32).describe(
     "Original outcome obligations that remain unmet because of the evidenced external authority or capability boundary.",
   ),
-  task_reviews: z.array(MissionBlockTaskReviewInput).min(1).max(128).describe(
+  task_reviews: z.array(MissionBlockTaskReviewInput).min(1).max(MISSION_OUTCOME_TASK_LIMIT).describe(
     "Complete current child-Task set and exact fully read evidence for each settled idle observation.",
   ),
 }).strict()
@@ -94,7 +96,7 @@ export const MissionBlockReceipt = z.object({
   mission_session_id: z.string().min(1),
   summary: MissionBlockInput.shape.summary,
   unresolved_criteria: MissionBlockInput.shape.unresolved_criteria,
-  task_reviews: z.array(MissionBlockTaskReview).min(1).max(128),
+  task_reviews: z.array(MissionBlockTaskReview).min(1).max(MISSION_OUTCOME_TASK_LIMIT),
   assistant_message_id: z.string().min(1),
   tool_call_id: z.string().min(1),
   tool_part_id: z.string().min(1),

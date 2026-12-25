@@ -1,3 +1,4 @@
+import { OFFICE_PROFILE_LIMITS } from "@/work-artifact/profile-registry"
 import { ArtifactIntegrityError } from "./contracts"
 import fs from "node:fs/promises"
 import { sha256 } from "./filesystem"
@@ -26,7 +27,7 @@ export function indexResource(bytes: Uint8Array) {
   return digest
 }
 
-async function readVerifiedWindow(handle: fs.FileHandle, window: VerifiedWindow) {
+async function readVerifiedWindow(handle: fs.FileHandle, window: VerifiedWindow, signal?: AbortSignal) {
   const { offset, maxBytes, size, digest } = window
   if (!Number.isSafeInteger(offset) || offset < 0 || offset > size || !Number.isSafeInteger(maxBytes) || maxBytes < 0)
     throw new RangeError("Invalid artifact byte window")
@@ -38,6 +39,7 @@ async function readVerifiedWindow(handle: fs.FileHandle, window: VerifiedWindow)
   const block = Buffer.allocUnsafe(RESOURCE_BLOCK_BYTES)
   const first = expected ? Math.floor(offset / block.length) * block.length : 0
   for (let pos = first; pos < (expected ? end : size); pos += block.length) {
+    signal?.throwIfAborted()
     const length = Math.min(block.length, size - pos)
     let filled = 0
     while (filled < length) {
@@ -58,15 +60,71 @@ async function readVerifiedWindow(handle: fs.FileHandle, window: VerifiedWindow)
     if (from < until) bytes.copy(result, from - offset, from - pos, until - pos)
   }
   if (full) {
-    if (full.digest("hex") !== digest) throw new ArtifactIntegrityError("TaskArtifactStore: artifact bytes do not match ref")
+    if (full.digest("hex") !== digest)
+      throw new ArtifactIntegrityError("TaskArtifactStore: artifact bytes do not match ref")
     rememberBlocks(digest, hashes)
   }
   return result
 }
 
-export async function readRegularFile(file: string, context: string, window?: VerifiedWindow, signal?: AbortSignal): Promise<Uint8Array> {
+export class FileExtentExceededError extends RangeError {}
+
+/** Fixed-size reads keep file growth from expanding a preflight allocation. */
+async function readFileExtent(
+  handle: fs.FileHandle,
+  size: number,
+  maxBytes: number,
+  label: string,
+  signal?: AbortSignal,
+) {
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 0 || !Number.isSafeInteger(size) || size < 0 || size > maxBytes)
+    throw new FileExtentExceededError(`${label} exceeds ${maxBytes} bytes`)
+  signal?.throwIfAborted()
+  const result = Buffer.allocUnsafe(size)
+  let offset = 0
+  while (offset < size) {
+    signal?.throwIfAborted()
+    const { bytesRead } = await handle.read(result, offset, Math.min(RESOURCE_BLOCK_BYTES, size - offset), offset)
+    if (!bytesRead) throw new Error(`${label} changed during read`)
+    offset += bytesRead
+  }
+  return result
+}
+
+export async function readBoundedRegularFile(file: string, maxBytes: number, label: string, signal?: AbortSignal) {
+  signal?.throwIfAborted()
+  const info = await fs.stat(file, { bigint: true })
+  if (!info.isFile()) throw new Error(`${label} is not a regular file`)
+  const handle = await fs.open(file, "r")
+  try {
+    const before = await handle.stat({ bigint: true })
+    if (!before.isFile() || !sameFileIdentity(info, before)) throw new Error(`${label} changed before read`)
+    const bytes = await readFileExtent(handle, Number(before.size), maxBytes, label, signal)
+    const after = await fs.stat(file, { bigint: true })
+    if (
+      !sameFileIdentity(before, after) ||
+      before.size !== after.size ||
+      before.mtimeNs !== after.mtimeNs ||
+      before.ctimeNs !== after.ctimeNs
+    )
+      throw new Error(`${label} changed during read`)
+    signal?.throwIfAborted()
+    return bytes
+  } finally {
+    await handle.close()
+  }
+}
+
+export async function readRegularFile(
+  file: string,
+  context: string,
+  window?: VerifiedWindow,
+  signal?: AbortSignal,
+  maxBytes: number = OFFICE_PROFILE_LIMITS.outputBytes,
+): Promise<Uint8Array> {
   const lexical = await fs.lstat(file, { bigint: true })
-  if (!lexical.isFile() || lexical.isSymbolicLink()) throw new ArtifactIntegrityError(`${context}: only regular files are allowed`)
+  if (!lexical.isFile() || lexical.isSymbolicLink())
+    throw new ArtifactIntegrityError(`${context}: only regular files are allowed`)
   if (lexical.nlink !== 1n) throw new ArtifactIntegrityError(`${context}: hard links are not allowed`)
   const handle = await fs.open(file, "r")
   let bytes: Uint8Array | undefined
@@ -79,7 +137,11 @@ export async function readRegularFile(file: string, context: string, window?: Ve
     if (window && before.size !== BigInt(window.size))
       throw new ArtifactIntegrityError("TaskArtifactStore: artifact bytes do not match ref")
     signal?.throwIfAborted()
-    bytes = window ? await readVerifiedWindow(handle, window) : await handle.readFile()
+    if (window && Math.min(window.size - window.offset, window.maxBytes) > maxBytes)
+      throw new ArtifactIntegrityError(`${context}: requested window exceeds ${maxBytes} bytes`)
+    bytes = window
+      ? await readVerifiedWindow(handle, window, signal)
+      : await readFileExtent(handle, Number(before.size), maxBytes, context, signal)
     signal?.throwIfAborted()
     const [after, lexicalAfter] = await Promise.all([handle.stat({ bigint: true }), fs.lstat(file, { bigint: true })])
     if (

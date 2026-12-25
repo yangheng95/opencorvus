@@ -114,8 +114,8 @@ test("a later failure restores formatted bytes, mode and the source of a move", 
       await fs.writeFile(source, "source")
       const journal = fileMutations(fs, owner)
       await journal.update(first, await journal.observe(first), Buffer.from("after"))
-      const result = await journal.format(first, async () => {
-        await fs.writeFile(first, "after\n")
+      const result = await journal.format(first, async (candidate) => {
+        await fs.writeFile(candidate, "after\n")
         return true
       })
       expect(result.afterBytes.toString()).toBe("after\n")

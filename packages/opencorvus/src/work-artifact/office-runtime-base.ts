@@ -46,15 +46,7 @@ export function officeOperationSignal(abort: AbortSignal, deadline: number, budg
   return AbortSignal.any([abort, AbortSignal.timeout(requireOperationBudget(deadline, budget, abort))])
 }
 
-export async function readBoundedFile(filename: string, maxBytes: number, label: string, signal?: AbortSignal): Promise<Buffer> {
-  signal?.throwIfAborted()
-  const info = await fs.stat(filename)
-  if (!info.isFile()) throw new Error(`${label} is not a regular file`)
-  if (info.size > maxBytes) throw new Error(`${label} exceeds ${maxBytes} bytes`)
-  const bytes = await fs.readFile(filename, { signal })
-  if (bytes.byteLength > maxBytes) throw new Error(`${label} exceeds ${maxBytes} bytes`)
-  return bytes
-}
+export { readBoundedRegularFile as readBoundedFile } from "@/task-artifact/verified-window"
 const MAX_IMAGE_DIMENSION = 10_000
 const MAX_IMAGE_PIXELS = 40_000_000
 const sharp = requireRuntimePackage<typeof import("sharp", { with: { "resolution-mode": "require" } })>("sharp")

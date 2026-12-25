@@ -1,3 +1,4 @@
+import { mapBounded } from "@/util/queue"
 import z from "zod"
 import { numericInput } from "@opencorvus-ai/util/fn"
 import { baseMediaType } from "@opencorvus-ai/util/mime"
@@ -46,35 +47,35 @@ function pagination(nextPages: (ReadCursor | null)[]) {
   return { truncated: nextPages.some(Boolean), nextPages }
 }
 
-async function readDirectoryPage(
-  files: ReturnType<typeof executionFiles>, filepath: string, offset: number, limit: number,
+const DIRECTORY_LINK_CONCURRENCY = 8
+
+export async function readDirectoryPage(
+  files: {
+    readdir: ReturnType<typeof executionFiles>["readdir"]
+    stat(file: string): Promise<{ isDirectory(): boolean }>
+  }, filepath: string, offset: number, limit: number, signal?: AbortSignal,
 ) {
   const dirents = await files.readdir(filepath, { withFileTypes: true })
-  const entries: string[] = []
-  const links: Promise<void>[] = []
-  for (const entry of dirents) {
-    const index = entries.length
-    entries.push(entry.isDirectory() ? entry.name + "/" : entry.name)
-    if (entry.isSymbolicLink()) {
-      links.push(files.stat(path.join(filepath, entry.name)).then(target => {
-        if (target.isDirectory()) entries[index] = entry.name + "/"
-      }, () => undefined))
-    }
-  }
-  if (links.length) await Promise.all(links)
-  entries.sort((a, b) => a.localeCompare(b))
-  const total = entries.length
-  // A directory cursor always points to the next whole name.
+  // The marker is presentation only. Order by name before resolving links.
+  dirents.sort((a, b) => a.name.localeCompare(b.name) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+  const total = dirents.length
   const start = offset - 1
+  const entries = await mapBounded(dirents.slice(start, start + limit), DIRECTORY_LINK_CONCURRENCY, async entry => {
+    signal?.throwIfAborted()
+    const directory = entry.isDirectory() || (entry.isSymbolicLink() &&
+      await files.stat(path.join(filepath, entry.name)).then(target => target.isDirectory(), () => false))
+    signal?.throwIfAborted()
+    return entry.name + (directory ? "/" : "")
+  })
   let last = start
   let bytes = 0
   while (last < total && last < start + limit) {
-    bytes += Buffer.byteLength(entries[last], "utf8") + (last === start ? 0 : 1)
+    bytes += Buffer.byteLength(entries[last - start], "utf8") + (last === start ? 0 : 1)
     if (bytes > MAX_TEXT_FILE_PAGE_BYTES) break
     last++
   }
   if (last < total && last === start) throw new Error(`Byte limit ${MAX_TEXT_FILE_PAGE_BYTES} cannot fit directory entry ${offset}`)
-  return { filepath, offset, total, sliced: entries.slice(start, last) }
+  return { filepath, offset, total, sliced: entries.slice(0, last - start) }
 }
 
 type DirectoryPage = Awaited<ReturnType<typeof readDirectoryPage>>
@@ -578,8 +579,10 @@ async function readSnapshot(ctx: Tool.Context, input: {
   const sizeError = () => new Error(`Office source exceeds ${inputLimit} bytes: ${filepath}`)
   if (inputLimit !== undefined && input.size > inputLimit) throw sizeError()
   ctx.abort.throwIfAborted()
-  const bytes = await files.readFile(filepath)
-  if (inputLimit !== undefined && bytes.byteLength > inputLimit) throw sizeError()
+  const maxBytes = Math.min(inputLimit ?? Infinity, AttachmentStore.MAX_LOCAL_FILE_ATTACHMENT_BYTES)
+  const label = `Local attachment ${filepath}`
+  if (input.size > maxBytes) throw new RangeError(`${label} exceeds ${maxBytes} bytes`)
+  const bytes = await files.readBounded(filepath, maxBytes, label, ctx.abort)
   ctx.abort.throwIfAborted()
   const projectID = Tool.requireExecutionAuthority(ctx).projectID
   const content = await AttachmentStore.prepareContent(bytes, original, ctx.abort)
@@ -651,7 +654,7 @@ export const ReadTool = Tool.define("read", {
         if (stat.isDirectory()) {
           if (entry.imageRegion) throw new Error("imageRegion requires a raster image file.")
           if (entry.column !== undefined) throw new Error(`Column is only available for text files: ${filepath}`)
-          const page = await readDirectoryPage(entryFiles, filepath, entry.offset ?? 1, limit)
+          const page = await readDirectoryPage(entryFiles, filepath, entry.offset ?? 1, limit, context.abort)
           items.push({ kind: "directory", title: entryTitle, page })
           return
         }
@@ -814,7 +817,7 @@ export const ReadTool = Tool.define("read", {
       if (params.column !== undefined) throw new Error("Column is only available for text files")
       const offset = params.offset ?? 1
       const { output, sliced, total, nextPage } = renderDirectoryPage(
-        await readDirectoryPage(files, filepath, offset, params.limit ?? DEFAULT_TEXT_FILE_LIMIT),
+        await readDirectoryPage(files, filepath, offset, params.limit ?? DEFAULT_TEXT_FILE_LIMIT, ctx.abort),
       )
 
       return {
