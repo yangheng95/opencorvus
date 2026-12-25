@@ -49,11 +49,24 @@ export default function UsagePanel() {
   const [period, setPeriod] = createSignal<UsagePeriod>("year")
   const [revision, setRevision] = createSignal(0)
   const [read, setRead] = createSignal<UsageRead>()
+  const [exporting, setExporting] = createSignal(false)
   const officialSourcesDisclosure = useDisclosure()
   const timeZone = userTimeZone()
+  let mounted = true
+  let exportGeneration = 0
   let activitySection: HTMLElement | undefined
   let refreshButton: HTMLButtonElement | undefined
   let retryTrigger: HTMLButtonElement | undefined
+  createEffect(() => {
+    captureApiAuthority()
+    exportGeneration += 1
+    setExporting(false)
+  })
+  onCleanup(() => {
+    mounted = false
+    retryTrigger = undefined
+    exportGeneration += 1
+  })
 
   const currentRead = createMemo(() => {
     const result = read()
@@ -87,13 +100,15 @@ export default function UsagePanel() {
     revision()
     const previous = untrack(currentRead)
     const controller = new AbortController()
-    const ownsRead = () => !controller.signal.aborted && isApiAuthorityCurrent(scope.authority)
+    const ownsRead = () => mounted && !controller.signal.aborted && isApiAuthorityCurrent(scope.authority)
     if (!previous) retryTrigger = undefined
     setRead({ ...scope, data: previous?.data, failure: previous?.failure, controller })
     loadUsageStatistics({ ...scope, signal: controller.signal })
       .then((result) => {
         if (!ownsRead()) return
-        if (retryTrigger && document.activeElement === retryTrigger) refreshButton?.focus({ preventScroll: true })
+        if (retryTrigger && document.activeElement === retryTrigger && refreshButton?.isConnected) {
+          refreshButton.focus({ preventScroll: true })
+        }
         retryTrigger = undefined
         setRead({ ...scope, data: result })
       })
@@ -361,7 +376,11 @@ export default function UsagePanel() {
                       size="sm"
                       tone="neutral"
                       title={t("usage.export_models_description")}
+                      disabled={exporting()}
+                      aria-busy={exporting() || undefined}
                       onClick={() => {
+                        if (exporting()) return
+                        const authority = captureApiAuthority()
                         const file = usageModelCSV(resolved(), {
                           period: t("usage.period_aria"),
                           timeZone: t("usage.export_time_zone"),
@@ -381,14 +400,21 @@ export default function UsagePanel() {
                           unpriced: t("usage.coverage_unpriced"),
                           unknown: t("usage.export_unknown"),
                         })
-                        void downloadBlob(new Blob([file.text], { type: file.mime }), file.filename).catch((error) => {
-                          reportError({
-                            id: "usage-export-download",
-                            title: t("common.error"),
-                            message: formatErrorSummary(error),
-                            details: formatErrorDetails(error),
+                        const generation = ++exportGeneration
+                        setExporting(true)
+                        void downloadBlob(new Blob([file.text], { type: file.mime }), file.filename)
+                          .catch((error) => {
+                            if (!mounted || generation !== exportGeneration || !isApiAuthorityCurrent(authority)) return
+                            reportError({
+                              id: "usage-export-download",
+                              title: t("common.error"),
+                              message: formatErrorSummary(error),
+                              details: formatErrorDetails(error),
+                            })
                           })
-                        })
+                          .finally(() => {
+                            if (mounted && generation === exportGeneration) setExporting(false)
+                          })
                       }}
                     >
                       <Icon name="download" />

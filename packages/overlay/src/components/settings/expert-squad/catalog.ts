@@ -1,6 +1,6 @@
 import { expertSquadMarketDetailCandidateIDs, squadSelectionKey } from "../../../services/expert-squad-selection"
 import { ApiAuthorityChangedError, captureApiAuthority, isApiAuthorityCurrent } from "../../../services/api"
-import { batch, createEffect } from "solid-js"
+import { batch, createEffect, onCleanup } from "solid-js"
 import { t } from "../../../utils/i18n"
 import {
   clearExpertSquadUninstallReceipt, expertSquadUninstallReceipt, loadExpertSquadDiagnostics, searchExpertSquads,
@@ -20,6 +20,7 @@ export function createSquadCatalog() {
     refs, detailOpen, installationPageBusy, installationPageFailure, catalogDiagnostics, loading,
     diagnosticActionBusy, diagnosticContinuationFailure, marketLoading, setActionError, currentScopeIdentity,
     scopedCatalog, squads, effectiveActiveID, isEffectiveInstallation, filteredSquads, refreshCatalog, refreshMarket,
+    isDisposed,
   } = catalogState
   let noticeTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -32,7 +33,10 @@ export function createSquadCatalog() {
     const authority = captureApiAuthority()
     const origin = document.activeElement === refs.installationsMoreButton ? refs.installationsMoreButton : undefined
     const owns = () =>
-      sequence === sequences.catalog && currentScopeIdentity() === expectedScopeIdentity && catalogNextCursor() === cursor
+      !isDisposed() &&
+      sequence === sequences.catalog &&
+      currentScopeIdentity() === expectedScopeIdentity &&
+      catalogNextCursor() === cursor
     setInstallationContinuation({ kind: "loading", failure: installationPageFailure() })
     try {
       const page = await searchExpertSquads({
@@ -99,6 +103,7 @@ export function createSquadCatalog() {
     }
     if (!origin || origin.isConnected || document.activeElement !== document.body || detailOpen()) return
     if (
+      isDisposed() ||
       sequence !== sequences.catalog ||
       currentScopeIdentity() !== scope ||
       navigation !== sequences.installedFocus ||
@@ -113,12 +118,17 @@ export function createSquadCatalog() {
   async function loadMoreDiagnostics(): Promise<void> {
     const scope = currentScope()
     const diagnostics = catalogDiagnostics()
-    if (!diagnostics?.next_cursor || (scope.kind !== "project" && scope.kind !== "session")) return
+    if (!diagnostics?.next_cursor || (scope.kind !== "project" && scope.kind !== "session") || diagnosticActionBusy()) return
     const sequence = sequences.catalog
     const expectedScopeIdentity = currentScopeIdentity()
     const authority = captureApiAuthority()
     const firstNewIndex = diagnostics.entries.length
     const origin = document.activeElement === refs.diagnosticsMoreButton ? refs.diagnosticsMoreButton : undefined
+    const owns = () =>
+      !isDisposed() &&
+      sequence === sequences.catalog &&
+      currentScopeIdentity() === expectedScopeIdentity &&
+      isApiAuthorityCurrent(authority)
     setDiagnosticContinuation({ kind: "loading" })
     try {
       const page = await loadExpertSquadDiagnostics(scope.directory, {
@@ -126,7 +136,7 @@ export function createSquadCatalog() {
         limit: 20,
         authority,
       })
-      if (sequence !== sequences.catalog || currentScopeIdentity() !== expectedScopeIdentity) return
+      if (!owns()) return
       const ownsFocus = origin && document.activeElement === origin
       setCatalogDiagnostics({
         entries: [...diagnostics.entries, ...page.entries],
@@ -135,12 +145,7 @@ export function createSquadCatalog() {
       })
       if (ownsFocus && page.entries.length) {
         queueMicrotask(() => {
-          if (
-            sequence !== sequences.catalog ||
-            currentScopeIdentity() !== expectedScopeIdentity ||
-            !isApiAuthorityCurrent(authority)
-          )
-            return
+          if (!owns()) return
           if (!refs.diagnosticDisclosure?.isConnected || !refs.diagnosticDisclosure.open) return
           if (document.activeElement !== origin && document.activeElement !== document.body) return
           const row = refs.diagnosticDisclosure.querySelector<HTMLElement>(`[data-diagnostic-index="${firstNewIndex}"]`)
@@ -149,15 +154,11 @@ export function createSquadCatalog() {
         })
       }
     } catch (error) {
-      if (
-        !(error instanceof ApiAuthorityChangedError) &&
-        sequence === sequences.catalog &&
-        currentScopeIdentity() === expectedScopeIdentity
-      ) {
+      if (!(error instanceof ApiAuthorityChangedError) && owns()) {
         setDiagnosticContinuation({ kind: "failed", error })
       }
     } finally {
-      if (sequence === sequences.catalog && currentScopeIdentity() === expectedScopeIdentity) {
+      if (!isDisposed() && sequence === sequences.catalog && currentScopeIdentity() === expectedScopeIdentity) {
         setDiagnosticContinuation((state) => (state?.kind === "loading" ? null : state))
       }
     }
@@ -179,6 +180,7 @@ export function createSquadCatalog() {
     }
     if (!origin || origin.isConnected || document.activeElement !== document.body) return
     if (
+      isDisposed() ||
       sequence !== sequences.catalog ||
       currentScopeIdentity() !== expectedScopeIdentity ||
       !isApiAuthorityCurrent(authority)
@@ -247,7 +249,13 @@ export function createSquadCatalog() {
     const sequence = ++sequences.marketDetail
     if (ids.length === 0) return
     void readMarketDetails(ids, scope).then((results) => {
-      if (sequence !== sequences.marketDetail || currentScopeIdentity() !== identity || marketSnapshot() !== snapshot)
+      if (
+        isDisposed() ||
+        sequence !== sequences.marketDetail ||
+        currentScopeIdentity() !== identity ||
+        marketSnapshot() !== snapshot ||
+        !isApiAuthorityCurrent(scope.authority)
+      )
         return
       setMarket({ ...snapshot, details: new Map([...snapshot.details, ...results]) })
     })
@@ -286,12 +294,19 @@ export function createSquadCatalog() {
     setNotice("")
     setNoticeTone("")
   }
+  onCleanup(clearNotice)
 
   function showNotice(message: string, tone = "") {
+    if (isDisposed()) return
     clearNotice()
     setNotice(message)
     setNoticeTone(tone)
-    if (message) noticeTimer = setTimeout(() => setNotice(""), 3200)
+    if (message) {
+      noticeTimer = setTimeout(() => {
+        noticeTimer = undefined
+        if (!isDisposed()) setNotice("")
+      }, 3200)
+    }
   }
 
   return {

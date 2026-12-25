@@ -1,6 +1,6 @@
 import { For, Show } from "solid-js"
 import { t, tc } from "../../../utils/i18n"
-import { guardImeFormEnter, guardModifiedSearchEscape } from "../../../utils/keyboard"
+import { guardModifiedSearchEscape, guardNativeFormEnter } from "../../../utils/keyboard"
 import { Badge } from "../../ui/Badge"
 import { Button } from "../../ui/Button"
 import { TextField } from "../../ui/TextField"
@@ -52,6 +52,9 @@ export function SkillSearch(input: { model: SkillModel }) {
               <TextField.Input
                 type="search"
                 data-ui="skill-market-search-input"
+                spellcheck={false}
+                autocomplete="off"
+                autocapitalize="off"
                 readOnly={marketLoading()}
                 value={marketQuery()}
                 placeholder={t("skill.market_query_placeholder")}
@@ -60,7 +63,7 @@ export function SkillSearch(input: { model: SkillModel }) {
                   setMarketQuery(event.currentTarget.value)
                 }}
                 onKeyDown={(event) => {
-                  if (guardImeFormEnter(event) || guardModifiedSearchEscape(event)) return
+                  if (guardNativeFormEnter(event) || guardModifiedSearchEscape(event)) return
                   if (marketLoading() || marketDetail() || marketQuery() || marketSearchResult()) {
                     handleInlineFormEscape(
                       event,
@@ -137,6 +140,7 @@ export function SkillSearch(input: { model: SkillModel }) {
                     <SelectField<FormSelectOption>
                       value={marketPolicy()}
                       options={skillPolicyOptions()}
+                      disabled={marketLoading()}
                       ariaLabel={t("skill.policy")}
                       onChange={(value) => setMarketPolicy(value as "allow" | "deny")}
                       optionData={(option) => ({ "data-value": option.value })}

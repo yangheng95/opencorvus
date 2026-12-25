@@ -17,6 +17,7 @@ import { questionDraft } from "../store/question-draft"
 import { captureTranscriptActionFollow } from "../utils/dom-utils"
 import { formatErrorSummary } from "../utils/error-details"
 import { localeTag, t } from "../utils/i18n"
+import { isFormSubmitShortcut } from "../utils/keyboard"
 import { PermissionRequestContent } from "./PermissionRequestContent"
 import { boardStore, loadBoard } from "../store/board"
 import { captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
@@ -51,6 +52,18 @@ export function InteractionCard(props: InteractionCardProps) {
   const instanceID = createUniqueId()
   let cardElement: HTMLDivElement | undefined
   let errorElement: HTMLDivElement | undefined
+  let mounted = true
+  let actionGeneration = 0
+  onCleanup(() => {
+    mounted = false
+    actionGeneration++
+  })
+  createEffect(() => {
+    void props.interaction.id
+    actionGeneration++
+    setBusy(false)
+    setError("")
+  })
 
   const isPermission = () => props.interaction.type === "permission"
   const isDialogSurface = () => props.surface === "dialog"
@@ -146,6 +159,14 @@ export function InteractionCard(props: InteractionCardProps) {
 
   async function runAction(fn: (target: InteractionReplyTarget, endpoint: InteractionReplyEndpoint) => Promise<void>) {
     if (busy()) return
+    const generation = ++actionGeneration
+    const interactionID = props.interaction.id
+    const authority = captureApiAuthority()
+    const owns = () =>
+      mounted &&
+      generation === actionGeneration &&
+      props.interaction.id === interactionID &&
+      isApiAuthorityCurrent(authority)
     // The submitting row changes the scroll height synchronously in Side Chat.
     // Capture the operator's position before adding it or removing a prior error.
     let followReply: (() => void) | undefined
@@ -160,11 +181,11 @@ export function InteractionCard(props: InteractionCardProps) {
       const endpoint = replyEndpoint()
       const source = boardStore.selectedSource ? { ...boardStore.selectedSource } : null
       const selectionEpoch = boardStore.selectEpoch
-      const authority = captureApiAuthority()
       const draft = draftOwner()
       const afterReply = props.afterReply
       await fn(target, endpoint)
       draft?.clear()
+      if (!owns()) return
       followReply?.()
       if (afterReply) {
         await afterReply()
@@ -179,10 +200,13 @@ export function InteractionCard(props: InteractionCardProps) {
         await loadBoard({ authority })
       }
     } catch (err: unknown) {
+      if (!owns()) return
       setError(formatErrorSummary(err) || String(err))
-      queueMicrotask(() => (errorElement ?? cardElement)?.focus())
+      queueMicrotask(() => {
+        if (owns()) (errorElement ?? cardElement)?.focus()
+      })
     } finally {
-      setBusy(false)
+      if (owns()) setBusy(false)
     }
   }
 
@@ -369,6 +393,13 @@ export function InteractionCard(props: InteractionCardProps) {
                         maxLines={6}
                         disabled={busy()}
                         value={customText()[qIdx()] ?? ""}
+                        onKeyDown={(event) => {
+                          if (!isFormSubmitShortcut(event, true)) return
+                          event.preventDefault()
+                          if (!busy() && !automaticExpired() && !incompleteQuestions()) {
+                            void submitAnswers()
+                          }
+                        }}
                         onInput={(event) => setCustomAt(qIdx(), event.currentTarget.value)}
                       />
                     </Show>
@@ -383,7 +414,7 @@ export function InteractionCard(props: InteractionCardProps) {
             <div class="interaction-card__status" role="status" aria-live="polite" aria-atomic="true">
               {t("interaction.automatic_answer_countdown", {
                 label: value().label,
-                seconds: automaticSeconds() ?? 0,
+                seconds: (automaticSeconds() ?? 0).toLocaleString(localeTag()),
               })}
             </div>
           )}

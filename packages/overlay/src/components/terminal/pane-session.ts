@@ -126,6 +126,7 @@ export function createPaneSession(props: TerminalPaneProps) {
     addon: () => pane.searchAddon,
     input: () => pane.searchInputRef,
     terminal: () => pane.terminal,
+    disposed: () => disposed,
   })
   const [hasSelection, setHasSelection] = createSignal(false)
   const [scrolledUp, setScrolledUp] = createSignal(false)

@@ -6,7 +6,7 @@ import {
   type AutomationWeekday,
 } from "../../../services/automation-recurrence"
 import { localeTag, t } from "../../../utils/i18n"
-import { guardImeFormEnter, isFormSubmitShortcut, isPlainEscapeKey } from "../../../utils/keyboard"
+import { guardNativeFormEnter, isFormSubmitShortcut, isPlainEscapeKey } from "../../../utils/keyboard"
 import { matchesSearchTerms } from "../../../services/text-search"
 import { AutoGrowTextarea } from "../../ui/AutoGrowTextarea"
 import { Badge } from "../../ui/Badge"
@@ -400,7 +400,7 @@ export function ScheduledAutomationsView(props: { controller: ScheduledAutomatio
                         </div>
                         <div>
                           <span>{t("automations.failures")}</span>
-                          <strong>{automation().failureCount}</strong>
+                          <strong>{automation().failureCount.toLocaleString(localeTag())}</strong>
                         </div>
                       </div>
 
@@ -466,7 +466,9 @@ export function ScheduledAutomationsView(props: { controller: ScheduledAutomatio
                             aria-disabled={Boolean(busyAction()) || selectedRunState()?.pending || undefined}
                             aria-busy={selectedRunState()?.pending || undefined}
                             onClick={() => {
-                              if (!busyAction()) void loadRuns(automation().id, { skipPending: true, refreshSummary: true })
+                              if (!busyAction() && !selectedRunState()?.pending) {
+                                void loadRuns(automation().id, { skipPending: true, refreshSummary: true })
+                              }
                             }}
                           >
                             <Icon name="refresh" />
@@ -556,7 +558,7 @@ export function ScheduledAutomationsView(props: { controller: ScheduledAutomatio
                   data-ui="automation-form"
                   noValidate
                   onKeyDown={(event) => {
-                    if (guardImeFormEnter(event)) return
+                    if (guardNativeFormEnter(event)) return
                     handleInlineFormEscape(event, cancelForm, Boolean(busyAction()))
                   }}
                   onSubmit={(event) => void submitForm(event)}

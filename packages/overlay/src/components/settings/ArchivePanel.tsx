@@ -392,7 +392,7 @@ export default function ArchivePanel(props: { onOpenItem: (row: WorkLedgerItemRo
     action: "restore" | "delete",
     { authority = captureApiAuthority(), trigger }: { authority?: ApiAuthority; trigger?: HTMLButtonElement } = {},
   ) => {
-    if (busyID() || loading() || !isApiAuthorityCurrent(authority)) return
+    if (busyID() || loading() || deletionConfirmation || !isApiAuthorityCurrent(authority)) return
     const rowKey = archiveRowKey(row)
     const pending = unconfirmedDeletions().get(rowKey)
     const previousIndex = Math.max(
@@ -516,7 +516,7 @@ export default function ArchivePanel(props: { onOpenItem: (row: WorkLedgerItemRo
   }
 
   const confirmRowDeletion = async (row: WorkLedgerItemRow, trigger: HTMLButtonElement) => {
-    if (deletionConfirmation) return
+    if (deletionConfirmation || loading() || busyID() || deletionUnconfirmed(row)) return
     const authority = captureApiAuthority()
     const generation = requestGeneration
     const lifetime = new AbortController()
@@ -555,6 +555,7 @@ export default function ArchivePanel(props: { onOpenItem: (row: WorkLedgerItemRo
       `${kindLabel(row)} · ${archiveProjectName(row)}`,
       row.directory,
     ].join("\n")
+    let confirmed = false
     try {
       const result = await showAppDialog({
         title: t("archive.delete_confirm_title"),
@@ -570,14 +571,18 @@ export default function ArchivePanel(props: { onOpenItem: (row: WorkLedgerItemRo
         onConfirm: (_value, signal) => verify(signal ? mergeAbortSignals(lifetime.signal, signal) : lifetime.signal),
         confirmErrorSummary: () => t("archive.delete_confirmation_check_failed"),
       })
-      if (result.confirmed && ownsConfirmation()) await runRowAction(row, "delete", { authority, trigger })
+      confirmed = result.confirmed && ownsConfirmation()
     } catch (cause) {
       if (ownsConfirmation()) recordFailure(failureID, "delete", cause)
     } finally {
+      recheck?.abort()
       lifetime.abort()
       deletionConfirmation = undefined
-      scheduleArchiveRefresh()
     }
+    if (confirmed) {
+      await runRowAction(row, "delete", { authority, trigger })
+    }
+    scheduleArchiveRefresh()
   }
 
   createEffect(on(
@@ -773,7 +778,7 @@ export default function ArchivePanel(props: { onOpenItem: (row: WorkLedgerItemRo
                       title={archiveActionText("archive.restore", row)}
                       aria-label={archiveActionText("archive.restore", row)}
                       disabled={!!busyID() || loading() || deletionUnconfirmed(row)}
-                      onClick={() => void runRowAction(row, "restore")}
+                      onClick={(event) => void runRowAction(row, "restore", { trigger: event.currentTarget })}
                     >
                       <Icon name="archive-restore" />
                     </Button>
@@ -811,6 +816,7 @@ export default function ArchivePanel(props: { onOpenItem: (row: WorkLedgerItemRo
             tone="neutral"
             data-ui="archive-load-more"
             aria-disabled={loading() || !!busyID() || undefined}
+            aria-busy={readPhase() === "append" || undefined}
             onClick={() => void load("append")}
           >
             {loading() ? t("common.loading") : t("work_ledger.load_more")}

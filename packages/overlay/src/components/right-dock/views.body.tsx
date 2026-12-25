@@ -1,6 +1,7 @@
 import { MIN_SPLIT_RATIO, MAX_SPLIT_RATIO } from "../../store/right-dock"
 import { For, Show, createMemo } from "solid-js"
 import { t } from "../../utils/i18n"
+import { isImeKeyboardEvent } from "../../utils/keyboard"
 import { Icon } from "../ui/Icon"
 import { Button } from "../ui/Button"
 import { DropdownMenu } from "../ui/DropdownMenu"
@@ -143,6 +144,16 @@ export function renderDockBody(controller: DockController, props: RightDockProps
               onPointerDown={handleSplitResizerPointerDown}
               onDblClick={() => props.onSplitRatioChange?.(0.5)}
               onKeyDown={(event) => {
+                if (
+                  event.defaultPrevented ||
+                  isImeKeyboardEvent(event) ||
+                  event.altKey ||
+                  event.ctrlKey ||
+                  event.metaKey ||
+                  event.shiftKey
+                ) {
+                  return
+                }
                 const current = props.splitRatio?.() ?? 0.5
                 if (event.key === (sideBySide() ? "ArrowLeft" : "ArrowUp")) {
                   event.preventDefault()

@@ -36,6 +36,7 @@ export function createQuickOpenFileSearch(options: {
   let debounceTimer: ReturnType<typeof setTimeout> | undefined
   let searchSequence = 0
   let lastScope: QuickOpenProjectScope | undefined
+  let disposed = false
 
   const projectScope = createMemo<QuickOpenProjectScope>(() => ({
     directory: options.directory(),
@@ -71,15 +72,15 @@ export function createQuickOpenFileSearch(options: {
     activeController = undefined
   }
 
-  async function fetchFiles(term: string, scope: QuickOpenProjectScope) {
+  async function fetchFiles(term: string, scope: QuickOpenProjectScope, opts?: { preserveError?: boolean }) {
     const { directory, authority } = scope
-    if (!directory || !options.open()) return
+    if (disposed || !directory || !options.open()) return
     cancelPending()
     const seq = ++searchSequence
     const controller = new AbortController()
     activeController = controller
     setLoading(true)
-    setErrorDetails("")
+    if (!opts?.preserveError) setErrorDetails("")
     try {
       const result = await options.fetchPaths({
         term,
@@ -87,8 +88,9 @@ export function createQuickOpenFileSearch(options: {
         authority,
         signal: controller.signal,
       })
-      if (seq !== searchSequence || !isApiAuthorityCurrent(authority) || controller.signal.aborted) return
+      if (disposed || seq !== searchSequence || !isApiAuthorityCurrent(authority) || controller.signal.aborted) return
       if (scope === projectScope()) {
+        setErrorDetails("")
         setAccepted((previous) => {
           const sameScope = previous?.scope === scope ? previous : undefined
           const baseline = term === "" ? result : (sameScope?.baseline ?? [])
@@ -101,6 +103,7 @@ export function createQuickOpenFileSearch(options: {
       }
     } catch (error) {
       if (
+        disposed ||
         seq !== searchSequence ||
         controller.signal.aborted ||
         error instanceof ApiAuthorityChangedError ||
@@ -111,11 +114,17 @@ export function createQuickOpenFileSearch(options: {
       setErrorDetails(formatErrorDetails(error))
       setAccepted(undefined)
     } finally {
-      if (seq === searchSequence) {
+      if (!disposed && seq === searchSequence && !controller.signal.aborted) {
         setLoading(false)
         if (activeController === controller) activeController = undefined
       }
     }
+  }
+
+  function retry() {
+    const state = searchState()
+    if (disposed || !state.active || loading()) return
+    void fetchFiles(state.term, state.scope, { preserveError: true })
   }
 
   createEffect(
@@ -145,7 +154,11 @@ export function createQuickOpenFileSearch(options: {
     }),
   )
 
-  onCleanup(() => cancelPending())
+  onCleanup(() => {
+    disposed = true
+    searchSequence++
+    cancelPending()
+  })
 
   const workspacePaths = createMemo<readonly string[]>(() => {
     const scope = projectScope()
@@ -158,5 +171,6 @@ export function createQuickOpenFileSearch(options: {
     workspacePaths,
     loading,
     errorDetails,
+    retry,
   }
 }

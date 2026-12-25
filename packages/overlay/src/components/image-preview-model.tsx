@@ -20,6 +20,7 @@ import {
 } from "../utils/image-preview-scale"
 import { imagePreviewTriggerClass, imagePreviewTriggerContract } from "../utils/image-preview-trigger"
 import { localeTag, t } from "../utils/i18n"
+import { isImeKeyboardEvent } from "../utils/keyboard"
 import { createAnimationFrameScheduler } from "../utils/animation-frame"
 import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
@@ -578,7 +579,7 @@ export function createImagePreviewModel() {
   }
 
   function navigateImages(event: KeyboardEvent): void {
-    if (imagePreviewState().items.length < 2 || event.defaultPrevented || event.isComposing ||
+    if (imagePreviewState().items.length < 2 || event.defaultPrevented || isImeKeyboardEvent(event) ||
         event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return
     if (event.target instanceof Element && event.target.closest('[role="menu"], input, textarea, [contenteditable="true"]')) return

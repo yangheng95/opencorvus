@@ -503,7 +503,7 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
                 data-ui="file-explorer-changed-only"
                 aria-pressed={changedOnly()}
                 disabled={!directory()}
-                title={t("explorer.changed_only_hint", { count: gitStatusIndex().totalChanged })}
+                title={t("explorer.changed_only_hint", { count: new Intl.NumberFormat(localeTag()).format(gitStatusIndex().totalChanged) })}
                 aria-label={t("explorer.changed_only")}
                 onClick={toggleChangedOnlyFilter}
               >

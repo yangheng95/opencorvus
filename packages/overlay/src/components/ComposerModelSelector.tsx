@@ -50,6 +50,7 @@ interface ModelOption {
 }
 
 interface ProviderAccountUsageBaseResourceKey {
+  authorityRevision: number
   capability: "monetary_balance" | "rate_limits"
   directory: string
   model: string
@@ -184,6 +185,7 @@ function parseProviderAccountUsageBaseKey(key: string): ProviderAccountUsageBase
     throw new Error("Provider account usage base key directory must be a string")
   }
   return {
+    authorityRevision: readResourceKeyNumber(value.authorityRevision, "Provider account usage base key authorityRevision"),
     capability,
     directory: value.directory,
     model: readResourceKeyString(value.model, "Provider account usage base key model"),
@@ -286,6 +288,7 @@ function createProviderAccountUsageState(model: () => string, taskID: () => stri
     const currentCapability = capability()
     if (!currentCapability || !parts.provider || !parts.name) return null
     return encodeProviderAccountUsageBaseKey({
+      authorityRevision: captureApiAuthority().revision,
       capability: currentCapability,
       directory: activeDirectory().trim(),
       model: parts.name,
@@ -327,6 +330,7 @@ export function ComposerModelSelector(props: { disclosure: Disclosure; disabled?
   let lastProviderReadKey = ""
   let lastProviderReadAt = 0
   let openRefreshFrame = 0
+  let disposed = false
   let searchInputRef: HTMLInputElement | undefined
   let modelListRef: HTMLDivElement | undefined
   const searchKeyboardHintID = createUniqueId()
@@ -400,7 +404,9 @@ export function ComposerModelSelector(props: { disclosure: Disclosure; disabled?
   })
 
   onCleanup(() => {
+    disposed = true
     if (openRefreshFrame) window.cancelAnimationFrame(openRefreshFrame)
+    openRefreshFrame = 0
   })
 
   async function readProviderInfo(force = false): Promise<void> {
@@ -418,6 +424,7 @@ export function ComposerModelSelector(props: { disclosure: Disclosure; disabled?
       return
     }
     const owns = () =>
+      !disposed &&
       isApiAuthorityCurrent(authority) &&
       boardStore.selectEpoch === selectionEpoch &&
       activeDirectory().trim() === directory
@@ -446,14 +453,23 @@ export function ComposerModelSelector(props: { disclosure: Disclosure; disabled?
 
   async function retryCatalog(trigger: HTMLButtonElement): Promise<void> {
     if (providerLoading() || catalogRetry()) return
+    const authority = captureApiAuthority()
+    const selectionEpoch = boardStore.selectEpoch
+    const directory = activeDirectory().trim()
     const retry = { trigger }
+    const owns = () =>
+      !disposed &&
+      catalogRetry() === retry &&
+      isApiAuthorityCurrent(authority) &&
+      boardStore.selectEpoch === selectionEpoch &&
+      activeDirectory().trim() === directory
     setCatalogRetry(retry)
     try {
       await readProviderInfo(true)
-      if (catalogRetry() === retry && disclosure.open() && appStore.providerCatalog && !catalogIssue()
+      if (owns() && disclosure.open() && appStore.providerCatalog && !catalogIssue()
         && document.activeElement === retry.trigger) searchInputRef?.focus({ preventScroll: true })
     } finally {
-      if (catalogRetry() === retry) setCatalogRetry(undefined)
+      if (!disposed && catalogRetry() === retry) setCatalogRetry(undefined)
     }
   }
 
@@ -466,11 +482,13 @@ export function ComposerModelSelector(props: { disclosure: Disclosure; disabled?
   function open() {
     if (props.disabled) return
     disclosure.openIt()
-    queueMicrotask(() => searchInputRef?.focus())
+    queueMicrotask(() => {
+      if (!disposed && disclosure.open() && searchInputRef?.isConnected) searchInputRef.focus()
+    })
     if (openRefreshFrame) window.cancelAnimationFrame(openRefreshFrame)
     openRefreshFrame = window.requestAnimationFrame(() => {
       openRefreshFrame = 0
-      if (!disclosure.open()) return
+      if (disposed || !disclosure.open()) return
       const activeID = modelState().effectiveModel
       if (activeID && modelListRef) {
         const activeOption = modelListRef.querySelector<HTMLElement>(
@@ -597,15 +615,15 @@ export function ComposerModelSelector(props: { disclosure: Disclosure; disabled?
                   variant="outline"
                   size="sm"
                   tone="neutral"
-                  aria-disabled={providerLoading() || undefined}
-                  aria-busy={providerLoading() || undefined}
+                  aria-disabled={providerLoading() || Boolean(catalogRetry()) || undefined}
+                  aria-busy={providerLoading() || Boolean(catalogRetry()) || undefined}
                   onClick={(event) => {
                     const trigger = event.currentTarget
                     runModelSelectorAction("composer-provider-info", () => retryCatalog(trigger))
                   }}
                 >
-                  <Icon name={providerLoading() ? "loading" : "refresh"} />
-                  {t(providerLoading() ? "common.loading" : "model_selector.catalog_retry")}
+                  <Icon name={providerLoading() || Boolean(catalogRetry()) ? "loading" : "refresh"} />
+                  {t(providerLoading() || Boolean(catalogRetry()) ? "common.retrying" : "model_selector.catalog_retry")}
                 </Button>
               </Show>
             </div>

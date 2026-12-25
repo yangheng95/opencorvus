@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
-import { summarizeComputerHealth } from "../src/services/computer"
+import { ApiAuthorityChangedError, captureApiAuthority, configure, getServerUrl } from "../src/services/api"
+import { getComputerHealth, summarizeComputerHealth } from "../src/services/computer"
 
 describe("computer driver health and macOS Info.plist contracts", () => {
   test("summarizeComputerHealth marks Windows passing and skipped checks as ok", () => {
@@ -82,5 +83,42 @@ describe("computer driver health and macOS Info.plist contracts", () => {
       expect(entry.value.length).toBeGreaterThan(20)
     }
     expect(keys.every((entry) => entry.key.startsWith("NS"))).toBe(true)
+  })
+
+  test("getComputerHealth binds requests to the captured directory and authority and forwards AbortSignal cancellation", async () => {
+    const originalServer = getServerUrl()
+    const payload = { schema_version: "1", driver_version: "0.47.24", platform: "win32", overall: "ok", checks: [] }
+    const seenDirectories: Array<string | null> = []
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(request) {
+        const url = new URL(request.url)
+        if (url.pathname === "/computer/health") {
+          seenDirectories.push(url.searchParams.get("directory"))
+          return Response.json(payload)
+        }
+        return new Response("Not Found", { status: 404 })
+      },
+    })
+    configure({ serverUrl: server.url.origin })
+    try {
+      const authority = captureApiAuthority()
+      const directory = "/workspace/project-a"
+      const report = await getComputerHealth({ directory, authority })
+      expect(report).toEqual(payload)
+      expect(seenDirectories).toEqual([directory])
+
+      const abortReason = new DOMException("Health probe cancelled", "AbortError")
+      await expect(
+        getComputerHealth({ directory, authority, signal: AbortSignal.abort(abortReason) }),
+      ).rejects.toThrow("Health probe cancelled")
+
+      configure({ serverUrl: "http://127.0.0.1:1" })
+      await expect(getComputerHealth({ directory, authority })).rejects.toBeInstanceOf(ApiAuthorityChangedError)
+    } finally {
+      await server.stop(true)
+      configure({ serverUrl: originalServer })
+    }
   })
 })

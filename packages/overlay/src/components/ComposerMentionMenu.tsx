@@ -128,7 +128,7 @@ export function ComposerMentionMenu(props: ComposerMentionMenuProps) {
           <span>{t("chat.mention.title")}</span>
           <span class="composer-mention-menu-hint">{t("chat.mention.keyboard_hint")}</span>
         </div>
-        <ComposerReferenceFeedback error={props.error} onRetry={props.onRetry} />
+        <ComposerReferenceFeedback error={props.error} loading={props.loading} onRetry={props.onRetry} />
         <Show when={props.loading && groups().length > 0}>
           <div class="composer-mention-empty" role="status">
             {t("expert_squad.loading")}

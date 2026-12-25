@@ -1,7 +1,7 @@
-import { batch, createEffect, createMemo, createResource, createSignal, Show, untrack } from "solid-js"
+import { batch, createEffect, createMemo, createResource, createSignal, onCleanup, Show, untrack } from "solid-js"
 import { appStore } from "../../store/app"
 import { currentProjectConfigRequestOptions, patchConfig, projectConfigWriteEvidence } from "../../services/config"
-import { captureApiAuthority } from "../../services/api"
+import { captureApiAuthority, isApiAuthorityCurrent } from "../../services/api"
 import { getComputerHealth, summarizeComputerHealth } from "../../services/computer"
 import { activeProjectDirectory } from "../../services/project-directory"
 import { t } from "../../utils/i18n"
@@ -59,6 +59,16 @@ export default function BrowserComputerPanel() {
   const [cdpEndpointError, setCdpEndpointError] = createSignal<CdpEndpointValidationError | null>(null)
   let panelRef: HTMLDivElement | undefined
   let cdpEndpointInput: HTMLInputElement | undefined
+  let mounted = true
+  let healthController: AbortController | undefined
+  const abortHealthRead = () => {
+    healthController?.abort()
+    healthController = undefined
+  }
+  onCleanup(() => {
+    mounted = false
+    abortHealthRead()
+  })
   let hasLocalEdits = false
   const scope = createMemo(() => {
     return directory() ? Object.freeze(currentProjectConfigRequestOptions()) : undefined
@@ -117,17 +127,41 @@ export default function BrowserComputerPanel() {
     ),
   )
 
+  const healthSource = createMemo(() =>
+    appStore.connected && directory() ? { authority: captureApiAuthority(), directory: directory() } : undefined,
+  )
+  createEffect(() => {
+    healthSource()
+    onCleanup(abortHealthRead)
+  })
   const [health, { refetch: refetchHealth }] = createResource(
-    () => (appStore.connected && directory() ? { authority: captureApiAuthority(), directory: directory() } : undefined),
+    healthSource,
     async (source) => {
       if (!source) return null
-      return await getComputerHealth()
+      abortHealthRead()
+      const controller = new AbortController()
+      healthController = controller
+      try {
+        const report = await getComputerHealth({
+          directory: source.directory,
+          authority: source.authority,
+          signal: controller.signal,
+        })
+        if (!mounted || controller.signal.aborted || healthController !== controller || !isApiAuthorityCurrent(source.authority)) {
+          throw controller.signal.reason ?? new DOMException("Aborted", "AbortError")
+        }
+        return { scope: source, report }
+      } finally {
+        if (healthController === controller) healthController = undefined
+      }
     },
   )
   const healthSummary = createMemo(() => {
     if (health.loading || health.error) return null
-    const report = health()
-    return report ? summarizeComputerHealth(report) : null
+    const current = healthSource()
+    const result = health()
+    if (!current || !result || result.scope !== current || !isApiAuthorityCurrent(result.scope.authority)) return null
+    return summarizeComputerHealth(result.report)
   })
 
   createEffect(() => {
@@ -165,9 +199,10 @@ export default function BrowserComputerPanel() {
             resetDraft()
             if (fromCdpInput) {
               queueMicrotask(() => {
+                if (!mounted || !panelRef?.isConnected) return
                 if (!cdpEndpointInput?.isConnected) {
                   panelRef
-                    ?.querySelector<HTMLInputElement>('.browser-extension-modes input[type="radio"]:checked')
+                    .querySelector<HTMLInputElement>('.browser-extension-modes input[type="radio"]:checked')
                     ?.focus({ preventScroll: true })
                 }
               })
@@ -229,11 +264,11 @@ export default function BrowserComputerPanel() {
         },
         owner,
       )
-      if (scope() !== owner) return
+      if (!mounted || scope() !== owner) return
       accepted()
       setSaveNotice(revision === editRevision ? "automation.saved" : "settings.earlier_saved")
     } catch (error) {
-      if (scope() !== owner) return
+      if (!mounted || scope() !== owner) return
       const warning = projectConfigWriteEvidence(error).kind === "committed"
       if (warning) accepted()
       setSaveError({
@@ -243,7 +278,7 @@ export default function BrowserComputerPanel() {
         details: formatErrorDetails(error),
       })
     } finally {
-      if (scope() === owner) setSaving(false)
+      if (mounted && scope() === owner) setSaving(false)
     }
   }
 
@@ -514,7 +549,9 @@ export default function BrowserComputerPanel() {
                 data-ui="settings-computer-health-recheck"
                 disabled={health.loading || !appStore.connected || !directory()}
                 aria-busy={health.loading || undefined}
-                onClick={() => void refetchHealth()}
+                onClick={() => {
+                  if (!health.loading && healthSource()) void refetchHealth()
+                }}
               >
                 {t("automation.computer.driver_health_recheck")}
               </Button>

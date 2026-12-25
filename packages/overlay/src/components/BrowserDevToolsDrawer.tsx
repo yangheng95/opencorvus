@@ -14,7 +14,7 @@ import {
 } from "../utils/browser-devtools"
 import { formatErrorSummary } from "../utils/error-details"
 import { localeTag, t } from "../utils/i18n"
-import { guardImeFormEnter, guardModifiedSearchEscape, isImeKeyboardEvent, isPlainEscapeKey } from "../utils/keyboard"
+import { guardModifiedSearchEscape, guardNativeFormEnter, isImeKeyboardEvent, isPlainEscapeKey } from "../utils/keyboard"
 import { randomUUID } from "../utils/random-id"
 import { Button } from "./ui/Button"
 import { createClipboardCopy } from "./ui/clipboard-copy"
@@ -264,7 +264,7 @@ function ConsolePanel({ tools }: { tools: Tools }) {
       class="bd-tools bd-repl"
       data-ui="browser-devtools-repl-form"
       onKeyDown={(event) => {
-        guardImeFormEnter(event)
+        guardNativeFormEnter(event)
       }}
       onSubmit={(event) => {
       event.preventDefault()
@@ -345,7 +345,7 @@ function ElementPanel({ tools }: { tools: Tools }) {
     <form
       class="bd-tools"
       onKeyDown={(event) => {
-        guardImeFormEnter(event)
+        guardNativeFormEnter(event)
       }}
       onSubmit={(event) => {
       event.preventDefault()
@@ -432,6 +432,7 @@ export function BrowserDevToolsDrawer({ tools }: { tools: Tools }) {
       }} onPointerMove={(event) => {
         if (event.currentTarget.hasPointerCapture(event.pointerId)) tools.resize(start - event.clientY)
       }} onKeyDown={(event) => {
+        if (event.defaultPrevented || isImeKeyboardEvent(event) || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
         if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return
         event.preventDefault()
         tools.resize(tools.height() + (event.key === "ArrowUp" ? 16 : -16))

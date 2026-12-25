@@ -300,3 +300,58 @@ test("isValidGitBranchName accepts valid Git refs and rejects malformed names", 
     expect(isValidGitBranchName(invalid)).toBe(false)
   }
 })
+
+test("pendingAction identifies the exact active Git operation and clears cleanly on completion or dispose", async () => {
+  const pendingCommit = Promise.withResolvers<TransportResponse>()
+  const pendingPush = Promise.withResolvers<TransportResponse>()
+  __setHostTransportForTest({
+    kind: "tauri",
+    capabilities: HOST_CAPABILITIES.tauri,
+    async request<T>(request: TransportRequest) {
+      if (request.path === "vcs/commit") return await pendingCommit.promise as TransportResponse<T>
+      if (request.path === "vcs/push") return await pendingPush.promise as TransportResponse<T>
+      throw new Error(`unexpected path: ${request.path}`)
+    },
+    openStream() { throw new Error("unexpected stream") },
+    async native() { throw new Error("unexpected native") },
+  })
+  const owner = scope(true)
+  setAppStore("connected", true)
+  setBoardStore({
+    vcsDirectory: owner.directory,
+    metadataAuthorityRevision: owner.authority.revision,
+    vcs: { branch: "main", commit, dirty: true, staged: 0, hasRemote: true, initialized: true },
+    vcsLoading: false,
+    vcsError: null,
+  })
+  const { git, dispose } = createRoot((dispose) => ({
+    git: createVcsCommitController({ directory: () => owner.directory, blocked: () => false }),
+    dispose,
+  }))
+  try {
+    git.show()
+    git.edit("track active action")
+    expect(git.pendingAction()).toBeUndefined()
+    expect(git.busy()).toBe(false)
+
+    const committing = git.run("commit")
+    expect(git.pendingAction()).toBe("commit")
+    expect(git.busy()).toBe(true)
+    pendingCommit.resolve({ status: 200, ok: true, headers: {}, body: { commit, info: { branch: "main" } } })
+    await committing
+    expect(git.pendingAction()).toBeUndefined()
+    expect(git.busy()).toBe(false)
+
+    const pushing = git.run("push")
+    expect(git.pendingAction()).toBe("push")
+    expect(git.busy()).toBe(true)
+    dispose()
+    expect(git.pendingAction()).toBeUndefined()
+    expect(git.busy()).toBe(false)
+    pendingPush.resolve({ status: 200, ok: true, headers: {}, body: { ok: true } })
+    await pushing
+    expect(git.pushResult()).toBeUndefined()
+  } finally {
+    dispose()
+  }
+})

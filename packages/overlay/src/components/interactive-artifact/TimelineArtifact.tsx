@@ -5,6 +5,7 @@ import { Show, createEffect, createMemo, createSignal, createUniqueId, onCleanup
 import { artifactTimelineData, computeFittedTimelineWindow, createArtifactTimelinePresentation } from "../../services/artifact-timeline"
 import type { InteractiveArtifactPayload } from "../../services/interactive-artifact"
 import { localeTag, t } from "../../utils/i18n"
+import { isImeKeyboardEvent } from "../../utils/keyboard"
 import { Button } from "../ui/Button"
 import { ArtifactFrame } from "./ArtifactFrame"
 import { captureApiAuthority, type ApiAuthority } from "../../services/api"
@@ -107,7 +108,7 @@ export function TimelineArtifact(props: { payload: TimelinePayload; stateKey: st
   }
   const navigate = (event: KeyboardEvent) => {
     if (
-      !timeline || event.target !== event.currentTarget || event.defaultPrevented || event.isComposing ||
+      !timeline || event.target !== event.currentTarget || event.defaultPrevented || isImeKeyboardEvent(event) ||
       event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
     ) return
     const items = navigableItems()

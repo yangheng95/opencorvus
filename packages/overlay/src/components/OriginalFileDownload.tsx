@@ -179,28 +179,70 @@ export function DownloadLink(props: {
   displayLabel?: string
   actionLabel?: DownloadActionLabel
 }) {
-  const [busy, setBusy] = createSignal(false)
+  type LinkAction = {
+    href: string
+    name: string
+    blob?: Blob
+    authority: ApiAuthority
+    controller: AbortController
+  }
+  const [operation, setOperation] = createSignal<LinkAction>()
   const [failure, setFailure] = createSignal<unknown>()
   let disposed = false
+  const matchesCurrent = (action: LinkAction) =>
+    !disposed &&
+    props.href === action.href &&
+    props.name === action.name &&
+    props.blob === action.blob &&
+    isApiAuthorityCurrent(action.authority)
+  const owns = (action: LinkAction) =>
+    operation() === action && !action.controller.signal.aborted && matchesCurrent(action)
+  const retire = (action: LinkAction) => {
+    action.controller.abort()
+    if (operation() === action) setOperation(undefined)
+  }
+  createEffect(() => {
+    void props.href
+    void props.name
+    void props.blob
+    const action = operation()
+    if (action && !matchesCurrent(action)) retire(action)
+    setFailure(undefined)
+  })
   onCleanup(() => {
     disposed = true
+    const action = operation()
+    if (action) retire(action)
   })
   async function save(event: MouseEvent) {
     if (event.defaultPrevented) return
     event.preventDefault()
-    if (busy()) return
+    if (operation()) return
+    const action: LinkAction = {
+      href: props.href,
+      name: props.name,
+      blob: props.blob,
+      authority: captureApiAuthority(),
+      controller: new AbortController(),
+    }
     setFailure(undefined)
-    setBusy(true)
+    setOperation(action)
     try {
-      const blob = props.blob ?? (await fetchResourceAsBlob(props.href))
-      if (disposed) return
-      await downloadBlob(blob, props.name)
+      const blob =
+        action.blob ??
+        (await fetchResourceAsBlob(action.href, {
+          signal: action.controller.signal,
+          authority: action.authority,
+        }))
+      if (!owns(action)) return
+      await downloadBlob(blob, action.name)
     } catch (cause) {
-      if (!disposed) setFailure(cause)
+      if (owns(action)) setFailure(cause)
     } finally {
-      if (!disposed) setBusy(false)
+      if (operation() === action) setOperation(undefined)
     }
   }
+  const busy = () => Boolean(operation())
   return (
     <>
       <a class="msg-file-download" href={props.href} download={props.name}

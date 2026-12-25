@@ -1,6 +1,6 @@
-import { createEffect, createMemo, createSignal, For, on, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js"
 import type { VisibleComposerReferences } from "@opencorvus-ai/transport-protocol"
-import { captureApiAuthority } from "../services/api"
+import { captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
 import type { ExpertSquadMarketIndexItem, ExpertSquadMarketInstallOutcome, ExpertSquadOption } from "../services/expert-squad"
 import { createExpertSquadMarketRecommendations } from "../services/expert-squad-market-recommendations"
 import {
@@ -15,7 +15,7 @@ import {
 } from "../services/composer-mention"
 import { fuzzySearch } from "../services/fuzzy-search"
 import { matchesSearchTerms } from "../services/text-search"
-import { t } from "../utils/i18n"
+import { localeTag, t } from "../utils/i18n"
 import { formatErrorSummary } from "../utils/error-details"
 import { isPlainEscapeKey, resolveClearableSearchEscape } from "../utils/keyboard"
 import { expertSquadDescription } from "../utils/expert-squad-description"
@@ -106,9 +106,13 @@ export function ComposerReferenceSelector(props: ComposerReferenceSelectorProps)
   const { open, set: setOpen } = props.disclosure
   const [query, setQuery] = createSignal("")
   const [anchorRef, setAnchorRef] = createSignal<HTMLElement>()
+  let disposed = false
   let searchInputRef: HTMLInputElement | undefined
   let listboxElement: HTMLUListElement | undefined
   let popoverElement: HTMLDivElement | undefined
+  onCleanup(() => {
+    disposed = true
+  })
   const readOnlyCopy = () => READ_ONLY_REFERENCE_COPY[props.referenceOrigin]
 
   const skillOptions = createMemo<ComposerReferenceOption[]>(() => [
@@ -150,6 +154,7 @@ export function ComposerReferenceSelector(props: ComposerReferenceSelectorProps)
     ])
   })
   const selectedCount = createMemo(() => selectedKeys().size)
+  const selectedCountText = createMemo(() => new Intl.NumberFormat(localeTag()).format(selectedCount()))
   const filteredSkillOptions = createMemo(() => {
     const options = skillOptions()
     const text = query()
@@ -274,9 +279,10 @@ export function ComposerReferenceSelector(props: ComposerReferenceSelectorProps)
   async function installFromMarket(item: ExpertSquadMarketIndexItem, trigger: HTMLButtonElement): Promise<void> {
     const install = props.onInstallMarketExpertSquad
     const scopeKey = props.referenceCatalogScopeKey
-    if (!install || !scopeKey || marketActionBusy()) return
+    if (disposed || !install || !scopeKey || marketActionBusy()) return
+    const authority = captureApiAuthority()
     const attempt = { scopeKey, query: marketQuery(), item }
-    const owns = () => activeMarketInstall() === attempt && open() && !props.readOnly
+    const owns = () => !disposed && activeMarketInstall() === attempt && isApiAuthorityCurrent(authority) && open() && !props.readOnly
     const origin = document.activeElement === trigger ? trigger : undefined
     setMarketInstall(attempt)
     setMarketActionError("")
@@ -292,7 +298,7 @@ export function ComposerReferenceSelector(props: ComposerReferenceSelectorProps)
     } catch (error) {
       if (owns()) setMarketActionError(formatErrorSummary(error))
     } finally {
-      setMarketInstall((current) => current === attempt ? undefined : current)
+      if (!disposed) setMarketInstall((current) => current === attempt ? undefined : current)
     }
   }
 
@@ -309,7 +315,11 @@ export function ComposerReferenceSelector(props: ComposerReferenceSelectorProps)
       if (shouldSyncComposerReferenceSquadSearch(props.expertSquadSearch, query())) {
         props.onExpertSquadQuery?.(query(), props.launchReferences.expertSquadIDs)
       }
-      queueMicrotask(() => searchInputRef?.focus())
+      queueMicrotask(() => {
+        if (!disposed && open() && !props.readOnly && searchInputRef?.isConnected) {
+          searchInputRef.focus()
+        }
+      })
     }
   }
 
@@ -428,7 +438,7 @@ export function ComposerReferenceSelector(props: ComposerReferenceSelectorProps)
           <Icon name={props.activePackage ? "expert-squad" : (props.contextIcon ?? "expert-squad-catalog")} size="compact" />
           <span class="composer-reference-trigger-label">{triggerLabel()}</span>
           <Show when={!props.readOnly && selectedCount() > 0}>
-            <span class="composer-reference-trigger-count">{selectedCount()}</span>
+            <span class="composer-reference-trigger-count">{selectedCountText()}</span>
           </Show>
         </Popover.Trigger>
       </div>
@@ -441,6 +451,7 @@ export function ComposerReferenceSelector(props: ComposerReferenceSelectorProps)
           <Show when={props.readOnly}>
             <ComposerReferenceFeedback
               error={props.catalogError}
+              loading={props.expertSquadSearch.status === "pending"}
               onRetry={props.onCatalogRetry ? retryCatalog : undefined}
             />
           </Show>
@@ -502,7 +513,7 @@ export function ComposerReferenceSelector(props: ComposerReferenceSelectorProps)
               <div class="composer-reference-heading-line">
                 <span class="oc-section-heading">{t("chat.references.title")}</span>
                 <Show when={selectedCount() > 0}>
-                  <Badge size="sm">{selectedCount()}</Badge>
+                  <Badge size="sm">{selectedCountText()}</Badge>
                 </Show>
               </div>
               <span>{t("chat.references.optional_hint")}</span>
@@ -550,6 +561,7 @@ export function ComposerReferenceSelector(props: ComposerReferenceSelectorProps)
                 </div>
                 <ComposerReferenceFeedback
                   error={props.catalogError}
+                  loading={squadSearchLoading()}
                   onRetry={props.onCatalogRetry ? retryCatalog : undefined}
                 />
                 <Show when={squadSearchLoading()}>

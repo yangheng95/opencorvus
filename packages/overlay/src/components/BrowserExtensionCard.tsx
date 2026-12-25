@@ -60,6 +60,7 @@ function extensionFeed(authority: ApiAuthority) {
 
   function schedule() {
     clearTimeout(timer)
+    if (!current()) return
     if (pollingPaused()) {
       timer = setTimeout(schedule, 1000)
       return
@@ -133,19 +134,25 @@ function extensionFeed(authority: ApiAuthority) {
     if (reading || !current()) return
     reading = true
     const request = ++revision
+    let next: BrowserExtensionStatus
     try {
-      const next = await getBrowserExtensionStatus(authority)
-      if (request !== revision || !current()) return
-      // Another window can install or remove the plugin. Re-read the
-      // effective project config only on a change, preserving its overrides.
-      const previous = status()?.currentMode ?? appStore.config?.browser?.mode ?? "isolated"
-      publish(next)
-      if (observeModeChange && (previous !== next.currentMode || configFailed())) await syncMode()
+      next = await getBrowserExtensionStatus(authority)
     } catch {
       if (request !== revision || !current()) return
       reading = false
       setFailed(true)
       if (current()) schedule()
+      return
+    }
+    if (request !== revision || !current()) return
+    // Another window can install or remove the plugin. Re-read the
+    // effective project config only on a change, preserving its overrides.
+    const previous = status()?.currentMode ?? appStore.config?.browser?.mode ?? "isolated"
+    publish(next)
+    if (observeModeChange && (previous !== next.currentMode || configFailed())) {
+      await syncMode().catch(() => {
+        if (current()) setConfigFailed(true)
+      })
     }
   }
 

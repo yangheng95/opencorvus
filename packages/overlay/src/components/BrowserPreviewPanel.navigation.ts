@@ -88,6 +88,10 @@ export function createBrowserNavigation(
   } = native
 
   const [viewportScopeKey, setViewportScopeKey] = createSignal("")
+  let disposed = false
+  let liveNavigationSequence = 0
+  let modeMenuGeneration = 0
+  let browserMenuGeneration = 0
 
   // Codex-style address bar draft. Mirrors the resolved target URL unless the
   // user is mid-edit (addressDirty), so navigating/refresh updates the field
@@ -544,13 +548,13 @@ export function createBrowserNavigation(
     dispatchedManualNavigationRequestID = request.id
     void result
       .then(() => {
-        if (manualNavigationRequest()?.id !== request.id) return
+        if (disposed || manualNavigationRequest()?.id !== request.id) return
         setAddressDraft(request.url)
         setAddressDirty(false)
         setAddressSubmitting(false)
       })
       .catch((error) => {
-        if (manualNavigationRequest()?.id !== request.id) return
+        if (disposed || manualNavigationRequest()?.id !== request.id) return
         setAddressFeedback({ key: "navigation_failed", diagnostic: browserPreviewErrorMessage(error) })
         setAddressSubmitting(false)
         setManualNavigationRequest(undefined)
@@ -641,9 +645,12 @@ export function createBrowserNavigation(
     if (isLive()) {
       setAddressSubmitting(false)
       setLastLiveUrl(url)
+      const sequence = ++liveNavigationSequence
       const native = (targetMode() === "extension" || targetMode() === "remote_debugging") && resolvedSize().widthPx === null
       void live.navigate(url, native ? undefined : requestedViewport()).then(() => {
-        if (addressDraft() === url && !live.error()) setAddressDirty(false)
+        if (!disposed && sequence === liveNavigationSequence && isLive() && addressDraft() === url && !live.error()) {
+          setAddressDirty(false)
+        }
       })
       return
     }
@@ -722,10 +729,15 @@ export function createBrowserNavigation(
   })
 
   async function openModeMenu(anchor: HTMLElement): Promise<void> {
+    if (disposed) return
     if (modeMenuOpen()) {
+      modeMenuGeneration += 1
+      setModeMenuOpen(false)
       await closeCommandMenuSurface(modeMenuOwner)
       return
     }
+    const generation = ++modeMenuGeneration
+    const owns = () => !disposed && generation === modeMenuGeneration
     setBrowserMenuError("")
     setModeMenuOpen(true)
     const active = dockMode()
@@ -769,25 +781,39 @@ export function createBrowserNavigation(
             ],
           },
         ],
-        onDismiss: () => setModeMenuOpen(false),
-        onError: (error) => setBrowserMenuError(browserPreviewErrorMessage(error)),
+        onDismiss: () => {
+          if (owns()) setModeMenuOpen(false)
+        },
+        onError: (error) => {
+          if (owns()) setBrowserMenuError(browserPreviewErrorMessage(error))
+        },
         onAction: (itemID) => {
+          if (!owns()) return
           if (itemID === "mode-embed") selectDockMode("embed")
           else if (itemID === "mode-isolated") selectDockMode("isolated")
           else if (itemID === "mode-real") selectDockMode("real")
         },
       })
+      if (!owns()) {
+        void closeCommandMenuSurface(modeMenuOwner)
+      }
     } catch (error) {
+      if (!owns()) return
       setModeMenuOpen(false)
       setBrowserMenuError(browserPreviewErrorMessage(error))
     }
   }
 
   async function openBrowserMenu(anchor: HTMLElement): Promise<void> {
+    if (disposed) return
     if (browserMenuOpen()) {
+      browserMenuGeneration += 1
+      setBrowserMenuOpen(false)
       await closeCommandMenuSurface(browserMenuOwner)
       return
     }
+    const generation = ++browserMenuGeneration
+    const owns = () => !disposed && generation === browserMenuGeneration
     const nativeActionsAvailable = nativePreviewZoomActive()
     const webZoomAvailable = !isLive() && webEmbedHostMode() && Boolean(activeWebPreviewUrl())
     const zoomAvailable = nativeActionsAvailable || webZoomAvailable
@@ -925,9 +951,14 @@ export function createBrowserNavigation(
               ]
             : []),
         ],
-        onDismiss: () => setBrowserMenuOpen(false),
-        onError: (error) => setBrowserMenuError(browserPreviewErrorMessage(error)),
+        onDismiss: () => {
+          if (owns()) setBrowserMenuOpen(false)
+        },
+        onError: (error) => {
+          if (owns()) setBrowserMenuError(browserPreviewErrorMessage(error))
+        },
         onAction: (itemID) => {
+          if (!owns()) return
           const actions: Record<string, () => void> = {
             "zoom-out": () =>
               nativeActionsAvailable
@@ -960,13 +991,21 @@ export function createBrowserNavigation(
           action()
         },
       })
+      if (!owns()) {
+        void closeCommandMenuSurface(browserMenuOwner)
+      }
     } catch (error) {
+      if (!owns()) return
       setBrowserMenuOpen(false)
       setBrowserMenuError(browserPreviewErrorMessage(error))
     }
   }
 
   onCleanup(() => {
+    disposed = true
+    liveNavigationSequence += 1
+    modeMenuGeneration += 1
+    browserMenuGeneration += 1
     setBrowserMenuOpen(false)
     setModeMenuOpen(false)
     void closeCommandMenuSurface(browserMenuOwner)

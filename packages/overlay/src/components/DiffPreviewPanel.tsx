@@ -6,7 +6,7 @@
 
 import { createTwoFilesPatch } from "diff"
 import type { GitReviewActions, GitScope } from "../services/diff"
-import { createResource, createMemo, createEffect, createSignal, on, Show } from "solid-js"
+import { createResource, createMemo, createEffect, createSignal, on, onCleanup, Show } from "solid-js"
 import { ChangeLineStats, DiffView, changeStatusLabel, type FileChange } from "./DiffView"
 import {
   changeGroupsRevisionKey,
@@ -111,14 +111,37 @@ export function DiffPreviewPanel(props: DiffPreviewPanelProps) {
   const [opening, setOpening] = createSignal(false)
   const [chatUnavailable, setChatUnavailable] = createSignal(false)
   const [openFailure, setOpenFailure] = createSignal<{ error: unknown } | null>(null)
+  let panelEl: HTMLElement | undefined
+  let focusInDiffBody = false
+  let disposed = false
+  onCleanup(() => {
+    disposed = true
+    focusInDiffBody = false
+  })
   createEffect(
     on(
       () => [request()?.key, props.directory, props.currentFilePath, boardStore.selectEpoch],
       () => {
         setOpening(false)
+        setChatUnavailable(false)
         setOpenFailure(null)
       },
     ),
+  )
+  createEffect(
+    on(item, (current) => {
+      if (!current || !focusInDiffBody) return
+      queueMicrotask(() => {
+        if (disposed || !focusInDiffBody || !panelEl?.isConnected) return
+        const active = document.activeElement
+        if (active !== document.body && active !== null && active !== panelEl) {
+          focusInDiffBody = false
+          return
+        }
+        const target = panelEl.querySelector<HTMLElement>(".diff-text-comparison")
+        if (target?.isConnected) target.focus({ preventScroll: true })
+      })
+    }),
   )
 
   const canCopyPatch = createMemo(() => {
@@ -161,6 +184,7 @@ export function DiffPreviewPanel(props: DiffPreviewPanelProps) {
     const key = request()?.key
     const epoch = boardStore.selectEpoch
     const current = () =>
+      !disposed &&
       isApiAuthorityCurrent(authority) &&
       boardStore.selectEpoch === epoch &&
       props.directory.trim() === directory &&
@@ -183,19 +207,22 @@ export function DiffPreviewPanel(props: DiffPreviewPanelProps) {
     }
   }
 
-  // Compute header content in a memo so Panel's Show reads a stable reference,
-  // avoiding double-creation of DOM nodes from the ternary getter.
-  const headerContent = createMemo((): JSX.Element | undefined => {
+  // Compute header content in a memo keyed only on target presence so switching
+  // files preserves DOM identity and keyboard focus on header navigation buttons.
+  const hasTargetPath = createMemo(() => Boolean(props.target?.filePath))
+  const targetPathLabel = createMemo(() => {
     const path = props.target?.filePath
-    if (!path) return undefined
-    const label = filePathLabel(path)
+    return path ? filePathLabel(path) : ""
+  })
+  const headerContent = createMemo((): JSX.Element | undefined => {
+    if (!hasTargetPath()) return undefined
     return (
       <>
         <div class="diff-preview-copy" classList={{ "diff-preview-copy--rename": !!renamePaths() }}>
           <Show when={renamePaths()} keyed fallback={
             <div class="diff-preview-path-row">
-              <span class="diff-preview-path" title={label}>
-                {label}
+              <span class="diff-preview-path" title={targetPathLabel()}>
+                {targetPathLabel()}
               </span>
               <Button
                 type="button"
@@ -206,6 +233,7 @@ export function DiffPreviewPanel(props: DiffPreviewPanelProps) {
                 data-ui="diff-preview-copy-path"
                 data-copied={pathClipboard.copied() ? "true" : undefined}
                 disabled={pathClipboard.pending()}
+                aria-busy={pathClipboard.pending() || undefined}
                 title={pathClipboard.copied() ? t("common.copied") : t("explorer.copy_relative_path")}
                 aria-label={pathClipboard.copied() ? t("common.copied") : t("explorer.copy_relative_path")}
                 onClick={() => void pathClipboard.copy()}
@@ -300,6 +328,7 @@ export function DiffPreviewPanel(props: DiffPreviewPanelProps) {
             data-ui="diff-preview-copy-patch"
             data-copied={patchClipboard.copied() ? "true" : undefined}
             disabled={!canCopyPatch() || patchClipboard.pending()}
+            aria-busy={patchClipboard.pending() || undefined}
             title={patchClipboard.copied() ? t("diff.patch_copied") : t("diff.copy_patch_hint")}
             onClick={() => void patchClipboard.copy()}
           >
@@ -358,7 +387,7 @@ export function DiffPreviewPanel(props: DiffPreviewPanelProps) {
   })
 
   return (
-    <Panel class="diff-preview-panel" header={headerContent()}>
+    <Panel ref={(el) => { panelEl = el }} class="diff-preview-panel" header={headerContent()}>
       <Show when={chatUnavailable()}><Feedback tone="error">{t("browser_preview.live.chat_unavailable")}</Feedback></Show>
       <Show when={pathClipboard.failure() ?? patchClipboard.failure()}>
         {(failure) => (
@@ -396,8 +425,19 @@ export function DiffPreviewPanel(props: DiffPreviewPanelProps) {
                   tone="error"
                   details={formatErrorDetails(change.error)}
                   actions={
-                    <Button type="button" variant="outline" size="sm" tone="neutral" onClick={() => refetch()}>
-                      {t("common.retry")}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      tone="neutral"
+                      data-ui="diff-preview-retry"
+                      disabled={change.loading}
+                      aria-busy={change.loading || undefined}
+                      onClick={() => {
+                        if (!change.loading) void refetch()
+                      }}
+                    >
+                      {t(change.loading ? "common.retrying" : "common.retry")}
                     </Button>
                   }
                 >
@@ -421,6 +461,14 @@ export function DiffPreviewPanel(props: DiffPreviewPanelProps) {
                   classList={{
                     "diff-preview-body--text":
                       hasDiffBody(current) && isKnownTextDiff(current) && current.before !== current.after,
+                  }}
+                  onFocusIn={() => {
+                    focusInDiffBody = true
+                  }}
+                  onFocusOut={(event) => {
+                    if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) {
+                      focusInDiffBody = false
+                    }
                   }}
                 >
                   <Show

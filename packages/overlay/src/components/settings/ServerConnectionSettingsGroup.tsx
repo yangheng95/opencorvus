@@ -15,7 +15,7 @@ import { isApiAuthorityCurrent, ApiAuthorityChangedError, type ApiAuthority } fr
 import { FileEditorAdmissionError } from "../../services/file-workbench"
 import { t } from "../../utils/i18n"
 import { formatErrorDetails } from "../../utils/error-details"
-import { guardImeFormEnter } from "../../utils/keyboard"
+import { guardNativeFormEnter } from "../../utils/keyboard"
 import { Button } from "../ui/Button"
 import { handleInlineFormEscape } from "./inline-form-escape"
 import { SettingsGroup, SettingsRow } from "./layout"
@@ -60,6 +60,12 @@ export function ServerConnectionSettingsGroup() {
   }
   let saveGeneration = 0
   let savedTimer: ReturnType<typeof setTimeout> | undefined
+  let serverUrlInput: HTMLInputElement | undefined
+
+  const clearSavedTimer = () => {
+    if (savedTimer) clearTimeout(savedTimer)
+    savedTimer = undefined
+  }
 
   createEffect(
     on(
@@ -89,8 +95,7 @@ export function ServerConnectionSettingsGroup() {
 
   const clearFeedback = () => {
     saveGeneration += 1
-    if (savedTimer) clearTimeout(savedTimer)
-    savedTimer = undefined
+    clearSavedTimer()
     setSaved(false)
     setError(null)
     setReferencesRetired(false)
@@ -106,6 +111,7 @@ export function ServerConnectionSettingsGroup() {
     }
     const generation = ++saveGeneration
     const ownsSave = () => saveGeneration === generation
+    clearSavedTimer()
     setSaving(true)
     setSaved(false)
     setError(null)
@@ -130,10 +136,12 @@ export function ServerConnectionSettingsGroup() {
       if (!ownsSave() || !isApiAuthorityCurrent(authority)) return
       setError(null)
       setSaved(true)
-      savedTimer = setTimeout(() => {
+      clearSavedTimer()
+      const timer = setTimeout(() => {
+        if (savedTimer === timer) savedTimer = undefined
         if (ownsSave()) setSaved(false)
-        savedTimer = undefined
       }, 1800)
+      savedTimer = timer
     } catch (nextError) {
       if (!ownsSave()) return
       if (nextError instanceof FileEditorAdmissionError && nextError.reason !== "busy") return
@@ -143,6 +151,9 @@ export function ServerConnectionSettingsGroup() {
       }
       setSaved(false)
       setError({ kind: "save", cause: nextError })
+      if (nextError instanceof ServerBaseUrlError && serverUrlInput?.isConnected) {
+        serverUrlInput.focus()
+      }
     } finally {
       if (ownsSave()) setSaving(false)
     }
@@ -150,14 +161,14 @@ export function ServerConnectionSettingsGroup() {
 
   onCleanup(() => {
     saveGeneration += 1
-    if (savedTimer) clearTimeout(savedTimer)
+    clearSavedTimer()
   })
 
   return (
     <form
       noValidate
       onKeyDown={(event) => {
-        if (guardImeFormEnter(event)) return
+        if (guardNativeFormEnter(event)) return
         const hasPendingChanges = saving() || isServerConnectionDraftDirty(draft(), savedSnapshot()) || error() !== null
         if (!hasPendingChanges) return
         handleInlineFormEscape(
@@ -179,6 +190,9 @@ export function ServerConnectionSettingsGroup() {
           <TextField.Root as="label" invalid={addressInvalid()}>
             <TextField.Label>{t("settings.server_url")}</TextField.Label>
             <TextField.Input
+              ref={(element) => {
+                serverUrlInput = element
+              }}
               type="url"
               data-ui="settings-server-url-input"
               spellcheck={false}

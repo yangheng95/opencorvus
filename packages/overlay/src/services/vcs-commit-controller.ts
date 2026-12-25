@@ -9,6 +9,8 @@ type Scope = { directory: string; authority: ApiAuthority; selectionEpoch: numbe
 type CommitInput = Required<VcsCommitData["body"]>
 type Confirmation = Scope & Pick<CommitInput, "expectedBranch" | "stageAll">
 
+export type VcsCommitAction = "commit" | "commitAndPush" | "push"
+
 export type CommitOutcome =
   | { kind: "commit_failed"; error: unknown }
   | { kind: "committed" | "pushed"; commit: string }
@@ -71,13 +73,15 @@ export function createVcsCommitController(options: {
   const [generationError, setGenerationError] = createSignal<Error>()
   const [result, setResult] = createSignal<CommitOutcome>()
   const [pushResult, setPushResult] = createSignal<{ ok: true } | { ok: false; error: unknown }>()
-  const [busy, setBusy] = createSignal(false)
+  const [pendingAction, setPendingAction] = createSignal<VcsCommitAction>()
+  const busy = () => pendingAction() !== undefined
+  let disposed = false
   let revision = 0
   let generation: AbortController | undefined
   let operation = 0
   const generating = () => draft() !== undefined
   const branchChanged = () => !!confirmation() && !!info() && confirmation()!.expectedBranch !== (info()!.branch ?? null)
-  const current = (owner: Confirmation) => confirmation() === owner && ownsCommitScope(owner, directory())
+  const current = (owner: Confirmation) => !disposed && confirmation() === owner && ownsCommitScope(owner, directory())
   const ready = () => open() && !!info()?.initialized && !!confirmation() && current(confirmation()!) &&
     !branchChanged() && !busy() && !options.blocked()
   function scope() {
@@ -138,7 +142,7 @@ export function createVcsCommitController(options: {
   }
   function confirm() {
     const vcs = info()
-    if (!vcs || busy()) return
+    if (disposed || !vcs || busy()) return
     stop()
     setConfirmation({
       directory: directory(), selectionEpoch: boardStore.selectEpoch, authority: captureApiAuthority(),
@@ -151,7 +155,7 @@ export function createVcsCommitController(options: {
     stop()
   }
   function show(autoGenerate = false) {
-    if (!info() || options.blocked() || busy()) return
+    if (disposed || !info() || options.blocked() || busy()) return
     if (!message() || !confirmation()) confirm()
     setOpen(true)
     if (autoGenerate && !message()) generate()
@@ -167,7 +171,7 @@ export function createVcsCommitController(options: {
     edit("")
     setConfirmation(undefined)
     clearFeedback()
-    setBusy(false)
+    setPendingAction(undefined)
   }
 
   createEffect(() => {
@@ -189,15 +193,18 @@ export function createVcsCommitController(options: {
     untrack(confirm)
   })
   createEffect(() => { if (branchChanged() || scopeChanged()) untrack(stop) })
-  onCleanup(reset)
+  onCleanup(() => {
+    disposed = true
+    reset()
+  })
 
-  async function run(action: "commit" | "commitAndPush" | "push") {
+  async function run(action: VcsCommitAction) {
     const owner = confirmation()
-    if (!owner || (action === "push" ? !ready() || generating() : !canCommit())) return
+    if (disposed || !owner || (action === "push" ? !ready() || generating() : !canCommit())) return
     const id = ++operation
-    const owns = () => operation === id && current(owner)
+    const owns = () => !disposed && operation === id && current(owner)
     const submitted = revision
-    setBusy(true)
+    setPendingAction(action)
     options.onActionStart?.()
     setResult(undefined)
     setPushResult(undefined)
@@ -230,7 +237,7 @@ export function createVcsCommitController(options: {
       } else if (owns()) throw error
     } finally {
       if (owns()) {
-        setBusy(false)
+        setPendingAction(undefined)
         if (syncScopeAfterCommit && scope() && !message() && !branchChanged() && scopeChanged()) {
           confirm()
         }
@@ -238,5 +245,5 @@ export function createVcsCommitController(options: {
     }
   }
   return { info, observedInfo, confirmation, branchChanged, confirm, open, show, close, clearFeedback, message, draft, edit,
-    generating, generate, stop, generationError, result, pushResult, ready, canCommit, scope, scopeChanged, busy, run }
+    generating, generate, stop, generationError, result, pushResult, ready, canCommit, scope, scopeChanged, busy, pendingAction, run }
 }

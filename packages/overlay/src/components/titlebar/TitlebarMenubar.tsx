@@ -16,6 +16,7 @@ import { installNativeMenuListener, type NativeMenuActionID, usesNativeMacosMenu
 import { formatErrorDetails, reportError } from "../../services/diagnostics"
 import { formatErrorSummary } from "../../utils/error-details"
 import { localeOptions, localeTag, t } from "../../utils/i18n"
+import { isImeKeyboardEvent } from "../../utils/keyboard"
 import { Button } from "../ui/Button"
 import { Dialog } from "../ui/Dialog"
 import { Icon } from "../ui/Icon"
@@ -451,7 +452,7 @@ export function TitlebarMenubar(props: { onNewChat: () => Promise<void> }) {
       // A child editor can consume an Alt chord. Its keydown still means this
       // is no longer a bare Alt press when the modifier is released.
       if (event.key !== "Alt") altPressedOnly = false
-      if (event.defaultPrevented || event.isComposing) return
+      if (event.defaultPrevented || isImeKeyboardEvent(event)) return
       const shortcutID = fileShortcutIDForEvent(event)
       const searchRequested =
         event.key.toLowerCase() === SEARCH_SHORTCUT.key && event.ctrlKey &&
@@ -578,6 +579,16 @@ export function TitlebarMenubar(props: { onNewChat: () => Promise<void> }) {
                 }}
                 onClick={markExplicitActivation}
                 onKeyDown={(event) => {
+                  if (
+                    event.defaultPrevented ||
+                    isImeKeyboardEvent(event) ||
+                    event.altKey ||
+                    event.ctrlKey ||
+                    event.metaKey ||
+                    event.shiftKey
+                  ) {
+                    return
+                  }
                   if (event.key === "Enter" || event.key === " " || event.key === "ArrowDown" || event.key === "ArrowUp") {
                     markExplicitActivation()
                   }

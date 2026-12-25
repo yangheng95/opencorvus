@@ -467,7 +467,7 @@ export function ProviderDiscoveryBanner() {
                             {t("discovery.mcp.banner_title", { ecosystems: mcp().ecosystemsLabel })}
                           </strong>
                           <Badge tone="accent">
-                            {t("discovery.mcp.banner_badge", { count: String(mcp().items.length) })}
+                            {t("discovery.mcp.banner_badge", { count: mcp().items.length })}
                           </Badge>
                         </div>
                         <span class="rail-notice-row__detail">
@@ -498,7 +498,7 @@ export function ProviderDiscoveryBanner() {
                         <Icon name={busy() ? "loading" : "plus"} size="compact" />
                         {busy()
                           ? t("discovery.mcp.action_importing")
-                          : t("discovery.mcp.action_import_all", { count: String(mcp().items.length) })}
+                          : t("discovery.mcp.action_import_all", { count: mcp().items.length })}
                       </Button>
 
                       <Button

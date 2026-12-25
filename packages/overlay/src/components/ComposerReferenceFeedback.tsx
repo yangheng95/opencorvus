@@ -3,7 +3,7 @@ import { t } from "../utils/i18n"
 import { Button } from "./ui/Button"
 import { Feedback } from "./ui/Feedback"
 
-export function ComposerReferenceFeedback(props: { error?: string; onRetry?: () => void }) {
+export function ComposerReferenceFeedback(props: { error?: string; loading?: boolean; onRetry?: () => void }) {
   return (
     <Show when={props.error}>
       {(error) => (
@@ -13,8 +13,18 @@ export function ComposerReferenceFeedback(props: { error?: string; onRetry?: () 
           actions={
             <Show when={props.onRetry}>
               {(retry) => (
-                <Button variant="outline" size="sm" tone="neutral" type="button" onClick={() => retry()()}>
-                  {t("common.retry")}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  tone="neutral"
+                  type="button"
+                  aria-disabled={props.loading || undefined}
+                  aria-busy={props.loading || undefined}
+                  onClick={() => {
+                    if (!props.loading) retry()()
+                  }}
+                >
+                  {t(props.loading ? "common.retrying" : "common.retry")}
                 </Button>
               )}
             </Show>

@@ -77,10 +77,13 @@ export function CatalogView(input: { model: ExpertSquadModel }) {
                     variant="outline"
                     size="sm"
                     tone="neutral"
-                    disabled={marketLoading()}
-                    onClick={() => void refreshMarket()}
+                    aria-disabled={marketLoading() || undefined}
+                    aria-busy={marketLoading() || undefined}
+                    onClick={() => {
+                      if (!marketLoading()) void refreshMarket()
+                    }}
                   >
-                    {t("common.retry")}
+                    {t(marketLoading() ? "common.retrying" : "common.retry")}
                   </Button>
                 }
               >
@@ -103,10 +106,13 @@ export function CatalogView(input: { model: ExpertSquadModel }) {
                   variant="outline"
                   size="sm"
                   tone="neutral"
-                  disabled={loading()}
-                  onClick={() => void reloadCatalog()}
+                  aria-disabled={loading() || undefined}
+                  aria-busy={loading() || undefined}
+                  onClick={() => {
+                    if (!loading()) void reloadCatalog()
+                  }}
                 >
-                  {t("common.retry")}
+                  {t(loading() ? "common.retrying" : "common.retry")}
                 </Button>
               }
             >
@@ -233,6 +239,9 @@ export function CatalogView(input: { model: ExpertSquadModel }) {
                         disabled={
                           !writableScopeAvailable() ||
                           isMarketInstallationBusy(item.id, installation.installation_scope)
+                        }
+                        aria-busy={
+                          isMarketActionBusy(`update-market:${item.id}:${installation.installation_scope}`) || undefined
                         }
                         data-installation-scope={installation.installation_scope}
                         onClick={() => void updateMarketItem(item, installation)}

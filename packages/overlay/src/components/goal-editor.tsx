@@ -453,8 +453,19 @@ export function createGoalEditor(props: ContinuousGoalControlProps) {
     attempt = undefined
   }
 
+  function retryProjection(options?: { reopenHud?: boolean }) {
+    const current = source()
+    if (!current || busy() || projection.loading) return
+    void Promise.resolve(refetch()).then(() => {
+      if (!options?.reopenHud || !owns(current)) return
+      if (!projection.error && mode() === "details") {
+        open(goal() ? "details" : "create")
+      }
+    })
+  }
+
   return {
-    refs, reviewCurrentRevision, isHud, formID, source, projection, refetch, goal, mode, setMode, guideReturn,
+    refs, reviewCurrentRevision, retryProjection, isHud, formID, source, projection, goal, mode, setMode, guideReturn,
     setGuideReturn, editing, objective, tokens, turns, budgetOptionsOpen, setObjective, setTokens, setTurns,
     setBudgetOptionsOpen, reason, setReason, resume, setResume, busy, validation, setValidation, objectiveError,
     completionInvalid, notice, currentReason, initialLoading, editorConflict, disabled, submitDisabled, pendingComposerContext,

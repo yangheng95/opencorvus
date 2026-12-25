@@ -44,6 +44,7 @@ export function createSkillController(scope: ResourceScope) {
   const {
     refs,
     setNotice,
+    loading,
     setLoading,
     setPanelNotice,
     setPanelError,
@@ -68,9 +69,12 @@ export function createSkillController(scope: ResourceScope) {
   const [skillDragActive, setSkillDragActive] = createSignal(false)
   const [skillRead, setSkillRead] = createSignal<SkillLibraryRead>()
   let skillReadRequest: SkillInventoryScope | undefined
+  let disposed = false
+  let skillConfirmOpen = false
+  let marketConfirmOpen = false
 
   function ownsSkillScope(scope: SkillInventoryScope): boolean {
-    return skillPanelActive() && selectedDirectory() === scope.directory && isApiAuthorityCurrent(scope.authority)
+    return !disposed && skillPanelActive() && selectedDirectory() === scope.directory && isApiAuthorityCurrent(scope.authority)
   }
 
   const currentSkillRead = createMemo(() => {
@@ -228,7 +232,6 @@ export function createSkillController(scope: ResourceScope) {
     }
   }
 
-  let disposed = false
   onCleanup(() => {
     disposed = true
   })
@@ -242,14 +245,25 @@ export function createSkillController(scope: ResourceScope) {
 
   async function handleRemoveSkill(source: string, kind: string, name: string) {
     const owner = skillScope()
-    if (!owner) return
+    if (!owner || loading() || skillConfirmOpen) return
     const { directory } = owner
     if (!directory) {
       setPanelNotice("workspace.no_directory", { tone: "warning" })
       return
     }
-    if (!(await nativeConfirm(t("skill.delete_confirm", { name }), { okTone: "danger" }))) return
-    if (skillScope() !== owner) return
+    skillConfirmOpen = true
+    let confirmed = false
+    try {
+      confirmed = await nativeConfirm(t("skill.delete_confirm", { name }), {
+        okTone: "danger",
+        openingGuard: () => skillScope() === owner && !loading(),
+      })
+    } finally {
+      skillConfirmOpen = false
+    }
+    if (!confirmed || skillScope() !== owner || loading()) return
+    setLoading(true)
+    setNotice(undefined)
     try {
       await deleteSkill(source, kind, owner)
       if (skillScope() !== owner) return
@@ -257,12 +271,14 @@ export function createSkillController(scope: ResourceScope) {
       if (skillScope() === owner) notifyResourceChange()
     } catch (e) {
       if (skillScope() === owner) setPanelError(e)
+    } finally {
+      if (skillScope() === owner) setLoading(false)
     }
   }
 
   async function handleUpdateSkill(item: SkillItem, source: SkillUpdateSource) {
     const owner = skillScope()
-    if (!owner) return
+    if (!owner || loading()) return
     const { directory } = owner
     if (!directory) {
       setPanelNotice("workspace.no_directory", { tone: "warning" })
@@ -295,22 +311,25 @@ export function createSkillController(scope: ResourceScope) {
   }
 
   async function handleOpenSkill(location: string) {
+    const owner = skillScope()
+    if (!owner) return
     if (isRemoteUrl(location)) {
       if (!canOpenRemoteUrl()) return
       try {
         const opened = await nativeOpen(location)
         if (!opened) throw new Error("native open returned false")
       } catch (e) {
-        setPanelError(e, "skill.open_failed")
+        if (skillScope() === owner) setPanelError(e, "skill.open_failed")
       }
       return
     }
     try {
       const outcome = await revealPath(location)
+      if (skillScope() !== owner) return
       const notice = pathRevealNoticeKey(outcome)
       if (notice) setPanelNotice(notice, { vars: () => ({ path: location }), tone: "success" })
     } catch (e) {
-      setPanelError(pathRevealFailureText(e))
+      if (skillScope() === owner) setPanelError(pathRevealFailureText(e))
     }
   }
 
@@ -354,7 +373,13 @@ export function createSkillController(scope: ResourceScope) {
     const previousFocus = document.activeElement
     setShowAddSkill(true)
     queueMicrotask(() => {
-      if (!skillPanelActive() || !showAddSkill() || selectedDirectory() !== directory || !isApiAuthorityCurrent(authority))
+      if (
+        disposed ||
+        !skillPanelActive() ||
+        !showAddSkill() ||
+        selectedDirectory() !== directory ||
+        !isApiAuthorityCurrent(authority)
+      )
         return
       if (document.activeElement === previousFocus && refs.skillInstallValueInput?.isConnected) {
         refs.skillInstallValueInput.focus()
@@ -370,7 +395,7 @@ export function createSkillController(scope: ResourceScope) {
     setShowAddSkill(false)
     if (hadFocus) {
       queueMicrotask(() => {
-        if (!showAddSkill() && refs.skillInstallTrigger?.isConnected && document.activeElement === document.body) {
+        if (!disposed && !showAddSkill() && refs.skillInstallTrigger?.isConnected && document.activeElement === document.body) {
           refs.skillInstallTrigger.focus({ preventScroll: true })
         }
       })
@@ -422,7 +447,7 @@ export function createSkillController(scope: ResourceScope) {
 
   async function handleMarketInspect(candidate: SkillMarketCandidate) {
     const owner = skillScope()
-    if (!owner) return
+    if (!owner || marketLoading()) return
     const sequence = ++detailSequence
     const owns = () => sequence === detailSequence && skillScope() === owner
     setMarketLoading(true)
@@ -442,22 +467,29 @@ export function createSkillController(scope: ResourceScope) {
 
   async function handleMarketInstall(detail: SkillMarketDetail) {
     const owner = skillScope()
-    if (!owner || marketDetail() !== detail) return
+    if (!owner || marketLoading() || marketConfirmOpen || marketDetail() !== detail) return
     const { directory, authority } = owner
     const { id, hash } = detail
     const policy = marketPolicy()
     const sequence = ++detailSequence
     const owns = () => sequence === detailSequence && skillScope() === owner
-    const approved = await nativeConfirm(
-      t("skill.market_install_confirm", {
-        name: detail.name,
-        source: detail.repository,
-        hash,
-        risk: marketRiskLabel(detail.risk.level),
-        policy: t(`skill.policy.${policy}`),
-      }),
-    )
-    if (!approved || !owns() || marketDetail() !== detail) return
+    marketConfirmOpen = true
+    let approved = false
+    try {
+      approved = await nativeConfirm(
+        t("skill.market_install_confirm", {
+          name: detail.name,
+          source: detail.repository,
+          hash,
+          risk: marketRiskLabel(detail.risk.level),
+          policy: t(`skill.policy.${policy}`),
+        }),
+        { openingGuard: () => owns() && !marketLoading() && marketDetail() === detail },
+      )
+    } finally {
+      marketConfirmOpen = false
+    }
+    if (!approved || !owns() || marketLoading() || marketDetail() !== detail) return
     setMarketLoading(true)
     setNotice(undefined)
     try {
@@ -515,13 +547,13 @@ export function createSkillController(scope: ResourceScope) {
     } catch (e) {
       if (owns()) setPanelError(e, undefined, { origin: "skill-install", directory })
     } finally {
-      if (skillInstallRequest() === request) setSkillInstallRequest(undefined)
+      if (!disposed && skillInstallRequest() === request) setSkillInstallRequest(undefined)
     }
   }
 
   async function handleDroppedSkillDrop(event: DragEvent) {
     const owner = skillScope()
-    if (!owner) return
+    if (!owner || loading() || skillConfirmOpen) return
     const { directory } = owner
     const policy = skillForm.policy
     const owns = () => skillScope() === owner
@@ -529,16 +561,25 @@ export function createSkillController(scope: ResourceScope) {
       setPanelNotice("workspace.no_directory", { tone: "warning" })
       return
     }
+    let startedLoading = false
     try {
       const payload = await droppedSkillPayload(event, owns)
-      if (!payload || !owns()) return
-      const approved = await nativeConfirm(
-        t("skill.drop_confirm", {
-          name: payload.sourceName,
-          policy: t(`skill.policy.${policy}`),
-        }),
-      )
-      if (!approved || !owns()) return
+      if (!payload || !owns() || loading() || skillConfirmOpen) return
+      skillConfirmOpen = true
+      let approved = false
+      try {
+        approved = await nativeConfirm(
+          t("skill.drop_confirm", {
+            name: payload.sourceName,
+            policy: t(`skill.policy.${policy}`),
+          }),
+          { openingGuard: () => owns() && !loading() },
+        )
+      } finally {
+        skillConfirmOpen = false
+      }
+      if (!approved || !owns() || loading()) return
+      startedLoading = true
       setLoading(true)
       setNotice(undefined)
       const archive = payload.archive && (await fileToBase64(payload.archive))
@@ -563,7 +604,7 @@ export function createSkillController(scope: ResourceScope) {
     } finally {
       if (owns()) {
         setSkillDragActive(false)
-        setLoading(false)
+        if (startedLoading) setLoading(false)
       }
     }
   }

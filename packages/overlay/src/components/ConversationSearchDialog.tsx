@@ -44,6 +44,7 @@ export function ConversationSearchDialog(props: {
   let input: HTMLInputElement | undefined
   let controller: AbortController | undefined
   let ownsSnapshot: (() => boolean) | undefined
+  let disposed = false
   const snapshot = createMemo(() => {
     const current = read()
     if (current.kind === "loading") return current.retainedSnapshot
@@ -100,7 +101,7 @@ export function ConversationSearchDialog(props: {
     const request = new AbortController()
     controller = request
     const authority = captureApiAuthority(), epoch = boardStore.selectEpoch
-    const owns = () => props.open && controller === request && !request.signal.aborted &&
+    const owns = () => !disposed && props.open && controller === request && !request.signal.aborted &&
       isApiAuthorityCurrent(authority) && boardStore.selectEpoch === epoch &&
       props.target()?.kind === target.kind && props.target()?.id === target.id && props.target()?.directory === target.directory
     ownsSnapshot = owns
@@ -117,7 +118,7 @@ export function ConversationSearchDialog(props: {
         reportError({ title: t("chat.search_failed"), details })
       }
     } finally {
-      if (controller === request && read().kind === "loading") setRead({ kind: "idle" })
+      if (!disposed && controller === request && read().kind === "loading") setRead({ kind: "idle" })
     }
   }
 
@@ -128,12 +129,18 @@ export function ConversationSearchDialog(props: {
       controller = undefined
       ownsSnapshot = undefined
       setRead({ kind: "idle" })
+      setPages([])
       setQuery("")
       setLocateError(undefined)
       setLocating("")
     }
   }))
-  onCleanup(() => controller?.abort())
+  onCleanup(() => {
+    disposed = true
+    controller?.abort()
+    controller = undefined
+    ownsSnapshot = undefined
+  })
 
   async function locate(hit: ConversationSearchHit | null): Promise<void> {
     if (!hit || locating() || !ownsSnapshot?.()) return
@@ -228,9 +235,9 @@ export function ConversationSearchDialog(props: {
       <div role="status" aria-live="polite">{status()}</div>
       <ConversationPages path={pages()} older={snapshot()?.older} busy={read().kind === "loading" || !!locating()}
         change={path => void load(path)} />
-      <Button class="conversation-search-reload" type="button" variant="outline" size="sm" tone="neutral" aria-disabled={read().kind === "loading" || !!locating()} aria-busy={read().kind === "loading" || undefined} onClick={() => {
+      <Button class="conversation-search-reload" type="button" variant="outline" size="sm" tone="neutral" aria-disabled={read().kind === "loading" || !!locating() || undefined} aria-busy={read().kind === "loading" || undefined} onClick={() => {
         if (read().kind !== "loading" && !locating()) void load(read().kind === "failed" ? pages() : [])
-      }}>{t(readFailureDetails(read()) === undefined ? "common.refresh" : "common.retry")}</Button>
+      }}>{t(readFailureDetails(read()) === undefined ? "common.refresh" : read().kind === "loading" ? "common.retrying" : "common.retry")}</Button>
       <Button type="button" variant="outline" size="sm" tone="neutral" onClick={props.onClose}>{t("common.close")}</Button>
     </div>
   </Dialog>

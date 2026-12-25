@@ -131,6 +131,7 @@ export default function NetworkPanel() {
       scopeIdentity = nextScopeIdentity
       operationGeneration += 1
       setWrite(undefined)
+      setProxyReload(undefined)
       adoptedDraftGeneration = draftGeneration
       setTesting(false)
       setError(null)
@@ -191,11 +192,11 @@ export default function NetworkPanel() {
         })
       }
     } finally {
-      if (proxyReload() === owner) setProxyReload(undefined)
+      if (ownsScope(owner) && proxyReload() === owner) setProxyReload(undefined)
     }
     if (!ownsScope(owner) || !proxyFormReady() || !hadFocus) return
     if (document.activeElement === button || document.activeElement === document.body) {
-      projectScopeTrigger?.focus({ preventScroll: true })
+      if (projectScopeTrigger?.isConnected) projectScopeTrigger.focus({ preventScroll: true })
     }
   }
 
@@ -234,6 +235,8 @@ export default function NetworkPanel() {
   }
 
   function clearFeedback() {
+    if (feedbackTimer) clearTimeout(feedbackTimer)
+    feedbackTimer = undefined
     setError(null)
     setCommit(undefined)
     setTestResult(null)

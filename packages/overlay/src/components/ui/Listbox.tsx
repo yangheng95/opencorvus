@@ -2,6 +2,7 @@ import * as KobalteListbox from "@kobalte/core/listbox"
 import type { PolymorphicProps } from "@kobalte/core/polymorphic"
 import { Key } from "@solid-primitives/keyed"
 import { Match, Switch, splitProps, type JSX } from "solid-js"
+import { isImeKeyboardEvent } from "../../utils/keyboard"
 import { keyedListboxCollectionNodes } from "./listbox-collection"
 
 export type ListboxDensity = "default" | "rich"
@@ -99,7 +100,18 @@ export function ListboxItem(props: ItemProps): JSX.Element {
   const [local, rest] = splitProps(props, ["class"])
   const selectionKeyDefaults: { "on:keydown": JSX.EventHandler<HTMLLIElement, KeyboardEvent> } = {
     "on:keydown": (event) => {
-      if (event.target !== event.currentTarget || props.item.disabled) return
+      if (
+        event.defaultPrevented ||
+        event.target !== event.currentTarget ||
+        props.item.disabled ||
+        isImeKeyboardEvent(event) ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.shiftKey
+      ) {
+        return
+      }
       if (event.key === "Enter" || event.key === " ") event.preventDefault()
     },
   }

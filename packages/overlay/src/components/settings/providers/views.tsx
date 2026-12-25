@@ -56,6 +56,8 @@ function TransportFields(props: { controller: ProvidersController }) {
                   <TextField.Input
                     disabled={saving() || disabled()}
                     inputmode="numeric"
+                    spellcheck={false}
+                    autocomplete="off"
                     placeholder={t(disabled() ? "provider.form.transport.off" : "provider.form.transport.auto")}
                     value={transport()[key] || ""}
                     onInput={(event) => edit.transport(key, event.currentTarget.value)}
@@ -479,6 +481,7 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                             size="md"
                             tone="accent"
                             disabled={busy()}
+                            aria-busy={busy() || undefined}
                             data-ui="provider-discovery-settings-activate"
                             onClick={() => void activateDiscoveredProvider(item)}
                           >
@@ -495,6 +498,7 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                             size="md"
                             tone="neutral"
                             disabled={busy()}
+                            aria-busy={busy() || undefined}
                             data-ui="provider-discovery-settings-auth"
                             onClick={() => void authenticateDiscoveredProvider(item)}
                           >
@@ -508,6 +512,7 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                             size="md"
                             tone="neutral"
                             disabled={busy()}
+                            aria-busy={busy() || undefined}
                             data-ui="provider-discovery-settings-use-model"
                             onClick={() => {
                               if (item.action.kind !== "use_model") return
@@ -586,6 +591,7 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                               tone="neutral"
                               onClick={() => void handleAuth(providerID)}
                               disabled={authing().has(providerID) || disconnecting().has(providerID)}
+                              aria-busy={authing().has(providerID) || undefined}
                               title={t("llm.auth_connect_title")}
                               data-testid={`provider-auth-${providerID}`}
                             >
@@ -602,6 +608,7 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                               armedDescription={t("llm.auth_disconnect_armed", { name: row().name })}
                               onConfirm={() => void handleDisconnect(providerID)}
                               disabled={disconnecting().has(providerID) || authing().has(providerID)}
+                              aria-busy={disconnecting().has(providerID) || undefined}
                               data-testid={`provider-disconnect-${providerID}`}
                               confirmChildren={<span>{t("llm.auth_disconnect")}</span>}
                             >
@@ -615,6 +622,7 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                             tone="neutral"
                             onClick={() => void handleTest(providerID)}
                             disabled={testing().has(providerID)}
+                            aria-busy={testing().has(providerID) || undefined}
                             title={t("provider.test.button_title")}
                             data-testid={`provider-test-${providerID}`}
                           >
@@ -643,6 +651,7 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                             armedDescription={t("provider.delete.armed", { id: providerID })}
                             onConfirm={() => void handleDelete(providerID)}
                             disabled={deletingProviders().has(providerID)}
+                            aria-busy={deletingProviders().has(providerID) || undefined}
                             data-testid={`provider-delete-${providerID}`}
                             confirmChildren={<span>{t("provider.delete.confirm")}</span>}
                           >
@@ -774,6 +783,7 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                   <TextField.Input
                     disabled={saving()}
                     type="text"
+                    autocomplete="off"
                     data-ui="provider-form-name"
                     placeholder={t("provider.form.name_placeholder", { value: "OpenToken CN2" })}
                     value={formName()}
@@ -854,6 +864,7 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                           size="sm"
                           tone="neutral"
                           disabled={saving() || !controller.canTestModel(id) || testing().has(editing())}
+                          aria-busy={testing().get(editing()) === id || undefined}
                           title={t(controller.canTestModel(id) ? "provider.test.button_title" : "provider.form.save_before_test")}
                           aria-label={t("provider.form.model_test", { id })}
                           onClick={() => void handleTest(editing(), id)}
@@ -882,6 +893,8 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                             <TextField.Input
                               disabled={saving()}
                               inputmode="numeric"
+                              spellcheck={false}
+                              autocomplete="off"
                               aria-label={t("provider.form.model_limits_context_aria", { id })}
                               placeholder={t("provider.form.model_limits_context_placeholder")}
                               value={limits().context}
@@ -898,6 +911,8 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                             <TextField.Input
                               disabled={saving()}
                               inputmode="numeric"
+                              spellcheck={false}
+                              autocomplete="off"
                               aria-label={t("provider.form.model_limits_output_aria", { id })}
                               placeholder={t("provider.form.model_limits_output_placeholder")}
                               value={limits().output}
@@ -1031,6 +1046,7 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                                     tone="neutral"
                                     onClick={() => void handleAuth(providerID)}
                                     disabled={authing().has(providerID) || disconnecting().has(providerID)}
+                                    aria-busy={authing().has(providerID) || undefined}
                                     title={t("llm.auth_connect_title")}
                                     data-testid={`provider-auth-${providerID}`}
                                   >
@@ -1051,6 +1067,7 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                                     armedDescription={t("llm.auth_disconnect_armed", { name: provider().name })}
                                     onConfirm={() => void handleDisconnect(providerID)}
                                     disabled={disconnecting().has(providerID) || authing().has(providerID)}
+                                    aria-busy={disconnecting().has(providerID) || undefined}
                                     data-testid={`provider-disconnect-${providerID}`}
                                     confirmChildren={<span>{t("llm.auth_disconnect")}</span>}
                                   >

@@ -9,7 +9,7 @@ import { getHostTransport } from "../../services/host-transport-runtime"
 import { terminalReceipt } from "../../services/pty"
 import { localizeTerminal } from "../../utils/terminal-locale"
 import { observeAppliedTheme } from "../../services/theme"
-import { t } from "../../utils/i18n"
+import { localeTag, t } from "../../utils/i18n"
 import {
   collectWrappedTerminalLine,
   findTerminalLinksInLine,
@@ -270,7 +270,7 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
     if (current === "starting") return t("terminal.status.starting")
     if (current === "exited") {
       const code = exitCode()
-      return code === null ? t("terminal.status.exited") : t("terminal.status.exited_code", { code })
+      return code === null ? t("terminal.status.exited") : t("terminal.status.exited_code", { code: code.toLocaleString(localeTag()) })
     }
     if (current === "missing") return t("terminal.status.missing")
     if (current === "disconnected") return t("terminal.status.disconnected")

@@ -125,9 +125,21 @@ export function MemoryPanel(props: MemoryPanelProps) {
     return syncActiveDirectoryApiContext().trim()
   }
   let memoryLoadOwner: symbol | null = null
+  let listController: AbortController | undefined
+  const detailControllers = new Map<string, AbortController>()
   let sourceGeneration = 0
   let listElement: HTMLDivElement | undefined
   let searchInput: HTMLInputElement | undefined
+
+  const abortListRequest = () => {
+    listController?.abort()
+    listController = undefined
+  }
+
+  const abortDetailRequests = () => {
+    for (const controller of detailControllers.values()) controller.abort()
+    detailControllers.clear()
+  }
 
   function captureSource(): MemoryFilesSource {
     return {
@@ -162,6 +174,7 @@ export function MemoryPanel(props: MemoryPanelProps) {
   // ── Data loading ──
 
   const retireVisibleFiles = () => {
+    abortDetailRequests()
     setFiles([])
     setFilesSource(null)
     setExpandedFileId(null)
@@ -171,9 +184,9 @@ export function MemoryPanel(props: MemoryPanelProps) {
   const loadMemory = async (source = captureSource(), retryTrigger?: HTMLButtonElement) => {
     if (!sourceMatches(source)) return
     const { directory, authority } = source
+    abortListRequest()
     const token = Symbol("memory-load")
     memoryLoadOwner = token
-    const ownsLoad = () => memoryLoadOwner === token && sourceMatches(source)
     if (!directory) {
       batch(() => {
         retireVisibleFiles()
@@ -183,13 +196,19 @@ export function MemoryPanel(props: MemoryPanelProps) {
       })
       return
     }
+    const controller = new AbortController()
+    listController = controller
+    const ownsLoad = () => memoryLoadOwner === token && !controller.signal.aborted && sourceMatches(source)
     batch(() => {
       if (!retryTrigger) setFailure(undefined)
       setLoading(true)
     })
     let restoreFocus = false
     try {
-      const data = await apiJson<PanelKnowledgeMemoryListResponse>(memoryPath("panel/knowledge/memory", directory), { authority })
+      const data = await apiJson<PanelKnowledgeMemoryListResponse>(memoryPath("panel/knowledge/memory", directory), {
+        authority,
+        signal: controller.signal,
+      })
       if (!ownsLoad()) return
       restoreFocus = !!retryTrigger && retryTrigger.ownerDocument.activeElement === retryTrigger
       batch(() => {
@@ -209,6 +228,7 @@ export function MemoryPanel(props: MemoryPanelProps) {
         })
       }
     } finally {
+      if (listController === controller) listController = undefined
       if (ownsLoad()) {
         memoryLoadOwner = null
         setLoading(false)
@@ -242,9 +262,13 @@ export function MemoryPanel(props: MemoryPanelProps) {
     if (!directory) {
       return loadMemory(source)
     }
+    abortListRequest()
+    const controller = new AbortController()
+    listController = controller
     const token = Symbol("memory-search")
     memoryLoadOwner = token
-    const ownsSearch = () => memoryLoadOwner === token && sourceMatches(source) && submittedQuery() === query
+    const ownsSearch = () =>
+      memoryLoadOwner === token && !controller.signal.aborted && sourceMatches(source) && submittedQuery() === query
     batch(() => {
       retireVisibleFiles()
       setSubmittedQuery(query)
@@ -254,6 +278,7 @@ export function MemoryPanel(props: MemoryPanelProps) {
     try {
       const results = await apiJson<PanelKnowledgeMemorySearchResponse>(memoryPath("panel/knowledge/memory/search", directory), {
         authority: source.authority,
+        signal: controller.signal,
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -279,6 +304,7 @@ export function MemoryPanel(props: MemoryPanelProps) {
       setFailure({ operation: "search", cause: err })
       console.error("[MemoryPanel] search failed", err)
     } finally {
+      if (listController === controller) listController = undefined
       if (memoryLoadOwner === token && sourceMatches(source)) {
         memoryLoadOwner = null
         setLoading(false)
@@ -322,8 +348,8 @@ export function MemoryPanel(props: MemoryPanelProps) {
       )
       requestAnimationFrame(() => {
         if (!sourceMatches(source)) return
-        document
-          .querySelector<HTMLButtonElement>(`[data-action="delete-memory"][data-id="${CSS.escape(fileId)}"]`)
+        listElement
+          ?.querySelector<HTMLButtonElement>(`[data-action="delete-memory"][data-id="${CSS.escape(fileId)}"]`)
           ?.focus()
       })
     } finally {
@@ -348,7 +374,11 @@ export function MemoryPanel(props: MemoryPanelProps) {
     const pending: MemoryDetailState = retry && current?.status === "error"
       ? { status: "retrying", cause: current.cause }
       : { status: "loading" }
-    const ownsDetail = () => sourceMatches(source) && detailStates()[fileId] === pending
+    detailControllers.get(fileId)?.abort()
+    const controller = new AbortController()
+    detailControllers.set(fileId, controller)
+    const ownsDetail = () =>
+      !controller.signal.aborted && sourceMatches(source) && detailStates()[fileId] === pending
     setDetailStates((current) => ({
       ...current,
       [fileId]: pending,
@@ -356,7 +386,7 @@ export function MemoryPanel(props: MemoryPanelProps) {
     try {
       const data = await apiJson<PanelKnowledgeMemoryGetResponse>(
         memoryPath(`panel/knowledge/memory/${encodeURIComponent(fileId)}`, directory),
-        { authority },
+        { authority, signal: controller.signal },
       )
       if (!ownsDetail()) return
       const f = data.file
@@ -382,6 +412,8 @@ export function MemoryPanel(props: MemoryPanelProps) {
         ...current,
         [fileId]: { status: "error", cause },
       }))
+    } finally {
+      if (detailControllers.get(fileId) === controller) detailControllers.delete(fileId)
     }
   }
 
@@ -399,6 +431,7 @@ export function MemoryPanel(props: MemoryPanelProps) {
     captureApiAuthority()
     sourceGeneration += 1
     memoryLoadOwner = null
+    abortListRequest()
     retireVisibleFiles()
     setSubmittedQuery("")
     setSearchQuery("")
@@ -409,6 +442,8 @@ export function MemoryPanel(props: MemoryPanelProps) {
     onCleanup(() => {
       sourceGeneration += 1
       memoryLoadOwner = null
+      abortListRequest()
+      abortDetailRequests()
     })
   })
 
@@ -474,6 +509,7 @@ export function MemoryPanel(props: MemoryPanelProps) {
               tone="neutral"
               data-ui="memory-panel-retry"
               aria-disabled={loading() || undefined}
+              aria-busy={loading() || undefined}
               onClick={(event) => {
                 if (!loading()) void loadMemory(captureSource(), event.currentTarget)
               }}
@@ -623,6 +659,7 @@ export function MemoryPanel(props: MemoryPanelProps) {
                                 size="sm"
                                 tone="neutral"
                                 aria-disabled={failure().status === "retrying" || undefined}
+                                aria-busy={failure().status === "retrying" || undefined}
                                 onClick={(event) => void loadMemoryDetail(f.id, {
                                   trigger: event.currentTarget,
                                   focusContent: () => originalContent?.focus(),

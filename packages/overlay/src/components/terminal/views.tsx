@@ -68,8 +68,8 @@ export function TerminalPanel(props: TerminalPanelProps) {
       data-status={terminalTabState(props.tabID)?.status ?? "idle"}
       aria-label={t("right_dock.tool.terminal")}
       onKeyDown={(event) => {
-        if (isImeKeyboardEvent(event)) return
-        if (event.ctrlKey && event.shiftKey && !event.altKey && event.code === "Digit5" && directory()) {
+        if (event.defaultPrevented || isImeKeyboardEvent(event)) return
+        if (event.ctrlKey && event.shiftKey && !event.altKey && !event.metaKey && event.code === "Digit5" && directory()) {
           event.preventDefault()
           event.stopPropagation()
           if (!event.repeat) toggleSplit()
@@ -170,6 +170,7 @@ export function TerminalPanel(props: TerminalPanelProps) {
               }}
               onDblClick={() => resize(50)}
               onKeyDown={(event) => {
+                if (event.defaultPrevented || isImeKeyboardEvent(event) || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
                 const step = wide() ? ["ArrowLeft", "ArrowRight"] : ["ArrowUp", "ArrowDown"]
                 if (!step.includes(event.key)) return
                 event.preventDefault()
@@ -245,7 +246,7 @@ function TerminalPane(props: TerminalPaneProps) {
       data-status={status()}
       aria-label={resolvedTitle()}
       onKeyDown={(event) => {
-        if (isImeKeyboardEvent(event)) return
+        if (event.defaultPrevented || isImeKeyboardEvent(event)) return
         if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "f") {
           event.preventDefault()
           event.stopPropagation()
@@ -610,7 +611,7 @@ function TerminalPane(props: TerminalPaneProps) {
                     </DropdownMenu.Item>
                     <DropdownMenu.Separator />
                     <div class="right-dock-menu-heading">
-                      {t("terminal.font_size", { size: sharedTerminalFontSize() })}
+                      {t("terminal.font_size", { size: sharedTerminalFontSize().toLocaleString(localeTag()) })}
                     </div>
                     <DropdownMenu.Item
                       as="button"
@@ -645,7 +646,7 @@ function TerminalPane(props: TerminalPaneProps) {
                       onSelect={resetTerminalFontSize}
                     >
                       <Icon name="refresh" size="compact" />
-                      <span>{t("terminal.font_reset", { size: DEFAULT_TERMINAL_FONT_SIZE })}</span>
+                      <span>{t("terminal.font_reset", { size: DEFAULT_TERMINAL_FONT_SIZE.toLocaleString(localeTag()) })}</span>
                       <kbd class="right-dock-menu-shortcut">Ctrl+0</kbd>
                     </DropdownMenu.Item>
                     <DropdownMenu.Separator />
@@ -668,6 +669,7 @@ function TerminalPane(props: TerminalPaneProps) {
                       type="button"
                       class="right-dock-menu-item"
                       data-ui="terminal-restart"
+                      disabled={status() === "starting"}
                       onSelect={() => void startSession(selectedProfileID() || undefined, { kind: "create" })}
                     >
                       <Icon name="refresh" size="compact" />
@@ -841,6 +843,7 @@ function TerminalPane(props: TerminalPaneProps) {
                 size="sm"
                 tone="neutral"
                 disabled={status() === "starting"}
+                aria-busy={status() === "starting" || undefined}
                 onClick={() => status() === "missing"
                   ? void startSession(selectedProfileID() || undefined, { kind: "create" })
                   : void retrySession()}

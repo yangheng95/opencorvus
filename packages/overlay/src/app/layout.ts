@@ -5,6 +5,7 @@ import { createLayoutTokenResolver, currentUIScale, layoutTokenPx, rsiDockGeomet
 import { rightDockOpen } from "../store/right-dock"
 import { settingsStore, setSettingsStore } from "../store/settings"
 import { createAnimationFrameScheduler } from "../utils/animation-frame"
+import { isImeKeyboardEvent } from "../utils/keyboard"
 import {
   rsiDockWidth,
   clampRsiDockWidth,
@@ -194,6 +195,16 @@ function clampRightDockWidth(raw: number): number {
 }
 
 function resizeRightDockByKeyboard(event: KeyboardEvent): void {
+  if (
+    event.defaultPrevented ||
+    isImeKeyboardEvent(event) ||
+    event.altKey ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.shiftKey
+  ) {
+    return
+  }
   const dock = document.getElementById("rightDock")
   if (!dock) return
   const step = 24 * currentUIScale()
@@ -282,6 +293,16 @@ export function installDockResize() {
       rsiResizer.addEventListener(
         "keydown",
         (event: KeyboardEvent) => {
+          if (
+            event.defaultPrevented ||
+            isImeKeyboardEvent(event) ||
+            event.altKey ||
+            event.ctrlKey ||
+            event.metaKey ||
+            event.shiftKey
+          ) {
+            return
+          }
           const dock = document.getElementById("rsiDock")
           if (!dock || dock.dataset.open !== "true") return
           const scale = currentUIScale()

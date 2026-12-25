@@ -14,6 +14,7 @@ import {
   setConversationDisclosureExpanded,
 } from "../../store/conversation-ui"
 import { localeTag, t } from "../../utils/i18n"
+import { isImeKeyboardEvent } from "../../utils/keyboard"
 import { Disclosure } from "../ui/Disclosure"
 import { SearchField } from "../ui/SearchField"
 import { ArtifactFrame } from "./ArtifactFrame"
@@ -190,7 +191,7 @@ export function TreeArtifact(props: { payload: TreePayload; stateKey: string; ex
     return navigable().find((node) => node.id === current)?.id ?? navigable()[0]?.id
   }
   const navigate = (event: KeyboardEvent, node: TreeNode, branch: { open: boolean; firstChild?: string; toggle: () => void }) => {
-    if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+    if (event.defaultPrevented || isImeKeyboardEvent(event) || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
     const nodes = navigable()
     const index = nodes.findIndex((candidate) => candidate.id === node.id)
     let next: string | undefined

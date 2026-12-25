@@ -146,6 +146,7 @@ export function ProjectMemorySection(props: { refreshGlobal: () => void; number:
     setDeletingRollouts(new Set<string>())
   })
 
+  let disposed = false
   let loadedProjectsAuthority: ApiAuthority | undefined
   let projectGroup: HTMLElement | undefined
   let projectInput: HTMLInputElement | undefined
@@ -154,6 +155,11 @@ export function ProjectMemorySection(props: { refreshGlobal: () => void; number:
   let retryDocument: ((trigger: HTMLButtonElement) => void) | undefined
   let rolloutSearchField: HTMLInputElement | undefined
   let rolloutListElement: HTMLDivElement | undefined
+  onCleanup(() => {
+    disposed = true
+    retryTrigger = undefined
+    detailRead?.abort()
+  })
 
   const canBrowseRollouts = () => Boolean(selectedDirectory()) && !loadingRollouts() && rollouts().length > 0
   const canEnterRollouts = () => canBrowseRollouts() && rolloutSearchInput().trim() === submittedRolloutQuery()
@@ -354,10 +360,10 @@ export function ProjectMemorySection(props: { refreshGlobal: () => void; number:
 
   async function handleOrganizeProject() {
     const directory = selectedDirectory()
-    if (!directory || organizingProject()) return
+    if (disposed || !directory || organizingProject()) return
     const { owner, current } = captureProjectOrganization(directory)
     setProjectOperation(owner)
-    const owns = () => current(projectOperation(), selectedDirectory())
+    const owns = () => !disposed && current(projectOperation(), selectedDirectory())
     setProjectOrganizeError(undefined)
     try {
       const updated = await organizeProjectMemory({ ...owner, ownsResponse: owns })
@@ -387,6 +393,7 @@ export function ProjectMemorySection(props: { refreshGlobal: () => void; number:
   })
 
   async function loadRolloutDetail(sessionID: string) {
+    if (disposed || rolloutDetails()[sessionID]?.status === "loading") return
     const owner = rolloutOwner()
     if (!rollouts().some(item => item.sessionID === sessionID)) return
     const { directory } = owner
@@ -398,10 +405,10 @@ export function ProjectMemorySection(props: { refreshGlobal: () => void; number:
     setRolloutDetails((prev) => ({ ...prev, [sessionID]: { status: "loading" } }))
     try {
       const detail = await readProjectRollout(sessionID, { authority, directory, signal: controller.signal })
-      if (controller.signal.aborted || !isApiAuthorityCurrent(authority) || rolloutOwner() !== owner) return
+      if (disposed || controller.signal.aborted || !isApiAuthorityCurrent(authority) || rolloutOwner() !== owner) return
       setRolloutDetails((prev) => ({ ...prev, [sessionID]: { status: "ready", detail } }))
     } catch (cause) {
-      if (controller.signal.aborted || !isApiAuthorityCurrent(authority) || rolloutOwner() !== owner) return
+      if (disposed || controller.signal.aborted || !isApiAuthorityCurrent(authority) || rolloutOwner() !== owner) return
       setRolloutDetails((prev) => ({ ...prev, [sessionID]: { status: "error", cause } }))
     } finally {
       if (detailRead === controller) detailRead = undefined
@@ -424,12 +431,13 @@ export function ProjectMemorySection(props: { refreshGlobal: () => void; number:
   async function handleDeleteRollout(sessionID: string) {
     const owner = rolloutOwner()
     const { directory } = owner
-    if (!directory || deletingRollouts().has(sessionID) || !rollouts().some(item => item.sessionID === sessionID)) return
+    if (disposed || !directory || deletingRollouts().has(sessionID) || !rollouts().some(item => item.sessionID === sessionID)) return
     const authority = captureApiAuthority()
+    const owns = () => !disposed && isApiAuthorityCurrent(authority) && rolloutOwner() === owner
     setDeletingRollouts((prev) => new Set([...prev, sessionID]))
     try {
       const receipt = await deleteProjectRollout(sessionID, { authority, directory })
-      if (!isApiAuthorityCurrent(authority) || rolloutOwner() !== owner) return
+      if (!owns()) return
       setRolloutRefreshToken(v => v + 1)
       if (!receipt.deleted || receipt.sessionID !== sessionID) return
       batch(() => {
@@ -439,11 +447,11 @@ export function ProjectMemorySection(props: { refreshGlobal: () => void; number:
         props.refreshGlobal()
       })
     } catch (cause) {
-      if (isApiAuthorityCurrent(authority) && rolloutOwner() === owner) {
+      if (owns()) {
         setRolloutListError(cause)
       }
     } finally {
-      if (rolloutOwner() === owner) setDeletingRollouts((prev) => {
+      if (owns()) setDeletingRollouts((prev) => {
         const next = new Set(prev)
         next.delete(sessionID)
         return next
@@ -530,7 +538,7 @@ export function ProjectMemorySection(props: { refreshGlobal: () => void; number:
                       refreshProjects()
                     }}
                   >
-                    <Icon name="refresh" />{loadingProjects() ? t("common.loading") : t("common.retry")}
+                    <Icon name="refresh" />{loadingProjects() ? t("common.retrying") : t("common.retry")}
                   </Button>
                 )}
               >
@@ -583,7 +591,7 @@ export function ProjectMemorySection(props: { refreshGlobal: () => void; number:
                   aria-busy={failure().status === "retrying" || undefined}
                   onClick={(event) => retryDocument?.(event.currentTarget)}
                 >
-                  <Icon name="refresh" />{t(failure().status === "retrying" ? "common.loading" : "common.retry")}
+                  <Icon name="refresh" />{t(failure().status === "retrying" ? "common.retrying" : "common.retry")}
                 </Button>
               )}
             >
@@ -685,11 +693,13 @@ export function ProjectMemorySection(props: { refreshGlobal: () => void; number:
                       size="sm"
                       tone="neutral"
                       data-ui="rollout-list-retry"
-                      disabled={loadingRollouts()}
+                      aria-disabled={loadingRollouts() || undefined}
                       aria-busy={loadingRollouts() || undefined}
-                      onClick={() => setRolloutRefreshToken((v) => v + 1)}
+                      onClick={() => {
+                        if (!loadingRollouts()) setRolloutRefreshToken((v) => v + 1)
+                      }}
                     >
-                      <Icon name="refresh" />{t(loadingRollouts() ? "common.loading" : "common.retry")}
+                      <Icon name="refresh" />{t(loadingRollouts() ? "common.retrying" : "common.retry")}
                     </Button>
                   )}
                 >

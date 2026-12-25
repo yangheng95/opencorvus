@@ -2,7 +2,7 @@ import { createMemo, Show } from "solid-js"
 import { appStore } from "../store/app"
 import { formatErrorDetails } from "../services/diagnostics"
 import { localeTag, t } from "../utils/i18n"
-import { guardImeFormEnter, isFormSubmitShortcut } from "../utils/keyboard"
+import { guardNativeFormEnter, isFormSubmitShortcut } from "../utils/keyboard"
 import { summarizeContinuousGoalHud } from "../utils/continuous-goal-presentation"
 import { AutoGrowTextarea } from "./ui/AutoGrowTextarea"
 import { Badge } from "./ui/Badge"
@@ -22,7 +22,7 @@ import { createGoalEditor, type ContinuousGoalControlProps } from "./goal-editor
 /** One HTTP projection and one form lifetime for the exact selected owner. */
 export function ContinuousGoalControl(props: ContinuousGoalControlProps) {
   const {
-    refs, reviewCurrentRevision, isHud, formID, source, projection, refetch, goal, mode, setMode, guideReturn,
+    refs, reviewCurrentRevision, retryProjection, isHud, formID, source, projection, goal, mode, setMode, guideReturn,
     setGuideReturn, editing, objective, tokens, turns, budgetOptionsOpen, setObjective, setTokens, setTurns,
     setBudgetOptionsOpen, reason, setReason, resume, setResume, busy, validation, setValidation, objectiveError,
     completionInvalid, notice, currentReason, initialLoading, editorConflict, disabled, submitDisabled, pendingComposerContext,
@@ -75,7 +75,7 @@ export function ContinuousGoalControl(props: ContinuousGoalControlProps) {
           class="continuous-goal__form"
           noValidate
           onKeyDown={(event) => {
-            guardImeFormEnter(event)
+            guardNativeFormEnter(event)
           }}
           onSubmit={(event) => {
             event.preventDefault()
@@ -216,6 +216,7 @@ export function ContinuousGoalControl(props: ContinuousGoalControlProps) {
                     size="sm"
                     tone="neutral"
                     disabled={busy() || projection.loading}
+                    aria-busy={projection.loading || undefined}
                     onClick={reviewCurrentRevision}
                   >
                     {t("continuous_goal.review_current")}
@@ -322,16 +323,17 @@ export function ContinuousGoalControl(props: ContinuousGoalControlProps) {
                   variant="outline"
                   size="sm"
                   tone="neutral"
-                  disabled={busy() || initialLoading() || !source()}
+                  disabled={busy() || initialLoading() || !source() || (!saveFailed() && projection.loading)}
+                  aria-busy={(!saveFailed() && projection.loading) || undefined}
                   onClick={() => {
                     if (saveFailed()) {
                       open(goal() ? "details" : "create")
                       return
                     }
-                    void refetch()
+                    retryProjection()
                   }}
                 >
-                  {t(saveFailed() ? "continuous_goal.review_goal" : "common.retry")}
+                  {t(saveFailed() ? "continuous_goal.review_goal" : projection.loading ? "common.retrying" : "common.retry")}
                 </Button>
               }
             >
@@ -564,16 +566,12 @@ export function ContinuousGoalControl(props: ContinuousGoalControlProps) {
                             variant="outline"
                             size="sm"
                             tone="neutral"
-                            disabled={busy() || initialLoading() || !source()}
-                            onClick={() => {
-                              void Promise.resolve(refetch()).then(() => {
-                                if (!projection.error && mode() === "details") {
-                                  open(goal() ? "details" : "create")
-                                }
-                              })
-                            }}
+                            data-ui="continuous-goal-retry"
+                            disabled={busy() || initialLoading() || projection.loading || !source()}
+                            aria-busy={projection.loading || undefined}
+                            onClick={() => retryProjection({ reopenHud: true })}
                           >
-                            {t("common.retry")}
+                            {t(projection.loading ? "common.retrying" : "common.retry")}
                           </Button>
                         }
                       >

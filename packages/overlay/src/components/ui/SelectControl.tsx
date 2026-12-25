@@ -3,6 +3,7 @@ import { Show, type JSX } from "solid-js"
 import { Icon } from "./Icon"
 import { Tooltip } from "./Tooltip"
 import { useTextFieldControlProps } from "./TextField"
+import { isImeKeyboardEvent, isPlainEscapeKey } from "../../utils/keyboard"
 import { topLayerPortalMount } from "../../utils/top-layer"
 
 type SelectDataAttributes = Record<string, string | undefined>
@@ -78,7 +79,17 @@ export function SelectControl<T extends object>(props: SelectControlProps<T>): J
           if (!event.defaultPrevented && event.button === 0) dismissSelection()
         }}
         onKeyDown={(event) => {
-          if (!event.defaultPrevented && (event.key === "Enter" || event.key === " ")) dismissSelection(event)
+          if (
+            !event.defaultPrevented &&
+            !isImeKeyboardEvent(event) &&
+            !event.altKey &&
+            !event.ctrlKey &&
+            !event.metaKey &&
+            !event.shiftKey &&
+            (event.key === "Enter" || event.key === " ")
+          ) {
+            dismissSelection(event)
+          }
         }}
       >
         <Show
@@ -136,6 +147,9 @@ export function SelectControl<T extends object>(props: SelectControlProps<T>): J
         aria-describedby={ariaDescribedBy()}
         aria-invalid={invalid() ? "true" : undefined}
         aria-errormessage={invalid() ? errorMessageID() : undefined}
+        on:keydown={(event) => {
+          if (event.key === "Escape" && !isPlainEscapeKey(event)) event.stopPropagation()
+        }}
         ref={(element) => {
           trigger = element
           props.triggerRef?.(element)
@@ -147,7 +161,13 @@ export function SelectControl<T extends object>(props: SelectControlProps<T>): J
         </Select.Icon>
       </Select.Trigger>
       <Select.Portal mount={topLayerPortalMount(trigger)}>
-        <Select.Content class="oc-select-content" data-variant={variant()}>
+        <Select.Content
+          class="oc-select-content"
+          data-variant={variant()}
+          on:keydown={(event) => {
+            if (event.key === "Escape" && !isPlainEscapeKey(event)) event.stopPropagation()
+          }}
+        >
           <Select.Listbox class="oc-select-listbox" data-variant={variant()} />
         </Select.Content>
       </Select.Portal>

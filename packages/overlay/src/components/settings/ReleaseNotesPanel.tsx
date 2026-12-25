@@ -1,4 +1,4 @@
-import { For, Show, createMemo, createSignal } from "solid-js"
+import { For, Show, createMemo, createSignal, onCleanup } from "solid-js"
 import { parseChangelog, requireReleaseNotes, standaloneReleaseNotes, type ChangelogEntry } from "@opencorvus-ai/util/changelog"
 import changelog from "../../../../../CHANGELOG.md?raw"
 import { matchesSearchParts, matchesSearchTerms, splitSearchTerms } from "../../services/text-search"
@@ -39,6 +39,9 @@ export default function ReleaseNotesPanel() {
   let versionHeading: HTMLHeadingElement | undefined
   let historySearchInput: HTMLInputElement | undefined
   let focusGeneration = 0
+  onCleanup(() => {
+    focusGeneration += 1
+  })
   const hasVersions = () => filteredHistory().length > 0
   const historyNavigation = createSearchResultNavigation(
     () => Array.from(panel?.querySelectorAll<HTMLButtonElement>("button[data-release-version]:enabled") ?? []),
@@ -109,7 +112,7 @@ export default function ReleaseNotesPanel() {
                 resultFocusTarget={historyNavigation.resultFocusTarget}
                 size="md"
               />
-              <Button variant="outline" size="sm" tone="neutral" onClick={() => select(installed)}>
+              <Button type="button" variant="outline" size="sm" tone="neutral" onClick={() => select(installed)}>
                 {t("releases.installed")} · v{installed.displayVersion}
               </Button>
             </div>
@@ -161,7 +164,7 @@ export default function ReleaseNotesPanel() {
         {(entry) => (
           <>
             <div class="release-notes-toolbar settings-detail-toolbar">
-              <Button variant="ghost" size="sm" tone="neutral" data-ui="release-notes-back" onClick={() => select(null)}>
+              <Button type="button" variant="ghost" size="sm" tone="neutral" data-ui="release-notes-back" onClick={() => select(null)}>
                 <Icon name="nav-back" size="compact" />
                 {t("releases.history")}
               </Button>

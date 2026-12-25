@@ -13,7 +13,7 @@ import {
 } from "../services/rsi-genome"
 import { createAnimationFrameScheduler } from "../utils/animation-frame"
 import { localeTag, t } from "../utils/i18n"
-import { guardImeFormEnter } from "../utils/keyboard"
+import { guardNativeFormEnter } from "../utils/keyboard"
 import { reasonLabel } from "./settings/rsi-control"
 import { RsiInfoIcon } from "./settings/RsiInfoIcon"
 import { Badge } from "./ui/Badge"
@@ -458,7 +458,7 @@ export function RsiGatewayConversationModal() {
                           disabled={busy()}
                           onInput={(event) => setNote(event.currentTarget.value)}
                           onKeyDown={(event) => {
-                            guardImeFormEnter(event)
+                            guardNativeFormEnter(event)
                           }}
                         />
                       </TextField.Root>

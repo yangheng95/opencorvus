@@ -24,7 +24,7 @@ export default function ExpertSquadMarketPanel() {
     refs, installationScope, setInstallationScope, busyAction, error, notice, galleryQuery, setGalleryQuery,
     galleryPillar, setGalleryPillar, loadingMore, previewEntry, marketRead, retryMarketRead, marketEntries,
     marketNextCursor, showGallerySection, loadMoreMarketEntries, marketFailure, retryPreviewDetail,
-    currentPreviewDetail, openMarketPreview, closeMarketPreview, marketCountText, importFolder, openArchivePicker,
+    previewDetailLoading, currentPreviewDetail, openMarketPreview, closeMarketPreview, marketCountText, importFolder, openArchivePicker,
     importArchive, installMarketEntry, installHostedHandoff, scopeAvailable,
   } = createMarketModel()
 
@@ -254,9 +254,11 @@ export default function ExpertSquadMarketPanel() {
                   size="md"
                   tone="neutral"
                   data-ui="expert-squad-market-load-more"
-                  disabled={loadingMore()}
+                  aria-disabled={loadingMore() || undefined}
                   aria-busy={loadingMore() || undefined}
-                  onClick={() => void loadMoreMarketEntries()}
+                  onClick={() => {
+                    if (!loadingMore()) void loadMoreMarketEntries()
+                  }}
                 >
                   {loadingMore() ? t("common.loading") : t("expert_squad.market_load_more")}
                 </Button>
@@ -365,6 +367,7 @@ export default function ExpertSquadMarketPanel() {
                   tone="accent"
                   onClick={() => void installHostedHandoff("project")}
                   disabled={!scopeAvailable() || busyAction() !== null}
+                  aria-busy={busyAction() === "handoff:project" || undefined}
                 >
                   {busyAction() === "handoff:project"
                     ? t("expert_squad.installing")
@@ -377,6 +380,7 @@ export default function ExpertSquadMarketPanel() {
                   tone="neutral"
                   onClick={() => void installHostedHandoff("global")}
                   disabled={!scopeAvailable() || busyAction() !== null}
+                  aria-busy={busyAction() === "handoff:global" || undefined}
                 >
                   {busyAction() === "handoff:global" ? t("expert_squad.installing") : t("expert_squad.install_global")}
                 </Button>
@@ -457,7 +461,8 @@ export default function ExpertSquadMarketPanel() {
                       tone={installedInTargetScope() ? "neutral" : "accent"}
                       data-ui="expert-squad-market-preview-install"
                       disabled={!scopeAvailable() || busyAction() !== null || installedInTargetScope()}
-                      onClick={() => void installMarketEntry(entry)}
+                      aria-busy={busy() || undefined}
+                      onClick={() => void installMarketEntry(latestEntry())}
                     >
                       {busy()
                         ? t("expert_squad.installing")
@@ -500,8 +505,18 @@ export default function ExpertSquadMarketPanel() {
                       detailState()?.kind === "failed" ? (detailState() as { kind: "failed"; cause: unknown }).cause : undefined,
                     )}
                     actions={
-                      <Button type="button" variant="outline" size="sm" tone="neutral" onClick={() => void retryPreviewDetail()}>
-                        {t("common.retry")}
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        tone="neutral"
+                        aria-disabled={previewDetailLoading() || undefined}
+                        aria-busy={previewDetailLoading() || undefined}
+                        onClick={() => {
+                          if (!previewDetailLoading()) void retryPreviewDetail()
+                        }}
+                      >
+                        {t(previewDetailLoading() ? "common.retrying" : "common.retry")}
                       </Button>
                     }
                   >

@@ -18,6 +18,7 @@ export async function nativeConfirm(
     okLabel?: string
     cancelLabel?: string
     okTone?: "accent" | "danger"
+    openingGuard?: () => boolean
   },
 ): Promise<boolean> {
   const result = await showAppDialog({
@@ -27,6 +28,7 @@ export async function nativeConfirm(
     okLabel: options?.okLabel,
     cancelLabel: options?.cancelLabel,
     okTone: options?.okTone,
+    openingGuard: options?.openingGuard,
     cancel: true,
   })
   return !!result?.confirmed

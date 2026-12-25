@@ -148,7 +148,17 @@ export function createProviderConnections() {
   let modelRefreshSequence = 0
   let providerTestScopeGeneration = 0
   let providerInfoLoadSequence = 0
+  let disposed = false
   const providerTestGenerations = new Map<string, number>()
+
+  onCleanup(() => {
+    disposed = true
+    providerTestScopeGeneration += 1
+    providerRefreshSequence += 1
+    modelRefreshSequence += 1
+    providerInfoLoadSequence += 1
+    providerTestGenerations.clear()
+  })
 
   function retireProviderTest(providerID: string) {
     providerTestGenerations.set(providerID, (providerTestGenerations.get(providerID) ?? 0) + 1)
@@ -280,7 +290,7 @@ export function createProviderConnections() {
         refs.providerSearchInput?.focus({ preventScroll: true })
       }
     } finally {
-      if (providerInfoRetry() === retry) setProviderInfoRetry(undefined)
+      if (providerInfoRetry() === retry && options.isCurrentDirectory(directory)) setProviderInfoRetry(undefined)
     }
   }
 
@@ -762,7 +772,7 @@ export function createProviderConnections() {
     if (!restoreFocus) return
     const occurrence = formOccurrence
     queueMicrotask(() => {
-      if (formOccurrence !== occurrence || providerScope() !== scope || document.activeElement !== document.body) return
+      if (disposed || formOccurrence !== occurrence || providerScope() !== scope || document.activeElement !== document.body) return
       const target = trigger?.isConnected && !trigger.disabled ? trigger : refs.providerSearchInput
       if (target?.isConnected) target.focus()
     })

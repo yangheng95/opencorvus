@@ -296,6 +296,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
                   tone="neutral"
                   data-ui="workspace-search-refresh"
                   disabled={loading() || replacing()}
+                  aria-busy={loading() || undefined}
                   title={t("common.refresh")}
                   aria-label={t("common.refresh")}
                   onClick={() => void runSearch(true)}
@@ -311,6 +312,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
                     data-ui="workspace-search-copy-results"
                     data-copied={resultsCopy.copied() ? "true" : undefined}
                     disabled={resultsCopy.pending()}
+                    aria-busy={resultsCopy.pending() || undefined}
                     title={resultsCopy.copied() ? t("common.copied") : t("workspace_search.copy_results")}
                     aria-label={resultsCopy.copied() ? t("common.copied") : t("workspace_search.copy_results")}
                     onClick={() => void resultsCopy.copy()}
@@ -486,6 +488,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
                                   class="workspace-search-group__action-btn"
                                   data-ui="workspace-search-replace-file"
                                   disabled={replacing() || loading() || !preview()}
+                                  aria-busy={replacing() || undefined}
                                   title={t("workspace_search.replace_in_file", { file: group.fileName })}
                                   aria-label={t("workspace_search.replace_in_file", { file: group.fileName })}
                                   onClick={(event) => {

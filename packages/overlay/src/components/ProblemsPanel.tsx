@@ -51,7 +51,15 @@ export function ProblemsPanel(props: {
   createEffect(() => {
     const dir = directory()
     const scope = diagnosticScope(dir)
-    if (!dir || !props.active()) return
+    if (!dir) {
+      setLoading(false)
+      setLoadError(undefined)
+      return
+    }
+    if (!props.active()) {
+      setLoading(false)
+      return
+    }
     refresh()
     const controller = new AbortController()
     const paths = untrack(openFileTabs)
@@ -71,7 +79,10 @@ export function ProblemsPanel(props: {
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false)
       })
-    onCleanup(() => controller.abort())
+    onCleanup(() => {
+      controller.abort()
+      setLoading(false)
+    })
   })
 
   return (
@@ -102,6 +113,7 @@ export function ProblemsPanel(props: {
             data-ui="problems-refresh"
             onClick={() => setRefresh((n) => n + 1)}
             disabled={loading() || !directory()}
+            aria-busy={loading() || undefined}
             title={t("common.refresh")}
             aria-label={t("common.refresh")}
           >

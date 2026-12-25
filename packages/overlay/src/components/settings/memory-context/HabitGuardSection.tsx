@@ -25,9 +25,16 @@ export function HabitGuardSection(props: { globalValue: () => GlobalUserMemoryDo
     (effective().mode !== guard().mode || effective().max_interceptions !== guard().max_interceptions || effective().model !== guard().model)
   const [sourceFailure, setSourceFailure] = createSignal<unknown>()
   const [guardRefresh, retryGuard] = createSignal(0)
+  const [loadingGuard, setLoadingGuard] = createSignal(false)
+  const [loadingSource, setLoadingSource] = createSignal(false)
   const [savingGuard, setSavingGuard] = createSignal(false)
   const [guardError, setGuardError] = createSignal<{ kind: "committed" | "unconfirmed" | "rejected" | "read"; cause: unknown }>()
+  let disposed = false
+  onCleanup(() => {
+    disposed = true
+  })
   const guardDisabled = () => !appStore.connected || !globalGuard() || savingGuard()
+  const guardRetrying = () => loadingGuard() || loadingSource()
   const readiness = createMemo(() => {
     if (!appStore.config) return
     const mode = effective().mode
@@ -47,13 +54,21 @@ export function HabitGuardSection(props: { globalValue: () => GlobalUserMemoryDo
     const controller = new AbortController()
     onCleanup(() => controller.abort())
     setGlobalGuard(undefined)
-    setGuardError(undefined)
-    if (!appStore.connected) return
-    const owns = () => !controller.signal.aborted && isApiAuthorityCurrent(authority)
+    if (!appStore.connected) {
+      setLoadingGuard(false)
+      setGuardError(undefined)
+      return
+    }
+    const owns = () => !disposed && !controller.signal.aborted && isApiAuthorityCurrent(authority)
+    setLoadingGuard(true)
     void readGlobalConfig(authority, controller.signal).then(config => {
-      if (owns()) setGlobalGuard(normalizeHabitGuardConfig(config.habit_guard))
+      if (!owns()) return
+      setGlobalGuard(normalizeHabitGuardConfig(config.habit_guard))
+      setGuardError(undefined)
     }, cause => {
       if (owns()) setGuardError({ kind: "read", cause })
+    }).finally(() => {
+      if (owns()) setLoadingGuard(false)
     })
   })
   createEffect(() => {
@@ -64,11 +79,19 @@ export function HabitGuardSection(props: { globalValue: () => GlobalUserMemoryDo
     const controller = new AbortController()
     const signal = controller.signal
     onCleanup(() => controller.abort())
-    setSourceFailure(undefined)
-    if (!appStore.connected || !directory) return
-    const owns = () => !signal.aborted && isApiAuthorityCurrent(authority) && directory === activeProjectDirectory()
-    void refreshProjectMemory({ authority, directory, signal }).catch((cause) => {
+    if (!appStore.connected || !directory) {
+      setLoadingSource(false)
+      setSourceFailure(undefined)
+      return
+    }
+    const owns = () => !disposed && !signal.aborted && isApiAuthorityCurrent(authority) && directory === activeProjectDirectory()
+    setLoadingSource(true)
+    void refreshProjectMemory({ authority, directory, signal }).then(() => {
+      if (owns()) setSourceFailure(undefined)
+    }, (cause) => {
       if (owns()) setSourceFailure(cause)
+    }).finally(() => {
+      if (owns()) setLoadingSource(false)
     })
   })
   const guardModes = (["intercept", "advisory", "off"] as const).map((value) => ({
@@ -83,13 +106,14 @@ export function HabitGuardSection(props: { globalValue: () => GlobalUserMemoryDo
   }))
 
   async function changeGuard(change: GuardEdit) {
-    if (guardDisabled()) return
+    if (disposed || guardDisabled()) return
     const authority = captureApiAuthority()
+    const owns = () => !disposed && isApiAuthorityCurrent(authority)
     setGuardError(undefined)
     setSavingGuard(true)
     try {
       const result = await saveGlobalGuard(change, authority)
-      if (!isApiAuthorityCurrent(authority)) return
+      if (!owns()) return
       if (result.kind !== "committed") {
         setGuardError({ kind: result.kind, cause: result.error })
         return
@@ -98,13 +122,14 @@ export function HabitGuardSection(props: { globalValue: () => GlobalUserMemoryDo
       if (result.error) setGuardError({ kind: "committed", cause: result.error })
       if (activeProjectDirectory()) {
         const issues = await loadConfigInfo(undefined, { authority })
+        if (!owns()) return
         const failure = issues.find(issue => issue.resource === "config")
         if (failure) throw failure.cause
       }
     } catch (cause) {
-      if (isApiAuthorityCurrent(authority)) setGuardError({ kind: "committed", cause })
+      if (owns()) setGuardError({ kind: "committed", cause })
     } finally {
-      if (isApiAuthorityCurrent(authority)) setSavingGuard(false)
+      if (owns()) setSavingGuard(false)
     }
   }
 
@@ -121,7 +146,7 @@ export function HabitGuardSection(props: { globalValue: () => GlobalUserMemoryDo
       title={t("habit_guard.settings.title")}
       description={t("habit_guard.settings.description")}
       aria-label={t("habit_guard.settings.title")}
-      aria-busy={savingGuard()}
+      aria-busy={savingGuard() || undefined}
     >
       <Show when={globalGuard()}>
         <SettingsRow
@@ -185,7 +210,19 @@ export function HabitGuardSection(props: { globalValue: () => GlobalUserMemoryDo
         <Feedback tone="error">{t("habit_guard.settings.read_failed", { error: formatErrorSummary(sourceFailure()) })}</Feedback>
       </Show>
       <Show when={sourceFailure() || guardError()}>
-        <Button variant="outline" tone="neutral" size="sm" disabled={savingGuard()} onClick={() => retryGuard(n => n + 1)}>{t("common.retry")}</Button>
+        <Button
+          type="button"
+          variant="outline"
+          tone="neutral"
+          size="sm"
+          aria-disabled={savingGuard() || guardRetrying() || undefined}
+          aria-busy={guardRetrying() || undefined}
+          onClick={() => {
+            if (!savingGuard() && !guardRetrying()) retryGuard(n => n + 1)
+          }}
+        >
+          {t(guardRetrying() ? "common.retrying" : "common.retry")}
+        </Button>
       </Show>
     </SettingsGroup>
   )

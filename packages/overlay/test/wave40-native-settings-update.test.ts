@@ -14,7 +14,9 @@ import { appStore, setAppStore } from "../src/store/app"
 import { configure } from "../src/services/api-state"
 import {
   checkDesktopUpdate,
+  desktopUpdateCheck,
   desktopUpdateError,
+  desktopUpdateInstalling,
   downloadDesktopUpdate,
   installDesktopUpdate,
   stopDesktopUpdateMonitor,
@@ -116,4 +118,25 @@ test("monitor retires delayed and renewed progress subscriptions once each", asy
   stopDesktopUpdateMonitor()
   await Promise.resolve()
   expect(retired).toEqual(["late", "renewed"])
+})
+
+test("desktopUpdateInstalling tracks active install lifecycle and preserves numeric checkedAt", async () => {
+  const gate = Promise.withResolvers<void>()
+  nativeBridge(async (command) => {
+    if (command === "overlay_desktop_update_check")
+      return { available: true, currentVersion: "1.0.0", version: "1.2.0", downloadedBytes: 1024 }
+    if (command === "overlay_desktop_update_install") {
+      await gate.promise
+      return undefined
+    }
+    throw new Error(command)
+  })
+  await checkDesktopUpdate()
+  expect(desktopUpdateInstalling()).toBe(false)
+  const pending = installDesktopUpdate("1.2.0")
+  expect(desktopUpdateInstalling()).toBe(true)
+  gate.resolve()
+  await pending
+  expect(desktopUpdateInstalling()).toBe(false)
+  expect(typeof desktopUpdateCheck().checkedAt).toBe("number")
 })

@@ -165,7 +165,14 @@ export function SearchField(props: SearchFieldProps): JSX.Element {
       clear()
       return
     }
-    if (event.key === "Enter" && (props.onSubmit || event.currentTarget.form)) {
+    if (
+      event.key === "Enter" &&
+      !event.altKey &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.shiftKey &&
+      (props.onSubmit || event.currentTarget.form)
+    ) {
       // The search input owns Enter even when its enclosing form has a default submit button.
       event.preventDefault()
       submit()
@@ -205,7 +212,7 @@ export function SearchField(props: SearchFieldProps): JSX.Element {
         disabled={props.disabled}
         readOnly={props.readOnly}
         spellcheck={props.spellcheck}
-        autocomplete={props.autocomplete}
+        autocomplete={props.autocomplete ?? "off"}
         autocapitalize={props.autocapitalize}
         onInput={(event) => props.onValueChange(event.currentTarget.value)}
         onKeyDown={handleKeyDown}

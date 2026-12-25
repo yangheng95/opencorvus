@@ -178,7 +178,7 @@ export default function ChannelsPanel(props: { directory: string }) {
         }, "error", resource === "config" ? "public-url" : "catalog")
       }
     } finally {
-      if (settingsRetry() === retry) setSettingsRetry(undefined)
+      if (panelMounted && settingsRetry() === retry) setSettingsRetry(undefined)
     }
   }
 
@@ -239,6 +239,7 @@ export default function ChannelsPanel(props: { directory: string }) {
     panelMounted = false
     saveGeneration++
     tutorialGeneration++
+    noticeGeneration++
     returnToEditTrigger = undefined
     if (noticeTimer) clearTimeout(noticeTimer)
   })
@@ -249,7 +250,7 @@ export default function ChannelsPanel(props: { directory: string }) {
   }
 
   function openEdit(channelID: string, trigger: HTMLButtonElement) {
-    if (!configurationReady()) return
+    if (!configurationReady() || savePending("public-url")) return
     const entry = channels().find((c) => c.id === channelID)
     if (!entry) return
     const scope = currentScopeIdentity()
@@ -302,7 +303,7 @@ export default function ChannelsPanel(props: { directory: string }) {
   }
 
   function ownsSave(owner: ChannelSaveOwner): boolean {
-    if (!isApiAuthorityCurrent(owner.authority) || owner.selectionEpoch !== boardStore.selectEpoch) return false
+    if (!panelMounted || !isApiAuthorityCurrent(owner.authority) || owner.selectionEpoch !== boardStore.selectEpoch) return false
     if (owner.generation !== saveGeneration || props.directory.trim() !== owner.directory) return false
     if (owner.formKind === "channel") {
       return editingID() === owner.channelID && editingOwner()?.directory === owner.directory
@@ -461,7 +462,7 @@ export default function ChannelsPanel(props: { directory: string }) {
     setNoticeFormIdentity(ownerFormIdentity)
     if (tone === "success") {
       noticeTimer = setTimeout(() => {
-        if (generation !== noticeGeneration) return
+        if (!panelMounted || generation !== noticeGeneration) return
         setNotice(null)
         noticeTimer = undefined
       }, 2600)
@@ -479,6 +480,7 @@ export default function ChannelsPanel(props: { directory: string }) {
 
   function ownsTutorial(owner: TutorialOpenOwner): boolean {
     return (
+      panelMounted &&
       isApiAuthorityCurrent(owner.authority) &&
       owner.selectionEpoch === boardStore.selectEpoch &&
       owner.generation === tutorialGeneration &&
@@ -488,6 +490,10 @@ export default function ChannelsPanel(props: { directory: string }) {
   }
 
   async function openTutorial(target: string, trigger: HTMLButtonElement) {
+    const activeTutorial = tutorialOwner()
+    if (activeTutorial?.target === target && activeTutorial.formIdentity === formIdentity() && ownsTutorial(activeTutorial)) {
+      return
+    }
     const owner: TutorialOpenOwner = {
       authority: captureApiAuthority(),
       selectionEpoch: boardStore.selectEpoch,
@@ -691,6 +697,9 @@ export default function ChannelsPanel(props: { directory: string }) {
                               disabled={
                                 tutorialOwner()?.target === tutorial(item) && tutorialOwner()?.formIdentity === "catalog"
                               }
+                              aria-busy={
+                                (tutorialOwner()?.target === tutorial(item) && tutorialOwner()?.formIdentity === "catalog") || undefined
+                              }
                               onClick={(event) => void openTutorial(tutorial(item), event.currentTarget)}
                             >
                               {t("channel.tutorial")}
@@ -705,7 +714,7 @@ export default function ChannelsPanel(props: { directory: string }) {
                             data-channel-id={item.id}
                             title={t("channel.edit_title", { name: item.name })}
                             aria-label={t("channel.edit_title", { name: item.name })}
-                            disabled={!configurationReady()}
+                            disabled={!configurationReady() || savePending("public-url")}
                             onClick={(event) => openEdit(item.id, event.currentTarget)}
                           >
                             {t("common.edit")}
@@ -795,6 +804,10 @@ export default function ChannelsPanel(props: { directory: string }) {
                     disabled={
                       tutorialOwner()?.target === tutorial(entry()) &&
                       tutorialOwner()?.formIdentity === `channel:${entry().id}`
+                    }
+                    aria-busy={
+                      (tutorialOwner()?.target === tutorial(entry()) &&
+                        tutorialOwner()?.formIdentity === `channel:${entry().id}`) || undefined
                     }
                     onClick={(event) => void openTutorial(tutorial(entry()), event.currentTarget)}
                   >

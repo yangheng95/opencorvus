@@ -4,6 +4,7 @@ import { VList, type VListHandle } from "virtua/solid"
 import { appStore, setAppStore, filteredLogEntries } from "../store/app"
 import type { LogEntry, LogLevel, LogSource } from "../store/app"
 import { localeTag, t, tc } from "../utils/i18n"
+import { isFormSubmitShortcut } from "../utils/keyboard"
 import { apiJson, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../services/api"
 import { pathRevealFailureKey, pathRevealLabelKey, pathRevealNoticeKey, revealPath } from "../services/workspace"
 import { useAsyncAction } from "../solid/async-action"
@@ -49,8 +50,8 @@ function parseServerLogTailResponse(data: unknown): ServerLogTail {
   }
 }
 
-async function fetchServerLogs(authority: ApiAuthority): Promise<ServerLogTail> {
-  const data = await apiJson("log/tail?n=500", { authority })
+async function fetchServerLogs(authority: ApiAuthority, signal?: AbortSignal): Promise<ServerLogTail> {
+  const data = await apiJson("log/tail?n=500", { authority, signal })
   return parseServerLogTailResponse(data)
 }
 
@@ -219,10 +220,15 @@ export function LogViewer(props: LogViewerProps) {
   const timestampLabel = (value: string) => timestampFormatter()(value) ?? t("log.time_unknown")
   const deltaLabel = (value: string) => formatLogDelta(value, localeTag())
   let logList: VListHandle | undefined
+  let copyButtonRef: HTMLButtonElement | undefined
+  let disposed = false
   let followTail = true
   let refreshGeneration = 0
+  let refreshController: AbortController | undefined
+  let revealGeneration = 0
   let copyGeneration = 0
   let copyNoticeTimer: ReturnType<typeof setTimeout> | undefined
+  let copyFocusFrame: number | undefined
 
   const currentServerLog = createMemo(() => {
     const accepted = serverLog()
@@ -248,33 +254,47 @@ export function LogViewer(props: LogViewerProps) {
 
   const invalidateRefresh = () => {
     refreshGeneration += 1
+    refreshController?.abort()
+    refreshController = undefined
     setRefreshPending(false)
+  }
+
+  const invalidateReveal = () => {
+    revealGeneration += 1
   }
 
   const invalidateCopy = () => {
     copyGeneration += 1
     if (copyNoticeTimer !== undefined) clearTimeout(copyNoticeTimer)
     copyNoticeTimer = undefined
+    if (copyFocusFrame !== undefined) cancelAnimationFrame(copyFocusFrame)
+    copyFocusFrame = undefined
     setCopyPending(false)
     setCopyNotice(null)
   }
 
-  const ownsOpenConnection = (authority: ApiAuthority) => props.open === true && isApiAuthorityCurrent(authority)
+  const ownsOpenConnection = (authority: ApiAuthority) => !disposed && props.open === true && isApiAuthorityCurrent(authority)
 
   const refreshServerLogs = async () => {
     const authority = captureApiAuthority()
+    refreshController?.abort()
+    const controller = new AbortController()
+    refreshController = controller
     const generation = ++refreshGeneration
-    const ownsRefresh = () => generation === refreshGeneration && ownsOpenConnection(authority)
+    invalidateReveal()
+    const ownsRefresh = () =>
+      generation === refreshGeneration && !controller.signal.aborted && ownsOpenConnection(authority)
     setLogIssue(null)
     setRefreshPending(true)
     try {
-      const tail = await fetchServerLogs(authority)
+      const tail = await fetchServerLogs(authority, controller.signal)
       if (!ownsRefresh()) return
       setServerLog({ authority, tail })
     } catch (error) {
       if (!ownsRefresh()) return
       setLogIssue({ operation: "refresh", cause: error })
     } finally {
+      if (refreshController === controller) refreshController = undefined
       if (ownsRefresh()) setRefreshPending(false)
     }
   }
@@ -284,28 +304,37 @@ export function LogViewer(props: LogViewerProps) {
   const refreshFailureKey = () => currentServerLog() ? "log.refresh_failed_retained" : "log.refresh_failed"
 
   /** Show a short-lived notice, replacing whatever one is on screen. */
-  function flashNotice(tone: "success" | "error", message: string): void {
+  function flashNotice(
+    tone: "success" | "error",
+    message: string,
+    authority: ApiAuthority,
+    generation = ++copyGeneration,
+  ): void {
     if (copyNoticeTimer !== undefined) clearTimeout(copyNoticeTimer)
     setCopyNotice({ tone, message })
     copyNoticeTimer = setTimeout(() => {
+      if (generation !== copyGeneration || !ownsOpenConnection(authority)) return
       setCopyNotice(null)
       copyNoticeTimer = undefined
     }, 2000)
   }
 
-  const openFileAction = useAsyncAction(async (authority: ApiAuthority, path: string) => {
+  const openFileAction = useAsyncAction(async (authority: ApiAuthority, path: string, generation: number) => {
     setLogIssue(null)
     const outcome = await revealPath(path)
     const notice = pathRevealNoticeKey(outcome)
-    if (notice && ownsOpenConnection(authority)) flashNotice("success", t(notice, { path }))
+    if (notice && generation === revealGeneration && ownsOpenConnection(authority)) {
+      flashNotice("success", t(notice, { path }), authority)
+    }
   })
 
   const handleOpenLogFile = () => {
     const path = currentServerLogPath()
     if (!path || refreshPending() || openFileAction.pending()) return
     const authority = captureApiAuthority()
-    void openFileAction.run(authority, path).catch((error) => {
-      if (ownsOpenConnection(authority) && logIssue()?.operation !== "refresh") {
+    const generation = ++revealGeneration
+    void openFileAction.run(authority, path, generation).catch((error) => {
+      if (generation === revealGeneration && ownsOpenConnection(authority) && logIssue()?.operation !== "refresh") {
         setLogIssue({ operation: "reveal", cause: error })
       }
     })
@@ -325,17 +354,14 @@ export function LogViewer(props: LogViewerProps) {
     try {
       await copyText(text)
       if (!ownsCopy()) return
-      setCopyNotice({ tone: "success", message: t("log.copy_success") })
-      copyNoticeTimer = setTimeout(() => {
-        if (!ownsCopy()) return
-        setCopyNotice(null)
-        copyNoticeTimer = undefined
-      }, 2000)
+      flashNotice("success", t("log.copy_success"), authority, generation)
     } catch (error) {
       if (!ownsCopy()) return
       setCopyNotice({ tone: "error", message: t("log.copy_failed", { error: formatErrorSummary(error) }) })
-      requestAnimationFrame(() => {
-        if (ownsCopy()) document.querySelector<HTMLButtonElement>("#btnLogCopy")?.focus()
+      if (copyFocusFrame !== undefined) cancelAnimationFrame(copyFocusFrame)
+      copyFocusFrame = requestAnimationFrame(() => {
+        copyFocusFrame = undefined
+        if (ownsCopy() && copyButtonRef?.isConnected) copyButtonRef.focus()
       })
     } finally {
       if (ownsCopy()) setCopyPending(false)
@@ -343,8 +369,9 @@ export function LogViewer(props: LogViewerProps) {
   }
 
   const handleClear = () => {
-    if (refreshPending() || !hasClearableLogs()) return
+    if (refreshPending() || copyPending() || openFileAction.pending() || !hasClearableLogs()) return
     invalidateRefresh()
+    invalidateReveal()
     invalidateCopy()
     setLogIssue(null)
     // Clear overlay client log entries via the store
@@ -355,6 +382,7 @@ export function LogViewer(props: LogViewerProps) {
   const handleClose = () => {
     setSearchQuery("")
     invalidateRefresh()
+    invalidateReveal()
     invalidateCopy()
     props.onClose?.()
   }
@@ -377,6 +405,7 @@ export function LogViewer(props: LogViewerProps) {
       }
       if (authorityChanged || !open) {
         invalidateRefresh()
+        invalidateReveal()
         invalidateCopy()
       }
       if (open) void refreshServerLogs()
@@ -385,7 +414,9 @@ export function LogViewer(props: LogViewerProps) {
   ))
 
   onCleanup(() => {
+    disposed = true
     invalidateRefresh()
+    invalidateReveal()
     invalidateCopy()
   })
 
@@ -397,7 +428,7 @@ export function LogViewer(props: LogViewerProps) {
         if (!previous?.[0] || previous[1] !== query || previous[2] !== level || !rows.length) followTail = true
         if (!followTail || !rows.length) return
         queueMicrotask(() => {
-          if (!props.open || !followTail) return
+          if (disposed || !props.open || !followTail) return
           const last = entries().length - 1
           if (last >= 0) logList?.scrollToIndex(last, { align: "end" })
         })
@@ -455,11 +486,13 @@ export function LogViewer(props: LogViewerProps) {
             aria-label={t(pathRevealLabelKey())}
             onClick={handleOpenLogFile}
             disabled={refreshPending() || openFileAction.pending() || !currentServerLogPath()}
+            aria-busy={openFileAction.pending() || undefined}
           >
             <Icon name="folder-open" size="compact" />
             {t(pathRevealLabelKey())}
           </Button>
           <Button
+            ref={copyButtonRef}
             type="button"
             id="btnLogCopy"
             variant="ghost"
@@ -467,7 +500,7 @@ export function LogViewer(props: LogViewerProps) {
             tone="neutral"
             onClick={() => void handleCopy()}
             disabled={refreshPending() || copyPending() || entries().length === 0}
-            aria-busy={copyPending()}
+            aria-busy={copyPending() || undefined}
           >
             <Icon name="copy" size="compact" />
             {copyPending() ? t("log.copying") : t("common.copy")}
@@ -478,7 +511,7 @@ export function LogViewer(props: LogViewerProps) {
             variant="ghost"
             size="sm"
             tone="danger"
-            disabled={refreshPending() || !hasClearableLogs()}
+            disabled={refreshPending() || copyPending() || openFileAction.pending() || !hasClearableLogs()}
             onClick={handleClear}
           >
             <Icon name="delete" size="compact" />
@@ -492,13 +525,15 @@ export function LogViewer(props: LogViewerProps) {
     >
       <SearchField
         clearable
+        spellcheck={false}
+        autocapitalize="off"
         class="log-viewer-search"
         value={searchQuery()}
         placeholder={t("log.search_loaded")}
         clearLabel={t("log.clear_search")}
         onValueChange={setSearchQuery}
         onKeyDown={(event) => {
-          if (event.key === "Enter") event.preventDefault()
+          if (isFormSubmitShortcut(event, false)) event.preventDefault()
         }}
       />
       <Show when={searchQuery().trim() ? entries().length : 0}>
@@ -524,7 +559,28 @@ export function LogViewer(props: LogViewerProps) {
       </Show>
       <Show when={logIssue()}>
         {(issue) => (
-          <Feedback tone="error" details={formatErrorDetails(issue().cause)}>
+          <Feedback
+            tone="error"
+            details={formatErrorDetails(issue().cause)}
+            actions={
+              <Show when={issue().operation === "refresh"}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  tone="neutral"
+                  data-ui="log-refresh-retry"
+                  aria-disabled={refreshPending() || undefined}
+                  aria-busy={refreshPending() || undefined}
+                  onClick={() => {
+                    if (!refreshPending()) void refreshServerLogs()
+                  }}
+                >
+                  {t(refreshPending() ? "common.retrying" : "common.retry")}
+                </Button>
+              </Show>
+            }
+          >
             {t(issue().operation === "refresh" ? refreshFailureKey() : pathRevealFailureKey())}
           </Feedback>
         )}

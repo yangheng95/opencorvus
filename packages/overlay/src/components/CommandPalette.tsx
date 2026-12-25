@@ -171,6 +171,7 @@ export function CommandPalette(props: {
   const [ledgerLoading, setLedgerLoading] = createSignal(false)
   const [initialLedgerPending, setInitialLedgerPending] = createSignal(false)
   const [ledgerError, setLedgerError] = createSignal<string>()
+  let disposed = false
   let inputRef: HTMLInputElement | undefined
   let ledgerActionButton: HTMLButtonElement | undefined
   let ledgerSearch: LedgerSearch | undefined
@@ -533,7 +534,7 @@ export function CommandPalette(props: {
   })
 
   function ownsSearch(search: LedgerSearch): boolean {
-    return ledgerSearch === search && palette.open() && query() === search.query &&
+    return !disposed && ledgerSearch === search && palette.open() && query() === search.query &&
       isApiAuthorityCurrent(search.authority)
   }
 
@@ -620,8 +621,14 @@ export function CommandPalette(props: {
     ),
   )
 
-  onCleanup(() => ledgerSearch?.controller.abort())
+  onCleanup(() => {
+    disposed = true
+    ledgerSearch?.controller.abort()
+    runAfterClose = undefined
+    priorFocus = null
+  })
   onCleanup(subscribeWorkLedgerChanges((event) => {
+    if (disposed) return
     const searchChanged = event.type === "work-ledger.changed" &&
       (event.titleChanged || event.archiveUpdated || event.sourceType === "project.updated")
     if (!searchChanged && event.type !== "work-ledger.connected") return
@@ -650,10 +657,10 @@ export function CommandPalette(props: {
   }
 
   function executeCommand(cmd: Command, authority: ApiAuthority) {
-    if (!isApiAuthorityCurrent(authority)) return
+    if (disposed || !isApiAuthorityCurrent(authority)) return
     try {
       void Promise.resolve(cmd.run()).catch((err) => {
-        if (!isApiAuthorityCurrent(authority) || err instanceof ApiAuthorityChangedError) return
+        if (disposed || !isApiAuthorityCurrent(authority) || err instanceof ApiAuthorityChangedError) return
         if (err instanceof DOMException && err.name === "AbortError") return
         reportError({
           title: t("common.error"),
@@ -662,7 +669,7 @@ export function CommandPalette(props: {
         })
       })
     } catch (err) {
-      if (!isApiAuthorityCurrent(authority) || err instanceof ApiAuthorityChangedError) return
+      if (disposed || !isApiAuthorityCurrent(authority) || err instanceof ApiAuthorityChangedError) return
       if (err instanceof DOMException && err.name === "AbortError") return
       reportError({
         title: t("common.error"),
@@ -707,6 +714,7 @@ export function CommandPalette(props: {
     Array.from({ length: 9 }, (_, index) => ({
       key: String(index + 1),
       ctrl: true,
+      meta: false,
       alt: false,
       shift: false,
       target: "window" as const,

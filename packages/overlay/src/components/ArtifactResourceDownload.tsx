@@ -70,6 +70,7 @@ export function ArtifactResourceDownload(props: { taskID: string; locator: Artif
       tone="neutral"
       size="icon"
       disabled={Boolean(operation())}
+      aria-busy={Boolean(operation()) || undefined}
       aria-label={`${t("chat.artifacts.download")}: ${props.filename}`}
       onClick={() => void download()}
     >

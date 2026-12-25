@@ -1,4 +1,4 @@
-import { createSignal } from "solid-js"
+import { createSignal, onCleanup } from "solid-js"
 import { Button } from "./ui/Button"
 import { DropdownMenu } from "./ui/DropdownMenu"
 import { Icon } from "./ui/Icon"
@@ -12,6 +12,10 @@ import { PROJECT_URL } from "../utils/project-links"
 
 export function SidebarVersionLabel() {
   const [restarting, setRestarting] = createSignal(false)
+  let disposed = false
+  onCleanup(() => {
+    disposed = true
+  })
 
   async function restartBackend(): Promise<void> {
     if (restarting() || !canRestartManagedLocalServer()) return
@@ -19,14 +23,16 @@ export function SidebarVersionLabel() {
     try {
       await restartLocalServer()
     } catch (error) {
-      reportError({
-        id: "sidebar:restart-backend",
-        title: t("diagnostics.managed_server_restart_failed_title"),
-        message: error instanceof Error ? error.message : String(error),
-        details: formatErrorDetails(error),
-      })
+      if (!disposed) {
+        reportError({
+          id: "sidebar:restart-backend",
+          title: t("diagnostics.managed_server_restart_failed_title"),
+          message: error instanceof Error ? error.message : String(error),
+          details: formatErrorDetails(error),
+        })
+      }
     } finally {
-      setRestarting(false)
+      if (!disposed) setRestarting(false)
     }
   }
 
@@ -65,6 +71,7 @@ export function SidebarVersionLabel() {
             type="button"
             data-ui="sidebar-restart-backend"
             disabled={!canRestartManagedLocalServer() || restarting()}
+            aria-busy={restarting() || undefined}
             onSelect={() => void restartBackend()}
           >
             <Icon name={restarting() ? "loading" : "refresh"} size="medium" />

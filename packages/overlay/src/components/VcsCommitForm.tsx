@@ -1,5 +1,5 @@
 import { Show } from "solid-js"
-import type { createVcsCommitController } from "../services/vcs-commit-controller"
+import type { createVcsCommitController, VcsCommitAction } from "../services/vcs-commit-controller"
 import { isVcsBranchChange, VcsCommitMessageError } from "../services/meta"
 import { formatErrorDetails, formatErrorSummary } from "../utils/error-details"
 import { t } from "../utils/i18n"
@@ -19,6 +19,7 @@ export function VcsCommitForm(props: {
 }) {
   const git = props.controller
   const drawer = props.drawer
+  const pending = (action: VcsCommitAction) => git.pendingAction() === action
   const scopeLabel = () => t(git.scope() === "all" ? "git_review.commit_all" : "git_review.commit_staged")
   const failure = () => {
     const result = git.result()
@@ -89,11 +90,11 @@ export function VcsCommitForm(props: {
             class={drawer ? undefined : "project-runtime-git-dialog-action"}
             data-ui={drawer ? "changes-commit-submit" : "project-runtime-commit"}
             disabled={!git.canCommit()}
-            aria-busy={git.busy() || undefined}
+            aria-busy={pending("commit") || undefined}
             onClick={() => void git.run("commit")}
           >
             <Icon name="git-compare" size="medium" />
-            <span>{git.busy() ? t("common.loading") : t("project_runtime.commit")}</span>
+            <span>{pending("commit") ? t("common.loading") : t("project_runtime.commit")}</span>
             <Show when={!drawer}><kbd>Ctrl+Enter</kbd></Show>
           </Button>
           <Show when={git.info()?.hasRemote}>
@@ -105,11 +106,11 @@ export function VcsCommitForm(props: {
               class={drawer ? undefined : "project-runtime-git-dialog-action"}
               data-ui={drawer ? "changes-commit-push" : "project-runtime-commit-and-push"}
               disabled={!git.canCommit()}
-              aria-busy={git.busy() || undefined}
+              aria-busy={pending("commitAndPush") || undefined}
               onClick={() => void git.run("commitAndPush")}
             >
               <Icon name="upload" size="medium" />
-              <span>{git.busy() ? t("common.loading") : t("project_runtime.commit_and_push")}</span>
+              <span>{pending("commitAndPush") ? t("common.loading") : t("project_runtime.commit_and_push")}</span>
             </Button>
           </Show>
         </Show>
@@ -122,11 +123,11 @@ export function VcsCommitForm(props: {
             class={drawer ? undefined : "project-runtime-git-dialog-action"}
             data-ui="project-runtime-push"
             disabled={!git.ready() || git.generating()}
-            aria-busy={git.busy() || undefined}
+            aria-busy={pending("push") || undefined}
             onClick={() => void git.run("push")}
           >
             <Icon name="upload" size="medium" />
-            <span>{git.busy() ? t("common.loading") : t("project_runtime.push")}</span>
+            <span>{pending("push") ? t("common.loading") : t("project_runtime.push")}</span>
           </Button>
         </Show>
       </div>

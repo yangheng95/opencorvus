@@ -2,7 +2,7 @@ import { For, Show } from "solid-js"
 import { projectNameWithDirectoryHint } from "../utils/project-directory"
 import { formatErrorDetails } from "../services/diagnostics"
 import { t } from "../utils/i18n"
-import { guardImeFormEnter, isFormSubmitShortcut } from "../utils/keyboard"
+import { guardNativeFormEnter, isFormSubmitShortcut } from "../utils/keyboard"
 import { expertSquadDescription } from "../utils/expert-squad-description"
 import { AutoGrowTextarea } from "./ui/AutoGrowTextarea"
 import { Badge } from "./ui/Badge"
@@ -104,7 +104,7 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
         noValidate
         onInput={cancelLeave}
         onKeyDown={(event) => {
-          guardImeFormEnter(event)
+          guardNativeFormEnter(event)
         }}
         onSubmit={(event) => {
           event.preventDefault()

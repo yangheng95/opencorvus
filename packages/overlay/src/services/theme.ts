@@ -7,6 +7,7 @@
 // themeColor(element, token) — palette token as an rgba() color libraries can parse
 
 import { currentUIScale } from "../utils/layout-tokens"
+import { isImeKeyboardEvent } from "../utils/keyboard"
 import { getHostTransport } from "./host-transport-runtime"
 import { sanitizeThemeForHost, type OverlayThemeID } from "./theme-registry"
 
@@ -156,7 +157,7 @@ export function handleZoomHotkey(event: KeyboardEvent): void {
   if (typeof window === "undefined") return
   // Only intercept Ctrl/Cmd +/−/0 when the active host owns overlay zoom.
   const ownsZoomHotkeys = getHostTransport().capabilities.ui.overlayZoomHotkeys
-  if (!ownsZoomHotkeys || event.isComposing || !(event.ctrlKey || event.metaKey) || event.altKey) return
+  if (!ownsZoomHotkeys || event.defaultPrevented || isImeKeyboardEvent(event) || !(event.ctrlKey || event.metaKey) || event.altKey) return
 
   const plus = event.code === "Equal" || event.code === "NumpadAdd" || event.key === "+" || event.key === "="
   if (plus) {

@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test"
 import { matchesHotkey } from "../src/solid/hotkey"
 import {
-  guardImeFormEnter,
+  guardModifiedMenuTriggerKey,
   guardModifiedSearchEscape,
+  guardNativeFormEnter,
   isFormSubmitShortcut,
   isImeKeyboardEvent,
   isPlainEscapeKey,
@@ -48,17 +49,25 @@ describe("keyboard event helpers", () => {
     expect(isFormSubmitShortcut({ key: "Enter", ctrlKey: true, keyCode: 229 }, true)).toBe(false)
   })
 
-  test("prevents native form submission only for IME Enter events", () => {
+  test("prevents accidental native form submission for IME Enter and modified single-line input Enter", () => {
     let prevented = 0
     const preventDefault = () => { prevented++ }
+    const inputTarget = { tagName: "INPUT" } as unknown as EventTarget
+    const textareaTarget = { tagName: "TEXTAREA" } as unknown as EventTarget
 
-    expect(guardImeFormEnter({ key: "Enter", isComposing: true, preventDefault })).toBe(true)
-    expect(guardImeFormEnter({ key: "Enter", isComposing: false, keyCode: 229, preventDefault })).toBe(true)
-    expect(prevented).toBe(2)
+    expect(guardNativeFormEnter({ key: "Enter", isComposing: true, preventDefault })).toBe(true)
+    expect(guardNativeFormEnter({ key: "Enter", isComposing: false, keyCode: 229, preventDefault })).toBe(true)
+    expect(guardNativeFormEnter({ key: "Enter", shiftKey: true, target: inputTarget, preventDefault })).toBe(true)
+    expect(guardNativeFormEnter({ key: "Enter", altKey: true, target: inputTarget, preventDefault })).toBe(true)
+    expect(guardNativeFormEnter({ key: "Enter", ctrlKey: true, target: inputTarget, preventDefault })).toBe(true)
+    expect(guardNativeFormEnter({ key: "Enter", metaKey: true, target: inputTarget, preventDefault })).toBe(true)
+    expect(prevented).toBe(6)
 
-    expect(guardImeFormEnter({ key: "Enter", isComposing: false, keyCode: 13, preventDefault })).toBe(false)
-    expect(guardImeFormEnter({ key: "a", isComposing: true, preventDefault })).toBe(false)
-    expect(prevented).toBe(2)
+    expect(guardNativeFormEnter({ key: "Enter", isComposing: false, keyCode: 13, target: inputTarget, preventDefault })).toBe(false)
+    expect(guardNativeFormEnter({ key: "Enter", shiftKey: true, target: textareaTarget, preventDefault })).toBe(false)
+    expect(guardNativeFormEnter({ key: "Enter", ctrlKey: true, target: textareaTarget, preventDefault })).toBe(false)
+    expect(guardNativeFormEnter({ key: "a", isComposing: true, target: inputTarget, preventDefault })).toBe(false)
+    expect(prevented).toBe(6)
   })
 
   test("matchesHotkey rejects IME events and enforces exact Escape modifier guards", () => {
@@ -72,6 +81,12 @@ describe("keyboard event helpers", () => {
     expect(matchesHotkey(plainEscape, { ...base, shiftKey: true })).toBe(false)
     expect(matchesHotkey(plainEscape, { ...base, isComposing: true })).toBe(false)
     expect(matchesHotkey(plainEscape, { ...base, keyCode: 229 })).toBe(false)
+
+    const ctrlDigit = { key: "1", ctrl: true, meta: false, alt: false, shift: false } as const
+    expect(matchesHotkey(ctrlDigit, { ...base, key: "1", ctrlKey: true })).toBe(true)
+    expect(matchesHotkey(ctrlDigit, { ...base, key: "1", ctrlKey: true, metaKey: true })).toBe(false)
+    expect(matchesHotkey(ctrlDigit, { ...base, key: "1", ctrlKey: true, altKey: true })).toBe(false)
+    expect(matchesHotkey(ctrlDigit, { ...base, key: "1", ctrlKey: true, shiftKey: true })).toBe(false)
   })
 
   test("isPlainEscapeKey matches only unmodified non-IME Escape", () => {
@@ -113,5 +128,23 @@ describe("keyboard event helpers", () => {
     expect(resolveDocumentFindKeyAction({ key: "Enter" }, { opened: true, query: "Round", inInput: true })).toBe("step-next")
     expect(resolveDocumentFindKeyAction({ key: "Enter", shiftKey: true }, { opened: true, query: "Round", inInput: true })).toBe("step-previous")
     expect(resolveDocumentFindKeyAction({ key: "F3" }, { opened: true, query: "   ", inInput: false })).toBe("open")
+  })
+
+  test("guardModifiedMenuTriggerKey stops modified and IME menu trigger keys while passing plain keys through", () => {
+    let stopped = 0
+    const stopPropagation = () => { stopped++ }
+
+    expect(guardModifiedMenuTriggerKey({ key: "ArrowDown", altKey: true, stopPropagation })).toBe(true)
+    expect(guardModifiedMenuTriggerKey({ key: "Enter", ctrlKey: true, stopPropagation })).toBe(true)
+    expect(guardModifiedMenuTriggerKey({ key: " ", altKey: true, stopPropagation })).toBe(true)
+    expect(guardModifiedMenuTriggerKey({ key: "Enter", keyCode: 229, stopPropagation })).toBe(true)
+    expect(guardModifiedMenuTriggerKey({ key: "ArrowLeft", altKey: true, stopPropagation }, true)).toBe(true)
+    expect(stopped).toBe(5)
+
+    expect(guardModifiedMenuTriggerKey({ key: "ArrowLeft", altKey: true, stopPropagation }, false)).toBe(false)
+    expect(guardModifiedMenuTriggerKey({ key: "Enter", stopPropagation })).toBe(false)
+    expect(guardModifiedMenuTriggerKey({ key: "ArrowDown", stopPropagation }, true)).toBe(false)
+    expect(guardModifiedMenuTriggerKey({ key: "f", altKey: true, stopPropagation }, true)).toBe(false)
+    expect(stopped).toBe(5)
   })
 })

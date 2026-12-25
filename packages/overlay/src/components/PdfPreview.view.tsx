@@ -1,7 +1,7 @@
 import { Show } from "solid-js"
 import { Feedback } from "./ui/Feedback"
 import { t } from "../utils/i18n"
-import { guardImeFormEnter, isFormSubmitShortcut, isPlainEscapeKey } from "../utils/keyboard"
+import { guardNativeFormEnter, isFormSubmitShortcut, isImeKeyboardEvent, isPlainEscapeKey } from "../utils/keyboard"
 import { formatErrorDetails } from "../utils/error-details"
 import { handleDocumentFindKey, DocumentMatchButtons } from "./DocumentFind"
 import { TextField } from "./ui/TextField"
@@ -135,7 +135,7 @@ export function PdfPreviewView(controller: ReturnType<typeof createPdfPreview>) 
             >
               <form
                 onKeyDown={(event) => {
-                  guardImeFormEnter(event)
+                  guardNativeFormEnter(event)
                 }}
                 onSubmit={submitPassword}
                 aria-busy={challenge().pending || undefined}
@@ -544,7 +544,7 @@ export function PdfPreviewView(controller: ReturnType<typeof createPdfPreview>) 
                 if (
                   zoomIntent() !== "page" ||
                   event.defaultPrevented ||
-                  event.isComposing ||
+                  isImeKeyboardEvent(event) ||
                   event.altKey ||
                   event.ctrlKey ||
                   event.metaKey ||

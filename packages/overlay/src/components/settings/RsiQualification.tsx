@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, onCleanup, Show } from "solid-js"
 import { isWorkspaceRelativeFile } from "@opencorvus-ai/util/workspace-file"
 import type { RsiEvolveResponse, RsiOverviewResponse, RsiScope, triggerRsiEvolution } from "../../services/rsi-genome"
 import { pending } from "./rsi-control"
@@ -28,7 +28,12 @@ export default function RsiQualification(props: {
 }) {
   const [selected, select] = createSignal("")
   const [submitted, setSubmitted] = createSignal<{ id: string; source: string }>()
+  const [submitting, setSubmitting] = createSignal(false)
   const [includeInitialSessionMemory, setIncludeInitialSessionMemory] = createSignal(false)
+  let mounted = true
+  onCleanup(() => {
+    mounted = false
+  })
   // A queued qualification can still fail the asynchronous snapshot check.
   createEffect(() => {
     const draft = submitted()
@@ -135,7 +140,13 @@ export default function RsiQualification(props: {
                 <div class="rsi-qualify-grid">
                   <TextField.Root size="sm">
                     <TextField.Label>{t("rsi.qualify.family")}</TextField.Label>
-                    <TextField.Input value={family()} onInput={(e) => setFamily(e.currentTarget.value)} />
+                    <TextField.Input
+                      spellcheck={false}
+                      autocomplete="off"
+                      autocapitalize="off"
+                      value={family()}
+                      onInput={(e) => setFamily(e.currentTarget.value)}
+                    />
                   </TextField.Root>
                   <div class="rsi-qualify-field">
                     <span class="rsi-genome-stat-label">{t("rsi.qualify.use")}</span>
@@ -151,7 +162,13 @@ export default function RsiQualification(props: {
                   </div>
                   <TextField.Root size="sm" invalid={invalidPath()}>
                     <TextField.Label>{t("rsi.qualify.path")}</TextField.Label>
-                    <TextField.Input value={file()} onInput={(e) => setFile(e.currentTarget.value)} />
+                    <TextField.Input
+                      spellcheck={false}
+                      autocomplete="off"
+                      autocapitalize="off"
+                      value={file()}
+                      onInput={(e) => setFile(e.currentTarget.value)}
+                    />
                     <Show when={invalidPath()}>
                       <TextField.ErrorMessage role="alert">{t("rsi.qualify.invalid_path")}</TextField.ErrorMessage>
                     </Show>
@@ -171,7 +188,12 @@ export default function RsiQualification(props: {
                 </div>
                 <TextField.Root size="sm" invalid={invalidContent()}>
                   <TextField.Label>{t("rsi.qualify.content")}</TextField.Label>
-                  <TextField.TextArea rows={4} value={expected()} onInput={(e) => setExpected(e.currentTarget.value)} />
+                  <TextField.TextArea
+                    rows={4}
+                    spellcheck={false}
+                    value={expected()}
+                    onInput={(e) => setExpected(e.currentTarget.value)}
+                  />
                   <Show when={invalidContent()}>
                     <TextField.ErrorMessage role="alert">{t("rsi.qualify.invalid")}</TextField.ErrorMessage>
                   </Show>
@@ -193,16 +215,26 @@ export default function RsiQualification(props: {
                     size="sm"
                     variant="solid"
                     tone="accent"
-                    disabled={!!props.busyAction || !request()}
+                    disabled={!!props.busyAction || submitting() || !request()}
+                    aria-busy={submitting() || props.busyAction === "qualify" || undefined}
                     onClick={async () => {
                       const input = request()
-                      if (!input) return
-                      const op = await props.submit(input)
-                      if (!op) return
-                      if (pending(op)) setSubmitted({ id: op.operationID, source: selected() })
-                      if (pending(op) || op.state === "done") {
-                        select("")
-                        setIncludeInitialSessionMemory(false)
+                      if (!input || submitting()) return
+                      const submittedSource = selected()
+                      setSubmitting(true)
+                      try {
+                        const op = await props.submit(input)
+                        if (!mounted || !op) return
+                        if (pending(op)) setSubmitted({ id: op.operationID, source: submittedSource })
+                        if ((pending(op) || op.state === "done") && selected() === submittedSource) {
+                          select("")
+                          setFamily("")
+                          setFile("")
+                          setExpected("")
+                          setIncludeInitialSessionMemory(false)
+                        }
+                      } finally {
+                        if (mounted) setSubmitting(false)
                       }
                     }}
                   >

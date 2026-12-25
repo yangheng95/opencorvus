@@ -64,8 +64,15 @@ export function createSquadActions(scope: SquadCatalog) {
     refreshCatalog,
     refreshMarket,
     showNotice,
+    isDisposed,
   } = scope
-  async function runBusy(key: string, fn: () => Promise<void>, expectedScopeIdentity = currentScopeIdentity()) {
+  let uninstallDialogOpen = false
+  async function runBusy(
+    key: string,
+    fn: () => Promise<void>,
+    expectedScopeIdentity = currentScopeIdentity(),
+    isCurrent: () => boolean = () => !isDisposed() && currentScopeIdentity() === expectedScopeIdentity,
+  ) {
     if (activeBusy()) return
     setBusy({ key, scopeIdentity: expectedScopeIdentity })
     setActionError("")
@@ -73,9 +80,11 @@ export function createSquadActions(scope: SquadCatalog) {
       await fn()
     } catch (error) {
       const message = formatErrorSummary(error)
-      if (currentScopeIdentity() === expectedScopeIdentity) setActionError(message)
+      if (isCurrent()) setActionError(message)
     } finally {
-      setBusy((current) => (current?.key === key && current.scopeIdentity === expectedScopeIdentity ? null : current))
+      if (!isDisposed()) {
+        setBusy((current) => (current?.key === key && current.scopeIdentity === expectedScopeIdentity ? null : current))
+      }
     }
   }
 
@@ -85,6 +94,7 @@ export function createSquadActions(scope: SquadCatalog) {
     key: string,
     fn: () => Promise<void>,
     expectedScopeIdentity = currentScopeIdentity(),
+    isCurrent: () => boolean = () => !isDisposed() && currentScopeIdentity() === expectedScopeIdentity,
   ) {
     if (isMarketInstallationBusy(itemID, installationScope)) return
     const action = { key, scopeIdentity: expectedScopeIdentity, itemID, installationScope }
@@ -94,11 +104,13 @@ export function createSquadActions(scope: SquadCatalog) {
       await fn()
     } catch (error) {
       const message = formatErrorSummary(error)
-      if (currentScopeIdentity() === expectedScopeIdentity) setActionError(message)
+      if (isCurrent()) setActionError(message)
     } finally {
-      setMarketBusy((current) =>
-        current.filter((candidate) => candidate.key !== key || candidate.scopeIdentity !== expectedScopeIdentity),
-      )
+      if (!isDisposed()) {
+        setMarketBusy((current) =>
+          current.filter((candidate) => candidate.key !== key || candidate.scopeIdentity !== expectedScopeIdentity),
+        )
+      }
     }
   }
 
@@ -124,6 +136,7 @@ export function createSquadActions(scope: SquadCatalog) {
         showNotice(t("expert_squad.activated_project"), "active")
       },
       actionScopeIdentity,
+      captured.current,
     )
   }
 
@@ -147,6 +160,7 @@ export function createSquadActions(scope: SquadCatalog) {
         showNotice(t("expert_squad.activated_session"), "active")
       },
       actionScopeIdentity,
+      captured.current,
     )
   }
 
@@ -169,6 +183,7 @@ export function createSquadActions(scope: SquadCatalog) {
         showNotice(t("expert_squad.cleared_session_override"), "active")
       },
       actionScopeIdentity,
+      captured.current,
     )
   }
 
@@ -206,6 +221,7 @@ export function createSquadActions(scope: SquadCatalog) {
         )
       },
       captured.identity,
+      captured.current,
     )
   }
 
@@ -230,6 +246,7 @@ export function createSquadActions(scope: SquadCatalog) {
         }
       },
       captured.identity,
+      captured.current,
     )
   }
 
@@ -269,6 +286,7 @@ export function createSquadActions(scope: SquadCatalog) {
         )
       },
       captured.identity,
+      captured.current,
     )
   }
 
@@ -278,14 +296,21 @@ export function createSquadActions(scope: SquadCatalog) {
     busyKey: string,
   ): Promise<void> {
     const captured = captureCatalogActionScope()
-    if (!captured) return
-    const dialog = await showAppDialog({
-      title: t("expert_squad.uninstall"),
-      message: t("expert_squad.uninstall_confirm_replace", { id }),
-      cancel: true,
-      okLabel: t("expert_squad.uninstall"),
-      okTone: "danger",
-    })
+    if (!captured || activeBusy() || uninstallDialogOpen) return
+    uninstallDialogOpen = true
+    let dialog: Awaited<ReturnType<typeof showAppDialog>>
+    try {
+      dialog = await showAppDialog({
+        title: t("expert_squad.uninstall"),
+        message: t("expert_squad.uninstall_confirm_replace", { id }),
+        cancel: true,
+        okLabel: t("expert_squad.uninstall"),
+        okTone: "danger",
+        openingGuard: captured.current,
+      })
+    } finally {
+      uninstallDialogOpen = false
+    }
     if (!dialog.confirmed || !captured.current()) return
     const action = async () => {
       const nextSelection = squadRefreshSelectionAfterUninstall(selectedSquadID(), {
@@ -300,7 +325,7 @@ export function createSquadActions(scope: SquadCatalog) {
         refreshMarket(undefined, captured.scope, captured.identity),
       ])
     }
-    await runBusy(busyKey, action, captured.identity)
+    await runBusy(busyKey, action, captured.identity, captured.current)
   }
 
   async function uninstallCurrent(): Promise<void> {

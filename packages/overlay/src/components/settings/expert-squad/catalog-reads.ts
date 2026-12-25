@@ -110,6 +110,9 @@ export function createCatalogReads() {
     sequences.marketDetail++
     sequences.catalog++
     sequences.installedFocus++
+    detailLoadSequence++
+    configurationRequests.load++
+    configurationRequests.save++
   })
   createEffect(() => {
     currentScopeIdentity()
@@ -126,7 +129,12 @@ export function createCatalogReads() {
     const sequence = ++sequences.installedFocus
     change()
     queueMicrotask(() => {
-      if (sequence !== sequences.installedFocus || currentScopeIdentity() !== scope || !isApiAuthorityCurrent(authority))
+      if (
+        disposed ||
+        sequence !== sequences.installedFocus ||
+        currentScopeIdentity() !== scope ||
+        !isApiAuthorityCurrent(authority)
+      )
         return
       if (
         !refs.installedLayout?.isConnected ||
@@ -369,7 +377,11 @@ export function createCatalogReads() {
     )
     const authority = captureApiAuthority()
     const navigation = sequences.installedFocus
-    const owns = () => sequence === detailLoadSequence && selectedDetailKey() === identity
+    const owns = () =>
+      !disposed &&
+      sequence === detailLoadSequence &&
+      selectedDetailKey() === identity &&
+      isApiAuthorityCurrent(authority)
     const installationScope = squad.source.kind === "built_in" ? "built_in" : squad.source.installation_scope
     const namespace = squad.source.kind === "installed_package" ? squad.source.namespace : undefined
     void loadExpertSquadSettings(scope.directory, squad.id, installationScope, namespace, authority)
@@ -453,12 +465,13 @@ export function createCatalogReads() {
     const sequence = ++sequences.catalog
     try {
       const repair = await repairObsoleteBundledExpertSquads(scope.directory, scope.authority)
-      if (
-        sequence !== sequences.catalog ||
-        currentScopeIdentity() !== expectedScopeIdentity ||
-        selectedSquadID() !== selectionAtEntry
-      )
-        return
+      const ownsCatalogRequest = () =>
+        !disposed &&
+        sequence === sequences.catalog &&
+        currentScopeIdentity() === expectedScopeIdentity &&
+        selectedSquadID() === selectionAtEntry &&
+        isApiAuthorityCurrent(scope.authority)
+      if (!ownsCatalogRequest()) return
       if (repair.repaired.length || repair.failures.length) {
         const packages = repair.repaired
           .map(
@@ -475,15 +488,11 @@ export function createCatalogReads() {
             .filter(Boolean)
             .join("\n\n"),
           cancel: false,
+          openingGuard: ownsCatalogRequest,
         })
         if (repair.repaired.length) void refreshMarket(undefined, scope, expectedScopeIdentity)
       }
-      if (
-        sequence !== sequences.catalog ||
-        currentScopeIdentity() !== expectedScopeIdentity ||
-        selectedSquadID() !== selectionAtEntry
-      )
-        return
+      if (!ownsCatalogRequest()) return
       const [next, entries, status, diagnostics] = await Promise.all([
         loadExpertSquadCatalog(scope),
         searchExpertSquads({
@@ -495,12 +504,7 @@ export function createCatalogReads() {
         loadExpertSquadInventoryStatus(scope.directory, scope.authority),
         loadExpertSquadDiagnostics(scope.directory, { authority: scope.authority, limit: 20 }),
       ])
-      if (
-        sequence !== sequences.catalog ||
-        currentScopeIdentity() !== expectedScopeIdentity ||
-        selectedSquadID() !== selectionAtEntry
-      )
-        return
+      if (!ownsCatalogRequest()) return
       const installations = [...entries.entries]
       const revision = next.active.package_revision
       const activeKey = squadInstallationKey(
@@ -524,12 +528,7 @@ export function createCatalogReads() {
           throw error
         }
       }
-      if (
-        sequence !== sequences.catalog ||
-        currentScopeIdentity() !== expectedScopeIdentity ||
-        selectedSquadID() !== selectionAtEntry
-      )
-        return
+      if (!ownsCatalogRequest()) return
       setCatalog(next)
       setCatalogEntries(installations)
       setCatalogNextCursor(entries.next_cursor)
@@ -545,15 +544,19 @@ export function createCatalogReads() {
     } catch (error) {
       if (
         !(error instanceof ApiAuthorityChangedError) &&
+        !disposed &&
         sequence === sequences.catalog &&
         currentScopeIdentity() === expectedScopeIdentity &&
-        selectedSquadID() === selectionAtEntry
+        selectedSquadID() === selectionAtEntry &&
+        isApiAuthorityCurrent(scope.authority)
       ) {
         setCatalogError({ error })
       }
       throw error
     } finally {
-      if (sequence === sequences.catalog && currentScopeIdentity() === expectedScopeIdentity) setLoading(false)
+      if (!disposed && sequence === sequences.catalog && currentScopeIdentity() === expectedScopeIdentity) {
+        setLoading(false)
+      }
     }
   }
 
@@ -579,7 +582,13 @@ export function createCatalogReads() {
         availability: "all",
         limit: 20,
       })
-      if (sequence !== sequences.market || currentScopeIdentity() !== expectedScopeIdentity) return
+      if (
+        disposed ||
+        sequence !== sequences.market ||
+        currentScopeIdentity() !== expectedScopeIdentity ||
+        !isApiAuthorityCurrent(scope.authority)
+      )
+        return
       const marketIndexIDs = new Set(next.entries.map((item) => item.id))
       const indexComplete = next.next_cursor === null
       const exactIDs = expertSquadMarketDetailCandidateIDs({
@@ -591,15 +600,30 @@ export function createCatalogReads() {
         marketIndexComplete: indexComplete,
       })
       const details = await readMarketDetails(exactIDs, scope)
-      if (sequence !== sequences.market || currentScopeIdentity() !== expectedScopeIdentity) return
+      if (
+        disposed ||
+        sequence !== sequences.market ||
+        currentScopeIdentity() !== expectedScopeIdentity ||
+        !isApiAuthorityCurrent(scope.authority)
+      )
+        return
       setMarketError(undefined)
       setMarket({ index: next.entries, details, complete: indexComplete, identity: expectedScopeIdentity })
     } catch (error) {
-      if (sequence !== sequences.market || currentScopeIdentity() !== expectedScopeIdentity) return
+      if (
+        disposed ||
+        error instanceof ApiAuthorityChangedError ||
+        sequence !== sequences.market ||
+        currentScopeIdentity() !== expectedScopeIdentity ||
+        !isApiAuthorityCurrent(scope.authority)
+      )
+        return
       setMarket(undefined)
       setMarketError({ identity: expectedScopeIdentity, error })
     } finally {
-      if (sequence === sequences.market && currentScopeIdentity() === expectedScopeIdentity) setMarketLoading(false)
+      if (!disposed && sequence === sequences.market && currentScopeIdentity() === expectedScopeIdentity) {
+        setMarketLoading(false)
+      }
     }
   }
 
@@ -620,7 +644,7 @@ export function createCatalogReads() {
       filteredSquads, canContinueInstallations, filteredCatalogEmptyMessage, selectedSquadID, selectedDetailKey, currentDetailRead,
       selectedDetailFailure, selectedDetailRetrying, currentSelectedSurface, currentSquad, isSelectableInstallation,
       fixedTaskID, canActivateProject, canActivateSession, canClearSessionOverride, loadSelectedDetail,
-      setAgentExpanded, scopeStatus, refreshCatalog, refreshMarket,
+      setAgentExpanded, scopeStatus, refreshCatalog, refreshMarket, isDisposed: () => disposed,
     },
     sequences, selectedSquadID, setSelectedSquadID, setCatalog, setCatalogEntries, catalogNextCursor,
     setCatalogNextCursor, setInstallationContinuation, setInventoryStatus, setCatalogDiagnostics,

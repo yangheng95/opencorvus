@@ -1,7 +1,7 @@
 import { Popover, focusPopoverContainer } from "../ui/Popover"
 import { For, Show } from "solid-js"
 import { t } from "../../utils/i18n"
-import { guardImeFormEnter, isFormSubmitShortcut } from "../../utils/keyboard"
+import { guardNativeFormEnter, isFormSubmitShortcut } from "../../utils/keyboard"
 import { Icon } from "../ui/Icon"
 import { Button } from "../ui/Button"
 import { VcsCommitForm } from "../VcsCommitForm"
@@ -170,7 +170,7 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
           data-ui="project-runtime-local-environment-dialog"
           noValidate
           onKeyDown={(event) => {
-            guardImeFormEnter(event)
+            guardNativeFormEnter(event)
           }}
           onSubmit={(event) => {
             event.preventDefault()

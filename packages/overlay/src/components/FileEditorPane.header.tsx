@@ -75,6 +75,7 @@ export function renderFileEditorHeader(controller: FileEditorPaneController) {
         <Feedback tone="warning" actions={<>
           <Button type="button" size="sm" tone="neutral" variant="outline"
             disabled={isBusy() || downloading() || fileEditorReserved()}
+            aria-busy={downloading() || undefined}
             onClick={() => void downloadCurrentFile()}>{t("file_editor.download_draft")}</Button>
           <Button type="button" size="sm" tone="accent" variant="outline"
             disabled={isBusy() || !!pendingCell() || fileEditorReserved()}
@@ -362,13 +363,17 @@ export function renderFileEditorHeader(controller: FileEditorPaneController) {
                 class="file-editor-copy-ref"
                 data-ui="file-editor-copy-ref"
                 data-copied={lineCopy.copied() ? "true" : undefined}
+                aria-disabled={lineCopy.pending() || undefined}
+                aria-busy={lineCopy.pending() || undefined}
                 title={t(lineCopy.copied() ? "file_editor.ref_copied" : "file_editor.copy_ref_hint", {
                   ref: currentLineReference(),
                 })}
                 aria-label={t(lineCopy.copied() ? "file_editor.ref_copied" : "file_editor.copy_ref_hint", {
                   ref: currentLineReference(),
                 })}
-                onClick={() => void lineCopy.copy()}
+                onClick={() => {
+                  if (!lineCopy.pending()) void lineCopy.copy()
+                }}
               >
                 <Icon name={lineCopy.copied() ? "check" : "copy"} size="compact" />
                 <span>{currentLineRefBadge()}</span>

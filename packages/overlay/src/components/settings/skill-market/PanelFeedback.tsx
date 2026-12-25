@@ -1,7 +1,7 @@
 import { Button } from "../../ui/Button"
 import { Feedback } from "../../ui/Feedback"
 import type { ResourceNotice } from "./model"
-import { createEffect, Show } from "solid-js"
+import { createEffect, onCleanup, Show } from "solid-js"
 import { t } from "../../../utils/i18n"
 import { type ResourceScope } from "./scope"
 
@@ -17,8 +17,13 @@ export function PanelFeedback(input: { model: ResourceScope; location?: Resource
             const directory = value.directory
             if (location === "panel" || !panelActive() || directory === undefined) return
             if (location === "mcp-add" && value.tone !== "error") return
+            let cancelled = false
+            onCleanup(() => {
+              cancelled = true
+            })
             queueMicrotask(() => {
               if (
+                !cancelled &&
                 element?.isConnected &&
                 notice() === value &&
                 noticeLocation() === location &&

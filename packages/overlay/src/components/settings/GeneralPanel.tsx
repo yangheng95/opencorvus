@@ -1,5 +1,5 @@
 import { Feedback } from "../ui/Feedback"
-import { createMemo, createSignal, For, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js"
 import { t } from "../../utils/i18n"
 import { settingsStore, setSettingsStore, saveSettings } from "../../store/settings"
 import { ensureDesktopNotificationPermission, type DesktopNotificationIssue } from "../../services/desktop-notifications"
@@ -41,21 +41,48 @@ export default function GeneralPanel() {
   const [gitPreferenceError, setGitPreferenceError] = createSignal("")
   const [savingPrediction, setSavingPrediction] = createSignal(false)
   const [predictionError, setPredictionError] = createSignal("")
+  let panelMounted = true
+  let predictionGeneration = 0
+  let localGitInitGeneration = 0
+
+  createEffect(
+    on(
+      () => [activeProjectDirectory(), captureApiAuthority().revision] as const,
+      () => {
+        predictionGeneration += 1
+        setSavingPrediction(false)
+        setPredictionError("")
+      },
+      { defer: true },
+    ),
+  )
+
+  onCleanup(() => {
+    panelMounted = false
+    predictionGeneration += 1
+    localGitInitGeneration += 1
+  })
+
   async function changePredictions(enabled: boolean) {
     if (savingPrediction()) return
     const directory = activeProjectDirectory()
     const authority = captureApiAuthority()
+    const generation = ++predictionGeneration
+    const ownsPrediction = () =>
+      panelMounted &&
+      predictionGeneration === generation &&
+      directory === activeProjectDirectory() &&
+      isApiAuthorityCurrent(authority)
     const patch = { composer_predictions: { enabled } }
     setPredictionError("")
     setSavingPrediction(true)
     try {
-      if (directory) await patchConfig(patch, currentProjectConfigRequestOptions())
+      if (directory) await patchConfig(patch, { ...currentProjectConfigRequestOptions(), authority })
       else await patchGlobalConfig(patch, { authority })
     } catch (error) {
-      if (directory === activeProjectDirectory() && isApiAuthorityCurrent(authority))
-        setPredictionError(formatErrorSummary(error))
+      if (ownsPrediction()) setPredictionError(formatErrorSummary(error))
     } finally {
-      setSavingPrediction(false)
+      if (ownsPrediction()) setSavingPrediction(false)
     }
   }
   const logExporting = () => logExportOutcome()?.status === "pending"
@@ -100,7 +127,7 @@ export default function GeneralPanel() {
   }
 
   function handleLogExport() {
-    if (appStore.connected) void startLogSupportBundleExport()
+    if (appStore.connected && !logExporting()) void startLogSupportBundleExport()
   }
 
   return (
@@ -155,6 +182,7 @@ export default function GeneralPanel() {
               checked={settingsStore.initGit}
               onChange={async (enabled) => {
                 const action = ++gitInitAction
+                const localGeneration = ++localGitInitGeneration
                 const ownsAction = () => gitInitAction === action && settingsStore.initGit === enabled
                 setSettingsStore("initGit", enabled)
                 setGitPreferenceError("")
@@ -164,7 +192,9 @@ export default function GeneralPanel() {
                     onFailure({ error, confirmed }) {
                       if (!ownsAction()) return
                       setSettingsStore("initGit", confirmed.initGit)
-                      setGitPreferenceError(formatErrorSummary(error))
+                      if (panelMounted && localGitInitGeneration === localGeneration) {
+                        setGitPreferenceError(formatErrorSummary(error))
+                      }
                     },
                   })
                 } catch {
@@ -186,6 +216,7 @@ export default function GeneralPanel() {
             <Switch
               inputID="settings-predictions"
               disabled={!appStore.connected || !appStore.config || savingPrediction()}
+              aria-busy={savingPrediction() || undefined}
               checked={appStore.config?.composer_predictions?.enabled === true}
               onChange={changePredictions}
             />

@@ -2,7 +2,7 @@ import { createNativeTransitions } from "./BrowserPreviewPanel.commands"
 import { For, Match, Show, Switch } from "solid-js"
 import { t } from "../utils/i18n"
 import { formatErrorDetails } from "../utils/error-details"
-import { guardImeFormEnter, isFormSubmitShortcut, isPlainEscapeKey } from "../utils/keyboard"
+import { guardNativeFormEnter, isFormSubmitShortcut, isPlainEscapeKey } from "../utils/keyboard"
 import { BrowserLiveCanvas, BrowserLiveChrome } from "./BrowserDockLive"
 import { BrowserExtensionCard } from "./BrowserExtensionCard"
 import { BrowserDevToolsDrawer } from "./BrowserDevToolsDrawer"
@@ -40,7 +40,7 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
     browser: {
       nativePreviewError, nativePreviewCleanupError, nativePreviewSyncing, nodeSelectionEnabled, panelActive,
       isLive, currentTarget, targetLoading, canRetryTarget, retryTarget, targetUrl, addressDraft,
-      setAddressDraft, addressDirty, setAddressDirty, addressSubmitting, setAddressFeedback,
+      setAddressDraft, addressDirty, setAddressDirty, addressSubmitting, addressExternalOpening, setAddressFeedback,
       addressFeedback, browserMenuOpen, modeMenuOpen, browserMenuError, targetMode, dockMode,
       nativeBrowserName, extension, extensionReady, isRealBrowser, realTabs, realSetupMethod,
       viewportBarOpen, setViewportBarOpen, live, bookmarks, updateBookmarks, viewportPreset,
@@ -58,7 +58,8 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
       unsent, setUnsent, applyGuestNodeComment, nativePreviewNavigationReady, bindNativePreviewElement,
       clearNodeSelection, canNavigateBack, canNavigateForward, navigatePreview, displayedAddress,
       chromeUrlCopy, addressNavigationSupported, addressActionBusy, addressInputAvailable, addressNavigationAvailable,
-      readAddressInput, requestAddressNavigation, openExternalUrl, openModeMenu, openBrowserMenu,
+      addressExternalOpenAvailable, readAddressInput, requestAddressNavigation, openExternalUrl, openModeMenu,
+      openBrowserMenu,
     },
     refs,
   }: BrowserPreviewPanelController = createBrowserPreviewPanelController(props, props.transitions)
@@ -207,7 +208,6 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
                 aria-label={t("browser_preview.address.label")}
                 value={addressDraft()}
                 onKeyDown={(event) => {
-                  if (guardImeFormEnter(event)) return
                   if (isPlainEscapeKey(event) && (addressDirty() || addressFeedback())) {
                     event.preventDefault()
                     event.stopPropagation()
@@ -217,6 +217,8 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
                   } else if (isFormSubmitShortcut(event, false) && !addressNavigationSupported()) {
                     event.preventDefault()
                     event.currentTarget.form?.requestSubmit()
+                  } else {
+                    guardNativeFormEnter(event)
                   }
                 }}
                 onInput={(event) => {
@@ -684,6 +686,8 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
                         </Button>
                         <Button type="button" variant="outline" size="sm" tone="neutral"
                           data-ui="browser-preview-web-open-new-tab"
+                          disabled={!addressExternalOpenAvailable()}
+                          aria-busy={addressExternalOpening() || undefined}
                           onClick={() => void openExternalUrl(probe().finalUrl)}
                         >
                           <Icon name="open-external" size="compact" />

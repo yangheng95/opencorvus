@@ -108,10 +108,12 @@ export default function MissionSkillPanel() {
   const [loading, setLoading] = createSignal(false)
   const [readFailure, setReadFailure] = createSignal<{ cause: unknown }>()
   const [actionResult, setActionResult] = createSignal<MissionSkillActionResult>()
+  const [busyAction, setBusyAction] = createSignal<MissionSkillAction | null>(null)
   const resultFor = (action: MissionSkillAction) => {
     const current = actionResult()
     return current?.action === action ? current : undefined
   }
+  let disposed = false
   let loadSequence = 0
   let operationGeneration = 0
   let focusGeneration = 0
@@ -124,6 +126,7 @@ export default function MissionSkillPanel() {
     projectScopeTrigger: () => searchInput,
   })
   onCleanup(() => {
+    disposed = true
     loadSequence++
     operationGeneration++
     focusGeneration++
@@ -159,7 +162,7 @@ export default function MissionSkillPanel() {
     const generation = ++focusGeneration
     change()
     queueMicrotask(() => {
-      if (generation !== focusGeneration || currentScopeIdentity() !== scope || !panel?.isConnected) return
+      if (disposed || generation !== focusGeneration || currentScopeIdentity() !== scope || !panel?.isConnected) return
       if (document.activeElement !== origin && document.activeElement !== document.body) return
       const element = target()
       if (!element?.isConnected) return
@@ -197,6 +200,7 @@ export default function MissionSkillPanel() {
     return {
       authority,
       owns: () =>
+        !disposed &&
         generation === operationGeneration &&
         operationIdentity(skillName) === identity &&
         isApiAuthorityCurrent(authority),
@@ -204,6 +208,7 @@ export default function MissionSkillPanel() {
   }
 
   async function refresh(retryTrigger?: HTMLButtonElement): Promise<void> {
+    if (disposed) return
     const scope = currentScope()
     const expectedIdentity = currentScopeIdentity()
     const authority = captureApiAuthority()
@@ -217,6 +222,7 @@ export default function MissionSkillPanel() {
     }
     const sequence = ++loadSequence
     const owns = () =>
+      !disposed &&
       sequence === loadSequence && currentScopeIdentity() === expectedIdentity && isApiAuthorityCurrent(authority)
     setLoading(true)
     try {
@@ -251,6 +257,7 @@ export default function MissionSkillPanel() {
     setReadFailure(undefined)
     operationGeneration += 1
     focusGeneration += 1
+    setBusyAction(null)
     setActionResult(undefined)
     untrack(() => void refresh())
     return identity
@@ -260,12 +267,15 @@ export default function MissionSkillPanel() {
     const identity = operationIdentity(selectedSkill()?.name ?? "")
     if (identity === previousIdentity) return previousIdentity
     operationGeneration += 1
+    setBusyAction(null)
     setActionResult(undefined)
     return identity
   }, "")
 
   async function openPath(target: string, skillName: string): Promise<void> {
+    if (busyAction()) return
     const owner = beginOperation(skillName)
+    setBusyAction("source")
     try {
       if (!owner.owns()) return
       const outcome = await revealPath(target)
@@ -275,14 +285,17 @@ export default function MissionSkillPanel() {
     } catch (cause) {
       if (!owner.owns()) return
       setActionResult({ action: "source", status: "failed", label: pathRevealFailureKey(), cause })
+    } finally {
+      if (owner.owns()) setBusyAction(null)
     }
   }
 
   async function openRoot(source: "global" | "project"): Promise<void> {
     const scope = currentScope()
-    if (scope.kind === "unavailable") return
+    if (scope.kind === "unavailable" || busyAction()) return
     const action = source === "project" ? "project-root" : "global-root"
     const owner = beginOperation(selectedSkill()?.name ?? "")
+    setBusyAction(action)
     try {
       const target = await ensureMissionSkillDirectory({ ...scope, authority: owner.authority }, source)
       if (!owner.owns()) return
@@ -293,11 +306,15 @@ export default function MissionSkillPanel() {
     } catch (cause) {
       if (!owner.owns()) return
       setActionResult({ action, status: "failed", label: pathRevealFailureKey(), cause })
+    } finally {
+      if (owner.owns()) setBusyAction(null)
     }
   }
 
   async function copyInvocation(skill: MissionSkillSettingsItem): Promise<void> {
+    if (busyAction()) return
     const owner = beginOperation(skill.name)
+    setBusyAction("invocation")
     try {
       if (!owner.owns()) return
       await copyText(invocation(skill.name))
@@ -306,6 +323,8 @@ export default function MissionSkillPanel() {
     } catch (cause) {
       if (!owner.owns()) return
       setActionResult({ action: "invocation", status: "failed", label: "mission_skill.copy_failed", cause })
+    } finally {
+      if (owner.owns()) setBusyAction(null)
     }
   }
 
@@ -352,7 +371,7 @@ export default function MissionSkillPanel() {
             }}
           >
             <Icon name={loading() ? "loading" : "refresh"} />
-            {t("common.refresh")}
+            {t(refreshBusy() ? (readFailure() ? "common.retrying" : "common.loading") : "common.refresh")}
           </Button>
         </SettingsToolbar>
       </Show>
@@ -572,6 +591,8 @@ export default function MissionSkillPanel() {
                           size="sm"
                           tone="neutral"
                           data-ui="mission-skill-copy"
+                          disabled={busyAction() !== null}
+                          aria-busy={busyAction() === "invocation" || undefined}
                           onClick={() => void copyInvocation(skill())}
                         >
                           <Icon name="copy" />
@@ -598,6 +619,8 @@ export default function MissionSkillPanel() {
                               size="sm"
                               tone="neutral"
                               data-ui="mission-skill-open-source"
+                              disabled={busyAction() !== null}
+                              aria-busy={busyAction() === "source" || undefined}
                               onClick={() => void openPath(location(), skill().name)}
                             >
                               <Icon name="folder-open" />
@@ -632,6 +655,8 @@ export default function MissionSkillPanel() {
                       size="sm"
                       tone="neutral"
                       data-ui="mission-skill-open-project-root"
+                      disabled={busyAction() !== null}
+                      aria-busy={busyAction() === "project-root" || undefined}
                       onClick={() => void openRoot("project")}
                     >
                       <Icon name="folder-open" />
@@ -650,6 +675,8 @@ export default function MissionSkillPanel() {
                       size="sm"
                       tone="neutral"
                       data-ui="mission-skill-open-global-root"
+                      disabled={busyAction() !== null}
+                      aria-busy={busyAction() === "global-root" || undefined}
                       onClick={() => void openRoot("global")}
                     >
                       <Icon name="folder-open" />

@@ -34,11 +34,12 @@ type TextSource = { mime: string } & (
 type PreparedTextSource = TextSource & { href?: string }
 type TextContent = { href: string; blob: Blob; readingKey: string; value: string | TextDecodingError; focusOrigin?: HTMLButtonElement }
 
-async function loadText(source: PreparedTextSource): Promise<TextContent> {
-  const blob = source.blob ?? (await fetchResourceAsBlob(source.url!, { authority: source.authority }))
-  const href = source.blob ? source.href! : await fetchResourceAsObjectUrl(source.url!, { authority: source.authority })
+async function loadText(source: PreparedTextSource, signal: AbortSignal): Promise<TextContent> {
+  const blob = source.blob ?? (await fetchResourceAsBlob(source.url!, { authority: source.authority, signal }))
+  const href = source.blob ? source.href! : await fetchResourceAsObjectUrl(source.url!, { authority: source.authority, signal })
   const readingKey = source.blob ? source.readingKey : href
   const bytes = new Uint8Array(await blob.arrayBuffer())
+  if (signal.aborted) throw signal.reason ?? new DOMException("Aborted", "AbortError")
   if (source.authority) assertApiAuthorityCurrent(source.authority)
   try {
     return { href, blob, readingKey, value: decodeText(bytes, source.mime) }
@@ -49,7 +50,13 @@ async function loadText(source: PreparedTextSource): Promise<TextContent> {
 }
 
 export function createResourceTextRead(source: () => TextSource | undefined) {
+  let activeController: AbortController | undefined
+  const abortActive = () => {
+    activeController?.abort()
+    activeController = undefined
+  }
   const prepared = createMemo<PreparedTextSource | undefined>(() => {
+    abortActive()
     const input = source()
     if (!input) return undefined
     if (input.blob) {
@@ -63,13 +70,24 @@ export function createResourceTextRead(source: () => TextSource | undefined) {
       authority: input.url.startsWith("/") ? (input.authority ?? captureApiAuthority()) : undefined,
     }
   })
+  onCleanup(abortActive)
   const [text, { refetch }] = createResource<TextContent, PreparedTextSource, HTMLButtonElement>(
     prepared,
     async (input, { refetching }) => {
-      const content = await loadText(input)
-      const focusOrigin =
-        typeof refetching !== "boolean" && document.activeElement === refetching ? refetching : undefined
-      return { ...content, focusOrigin }
+      abortActive()
+      const controller = new AbortController()
+      activeController = controller
+      try {
+        const content = await loadText(input, controller.signal)
+        if (controller.signal.aborted || activeController !== controller) {
+          throw controller.signal.reason ?? new DOMException("Aborted", "AbortError")
+        }
+        const focusOrigin =
+          typeof refetching !== "boolean" && document.activeElement === refetching ? refetching : undefined
+        return { ...content, focusOrigin }
+      } finally {
+        if (activeController === controller) activeController = undefined
+      }
     },
   )
   const content = () => (source() && text.state === "ready" ? text() : undefined)
@@ -79,7 +97,8 @@ export function createResourceTextRead(source: () => TextSource | undefined) {
     error: () => text.error,
     loading: () => text.loading,
     retry(trigger: HTMLButtonElement) {
-      if (!text.loading) void refetch(trigger)
+      if (!prepared() || text.loading) return
+      void refetch(trigger)
     },
     originalHref() {
       const input = prepared()

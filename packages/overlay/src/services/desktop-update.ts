@@ -31,6 +31,7 @@ function publishUpdateInfo(info: DesktopUpdateInfo, checkedAt: number) {
   setDesktopUpdateCheck({ status: info.available ? "available" : "latest", checkedAt, info })
 }
 const [desktopUpdateDownloading, setDesktopUpdateDownloading] = createSignal(false)
+const [desktopUpdateInstalling, setDesktopUpdateInstalling] = createSignal(false)
 const [desktopUpdateProgress, setDesktopUpdateProgress] = createSignal<DesktopUpdateProgress | null>(null)
 const [operationError, setOperationError] = createSignal<unknown>()
 function desktopUpdateError(): string {
@@ -44,7 +45,6 @@ type ProgressSubscription = { registered?: Promise<void>; unlisten?: () => void 
 let progressListener: ProgressSubscription | undefined
 let updateMonitor: VisibilityInterval | undefined
 let lastAutomaticCheck = 0
-let installing = false
 const UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1000
 
 function errorMessage(error: unknown): string {
@@ -90,7 +90,7 @@ export function desktopUpdateSupported(): boolean {
 }
 
 export async function checkDesktopUpdate(options: { background?: boolean; download?: boolean } = {}): Promise<void> {
-  if (!desktopUpdateSupported() || desktopUpdateChecking() || desktopUpdateDownloading() || installing) return
+  if (!desktopUpdateSupported() || desktopUpdateChecking() || desktopUpdateDownloading() || desktopUpdateInstalling()) return
   const monitor = updateMonitor
   setDesktopUpdateCheck({ status: "checking" })
   setOperationError(undefined)
@@ -110,7 +110,7 @@ export async function checkDesktopUpdate(options: { background?: boolean; downlo
 }
 
 export async function downloadDesktopUpdate(): Promise<void> {
-  if (desktopUpdateDownloading() || installing) return
+  if (desktopUpdateDownloading() || desktopUpdateInstalling()) return
   const version = desktopUpdateInfo()?.version
   if (!version) throw new DesktopUpdatePayloadError("version")
   setDesktopUpdateDownloading(true)
@@ -119,7 +119,7 @@ export async function downloadDesktopUpdate(): Promise<void> {
   try {
     if (!(await ensureProgressListener())) return
     const response = await getHostTransport().native({ kind: "desktopUpdate.download", expectedVersion: version })
-    publishUpdateInfo(response, desktopUpdateCheck().checkedAt!)
+    publishUpdateInfo(response, desktopUpdateCheck().checkedAt ?? Date.now())
   } catch (error) {
     setOperationError(() => error)
   } finally {
@@ -150,25 +150,7 @@ export function desktopUpdateProgressLabel(): string {
  * relaunches the app, so this confirmation is the one gate that stays no
  * matter where the install was triggered from.
  */
-export async function confirmAndInstallDesktopUpdate(): Promise<void> {
-  if (installing) return
-  const info = desktopUpdateInfo()
-  if (!info?.version || info.downloadedBytes === undefined) return
-  installing = true
-  try {
-    const result = await showAppDialog({
-      title: t("about.update_install_title"),
-      message: t("about.update_install_message", { version: info.version }),
-      okLabel: t("about.update_restart"),
-      cancel: true,
-    })
-    if (result.confirmed) await installDesktopUpdate(info.version)
-  } finally {
-    installing = false
-  }
-}
-
-export async function installDesktopUpdate(expectedVersion: string): Promise<void> {
+async function runDesktopUpdateInstall(expectedVersion: string): Promise<void> {
   const info = desktopUpdateInfo()
   if (info?.version !== expectedVersion || info.downloadedBytes === undefined) {
     throw new DesktopUpdatePayloadError("downloadedBytes")
@@ -190,14 +172,47 @@ export async function installDesktopUpdate(expectedVersion: string): Promise<voi
     const code = failure?.code
     if (code !== "DESKTOP_UPDATE_SHUTDOWN_FAILED" && code !== "DESKTOP_UPDATE_INSTALL_FAILED") {
       const stale = desktopUpdateInfo()
-      if (stale) publishUpdateInfo({ ...stale, downloadedBytes: undefined }, desktopUpdateCheck().checkedAt!)
+      if (stale) publishUpdateInfo({ ...stale, downloadedBytes: undefined }, desktopUpdateCheck().checkedAt ?? Date.now())
       setDesktopUpdateProgress(null)
     }
   }
 }
 
+export async function confirmAndInstallDesktopUpdate(): Promise<void> {
+  if (desktopUpdateInstalling()) return
+  const info = desktopUpdateInfo()
+  if (!info?.version || info.downloadedBytes === undefined) return
+  const expectedVersion = info.version
+  setDesktopUpdateInstalling(true)
+  try {
+    const result = await showAppDialog({
+      title: t("about.update_install_title"),
+      message: t("about.update_install_message", { version: expectedVersion }),
+      okLabel: t("about.update_restart"),
+      cancel: true,
+      openingGuard: () =>
+        desktopUpdateInfo()?.version === expectedVersion && desktopUpdateInfo()?.downloadedBytes !== undefined,
+    })
+    if (result.confirmed && desktopUpdateInfo()?.version === expectedVersion) {
+      await runDesktopUpdateInstall(expectedVersion)
+    }
+  } finally {
+    setDesktopUpdateInstalling(false)
+  }
+}
+
+export async function installDesktopUpdate(expectedVersion: string): Promise<void> {
+  if (desktopUpdateInstalling()) return
+  setDesktopUpdateInstalling(true)
+  try {
+    await runDesktopUpdateInstall(expectedVersion)
+  } finally {
+    setDesktopUpdateInstalling(false)
+  }
+}
+
 function automaticUpdateCheck(): void {
-  if (!desktopUpdateSupported() || desktopUpdateChecking() || desktopUpdateDownloading() || installing) return
+  if (!desktopUpdateSupported() || desktopUpdateChecking() || desktopUpdateDownloading() || desktopUpdateInstalling()) return
   const now = Date.now()
   if (now - lastAutomaticCheck < UPDATE_CHECK_INTERVAL_MS) return
   lastAutomaticCheck = now
@@ -222,4 +237,10 @@ export function stopDesktopUpdateMonitor(): void {
   owner?.unlisten?.()
 }
 
-export { desktopUpdateChecking, desktopUpdateDownloading, desktopUpdateError, desktopUpdateInfo }
+export {
+  desktopUpdateChecking,
+  desktopUpdateDownloading,
+  desktopUpdateError,
+  desktopUpdateInfo,
+  desktopUpdateInstalling,
+}

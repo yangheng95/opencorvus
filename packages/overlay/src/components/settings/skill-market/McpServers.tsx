@@ -3,7 +3,7 @@ import { Feedback } from "../../ui/Feedback"
 import { For, Show } from "solid-js"
 import { Key } from "@solid-primitives/keyed"
 import { t } from "../../../utils/i18n"
-import { guardImeFormEnter } from "../../../utils/keyboard"
+import { guardNativeFormEnter } from "../../../utils/keyboard"
 import { formatErrorDetails } from "../../../services/diagnostics"
 import {
   externalMcpScanError,
@@ -134,9 +134,11 @@ export function McpServers(input: { model: McpModel }) {
               data-ui="mcp-scan-external"
               title={t("mcp.discovery.scan_title")}
               aria-label={t("mcp.discovery.scan_title")}
-              disabled={isExternalMcpScanning()}
+              aria-disabled={isExternalMcpScanning() || undefined}
               aria-busy={isExternalMcpScanning() || undefined}
-              onClick={() => void scanExternalMcp({ refresh: true, directory: selectedDirectory() })}
+              onClick={() => {
+                if (!isExternalMcpScanning()) void scanExternalMcp({ refresh: true, directory: selectedDirectory() })
+              }}
             >
               <Icon name={isExternalMcpScanning() ? "loading" : "inspect"} />
               <span class="tool-panel-action-label">
@@ -191,7 +193,7 @@ export function McpServers(input: { model: McpModel }) {
               spellcheck={false}
               noValidate
               onKeyDown={(event) => {
-                if (guardImeFormEnter(event)) return
+                if (guardNativeFormEnter(event)) return
                 handleInlineFormEscape(event, dismissMcpAddForm, loading())
               }}
               onSubmit={(event) => {

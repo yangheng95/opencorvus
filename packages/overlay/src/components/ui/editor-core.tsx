@@ -16,6 +16,7 @@ import type { SourceFileRange } from "@opencorvus-ai/sdk"
 import { basicSetup, EditorView } from "codemirror"
 import { createEffect, createSignal, on, onCleanup, onMount, splitProps, type JSX } from "solid-js"
 import { t } from "../../utils/i18n"
+import { isImeKeyboardEvent } from "../../utils/keyboard"
 import { lintGutter } from "@codemirror/lint"
 import {
   diagnosticScope,
@@ -556,7 +557,7 @@ export function createEditorCore(props: CodeEditorProps) {
   }
 
   function handleEditorZoomKeyDown(event: KeyboardEvent): void {
-    if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey || !(event.ctrlKey || event.metaKey)) {
+    if (event.defaultPrevented || isImeKeyboardEvent(event) || event.altKey || event.shiftKey || !(event.ctrlKey || event.metaKey)) {
       return
     }
     if (event.key === "=" || event.key === "+") {

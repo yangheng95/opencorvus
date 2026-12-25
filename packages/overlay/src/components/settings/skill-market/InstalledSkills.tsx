@@ -3,7 +3,7 @@ import { Disclosure } from "../../ui/Disclosure"
 import { Feedback } from "../../ui/Feedback"
 import { For, Show } from "solid-js"
 import { t } from "../../../utils/i18n"
-import { guardImeFormEnter } from "../../../utils/keyboard"
+import { guardNativeFormEnter } from "../../../utils/keyboard"
 import { formatErrorDetails } from "../../../services/diagnostics"
 import { Badge } from "../../ui/Badge"
 import { Button } from "../../ui/Button"
@@ -298,7 +298,7 @@ export function InstalledSkills(input: { model: SkillModel }) {
               noValidate
               ref={(element) => (refs.skillInstallForm = element)}
               onKeyDown={(event) => {
-                if (guardImeFormEnter(event)) return
+                if (guardNativeFormEnter(event)) return
                 handleInlineFormEscape(event, () => closeSkillInstallForm(true), skillInstallPending())
               }}
               onSubmit={(event) => {
@@ -606,6 +606,7 @@ export function InstalledSkills(input: { model: SkillModel }) {
                                       tone={mounted() ? "neutral" : "accent"}
                                       data-ui="skill-mount-to-squad"
                                       disabled={!currentMatrix() || loading() || mounting() || mounted()}
+                                      aria-busy={mounting() || undefined}
                                       onClick={() => void handleMountSkillToActiveSquad(item)}
                                     >
                                       <Icon
@@ -627,6 +628,7 @@ export function InstalledSkills(input: { model: SkillModel }) {
                                       tone="neutral"
                                       data-ui="skill-update-builtin"
                                       disabled={loading()}
+                                      aria-busy={loading() || undefined}
                                       onClick={() => void handleUpdateSkill(item, "builtin")}
                                     >
                                       {t("skill.update_builtin")}
@@ -640,6 +642,7 @@ export function InstalledSkills(input: { model: SkillModel }) {
                                       tone="neutral"
                                       data-ui="skill-update-server"
                                       disabled={loading()}
+                                      aria-busy={loading() || undefined}
                                       onClick={() => void handleUpdateSkill(item, "server")}
                                     >
                                       {t("skill.update_server")}
@@ -651,10 +654,12 @@ export function InstalledSkills(input: { model: SkillModel }) {
                                       variant="outline"
                                       size="sm"
                                       tone="danger"
+                                      disabled={loading()}
+                                      aria-busy={loading() || undefined}
                                       title={t("skill.delete_button_title")}
                                       aria-label={t("skill.delete_button_title")}
                                       onClick={() =>
-                                        handleRemoveSkill(item.source || "", skillRemoveKind(item), item.name)
+                                        void handleRemoveSkill(item.source || "", skillRemoveKind(item), item.name)
                                       }
                                     >
                                       {t("common.delete")}

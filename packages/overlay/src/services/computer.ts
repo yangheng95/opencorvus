@@ -1,4 +1,5 @@
-import { ApiError, apiJson } from "./api"
+import { ApiError, apiJson, type ApiAuthority } from "./api"
+import { directoryScopedPath } from "./task-path"
 
 export type ComputerIdentity = {
   sessionID: string
@@ -102,8 +103,17 @@ async function request(path: string, identity: ComputerIdentity): Promise<Comput
   }
 }
 
-export function getComputerHealth(): Promise<ComputerHealthReport> {
-  return apiJson<ComputerHealthReport>("computer/health", { method: "GET" })
+export function getComputerHealth(
+  options: { directory?: string; authority?: ApiAuthority; signal?: AbortSignal } = {},
+): Promise<ComputerHealthReport> {
+  const path = options.directory
+    ? directoryScopedPath("computer/health", options.directory, "computer health")
+    : "computer/health"
+  return apiJson<ComputerHealthReport>(path, {
+    method: "GET",
+    authority: options.authority,
+    signal: options.signal,
+  })
 }
 
 export function getComputerOwnership(identity: ComputerIdentity) {

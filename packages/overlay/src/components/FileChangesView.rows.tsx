@@ -2,6 +2,7 @@ import { ListboxItem } from "./ui/Listbox"
 import { Show } from "solid-js"
 import type { GitReviewActions, ChangeGroup, DiffTarget } from "../services/diff"
 import { t } from "../utils/i18n"
+import { isImeKeyboardEvent } from "../utils/keyboard"
 import { changeGroupLabel } from "../utils/file-change-summary"
 import { assistantMessageAuthorLabel } from "../utils/message"
 import { ChangeLineStats, changeStatusLabel, type FileChange } from "./DiffView"
@@ -124,6 +125,17 @@ export function ChangeRow(props: {
       id={`change-row-${props.row.index}`}
       onClick={open}
       onKeyDown={(event) => {
+        if (
+          event.defaultPrevented ||
+          event.target !== event.currentTarget ||
+          isImeKeyboardEvent(event) ||
+          event.altKey ||
+          event.ctrlKey ||
+          event.metaKey ||
+          event.shiftKey
+        ) {
+          return
+        }
         if (event.key !== "Enter" && event.key !== " ") return
         event.preventDefault()
         event.stopPropagation()

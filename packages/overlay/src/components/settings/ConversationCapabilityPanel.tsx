@@ -13,7 +13,7 @@ import {
 } from "../../services/conversation-capability"
 import { matchesSearchTerms } from "../../services/text-search"
 import { workLedgerProject } from "../../services/work-ledger"
-import { t } from "../../utils/i18n"
+import { localeTag, t } from "../../utils/i18n"
 import { formatErrorDetails } from "../../utils/error-details"
 import { revealRenderedListRow } from "../../utils/rendered-list-navigation"
 import { Badge, type BadgeTone } from "../ui/Badge"
@@ -47,6 +47,7 @@ export default function ConversationCapabilityPanel(props: {
   const [loading, setLoading] = createSignal(false)
   const [saving, setSaving] = createSignal(false)
   const [skillQuery, setSkillQuery] = createSignal("")
+  let disposed = false
   let loadGeneration = 0
   let mutationGeneration = 0
   let scopeTrigger: HTMLElement | undefined
@@ -57,6 +58,7 @@ export default function ConversationCapabilityPanel(props: {
   let skillResults: HTMLDivElement | undefined
   const skillSearchHintID = `capability-skill-search-hint-${createUniqueId()}`
   onCleanup(() => {
+    disposed = true
     loadGeneration++
     mutationGeneration++
   })
@@ -74,7 +76,7 @@ export default function ConversationCapabilityPanel(props: {
 
   const currentScope = (): CapabilityScope => ({ authority: captureApiAuthority(), directory: directory(), experience: props.experience })
   const ownsScope = (scope: CapabilityScope) =>
-    directory() === scope.directory && props.experience === scope.experience && isApiAuthorityCurrent(scope.authority)
+    !disposed && directory() === scope.directory && props.experience === scope.experience && isApiAuthorityCurrent(scope.authority)
   const assignmentLocked = () => saving() || loading() || issue() !== null
   const canBrowseMcpAssignments = createMemo(() =>
     (settings()?.mcp.configured_server_refs.filter(isConversationMcpRef).length ?? 0) > 1,
@@ -128,7 +130,7 @@ export default function ConversationCapabilityPanel(props: {
         setSettings(next)
         setIssue(null)
       })
-      if (hadCheckFocus && document.activeElement === document.body) scopeTrigger?.focus()
+      if (hadCheckFocus && document.activeElement === document.body && scopeTrigger?.isConnected) scopeTrigger.focus()
     } catch (cause) {
       if (owns()) {
         setIssue((previous) => previous?.operation === "save"
@@ -168,8 +170,12 @@ export default function ConversationCapabilityPanel(props: {
     } catch (cause) {
       if (owns()) {
         setIssue({ operation: "save", cause })
-        if (hadAssignmentFocus && (document.activeElement === active || document.activeElement === document.body)) {
-          checkButton?.focus()
+        if (
+          hadAssignmentFocus &&
+          (document.activeElement === active || document.activeElement === document.body) &&
+          checkButton?.isConnected
+        ) {
+          checkButton.focus()
         }
       }
     } finally {
@@ -291,7 +297,7 @@ export default function ConversationCapabilityPanel(props: {
                         size="sm"
                         tone="neutral"
                         ref={(element) => (checkButton = element)}
-                        aria-disabled={loading() || undefined}
+                        aria-disabled={loading() || saving() || undefined}
                         aria-busy={loading() || undefined}
                         onClick={() => {
                           if (!loading() && !saving()) void readCapability(currentScope())
@@ -317,7 +323,7 @@ export default function ConversationCapabilityPanel(props: {
                 >
                   <Disclosure.Root class="conversation-capability-tools-disclosure">
                     <Disclosure.Trigger indicatorPosition="end">
-                      {t("settings.product.tools_count", { count: current().tools.declared.length })}
+                      {t("settings.product.tools_count", { count: current().tools.declared.length.toLocaleString(localeTag()) })}
                     </Disclosure.Trigger>
                     <Disclosure.Content>
                       <SettingsReferenceList values={current().tools.declared} />

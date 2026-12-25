@@ -1,9 +1,36 @@
 import * as KobalteMenubar from "@kobalte/core/menubar"
-import { splitProps, type ComponentProps, type JSX } from "solid-js"
-import { isPlainEscapeKey } from "../../utils/keyboard"
+import type { PolymorphicProps } from "@kobalte/core/polymorphic"
+import { onCleanup, splitProps, type ComponentProps, type JSX, type ValidComponent } from "solid-js"
+import { guardModifiedMenuTriggerKey, isPlainEscapeKey } from "../../utils/keyboard"
 
 function classes(base: string, feature?: string): string {
   return feature ? `${base} ${feature}` : base
+}
+
+function MenubarTrigger<T extends ValidComponent = "button">(
+  props: PolymorphicProps<T, KobalteMenubar.MenubarTriggerProps<T>>,
+): JSX.Element {
+  let boundNode: HTMLElement | undefined
+  const onTriggerKeyDown = (event: KeyboardEvent) => {
+    guardModifiedMenuTriggerKey(event, true)
+  }
+  const bindNode = (node: HTMLElement | undefined) => {
+    if (boundNode === node) return
+    boundNode?.removeEventListener("keydown", onTriggerKeyDown)
+    boundNode = node
+    boundNode?.addEventListener("keydown", onTriggerKeyDown)
+  }
+  onCleanup(() => bindNode(undefined))
+  return (
+    <KobalteMenubar.Trigger<T>
+      {...props}
+      ref={(node) => {
+        const element: unknown = node
+        bindNode(element != null && typeof element === "object" && element instanceof HTMLElement ? element : undefined)
+        if (typeof props.ref === "function") (props.ref as (element: typeof node) => void)(node)
+      }}
+    />
+  )
 }
 
 function MenubarContent(props: ComponentProps<typeof KobalteMenubar.Content>): JSX.Element {
@@ -48,7 +75,7 @@ function MenubarSeparator(props: ComponentProps<typeof KobalteMenubar.Separator>
 export const Menubar = {
   Root: KobalteMenubar.Root,
   Menu: KobalteMenubar.Menu,
-  Trigger: KobalteMenubar.Trigger,
+  Trigger: MenubarTrigger,
   Content: MenubarContent,
   Item: MenubarItem,
   Group: KobalteMenubar.Group,

@@ -30,18 +30,30 @@ export function createTerminalPanelController(props: TerminalPanelProps) {
   const directory = createMemo(() => props.directory().trim())
   const ports = createMemo(() => detectedPortsForTerminal(props.tabID))
   const [copyStatus, setCopyStatus] = createSignal<{ url: string; failed: boolean }>()
-  let copyTimer: ReturnType<typeof setTimeout>
-  onCleanup(() => clearTimeout(copyTimer))
+  let disposed = false
+  let copyGeneration = 0
+  let copyTimer: ReturnType<typeof setTimeout> | undefined
+  onCleanup(() => {
+    disposed = true
+    copyGeneration += 1
+    clearTimeout(copyTimer)
+  })
 
   async function copyPort(url: string) {
+    if (disposed) return
+    const generation = ++copyGeneration
     try {
       await copyText(url)
+      if (disposed || generation !== copyGeneration) return
       setCopyStatus({ url, failed: false })
     } catch {
+      if (disposed || generation !== copyGeneration) return
       setCopyStatus({ url, failed: true })
     }
     clearTimeout(copyTimer)
-    copyTimer = setTimeout(() => setCopyStatus(undefined), 1800)
+    copyTimer = setTimeout(() => {
+      if (!disposed && generation === copyGeneration) setCopyStatus(undefined)
+    }, 1800)
   }
   let toolbar!: HTMLDivElement
   let panes: HTMLDivElement

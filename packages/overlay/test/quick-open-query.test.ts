@@ -209,4 +209,63 @@ describe("quick open query parser and ranker", () => {
       dispose()
     }
   })
+
+  test("createQuickOpenFileSearch retry retains error feedback during retry, recovers cleanly, and ignores post-dispose settlement", async () => {
+    let attempt = 0
+    const retryPending = Promise.withResolvers<string[]>()
+    const latePending = Promise.withResolvers<string[]>()
+    const [directory] = createSignal("/repo-retry")
+    const [open, setOpen] = createSignal(false)
+    const [rawQuery, setRawQuery] = createSignal("")
+
+    const { search, dispose } = createRoot((disposeRoot) => {
+      const parsedQuery = createMemo(() => parseQuickOpenQuery(rawQuery()))
+      const search = createQuickOpenFileSearch({
+        directory,
+        authority: captureApiAuthority,
+        open,
+        parsedQuery,
+        debounceMs: 10,
+        fetchPaths: async () => {
+          attempt += 1
+          if (attempt === 1) throw new Error("temporary failure")
+          if (attempt === 2) return await retryPending.promise
+          return await latePending.promise
+        },
+      })
+      return { search, dispose: disposeRoot }
+    })
+
+    try {
+      setOpen(true)
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(search.errorDetails()).toContain("temporary failure")
+      expect(search.loading()).toBe(false)
+
+      // Retry preserves error details while loading so the retry button remains mounted and focused.
+      search.retry()
+      expect(search.loading()).toBe(true)
+      expect(search.errorDetails()).toContain("temporary failure")
+
+      retryPending.resolve(["src/recovered.ts"])
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(search.loading()).toBe(false)
+      expect(search.errorDetails()).toBe("")
+      expect(search.workspacePaths()).toEqual(["src/recovered.ts"])
+
+      // Disposing mid-flight cancels pending work and ignores late resolution.
+      setRawQuery("late")
+      await new Promise((resolve) => setTimeout(resolve, 25))
+      expect(attempt).toBe(3)
+      dispose()
+      latePending.resolve(["src/stale.ts"])
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(search.workspacePaths()).toEqual(["src/recovered.ts"])
+    } finally {
+      dispose()
+    }
+  })
 })

@@ -1,7 +1,7 @@
 import { formatErrorSummary } from "../../utils/error-details"
 import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js"
 import { displayMcpName } from "@opencorvus-ai/util/mcp-name"
-import { localeTag, t, tc } from "../../utils/i18n"
+import { formatNumber, localeTag, t, tc } from "../../utils/i18n"
 import { activeProjectDirectory } from "../../services/project-directory"
 import { apiJson, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../../services/api"
 import { loadConfigInfo } from "../../services/config-load"
@@ -145,10 +145,19 @@ type PermissionRecordRead = { scope: PermissionRecordScope } & (
   | { kind: "ready"; accepted: PermissionRecords }
 )
 
-async function permissionRecords({ directory, authority }: PermissionRecordScope): Promise<PermissionRecords> {
+async function permissionRecords(
+  { directory, authority }: PermissionRecordScope,
+  signal?: AbortSignal,
+): Promise<PermissionRecords> {
   const [grants, history] = await Promise.all([
-    apiJson<PermissionLedgerEvent[]>(directoryScopedPath("permission/grants", directory, "permission grants"), { authority }),
-    apiJson<PermissionLedgerEvent[]>(directoryScopedPath("permission/history", directory, "permission history"), { authority }),
+    apiJson<PermissionLedgerEvent[]>(directoryScopedPath("permission/grants", directory, "permission grants"), {
+      authority,
+      signal,
+    }),
+    apiJson<PermissionLedgerEvent[]>(directoryScopedPath("permission/history", directory, "permission history"), {
+      authority,
+      signal,
+    }),
   ])
   return { grants, history }
 }
@@ -229,7 +238,7 @@ export function PermissionsSettingsGroup() {
         })
       }
     } finally {
-      if (modeReload() === reload) setModeReload(undefined)
+      if (modeMounted && modeReload() === reload) setModeReload(undefined)
     }
   }
 
@@ -244,8 +253,18 @@ export function PermissionsSettingsGroup() {
   const [recordRead, setRecordRead] = createSignal<PermissionRecordRead>()
   let recordsRefreshButton: HTMLButtonElement | undefined
   let recordFeedback: HTMLDivElement | undefined
+  let recordsController: AbortController | undefined
   let readSequence = 0
-  onCleanup(() => readSequence++)
+  let revokeGeneration = 0
+  const abortRecordsRead = () => {
+    recordsController?.abort()
+    recordsController = undefined
+  }
+  onCleanup(() => {
+    readSequence++
+    revokeGeneration++
+    abortRecordsRead()
+  })
 
   const currentRecordRead = () => {
     const read = recordRead()
@@ -260,14 +279,21 @@ export function PermissionsSettingsGroup() {
 
   async function refreshRecords(scope = recordsScope(), retireAccepted = false): Promise<void> {
     if (!scope || scope !== recordsScope() || (recordsBusy() && !retireAccepted)) return
+    abortRecordsRead()
+    const controller = new AbortController()
+    recordsController = controller
     const sequence = ++readSequence
     const owns = () =>
-      sequence === readSequence && recordsScope() === scope && isApiAuthorityCurrent(scope.authority)
+      modeMounted &&
+      sequence === readSequence &&
+      !controller.signal.aborted &&
+      recordsScope() === scope &&
+      isApiAuthorityCurrent(scope.authority)
     const accepted = retireAccepted ? undefined : currentRecords()
     const failure = retireAccepted ? undefined : recordFailure()
     setRecordRead({ kind: "loading", scope, accepted, failure })
     try {
-      const records = await permissionRecords(scope)
+      const records = await permissionRecords(scope, controller.signal)
       if (!owns()) return
       if (recordsOpen() && recordsRefreshButton?.isConnected && recordFeedback?.contains(document.activeElement)) {
         recordsRefreshButton.focus({ preventScroll: true })
@@ -275,15 +301,34 @@ export function PermissionsSettingsGroup() {
       setRecordRead({ kind: "ready", scope, accepted: records })
     } catch (error) {
       if (owns()) setRecordRead({ kind: "failed", scope, accepted, failure: { error } })
+    } finally {
+      if (recordsController === controller) recordsController = undefined
     }
   }
 
   createEffect(on(() => recordsOpen() ? recordsScope() : undefined, (scope) => {
-    if (scope) void refreshRecords(scope)
+    if (scope) {
+      void refreshRecords(scope)
+      return
+    }
+    readSequence++
+    abortRecordsRead()
+    setRecordRead((current) => {
+      if (!current || current.kind !== "loading") return current
+      if (current.failure) {
+        return { kind: "failed", scope: current.scope, accepted: current.accepted, failure: current.failure }
+      }
+      if (current.accepted) return { kind: "ready", scope: current.scope, accepted: current.accepted }
+      return undefined
+    })
   }))
   createEffect(() => {
     recordsScope()
+    readSequence++
+    revokeGeneration++
+    abortRecordsRead()
     setVisibleCount(6)
+    setRevoking("")
     setRevokeError("")
   })
   const operations = createMemo(() => {
@@ -305,6 +350,12 @@ export function PermissionsSettingsGroup() {
   const revoke = async (grantID: string) => {
     const scope = recordsScope()
     if (!scope || revoking() || currentRecordRead()?.kind !== "ready") return
+    const generation = ++revokeGeneration
+    const ownsRevoke = () =>
+      modeMounted &&
+      generation === revokeGeneration &&
+      recordsScope() === scope &&
+      isApiAuthorityCurrent(scope.authority)
     setRevoking(grantID)
     setRevokeError("")
     try {
@@ -312,11 +363,11 @@ export function PermissionsSettingsGroup() {
         method: "POST",
         authority: scope.authority,
       })
-      if (recordsScope() === scope) await refreshRecords(scope, true)
+      if (ownsRevoke()) await refreshRecords(scope, true)
     } catch (error) {
-      if (recordsScope() === scope) setRevokeError(formatErrorSummary(error))
+      if (ownsRevoke()) setRevokeError(formatErrorSummary(error))
     } finally {
-      setRevoking("")
+      if (ownsRevoke()) setRevoking("")
     }
   }
 
@@ -415,7 +466,9 @@ export function PermissionsSettingsGroup() {
                 aria-disabled={recordsBusy() || undefined}
                 aria-busy={recordsBusy() || undefined}
                 ref={recordsRefreshButton}
-                onClick={() => void refreshRecords()}
+                onClick={() => {
+                  if (!recordsBusy()) void refreshRecords()
+                }}
               >
                 {t(recordsBusy()
                   ? recordFailure() ? "common.retrying" : "common.loading"
@@ -439,7 +492,7 @@ export function PermissionsSettingsGroup() {
               <Disclosure.Root class="permission-grants">
                 <Disclosure.Trigger indicatorPosition="end">
                   <span>{t("permissions.active_grants")}</span>
-                  <Badge size="sm">{currentRecords()?.grants.length ?? 0}</Badge>
+                  <Badge size="sm">{formatNumber(currentRecords()?.grants.length ?? 0)}</Badge>
                 </Disclosure.Trigger>
                 <Disclosure.Content>
                   <p class="permission-record-hint">{t("permissions.active_grants_desc")}</p>
@@ -464,6 +517,7 @@ export function PermissionsSettingsGroup() {
                               size="sm"
                               tone="danger"
                               disabled={!!revoking() || currentRecordRead()?.kind !== "ready"}
+                              aria-busy={revoking() === grant.id || undefined}
                               onClick={() => void revoke(grant.id)}
                             >
                               {revoking() === grant.id ? t("permissions.revoking") : t("permissions.revoke")}

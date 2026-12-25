@@ -86,6 +86,11 @@ export function MissionBoard(props: MissionBoardProps) {
   let lanesElement: HTMLDivElement | undefined
   const laneHeadings: Partial<Record<MissionBoardLane, HTMLHeadingElement>> = {}
   let actionGeneration = 0
+  let mounted = true
+  onCleanup(() => {
+    mounted = false
+    actionGeneration++
+  })
   const projectContextID = createUniqueId()
   const searchHintID = createUniqueId()
   const currentSavedDraftReceipt = createMemo(() => {
@@ -200,7 +205,9 @@ export function MissionBoard(props: MissionBoardProps) {
   const resetFilters = (): void => {
     setSearch("")
     setProjectDirectory("")
-    queueMicrotask(() => searchInput?.focus())
+    queueMicrotask(() => {
+      if (mounted && searchInput?.isConnected) searchInput.focus()
+    })
   }
   const laneMissions = (lane: MissionBoardLane) => visibleMissions().filter((mission) => mission.boardLane === lane)
   const readBusy = () => missionBoardStore.loading || retryingRead()
@@ -224,7 +231,7 @@ export function MissionBoard(props: MissionBoardProps) {
     const target = editingDraft()
     const authority = captureApiAuthority()
     const title = await props.onEditMissionDraft(input)
-    if (target && editingDraft() === target && isApiAuthorityCurrent(authority)) {
+    if (mounted && target && editingDraft() === target && isApiAuthorityCurrent(authority)) {
       recordDraftSave({ ...target, title }, authority)
     }
   }
@@ -235,13 +242,20 @@ export function MissionBoard(props: MissionBoardProps) {
 
   async function retryRead(trigger: HTMLButtonElement): Promise<void> {
     if (readBusy()) return
+    const authority = captureApiAuthority()
     setRetryingRead(true)
     try {
-      if ((await reloadMissionBoard()) && appStore.connected && trigger === trigger.ownerDocument.activeElement) {
+      if (
+        (await reloadMissionBoard()) &&
+        mounted &&
+        isApiAuthorityCurrent(authority) &&
+        appStore.connected &&
+        trigger === trigger.ownerDocument.activeElement
+      ) {
         titleHeading?.focus({ preventScroll: true })
       }
     } finally {
-      setRetryingRead(false)
+      if (mounted && isApiAuthorityCurrent(authority)) setRetryingRead(false)
     }
   }
 
@@ -263,19 +277,21 @@ export function MissionBoard(props: MissionBoardProps) {
 
   async function dispatchMission(mission: MissionRecord): Promise<void> {
     if (pendingAction()) return
+    const authority = captureApiAuthority()
     const generation = ++actionGeneration
+    const owns = () => mounted && generation === actionGeneration && isApiAuthorityCurrent(authority)
     setActionError("")
     setPendingAction({ kind: "dispatch", missionID: mission.missionID })
     try {
       await props.onDispatchMission(mission)
-      if (savedDraftReceipt()?.sessionID === mission.sessionID) setSavedDraftReceipt(null)
+      if (owns() && savedDraftReceipt()?.sessionID === mission.sessionID) setSavedDraftReceipt(null)
     } catch (nextError) {
       if (nextError instanceof DOMException && nextError.name === "AbortError") return
-      if (generation === actionGeneration) {
+      if (owns()) {
         setActionError(formatErrorDetails(nextError))
       }
     } finally {
-      if (generation === actionGeneration) setPendingAction(null)
+      if (owns()) setPendingAction(null)
     }
   }
 
@@ -286,7 +302,7 @@ export function MissionBoard(props: MissionBoardProps) {
     if (pendingAction() || deletion) return
     const target = captureMissionDeletion(mission)
     const lifetime = deletion = new AbortController()
-    const current = () => !lifetime.signal.aborted && isApiAuthorityCurrent(target.authority)
+    const current = () => mounted && !lifetime.signal.aborted && isApiAuthorityCurrent(target.authority)
     setActionError("")
     try {
       const approved = await confirmMissionDeletion(target, lifetime, (signal) =>
@@ -298,12 +314,12 @@ export function MissionBoard(props: MissionBoardProps) {
         const deleted = await props.onDeleteConfirmedMission(target)
         if (current() && deleted && savedDraftReceipt()?.sessionID === target.sessionID) setSavedDraftReceipt(null)
       } finally {
-        if (generation === actionGeneration) setPendingAction(null)
+        if (mounted && generation === actionGeneration) setPendingAction(null)
       }
     } catch (error) {
       if (current()) setActionError(formatErrorDetails(error))
     } finally {
-      deletion = undefined
+      if (deletion === lifetime) deletion = undefined
     }
   }
 
@@ -530,6 +546,7 @@ export function MissionBoard(props: MissionBoardProps) {
                         variant="solid"
                         size="md"
                         tone="accent"
+                        disabled={Boolean(pendingAction())}
                         onClick={(event) => openCreateDialog(event.currentTarget)}
                       >
                         <Icon name="plus" size="compact" />

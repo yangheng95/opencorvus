@@ -55,6 +55,7 @@ import { getHostTransport } from "../services/host-transport-runtime"
 import { formatErrorDetails } from "../services/diagnostics"
 import { matchesSearchTerms, normalizeSearchText } from "../services/text-search"
 import { localeTag, t } from "../utils/i18n"
+import { isImeKeyboardEvent } from "../utils/keyboard"
 import {
   AUTHOR_EMAIL,
   AUTHOR_GITHUB_URL,
@@ -94,8 +95,10 @@ function createSettingsPanel<Props extends object>(load: () => Promise<{ default
                   variant="outline"
                   size="sm"
                   tone="neutral"
-                  disabled={panel.loading}
+                  aria-disabled={panel.loading || undefined}
+                  aria-busy={panel.loading || undefined}
                   onClick={() => {
+                    if (panel.loading) return
                     void refetch()
                     reset()
                   }}
@@ -451,13 +454,20 @@ export function ConfigDialogHost(props: ConfigDialogHostProps) {
   createEffect(() => {
     if (!currentMcpAssignmentTarget()) mcpAssignmentTarget = undefined
   })
+  let disposed = false
+  let returnFocus: HTMLElement | undefined
+  onCleanup(() => {
+    disposed = true
+    returnFocus = undefined
+    mcpAssignmentTarget = undefined
+  })
   const openMcpAssignment = (experience: ConversationExperience) => {
     const tab = experience === "chat" ? "code" : "work"
     const target = { tab, directory: activeProjectDirectory(), origin: document.activeElement } as const
     mcpAssignmentTarget = target
     switchConfigTab(tab)
     queueMicrotask(() => {
-      if (currentMcpAssignmentTarget() !== target || !pageTitle?.isConnected) return
+      if (disposed || currentMcpAssignmentTarget() !== target || !pageTitle?.isConnected) return
       if (document.activeElement === target.origin || document.activeElement === document.body) {
         pageTitle.focus()
       } else {
@@ -469,7 +479,7 @@ export function ConfigDialogHost(props: ConfigDialogHostProps) {
     const target = currentMcpAssignmentTarget()
     if (!target) return
     queueMicrotask(() => {
-      if (currentMcpAssignmentTarget() !== target || !section.isConnected) return
+      if (disposed || currentMcpAssignmentTarget() !== target || !section.isConnected) return
       mcpAssignmentTarget = undefined
       if (document.activeElement !== pageTitle) return
       section.scrollIntoView({ block: "nearest" })
@@ -480,7 +490,7 @@ export function ConfigDialogHost(props: ConfigDialogHostProps) {
     const origin = document.activeElement
     switchConfigTab("changelog")
     queueMicrotask(() => {
-      if (!dialogStore.config.open || activeConfigTab() !== "changelog" || !pageTitle?.isConnected) return
+      if (disposed || !dialogStore.config.open || activeConfigTab() !== "changelog" || !pageTitle?.isConnected) return
       if (document.activeElement !== origin && document.activeElement !== document.body) return
       pageTitle.focus()
     })
@@ -501,7 +511,6 @@ export function ConfigDialogHost(props: ConfigDialogHostProps) {
       void closeSettings()
     },
   })
-  let returnFocus: HTMLElement | undefined
   createEffect(
     on(
       () => dialogStore.config.open,
@@ -509,7 +518,9 @@ export function ConfigDialogHost(props: ConfigDialogHostProps) {
         if (open) {
           returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
           queueMicrotask(() => {
-            if (dialogStore.config.open) settingsSearchInput?.focus()
+            if (!disposed && dialogStore.config.open && settingsSearchInput?.isConnected) {
+              settingsSearchInput.focus()
+            }
           })
           return
         }
@@ -718,6 +729,9 @@ export function ConfigDialogHost(props: ConfigDialogHostProps) {
     },
   })
   const handleResizeKeyDown: JSX.EventHandlerUnion<HTMLDivElement, KeyboardEvent> = (event) => {
+    if (event.defaultPrevented || isImeKeyboardEvent(event) || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+      return
+    }
     const sidebar = sidebarElement()
     if (!sidebar?.isConnected) return
     const bounds = configSidebarResizeBounds(currentUIScale())

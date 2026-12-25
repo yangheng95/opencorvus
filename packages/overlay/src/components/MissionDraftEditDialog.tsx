@@ -11,7 +11,7 @@ import {
   type MissionRecord,
 } from "../services/mission"
 import { t } from "../utils/i18n"
-import { guardImeFormEnter, isFormSubmitShortcut } from "../utils/keyboard"
+import { guardNativeFormEnter, isFormSubmitShortcut } from "../utils/keyboard"
 import { AutoGrowTextarea } from "./ui/AutoGrowTextarea"
 import { Button } from "./ui/Button"
 import { Dialog } from "./ui/Dialog"
@@ -244,7 +244,7 @@ export function MissionDraftEditDialog(props: {
         class="mission-create-form"
         noValidate
         onKeyDown={(event) => {
-          guardImeFormEnter(event)
+          guardNativeFormEnter(event)
         }}
         onSubmit={(event) => void submit(event)}
         onInput={() => setLeaving(false)}

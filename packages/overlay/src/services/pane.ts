@@ -20,6 +20,7 @@
 // and which DOM handles / CSS variables back them via the PaneConfig.
 
 import { createAnimationFrameScheduler } from "../utils/animation-frame"
+import { isImeKeyboardEvent } from "../utils/keyboard"
 import { createLayoutTokenResolver, currentUIScale, type LayoutTokenResolver } from "../utils/layout-tokens"
 
 // ── Types ──
@@ -342,6 +343,16 @@ async function persistRenderedPaneWidths(callbacks: PaneCallbacks, config: PaneC
 }
 
 function resizePaneByKeyboard(event: KeyboardEvent, callbacks: PaneCallbacks, config: PaneConfig): void {
+  if (
+    event.defaultPrevented ||
+    isImeKeyboardEvent(event) ||
+    event.altKey ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.shiftKey
+  ) {
+    return
+  }
   const state = callbacks.getState()
   if (state.sidebarCollapsed) return
   const bounds = paneResizeBounds(state, config)

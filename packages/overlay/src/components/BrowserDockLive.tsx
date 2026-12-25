@@ -13,6 +13,7 @@ import { browserDockOpenInput, browserDockScopeTransition } from "../utils/brows
 import type { BrowserExtensionTabItem } from "../utils/browser-extension"
 import { mapLiveCanvasPointToViewport, mapViewportRectToCanvas } from "../utils/browser-viewport"
 import { localeTag, t } from "../utils/i18n"
+import { isImeKeyboardEvent, isPlainEscapeKey } from "../utils/keyboard"
 import { randomUUID } from "../utils/random-id"
 import { createBrowserDevTools } from "./BrowserDevToolsDrawer"
 import { BrowserExtensionTabContent } from "./BrowserExtensionCard"
@@ -366,10 +367,12 @@ export function BrowserLiveCanvas(props: { live: Dock }) {
   let moving = false
   let down: { x: number; y: number } | undefined
   let dragging = false
+  let pointerEpoch = 0
   function clearPointer() {
+    pointerEpoch++
     clearTimeout(clickTimer)
     clearTimeout(wheelTimer)
-    pendingClick = wheelTimer = wheel = move = down = undefined
+    pendingClick = clickTimer = wheelTimer = wheel = move = down = undefined
     dragging = false
   }
   const activeTab = createMemo(() => live.state()?.tabId)
@@ -410,9 +413,11 @@ export function BrowserLiveCanvas(props: { live: Dock }) {
     clickTimer = setTimeout(flushClick, 240)
   }
   async function flushWheel() {
+    const epoch = pointerEpoch
     const action = wheel
     wheel = undefined
     if (action) await live.input(action)
+    if (pointerEpoch !== epoch) return
     wheelTimer = wheel ? setTimeout(flushWheel, 50) : undefined
   }
   function scroll(event: WheelEvent) {
@@ -427,11 +432,11 @@ export function BrowserLiveCanvas(props: { live: Dock }) {
     wheelTimer ??= setTimeout(flushWheel, 50)
   }
   function keydown(event: KeyboardEvent) {
-    if (event.isComposing || ["Control", "Meta", "Shift", "Alt", "Dead", "Process"].includes(event.key)) return
+    if (isImeKeyboardEvent(event) || ["Control", "Meta", "Shift", "Alt", "Dead", "Process"].includes(event.key)) return
     event.preventDefault()
     event.stopPropagation()
     if (tools.inspectMode()) {
-      if (event.key === "Escape") tools.togglePicker()
+      if (isPlainEscapeKey(event)) tools.togglePicker()
       return
     }
     flushClick()
@@ -442,13 +447,17 @@ export function BrowserLiveCanvas(props: { live: Dock }) {
     }
   }
   async function sendMove() {
+    const epoch = pointerEpoch
     moving = true
-    while (move) {
-      const at = move
-      move = undefined
-      await live.input({ kind: "move", ...at })
+    try {
+      while (move && pointerEpoch === epoch) {
+        const at = move
+        move = undefined
+        await live.input({ kind: "move", ...at })
+      }
+    } finally {
+      moving = false
     }
-    moving = false
   }
   return (
     <div class="browser-live-canvas" data-ui="browser-live-canvas" tabIndex={0}

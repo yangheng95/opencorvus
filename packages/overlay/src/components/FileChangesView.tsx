@@ -2,6 +2,7 @@ import { ListboxRoot } from "./ui/Listbox"
 import { createMemo, For, Show } from "solid-js"
 import { Virtualizer } from "virtua/solid"
 import { localeTag, t, tc } from "../utils/i18n"
+import { isImeKeyboardEvent } from "../utils/keyboard"
 import { ChangeLineStats } from "./DiffView"
 import { Icon } from "./ui/Icon"
 import { Button } from "./ui/Button"
@@ -253,7 +254,25 @@ export function FileChangesView(props: FileChangesViewProps) {
               onFocusIn={pinCurrentSelection}
               onPointerDown={pinCurrentSelection}
               onKeyDown={(event) => {
-                if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+                if (
+                  event.defaultPrevented ||
+                  isImeKeyboardEvent(event) ||
+                  filteredRows().length <= 1 ||
+                  !event.altKey ||
+                  event.ctrlKey ||
+                  event.metaKey ||
+                  event.shiftKey
+                ) {
+                  return
+                }
+                const target = event.target
+                if (
+                  target instanceof HTMLInputElement ||
+                  target instanceof HTMLTextAreaElement ||
+                  (target instanceof HTMLElement && target.isContentEditable)
+                ) {
+                  return
+                }
                 if (event.key === "ArrowUp") {
                   event.preventDefault()
                   selectAdjacentRow(-1)

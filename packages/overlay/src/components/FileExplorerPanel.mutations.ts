@@ -152,6 +152,38 @@ export function createExplorerMutations(
     setDropStatus(status)
   }
 
+  async function executeMoveTargets(
+    targets: ExplorerSelection[],
+    targetDir: string,
+    scope: ExplorerOperationScope,
+    ownsOperation: () => boolean,
+    outcome: ExplorerOutcome,
+    focus?: ReturnType<typeof capturePathMutationFocus>,
+  ): Promise<void> {
+    const moved: FileMoveResult[] = []
+    outcome.completed = moved
+    outcome.target = targetDir
+    for (const item of targets) {
+      if (!ownsOperation()) return
+      const nextPath = joinExplorerPath(targetDir, item.name)
+      if (nextPath === item.path) {
+        outcome.alreadyAtDestination = (outcome.alreadyAtDestination ?? 0) + 1
+        continue
+      }
+      try {
+        moved.push(await moveFileItem(item, nextPath, scope))
+      } catch (error) {
+        recordOperationFailure(outcome, { phase: "member", path: item.path, error })
+        break
+      }
+    }
+    const lastCompleted = moved.at(-1)
+    if (lastCompleted) {
+      outcome.refresh = await applyMoveResults(moved, scope, ownsOperation)
+      focus?.restore(lastCompleted.path, outcome.refresh, ownsOperation)
+    }
+  }
+
   async function moveSelectionsToDirectory(
     targets: ExplorerSelection[],
     targetDir: string,
@@ -167,28 +199,7 @@ export function createExplorerMutations(
       return
     }
     await runMutation("move", scope, async (ownsOperation, outcome) => {
-      const moved: FileMoveResult[] = []
-      outcome.completed = moved
-      outcome.target = targetDir
-      for (const item of targets) {
-        if (!ownsOperation()) return
-        const nextPath = joinExplorerPath(targetDir, item.name)
-        if (nextPath === item.path) {
-          outcome.alreadyAtDestination = (outcome.alreadyAtDestination ?? 0) + 1
-          continue
-        }
-        try {
-          moved.push(await moveFileItem(item, nextPath, scope))
-        } catch (error) {
-          recordOperationFailure(outcome, { phase: "member", path: item.path, error })
-          break
-        }
-      }
-      const lastCompleted = moved.at(-1)
-      if (lastCompleted) {
-        outcome.refresh = await applyMoveResults(moved, scope, ownsOperation)
-        focus?.restore(lastCompleted.path, outcome.refresh, ownsOperation)
-      }
+      await executeMoveTargets(targets, targetDir, scope, ownsOperation, outcome, focus)
     }, focus?.onSearchFocusReturn)
   }
 
@@ -574,60 +585,33 @@ export function createExplorerMutations(
     }
     const focus = capturePathMutationFocus(scope)
     const targets = topLevelActionSelections(items)
-    const result = await showAppDialog({
-      kind: "file-move-many",
-      title: t("explorer.move"),
-      ...describeBatchTransfer("move", targets, items.length),
-      input: true,
-      inputLabel: t("explorer.destination_directory"),
-      inputPlaceholder: "src",
-      inputRequired: true,
-      inputRequiredMessage: t("explorer.name_required"),
-      validateInput: (value) => validateTransferDestination(value, scope),
-      okLabel: t("explorer.move"),
-      cancel: true,
-      returnFocusTarget: focus.returnFocusTarget,
-    })
-    if (!result.confirmed) return
-    if (!ownsExplorerOperation(scope)) return
-    const targetDirInput = String(result.value || "")
-    if (!targetDirInput.trim()) {
-      setMutationValidation("name")
-      return
-    }
-    const targetDir = normalizeExplorerPath(targetDirInput)
-    await moveSelectionsToDirectory(targets, targetDir, scope, focus)
-  }
-
-  async function copySelectionsToDirectory(
-    targets: ExplorerSelection[],
-    targetDir: string,
-    scope: ExplorerOperationScope,
-    focus: ReturnType<typeof capturePathMutationFocus>,
-  ): Promise<void> {
-    if (!canPlaceSelectionsInDirectory(targets, targetDir)) {
-      setMutationValidation("copy-target")
-      return
-    }
-    await runMutation("copy", scope, async (ownsOperation, outcome) => {
-      const copied: FileCopyResult[] = []
-      outcome.completed = copied
-      outcome.target = targetDir
-      for (const item of targets) {
-        if (!ownsOperation()) return
-        const nextPath = joinExplorerPath(targetDir, item.name)
-        try {
-          copied.push(await copyFileItem(item.path, nextPath, scope))
-        } catch (error) {
-          recordOperationFailure(outcome, { phase: "member", path: item.path, error })
-          break
-        }
+    await runMutation("move", scope, async (ownsOperation, outcome) => {
+      const result = await showAppDialog({
+        kind: "file-move-many",
+        title: t("explorer.move"),
+        ...describeBatchTransfer("move", targets, items.length),
+        input: true,
+        inputLabel: t("explorer.destination_directory"),
+        inputPlaceholder: "src",
+        inputRequired: true,
+        inputRequiredMessage: t("explorer.name_required"),
+        validateInput: (value) => validateTransferDestination(value, scope),
+        okLabel: t("explorer.move"),
+        cancel: true,
+        returnFocusTarget: focus.returnFocusTarget,
+      })
+      if (!result.confirmed || !ownsOperation()) return
+      const targetDirInput = String(result.value || "")
+      if (!targetDirInput.trim()) {
+        setMutationValidation("name")
+        return
       }
-      const lastCompleted = copied.at(-1)
-      if (lastCompleted) {
-        outcome.refresh = await applyCopyResults(copied, scope, ownsOperation)
-        focus.restore(lastCompleted.path, outcome.refresh, ownsOperation)
+      const targetDir = normalizeExplorerPath(targetDirInput)
+      if (!canPlaceSelectionsInDirectory(targets, targetDir)) {
+        setMutationValidation("move-target")
+        return
       }
+      await executeMoveTargets(targets, targetDir, scope, ownsOperation, outcome, focus)
     }, focus.onSearchFocusReturn)
   }
 
@@ -693,61 +677,51 @@ export function createExplorerMutations(
     }
     const focus = capturePathMutationFocus(scope)
     const targets = topLevelActionSelections(items)
-    const result = await showAppDialog({
-      kind: "file-copy-many",
-      title: t("explorer.copy"),
-      ...describeBatchTransfer("copy", targets, items.length),
-      input: true,
-      inputLabel: t("explorer.destination_directory"),
-      inputPlaceholder: "src",
-      inputRequired: true,
-      inputRequiredMessage: t("explorer.name_required"),
-      validateInput: (value) => validateTransferDestination(value, scope),
-      okLabel: t("explorer.copy"),
-      cancel: true,
-      returnFocusTarget: focus.returnFocusTarget,
-    })
-    if (!result.confirmed) return
-    if (!ownsExplorerOperation(scope)) return
-    const targetDirInput = String(result.value || "")
-    if (!targetDirInput.trim()) {
-      setMutationValidation("name")
-      return
-    }
-    const targetDir = normalizeExplorerPath(targetDirInput)
-    await copySelectionsToDirectory(targets, targetDir, scope, focus)
-  }
-
-  async function deleteItems(items: ExplorerSelection[], capturedScope?: ExplorerOperationScope): Promise<void> {
-    if (items.length === 0) {
-      setMutationValidation("selection")
-      return
-    }
-    const scope = capturedScope ?? currentOperationScope()
-    if (!scope) {
-      setMutationValidation("directory")
-      return
-    }
-    const targets = topLevelActionSelections(items)
-    await runMutation("delete", scope, async (ownsOperation, outcome) => {
-      const deleted: FileDeleteResult[] = []
-      outcome.completed = deleted
+    await runMutation("copy", scope, async (ownsOperation, outcome) => {
+      const result = await showAppDialog({
+        kind: "file-copy-many",
+        title: t("explorer.copy"),
+        ...describeBatchTransfer("copy", targets, items.length),
+        input: true,
+        inputLabel: t("explorer.destination_directory"),
+        inputPlaceholder: "src",
+        inputRequired: true,
+        inputRequiredMessage: t("explorer.name_required"),
+        validateInput: (value) => validateTransferDestination(value, scope),
+        okLabel: t("explorer.copy"),
+        cancel: true,
+        returnFocusTarget: focus.returnFocusTarget,
+      })
+      if (!result.confirmed || !ownsOperation()) return
+      const targetDirInput = String(result.value || "")
+      if (!targetDirInput.trim()) {
+        setMutationValidation("name")
+        return
+      }
+      const targetDir = normalizeExplorerPath(targetDirInput)
+      if (!canPlaceSelectionsInDirectory(targets, targetDir)) {
+        setMutationValidation("copy-target")
+        return
+      }
+      const copied: FileCopyResult[] = []
+      outcome.completed = copied
+      outcome.target = targetDir
       for (const item of targets) {
         if (!ownsOperation()) return
+        const nextPath = joinExplorerPath(targetDir, item.name)
         try {
-          deleted.push(await deleteFileItem(item, scope))
+          copied.push(await copyFileItem(item.path, nextPath, scope))
         } catch (error) {
           recordOperationFailure(outcome, { phase: "member", path: item.path, error })
           break
         }
       }
-      if (deleted.length > 0)
-        outcome.refresh = await applyDeleteResults(
-          deleted.map((result) => normalizeExplorerPath(result.path)),
-          scope,
-          ownsOperation,
-        )
-    })
+      const lastCompleted = copied.at(-1)
+      if (lastCompleted) {
+        outcome.refresh = await applyCopyResults(copied, scope, ownsOperation)
+        focus.restore(lastCompleted.path, outcome.refresh, ownsOperation)
+      }
+    }, focus.onSearchFocusReturn)
   }
 
   async function applyDeleteResults(
@@ -780,20 +754,38 @@ export function createExplorerMutations(
       setMutationValidation("directory")
       return
     }
-    const result = await showAppDialog({
-      kind: "file-delete",
-      title: t("explorer.delete"),
-      message:
-        items.length === 1
-          ? t("explorer.delete_message", { path: filePathLabel(items[0]?.path ?? "") })
-          : t("explorer.delete_many_message", { count: items.length }),
-      okLabel: t("explorer.confirm_delete"),
-      okTone: "danger",
-      cancel: true,
+    const targets = topLevelActionSelections(items)
+    await runMutation("delete", scope, async (ownsOperation, outcome) => {
+      const result = await showAppDialog({
+        kind: "file-delete",
+        title: t("explorer.delete"),
+        message:
+          items.length === 1
+            ? t("explorer.delete_message", { path: filePathLabel(items[0]?.path ?? "") })
+            : t("explorer.delete_many_message", { count: new Intl.NumberFormat(localeTag()).format(items.length) }),
+        okLabel: t("explorer.confirm_delete"),
+        okTone: "danger",
+        cancel: true,
+      })
+      if (!result.confirmed || !ownsOperation()) return
+      const deleted: FileDeleteResult[] = []
+      outcome.completed = deleted
+      for (const item of targets) {
+        if (!ownsOperation()) return
+        try {
+          deleted.push(await deleteFileItem(item, scope))
+        } catch (error) {
+          recordOperationFailure(outcome, { phase: "member", path: item.path, error })
+          break
+        }
+      }
+      if (deleted.length > 0)
+        outcome.refresh = await applyDeleteResults(
+          deleted.map((entry) => normalizeExplorerPath(entry.path)),
+          scope,
+          ownsOperation,
+        )
     })
-    if (!result.confirmed) return
-    if (!ownsExplorerOperation(scope)) return
-    await deleteItems(items, scope)
   }
 
   function openUploadPicker(targetDirInput: string): void {

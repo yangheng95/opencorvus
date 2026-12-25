@@ -1,3 +1,5 @@
+import { isPlainEscapeKey } from "../../utils/keyboard"
+
 export type ArtifactWheelModifierEvent = {
   ctrlKey?: boolean
   metaKey?: boolean
@@ -105,7 +107,7 @@ export function attachEmbeddedSurfaceWheelGuard(element: EmbeddedSurfaceWheelGua
   }
   const onDocumentKeyDown: EventListener = (rawEvent) => {
     const event = rawEvent as KeyboardEvent
-    if (event.key === "Escape") engaged = false
+    if (!event.defaultPrevented && isPlainEscapeKey(event)) engaged = false
   }
   const onWheel: EventListener = (rawEvent) => {
     const event = rawEvent as WheelEvent

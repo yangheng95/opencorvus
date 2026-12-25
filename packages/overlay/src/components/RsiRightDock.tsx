@@ -1,4 +1,4 @@
-import { createComponent, createMemo, createResource, createSignal, ErrorBoundary, Show, Suspense } from "solid-js"
+import { createComponent, createMemo, createResource, ErrorBoundary, Show, Suspense } from "solid-js"
 import { closeRsiDock, toggleRsiDockExpanded } from "../services/rsi-dock-control"
 import { formatErrorDetails } from "../services/diagnostics"
 import { activeProjectDirectory } from "../services/project-directory"
@@ -42,14 +42,7 @@ function shortGatewayStatus(connection: string): { label: string; tone: BadgeTon
 }
 
 export function RsiRightDock() {
-  const [hasMountedOnce, setHasMountedOnce] = createSignal(false)
-  const shouldLoad = createMemo(() => {
-    if (rsiDockOpen()) {
-      setHasMountedOnce(true)
-      return true
-    }
-    return hasMountedOnce()
-  })
+  const shouldLoad = createMemo((loaded) => loaded || rsiDockOpen(), false)
   const [panel, { refetch }] = createResource(shouldLoad, (active) => (active ? loadRsiGenomePanel() : undefined))
   const connection = createMemo(() => connectionPresentation(appStore.connectionStatus, messageStore.sseStatus).status)
   const badge = createMemo(() => shortGatewayStatus(connection()))
@@ -132,7 +125,9 @@ export function RsiRightDock() {
                       size="sm"
                       tone="neutral"
                       disabled={panel.loading}
+                      aria-busy={panel.loading || undefined}
                       onClick={() => {
+                        if (panel.loading) return
                         void refetch()
                         reset()
                       }}

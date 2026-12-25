@@ -1,6 +1,6 @@
 import { createSignal, For, Show } from "solid-js"
 import { t } from "../../utils/i18n"
-import { guardImeFormEnter, isPlainEscapeKey, shouldStopDropdownFormKeyDown } from "../../utils/keyboard"
+import { guardNativeFormEnter, isPlainEscapeKey, shouldStopDropdownFormKeyDown } from "../../utils/keyboard"
 import { addTerminalSnippet, readTerminalSnippets, removeTerminalSnippet } from "../../utils/terminal-snippets"
 import { Button } from "../ui/Button"
 import { DropdownMenu } from "../ui/DropdownMenu"
@@ -34,7 +34,7 @@ export function TerminalSnippets(props: { onRun: (command: string) => void }) {
         class="terminal-panel__snippet-form"
         data-ui="terminal-snippet-form"
         onKeyDown={(event) => {
-          if (guardImeFormEnter(event)) {
+          if (guardNativeFormEnter(event)) {
             event.stopPropagation()
             return
           }

@@ -11,7 +11,12 @@ import {
   type ScreenshotBrowserRow,
 } from "../utils/screenshot-browser"
 import { isStoredAttachmentUrl } from "../utils/attachment-resource"
-import { captureApiAuthority, fetchResourceAsObjectUrl, peekResourceObjectUrl } from "../services/api"
+import {
+  captureApiAuthority,
+  fetchResourceAsObjectUrl,
+  isApiAuthorityCurrent,
+  peekResourceObjectUrl,
+} from "../services/api"
 import { fullStampWithRelative, compactDetailStamp, shortStamp } from "../utils/time"
 import { t } from "../utils/i18n"
 import { roleLabel } from "../utils/message"
@@ -97,24 +102,41 @@ function ScreenshotThumbnail(props: { item: ScreenshotBrowserItem }) {
       ? t("screenshots.thumbnail_invalid_source")
       : "",
   )
-  const [objectUrl] = createResource(
+  let disposed = false
+  onCleanup(() => {
+    disposed = true
+  })
+  const thumbnailSource = createMemo(
     () => (loadAllowed() && !sourceError() ? { url: props.item.thumbnailSrc, authority: captureApiAuthority() } : null),
-    async (source) => {
-      thumbnailLoadController?.abort(new DOMException("Screenshot thumbnail source changed", "AbortError"))
-      thumbnailLoadController = undefined
-      const cached = peekResourceObjectUrl(source.url)
-      if (cached) return cached
-      const controller = new AbortController()
-      thumbnailLoadController = controller
-      try {
-        return await fetchResourceAsObjectUrl(source.url, { signal: controller.signal, authority: source.authority })
-      } finally {
-        if (thumbnailLoadController === controller) thumbnailLoadController = undefined
-      }
+    undefined,
+    {
+      equals: (prev, next) =>
+        prev?.url === next?.url && prev?.authority.revision === next?.authority.revision,
     },
   )
-  const src = () => (loadAllowed() && !sourceError() && !objectUrl.loading ? objectUrl() : null)
-  const thumbnailError = () => sourceError() || (objectUrl.error ? t("screenshots.thumbnail_load_failed") : "")
+  const [objectUrl] = createResource(thumbnailSource, async (source) => {
+    thumbnailLoadController?.abort(new DOMException("Screenshot thumbnail source changed", "AbortError"))
+    thumbnailLoadController = undefined
+    const cached = peekResourceObjectUrl(source.url)
+    if (cached) return { source, url: cached }
+    const controller = new AbortController()
+    thumbnailLoadController = controller
+    try {
+      const url = await fetchResourceAsObjectUrl(source.url, { signal: controller.signal, authority: source.authority })
+      return { source, url }
+    } finally {
+      if (thumbnailLoadController === controller) thumbnailLoadController = undefined
+    }
+  })
+  const src = () => {
+    const currentSource = thumbnailSource()
+    if (!currentSource || objectUrl.loading || objectUrl.error) return null
+    const resolved = objectUrl()
+    return resolved && resolved.source === currentSource && isApiAuthorityCurrent(resolved.source.authority)
+      ? resolved.url
+      : null
+  }
+  const thumbnailError = () => sourceError() || (!objectUrl.loading && objectUrl.error ? t("screenshots.thumbnail_load_failed") : "")
 
   onMount(() => {
     if (!thumbnailHost) throw new Error("Screenshot thumbnail host was not mounted")
@@ -126,7 +148,9 @@ function ScreenshotThumbnail(props: { item: ScreenshotBrowserItem }) {
     const observer = new IntersectionObserver(
       (entries) => {
         if (!entries.some((entry) => entry.isIntersecting)) return
-        cancelQueuedLoad = enqueueScreenshotThumbnailLoad(() => setLoadAllowed(true))
+        cancelQueuedLoad = enqueueScreenshotThumbnailLoad(() => {
+          if (!disposed) setLoadAllowed(true)
+        })
         observer.disconnect()
       },
       { root, rootMargin: SCREENSHOT_BROWSER_LAZY_ROOT_MARGIN },
@@ -296,13 +320,17 @@ export function ScreenshotBrowserPanel(props: { active: () => boolean }) {
     const shouldRender = active() && sourceItems().length > 0
     setRowsReady(false)
     if (!shouldRender) return
+    let cancelled = false
     let frameID = 0
     frameID = window.requestAnimationFrame(() => {
+      if (cancelled) return
       frameID = window.requestAnimationFrame(() => {
-        setRowsReady(true)
+        frameID = 0
+        if (!cancelled) setRowsReady(true)
       })
     })
     onCleanup(() => {
+      cancelled = true
       if (frameID) window.cancelAnimationFrame(frameID)
     })
   })

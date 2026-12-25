@@ -1,10 +1,10 @@
-import { createResource, createSignal, For, Show } from "solid-js"
+import { createResource, createSignal, For, onCleanup, Show } from "solid-js"
 import { applyVcsStash, dropVcsStash, loadVcsLog, loadVcsStashes, pushVcsStash } from "../services/meta"
 import { canSaveVcsStash } from "../services/vcs-commit-controller"
 import { formatErrorDetails } from "../utils/error-details"
 import { formatGitTimestamp } from "../utils/git"
 import { localeTag, t } from "../utils/i18n"
-import { guardImeFormEnter, isPlainEscapeKey } from "../utils/keyboard"
+import { guardNativeFormEnter, isPlainEscapeKey } from "../utils/keyboard"
 import { Button } from "./ui/Button"
 import { Checkbox } from "./ui/Checkbox"
 import { Feedback } from "./ui/Feedback"
@@ -27,12 +27,24 @@ export function GitDrawers(props: {
   const [include, setInclude] = createSignal(false)
   const triggerRefs: Partial<Record<"history" | "stash", HTMLButtonElement>> = {}
   let stashInputRef: HTMLInputElement | undefined
+  let focusFrame = 0
+  let disposed = false
+  onCleanup(() => {
+    disposed = true
+    if (focusFrame) window.cancelAnimationFrame(focusFrame)
+    focusFrame = 0
+  })
   const toggleDrawer = (kind: "history" | "stash") => {
     const next = drawer() === kind ? undefined : kind
     setDrawer(next)
+    if (focusFrame) {
+      window.cancelAnimationFrame(focusFrame)
+      focusFrame = 0
+    }
     if (next === "stash") {
-      window.requestAnimationFrame(() => {
-        if (drawer() === "stash" && stashInputRef?.isConnected) stashInputRef.focus()
+      focusFrame = window.requestAnimationFrame(() => {
+        focusFrame = 0
+        if (!disposed && drawer() === "stash" && stashInputRef?.isConnected) stashInputRef.focus()
       })
     }
   }
@@ -40,7 +52,13 @@ export function GitDrawers(props: {
     const active = drawer()
     if (!active) return
     setDrawer(undefined)
-    window.requestAnimationFrame(() => {
+    if (focusFrame) {
+      window.cancelAnimationFrame(focusFrame)
+      focusFrame = 0
+    }
+    focusFrame = window.requestAnimationFrame(() => {
+      focusFrame = 0
+      if (disposed) return
       const target = triggerRefs[active]
       if (target?.isConnected && !target.disabled) target.focus()
     })
@@ -118,7 +136,7 @@ export function GitDrawers(props: {
             <form
               class="git-form"
               onKeyDown={(event) => {
-                guardImeFormEnter(event)
+                guardNativeFormEnter(event)
               }}
               onSubmit={async (event) => {
                 event.preventDefault()
@@ -126,7 +144,8 @@ export function GitDrawers(props: {
                 if (
                   await props.run((dir) =>
                     pushVcsStash(dir, { message: message().trim(), includeUntracked: include() }),
-                  )
+                  ) &&
+                  !disposed
                 )
                   setMessage("")
               }}

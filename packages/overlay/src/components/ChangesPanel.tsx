@@ -18,7 +18,7 @@ import { VcsCommitForm } from "./VcsCommitForm"
 import { createVcsCommitController, ownsCommitScope } from "../services/vcs-commit-controller"
 import { formatErrorDetails } from "../utils/error-details"
 import { isValidGitBranchName } from "../utils/git"
-import { guardImeFormEnter, isPlainEscapeKey, shouldStopDropdownFormKeyDown } from "../utils/keyboard"
+import { guardNativeFormEnter, isPlainEscapeKey, shouldStopDropdownFormKeyDown } from "../utils/keyboard"
 import {
   changeGroupsRevisionKey,
   currentChangeGroups,
@@ -35,7 +35,7 @@ import {
   mergeChangeGroups,
 } from "../utils/file-change-summary"
 import { FileChangesView } from "./FileChangesView"
-import { ApiError, captureApiAuthority } from "../services/api"
+import { ApiError, captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
 import { hasOlderConversationHistory } from "../services/conversation"
 import { activeProjectDirectory } from "../services/project-directory"
 import { reviewPanelSessionRequestID, setActiveReviewTabBadge } from "../services/review-focus"
@@ -87,7 +87,9 @@ export function ChangesPanel(props: ChangesPanelProps) {
   let branchAbortController: AbortController | undefined
   let commitToggleButton: HTMLButtonElement | undefined
   let commitInput: HTMLTextAreaElement | undefined
+  let disposed = false
   onCleanup(() => {
+    disposed = true
     branchAbortController?.abort()
     branchAbortController = undefined
     setActiveReviewTabBadge(undefined)
@@ -265,7 +267,7 @@ export function ChangesPanel(props: ChangesPanelProps) {
     const directory = projectDirectory()
     const owner = { directory, authority: captureApiAuthority(), selectionEpoch: boardStore.selectEpoch }
     if (!directory || busy()) return false
-    const owns = () => ownsCommitScope(owner, projectDirectory())
+    const owns = () => !disposed && ownsCommitScope(owner, projectDirectory())
     setWriting(true)
     setBranchFeedback(null)
     try {
@@ -350,18 +352,25 @@ export function ChangesPanel(props: ChangesPanelProps) {
     if (!dir) return
     branchAbortController?.abort()
     const controller = new AbortController()
+    const authority = captureApiAuthority()
     branchAbortController = controller
+    const owns = () =>
+      !disposed &&
+      !controller.signal.aborted &&
+      branchAbortController === controller &&
+      isApiAuthorityCurrent(authority) &&
+      projectDirectory() === dir
     setBranchesLoading(true)
     setBranchesError(null)
     try {
-      const list = await loadVcsBranches(dir, captureApiAuthority(), controller.signal)
-      if (branchAbortController !== controller) return
+      const list = await loadVcsBranches(dir, authority, controller.signal)
+      if (!owns()) return
       setBranches(list)
     } catch (error) {
-      if (controller.signal.aborted || branchAbortController !== controller) return
+      if (!owns()) return
       setBranchesError(formatErrorDetails(error) || t("diff.branch.load_failed"))
     } finally {
-      if (branchAbortController === controller) {
+      if (!disposed && branchAbortController === controller) {
         setBranchesLoading(false)
       }
     }
@@ -371,7 +380,7 @@ export function ChangesPanel(props: ChangesPanelProps) {
     const dir = projectDirectory()
     if (!dir || busy()) return
     const owner = { directory: dir, authority: captureApiAuthority(), selectionEpoch: boardStore.selectEpoch }
-    const owns = () => ownsCommitScope(owner, projectDirectory())
+    const owns = () => !disposed && ownsCommitScope(owner, projectDirectory())
     git.stop()
     clearStaleCommitFeedback()
     setSwitchingBranch(true)
@@ -474,6 +483,7 @@ export function ChangesPanel(props: ChangesPanelProps) {
                   class="changes-panel-branch-pill"
                   data-ui="changes-branch-switcher"
                   disabled={busy()}
+                  aria-busy={switchingBranch() || undefined}
                   title={t("diff.branch.switch_hint", { branch: branch() })}
                   aria-label={t("diff.branch.switch_hint", { branch: branch() })}
                 >
@@ -486,7 +496,7 @@ export function ChangesPanel(props: ChangesPanelProps) {
                     <form
                       class="git-form"
                       onKeyDown={(event) => {
-                        if (guardImeFormEnter(event)) {
+                        if (guardNativeFormEnter(event)) {
                           event.stopPropagation()
                           return
                         }
@@ -605,7 +615,7 @@ export function ChangesPanel(props: ChangesPanelProps) {
                 }
                 git.show()
                 window.requestAnimationFrame(() => {
-                  if (git.open() && commitInput?.isConnected) commitInput.focus()
+                  if (!disposed && git.open() && commitInput?.isConnected) commitInput.focus()
                 })
               }}
             >
@@ -666,7 +676,7 @@ export function ChangesPanel(props: ChangesPanelProps) {
             if (git.busy()) return
             git.close()
             window.requestAnimationFrame(() => {
-              if (commitToggleButton?.isConnected && !commitToggleButton.disabled) commitToggleButton.focus()
+              if (!disposed && commitToggleButton?.isConnected && !commitToggleButton.disabled) commitToggleButton.focus()
             })
           }}
         >

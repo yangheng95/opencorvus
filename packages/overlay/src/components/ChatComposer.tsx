@@ -195,7 +195,7 @@ export function ChatComposer(props: ChatComposerProps) {
       <Show when={draftPersistenceError()}>
         {failure => (
           <Feedback tone="warning" details={formatErrorDetails(failure().cause)}
-            actions={<Button variant="outline" size="sm" tone="neutral"
+            actions={<Button type="button" variant="outline" size="sm" tone="neutral"
               onClick={() => void retryDraftPersistence().catch(reportDraftFailure)}>{t("common.retry")}</Button>}>
             {t("chat.draft_storage_failed")}
           </Feedback>

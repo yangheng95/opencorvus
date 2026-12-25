@@ -3,7 +3,7 @@ import * as Collapsible from "@kobalte/core/collapsible"
 import { formatErrorDetails } from "../services/diagnostics"
 import { appStore } from "../store/app"
 import { detailStamp, relativeTime } from "../utils/time"
-import { t } from "../utils/i18n"
+import { localeTag, t } from "../utils/i18n"
 import { isPlainEscapeKey, resolveClearableSearchEscape } from "../utils/keyboard"
 import { Avatar } from "./Avatar"
 import { Icon } from "./ui/Icon"
@@ -22,7 +22,8 @@ export { type MailboxPanelProps } from "./mailbox-model"
 export function MailboxPanel(props: MailboxPanelProps) {
   const {
     refs, now, query, setQuery, searchOpen, items, cursor, counts, loading, loadingMore, markAllReadPending,
-    deletePending, selectedMessageIDs, expandedMessageIDs, currentSearch, hasAcceptedMailbox, activeCountText,
+    deletePending, deletingMessageIDs, openingMessageID, selectedMessageIDs, expandedMessageIDs, currentSearch,
+    hasAcceptedMailbox, activeCountText,
     inboxLabel, retryUnavailable, baseLoadIssue, continuationUnavailable, searchKeyboardHintID, canBrowseMessages,
     canBrowseSearchResults, messageNavigation, continuationIssue, projectDirectories, projectGroup, projectOpen,
     selectedCount, visibleMessageIDs, allVisibleSelected, someVisibleSelected, setProjectOpen, setMessageSelected,
@@ -118,9 +119,9 @@ export function MailboxPanel(props: MailboxPanelProps) {
               />
               <span class="mailbox-panel__subtitle" data-ui="mailbox-summary">
                 {selectedCount() > 0
-                  ? t("mailbox.selected_count", { count: selectedCount() })
+                  ? t("mailbox.selected_count", { count: selectedCount().toLocaleString(localeTag()) })
                   : counts().unread > 0
-                    ? t("mailbox.unread_count", { count: counts().unread })
+                    ? t("mailbox.unread_count", { count: counts().unread.toLocaleString(localeTag()) })
                     : t("mailbox.caught_up")}
               </span>
             </div>
@@ -132,8 +133,8 @@ export function MailboxPanel(props: MailboxPanelProps) {
                   size="icon"
                   tone="danger"
                   data-ui="mailbox-delete-selected"
-                  aria-label={t("mailbox.delete_selected", { count: selectedCount() })}
-                  title={t("mailbox.delete_selected", { count: selectedCount() })}
+                  aria-label={t("mailbox.delete_selected", { count: selectedCount().toLocaleString(localeTag()) })}
+                  title={t("mailbox.delete_selected", { count: selectedCount().toLocaleString(localeTag()) })}
                   disabled={deletePending() || loading() || !appStore.connected}
                   aria-busy={deletePending() || undefined}
                   onClick={deleteSelectedMessages}
@@ -160,7 +161,7 @@ export function MailboxPanel(props: MailboxPanelProps) {
         </Show>
       </header>
 
-      <div ref={(element) => { refs.mailboxBody = element }} class="mailbox-panel__body" aria-busy={appStore.connected && loading()}>
+      <div ref={(element) => { refs.mailboxBody = element }} class="mailbox-panel__body" aria-busy={(appStore.connected && loading()) || undefined}>
         <Show when={!appStore.connected}>
           <div class="mailbox-panel__empty" role="status">
             <Icon name="notifications" size="large" decorative />
@@ -224,7 +225,9 @@ export function MailboxPanel(props: MailboxPanelProps) {
                       tone="neutral"
                       onClick={() => {
                         setQuery("")
-                        queueMicrotask(() => refs.searchInput?.focus())
+                        queueMicrotask(() => {
+                          if (refs.searchInput?.isConnected) refs.searchInput.focus()
+                        })
                       }}
                     >
                       {t("mailbox.clear_search")}
@@ -259,7 +262,7 @@ export function MailboxPanel(props: MailboxPanelProps) {
                             <span class="mailbox-project-group__parent">{group().parent}</span>
                           </Show>
                         </span>
-                        <span class="mailbox-project-group__count">{messageIDs().length}</span>
+                        <span class="mailbox-project-group__count">{messageIDs().length.toLocaleString(localeTag())}</span>
                       </Disclosure.Trigger>
                       <Disclosure.Content class="mailbox-project-group__content">
                         <div class="mailbox-list" role="list">
@@ -281,7 +284,11 @@ export function MailboxPanel(props: MailboxPanelProps) {
                                   data-category={item().category}
                                   data-message-id={item().id}
                                   data-selected={String(selectedMessageIDs().has(item().id))}
-                                  aria-busy={mailboxActionPending(item().id, "read")}
+                                  aria-busy={
+                                    (mailboxActionPending(item().id, "read") ||
+                                      openingMessageID() === item().id ||
+                                      deletingMessageIDs().has(item().id)) || undefined
+                                  }
                                   role="listitem"
                                 >
                                   <Checkbox
@@ -351,7 +358,9 @@ export function MailboxPanel(props: MailboxPanelProps) {
                                         <span class="mailbox-item__task">{item().taskTitle}</span>
                                         <Show when={item().evidenceLocators.length > 0}>
                                           <span class="mailbox-item__evidence">
-                                            {t("mailbox.evidence_count", { count: item().evidenceLocators.length })}
+                                            {t("mailbox.evidence_count", {
+                                              count: item().evidenceLocators.length.toLocaleString(localeTag()),
+                                            })}
                                           </span>
                                         </Show>
                                       </div>
@@ -365,8 +374,15 @@ export function MailboxPanel(props: MailboxPanelProps) {
                                       tone="neutral"
                                       class="mailbox-item__open-task"
                                       data-ui="mailbox-open-task"
-                                      disabled={mailboxActionPending(item().id, "read") || deletePending()}
-                                      aria-busy={mailboxActionPending(item().id, "read")}
+                                      disabled={
+                                        openingMessageID() !== null ||
+                                        mailboxActionPending(item().id, "read") ||
+                                        deletePending()
+                                      }
+                                      aria-busy={
+                                        (openingMessageID() === item().id || mailboxActionPending(item().id, "read")) ||
+                                        undefined
+                                      }
                                       title={t("mailbox.open_task")}
                                       aria-label={t("mailbox.open_task")}
                                       onClick={() => runOpenTask(item())}
@@ -380,8 +396,12 @@ export function MailboxPanel(props: MailboxPanelProps) {
                                       tone="danger"
                                       class="mailbox-item__delete"
                                       data-ui="mailbox-delete"
-                                      disabled={deletePending() || mailboxActionPending(item().id, "read")}
-                                      aria-busy={mailboxActionPending(item().id, "read")}
+                                      disabled={
+                                        deletePending() ||
+                                        openingMessageID() === item().id ||
+                                        mailboxActionPending(item().id, "read")
+                                      }
+                                      aria-busy={deletingMessageIDs().has(item().id) || undefined}
                                       title={t("mailbox.delete")}
                                       aria-label={t("mailbox.delete")}
                                       onClick={() => void confirmDeleteMessages([item()])}

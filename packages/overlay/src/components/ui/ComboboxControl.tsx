@@ -1,7 +1,7 @@
 import * as Combobox from "@kobalte/core/combobox"
 import { createEffect, Show, splitProps, type JSX } from "solid-js"
 import { localeTag, t } from "../../utils/i18n"
-import { isPlainEscapeKey, resolveClearableSearchEscape } from "../../utils/keyboard"
+import { isImeKeyboardEvent, isPlainEscapeKey, resolveClearableSearchEscape } from "../../utils/keyboard"
 import { topLayerPortalMount } from "../../utils/top-layer"
 import { Icon, type IconName } from "./Icon"
 import { Button } from "./Button"
@@ -65,17 +65,43 @@ export interface ComboboxControlProps<T extends object> {
   emptyContent?: JSX.Element
 }
 
+function forwardGuardedComboboxKeyDown(
+  event: KeyboardEvent & { currentTarget: HTMLInputElement; target: Element },
+  handler: JSX.EventHandlerUnion<HTMLInputElement, KeyboardEvent> | undefined,
+  preserveTab: boolean,
+): void {
+  if (preserveTab && event.key === "Tab") return
+  if (isImeKeyboardEvent(event)) return
+  if (event.key === "Escape" && !isPlainEscapeKey(event)) return
+  if (event.key === "Enter" && (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)) return
+  if (typeof handler === "function") handler(event)
+  else if (handler) handler[0](handler[1], event)
+}
+
+function stopModifiedComboboxEscape(event: KeyboardEvent): void {
+  if (event.key === "Escape" && !isPlainEscapeKey(event)) event.stopPropagation()
+}
+
+function GuardedComboboxInput(props: JSX.InputHTMLAttributes<HTMLInputElement>): JSX.Element {
+  const [local, inputProps] = splitProps(props, ["onKeyDown"])
+  return (
+    <input
+      {...inputProps}
+      on:keydown={stopModifiedComboboxEscape}
+      onKeyDown={(event) => forwardGuardedComboboxKeyDown(event, local.onKeyDown, false)}
+    />
+  )
+}
+
 function PersistentComboboxInput(props: JSX.InputHTMLAttributes<HTMLInputElement>): JSX.Element {
   const [local, inputProps] = splitProps(props, ["onKeyDown"])
   return (
     <input
       {...inputProps}
+      on:keydown={stopModifiedComboboxEscape}
       onKeyDown={(event) => {
         // The enclosing dialog owns Tab navigation while these results stay open.
-        if (event.key === "Tab") return
-        const handler = local.onKeyDown
-        if (typeof handler === "function") handler(event)
-        else if (handler) handler[0](handler[1], event)
+        forwardGuardedComboboxKeyDown(event, local.onKeyDown, true)
       }}
     />
   )
@@ -347,7 +373,7 @@ export function ComboboxControl<T extends object>(props: ComboboxControlProps<T>
           )}
         </Show>
         <Combobox.Input
-          as={props.preserveListFocusOnTab ? PersistentComboboxInput : "input"}
+          as={props.preserveListFocusOnTab ? PersistentComboboxInput : GuardedComboboxInput}
           id={props.inputID}
           ref={(element) => {
             input = element
@@ -365,7 +391,16 @@ export function ComboboxControl<T extends object>(props: ComboboxControlProps<T>
             if (popup()) event.currentTarget.select()
           }}
           onKeyDown={(event) => {
-            if (COMBOBOX_NAVIGATION_KEYS.has(event.key)) resetProvisionalFocus?.()
+            if (
+              !isImeKeyboardEvent(event) &&
+              !event.altKey &&
+              !event.ctrlKey &&
+              !event.metaKey &&
+              !event.shiftKey &&
+              COMBOBOX_NAVIGATION_KEYS.has(event.key)
+            ) {
+              resetProvisionalFocus?.()
+            }
             if (
               props.clearable &&
               !props.disabled &&
@@ -414,7 +449,12 @@ export function ComboboxControl<T extends object>(props: ComboboxControlProps<T>
       </Combobox.Control>
       <Show when={popup()} fallback={listbox()}>
         <Combobox.Portal mount={topLayerPortalMount(input)}>
-          <Combobox.Content class="oc-select-content oc-combobox-content">{listbox()}</Combobox.Content>
+          <Combobox.Content
+            class="oc-select-content oc-combobox-content"
+            on:keydown={stopModifiedComboboxEscape}
+          >
+            {listbox()}
+          </Combobox.Content>
         </Combobox.Portal>
       </Show>
     </Combobox.Root>

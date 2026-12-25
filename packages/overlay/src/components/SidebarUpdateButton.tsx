@@ -1,4 +1,4 @@
-import { Show, createMemo } from "solid-js"
+import { Show, createMemo, onCleanup } from "solid-js"
 
 import {
   confirmAndInstallDesktopUpdate,
@@ -42,15 +42,20 @@ export function SidebarUpdateButton() {
     return "download" as const
   })
 
+  let disposed = false
+  onCleanup(() => {
+    disposed = true
+  })
+
   // One click carries the update all the way home: download the verified
   // package, then confirm the restart that installs it. No settings detour.
   async function handleUpdateAction(): Promise<void> {
     if (busy()) return
     if (!readyToInstall()) {
       await downloadDesktopUpdate()
-      if (desktopUpdateError() || !readyToInstall()) return
+      if (disposed || desktopUpdateError() || !readyToInstall()) return
     }
-    await confirmAndInstallDesktopUpdate()
+    if (!disposed) await confirmAndInstallDesktopUpdate()
   }
 
   return (
@@ -64,6 +69,7 @@ export function SidebarUpdateButton() {
         data-ui="sidebar-update"
         data-busy={String(busy())}
         disabled={busy()}
+        aria-busy={busy() || undefined}
         title={title()}
         aria-label={title()}
         onClick={() => void handleUpdateAction()}

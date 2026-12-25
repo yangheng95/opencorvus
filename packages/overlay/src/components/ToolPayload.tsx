@@ -115,7 +115,7 @@ function PayloadEntries(props: {
         </ol>
       </Show>
       <Show when={props.items.length > props.limit}>
-        <Button variant="outline" tone="neutral" size="mini" class="msg-tool-more" onClick={props.onShowMore}>
+        <Button type="button" variant="outline" tone="neutral" size="mini" class="msg-tool-more" onClick={props.onShowMore}>
           {t("tool.more_items", { count: props.items.length - props.limit })}
         </Button>
       </Show>

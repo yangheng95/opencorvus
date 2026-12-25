@@ -26,6 +26,7 @@ import {
   setTerminalRenameRevisions,
 } from "./composer-runtime"
 import { t } from "../utils/i18n"
+import { isImeKeyboardEvent } from "../utils/keyboard"
 import {
   clearRightDockArtifacts,
   rightDockArtifactByTabID,
@@ -170,7 +171,7 @@ export function handleRightDockTextShortcut(
 ): void {
   if (
     event.defaultPrevented ||
-    event.isComposing ||
+    isImeKeyboardEvent(event) ||
     event.shiftKey ||
     !(event.ctrlKey || event.metaKey) ||
     !rightDockOpen()

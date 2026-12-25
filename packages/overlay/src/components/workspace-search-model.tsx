@@ -171,10 +171,12 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
   })
 
   const historyKey = createMemo(() => workspaceHistoryKey(currentDirectory(), captureApiAuthority()))
-  createEffect(on(historyKey, (key, previous) => {
+  createEffect(on(() => [historyKey(), currentDirectory()] as const, ([key], previous) => {
     setSearchHistory(readSearchHistory(key))
     setHistoryCursor(-1)
     if (previous !== undefined) {
+      replacementOperation += 1
+      setReplacing(false)
       setQuery("")
       setReplaceText("")
       setIncludeGlob("")
@@ -232,6 +234,13 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
       if (disposed || generation !== searchGeneration || !isApiAuthorityCurrent(authority)) return
       const controller = new AbortController()
       activeController = controller
+      const ownsRun = () =>
+        !disposed &&
+        generation === searchGeneration &&
+        !controller.signal.aborted &&
+        isApiAuthorityCurrent(authority) &&
+        request.selectionEpoch === boardStore.selectEpoch &&
+        currentDirectory() === directory
       setHasSearchError(false)
       setErrorDetails("")
       try {
@@ -243,8 +252,7 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
           },
           { directory, authority, signal: controller.signal },
         )
-        if (generation !== searchGeneration || !isApiAuthorityCurrent(authority) || controller.signal.aborted ||
-            request.selectionEpoch !== boardStore.selectEpoch || currentDirectory() !== directory) return
+        if (!ownsRun()) return
         setAccepted({ query: request, result: next })
         setCollapsedFiles(new Set<string>())
         setDismissedFiles(new Set<string>())
@@ -260,8 +268,7 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
         }
       } catch (error) {
         if (
-          generation !== searchGeneration ||
-          controller.signal.aborted ||
+          !ownsRun() ||
           error instanceof ApiAuthorityChangedError ||
           (error instanceof DOMException && error.name === "AbortError")
         ) {
@@ -271,9 +278,9 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
         setErrorDetails(formatErrorDetails(error))
         setAccepted(undefined)
       } finally {
-        if (generation === searchGeneration) {
+        if (activeController === controller) activeController = undefined
+        if (!disposed && generation === searchGeneration) {
           setLoading(false)
-          if (activeController === controller) activeController = undefined
         }
       }
     }
@@ -311,6 +318,8 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
 
   onCleanup(() => {
     disposed = true
+    replacementOperation += 1
+    setReplacing(false)
     cancelPending()
   })
 
@@ -483,7 +492,7 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
         setReplaceFeedbackState({ kind: "error", pattern, details: formatErrorDetails(error) })
       }
     } finally {
-      setReplacing(false)
+      if (ownsFeedback()) setReplacing(false)
     }
   }
 

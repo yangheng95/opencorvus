@@ -70,35 +70,39 @@ export function createProjectLedgerGroupCollapseState() {
 export function ProjectLedgerGroup(props: ProjectLedgerGroupProps) {
   const bodyElementID = createUniqueId()
   let groupHeadRef!: HTMLDivElement
-  const [busy, setBusy] = createSignal(false)
+  const [pendingAction, setPendingAction] = createSignal<"select" | "menu" | "new-chat">()
+  const busy = () => pendingAction() !== undefined
+  let disposed = false
   let actionGeneration = 0
   createEffect(() => {
     captureApiAuthority()
     props.directory
     actionGeneration += 1
-    setBusy(false)
+    setPendingAction(undefined)
   })
   onCleanup(() => {
+    disposed = true
     actionGeneration += 1
   })
 
   async function runProjectAction(
+    source: "select" | "menu" | "new-chat",
     owner: string,
     action: (presentation: ProjectActionPresentation) => void | Promise<void>,
   ): Promise<void> {
-    if (busy()) return
+    if (disposed || busy()) return
     const authority = captureApiAuthority()
     const directory = props.directory
     const generation = ++actionGeneration
     const title = label().name
     const ownsAction = () =>
-      generation === actionGeneration && isApiAuthorityCurrent(authority) && props.directory === directory
+      !disposed && generation === actionGeneration && isApiAuthorityCurrent(authority) && props.directory === directory
     const presentation: ProjectActionPresentation = {
       openingGuard: ownsAction,
       returnFocusTarget: () =>
         ownsAction() ? groupHeadRef?.querySelector<HTMLButtonElement>('[data-ui="project-group-select"]') ?? null : null,
     }
-    setBusy(true)
+    setPendingAction(source)
     try {
       await action(presentation)
     } catch (error) {
@@ -143,9 +147,11 @@ export function ProjectLedgerGroup(props: ProjectLedgerGroupProps) {
         message: errorMessage,
         details: formatErrorDetails(error),
         kind: "error",
-      }).catch((cause) => reportError({ title: t("common.error"), details: formatErrorDetails(cause) }))
+      }).catch((cause) => {
+        if (ownsAction()) reportError({ title: t("common.error"), details: formatErrorDetails(cause) })
+      })
     } finally {
-      if (ownsAction()) setBusy(false)
+      if (ownsAction()) setPendingAction(undefined)
     }
   }
   const label = () => ({
@@ -189,6 +195,7 @@ export function ProjectLedgerGroup(props: ProjectLedgerGroupProps) {
           size="mini"
           tone="neutral"
           data-ui="project-group-toggle"
+          disabled={busy()}
           aria-expanded={props.collapsed ? "false" : "true"}
           aria-controls={props.collapsed ? undefined : bodyElementID}
           aria-label={t(props.collapsed ? "task.project.expand" : "task.project.collapse", { name: accessibleName() })}
@@ -218,9 +225,11 @@ export function ProjectLedgerGroup(props: ProjectLedgerGroupProps) {
             size="mini"
             tone="neutral"
             data-ui="project-group-select"
+            aria-disabled={busy() || undefined}
+            aria-busy={pendingAction() === "select" || undefined}
             aria-label={`${t("work_ledger.open_project")}: ${accessibleName()}`}
             onPointerEnter={props.tooltipInput.trackPointer}
-            onClick={() => void runProjectAction(`select:${props.directory}`, () => props.onSelectProject(props.directory))}
+            onClick={() => void runProjectAction("select", `select:${props.directory}`, () => props.onSelectProject(props.directory))}
           >
             <span class="project-group-copy">
               <span class="project-group-name">{label().name}</span>
@@ -297,6 +306,7 @@ export function ProjectLedgerGroup(props: ProjectLedgerGroupProps) {
                 data-chrome="icon-action"
                 data-ui="project-group-more"
                 disabled={busy()}
+                aria-busy={pendingAction() === "menu" || undefined}
                 title={projectActionsLabel()}
                 aria-label={projectActionsLabel()}
               >
@@ -312,7 +322,7 @@ export function ProjectLedgerGroup(props: ProjectLedgerGroupProps) {
                       data-ui="project-group-pin"
                       data-pinned={props.pinned ? "true" : "false"}
                       onSelect={() => {
-                        runProjectAction(`pin:${props.directory}`, () => props.onPinnedChange?.(!props.pinned))
+                        void runProjectAction("menu", `pin:${props.directory}`, () => props.onPinnedChange?.(!props.pinned))
                       }}
                     >
                       <Icon name="pin" size="medium" />
@@ -326,7 +336,7 @@ export function ProjectLedgerGroup(props: ProjectLedgerGroupProps) {
                       class="project-group-menu-item"
                       data-ui="project-group-open-directory"
                       onSelect={() => {
-                        runProjectAction(`open-directory:${props.directory}`, () =>
+                        void runProjectAction("menu", `open-directory:${props.directory}`, () =>
                           props.onOpenProjectDirectory?.(props.directory),
                         )
                       }}
@@ -342,7 +352,7 @@ export function ProjectLedgerGroup(props: ProjectLedgerGroupProps) {
                       class="project-group-menu-item"
                       data-ui="project-group-rename"
                       onSelect={() => {
-                        runProjectAction(`rename:${props.directory}`, (presentation) =>
+                        void runProjectAction("menu", `rename:${props.directory}`, (presentation) =>
                           props.onRenameProject?.(props.directory, label().name, presentation),
                         )
                       }}
@@ -358,7 +368,7 @@ export function ProjectLedgerGroup(props: ProjectLedgerGroupProps) {
                       class="project-group-menu-item"
                       data-ui="project-group-promote-anonymous"
                       onSelect={() => {
-                        runProjectAction(`promote:${props.directory}`, (presentation) => props.onPromoteProject?.(props.directory, presentation))
+                        void runProjectAction("menu", `promote:${props.directory}`, (presentation) => props.onPromoteProject?.(props.directory, presentation))
                       }}
                     >
                       <Icon name="project-add" size="medium" />
@@ -382,7 +392,7 @@ export function ProjectLedgerGroup(props: ProjectLedgerGroupProps) {
                       data-ui="project-group-delete"
                       data-project-delete={props.directory}
                       onSelect={() => {
-                        runProjectAction(`delete:${props.directory}`, (presentation) => props.onDeleteProject?.(props.directory, presentation))
+                        void runProjectAction("menu", `delete:${props.directory}`, (presentation) => props.onDeleteProject?.(props.directory, presentation))
                       }}
                     >
                       <Icon name="delete" size="medium" />
@@ -404,12 +414,13 @@ export function ProjectLedgerGroup(props: ProjectLedgerGroupProps) {
                 data-chrome="icon-action"
                 data-ui="project-group-new-chat"
                 disabled={busy()}
+                aria-busy={pendingAction() === "new-chat" || undefined}
                 data-project-new-chat={props.directory}
                 aria-label={startProjectWorkLabel()}
                 onPointerEnter={props.tooltipInput.trackPointer}
                 onClick={(event) => {
                   event.stopPropagation()
-                  runProjectAction(`new-chat:${props.directory}`, () => props.onCreateChat?.(props.directory))
+                  void runProjectAction("new-chat", `new-chat:${props.directory}`, () => props.onCreateChat?.(props.directory))
                 }}
               >
                 <Icon name="plus" />

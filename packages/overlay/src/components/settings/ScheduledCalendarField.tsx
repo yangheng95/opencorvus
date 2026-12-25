@@ -1,4 +1,4 @@
-import { createMemo, createSignal, createUniqueId, Index, Show, type JSX } from "solid-js"
+import { createEffect, createMemo, createSignal, createUniqueId, Index, onCleanup, Show, type JSX } from "solid-js"
 import { Portal } from "solid-js/web"
 import { CalendarDateTime, DateFormatter, parseDate } from "@internationalized/date"
 import { Key } from "@solid-primitives/keyed"
@@ -6,6 +6,7 @@ import * as dateInput from "@zag-js/date-input"
 import * as datePicker from "@zag-js/date-picker"
 import { normalizeProps, useMachine } from "@zag-js/solid"
 import { localeTag, t } from "../../utils/i18n"
+import { isPlainEscapeKey } from "../../utils/keyboard"
 import { Button } from "../ui/Button"
 import { Icon } from "../ui/Icon"
 import { ListboxItem, ListboxRoot } from "../ui/Listbox"
@@ -38,15 +39,29 @@ function formatClockValue(hour: number, minute: number): string {
   return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`
 }
 
+function parseSafeCalendarDate(value: string) {
+  try {
+    return parseDate(value)
+  } catch {
+    return undefined
+  }
+}
+
+function parseSafeClockValue(value: string) {
+  const parts = value.split(":")
+  if (parts.length !== 2) return undefined
+  const hour = Number(parts[0])
+  const minute = Number(parts[1])
+  if (!Number.isInteger(hour) || hour < 0 || hour > 23) return undefined
+  if (!Number.isInteger(minute) || minute < 0 || minute > 59) return undefined
+  return clockAnchor.set({ hour, minute })
+}
+
 export function ScheduledCalendarField(props: ScheduledCalendarFieldProps): JSX.Element {
   const id = createUniqueId()
   const isDate = () => props.kind === "date"
-  const date = createMemo(() => isDate() && props.value ? parseDate(props.value) : undefined)
-  const clock = createMemo(() => {
-    if (isDate() || !props.value) return undefined
-    const [hour, minute] = props.value.split(":").map(Number)
-    return clockAnchor.set({ hour, minute })
-  })
+  const date = createMemo(() => (isDate() && props.value ? parseSafeCalendarDate(props.value) : undefined))
+  const clock = createMemo(() => (!isDate() && props.value ? parseSafeClockValue(props.value) : undefined))
   const [segmentInstance, replaceSegments] = createSignal(1)
   const [segments, setSegments] = createSignal<TemporalSegmentControls>()
   const isComplete = () => segments()?.isComplete() ?? false
@@ -329,6 +344,17 @@ function ScheduledCalendarPicker(props: {
     },
   }))
   const picker = createMemo(() => datePicker.connect(machine, normalizeProps))
+
+  createEffect(() => {
+    if (!picker().open) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !isPlainEscapeKey(event)) {
+        event.stopPropagation()
+      }
+    }
+    window.addEventListener("keydown", onKeyDown, true)
+    onCleanup(() => window.removeEventListener("keydown", onKeyDown, true))
+  })
 
   return (
     <div {...picker().getRootProps()}>

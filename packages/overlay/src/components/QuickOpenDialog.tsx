@@ -16,7 +16,7 @@ import { hasBlockingModalLayer } from "../utils/top-layer"
 import { extractDocumentSymbols, filterDocumentSymbols, type DocumentSymbol } from "../utils/document-symbols"
 import { fileIconName } from "../utils/file-icon"
 import { localeTag, t } from "../utils/i18n"
-import { isPlainEscapeKey, resolveClearableSearchEscape } from "../utils/keyboard"
+import { isImeKeyboardEvent, isPlainEscapeKey, resolveClearableSearchEscape } from "../utils/keyboard"
 import { projectDirectoryKey } from "../utils/project-directory"
 import {
   parseQuickOpenQuery,
@@ -24,6 +24,7 @@ import {
   splitHighlightSegments,
   type QuickOpenCandidate,
 } from "../utils/quick-open-query"
+import { Button } from "./ui/Button"
 import { Dialog } from "./ui/Dialog"
 import { Feedback } from "./ui/Feedback"
 import { Icon } from "./ui/Icon"
@@ -42,14 +43,19 @@ export function QuickOpenDialog() {
   const disclosure = useDisclosure()
   const [rawQuery, setRawQuery] = createSignal("")
   const [selectedIndex, setSelectedIndex] = createSignal(0)
+  let disposed = false
   let inputRef: HTMLInputElement | undefined
   let listRef: HTMLDivElement | undefined
   let priorFocus: HTMLElement | null = null
+  onCleanup(() => {
+    disposed = true
+    priorFocus = null
+  })
 
   const parsedQuery = createMemo(() => parseQuickOpenQuery(rawQuery()))
   const directory = createMemo(() => activeDirectory().trim())
 
-  const { projectScope, workspacePaths, loading, errorDetails } = createQuickOpenFileSearch({
+  const { projectScope, workspacePaths, loading, errorDetails, retry } = createQuickOpenFileSearch({
     directory,
     authority: captureApiAuthority,
     open: disclosure.open,
@@ -196,6 +202,7 @@ export function QuickOpenDialog() {
 
   function scrollActiveIntoView(index: number) {
     queueMicrotask(() => {
+      if (disposed || !disclosure.open()) return
       const row = listRef?.querySelector<HTMLElement>(`[data-quick-open-index="${index}"]`)
       row?.scrollIntoView({ block: "nearest" })
     })
@@ -272,6 +279,7 @@ export function QuickOpenDialog() {
             setSelectedIndex(0)
           }}
           onKeyDown={(event) => {
+            if (event.defaultPrevented || isImeKeyboardEvent(event)) return
             const count = visibleItemCount()
             if (isPlainEscapeKey(event)) {
               if (resolveClearableSearchEscape(rawQuery()) === "clear") return
@@ -316,13 +324,35 @@ export function QuickOpenDialog() {
           {(line) => (
             <div class="quick-open-line-hint" data-ui="quick-open-line-hint">
               {parsedQuery().column
-                ? t("quick_open.jump_line_col", { line: line(), column: parsedQuery().column })
-                : t("quick_open.jump_line", { line: line() })}
+                ? t("quick_open.jump_line_col", {
+                    line: line().toLocaleString(localeTag()),
+                    column: parsedQuery().column!.toLocaleString(localeTag()),
+                  })
+                : t("quick_open.jump_line", { line: line().toLocaleString(localeTag()) })}
             </div>
           )}
         </Show>
         <Show when={errorDetails()}>
-          <Feedback tone="error" details={errorDetails()}>
+          <Feedback
+            tone="error"
+            details={errorDetails()}
+            actions={
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                tone="neutral"
+                data-ui="quick-open-retry"
+                aria-disabled={loading() || undefined}
+                aria-busy={loading() || undefined}
+                onClick={() => {
+                  if (!loading()) retry()
+                }}
+              >
+                {t(loading() ? "common.retrying" : "common.retry")}
+              </Button>
+            }
+          >
             {t("quick_open.load_failed")}
           </Feedback>
         </Show>
@@ -461,7 +491,7 @@ export function QuickOpenDialog() {
                           >
                             <span class="quick-open-symbol__kind">{sym.detail || sym.kind}</span>
                             <span class="quick-open-item__name">{sym.name}</span>
-                            <span class="quick-open-item__badge">L{sym.line}</span>
+                            <span class="quick-open-item__badge">L{sym.line.toLocaleString(localeTag())}</span>
                           </button>
                         )
                       }}
@@ -508,12 +538,12 @@ export function QuickOpenDialog() {
                         {parsedQuery().column
                           ? t("quick_open.jump_active_file_col", {
                               file: file().fileName,
-                              line: line(),
-                              column: parsedQuery().column!,
+                              line: line().toLocaleString(localeTag()),
+                              column: parsedQuery().column!.toLocaleString(localeTag()),
                             })
                           : t("quick_open.jump_active_file", {
                               file: file().fileName,
-                              line: line(),
+                              line: line().toLocaleString(localeTag()),
                             })}
                       </span>
                       <span class="quick-open-item__dir">{file().path}</span>

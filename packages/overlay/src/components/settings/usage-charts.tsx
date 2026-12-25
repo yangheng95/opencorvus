@@ -372,7 +372,7 @@ export function OfficialSourceCard(props: { source: OfficialUsageSource }) {
       month: "short",
       day: "numeric",
     })
-    return `${formatter.format(period.start)} – ${formatter.format(period.end - 1)}`
+    return formatter.formatRange(period.start, period.end - 1)
   }
   return (
     <article class="usage-official-card" data-status={source().status}>
@@ -478,7 +478,7 @@ export function OfficialSourceCard(props: { source: OfficialUsageSource }) {
           aria-labelledby={`${docsID} ${titleID}`}
           href={source().documentationURL}
           target="_blank"
-          rel="noreferrer"
+          rel="noopener noreferrer"
         >
           {t("usage.official_docs")}
           <Icon name="channel-link" size="compact" />

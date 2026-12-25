@@ -1,11 +1,11 @@
 import { formatErrorSummary } from "../../utils/error-details"
 import { Feedback } from "../ui/Feedback"
-import { For, createMemo, createSignal, createUniqueId } from "solid-js"
+import { For, createMemo, createSignal, createUniqueId, onCleanup } from "solid-js"
 import { settingsStore } from "../../store/settings"
 import { applyThemePreference } from "../../services/theme-preference"
 import { applyZoomPreference } from "../../services/zoom-preference"
 import { themeOptionsForCurrentHost } from "../../services/theme-registry"
-import { localeOptions, t } from "../../utils/i18n"
+import { formatPercent, localeOptions, t } from "../../utils/i18n"
 import { applyLocalePreference } from "../../services/locale-preference"
 import { Icon } from "../ui/Icon"
 import { SegmentedControl, type SegmentedControlOption } from "../ui/SegmentedControl"
@@ -22,60 +22,99 @@ function zoomPresetValue(zoom: number): ScalePresetValue | "" {
   return ""
 }
 
+type AppearancePreferenceKind = "theme" | "locale" | "zoom"
+
 export default function AppearancePanel() {
   const [error, setError] = createSignal("")
-  const [pendingPreference, setPendingPreference] = createSignal<"theme" | "locale" | "zoom" | "">("")
+  const [pendingPreferences, setPendingPreferences] = createSignal<ReadonlySet<AppearancePreferenceKind>>(new Set())
   const themeGroupName = createUniqueId()
   const themeLabelID = createUniqueId()
-  let operationGeneration = 0
+  let panelRef: HTMLDivElement | undefined
+  let mounted = true
+  const pendingFocusFrames = new Set<number>()
+  const generationByKind: Record<AppearancePreferenceKind, number> = { theme: 0, locale: 0, zoom: 0 }
 
-  function focusPreference(testid: string): void {
-    requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-testid="${testid}"]`)?.focus())
+  onCleanup(() => {
+    mounted = false
+    for (const frameID of pendingFocusFrames) cancelAnimationFrame(frameID)
+    pendingFocusFrames.clear()
+    generationByKind.theme += 1
+    generationByKind.locale += 1
+    generationByKind.zoom += 1
+  })
+
+  const isPending = (kind: AppearancePreferenceKind) => pendingPreferences().has(kind)
+  const setKindPending = (kind: AppearancePreferenceKind, active: boolean) => {
+    setPendingPreferences((current) => {
+      const next = new Set(current)
+      if (active) next.add(kind)
+      else next.delete(kind)
+      return next
+    })
+  }
+
+  function scheduleFocus(resolveTarget: (root: HTMLDivElement) => HTMLElement | null): void {
+    const frameID = requestAnimationFrame(() => {
+      pendingFocusFrames.delete(frameID)
+      if (!mounted || !panelRef?.isConnected) return
+      resolveTarget(panelRef)?.focus()
+    })
+    pendingFocusFrames.add(frameID)
   }
 
   async function handleThemeChange(value: string): Promise<void> {
-    const generation = ++operationGeneration
-    setPendingPreference("theme")
+    if (isPending("theme")) return
+    const generation = ++generationByKind.theme
+    const owns = () => mounted && generation === generationByKind.theme
+    setKindPending("theme", true)
     try {
-      if (await applyThemePreference(value)) setError("")
+      if ((await applyThemePreference(value)) && owns()) setError("")
     } catch (nextError) {
-      if (generation !== operationGeneration) return
+      if (!owns()) return
       setError(formatErrorSummary(nextError))
-      focusPreference("settings-appearance-theme")
+      scheduleFocus((root) =>
+        root.querySelector<HTMLElement>(
+          '[data-testid="settings-appearance-theme"] input[type="radio"]:checked, [data-testid="settings-appearance-theme"] input[type="radio"]',
+        ),
+      )
     } finally {
-      if (generation === operationGeneration) setPendingPreference("")
+      if (owns()) setKindPending("theme", false)
     }
   }
 
   async function handleLocaleChange(value: string): Promise<void> {
-    const generation = ++operationGeneration
-    setPendingPreference("locale")
+    if (isPending("locale")) return
+    const generation = ++generationByKind.locale
+    const owns = () => mounted && generation === generationByKind.locale
+    setKindPending("locale", true)
     try {
-      if (await applyLocalePreference(value)) setError("")
+      if ((await applyLocalePreference(value)) && owns()) setError("")
     } catch (nextError) {
-      if (generation !== operationGeneration) return
+      if (!owns()) return
       setError(formatErrorSummary(nextError))
-      focusPreference("settings-appearance-locale")
+      scheduleFocus((root) => root.querySelector<HTMLElement>('[data-testid="settings-appearance-locale"]'))
     } finally {
-      if (generation === operationGeneration) setPendingPreference("")
+      if (owns()) setKindPending("locale", false)
     }
   }
 
   async function handleZoomChange(value: ScalePresetValue): Promise<void> {
-    const generation = ++operationGeneration
-    setPendingPreference("zoom")
+    if (isPending("zoom")) return
+    const generation = ++generationByKind.zoom
+    const owns = () => mounted && generation === generationByKind.zoom
+    setKindPending("zoom", true)
     try {
-      if (await applyZoomPreference(value)) setError("")
+      if ((await applyZoomPreference(value)) && owns()) setError("")
     } catch (nextError) {
-      if (generation !== operationGeneration) return
+      if (!owns()) return
       setError(formatErrorSummary(nextError))
-      requestAnimationFrame(() =>
-        document
-          .querySelector<HTMLElement>('.appearance-scale-control input[type="radio"]:checked, .appearance-scale-control input[type="radio"]')
-          ?.focus(),
+      scheduleFocus((root) =>
+        root.querySelector<HTMLElement>(
+          '.appearance-scale-control input[type="radio"]:checked, .appearance-scale-control input[type="radio"]',
+        ),
       )
     } finally {
-      if (generation === operationGeneration) setPendingPreference("")
+      if (owns()) setKindPending("zoom", false)
     }
   }
 
@@ -84,25 +123,25 @@ export default function AppearancePanel() {
     {
       value: "0.9",
       label: t("settings.scale.compact"),
-      title: "90%",
-      disabled: pendingPreference() === "zoom",
+      title: formatPercent(90, 0),
+      disabled: isPending("zoom"),
     },
     {
       value: "1",
       label: t("settings.scale.standard"),
-      title: "100%",
-      disabled: pendingPreference() === "zoom",
+      title: formatPercent(100, 0),
+      disabled: isPending("zoom"),
     },
     {
       value: "1.1",
       label: t("settings.scale.comfortable"),
-      title: "110%",
-      disabled: pendingPreference() === "zoom",
+      title: formatPercent(110, 0),
+      disabled: isPending("zoom"),
     },
   ])
 
   return (
-    <SettingsPanel class="general-panel appearance-panel">
+    <SettingsPanel ref={(element) => { panelRef = element }} class="general-panel appearance-panel">
       <SettingsGroup>
         <div class="appearance-theme-section">
           <div class="appearance-theme-section__head">
@@ -115,6 +154,7 @@ export default function AppearancePanel() {
             class="appearance-theme-grid"
             role="radiogroup"
             aria-labelledby={themeLabelID}
+            aria-busy={isPending("theme") || undefined}
             data-testid="settings-appearance-theme"
           >
             <For each={themeOptions}>
@@ -125,7 +165,7 @@ export default function AppearancePanel() {
                     class="appearance-theme-card"
                     data-theme-preview={theme.id}
                     data-selected={selected() ? "true" : "false"}
-                    data-disabled={pendingPreference() === "theme" ? "true" : undefined}
+                    data-disabled={isPending("theme") ? "true" : undefined}
                   >
                     <input
                       type="radio"
@@ -133,7 +173,7 @@ export default function AppearancePanel() {
                       name={themeGroupName}
                       value={theme.id}
                       checked={selected()}
-                      disabled={pendingPreference() === "theme"}
+                      disabled={isPending("theme")}
                       onChange={() => void handleThemeChange(theme.id)}
                     />
                     <span class="appearance-theme-card__stage" aria-hidden="true">
@@ -171,7 +211,7 @@ export default function AppearancePanel() {
               value={settingsStore.locale}
               ariaLabel={t("settings.language")}
               testid="settings-appearance-locale"
-              disabled={pendingPreference() === "locale"}
+              disabled={isPending("locale")}
               onChange={(value) => void handleLocaleChange(value)}
             />
           }

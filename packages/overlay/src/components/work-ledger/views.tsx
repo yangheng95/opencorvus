@@ -8,7 +8,7 @@ import { dialogStore } from "../../store/dialog"
 import { activeProjectDirectory } from "../../services/project-directory"
 import { browseDirectory } from "../../services/workspace"
 import { settingsStore } from "../../store/settings"
-import { t } from "../../utils/i18n"
+import { localeTag, t } from "../../utils/i18n"
 import { isImplicitProjectDirectory } from "../../utils/project-directory"
 import { Icon } from "../ui/Icon"
 import { Button } from "../ui/Button"
@@ -110,7 +110,7 @@ export function WorkLedgerView(props: WorkLedgerProps & {
                   {(lane) => (
                     <span class="mission-board-nav-summary__lane" data-lane={lane}>
                       <i aria-hidden="true" />
-                      <strong>{missionCounts()[lane]}</strong>
+                      <strong>{new Intl.NumberFormat(localeTag()).format(missionCounts()[lane])}</strong>
                       {t(`mission_board.lane.${lane}`)}
                     </span>
                   )}

@@ -41,7 +41,7 @@ import { suppressMessageNativeTooltips } from "../utils/message-native-tooltip"
 import { captureConversationReadingAnchor, resolveConversationReadingTop } from "../utils/conversation-reading-anchor"
 import { assistantMessageFailure, conversationMessageHasDisplayContent, countPendingUserInputs, isCardBodyMessagePart, isMessageAbortedError } from "../utils/message-part"
 import { isGoalControllerMessage } from "../utils/message"
-import { t } from "../utils/i18n"
+import { localeTag, t } from "../utils/i18n"
 import { ConversationCard } from "./ConversationCard"
 import { QuotationSelection } from "./QuotationSelection"
 import { QuotationChip } from "./QuotationChip"
@@ -517,6 +517,7 @@ export function SideChatPanel(props: {
           renderOptionLabel={sessionLabel}
         />
         <Button
+          type="button"
           variant="outline"
           size="icon"
           tone="neutral"
@@ -556,6 +557,7 @@ export function SideChatPanel(props: {
             <>
               <Show when={(sessionListState() === "error" || props.request) && !preparing()}>
                 <Button
+                  type="button"
                   variant="outline"
                   size="sm"
                   tone="neutral"
@@ -569,7 +571,7 @@ export function SideChatPanel(props: {
                 </Button>
               </Show>
               <Show when={sessionListState() !== "error"}>
-                <Button variant="outline" size="sm" tone="neutral" onClick={() => setError("")}>
+                <Button type="button" variant="outline" size="sm" tone="neutral" onClick={() => setError("")}>
                   {t("common.dismiss")}
                 </Button>
               </Show>
@@ -592,7 +594,7 @@ export function SideChatPanel(props: {
                   if (!historyExpanded()) pauseAutoScrollForReading(event.currentTarget)
                 }}
               >
-                {t("side_chat.history", { count: String(history().length) })}
+                {t("side_chat.history", { count: history().length.toLocaleString(localeTag()) })}
               </Disclosure.Trigger>
               <Disclosure.Content>
                 <Key each={history()} by="messageID">{(message) => <SideMessage message={message()} />}</Key>
@@ -612,6 +614,7 @@ export function SideChatPanel(props: {
                     }
                   >
                     <Button
+                      type="button"
                       class="side-chat-turn__quote"
                       variant="outline"
                       size="mini"
@@ -653,6 +656,7 @@ export function SideChatPanel(props: {
                 <For each={["side_chat.suggest_explain", "side_chat.suggest_tradeoffs", "side_chat.suggest_verify"]}>
                   {(label) => (
                     <Button
+                      type="button"
                       class="side-chat-suggestion"
                       variant="outline"
                       size="md"

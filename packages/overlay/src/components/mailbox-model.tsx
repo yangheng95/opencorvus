@@ -81,6 +81,8 @@ export function createMailboxModel(props: MailboxPanelProps) {
   const [pendingActions, setPendingActions] = createSignal<ReadonlyMap<string, Promise<void>>>(new Map())
   const [markAllReadPending, setMarkAllReadPending] = createSignal(false)
   const [deletePending, setDeletePending] = createSignal(false)
+  const [deletingMessageIDs, setDeletingMessageIDs] = createSignal<ReadonlySet<string>>(new Set<string>())
+  const [openingMessageID, setOpeningMessageID] = createSignal<string | null>(null)
   const [selectedMessageIDs, setSelectedMessageIDs] = createSignal<ReadonlySet<string>>(new Set<string>())
   const [collapsedProjectDirectories, setCollapsedProjectDirectories] = createSignal<ReadonlySet<string>>(new Set<string>())
   const [expandedMessageIDs, setExpandedMessageIDs] = createSignal<ReadonlySet<string>>(new Set<string>())
@@ -114,6 +116,8 @@ export function createMailboxModel(props: MailboxPanelProps) {
     setPendingActions(new Map())
     setMarkAllReadPending(false)
     setDeletePending(false)
+    setDeletingMessageIDs(new Set<string>())
+    setOpeningMessageID(null)
     setSelectedMessageIDs(new Set<string>())
   }, { defer: true }))
 
@@ -227,13 +231,17 @@ export function createMailboxModel(props: MailboxPanelProps) {
 
   function openSearch(): void {
     setSearchOpen(true)
-    queueMicrotask(() => refs.searchInput?.focus())
+    queueMicrotask(() => {
+      if (!disposed && searchOpen() && refs.searchInput?.isConnected) refs.searchInput.focus()
+    })
   }
 
   function closeSearch(): void {
     setQuery("")
     setSearchOpen(false)
-    queueMicrotask(() => refs.searchToggle?.focus())
+    queueMicrotask(() => {
+      if (!disposed && !searchOpen() && refs.searchToggle?.isConnected) refs.searchToggle.focus()
+    })
   }
 
   function mailboxActionKey(messageID: string, action: MailboxAction): string {
@@ -451,6 +459,7 @@ export function createMailboxModel(props: MailboxPanelProps) {
     if (!owner || !hasAcceptedMailbox() || !deleteItems.length || deletePending()) return
     const ids = deleteItems.map((item) => item.id)
     setDeletePending(true)
+    setDeletingMessageIDs(new Set(ids))
     try {
       const result = await showAppDialog({
         openingGuard: () => ownsMutation(owner),
@@ -458,7 +467,7 @@ export function createMailboxModel(props: MailboxPanelProps) {
         title: t("mailbox.delete_title"),
         message: ids.length === 1
           ? t("mailbox.delete_confirm", { subject: deleteItems[0]!.subject })
-          : t("mailbox.delete_many_confirm", { count: ids.length }),
+          : t("mailbox.delete_many_confirm", { count: ids.length.toLocaleString(localeTag()) }),
         kind: "mailbox-delete",
         okLabel: t("common.delete"),
         okTone: "danger",
@@ -487,7 +496,10 @@ export function createMailboxModel(props: MailboxPanelProps) {
         taskTitle: item?.taskTitle,
       })
     } finally {
-      if (ownsMutation(owner)) setDeletePending(false)
+      if (ownsMutation(owner)) {
+        setDeletePending(false)
+        setDeletingMessageIDs(new Set<string>())
+      }
     }
   }
 
@@ -504,20 +516,25 @@ export function createMailboxModel(props: MailboxPanelProps) {
 
   function runOpenTask(item: MailboxItem): void {
     const owner = mutations()
-    if (!owner || !hasAcceptedMailbox()) return
-    void openTask(item, owner).catch((error) => {
-      if (!ownsMutation(owner)) return
-      if (error instanceof DOMException && error.name === "AbortError") return
-      reportError({
-        id: `mailbox:open-task:${item.id}`,
-        title: t("mailbox.open_failed"),
-        message: error instanceof Error ? error.message : String(error),
-        details: formatErrorDetails(error),
-        taskID: item.taskID,
-        taskDirectory: item.taskDirectory,
-        taskTitle: item.taskTitle,
+    if (!owner || !hasAcceptedMailbox() || openingMessageID() !== null || deletePending()) return
+    setOpeningMessageID(item.id)
+    void openTask(item, owner)
+      .catch((error) => {
+        if (!ownsMutation(owner)) return
+        if (error instanceof DOMException && error.name === "AbortError") return
+        reportError({
+          id: `mailbox:open-task:${item.id}`,
+          title: t("mailbox.open_failed"),
+          message: error instanceof Error ? error.message : String(error),
+          details: formatErrorDetails(error),
+          taskID: item.taskID,
+          taskDirectory: item.taskDirectory,
+          taskTitle: item.taskTitle,
+        })
       })
-    })
+      .finally(() => {
+        if (ownsMutation(owner) && openingMessageID() === item.id) setOpeningMessageID(null)
+      })
   }
 
   createEffect(
@@ -575,7 +592,8 @@ export function createMailboxModel(props: MailboxPanelProps) {
 
   return {
     refs, now, query, setQuery, searchOpen, items, cursor, counts, loading, loadingMore, markAllReadPending,
-    deletePending, selectedMessageIDs, expandedMessageIDs, currentSearch, hasAcceptedMailbox, activeCountText,
+    deletePending, deletingMessageIDs, openingMessageID, selectedMessageIDs, expandedMessageIDs, currentSearch,
+    hasAcceptedMailbox, activeCountText,
     inboxLabel, retryUnavailable, baseLoadIssue, continuationUnavailable, searchKeyboardHintID, canBrowseMessages,
     canBrowseSearchResults, messageNavigation, continuationIssue, projectDirectories, projectGroup, projectOpen,
     selectedCount, visibleMessageIDs, allVisibleSelected, someVisibleSelected, setProjectOpen, setMessageSelected,

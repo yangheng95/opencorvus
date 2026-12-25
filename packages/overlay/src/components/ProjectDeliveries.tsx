@@ -18,7 +18,7 @@ import {
 } from "../services/right-dock-artifact"
 import { formatFileContextForChat, sendContextToChat } from "../services/right-dock-chat-bridge"
 import { retrySelectedTaskSelection } from "../services/task"
-import { t } from "../utils/i18n"
+import { localeTag, t } from "../utils/i18n"
 import { filterDeliveries, type DeliveryKindFilter } from "../utils/deliveries-filter"
 import { ArtifactResourceDownload } from "./ArtifactResourceDownload"
 import { createRowPages, DeliveryRows } from "./DeliveryRows"
@@ -117,11 +117,13 @@ export function currentConversationDeliveryCount(): number | undefined {
   return receipts.length ? undefined : rows.size
 }
 
-async function readDeliveries(receipts: TurnReceipt[]) {
+async function readDeliveries(source: { receipts: TurnReceipt[]; authority: ApiAuthority }) {
   const rows = new Map<string, Delivery>()
-  for (const group of Map.groupBy(receipts, receipt => receipt.task.id).values()) {
+  for (const group of Map.groupBy(source.receipts, (receipt) => receipt.task.id).values()) {
+    if (!isApiAuthorityCurrent(source.authority)) return { source, rows: [] as Delivery[] }
     const first = group[0]!
     const catalog = await loadTurnCatalog(first, group)
+    if (!isApiAuthorityCurrent(source.authority)) return { source, rows: [] as Delivery[] }
     for (const receipt of first.scope === "mission" ? [first] : group) {
       const detail = turnDetail(catalog, receipt)
       if (!detail) continue
@@ -138,7 +140,7 @@ async function readDeliveries(receipts: TurnReceipt[]) {
       }
     }
   }
-  return [...rows.values()]
+  return { source, rows: [...rows.values()] }
 }
 
 /** Format a resource delivery row into a clean filename headline and non-redundant directory/task context. */
@@ -171,7 +173,8 @@ export function ProjectDeliveriesPanel() {
       row.messageID === b[i]?.messageID && row.task.title === b[i]?.task.title),
   })
   const batches = createRowPages(receipts)
-  const [files, { refetch }] = createResource(batches.visible, readDeliveries)
+  const filesSource = createMemo(() => ({ receipts: batches.visible(), authority: captureApiAuthority() }))
+  const [files, { refetch }] = createResource(filesSource, readDeliveries)
   const interactiveLookupSource = createMemo(
     () => {
       const directory = activeProjectDirectory().trim()
@@ -192,18 +195,31 @@ export function ProjectDeliveriesPanel() {
         (prev?.items.every((item, index) => item.id === next?.items[index]?.id) ?? true),
     },
   )
+  let disposed = false
   let summaryAbort: AbortController | undefined
-  onCleanup(() => summaryAbort?.abort())
-  const [interactiveSummaries] = createResource(interactiveLookupSource, (lookup) => {
+  onCleanup(() => {
+    disposed = true
+    summaryAbort?.abort()
+  })
+  const [interactiveSummaries] = createResource(interactiveLookupSource, async (lookup) => {
     summaryAbort?.abort()
     const controller = new AbortController()
     summaryAbort = controller
-    return resolveInteractiveArtifactSummaries(lookup, controller.signal)
+    const summaries = await resolveInteractiveArtifactSummaries(lookup, controller.signal)
+    return { source: lookup, summaries }
   })
   const deliveries = createMemo(() => {
     const directory = activeProjectDirectory().trim()
     const authority = captureApiAuthority()
-    const loadedSummaries = interactiveSummaries.error ? undefined : interactiveSummaries()
+    const currentLookup = interactiveLookupSource()
+    const loadedSummaryResult = interactiveSummaries.error ? undefined : interactiveSummaries()
+    const loadedSummaries =
+      loadedSummaryResult &&
+      currentLookup &&
+      loadedSummaryResult.source === currentLookup &&
+      isApiAuthorityCurrent(loadedSummaryResult.source.authority)
+        ? loadedSummaryResult.summaries
+        : undefined
     const interactiveRows = [...source().rows.values()].map((row) => {
       if (row.kind !== "interactive") return row
       const summary =
@@ -225,11 +241,30 @@ export function ProjectDeliveriesPanel() {
         description: kindLabel,
       }
     })
+    const currentFilesSource = filesSource()
+    const loadedFiles = files.loading || files.error ? undefined : files()
+    const fileRows =
+      loadedFiles &&
+      loadedFiles.source === currentFilesSource &&
+      isApiAuthorityCurrent(loadedFiles.source.authority)
+        ? loadedFiles.rows
+        : []
     return [
-      ...(files.loading || files.error ? [] : files() ?? []),
+      ...fileRows,
       ...interactiveRows,
     ]
   })
+  const [retryingTask, setRetryingTask] = createSignal(false)
+  const taskRetryBusy = () => retryingTask() || boardStore.taskSwitching
+  const handleRetryTaskSelection = async () => {
+    if (taskRetryBusy()) return
+    setRetryingTask(true)
+    try {
+      await retrySelectedTaskSelection().catch(() => undefined)
+    } finally {
+      if (!disposed) setRetryingTask(false)
+    }
+  }
   const [query, setQuery] = createSignal("")
   const [kindFilter, setKindFilter] = createSignal<DeliveryKindFilter>("all")
   let searchInputRef: HTMLInputElement | undefined
@@ -290,9 +325,11 @@ export function ProjectDeliveriesPanel() {
                   variant="outline"
                   size="sm"
                   tone="neutral"
-                  onClick={() => void retrySelectedTaskSelection().catch(() => undefined)}
+                  aria-disabled={taskRetryBusy() || undefined}
+                  aria-busy={taskRetryBusy() || undefined}
+                  onClick={() => void handleRetryTaskSelection()}
                 >
-                  {t("common.retry")}
+                  {t(taskRetryBusy() ? "common.retrying" : "common.retry")}
                 </Button>
               }
             >
@@ -347,7 +384,7 @@ export function ProjectDeliveriesPanel() {
         }
       >
         <Section
-          title={t("project_runtime.deliveries", { count: filteredDeliveries().length })}
+          title={t("project_runtime.deliveries", { count: filteredDeliveries().length.toLocaleString(localeTag()) })}
           indicatorPosition="end"
           class="project-deliveries-category"
           defaultOpen
@@ -456,9 +493,11 @@ export function ProjectDeliveriesPanel() {
               tone="neutral"
               size="sm"
               data-ui="deliveries-retry"
-              disabled={files.loading}
+              aria-disabled={files.loading || undefined}
               aria-busy={files.loading || undefined}
-              onClick={() => void refetch()}
+              onClick={() => {
+                if (!files.loading) void refetch()
+              }}
             >
               {t(files.loading ? "common.retrying" : "common.retry")}
             </Button>

@@ -42,7 +42,7 @@ import { captureConversationReadingAnchor, resolveConversationReadingTop } from 
 import type { ConversationReadingPosition } from "../store/conversation-ui"
 import { createAnimationFrameScheduler } from "../utils/animation-frame"
 import { conversationNavigationTarget } from "../utils/conversation-source-navigation"
-import { t } from "../utils/i18n"
+import { formatNumber, t } from "../utils/i18n"
 import { formatDuration } from "../utils/time"
 import { summarizeTodos } from "../utils/todos"
 import {
@@ -554,7 +554,7 @@ export function SubagentConversationPanel(props: {
             }}
           >
             <Icon name="nav-back" size="compact" />
-            <span class="subagent-conversation-panel__back-count">{sessionRows().length}</span>
+            <span class="subagent-conversation-panel__back-count">{formatNumber(sessionRows().length)}</span>
           </Button>
           <SelectControl
             options={agentOptions()}
@@ -757,22 +757,22 @@ export function SubagentConversationPanel(props: {
             <span class="subagent-conversation-panel__list-summary">
               <Show when={statusCounts().running > 0}>
                 <span data-status="running">
-                  {statusCounts().running} {t("agent_rail.status.running")}
+                  {formatNumber(statusCounts().running)} {t("agent_rail.status.running")}
                 </span>
               </Show>
               <Show when={statusCounts().pending > 0}>
                 <span data-status="pending">
-                  {statusCounts().pending} {t("agent_rail.status.pending")}
+                  {formatNumber(statusCounts().pending)} {t("agent_rail.status.pending")}
                 </span>
               </Show>
               <Show when={statusCounts().completed > 0}>
                 <span>
-                  {statusCounts().completed} {t("agent_rail.status.completed")}
+                  {formatNumber(statusCounts().completed)} {t("agent_rail.status.completed")}
                 </span>
               </Show>
               <Show when={statusCounts().error > 0}>
                 <span data-status="error">
-                  {statusCounts().error} {t("agent_rail.status.error")}
+                  {formatNumber(statusCounts().error)} {t("agent_rail.status.error")}
                 </span>
               </Show>
               <Show when={statusCounts().skipped > 0}>

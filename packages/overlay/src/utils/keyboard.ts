@@ -64,21 +64,46 @@ export function isFormSubmitShortcut(
   return multiline ? Boolean(event.ctrlKey || event.metaKey) : true
 }
 
-export interface ImeEnterEventLike {
+export interface NativeFormEnterEventLike {
   key: string
   keyCode?: number
   isComposing?: boolean
+  altKey?: boolean
+  ctrlKey?: boolean
+  metaKey?: boolean
+  shiftKey?: boolean
+  target?: EventTarget | null
   preventDefault(): void
 }
 
+function isSingleLineInputTarget(target: EventTarget | null | undefined): boolean {
+  if (!target || typeof target !== "object") return false
+  if (typeof HTMLInputElement !== "undefined" && target instanceof HTMLInputElement) return true
+  return "tagName" in target && String((target as { tagName?: unknown }).tagName).toUpperCase() === "INPUT"
+}
+
 /**
- * Prevents native HTML `<form>` submission when Enter confirms an active Input
- * Method Editor (IME) composition (including macOS WebKit Process keyCode 229).
+ * Prevents accidental native HTML `<form>` submission on `Enter`:
+ * - blocks Input Method Editor (IME) confirmation Enter (including macOS WebKit
+ *   Process keyCode 229) on any form control
+ * - blocks modified Enter (`Alt`/`Ctrl`/`Meta`/`Shift` + `Enter`) on single-line
+ *   `<input>` controls while leaving `<textarea>` newline editing and explicit
+ *   multiline `Ctrl/Cmd+Enter` submit handlers intact.
  */
-export function guardImeFormEnter(event: ImeEnterEventLike): boolean {
-  if (event.key !== "Enter" || !isImeKeyboardEvent(event)) return false
-  event.preventDefault()
-  return true
+export function guardNativeFormEnter(event: NativeFormEnterEventLike): boolean {
+  if (event.key !== "Enter") return false
+  if (isImeKeyboardEvent(event)) {
+    event.preventDefault()
+    return true
+  }
+  if (
+    (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) &&
+    isSingleLineInputTarget(event.target)
+  ) {
+    event.preventDefault()
+    return true
+  }
+  return false
 }
 
 /**
@@ -145,4 +170,43 @@ export function resolveDocumentFindKeyAction(
   if (close) return "close"
   if (open || !state.query.trim()) return "open"
   return event.shiftKey ? "step-previous" : "step-next"
+}
+
+const DROPDOWN_MENU_TRIGGER_KEYS = new Set(["Enter", " ", "ArrowDown", "ArrowUp"])
+const MENUBAR_TRIGGER_KEYS = new Set(["Enter", " ", "ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight"])
+
+export interface MenuTriggerKeyEventLike {
+  key: string
+  keyCode?: number
+  isComposing?: boolean
+  altKey?: boolean
+  ctrlKey?: boolean
+  metaKey?: boolean
+  shiftKey?: boolean
+  stopPropagation(): void
+}
+
+/**
+ * Prevents Kobalte's delegated `MenuTrigger` keydown handler from opening or
+ * cycling menus on IME composition or modifier-chorded trigger keys
+ * (`Alt+ArrowDown`, `Alt+ArrowLeft`, `Alt+Space`, `Ctrl+Enter`, etc.) without
+ * calling `preventDefault()`, preserving native browser/OS shortcuts.
+ */
+export function guardModifiedMenuTriggerKey(
+  event: MenuTriggerKeyEventLike,
+  includeHorizontal = false,
+): boolean {
+  const keys = includeHorizontal ? MENUBAR_TRIGGER_KEYS : DROPDOWN_MENU_TRIGGER_KEYS
+  if (!keys.has(event.key)) return false
+  if (
+    !isImeKeyboardEvent(event) &&
+    !event.altKey &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.shiftKey
+  ) {
+    return false
+  }
+  event.stopPropagation()
+  return true
 }

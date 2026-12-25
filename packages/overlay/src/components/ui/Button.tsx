@@ -16,12 +16,13 @@ export interface ButtonProps extends JSX.ButtonHTMLAttributes<HTMLButtonElement>
 }
 
 export function Button(props: ButtonProps): JSX.Element {
-  const [local, buttonProps] = splitProps(props, ["variant", "size", "tone", "class"])
+  const [local, buttonProps] = splitProps(props, ["variant", "size", "tone", "class", "type"])
   const className = () => (local.class ? `oc-button ${local.class}` : "oc-button")
 
   return (
     <button
       {...buttonProps}
+      type={local.type ?? "button"}
       class={className()}
       data-variant={local.variant}
       data-size={local.size}

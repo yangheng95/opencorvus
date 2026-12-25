@@ -76,11 +76,17 @@ export function createMcpController(scope: ResourceScope) {
   const [mcpStatusRead, setMcpStatusRead] = createSignal<McpStatusRead>()
   let mcpReadRequest: McpReadScope | undefined
   let mcpActionRequest: McpReadScope | undefined
+  let disposed = false
+  onCleanup(() => {
+    disposed = true
+    mcpReadRequest = undefined
+    mcpActionRequest = undefined
+  })
 
   const mcp = createMemo((): McpProjectStatusResponse => (mcpPanelActive() ? { ...appStore.mcp.project?.servers } : {}))
 
   function ownsMcpScope(owner: McpReadScope): boolean {
-    return mcpPanelActive() && isApiAuthorityCurrent(owner.authority) && sourceMatchesDirectory(owner.directory)
+    return !disposed && mcpPanelActive() && isApiAuthorityCurrent(owner.authority) && sourceMatchesDirectory(owner.directory)
   }
 
   const mcpStatusCurrent = () => {
@@ -217,7 +223,7 @@ export function createMcpController(scope: ResourceScope) {
     const owner = { directory, authority: captureApiAuthority() }
     void scanExternalMcp({ directory, authority: owner.authority })
     try {
-      await refreshMcpStatus({ directory })
+      await refreshMcpStatus({ directory, authority: owner.authority })
     } catch (e) {
       if (ownsMcpScope(owner)) setPanelError(e)
     } finally {
@@ -490,7 +496,7 @@ export function createMcpController(scope: ResourceScope) {
     const previousFocus = document.activeElement
     setShowAddMcp(true)
     queueMicrotask(() => {
-      if (!mcpPanelActive() || !showAddMcp() || selectedDirectory() !== directory || !isApiAuthorityCurrent(authority))
+      if (disposed || !mcpPanelActive() || !showAddMcp() || selectedDirectory() !== directory || !isApiAuthorityCurrent(authority))
         return
       if (document.activeElement === previousFocus && refs.mcpAddNameInput?.isConnected) refs.mcpAddNameInput.focus()
     })
@@ -511,7 +517,7 @@ export function createMcpController(scope: ResourceScope) {
   )
 
   async function handleAddMcp() {
-    if (loading() || !mcpDraftValid()) return
+    if (loading() || mcpActionRequest || !mcpDraftValid()) return
     if (mcpForm.type === "remote" && !isValidRemoteMcpUrl(mcpForm.url)) {
       setMcpDraftError({ field: "remote-url" })
       refs.mcpRemoteUrlInput?.focus()

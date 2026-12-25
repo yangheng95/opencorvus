@@ -2,6 +2,7 @@ import { captureApiAuthority, isApiAuthorityCurrent } from "../../services/api-s
 import type { SaveBatchProgress } from "../../services/file-workbench"
 import { createEffect, createMemo, createSignal, onCleanup } from "solid-js"
 import { localeTag, t } from "../../utils/i18n"
+import { isImeKeyboardEvent } from "../../utils/keyboard"
 import { type IconName } from "../ui/Icon"
 import { randomUUID } from "../../utils/random-id"
 import { createAnimationFrameScheduler } from "../../utils/animation-frame"
@@ -305,8 +306,9 @@ export function createRightDockController(props: RightDockProps) {
 
   function handleTabKeyDown(event: KeyboardEvent, tabID: string): void {
     if (
+      event.defaultPrevented ||
       event.key !== "Delete" ||
-      event.isComposing ||
+      isImeKeyboardEvent(event) ||
       event.altKey ||
       event.ctrlKey ||
       event.metaKey ||

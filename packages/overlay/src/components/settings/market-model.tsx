@@ -72,6 +72,15 @@ export function createMarketModel() {
     marketCountFeedback?: HTMLDivElement
   } = { previewReturnFocus: null }
   let pendingArchiveScope: CapturedInstallScope | null = null
+  let disposed = false
+  let activeInstall: CapturedInstallScope | undefined
+
+  onCleanup(() => {
+    disposed = true
+    activeInstall = undefined
+    pendingArchiveScope = null
+    refs.previewReturnFocus = null
+  })
 
   createEffect(() => {
     const next = galleryQuery().trim()
@@ -123,10 +132,17 @@ export function createMarketModel() {
         productPillar: source.productPillar,
         limit: 12,
       })
-      if (marketSource() === source && isApiAuthorityCurrent(source.authority) && !source.query && !source.productPillar) {
+      if (
+        !disposed &&
+        marketSource() === source &&
+        isApiAuthorityCurrent(source.authority) &&
+        !source.query &&
+        !source.productPillar
+      ) {
         setCatalogTotalCount(page.total_count)
       }
       if (
+        !disposed &&
         marketSource() === source &&
         isApiAuthorityCurrent(source.authority) &&
         refs.marketCountFeedback?.isConnected &&
@@ -150,7 +166,7 @@ export function createMarketModel() {
     const source = marketSource()
     if (!source || marketRead.state === "unresolved" || marketRead.state === "pending") return undefined
     const result = marketRead.latest
-    return result?.source === source ? result : undefined
+    return result?.source === source && isApiAuthorityCurrent(source.authority) ? result : undefined
   })
   const marketEntries = createMemo<ExpertSquadMarketIndexItem[]>(() => {
     const result = currentMarketRead()
@@ -179,15 +195,15 @@ export function createMarketModel() {
         cursor,
         limit: 12,
       })
-      if (marketSource() !== source || !isApiAuthorityCurrent(source.authority)) return
+      if (disposed || marketSource() !== source || !isApiAuthorityCurrent(source.authority)) return
       setAppendedEntries((prev) => [...prev, ...page.entries])
       setAppendedCursor(page.next_cursor ?? null)
     } catch (caught) {
-      if (marketSource() === source) {
+      if (!disposed && marketSource() === source && isApiAuthorityCurrent(source.authority)) {
         setError(formatErrorSummary(caught))
       }
     } finally {
-      if (marketSource() === source) setLoadingMore(false)
+      if (!disposed && marketSource() === source && isApiAuthorityCurrent(source.authority)) setLoadingMore(false)
     }
   }
   const marketFailure = () => {
@@ -218,11 +234,12 @@ export function createMarketModel() {
     if (!source) return undefined
     if (previewDetailRead.state === "unresolved" || previewDetailRead.state === "pending") return { kind: "loading" }
     const result = previewDetailRead.latest
-    if (!result || result.source !== source) return { kind: "loading" }
+    if (!result || result.source !== source || !isApiAuthorityCurrent(source.authority)) return { kind: "loading" }
     return result.kind === "ready"
       ? { kind: "ready", detail: result.detail }
       : { kind: "failed", cause: result.cause }
   })
+  const previewDetailLoading = () => previewDetailRead.loading
   const openMarketPreview = (entry: ExpertSquadMarketIndexItem, trigger?: HTMLElement | null) => {
     refs.previewReturnFocus = trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null)
     setPreviewEntry(entry)
@@ -242,9 +259,8 @@ export function createMarketModel() {
     return t(marketSource() ? "expert_squad.market_count_loading" : "expert_squad.market_count_scope_required")
   }
 
-  let activeInstall: CapturedInstallScope | undefined
   const ownsInstall = (owner: CapturedInstallScope) =>
-    activeInstall === owner && settingsScope() === owner.project && isApiAuthorityCurrent(owner.authority)
+    !disposed && activeInstall === owner && settingsScope() === owner.project && isApiAuthorityCurrent(owner.authority)
   createEffect(() => {
     settingsScope()
     onCleanup(() => {
@@ -414,7 +430,7 @@ export function createMarketModel() {
     refs, installationScope, setInstallationScope, busyAction, error, notice, galleryQuery, setGalleryQuery,
     galleryPillar, setGalleryPillar, loadingMore, previewEntry, marketRead, retryMarketRead, marketEntries,
     marketNextCursor, showGallerySection, loadMoreMarketEntries, marketFailure, retryPreviewDetail,
-    currentPreviewDetail, openMarketPreview, closeMarketPreview, marketCountText, importFolder, openArchivePicker,
+    previewDetailLoading, currentPreviewDetail, openMarketPreview, closeMarketPreview, marketCountText, importFolder, openArchivePicker,
     importArchive, installMarketEntry, installHostedHandoff, scopeAvailable,
   }
 }

@@ -113,12 +113,15 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
   let leaveAction: (() => void) | undefined
   let dialogGeneration = 0
   let submissionOwner: { generation: number; authority: ApiAuthority } | undefined
-  onCleanup(() => {
-    ++dialogGeneration
-    submissionOwner = undefined
-  })
   let creationAttempt: { input: string; requestID: string } | undefined
   let expertSquadRequestSequence = 0
+  let installLifecycleSequence = 0
+  onCleanup(() => {
+    ++dialogGeneration
+    ++expertSquadRequestSequence
+    ++installLifecycleSequence
+    submissionOwner = undefined
+  })
 
   function cancelLeave(): void {
     setLeaving(false)
@@ -126,18 +129,23 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
   }
 
   function keepEditing(): void {
+    const generation = dialogGeneration
     cancelLeave()
-    queueMicrotask(() => refs.requestRef?.focus())
+    queueMicrotask(() => {
+      if (props.open && generation === dialogGeneration && refs.requestRef?.isConnected) refs.requestRef.focus()
+    })
   }
 
   function requestLeave(action: () => void): void {
     if (submitting()) return
     if (!title() && !request()) return action()
+    const generation = dialogGeneration
     leaveAction = action
     setLeaving(true)
     queueMicrotask(() => {
-      refs.leaveFeedback?.scrollIntoView({ block: "nearest" })
-      refs.leaveFeedback?.focus({ preventScroll: true })
+      if (!props.open || generation !== dialogGeneration || !leaving() || !refs.leaveFeedback?.isConnected) return
+      refs.leaveFeedback.scrollIntoView({ block: "nearest" })
+      refs.leaveFeedback.focus({ preventScroll: true })
     })
   }
 
@@ -471,7 +479,6 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
   const market = createExpertSquadMarketRecommendations(marketSource, () => refs.expertSquadSearchRef)
   createEffect(on(marketSource, () => setMarketActionError("")))
 
-  let installLifecycleSequence = 0
   createEffect(on(
     [() => props.open, projectDirectory, productPillar],
     () => {
@@ -486,11 +493,13 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
     const directory = projectDirectory().trim()
     const pillar = productPillar()
     if (!install || !marketSource() || !directory || !pillar || submitting() || marketInstallingID()) return
+    const generation = dialogGeneration
     const lifecycle = ++installLifecycleSequence
     const authority = captureApiAuthority()
     const origin = document.activeElement === trigger ? trigger : undefined
     const offeredQuery = expertSquadQuery().trim().slice(0, 500)
     const owns = () =>
+      generation === dialogGeneration &&
       lifecycle === installLifecycleSequence &&
       props.open &&
       projectDirectory().trim() === directory &&
@@ -520,17 +529,21 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
     } catch (nextError) {
       if (owns()) setMarketActionError(formatErrorSummary(nextError))
     } finally {
-      if (lifecycle === installLifecycleSequence) setMarketInstallingID("")
+      if (generation === dialogGeneration && lifecycle === installLifecycleSequence) setMarketInstallingID("")
     }
   }
 
   async function openMarketExpertSquad(item: ExpertSquadMarketIndexItem): Promise<void> {
     if (!props.onOpenMarketExpertSquad) return
+    const generation = dialogGeneration
+    const authority = captureApiAuthority()
     setMarketActionError("")
     try {
       await props.onOpenMarketExpertSquad(item)
     } catch (nextError) {
-      setMarketActionError(formatErrorSummary(nextError))
+      if (props.open && generation === dialogGeneration && isApiAuthorityCurrent(authority)) {
+        setMarketActionError(formatErrorSummary(nextError))
+      }
     }
   }
 

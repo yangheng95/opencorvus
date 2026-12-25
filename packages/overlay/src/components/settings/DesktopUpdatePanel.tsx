@@ -9,6 +9,7 @@ import {
   desktopUpdateDownloading,
   desktopUpdateError,
   desktopUpdateInfo,
+  desktopUpdateInstalling,
   desktopUpdateProgressLabel,
   desktopUpdateSupported,
   downloadDesktopUpdate,
@@ -21,6 +22,7 @@ import { SettingsGroup, SettingsRow, SettingsSurface } from "./layout"
 export default function DesktopUpdatePanel() {
   const readyToInstall = createMemo(() => desktopUpdateInfo()?.downloadedBytes !== undefined)
   const progressDescription = createMemo(() => desktopUpdateProgressLabel())
+  const updateBusy = () => desktopUpdateChecking() || desktopUpdateDownloading() || desktopUpdateInstalling()
 
   onMount(() => {
     if (desktopUpdateSupported() && desktopUpdateCheck().status === "idle") void checkDesktopUpdate()
@@ -38,10 +40,12 @@ export default function DesktopUpdatePanel() {
             title={t("about.update_current_version")}
             actions={
               <Button
+                type="button"
                 variant="outline"
                 size="sm"
                 tone="neutral"
-                disabled={desktopUpdateChecking() || desktopUpdateDownloading()}
+                disabled={updateBusy()}
+                aria-busy={desktopUpdateChecking() || undefined}
                 onClick={() => void checkDesktopUpdate()}
               >
                 {desktopUpdateChecking() ? t("about.update_checking") : t("about.update_check")}
@@ -71,15 +75,26 @@ export default function DesktopUpdatePanel() {
                 actions={
                   readyToInstall() ? (
                     <Button
+                      type="button"
                       variant="solid"
                       size="sm"
                       tone="accent"
+                      disabled={updateBusy()}
+                      aria-busy={desktopUpdateInstalling() || undefined}
                       onClick={() => void confirmAndInstallDesktopUpdate()}
                     >
                       {t("about.update_restart")}
                     </Button>
                   ) : (
-                    <Button variant="solid" size="sm" tone="accent" onClick={() => void downloadDesktopUpdate()}>
+                    <Button
+                      type="button"
+                      variant="solid"
+                      size="sm"
+                      tone="accent"
+                      disabled={updateBusy()}
+                      aria-busy={desktopUpdateDownloading() || undefined}
+                      onClick={() => void downloadDesktopUpdate()}
+                    >
                       {t("about.update_download")}
                     </Button>
                   )

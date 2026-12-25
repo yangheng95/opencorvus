@@ -27,6 +27,7 @@ export function createTerminalSearch(options: {
   addon: () => SearchAddon | undefined
   input: () => HTMLInputElement | undefined
   terminal: () => Terminal | undefined
+  disposed?: () => boolean
 }) {
   const [searchOpen, setSearchOpen] = createSignal(false)
   const [searchQuery, setSearchQuery] = createSignal("")
@@ -96,7 +97,11 @@ export function createTerminalSearch(options: {
     const next = !searchOpen()
     setSearchOpen(next)
     if (next) {
-      queueMicrotask(() => options.input()?.focus({ preventScroll: true }))
+      queueMicrotask(() => {
+        if (options.disposed?.() || !searchOpen()) return
+        const input = options.input()
+        if (input?.isConnected) input.focus({ preventScroll: true })
+      })
     } else {
       options.addon()?.clearDecorations()
       options.terminal()?.focus()

@@ -546,13 +546,14 @@ export function createWorkLedgerController(props: WorkLedgerProps): WorkLedgerCo
   }
 
   function startGlobalChat(): void {
+    if (disposed) return
     const authority = captureApiAuthority()
     void Promise.resolve()
       .then(() => {
-        if (isApiAuthorityCurrent(authority)) return props.onCreateGlobalChat()
+        if (!disposed && isApiAuthorityCurrent(authority)) return props.onCreateGlobalChat()
       })
       .catch((nextError) => {
-        if (!isApiAuthorityCurrent(authority) || nextError instanceof ApiAuthorityChangedError) return
+        if (disposed || !isApiAuthorityCurrent(authority) || nextError instanceof ApiAuthorityChangedError) return
         if (nextError instanceof DOMException && nextError.name === "AbortError") return
         reportError({
           id: "work-ledger:new-chat",
@@ -574,6 +575,7 @@ export function createWorkLedgerController(props: WorkLedgerProps): WorkLedgerCo
   }
 
   async function updateProjectPinned(project: WorkLedgerProjectRow, pinned: boolean): Promise<void> {
+    if (disposed) return
     const authority = captureApiAuthority()
     const request = {
       sequence: ++projectPinFocusSequence,
@@ -584,10 +586,14 @@ export function createWorkLedgerController(props: WorkLedgerProps): WorkLedgerCo
       organization: settingsStore.workLedgerOrganization,
       phase: "saving" as const,
     }
-    const ownsFocus = () => projectPinFocus()?.sequence === request.sequence
+    const ownsFocus = () => !disposed && projectPinFocus()?.sequence === request.sequence
     setProjectPinFocus(request)
     try {
       await setWorkLedgerProjectPinned({ projectID: project.id, pinned, authority })
+      if (disposed || !isApiAuthorityCurrent(authority)) {
+        if (ownsFocus()) setProjectPinFocus(null)
+        return
+      }
       await batch(() => {
         const refresh = reload(authority)
         if (ownsFocus()) setProjectPinFocus({ ...request, phase: "refreshing" })
@@ -660,7 +666,9 @@ export function createWorkLedgerController(props: WorkLedgerProps): WorkLedgerCo
           kind: "error",
           openingGuard: ownsAction,
           returnFocusTarget: () => ownsAction() ? getMainButton() ?? null : null,
-        }).catch((cause) => reportError({ title: t("common.error"), details: formatErrorDetails(cause) }))
+        }).catch((cause) => {
+          if (ownsAction()) reportError({ title: t("common.error"), details: formatErrorDetails(cause) })
+        })
       } finally {
         if (ownsAction()) setBusy(false)
       }
