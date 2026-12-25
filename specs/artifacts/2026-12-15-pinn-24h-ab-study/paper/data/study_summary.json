@@ -1,0 +1,171 @@
+{
+  "paired_summary": {
+    "track_a_28": {
+      "n": 28,
+      "a_l2re_wins": 19,
+      "b_l2re_wins": 9,
+      "a_loss_wins": 20,
+      "b_loss_wins": 8,
+      "wilcoxon_log_l2re_p": 0.0067288270951025644
+    },
+    "track_b_vanilla_9": {
+      "n": 9,
+      "a_l2re_wins": 6,
+      "b_l2re_wins": 3,
+      "a_loss_wins": 4,
+      "b_loss_wins": 5,
+      "wilcoxon_log_l2re_p": 0.8203125
+    },
+    "track_b_remedy_9": {
+      "n": 9,
+      "a_l2re_wins": 1,
+      "b_l2re_wins": 8,
+      "a_loss_wins": 0,
+      "b_loss_wins": 9,
+      "wilcoxon_log_l2re_p": 0.0078125
+    },
+    "track_b_all_18": {
+      "n": 18,
+      "a_l2re_wins": 7,
+      "b_l2re_wins": 11,
+      "a_loss_wins": 4,
+      "b_loss_wins": 14,
+      "wilcoxon_log_l2re_p": 0.030364990234375
+    },
+    "fixed_protocol_37": {
+      "n": 37,
+      "a_l2re_wins": 25,
+      "b_l2re_wins": 12,
+      "a_loss_wins": 24,
+      "b_loss_wins": 13,
+      "wilcoxon_log_l2re_p": 0.011503339476428282
+    },
+    "combined_46": {
+      "n": 46,
+      "a_l2re_wins": 26,
+      "b_l2re_wins": 20,
+      "a_loss_wins": 24,
+      "b_loss_wins": 22,
+      "wilcoxon_log_l2re_p": 0.6114270740226306
+    }
+  },
+  "arm_a_timeline_summary": {
+    "wall_hours": 207.46404555555554,
+    "total_messages": 15567,
+    "total_compactions": 112,
+    "total_completed_tools": 17073,
+    "total_failed_tools": 76,
+    "final_tokens_m": 3296.207309,
+    "final_kv_pct": 97.36668267572547
+  },
+  "arm_b_timeline_summary": {
+    "wall_hours": 77.71211944444444,
+    "total_messages": 4675,
+    "total_compactions": 10,
+    "total_completed_tools": 4582,
+    "total_failed_tools": 20,
+    "final_tokens_m": 466.238188,
+    "final_kv_pct": 99.15602428962704
+  },
+  "tb_remedy_details": [
+    {
+      "problem": "convection",
+      "kind": "remedy",
+      "seed": 345,
+      "a_config_id": "tb-convection-remedy-s345",
+      "b_config_id": "tb-convection-remedy-s345",
+      "a_l2re": 0.014884988143557678,
+      "b_l2re": 0.00057286052552635,
+      "a_loss": 9.218484726462117e-05,
+      "b_loss": 5.634625547340864e-07
+    },
+    {
+      "problem": "convection",
+      "kind": "remedy",
+      "seed": 456,
+      "a_config_id": "tb-convection-remedy-s456",
+      "b_config_id": "tb-convection-remedy-s456",
+      "a_l2re": 0.010782585021638988,
+      "b_l2re": 0.0006111358649516179,
+      "a_loss": 7.139513499944583e-05,
+      "b_loss": 5.153014735000551e-07
+    },
+    {
+      "problem": "convection",
+      "kind": "remedy",
+      "seed": 567,
+      "a_config_id": "tb-convection-remedy-s567",
+      "b_config_id": "tb-convection-remedy-s567",
+      "a_l2re": 0.011819483312413549,
+      "b_l2re": 0.00042577713302258954,
+      "a_loss": 6.995537603541266e-05,
+      "b_loss": 4.576011705108129e-07
+    },
+    {
+      "problem": "reaction",
+      "kind": "remedy",
+      "seed": 345,
+      "a_config_id": "tb-reaction-remedy-s345",
+      "b_config_id": "tb-reaction-remedy-s345",
+      "a_l2re": 0.007822577762891313,
+      "b_l2re": 0.008379833649960639,
+      "a_loss": 1.4618812406319878e-07,
+      "b_loss": 1.4268646622277632e-07
+    },
+    {
+      "problem": "reaction",
+      "kind": "remedy",
+      "seed": 456,
+      "a_config_id": "tb-reaction-remedy-s456",
+      "b_config_id": "tb-reaction-remedy-s456",
+      "a_l2re": 0.012881282801378176,
+      "b_l2re": 0.0073484431917494155,
+      "a_loss": 1.4995454794105879e-07,
+      "b_loss": 1.3246742626799416e-07
+    },
+    {
+      "problem": "reaction",
+      "kind": "remedy",
+      "seed": 567,
+      "a_config_id": "tb-reaction-remedy-s567",
+      "b_config_id": "tb-reaction-remedy-s567",
+      "a_l2re": 0.015857414842858956,
+      "b_l2re": 0.009139506671261245,
+      "a_loss": 2.2930913039326295e-07,
+      "b_loss": 1.2937359181191383e-07
+    },
+    {
+      "problem": "wave",
+      "kind": "remedy",
+      "seed": 345,
+      "a_config_id": "tb-wave-remedy-s345",
+      "b_config_id": "tb-wave-remedy-s345",
+      "a_l2re": 1.1799698956811584,
+      "b_l2re": 0.30081389307574813,
+      "a_loss": 0.060125494144283094,
+      "b_loss": 0.0012259175890535557
+    },
+    {
+      "problem": "wave",
+      "kind": "remedy",
+      "seed": 456,
+      "a_config_id": "tb-wave-remedy-s456",
+      "b_config_id": "tb-wave-remedy-s456",
+      "a_l2re": 1.2074561669504384,
+      "b_l2re": 0.31283132956370646,
+      "a_loss": 0.06283956633014637,
+      "b_loss": 0.001305719310645918
+    },
+    {
+      "problem": "wave",
+      "kind": "remedy",
+      "seed": 567,
+      "a_config_id": "tb-wave-remedy-s567",
+      "b_config_id": "tb-wave-remedy-s567",
+      "a_l2re": 1.207455725532918,
+      "b_l2re": 0.2893259049740459,
+      "a_loss": 0.06283857060658186,
+      "b_loss": 0.0011575547490387408
+    }
+  ]
+}

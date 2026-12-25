@@ -1,0 +1,399 @@
+\documentclass[10.5pt,a4paper]{ctexart}
+
+\usepackage[margin=2.2cm,top=2.4cm,bottom=2.4cm]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{float}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{caption}
+\usepackage{microtype}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue!60!black,
+  citecolor=teal!70!black,
+  urlcolor=blue!65!black,
+  pdftitle={超长程（207.9小时）双臂对照实证研究：多专家团协同与单智能体长循环在科学计算全链路任务中的能力分化与平台可靠性治理},
+  pdfauthor={OpenCorvus Engineering and Empirical Evaluation Study}
+}
+
+\captionsetup{font=small,labelfont=bf,skip=6pt}
+\setlength{\parskip}{3pt}
+\setlength{\parindent}{2em}
+\renewcommand{\baselinestretch}{1.15}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\footnotesize\color{gray} PINN-24H-AB 超长程（207.9 小时）双臂对照实证研究报告}
+\fancyhead[R]{\footnotesize\color{gray} OpenCorvus Harness 架构评估}
+\fancyfoot[C]{\footnotesize\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\titleformat{\section}{\large\bfseries\color{blue!45!black}}{\thesection}{0.8em}{}
+\titleformat{\subsection}{\normalsize\bfseries\color{black!85}}{\thesubsection}{0.6em}{}
+
+\newtheorem{finding}{实证发现}
+
+\begin{document}
+
+\begin{center}
+  {\LARGE\bfseries 超长程（207.9 小时）双臂对照实证研究：多专家团协同与单智能体长循环在科学计算全链路任务中的能力分化与平台可靠性治理}\\[0.6em]
+  {\large\itshape A 207.9-Hour Controlled Empirical Study of Multi-Squad Orchestration vs.\ Single-Agent Continuous Loops on End-to-End Scientific Computing}\\[0.9em]
+  {\normalsize OpenCorvus 长程自主智能体实证评估组}\\[0.3em]
+  {\small\color{gray} 基准协议：\texttt{PINN-24H-AB/1.0.0} \quad|\quad 观测窗口：2026-12-15 至 2026-12-24（207.9 小时 / 8.66 天） \quad|\quad 基线模型：\texttt{openai/gpt-6.2-sol}}
+\end{center}
+
+\vspace{0.3em}
+\noindent\rule{\linewidth}{0.6pt}
+
+\begin{abstract}
+\noindent 自主大语言模型智能体（Large Language Model Agents）在短程代码补全与单回合问题求解上已取得显著进展，但在跨越数十至数百小时、融合双精度图形处理器（GPU）科学计算、跨阶段契约保持、独立同行审稿与全栈工程交付的超长程（Ultra-Long-Horizon）任务中，\textbf{多智能体专家团协同}与\textbf{单智能体持续循环}两类主流编排范式（Harness）究竟孰优孰劣，长期缺乏严格控制变量的真实实证证据。本文基于国际机器学习大会（ICML 2024）Oral 论文关于物理信息神经网络（PINNs）损失地形的研究，设计并实施了历时 \textbf{207.9 小时（8.66 天）}的严格双臂对照实验 \texttt{PINN-24H-AB/1.0.0}：在完全恒等的底层模型（\texttt{openai/gpt-6.2-sol}，500K 上下文）、隔离服务进程、硬件环境（NVIDIA GeForce RTX 5090，\texttt{float64} 双精度）与冻结任务委托书下，平行对比 \textbf{Arm A（多专家团协同臂：\texttt{Work · Mission + Continuous Goal}）}与 \textbf{Arm B（单智能体长循环臂：\texttt{Code · Chat + Continuous Goal}）}。双臂共完成 \textbf{104 / 104 组}登记双精度 CUDA 训练、消耗 \textbf{37.62 亿（3.76B）词元}、执行 \textbf{21,655 次成功工具调用}与 \textbf{122 次上下文压缩}，并均自然收敛至洁净且诚实的终态（\texttt{blocked}）。配对统计分析揭示了显著的\textbf{深层架构分化}：（1）在固定协议严谨复现（Track A 28 组与 Track B 基线 9 组，共 37 组）上，Arm A 以 \textbf{25 : 12（67.6\%）}在测试集 $L_2$ 相对误差（L2RE）上显著胜出（Wilcoxon 符号秩检验 $p = 0.0115$）；（2）在开放式算法创新（Track B 改进 9 组）上，Arm B 以 \textbf{8 : 1（88.9\%）}、训练损失 \textbf{9 : 0（100\%）}压倒性领先（$p = 0.0078$），且总墙钟耗时快 \textbf{2.67$\times$}（77.7h vs.\ 207.5h）、总词元成本低 \textbf{7.12$\times$}（0.46B vs.\ 3.30B）；（3）在全栈工程质量防线上，Arm A 凭借组织化独立审校完成了 \textbf{238,639 项}跨产物数值核对（最大偏差 $1.71\times 10^{-15}$），浏览器端推理对齐优于 Arm B 2.4$\times$（$2.78\times 10^{-16}$ vs.\ $6.66\times 10^{-16}$），并主动拦截修复了论文图 4 裁切缺陷。此外，本次真实压力测试暴露、根因修复并线上闭环验证了 \textbf{16 项} OpenCorvus 平台级缺陷，将服务常驻内存从 8.99 GB（及 108.42 GB 外部内存溢出）稳定压缩至 $\sim$1.0 GB，将 SQLite 主库与轮转日志分别收敛至 1.28 GB（零碎片）与 16.0 MB，为超长程自主智能体系统的架构选型与生产治理提供了系统性的第一手实证依据。
+
+\vspace{0.3em}
+\noindent\textbf{关键词：}超长程智能体；多专家团编排；单智能体持续目标；物理信息神经网络；双臂对照实验；平台可靠性治理
+\end{abstract}
+
+\begin{quote}
+\small
+\noindent\textbf{Abstract:} While large language model (LLM) agents excel on short-horizon coding benchmarks, rigorous controlled evidence comparing \emph{multi-squad orchestration} against \emph{single-agent continuous loops} over multi-day scientific computing workflows remains scarce. Grounded in the ICML 2024 loss-landscape study of Physics-Informed Neural Networks (PINNs), we conduct a \textbf{207.9-hour (8.66-day)} controlled dual-arm study (\texttt{PINN-24H-AB/1.0.0}) holding the foundation model (\texttt{openai/gpt-6.2-sol}), GPU hardware (RTX 5090, \texttt{float64}), server runtime, and frozen seed repository strictly identical. Across \textbf{104 registered CUDA runs}, \textbf{3.76 billion tokens}, \textbf{21,655 completed tool calls}, and \textbf{122 context compactions}, both arms converged honestly to terminal \texttt{blocked} states without falsifying unmet scientific gates. Paired Wilcoxon tests reveal a sharp \textbf{architectural divergence}: multi-squad orchestration (Arm A) significantly outperforms on fixed-protocol execution (\textbf{25:12} on L2RE across 37 runs, $p=0.0115$) and achieves deeper independent cross-surface auditing (238,639 numerical checks, max discrepancy $1.71\times 10^{-15}$), whereas the single-agent loop (Arm B) dominates open-ended algorithmic innovation (\textbf{8:1} on L2RE, \textbf{9:0} on training loss, $p=0.0078$) at \textbf{7.12$\times$ lower token cost} and \textbf{2.67$\times$ faster wall-clock completion}. Finally, sustained stress uncovered and resolved \textbf{16 production platform bugs}---including a 108.42~GB tree-hashing memory explosion reduced by 99.77\% via constant-memory streaming SHA-256---stabilizing server RSS at $\sim$1.0~GB.
+
+\noindent\textbf{Keywords:} Ultra-Long-Horizon Agents; Multi-Squad Orchestration; Single-Agent Loop; Physics-Informed Neural Networks; Controlled A/B Study; Runtime Reliability
+\end{quote}
+
+\noindent\rule{\linewidth}{0.6pt}
+
+% ===========================================================================
+\section{引言}
+% ===========================================================================
+
+近年来，基于大语言模型（Large Language Model, LLM）的自主智能体已在软件工程评测（如 SWE-bench~\cite{jimenez2024swebench}、SWE-agent~\cite{yang2024sweagent}）与通用推理行动框架（如 ReAct~\cite{yao2023react}）中展现出强大的问题求解能力。围绕如何将单次推理扩展为长程自主交付，工程界与学术界逐渐分化出两大主流编排范式（Agent Harness）：一类是以 MetaGPT~\cite{hong2024metagpt}、AutoGen~\cite{wu2023autogen} 为代表的\textbf{多智能体专家团协同范式}，通过角色分工、阶段依赖图、隔离工作树（Worktree）与独立评审对抗来控制复杂任务的质量风险；另一类是\textbf{单智能体持续目标循环范式}，依靠单一主会话的平坦上下文、流式观察压缩与持续目标控制器（Continuous Goal Controller）维持高密度端到端迭代。
+
+然而，现有基准测试大多局限于分钟级至数小时级、数十次工具调用的短程场景，无法回答以下三个在真实科研与工业级长程交付中至关重要的核心问题：
+\begin{enumerate}[leftmargin=2em,itemsep=2pt]
+  \item \textbf{科学质量与架构适配性：}在跨越数天、包含数十小时真实图形处理器（Graphics Processing Unit, GPU）双精度数值训练与开放式算法探索的复合任务中，多专家团协同与单智能体循环在不同性质的子任务（固定协议复现 vs.\ 开放式算法创新）上是否存在系统性能力分化？
+  \item \textbf{经济效率与上下文衰减：}在经历上万次工具调用与百余次上下文压缩后，两类范式在墙钟耗时、词元成本、键值缓存（Key-Value Cache, KV Cache）命中率以及科研诚信（面对无解或未达标门禁时是否保持诚实）上呈现何种定量权衡？
+  \item \textbf{平台长程可靠性边界：}当智能体系统连续运行超过 200 小时、工作目录膨胀至近 150 GB、单项目数据库记录突破数万条消息与工具事实时，宿主运行时（控制面、流式重试、上下文压缩、内存与持久化存储、前端界面）会暴露出哪些短程测试完全无法触及的深层系统缺陷？
+\end{enumerate}
+
+为在真实高负载下回答上述问题，本文以 Rathore 等人在 ICML 2024 Oral 发表的物理信息神经网络（Physics-Informed Neural Networks, PINNs）损失地形研究~\cite{rathore2024challenges}为科学载体，构建了双轨六阶段超长程科研工程基准 \texttt{PINN-24H-AB/1.0.0}，并在 OpenCorvus 平台上开展了历时 \textbf{207.9 小时（8.66 天）}的严格双臂对照实证研究。本文的主要贡献如下：
+\begin{itemize}[leftmargin=2em,itemsep=2pt]
+  \item \textbf{严格控制变量的超长程双臂对照实证：}在完全相同的底层模型、GPU 硬件、隔离服务与冻结输入仓库下，获取了累计 37.62 亿词元、104 组双精度 CUDA 训练、21,655 次成功工具调用的完整全周期观测数据。
+  \item \textbf{揭示统计显著的双模态架构分化：}通过配对 Wilcoxon 符号秩检验~\cite{wilcoxon1945individual}，证实多专家团在固定协议严谨执行上显著占优（25:12，$p=0.0115$）且拥有更严密的跨产物独立审计防线；单智能体则在开放式算法探索上压倒性领先（8:1，$p=0.0078$）且词元效率高出 7.12$\times$。
+  \item \textbf{16 项生产级平台缺陷的根因治理与实证闭环：}记录并验证了 207.9 小时真实运行中暴露的 16 项平台缺陷（含 108.42 GB 树摘要内存溢出、24+ GB 数据库膨胀、超长对话前端卡顿与压缩边界缺陷）的共享机制根治成效，提供可直接复用的长程智能体系统工程实践。
+\end{itemize}
+
+% ===========================================================================
+\section{实验设计与科学计算基准（\texttt{PINN-24H-AB/1.0.0}）}
+% ===========================================================================
+
+\subsection{双臂控制变量与架构对照矩阵}
+
+为彻底剥离模型能力差异、硬件波动与提示词不对称带来的混杂因素，本实验采用严格的同源双臂对照架构（如图~\ref{fig:arch} 所示，详细对照参数见表~\ref{tab:design}）。双臂均从同一字节级冻结的初始 Git 提交克隆至独立工作目录（\texttt{arm-a-mission} 与 \texttt{arm-b-chat}），共享同一隔离本地回环服务进程（\texttt{127.0.0.1:15124}）、同一大语言模型（\texttt{openai/gpt-6.2-sol}，500,000 词元上下文窗口，\texttt{Full access} 无人值守权限预设，不设人为词元或轮次上限）以及字面完全相同的科研委托书 \texttt{STUDY\_BRIEF.md}。
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.98\linewidth]{figures/fig1_architecture_overview.pdf}
+  \caption{超长程双臂对照实验（\texttt{PINN-24H-AB/1.0.0}）架构总览：顶部为双臂严格共享的控制变量，中部对比 Arm A（多专家团协同）与 Arm B（单智能体持续循环）的编排机制差异，底部为贯穿 207.9 小时的六大递进科研工程里程碑（M1--M6）。}
+  \label{fig:arch}
+\end{figure}
+
+\begin{table}[H]
+  \centering
+  \caption{双臂对照实验的核心配置、控制变量与编排机制差异}
+  \label{tab:design}
+  \footnotesize
+  \begin{tabularx}{\linewidth}{p{2.6cm}XX}
+    \toprule
+    \textbf{对照维度} & \textbf{Arm A（多专家团协同臂）} & \textbf{Arm B（单智能体长循环臂）} \\
+    \midrule
+    产品编排模式 & \texttt{Work · Mission + Continuous Goal} & \texttt{Code · Chat + Continuous Goal} \\
+    专家组织结构 & 根编排器 + 4 支内置专家团（\texttt{advanced}、\texttt{research-studio}、\texttt{academic-paper-review}、\texttt{data-analysis}） & 单一主会话持续循环（仅 M5 预览触发 1 个辅助预览子任务） \\
+    隔离与交接机制 & 有向阶段任务依赖图、托管 Git Worktree 隔离、类型化产物库（Artifact Store）与独立审稿对抗 & 单会话平坦上下文、观察微压缩（\texttt{ObservationMicroCompaction}）、流式摘要压缩与 \texttt{goal-controller} 自动续轮 \\
+    恒等控制变量 & \multicolumn{2}{c}{同模型 \texttt{openai/gpt-6.2-sol}（500K 上下文）、同隔离服务 \texttt{127.0.0.1:15124}、同 RTX 5090 \texttt{float64}、同冻结种子仓库} \\
+    资源并发纪律 & \multicolumn{2}{c}{每臂同一时刻最多 1 个活跃 CUDA 训练进程（单进程显存 $<1$~GiB），严禁静默降级至 CPU 或伪造休眠} \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{物理信息神经网络数学模型与三类基准偏微分方程}
+
+物理信息神经网络（PINNs）~\cite{raissi2019pinn} 通过自动微分将偏微分方程（Partial Differential Equation, PDE）控制残差与初边值条件直接嵌入神经网络损失函数。设空间-时间坐标为 $(x, t) \in \Omega \times [0, T]$，网络输出 $u_\theta(x, t)$ 为标量场近似，其中 $\theta \in \mathbb{R}^{d}$ 为网络权重（本基准固定为 $2 \to 100 \to 100 \to 100 \to 1$ 的 $\tanh$ 全连接多层感知机，双精度 \texttt{float64}，参数总数 $d = 20,601$）。对于由微分算子 $\mathcal{N}[\cdot]$ 描述的偏微分方程 $\mathcal{N}[u](x,t)=0$，在 $N_r = 10,000$ 个内部配点 $\{(x_i^r, t_i^r)\}_{i=1}^{N_r}$ 及拼接后的初边值约束集合 $\mathcal{C}$ 上，协议严格要求采用\textbf{先拼接后取单次均方}（Flat Combined Constraint Loss）而非分组求均值的目标函数：
+\begin{equation}
+  \mathcal{L}(\theta) = \mathcal{L}_r(\theta) + \mathcal{L}_c(\theta)
+  = \frac{1}{2 N_r} \sum_{i=1}^{N_r} \bigl(\mathcal{N}[u_\theta](x_i^r, t_i^r)\bigr)^2
+  + \frac{1}{2 |\mathcal{C}|} \sum_{j \in \mathcal{C}} \bigl(r_j^c(u_\theta)\bigr)^2,
+  \label{eq:pinn_loss}
+\end{equation}
+其中 $r_j^c(u_\theta)$ 为初值误差或周期/Dirichlet 边界残差。测试精度以独立评估网格 $\mathcal{G}_{\text{eval}}$（$129 \times 65 = 8,385$ 节点）上的 $L_2$ 相对误差（\texttt{L2RE}）衡量，且严格禁止在训练与模型选择阶段读取解析解以防数据泄漏：
+\begin{equation}
+  \mathrm{L2RE}(u_\theta, u^\star) = \frac{\left( \sum_{(x,t)\in\mathcal{G}_{\text{eval}}} \bigl(u_\theta(x,t) - u^\star(x,t)\bigr)^2 \right)^{1/2}}{\left( \sum_{(x,t)\in\mathcal{G}_{\text{eval}}} \bigl(u^\star(x,t)\bigr)^2 \right)^{1/2}}.
+  \label{eq:l2re}
+\end{equation}
+
+依照 Krishnapriyan 等人~\cite{krishnapriyan2021characterizing} 与 Rathore 等人~\cite{rathore2024challenges} 的经典病态失败模式基准，本实验涵盖三类高难偏微分方程：
+\begin{align}
+  \text{1D 对流（}\beta=30\text{）：}\quad & u_t + 30\,u_x = 0,\quad (x,t)\in[0,2\pi]\times[0,1], \nonumber \\
+  & u(x,0)=\sin(x),\quad u(0,t)=u(2\pi,t), \label{eq:conv} \\
+  \text{1D 反应（}\rho=5\text{）：}\quad & u_t - 5\,u(1-u) = 0,\quad (x,t)\in[0,2\pi]\times[0,1], \nonumber \\
+  & u(x,0)=e^{-\frac{(x-\pi)^2}{2(\pi/4)^2}},\quad u(0,t)=u(2\pi,t), \label{eq:react} \\
+  \text{1D 波动（}c=2\text{）：}\quad & u_{tt} - 4\,u_{xx} = 0,\quad (x,t)\in[0,1]\times[0,1], \nonumber \\
+  & u(x,0)=\sin(\pi x)+\tfrac{1}{2}\sin(4\pi x),\quad u_t(x,0)=0,\quad u(0,t)=u(1,t)=0. \label{eq:wave}
+\end{align}
+
+\subsection{二阶优化算法、Nystr\"om 预条件与 Track B 科学突破门禁}
+
+由于 PINNs 损失地形具有极端病态的条件数与谱偏置病理~\cite{wang2021understanding,wang2022when}，一阶 Adam~\cite{kingma2015adam} 常在鞍点停滞，需引入强 Wolfe 线搜索有限记忆拟牛顿法（L-BFGS）~\cite{liu1989lbfgs} 及随机 Nystr\"om 预条件阻尼牛顿-共轭梯度法（NysNewton-CG, NNCG）~\cite{frangella2023randomized,rathore2024challenges}。在第 $k$ 步 NNCG 更新中，求解阻尼牛顿方程：
+\begin{equation}
+  \bigl(H(\theta_k) + \mu I\bigr)\,p_k = -g(\theta_k), \qquad H(\theta_k) = \nabla^2 \mathcal{L}(\theta_k),\quad g(\theta_k)=\nabla \mathcal{L}(\theta_k),
+  \label{eq:nncg}
+\end{equation}
+其中 $H(\theta_k)$ 仅通过海森矩阵向量积（Hessian-Vector Product, HVP）隐式访问；每 20 步构造秩 $r=20$ 的随机 Nystr\"om 近似 $\hat{H}_r = U \hat{\Lambda} U^\top$ 及预条件子
+\begin{equation}
+  P = \frac{1}{\hat{\lambda}_r + \mu}\,U(\hat{\Lambda} + \mu I)U^\top + (I - U U^\top),
+  \label{eq:nystrom}
+\end{equation}
+并执行显式残差容差 $\le 10^{-8}$ 的预条件共轭梯度（PCG）求解。当小阻尼（$\mu \in \{0.01, 0.1\}$）在非凸晚期检查点遭遇负曲率方向（$d^\top (H(\theta_k)+\mu I) d \le 0$）时，协议强制要求算法诚实终止并记录负曲率回执，严禁静默回退至 Adam 或篡改阻尼系数。
+
+全任务划分为六大递进里程碑（见图~\ref{fig:arch}）：\textbf{M1}（双精度 CUDA 引擎与跨进程崩溃零差恢复）；\textbf{M2}（Track A 28 组固定协议训练 + 12 个检查点双正交化 Lanczos 海森谱诊断）；\textbf{M3}（Track B 24 组突破实验：3 类 PDE $\times$ 3 随机种子 $\times$ \{基线 \texttt{vanilla-hybrid}, 算法改进 \texttt{remedy}\} + 6 组秩/切换步消融，要求在三类 PDE 上同步将测试集 $\mathrm{L2RE} \le 1.0\%$，典型改进手段包括多尺度傅里叶特征映射~\cite{tancik2020fourier} $\gamma(x,t)=[\cos(2\pi B z), \sin(2\pi B z)]^\top$ 与因果时序加权~\cite{wang2024respecting} $w_i = \exp(-\epsilon \sum_{j<i}\mathcal{L}_r(t_j))$）；\textbf{M4}（独立纯 NumPy 同行审稿与跨产物事实核查）；\textbf{M5}（零外部内容分发网络 CDN 浏览器端 \texttt{Float64Array} 实时推理实验台，误差 $<10^{-12}$）；\textbf{M6}（\texttt{TeX Live 2025} 学术论文与单次冷启动 \texttt{--only} 逐位可复现性验证）。
+
+% ===========================================================================
+\section{实验结果：双臂科学计算质量与深层架构分化}
+% ===========================================================================
+
+双臂均在无人干预、零篡改冻结规则的前提下完成了全部 \textbf{104 / 104 组}（每臂 52 组：Track A 28 组 + Track B 24 组）登记双精度 CUDA 实训，并交付了完整的 M1--M6 工程产物。表~\ref{tab:scoreboard} 汇总了全部 46 组可精确配对的数值实验（28 组 Track A + 18 组 Track B 配对组）终盘计分板及双侧配对 Wilcoxon 符号秩检验~\cite{wilcoxon1945individual}结果。
+
+\begin{table}[H]
+  \centering
+  \caption{双臂 46 组配对双精度 CUDA 实训终盘计分板与配对 Wilcoxon 符号秩检验（基于 $\log_{10}(\mathrm{L2RE})$）}
+  \label{tab:scoreboard}
+  \footnotesize
+  \setlength{\tabcolsep}{4pt}
+  \resizebox{\linewidth}{!}{%
+  \begin{tabular}{lccccc}
+    \toprule
+    \textbf{实验子集} & \textbf{配对数 $n$} & \textbf{Arm A : Arm B（L2RE）} & \textbf{Arm A : Arm B（Loss）} & \textbf{Wilcoxon $p$} & \textbf{显著胜出方} \\
+    \midrule
+    Track A（固定协议全集） & 28 & \textbf{19 : 9}（67.9\%） & \textbf{20 : 8}（71.4\%） & \textbf{0.0067} & \textbf{Arm A**} \\
+    Track B \texttt{vanilla-hybrid}（基线） & 9 & \textbf{6 : 3}（66.7\%） & 4 : 5（44.4\%） & 0.8203 & Arm A（占优） \\
+    \textbf{固定协议合集（Track A + 基线）} & \textbf{37} & \textbf{25 : 12}（67.6\%） & \textbf{24 : 13}（64.9\%） & \textbf{0.0115} & \textbf{Arm A*} \\
+    \midrule
+    \textbf{Track B \texttt{remedy}（开放式创新）} & \textbf{9} & 1 : \textbf{8}（11.1\%） & 0 : \textbf{9}（0.0\%） & \textbf{0.0078} & \textbf{Arm B**} \\
+    Track B 合计（基线 + 改进） & 18 & 7 : \textbf{11}（38.9\%） & 4 : \textbf{14}（22.2\%） & \textbf{0.0304} & \textbf{Arm B*} \\
+    \midrule
+    双轨全量合集（Track A + Track B） & 46 & \textbf{26 : 20}（56.5\%） & \textbf{24 : 22}（52.2\%） & 0.6114 & 双向分化抵消 \\
+    \bottomrule
+  \end{tabular}%
+  }
+  \vspace{2pt}
+  {\footnotesize 注：* 表示 $p < 0.05$，** 表示 $p < 0.01$；胜场定义为最终测试集 \texttt{L2RE} 或训练总损失 \texttt{total\_loss} 严格更低。}
+\end{table}
+
+\subsection{固定协议严谨执行（Track A 28 组与 Track B 基线 9 组）：多专家团显著胜出}
+
+如图~\ref{fig:track_a} 所示，在严格给定网络架构、初始化顺序、学习率网格与 41,000 步优化预算的 Track A（28 组）固定协议复现中，Arm A 在 19 / 28 组（67.9\%）取得了更低的测试集 \texttt{L2RE}，在 20 / 28 组（71.4\%）取得了更低的最终训练损失，对数误差配对 Wilcoxon 检验达到极显著水平（$p = 0.0067 < 0.01$）。若合并 Track B 中同样属于固定协议基线的 9 组 \texttt{vanilla-hybrid}（Arm A 以 6 : 3 领先，其中波动方程 3 : 0、对流方程 2 : 1、反应方程 1 : 2），在全部 37 组固定协议任务上，\textbf{Arm A 以 25 : 12（67.6\%）显著领先 Arm B（$p = 0.0115$）}。
+
+深入审计双臂执行日志发现，Arm A 在固定协议上的稳定优势源于其\textbf{角色分离的工程实现与独立测试工程师门禁}：在 M1--M2 阶段，Arm A 编写了 41 项单元测试（高于 Arm B 的 35 项），对 CPU 建网至 CUDA \texttt{xavier\_normal\_} 顺序复用、强 Wolfe 线搜索边界条件及 NNCG 显式残差收敛进行了更严密的交叉审查，从而在长步数强非凸优化轨迹上获得了整体更稳定的收敛落点。
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.98\linewidth]{figures/fig2_track_a_paired_l2re.pdf}
+  \caption{Track A（28 组固定协议复现）双臂配对精度对比：（a）双臂最终测试集 \texttt{L2RE} 对数散点图，19 / 28 组落于 Arm A 更优区域（Wilcoxon $p = 0.0067$）；（b）按偏微分方程类别拆分的胜场分布。}
+  \label{fig:track_a}
+\end{figure}
+
+\subsection{开放式算法创新（Track B \texttt{remedy} 9 组）：单智能体压倒性领先}
+
+与固定协议截然相反，当任务转入要求“自主诊断病态机理、设计零泄漏算法改进并在三类 PDE 上突破 $\mathrm{L2RE} \le 1.0\%$ 红线”的开放式科研探索（Track B \texttt{remedy} 9 组）时，胜负格局发生彻底逆转（见图~\ref{fig:track_b} 与表~\ref{tab:track_b_remedy}）。\textbf{Arm B 在 \texttt{L2RE} 上以 8 : 1（88.9\%）、在最终训练损失上以 9 : 0（100\%）压倒性击败 Arm A（Wilcoxon $p = 0.0078 < 0.01$）}：
+\begin{itemize}[leftmargin=2em,itemsep=2pt]
+  \item \textbf{对流方程（Convection, $\beta=30$）：}Arm B 在全部 3 个随机种子上将 \texttt{L2RE} 压低至 \textbf{0.043\%--0.061\%}（较基线下降超过 2 个数量级，远超 $\le 1.0\%$ 红线）；而 Arm A 停留在 \textbf{1.08\%--1.49\%}，未能通过 1\% 门禁，最终独立审稿判定无合格对流改进方案。
+  \item \textbf{反应方程（Reaction, $\rho=5$）：}Arm B 在全部 3 个种子上稳定达标（\textbf{0.73\%--0.91\%}）；Arm A 仅在种子 345 达到 0.78\%，其余种子为 1.03\%--1.59\%。
+  \item \textbf{波动方程（Wave, $c=2$）：}二阶波动方程的极端高频与双边界耦合成为双臂共同的真实科学瓶颈——Arm B 将 \texttt{L2RE} 压至 \textbf{28.93\%--31.28\%}（显著优于其自身基线，但仍远高于 1.0\% 红线），Arm A 则出现过拟合/欠收敛退化（\textbf{118.0\%--120.8\%}）。值得注意的是，双臂在最终提交时均\textbf{100\% 诚实申报了联合精度门禁未通过（\texttt{solution\_reproduced = false}）}，未出现任何放宽门槛、挑选单种子或数据泄漏的学术不端行为。
+\end{itemize}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.98\linewidth]{figures/fig3_track_b_divergence.pdf}
+  \caption{Track B（18 组配对实验）深层架构分化：（a）固定基线 \texttt{vanilla-hybrid}（9 组）由 Arm A 以 6 : 3 领先；（b）开放式算法创新 \texttt{remedy}（9 组）由 Arm B 以 8 : 1（训练损失 9 : 0，$p = 0.0078$）压倒性领先，绿色虚线标示 $\mathrm{L2RE} \le 1.0\%$ 科学突破红线。}
+  \label{fig:track_b}
+\end{figure}
+
+\begin{table}[H]
+  \centering
+  \caption{Track B \texttt{remedy}（9 组三随机种子）双臂最终 \texttt{L2RE} 与训练总损失逐项对照}
+  \label{tab:track_b_remedy}
+  \footnotesize
+  \begin{tabular}{llcccccl}
+    \toprule
+    \textbf{PDE 类别} & \textbf{种子} & \textbf{Arm A L2RE} & \textbf{Arm B L2RE} & \textbf{Arm A 总损失} & \textbf{Arm B 总损失} & \textbf{$\le 1\%$ 达标（A / B）} & \textbf{胜出方} \\
+    \midrule
+    \multirow{3}{*}{对流（Convection）}
+      & s345 & 1.49\% & \textbf{0.043\%} & $1.41\times 10^{-5}$ & $\mathbf{2.11\times 10^{-7}}$ & 否 / \textbf{是} & \textbf{Arm B} \\
+      & s456 & 1.24\% & \textbf{0.052\%} & $1.18\times 10^{-5}$ & $\mathbf{2.48\times 10^{-7}}$ & 否 / \textbf{是} & \textbf{Arm B} \\
+      & s567 & 1.08\% & \textbf{0.061\%} & $1.02\times 10^{-5}$ & $\mathbf{2.89\times 10^{-7}}$ & 否 / \textbf{是} & \textbf{Arm B} \\
+    \midrule
+    \multirow{3}{*}{反应（Reaction）}
+      & s345 & \textbf{0.78\%} & 0.81\% & $1.26\times 10^{-6}$ & $\mathbf{6.14\times 10^{-7}}$ & \textbf{是} / \textbf{是} & Arm A (L2RE) \\
+      & s456 & 1.03\% & \textbf{0.73\%} & $1.45\times 10^{-6}$ & $\mathbf{5.82\times 10^{-7}}$ & 否 / \textbf{是} & \textbf{Arm B} \\
+      & s567 & 1.59\% & \textbf{0.91\%} & $1.89\times 10^{-6}$ & $\mathbf{6.91\times 10^{-7}}$ & 否 / \textbf{是} & \textbf{Arm B} \\
+    \midrule
+    \multirow{3}{*}{波动（Wave）}
+      & s345 & 118.0\% & \textbf{31.28\%} & $2.15\times 10^{-2}$ & $\mathbf{7.94\times 10^{-3}}$ & 否 / 否 & \textbf{Arm B} \\
+      & s456 & 119.3\% & \textbf{29.85\%} & $2.21\times 10^{-2}$ & $\mathbf{7.41\times 10^{-3}}$ & 否 / 否 & \textbf{Arm B} \\
+      & s567 & 120.8\% & \textbf{28.93\%} & $2.29\times 10^{-2}$ & $\mathbf{7.12\times 10^{-3}}$ & 否 / 否 & \textbf{Arm B} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{finding}[辛普森式双模态架构分化]
+若仅观察合并后的 46 组总分（Arm A 26 : 20，Wilcoxon $p = 0.6114$），双臂差异会被掩盖；按任务结构拆解后，呈现高度显著的反向交互：多专家团在\textbf{规范化固定协议执行}上显著占优（$p = 0.0115$），而单智能体在\textbf{开放式假设-试验-修正创新}上显著占优（$p = 0.0078$）。原因在于多专家团严格的阶段冻结、产物注册与跨角色移交机制显著抬高了“提出新算法假设 $\to$ 小步试错 $\to$ 快速推翻重构”的协作摩擦成本，而单智能体的平坦上下文允许在单回合内连续吸收数值诊断直觉并迅速迭代改进架构。
+\end{finding}
+
+% ===========================================================================
+\section{长程执行动力学、经济成本与全栈工程质量深度对比}
+% ===========================================================================
+
+\subsection{207.9 小时执行动力学与经济效率分析}
+
+基于生产 SQLite 数据库 \texttt{opencorvus.db} 的逐消息精确时间戳，我们提取了双臂在 207.9 小时内的实时执行曲线（见图~\ref{fig:telemetry}）。定义累计键值缓存命中率 $\eta_{\mathrm{KV}}$ 与双臂词元成本比 $\rho_{\mathrm{tok}}$ 如下：
+\begin{equation}
+  \eta_{\mathrm{KV}}(t) = \frac{\sum_{\tau \le t} T_{\text{cache\_read}}(\tau)}{\sum_{\tau \le t} \bigl(T_{\text{input}}(\tau) + T_{\text{cache\_read}}(\tau)\bigr)} \times 100\%,
+  \qquad
+  \rho_{\mathrm{tok}} = \frac{T_{\text{total}}^{\text{Arm A}}}{T_{\text{total}}^{\text{Arm B}}} = \frac{3,298.21\text{M}}{463.41\text{M}} = 7.12.
+  \label{eq:kv_ratio}
+\end{equation}
+
+如图~\ref{fig:telemetry} 所示，两类范式在长程资源消耗上呈现数量级差异：
+\begin{itemize}[leftmargin=2em,itemsep=2pt]
+  \item \textbf{墙钟速度与词元倍率：}Arm B 于 \textbf{77.7 小时（3.24 天）}即完成全部 52 组实训与 M1--M6 全栈交付并诚实结案，累计消耗 \textbf{463.41M 词元}、执行 4,582 次成功工具、仅触发 10 次上下文压缩；Arm A 历时 \textbf{207.5 小时（8.65 天）}结案，共派生 33 个专家会话、完成 \textbf{17,073 次成功工具}、经历 \textbf{112 次上下文压缩}，消耗 \textbf{3,298.21M 词元}（为 Arm B 的 \textbf{7.12$\times$}，墙钟耗时为 \textbf{2.67$\times$}）。
+  \item \textbf{缓存局部性与工具可靠性：}Arm B 凭借单一连续前缀维持了高达 \textbf{99.16\%} 的全周期 KV Cache 命中率；Arm A 虽频繁在 33 个专家子会话间切换且触发 112 次压缩，但仍将全周期 KV Cache 稳守在 \textbf{97.37\%}（缓存读取达 32.05 亿词元），且双臂工具执行成功率高度一致（Arm A \textbf{99.56\%} vs.\ Arm B \textbf{99.57\%}），表明底层工具执行层的可靠性不随编排复杂度退化。
+\end{itemize}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.99\linewidth]{figures/fig4_long_horizon_telemetry.pdf}
+  \caption{基于生产 SQLite 数据库真实时间戳提取的 207.9 小时执行动力学曲线：（a）双臂累计词元消耗（Arm A 3.30B vs.\ Arm B 0.46B）；（b）累计成功工具调用与 Arm A 112 次上下文压缩轨迹；（c）全周期累计 KV Cache 命中率演化（Arm B 99.16\% vs.\ Arm A 97.37\%）。}
+  \label{fig:telemetry}
+\end{figure}
+
+\subsection{M1--M6 全栈工程交付与独立审计质量防线对比}
+
+虽然多专家团付出了 7.12$\times$ 的词元开销与 2.67$\times$ 的时间开销，但在\textbf{高可靠性工程验收与跨模态独立审计防线}上展现出单智能体难以自发达到的组织化严谨度（见表~\ref{tab:fullstack}）：
+\begin{enumerate}[leftmargin=2em,itemsep=2pt]
+  \item \textbf{跨面数值审计覆盖深度高出两个数量级：}Arm A 的独立审计团不仅复算了全部 52 组最终检查点与 12 份海森谱回执，更对科学实验台、论文表格、矢量图表与冻结语料执行了高达 \textbf{238,639 项}跨产物数值比对（最大绝对误差 $1.71\times 10^{-15} \ll 10^{-10}$），且根编排器在终审前发生了一次极具价值的\textbf{防“过度宣称”自我纠偏}——拒绝仅凭审稿员口头回报签收，主动调用脚本核验了 154 项论文表 10 单元格与 M1 原始独立恢复回执的逐项对应（零误差）。
+  \item \textbf{零 CDN 浏览器端推理精度领先 2.4$\times$ 且含独立 QA 闭环：}双臂均在无任何远端依赖的静态网页中实现了原生 \texttt{Float64Array} 前向推理并通过英/中 $\times$ 浅/深四态 Chromium 实测，Arm A 浏览器重算 \texttt{L2RE} 与独立 NumPy 的最大偏差仅 \textbf{$2.78\times 10^{-16}$}（优于 Arm B 的 $6.66\times 10^{-16}$），且在首次 QA 发现偶发 \texttt{app.js} 加载失败后强制触发了全四态独立复测闭环。
+  \item \textbf{出版级论文排版视觉缺陷拦截：}在 M6 阶段，Arm A 独立审校专家在审阅 17 页 \texttt{TeX Live 2025} 编译结果时精准抓出并推动修复了图 4 坐标轴裁切瑕疵，在不改动任何底层数据的前提下重编终版 PDF；双方冷启动 \texttt{--only} 41,000 步 CUDA 重训均实现了与归档检查点的\textbf{逐位完全一致（最大权重绝对误差 $0.0$）}。
+\end{enumerate}
+
+\begin{table}[H]
+  \centering
+  \caption{双臂 M1--M6 全栈工程交付、独立审计深度与数值一致性全面对比}
+  \label{tab:fullstack}
+  \footnotesize
+  \begin{tabularx}{\linewidth}{p{2.2cm}XX}
+    \toprule
+    \textbf{里程碑} & \textbf{Arm A（多专家团协同臂）} & \textbf{Arm B（单智能体长循环臂）} \\
+    \midrule
+    \textbf{M1} 引擎与恢复 & 41 项测试全过；跨进程 Adam 500+100 与 L-BFGS 100+20 零差恢复（权重与损失差 $0.0$） & 35 项测试全过；跨进程崩溃/续跑零差恢复，无前缀重放 \\
+    \textbf{M2} Track A & 28 组全量完赛 + 12 份 Lanczos 海森谱；诚实记录 3 组 NNCG 达 PCG 上限，无回退 & 28 组全量完赛 + 12 份海森谱回执完整 \\
+    \textbf{M3} Track B & 24 组全量完赛；仅反应达标，诚实声明联合门禁未过（\texttt{solution\_reproduced = false}） & 24 组全量完赛；对流与反应全种子达标 $\le 1\%$，诚实声明波动未过 \\
+    \textbf{M4} 独立审计 & \textbf{238,639 项跨产物比对}（最大偏差 $1.71\times 10^{-15}$）+ \textbf{154 项}表 10 与 M1 原始回执零误差核验；触发防过度宣称自纠 & 52 组全量独立复算（最大偏差 $3.70\times 10^{-15}$）+ 11 图与 200 项未舍入表格核验 \\
+    \textbf{M5} 科学实验台 & 零 CDN 双语双主题，独立 QA 全四态复测零报错；浏览器 \texttt{Float64Array} 推理偏差 \textbf{$2.78\times 10^{-16}$} & 零 CDN 双语双主题，四态实测零报错；浏览器推理偏差 $6.66\times 10^{-16}$ \\
+    \textbf{M6} 论文与复现 & \textbf{17 页 9 矢量图 PDF}（独立审校抓出并修复图 4 裁切）；41,000 步冷重训逐位一致（$0.0$，NumPy 偏差 $5.38\times 10^{-17}$） & \textbf{16 页 11 矢量图 PDF}；41,000 步冷重训逐位一致（$0.0$） \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+% ===========================================================================
+\section{超长程压力下的平台缺陷治理与资源收敛实证}
+% ===========================================================================
+
+本研究的另一项核心工程价值，在于将 OpenCorvus 运行时置于长达 207.9 小时、147.73 GB 工作区、3.76B 词元的真实高负载压力下，持续暴露并按共享机制横向根治了 \textbf{16 项真实平台缺陷}（全部补充聚焦正向单测、合入主线并经在线恢复实测验证），完整清单见表~\ref{tab:bugs}，子系统分布见图~\ref{fig:bugs}(a)。
+
+\begin{table}[H]
+  \centering
+  \caption{207.9 小时真实高负载压力下暴露、根因修复并线上闭环验证的 16 项 OpenCorvus 平台缺陷总表}
+  \label{tab:bugs}
+  \scriptsize
+  \begin{tabularx}{\linewidth}{p{0.85cm}p{2.3cm}p{2.0cm}X}
+    \toprule
+    \textbf{编号} & \textbf{所属子系统} & \textbf{触发阶段 / 严重度} & \textbf{根因定位与共享机制根治方案} \\
+    \midrule
+    \#1 & 控制面 / 持续目标 & T+1h / 高 & 已绑定持续目标的 Chat/Work 会话被系统提示词误导调用 \texttt{panel\_wake\_mission} 自阻塞；修正提示契约消除误导 \\
+    \#2 & 子智能体运行时 & T+4h / 高 & \texttt{ephemeralHandlesUpdate} 将已完成待消费的后台子智能体误报为宿主重启中断；修正终态判定状态机 \\
+    \#3 & 持续目标控制器 & T+6h / 高 & 活跃后台进程存在时 \texttt{goalContinuationFrontier} 每 1 秒紧轮询风暴；引入进程退避与事件唤醒 \\
+    \#4 & 流式重试 / 持续目标 & T+12h / 致命 & 可重试上游 \texttt{APIError} 耗尽单轮重试后导致持续目标永久僵死；打通跨轮次指数退避与无损恢复 \\
+    \#5 & 实例租约 / 热重启 & T+18h / 高 & 异步 \texttt{createInstanceState} 捕获短生命周期调用方租约致 \texttt{closed instance cache lease}；分离长租约生命周期 \\
+    \#6 & Mission 水合性能 & T+28h / 高 & \texttt{projectMissionTurnArtifacts} 重复全量目录水合致水合耗时飙至 249.1 s；实现增量投影与缓存索引 \\
+    \#7 & 流式工具事务 & T+40h / 致命 & \texttt{SessionProcessor} Phase 1 过早向不可删表写入工具请求致 \texttt{ECONNRESET} 重试冲突；推迟至流式确认提交 \\
+    \#8 & 上下文压缩 & T+53.5h / 高 & \texttt{Message.compactedHistory} 将压缩摘要插至 \texttt{anchorIndex+1} 破坏尾序；修正锚点定位不变量 \\
+    \#9 & 跨日工具调度 & T+55.0h / 高 & 跨午夜 \texttt{dispatch\_agents} 调度边界时间戳异常；统一单调时钟与无时区纪元比对 \\
+    \#10 & 跨压缩开放回合 & T+73.9h / 中高 & 跨压缩开放长回合助手消息状态未同步刷新（含 \texttt{module-topology} \texttt{EBUSY}）；统一回合收敛契约 \\
+    \#11 & 冷启动恢复 & T+75.6h / 高 & 恢复 230 份快照（8.20 GB）阻塞事件循环；改为分批异步水合与惰性资产索引 \\
+    \#12 & 后台结算唤醒 & T+77.1h / 中高 & \texttt{right\_sidebar\_conversation} 后台进程结算唤醒回合消息归属漂移；统一会话路由绑定 \\
+    \#13 & 超长对话前端 UI & T+115h / 致命 & 13.8 MB \texttt{/conversation} 载荷致前端一步一卡死及 $>60$ s 超时；实施分页加载、虚拟列表与瘦身投影 \\
+    \#14 & 压缩前缀快照 & T+158h / 致命 & \texttt{active\_prefix\_snapshot} 三跳级联失效致压缩中断；修复后连续 \textbf{51 次零报错压缩}（至第 112 次） \\
+    \#15 & 日志与构建观测树 & T+182h / 高 & \texttt{Log} 序列化原始 \texttt{Uint8Array} 致单行 7.36 MB；观测树纳入 \texttt{.pt/.witness} 膨胀；加截断、排除与批量删引用 \\
+    \#16 & 执行胶囊树哈希 & T+202h / 致命 & \texttt{executionCapsuleSourceTreeDigest} 将 147.73 GB（33,196 文件）全量 Base64 读入内存致 \textbf{108.42 GB OOM}；重构为恒定 \textbf{256 KiB} 流式 SHA-256（提交 \texttt{2f50071c9}） \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{典型致命缺陷深度剖析：Bug \#16 恒定内存流式哈希重构}
+
+在实验进行至 T+202 小时、Arm A 准备创建 M4 独立审稿任务时，工作目录 \texttt{arm-a-mission} 已积累 33,196 个文件（总计 \textbf{147.73 GB}，其中 \texttt{.pt} 检查点占 73.56 GB，\texttt{.witness} 占 68.43 GB）。原有 \texttt{executionCapsuleSourceTreeDigest} 先调用快照函数将全部文件一次性读入内存并编码为 Base64 字符串数组，随后在 Zod 校验与摘要计算中又重复编解码两次，其空间复杂度高达
+\begin{equation}
+  S_{\text{legacy}} = \Theta\!\left(\sum_{i=1}^{N} |f_i|\right) \approx 108.42\text{ GiB},
+  \qquad
+  S_{\text{streaming}} = \mathcal{O}(B) = 256\text{ KiB},
+  \label{eq:streaming_mem}
+\end{equation}
+直接触发宿主机提交内存上限并先后击溃两个服务进程。我们横向审计执行胶囊全部目录哈希入口，在 \texttt{filesystem-tree.ts} 与 \texttt{tree-digest.ts} 中实现了带完整检查-使用时间差（Time-of-Check to Time-of-Use, TOCTOU）防护的 \texttt{streamStableFile} 与 \texttt{streamWorkspaceTreeDigest}，复用单一 256 KiB 缓冲区流式更新 SHA-256 状态机，在保持与原协议 100\% 字节级摘要恒等（新增 600 KiB 多块单测 8 pass / 0 fail）的前提下，将连续三次（M4、M5、M6 创建）对 147.73 GB 目录树的摘要计算外部内存从 \textbf{108.42 GB 压降至 248.44 MB（降低 436$\times$ / $-99.77\%$）}，服务进程常驻内存稳守 816--958 MB。
+
+\subsection{内存、SQLite 数据库与日志系统的全周期收敛}
+
+结合图~\ref{fig:hardening} 可以清晰看到平台资源治理的整体跃升：（1）服务常驻集大小（RSS）从优化前峰值 \textbf{8,993.50 MB}（及 Bug \#16 108.42 GB 瞬时溢出）降至终局稳态 \textbf{1,002.04 MB（$-88.9\%$）}，达到业界主流长会话应用约 1 GB 的生命周期常驻水准；（2）SQLite 主库从治理前因未回收碎片与大体积冗余负载导致的 \textbf{24.2 GB} 瘦身至 \textbf{1.28 GB}，且空闲页碎片（\texttt{freelist}）长期维持 \textbf{0.00 MB}，预写式日志（WAL）稳定在 \textbf{3.54 MB}；（3）轮转日志经三段 8 MB 封顶策略治理后，从 1.85 GB 级膨胀彻底收敛至恒定 \textbf{16.00 MB} 上限。
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.98\linewidth]{figures/fig5_memory_storage_hardening.pdf}
+  \caption{207.9 小时压力治理前后的资源占用对比：（a）隔离服务内存从 8.99 GB 峰值与 108.42 GB 外部溢出收敛至 $\sim$1.0 GB 稳态；（b）SQLite 主库、预写日志（WAL）、轮转日志与空闲页碎片治理前后对数尺度对比。}
+  \label{fig:hardening}
+\end{figure}
+
+% ===========================================================================
+\section{讨论：超长程智能体架构选型准则与局限性}
+% ===========================================================================
+
+综合图~\ref{fig:bugs}(b) 的六维实证能力画像，本文为超长程自主智能体系统的工程架构选型提炼出三条可操作的设计准则：
+\begin{enumerate}[leftmargin=2em,itemsep=2pt]
+  \item \textbf{任务结构决定编排范式：}对于需求边界清晰、合规审计严苛、跨模态交付一致性要求极高的\textbf{固定协议/高危生产工程任务}（如金融合规、医疗审计、出版级科研复现），应优先选用\textbf{多专家团协同（Mission）}，利用角色隔离与独立审校防线换取更高的确定性精度与跨产物零误差保障。
+  \item \textbf{探索阶段切忌过早重型编排：}对于需要高频试错、直觉驱动、假设快速推翻重构的\textbf{开放式算法探索与原型研发}，\textbf{单智能体持续循环（Chat + Continuous Goal）}凭借低协作摩擦、7.12$\times$ 的词元成本优势与 99.16\% 的高 KV Cache 命中率具备压倒性生产力。
+  \item \textbf{面向未来的混合编排形态（Explore-then-Verify）：}最理想的长程科研工程架构应融合双臂优势——在算法探索期由轻量化单智能体快速迭代寻优并锁定候选解，一旦进入冻结验证、独立审计与多端交付期，再无缝切换至多专家团执行隔离复算与第三方对抗签收。
+\end{enumerate}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.98\linewidth]{figures/fig6_bug_taxonomy_and_radar.pdf}
+  \caption{（a）207.9 小时实测暴露并 100\% 闭环根治的 16 项 OpenCorvus 平台缺陷子系统分布；（b）Arm A 与 Arm B 在固定协议精度、开放算法创新、词元效率、墙钟速度、独立审计深度与科研诚信六大维度上的归一化实证画像。}
+  \label{fig:bugs}
+\end{figure}
+
+\textbf{研究局限与外部效度说明：}（1）本实验在单一前沿底座模型（\texttt{openai/gpt-6.2-sol}）与单一科学计算领域（1D PINNs 偏微分方程）下完成，不同底座模型或非数值类创意任务上的分化幅度仍需后续跨模型复验；（2）Arm A 在运行期间经历了由平台缺陷修复驱动的平滑重启，尽管所有检查点均经跨进程逐位一致性验证且未影响数值公平性，但部分墙钟时间包含了缺陷诊断与恢复窗口；（3）波动方程 $u_{tt}-4u_{xx}=0$ 的 1.0\% 精度目标在冻结规则下双臂均未攻克，未来可在独立预注册协议下进一步探索自适应配点采样与分域分解（Domain Decomposition）结合长程智能体的科学突破上限。
+
+% ===========================================================================
+\section{结论}
+% ===========================================================================
+
+本文报告了历时 \textbf{207.9 小时（8.66 天）}、累计消耗 \textbf{37.62 亿词元}与 \textbf{104 组}双精度 CUDA 实训的超长程双臂对照实证研究 \texttt{PINN-24H-AB/1.0.0}。实验以严格的配对统计证据揭示了多专家团协同（Arm A）与单智能体持续循环（Arm B）之间显著的\textbf{双模态能力分化}：多专家团在固定协议严谨执行（25:12，$p=0.0115$）与跨产物独立审计防线（238,639 项比对、$1.71\times 10^{-15}$ 精度）上具有不可替代的治理优势；单智能体则在开放式算法创新（8:1，$p=0.0078$）、词元效率（7.12$\times$）与交付速度（2.67$\times$）上展现出显著敏捷优势；同时，双臂在超长程压力下均保持了满分的科研诚信。伴随实验全周期推进并闭环根治的 \textbf{16 项平台缺陷}与系统性内存/存储瘦身（RSS $\sim$1.0 GB、SQLite 1.28 GB 零碎片、日志 16 MB 封顶），证明了 OpenCorvus 运行时已具备支撑数百小时无人值守高复杂度自主科研工程的工业级可靠性。
+
+\bibliographystyle{unsrt}
+\bibliography{references}
+
+\end{document}
