@@ -4509,6 +4509,11 @@
             "description": "Custom username to display in conversations instead of system username",
             "type": "string"
           },
+          "variant": {
+            "description": "Default reasoning effort / model variant for the configured model.",
+            "minLength": 1,
+            "type": "string"
+          },
           "watcher": {
             "additionalProperties": false,
             "properties": {
@@ -38569,6 +38574,10 @@
                     "maxLength": 200,
                     "minLength": 1,
                     "type": "string"
+                  },
+                  "variant": {
+                    "minLength": 1,
+                    "type": "string"
                   }
                 },
                 "type": "object"
@@ -38599,11 +38608,55 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BadRequestError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ProviderModelNotFoundError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ConfigCandidateValidationError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Bad request"
+            "description": "Conversation selection rejected"
           },
           "409": {
             "content": {
@@ -39618,6 +39671,10 @@
                     "maxLength": 200,
                     "minLength": 1,
                     "type": "string"
+                  },
+                  "variant": {
+                    "minLength": 1,
+                    "type": "string"
                   }
                 },
                 "type": "object"
@@ -39648,11 +39705,55 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BadRequestError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ProviderModelNotFoundError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ConfigCandidateValidationError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Bad request"
+            "description": "Conversation selection rejected"
           },
           "409": {
             "content": {
@@ -56096,6 +56197,10 @@
                         "maxLength": 80,
                         "minLength": 1,
                         "type": "string"
+                      },
+                      "variant": {
+                        "minLength": 1,
+                        "type": "string"
                       }
                     },
                     "required": [
@@ -56198,6 +56303,17 @@
                       "user_id": {
                         "description": "External user ID associated with the follow-up message.",
                         "type": "string"
+                      },
+                      "variant": {
+                        "anyOf": [
+                          {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       }
                     },
                     "required": [
@@ -67546,6 +67662,10 @@
                     "maxLength": 200,
                     "minLength": 1,
                     "type": "string"
+                  },
+                  "variant": {
+                    "minLength": 1,
+                    "type": "string"
                   }
                 },
                 "type": "object"
@@ -67591,6 +67711,26 @@
                         },
                         "name": {
                           "const": "ProviderModelNotFoundError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ConfigCandidateValidationError",
                           "type": "string"
                         }
                       },
@@ -67764,6 +67904,10 @@
                     "maxLength": 32000,
                     "minLength": 1,
                     "type": "string"
+                  },
+                  "variant": {
+                    "minLength": 1,
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -67825,6 +67969,26 @@
                         },
                         "name": {
                           "const": "ProviderModelNotFoundError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ConfigCandidateValidationError",
                           "type": "string"
                         }
                       },
@@ -78444,6 +78608,10 @@
                   },
                   "title": {
                     "type": "string"
+                  },
+                  "variant": {
+                    "minLength": 1,
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -78606,6 +78774,26 @@
                         },
                         "name": {
                           "const": "ProviderModelNotFoundError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ConfigCandidateValidationError",
                           "type": "string"
                         }
                       },
@@ -80406,6 +80594,10 @@
                     "maxLength": 200,
                     "minLength": 1,
                     "type": "string"
+                  },
+                  "variant": {
+                    "minLength": 1,
+                    "type": "string"
                   }
                 },
                 "type": "object"
@@ -80451,6 +80643,26 @@
                         },
                         "name": {
                           "const": "ProviderModelNotFoundError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ConfigCandidateValidationError",
                           "type": "string"
                         }
                       },
@@ -85634,6 +85846,17 @@
                     "maxLength": 32000,
                     "minLength": 1,
                     "type": "string"
+                  },
+                  "variant": {
+                    "anyOf": [
+                      {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [
@@ -86777,6 +87000,17 @@
                     "maxLength": 200,
                     "minLength": 1,
                     "type": "string"
+                  },
+                  "variant": {
+                    "anyOf": [
+                      {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "type": "object"
@@ -97684,6 +97918,17 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "variant": {
+                    "anyOf": [
+                      {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "type": "object"
@@ -106057,6 +106302,7 @@
                     "type": "array"
                   },
                   "variant": {
+                    "minLength": 1,
                     "type": "string"
                   }
                 },
@@ -106449,11 +106695,55 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BadRequestError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ProviderModelNotFoundError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ConfigCandidateValidationError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Bad request"
+            "description": "Prompt selection rejected"
           },
           "404": {
             "content": {
@@ -113233,6 +113523,10 @@
                   },
                   "title": {
                     "type": "string"
+                  },
+                  "variant": {
+                    "minLength": 1,
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -113415,6 +113709,26 @@
                         },
                         "name": {
                           "const": "ProviderModelNotFoundError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ConfigCandidateValidationError",
                           "type": "string"
                         }
                       },
@@ -135468,6 +135782,17 @@
                   },
                   "user_id": {
                     "type": "string"
+                  },
+                  "variant": {
+                    "anyOf": [
+                      {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [
@@ -135546,6 +135871,46 @@
                         },
                         "name": {
                           "const": "TaskEmptyMessageError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ProviderModelNotFoundError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ConfigCandidateValidationError",
                           "type": "string"
                         }
                       },
@@ -135734,6 +136099,9 @@
                     },
                     "taskID": {
                       "pattern": "^tsk_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
+                      "type": "string"
+                    },
+                    "variant": {
                       "type": "string"
                     }
                   },

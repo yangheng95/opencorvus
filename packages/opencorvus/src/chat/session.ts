@@ -75,7 +75,7 @@ export async function createRightSidebarConversationSession(
 }
 
 const ProjectConversationCreation = z
-  .object({ version: z.literal(1), requestID: z.string(), model: z.string().nullable() })
+  .object({ version: z.literal(1), requestID: z.string(), model: z.string().nullable(), variant: z.string().nullish() })
   .strict()
 
 export const ProjectConversationCreationConflictError = NamedError.create(
@@ -93,11 +93,12 @@ export async function createProjectConversationSession(input: {
   experience: ConversationExperience
   requestID?: string
   model?: string
+  variant?: string
   resolveConfigOverlay: () => Promise<Record<string, unknown> | undefined>
 }): Promise<Session.Info> {
   const { directory, project, projectGeneration } = Instance
   const { experience } = input
-  const identity = { version: 1, requestID: input.requestID ?? randomUUID(), model: input.model ?? null } as const
+  const identity = { version: 1, requestID: input.requestID ?? randomUUID(), model: input.model ?? null, variant: input.variant ?? null } as const
   const sessionID = Identifier.deterministic(
     "session",
     JSON.stringify(["project-conversation-creation-v1", project.id, projectGeneration, directory, experience, identity.requestID]),
@@ -120,7 +121,8 @@ export async function createProjectConversationSession(input: {
     if (
       accepted.projectID !== project.id || accepted.directory !== directory || accepted.parentID !== undefined ||
       rightSidebarConversationExperience(accepted) !== experience || !binding.success ||
-      binding.data.requestID !== identity.requestID || binding.data.model !== identity.model
+      binding.data.requestID !== identity.requestID || binding.data.model !== identity.model ||
+      (binding.data.variant ?? null) !== identity.variant
     ) {
       throw new ProjectConversationCreationConflictError({
         message: "This conversation request is bound to a different creation input.",

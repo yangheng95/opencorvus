@@ -216,6 +216,7 @@ export const TaskCreationBadRequest = badRequestOrNamedErrorResponse(
   "TaskCreatorSessionError",
   "PromptProfileNotFoundError",
   "ProviderModelNotFoundError",
+  "ConfigCandidateValidationError",
 )
 
 const forkConflicts = [

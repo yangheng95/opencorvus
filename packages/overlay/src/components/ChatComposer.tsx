@@ -14,6 +14,7 @@ import { Feedback } from "./ui/Feedback"
 import { Button } from "./ui/Button"
 import { FilePart } from "./FilePart"
 import { ComposerModelSelector } from "./ComposerModelSelector"
+import { ComposerReasoningSelector } from "./ComposerReasoningSelector"
 import { ComposerPermissionControl } from "./ComposerPermissionControl"
 import { ComposerAttachmentName, ComposerAttachmentPreview } from "./ComposerAttachmentPreview"
 import { FloatingStatusHud } from "./FloatingStatusHud"
@@ -40,7 +41,7 @@ export function ChatComposer(props: ChatComposerProps) {
   const {
     composer: {
       busy, parkedEditPending, busyQueueModeActive, composerEnabled, toolbarLayout, overflowOpen, setOverflowOpen,
-      launchModes, references, permissions, models, text, attachments, attachmentDisplayLabel, attachmentParts,
+      launchModes, references, permissions, models, reasoning, text, attachments, attachmentDisplayLabel, attachmentParts,
       dragover, setFocused, setCaretPosition, setHighlightedMentionKey, submissionError, setSubmissionError,
       uploadingCount, attachmentCounts, savingRunControl, parallelismFailure, runControlState, mentionCatalog,
       activeSquadMentionQuery, squadMentionLoading, activeMentionOptions, mentionMenuOpen, selectedMentionOption,
@@ -151,6 +152,7 @@ export function ChatComposer(props: ChatComposerProps) {
       />
       <ComposerPermissionControl disclosure={permissions} disabled={!composerEnabled()} />
       <ComposerModelSelector disclosure={models} disabled={!composerEnabled()} />
+      <ComposerReasoningSelector disclosure={reasoning} disabled={!composerEnabled()} />
     </div>
   )
 
@@ -499,6 +501,7 @@ export function ChatComposer(props: ChatComposerProps) {
                     references.close()
                     permissions.close()
                     models.close()
+                    reasoning.close()
                   }
                   setOverflowOpen(open)
                 }}

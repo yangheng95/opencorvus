@@ -3,16 +3,29 @@ import type { Config } from "./config"
 import { ConfigCandidateValidationError } from "./candidate-error"
 import { activeModelReferences } from "./model-references"
 
+/** Inherited choices can become stale. Only explicitly authored choices are errors. */
+export function resolveModelVariant(model: Provider.Model, variant?: string, explicitRoot?: string) {
+  if (!variant) return undefined
+  if (Object.hasOwn(model.variants ?? {}, variant)) return variant
+  if (explicitRoot) {
+    throw new ConfigCandidateValidationError({
+      message: `${explicitRoot}.variant: Variant "${variant}" is not available for ${model.providerID}/${model.id}`,
+    })
+  }
+  return undefined
+}
+
 export async function validateConfigModelReferences(
   input: Config.Info,
   root = "config",
   providerScope: "project" | "global" = "project",
+  explicitVariant = true,
 ) {
   const refs = activeModelReferences(input)
   const protocols = Object.values(input.provider ?? {}).some(
     (p) => p.protocol || Object.values(p.models ?? {}).some((m) => m.provider?.protocol),
   )
-  if (!protocols && refs.length === 0 && !(providerScope === "project" && input.plugin?.length)) return
+  if (!protocols && refs.length === 0 && !(providerScope === "project" && input.plugin?.length)) return true
   const catalog = await Provider.validationCatalog(input, providerScope)
   const conflict = catalog.issues.find((issue) => issue.code && issue.providerID && input.provider?.[issue.providerID])
   if (conflict)
@@ -25,7 +38,12 @@ export async function validateConfigModelReferences(
       message: `${root}.plugin: ${pluginFailures.map((issue) => issue.message).join("\n")}`,
     })
   }
+  let supported = true
   for (const ref of refs) {
-    Provider.getModelFromCatalog(catalog, ref.providerID, ref.modelID)
+    const model = Provider.getModelFromCatalog(catalog, ref.providerID, ref.modelID)
+    if (ref.path[0] === "model" && input.variant) {
+      supported = !!resolveModelVariant(model, input.variant, explicitVariant ? root : undefined)
+    }
   }
+  return supported
 }

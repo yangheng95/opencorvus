@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [推理强度（Reasoning Effort / `variant`）全链路补齐方案](records/2026-12/2026-12-26-reasoning-effort-setting.md)
 - [Windows 启动即报 `WorkspaceLocationError`（过期 `workspaceTaskID` 持久指针自愈与同项目/删除清理）根因修复方案](records/2026-12/2026-12-25-stale-workspace-task-startup-recovery.md)
 - [OpenCorvus 0.3.11 正式版发布](records/2026-12/2026-12-25-release-0.3.11.md)
 - [OpenCorvus 第十三轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 72–76）](records/2026-12/2026-12-25-round13-systemic-coherence-audit-and-consolidation.md)

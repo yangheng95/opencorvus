@@ -67,6 +67,7 @@ type ResolvedTaskCreationAuthority = Awaited<ReturnType<typeof resolveTaskCreato
 function selectedTaskProfileID(input: z.infer<typeof CreateTaskInput>, snapshot: Config.Info): string {
   const config = Config.mergeOverlay(snapshot, {
     ...(input.model ? { model: input.model } : {}),
+    ...(input.variant ? { variant: input.variant } : {}),
     ...(input.promptProfile ? { prompt_profile: { active: input.promptProfile } } : {}),
   })
   return PromptProfile.activeID(config)
@@ -233,10 +234,14 @@ async function resolveTaskCreationResolution(input: {
   }
   const profilePreviewConfig = Config.mergeOverlay(input.configSnapshot, {
     ...(input.task.model ? { model: input.task.model } : {}),
+    ...(input.task.variant ? { variant: input.task.variant } : {}),
     prompt_profile: { active: selectedProfileID },
   })
-  if (input.scope === "global") {
-    await validateConfigModelReferences(profilePreviewConfig, "globalTask.configOverlay", "global")
+  if (input.scope === "global" || input.task.model || input.task.variant) {
+    await validateConfigModelReferences(
+      profilePreviewConfig, input.scope === "global" ? "globalTask.configOverlay" : "task.configOverlay",
+      input.scope, !!input.task.variant,
+    )
   }
   const packageRevision = await ExpertSquadInstallLock.run(selectedProfileID, async (lease) => {
     if (input.scope === "project") {
@@ -396,6 +401,7 @@ export function preflightTaskCreation(
           checks: parsed.checks,
           metadata: parsed.metadata,
           model: parsed.model,
+          variant: parsed.variant,
           promptProfile: parsed.promptProfile,
           expectedPackageDigest: parsed.expectedPackageDigest,
           artifactSources: parsed.artifactSources,
@@ -552,6 +558,7 @@ async function createTaskInner(
   const processMode = frozenResolution.process_mode
   const profilePreviewConfig = Config.mergeOverlay(taskConfigSnapshot, {
     ...(input.model ? { model: input.model } : {}),
+    ...(input.variant ? { variant: input.variant } : {}),
     prompt_profile: { active: selectedProfileID },
   })
   const now = Date.now()
@@ -587,6 +594,7 @@ async function createTaskInner(
   })
   const initialSessionConfigOverlay = Config.Overlay.parse({
     ...(input.model ? { model: input.model } : {}),
+    ...(input.variant ? { variant: input.variant } : {}),
     prompt_profile: {
       active: input.promptProfile,
     },
@@ -615,6 +623,7 @@ async function createTaskInner(
       budget: budgetRow(input.budget) ?? null,
       metadata,
       effective_model: profilePreviewConfig.model ?? null,
+      ...(profilePreviewConfig.variant ? { effective_variant: profilePreviewConfig.variant } : {}),
       prompt_profile_id: selectedProfileID,
       package_revision: expertSquadPackageRevisionBinding(packageRevision),
       creation_expected_package_digest: input.expectedPackageDigest ?? null,

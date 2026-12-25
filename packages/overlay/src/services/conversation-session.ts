@@ -224,13 +224,15 @@ async function conversationCreationRequestBody(scope: readonly string[], options
   experience: ConversationExperience
   composerDraftKey?: string
   model?: string
+  variant?: string
 }): Promise<Record<string, unknown>> {
   const model = options.model?.trim() || undefined
+  const variant = options.variant?.trim() || undefined
   const draftKey = options.composerDraftKey
   const requestID = draftKey && captureComposerDraftRevision(draftKey)
-    ? (await composerSubmission(draftKey, JSON.stringify([...scope, options.experience, model ?? null]))).messageID
+    ? (await composerSubmission(draftKey, JSON.stringify([...scope, options.experience, model ?? null, variant ?? null]))).messageID
     : randomUUID()
-  return { requestID, ...(model ? { model } : {}) }
+  return { requestID, ...(model ? { model } : {}), ...(variant ? { variant } : {}) }
 }
 
 export async function createConversationSession(options: {
@@ -239,6 +241,7 @@ export async function createConversationSession(options: {
   directory: string
   experience: ConversationExperience
   model?: string
+  variant?: string
   composerDraftKey?: string
   onSessionCreated?: (sessionID: string) => void
   signal?: AbortSignal
@@ -263,6 +266,7 @@ export async function createGlobalConversationSession(options: {
   selectionEpoch: number
   experience: ConversationExperience
   model?: string
+  variant?: string
   composerDraftKey?: string
   onSessionCreated?: (sessionID: string) => void
   signal?: AbortSignal

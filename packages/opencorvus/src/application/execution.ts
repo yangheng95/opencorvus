@@ -33,6 +33,7 @@ export const configEffects = executionBinding<{
   agents: () => Promise<
     Pick<typeof import("@/agent/native-agent-registry-lifecycle").NativeAgentRegistryLifecycle, "reset" | "resetAll">
   >
+  validateModels: typeof import("@/config/model-reference-validation").validateConfigModelReferences
   validate: typeof import("@/config/candidate-validation").validateConfigCandidate
   provider: () => Promise<Pick<typeof import("@/provider/provider").Provider, "reset" | "resetAll">>
 }>("configEffects")

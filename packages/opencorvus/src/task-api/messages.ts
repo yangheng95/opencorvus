@@ -194,6 +194,8 @@ async function appendAndWakeTaskOperatorMessage(input: {
   metadata?: Record<string, unknown>
   identity: TaskOperatorMessageIdentity
   explicitModel?: NonNullable<Message.User["model"]>
+  explicitVariant?: string
+  preparedSelection?: Awaited<ReturnType<typeof Session.prepareConfigOverlayMergeInProject>>
   /** Caller-prepared durable facts that belong to this message's acceptance —
    *  model overlay and attachment references — committed in the
    *  same transaction as the Message and its ingress. */
@@ -213,6 +215,8 @@ async function appendAndWakeTaskOperatorMessage(input: {
     undefined,
     input.identity,
     input.explicitModel,
+    input.explicitVariant,
+    input.preparedSelection,
   )
   const accepted = Database.immediateTransaction((db) => {
     const current = requireTaskInCurrentProject(task.id)
@@ -450,6 +454,7 @@ export async function handleTaskMessage(taskID: string, raw: z.input<typeof Task
         text: input.text,
         source: input.source,
         model: input.model ?? null,
+        ...(input.variant !== undefined ? { variant: input.variant } : {}),
         userID: input.user_id ?? null,
         attachments: taskCallerRequestAttachments(input.attachments, attachmentLabel),
         metadata: input.metadata ?? {},
@@ -474,18 +479,26 @@ export async function handleTaskMessage(taskID: string, raw: z.input<typeof Task
   const model = input.model
   const explicitModel = model ? parseModelReference(model) : undefined
   let preparedOverlay: Awaited<ReturnType<typeof Session.prepareConfigOverlayMergeInProject>> | undefined
-  if (model) {
+  if (model || input.variant !== undefined) {
     preparedOverlay = await Session.prepareConfigOverlayMergeInProject({
       sessionID: rootSession.id,
       projectID: Instance.project.id,
       patch: (current) => {
-        const clear = Object.entries(current.agent ?? {}).flatMap(([id, agent]) =>
-          agent?.model ? [[id, { model: null }] as const] : [],
-        )
-        return Config.Overlay.parse({ model, ...(clear.length ? { agent: Object.fromEntries(clear) } : {}) })
+        const clear = Object.entries(current.agent ?? {}).flatMap(([id, agent]) => {
+          const reset = {
+            ...(model && agent?.model ? { model: null } : {}),
+            ...(input.variant !== undefined && agent?.variant ? { variant: null } : {}),
+          }
+          return Object.keys(reset).length ? [[id, reset] as const] : []
+        })
+        return Config.Overlay.parse({
+          ...(model ? { model } : {}),
+          ...(input.variant !== undefined ? { variant: input.variant } : {}),
+          ...(clear.length ? { agent: Object.fromEntries(clear) } : {}),
+        })
       },
     })
-    await validateConfigModelReferences(preparedOverlay.effective, "taskMessage.configOverlay")
+    await validateConfigModelReferences(preparedOverlay.effective, "taskMessage.configOverlay", "project", !!input.variant)
   }
   // The operator Message, overlay, attachment references and
   // exact ingress either commit together or the original receipt wins.
@@ -497,6 +510,8 @@ export async function handleTaskMessage(taskID: string, raw: z.input<typeof Task
     metadata: input.metadata,
     identity,
     explicitModel,
+    explicitVariant: input.variant ?? undefined,
+    preparedSelection: preparedOverlay,
     acceptanceEffects: (db) => {
       preparedOverlay?.commitInTransaction(db)
       if (attachmentRefs.length) appendTaskAttachmentsInTransaction(db, taskID, attachmentRefs)
@@ -552,5 +567,6 @@ export async function getTaskOperatorModelContext(taskID: string) {
     sessionID: task.session_id,
     agent: ctx.agent,
     model: ctx.model,
+    variant: ctx.variant,
   }
 }

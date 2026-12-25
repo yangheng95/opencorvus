@@ -212,6 +212,7 @@ export async function wakeMission(input: MissionWakeInput): Promise<MissionWakeR
     productPillar: input.productPillar,
     ...(input.missionID ? { missionID: input.missionID } : {}),
     ...(input.model ? { model: input.model } : {}),
+    ...(input.variant !== undefined ? { variant: input.variant } : {}),
     ...(input.expertSquadIDs !== undefined ? { expertSquadIDs: input.expertSquadIDs } : {}),
     ...(input.attachments?.length
       ? {
@@ -277,10 +278,12 @@ export async function dispatchMission(
   target: MissionActionTarget,
   model?: string,
   requestID?: string,
+  variant?: string | null,
 ): Promise<MissionDispatchResponse> {
   const body = {
     ...(requestID !== undefined ? { requestID } : {}),
     ...(model?.trim() ? { model: model.trim() } : {}),
+    ...(variant !== undefined ? { variant } : {}),
   } satisfies NonNullable<MissionDispatchData["body"]>
   return await apiJson<MissionDispatchResponse>(
     missionActionPath(target, "/dispatch"),

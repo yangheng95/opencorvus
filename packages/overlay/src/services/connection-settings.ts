@@ -94,6 +94,7 @@ export async function saveConnectionSettings(input: ConnectionSettingsInput): Pr
                 workspaceTaskID: "",
                 workspaceDirectory: "",
                 lastSelectedModel: "",
+                lastSelectedVariant: "",
               }
             : undefined,
           assertCurrent: () => {

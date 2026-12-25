@@ -1,4 +1,6 @@
 import path from "path"
+import { resolveModelVariant } from "@/config/model-reference-validation"
+import { configuredAgentVariant, configuredProjectedWorkerVariant } from "@/agent/model"
 import { mediaInputModality } from "@opencorvus-ai/util/mime"
 import { Global } from "../../global"
 import fs from "fs/promises"
@@ -226,6 +228,7 @@ export async function preflightUserMessageModel(input: {
   identity: SessionMessageIdentity
   layers: Awaited<ReturnType<typeof EffectiveConfig.layers>>
   requireAvailableModel?: boolean
+  carryVariantFrom?: Pick<Message.User, "model" | "variant">
 }): Promise<UserMessageModelPreflight> {
   const { prompt, config, identity } = input
   if (
@@ -239,9 +242,15 @@ export async function preflightUserMessageModel(input: {
     )
   }
   const model = await resolveSessionMessageModel(input, prompt.model)
-  const agent = identity.runtime
+  const runtime = identity.runtimeContract?.identity
+  const prior = input.carryVariantFrom
+  const carried = prior?.model.providerID === model.providerID && prior.model.modelID === model.modelID
+    ? prior.variant : undefined
+  const variant = prompt.variant ?? (runtime?.identityKind === "projected-worker"
+    ? configuredProjectedWorkerVariant(config, runtime)
+    : await configuredAgentVariant(identity.baseRole, input.layers)) ?? carried
   const full =
-    input.requireAvailableModel || (!prompt.variant && agent.variant)
+    input.requireAvailableModel || (!prompt.variant && variant)
       ? await Provider.getModel(model.providerID, model.modelID, { config }).catch((error) => {
           if (input.requireAvailableModel) throw error
           log.warn("optional agent variant lookup failed", {
@@ -257,7 +266,7 @@ export async function preflightUserMessageModel(input: {
       : undefined
   return {
     model,
-    variant: prompt.variant ?? (agent.variant && full?.variants?.[agent.variant] ? agent.variant : undefined),
+    variant: prompt.variant ?? (full && resolveModelVariant(full, variant)),
   }
 }
 

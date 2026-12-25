@@ -2546,6 +2546,7 @@ export class Session extends HeyApiClient {
       directory?: string
       model?: string
       requestID?: string
+      variant?: string
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -2557,6 +2558,7 @@ export class Session extends HeyApiClient {
             { in: "query", key: "directory" },
             { in: "body", key: "model" },
             { in: "body", key: "requestID" },
+            { in: "body", key: "variant" },
           ],
         },
       ],
@@ -2946,6 +2948,7 @@ export class Session2 extends HeyApiClient {
       directory?: string
       model?: string
       requestID?: string
+      variant?: string
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -2957,6 +2960,7 @@ export class Session2 extends HeyApiClient {
             { in: "query", key: "directory" },
             { in: "body", key: "model" },
             { in: "body", key: "requestID" },
+            { in: "body", key: "variant" },
           ],
         },
       ],
@@ -6490,6 +6494,7 @@ export class Control extends HeyApiClient {
              * Short task title shown in the project board.
              */
             title?: string
+            variant?: string
           }
         | {
             action: "wake_mission"
@@ -6543,6 +6548,7 @@ export class Control extends HeyApiClient {
              * External user ID associated with the follow-up message.
              */
             user_id?: string
+            variant?: string | null
           }
         | {
             /**
@@ -8669,6 +8675,7 @@ export class Chat3 extends HeyApiClient {
     parameters?: {
       model?: string
       requestID?: string
+      variant?: string
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -8679,6 +8686,7 @@ export class Chat3 extends HeyApiClient {
           args: [
             { in: "body", key: "model" },
             { in: "body", key: "requestID" },
+            { in: "body", key: "variant" },
           ],
         },
       ],
@@ -8710,6 +8718,7 @@ export class Chat3 extends HeyApiClient {
       model?: string
       requestID: string
       text: string
+      variant?: string
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -8722,6 +8731,7 @@ export class Chat3 extends HeyApiClient {
             { in: "body", key: "model" },
             { in: "body", key: "requestID" },
             { in: "body", key: "text" },
+            { in: "body", key: "variant" },
           ],
         },
       ],
@@ -10728,6 +10738,7 @@ export class Work2 extends HeyApiClient {
     parameters?: {
       model?: string
       requestID?: string
+      variant?: string
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -10738,6 +10749,7 @@ export class Work2 extends HeyApiClient {
           args: [
             { in: "body", key: "model" },
             { in: "body", key: "requestID" },
+            { in: "body", key: "variant" },
           ],
         },
       ],
@@ -11229,6 +11241,7 @@ export class Global2 extends HeyApiClient {
       requestID?: string
       source?: string
       title?: string
+      variant?: string
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -11250,6 +11263,7 @@ export class Global2 extends HeyApiClient {
             { in: "body", key: "requestID" },
             { in: "body", key: "source" },
             { in: "body", key: "title" },
+            { in: "body", key: "variant" },
           ],
         },
       ],
@@ -11759,6 +11773,7 @@ export class Task extends HeyApiClient {
       requestID?: string
       source?: string
       title?: string
+      variant?: string
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -11794,6 +11809,7 @@ export class Task extends HeyApiClient {
             { in: "body", key: "requestID" },
             { in: "body", key: "source" },
             { in: "body", key: "title" },
+            { in: "body", key: "variant" },
           ],
         },
       ],
@@ -12288,6 +12304,7 @@ export class Task extends HeyApiClient {
       source: string
       text: string
       user_id?: string
+      variant?: string | null
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -12307,6 +12324,7 @@ export class Task extends HeyApiClient {
             { in: "body", key: "source" },
             { in: "body", key: "text" },
             { in: "body", key: "user_id" },
+            { in: "body", key: "variant" },
           ],
         },
       ],
@@ -13831,6 +13849,7 @@ export class Mission extends HeyApiClient {
       productPillar: "code" | "work"
       requestID?: string
       text: string
+      variant?: string | null
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -13847,6 +13866,7 @@ export class Mission extends HeyApiClient {
             { in: "body", key: "productPillar" },
             { in: "body", key: "requestID" },
             { in: "body", key: "text" },
+            { in: "body", key: "variant" },
           ],
         },
       ],
@@ -14052,6 +14072,7 @@ export class Mission extends HeyApiClient {
       directory?: string
       model?: string
       requestID?: string
+      variant?: string | null
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -14064,6 +14085,7 @@ export class Mission extends HeyApiClient {
             { in: "query", key: "directory" },
             { in: "body", key: "model" },
             { in: "body", key: "requestID" },
+            { in: "body", key: "variant" },
           ],
         },
       ],
@@ -16303,6 +16325,7 @@ export class Config3 extends HeyApiClient {
           } | null
         } | null
       } | null
+      variant?: string | null
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -16323,6 +16346,7 @@ export class Config3 extends HeyApiClient {
             { in: "body", key: "sandbox" },
             { in: "body", key: "security_preset" },
             { in: "body", key: "skill_mounts" },
+            { in: "body", key: "variant" },
           ],
         },
       ],

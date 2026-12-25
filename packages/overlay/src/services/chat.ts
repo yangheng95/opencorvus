@@ -23,7 +23,7 @@ import {
 import { type TaskRow, boardStore, loadBoard, loadTasks, activeTaskID, activeSessionID } from "../store/board"
 import { appStore, setConnectionStatus } from "../store/app"
 import { workspaceMode, beginWorkspaceSelection } from "./workspace"
-import { currentOpenCorvusModel, currentOpenCorvusPromptModel, selectTask } from "./task"
+import { currentOpenCorvusModel, currentOpenCorvusPromptModel, currentOpenCorvusVariant, selectTask } from "./task"
 import { setSessionExpertSquadActive } from "./expert-squad"
 import { ingestPersistedConversationMessage, projectedConversationMessageFacts } from "./tree-writer"
 import { captureComposerDraftRevision, composerSubmission, forgetComposerSubmission } from "./composer-draft"
@@ -194,6 +194,7 @@ export async function promptSessionMessage(input: {
   metadata?: Record<string, unknown>
   promptProfile?: string
   model?: { providerID: string; modelID: string }
+  variant?: string
   onDispatch?: () => void
   onAccepted?: (input?: AcceptedSessionInput) => void
   composerDraftKey?: string
@@ -219,6 +220,7 @@ export async function promptSessionMessage(input: {
       attachments: input.attachments,
       metadata: input.metadata,
       model: input.model ?? retry?.model,
+      variant: input.variant ?? retry?.variant,
       lane: queueLane,
       composerDraftKey: input.composerDraftKey,
       wakeup: true,
@@ -251,6 +253,7 @@ export async function promptSessionMessage(input: {
         text: input.text,
         attachments: input.attachments,
         model,
+        variant: input.variant,
         signal: controller.signal,
         composerDraftKey: input.composerDraftKey,
         onDispatch: (messageID) => {
@@ -271,6 +274,7 @@ export async function promptSessionMessage(input: {
     const body = {
       parts: sessionPromptParts(input.text, input.attachments ?? [], input.metadata ?? {}),
       model,
+      variant: input.variant,
     }
     const messageID = input.composerDraftKey
       ? (await composerSubmission(input.composerDraftKey, JSON.stringify(body))).messageID
@@ -353,6 +357,7 @@ export async function panelMessage(
       metadata: requestMetadata,
       promptProfile,
       model: currentOpenCorvusPromptModel(),
+      variant: currentOpenCorvusVariant(),
       onDispatch,
       onAccepted: options.onAccepted,
       composerDraftKey: options.composerDraftKey,
@@ -379,6 +384,7 @@ export async function panelMessage(
       text,
       source: typeof requestMetadata.source === "string" ? requestMetadata.source : "panel",
       model: currentOpenCorvusModel(),
+      variant: currentOpenCorvusVariant(),
       ...(Object.keys(requestMetadata).length > 0 ? { metadata: requestMetadata } : {}),
       ...(promptProfile ? { promptProfile } : {}),
       ...(attachments.length > 0

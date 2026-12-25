@@ -377,6 +377,10 @@
   max-width: calc(160px * var(--ui-scale));
 }
 
+.composer-toolbar-options[data-presentation="icons"] .composer-reasoning-label {
+  display: none;
+}
+
 .composer-toolbar-options[data-presentation="icons"] .composer-reference-trigger-label,
 .composer-toolbar-options[data-presentation="icons"] .composer-launch-mode-label {
   position: absolute;
@@ -425,7 +429,7 @@
 }
 
 .composer-toolbar-options[data-presentation="menu"]
-  :is(.composer-reference-selector, .composer-model-selector) {
+  :is(.composer-reference-selector, .composer-model-selector, .composer-reasoning-selector) {
   max-width: 100%;
   margin: 0;
 }
@@ -435,6 +439,7 @@
     .composer-launch-mode-trigger,
     .composer-reference-trigger,
     .composer-permission-trigger,
+    .composer-reasoning-trigger,
     .composer-model-usage-trigger,
     [data-ui="composer-model-selector-trigger"]
   ) {
@@ -567,6 +572,7 @@
   .composer-model-selector,
   .composer-reference-selector,
   .composer-permission-trigger,
+  .composer-reasoning-trigger,
   .composer-launch-mode-trigger
 ) {
   --composer-pill-height: var(--oc-density-chip-height);

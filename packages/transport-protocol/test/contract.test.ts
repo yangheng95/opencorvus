@@ -434,10 +434,12 @@ describe("native command validation", () => {
   })
 
   test("persists the last selected model through the native settings contract", () => {
-    const payload = JSON.parse(JSON.stringify({ ...persistedSettings, lastSelectedModel: "openai/gpt-5" }))
+    const payload = JSON.parse(JSON.stringify({ ...persistedSettings, lastSelectedModel: "openai/gpt-5", lastSelectedVariant: "high" }))
     expect(isOverlayPersistedSettings(payload)).toBe(true)
     expect(isNativeCommand({ kind: "settings.save", payload, fields: ["serverUrl"] })).toBe(true)
+    expect(isNativeCommand({ kind: "settings.save", payload, fields: ["lastSelectedModel", "lastSelectedVariant"] })).toBe(true)
     expect(payload.lastSelectedModel).toBe("openai/gpt-5")
+    expect(payload.lastSelectedVariant).toBe("high")
   })
 
   test.each(["light", "dark", "system"] as const)(

@@ -1320,6 +1320,10 @@ export type Config = {
    * Custom username to display in conversations instead of system username
    */
   username?: string
+  /**
+   * Default reasoning effort / model variant for the configured model.
+   */
+  variant?: string
   watcher?: {
     ignore?: Array<string>
   }
@@ -11107,6 +11111,7 @@ export type CodingChatSessionCreateData = {
   body?: {
     model?: string
     requestID?: string
+    variant?: string
   }
   path?: never
   query?: {
@@ -11120,9 +11125,22 @@ export type CodingChatSessionCreateData = {
 
 export type CodingChatSessionCreateErrors = {
   /**
-   * Bad request
+   * Conversation selection rejected
    */
-  400: BadRequestError
+  400:
+    | BadRequestError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ProviderModelNotFoundError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ConfigCandidateValidationError"
+      }
   /**
    * Creation input conflicts with the accepted identity or the accepted session is being deleted
    */
@@ -11571,6 +11589,7 @@ export type CodingWorkSessionCreateData = {
   body?: {
     model?: string
     requestID?: string
+    variant?: string
   }
   path?: never
   query?: {
@@ -11584,9 +11603,22 @@ export type CodingWorkSessionCreateData = {
 
 export type CodingWorkSessionCreateErrors = {
   /**
-   * Bad request
+   * Conversation selection rejected
    */
-  400: BadRequestError
+  400:
+    | BadRequestError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ProviderModelNotFoundError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ConfigCandidateValidationError"
+      }
   /**
    * Creation input conflicts with the accepted identity or the accepted session is being deleted
    */
@@ -17433,6 +17465,7 @@ export type GatewayControlActionData = {
          * Short task title shown in the project board.
          */
         title?: string
+        variant?: string
       }
     | {
         action: "wake_mission"
@@ -17486,6 +17519,7 @@ export type GatewayControlActionData = {
          * External user ID associated with the follow-up message.
          */
         user_id?: string
+        variant?: string | null
       }
     | {
         /**
@@ -20808,6 +20842,7 @@ export type GlobalChatCreateData = {
   body?: {
     model?: string
     requestID?: string
+    variant?: string
   }
   path?: never
   query?: never
@@ -20825,6 +20860,12 @@ export type GlobalChatCreateErrors = {
           [key: string]: unknown
         }
         name: "ProviderModelNotFoundError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ConfigCandidateValidationError"
       }
   /**
    * Chat creation identity conflicts with its accepted input or target
@@ -20883,6 +20924,7 @@ export type GlobalChatStartData = {
     model?: string
     requestID: string
     text: string
+    variant?: string
   }
   path?: never
   query?: never
@@ -20900,6 +20942,12 @@ export type GlobalChatStartErrors = {
           [key: string]: unknown
         }
         name: "ProviderModelNotFoundError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ConfigCandidateValidationError"
       }
   /**
    * Global Chat start request identity is already bound to another payload
@@ -24388,6 +24436,7 @@ export type TaskGlobalCreateData = {
     requestID?: string
     source?: string
     title?: string
+    variant?: string
   }
   path?: never
   query?: never
@@ -24435,6 +24484,12 @@ export type TaskGlobalCreateErrors = {
           [key: string]: unknown
         }
         name: "ProviderModelNotFoundError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ConfigCandidateValidationError"
       }
   /**
    * Not found
@@ -25021,6 +25076,7 @@ export type GlobalWorkCreateData = {
   body?: {
     model?: string
     requestID?: string
+    variant?: string
   }
   path?: never
   query?: never
@@ -25038,6 +25094,12 @@ export type GlobalWorkCreateErrors = {
           [key: string]: unknown
         }
         name: "ProviderModelNotFoundError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ConfigCandidateValidationError"
       }
   /**
    * Work creation identity conflicts with its accepted input or target
@@ -26974,6 +27036,7 @@ export type MissionWakeData = {
     productPillar: "code" | "work"
     requestID?: string
     text: string
+    variant?: string | null
   }
   path?: never
   query?: {
@@ -27351,6 +27414,7 @@ export type MissionDispatchData = {
   body?: {
     model?: string
     requestID?: string
+    variant?: string | null
   }
   path: {
     missionID: string
@@ -31380,6 +31444,7 @@ export type SessionConfigUpdateData = {
         } | null
       } | null
     } | null
+    variant?: string | null
   }
   path: {
     /**
@@ -33752,9 +33817,22 @@ export type SessionPromptData = {
 
 export type SessionPromptErrors = {
   /**
-   * Bad request
+   * Prompt selection rejected
    */
-  400: BadRequestError
+  400:
+    | BadRequestError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ProviderModelNotFoundError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ConfigCandidateValidationError"
+      }
   /**
    * Not found
    */
@@ -36084,6 +36162,7 @@ export type TaskCreateData = {
     requestID?: string
     source?: string
     title?: string
+    variant?: string
   }
   path?: never
   query?: {
@@ -36146,6 +36225,12 @@ export type TaskCreateErrors = {
           [key: string]: unknown
         }
         name: "ProviderModelNotFoundError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ConfigCandidateValidationError"
       }
   /**
    * Not found
@@ -42191,6 +42276,7 @@ export type TaskMessageData = {
     source: string
     text: string
     user_id?: string
+    variant?: string | null
   }
   path: {
     taskID: string
@@ -42215,6 +42301,18 @@ export type TaskMessageErrors = {
           [key: string]: unknown
         }
         name: "TaskEmptyMessageError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ProviderModelNotFoundError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ConfigCandidateValidationError"
       }
   /**
    * Not found
@@ -42317,6 +42415,7 @@ export type TaskOperatorModelContextResponses = {
     }
     sessionID: string
     taskID: string
+    variant?: string
   }
 }
 

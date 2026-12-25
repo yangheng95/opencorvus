@@ -44,6 +44,7 @@ const CONNECTION_SCOPED_FIELDS: readonly OverlaySettingsField[] = [
   "workspaceTaskID",
   "workspaceDirectory",
   "lastSelectedModel",
+  "lastSelectedVariant",
 ]
 
 export function concurrentConnectionChange(): DOMException {

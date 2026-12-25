@@ -319,6 +319,12 @@ error-text，含图片/文件的错误保留typed content及显式协议事实�
 `Model.api.url` 只表达模型或提供方声明的自定义地址。省略时保留真实模型和 SDK 标识；
 SDK 根据其自身配置解析端点。项目和全局目录使用同一可选字段契约。
 
+### 推理强度与模型变体
+
+`ProviderModel.variants` 是可选变体与协议参数的唯一目录。顶层 `config.variant` 设置项目或全局默认值，根会话通过 `configOverlay.variant` 覆盖，合并补丁中的 `null` 清除覆盖。单次显式选择优先，其次依次为会话角色、会话顶层、基线角色、基线顶层。投射代理按专属运行配置、角色模板、顶层配置取值。继承值须受目标模型支持，否则使用模型默认值。显式配置不兼容时返回 HTTP 400，单独换模会原子清除不兼容的已保存选择。
+
+OpenAI 与 Azure 仅在软件开发工具包未提供推理能力记录时为已声明推理能力的非聊天模型补齐 `low / medium / high`，GPT-5.x Codex 另支持 `xhigh`。Responses 选择 `none` 会清除继承的 `reasoningSummary`。智谱与百炼兼容聊天接口按各自的 `thinking` 或 `enable_thinking` 参数映射 `none / high`。
+
 ## 调用链路
 
 ```

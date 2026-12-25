@@ -26,7 +26,7 @@ import {
   setRightSidebarConversationSelectedTask,
   type ConversationExperience,
 } from "@/chat/session"
-import { AuthReadUnavailableResponse, CancellationIncompleteResponse, errors, namedErrorResponse, TaskProjectConflict } from "../error"
+import { AuthReadUnavailableResponse, CancellationIncompleteResponse, badRequestOrNamedErrorResponse, errors, namedErrorResponse, TaskProjectConflict } from "../error"
 import { HttpQueryLimit, HttpSessionPageQuery } from "../query-schema"
 
 const ConversationSessionQuery = HttpSessionPageQuery.safeExtend({
@@ -41,6 +41,7 @@ const ConversationSessionCreateInput = z
   .object({
     requestID: z.string().trim().min(1).max(200).optional(),
     model: Config.ModelId.optional(),
+    variant: z.string().trim().min(1).optional(),
   })
   .strict()
 
@@ -139,7 +140,9 @@ export function RightSidebarConversationRoutes(experience: ConversationExperienc
             content: { "application/json": { schema: resolver(ProjectConversationCreationUnavailableError.Schema) } },
           },
           503: AuthReadUnavailableResponse,
-          ...errors(400),
+          400: badRequestOrNamedErrorResponse(
+            "Conversation selection rejected", "ProviderModelNotFoundError", "ConfigCandidateValidationError",
+          ),
         },
       }),
       validator("json", ConversationSessionCreateInput.optional()),
@@ -149,12 +152,16 @@ export function RightSidebarConversationRoutes(experience: ConversationExperienc
           experience,
           requestID: input?.requestID,
           model: input?.model,
+          variant: input?.variant,
           resolveConfigOverlay: async () => {
-            if (!input?.model) return undefined
+            if (!input?.model && !input?.variant) return undefined
             const base = await Config.get()
-            const overlay = Config.Overlay.parse({ model: input.model })
+            const overlay = Config.Overlay.parse({
+              ...(input.model ? { model: input.model } : {}),
+              ...(input.variant ? { variant: input.variant } : {}),
+            })
             const preview = Config.previewOverlayUpdate(base, {}, overlay)
-            await validateConfigModelReferences(preview.effective, "conversation.configOverlay")
+            await validateConfigModelReferences(preview.effective, "conversation.configOverlay", "project", !!input.variant)
             return preview.nextOverlay
           },
         })

@@ -1,4 +1,4 @@
-import { sessionExecution } from "@/application/execution"
+import { configEffects, sessionExecution } from "@/application/execution"
 import { BusEvent } from "@/bus/bus-event"
 import { Bus } from "@/bus"
 import z from "zod"
@@ -153,6 +153,8 @@ type ValidateOverlay = (base: Config.Info, effective: Config.Info, overlay: Conf
 
 type PreparedConfigOverlayMerge = {
   readonly effective: Config.Info
+  readonly base: Config.Info
+  readonly overlay: Config.Overlay
   commitInTransaction(db: Database.TxOrDb): Info
 }
 
@@ -181,7 +183,12 @@ export async function prepareConfigOverlayMergeInProject(input: {
         fn: () => Config.get(),
       })
       const patch = typeof input.patch === "function" ? input.patch(current) : input.patch
-      const { nextOverlay, effective } = Config.previewOverlayUpdate(baseConfig, current, patch)
+      let preview = Config.previewOverlayUpdate(baseConfig, current, patch)
+      if (patch.model !== undefined && patch.variant === undefined && current.variant &&
+          !await configEffects.get().validateModels(preview.effective, "configOverlay", "project", false)) {
+        preview = Config.previewOverlayUpdate(baseConfig, current, { ...patch, variant: null })
+      }
+      const { nextOverlay, effective } = preview
       if (input.validate) await input.validate(baseConfig, effective, nextOverlay)
       const currentProfileID = current.prompt_profile?.active ?? baseConfig.prompt_profile.active
       const nextProfileID = effective.prompt_profile.active
@@ -222,6 +229,8 @@ export async function prepareConfigOverlayMergeInProject(input: {
       const observed = security ? SessionPromptOwner.observeCurrent(input.sessionID) : undefined
       return {
         effective,
+        base: baseConfig,
+        overlay: nextOverlay,
         commitInTransaction(db: Database.TxOrDb): Info {
         assertSessionDeletionAdmissionInTransaction(db, input.sessionID)
         const row = db

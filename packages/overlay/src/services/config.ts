@@ -510,12 +510,13 @@ export async function reloadProjectScope(options: { restoreWorkspace?: boolean; 
   const owns = () => isApiAuthorityCurrent(authority) && boardStore.selectEpoch === selectionEpoch && activeProjectDirectory().trim() === directory
   if (!directory) {
     clearTasksForMissingDirectory()
-    const configIssues = await loadConfigInfo(undefined, {
+    const resources = await loadProviderInfo(undefined, {
       authority,
       directory,
       isCurrentDirectory: (candidate) => candidate === directory && owns(),
     })
     if (!owns()) return []
+    const configIssues = resources.filter(issue => issue.resource === "config")
     const issues = collectProjectLoadIssues({ config: { status: "fulfilled", value: configIssues } })
     setAppStore("projectLoadIssues", issues)
     return issues

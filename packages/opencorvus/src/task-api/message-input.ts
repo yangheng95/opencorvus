@@ -1,6 +1,7 @@
 import { HostAgentRegistry } from "@/agent/host-agent-registry"
-import { resolveAgentModelRef } from "@/agent/model"
+import { configuredAgentVariant, resolveAgentModelRef } from "@/agent/model"
 import { Provider } from "@/provider/provider"
+import { resolveModelVariant } from "@/config/model-reference-validation"
 import { EffectiveConfig } from "@/config/effective"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
@@ -38,6 +39,8 @@ export async function buildTaskSessionMessageBundle(
   schedulerDelivery?: SchedulerDeliveryReferenceValue,
   identity?: { messageID: string; textPartID?: string; controlID?: string; request?: TaskOperatorMessageRequest },
   explicitModel?: NonNullable<Message.User["model"]>,
+  explicitVariant?: string,
+  preparedSelection?: EffectiveConfig.PreparedSelection,
 ) {
   // A Task requires a root Session with an execution context to accept operator messages.
   if (!task.session_id) {
@@ -45,8 +48,8 @@ export async function buildTaskSessionMessageBundle(
       `Task ${task.id} has no root session — cannot append operator message; recreate the task or repair task.session_id`,
     )
   }
-  const ctx = await messageContext(task.session_id, task.id, explicitModel)
-  if (kind === "goal-controller") await Provider.getModel(ctx.model.providerID, ctx.model.modelID, { config: ctx.config })
+  const ctx = await messageContext(task.session_id, task.id, explicitModel, explicitVariant, preparedSelection)
+  if (kind === "goal-controller" && !ctx.variant) await Provider.getModel(ctx.model.providerID, ctx.model.modelID, { config: ctx.config })
   const info = {
     id: identity?.messageID ?? Identifier.ascending("message"),
     role: "user",
@@ -57,6 +60,7 @@ export async function buildTaskSessionMessageBundle(
     },
     agent: ctx.agent,
     model: ctx.model,
+    variant: ctx.variant,
     extra: {
       task_root_message: TaskRootMessageProvenance.parse({
         protocol: "task-root-message",
@@ -125,7 +129,13 @@ export async function buildTaskSessionMessageBundle(
 }
 
 /** Resolve the current task root's orchestrator and its model before admission. */
-export async function messageContext(sessionID: string, taskID: string, explicitModel?: NonNullable<Message.User["model"]>) {
+export async function messageContext(
+  sessionID: string,
+  taskID: string,
+  explicitModel?: NonNullable<Message.User["model"]>,
+  explicitVariant?: string,
+  preparedSelection?: EffectiveConfig.PreparedSelection,
+) {
   const task = requireTaskInCurrentProject(taskID)
   if (task.session_id !== sessionID) {
     throw new NotFoundError({ message: `Task ${taskID} is not bound to session ${sessionID}` })
@@ -134,9 +144,12 @@ export async function messageContext(sessionID: string, taskID: string, explicit
   if (session.kind !== "root") {
     throw new Error(`Task ${taskID} root session ${sessionID} has invalid kind ${session.kind}`)
   }
-  const layers = await EffectiveConfig.layers({ taskID, sessionID })
+  const layers = EffectiveConfig.pendingSelection(await EffectiveConfig.layers({ taskID, sessionID }), preparedSelection)
   const config = await layers.effective()
   const agent = await HostAgentRegistry.get("orchestrator", { config })
   const model = await resolveAgentModelRef(agent.name, { layers, explicitModel })
-  return { agent: agent.name, model, config }
+  const selected = explicitVariant ?? await configuredAgentVariant(agent.name, layers)
+  const full = selected ? await Provider.getModel(model.providerID, model.modelID, { config }) : undefined
+  const variant = full && resolveModelVariant(full, selected, explicitVariant ? "taskMessage" : undefined)
+  return { agent: agent.name, model, variant, config }
 }

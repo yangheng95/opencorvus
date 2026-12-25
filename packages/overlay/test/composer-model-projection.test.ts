@@ -6,8 +6,11 @@ import {
   projectComposerModelFromSession,
   refreshActiveComposerModelFromSession,
   resolveComposerModelState,
+  restoreDraftComposerModel,
   selectComposerModel,
+  selectComposerVariant,
 } from "../src/services/composer-model"
+import { retainedInboxRequest } from "../src/services/session-inbox"
 import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
 import {
   HOST_CAPABILITIES,
@@ -18,17 +21,21 @@ import {
 } from "../src/services/host-transport"
 import { appStore, setAppStore } from "../src/store/app"
 import { boardStore, setBoardStore } from "../src/store/board"
-import { setSettingsStore } from "../src/store/settings"
+import { settingsStore, setSettingsStore } from "../src/store/settings"
 import { getLocale, setLocaleData } from "../src/utils/i18n"
 import enUS from "../src/i18n/en-US.json"
 import zhCN from "../src/i18n/zh-CN.json"
 
 const directory = "C:/fixture/history"
-const ready = (model: string): TransportResponse => ({
+const reasoningCatalog = {
+  all: [{ id: "local", models: { reasoner: { variants: { high: {}, low: {} } }, plain: { variants: {} } } }],
+  connected: ["local"], default: { local: "reasoner" },
+} as NonNullable<typeof appStore.providerCatalog>
+const ready = (model: string, variant?: string): TransportResponse => ({
   status: 200,
   ok: true,
   headers: {},
-  body: { config: { model }, origin: {} },
+  body: { config: { model, variant }, origin: {} },
 })
 const unavailable = (): TransportResponse => ({
   status: 400,
@@ -102,8 +109,101 @@ afterEach(() => {
   __setHostTransportForTest(undefined)
 })
 
+test("inbox retry restores the exact authored model and variant for each lane", async () => {
+  const model = { providerID: "local", modelID: "reasoner" }
+  const input = { sessionID: "session-a", directory, text: "Continue", model, variant: "high" }
+  for (const lane of ["next_step", "next_turn"]) {
+    const body = { lane, wakeup: true, model, variant: "high", parts: [{ type: "text", text: "Continue" }] }
+    const saved = JSON.stringify([input.sessionID, body])
+    expect(await retainedInboxRequest(input, saved, captureApiAuthority())).toEqual({ lane, model, variant: "high" })
+  }
+})
+
+test("draft preference restores a variant and clears it together with an incompatible model switch", async () => {
+  const previous = { lastSelectedModel: settingsStore.lastSelectedModel, lastSelectedVariant: settingsStore.lastSelectedVariant }
+  const catalog = appStore.providerCatalog
+  try {
+    setBoardStore("selectedSource", null)
+    setAppStore("providerCatalog", reasoningCatalog)
+    setSettingsStore({ lastSelectedModel: "local/reasoner", lastSelectedVariant: "" })
+    restoreDraftComposerModel()
+    await selectComposerVariant("high")
+    clearComposerModelProjection()
+    restoreDraftComposerModel()
+    expect([appStore.composerModel, appStore.composerVariant]).toEqual(["local/reasoner", "high"])
+    await selectComposerModel("local/plain")
+    expect([settingsStore.lastSelectedModel, settingsStore.lastSelectedVariant]).toEqual(["local/plain", ""])
+  } finally {
+    setSettingsStore(previous)
+    setAppStore("providerCatalog", catalog)
+  }
+})
+
+test("reasoning selection projects the confirmed pair, rolls back a failed patch and switches atomically", async () => {
+  const prior = appStore.providerCatalog
+  setAppStore("providerCatalog", reasoningCatalog)
+  try {
+    const requests: unknown[] = []
+    responder = async request => {
+      if (request.method === "GET") return ready("local/reasoner", "low")
+      requests.push(request.body)
+      if (requests.length === 1) return ready("local/reasoner", "high")
+      if (requests.length === 2) return unavailable()
+      return ready("local/plain")
+    }
+    expect(await project()).toEqual({ status: "ready", model: "local/reasoner", variant: "low" })
+    await selectComposerVariant("high")
+    expect(appStore.composerVariant).toBe("high")
+    await expect(selectComposerVariant("low")).rejects.toBeInstanceOf(ApiError)
+    expect([appStore.composerModel, appStore.composerVariant]).toEqual(["local/reasoner", "high"])
+    await selectComposerModel("local/plain")
+    expect([appStore.composerModel, appStore.composerVariant]).toEqual(["local/plain", ""])
+    expect(requests).toEqual([
+      { kind: "json", value: { variant: "high" } },
+      { kind: "json", value: { variant: "low" } },
+      { kind: "json", value: { model: "local/plain", variant: null } },
+    ])
+  } finally {
+    setAppStore("providerCatalog", prior)
+  }
+})
+
+test("session config projection distinguishes project-inherited default variant from explicit session override", async () => {
+  const prior = appStore.providerCatalog
+  const priorConfig = appStore.config
+  setAppStore("providerCatalog", {
+    connected: ["local"],
+    default: {},
+    all: [{
+      id: "local", name: "Local", env: [],
+      models: { reasoner: { id: "reasoner", name: "Reasoner", variants: { high: {}, low: {} } } },
+    }],
+  } as unknown as typeof appStore.providerCatalog)
+  setAppStore("config", { model: "local/reasoner", variant: "high" } as typeof appStore.config)
+  try {
+    responder = async (request) => {
+      if (request.method === "PATCH") {
+        const patch = (request.body as { kind: "json"; value: { variant?: string | null } }).value
+        return patch.variant
+          ? { status: 200, ok: true, headers: {}, body: { config: { model: "local/reasoner", variant: patch.variant }, origin: { model: "project", variant: "session" } } }
+          : { status: 200, ok: true, headers: {}, body: { config: { model: "local/reasoner", variant: "high" }, origin: { model: "project", variant: "project" } } }
+      }
+      return { status: 200, ok: true, headers: {}, body: { config: { model: "local/reasoner", variant: "high" }, origin: { model: "project", variant: "project" } } }
+    }
+    expect(await project()).toEqual({ status: "ready", model: "local/reasoner", variant: "high" })
+    expect([appStore.composerVariant, appStore.composerInheritedVariant]).toEqual(["", "high"])
+    await selectComposerVariant("low")
+    expect([appStore.composerVariant, appStore.composerInheritedVariant]).toEqual(["low", ""])
+    await selectComposerVariant("")
+    expect([appStore.composerVariant, appStore.composerInheritedVariant]).toEqual(["", "high"])
+  } finally {
+    setAppStore("providerCatalog", prior)
+    setAppStore("config", priorConfig)
+  }
+})
+
 test("canonical ready configuration publishes its model and clears the issue", async () => {
-  expect(await project()).toEqual({ status: "ready", model: "openai/ready" })
+  expect(await project()).toEqual({ status: "ready", model: "openai/ready", variant: "" })
   expect(appStore.composerModel).toBe("openai/ready")
   expect(appStore.composerModelIssue).toBeNull()
 })
@@ -124,7 +224,7 @@ test("a fresh configuration read cancels the superseded transport and publishes 
   const initial = project()
   const signal = await entered
   responder = async () => ready("openai/current")
-  expect(await refreshActiveComposerModelFromSession()).toEqual({ status: "ready", model: "openai/current" })
+  expect(await refreshActiveComposerModelFromSession()).toEqual({ status: "ready", model: "openai/current", variant: "" })
   expect(signal.reason).toBeInstanceOf(DOMException)
   expect(signal.reason.name).toBe("AbortError")
   expect(await initial).toEqual({ status: "retired" })
@@ -138,7 +238,7 @@ test("reconnected configuration reads its actual transport while the health obse
     requests.push(request)
     return ready("openai/reconnected")
   }
-  expect(await refreshActiveComposerModelFromSession()).toEqual({ status: "ready", model: "openai/reconnected" })
+  expect(await refreshActiveComposerModelFromSession()).toEqual({ status: "ready", model: "openai/reconnected", variant: "" })
   expect(requests.map((request) => ({ path: request.path, directory: request.query?.directory }))).toEqual([
     { path: "session/session-a/config", directory },
   ])
@@ -157,7 +257,7 @@ test("offline health observations retain the original error from the transport a
 })
 
 test("typed config failure clears the current model and retry settles the same owner", async () => {
-  expect(await project()).toEqual({ status: "ready", model: "openai/ready" })
+  expect(await project()).toEqual({ status: "ready", model: "openai/ready", variant: "" })
   expect(appStore.composerModel).toBe("openai/ready")
   responder = async () => unavailable()
   const failed = await project()
@@ -172,7 +272,7 @@ test("typed config failure clears the current model and retry settles the same o
   await pending.entered
   expect(appStore.composerModelIssue?.retrying).toBe(true)
   pending.release(ready("openai/recovered"))
-  expect(await retry).toEqual({ status: "ready", model: "openai/recovered" })
+  expect(await retry).toEqual({ status: "ready", model: "openai/recovered", variant: "" })
   expect(appStore.composerModelIssue).toBeNull()
 })
 
@@ -194,7 +294,7 @@ test("changed API authority retires the original read", async () => {
   await pending.entered
   configure({ serverUrl: "http://successor.invalid" })
   responder = async () => ready("openai/successor")
-  expect(await project()).toEqual({ status: "ready", model: "openai/successor" })
+  expect(await project()).toEqual({ status: "ready", model: "openai/successor", variant: "" })
   pending.release(ready("openai/original"))
   expect(await old).toEqual({ status: "retired" })
   expect(appStore.composerModel).toBe("openai/successor")
@@ -244,7 +344,7 @@ test("passive saved configuration and pending explicit write settle to the canon
   }
   const write = selectComposerModel("openai/confirmed")
   await entered
-  expect(await project()).toEqual({ status: "ready", model: "openai/confirmed" })
+  expect(await project()).toEqual({ status: "ready", model: "openai/confirmed", variant: "" })
   expect(appStore.composerModel).toBe("openai/confirmed")
   expect(appStore.composerModelIssue).toBeNull()
   release(ready("openai/confirmed"))
@@ -261,7 +361,7 @@ test("passive session projection exposes composerModelLoading while in flight an
   expect(appStore.composerModelLoading).toBe(true)
   expect(appStore.composerModel).toBe("")
   pending.release(ready("openai/loaded"))
-  expect(await first).toEqual({ status: "ready", model: "openai/loaded" })
+  expect(await first).toEqual({ status: "ready", model: "openai/loaded", variant: "" })
   expect(appStore.composerModelLoading).toBe(false)
   expect(appStore.composerModel).toBe("openai/loaded")
 

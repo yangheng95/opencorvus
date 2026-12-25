@@ -36,6 +36,21 @@ type ProjectedIdentity = Parameters<typeof runtimeOverrideLayers>[1]
 type ModelOptions = { taskID?: string; sessionID?: string; explicitModel?: ModelRef | null }
 type ModelLayers = Awaited<ReturnType<typeof EffectiveConfig.layers>>
 
+export async function configuredAgentVariant(name: string, layers: ModelLayers): Promise<string | undefined> {
+  const selected = layers.overlay?.agent?.[name]?.variant ?? layers.overlay?.variant
+  if (selected) return selected
+  const base = await layers.base()
+  return base.agent?.[name]?.variant ?? base.variant
+}
+
+export function configuredProjectedWorkerVariant(
+  config: RuntimeOverrideConfig & { variant?: string },
+  identity: ProjectedIdentity,
+): string | undefined {
+  const overrides = runtimeOverrideLayers(config, identity)
+  return overrides.projectedAgent?.variant ?? overrides.template?.variant ?? config.variant
+}
+
 export function configuredProjectedWorkerModelRef(
   config: RuntimeOverrideConfig & { model?: string },
   identity: ProjectedIdentity,

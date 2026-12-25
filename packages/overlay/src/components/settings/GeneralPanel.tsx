@@ -11,6 +11,8 @@ import { captureApiAuthority, isApiAuthorityCurrent } from "../../services/api"
 import { Button } from "../ui/Button"
 import { SegmentedControl } from "../ui/SegmentedControl"
 import { Switch } from "../ui/Switch"
+import { SelectControl } from "../ui/SelectControl"
+import { reasoningEffortLabel, variantsForModel } from "../../services/reasoning-effort"
 import { busyEnterBehavior, setBusyEnterBehavior, type BusyEnterBehavior } from "../../store/session-inbox"
 import { PermissionsSettingsGroup } from "./PermissionsPanel"
 import { SettingsGroup, SettingsPanel, SettingsRow } from "./layout"
@@ -39,16 +41,34 @@ function notificationMessage(issue: DesktopNotificationIssue) {
 
 export default function GeneralPanel() {
   const [gitPreferenceError, setGitPreferenceError] = createSignal("")
+  const [savingReasoning, setSavingReasoning] = createSignal(false)
+  const [reasoningError, setReasoningError] = createSignal("")
+  const configuredVariant = () => appStore.config?.variant ?? ""
+  const variants = createMemo(() => variantsForModel(appStore.config?.model ?? ""))
+  const retainedVariant = () => !!configuredVariant() && !variants().includes(configuredVariant())
+  const levels = createMemo(() => [
+    "", ...variants(), ...(retainedVariant() ? [configuredVariant()] : []),
+  ].map(value => ({ value, label: reasoningEffortLabel(value, { defaultLabel: t("automations.reasoning_default") }) })))
+  const reasoningHelp = () => {
+    if (retainedVariant()) return t("settings.default_reasoning_retained_help")
+    if (!appStore.config?.model) return t("settings.default_reasoning_no_model")
+    if (!variants().length) return t("settings.default_reasoning_unavailable")
+    return activeProjectDirectory() ? t("settings.default_reasoning_project_hint") : t("settings.default_reasoning_global_hint")
+  }
   const [savingPrediction, setSavingPrediction] = createSignal(false)
   const [predictionError, setPredictionError] = createSignal("")
   let panelMounted = true
   let predictionGeneration = 0
+  let reasoningGeneration = 0
   let localGitInitGeneration = 0
 
   createEffect(
     on(
       () => [activeProjectDirectory(), captureApiAuthority().revision] as const,
       () => {
+        reasoningGeneration += 1
+        setSavingReasoning(false)
+        setReasoningError("")
         predictionGeneration += 1
         setSavingPrediction(false)
         setPredictionError("")
@@ -62,6 +82,26 @@ export default function GeneralPanel() {
     predictionGeneration += 1
     localGitInitGeneration += 1
   })
+
+  async function changeReasoning(next: string) {
+    if (savingReasoning() || next === configuredVariant()) return
+    const directory = activeProjectDirectory()
+    const authority = captureApiAuthority()
+    const generation = ++reasoningGeneration
+    const owns = () => panelMounted && generation === reasoningGeneration &&
+      directory === activeProjectDirectory() && isApiAuthorityCurrent(authority)
+    const patch = { variant: next || null }
+    setSavingReasoning(true)
+    setReasoningError("")
+    try {
+      if (directory) await patchConfig(patch, { ...currentProjectConfigRequestOptions(), authority })
+      else await patchGlobalConfig(patch, { authority })
+    } catch (error) {
+      if (owns()) setReasoningError(formatErrorSummary(error))
+    } finally {
+      if (owns()) setSavingReasoning(false)
+    }
+  }
 
   async function changePredictions(enabled: boolean) {
     if (savingPrediction()) return
@@ -206,6 +246,30 @@ export default function GeneralPanel() {
         />
         <Show when={gitPreferenceError()}>
           {(error) => <Feedback tone="error">{t("settings.save_failed", { error: error() })}</Feedback>}
+        </Show>
+        <SettingsRow
+          data-ui="settings-default-reasoning"
+          title={<label for="settings-default-reasoning">{t("settings.default_reasoning_label")}</label>}
+          desc={reasoningHelp()}
+          align="center"
+          interactive
+          actions={
+            <SelectControl
+              triggerID="settings-default-reasoning"
+              ariaLabel={t("settings.default_reasoning_label")}
+              options={levels()}
+              value={levels().find(level => level.value === configuredVariant()) ?? null}
+              optionValue={level => `reasoning:${level.value}`}
+              optionTextValue="label"
+              renderValue={level => level?.label}
+              renderOptionLabel={level => level.label}
+              disabled={!appStore.connected || !appStore.config || savingReasoning() || levels().length === 1}
+              onChange={level => { if (level) void changeReasoning(level.value) }}
+            />
+          }
+        />
+        <Show when={reasoningError()}>
+          {error => <Feedback tone="error">{t("settings.save_failed", { error: error() })}</Feedback>}
         </Show>
         <SettingsRow
           title={<label for="settings-predictions">{t("settings.predictions")}</label>}

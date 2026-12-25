@@ -5,7 +5,6 @@ import { Session } from "@/session"
 import { isRightSidebarConversationSession, rightSidebarConversationExperience } from "@/chat/session"
 import { requirePanelInvocation } from "./identity"
 import { handoffFiles, requestConversationHandoff, wakePanelWork } from "./handoff"
-import { resolveConfiguredModelRef } from "@/agent/model"
 import { panelCreationMetadata, ensurePanelWorkSession, initialForwardedConversationOverlay } from "./creation"
 
 export async function handleWork(
@@ -30,7 +29,6 @@ export async function handleWork(
       const callerFileParts = await handoffFiles({ callerSession, callerMessageID })
       const decision = await requestConversationHandoff(ctx, "Work", params.reason)
       if (decision) return decision
-      const callerModel = await resolveConfiguredModelRef({ sessionID: callerSession.id })
       const creationMetadata = panelCreationMetadata({
         operation: "wake_work",
         toolIdentity,
@@ -40,7 +38,7 @@ export async function handleWork(
       await ensurePanelWorkSession({
         id: creationMetadata.panelCreation.target_id,
         title: params.title,
-        configOverlay: await initialForwardedConversationOverlay(`${callerModel.providerID}/${callerModel.modelID}`),
+        configOverlay: await initialForwardedConversationOverlay(callerSession.id),
         creationMetadata,
       })
       return wakePanelWork({

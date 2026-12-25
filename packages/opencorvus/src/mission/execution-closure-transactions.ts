@@ -89,6 +89,7 @@ export const MissionOperatorAcceptedInput = z
   .object({
     text: z.string(),
     model: z.string().nullable(),
+    variant: z.string().trim().min(1).nullable().optional(),
     attachments: z.array(MissionOperatorAttachmentInput),
     configPatch: Config.Overlay,
     context: z.record(z.string(), z.unknown()),
@@ -99,8 +100,12 @@ export type MissionOperatorAcceptedInput = z.input<typeof MissionOperatorAccepte
 // The request fingerprint covers the caller's patch. Resolve the old role selection
 // only against the Session being updated, never against a later replay.
 export function missionOperatorConfigPatch(current: Readonly<Config.Overlay>, patch: Config.Overlay): Config.Overlay {
-  if (!patch.model || patch.agent !== undefined || !current.agent?.mission?.model) return patch
-  return { ...patch, agent: { mission: { model: null } } }
+  if (patch.agent !== undefined) return patch
+  const mission = {
+    ...(patch.model && current.agent?.mission?.model ? { model: null } : {}),
+    ...(patch.variant !== undefined && current.agent?.mission?.variant ? { variant: null } : {}),
+  }
+  return Object.keys(mission).length ? { ...patch, agent: { mission } } : patch
 }
 
 export function missionOperatorAttachmentInputs(parts: readonly unknown[]) {

@@ -2,6 +2,9 @@ import { requirePanelInvocation } from "./identity"
 import z from "zod"
 import { buildPanelCreationFact } from "@/engine/panel-creation-fact"
 import { Config } from "@/config/config"
+import { resolveModelVariant } from "@/config/model-reference-validation"
+import { EffectiveConfig } from "@/config/effective"
+import { configuredDefaultModelRef } from "@/agent/model"
 import { Session } from "@/session"
 import { canonicalJSONValue } from "@/util/canonical-digest"
 import { Provider } from "@/provider/provider"
@@ -40,9 +43,15 @@ export function panelCreationMetadata(input: {
   }
 }
 
-export async function initialForwardedConversationOverlay(model: string): Promise<Record<string, unknown>> {
-  const base = await Config.get()
-  return Config.previewOverlayUpdate(base, {}, Config.Overlay.parse({ model, prompt_profile: null })).nextOverlay
+/** Forward the caller's model and only a compatible inherited selection from the same snapshot. */
+export async function initialForwardedConversationOverlay(sessionID: string, requestedModel?: string) {
+  const config = await EffectiveConfig.effective({ sessionID })
+  const ref = requestedModel ? Provider.parseModel(requestedModel) : configuredDefaultModelRef(config)
+  const model = `${ref.providerID}/${ref.modelID}`
+  if (!config.variant) return { model }
+  const target = await Provider.getModel(ref.providerID, ref.modelID, { config })
+  const variant = resolveModelVariant(target, config.variant)
+  return variant ? { model, variant } : { model }
 }
 
 export function assertPanelCreationMetadata(

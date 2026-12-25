@@ -1,3 +1,4 @@
+import { sortReasoningVariants, variantsForModel } from "./reasoning-effort"
 import { batch } from "solid-js"
 import { appStore, setAppStore } from "../store/app"
 import { activeSessionID, activeTaskID, boardStore, rootTaskSessionID } from "../store/board"
@@ -15,7 +16,7 @@ export interface ComposerModelSessionTarget {
 }
 
 export type ComposerModelProjectionResult =
-  | { status: "ready"; model: string }
+  | { status: "ready"; model: string; variant: string }
   | { status: "failed"; error: unknown }
   | { status: "retired" }
 
@@ -64,6 +65,58 @@ export function resolveComposerModelState(input: ComposerModelStateInput): Compo
     return { effectiveModel: "", available: false, requiresSelection: true }
   }
   return { effectiveModel: "", available: true, requiresSelection: false }
+}
+
+export function resolveComposerVariantState(input: {
+  selectedSource: boolean
+  effectiveModel: string
+  composerVariant: string
+  inheritedVariant?: string
+  config: { model?: unknown; variant?: unknown } | null
+  availableVariants: readonly string[]
+  catalogLoaded: boolean
+}) {
+  const availableVariants = input.effectiveModel ? sortReasoningVariants(input.availableVariants) : []
+  const supported = !!input.effectiveModel && (!input.catalogLoaded || availableVariants.length > 0)
+  const compatible = (value: unknown) => {
+    const variant = normalizedVariant(value)
+    return supported && (!input.catalogLoaded || availableVariants.includes(variant)) ? variant : ""
+  }
+  const selected = compatible(input.composerVariant)
+  const inheritedDefault = compatible(
+    input.inheritedVariant || (input.config?.model === input.effectiveModel ? input.config.variant : ""),
+  )
+  return {
+    supported, effectiveVariant: selected || inheritedDefault, explicit: !!selected, inheritedDefault, availableVariants,
+  }
+}
+
+export function composerVariantState() {
+  const selectedSource = !!boardStore.selectedSource
+  const { effectiveModel } = resolveComposerModelState({
+    selectedSource, composerModel: appStore.composerModel, config: appStore.config,
+  })
+  return resolveComposerVariantState({
+    selectedSource,
+    effectiveModel,
+    composerVariant: appStore.composerVariant,
+    inheritedVariant: selectedSource ? appStore.composerInheritedVariant : undefined,
+    config: appStore.config,
+    availableVariants: variantsForModel(effectiveModel),
+    catalogLoaded: appStore.providerCatalog !== null,
+  })
+}
+
+function projectSessionVariant(saved: { config: { variant?: unknown }; origin?: Record<string, unknown> }) {
+  const variant = normalizedVariant(saved.config.variant)
+  if (saved.origin?.variant === "project") {
+    return { explicit: "", inherited: variant }
+  }
+  return { explicit: variant, inherited: "" }
+}
+
+function normalizedVariant(value: unknown): string {
+  return typeof value === "string" ? value.trim() : ""
 }
 
 function normalizedModel(value: unknown): string {
@@ -133,7 +186,7 @@ function ownsComposerModelProjection(signal: AbortSignal, target: ComposerModelS
 export function retireComposerModel(clearPreference: boolean): void {
   composerModelSelectionGeneration += 1
   clearComposerModelProjection()
-  if (clearPreference) setSettingsStore("lastSelectedModel", "")
+  if (clearPreference) setSettingsStore({ lastSelectedModel: "", lastSelectedVariant: "" })
 }
 
 /** Clear the current-view projection before changing Task or Session identity. */
@@ -141,6 +194,8 @@ export function clearComposerModelProjection(): void {
   beginComposerModelProjection()
   batch(() => {
     setAppStore("composerModel", "")
+    setAppStore("composerVariant", "")
+    setAppStore("composerInheritedVariant", "")
     setAppStore("composerModelLoading", false)
     setAppStore("composerModelIssue", null)
   })
@@ -151,24 +206,27 @@ export function restoreDraftComposerModel(): void {
   beginComposerModelProjection()
   batch(() => {
     setAppStore("composerModel", settingsStore.lastSelectedModel)
+    setAppStore("composerVariant", settingsStore.lastSelectedVariant)
+    setAppStore("composerInheritedVariant", "")
     setAppStore("composerModelLoading", false)
     setAppStore("composerModelIssue", null)
   })
 }
 
-async function rememberComposerModel(
-  model: string,
+async function rememberComposerSelection(
+  preferences: { lastSelectedModel?: string; lastSelectedVariant?: string },
   selectionGeneration: number,
   authority: ApiAuthority,
 ): Promise<void> {
   if (selectionGeneration !== composerModelSelectionGeneration || !isApiAuthorityCurrent(authority)) return
-  setSettingsStore("lastSelectedModel", model)
+  setSettingsStore(preferences)
   if (!boardStore.selectedSource) restoreDraftComposerModel()
   await saveSettings({
-    fields: ["lastSelectedModel"],
+    fields: Object.keys(preferences) as (keyof typeof preferences)[],
     onFailure: ({ confirmed }) => {
       if (selectionGeneration !== composerModelSelectionGeneration || !isApiAuthorityCurrent(authority)) return
-      setSettingsStore("lastSelectedModel", confirmed.lastSelectedModel ?? "")
+      if ("lastSelectedModel" in preferences) setSettingsStore("lastSelectedModel", confirmed.lastSelectedModel ?? "")
+      if ("lastSelectedVariant" in preferences) setSettingsStore("lastSelectedVariant", confirmed.lastSelectedVariant ?? "")
       if (!boardStore.selectedSource) restoreDraftComposerModel()
     },
   })
@@ -200,10 +258,12 @@ export async function projectComposerModelFromSession(
     if (issue) setAppStore("composerModelIssue", { error: issue.error, retrying: true })
   })
   let result: Exclude<ComposerModelProjectionResult, { status: "retired" }>
+  let projectedVariant = { explicit: "", inherited: "" }
   try {
     // Keep the read alive for its owner, including while a busy server is still validating the project.
     const saved = await getSessionConfig(target, signal)
-    result = { status: "ready", model: normalizedModel(saved.config.model) }
+    projectedVariant = projectSessionVariant(saved)
+    result = { status: "ready", model: normalizedModel(saved.config.model), variant: normalizedVariant(saved.config.variant) }
   } catch (error) {
     result = { status: "failed", error }
   }
@@ -213,6 +273,8 @@ export async function projectComposerModelFromSession(
   }
   batch(() => {
     setAppStore("composerModel", result.status === "ready" ? result.model : "")
+    setAppStore("composerVariant", result.status === "ready" ? projectedVariant.explicit : "")
+    setAppStore("composerInheritedVariant", result.status === "ready" ? projectedVariant.inherited : "")
     setAppStore("composerModelLoading", false)
     setAppStore("composerModelIssue", result.status === "failed" ? { error: result.error, retrying: false } : null)
   })
@@ -234,13 +296,26 @@ export async function projectComposerModelFromSession(
  * create boundary. Passive Session reads never change that preference.
  */
 export async function selectComposerModel(model: string): Promise<void> {
-  const authority = captureApiAuthority()
   const selected = normalizedModel(model)
   if (!selected || selected !== model || !selected.includes("/")) {
     throw new Error("selectComposerModel: model must be a trimmed provider/model reference")
   }
 
+  const clear = appStore.providerCatalog !== null && !!appStore.composerVariant &&
+    !variantsForModel(selected).includes(appStore.composerVariant)
+  await selectComposerSelection({ model: selected, ...(clear ? { variant: null } : {}) })
+}
+
+export async function selectComposerVariant(variant: string): Promise<void> {
+  await selectComposerSelection({ variant: normalizedVariant(variant) || null })
+}
+
+async function selectComposerSelection(diff: { model?: string; variant?: string | null }) {
+  const authority = captureApiAuthority()
+  const epoch = boardStore.selectEpoch
   const previous = appStore.composerModel
+  const previousVariant = appStore.composerVariant
+  const previousInheritedVariant = appStore.composerInheritedVariant
   const previousIssue = appStore.composerModelIssue
     ? { error: appStore.composerModelIssue.error, retrying: false }
     : null
@@ -252,35 +327,48 @@ export async function selectComposerModel(model: string): Promise<void> {
   const signal = beginComposerModelProjection()
   const selectionGeneration = ++composerModelSelectionGeneration
   batch(() => {
-    setAppStore("composerModel", selected)
+    if (diff.model) setAppStore("composerModel", diff.model)
+    if (diff.variant !== undefined) setAppStore("composerVariant", diff.variant ?? "")
     setAppStore("composerModelLoading", false)
     setAppStore("composerModelIssue", previousIssue)
   })
-  if (!target) return rememberComposerModel(selected, selectionGeneration, authority)
+  const preferences = {
+    ...(diff.model ? { lastSelectedModel: diff.model } : {}),
+    ...(diff.variant !== undefined ? { lastSelectedVariant: diff.variant ?? "" } : {}),
+  }
+  if (!target) return rememberComposerSelection(preferences, selectionGeneration, authority)
+  const owns = () => epoch === boardStore.selectEpoch && selectionGeneration === composerModelSelectionGeneration &&
+    ownsComposerModelProjection(signal, target)
 
   let savedModel: string
   try {
     const saved = await patchSessionConfig({
       ...target,
-      diff: { model: selected },
+      diff,
     })
     savedModel = normalizedModel(saved.config.model)
-    if (ownsComposerModelProjection(signal, target)) {
+    const projectedVariant = projectSessionVariant(saved)
+    if (owns()) {
       batch(() => {
         setAppStore("composerModel", savedModel)
+        setAppStore("composerVariant", projectedVariant.explicit)
+        setAppStore("composerInheritedVariant", projectedVariant.inherited)
         setAppStore("composerModelIssue", null)
       })
     }
   } catch (error) {
-    if (ownsComposerModelProjection(signal, target)) {
+    if (owns()) {
       batch(() => {
         setAppStore("composerModel", previous)
+        setAppStore("composerVariant", previousVariant)
+        setAppStore("composerInheritedVariant", previousInheritedVariant)
         setAppStore("composerModelIssue", previousIssue)
       })
     }
     throw error
   }
-  await rememberComposerModel(savedModel, selectionGeneration, authority)
+  if (diff.model) preferences.lastSelectedModel = savedModel
+  await rememberComposerSelection(preferences, selectionGeneration, authority)
 }
 
 /** Order connected provider model groups alphabetically while pinning the

@@ -44,6 +44,7 @@ export interface OverlayPersistedSettings {
   workspaceDirectory?: string
   desktopNotifications: boolean
   lastSelectedModel?: string
+  lastSelectedVariant?: string
   projectComposerIntents?: ProjectComposerIntent[]
 }
 
@@ -67,6 +68,7 @@ export const OVERLAY_PERSISTED_SETTINGS_KEYS = [
   "workspaceDirectory",
   "desktopNotifications",
   "lastSelectedModel",
+  "lastSelectedVariant",
   "projectComposerIntents",
 ] as const
 
@@ -171,6 +173,7 @@ export function isOverlayPersistedSettings(value: unknown): value is OverlayPers
     isOptionalNonBlankString(settings.workspaceDirectory) &&
     typeof settings.desktopNotifications === "boolean" &&
     isOptionalNonBlankString(settings.lastSelectedModel) &&
+    isOptionalNonBlankString(settings.lastSelectedVariant) &&
     (settings.projectComposerIntents === undefined ||
       (Array.isArray(settings.projectComposerIntents) &&
         settings.projectComposerIntents.every(isProjectComposerIntent)))

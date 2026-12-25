@@ -32,6 +32,7 @@ export function globalTaskCreateInputContract(input: Input) {
     productPillar: input.productPillar,
     attachments: (input.attachments ?? []).map(normalizedAttachment),
     model: input.model,
+    variant: input.variant,
     priority: input.priority,
     promptProfile: input.promptProfile,
     expectedPackageDigest: input.expectedPackageDigest,

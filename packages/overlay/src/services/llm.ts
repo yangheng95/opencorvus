@@ -1,3 +1,4 @@
+import { sortReasoningVariants } from "./reasoning-effort"
 import { directoryOwnedPath } from "./task-path"
 // This module reads provider state from appStore; it does NOT write to appStore
 // directly — callers are responsible for store mutations after API calls.
@@ -331,7 +332,7 @@ export function connectedModelOptions(): ConnectedModelOption[] {
           const model: Partial<ProviderEntry["models"][string]> = record(rawModel) ? rawModel : {}
           const modelID = typeof model.id === "string" && model.id ? model.id : key
           const modelLabel = typeof model.name === "string" && model.name ? model.name : modelID
-          const variants = record(model.variants) ? Object.keys(model.variants).sort() : []
+          const variants = record(model.variants) ? sortReasoningVariants(Object.keys(model.variants)) : []
           return {
             value: `${provider.id}/${modelID}`,
             providerID: provider.id,

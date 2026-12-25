@@ -48,7 +48,8 @@ export async function writeProjectPatch(
     return writeConfigFile(target, patch, {
       literalField: options?.literalField,
       resolve: resolveProjectCandidate,
-      async commit(merged, persist) {
+      scope: "project",
+      async commit(merged, persist, explicitVariant) {
         assertProjectOwnedConfigSource(merged, target, { projectOwnedSource: "project" })
         await state.reset()
         const before = structuredClone(await get())
@@ -56,6 +57,7 @@ export async function writeProjectPatch(
         const { validate: validateConfigCandidate } = configEffects.get()
         await validateConfigCandidate({
           config: candidate,
+          explicitVariant,
           root: "config",
           projectDirectory,
           projectOwnedCapabilities: true,

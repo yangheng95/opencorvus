@@ -49,6 +49,7 @@ export const CreateTaskInput = z
         message: 'Model must be in the format "provider/model".',
       })
       .optional(),
+    variant: z.string().trim().min(1).optional(),
     title: z.string().optional(),
     request: z.string(),
     /** File attachments (images / PDF / text / audio / video). The preferred
@@ -258,6 +259,7 @@ export const TaskMessageInput = z
         message: 'Model must be in the format "provider/model".',
       })
       .optional(),
+    variant: z.string().trim().min(1).nullable().optional(),
     user_id: z.string().optional(),
     attachments: UserUploadList.optional(),
     metadata: z.record(z.string(), z.unknown()).optional(),
@@ -315,6 +317,7 @@ export const TaskOperatorModelContext = z.object({
   taskID: Identifier.schema("task"),
   sessionID: Identifier.schema("session"),
   agent: z.string(),
+  variant: z.string().optional(),
   model: z.object({
     providerID: z.string(),
     modelID: z.string(),

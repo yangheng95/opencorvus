@@ -202,6 +202,7 @@ function assertOperatorWakeMessageBundle(input: {
     text !== acceptedInput.text ||
     canonicalJSONValue(attachments) !== canonicalJSONValue(acceptedInput.attachments) ||
     (acceptedInput.model !== null && modelReference !== acceptedInput.model) ||
+    (typeof acceptedInput.variant === "string" && message.variant !== acceptedInput.variant) ||
     canonicalJSONValue(reason) !== canonicalJSONValue(expectedReason)
   ) {
     throw new MissionExecutionWakeInputConflictError({
@@ -544,7 +545,10 @@ function prepareOperatorWakeAdmission(input: MissionOperatorWakeIdentity & {
 export async function openMissionExecutionWithWake(input: MissionOperatorWakeIdentity & {
   acceptedInput: MissionOperatorAcceptedInput |
     ((persisted: { text: string } | undefined) => Promise<MissionOperatorAcceptedInput>)
-  wake: (admission: MissionOperatorWakeAdmission) => Promise<SessionWake.WakeReceipt>
+  wake: (
+    admission: MissionOperatorWakeAdmission,
+    selection: Awaited<ReturnType<typeof Session.prepareConfigOverlayMergeInProject>>,
+  ) => Promise<SessionWake.WakeReceipt>
 }): Promise<SessionWake.WakeReceipt> {
   const session = await Session.assertLineageInProject({ sessionID: input.sessionID, projectID: Instance.project.id })
   const identityKey = operatorRequestIdentityKey(input)
@@ -616,7 +620,7 @@ export async function openMissionExecutionWithWake(input: MissionOperatorWakeIde
     },
   })
   await beforeOperatorWakeBundleCommitForTest?.({ ...input, admission })
-  const receipt = await input.wake(admission)
+  const receipt = await input.wake(admission, preparedConfig)
   await receipt.activation
   return receipt
 }

@@ -70,7 +70,12 @@ export function variants(model: ProviderModel): Record<string, Record<string, un
     if (model.providerID === "deepseek" || model.providerID.startsWith("moonshotai")) {
       return { none: { thinking: { type: "disabled" } }, high: { thinking: { type: "enabled" } } }
     }
-    if (id.startsWith("qwen3")) return { none: { enable_thinking: false }, high: { enable_thinking: true } }
+    if (["zai", "zhipuai"].includes(model.providerID)) {
+      return { none: { thinking: { type: "disabled" } }, high: { thinking: { type: "enabled", clear_thinking: false } } }
+    }
+    if ((id.startsWith("qwen3") || model.api.url?.includes("dashscope")) && !id.includes("kimi-k2-thinking")) {
+      return { none: { enable_thinking: false }, high: { enable_thinking: true } }
+    }
   }
   if (["@ai-sdk/openai", "@ai-sdk/azure"].includes(model.api.npm)) {
     return Object.fromEntries(

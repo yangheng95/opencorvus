@@ -1,3 +1,4 @@
+import { currentOpenCorvusVariant } from "../task"
 import { appStore } from "../../store/app"
 import { projectDirectoryKey } from "../../utils/project-directory"
 import {
@@ -146,6 +147,7 @@ export function resolveGlobalComposerProject(request: GlobalComposerProjectReque
 export interface GlobalComposerSubmissionContext {
   directory: string
   model: string | undefined
+  variant: string | undefined
 }
 
 /**
@@ -157,9 +159,10 @@ export async function resolveGlobalComposerSubmissionContext(
   authority = captureApiAuthority(),
 ): Promise<GlobalComposerSubmissionContext> {
   const model = appStore.composerModel.trim() || undefined
+  const variant = currentOpenCorvusVariant()
   const { directory } = await resolveGlobalComposerProject({ kind: "admitted", selectionEpoch, authority }).promise
   assertApiAuthorityCurrent(authority)
-  return { directory, model }
+  return { directory, model, variant }
 }
 
 export interface ProjectDeleteResult {

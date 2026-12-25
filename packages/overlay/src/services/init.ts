@@ -42,7 +42,7 @@ import {
 import { selectTask } from "./task"
 import { workspaceLocationFromSearch, WorkspaceLocationError, type ClientWorkspaceLocation, type WorkspaceLocation } from "./workspace-location"
 import { reportError, formatErrorDetails } from "./diagnostics"
-import { CONFIG_INFO_LOAD_TIMEOUT_MILLISECONDS, loadConfigInfo } from "./config-load"
+import { CONFIG_INFO_LOAD_TIMEOUT_MILLISECONDS, loadConfigInfo, loadProviderInfo } from "./config-load"
 import { collectProjectLoadIssues } from "./project-load-issues"
 import { setAppStore } from "../store/app"
 import { AppLog } from "../utils/log"
@@ -209,6 +209,10 @@ async function loadInitialData(
       directory,
       isCurrentDirectory: (candidate: string) => candidate === directory && ownsCapabilities(),
     }
+    // A restored composer needs its model capabilities before the picker is opened.
+    void loadProviderInfo(undefined, loadOptions).catch(error => {
+      if (ownsCapabilities()) AppLog.warn("project-load", "provider catalog load failed", { directory, error: String(error) })
+    })
     const [extensionsResult, configResult] = await Promise.allSettled([
       loadExtensions(loadOptions),
       loadConfigInfo(CONFIG_INFO_LOAD_TIMEOUT_MILLISECONDS, loadOptions),

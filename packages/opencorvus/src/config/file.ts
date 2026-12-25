@@ -12,6 +12,7 @@ import {
   parseSourceLayer,
   patchJsonc,
 } from "./parse"
+import { configEffects } from "@/application/execution"
 import { log, LiteralPatchProjectionError } from "./core"
 import { type Source, Info, JsonError, CONFIG_SCHEMA_URL } from "./schema"
 
@@ -94,7 +95,8 @@ export async function writeConfigFile<T>(
     literalField?: "mcp"
     mode?: number
     resolve(source: Source): Promise<Info>
-    commit(merged: Source, persist: () => Promise<void>): Promise<T>
+    scope: "project" | "global"
+    commit(merged: Source, persist: () => Promise<void>, explicitVariant: boolean): Promise<T>
   },
 ) {
   const mode = configFileMode(Filesystem.resolve(filepath), hooks.mode)
@@ -142,10 +144,18 @@ export async function writeConfigFile<T>(
     }
 
     let candidate = await prepare(patchJsonc(canonical, appliedPatch, [], literalField))
+    const selection = appliedPatch as Source
+    // Delete only an incompatible value authored in this file, under the same write lock.
+    if (selection.model !== undefined && selection.variant === undefined && existing.variant) {
+      const effective = await hooks.resolve(candidate.merged)
+      if (!await configEffects.get().validateModels(effective, "config", hooks.scope, false)) {
+        candidate = await prepare(patchJsonc(candidate.text, null, ["variant"]))
+      }
+    }
     if (Object.keys(candidate.merged).length > 0 && !candidate.merged.$schema) {
       candidate = await prepare(patchJsonc(candidate.text, CONFIG_SCHEMA_URL, ["$schema"]))
     }
     const { text: updated, merged } = candidate
-    return hooks.commit(merged, () => Filesystem.writeAtomic(filepath, updated, mode))
+    return hooks.commit(merged, () => Filesystem.writeAtomic(filepath, updated, mode), typeof selection.variant === "string")
   }, "literal", mode)
 }

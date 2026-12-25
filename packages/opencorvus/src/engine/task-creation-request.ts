@@ -31,11 +31,18 @@ const TASK_RESOLVED_KEYS = [
   "creation_expected_package_digest", "artifact_imports", "process", "creator",
 ] as const
 
-function assertExactKeys(value: unknown, keys: readonly string[], label: string): Record<string, unknown> {
+function assertExactKeys(value: unknown, keys: readonly string[], label: string, variantKey?: string): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(`${label} must be an object`)
   const record = value as Record<string, unknown>
   const actual = Object.keys(record).sort()
-  const expected = [...keys].sort()
+  const expected = [...keys]
+  // An omitted choice is absent from the durable identity. Only an authored value adds a field.
+  if (variantKey && Object.hasOwn(record, variantKey)) {
+    const variant = record[variantKey]
+    if (typeof variant !== "string" || !variant.trim() || variant !== variant.trim()) throw new Error(`${label} has an invalid variant`)
+    expected.push(variantKey)
+  }
+  expected.sort()
   if (actual.length !== expected.length || actual.some((key, index) => key !== expected[index])) {
     throw new Error(`${label} does not contain the exact current field set`)
   }
@@ -45,7 +52,7 @@ function assertExactKeys(value: unknown, keys: readonly string[], label: string)
 export function assertCurrentTaskCreationRequest(value: unknown): Record<string, CanonicalJSON> {
   const request = canonicalTaskCreationContract(value)
   if (request.protocol !== "task-create-request-v1") throw new Error("Task creation request protocol is not current")
-  const input = assertExactKeys(request.input, TASK_CALLER_KEYS, "Task creation caller input")
+  const input = assertExactKeys(request.input, TASK_CALLER_KEYS, "Task creation caller input", "explicit_variant")
   if (typeof input.request !== "string" || !Array.isArray(input.attachments) || !Array.isArray(input.artifact_sources)) {
     throw new Error("Task creation caller input has invalid request or attachment fields")
   }
@@ -57,7 +64,7 @@ export function assertCurrentTaskCreationContract(value: unknown): Record<string
   const contract = canonicalTaskCreationContract(value)
   if (contract.protocol !== "task-creation-contract-v2") throw new Error("Task creation contract protocol is not current")
   const request = assertCurrentTaskCreationRequest(contract.request)
-  const resolved = assertExactKeys(contract.resolved, TASK_RESOLVED_KEYS, "Task creation resolved snapshot")
+  const resolved = assertExactKeys(contract.resolved, TASK_RESOLVED_KEYS, "Task creation resolved snapshot", "effective_variant")
   if (
     canonicalJSONValue((request.input as Record<string, unknown>).creator) !==
     canonicalJSONValue(resolved.creator)
@@ -97,6 +104,7 @@ export type TaskCreationCallerInput = Readonly<{
   checks?: unknown
   metadata?: unknown
   model?: unknown
+  variant?: unknown
   promptProfile?: unknown
   expectedPackageDigest?: unknown
   artifactSources?: unknown
@@ -125,6 +133,7 @@ export function taskCreationCallerRequest(input: {
     checks: input.caller.checks ?? null,
     metadata: input.caller.metadata ?? null,
     explicit_model: input.caller.model ?? null,
+    ...(input.caller.variant ? { explicit_variant: input.caller.variant } : {}),
     explicit_prompt_profile: input.caller.promptProfile ?? null,
     expected_package_digest: input.caller.expectedPackageDigest ?? null,
     artifact_sources: input.caller.artifactSources ?? [],
@@ -155,6 +164,7 @@ export function panelTaskCreationCallerInput(
     checks: toolInput.checks,
     metadata: toolInput.metadata,
     model: toolInput.model,
+    variant: toolInput.variant,
     promptProfile: toolInput.promptProfile,
     expectedPackageDigest: toolInput.expectedPackageDigest,
     artifactSources: toolInput.artifact_sources,
@@ -168,6 +178,7 @@ export function globalTaskRequestContract(input: {
   productPillar: string
   attachments: unknown[]
   model?: string | null
+  variant?: string
   priority?: string | null
   promptProfile?: string | null
   expectedPackageDigest?: string | null
@@ -183,6 +194,7 @@ export function globalTaskRequestContract(input: {
     product_pillar: input.productPillar,
     attachments: input.attachments,
     model: input.model ?? null,
+    ...(input.variant ? { variant: input.variant } : {}),
     priority: input.priority ?? null,
     prompt_profile: input.promptProfile ?? null,
     expected_package_digest: input.expectedPackageDigest ?? null,
@@ -212,6 +224,7 @@ export function globalTaskAllocationTaskRequest(allocationContract: unknown) {
         budget: allocation.budget,
         checks: allocation.checks,
         model: allocation.model,
+        variant: allocation.variant,
         promptProfile: allocation.prompt_profile,
         expectedPackageDigest: allocation.expected_package_digest,
         metadata: null,
@@ -231,6 +244,7 @@ export function assertCurrentGlobalTaskAllocationRequest(value: unknown): Record
       "prompt_profile", "expected_package_digest", "budget", "checks", "channel_binding",
     ],
     "Global Task allocation request",
+    "variant",
   )
   if (contract.protocol !== "global-task-project-allocation-v2" || typeof contract.request !== "string" || !Array.isArray(contract.attachments)) {
     throw new Error("Global Task allocation request is not current")
@@ -240,7 +254,7 @@ export function assertCurrentGlobalTaskAllocationRequest(value: unknown): Record
 
 export function assertCurrentGlobalChatStartRequest(value: unknown): Record<string, CanonicalJSON> {
   const contract = canonicalTaskCreationContract(value)
-  assertExactKeys(contract, ["protocol", "text", "attachments", "model"], "Global Chat start request")
+  assertExactKeys(contract, ["protocol", "text", "attachments", "model"], "Global Chat start request", "variant")
   if (contract.protocol !== "global-chat-start-request-v2" || typeof contract.text !== "string" || !Array.isArray(contract.attachments)) {
     throw new Error("Global Chat start request is not current")
   }
@@ -251,6 +265,7 @@ export function globalChatStartRequestContract(input: {
   text: string
   attachments?: readonly InlineUploadBytes[]
   model?: string
+  variant?: string
 }) {
   return canonicalTaskCreationContract({
     protocol: "global-chat-start-request-v2",
@@ -259,5 +274,6 @@ export function globalChatStartRequestContract(input: {
       canonicalInlineUploadAttachment(attachment, `Global Chat attachment ${index + 1}`),
     ),
     model: input.model ?? null,
+    ...(input.variant ? { variant: input.variant } : {}),
   })
 }

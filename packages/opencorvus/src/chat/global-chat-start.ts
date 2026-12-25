@@ -30,6 +30,7 @@ export const GlobalChatStartInput = z
     text: z.string().min(1).max(32_000),
     attachments: UserUploadBytesList.optional(),
     model: Config.ModelId.optional(),
+    variant: z.string().trim().min(1).optional(),
   })
   .strict()
 
@@ -171,7 +172,7 @@ async function ensureSession(
   if (!allocation) {
     const configSnapshot = await Config.getGlobal()
     try {
-      await GlobalConversationService.preflight({ model: input.model, configSnapshot })
+      await GlobalConversationService.preflight({ model: input.model, variant: input.variant, configSnapshot })
     } catch (error) {
       allocation = readAllocation()
       if (!allocation) throw error
@@ -242,6 +243,7 @@ async function ensureSession(
     const created = await GlobalConversationService.create({
       experience: "chat",
       model: input.model,
+      variant: input.variant,
       sessionID,
       creationMetadata: { globalChatStart: identity },
       creationAllocation: allocation,
@@ -383,6 +385,7 @@ async function admitStart(
       textPartID,
       controlID,
       prompt: input.text,
+      variant: input.variant,
       author: "user",
       agent: "chat",
       surface: "right-sidebar",

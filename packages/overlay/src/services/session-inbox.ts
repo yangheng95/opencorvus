@@ -73,6 +73,7 @@ interface InboxPrompt {
   attachments?: readonly PromptAttachment[]
   metadata?: Record<string, unknown>
   model?: { providerID: string; modelID: string }
+  variant?: string
   composerDraftKey?: string
 }
 
@@ -81,6 +82,7 @@ function inboxBody(input: InboxPrompt, lane: SessionInboxLane, wakeup = true) {
     lane,
     wakeup,
     ...(input.model ? { model: input.model } : {}),
+    ...(input.variant ? { variant: input.variant } : {}),
     parts: sessionPromptParts(input.text, input.attachments ?? [], input.metadata),
   }
 }
@@ -95,7 +97,7 @@ export async function retainedInboxRequest(input: InboxPrompt, serialized: strin
   if (lane !== "next_step" && lane !== "next_turn") return
   const model = input.model ?? await configuredSessionModel(input, authority)
   if (serialized === JSON.stringify([input.sessionID, inboxBody({ ...input, model }, lane)])) {
-    return { lane, model }
+    return { lane, model, variant: input.variant }
   }
 }
 

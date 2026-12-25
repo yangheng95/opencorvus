@@ -35,6 +35,17 @@ export namespace EffectiveConfig {
     return { root, project, overlay, base, effective: async () => Config.mergeOverlay(await base(), overlay ?? {}) }
   }
 
+  export type PreparedSelection = { base: Config.Info; overlay: Config.Overlay; effective: Config.Info }
+
+  /** A wake or operator message is prepared before its overlay commits in the same transaction. */
+  export function pendingSelection(
+    current: Awaited<ReturnType<typeof layers>>,
+    prepared?: PreparedSelection,
+  ) {
+    if (!prepared) return current
+    return { ...current, overlay: prepared.overlay, base: async () => prepared.base, effective: async () => prepared.effective }
+  }
+
   export async function effective(opts?: Scope & { expectedProjectID?: string }): Promise<Config.Info> {
     return (await layers(opts)).effective()
   }
@@ -64,26 +75,31 @@ export namespace EffectiveConfig {
   /** Bind only the fixed-role model selectors of a live Task-root Turn. Tool,
    * permission and Provider configuration are still read at each step. */
   export function bindTurnModelSelection(initial: Config.Info): (current: Config.Info) => Config.Info {
-    const model = initial.model
+    const { model, variant } = initial
     const hadAgents = initial.agent !== undefined
     const agentModels = new Map(Object.entries(initial.agent ?? {}).map(([name, agent]) => [
-      name, agent && "model" in agent ? agent.model : undefined,
+      name, {
+        ...(agent && "model" in agent && agent.model !== undefined ? { model: agent.model } : {}),
+        ...(agent && "variant" in agent && agent.variant !== undefined ? { variant: agent.variant } : {}),
+      },
     ]))
     return (current) => {
-      const { model: _model, agent: currentAgents, ...rest } = current
+      const { model: _model, variant: _variant, agent: currentAgents, ...rest } = current
       const live = new Map(Object.entries(currentAgents ?? {}))
       const agent = Object.fromEntries([...new Set([...live.keys(), ...agentModels.keys()])].flatMap((name) => {
         const currentAgent = live.get(name)
         const settings = { ...currentAgent }
         if ("model" in settings) delete settings.model
+        if ("variant" in settings) delete settings.variant
         const selected = agentModels.get(name)
-        if (selected !== undefined) return [[name, { ...settings, model: selected }]]
+        if (selected && Object.keys(selected).length) return [[name, { ...settings, ...selected }]]
         if (currentAgent && (agentModels.has(name) || Object.keys(settings).length > 0)) return [[name, settings]]
         return []
       }))
       return {
         ...rest,
         ...(model === undefined ? {} : { model }),
+        ...(variant === undefined ? {} : { variant }),
         ...(hadAgents || Object.keys(agent).length > 0 ? { agent } : {}),
       }
     }

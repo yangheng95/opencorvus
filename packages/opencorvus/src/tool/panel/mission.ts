@@ -19,7 +19,6 @@ import { panelCreationTargetID } from "@/engine/panel-creation-fact"
 import { panelCreationMetadata, initialForwardedConversationOverlay, assertPanelCreationMetadata } from "./creation"
 import { EffectiveConfig } from "@/config/effective"
 import { resolveMissionLaunchExpertSquadIDs } from "@/mission/expert-squad-authority"
-import { resolveConfiguredModelRef } from "@/agent/model"
 import { attachMissionCaller, publishMissionHandoff } from "@/mission/caller-receipt"
 import {
   missionOperatorAttachmentInputs,
@@ -158,9 +157,7 @@ export async function handleMission(
       // The title and model overlay are resolved BEFORE the Session exists
       // and commit in its insert, so a Mission Session is never published
       // carrying the base model with its real one still unwritten.
-      const callerModel = await resolveConfiguredModelRef({ sessionID: callerSession.id })
-      const intendedModel = `${callerModel.providerID}/${callerModel.modelID}`
-      const intendedOverlay = await initialForwardedConversationOverlay(intendedModel)
+      const intendedOverlay = await initialForwardedConversationOverlay(callerSession.id)
       const missionSession = await ensureMissionSession({
         missionID,
         defaultCwd: callerSession.directory,
@@ -186,7 +183,7 @@ export async function handleMission(
         requestID: toolIdentity.toolPartID,
         acceptedInput: {
           text: params.request,
-          model: intendedModel,
+          model: intendedOverlay.model,
           attachments: missionOperatorAttachmentInputs(callerFileParts),
           configPatch: intendedOverlay,
           context: {
@@ -198,7 +195,7 @@ export async function handleMission(
             heldExpertSquadIDs,
           },
         },
-        wake: (admission) =>
+        wake: (admission, preparedSelection) =>
           (handoffState.missionWakeForTest ?? SessionWake.wakeWithReceipt)({
             sessionID: missionSession.id,
             messageID: admission.messageID,
@@ -207,7 +204,7 @@ export async function handleMission(
             prompt: params.request,
             author: ctx.agent,
             agent: "mission",
-            model: callerModel,
+            preparedSelection,
             surface: "panel",
             parts: callerFileParts,
             reason: missionOperatorWakeReason(admission, missionID),

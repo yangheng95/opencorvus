@@ -1,3 +1,4 @@
+import { reasoningEffortLabel } from "../../../services/reasoning-effort"
 import type { Accessor, Setter } from "solid-js"
 import type { ApiAuthority } from "../../../services/api"
 import { formatErrorDetails } from "../../../utils/error-details"
@@ -241,7 +242,7 @@ export function recurrenceOptions(): SelectOption<AutomationRecurrencePreset>[] 
 }
 
 export function reasoningLabel(value: string): string {
-  return value ? value.charAt(0).toUpperCase() + value.slice(1) : t("automations.reasoning_default")
+  return reasoningEffortLabel(value, { defaultLabel: t("automations.reasoning_default") })
 }
 
 export function projectOptionLabel(project: DiscoveredProject): string {

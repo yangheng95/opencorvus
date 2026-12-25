@@ -143,6 +143,7 @@ export function orchestratorReads() {
             "GlobalTaskRequestIdentityRequiredError",
             "PromptProfileNotFoundError",
             "ProviderModelNotFoundError",
+            "ConfigCandidateValidationError",
           ),
           ...errors(404),
           409: namedErrorResponse(

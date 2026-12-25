@@ -69,6 +69,7 @@ async function prepareInboxReopen(sessionID: string, entry: SessionInbox.Entry, 
     acceptedInput: {
       text: text?.text ?? "",
       model: entry.model ? `${entry.model.providerID}/${entry.model.modelID}` : null,
+      ...(entry.variant ? { variant: entry.variant } : {}),
       attachments: missionOperatorAttachmentInputs(prompt.parts.filter((part) => part.type === "file")),
       configPatch: {},
       context: { surface: "session.inbox", itemID: entry.id, parts: entry.parts },

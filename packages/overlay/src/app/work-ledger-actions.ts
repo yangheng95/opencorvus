@@ -34,7 +34,7 @@ import {
 } from "../services/diagnostics"
 import { type Board, type TaskBoard, boardStore, setBoardStore, type BoardSource } from "../store/board"
 import { projectDirectoryKey } from "../utils/project-directory"
-import { selectTask, cancelTask, downloadTaskProjectArchive, renameTask, setTaskArchived } from "../services/task"
+import { currentOpenCorvusVariant, selectTask, cancelTask, downloadTaskProjectArchive, renameTask, setTaskArchived } from "../services/task"
 import type { WorkLedgerRenamePresentation } from "../components/WorkLedger"
 import {
   stopConversationSession,
@@ -95,6 +95,7 @@ export async function startWorkLedgerMulticaImport(directory: string): Promise<v
   const projectDirectory = directory.trim()
   if (!projectDirectory) throw new Error(t("project.new_chat_missing_directory"))
   const model = appStore.composerModel.trim()
+  const variant = currentOpenCorvusVariant()
   if (!model) {
     await showAppDialog({
       title: t("multica_import.model_required_title"),
@@ -123,6 +124,7 @@ export async function startWorkLedgerMulticaImport(directory: string): Promise<v
       directory: projectDirectory,
       text: t("multica_import.mission_request"),
       model,
+      variant,
       productPillar: "code",
       expertSquadIDs: [],
     })

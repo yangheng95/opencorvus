@@ -55,6 +55,7 @@ export interface OverlaySettings {
   desktopNotifications: boolean
   /** Last explicit Composer choice used to initialize new conversations. */
   lastSelectedModel: string
+  lastSelectedVariant: string
   projectComposerIntents: ProjectComposerIntent[]
 }
 
@@ -140,6 +141,7 @@ export const DEFAULT_SETTINGS: OverlaySettings = {
   directoryEpoch: 0,
   desktopNotifications: true,
   lastSelectedModel: "",
+  lastSelectedVariant: "",
   projectComposerIntents: [],
 }
 
@@ -219,6 +221,7 @@ export function applySettings(input: Partial<OverlaySettings>): void {
         : DEFAULT_SETTINGS.workspaceDirectory,
     desktopNotifications: input?.desktopNotifications !== false,
     lastSelectedModel: input?.lastSelectedModel?.trim() ?? DEFAULT_SETTINGS.lastSelectedModel,
+    lastSelectedVariant: input?.lastSelectedVariant?.trim() ?? DEFAULT_SETTINGS.lastSelectedVariant,
     projectComposerIntents: input?.projectComposerIntents ?? [],
   })
 }
@@ -359,6 +362,7 @@ export function bootstrapOverlaySettings(input: Partial<OverlaySettings> = setti
     locale: input.locale ?? DEFAULT_SETTINGS.locale,
     desktopNotifications: input.desktopNotifications ?? DEFAULT_SETTINGS.desktopNotifications,
     lastSelectedModel: input.lastSelectedModel?.trim() || undefined,
+    lastSelectedVariant: input.lastSelectedVariant?.trim() || undefined,
     projectComposerIntents: input.projectComposerIntents?.length
       ? input.projectComposerIntents.map(({ serverUrl, directory, productPillar, conversationTarget }) => ({
           serverUrl, directory, productPillar, conversationTarget,

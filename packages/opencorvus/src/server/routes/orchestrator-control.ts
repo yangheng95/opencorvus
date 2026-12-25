@@ -52,7 +52,9 @@ export function orchestratorControl() {
               },
             },
           },
-          400: badRequestOrNamedErrorResponse("Invalid or empty task message", "TaskEmptyMessageError"),
+          400: badRequestOrNamedErrorResponse(
+            "Invalid or empty task message", "TaskEmptyMessageError", "ProviderModelNotFoundError", "ConfigCandidateValidationError",
+          ),
           ...errors(404),
           409: namedErrorResponse(
             "Task project binding, request identity, immutable expert-squad profile or attachment conflict",

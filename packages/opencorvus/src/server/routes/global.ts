@@ -58,6 +58,7 @@ const GlobalConversationCreateRequest = z
   .object({
     requestID: z.string().trim().min(1).max(200).optional(),
     model: Config.ModelId.optional(),
+    variant: z.string().trim().min(1).optional(),
   })
   .strict()
 
@@ -143,7 +144,7 @@ export const GlobalRoutes = lazy(() =>
             description: "Chat session with concrete temporary project ownership",
             content: { "application/json": { schema: resolver(RightSidebarConversationSessionResponse) } },
           },
-          400: badRequestOrNamedErrorResponse("Chat creation rejected", "ProviderModelNotFoundError"),
+          400: badRequestOrNamedErrorResponse("Chat creation rejected", "ProviderModelNotFoundError", "ConfigCandidateValidationError"),
           409: namedErrorResponse("Chat creation identity conflicts with its accepted input or target", "GlobalCreationAllocationConflictError", "GlobalCreationAcceptedTargetConflictError"),
           410: namedErrorResponse("The accepted Chat or its carrying project is unavailable", "GlobalCreationAcceptedTargetUnavailableError", "GlobalCreationAllocatedProjectUnavailableError"),
         },
@@ -155,6 +156,7 @@ export const GlobalRoutes = lazy(() =>
             experience: "chat",
             requestID: c.req.valid("json")?.requestID,
             model: c.req.valid("json")?.model,
+            variant: c.req.valid("json")?.variant,
           }),
           201,
         ),
@@ -171,7 +173,7 @@ export const GlobalRoutes = lazy(() =>
             description: "Global Chat start accepted",
             content: { "application/json": { schema: resolver(GlobalChatStartResponse) } },
           },
-          400: badRequestOrNamedErrorResponse("Global Chat start rejected", "ProviderModelNotFoundError"),
+          400: badRequestOrNamedErrorResponse("Global Chat start rejected", "ProviderModelNotFoundError", "ConfigCandidateValidationError"),
           409: namedErrorResponse(
             "Global Chat start request identity is already bound to another payload",
             "GlobalChatStartIdentityConflictError",
@@ -199,7 +201,7 @@ export const GlobalRoutes = lazy(() =>
             description: "Work session with concrete temporary project ownership",
             content: { "application/json": { schema: resolver(RightSidebarConversationSessionResponse) } },
           },
-          400: badRequestOrNamedErrorResponse("Work creation rejected", "ProviderModelNotFoundError"),
+          400: badRequestOrNamedErrorResponse("Work creation rejected", "ProviderModelNotFoundError", "ConfigCandidateValidationError"),
           409: namedErrorResponse("Work creation identity conflicts with its accepted input or target", "GlobalCreationAllocationConflictError", "GlobalCreationAcceptedTargetConflictError"),
           410: namedErrorResponse("The accepted Work or its carrying project is unavailable", "GlobalCreationAcceptedTargetUnavailableError", "GlobalCreationAllocatedProjectUnavailableError"),
         },
@@ -211,6 +213,7 @@ export const GlobalRoutes = lazy(() =>
             experience: "work",
             requestID: c.req.valid("json")?.requestID,
             model: c.req.valid("json")?.model,
+            variant: c.req.valid("json")?.variant,
           }),
           201,
         ),

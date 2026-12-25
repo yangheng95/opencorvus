@@ -1,3 +1,4 @@
+import { currentOpenCorvusVariant } from "../services/task"
 import { createOverlayState } from "./overlay-state"
 import { App } from "../components/App"
 import {
@@ -535,7 +536,7 @@ export function OverlayRoot() {
                     submission.onScope(panelComposerDraftKey(), selectionEpoch)
                   }
                 }
-                const { directory, model } = context
+                const { directory, model, variant } = context
                 if (!ownsWorkspaceSelection(selectionEpoch))
                   throw new DOMException("Mission submission superseded", "AbortError")
                 resetCenterWorkbenchToPrimaryPanel("mission", admission.retainedProjectFiles)
@@ -545,6 +546,7 @@ export function OverlayRoot() {
                   text,
                   attachments,
                   model,
+                  variant,
                   productPillar: intentRoute.productPillar,
                   expertSquadIDs: submitRoute.kind === "mission" ? submitRoute.expertSquadIDs : undefined,
                   composerDraftKey: panelComposerDraftKey(),
@@ -565,6 +567,8 @@ export function OverlayRoot() {
               }
             }
             if (conversationSubmitActive()) {
+              const model = appStore.composerModel || undefined
+              const variant = currentOpenCorvusVariant()
               const admission = await requestWorkspaceSelection("project-launch")
               assertApiAuthorityCurrent(authority)
               if (admission.kind === "unchanged")
@@ -581,7 +585,8 @@ export function OverlayRoot() {
                   selectionEpoch,
                   directory,
                   experience,
-                  model: appStore.composerModel || undefined,
+                  model,
+                  variant,
                   composerDraftKey: sourceDraftKey,
                   onSessionCreated: (id) => submission.onScope(workspaceComposerDraftKey("", id, ""), selectionEpoch),
                 })
@@ -590,7 +595,8 @@ export function OverlayRoot() {
                   authority,
                   selectionEpoch,
                   experience,
-                  model: appStore.composerModel || undefined,
+                  model,
+                  variant,
                   composerDraftKey: sourceDraftKey,
                   onSessionCreated: (id) => submission.onScope(workspaceComposerDraftKey("", id, ""), selectionEpoch),
                 })

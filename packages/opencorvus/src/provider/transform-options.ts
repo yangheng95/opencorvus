@@ -254,6 +254,7 @@ export function instructionOptions(
     includeUsage: _usage,
     ...options
   } = input.options
+  if (isResponses(model.api.protocol) && options.reasoningEffort === "none") delete options.reasoningSummary
   const nonEmptyParts = input.parts?.filter((part) => part.length > 0)
   const projectedInstructions: string | Array<{ role: "system"; content: string }> | undefined =
     nonEmptyParts && nonEmptyParts.length >= 2

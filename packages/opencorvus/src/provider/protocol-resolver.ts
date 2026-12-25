@@ -205,7 +205,9 @@ export function protocolCapabilities(model: ProviderModel): ResolvedProtocolCapa
         : google
           ? googleModelCapabilities(id)?.endpoints.generateContent?.capabilities.reasoning
           : claude
-  const supportedEfforts = native?.efforts ?? []
+  const supportedEfforts = native === undefined && reasoning && openai && !/-chat/i.test(id)
+    ? /^gpt-5\.\d+-codex/i.test(id) ? ["low", "medium", "high", "xhigh"] : ["low", "medium", "high"]
+    : native?.efforts ?? []
   const reasoningContent =
     compatible &&
     (interleaved ||

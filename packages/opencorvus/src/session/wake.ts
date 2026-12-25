@@ -91,6 +91,7 @@ export namespace SessionWake {
     model?: { providerID: string; modelID: string }
     /** Provider-defined reasoning variant or effort. */
     variant?: string
+    preparedSelection?: EffectiveConfig.PreparedSelection
     /** A new turn may keep the prior effort only on the same configured model. */
     carryVariantFrom?: Pick<Message.User, "model" | "variant">
     /** Additional user-authored prompt parts carried with the wake message. */
@@ -149,7 +150,7 @@ export namespace SessionWake {
       ],
     })
     const session = await Session.assertLineageInProject({ sessionID, projectID: Instance.project.id })
-    const layers = await EffectiveConfig.layers({ sessionID })
+    const layers = EffectiveConfig.pendingSelection(await EffectiveConfig.layers({ sessionID }), input.preparedSelection)
     const config = await layers.effective()
     const prompt = conversationExecutionPrompt(session, promptInput)
     const identity = await resolveSessionMessageIdentity({
@@ -161,15 +162,8 @@ export namespace SessionWake {
     const modelPreflight = await preflightUserMessageModel({
       prompt: resolvedPromptInput, config, identity, layers,
       requireAvailableModel: reason.source === "continuous_goal",
+      carryVariantFrom: input.carryVariantFrom,
     })
-    const prior = input.carryVariantFrom
-    if (
-      prior?.variant &&
-      prior.model.providerID === modelPreflight.model.providerID &&
-      prior.model.modelID === modelPreflight.model.modelID
-    ) {
-      modelPreflight.variant ??= prior.variant
-    }
     const prepared = preparedUserMessageFromPreflight({
       prompt: resolvedPromptInput, config, session, identity, modelPreflight,
     })

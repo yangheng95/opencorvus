@@ -255,6 +255,7 @@ export const Overlay = z
     permission_mode: PermissionMode.nullable().optional(),
     sandbox: z.object({ mode: SandboxMode.nullable().optional() }).strict().nullable().optional(),
     model: ModelId.nullable().optional(),
+    variant: z.string().trim().min(1).nullable().optional(),
     prompt: z.record(z.string(), z.string().nullable()).nullable().optional(),
     prompt_profile: z
       .lazy(() => PromptProfileOverlaySchema)
@@ -483,6 +484,7 @@ export const Info = z
       .optional()
       .describe("When set, ONLY these providers will be enabled. All other providers will be ignored"),
     model: ModelId.describe(`Model to use in the format of provider/model, eg ${DEFAULT_MODEL}`).optional(),
+    variant: z.string().trim().min(1).optional().describe("Default reasoning effort / model variant for the configured model."),
     composer_predictions: z
       .object({
         enabled: z

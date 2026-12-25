@@ -5,6 +5,8 @@ import z from "zod"
 import { Session } from "@/session"
 import { PredictionRequest, PredictionResponse, predictNextMessage } from "@/session/composer-prediction"
 import { SessionInitializer } from "@/session/initialize"
+import { resolveAgentModel } from "@/agent/model"
+import { resolveModelVariant } from "@/config/model-reference-validation"
 import { EffectiveConfig } from "@/config/effective"
 import { SessionPrompt } from "@/session/prompt"
 import { SessionLoop } from "@/session/loop"
@@ -17,7 +19,7 @@ import { provideInitializedProjectExecution } from "@/project/independent-projec
 import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
 import { Command } from "@/command"
-import { BAD_REQUEST_SCHEMA, badRequestBody, errors, namedErrorResponse, PromptUnavailableResponse } from "@/server/error"
+import { BAD_REQUEST_SCHEMA, badRequestBody, badRequestOrNamedErrorResponse, errors, namedErrorResponse, PromptUnavailableResponse } from "@/server/error"
 import { isExecutionCancellationError } from "@/session/prompt/cancellation"
 import {
   completedReplyToUserMessage,
@@ -369,6 +371,10 @@ async function executePublicSessionPrompt(
     messageID,
     fingerprint: expectedIdentity.fingerprint,
     execute: async () => {
+      if (prompt.variant && prompt.agent) {
+        const model = await resolveAgentModel(prompt.agent, { sessionID, explicitModel: prompt.model })
+        resolveModelVariant(model, prompt.variant, "prompt")
+      }
       const port = await Plugin.openHarnessPort(sessionID)
       const receipt = await port.submit({
         type: "user_turn",
@@ -526,7 +532,10 @@ export function SessionExecutionRoutes() {
               },
             },
           },
-          ...errors(400, 404),
+          ...errors(404),
+          400: badRequestOrNamedErrorResponse(
+            "Prompt selection rejected", "ProviderModelNotFoundError", "ConfigCandidateValidationError",
+          ),
           409: namedErrorResponse(
             "Mission authority, execution, message identity or selected task project conflict",
             "TaskGlobalProjectBindingError",

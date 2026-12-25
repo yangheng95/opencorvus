@@ -18,7 +18,7 @@ export const PromptInput = z
     tools: z.record(z.string(), z.boolean()).optional(),
     includeMcpTools: z.boolean().optional(),
     format: Message.Format.optional(),
-    variant: z.string().optional(),
+    variant: z.string().trim().min(1).optional(),
     extra: z.record(z.string(), z.any()).optional(),
     byteMaterializationProjectID: z.string().min(1).optional(),
     parts: z.array(

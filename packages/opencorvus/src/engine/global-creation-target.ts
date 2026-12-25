@@ -59,6 +59,7 @@ export function assertGlobalConversationCreationSession(input: {
 function expectedTaskRootOverlay(request: RecordValue, seed: ReturnType<typeof Config.Info.parse>) {
   return Config.Overlay.parse({
     ...(typeof request.model === "string" ? { model: request.model } : {}),
+    ...(typeof request.variant === "string" ? { variant: request.variant } : {}),
     prompt_profile: {
       active: typeof request.prompt_profile === "string"
         ? request.prompt_profile
@@ -113,8 +114,12 @@ export function assertGlobalTaskAcceptedResolution(input: {
   }
   const effective = Config.mergeOverlay(seed, {
     ...(typeof request.model === "string" ? { model: request.model } : {}),
+    ...(typeof request.variant === "string" ? { variant: request.variant } : {}),
     prompt_profile: { active: resolution.selected_profile_id },
   })
+  if (resolved.effective_variant !== effective.variant) {
+    throw new Error("Global Task effective variant diverges from its frozen allocation resolution")
+  }
   if ((resolved.effective_model ?? null) !== (effective.model ?? null)) {
     throw new Error("Global Task effective model diverges from its frozen allocation resolution")
   }
@@ -128,6 +133,7 @@ function expectedGlobalChatInitialOverlay(input: {
   const seed = Config.Info.parse(input.resolutionSeed)
   const overlay = Config.Overlay.parse({
     ...(typeof request.model === "string" ? { model: request.model } : seed.model ? { model: seed.model } : {}),
+    ...(typeof request.variant === "string" ? { variant: request.variant } : {}),
     prompt_profile: { active: seed.prompt_profile.active },
   })
   return Config.previewOverlayUpdate(seed, {}, overlay).nextOverlay
@@ -210,6 +216,7 @@ export function assertGlobalChatAcceptedInputFacts(input: {
     input.message.id !== messageID ||
     input.message.sessionID !== input.sessionID ||
     message.role !== "user" ||
+    (request.variant !== undefined && message.variant !== request.variant) ||
     reason.source !== "api.chat" ||
     reason.requestID !== input.requestID ||
     reason.requestFingerprint !== input.requestFingerprint

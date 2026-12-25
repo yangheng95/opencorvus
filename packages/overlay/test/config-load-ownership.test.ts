@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test"
 import { ApiError, captureApiAuthority, configure } from "../src/services/api"
 import { loadConfigInfo, loadProviderInfo } from "../src/services/config-load"
+import { variantsForModel } from "../src/services/reasoning-effort"
 import { reloadProjectScope } from "../src/services/config"
 import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
 import type { HostTransport, TransportRequest } from "../src/services/host-transport"
@@ -171,17 +172,14 @@ test("directory-free workspace refresh publishes global configuration and its em
   })
   setSettingsStore("directory", "")
   configure({ directory: "" })
-  const accepted = { permission_mode: "ask", locale: "zh-CN" }
-  const requests: TransportRequest[] = []
-  transport((request) => {
-    requests.push(request)
-    return accepted
-  })
+  const accepted = { permission_mode: "ask", locale: "zh-CN", model: "owned/reasoner", variant: "high" }
+  const catalog = { all: [{ id: "owned", models: { reasoner: { variants: { high: {}, low: {} } } } }], connected: ["owned"] }
+  transport(request => request.path === "global/config" ? accepted : request.path === "global/providers" ? { catalog } : {})
   expect(await reloadProjectScope()).toEqual([])
   expect({ config: appStore.config, channelCatalog: appStore.channelCatalog, configIssues: appStore.configLoadIssues, issues: appStore.projectLoadIssues }).toEqual({
     config: accepted, channelCatalog: null, configIssues: [], issues: [],
   })
-  expect(requests.map(({ method, path }) => ({ method, path }))).toEqual([{ method: "GET", path: "global/config" }])
+  expect(variantsForModel(appStore.config!.model!)).toEqual(["low", "high"])
 })
 
 test("renewed global selection keeps the configuration accepted by its current provider read", async () => {

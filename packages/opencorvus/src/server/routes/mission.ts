@@ -1,4 +1,4 @@
-import {dispatchMissionDraft} from "@/mission/dispatch"
+import { dispatchMissionDraft, missionWakePatch } from "@/mission/dispatch"
 import { Hono, type Context } from "hono"
 import { HTTPException } from "hono/http-exception"
 import { describeRoute, resolver } from "hono-openapi"
@@ -83,6 +83,7 @@ const MissionWakeInput = z
     productPillar: ProductPillarSchema,
     text: z.string().min(1).max(32_000),
     attachments: UserUploadList.optional(),
+    variant: z.string().trim().min(1).nullable().optional(),
     model: z
       .string()
       .refine(isModelReference, {
@@ -113,6 +114,7 @@ const MissionDraftInput = z
 const MissionDispatchInput = z
   .object({
     requestID: z.string().trim().min(1).max(200).optional(),
+    variant: z.string().trim().min(1).nullable().optional(),
     model: z
       .string()
       .refine(isModelReference, {
@@ -154,15 +156,11 @@ function missionWakeBadRequest(c: Context, error: unknown): never {
   throw new HTTPException(400, { res: c.json(body, 400), cause: error })
 }
 
-function missionWakePatch(model?: string): Config.Overlay {
-  return model ? { prompt_profile: null, model } : { prompt_profile: null }
-}
-
 async function validateNewMissionWakeModel(c: Context, session: Session.Info | undefined, patch: Config.Overlay) {
   try {
     const stored = Config.parseStoredOverlay(session?.metadata?.configOverlay)
     const preview = Config.previewOverlayUpdate(await Config.get(), stored, missionOperatorConfigPatch(stored, patch))
-    await validateConfigModelReferences(preview.effective, "mission.configOverlay")
+    await validateConfigModelReferences(preview.effective, "mission.configOverlay", "project", !!patch.variant)
   } catch (error) {
     missionWakeBadRequest(c, error)
   }
@@ -599,8 +597,10 @@ export function MissionRoutes() {
         const input = c.req.valid("json")
         const session = await missionRouteSession(missionID)
         const requestID = input.requestID ?? resolveRequestID(c)
-        await dispatchMissionDraft(session,requestID,input.model,
-          patch=>validateNewMissionWakeModel(c,session,patch),error=>missionWakeBadRequest(c,error))
+        await dispatchMissionDraft(
+          session, requestID, input.model,
+          patch => validateNewMissionWakeModel(c, session, patch), error => missionWakeBadRequest(c, error), input.variant,
+        )
         return c.json(
           MissionWakeResult.parse({
             missionID,
@@ -650,7 +650,7 @@ export function MissionRoutes() {
         const missionID = input.missionID ?? firstMissionWakeID(requestID)
         const existingSessionID = findExistingMissionSession({ missionID, directory: Instance.directory })
         const existingSession = existingSessionID ? await Session.get(existingSessionID) : undefined
-        const configPatch = missionWakePatch(input.model)
+        const configPatch = missionWakePatch(input.model, input.variant)
         const resolveLaunchSquads = async () => {
           try {
             return await resolveMissionLaunchExpertSquadIDs({
@@ -710,6 +710,7 @@ export function MissionRoutes() {
             return {
               text: input.text,
               model: input.model ?? null,
+              ...(input.variant !== undefined ? { variant: input.variant } : {}),
               attachments: missionOperatorAttachmentInputs(attachmentParts),
               configPatch,
               context: {
@@ -719,7 +720,7 @@ export function MissionRoutes() {
               },
             }
           },
-          wake: async (admission) => {
+          wake: async (admission, preparedSelection) => {
             return SessionWake.wakeWithReceipt({
               sessionID: missionSession.id,
               messageID: admission.messageID,
@@ -729,6 +730,8 @@ export function MissionRoutes() {
               author: "user",
               agent: "mission",
               model: input.model ? Provider.parseModel(input.model) : undefined,
+              variant: input.variant ?? undefined,
+              preparedSelection,
               surface: "panel",
               userAuthored: true,
               parts: attachmentParts,

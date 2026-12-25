@@ -14,9 +14,10 @@ export async function validateConfigCandidate(input: {
   projectDirectory?: string
   projectOwnedCapabilities?: boolean
   providerScope?: "project" | "global"
+  explicitVariant?: boolean
 }) {
   await SkillReadDiagnostics.phase("config.validate.models", () =>
-    validateConfigModelReferences(input.config, input.root, input.providerScope),
+    validateConfigModelReferences(input.config, input.root, input.providerScope, input.explicitVariant === true),
   )
   try {
     await SkillReadDiagnostics.phase("config.validate.profile", () =>

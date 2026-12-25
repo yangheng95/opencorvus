@@ -369,6 +369,7 @@ const PanelCapabilityRegistry = list(
         })
         .optional()
         .describe("Model reference in provider/model format for the new task."),
+      variant: z.string().trim().min(1).optional(),
       promptProfile: ExpertSquadIDSchema.describe(
         "Exact expert-squad manifest ID that owns the new Task for its full lifetime. Preserve an explicit operator selection. Otherwise search installed candidates and inspect promising identities before choosing; use Dynamic only when none is very well matched. Mission stays within its held set. No creator omits this exact identity.",
       ),
@@ -445,6 +446,7 @@ const PanelCapabilityRegistry = list(
         })
         .optional()
         .describe("Explicit provider/model reference for this Task continuation."),
+      variant: z.string().trim().min(1).nullable().optional(),
       user_id: z.string().optional().describe("External user ID associated with the follow-up message."),
     },
   }),

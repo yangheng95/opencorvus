@@ -49,6 +49,7 @@ export function createChatComposerController(props: ChatComposerProps) {
   const references = useDisclosure()
   const permissions = useDisclosure()
   const models = useDisclosure()
+  const reasoning = useDisclosure()
   const [toolbarWidth, setToolbarWidth] = createSignal(0)
 
   const measureToolbar = () => {
@@ -62,7 +63,7 @@ export function createChatComposerController(props: ChatComposerProps) {
     // Moving the controls into the overflow panel destroys their popovers.
     // Keep the current anchor until dismissal, even during a transient resize.
     const folded = toolbarLayout() === "overflow"
-    const keepInline = !folded && (launchModes.open() || references.open() || permissions.open() || models.open())
+    const keepInline = !folded && (launchModes.open() || references.open() || permissions.open() || models.open() || reasoning.open())
     const next = resolveComposerToolbarLayout(width, {
       conversationActive: Boolean(props.conversationActive),
       keepInline,
@@ -229,7 +230,7 @@ export function createChatComposerController(props: ChatComposerProps) {
   return {
     composer: {
       busy, parkedEditPending, busyQueueModeActive, composerEnabled, toolbarLayout, overflowOpen, setOverflowOpen,
-      launchModes, references, permissions, models, text, attachments, attachmentDisplayLabel, attachmentParts,
+      launchModes, references, permissions, models, reasoning, text, attachments, attachmentDisplayLabel, attachmentParts,
       dragover, setFocused, setCaretPosition, setHighlightedMentionKey, submissionError, setSubmissionError,
       uploadingCount, attachmentCounts, savingRunControl, parallelismFailure, runControlState, mentionCatalog,
       activeSquadMentionQuery, squadMentionLoading, activeMentionOptions, mentionMenuOpen, selectedMentionOption,

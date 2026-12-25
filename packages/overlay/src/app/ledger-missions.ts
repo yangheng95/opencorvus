@@ -29,7 +29,7 @@ import { boardStore } from "../store/board"
 import { batch } from "solid-js"
 import { setRightDockVisible } from "../store/right-dock"
 import type { MissionManualCreateRequest, MissionCreateRequest } from "../components/MissionCreateDialog"
-import { selectTask } from "../services/task"
+import { currentOpenCorvusModel, currentOpenCorvusVariant, selectTask } from "../services/task"
 import { reportOverlayRuntimeError } from "./diagnostics"
 import type { WorkLedgerRenamePresentation } from "../components/WorkLedger"
 
@@ -73,6 +73,8 @@ export async function createMissionBoardDraft(input: MissionManualCreateRequest)
 }
 
 export async function createMissionBoardWithAI(input: MissionCreateRequest): Promise<void> {
+  const model = currentOpenCorvusModel()
+  const variant = currentOpenCorvusVariant()
   const authority = captureApiAuthority()
   const admission = await requestWorkspaceSelection()
   assertApiAuthorityCurrent(authority)
@@ -80,6 +82,8 @@ export async function createMissionBoardWithAI(input: MissionCreateRequest): Pro
   const selectionEpoch = admission.epoch
   if (!ownsWorkspaceSelection(selectionEpoch)) throw new DOMException("Mission action superseded", "AbortError")
   const result = await wakeMission({
+    model,
+    variant,
     authority,
     directory: input.directory,
     text: input.request,
@@ -96,13 +100,17 @@ export async function createMissionBoardWithAI(input: MissionCreateRequest): Pro
 }
 
 export async function dispatchMissionBoardDraft(mission: MissionRecord): Promise<void> {
+  const model = currentOpenCorvusModel()
+  const variant = currentOpenCorvusVariant()
   const authority = captureApiAuthority()
   const admission = await requestWorkspaceSelection()
   assertApiAuthorityCurrent(authority)
   if (admission.kind === "unchanged") return
   const selectionEpoch = admission.epoch
   if (!ownsWorkspaceSelection(selectionEpoch)) throw new DOMException("Mission action superseded", "AbortError")
-  const result = await dispatchMission({ missionID: mission.missionID, directory: mission.directory, authority })
+  const result = await dispatchMission(
+    { missionID: mission.missionID, directory: mission.directory, authority }, model, undefined, variant,
+  )
   if (!isApiAuthorityCurrent(authority)) return
   refreshWorkLedgerViews()
   assertUserNavigationCurrent(selectionEpoch)

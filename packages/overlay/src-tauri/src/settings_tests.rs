@@ -26,6 +26,7 @@ pub(crate) fn overlay_test_settings() -> OverlaySettings {
         workspace_directory: Some("C:/repo/workspace".to_string()),
         desktop_notifications: false,
         last_selected_model: Some("openai/gpt-5".to_string()),
+        last_selected_variant: Some("high".to_string()),
         project_composer_intents: None,
     }
 }
@@ -146,6 +147,10 @@ fn field_mutations_commit_the_locked_document_and_merge_project_keys() {
             || Err("unexpected recovery".into()),
         )
     };
+    let mut selection = latest.clone();
+    selection.last_selected_variant = Some("low".into());
+    latest.last_selected_variant = Some("low".into());
+    assert_eq!(commit(selection, "lastSelectedVariant", None), Ok(latest.clone()));
     let mut layout = baseline.clone();
     layout.sidebar_width = None;
     latest.sidebar_width = None;
@@ -468,6 +473,7 @@ fn overlay_settings_saved_text_round_trips_through_jsonc_parser() {
             "directory",
             "initGit",
             "lastSelectedModel",
+            "lastSelectedVariant",
             "locale",
             "password",
             "projectEditor",

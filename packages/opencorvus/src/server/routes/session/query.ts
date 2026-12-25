@@ -289,7 +289,7 @@ export function SessionQueryRoutes() {
         const { session, effective } = await withSessionConfigReferences(() =>
           Session.mergeConfigOverlayInProject({ sessionID, projectID, patch }, async (base, config) => {
             await validateSessionConfigBase(base)
-            await validateConfigModelReferences(config, "configOverlay")
+            await validateConfigModelReferences(config, "configOverlay", "project", !!patch.variant)
             try {
               await PromptProfileResolver.assertKnownProfileID({
                 projectDirectory: Instance.project.worktree,

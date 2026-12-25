@@ -123,6 +123,8 @@ export interface AppState {
   workspaceLocationError: Error | null
   /** Current draft or selected root Session model projected into the Composer. */
   composerModel: string
+  composerVariant: string
+  composerInheritedVariant: string
   /** True while a passive root Session config read is populating `composerModel`. */
   composerModelLoading: boolean
   /** Current passive root Session config failure; owned by the Composer projection. */
@@ -173,6 +175,8 @@ const DEFAULT_APP_STATE: AppState = {
   projectLoadIssues: [],
   workspaceLocationError: null,
   composerModel: "",
+  composerVariant: "",
+  composerInheritedVariant: "",
   composerModelLoading: false,
   composerModelIssue: null,
   providerCatalog: null,

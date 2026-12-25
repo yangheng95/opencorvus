@@ -18,13 +18,14 @@ import {
 } from "@/engine/global-creation-target"
 
 export namespace GlobalConversationService {
-  export async function preflight(input: { model?: string; configSnapshot: Config.Info }) {
+  export async function preflight(input: { model?: string; variant?: string; configSnapshot: Config.Info }) {
     const overlay = Config.Overlay.parse({
       ...(input.model ? { model: input.model } : input.configSnapshot.model ? { model: input.configSnapshot.model } : {}),
+      ...(input.variant ? { variant: input.variant } : {}),
       prompt_profile: { active: input.configSnapshot.prompt_profile.active },
     })
     const preview = Config.previewOverlayUpdate(input.configSnapshot, {}, overlay)
-    await validateConfigModelReferences(preview.effective, "globalConversation.configOverlay", "global")
+    await validateConfigModelReferences(preview.effective, "globalConversation.configOverlay", "global", !!input.variant)
     return { initialOverlay: preview.nextOverlay }
   }
 
@@ -35,11 +36,11 @@ export namespace GlobalConversationService {
     creationAllocation: Parameters<typeof GlobalCreationAllocation.materializeProject>[0]
     commitInTransaction?: (db: Database.TxOrDb, session: Session.Info) => void
   } & (
-    | { initialConfigOverlay: Record<string, unknown>; model?: never; configSnapshot?: never }
-    | { initialConfigOverlay?: never; model?: string; configSnapshot?: Config.Info }
+    | { initialConfigOverlay: Record<string, unknown>; model?: never; variant?: never; configSnapshot?: never }
+    | { initialConfigOverlay?: never; model?: string; variant?: string; configSnapshot?: Config.Info }
   )) {
     const initialConfigOverlay = input.initialConfigOverlay ?? (
-      await preflight({ model: input.model, configSnapshot: input.configSnapshot ?? await Config.getGlobal() })
+      await preflight({ model: input.model, variant: input.variant, configSnapshot: input.configSnapshot ?? await Config.getGlobal() })
     ).initialOverlay
     const carryingProject = await GlobalCreationAllocation.materializeProject(input.creationAllocation)
     return Instance.provide({
@@ -57,16 +58,16 @@ export namespace GlobalConversationService {
   }
 
   /** An empty global conversation owns the Project as well as its Session. */
-  export async function createEmpty(input: { experience: ConversationExperience; requestID?: string; model?: string }) {
-    const { experience, model } = input
+  export async function createEmpty(input: { experience: ConversationExperience; requestID?: string; model?: string; variant?: string }) {
+    const { experience, model, variant } = input
     const requestID = input.requestID ?? randomUUID()
     const kind = globalConversationCreationKind(experience)
     const sessionID = globalConversationCreationSessionID(kind, requestID)
-    const requestContract = { protocol: "global-conversation-create-v1", experience, model: model ?? null }
+    const requestContract = { protocol: "global-conversation-create-v1", experience, model: model ?? null, ...(variant ? { variant } : {}) }
     const request = { kind, requestID, requestContract }
     let allocation = GlobalCreationAllocation.find(request)
     if (!allocation) {
-      const { initialOverlay } = await preflight({ model, configSnapshot: await Config.getGlobal() })
+      const { initialOverlay } = await preflight({ model, variant, configSnapshot: await Config.getGlobal() })
       allocation = GlobalCreationAllocation.reserve({ ...request, resolutionSeed: { initialConfigOverlay: initialOverlay } })
     }
 

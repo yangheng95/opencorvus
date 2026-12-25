@@ -4,15 +4,20 @@ import { SessionWake } from "@/session/wake"
 import { missionOperatorWakeReason, openMissionExecutionWithWake } from "./execution-closure"
 import { missionPendingPrompt, type MissionSession } from "./session"
 
+export function missionWakePatch(model?: string, variant?: string | null): Config.Overlay {
+  return { prompt_profile: null, ...(model ? { model } : {}), ...(variant !== undefined ? { variant } : {}) }
+}
+
 export async function dispatchMissionDraft(
   session: MissionSession,
   requestID: string,
   model: string | undefined,
   validate: (patch: Config.Overlay) => Promise<void>,
   invalidPrompt: (error: Error) => never,
+  variant?: string | null,
 ) {
   const { missionID } = session
-  const configPatch = { prompt_profile: null, ...(model ? { model } : {}) }
+  const configPatch = missionWakePatch(model, variant)
   let prompt: string
   await openMissionExecutionWithWake({
     missionID,
@@ -27,12 +32,13 @@ export async function dispatchMissionDraft(
       return {
         text: prompt,
         model: model ?? null,
+        ...(variant !== undefined ? { variant } : {}),
         attachments: [],
         configPatch,
         context: { surface: "mission.dispatch" },
       }
     },
-    wake: async (admission) => {
+    wake: async (admission, preparedSelection) => {
       return SessionWake.wakeWithReceipt({
         sessionID: session.id,
         messageID: admission.messageID,
@@ -42,6 +48,8 @@ export async function dispatchMissionDraft(
         author: "user",
         agent: "mission",
         model: model ? Provider.parseModel(model) : undefined,
+        variant: variant ?? undefined,
+        preparedSelection,
         surface: "panel",
         userAuthored: true,
         reason: missionOperatorWakeReason(admission, missionID),

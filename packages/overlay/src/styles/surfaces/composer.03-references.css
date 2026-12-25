@@ -17,7 +17,7 @@
 /* Borderless pill triggers in the compose-meta row: launch-mode selector,
    reference/expert-squad selector, and authorization-mode control. One recipe,
    so the trio cannot drift apart in height, padding or glyph tone. */
-:is(.composer-launch-mode-trigger, .composer-reference-trigger, .composer-permission-trigger).oc-button {
+:is(.composer-launch-mode-trigger, .composer-reference-trigger, .composer-permission-trigger, .composer-reasoning-trigger).oc-button {
   --oc-button-height: var(--composer-pill-height);
   --oc-button-padding-x: calc(8px * var(--ui-scale));
   --oc-button-gap: calc(5px * var(--ui-scale));
@@ -32,7 +32,7 @@
   border-radius: var(--oc-radius-pill);
 }
 
-:is(.composer-launch-mode-trigger, .composer-reference-trigger, .composer-permission-trigger).oc-button:is(:hover, :focus-visible) {
+:is(.composer-launch-mode-trigger, .composer-reference-trigger, .composer-permission-trigger, .composer-reasoning-trigger).oc-button:is(:hover, :focus-visible) {
   --oc-button-bg: var(--ui-list-hover-bg);
   --oc-button-border: 0 solid transparent;
 }
@@ -41,6 +41,17 @@
   flex: 0 0 auto;
 }
 
+.composer-reasoning-selector {
+  display: flex;
+  min-width: var(--oc-density-chip-height);
+  max-width: 100%;
+}
+
+.composer-reasoning-trigger.oc-button[data-active="true"] {
+  --oc-button-color: var(--accent-fg);
+}
+
+.composer-reasoning-label,
 .composer-reference-trigger-label {
   min-width: 0;
   overflow: hidden;

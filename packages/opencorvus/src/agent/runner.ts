@@ -1,3 +1,4 @@
+import { resolveModelVariant } from "@/config/model-reference-validation"
 import { sessionExecution } from "@/application/execution"
 /**
  * runAgentSession — the single entry point every OpenCorvus WORKER agent runs through.
@@ -462,10 +463,10 @@ async function runAgentSessionInner<C>(input: RunAgentSessionInput<C>): Promise<
         baseRole: capabilityIdentity.baseRole,
         runtime: executionRuntime,
       }
+      const variant = executionRuntime.variant ?? effectiveConfig.variant
       const modelPreflight = {
         model: resolvedModelRef,
-        variant:
-          executionRuntime.variant && model.variants?.[executionRuntime.variant] ? executionRuntime.variant : undefined,
+        variant: resolveModelVariant(model, variant),
       }
       const materializationPrepared = preparedUserMessageFromPreflight({
         prompt: promptArgs,

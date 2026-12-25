@@ -4,9 +4,8 @@ import { PanelSurface, type PanelActor } from "@/panel/capability"
 import z from "zod"
 import { panelUIRequestContext, controlContext } from "./context"
 import { callerUserAttachmentRefs, resolveCreateTaskChannelBinding } from "./bindings"
-import { requireMissionTaskSemanticTitle } from "./creation"
+import { initialForwardedConversationOverlay, requireMissionTaskSemanticTitle } from "./creation"
 import { resolvePanelTaskCreator } from "./access"
-import { resolveConfiguredModelRef } from "@/agent/model"
 import {
   RIGHT_SIDEBAR_CONVERSATION_SOURCE,
   rightSidebarConversationExperience,
@@ -65,9 +64,9 @@ export async function handleTasks(
       }
       const taskCreator = await resolvePanelTaskCreator(actor, ctx)
       const taskChannelBinding = resolveCreateTaskChannelBinding(params, ctx)
-      const callerModel = panelUIRequest
-        ? params.model
-        : (params.model ?? (await resolveConfiguredModelRef({ sessionID: ctx.sessionID })))
+      const selection = panelUIRequest || (params.model && params.variant)
+        ? { model: params.model, variant: params.variant }
+        : await initialForwardedConversationOverlay(ctx.sessionID, params.model)
       const source = panelUIRequest
         ? params.source
         : actor === "mission"
@@ -102,12 +101,8 @@ export async function handleTasks(
           title: params.title,
           request: params.request,
           productPillar,
-          ...(callerModel
-            ? {
-                model:
-                  typeof callerModel === "string" ? callerModel : `${callerModel.providerID}/${callerModel.modelID}`,
-              }
-            : {}),
+          model: selection.model,
+          variant: params.variant ?? selection.variant,
           promptProfile: params.promptProfile,
           expectedPackageDigest: params.expectedPackageDigest,
           checks: params.checks,
@@ -154,6 +149,7 @@ export async function handleTasks(
                 "panel"),
         user_id: params.user_id,
         model: params.model,
+        variant: params.variant,
         ...(persistedAttachments.length > 0 ? { attachments: persistedAttachments } : {}),
       })
       return {

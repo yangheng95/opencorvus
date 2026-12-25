@@ -41,7 +41,7 @@ async function globalProjectDirectories(): Promise<string[]> {
   return [...new Set(directories.map((directory) => Filesystem.resolve(directory)))]
 }
 
-async function commitGlobalCandidate(merged: Source, persist: () => Promise<void>) {
+async function commitGlobalCandidate(merged: Source, persist: () => Promise<void>, explicitVariant: boolean) {
   const effectiveGlobal = await resolveGlobalCandidate(merged)
   const managedSkillRoot = managedRoot()
   for (const configuredPath of effectiveGlobal.skills?.paths ?? []) {
@@ -62,7 +62,7 @@ async function commitGlobalCandidate(merged: Source, persist: () => Promise<void
   await Instance.withRetainedProjectIdentities({
     directories,
     fn: async () => {
-      const transitions = await commitGlobalProjectCandidates(effectiveGlobal, merged, persist, directories)
+      const transitions = await commitGlobalProjectCandidates(effectiveGlobal, merged, persist, directories, explicitVariant)
       await SkillReadDiagnostics.phase("config.global.reconcile", () => reconcileGlobalProjectTransitions(transitions))
     },
   })
@@ -90,6 +90,7 @@ async function commitGlobalProjectCandidates(
   merged: Source,
   persist: () => Promise<void>,
   directories: readonly string[],
+  explicitVariant: boolean,
 ) {
   const { validate: validateConfigCandidate } = configEffects.get()
   const { Instance } = await import("@/project/instance")
@@ -134,6 +135,7 @@ async function commitGlobalProjectCandidates(
   }
   await validateConfigCandidate({
     config: effectiveGlobal,
+    explicitVariant,
     root: "global config",
     providerScope: "global",
   })
@@ -214,8 +216,9 @@ export async function writeGlobalMutation(
         literalField,
         mode: 0o600,
         resolve: resolveGlobalCandidate,
-        async commit(merged, persist) {
-          await commitGlobalCandidate(merged, persist)
+        scope: "global",
+        async commit(merged, persist, explicitVariant) {
+          await commitGlobalCandidate(merged, persist, explicitVariant)
           return merged
         },
       })
