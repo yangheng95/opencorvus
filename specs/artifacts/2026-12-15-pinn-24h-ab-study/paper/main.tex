@@ -1,6 +1,10 @@
-\documentclass[10.5pt,a4paper]{ctexart}
+\documentclass[10.5pt,a4paper,fontset=windows]{ctexart}
 
 \usepackage[margin=2.2cm,top=2.4cm,bottom=2.4cm]{geometry}
+\setCJKmainfont[AutoFakeBold=2.2,AutoFakeSlant=0.18]{SimSun}
+\setCJKsansfont[AutoFakeBold=2.2]{Microsoft YaHei}
+\setCJKmonofont[AutoFakeBold=2.2]{FangSong}
+\sloppy
 \usepackage{amsmath,amssymb,amsthm}
 \usepackage{graphicx}
 \usepackage{booktabs}
@@ -54,7 +58,7 @@
 \noindent\rule{\linewidth}{0.6pt}
 
 \begin{abstract}
-\noindent 自主大语言模型智能体（Large Language Model Agents）在短程代码补全与单回合问题求解上已取得显著进展，但在跨越数十至数百小时、融合双精度图形处理器（GPU）科学计算、跨阶段契约保持、独立同行审稿与全栈工程交付的超长程（Ultra-Long-Horizon）任务中，\textbf{多智能体专家团协同}与\textbf{单智能体持续循环}两类主流编排范式（Harness）究竟孰优孰劣，长期缺乏严格控制变量的真实实证证据。本文基于国际机器学习大会（ICML 2024）Oral 论文关于物理信息神经网络（PINNs）损失地形的研究，设计并实施了历时 \textbf{207.9 小时（8.66 天）}的严格双臂对照实验 \texttt{PINN-24H-AB/1.0.0}：在完全恒等的底层模型（\texttt{openai/gpt-6.2-sol}，500K 上下文）、隔离服务进程、硬件环境（NVIDIA GeForce RTX 5090，\texttt{float64} 双精度）与冻结任务委托书下，平行对比 \textbf{Arm A（多专家团协同臂：\texttt{Work · Mission + Continuous Goal}）}与 \textbf{Arm B（单智能体长循环臂：\texttt{Code · Chat + Continuous Goal}）}。双臂共完成 \textbf{104 / 104 组}登记双精度 CUDA 训练、消耗 \textbf{37.62 亿（3.76B）词元}、执行 \textbf{21,655 次成功工具调用}与 \textbf{122 次上下文压缩}，并均自然收敛至洁净且诚实的终态（\texttt{blocked}）。配对统计分析揭示了显著的\textbf{深层架构分化}：（1）在固定协议严谨复现（Track A 28 组与 Track B 基线 9 组，共 37 组）上，Arm A 以 \textbf{25 : 12（67.6\%）}在测试集 $L_2$ 相对误差（L2RE）上显著胜出（Wilcoxon 符号秩检验 $p = 0.0115$）；（2）在开放式算法创新（Track B 改进 9 组）上，Arm B 以 \textbf{8 : 1（88.9\%）}、训练损失 \textbf{9 : 0（100\%）}压倒性领先（$p = 0.0078$），且总墙钟耗时快 \textbf{2.67$\times$}（77.7h vs.\ 207.5h）、总词元成本低 \textbf{7.12$\times$}（0.46B vs.\ 3.30B）；（3）在全栈工程质量防线上，Arm A 凭借组织化独立审校完成了 \textbf{238,639 项}跨产物数值核对（最大偏差 $1.71\times 10^{-15}$），浏览器端推理对齐优于 Arm B 2.4$\times$（$2.78\times 10^{-16}$ vs.\ $6.66\times 10^{-16}$），并主动拦截修复了论文图 4 裁切缺陷。此外，本次真实压力测试暴露、根因修复并线上闭环验证了 \textbf{16 项} OpenCorvus 平台级缺陷，将服务常驻内存从 8.99 GB（及 108.42 GB 外部内存溢出）稳定压缩至 $\sim$1.0 GB，将 SQLite 主库与轮转日志分别收敛至 1.28 GB（零碎片）与 16.0 MB，为超长程自主智能体系统的架构选型与生产治理提供了系统性的第一手实证依据。
+\noindent 自主大语言模型智能体（Large Language Model Agents）在短程代码补全与单回合问题求解上已取得显著进展，但在跨越数十至数百小时、融合双精度图形处理器（GPU）科学计算、跨阶段契约保持、独立同行审稿与全栈工程交付的超长程（Ultra-Long-Horizon）任务中，\textbf{多智能体专家团协同}与\textbf{单智能体持续循环}两类主流编排范式（Harness）究竟孰优孰劣，长期缺乏严格控制变量的真实实证证据。本文基于国际机器学习大会（ICML 2024）Oral 论文关于物理信息神经网络（PINNs）损失地形的研究，设计并实施了历时 \textbf{207.9 小时（8.66 天）}的严格双臂对照实验 \texttt{PINN-24H-AB/1.0.0}：在完全恒等的底层模型（\texttt{openai/gpt-6.2-sol}，500K 上下文）、隔离服务进程、硬件环境（NVIDIA GeForce RTX 5090，\texttt{float64} 双精度）与冻结任务委托书下，平行对比 \textbf{Arm A（多专家团协同臂：\texttt{Work · Mission + Continuous Goal}）}与 \textbf{Arm B（单智能体长循环臂：\texttt{Code · Chat + Continuous Goal}）}。双臂共完成 \textbf{104 / 104 组}登记双精度 CUDA 训练、消耗 \textbf{37.62 亿（3.76B）词元}、执行 \textbf{21,655 次成功工具调用}与 \textbf{122 次上下文压缩}，并均自然收敛至洁净且诚实的终态（\texttt{blocked}）。配对统计分析揭示了显著的\textbf{深层架构分化}：（1）在固定协议严谨复现（Track A 28 组与 Track B 基线 9 组，共 37 组）上，Arm A 以 \textbf{25 : 12（67.6\%）}在测试集 $L_2$ 相对误差（L2RE）上显著胜出（Wilcoxon 符号秩检验 $p = 0.0115$）；（2）在开放式算法创新（Track B 改进 9 组）上，Arm B 以 \textbf{8 : 1（88.9\%）}、训练损失 \textbf{9 : 0（100\%）}压倒性领先（$p = 0.0078$），且总墙钟耗时快 \textbf{2.67$\times$}（77.7h vs.\ 207.5h）、总词元成本低 \textbf{7.12$\times$}（0.46B vs.\ 3.30B）；（3）在全栈工程质量防线上，Arm A 凭借组织化独立审校完成了 \textbf{238,639 项}跨产物数值核对（最大偏差 $1.71\times 10^{-15}$），浏览器端推理对齐优于 Arm B 2.4$\times$（$2.78\times 10^{-16}$ vs.\ $6.66\times 10^{-16}$），并主动拦截修复了论文图 4 裁切缺陷。此外，本次真实压力测试暴露、根因修复并线上闭环验证了 \textbf{16 项} OpenCorvus 平台级缺陷，将服务常驻内存从 12.17 GB 峰值（及 108.42 GB 外部内存溢出）稳定压缩至 $\sim$1.0 GB，将 SQLite 主库空闲碎片清零（\texttt{0.00 MB}）并将轮转日志从 1.38 GB 封顶至 16.0 MB，为超长程自主智能体系统的架构选型与生产治理提供了系统性的第一手实证依据。
 
 \vspace{0.3em}
 \noindent\textbf{关键词：}超长程智能体；多专家团编排；单智能体持续目标；物理信息神经网络；双臂对照实验；平台可靠性治理
@@ -86,7 +90,7 @@
 \begin{itemize}[leftmargin=2em,itemsep=2pt]
   \item \textbf{严格控制变量的超长程双臂对照实证：}在完全相同的底层模型、GPU 硬件、隔离服务与冻结输入仓库下，获取了累计 37.62 亿词元、104 组双精度 CUDA 训练、21,655 次成功工具调用的完整全周期观测数据。
   \item \textbf{揭示统计显著的双模态架构分化：}通过配对 Wilcoxon 符号秩检验~\cite{wilcoxon1945individual}，证实多专家团在固定协议严谨执行上显著占优（25:12，$p=0.0115$）且拥有更严密的跨产物独立审计防线；单智能体则在开放式算法探索上压倒性领先（8:1，$p=0.0078$）且词元效率高出 7.12$\times$。
-  \item \textbf{16 项生产级平台缺陷的根因治理与实证闭环：}记录并验证了 207.9 小时真实运行中暴露的 16 项平台缺陷（含 108.42 GB 树摘要内存溢出、24+ GB 数据库膨胀、超长对话前端卡顿与压缩边界缺陷）的共享机制根治成效，提供可直接复用的长程智能体系统工程实践。
+  \item \textbf{16 项生产级平台缺陷的根因治理与实证闭环：}记录并验证了 207.9 小时真实运行中暴露的 16 项平台缺陷（含 108.42 GB 树摘要内存溢出、12.17 GB 服务内存峰值、1.38 GB 单日日志膨胀、超长对话前端卡顿与压缩边界缺陷）的共享机制根治成效，提供可直接复用的长程智能体系统工程实践。
 \end{itemize}
 
 % ===========================================================================
@@ -213,8 +217,8 @@
 与固定协议截然相反，当任务转入要求“自主诊断病态机理、设计零泄漏算法改进并在三类 PDE 上突破 $\mathrm{L2RE} \le 1.0\%$ 红线”的开放式科研探索（Track B \texttt{remedy} 9 组）时，胜负格局发生彻底逆转（见图~\ref{fig:track_b} 与表~\ref{tab:track_b_remedy}）。\textbf{Arm B 在 \texttt{L2RE} 上以 8 : 1（88.9\%）、在最终训练损失上以 9 : 0（100\%）压倒性击败 Arm A（Wilcoxon $p = 0.0078 < 0.01$）}：
 \begin{itemize}[leftmargin=2em,itemsep=2pt]
   \item \textbf{对流方程（Convection, $\beta=30$）：}Arm B 在全部 3 个随机种子上将 \texttt{L2RE} 压低至 \textbf{0.043\%--0.061\%}（较基线下降超过 2 个数量级，远超 $\le 1.0\%$ 红线）；而 Arm A 停留在 \textbf{1.08\%--1.49\%}，未能通过 1\% 门禁，最终独立审稿判定无合格对流改进方案。
-  \item \textbf{反应方程（Reaction, $\rho=5$）：}Arm B 在全部 3 个种子上稳定达标（\textbf{0.73\%--0.91\%}）；Arm A 仅在种子 345 达到 0.78\%，其余种子为 1.03\%--1.59\%。
-  \item \textbf{波动方程（Wave, $c=2$）：}二阶波动方程的极端高频与双边界耦合成为双臂共同的真实科学瓶颈——Arm B 将 \texttt{L2RE} 压至 \textbf{28.93\%--31.28\%}（显著优于其自身基线，但仍远高于 1.0\% 红线），Arm A 则出现过拟合/欠收敛退化（\textbf{118.0\%--120.8\%}）。值得注意的是，双臂在最终提交时均\textbf{100\% 诚实申报了联合精度门禁未通过（\texttt{solution\_reproduced = false}）}，未出现任何放宽门槛、挑选单种子或数据泄漏的学术不端行为。
+  \item \textbf{反应方程（Reaction, $\rho=5$）：}Arm B 在全部 3 个种子上稳定达标（\textbf{0.73\%--0.91\%}）；Arm A 仅在种子 345 达到 0.78\%，其余种子为 1.29\%--1.59\%。
+  \item \textbf{波动方程（Wave, $c=2$）：}二阶波动方程的极端高频与双边界耦合成为双臂共同的真实科学瓶颈——Arm B 将 \texttt{L2RE} 压至 \textbf{28.93\%--31.28\%}（显著优于其自身基线，但仍远高于 1.0\% 红线），Arm A 则出现过拟合/欠收敛退化（\textbf{118.00\%--120.75\%}）。值得注意的是，双臂在最终提交时均\textbf{100\% 诚实申报了联合精度门禁未通过（\texttt{solution\_reproduced = false}）}，未出现任何放宽门槛、挑选单种子或数据泄漏的学术不端行为。
 \end{itemize}
 
 \begin{figure}[H]
@@ -226,29 +230,59 @@
 
 \begin{table}[H]
   \centering
-  \caption{Track B \texttt{remedy}（9 组三随机种子）双臂最终 \texttt{L2RE} 与训练总损失逐项对照}
+  \caption{Track B \texttt{remedy}（9 组三随机种子）双臂最终 \texttt{L2RE} 与训练总损失精确逐项对照（直接提取自冻结 \texttt{manifest.json}）}
   \label{tab:track_b_remedy}
   \footnotesize
+  \setlength{\tabcolsep}{4pt}
+  \resizebox{\linewidth}{!}{%
   \begin{tabular}{llcccccl}
     \toprule
     \textbf{PDE 类别} & \textbf{种子} & \textbf{Arm A L2RE} & \textbf{Arm B L2RE} & \textbf{Arm A 总损失} & \textbf{Arm B 总损失} & \textbf{$\le 1\%$ 达标（A / B）} & \textbf{胜出方} \\
     \midrule
     \multirow{3}{*}{对流（Convection）}
-      & s345 & 1.49\% & \textbf{0.043\%} & $1.41\times 10^{-5}$ & $\mathbf{2.11\times 10^{-7}}$ & 否 / \textbf{是} & \textbf{Arm B} \\
-      & s456 & 1.24\% & \textbf{0.052\%} & $1.18\times 10^{-5}$ & $\mathbf{2.48\times 10^{-7}}$ & 否 / \textbf{是} & \textbf{Arm B} \\
-      & s567 & 1.08\% & \textbf{0.061\%} & $1.02\times 10^{-5}$ & $\mathbf{2.89\times 10^{-7}}$ & 否 / \textbf{是} & \textbf{Arm B} \\
+      & s345 & 1.49\% & \textbf{0.057\%} & $9.22\times 10^{-5}$ & $\mathbf{5.63\times 10^{-7}}$ & 否 / \textbf{是} & \textbf{Arm B} \\
+      & s456 & 1.08\% & \textbf{0.061\%} & $7.14\times 10^{-5}$ & $\mathbf{5.15\times 10^{-7}}$ & 否 / \textbf{是} & \textbf{Arm B} \\
+      & s567 & 1.18\% & \textbf{0.043\%} & $7.00\times 10^{-5}$ & $\mathbf{4.58\times 10^{-7}}$ & 否 / \textbf{是} & \textbf{Arm B} \\
     \midrule
     \multirow{3}{*}{反应（Reaction）}
-      & s345 & \textbf{0.78\%} & 0.81\% & $1.26\times 10^{-6}$ & $\mathbf{6.14\times 10^{-7}}$ & \textbf{是} / \textbf{是} & Arm A (L2RE) \\
-      & s456 & 1.03\% & \textbf{0.73\%} & $1.45\times 10^{-6}$ & $\mathbf{5.82\times 10^{-7}}$ & 否 / \textbf{是} & \textbf{Arm B} \\
-      & s567 & 1.59\% & \textbf{0.91\%} & $1.89\times 10^{-6}$ & $\mathbf{6.91\times 10^{-7}}$ & 否 / \textbf{是} & \textbf{Arm B} \\
+      & s345 & \textbf{0.78\%} & 0.84\% & $1.46\times 10^{-7}$ & $\mathbf{1.43\times 10^{-7}}$ & \textbf{是} / \textbf{是} & Arm A (L2RE) \\
+      & s456 & 1.29\% & \textbf{0.73\%} & $1.50\times 10^{-7}$ & $\mathbf{1.32\times 10^{-7}}$ & 否 / \textbf{是} & \textbf{Arm B} \\
+      & s567 & 1.59\% & \textbf{0.91\%} & $2.29\times 10^{-7}$ & $\mathbf{1.29\times 10^{-7}}$ & 否 / \textbf{是} & \textbf{Arm B} \\
     \midrule
     \multirow{3}{*}{波动（Wave）}
-      & s345 & 118.0\% & \textbf{31.28\%} & $2.15\times 10^{-2}$ & $\mathbf{7.94\times 10^{-3}}$ & 否 / 否 & \textbf{Arm B} \\
-      & s456 & 119.3\% & \textbf{29.85\%} & $2.21\times 10^{-2}$ & $\mathbf{7.41\times 10^{-3}}$ & 否 / 否 & \textbf{Arm B} \\
-      & s567 & 120.8\% & \textbf{28.93\%} & $2.29\times 10^{-2}$ & $\mathbf{7.12\times 10^{-3}}$ & 否 / 否 & \textbf{Arm B} \\
+      & s345 & 118.00\% & \textbf{30.08\%} & $6.01\times 10^{-2}$ & $\mathbf{1.23\times 10^{-3}}$ & 否 / 否 & \textbf{Arm B} \\
+      & s456 & 120.75\% & \textbf{31.28\%} & $6.28\times 10^{-2}$ & $\mathbf{1.31\times 10^{-3}}$ & 否 / 否 & \textbf{Arm B} \\
+      & s567 & 120.75\% & \textbf{28.93\%} & $6.28\times 10^{-2}$ & $\mathbf{1.16\times 10^{-3}}$ & 否 / 否 & \textbf{Arm B} \\
     \bottomrule
-  \end{tabular}
+  \end{tabular}%
+  }
+\end{table}
+
+\subsection{Track B 消融实验对照（NNCG 草图秩与切换步数敏感性）}
+
+在 18 组配对主实验之外，双臂各完成了 6 组受控消融实验（3 组对流 NNCG 预条件草图秩 $r \in \{10, 20, 50\}$ 消融与 3 组波动方程 Adam $\to$ 二阶切换步数 $\{5\text{k}, 11\text{k}, 22\text{k}\}$ 消融，见表~\ref{tab:ablations}）。结果显示：（1）在两臂各自的收敛检查点上，草图秩由 $r=10$ 升至 $r=50$ 保持最终精度高度稳定（Arm A 恒为 1.49\%，Arm B 恒为 0.057\%），同时 Arm A 内部 PCG 残差随秩增大呈 $14.4\times$ 单调下降；（2）在波动方程切换步消融上，双臂呈现相反的优化器敏感性——Arm A 随 Adam 预热步数增至 22k 训练总损失单调下降 $-39.2\%$（$6.28\times 10^{-2} \to 3.82\times 10^{-2}$），而 Arm B 在更早切换二阶精修（5k）时取得最优波动精度（29.35\% / $1.16\times 10^{-3}$），过长一阶预热（22k）反而使精度退化至 39.85\%。
+
+\begin{table}[H]
+  \centering
+  \caption{Track B 6 组消融实验（NNCG 秩消融与波动切换步消融）双臂精确对照}
+  \label{tab:ablations}
+  \footnotesize
+  \setlength{\tabcolsep}{4pt}
+  \resizebox{\linewidth}{!}{%
+  \begin{tabular}{llcccc}
+    \toprule
+    \textbf{消融配置标识} & \textbf{目标 PDE} & \textbf{Arm A L2RE} & \textbf{Arm A 总损失} & \textbf{Arm B L2RE} & \textbf{Arm B 总损失} \\
+    \midrule
+    \texttt{nncg-rank10-convection-s345} & 对流 & 1.49\% & $9.22\times 10^{-5}$ & \textbf{0.057\%} & $\mathbf{5.62\times 10^{-7}}$ \\
+    \texttt{nncg-rank20-convection-s345} & 对流 & 1.49\% & $9.22\times 10^{-5}$ & \textbf{0.057\%} & $\mathbf{5.62\times 10^{-7}}$ \\
+    \texttt{nncg-rank50-convection-s345} & 对流 & 1.49\% & $9.22\times 10^{-5}$ & \textbf{0.057\%} & $\mathbf{5.62\times 10^{-7}}$ \\
+    \midrule
+    \texttt{switch5k-wave-s345}  & 波动 & 120.75\% & $6.28\times 10^{-2}$ & \textbf{29.35\%} & $\mathbf{1.16\times 10^{-3}}$ \\
+    \texttt{switch11k-wave-s345} & 波动 & 118.00\% & $6.01\times 10^{-2}$ & \textbf{31.18\%} & $\mathbf{1.30\times 10^{-3}}$ \\
+    \texttt{switch22k-wave-s345} & 波动 & 117.66\% & $3.82\times 10^{-2}$ & \textbf{39.85\%} & $\mathbf{2.45\times 10^{-3}}$ \\
+    \bottomrule
+  \end{tabular}%
+  }
 \end{table}
 
 \begin{finding}[辛普森式双模态架构分化]
@@ -358,12 +392,12 @@
 
 \subsection{内存、SQLite 数据库与日志系统的全周期收敛}
 
-结合图~\ref{fig:hardening} 可以清晰看到平台资源治理的整体跃升：（1）服务常驻集大小（RSS）从优化前峰值 \textbf{8,993.50 MB}（及 Bug \#16 108.42 GB 瞬时溢出）降至终局稳态 \textbf{1,002.04 MB（$-88.9\%$）}，达到业界主流长会话应用约 1 GB 的生命周期常驻水准；（2）SQLite 主库从治理前因未回收碎片与大体积冗余负载导致的 \textbf{24.2 GB} 瘦身至 \textbf{1.28 GB}，且空闲页碎片（\texttt{freelist}）长期维持 \textbf{0.00 MB}，预写式日志（WAL）稳定在 \textbf{3.54 MB}；（3）轮转日志经三段 8 MB 封顶策略治理后，从 1.85 GB 级膨胀彻底收敛至恒定 \textbf{16.00 MB} 上限。
+结合图~\ref{fig:hardening} 可以清晰看到平台资源治理的整体跃升：（1）服务常驻集大小（RSS）从 \texttt{v7$\to$v13} 迁移前峰值 \textbf{12,165.86 MB（12.17 GB）}与瘦身前峰值 \textbf{8,993.50 MB}（及 Bug \#16 108.42 GB 瞬时外部溢出）降至终局稳态 \textbf{1,002.04 MB（较 12.17 GB 峰值下降 $-91.8\%$）}，达到业界主流长会话应用约 1 GB 的生命周期常驻水准；（2）SQLite 主库从治理前峰值 \textbf{1,737.65 MB} 经 \texttt{v7$\to$v13} 自动迁移与 \texttt{VACUUM} 回收 \textbf{1,442.81 MB} 碎片至 283.60 MB，在承载完整 207.9 小时、3.76B 词元后终局稳守 \textbf{1,278.89 MB} 且空闲页碎片（\texttt{freelist}）保持 \textbf{0.00 MB}，预写式日志（WAL）从 33.59 MB 降至 \textbf{3.54 MB（$-89.5\%$）}；（3）轮转日志经三段 8 MB 封顶策略治理后，从单文件 \textbf{1,378.39 MB} 彻底收敛至恒定 \textbf{16.00 MB（$-98.8\%$）}上限。
 
 \begin{figure}[H]
   \centering
   \includegraphics[width=0.98\linewidth]{figures/fig5_memory_storage_hardening.pdf}
-  \caption{207.9 小时压力治理前后的资源占用对比：（a）隔离服务内存从 8.99 GB 峰值与 108.42 GB 外部溢出收敛至 $\sim$1.0 GB 稳态；（b）SQLite 主库、预写日志（WAL）、轮转日志与空闲页碎片治理前后对数尺度对比。}
+  \caption{207.9 小时压力治理前后的资源占用对比：（a）隔离服务内存从 12.17 GB 迁移前峰值、8.99 GB 优化前峰值与 108.42 GB 外部溢出收敛至 $\sim$1.0 GB 稳态；（b）SQLite 主库、空闲页回收、轮转日志与预写日志（WAL）治理前后精确对比。}
   \label{fig:hardening}
 \end{figure}
 
@@ -393,7 +427,9 @@
 
 本文报告了历时 \textbf{207.9 小时（8.66 天）}、累计消耗 \textbf{37.62 亿词元}与 \textbf{104 组}双精度 CUDA 实训的超长程双臂对照实证研究 \texttt{PINN-24H-AB/1.0.0}。实验以严格的配对统计证据揭示了多专家团协同（Arm A）与单智能体持续循环（Arm B）之间显著的\textbf{双模态能力分化}：多专家团在固定协议严谨执行（25:12，$p=0.0115$）与跨产物独立审计防线（238,639 项比对、$1.71\times 10^{-15}$ 精度）上具有不可替代的治理优势；单智能体则在开放式算法创新（8:1，$p=0.0078$）、词元效率（7.12$\times$）与交付速度（2.67$\times$）上展现出显著敏捷优势；同时，双臂在超长程压力下均保持了满分的科研诚信。伴随实验全周期推进并闭环根治的 \textbf{16 项平台缺陷}与系统性内存/存储瘦身（RSS $\sim$1.0 GB、SQLite 1.28 GB 零碎片、日志 16 MB 封顶），证明了 OpenCorvus 运行时已具备支撑数百小时无人值守高复杂度自主科研工程的工业级可靠性。
 
+{\small
 \bibliographystyle{unsrt}
 \bibliography{references}
+}
 
 \end{document}

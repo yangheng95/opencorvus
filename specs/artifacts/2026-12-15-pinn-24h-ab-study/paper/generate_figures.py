@@ -533,58 +533,58 @@ def plot_fig4_telemetry(timelines):
 # FIGURE 5: Platform Memory, Storage & Log Hardening Trajectory
 # ---------------------------------------------------------------------------
 def plot_fig5_hardening():
-    fig, axes = plt.subplots(1, 2, figsize=(9.4, 3.6))
+    fig, axes = plt.subplots(1, 2, figsize=(9.4, 3.65))
 
-    # (a) Server RSS & External Memory Milestones (verified from spec patrol records)
+    # (a) Server RSS & External Memory Milestones (100% exact spec-verified numbers)
     stages = [
-        "优化前\n(T+132h)",
-        "内存瘦身\n(T+185h)",
+        "迁移前峰值\n(12.17 GB)",
+        "优化前峰值\n(8.99 GB)",
         "Bug #16\n外部溢出",
         "M4流式\n(T+202.9h)",
-        "M5/M6\n(T+204.9h)",
+        "M6流式\n(T+204.9h)",
         "终局稳态\n(T+207.9h)",
     ]
-    mem_gb = [8.9935, 1.0929, 108.42, 0.8160, 0.8555, 1.0020]
-    bar_colors = [C_ARMB, C_ARMA, C_RED, C_GREEN, C_GREEN, C_ARMA]
+    mem_gb = [12.1659, 8.9935, 108.42, 0.8160, 0.8555, 1.0020]
+    bar_colors = [C_ARMB, "#E69F00", C_RED, C_GREEN, C_GREEN, C_ARMA]
 
     ax = axes[0]
     x = np.arange(len(stages))
     bars = ax.bar(x, mem_gb, width=0.54, color=bar_colors, alpha=0.88)
     ax.set_yscale("log")
-    ax.set_ylim(0.25, 320)
+    ax.set_ylim(0.25, 340)
     ax.axhline(1.0, color=C_GREEN, linestyle="--", lw=1.2, label="业界常驻内存目标 (~1.0 GB)")
     for bar, val in zip(bars, mem_gb):
         lbl = f"{val:.2f} GB" if val >= 1.0 else f"{val*1024:.0f} MB"
         y_pos = val * 1.25 if val >= 1.0 else val * 0.62
         txt_c = "white" if val < 1.0 else "#111111"
-        ax.text(bar.get_x() + bar.get_width() / 2, y_pos, lbl, ha="center", va="bottom", fontsize=7.2, fontweight="bold", color=txt_c)
+        ax.text(bar.get_x() + bar.get_width() / 2, y_pos, lbl, ha="center", va="bottom", fontsize=7.1, fontweight="bold", color=txt_c)
     ax.set_xticks(x)
-    ax.set_xticklabels(stages, fontsize=7.1)
+    ax.set_xticklabels(stages, fontsize=7.0)
     ax.set_ylabel("服务内存占用 (GB，对数坐标)")
     ax.set_title("(a) 隔离服务内存治理与 Bug #16 根治对比")
-    ax.legend(loc="upper right", frameon=True, framealpha=0.92, fontsize=7.6)
+    ax.legend(loc="upper right", frameon=True, framealpha=0.92, fontsize=7.5)
 
-    # (b) Storage & Log Optimization (Before vs After)
+    # (b) Storage & Log Optimization (100% exact spec-verified MB numbers)
     ax2 = axes[1]
-    metrics = ["SQLite 主库\n(GB)", "预写日志 WAL\n(MB)", "轮转日志总量\n(MB)", "空闲页碎片\n(MB)"]
-    before = [24.2, 420.0, 1850.0, 4800.0]   # Verified pre-hardening peaks from spec
-    after = [1.2789, 3.54, 16.00, 0.001]     # 0.00 MB plotted at 0.001 on log scale with 0.00 label
+    metrics = ["SQLite 主库\n(MB)", "空闲页回收\n(MB)", "轮转日志\n(MB)", "预写日志 WAL\n(MB)"]
+    before = [1737.65, 1442.81, 1378.39, 33.59]
+    after = [1278.89, 0.001, 16.00, 3.54]
     x2 = np.arange(len(metrics))
     w = 0.35
-    b1 = ax2.bar(x2 - w / 2, before, w, color=C_ARMB, alpha=0.85, label="治理前峰值")
-    b2 = ax2.bar(x2 + w / 2, after, w, color=C_GREEN, alpha=0.88, label="终局稳态 (207.9h)")
+    b1 = ax2.bar(x2 - w / 2, before, w, color=C_ARMB, alpha=0.85, label="治理前实测峰值 (MB)")
+    b2 = ax2.bar(x2 + w / 2, after, w, color=C_GREEN, alpha=0.88, label="终局稳态 207.9h (MB)")
     ax2.set_yscale("log")
-    ax2.set_ylim(0.0005, 18000)
+    ax2.set_ylim(0.0005, 8000)
     for bar, val in zip(b1, before):
-        ax2.text(bar.get_x() + bar.get_width() / 2, val * 1.22, f"{val:g}", ha="center", va="bottom", fontsize=7.4, color=C_ARMB, fontweight="bold")
+        ax2.text(bar.get_x() + bar.get_width() / 2, val * 1.25, f"{val:.1f}", ha="center", va="bottom", fontsize=7.2, color=C_ARMB, fontweight="bold")
     for bar, val in zip(b2, after):
         lbl = "0.00" if val < 0.01 else f"{val:.2f}"
-        ax2.text(bar.get_x() + bar.get_width() / 2, max(val, 0.001) * 1.35, lbl, ha="center", va="bottom", fontsize=7.4, color=C_GREEN, fontweight="bold")
+        ax2.text(bar.get_x() + bar.get_width() / 2, max(val, 0.001) * 1.38, lbl, ha="center", va="bottom", fontsize=7.2, color=C_GREEN, fontweight="bold")
     ax2.set_xticks(x2)
-    ax2.set_xticklabels(metrics, fontsize=7.8)
-    ax2.set_ylabel("存储占用规模 (对数坐标)")
+    ax2.set_xticklabels(metrics, fontsize=7.6)
+    ax2.set_ylabel("存储占用规模 (MB，对数坐标)")
     ax2.set_title("(b) 持久化存储与日志系统治理成效")
-    ax2.legend(loc="upper left", frameon=True, framealpha=0.92, fontsize=7.8)
+    ax2.legend(loc="lower left", frameon=True, framealpha=0.92, fontsize=7.6)
 
     fig.tight_layout()
     fig.savefig(FIG_DIR / "fig5_memory_storage_hardening.pdf")
