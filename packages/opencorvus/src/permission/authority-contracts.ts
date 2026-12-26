@@ -69,6 +69,8 @@ export const Resolution = z.object({
   request: Request,
   decision: Decision,
   eventID: Identity,
+  outcomeStatus: z.enum(["resolved", "cancelled", "stale"]).optional(),
+  outcomeReason: z.string().optional(),
 })
 export type Resolution = z.infer<typeof Resolution>
 

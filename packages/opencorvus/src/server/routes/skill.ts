@@ -142,7 +142,14 @@ export function SkillRoutes() {
       validator("json", SkillMount.BatchMountInput),
       async (c) => {
         const input = c.req.valid("json")
-        return c.json(await SkillMount.mountDefaultSkillToSquad(input))
+        try {
+          return c.json(await SkillMount.mountDefaultSkillToSquad(input))
+        } catch (error) {
+          if (SkillManager.SelectionError.isInstance(error)) {
+            return c.json(error.toObject(), 400)
+          }
+          throw error
+        }
       },
     )
     .get(
@@ -373,7 +380,11 @@ export function SkillRoutes() {
         try {
           return c.json(await SkillManager.update(c.req.valid("json")))
         } catch (error) {
-          if (error instanceof PackageUpdateClient.NotConfiguredError || error instanceof PackageUpdateClient.FetchError) {
+          if (
+            SkillManager.SelectionError.isInstance(error) ||
+            error instanceof PackageUpdateClient.NotConfiguredError ||
+            error instanceof PackageUpdateClient.FetchError
+          ) {
             return c.json(error.toObject(), 400)
           }
           throw error

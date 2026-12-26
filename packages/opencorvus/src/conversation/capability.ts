@@ -333,18 +333,34 @@ export namespace ConversationCapability {
     return resolved.effective_server_refs
   }
 
-  export async function assertConfig(config: Config.Info, loadSkills: () => Promise<readonly { name: string }[]>) {
+  export async function assertConfig(
+    config: Config.Info,
+    loadSkills: () => Promise<readonly { name: string }[]>,
+    options?: { previousConfig?: Config.Info; allowExternallyRemovedSkills?: boolean },
+  ) {
     const perAgent = CONVERSATION_AGENT_IDS.map((agentID) => ({
       agentID,
       declared: declared(config, agentID),
     }))
+    const previousSkillRefs = new Set<string>()
+    if (options?.previousConfig) {
+      for (const agentID of CONVERSATION_AGENT_IDS) {
+        const prior = declared(options.previousConfig, agentID)
+        for (const ref of [...prior.skills.enabled, ...prior.skills.disabled]) {
+          previousSkillRefs.add(`${agentID}:${ref}`)
+        }
+      }
+    }
     const skillRefsToCheck: Array<{ agentID: ConversationAgentID; ref: string }> = []
     for (const { agentID, declared: caps } of perAgent) {
       const enabledSkills = unique(caps.skills.enabled, `${agentID} skills.enabled`)
       const disabledSkills = unique(caps.skills.disabled, `${agentID} skills.disabled`)
       assertDisjoint(enabledSkills, disabledSkills, `${agentID} skills`)
-      for (const ref of [...enabledSkills, ...disabledSkills]) {
-        skillRefsToCheck.push({ agentID, ref })
+      if (!options?.allowExternallyRemovedSkills) {
+        for (const ref of [...enabledSkills, ...disabledSkills]) {
+          if (options?.previousConfig && previousSkillRefs.has(`${agentID}:${ref}`)) continue
+          skillRefsToCheck.push({ agentID, ref })
+        }
       }
       const enabledMcp = unique(caps.mcp_servers.enabled, `${agentID} mcp_servers.enabled`)
       const disabledMcp = unique(caps.mcp_servers.disabled, `${agentID} mcp_servers.disabled`)
@@ -454,7 +470,7 @@ export namespace ConversationCapability {
     return withSkillCatalogReferenceRead(async () => {
       const config = inputConfig ?? (await Config.get())
       const inventory = lazy(() => SkillManager.installed())
-      await assertConfig(config, inventory)
+      await assertConfig(config, inventory, { allowExternallyRemovedSkills: true })
       const agent = await PrimaryAssistantRegistry.get(agentID, { config })
       const allowedToolIDs = AgentToolPool.visibleToolIDs(agent.tools)
       const [installed, effectiveMcp] = await joinAll([

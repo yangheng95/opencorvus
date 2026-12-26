@@ -1,4 +1,5 @@
 import { ChannelCatalog } from "@opencorvus-ai/channel-config"
+import { ConfigCandidateValidationError } from "./candidate-error"
 import { type SandboxMode as SandboxModeType } from "@/sandbox/mode"
 import { PermissionMode } from "@/permission/mode"
 import { Log } from "../util/log"
@@ -131,6 +132,61 @@ const SECRET_CHANNEL_FIELDS = new Map<string, ReadonlySet<string>>(
     new Set(item.fields.filter((field) => field.type === "secret").map((field) => field.key)),
   ]),
 )
+
+export const REDACTED_CONFIG_SENTINEL = "<redacted>"
+
+const REDACTED_CREDENTIAL_KEY_PATTERN =
+  /(?:^|[-_ ])(?:key|token|secret|password|passwd|credentials?|bearer|authorization|cookie)$/i
+
+function isRedactedSecretKey(key: string): boolean {
+  const words = key.replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+  return REDACTED_CREDENTIAL_KEY_PATTERN.test(words)
+}
+
+function collectRedactedSecretPatchPaths(
+  value: unknown,
+  prefix: string,
+  found: string[],
+  container?: string,
+  secretKeys?: ReadonlySet<string>,
+): void {
+  if (Array.isArray(value)) {
+    value.forEach((item, index) =>
+      collectRedactedSecretPatchPaths(item, `${prefix}[${index}]`, found, container, secretKeys),
+    )
+    return
+  }
+  if (!isRecord(value)) return
+  for (const [key, entry] of Object.entries(value)) {
+    const fieldPath = prefix ? `${prefix}.${key}` : key
+    if (container === "channel") {
+      collectRedactedSecretPatchPaths(entry, fieldPath, found, undefined, SECRET_CHANNEL_FIELDS.get(key))
+      continue
+    }
+    if (container === "headers" || secretKeys?.has(key) || isRedactedSecretKey(key)) {
+      if (typeof entry === "string" && entry.trim() === REDACTED_CONFIG_SENTINEL) {
+        found.push(fieldPath)
+        continue
+      }
+    }
+    collectRedactedSecretPatchPaths(entry, fieldPath, found, key.toLowerCase())
+  }
+}
+
+/** Reject saving display redaction placeholders back into persisted secret fields. */
+export function assertNoRedactedSecretsInPatch(patch: unknown): void {
+  if (!isRecord(patch)) return
+  const offending: string[] = []
+  collectRedactedSecretPatchPaths(patch, "", offending)
+  if (offending.length > 0) {
+    throw new ConfigCandidateValidationError({
+      message:
+        `Refusing to persist redaction placeholder "${REDACTED_CONFIG_SENTINEL}" for secret field` +
+        `${offending.length === 1 ? "" : "s"} ${offending.join(", ")}. ` +
+        `Omit unchanged secret fields to preserve stored values, or pass null to clear them.`,
+    })
+  }
+}
 
 const SENSITIVE_CONFIG_KEY_PATTERN =
   /^(?:api[_-]?key|authorization|proxy-authorization|x-api-key|x-auth-token|cookie|set-cookie|token|secret|password|passwd|private[_-]?key|client[_-]?secret|access[_-]?token|refresh[_-]?token|signing[_-]?secret|app[_-]?secret|bot[_-]?token|app[_-]?token|verification[_-]?token|encrypt[_-]?key|callback[_-]?token|encoding[_-]?aes[_-]?key|webhook[_-]?secret)$/i

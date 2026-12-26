@@ -653,7 +653,15 @@ async function replyValidated(input: Reply & { userInput?: InteractionUserInput 
   if (won && decision !== "deny" && waiterCount === 0) {
     await resumeRequest(request)
   }
-  return Resolution.parse({ request, decision, eventID: settled.id })
+  const outcomeStatus =
+    settled.event_type === "cancelled" || settled.event_type === "stale" ? settled.event_type : "resolved"
+  return Resolution.parse({
+    request,
+    decision,
+    eventID: settled.id,
+    outcomeStatus,
+    ...(settled.reason ? { outcomeReason: settled.reason } : {}),
+  })
 }
 
 export const reply = fn(Reply, replyValidated)

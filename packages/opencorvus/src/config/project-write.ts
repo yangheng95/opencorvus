@@ -57,6 +57,7 @@ export async function writeProjectPatch(
         const { validate: validateConfigCandidate } = configEffects.get()
         await validateConfigCandidate({
           config: candidate,
+          previousConfig: before,
           explicitVariant,
           root: "config",
           projectDirectory,

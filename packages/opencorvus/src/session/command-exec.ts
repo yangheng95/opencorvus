@@ -152,6 +152,14 @@ export namespace SessionCommand {
       },
       { parts: [...templateParts, ...(input.parts ?? [])] },
     )
+    const hasContent = parts.some((part) => part.type !== "text" || part.text.trim().length > 0)
+    if (!hasContent) {
+      throw new Command.ArgumentsError({
+        command: input.command,
+        reason: "invalid",
+        message: `Command ${JSON.stringify(input.command)} expanded to empty content.`,
+      })
+    }
 
     const promptInput = conversationExecutionPrompt(session, PromptInput.parse({
       sessionID: input.sessionID,

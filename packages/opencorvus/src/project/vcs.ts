@@ -27,6 +27,62 @@ function currentProject() {
   return ProjectInstanceContext.use()
 }
 
+const STASH_RUNTIME_EXCLUSION_PATHS = [
+  ".opencorvus-meta.json",
+  ".opencorvus/.r",
+  ".opencorvus/runtime",
+  ".opencorvus/worktrees",
+  ".opencorvus-worktrees",
+] as const
+
+async function nonIgnoredRuntimeExclusionPathspecs(cwd: string): Promise<string[]> {
+  async function* stdinBytes() {
+    yield Buffer.from(STASH_RUNTIME_EXCLUSION_PATHS.map((entry) => `${entry}\0`).join(""))
+  }
+  const result = await git(["check-ignore", "-z", "--stdin"], {
+    cwd,
+    timeoutProfile: "default",
+    input: stdinBytes(),
+  })
+  const ignored = new Set<string>()
+  if (result.exitCode === 0) {
+    for (const raw of result.text().split("\0")) {
+      const normalized = raw.replace(/\\/g, "/").replace(/\/+$/, "")
+      if (normalized) ignored.add(normalized)
+    }
+  }
+  return STASH_RUNTIME_EXCLUSION_PATHS.filter((entry) => !ignored.has(entry)).map(
+    (entry) => `:(exclude,top)${entry}`,
+  )
+}
+
+function parseBranchSwitchConflictPaths(detail: string): string[] {
+  const lines = detail.split(/\r?\n/)
+  const paths: string[] = []
+  let collecting = false
+  for (const line of lines) {
+    if (/would be overwritten by (?:checkout|switch|merge):/i.test(line)) {
+      collecting = true
+      continue
+    }
+    if (!collecting) continue
+    if (/^\s+/.test(line) && line.trim()) {
+      paths.push(line.trim())
+      continue
+    }
+    if (line.trim()) collecting = false
+  }
+  return [...new Set(paths)]
+}
+
+async function currentStashTip(cwd: string): Promise<string | null> {
+  const result = await git(["rev-parse", "--verify", "--quiet", "refs/stash"], {
+    cwd,
+    timeoutProfile: "default",
+  })
+  return result.exitCode === 0 ? result.text().trim() || null : null
+}
+
 function withGitWrite<T>(action: "branches" | "commit" | "push" | "stage" | "unstage" | "discard" | "stash", write: (directory: string) => Promise<T>): Promise<T> {
   const { directory, project } = currentProject()
   if (!Project.isGitRepo(directory)) {
@@ -370,13 +426,28 @@ export namespace Vcs {
 
   export function stashPush(input?: { message?: string; includeUntracked?: boolean }) {
     return withGitWrite("stash", async (cwd) => {
-      // The active project lease is itself untracked. Stash only source files, even for -u.
+      // The active project lease is itself untracked. Exclude OpenCorvus runtime paths
+      // rather than passing individual deleted/renamed paths that fail `git stash push -u`.
       const selected = (await statusRows()).filter(entry => !entry.untracked || input?.includeUntracked)
       if (!selected.length) throw new PrerequisiteError({ reason: "nothing_to_commit", message: "No changes to stash" })
-      const paths = literalPaths(selected.map(entry => entry.path))
-      const args = [...(input?.includeUntracked ? ["-u"] : []), ...(input?.message ? ["-m", input.message] : [])]
-      await runWrite(cwd, ["stash", "push", ...args, "--pathspec-from-file=-", "--pathspec-file-nul"],
-        paths.map(file => ":(literal)" + file + "\0").join(""))
+      const beforeTip = await currentStashTip(cwd)
+      const excludePathspecs = await nonIgnoredRuntimeExclusionPathspecs(cwd)
+      const args = [
+        ...(input?.includeUntracked ? ["-u"] : []),
+        ...(input?.message ? ["-m", input.message] : []),
+        "--",
+        ".",
+        ...excludePathspecs,
+      ]
+      try {
+        await runWrite(cwd, ["stash", "push", ...args])
+      } catch (error) {
+        const afterTip = await currentStashTip(cwd)
+        if (afterTip && afterTip !== beforeTip) {
+          await git(["stash", "drop", "refs/stash@{0}"], { cwd, timeoutProfile: "default" }).catch(() => undefined)
+        }
+        throw error
+      }
       return info()
     })
   }
@@ -684,6 +755,14 @@ export namespace Vcs {
       })
       if (result.exitCode !== 0) {
         const detail = result.stderr.toString().trim() || result.stdout.toString().trim()
+        const blockingPaths = parseBranchSwitchConflictPaths(detail)
+        if (blockingPaths.length > 0) {
+          throw new PrerequisiteError({
+            reason: "local_changes_conflict",
+            blockingPaths,
+            message: `vcs switch to "${requested}" blocked by local changes in ${blockingPaths.join(", ")}${detail ? `: ${detail}` : ""}`,
+          })
+        }
         throw new PrerequisiteError({
           reason: "branch_switch_failed",
           message: `vcs switch to "${requested}" failed${detail ? `: ${detail}` : ""}`,
@@ -737,7 +816,17 @@ export namespace Vcs {
         throw new PrerequisiteError({ reason: "unborn_head", message: "vcs push requires a committed HEAD" })
       }
       requireConfirmedBranch(expectedBranch, await currentBranch())
-      await gitText(git(["push"], { cwd: directory, timeoutProfile: "network" }), "vcs push")
+      const result = await git(["push"], { cwd: directory, timeoutProfile: "network" })
+      if (result.exitCode !== 0) {
+        const detail = result.stderr.toString().trim() || result.stdout.toString().trim()
+        if (/no configured push destination|does not appear to be a git repository/i.test(detail)) {
+          throw new PrerequisiteError({
+            reason: "no_remote",
+            message: detail || "No configured Git push destination",
+          })
+        }
+        throw new Error(`vcs push failed: ${detail || `exit ${result.exitCode}`}`)
+      }
       return { info: await info() }
     })
   }

@@ -13,7 +13,7 @@ import {
   patchJsonc,
 } from "./parse"
 import { configEffects } from "@/application/execution"
-import { log, LiteralPatchProjectionError } from "./core"
+import { assertNoRedactedSecretsInPatch, log, LiteralPatchProjectionError } from "./core"
 import { type Source, Info, JsonError, CONFIG_SCHEMA_URL } from "./schema"
 
 // Serializes read-modify-write of each config file. Two concurrent
@@ -116,6 +116,7 @@ export async function writeConfigFile<T>(
     // A null patch must clear the migrated switch, including on the first edit.
     const canonical = canonicalBuiltinText(before, authored, existing)
     const appliedPatch = typeof config === "function" ? await config(existing) : config
+    assertNoRedactedSecretsInPatch(appliedPatch)
     const literalField = hooks.literalField
     // A registration supplies a complete definition. Ordinary config patches still merge nested fields.
     const expectedLiteral =

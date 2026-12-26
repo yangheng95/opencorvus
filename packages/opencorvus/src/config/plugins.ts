@@ -223,24 +223,61 @@ export function migrateLegacyBuiltinMcp(value: Record<string, unknown>, base: In
 
 export async function loadCommand(dir: string) {
   const result: Record<string, Command> = {}
-  for (const item of await Glob.scan("{command,commands}/**/*.md", {
-    cwd: dir,
-    absolute: true,
-    dot: true,
-    symlink: true,
-  })) {
-    const md = await ConfigMarkdown.parse(item)
+  const scanned = (
+    await Glob.scan("{command,commands}/**/*.md", {
+      cwd: dir,
+      absolute: true,
+      dot: true,
+      symlink: true,
+    })
+  ).toSorted((left, right) => left.localeCompare(right))
 
-    const patterns = ["/.opencorvus/command/", "/.opencorvus/commands/", "/command/", "/commands/"]
+  const patterns = ["/.opencorvus/command/", "/.opencorvus/commands/", "/command/", "/commands/"]
+  const grouped = new Map<string, string[]>()
+  for (const item of scanned) {
     const file = rel(item, patterns) ?? path.basename(item)
     const name = trim(file)
+    const entries = grouped.get(name) ?? []
+    entries.push(item)
+    grouped.set(name, entries)
+  }
 
-    const parsed = Command.safeParse({ ...md.data, template: md.content.trim() })
-    if (parsed.success) {
-      result[name] = parsed.data
+  for (const [name, items] of grouped) {
+    if (items.length > 1) {
+      log.warn("excluding duplicate command definitions in the same config directory", {
+        dir,
+        name,
+        files: items,
+      })
       continue
     }
-    throw new InvalidError({ path: item, issues: parsed.error.issues }, { cause: parsed.error })
+    const item = items[0]!
+    try {
+      const md = await ConfigMarkdown.parse(item)
+      const template = md.content.trim()
+      if (!template) {
+        log.warn("skipping empty command template", { dir, name, file: item })
+        continue
+      }
+      const parsed = Command.safeParse({ ...md.data, template })
+      if (!parsed.success) {
+        log.warn("quarantining invalid command definition", {
+          dir,
+          name,
+          file: item,
+          issues: parsed.error.issues,
+        })
+        continue
+      }
+      result[name] = parsed.data
+    } catch (error) {
+      log.warn("quarantining malformed command file", {
+        dir,
+        name,
+        file: item,
+        error: error instanceof Error ? error.message : String(error),
+      })
+    }
   }
   return result
 }

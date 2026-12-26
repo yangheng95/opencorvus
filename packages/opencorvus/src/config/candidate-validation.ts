@@ -10,6 +10,8 @@ export { ConfigCandidateValidationError }
 
 export async function validateConfigCandidate(input: {
   config: Config.Info
+  previousConfig?: Config.Info
+  allowExternallyRemovedSkills?: boolean
   root: string
   projectDirectory?: string
   projectOwnedCapabilities?: boolean
@@ -39,10 +41,17 @@ export async function validateConfigCandidate(input: {
       )
     }
     await SkillReadDiagnostics.phase("config.validate.capabilities", () =>
-      ConversationCapability.assertConfig(input.config, async () => {
-        const { Skill } = await import("@/skill/skill")
-        return Object.values((await Skill.snapshotForConfig(input.config)).skills)
-      }),
+      ConversationCapability.assertConfig(
+        input.config,
+        async () => {
+          const { Skill } = await import("@/skill/skill")
+          return Object.values((await Skill.snapshotForConfig(input.config)).skills)
+        },
+        {
+          previousConfig: input.previousConfig,
+          allowExternallyRemovedSkills: input.allowExternallyRemovedSkills,
+        },
+      ),
     )
   } catch (error) {
     if (ConversationCapability.InvalidAssignmentError.isInstance(error)) throw error

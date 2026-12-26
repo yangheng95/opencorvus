@@ -664,7 +664,11 @@ export namespace SkillMount {
       (skill) => skill.ref === input.defaultSkillRef && skill.projection_source === "default",
     )
     if (!targetSkill) {
-      throw new Error(`Default Skill ${input.defaultSkillRef} is not installed in this project.`)
+      throw new SkillManager.SelectionError({
+        name: input.defaultSkillRef,
+        reason: "not_installed",
+        message: `Default Skill ${input.defaultSkillRef} is not installed in this project.`,
+      })
     }
     const eligibleAgents = current.agents.filter((agent) => {
       if (!agent.skill_mountable) return false

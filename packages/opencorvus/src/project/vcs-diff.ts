@@ -24,14 +24,17 @@ export const VcsPrerequisiteError = NamedError.create(
       "merge_base_missing",
       "branch_missing",
       "branch_switch_failed",
+      "local_changes_conflict",
       "branch_changed",
       "nothing_to_commit",
+      "no_remote",
       "invalid_path",
       "invalid_branch",
       "invalid_stash",
       "git_operation_failed",
     ]),
     message: z.string(),
+    blockingPaths: z.array(z.string()).optional(),
   }),
 )
 

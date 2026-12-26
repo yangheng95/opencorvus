@@ -199,7 +199,7 @@ export namespace SkillManager {
   })
 
   export const PolicyInput = z.object({
-    name: z.string().min(1),
+    name: SkillNameSchema,
     action: Policy,
   })
 
@@ -698,13 +698,32 @@ export namespace SkillManager {
     return withSkillCatalogMutation(() => updateLocked(input))
   }
 
+  export const SelectionError = NamedError.create(
+    "SkillSelectionError",
+    z.object({
+      name: z.string(),
+      reason: z.enum(["not_installed", "builtin_update_unavailable", "not_writable"]),
+      message: z.string(),
+    }),
+  )
+
   async function updateLocked(input: z.output<typeof UpdateInput>) {
     const item = (await installed()).find((candidate) => candidate.name === input.name)
-    if (!item) throw new Error(`Skill is not installed: ${input.name}`)
+    if (!item) {
+      throw new SelectionError({
+        name: input.name,
+        reason: "not_installed",
+        message: `Skill is not installed: ${input.name}`,
+      })
+    }
 
     if (input.source === "builtin") {
       if (!item.builtin || !Skill.hasBuiltin(input.name)) {
-        throw new Error(`Built-in Skill update not found: ${input.name}`)
+        throw new SelectionError({
+          name: input.name,
+          reason: "builtin_update_unavailable",
+          message: `Built-in Skill update not found: ${input.name}`,
+        })
       }
       const location = await Skill.refreshBuiltin(input.name)
       await resetInstalledDiscoveryState()
@@ -712,7 +731,11 @@ export namespace SkillManager {
     }
 
     if (item.builtin || !item.writable || !item.dir) {
-      throw new Error(`Skill is not writable for server update: ${input.name}`)
+      throw new SelectionError({
+        name: input.name,
+        reason: "not_writable",
+        message: `Skill is not writable for server update: ${input.name}`,
+      })
     }
     const itemDir = item.dir
     return withSkillSourceMutation(itemDir, async () => {
