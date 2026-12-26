@@ -28,7 +28,7 @@ for (const [mime, filename, text] of [
         const source = await AttachmentStore.write(Instance.project.id, bytes, mime, filename)
         const input = {
           artifact: { schemaVersion: "1", title: "Original review", content: { renderer: "file-preview@1", kind: "text", source } },
-        }
+        } as const
         const accepted = PublishInteractiveArtifactParameters.parse(input)
         expect(accepted).toEqual(input)
         expect(canonicalPublishableInteractiveArtifactFromToolPayload(accepted.artifact)).toEqual({

@@ -1384,6 +1384,27 @@ describe("worktree ownership critical section", () => {
 })
 
 describe("prompt ownership termination", () => {
+  async function waitForPromptState(
+    sessionID: string,
+    receipt: SessionPromptState.CancellationReceipt,
+    phase: string,
+    ready: () => boolean,
+  ) {
+    const deadline = performance.now() + 10_000
+    while (!ready()) {
+      if (performance.now() >= deadline) {
+        throw new Error(`Timed out waiting for ${phase}: ${JSON.stringify({
+          sessionID,
+          outcome: receipt.outcome,
+          retryRunning: receipt.retryRunning ?? false,
+          retryScheduled: receipt.retryTimer !== undefined,
+          cleanupFailures: receipt.cleanupFailures ?? 0,
+        })}`)
+      }
+      await Bun.sleep(5)
+    }
+  }
+
   test("retains the live local owner until its exact durable generation release succeeds", async () => {
     await using project = await memoryProject()
     await Instance.provide({
@@ -1564,6 +1585,7 @@ describe("prompt ownership termination", () => {
             taskID,
           }),
         })!
+        const readOutcome = () => receipt.outcome
         const releaseOwner = ManagedSessionOwner.releaseManagedWorktreeSessionOwner
         let deterministicFailure = true
         let attempts = 0
@@ -1579,15 +1601,15 @@ describe("prompt ownership termination", () => {
             SessionPromptState.finish(sessionID, owner, worktree.directory),
             /injected deterministic managed owner release failure/,
           )
-          while (receipt.outcome !== "failed" || receipt.retryRunning) {
-            await Bun.sleep(5)
-          }
+          await waitForPromptState(sessionID, receipt, "retained cleanup exhaustion", () =>
+            readOutcome() === "failed" && !receipt.retryRunning && !receipt.retryTimer,
+          )
           await assert.rejects(receipt.finished, /injected deterministic managed owner release failure/)
           expect(receipt.cleanupFailures).toBe(8)
           expect(SessionPromptState.TestHooks.promptResourceSnapshot(sessionID).cancellationReceipts).toBe(1)
           const nextOwner = SessionPromptState.start(sessionID, worktree.directory)!
           expect(SessionPromptState.promptOwner(sessionID)).toBe(nextOwner)
-          while (receipt.retryRunning) await Bun.sleep(5)
+          await waitForPromptState(sessionID, receipt, "successor cleanup retry", () => !receipt.retryRunning)
           expect(SessionPromptState.TestHooks.promptResourceSnapshot(sessionID)).toMatchObject({
             cancellationReceipts: 1, promptOwners: 1,
           })
@@ -1596,7 +1618,7 @@ describe("prompt ownership termination", () => {
           deterministicFailure = false
           expect(SessionPromptState.cancellationReceipt(sessionID, worktree.directory, owner)).toBe(receipt)
           await Promise.all([receipt.finished, receipt.reusable])
-          expect({ outcome: receipt.outcome, attempts, successor: SessionPromptState.promptOwner(sessionID) })
+          expect({ outcome: readOutcome(), attempts, successor: SessionPromptState.promptOwner(sessionID) })
             .toEqual({ outcome: "succeeded", attempts: 11, successor: nextOwner })
           await SessionPromptState.release(sessionID)
         } finally {
@@ -1744,7 +1766,8 @@ describe("prompt ownership termination", () => {
         })
         const owner = SessionPromptState.start(session.id, session.directory)
         if (!owner) throw new Error("Expected a fresh prompt owner")
-        SessionStatus.beginExecutionOccurrence(session.id, input.id, owner)
+        SessionPromptState.beginExecutionOccurrence(session.id, input.id, owner)
+        expect(SessionPromptOwner.current(session.id)?.active_input_message_id).toBe(input.id)
         await SessionStatus.set(
           session.id,
           { type: "streaming" },
@@ -1766,12 +1789,12 @@ describe("prompt ownership termination", () => {
             reason: "focused owned cancellation",
             targetSessionID: session.id,
           })
-          expect(
-            SessionPromptState.cancelOwned(session.id, session.directory, owner, {
-              origin,
-              settlementRequired: false,
-            }),
-          ).toMatchObject({ owner })
+          const receipt = SessionPromptState.cancelOwned(session.id, session.directory, owner, {
+            origin,
+            settlementRequired: false,
+          })
+          if (!receipt) throw new Error("Expected an owned cancellation receipt for " + session.id)
+          expect(receipt).toMatchObject({ owner, inputMessageID: input.id })
           const termination = terminateOwnedSessionPromptInScope({
             session,
             owner,
@@ -1782,9 +1805,9 @@ describe("prompt ownership termination", () => {
             (error) => ({ status: "rejected" as const, error }),
           )
           const finish = SessionPromptState.finish(session.id, owner, session.directory)
-          while (!SessionPromptState.TestHooks.isPromptTerminating(session.id, session.directory)) {
-            await Bun.sleep(10)
-          }
+          await waitForPromptState(session.id, receipt, "owned prompt termination", () =>
+            SessionPromptState.TestHooks.isPromptTerminating(session.id, session.directory),
+          )
           const nextEntry = SessionPromptState.enterLoop({
             sessionID: session.id,
             directory: session.directory,

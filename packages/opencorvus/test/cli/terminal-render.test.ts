@@ -54,13 +54,41 @@ test("unified diffs report complete counts with bounded colored output", () => {
   expect([rows[0], rows.at(-1)]).toEqual(["+1 -1", "… " + t("more", { count: 4 })])
 })
 
-function tool(tool: string, input: unknown, metadata: unknown = {}, status = "completed") {
-  return {
+function tool(
+  tool: string,
+  input: unknown,
+  metadata: Record<string, unknown> = {},
+  status: ToolPart["state"]["status"] = "completed",
+): ToolPart {
+  const base = {
+    type: "tool" as const,
     tool,
-    type: "tool",
-    state: { status, input, metadata, time: { start: 1000, end: 3000 }, title: "", failure: { message: "denied" } },
-  } as ToolPart
+    id: "prt_test",
+    messageID: "msg_test",
+    sessionID: "ses_test",
+    callID: "call_test",
+  }
+  const time = { start: 1000, end: 3000 }
+  if (status === "pending") return { ...base, state: { status, input, time, raw: "" } }
+  if (status === "running") return { ...base, state: { status, input, metadata, time } }
+  if (status === "error") {
+    return {
+      ...base,
+      state: {
+        status, input, metadata, time,
+        failure: {
+          classification: "tool-execution",
+          kind: "denied",
+          name: "Error",
+          originSite: "test",
+          message: "denied",
+        },
+      },
+    }
+  }
+  return { ...base, state: { status, input, metadata, time, title: "", output: "" } }
 }
+
 test("tools present pending, live tail, final patch and failure evidence", () => {
   expect(renderTool(tool("bash", { command: "build" }, {}, "pending"))).toBe("· $ build")
   expect(renderTool(tool("bash", { command: "build" }, { tail: "latest" }, "running"), { now: 2000 })).toContain(

@@ -15,9 +15,25 @@ const { Config } = await import("../../src/config/config")
 const { Global } = await import("../../src/global")
 const fs = await import("node:fs/promises")
 const path = await import("node:path")
+const { Filesystem } = await import("../../src/util/filesystem")
 const { publishJSONBarrier } = await import("./json-barrier")
 
 const names = ["replacement-alpha", "replacement-beta"]
+
+async function waitForResume(target: string) {
+  const phase = `Skill replacement worker ${action} for ${projectID} barrier ${target}`
+  const deadline = performance.now() + 30_000
+  while (performance.now() < deadline) {
+    try {
+      await fs.stat(target)
+      return
+    } catch (error) {
+      if (!Filesystem.isEnoent(error)) throw new Error(`Cannot inspect ${phase}: ${error}`, { cause: error })
+    }
+    await Bun.sleep(10)
+  }
+  throw new Error(`Timed out waiting for ${phase}`)
+}
 
 function files(version: "old" | "new") {
   return names.map((name) => ({
@@ -72,14 +88,7 @@ if (action === "setup") {
         if (cut !== requestedCut) return
         await fs.writeFile(path.join(runtimeRoot, `skill-replacement-${cut}-holder-ready`), "ready\n", "utf8")
         const resume = path.join(runtimeRoot, `skill-replacement-${cut}-holder-resume`)
-        while (true) {
-          const resumed = await fs.stat(resume).then(
-            () => true,
-            () => false,
-          )
-          if (resumed) break
-          await Bun.sleep(10)
-        }
+        await waitForResume(resume)
       })
     }
     const version =
@@ -186,14 +195,7 @@ if (action === "setup") {
     const resume = path.join(runtimeRoot, "skill-replacement-cache-resume")
     const before = await installedSnapshot(project.worktree)
     await publishJSONBarrier(ready, before)
-    while (true) {
-      const resumed = await fs.stat(resume).then(
-        () => true,
-        () => false,
-      )
-      if (resumed) break
-      await Bun.sleep(10)
-    }
+    await waitForResume(resume)
     process.stdout.write(`${JSON.stringify({ before, after: await installedSnapshot(project.worktree) })}\n`)
   } else if (action === "hold-projection") {
     const runtimeRoot = process.env.OPENCORVUS_HOME
@@ -209,14 +211,7 @@ if (action === "setup") {
             .map((skill) => skill.description)
             .sort()
           await fs.writeFile(ready, "ready\n", "utf8")
-          while (true) {
-            const resumed = await fs.stat(resume).then(
-              () => true,
-              () => false,
-            )
-            if (resumed) break
-            await Bun.sleep(10)
-          }
+          await waitForResume(resume)
           return { descriptions, releasedAt: Date.now() }
         }),
     })
@@ -230,12 +225,16 @@ if (action === "setup") {
           .map((skill) => ({ name: skill.name, description: skill.description }))
           .sort((left, right) => left.name.localeCompare(right.name))
         const config = await Config.getGlobal()
+        const serverType = (id: string) => {
+          const server = config.mcp?.[id]
+          return server && "type" in server ? server.type : undefined
+        }
         return {
           skills,
           policies: Object.fromEntries(names.map((name) => [name, config.skill_policy?.[name]])),
           mcpRaceTypes: {
-            catalog: config.mcp?.["catalog-race-mcp"]?.type,
-            configured: config.mcp?.["configured-race-mcp"]?.type,
+            catalog: serverType("catalog-race-mcp"),
+            configured: serverType("configured-race-mcp"),
           },
           occurrences: await SkillReplacementPublication.all(),
           contents: await Promise.all(

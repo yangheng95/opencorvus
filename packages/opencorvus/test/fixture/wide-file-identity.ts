@@ -8,7 +8,7 @@ export async function withWideFileIdentityMismatch(filePath: string, fn: () => P
   const originalLstat = fs.lstat
   const originalOpen = fs.open
   const restorers: Array<() => void> = []
-  const lexical = spyOn(fs, "lstat").mockImplementation((async (...args) => {
+  const lexical = spyOn(fs, "lstat").mockImplementation((async (...args: Parameters<typeof fs.lstat>) => {
     const info = await originalLstat(...args)
     if (args[0] === filePath) {
       Object.defineProperty(info, "ino", {

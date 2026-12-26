@@ -139,7 +139,9 @@ describe("Ten-domain Expert Squad package expansion", () => {
       const ref = skillRef(definition.id)
       const method = loaded.packageSkills.get(ref)!
       const agents = loaded.manifest.capability_projection.agents
-      const workflow = loaded.manifest.capability_projection.virtual_workflows[definition.workflowID]!
+      const virtualWorkflows = loaded.manifest.capability_projection.virtual_workflows
+      if (!virtualWorkflows) throw new Error(`Expected virtual workflows for ${loaded.manifest.id}`)
+      const workflow = virtualWorkflows[definition.workflowID]!
 
       expect(loaded.manifest).toMatchObject({
         schema_version: 2,
@@ -169,7 +171,6 @@ describe("Ten-domain Expert Squad package expansion", () => {
       await ExpertSquadPackageManager.importDirectory({
         projectDirectory: project.path,
         sourceDirectory: packageRoot(definition.id),
-        replace: false,
         installationScope: "project",
       })
     }

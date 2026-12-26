@@ -13,9 +13,11 @@ test("every shipped Expert Squad projects its declared human-readable name", () 
 
   expect(expectedNames.size).toBe(sources.length)
   for (const pkg of loaded) {
-    expect(pkg.manifest.name).toBe(expectedNames.get(pkg.id))
-    expect(pkg.name).toBe(expectedNames.get(pkg.id))
-    expect(catalogSummaryFromPackage({ pkg, builtIn: true }).name).toBe(expectedNames.get(pkg.id))
+    const expectedName = expectedNames.get(pkg.id)
+    if (expectedName === undefined) throw new Error(`Missing declared name for ${pkg.id}`)
+    expect(pkg.manifest.name).toBe(expectedName)
+    expect(pkg.name).toBe(expectedName)
+    expect(catalogSummaryFromPackage({ pkg, builtIn: true }).name).toBe(expectedName)
   }
 })
 

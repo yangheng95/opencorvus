@@ -204,6 +204,7 @@ artifact_type: args.artifact_type, schema_version: 1, label: "Authority check", 
           const call = Identifier.ascending("tool")
           const result = (await resolved.tools[providerName]!.execute!(args, {
             toolCallId: call,
+            context: {},
             messages: [],
             abortSignal: new AbortController().signal,
           })) as { output: string; title: string; metadata: Record<string, unknown> }

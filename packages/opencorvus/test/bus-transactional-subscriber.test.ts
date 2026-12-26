@@ -158,8 +158,9 @@ for (const mode of ["ordinary", "transactional"] as const) {
     await Instance.provide({ directory: project.path, fn: async () => {
       const received: string[] = []
       const callback = ({ properties }: Bus.Envelope<{ sessionID: string; title: string }>) => { received.push(properties.title) }
-      const register = mode === "ordinary" ? Bus.subscribe : Bus.subscribeInTransaction
-      const conflicting = mode === "ordinary" ? Bus.subscribeInTransaction : Bus.subscribe
+      type Register = (event: typeof Event, listener: typeof callback, config: typeof options) => () => void
+      const register: Register = mode === "ordinary" ? Bus.subscribe : Bus.subscribeInTransaction
+      const conflicting: Register = mode === "ordinary" ? Bus.subscribeInTransaction : Bus.subscribe
       const stop = register(Event, callback, options)
       expect(() => conflicting(Event, callback, options)).toThrow(expect.objectContaining({
         name: "DurableBusSubscriptionIdentityConflictError",

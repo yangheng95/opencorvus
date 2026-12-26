@@ -69,9 +69,9 @@ describe("execution authority Tool surfaces", () => {
       generated: parseRequiredTools(generated.skill, "generated mission skill general"),
       role: missionTools.slice(firstMissionPanelLeaf, firstMissionPanelLeaf + MISSION_PANEL_LEAF_TOOL_IDS.length),
     }).toEqual({
-      source: MISSION_PANEL_LEAF_TOOL_IDS,
-      generated: MISSION_PANEL_LEAF_TOOL_IDS,
-      role: MISSION_PANEL_LEAF_TOOL_IDS,
+      source: [...MISSION_PANEL_LEAF_TOOL_IDS],
+      generated: [...MISSION_PANEL_LEAF_TOOL_IDS],
+      role: [...MISSION_PANEL_LEAF_TOOL_IDS],
     })
   })
 

@@ -212,7 +212,7 @@ test("native progress, sanitized titles and attention bells are scoped to the ac
     isTTY: true,
     isRaw: false,
     readableFlowing: false,
-    setRawMode(value: boolean) {
+    setRawMode(this: { isRaw: boolean }, value: boolean) {
       this.isRaw = value
     },
     pause() {},

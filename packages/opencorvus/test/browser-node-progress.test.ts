@@ -7,9 +7,15 @@ import {
 } from "../src/browser/runtime/node-executor"
 import { ProcessSupervisor } from "../src/shell/process-supervisor"
 
+function nodePath(): string {
+  const executable = which.sync("node")
+  if (!executable) throw new Error("Browser progress tests require Node.js on PATH")
+  return executable
+}
+
 test("a supervised Node operation retains completed stages across its inactivity windows", async () => {
   const run = await runHostBrowserNodeSidecar<{ stages: number[] }>(process.cwd(), {
-    runtime: { nodeExecutable: which.sync("node"), playwrightRequirePath: "unused", packaged: false },
+    runtime: { nodeExecutable: nodePath(), playwrightRequirePath: "unused", packaged: false },
     script: `
 const stages = [];
 (async () => {
@@ -50,7 +56,7 @@ test("aborting during browser sidecar process creation terminates the supervised
     let caught: unknown
     try {
       await runHostBrowserNodeSidecar<{ ok: boolean }>(process.cwd(), {
-        runtime: { nodeExecutable: which.sync("node"), playwrightRequirePath: "unused", packaged: false },
+        runtime: { nodeExecutable: nodePath(), playwrightRequirePath: "unused", packaged: false },
         script: `process.stdout.write(JSON.stringify({ ok: true }));`,
         payload: {},
         inactivityTimeoutMs: 5_000,

@@ -52,7 +52,10 @@ async function command(taskID: string, sourceRoot: string, executable: string, a
   })
 }
 
-async function waitForActivity(file: string, child: ReturnType<typeof Bun.spawn>) {
+async function waitForActivity(
+  file: string,
+  child: { exitCode: number | null; stderr: ReadableStream<Uint8Array> },
+) {
   let lastActivity = Date.now()
   for (;;) {
     const ready = await readFile(file, "utf8").catch((error) => {

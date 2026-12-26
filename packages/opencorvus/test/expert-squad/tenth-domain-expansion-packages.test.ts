@@ -211,7 +211,9 @@ describe("Tenth ten-domain Expert Squad package expansion", () => {
       const loaded = await ExpertSquadRegistry.loadSourcePackage(root)
       const skillRef = `${definition.id}/shared/method`
       const method = loaded.packageSkills.get(skillRef)!
-      const workflow = Object.values(loaded.manifest.capability_projection.virtual_workflows)[0]!
+      const virtualWorkflows = loaded.manifest.capability_projection.virtual_workflows
+      if (!virtualWorkflows) throw new Error(`Expected virtual workflows for ${loaded.manifest.id}`)
+      const workflow = Object.values(virtualWorkflows)[0]!
       const roots = Object.entries(workflow.nodes)
         .filter(([, node]) => node.depends_on.length === 0)
         .map(([id]) => id)

@@ -88,6 +88,7 @@ describe("Harness Round 15: Provider Single-Parse & Instance State, Single-Readd
         const foundA = await InstructionPrompt.find(subA)
         const foundB = await InstructionPrompt.find(subB)
         expect(foundA).toBe(path.resolve(path.join(subA, "AGENTS.md")))
+        if (!foundA) throw new Error("Expected AGENTS.md in " + subA)
         expect(foundB).toBe(path.resolve(path.join(subB, "AGENT.md")))
 
         const session = await Session.create({ kind: "assistant", title: "R15 Instruction Session" })

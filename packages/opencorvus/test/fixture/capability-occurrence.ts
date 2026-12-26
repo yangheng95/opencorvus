@@ -181,6 +181,7 @@ export async function resolveTestCapabilityTools(input: {
       { queries: [""], exact_refs: exactRefs, limit: CAPABILITY_SEARCH_MAX_ITEMS },
       {
         toolCallId: `call_test_reveal_${offset}_${Identifier.ascending("part")}`,
+        context: {},
         messages: [],
         abortSignal: new AbortController().signal,
       },

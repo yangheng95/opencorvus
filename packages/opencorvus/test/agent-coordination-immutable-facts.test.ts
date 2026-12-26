@@ -195,7 +195,7 @@ describe("immutable agent coordination reduction", () => {
       const fact = {
         ...completed,
         outcome_id: Identifier.ascending("artifact"),
-        action,
+        action: action as keyof typeof completedReceipts,
         result,
       }
       expect(AgentCoordinationActionOutcomeFactSchema.parse(fact)).toEqual(fact)

@@ -113,7 +113,7 @@ test("real HTTP file routes expose binary reads, explicit save errors, and exact
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
-    fetch: (request) => Instance.provide({ directory: project.path, fn: async () => app.fetch(request) }),
+    fetch: async (request) => await Instance.provide({ directory: project.path, fn: async () => app.fetch(request) }),
   })
   async function request(route: string, body?: object) {
     const response = await fetch(new URL(route, server.url), {

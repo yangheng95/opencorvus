@@ -40,7 +40,7 @@ export async function rejectLocalStream(input: {
           : await HelperAgentRegistry.get(input.agentID as "memory" | "title", { config })
     const model = {
       ...input.model,
-      api: { id: "local-wire-model", npm: "@ai-sdk/openai", url: `http://127.0.0.1:${server.port}/v1` },
+      api: { protocol: "openai-chat" as const, id: "local-wire-model", npm: "@ai-sdk/openai", url: `http://127.0.0.1:${server.port}/v1` },
     }
     const client = createOpenAI({ apiKey: "local-fixture-only", baseURL: model.api.url })
     using language = spyOn(Provider, "getLanguage").mockResolvedValue(client.chat(model.api.id))
@@ -72,7 +72,8 @@ export async function rejectLocalStream(input: {
     }
     const error = Message.fromError(await delivered.promise, { providerID: input.model.providerID })
     expect(requests).toBe(1)
-    return { error, streamRequest: language.mock.calls[0]?.[1]?.requestContext?.streamRequest }
+    const context = language.mock.calls[0]?.[1]?.requestContext
+    return { error, streamRequest: context && "streamRequest" in context ? context.streamRequest : undefined }
   } finally {
     server.stop(true)
   }

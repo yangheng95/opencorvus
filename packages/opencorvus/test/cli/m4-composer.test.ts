@@ -12,7 +12,7 @@ import { editDraft } from "../../src/cli/interactive/editor"
 import { currentTestChildEnvironment } from "../fixture/current-test-child-environment"
 
 test("legacy and extended keyboard protocols deliver one action per chord across input boundaries", () => {
-  const chords: Partial<Record<Key["name"], string[]>> = {
+  const chords = {
     wordLeft: ["\x1bb", "\x1bB", "\x1b[1;5D", "\x1b[1;3D", "\x1b[5D", "\x1b[3D", "\x1b[98;3u"],
     wordRight: ["\x1bf", "\x1bF", "\x1b[1;5C", "\x1b[1;3C", "\x1b[5C", "\x1b[3C", "\x1b[102;3u"],
     killWordLeft: ["\x17", "\x1b\x7f", "\x1b\b", "\x1b[127;3u", "\x1b[8;3u"],
@@ -27,13 +27,13 @@ test("legacy and extended keyboard protocols deliver one action per chord across
     backspace: ["\b"],
     eof: ["\x04"],
     newline: ["\x1b[13;2u", "\x1b\r", "\n"],
-  }
+  } satisfies Partial<Record<Key["name"], string[]>>
   const events: Key[] = []
   const parser = new Input((key) => events.push(key))
   for (const sequence of Object.values(chords).flat()) {
     for (const byte of sequence) parser.feed(byte)
   }
-  expect(events).toEqual(Object.entries(chords).flatMap(([name, codes]) => codes.map(() => ({ name }))))
+  expect(events).toEqual(Object.entries(chords).flatMap(([name, codes]) => codes.map(() => ({ name: name as keyof typeof chords }))))
   parser.close()
 })
 

@@ -97,7 +97,9 @@ describe("Ten-swimlane generated payload integration", () => {
             packageRevision: revision,
           })
           const schedulerProjection = schedulerCapabilityGrants(source.manifest)
-          const workflowIDs = Object.keys(source.manifest.capability_projection.virtual_workflows)
+          const virtualWorkflows = source.manifest.capability_projection.virtual_workflows
+          if (!virtualWorkflows) throw new Error(`Expected virtual workflows for ${source.manifest.id}`)
+          const workflowIDs = Object.keys(virtualWorkflows)
 
           expect(revision).toMatchObject({
             namespace: "builtin",
@@ -115,7 +117,7 @@ describe("Ten-swimlane generated payload integration", () => {
           expect(topology.length).toBeGreaterThan(0)
           expect(
             topology.every(
-              (workflow) => workflow.maximum_parallel_width >= 2,
+              (workflow) => workflow.maximum_parallel_width !== null && workflow.maximum_parallel_width >= 2,
             ),
           ).toBe(true)
 

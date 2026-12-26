@@ -83,7 +83,9 @@ describe("Fourth ten-domain generated payload integration", () => {
             packageRevision: revision,
           })
           const skillRef = id + "/shared/method"
-          const workflows = Object.values(source.manifest.capability_projection.virtual_workflows)
+          const virtualWorkflows = source.manifest.capability_projection.virtual_workflows
+          if (!virtualWorkflows) throw new Error(`Expected virtual workflows for ${source.manifest.id}`)
+          const workflows = Object.values(virtualWorkflows)
           const nodes = Object.values(workflows[0]!.nodes)
           const expectedAgentCount = fiveAgentSquads.has(id) ? 5 : 4
           const expectedRootCount = expectedAgentCount - 1

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import path from "node:path"
-import { userSystemdRuntimeAvailable } from "./fixture/linux-runtime"
+import { userSystemdRuntimeAvailable, WINDOWS_WSL_DISTRIBUTION } from "./fixture/linux-runtime"
 
 const controllerTest = userSystemdRuntimeAvailable(["/usr/local/bin/bun", "/usr/local/bin/node"]) ? test : test.skip
 
@@ -11,10 +11,15 @@ controllerTest("controller termination settles the bound OCI Task container and 
       ? [
           "wsl.exe",
           "-d",
-          "Ubuntu-24.04",
+          WINDOWS_WSL_DISTRIBUTION,
           "--exec",
-          "/usr/local/bin/bun",
-          helper.replaceAll("\\", "/").replace(/^C:/, "/mnt/c"),
+          "/bin/bash",
+          "-c",
+          'helper=$(wslpath -u "$1") || exit 1\n' +
+            'test -r "$helper" || { echo "Unreadable controller helper: $helper" >&2; exit 1; }\n' +
+            'exec /usr/local/bin/bun "$helper"',
+          "controller-exit",
+          helper,
         ]
       : [process.execPath, helper]
   const child = Bun.spawn(command, { stdout: "pipe", stderr: "pipe" })
@@ -23,10 +28,11 @@ controllerTest("controller termination settles the bound OCI Task container and 
     new Response(child.stdout).text(),
     new Response(child.stderr).text(),
   ])
+  if (exitCode !== 0) throw new Error(`Controller helper exited with ${exitCode}: ${stderr}`)
   const result = JSON.parse(stdout) as Record<string, unknown>
   expect(result.controllerMainPID).toBeNumber()
   expect(result.controllerMainPID).toBeGreaterThan(0)
-  expect({ exitCode, stderr, result: { ...result, controllerMainPID: "live" } }).toEqual({
+  expect({ exitCode, stderr, result: Object.assign({}, result, { controllerMainPID: "live" }) }).toEqual({
     exitCode: 0,
     stderr: "",
     result: {

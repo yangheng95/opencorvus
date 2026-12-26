@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { ContextBudget } from "../src/session/context-budget"
 import { SessionLoop } from "../src/session/loop"
-import type { Config } from "../src/config/config"
+import { Config } from "../src/config/config"
 import type { Message } from "../src/session/message"
 import type { Provider } from "../src/provider/provider"
 
@@ -18,7 +18,7 @@ const model = {
   limit: { context: 1_048_576, input: 0, output: 128_000 },
 } as unknown as Provider.Model
 
-const config = {} as Config.Info
+const config = Config.Info.parse({})
 const budget = ContextBudget.forRequest({ config, model })
 
 function stepFinishPart(input: number, id: string) {
@@ -86,7 +86,7 @@ describe("compaction overflow metric", () => {
     } as unknown as Message.WithParts
     const usage = SessionLoop.lastRequestTokenUsage(message)!
     expect(ContextBudget.usageCount(usage)).toBe(231_000)
-    const capped = ContextBudget.forRequest({ config: { compaction: { max_context_tokens: 256_000 } }, model })
+    const capped = ContextBudget.forRequest({ config: Config.Info.parse({ compaction: { max_context_tokens: 256_000 } }), model })
     expect(capped.limit).toBe(230_400)
     expect(ContextBudget.isUsageOverflow(capped, usage)).toBe(true)
   })

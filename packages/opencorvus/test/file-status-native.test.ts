@@ -47,13 +47,13 @@ test("file status reports native physical states and statistics for parallel pro
     },
   })))
   const expected = [
-    { path: "binary.bin", status: "added", added: 0, removed: 0 },
-    { path: "deleted.txt", status: "deleted", added: 0, removed: 2 },
-    { path: "empty.txt", status: "added", added: 0, removed: 0 },
-    { path: "fresh.txt", status: "added", added: 1, removed: 0 },
-    { path: "modified.txt", status: "modified", added: 2, removed: 1 },
-    { path: "staged.txt", status: "added", added: 1, removed: 0 },
-    { path: "unterminated.txt", status: "added", added: 1, removed: 0 },
+    { path: "binary.bin", status: "added" as const, added: 0, removed: 0 },
+    { path: "deleted.txt", status: "deleted" as const, added: 0, removed: 2 },
+    { path: "empty.txt", status: "added" as const, added: 0, removed: 0 },
+    { path: "fresh.txt", status: "added" as const, added: 1, removed: 0 },
+    { path: "modified.txt", status: "modified" as const, added: 2, removed: 1 },
+    { path: "staged.txt", status: "added" as const, added: 1, removed: 0 },
+    { path: "unterminated.txt", status: "added" as const, added: 1, removed: 0 },
   ]
   for (const [index, result] of results.entries()) {
     expect(result.files).toEqual(expected)

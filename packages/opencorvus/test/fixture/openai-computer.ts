@@ -1,5 +1,5 @@
 import { createOpenAI } from "@ai-sdk/openai"
-import { streamText, type ModelMessage, type ToolSet, type PrepareStepFunction } from "ai"
+import { streamText, type ModelMessage, type ToolSet, type TypedToolCall, type PrepareStepFunction } from "ai"
 import { computerDeclaration, computerRequestMetadata } from "@/provider/computer-tool"
 import type { Provider } from "@/provider/provider"
 import { ProviderLLM } from "@/provider/llm"
@@ -116,12 +116,15 @@ export function startComputerStream(
   let body: Record<string, unknown> = {}
   const sdk = createOpenAI({
     apiKey: "fixture",
-    fetch: async (_, init) => {
-      body = JSON.parse(normalizeOpenAIReplayBody(String(init?.body), model.providerID))
-      return new Response(frames.map((event) => "data: " + JSON.stringify(event) + "\n\n").join(""), {
-        headers: { "content-type": "text/event-stream" },
-      })
-    },
+    fetch: Object.assign(
+      async (_: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+        body = JSON.parse(normalizeOpenAIReplayBody(String(init?.body), model.providerID))
+        return new Response(frames.map((event) => "data: " + JSON.stringify(event) + "\n\n").join(""), {
+          headers: { "content-type": "text/event-stream" },
+        })
+      },
+      { preconnect: fetch.preconnect },
+    ),
   })
   const stream = streamText({
     model: ProviderLLM.wrapModel(sdk.responses(model.id), model),
@@ -141,7 +144,7 @@ export async function computerStream(
   tools: ToolSet = { computer_act: computerDeclaration() },
 ) {
   const { stream, body } = startComputerStream(messages, actions, tools)
-  const calls = []
+  const calls: TypedToolCall<ToolSet>[] = []
   for await (const event of stream.fullStream) {
     if (event.type === "error") throw event.error
     if (event.type === "tool-call") calls.push(event)

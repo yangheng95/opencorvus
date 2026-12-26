@@ -23,7 +23,7 @@ async function reader(directory: string) {
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
-    fetch: (request) => Instance.provide({ directory, fn: () => app.fetch(request) }),
+    fetch: async (request) => await Instance.provide({ directory, fn: () => app.fetch(request) }),
   })
   return {
     async read(file: string, includeDiff?: boolean) {

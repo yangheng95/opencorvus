@@ -78,7 +78,7 @@ try {
         if (Date.now() > deadline) throw new Error("Scheduler send barrier timed out")
         await Bun.sleep(10)
       }
-      const receipts = []
+      const receipts: { invocation: string; eventID: string; inboxID: string }[] = []
       for (let index = 0; index < 50; index++) {
         const invocation = `scheduler-${label}-${index}`
         const receipt = await sendSchedulerMessage({ ...message, invocationID: invocation, subject: invocation })

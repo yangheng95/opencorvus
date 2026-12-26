@@ -24,7 +24,9 @@ const agentIDs = [
 describe("Product Video Production Expert Squad package", () => {
   test("loads the complete parallel planning and join contract", async () => {
     const loaded = await ExpertSquadRegistry.loadSourcePackage(packageRoot)
-    const workflow = loaded.manifest.capability_projection.virtual_workflows["product-video-production-handoff"]!
+    const virtualWorkflows = loaded.manifest.capability_projection.virtual_workflows
+    if (!virtualWorkflows) throw new Error(`Expected virtual workflows for ${loaded.manifest.id}`)
+    const workflow = virtualWorkflows["product-video-production-handoff"]!
 
     expect(loaded.manifest).toMatchObject({
       schema_version: 2,
@@ -50,7 +52,6 @@ describe("Product Video Production Expert Squad package", () => {
     await ExpertSquadPackageManager.importDirectory({
       projectDirectory: project.path,
       sourceDirectory: packageRoot,
-      replace: false,
       installationScope: "project",
     })
     await Instance.provide({

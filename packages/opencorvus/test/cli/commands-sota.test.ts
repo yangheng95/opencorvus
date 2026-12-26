@@ -115,13 +115,13 @@ test("review scopes are explicit Git comparisons", () => {
 
 test("generic continuation selects only a live assistant root", () => {
   const choices = [
-    { kind: "root", time: {} },
-    { kind: "mission", time: {} },
-    { kind: "assistant", time: { archived: 1 } },
-    { kind: "assistant", parentID: "ses_parent", time: {} },
-    { kind: "assistant", time: {} },
+    { kind: "root", time: { created: 1, updated: 1 } },
+    { kind: "mission", time: { created: 1, updated: 1 } },
+    { kind: "assistant", time: { created: 1, updated: 1, archived: 1 } },
+    { kind: "assistant", parentID: "ses_parent", time: { created: 1, updated: 1 } },
+    { kind: "assistant", time: { created: 1, updated: 1 } },
   ] as const
-  expect(choices.filter(eligible)).toEqual([{ kind: "assistant", time: {} }])
+  expect(choices.filter(eligible)).toEqual([{ kind: "assistant", time: { created: 1, updated: 1 } }])
 })
 
 test("resume and fork select the eligible root via the real server", async () => {

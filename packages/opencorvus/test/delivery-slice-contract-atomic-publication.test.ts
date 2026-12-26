@@ -30,9 +30,7 @@ describe("Delivery Slice contract atomic publication", () => {
               product_pillar: "code",
               title: "Delivery Slice publication",
               request: "Delivery Slice publication",
-              time_started: now,
               time_created: now,
-              time_updated: now,
             })
             .run(),
         )

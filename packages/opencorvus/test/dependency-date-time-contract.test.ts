@@ -21,7 +21,7 @@ test("stored generation metadata retains its minute, second, and fractional-seco
           session_id: "session-timestamp",
           generated_at,
         },
-      }
+      } as const
       await writeFile(path.join(directory, ".opencorvus-meta.json"), JSON.stringify(metadata))
       expect(await readExpertSquadInstallationMetadata(directory)).toEqual(metadata)
     }
@@ -33,11 +33,11 @@ test("stored generation metadata retains its minute, second, and fractional-seco
 test("timeline point timestamps preserve every declared precision and timezone offset", () => {
   for (const start of [...utcTimes, "2026-10-25T13:30+08:00", "2026-10-25T13:30:00+08:00"]) {
     const payload = {
-      schemaVersion: "1",
-      renderer: "timeline@1",
+      schemaVersion: "1" as const,
+      renderer: "timeline@1" as const,
       title: "Timestamp contract",
       groups: [],
-      items: [{ kind: "point", id: "point-1", content: "Observed", start }],
+      items: [{ kind: "point" as const, id: "point-1", content: "Observed", start }],
     }
     expect(InteractiveArtifactTimeline.parse(payload)).toEqual(payload)
   }

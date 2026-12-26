@@ -31,7 +31,7 @@ function createModel(): Provider.Model {
       input: { text: true, image: false, audio: false, video: false, pdf: false },
       output: { text: true, image: false, audio: false, video: false, pdf: false },
     },
-    api: { id: "live-surface-test-model", url: "https://live-surface.test.invalid", npm: "@ai-sdk/anthropic" },
+    api: { id: "live-surface-test-model", url: "https://live-surface.test.invalid", npm: "@ai-sdk/anthropic", protocol: "anthropic-messages" },
     options: {},
     headers: {},
     status: "active",

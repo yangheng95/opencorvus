@@ -1,6 +1,8 @@
 import "../../src/application/composition"
 import fs from "node:fs/promises"
 import path from "node:path"
+import { createOpenAICompatible } from "@ai-sdk/openai-compatible"
+import { Filesystem } from "@/util/filesystem"
 import { Auth } from "@/auth"
 import { Config } from "@/config/config"
 import { Instance } from "@/project/instance"
@@ -17,7 +19,18 @@ const modelID = "stream-model"
 
 async function waitFor(name: string): Promise<void> {
   const target = path.join(barrierDirectory, name)
-  while (!(await fs.stat(target).catch(() => undefined))) await Bun.sleep(10)
+  const phase = `Provider capacity worker ${label} (${mode}) barrier ${target}`
+  const deadline = performance.now() + 30_000
+  while (performance.now() < deadline) {
+    try {
+      await fs.stat(target)
+      return
+    } catch (error) {
+      if (!Filesystem.isEnoent(error)) throw new Error(`Cannot inspect ${phase}: ${error}`, { cause: error })
+    }
+    await Bun.sleep(10)
+  }
+  throw new Error(`Timed out waiting for ${phase}`)
 }
 
 const result = await Instance.provide({
@@ -49,7 +62,7 @@ const result = await Instance.provide({
     let providerFetch: ((input: string, init?: RequestInit) => Promise<Response>) | undefined
     BUNDLED_PROVIDERS["@ai-sdk/openai-compatible"] = (options: Record<string, unknown>) => {
       providerFetch = options.fetch as typeof providerFetch
-      return { chatModel: (id: string) => ({ modelId: id }) as never }
+      return createOpenAICompatible({ name: providerID, baseURL: apiURL })
     }
     try {
       const config = await Config.get()

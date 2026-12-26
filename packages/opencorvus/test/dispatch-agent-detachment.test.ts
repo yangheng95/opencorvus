@@ -35,6 +35,7 @@ describe("dispatch_agent detached execution", () => {
       runDetachedRecovery: (run) => run(),
       committedLineage,
       async deliver({ sessionID, outcome }) {
+        if (!outcome) throw new Error("Expected a detached dispatch outcome for " + sessionID)
         delivered({ sessionID, kind: outcome.kind })
       },
       onDeliveryFailure({ error }) {
@@ -314,8 +315,9 @@ describe("dispatch_agent detached execution", () => {
       },
       runDetachedRecovery: async (run) => {
         recoveryOwner += 1
-        await run()
+        const result = await run()
         if (recoveryOwner === 1) throw new Error("recovery owner cleanup failed")
+        return result
       },
       committedLineage: Promise.resolve({
         sessionID: "ses_recovery_cleanup_failure",

@@ -33,9 +33,7 @@ describe("Browser Preview target persistence", () => {
               product_pillar: "code",
               title: "Browser target identity",
               request: "Browser target identity",
-              time_started: now,
               time_created: now,
-              time_updated: now,
             })
             .run(),
         )
@@ -74,9 +72,7 @@ describe("Browser Preview target persistence", () => {
               product_pillar: "code",
               title: "Browser target publication",
               request: "Browser target publication",
-              time_started: now,
               time_created: now,
-              time_updated: now,
             })
             .run(),
         )

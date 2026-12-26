@@ -41,15 +41,15 @@ describe("channel catalog configuration facts", () => {
       id: "irc",
       name: "IRC",
       docs_url: "https://docs.openclaw.ai/channels/irc",
-      status: "configured",
-      runtime_status: "unavailable",
+      status: "configured" as const,
+      runtime_status: "unavailable" as const,
       runtime_detail: "Owned runtime diagnostic",
       fields: [
         {
           key: "host",
           labelKey: "channel.field.irc.host",
-          type: "text",
-          placeholder: { kind: "example", value: "irc.libera.chat" },
+          type: "text" as const,
+          placeholder: { kind: "example" as const, value: "irc.libera.chat" },
         },
       ],
     }

@@ -23,7 +23,7 @@ describe("dispatch acceptance subject contract", () => {
     for (const id of subjectAdapters) {
       expect(deliverySliceRevisionSubjectField(DispatchAdapterContractRegistry.get(id).inputSchema)).toBe("goal_ids")
       expect(DispatchAdapterContractRegistry.deliverySliceRevisionIDs(id, { goal_ids: original })).toEqual(original)
-      const replaced = DispatchAdapterContractRegistry.withDeliverySliceRevisionIDs(
+      const replaced = DispatchAdapterContractRegistry.withDeliverySliceRevisionIDs<{ reason: string; goal_ids?: string[] }>(
         id,
         { reason: "Inspect exact subjects" },
         revised,

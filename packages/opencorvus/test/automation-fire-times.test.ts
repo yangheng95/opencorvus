@@ -42,7 +42,7 @@ test("future Fire history exposes creation and a nullable execution start throug
     expect(AutomationService.listFireHistory(definition.id)).toMatchObject([expected])
     const app = new Hono().onError(serverErrorResponse).route("/global", GlobalRoutes())
     const server = Bun.serve({ hostname: "127.0.0.1", port: 0,
-      fetch: (request) => Instance.provide({ directory: project.path, fn: () => app.fetch(request) }) })
+      fetch: async (request) => await Instance.provide({ directory: project.path, fn: () => app.fetch(request) }) })
     try {
       const response = await fetch(new URL(`/global/automations/${definition.id}/fires`, server.url))
       expect(response.status).toBe(200)

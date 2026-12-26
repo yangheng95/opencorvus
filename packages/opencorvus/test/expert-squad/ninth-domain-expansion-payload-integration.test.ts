@@ -71,7 +71,9 @@ describe("Ninth ten-domain generated payload integration", () => {
             packageRevision: revision,
           })
           const skillRef = `${id}/shared/method`
-          const workflow = Object.values(source.manifest.capability_projection.virtual_workflows)[0]!
+          const virtualWorkflows = source.manifest.capability_projection.virtual_workflows
+          if (!virtualWorkflows) throw new Error(`Expected virtual workflows for ${source.manifest.id}`)
+          const workflow = Object.values(virtualWorkflows)[0]!
           const nodes = Object.values(workflow.nodes)
           expect(revision).toMatchObject({ id, version: source.version, packageDigest: source.packageDigest })
           expect(scheduler.productionSkills.map((skill) => skill.ref)).toEqual([skillRef])

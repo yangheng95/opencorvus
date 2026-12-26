@@ -584,6 +584,8 @@ describe("Harness Real-Machine QA Phase 1 positive contract regressions", () => 
   test("R2-21: Vega-Lite publication rejects $schema missing .json suffix and accepts valid schema URLs", () => {
     expect(() =>
       validateVegaPublication({
+        schemaVersion: "1",
+        title: "Schema validation",
         renderer: "chart@1",
         data: [{ category: "A", value: 10 }],
         spec: {
@@ -597,8 +599,10 @@ describe("Harness Real-Machine QA Phase 1 positive contract regressions", () => 
       }),
     ).toThrow(/\.json/)
 
-    expect(() =>
+    expect(
       validateVegaPublication({
+        schemaVersion: "1",
+        title: "Schema validation",
         renderer: "chart@1",
         data: [{ category: "A", value: 10 }],
         spec: {
@@ -610,6 +614,6 @@ describe("Harness Real-Machine QA Phase 1 positive contract regressions", () => 
           },
         },
       }),
-    ).not.toThrow()
+    ).toBeUndefined()
   })
 })

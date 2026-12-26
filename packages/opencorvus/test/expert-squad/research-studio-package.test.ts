@@ -39,10 +39,8 @@ describe("Research Studio report-quality package", () => {
       type: "object",
     })
     const embedded = builtInPackageSources.find((pkg) => pkg.id === "research-studio")!
-    const embeddedSchemaFile =
-      embedded.files["skills/analysis-report-quality/references/decision-research-report.schema.json"]
     const embeddedSchemaText =
-      typeof embeddedSchemaFile === "string" ? embeddedSchemaFile : embeddedSchemaFile.content
+      embedded.files["skills/analysis-report-quality/references/decision-research-report.schema.json"]
     expect(embeddedSchemaText).toBe(schemaText)
     expect(JSON.parse(embeddedSchemaText)).toMatchObject({
       title: "Decision Research Report V1",
@@ -50,7 +48,7 @@ describe("Research Studio report-quality package", () => {
     })
   })
 
-  test("projects the package Skill to every report evidence owner", { timeout: 30_000 }, async () => {
+  test("projects the package Skill to every report evidence owner", async () => {
     await using project = await memoryDirectory()
     await Instance.provide({
       directory: project.path,
@@ -87,5 +85,5 @@ describe("Research Studio report-quality package", () => {
         ])
       },
     })
-  })
+  }, 30_000)
 })

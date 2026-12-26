@@ -174,6 +174,7 @@ describe("Expert Squad Manager package publication", () => {
             expectedCurrentPackageDigest: baselineDigest,
           })
           expect(replaced.operation).toBe("replaced")
+          if (!replaced.before) throw new Error("Expected the baseline package before replacement")
           expect(replaced.before.packageDigest).toBe(baselineDigest)
           const candidateDigest = replaced.after.packageDigest
           const candidateInventory = await ExpertSquadRegistry.discoverAvailable(project.path)
@@ -189,6 +190,7 @@ describe("Expert Squad Manager package publication", () => {
             expectedCurrentPackageDigest: candidateDigest,
           })
           expect(restored.operation).toBe("replaced")
+          if (!restored.before) throw new Error("Expected the candidate package before restoration")
           expect(restored.before.packageDigest).toBe(candidateDigest)
           expect(restored.after.packageDigest).toBe(baselineDigest)
           const restoredInventory = await ExpertSquadRegistry.discoverAvailable(project.path)

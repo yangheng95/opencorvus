@@ -230,7 +230,7 @@ function startMockCdpServer(
       "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
         `Sec-WebSocket-Accept: ${accept}\r\n\r\n`,
     )
-    let buf = head.length > 0 ? Buffer.from(head) : Buffer.alloc(0)
+    let buf: Buffer = head.length > 0 ? Buffer.from(head) : Buffer.alloc(0)
     const send = (payload: Record<string, unknown>) => {
       if (!socket.destroyed) socket.write(encodeServerWsTextFrame(JSON.stringify(payload)))
     }
@@ -400,12 +400,14 @@ test("cancellation during loopback listen joins the newly created server", async
   const controller = new AbortController()
   const create = http.createServer
   const closed = Promise.withResolvers<string>()
-  using intercept = spyOn(http, "createServer").mockImplementation((...args: Parameters<typeof create>) => {
-    const server = create(...args)
-    server.once("listening", () => controller.abort())
-    server.once("close", () => closed.resolve("released"))
-    return server
-  })
+  using intercept = spyOn(http, "createServer").mockImplementation(new Proxy(create, {
+    apply(target, receiver, args) {
+      const server: http.Server = Reflect.apply(target, receiver, args)
+      server.once("listening", () => controller.abort())
+      server.once("close", () => closed.resolve("released"))
+      return server
+    },
+  }))
   try {
     await expect(openNativeRemoteDebuggingBridge({ endpointURL: cdp.endpointURL, signal: controller.signal }))
       .rejects.toThrow(/cancelled/)

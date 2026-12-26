@@ -12,7 +12,7 @@ const worker = {
   runtimeTemplateABIVersion: 1,
   dispatchAdapterABIVersion: 1,
   projectionHash: "a".repeat(64),
-}
+} as const
 
 test("parses package and platform projected worker identities", () => {
   expect(ProjectedWorkerIdentitySchema.parse(worker)).toEqual(worker)
@@ -22,7 +22,7 @@ test("parses package and platform projected worker identities", () => {
     baseRole: "build",
     sessionKind: "build",
     dispatchAdapterID: "build",
-  }
+  } as const
   expect(ProjectedWorkerIdentitySchema.parse(platform)).toEqual(platform)
 })
 

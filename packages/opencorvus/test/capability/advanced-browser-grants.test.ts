@@ -13,7 +13,7 @@ test("Advanced browser responsibilities resolve exact native Browser execution g
       const config = Config.Info.parse({
         prompt_profile: { active: "advanced" },
       })
-      const expectedBrowserTools = [...BROWSER_USE_TOOL_IDS].sort()
+      const expectedBrowserTools: string[] = [...BROWSER_USE_TOOL_IDS].sort()
       for (const agentID of [
         "implementation-engineer",
         "test-engineer",

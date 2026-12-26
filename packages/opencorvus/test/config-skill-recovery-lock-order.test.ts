@@ -6,7 +6,7 @@ import { removeManagedDirectoryTree } from "@opencorvus-ai/util/runtime-director
 
 test("published Skill recovery and a concurrent Config writer settle one catalog revision", async () => {
   const root = await fs.mkdtemp(path.join(path.dirname(Global.Path.temporary), "config-skill-recovery-"))
-  const env = { ...process.env, OPENCORVUS_HOME: root }
+  const env: NodeJS.ProcessEnv = { ...process.env, OPENCORVUS_HOME: root }
   delete env.OPENCORVUS_TEST_HOME
   delete env.OPENCORVUS_TEST_PROCESS_ROOT
   async function run(args: string[]) {

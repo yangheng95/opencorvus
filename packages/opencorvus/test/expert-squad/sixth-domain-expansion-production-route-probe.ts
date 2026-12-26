@@ -47,7 +47,14 @@ const result = await Instance.provide({
     }
 
     try {
-      const projections = []
+      const projections: {
+        id: string
+        packageDigest: string
+        skillRef: string
+        agentCount: number
+        rootCount: number
+        joinCount: number
+      }[] = []
       for (const id of squadIDs) {
         const market = await requestJson("market?query=" + encodeURIComponent(id) + "&limit=20")
         if (!(market.entries as Array<Record<string, unknown>>).some((entry) => entry.id === id))
@@ -99,6 +106,7 @@ const result = await Instance.provide({
           joinCount !== 1
         )
           throw new Error("Settings did not expose the expected parallel-to-join topology for " + id)
+        if (typeof selected.package_digest !== "string") throw new Error(`Missing package digest for ${id}`)
         projections.push({
           id,
           packageDigest: selected.package_digest,

@@ -65,7 +65,7 @@ test("describeTask bounds oversized infrastructure failure reasons while preserv
         component: "build-host-observation",
         operation: "collect-git-workspace",
         reason: giantReason,
-        timeCreated: now + 10,
+        now: now + 10,
       })
 
       const shortReason = "ENOENT: restart.stage missing"
@@ -74,7 +74,7 @@ test("describeTask bounds oversized infrastructure failure reasons while preserv
         component: "build-host-observation",
         operation: "collect-git-workspace",
         reason: shortReason,
-        timeCreated: now + 20,
+        now: now + 20,
       })
 
       const desc = await describeTask(taskID)

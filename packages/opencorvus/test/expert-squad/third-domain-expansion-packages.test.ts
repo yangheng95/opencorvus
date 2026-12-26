@@ -206,7 +206,9 @@ describe("Third ten-domain Expert Squad package expansion", () => {
       const loaded = await ExpertSquadRegistry.loadSourcePackage(root)
       const method = loaded.packageSkills.get(definition.skillRef)!
       const agents = loaded.manifest.capability_projection.agents
-      const workflow = loaded.manifest.capability_projection.virtual_workflows[definition.workflowID]!
+      const virtualWorkflows = loaded.manifest.capability_projection.virtual_workflows
+      if (!virtualWorkflows) throw new Error(`Expected virtual workflows for ${loaded.manifest.id}`)
+      const workflow = virtualWorkflows[definition.workflowID]!
       const roots = Object.entries(workflow.nodes)
         .filter(([, node]) => node.depends_on.length === 0)
         .map(([id]) => id)
@@ -263,7 +265,6 @@ describe("Third ten-domain Expert Squad package expansion", () => {
       const receipt = await ExpertSquadPackageManager.importDirectory({
         projectDirectory: project.path,
         sourceDirectory: packageRoot(definition.id),
-        replace: false,
         installationScope: "project",
       })
       loadedPackages.set(definition.id, source)

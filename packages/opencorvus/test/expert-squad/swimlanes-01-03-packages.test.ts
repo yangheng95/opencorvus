@@ -1,12 +1,13 @@
 import { sourcePackageVersion } from "./capability-grant-fixture"
 import { afterAll, describe, expect, test } from "bun:test"
+import { appendFile, cp } from "node:fs/promises"
 import path from "node:path"
 import { Config } from "../../src/config/config"
 import { ExpertSquadPackageManager } from "../../src/expert-squad/manager"
 import { PromptProfileResolver } from "../../src/expert-squad/prompt-profile-resolver"
 import { ExpertSquadRegistry } from "../../src/expert-squad/registry"
 import { Instance } from "../../src/project/instance"
-import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { memoryDirectory, memoryProject, resetMemoryDatabase } from "../fixture/memory"
 import { allCapabilityGrants } from "./capability-grant-fixture"
 
 const packages = [
@@ -106,7 +107,9 @@ describe("Expert Squad swimlanes 01-03 packages", () => {
     test(`${definition.id} loads its saved Skill and explicit parallel join`, async () => {
       const loaded = await ExpertSquadRegistry.loadSourcePackage(packageRoot(definition.id))
       const projection = loaded.manifest.capability_projection
-      const workflow = projection.virtual_workflows[definition.workflowID]!
+      const virtualWorkflows = projection.virtual_workflows
+      if (!virtualWorkflows) throw new Error(`Expected virtual workflows for ${definition.id}`)
+      const workflow = virtualWorkflows[definition.workflowID]!
       const skill = loaded.packageSkills.get(definition.skillRef)!
 
       expect(loaded.manifest).toMatchObject({
@@ -124,7 +127,21 @@ describe("Expert Squad swimlanes 01-03 packages", () => {
         ref: definition.skillRef,
         source: `skills/${definition.skillName}/SKILL.md`,
       })
-      expect(skill.snapshot.sha256).toMatch(/^[a-f0-9]{64}$/)
+      await using staging = await memoryDirectory()
+      const copy = path.join(staging.path, definition.id)
+      await cp(packageRoot(definition.id), copy, { recursive: true })
+      const materialized = await ExpertSquadRegistry.loadSourcePackage(copy)
+      const original = materialized.packageSkills.get(definition.skillRef)!
+      expect(original.snapshot).toEqual(skill.snapshot)
+      expect(original.bundle.skill).toBe(skill.bundle.skill)
+
+      const addition = "\nControlled revision for " + definition.skillName + "\n"
+      await appendFile(path.join(copy, skill.snapshot.source), addition)
+      const revised = await ExpertSquadRegistry.loadSourcePackage(copy)
+      const changed = revised.packageSkills.get(definition.skillRef)!
+      expect(changed.bundle.skill).toBe(skill.bundle.skill + addition)
+      expect(new Set([skill.snapshot.sha256, changed.snapshot.sha256]).size).toBe(2)
+
       expect(skill.snapshot.files.map((file) => file.path)).toEqual(expect.arrayContaining([...definition.skillFiles]))
       for (const evidence of definition.skillEvidence) {
         expect(skillBundleText(loaded, definition.skillRef)).toContain(evidence)

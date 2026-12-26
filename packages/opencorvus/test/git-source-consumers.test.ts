@@ -171,6 +171,7 @@ test("Task baseline and result checkpoints preserve terminal link blobs and curr
         title: "Terminal link checkpoint",
       })
       const baseline = await EngineGit.prepare(requireTask(taskID))
+      if (!baseline.task.metadata) throw new Error("Expected baseline task metadata for " + taskID)
       const first = (baseline.task.metadata.git as { baseline: { commit: string } }).baseline.commit
       expect(baseline.task.id).toBe(taskID)
       expect(typeof first).toBe("string")
@@ -200,6 +201,7 @@ test("Task baseline and result checkpoints preserve terminal link blobs and curr
       }
       await fs.writeFile(path.join(project.path, "data/note.txt"), "checkpoint result\n")
       const completed = await EngineGit.captureCheckpoint(requireTask(taskID), { finalMessageID: "msg_result" })
+      if (!completed.task.metadata) throw new Error("Expected completed task metadata for " + taskID)
       const second = (completed.task.metadata.git as { result: { commit: string } }).result.commit
       expect(completed.task.id).toBe(taskID)
       expect(typeof second).toBe("string")

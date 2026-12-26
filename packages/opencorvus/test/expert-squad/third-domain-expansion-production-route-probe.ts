@@ -45,7 +45,14 @@ const result = await Instance.provide({
     }
 
     try {
-      const projections = []
+      const projections: {
+        id: string
+        packageDigest: string
+        skillRef: string
+        agentCount: number
+        rootCount: number
+        joinCount: number
+      }[] = []
       for (const id of squadIDs) {
         const market = await requestJson(`market?query=${encodeURIComponent(id)}&limit=20`)
         const entries = market.entries as Array<Record<string, unknown>>
@@ -102,6 +109,7 @@ const result = await Instance.provide({
           throw new Error(`Settings did not expose the three-root join topology for ${id}`)
         }
 
+        if (typeof selected.package_digest !== "string") throw new Error(`Missing package digest for ${id}`)
         projections.push({
           id,
           packageDigest: selected.package_digest,

@@ -8,7 +8,7 @@ import { Global } from "../../src/global"
 import { Config } from "../../src/config/config"
 import { MCP } from "../../src/mcp"
 import { McpAuth } from "../../src/mcp/auth"
-import { GlobalBus } from "../../src/bus/global"
+import { GlobalBus, type GlobalEvent } from "../../src/bus/global"
 
 const [action, directory] = process.argv.slice(2)
 async function peerRuntimeRace(credential = false) {
@@ -28,7 +28,7 @@ async function peerRuntimeRace(credential = false) {
   const peerEntered = Promise.withResolvers<void>()
   const localCommitted = Promise.withResolvers<void>()
   const observed: string[] = []
-  const listener = (event: { directory?: string; payload: { type?: string; properties?: Config.Info } }) => {
+  const listener = (event: GlobalEvent) => {
     if (event.directory !== directory || event.payload.type !== Config.Event.ProjectChanged.type) return
     const username = event.payload.properties?.username
     if (username === "peer-owner-middle" || username === "peer-owner-final") observed.push(username)

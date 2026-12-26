@@ -199,7 +199,10 @@ test("fixed model selection reads the descendant chain once and preserves layer 
       expect({
         selected: model.id,
         leaves: roots.mock.calls.map(([id]) => id),
-        owners: await Promise.all(roots.mock.results.map(async result => (await result.value).id)),
+        owners: await Promise.all(roots.mock.results.map(async result => {
+          const owner = await result.value as Awaited<ReturnType<typeof SessionOwnership.getRoot>>
+          return owner.id
+        })),
         projects: projects.mock.calls.map(([input]) => input.directory),
       }).toEqual({
         selected: "project-role", leaves: [child.id], owners: [parent.id], projects: [Instance.project.worktree],

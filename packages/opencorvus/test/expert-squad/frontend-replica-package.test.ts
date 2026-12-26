@@ -43,12 +43,11 @@ describe("Frontend Replica acceptance package", () => {
     )
   })
 
-  test("projects the same acceptance contract to the scheduler and every replica worker", { timeout: 30_000 }, async () => {
+  test("projects the same acceptance contract to the scheduler and every replica worker", async () => {
     await using project = await memoryDirectory()
     await ExpertSquadPackageManager.importDirectory({
       projectDirectory: project.path,
       sourceDirectory: packageRoot,
-      replace: false,
       installationScope: "project",
     })
     await Instance.provide({
@@ -78,5 +77,5 @@ describe("Frontend Replica acceptance package", () => {
         expect(agents.map((agent) => agent.productionSkills[0]?.source)).toEqual(agentIDs.map(() => "package"))
       },
     })
-  })
+  }, 30_000)
 })

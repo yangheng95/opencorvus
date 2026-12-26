@@ -75,11 +75,13 @@ describe("Third ten-domain generated payload integration", () => {
             packageRevision: revision,
           })
           const expected = expectationFor(id)
-          const workflows = Object.values(source.manifest.capability_projection.virtual_workflows)
+          const virtualWorkflows = source.manifest.capability_projection.virtual_workflows
+          if (!virtualWorkflows) throw new Error(`Expected virtual workflows for ${source.manifest.id}`)
+          const workflows = Object.values(virtualWorkflows)
 
           expect(scheduler.productionSkills.map((skill) => skill.ref)).toEqual([expected.skillRef])
           expect(Object.keys(scheduler.virtualWorkflows)).toEqual(
-            Object.keys(source.manifest.capability_projection.virtual_workflows),
+            Object.keys(virtualWorkflows),
           )
           expect(Object.keys(source.manifest.capability_projection.agents)).toHaveLength(expected.agentCount)
           expect(

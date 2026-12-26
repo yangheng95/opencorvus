@@ -16,15 +16,16 @@ import { declareNativeTaskProcessDeployment } from "@/runtime/task-process-deplo
 import { TaskCreationCommitTestHooks } from "@/task-api"
 import { requireTask } from "@/engine/store"
 
-const [mode, barrierDirectory, projectDirectory, action] = process.argv.slice(2)
+const [mode, barrierDirectory, projectDirectory, rawAction] = process.argv.slice(2)
 if (
   !mode ||
   !barrierDirectory ||
   !projectDirectory ||
-  (action !== "create_task" && action !== "wake_mission" && action !== "wake_work")
+  (rawAction !== "create_task" && rawAction !== "wake_mission" && rawAction !== "wake_work")
 ) {
   throw new Error("Panel process worker requires mode, barrier, project directory and Panel creation action")
 }
+const action = rawAction
 
 declareNativeTaskProcessDeployment()
 const identityPath = path.join(barrierDirectory, `${action}.identity.json`)
@@ -82,13 +83,13 @@ async function seed() {
         request: `Recover ${action} after its target commits`,
         productPillar: "code" as const,
         promptProfile: "base",
-      }
+      } as const
     : {
         action,
         title: `Process ${action}`,
         request: `Recover ${action} after its target commits`,
         reason: "Cross-process recovery acceptance",
-      }
+      } as const
   const { action: _action, ...toolInput } = params
   const part = await Session.updatePart({
     id: Identifier.ascending("part"),
@@ -152,6 +153,7 @@ async function recover() {
   if (!message || part?.type !== "tool" || part.state.status !== "completed") {
     throw new Error(`Panel ${action} generic recovery did not complete the persisted Tool occurrence`)
   }
+  if (message.info.role !== "assistant") throw new Error(`Expected the recovered Panel ${action} assistant message`)
   const output = JSON.parse(part.state.output) as { session_id?: string; task_id?: string }
   const targetID = output.task_id ?? output.session_id
   if (!targetID) throw new Error(`Panel ${action} recovered without a target identity`)

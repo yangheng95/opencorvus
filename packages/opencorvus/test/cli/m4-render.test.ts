@@ -254,7 +254,7 @@ test("live todo states, child progress and real completed-step telemetry are sco
   const todos = (["completed", "in_progress", "pending", "cancelled"] as const).map(
     (status) => ({ content: status, status, priority: "medium" }) satisfies Todo,
   )
-  transcript.observe({ type: "todo.updated", properties: { sessionID: "s", todos } })
+  transcript.observe({ type: "todo.updated", properties: { sessionID: "s", todos, updatedAt: 1 } })
   expect(checklist(transcript.todos, terminal).slice(1)).toEqual([
     "✓ completed",
     "▸ in_progress",

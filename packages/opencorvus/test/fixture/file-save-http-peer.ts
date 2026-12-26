@@ -28,7 +28,7 @@ const app = new Hono().onError(serverErrorResponse).route("/", FileRoutes())
 const server = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
-  fetch: (request) => Instance.provide({ directory, fn: async () => app.fetch(request) }),
+  fetch: async (request) => await Instance.provide({ directory, fn: async () => app.fetch(request) }),
 })
 try {
   await Filesystem.writeAtomic(

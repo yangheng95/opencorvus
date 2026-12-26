@@ -12,6 +12,7 @@ import { AutomationService } from "@/scheduler/automation-service"
 import { Session } from "@/session"
 import { SessionPromptOwner } from "@/session/prompt/owner"
 import { Database, eq } from "@/storage/db"
+import { Filesystem } from "@/util/filesystem"
 import fs from "node:fs"
 import path from "node:path"
 
@@ -35,7 +36,18 @@ function recurrence(start: number) {
 
 async function waitForBarrier(name: string) {
   const target = path.join(barrierPath!, name)
-  while (!fs.existsSync(target)) await Bun.sleep(10)
+  const phase = `Scheduler ${mode} worker for ${SESSION_ID} barrier ${target}`
+  const deadline = performance.now() + 30_000
+  while (performance.now() < deadline) {
+    try {
+      await fs.promises.stat(target)
+      return
+    } catch (error) {
+      if (!Filesystem.isEnoent(error)) throw new Error(`Cannot inspect ${phase}: ${error}`, { cause: error })
+    }
+    await Bun.sleep(10)
+  }
+  throw new Error(`Timed out waiting for ${phase}`)
 }
 
 async function run() {
@@ -74,30 +86,31 @@ async function run() {
           directory: Instance.directory,
         })
         if (!owner.acquired) throw new Error("Holder did not acquire the durable Session Prompt owner")
-        const assistant = await Session.beginAssistantReply({
-          id: ASSISTANT_MESSAGE_ID,
-          sessionID: SESSION_ID,
-          role: "assistant",
-          author: "assistant",
-          parentID: user.id,
-          acceptedInputMessageIDs: [user.id],
-          agent: "assistant",
-          modelID: "test",
-          providerID: "test",
-          path: { cwd: projectPath, root: projectPath },
-          cost: 0,
-          tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
-          time: { created: Date.now() },
-        })
-        fs.writeFileSync(
-          path.join(barrierPath!, "ready.json"),
-          JSON.stringify({
-            sessionID: SESSION_ID,
-            assistantMessageID: assistant.id,
-            promptOwnerGeneration: owner.authority.generation,
-          }),
-        )
         try {
+          const assistant = await Session.beginAssistantReply({
+            id: ASSISTANT_MESSAGE_ID,
+            sessionID: SESSION_ID,
+            role: "assistant",
+            author: "assistant",
+            parentID: user.id,
+            acceptedInputMessageIDs: [user.id],
+            agent: "assistant",
+            modelID: "test",
+            providerID: "test",
+            path: { cwd: projectPath, root: projectPath },
+            cost: 0,
+            tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
+            time: { created: Date.now() },
+          })
+          if (assistant.role !== "assistant") throw new Error("Expected the held assistant reply for " + SESSION_ID)
+          fs.writeFileSync(
+            path.join(barrierPath!, "ready.json"),
+            JSON.stringify({
+              sessionID: SESSION_ID,
+              assistantMessageID: assistant.id,
+              promptOwnerGeneration: owner.authority.generation,
+            }),
+          )
           await waitForBarrier("release")
           assistant.finish = "stop"
           assistant.time.completed = Date.now()

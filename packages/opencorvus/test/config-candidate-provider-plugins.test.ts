@@ -38,6 +38,7 @@ beforeEach(async () => {
           api: "https://candidate.invalid/v1",
           models: {
             base: {
+              options: {},
               id: "base",
               name: "Catalog base",
               release_date: "2026-10-20",

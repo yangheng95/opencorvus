@@ -110,10 +110,10 @@ test("parallel Projects retain their own unavailable-model Goal blockers", async
   const run = ProjectOwners.runWithInitializedIndependentProject
   const waiting = Promise.withResolvers<void>()
   const release = Promise.withResolvers<void>()
-  using initialization = spyOn(ProjectOwners, "runWithInitializedIndependentProject").mockImplementation(async input => {
+  using initialization = spyOn(ProjectOwners, "runWithInitializedIndependentProject").mockImplementation(<R>(input: Parameters<typeof run<R>>[0]) => {
     if (input.directory === first.path) {
       waiting.resolve()
-      await release.promise
+      return release.promise.then(() => run(input))
     }
     return run(input)
   })
@@ -227,7 +227,7 @@ for (const kind of ["chat", "task", "mission"] as const) {
             await configurePermissionProject(directory, prior, provider.apiURL)
             const { EngineService } = await import("@/task-api")
             expect(await EngineService.getTaskOperatorModelContext(owner.id)).toEqual({
-              taskID: owner.id, sessionID, agent: "orchestrator", model: prior,
+              taskID: owner.id, sessionID, agent: "orchestrator", model: prior, variant: undefined,
             })
           } else {
             await Session.mergeConfigOverlay({

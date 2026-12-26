@@ -5,7 +5,7 @@ import { Config } from "@/config/config"
 import { ConfigCandidateValidationError } from "@/config/candidate-validation"
 import { Instance } from "@/project/instance"
 import { ProjectInstanceContext } from "@/project/instance-context"
-import { GlobalBus } from "@/bus/global"
+import { GlobalBus, type GlobalEvent } from "@/bus/global"
 import { withTimeout } from "@/util/await-with-timeout"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
@@ -24,7 +24,7 @@ test("a retained global writer settles its original transition after repeated pr
   const retried = new Promise<void>((resolve) => {
     resolveRetried = resolve
   })
-  const listener = (event: { directory?: string; payload: { type?: string; properties?: Config.Info } }) => {
+  const listener = (event: GlobalEvent) => {
     if (
       event.directory !== project.path ||
       event.payload.type !== Config.Event.ProjectChanged.type ||

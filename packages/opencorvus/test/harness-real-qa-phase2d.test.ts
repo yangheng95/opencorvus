@@ -69,7 +69,7 @@ describe("Phase 2D real-machine QA remediation contracts", () => {
         const saved = Memory.writeFile({
           projectId: projectID,
           title: "Build Policy",
-          source: "user_explicit",
+          source: "user",
           kind: "fact",
           content: "Always run focused verification before committing SearchableFactMarker.",
         })
@@ -100,7 +100,7 @@ describe("Phase 2D real-machine QA remediation contracts", () => {
   test("R2-02: habit-guard skips already-accepted Mission turns and rejects flags referencing foreign Mission/Message IDs", () => {
     expect(
       evaluateHabitGuardEligibility({
-        mode: "enforce",
+        mode: "intercept",
         session: { kind: "mission", parentID: null },
         message: { error: undefined, summary: undefined, finish: "stop" },
         aborted: false,

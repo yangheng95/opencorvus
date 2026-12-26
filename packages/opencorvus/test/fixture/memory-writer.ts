@@ -17,7 +17,7 @@ try {
     await Bun.sleep(5)
   }
   const created = ProjectMemory.readForOrganization(projectId).snapshot.timeCreated
-  const receipts = []
+  const receipts: { id: string; title: string; projectId: string }[] = []
   for (let i = 1; i <= 16; i++) {
     const title = `handoff ${writer} revision ${i}`
     const file = Memory.writeFile({

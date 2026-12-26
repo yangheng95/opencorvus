@@ -39,7 +39,14 @@ async function requestJson(route: string, init: RequestInit = {}) {
 }
 
 try {
-  const projections = []
+  const projections: {
+    id: string
+    packageDigest: string
+    skillRef: string
+    agentCount: number
+    rootCount: number
+    joinCount: number
+  }[] = []
   for (const id of squadIDs) {
     const market = await requestJson(`/expert-squad/market?query=${encodeURIComponent(id)}&limit=20`)
     if (!(market.entries as Array<Record<string, unknown>>).some((entry) => entry.id === id)) {
@@ -84,6 +91,7 @@ try {
     if (Object.keys(agents).length !== 5 || Object.keys(nodes).length !== 5 || rootCount !== 4 || joinCount !== 1) {
       throw new Error(`Settings did not expose the expected four-root join topology for ${id}`)
     }
+    if (typeof selected.package_digest !== "string") throw new Error(`Missing package digest for ${id}`)
     projections.push({
       id,
       packageDigest: selected.package_digest,

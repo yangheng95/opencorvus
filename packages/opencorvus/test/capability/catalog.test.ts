@@ -32,14 +32,24 @@ import { Config } from "../../src/config/config"
 import { ExpertSquadPackageManager } from "../../src/expert-squad/manager"
 import { PromptProfileResolver } from "../../src/expert-squad/prompt-profile-resolver"
 import { MissionSkillCatalog } from "../../src/mission-skill/catalog"
+import { MissionSkillRoots } from "../../src/mission-skill/roots"
 import { SkillManager } from "../../src/skill/manager"
+import * as ScopedConnections from "../../src/mcp/scoped-connections"
+import * as ScopedTools from "../../src/mcp/scoped-tools"
 import { MCP } from "../../src/mcp"
 import { HostSessionMcpRuntime } from "../../src/mcp/host-session-runtime"
-import { mkdir } from "node:fs/promises"
+import { mkdir, writeFile } from "node:fs/promises"
 import path from "node:path"
 
 const CONTEXT_REVISION = "c".repeat(64)
 const PROJECTION_REVISION = "a".repeat(64)
+
+const emptyInventory: MCP.ScopedCapabilitySnapshot = {
+  tool_definitions: [],
+  prompt_definitions: [],
+  resource_definitions: [],
+  inventory_revision: "d".repeat(64),
+}
 
 function entry(
   kind: "mcp_server" | "mcp_tool" | "tool",
@@ -242,7 +252,8 @@ describe("capability catalog executable discovery", () => {
           filterDiagnostic: null,
           resultWindow: { candidate_count: 0, matched_count: 0, returned_count: 0, complete: true },
         })
-        expect(snapshot.owner_revisions["expert-squad-registry"]).toMatch(/^[a-f0-9]{64}$/)
+        const registry = await PromptProfileResolver.catalogIndexSnapshot(Instance.project.worktree)
+        expect(snapshot.owner_revisions["expert-squad-registry"]).toBe(registry.revision)
         expect(snapshot.descriptors.filter((item) => item.ref.kind === "expert_squad").length).toBeGreaterThan(1)
       },
     })
@@ -334,7 +345,16 @@ describe("capability catalog executable discovery", () => {
         expect(Object.isFrozen(first)).toBe(true)
         expect(Object.isFrozen(first.descriptors)).toBe(true)
         expect(Object.isFrozen(first.views)).toBe(true)
-        expect(first.catalog_revision).toMatch(/^[a-f0-9]{64}$/)
+        expect(second.catalog_revision).toBe(first.catalog_revision)
+        const snapshotFor = (items: CapabilityDescriptorValue[]) => createCapabilityCatalogSnapshot({
+          context: context(),
+          sources: [source("mcp-config", "revision-1", items)],
+          projections: [projection("mcp-config", items)],
+        })
+        expect(snapshotFor(input).catalog_revision).toBe(first.catalog_revision)
+        const changed = snapshotFor([descriptors[0]!, entry("mcp_tool", "computer_session_list")])
+        expect(changed.descriptors.map(item => item.name)).toEqual(["computer", "computer_session_list"])
+        expect(new Set([first.catalog_revision, changed.catalog_revision]).size).toBe(2)
       },
     })
   })
@@ -703,10 +723,33 @@ describe("capability catalog executable discovery", () => {
         ])
         expect(skills.revision.length).toBeGreaterThan(0)
         expect(skills.skills.length).toBeGreaterThan(0)
-        expect(missionSkills.revision).toMatch(/^[a-f0-9]{64}$/)
+        expect(await MissionSkillCatalog.catalogSnapshot({ refresh: true })).toEqual(missionSkills)
         expect(Array.isArray(missionSkills.skills)).toBe(true)
-        expect(squads.revision).toMatch(/^[a-f0-9]{64}$/)
+        expect(await PromptProfileResolver.catalogIndexSnapshot(project.path)).toEqual(squads)
         expect(squads.entries.length).toBeGreaterThan(0)
+
+        const directory = path.join(MissionSkillRoots.project(), "catalog-review")
+        await mkdir(directory, { recursive: true })
+        await writeFile(
+          path.join(directory, "SKILL.md"),
+          "---\nname: catalog-review\ndescription: Review the catalog\n---\nCheck the owner declarations.\n",
+        )
+        const updatedSkills = await MissionSkillCatalog.catalogSnapshot({ refresh: true })
+        expect(updatedSkills.skills.find(skill => skill.name === "catalog-review")).toMatchObject({
+          description: "Review the catalog", builtin: false,
+        })
+        expect(new Set([missionSkills.revision, updatedSkills.revision]).size).toBe(2)
+
+        await ExpertSquadPackageManager.installPayloadPackage({
+          projectDirectory: project.path,
+          id: "review-debug",
+          installationScope: "project",
+        })
+        const updatedSquads = await PromptProfileResolver.catalogIndexSnapshot(project.path)
+        expect(updatedSquads.entries.find(squad => squad.id === "review-debug")).toMatchObject({
+          source: { kind: "installed_package", installation_scope: "project" },
+        })
+        expect(new Set([squads.revision, updatedSquads.revision]).size).toBe(2)
 
         const issues: MissionSkillCatalog.Issue[] = [
           { kind: "invalid_mission_skill", source: "project", path: "a\u0000b", message: "c" },
@@ -801,7 +844,7 @@ describe("capability catalog executable discovery", () => {
       directory: project.path,
       fn: async () => {
         await CapabilityCatalogCache.reset()
-        const config = Config.Info.parse({
+        const config = await Config.updateProjectPatch({
           mcp: {
             host_auth: { type: "remote", transport: "streamable-http", url: "https://auth.example.invalid/mcp" },
             host_failed: { type: "remote", transport: "streamable-http", url: "https://failed.example.invalid/mcp" },
@@ -813,7 +856,7 @@ describe("capability catalog executable discovery", () => {
           ["host_failed", { status: "failed" as const, error: "sanitized fixture failure" }],
         ])
         const owners = new Map<string, MCP.ScopedConnectionOwner>()
-        const createOwner = spyOn(MCP, "createScopedConnectionOwner").mockImplementation((id) => {
+        const createOwner = spyOn(ScopedConnections, "createScopedConnectionOwner").mockImplementation((id) => {
           const serverID = id.split(":mcp:").at(-1)!
           const status = statuses.get(serverID)
           if (!status) throw new Error(`No status fixture for ${serverID}.`)
@@ -827,7 +870,8 @@ describe("capability catalog executable discovery", () => {
                   server_id: serverID,
                   connection_identity: id,
                   config_digest: "c".repeat(64),
-                  inventory_revision: "d".repeat(64),
+                  inventory_revision: emptyInventory.inventory_revision,
+                  inventory: emptyInventory,
                   status,
                 },
               ],
@@ -837,7 +881,7 @@ describe("capability catalog executable discovery", () => {
           owners.set(id, owner)
           return owner
         })
-        const inspect = spyOn(MCP, "inspectScopedCapabilitySnapshot").mockRejectedValue(
+        const inspect = spyOn(ScopedTools, "inspectScopedCapabilitySnapshot").mockRejectedValue(
           new Error("fixture inspection did not produce an inventory"),
         )
         const harness = createHarnessGrantSet({
@@ -892,7 +936,7 @@ describe("capability catalog executable discovery", () => {
       directory: project.path,
       fn: async () => {
         await CapabilityCatalogCache.reset()
-        const config = Config.Info.parse({
+        const config = await Config.updateProjectPatch({
           mcp: {
             exact: { type: "remote", transport: "streamable-http", url: "https://exact.example.invalid/mcp" },
           },
@@ -903,6 +947,8 @@ describe("capability catalog executable discovery", () => {
             },
           },
         })
+        // Only the project owner publishes tools in this projection.
+        using inspect = spyOn(ScopedTools, "inspectScopedCapabilitySnapshot").mockResolvedValue(emptyInventory)
         const observed = spyOn(MCP, "observedCatalogSnapshot").mockResolvedValue(
           Object.freeze({
             owner_revision: "f".repeat(64),
@@ -984,8 +1030,9 @@ describe("capability catalog executable discovery", () => {
 
         expect(first.provenance).toBe("config_only")
         expect(first.statuses).toEqual({ enabled: { status: "disconnected" }, disabled: { status: "disabled" } })
-        expect(first.config_digest).toMatch(/^[a-f0-9]{64}$/)
-        expect(first.owner_revision).toMatch(/^[a-f0-9]{64}$/)
+        const repeated = await MCP.observedCatalogSnapshot(firstConfig)
+        expect(repeated.config_digest).toBe(first.config_digest)
+        expect(repeated.owner_revision).toBe(first.owner_revision)
         expect(new Set([first.config_digest, second.config_digest]).size).toBe(2)
         expect(new Set([first.owner_revision, second.owner_revision]).size).toBe(2)
         expect(Object.keys(first).sort()).toEqual([

@@ -107,7 +107,7 @@ describe("Harness Round 16: Safe Tool Repair, Provider Tool Bindings, Dispatcher
         }],
       }] }),
     })
-    const register = architect.materializeExact("register_contract")!
+    const register: ToolSet[string] = architect.materializeExact("register_contract")!
     const contract = {
       id: "review-status", kind: "type", name: "Review", summary: "Review status", producer_goal_id: "review",
     }

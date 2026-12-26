@@ -37,7 +37,7 @@ function toolContext(sessionID: string, tools: string[]): Tool.Context {
     abort: new AbortController().signal,
     messages: [],
     metadata() {},
-    executionAuthority: { kind: "conversation", projectID: Instance.project.id, sessionID },
+    executionAuthority: { kind: "conversation", directory: Instance.directory, projectID: Instance.project.id, sessionID },
     executionSurface: Tool.executionSurface(tools, []),
   }
 }
@@ -282,6 +282,7 @@ describe("Harness Round 10: Atomic Checkpoints, Bounded Shell Registries, Stream
         await expect(FileCheckpoints.revert(sessionID, [foreign])).rejects.toMatchObject(integrityError)
         await fs.writeFile(target, correct)
         const next = await save()
+        if (!next) throw new Error("Expected the second file checkpoint after correcting the file")
         expect(await FileCheckpoints.list(sessionID)).toEqual([record, next])
       } finally {
         await FileCheckpoints.clearSession(sessionID)
