@@ -367,8 +367,10 @@ export const BUILTIN_TOOL_MANIFEST = Object.freeze({
     ptcAccess: "none",
   },
   mission_state: {
-    observationOnly: true,
-    workspaceReadOnly: true,
+    observationOnly: false,
+    observationOnlyActions: ["snapshot"],
+    effectClass: "write_local",
+    workspaceReadOnly: false,
     ptcAccess: "none",
   },
   scheduler_message: {

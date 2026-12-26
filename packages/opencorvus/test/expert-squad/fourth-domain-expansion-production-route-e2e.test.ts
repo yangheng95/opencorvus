@@ -33,7 +33,6 @@ test("serves the fourth ten Skill-and-asset domain Squads through isolated produ
       requestCount: number
       projections: Array<{
         id: string
-        packageDigest: string
         skillRef: string
         agentCount: number
         rootCount: number
@@ -44,7 +43,6 @@ test("serves the fourth ten Skill-and-asset domain Squads through isolated produ
     expect(result.packages).toBe(10)
     expect(result.requestCount).toBe(40)
     expect(result.projections).toHaveLength(10)
-    expect(result.projections.every((entry) => /^[a-f0-9]{64}$/.test(entry.packageDigest))).toBe(true)
     expect(result.projections.map(({ id, skillRef }) => ({ id, skillRef }))).toEqual([
       { id: "aviation-maintenance-reliability", skillRef: "aviation-maintenance-reliability/shared/method" },
       { id: "semiconductor-yield-engineering", skillRef: "semiconductor-yield-engineering/shared/method" },

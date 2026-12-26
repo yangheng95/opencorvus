@@ -6,8 +6,17 @@ import { WorkerTurnDescriptor } from "@/agent/worker-turn-descriptor"
 import { ExpertSquadRegistry } from "@/expert-squad/registry"
 import { RuntimeTemplateRegistry } from "@/agent/runtime-template-registry"
 import { DispatchAdapterContractRegistry } from "@/agent/dispatch-adapter-contract"
-import { recordTestDispatchLineage } from "./fixture/dispatch-lineage"
-import { createDispatchLineageOrigin } from "@/engine/dispatch-lineage"
+import { materializeTestDispatchCreatorOccurrence } from "./fixture/dispatch-lineage"
+import {
+  claimDispatchLineage,
+  commitDispatchLineageSession,
+  createDispatchLineageOrigin,
+  holdDispatchAdmission,
+  releaseDispatchAdmissionOnError,
+} from "@/engine/dispatch-lineage"
+import { joinProcessLiveness } from "@/engine/process-liveness"
+import { currentRuntimeOccurrenceID } from "@/runtime/process-occurrence"
+import { defer } from "@/util/defer"
 import { selectedWorkflowBinding } from "@/engine/workflow-binding"
 import { taskRequestSHA256 } from "@/orchestrator/dispatch-turn-projection"
 import { afterAll, expect, test } from "bun:test"
@@ -22,7 +31,7 @@ import { Instance } from "@/project/instance"
 import { Session } from "@/session"
 import { SessionRuntimeContractStore } from "@/session/runtime-contract"
 import { DispatchCollectionTeamMemberSchema } from "@/engine/dispatch-collection-contract"
-import { ExploreAgent } from "@/explore/agent"
+import { runMessageWorker } from "@/agent/message-worker"
 import { IntentAnalysisAgent } from "@/intent-analysis/agent"
 import { GoalWorkloadAnalystAgent } from "@/goal-workload-analyst/agent"
 import { createFrontendDesignOutputTools } from "@/frontend-design/output-tools"
@@ -165,6 +174,27 @@ test("five frontend-replica specialists send member-scoped streaming requests an
           toolName: "dispatch_agents" as const,
           collectionMemberCount: roster.length,
         }
+        const dispatches = roster.map((member) => ({
+          dispatch: {
+            target: member.target,
+            work_scope: { kind: "task" },
+            turn: {
+              kind: "initial",
+              use_worktree: false,
+              input: {
+                reason: title,
+                ...(member.name === "source-researcher" && {
+                  source_urls: [supporting, primary],
+                  primary_source_url: primary,
+                }),
+                ...(member.name === "interface-modeler" && { mode: "greenfield_original" }),
+                ...(member.name === "explorer" && { question: title }),
+              },
+            },
+          },
+        }))
+        const owner = joinProcessLiveness(currentRuntimeOccurrenceID())
+        using _owner = defer(() => owner.release())
         for (const [index, member] of roster.entries()) {
           const newSessionID = Identifier.ascending("session")
           const worker = await PromptProfileResolver.resolveWorkerCapability({
@@ -173,15 +203,7 @@ test("five frontend-replica specialists send member-scoped streaming requests an
             config,
             packageRevision,
           })
-          const adapterInput = {
-            reason: title,
-            ...(member.name === "source-researcher" && {
-              source_urls: [supporting, primary],
-              primary_source_url: primary,
-            }),
-            ...(member.name === "interface-modeler" && { mode: "greenfield_original" }),
-            ...(member.name === "explorer" && { question: title }),
-          }
+          const adapterInput = dispatches[index].dispatch.turn.input
           const origin = createDispatchLineageOrigin({
             ...occurrence,
             collectionMemberIndex: index,
@@ -192,7 +214,20 @@ test("five frontend-replica specialists send member-scoped streaming requests an
             workflowNodeID: null,
             adapterInput,
           })
-          recordTestDispatchLineage({ origin, childSessionID: newSessionID })
+          const child = { origin, childSessionID: newSessionID }
+          if (index === 0) {
+            materializeTestDispatchCreatorOccurrence(child, {
+              toolInput: { team: roster, dispatches, join_mode: "all" },
+            })
+          }
+          // Recovery can settle an unclaimed lineage before the worker publishes its descriptor.
+          const { lineage, admission } = claimDispatchLineage(child)
+          if (!admission) throw new Error(`Expected fresh admission for ${member.name}`)
+          using hold = holdDispatchAdmission(admission)
+          let accepted = false
+          using _release = defer(() => {
+            if (!accepted) releaseDispatchAdmissionOnError(admission)
+          })
           let steps: number | undefined
           const shared = {
             taskID,
@@ -218,6 +253,13 @@ test("five frontend-replica specialists send member-scoped streaming requests an
               },
             },
             teamCharter: { member, roster, joinMode: "all" as const, ownershipOverlaps: [] },
+            signal: hold.signal,
+            onDispatchAuthorityCommit(id: string, descriptor: WorkerTurnDescriptor.Info) {
+              expect([id, descriptor.payload.dispatchTurn?.current_dispatch_id]).toEqual([newSessionID, origin.dispatchID])
+              commitDispatchLineageSession(lineage, admission)
+              accepted = true
+              hold[Symbol.dispose]()
+            },
             onSessionCreated(id: string) {
               const contract = SessionRuntimeContractStore.get(id)
               if (!contract || !("runtime" in contract)) throw new Error(`Expected worker runtime for ${id}`)
@@ -226,7 +268,7 @@ test("five frontend-replica specialists send member-scoped streaming requests an
           }
           switch (member.name) {
             case "explorer":
-              await ExploreAgent.run({ ...shared, question: title, prompt: title })
+              await runMessageWorker({ ...shared, sessionSubject: title, prompt: title })
               break
             case "intent-analyst":
               await IntentAnalysisAgent.analyze({ ...shared, attachmentRefs: [] })
@@ -280,7 +322,7 @@ test("five frontend-replica specialists send member-scoped streaming requests an
   } finally {
     service.server.stop(true)
   }
-}, 60_000)
+}, 240_000)
 
 test("the same exact primary governs fresh and persisted dispatch inputs regardless of auxiliary order", () => {
   const schema = DispatchAdapterInputSchemas.frontend_research

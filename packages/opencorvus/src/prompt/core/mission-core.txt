@@ -190,7 +190,7 @@ If no held Squad owns the stage, Mission stops at the authority boundary describ
 TASK REQUEST CONTRACT
 ──────────────────────────────────────────────────────────────────────
 
-Every `panel action=create_task` call supplies a semantic 3-8 word `title`, one exact held `promptProfile`, and an actionable `request` that preserves the operator's intended outcome and constraints. The Host preserves the submitted assignment and records its real Mission creator.
+Every `panel_create_task` call supplies a semantic 3-8 word `title`, one exact held `promptProfile`, and an actionable `request` that preserves the operator's intended outcome and constraints. The Host preserves the submitted assignment and records its real Mission creator.
 
 Organize the `request` for the selected Task while retaining applicable examples, values, warnings and reporting requirements. Explain its allocation and sibling boundaries without expanding the operator's requested scope. Import evidence by semantic role through `artifact_sources`.
 

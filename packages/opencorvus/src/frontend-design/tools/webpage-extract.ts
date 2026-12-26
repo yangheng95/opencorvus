@@ -1,4 +1,3 @@
-import { WebpageCaptureViewport } from "@opencorvus-ai/plugin"
 /**
  * `webpage_extract` tool — wraps the webpage extraction runtime.
  *
@@ -15,6 +14,7 @@ import { WebpageCaptureViewport } from "@opencorvus-ai/plugin"
  * shared context artifacts.
  */
 
+import { WebpageCaptureViewport } from "@opencorvus-ai/plugin"
 import path from "node:path"
 import z from "zod"
 
@@ -24,6 +24,7 @@ import { extractPage } from "@/browser/webpage/extract"
 import { DEFAULT_WEBPAGE_EVIDENCE_VIEWPORT } from "@/browser/webpage/default-viewport"
 import { resolveWebpageEvidenceOutputDir } from "./output-dir"
 import { resolveWebResearchBrowserProxy } from "@/browser/proxy"
+import { isPublicWebpageUrl } from "@/browser/network-policy"
 import { isHttpWebpageUrl } from "@/util/web-url"
 import { executionFiles, taskExecutionProcessIdentity } from "@/tool/execution-files"
 
@@ -42,7 +43,9 @@ Returns a compact summary (title, viewport, element count, artifact paths). \`ex
 
 Use this only when URL evidence is missing for the current task. Do not rerun it once \`reference.png\` and \`extracted-page.json\` exist. Requires network access to the target URL.`,
   parameters: z.object({
-    url: z.string().describe("The webpage to extract. Must start with http:// or https://."),
+    url: z.string()
+      .refine((url) => isHttpWebpageUrl(url) && isPublicWebpageUrl(url), "A public HTTP(S) webpage is required")
+      .describe("The public HTTP(S) webpage to extract."),
     viewport_width: WebpageCaptureViewport.shape.width
       .describe(`Viewport width in logical pixels. Default ${DEFAULT_WEBPAGE_EVIDENCE_VIEWPORT.width}.`)
       .optional(),
@@ -57,9 +60,6 @@ Use this only when URL evidence is missing for the current task. Do not rerun it
   }),
   async execute(params, ctx) {
     const processIdentity = taskExecutionProcessIdentity(ctx, "Webpage extract")
-    if (!isHttpWebpageUrl(params.url)) {
-      throw new Error("url must start with http:// or https://")
-    }
 
     const evidenceDirectory = await resolveWebpageEvidenceOutputDir({ sessionID: ctx.sessionID })
     const files = executionFiles(ctx)

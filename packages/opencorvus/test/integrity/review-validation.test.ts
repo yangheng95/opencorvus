@@ -98,10 +98,11 @@ describe("integrity check graph audit", () => {
       requirement("REQ-1"),
       requirement("REQ-2"),
     ])
-    expect(
-      issues.some((issue) => issue.includes("active requirement REQ-2 has no registered integrity check item")),
-    ).toBe(true)
-    expect(issues.some((issue) => issue.includes("active requirement REQ-1"))).toBe(false)
+    expect(issues).toEqual([
+      "integrity review has no registered coverageAudit rows; the coverage facts are incomplete.",
+      "active requirement REQ-2 has no registered integrity check item.",
+      'checkItem "chk-1" has no reviewer evidence, drilldown, or coverage support row.',
+    ])
   })
 
   test("refuses a pass recorded over a failed check item", () => {

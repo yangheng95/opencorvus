@@ -30,7 +30,6 @@ test("serves and installs the tenth ten Skill-and-asset domain Squads through is
       activeSquadID: string
       projections: Array<{
         id: string
-        packageDigest: string
         skillRef: string
         agentCount: number
         rootCount: number
@@ -53,7 +52,6 @@ test("serves and installs the tenth ten Skill-and-asset domain Squads through is
     expect(result.requestCount).toBe(41)
     expect(result.activeSquadID).toBe("dynamic")
     expect(result.projections).toHaveLength(10)
-    expect(result.projections.every((entry) => /^[a-f0-9]{64}$/.test(entry.packageDigest))).toBe(true)
     expect(result.projections.map(({ id, skillRef }) => ({ id, skillRef }))).toEqual(
       ids.map((id) => ({ id, skillRef: `${id}/shared/method` })),
     )

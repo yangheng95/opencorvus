@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { selectScreenshotWindow, type GuiScreenshotWindow } from "../../src/gui/screenshot"
+import { selectScreenshotWindow, type GuiScreenshotWindow } from "../../src/computer-use/managed-window-screenshot"
 
 describe("GUI screenshot window selection (@trycua/cua-driver)", () => {
   const sampleWindows: GuiScreenshotWindow[] = [

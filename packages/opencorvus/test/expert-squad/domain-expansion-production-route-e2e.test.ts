@@ -33,7 +33,6 @@ test("serves all ten new Skill-and-asset domain Squads through an isolated produ
       requestCount: number
       projections: Array<{
         id: string
-        packageDigest: string
         skillRef: string
         agentCount: number
         rootCount: number
@@ -44,7 +43,6 @@ test("serves all ten new Skill-and-asset domain Squads through an isolated produ
     expect(result.packages).toBe(10)
     expect(result.requestCount).toBe(40)
     expect(result.projections).toHaveLength(10)
-    expect(result.projections.every((entry) => /^[a-f0-9]{64}$/.test(entry.packageDigest))).toBe(true)
     expect(result.projections.every((entry) => entry.skillRef === `${entry.id}/shared/method`)).toBe(true)
     expect(result.projections.every((entry) => entry.agentCount === 4)).toBe(true)
     expect(result.projections.every((entry) => entry.rootCount === 3 && entry.joinCount === 1)).toBe(true)

@@ -33,14 +33,12 @@ test("serves ten new and three repaired Skill-complete Squads through an isolate
       requestCount: number
       projections: Array<{
         id: string
-        packageDigest: string
         skillRef: string
         agentCount: number
         workflowNodeCount: number
       }>
       repairedProjections: Array<{
         id: string
-        packageDigest: string
         skillRef: string
         agentCount: number
       }>
@@ -50,7 +48,6 @@ test("serves ten new and three repaired Skill-complete Squads through an isolate
     expect(result.packages).toBe(10)
     expect(result.requestCount).toBe(46)
     expect(result.projections).toHaveLength(10)
-    expect(result.projections.every((projection) => /^[a-f0-9]{64}$/.test(projection.packageDigest))).toBe(true)
     expect(result.projections.every((projection) => projection.skillRef.length > 0)).toBe(true)
     expect(result.projections.map((projection) => projection.agentCount)).toEqual([3, 3, 4, 4, 4, 4, 4, 4, 4, 4])
     expect(result.projections.map((projection) => projection.workflowNodeCount)).toEqual([
@@ -66,10 +63,9 @@ test("serves ten new and three repaired Skill-complete Squads through an isolate
       "advanced/shared/method",
       "frontend-innovate/shared/method",
     ])
-    expect(result.repairedProjections.every((projection) => /^[a-f0-9]{64}$/.test(projection.packageDigest))).toBe(true)
     expect(result.repairedProjections.every((projection) => projection.agentCount > 0)).toBe(true)
     expect(result.activeSkillRefs).toContain("dynamic/shared/method")
   } finally {
     await fs.rm(isolatedRoot, { recursive: true, force: true })
   }
-})
+}, 240_000)

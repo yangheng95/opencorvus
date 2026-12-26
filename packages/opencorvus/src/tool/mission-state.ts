@@ -72,7 +72,7 @@ type MissionStateDocument = z.infer<typeof MissionStateDocument>
 
 const missionStateLocks = new Map<string, Promise<unknown>>()
 
-export const MissionStateRevisionConflictError = NamedError.create(
+const MissionStateRevisionConflictError = NamedError.create(
   "MissionStateRevisionConflictError",
   z.object({
     expected_revision: z.string().regex(SHA256),
@@ -81,7 +81,7 @@ export const MissionStateRevisionConflictError = NamedError.create(
   }),
 )
 
-export const MissionStateSnapshotLimitError = NamedError.create(
+const MissionStateSnapshotLimitError = NamedError.create(
   "MissionStateSnapshotLimitError",
   z.object({
     output_bytes: z.number().int().nonnegative(),
@@ -252,7 +252,7 @@ export const MissionStateTool = Tool.define("mission_state", {
     "The mission is resolved automatically from your session — you do NOT pass a missionID.",
     "The fixed logical file vocabulary is frontier.md, tasks.md, handoff.md, notes.md.",
     "Use this for authored Mission contracts, stage bindings, decisions, and next-wake notes — do NOT copy live Task status into it.",
-    "Read current Mission-owned Task identity and status through the search-revealed panel leaves.",
+    "Call `panel_query_task` directly for current Mission-owned Task identity and status.",
     "Use this to carry mission reasoning across wake cycles — do NOT use read/write/glob.",
     "",
     "Actions:",

@@ -1,7 +1,7 @@
 import { DispatchAdapterContractRegistry } from "@/agent/dispatch-adapter-contract"
 import { DispatchOutcome } from "@/agent/dispatch-outcome"
 import type { TaskRow } from "@/engine/store"
-import { ExploreAgent } from "@/explore/agent"
+import { runMessageWorker } from "@/agent/message-worker"
 import { renderUserRequestSection } from "@/intent/request-prompt"
 import { tool } from "ai"
 import {
@@ -27,7 +27,6 @@ export function createExploreTool(input: {
       inputSchema: ExploreInputSchema,
       execute: async ({ question, reason }, executionInput) => {
         const execution = requireDispatchAdapterExecutionContext(executionInput)
-        const options = execution.toolOptions
         const task = await input.requireCurrentTaskAndAgentSessionLineage()
         const agentID = execution.agentID
         const promptLines = [
@@ -48,7 +47,7 @@ export function createExploreTool(input: {
         if (reason.trim()) promptLines.push("## Reason", reason.trim(), "")
         promptLines.push("## Question", question.trim())
 
-        const exploreResult = await ExploreAgent.run({
+        const exploreResult = await runMessageWorker({
           agentID,
           packageRevision: execution.projectedAgent.packageRevision,
           workScope: execution.workScope,
@@ -59,7 +58,7 @@ export function createExploreTool(input: {
           teamCharter: execution.dispatch.teamCharter,
           parentSessionID: input.agentSessionID,
           taskID: input.taskID,
-          question,
+          sessionSubject: question,
           signal: execution.signal,
           prompt: promptLines.join("\n"),
           onSessionCreated: async (sessionID) => {

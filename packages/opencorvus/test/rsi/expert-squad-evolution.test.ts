@@ -630,6 +630,12 @@ describe("RSI Full-Attribute Expert Squad Evolution", () => {
       directory: project.path,
       fn: async () => {
         const projectID = Instance.project.id
+        const searchCatalog = () => PromptProfileResolver.searchCatalog({
+          projectDirectory: project.path,
+          query: "release-ops-squad",
+        })
+        const catalogProjection = async () => (await searchCatalog()).entries.map(({ id, source }) => ({ id, source }))
+        const factoryCatalog = await catalogProjection()
         const fullFiles = buildFullAttributeSquadFiles({ id: "release-ops-squad", declarativeOnly: false })
 
         // Verify real esbuild bundling + capsule tool introspection + lib/ & assets/ reachability
@@ -680,10 +686,7 @@ describe("RSI Full-Attribute Expert Squad Evolution", () => {
         })
 
         // 2. Expert Squad Catalog Search, Inspection, and Settings Detail surface the evolved squad
-        const searchPage = await PromptProfileResolver.searchCatalog({
-          projectDirectory: project.path,
-          query: "release-ops-squad",
-        })
+        const searchPage = await searchCatalog()
         expect(searchPage.entries.map((e) => e.id)).toContain("release-ops-squad")
         expect(searchPage.entries.find((e) => e.id === "release-ops-squad")?.source).toEqual({
           kind: "installed_package",
@@ -817,11 +820,7 @@ describe("RSI Full-Attribute Expert Squad Evolution", () => {
           true,
         )
 
-        const afterSearch = await PromptProfileResolver.searchCatalog({
-          projectDirectory: project.path,
-          query: "release-ops-squad",
-        })
-        expect(afterSearch.entries.map((e) => e.id)).not.toContain("release-ops-squad")
+        expect(await catalogProjection()).toEqual(factoryCatalog)
 
         const afterOverview = await GatewayRsiDaemon.overview({ scope: "project", projectID })
         expect(afterOverview.projectInventory?.expertSquads).toBe(0)

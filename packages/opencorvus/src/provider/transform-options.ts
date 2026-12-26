@@ -529,6 +529,24 @@ export function sdkOutputBudget(
   return { maxOutputTokens: sdkMax, options: adjustedOptions }
 }
 
+/** Finalize after merging model, helper and instruction options, before SDK namespacing. */
+export function finalizeStreamingRequestOptions(input: {
+  model: ProviderModel
+  config: OutputLimitConfig
+  options: Record<string, unknown>
+  outputCap?: number | "omit"
+}) {
+  const ceiling = maxOutputTokens(input.model, input.config)
+  const total = input.outputCap === "omit"
+    ? undefined
+    : input.outputCap === undefined ? ceiling : Math.min(input.outputCap, ceiling ?? input.outputCap)
+  const budget = sdkOutputBudget(input.model, total, input.options)
+  return {
+    maxOutputTokens: budget.maxOutputTokens,
+    providerOptions: providerOptions(input.model, budget.options),
+  }
+}
+
 export function schemaMode(model: ProviderModel): SchemaMode {
   const isGemini = model.api.protocol === "google-gemini" || model.api.protocol === "google-interactions"
   const isOpenAIStrict = requiresOpenAIStrictToolSchema(model)

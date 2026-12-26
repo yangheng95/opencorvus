@@ -125,13 +125,13 @@ export const ORCHESTRATOR_SCHEDULER_PROJECTABLE_TOOL_IDS = [
   "expert_squad_author",
 ] as const
 
-export const PACKAGE_PROJECTABLE_DEFAULT_HOST_TOOL_IDS: Partial<Record<RuntimeTemplateID, readonly string[]>> = {
+const PACKAGE_PROJECTABLE_DEFAULT_HOST_TOOL_IDS: Partial<Record<RuntimeTemplateID, readonly string[]>> = {
   "frontend-design": FRONTEND_DESIGN_EXPERT_DEFAULT_TOOL_IDS,
   "frontend-research": WEBPAGE_EVIDENCE_DEFAULT_HOST_TOOL_IDS,
   "visual-qa": VISUAL_QA_EXPERT_DEFAULT_TOOL_IDS,
 }
 
-export const PACKAGE_PROJECTABLE_BUILT_IN_TOOL_IDS: Partial<Record<RuntimeTemplateID, readonly string[]>> = {
+const PACKAGE_PROJECTABLE_BUILT_IN_TOOL_IDS: Partial<Record<RuntimeTemplateID, readonly string[]>> = {
   build: WORK_ARTIFACT_TOOL_IDS,
 }
 
@@ -186,12 +186,9 @@ const primaryExecutionGlobal = [
   "apply_patch",
   "memory",
   "schedule",
-  "mission_state",
 ] as const
 
-const missionExecutionGlobal = primaryExecutionGlobal.filter(
-  (toolID) => toolID !== "skill" && !NATIVE_MISSION_TRANSPORT_TOOL_IDS.some((transportToolID) => transportToolID === toolID),
-)
+const missionExecutionGlobal = primaryExecutionGlobal.filter((toolID) => toolID !== "skill")
 
 const codingGlobal = [
   "delegate_agent",

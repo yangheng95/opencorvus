@@ -5,7 +5,6 @@ import { EffectiveConfig } from "@/config/effective"
 import { Provider } from "@/provider/provider"
 import { ProviderLLM } from "@/provider/llm"
 import { ProviderTransform } from "@/provider/transform"
-import { mergeDeep } from "remeda"
 import {
   MetricJudgeInactivityError,
   MetricJudgeInputError,
@@ -119,10 +118,7 @@ export function createMetricJudgeRunnerWithDependencies(
     const prompt = ProviderTransform.instructionOptions(model, {
       text: JUDGE_SYSTEM_PROTOCOL,
       oauth: auth?.type === "oauth" && !isChatGptTokenSharingCredential(auth),
-      options: mergeDeep(
-        ProviderTransform.options({ model, sessionID: scope.sessionID, providerOptions: provider.options }),
-        model.options,
-      ),
+      options: ProviderTransform.modelOptions({ model, sessionID: scope.sessionID, providerOptions: provider.options }),
     })
     const language = dependencies.wrapModel(baseLanguage, model)
     request.signal?.throwIfAborted()
@@ -138,7 +134,7 @@ export function createMetricJudgeRunnerWithDependencies(
         usagePurpose: "metric-judge",
         usageAttribution: { sessionID: scope.sessionID, agentID: scope.owner.agentID },
         instructions: prompt.instructions,
-        providerOptions: ProviderTransform.providerOptions(model, prompt.options),
+        ...ProviderTransform.finalizeStreamingRequestOptions({ model, config, options: prompt.options }),
         messages: metricJudgeMessages(request),
         abortSignal: activity.signal,
       })

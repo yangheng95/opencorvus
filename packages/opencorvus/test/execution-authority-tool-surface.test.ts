@@ -42,7 +42,6 @@ const conversationEffects = [
   "apply_patch",
   "memory",
   "schedule",
-  "mission_state",
 ] as const
 
 const continuousGoalTools = ["create_continuous_goal", "get_continuous_goal", "update_continuous_goal"] as const
@@ -108,7 +107,7 @@ describe("execution authority Tool surfaces", () => {
         global: [
           ...continuousGoalTools,
           "skill_market",
-          ...conversationEffects.filter((toolID) => toolID !== "mission_state" && toolID !== "skill"),
+          ...conversationEffects.filter((toolID) => toolID !== "skill"),
           "mission_skill",
           ...MISSION_PANEL_LEAF_TOOL_IDS,
           "mission_state",

@@ -36,7 +36,7 @@ export type DiscoverProviderModelsInput = {
   protocol?: LanguageProtocol
 }
 
-export const DiscoveredProviderModelLimit = z
+const DiscoveredProviderModelLimit = z
   .object({
     context: z.number().int().positive().optional(),
     input: z.number().int().positive().optional(),
@@ -44,7 +44,7 @@ export const DiscoveredProviderModelLimit = z
   })
   .strict()
 
-export const DiscoveredProviderModelMetadata = z
+const DiscoveredProviderModelMetadata = z
   .object({
     limit: DiscoveredProviderModelLimit.optional(),
   })
@@ -469,8 +469,12 @@ export async function testProviderConnection(
       sessionID: "provider-connectivity",
       providerOptions: route.provider.options,
     })
-    const budget = ProviderTransform.sdkOutputBudget(model,
-      isCodexOauth ? undefined : Math.min(64, ProviderTransform.maxOutputTokens(model, config) ?? 64), defaults)
+    const requestOptions = ProviderTransform.finalizeStreamingRequestOptions({
+      model,
+      config,
+      outputCap: isCodexOauth ? "omit" : 64,
+      options: isCodexOauth ? { ...defaults, instructions: "You are a coding assistant. Reply concisely." } : defaults,
+    })
     const text = await collectLLMText({
       context: {
         sessionID: "provider-connectivity",
@@ -488,13 +492,9 @@ export async function testProviderConnection(
         streamText({
           model: language,
           usagePurpose: "provider-connectivity",
-          maxOutputTokens: budget.maxOutputTokens,
+          ...requestOptions,
           abortSignal: run.signal,
           messages: [{ role: "user", content: "Reply with OK." }],
-          providerOptions: ProviderTransform.providerOptions(model, {
-            ...budget.options,
-            ...(isCodexOauth ? { instructions: "You are a coding assistant. Reply concisely." } : {}),
-          }),
         }),
     })
     scope.signal?.throwIfAborted()

@@ -194,7 +194,7 @@ const definitions = {
   control: {
     archetype: "worker",
     controlSurface: "primary",
-    description: "Control-plane agent. Routes panel and gateway natural-language requests through the panel tool.",
+    description: "Control-plane agent. Routes panel and gateway natural-language requests through directly callable panel_<action> tools.",
     promptEditable: true,
     defaultPromptRequired: true,
     promptConfigMode: "override",

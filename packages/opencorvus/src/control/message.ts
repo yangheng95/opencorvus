@@ -1,5 +1,4 @@
 import z from "zod"
-import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
 import { Provider } from "@/provider/provider"
 import { Message, Session, SessionStatus } from "@/session"
 import { SessionPromptState } from "@/session/prompt/state"
@@ -167,7 +166,6 @@ async function run(
   try {
     signal?.throwIfAborted()
     const reusableControl = await resolveReusableSession(input)
-    const model = await resolveModel(input.model)
     signal?.throwIfAborted()
     control = await resolveSession(input, reusableControl, signal)
     const controlSession = control
@@ -238,7 +236,7 @@ async function run(
           messageID: inputID,
           author: "user",
           agent,
-          model,
+          ...(input.model ? { model: Provider.parseModel(input.model) } : {}),
           byteMaterializationProjectID: controlSession.info.projectID,
           extra: ProjectMemory.userInputExtra({ surface: "control.message", literalText: input.text }),
           parts,
@@ -294,17 +292,6 @@ function controlPromptContextForMessage(input: z.infer<typeof ControlMessageInpu
     source: input.source,
     allowCreate: input.allow_create,
     requestID: input.request_id,
-  })
-}
-
-async function resolveModel(explicitModel?: string) {
-  // Control messages always execute as the fixed control primary. Their model
-  // must resolve from that same identity rather than the user's default coding
-  // assistant.
-  const { resolveAgentModelRef } = await import("@/agent/model")
-  const control = await PrimaryAssistantRegistry.get("control")
-  return resolveAgentModelRef(control.name, {
-    explicitModel: explicitModel ? Provider.parseModel(explicitModel) : null,
   })
 }
 

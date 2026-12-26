@@ -16,6 +16,7 @@ export {
   optionsForToolRequest,
   maxOutputTokens,
   sdkOutputBudget,
+  finalizeStreamingRequestOptions,
   schemaMode,
   schema,
 } from "./transform-options"

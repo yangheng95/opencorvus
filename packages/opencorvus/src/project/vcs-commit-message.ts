@@ -121,7 +121,7 @@ export async function streamCommitMessage(input: CommitMessageInput): Promise<st
     text: instructions,
     oauth: auth?.type === "oauth" && !isChatGptTokenSharingCredential(auth),
     options: mergeDeep(
-      mergeDeep(ProviderTransform.options({ model, sessionID, providerOptions: provider.options }), model.options),
+      ProviderTransform.modelOptions({ model, sessionID, providerOptions: provider.options }),
       helper.options,
     ),
   })
@@ -146,7 +146,7 @@ export async function streamCommitMessage(input: CommitMessageInput): Promise<st
           usagePurpose: "vcs-commit-message",
           temperature: model.providerID.startsWith("moonshotai") ? 1 : 0,
           instructions: prompt.instructions,
-          providerOptions: ProviderTransform.providerOptions(model, prompt.options),
+          ...ProviderTransform.finalizeStreamingRequestOptions({ model, config, options: prompt.options }),
           messages,
           abortSignal: run.signal,
         }),

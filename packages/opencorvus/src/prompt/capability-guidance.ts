@@ -1,6 +1,11 @@
 import { CHAT_INTERACTIVE_ARTIFACT_GUIDANCE } from "./fragments/interactive-artifact-guidance"
-import { TASK_REQUEST_SCOPE_GUIDANCE } from "./fragments/task-request-scope"
-import { WORK_ARTIFACT_INSPECT_TOOL_ID } from "@/work-artifact/profile-registry"
+import { renderTaskRequestScopeGuidance } from "./fragments/task-request-scope"
+import {
+  WORK_ARTIFACT_DELIVER_TOOL_ID,
+  WORK_ARTIFACT_INSPECT_TOOL_ID,
+  WORK_ARTIFACT_TOOL_IDS,
+  WORK_ARTIFACT_VALIDATE_TOOL_ID,
+} from "@/work-artifact/profile-registry"
 
 export type CapabilityGuidanceSectionID =
   | "file-tools"
@@ -120,32 +125,48 @@ function buildCapabilityGuidanceSections(input: CapabilityBoundGuidanceInput): R
       "- Delegate a self-contained brief with `delegate_agent`. Use `read_only: true` for research, `isolation: \"worktree\"` for independent edits. Shared workspaces allow edits by default. `background: true` only changes when the call returns.",
       "- Fork context only when needed. Wait or resume by session ID. Use `action: \"apply\"` to merge isolated worktree edits cleanly back into the workspace; cancel preserves work, `action: \"discard\"` deletes the worktree. Verify results yourself.",
     ]
-    if (input.agentID === "work") {
-      lines.push(
-        "- Delegated Work children may inspect/validate Work Artifacts but cannot publish deliverables; keep assembly and publishing in this parent Work session.",
-      )
-    }
     sections.push({ id: "delegation", text: lines.join("\n") })
   }
 
-  // 7. Work Office artifacts (Work agent only, when work_artifact_* tools are reachable)
-  const hasWorkArtifactTool = [...reachable].some((id) => id.startsWith("work_artifact_"))
-  if (input.agentID === "work" && hasWorkArtifactTool) {
-    const parts: string[] = ["# Work Office artifacts"]
+  // 7. Office operations can be projected independently, including read-only review.
+  const office = WORK_ARTIFACT_TOOL_IDS.filter((id) => reachable.has(id))
+  if (input.agentID === "work" && office.length) {
+    const parts = ["# Work Office artifacts"]
+    const deferredOffice = office.filter((id) => !permanent.has(id))
+    if (deferredOffice.length) {
+      parts.push(`Reveal ${deferredOffice.map((id) => `\`${id}\``).join(", ")} via \`capability_search\` before use.`)
+    }
     if (reachable.has(WORK_ARTIFACT_INSPECT_TOOL_ID)) {
       parts.push(
-        `For read-only Office checks (DOCX, XLSX, PPTX), use \`${WORK_ARTIFACT_INSPECT_TOOL_ID}\` directly when available.`,
+        `Use \`${WORK_ARTIFACT_INSPECT_TOOL_ID}\` for read-only Office checks (DOCX, XLSX, PPTX). Report findings with evidence from the inspected file.`,
       )
     }
-    const lifecycleDiscovery = hasCapabilitySearch
-      ? "Use `capability_search` for missing lifecycle tools."
-      : "Use the available Work Artifact lifecycle tools directly."
-    const delegationReview = reachable.has("delegate_agent")
-      ? ", ask one delegated Work child for independent review when quality materially benefits,"
-      : ""
-    parts.push(
-      `For production, load the applicable mounted Office skill and its supporting references when available. ${lifecycleDiscovery} Use only typed Work Artifact tools for Office operations. Never invoke an underlying binary through Bash, install a runtime, or invent a path. Author, validate, inspect every fresh render, repair if necessary${delegationReview} and publish only from this parent Work conversation.`,
-    )
+    const author = reachable.has("work_artifact_author")
+    const validate = reachable.has(WORK_ARTIFACT_VALIDATE_TOOL_ID)
+    const deliver = reachable.has(WORK_ARTIFACT_DELIVER_TOOL_ID)
+    if (author || validate || deliver) {
+      const steps = [
+        "Use only the available typed Work Artifact tools for Office operations. Never invoke an underlying binary, install a runtime, or invent a path.",
+      ]
+      if (author) {
+        if (reachable.has("skill")) {
+          steps.push("Load the applicable mounted Office skill and its supporting references when available.")
+        }
+        steps.push("Author Office files with `work_artifact_author`. To repair a file, correct the plan and author a new revision.")
+      }
+      if (validate) {
+        steps.push(`Validate each revision with \`${WORK_ARTIFACT_VALIDATE_TOOL_ID}\` and inspect every fresh render.`)
+      }
+      if (deliver) {
+        if (reachable.has("delegate_agent")) {
+          steps.push("Ask a delegated Work child for independent review when quality materially benefits.")
+        }
+        steps.push(
+          `Publish only reviewed, validated work from this parent Work conversation with \`${WORK_ARTIFACT_DELIVER_TOOL_ID}\`.`,
+        )
+      }
+      parts.push(steps.join(" "))
+    }
     sections.push({ id: "work-artifacts", text: parts.join("\n\n") })
   }
 
@@ -225,7 +246,10 @@ function buildCapabilityGuidanceSections(input: CapabilityBoundGuidanceInput): R
         ].join("\n"),
       )
     }
-    blocks.push(TASK_REQUEST_SCOPE_GUIDANCE)
+    blocks.push(renderTaskRequestScopeGuidance(reachable))
+    if (!Object.keys(FILE_READS).some((id) => reachable.has(id))) {
+      blocks.push("Base the assignment on the operator’s request and available evidence. Leave repository investigation to the Task and mark unverified details as open questions.")
+    }
     sections.push({ id: "task-request-scope", text: blocks.join("\n\n") })
   }
 

@@ -70,9 +70,9 @@ export const DefinitionFields = z.object({
     .optional(),
   /** Priority for ordering when multiple skills match (higher = first). */
   priority: z.number().optional().default(0),
-  /** Descriptive tool hints for agents that load this skill. Empty or
-   *  omitted = no tool hints. */
-  required_tools: SkillRequiredTools,
+  required_tools: SkillRequiredTools.describe(
+    "Skill eligibility requires every listed tool to be available to the executing role. An empty list imposes no tool requirements.",
+  ),
   expires_at: ExpirationTimestamp,
 })
 export const Definition = z.preprocess(projectDescriptiveMetadata, DefinitionFields)
