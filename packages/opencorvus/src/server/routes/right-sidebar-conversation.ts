@@ -207,10 +207,10 @@ export function RightSidebarConversationRoutes(experience: ConversationExperienc
               },
             },
           },
-          ...errors(404),
+          ...errors(400, 404),
         },
       }),
-      validator("param", z.object({ sessionID: z.string() })),
+      validator("param", z.object({ sessionID: Identifier.schema("session") })),
       async (c) => {
         const session = await assertRightSidebarConversationSession(c.req.valid("param").sessionID, experience)
         return c.json({ session })
@@ -234,7 +234,7 @@ export function RightSidebarConversationRoutes(experience: ConversationExperienc
           ...errors(400, 404),
         },
       }),
-      validator("param", z.object({ sessionID: z.string() })),
+      validator("param", z.object({ sessionID: Identifier.schema("session") })),
       validator("json", ConversationSessionUpdateInput),
       async (c) => {
         const sessionID = c.req.valid("param").sessionID
@@ -274,7 +274,7 @@ export function RightSidebarConversationRoutes(experience: ConversationExperienc
           ),
         },
       }),
-      validator("param", z.object({ sessionID: z.string() })),
+      validator("param", z.object({ sessionID: Identifier.schema("session") })),
       validator("query", ArchiveDeleteQuery),
       async (c) => {
         const sessionID = c.req.valid("param").sessionID
@@ -315,7 +315,7 @@ export function RightSidebarConversationRoutes(experience: ConversationExperienc
           409: CancellationIncompleteResponse,
         },
       }),
-      validator("param", z.object({ sessionID: z.string() })),
+      validator("param", z.object({ sessionID: Identifier.schema("session") })),
       validator("json", ConversationSessionArchiveInput),
       async (c) => {
         const session = await assertRightSidebarConversationSession(c.req.valid("param").sessionID, experience)
@@ -357,7 +357,7 @@ export function RightSidebarConversationRoutes(experience: ConversationExperienc
           409: CancellationIncompleteResponse,
         },
       }),
-      validator("param", z.object({ sessionID: z.string() })),
+      validator("param", z.object({ sessionID: Identifier.schema("session") })),
       validator("json", ConversationAbortInput),
       async (c) => {
         const sessionID = c.req.valid("param").sessionID
@@ -404,7 +404,7 @@ export function RightSidebarConversationRoutes(experience: ConversationExperienc
           409: TaskProjectConflict,
         },
       }),
-      validator("param", z.object({ sessionID: z.string() })),
+      validator("param", z.object({ sessionID: Identifier.schema("session") })),
       validator("json", ConversationSessionSelectionInput),
       async (c) => {
         const session = await assertRightSidebarConversationSession(c.req.valid("param").sessionID, experience)

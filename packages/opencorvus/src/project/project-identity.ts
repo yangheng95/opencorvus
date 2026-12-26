@@ -294,10 +294,11 @@ export async function resolveNonGitDirectoryIdentity(input: {
   const cached = currentMarkerIdentity(cachedValue)
   const selectedRow = await findExactWorktreeRow(input.directory)
   const id = selectedRow?.id ?? cached ?? localID
+  const canonicalWorktree = selectedRow?.worktree ?? input.directory
   return {
     id,
-    sandbox: input.directory,
-    worktree: input.directory,
+    sandbox: canonicalWorktree,
+    worktree: canonicalWorktree,
   }
 }
 

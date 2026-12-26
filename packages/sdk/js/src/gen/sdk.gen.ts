@@ -166,11 +166,13 @@ import type {
   ExperimentalMemoryGetResponses,
   ExperimentalProjectMemoryAcknowledgeNoticeErrors,
   ExperimentalProjectMemoryAcknowledgeNoticeResponses,
+  ExperimentalProjectMemoryGetErrors,
   ExperimentalProjectMemoryGetResponses,
   ExperimentalProjectMemoryOrganizeResponses,
   ExperimentalProjectMemoryRolloutDeleteResponses,
   ExperimentalProjectMemoryRolloutGetErrors,
   ExperimentalProjectMemoryRolloutGetResponses,
+  ExperimentalProjectMemoryRolloutListErrors,
   ExperimentalProjectMemoryRolloutListResponses,
   ExperimentalResourceListErrors,
   ExperimentalResourceListResponses,
@@ -575,6 +577,7 @@ import type {
   MissionWakeResponses,
   NetworkProxyTestRequest,
   OutputFormat,
+  PanelCapabilitiesErrors,
   PanelCapabilitiesResponses,
   PanelKnowledgeMemoryDeleteErrors,
   PanelKnowledgeMemoryDeleteResponses,
@@ -3907,7 +3910,11 @@ export class ProjectMemory extends HeyApiClient {
         },
       ],
     )
-    return (options?.client ?? this.client).get<ExperimentalProjectMemoryGetResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).get<
+      ExperimentalProjectMemoryGetResponses,
+      ExperimentalProjectMemoryGetErrors,
+      ThrowOnError
+    >({
       url: "/experimental/project-memory",
       ...options,
       ...params,
@@ -3991,7 +3998,11 @@ export class ProjectMemory extends HeyApiClient {
         },
       ],
     )
-    return (options?.client ?? this.client).get<ExperimentalProjectMemoryRolloutListResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).get<
+      ExperimentalProjectMemoryRolloutListResponses,
+      ExperimentalProjectMemoryRolloutListErrors,
+      ThrowOnError
+    >({
       url: "/experimental/project-memory/rollouts",
       ...options,
       ...params,
@@ -5819,6 +5830,7 @@ export class Find extends HeyApiClient {
       caseSensitive?: "true" | "false"
       fixedStrings?: "true" | "false"
       wholeWord?: "true" | "false"
+      path?: string
       glob?: string
     },
     options?: Options<never, ThrowOnError>,
@@ -5834,6 +5846,7 @@ export class Find extends HeyApiClient {
             { in: "query", key: "caseSensitive" },
             { in: "query", key: "fixedStrings" },
             { in: "query", key: "wholeWord" },
+            { in: "query", key: "path" },
             { in: "query", key: "glob" },
           ],
         },
@@ -14692,7 +14705,7 @@ export class Panel extends HeyApiClient {
         },
       ],
     )
-    return (options?.client ?? this.client).get<PanelCapabilitiesResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).get<PanelCapabilitiesResponses, PanelCapabilitiesErrors, ThrowOnError>({
       url: "/panel/capabilities",
       ...options,
       ...params,

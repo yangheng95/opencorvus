@@ -1,6 +1,11 @@
 export { type ArtifactReadResult } from "./model"
 export { UTF8ChunkBudgetError, UTF8TextDecodingError, utf8Chunk } from "./text-window"
-export { exactEngineArtifactLocator, engineArtifactRevisionDigest } from "./engine-read"
+export {
+  ArtifactReadNotFoundError,
+  ArtifactReadRangeError,
+  exactEngineArtifactLocator,
+  engineArtifactRevisionDigest,
+} from "./engine-read"
 export {
   artifactCatalogAuthority,
   readTaskArtifactCatalog,

@@ -25,6 +25,15 @@ const fileMutationErrors = {
   500: fileResponse("File operation failed", NamedError.Unknown.Schema),
 }
 
+const searchQueryErrors = {
+  400: fileResponse(
+    "Invalid search query or path",
+    z.union([BAD_REQUEST_SCHEMA, Ripgrep.InvalidQueryError.Schema, File.InvalidPathError.Schema]),
+  ),
+  404: fileResponse("Search folder path not found", File.EntryNotFoundError.Schema),
+  500: fileMutationErrors[500],
+}
+
 function splitGlobQuery(raw: string | undefined): string[] | undefined {
   if (!raw) return undefined
   const parts: string[] = []
@@ -72,8 +81,7 @@ export const FileRoutes = lazy(() =>
               },
             },
           },
-          ...errors(400),
-          500: fileMutationErrors[500],
+          ...searchQueryErrors,
         },
       }),
       validator(
@@ -84,12 +92,21 @@ export const FileRoutes = lazy(() =>
           caseSensitive: z.enum(["true", "false"]).optional(),
           fixedStrings: z.enum(["true", "false"]).optional(),
           wholeWord: z.enum(["true", "false"]).optional(),
+          path: z.string().min(1).optional(),
           glob: z.string().optional(),
         }),
       ),
       async (c) => {
         const query = c.req.valid("query")
         const globs = splitGlobQuery(query.glob)
+        let scopedPath: string | undefined
+        if (query.path !== undefined) {
+          const trimmed = query.path.trim()
+          if (!trimmed) {
+            throw new File.InvalidPathError({ path: query.path, message: "Search folder path must not be blank" })
+          }
+          scopedPath = (await File.stat(trimmed)).path
+        }
         const result = await Ripgrep.searchHost({
           cwd: Instance.directory,
           pattern: query.pattern,
@@ -97,6 +114,7 @@ export const FileRoutes = lazy(() =>
           caseSensitive: query.caseSensitive === undefined ? undefined : query.caseSensitive === "true",
           fixedStrings: query.fixedStrings === "true",
           wholeWord: query.wholeWord === "true",
+          ...(scopedPath ? { path: scopedPath } : {}),
           ...(globs ? { glob: globs } : {}),
           signal: c.req.raw.signal,
         })
@@ -153,6 +171,7 @@ export const FileRoutes = lazy(() =>
         operationId: "file.replacePlan",
         responses: {
           ...fileMutationErrors,
+          400: searchQueryErrors[400],
           200: fileResponse("Prepared replacements", ReplacePlan),
           409: fileResponse("File changed during planning", File.WriteConflictError.Schema),
         },

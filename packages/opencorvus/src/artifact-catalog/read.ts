@@ -22,6 +22,7 @@ import { randomUUID } from "node:crypto"
 import { Filesystem } from "@/util/filesystem"
 import { Database } from "@/storage/db"
 import {
+  ArtifactReadNotFoundError,
   exactEngineArtifactReadIndex,
   exactEngineArtifactReadWindow,
   boundedEngineArtifactTextReadResult,
@@ -177,7 +178,7 @@ export async function readTaskArtifact(input: {
   }
   if (read.locator.source === "task_artifact_snapshot") {
     if (read.locator.snapshot.task_id !== input.authority.taskID) {
-      throw new Error(`artifact_read: Task Artifact snapshot belongs to another Task`)
+      throw new ArtifactReadNotFoundError(`artifact_read: Task Artifact snapshot belongs to another Task`)
     }
     const record = await readTaskArtifactSnapshotManifest({
       ...input.authority,

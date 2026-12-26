@@ -4,6 +4,8 @@ import {
   SAFE_EXTENSION_RE,
   mediaTypeOf,
   mimeFromPath,
+  parseValidMimeType as parseValidAttachmentMimeType,
+  sameMimeIdentity,
   extensionFor,
   displayFilename as attachmentDisplayFilename,
 } from "./attachment-names"
@@ -31,6 +33,7 @@ import z from "zod"
 const sharp = requireRuntimePackage<typeof import("sharp", { with: { "resolution-mode": "require" } })>("sharp")
 
 export namespace AttachmentStore {
+  export const parseValidMimeType = parseValidAttachmentMimeType
   export type SweepDeletionOutcome = sweepOwner.SweepDeletionOutcome
   export const listOnDisk = sweepOwner.listOnDisk
   export const collectReferencedShas = sweepOwner.collectReferencedShas
@@ -297,8 +300,9 @@ export namespace AttachmentStore {
   ): Promise<Reference> {
     signal?.throwIfAborted()
     if (!mime) throw new Error("AttachmentStore.write requires a non-empty mime type")
+    const declaredMime = mime.trim()
     const content = data instanceof PreparedContent ? data : await prepareContent(data, undefined, signal)
-    const { name, reference } = describe(projectID, content, mime, displayName)
+    const { name, reference } = describe(projectID, content, declaredMime, displayName)
     return publish(projectID, name, reference, content.bytes, signal)
   }
 
@@ -373,7 +377,7 @@ export namespace AttachmentStore {
       const metadataAbs = metadataPath(abs)
       return withAttachmentPairLock(abs, async () => {
         const published = await inspectPublishedPair({ projectID, name, abs, metadataAbs, sha, size: data.byteLength })
-        if (published.reference && published.reference.mime !== mime) {
+        if (published.reference && !sameMimeIdentity(published.reference.mime, mime)) {
           throw new MediaTypeConflictError({
             url: reference.url,
             publishedMime: published.reference.mime,
@@ -381,7 +385,10 @@ export namespace AttachmentStore {
             message: `Attachment ${reference.url} is already published as ${published.reference.mime}; requested ${mime}.`,
           })
         }
-        if (published.intact) return stage(index + 1)
+        if (published.intact) {
+          if (published.reference) item.reference = published.reference
+          return stage(index + 1)
+        }
         const publication = published.reference ?? reference
 
         const stagingKey = `.${name}.staging-${randomUUID()}`
@@ -585,7 +592,7 @@ export namespace AttachmentStore {
         await handle.close()
       }
       await prepareContent(bytes, reference, input.signal)
-      if (input.mime !== undefined && input.mime !== reference.mime) {
+      if (input.mime !== undefined && !sameMimeIdentity(input.mime, reference.mime)) {
         throw new Error(`attachment MIME does not match canonical metadata: ${input.url}`)
       }
       return { reference, bytes }

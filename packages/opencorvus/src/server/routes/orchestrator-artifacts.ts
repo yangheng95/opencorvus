@@ -16,7 +16,13 @@ import {
   Task,
 } from "@/engine/model"
 import { ArtifactInlineReadInputSchema } from "@opencorvus-ai/plugin/artifact-catalog"
-import { artifactCatalogAuthority, artifactContentRange, readTaskArtifactBytes } from "@/artifact-catalog"
+import {
+  ArtifactReadNotFoundError,
+  ArtifactReadRangeError,
+  artifactCatalogAuthority,
+  artifactContentRange,
+  readTaskArtifactBytes,
+} from "@/artifact-catalog"
 import { requireTaskInCurrentProject } from "@/engine/task-project-read"
 import { EngineService } from "@/task-api"
 import { Identifier } from "@/id/id"
@@ -196,10 +202,21 @@ export function orchestratorArtifacts() {
       async (c) => {
         const taskID = c.req.valid("param").taskID
         requireTaskInCurrentProject(taskID)
-        const read = await readTaskArtifactBytes({
-          authority: artifactCatalogAuthority(taskID),
-          read: c.req.valid("json"),
-        })
+        let read: Awaited<ReturnType<typeof readTaskArtifactBytes>>
+        try {
+          read = await readTaskArtifactBytes({
+            authority: artifactCatalogAuthority(taskID),
+            read: c.req.valid("json"),
+          })
+        } catch (error) {
+          if (error instanceof ArtifactReadNotFoundError) {
+            return c.json({ name: "NotFoundError" as const, data: { message: error.message } }, 404)
+          }
+          if (error instanceof ArtifactReadRangeError) {
+            return c.json({ data: { message: error.message }, error: [{ message: error.message }], success: false }, 400)
+          }
+          throw error
+        }
         const bytes = Uint8Array.from(read.bytes)
         const expectedBytes = read.byteEnd - read.byteStart
         if (bytes.byteLength !== expectedBytes) {

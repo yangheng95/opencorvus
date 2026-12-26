@@ -5,12 +5,13 @@ import { resolveCanonicalPathSync } from "@/sandbox"
 import { Filesystem } from "@/util/filesystem"
 import { safeStringify } from "@/util/log-safety"
 import { normalizeExecutableName, shellCommandAnalysis } from "./shell-scope"
+import { parsePermissionRuleParts, PermissionRuleStringSchema } from "./mode"
 
 const PermissionRulesConfigSchema = z
   .object({
-    allow: z.array(z.string().min(1)).optional(),
-    ask: z.array(z.string().min(1)).optional(),
-    deny: z.array(z.string().min(1)).optional(),
+    allow: z.array(PermissionRuleStringSchema).optional(),
+    ask: z.array(PermissionRuleStringSchema).optional(),
+    deny: z.array(PermissionRuleStringSchema).optional(),
   })
   .strict()
 
@@ -59,20 +60,12 @@ function normalizeToolPattern(rawTool: string): string {
 }
 
 function parsePermissionRule(raw: string): ParsedPermissionRule | undefined {
-  const trimmed = raw.trim()
-  if (!trimmed) return undefined
-  const openIdx = trimmed.indexOf("(")
-  if (openIdx === -1) {
-    return { raw: trimmed, toolPattern: normalizeToolPattern(trimmed) }
-  }
-  if (!trimmed.endsWith(")")) return undefined
-  const toolPart = trimmed.slice(0, openIdx).trim()
-  const specPart = trimmed.slice(openIdx + 1, -1).trim()
-  if (!toolPart) return undefined
+  const parsed = parsePermissionRuleParts(raw)
+  if (!parsed) return undefined
   return {
-    raw: trimmed,
-    toolPattern: normalizeToolPattern(toolPart),
-    specifier: specPart || undefined,
+    raw: parsed.raw,
+    toolPattern: normalizeToolPattern(parsed.tool),
+    specifier: parsed.specifier,
   }
 }
 

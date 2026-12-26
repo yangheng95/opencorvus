@@ -194,16 +194,23 @@ export const AttachmentRoutes = lazy(() =>
             description: "The canonical original is already published with another media type",
             content: { "application/json": { schema: resolver(AttachmentStore.MediaTypeConflictError.Schema) } },
           },
+          422: {
+            description: "Uploaded image bytes are empty or unreadable",
+            content: { "application/json": { schema: resolver(AttachmentStore.InvalidImageError.Schema) } },
+          },
         },
       }),
       validator("query", AttachmentUploadQuery),
       async (c) => {
         const filename = c.req.valid("query").filename
-        const mime = c.req.header("content-type")?.trim() ?? ""
-        if (!mime) return c.json({ message: "Attachment upload requires Content-Type" }, 400)
+        const rawMime = c.req.header("content-type")?.trim() ?? ""
+        if (!rawMime) return c.json({ message: "Attachment upload requires Content-Type" }, 400)
+        if (!AttachmentStore.parseValidMimeType(rawMime)) {
+          return c.json({ message: `Invalid Content-Type media type: ${rawMime}` }, 400)
+        }
         const bytes = Buffer.from(await c.req.arrayBuffer())
-        await AttachmentStore.validateUploadImageBytes(bytes, mime)
-        const reference = await AttachmentStore.write(Instance.project.id, bytes, mime, filename, c.req.raw.signal)
+        await AttachmentStore.validateUploadImageBytes(bytes, rawMime)
+        const reference = await AttachmentStore.write(Instance.project.id, bytes, rawMime, filename, c.req.raw.signal)
         return c.json(AttachmentReference.parse(reference))
       },
     )
@@ -258,11 +265,19 @@ export const AttachmentRoutes = lazy(() =>
             description: "Unknown attachment or variant",
             content: { "text/plain": { schema: resolver(z.literal("Not found")) } },
           },
-          500: {
-            description: "Image rendition generation or attachment storage failure",
+          422: {
+            description: "Image rendition cannot be generated from this attachment",
             content: {
               "application/json": {
-                schema: resolver(z.union([AttachmentStore.ImageRenditionError.Schema, NamedError.Unknown.Schema])),
+                schema: resolver(AttachmentStore.ImageRenditionError.Schema),
+              },
+            },
+          },
+          500: {
+            description: "Attachment storage failure",
+            content: {
+              "application/json": {
+                schema: resolver(NamedError.Unknown.Schema),
               },
             },
           },

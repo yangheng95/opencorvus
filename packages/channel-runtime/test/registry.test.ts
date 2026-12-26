@@ -149,11 +149,15 @@ describe("channel registry", () => {
   })
 
   test("requires googlechat auth audience before registering", () => {
+    const validServiceAccount = JSON.stringify({
+      client_email: "bot@example.iam.gserviceaccount.com",
+      private_key: "-----BEGIN PRIVATE KEY-----\ntest\n-----END PRIVATE KEY-----",
+    })
     const partial = runtime()
     const partialResult = registerAdapters(
       partial,
       {
-        GOOGLECHAT_SERVICE_ACCOUNT_JSON: "{}",
+        GOOGLECHAT_SERVICE_ACCOUNT_JSON: validServiceAccount,
       },
       factory(),
     )
@@ -168,7 +172,7 @@ describe("channel registry", () => {
     const completeResult = registerAdapters(
       complete,
       {
-        GOOGLECHAT_SERVICE_ACCOUNT_JSON: "{}",
+        GOOGLECHAT_SERVICE_ACCOUNT_JSON: validServiceAccount,
         GOOGLECHAT_AUTH_AUDIENCE: "https://public.opencorvus.dev/googlechat",
       },
       factory(),
@@ -177,7 +181,7 @@ describe("channel registry", () => {
     expect(completeResult.warns).toEqual([])
     expect(completeResult.names).toEqual(["googlechat"])
     expect((complete.list[0] as Fake).options).toEqual({
-      serviceAccount: "{}",
+      serviceAccount: validServiceAccount,
       authAudience: "https://public.opencorvus.dev/googlechat",
       host: undefined,
       port: undefined,

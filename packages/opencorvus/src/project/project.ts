@@ -403,7 +403,12 @@ export namespace Project {
         .where(and(eq(ProjectTable.id, id), eq(ProjectTable.generation, row.generation), registeredProject)).returning().get()
       if (!updated) throw new NotFoundError({ message: `Project not found: ${id}` })
       const data = fromRow(updated)
-      Database.effect(() => { GlobalBus.emit("event", { payload: { type: Event.Updated.type, properties: data } }) })
+      Database.effect(() => {
+        GlobalBus.emit("event", {
+          directory: data.worktree,
+          payload: { type: Event.Updated.type, properties: data },
+        })
+      })
       return data
     })
   }

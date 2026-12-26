@@ -113,6 +113,14 @@ type ExactEngineArtifactReadIndex = Readonly<{
   partition: "current" | "history"
 }>
 
+export class ArtifactReadNotFoundError extends Error {
+  override readonly name = "ArtifactReadNotFoundError"
+}
+
+export class ArtifactReadRangeError extends Error {
+  override readonly name = "ArtifactReadRangeError"
+}
+
 export function exactEngineArtifactReadIndex(input: {
   db: Database.TxOrDb
   taskID: string
@@ -198,9 +206,9 @@ export function exactEngineArtifactReadIndex(input: {
       .where(eq(EngineArtifactTable.id, input.artifactID))
       .get()
     if (existing && existing.taskID !== input.taskID) {
-      throw new Error(`artifact_read: Engine Artifact ${input.artifactID} belongs to another Task`)
+      throw new ArtifactReadNotFoundError(`artifact_read: Engine Artifact ${input.artifactID} belongs to another Task`)
     }
-    throw new Error(
+    throw new ArtifactReadNotFoundError(
       `Exact Engine Artifact ${input.artifactID}@revision=${input.catalogRevision}@${input.expectedSHA256} does not exist`,
     )
   }
@@ -236,7 +244,7 @@ export function exactEngineArtifactReadWindow(input: {
   maxBytes: number
 }): { bytes: Uint8Array; windowStart: number } {
   if (input.byteOffset > input.index.payloadBytes) {
-    throw new Error(
+    throw new ArtifactReadRangeError(
       `artifact_read ${input.index.id}: byte_offset ${input.byteOffset} exceeds ${input.index.payloadBytes} bytes`,
     )
   }

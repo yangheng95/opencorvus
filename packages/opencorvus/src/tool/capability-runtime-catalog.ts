@@ -485,6 +485,7 @@ async function buildRuntimeSnapshot(input: RuntimeInput): Promise<{
       scope: "session",
       catalog: missionSkills,
       grants: harnessGrants,
+      skillPolicy: input.config.skill_policy,
       availableToolNames: visibleExecutionToolIDs({
         toolIDs: input.executionToolIDs,
         permission: input.permission,

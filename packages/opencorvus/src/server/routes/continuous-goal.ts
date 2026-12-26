@@ -27,6 +27,7 @@ export function ContinuousGoalRoutes() {
           "Read the ongoing goal for a Chat Session, Task or Mission Session in the selected Project, including archived owners. Reading does not restore or resume the owner. Separate from Delivery Slice Goals.",
         responses: {
           200: response,
+          ...errors(400),
           409: namedErrorResponse("Goal owner or revision conflict.", "ContinuousGoalError"),
         },
       }),

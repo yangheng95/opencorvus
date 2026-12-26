@@ -184,6 +184,15 @@ export type AttachmentImageRenditionError = {
   name: "AttachmentImageRenditionError"
 }
 
+export type AttachmentInvalidImageError = {
+  data: {
+    message: string
+    mime: string
+    size: number
+  }
+  name: "AttachmentInvalidImageError"
+}
+
 export type AttachmentMediaTypeConflictError = {
   data: {
     message: string
@@ -3377,6 +3386,7 @@ export type FileReplacePlan = {
 export type FileReplaceRequest = {
   caseSensitive: boolean
   glob?: string
+  path?: string
   pattern: string
   preserveCase?: boolean
   regex: boolean
@@ -6390,6 +6400,14 @@ export type RewindPreviewStaleError = {
   name: "RewindPreviewStaleError"
 }
 
+export type RipgrepInvalidQueryError = {
+  data: {
+    kind: "regex" | "glob"
+    message: string
+  }
+  name: "RipgrepInvalidQueryError"
+}
+
 export type RsiConversationListResponse = {
   conversations: Array<RsiConversationSummary>
 }
@@ -8031,6 +8049,48 @@ export type TaskMessageUserPart = Part & {
   orderKey: string
 }
 
+export type TaskStreamControlFrame = {
+  emittedAt: number
+  event_id: string
+  orderKey: string
+  payload: {
+    summary: string
+    taskID: string
+  }
+  sequence: 0
+  source: "task.event_stream"
+  summary: string
+  task_id: string
+  timestamp: number
+  type: "task.connected" | "task.heartbeat"
+}
+
+export type TaskStreamFrame =
+  | {
+      causation_id?: string
+      correlation_id?: string
+      emittedAt: number
+      event_id: string
+      live_epoch?: number
+      live_sequence?: number
+      notify?: {
+        badge?: boolean
+        tier: 1 | 2 | 3
+      }
+      orderKey: string
+      payload: {
+        [key: string]: unknown
+      }
+      sequence?: number
+      session_id?: string
+      source: string
+      summary: string
+      task_id: string
+      timestamp: number
+      type: string
+    }
+  | TaskStreamControlFrame
+
 export type TelegramChannelConfig = {
   /**
    * Enable Telegram channel integration
@@ -9263,6 +9323,10 @@ export type AttachmentCreateErrors = {
    * The canonical original is already published with another media type
    */
   409: AttachmentMediaTypeConflictError
+  /**
+   * Uploaded image bytes are empty or unreadable
+   */
+  422: AttachmentInvalidImageError
 }
 
 export type AttachmentCreateError = AttachmentCreateErrors[keyof AttachmentCreateErrors]
@@ -9361,9 +9425,13 @@ export type AttachmentGetErrors = {
    */
   404: "Not found"
   /**
-   * Image rendition generation or attachment storage failure
+   * Image rendition cannot be generated from this attachment
    */
-  500: AttachmentImageRenditionError | UnknownError
+  422: AttachmentImageRenditionError
+  /**
+   * Attachment storage failure
+   */
+  500: UnknownError
 }
 
 export type AttachmentGetError = AttachmentGetErrors[keyof AttachmentGetErrors]
@@ -11304,6 +11372,10 @@ export type CodingChatSessionGetData = {
 
 export type CodingChatSessionGetErrors = {
   /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
    * Not found
    */
   404: {
@@ -11787,6 +11859,10 @@ export type CodingWorkSessionGetData = {
 }
 
 export type CodingWorkSessionGetErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
   /**
    * Not found
    */
@@ -12545,6 +12621,10 @@ export type ContinuousGoalGetData = {
 
 export type ContinuousGoalGetErrors = {
   /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
    * Goal owner or revision conflict.
    */
   409: {
@@ -12936,6 +13016,10 @@ export type ExperimentalMemoryGetData = {
 
 export type ExperimentalMemoryGetErrors = {
   /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
    * Not found
    */
   404: {
@@ -12975,6 +13059,16 @@ export type ExperimentalProjectMemoryGetData = {
   }
   url: "/experimental/project-memory"
 }
+
+export type ExperimentalProjectMemoryGetErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+}
+
+export type ExperimentalProjectMemoryGetError =
+  ExperimentalProjectMemoryGetErrors[keyof ExperimentalProjectMemoryGetErrors]
 
 export type ExperimentalProjectMemoryGetResponses = {
   /**
@@ -13086,6 +13180,16 @@ export type ExperimentalProjectMemoryRolloutListData = {
   url: "/experimental/project-memory/rollouts"
 }
 
+export type ExperimentalProjectMemoryRolloutListErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+}
+
+export type ExperimentalProjectMemoryRolloutListError =
+  ExperimentalProjectMemoryRolloutListErrors[keyof ExperimentalProjectMemoryRolloutListErrors]
+
 export type ExperimentalProjectMemoryRolloutListResponses = {
   /**
    * Project session rollout summaries
@@ -13163,6 +13267,10 @@ export type ExperimentalProjectMemoryRolloutGetData = {
 }
 
 export type ExperimentalProjectMemoryRolloutGetErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
   /**
    * Not found
    */
@@ -13262,6 +13370,10 @@ export type ExperimentalTaskplanListData = {
 }
 
 export type ExperimentalTaskplanListErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
   /**
    * Not found
    */
@@ -16092,6 +16204,10 @@ export type ExportSessionData = {
 
 export type ExportSessionErrors = {
   /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
    * Not found
    */
   404: {
@@ -16495,9 +16611,9 @@ export type FileReplacePlanData = {
 
 export type FileReplacePlanErrors = {
   /**
-   * Invalid file request
+   * Invalid search query or path
    */
-  400: BadRequestError | FileInvalidPathError
+  400: BadRequestError | RipgrepInvalidQueryError | FileInvalidPathError
   /**
    * File entry not found
    */
@@ -16690,6 +16806,7 @@ export type FindTextData = {
     caseSensitive?: "true" | "false"
     fixedStrings?: "true" | "false"
     wholeWord?: "true" | "false"
+    path?: string
     glob?: string
   }
   url: "/find"
@@ -16697,9 +16814,13 @@ export type FindTextData = {
 
 export type FindTextErrors = {
   /**
-   * Bad request
+   * Invalid search query or path
    */
-  400: BadRequestError
+  400: BadRequestError | RipgrepInvalidQueryError | FileInvalidPathError
+  /**
+   * Search folder path not found
+   */
+  404: FileNotFoundError
   /**
    * File operation failed
    */
@@ -28116,6 +28237,15 @@ export type PanelCapabilitiesData = {
   url: "/panel/capabilities"
 }
 
+export type PanelCapabilitiesErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+}
+
+export type PanelCapabilitiesError = PanelCapabilitiesErrors[keyof PanelCapabilitiesErrors]
+
 export type PanelCapabilitiesResponses = {
   /**
    * Panel capabilities
@@ -38837,6 +38967,10 @@ export type BrowserPreviewReadTaskEvidenceArtifactData = {
 
 export type BrowserPreviewReadTaskEvidenceArtifactErrors = {
   /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
    * Not found
    */
   404: {
@@ -42692,29 +42826,7 @@ export type TaskEventsResponses = {
   /**
    * Task event stream
    */
-  200: {
-    causation_id?: string
-    correlation_id?: string
-    emittedAt: number
-    event_id: string
-    live_epoch?: number
-    live_sequence?: number
-    notify?: {
-      badge?: boolean
-      tier: 1 | 2 | 3
-    }
-    orderKey: string
-    payload: {
-      [key: string]: unknown
-    }
-    sequence?: number
-    session_id?: string
-    source: string
-    summary: string
-    task_id: string
-    timestamp: number
-    type: string
-  }
+  200: TaskStreamFrame
 }
 
 export type TaskEventsResponse = TaskEventsResponses[keyof TaskEventsResponses]
@@ -42849,7 +42961,7 @@ export type TaskMessageErrors = {
     name: "NotFoundError"
   }
   /**
-   * Task project binding, request identity, immutable expert-squad profile or attachment conflict
+   * Task project binding, execution eligibility, request identity, immutable expert-squad profile or attachment conflict
    */
   409:
     | {
@@ -42857,6 +42969,12 @@ export type TaskMessageErrors = {
           [key: string]: unknown
         }
         name: "TaskGlobalProjectBindingError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "TaskExecutionIneligibleError"
       }
     | {
         data: {
@@ -43907,6 +44025,10 @@ export type TaskTraceData = {
 }
 
 export type TaskTraceErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
   /**
    * Not found
    */

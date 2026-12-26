@@ -21,7 +21,8 @@ export async function readZipEntryBounded(input: {
   })
   // zip.js closes its writer even after a rejected write unless preventClose is set.
   // Keep the original budget error and close only a successfully drained stream.
-  await input.entry.getData({ writable }, { preventClose: true, useWebWorkers: false })
+  // Enable checkSignature so corrupted ZIP entries fail CRC-32 verification before installation.
+  await input.entry.getData({ writable }, { preventClose: true, useWebWorkers: false, checkSignature: true })
   await writable.close()
   return Buffer.concat(chunks, entryBytes)
 }

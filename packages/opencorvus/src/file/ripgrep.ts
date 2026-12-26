@@ -380,7 +380,7 @@ export namespace Ripgrep {
             throw error
           }
         }
-        throw new Error(message)
+        throw new ExitError(code, message)
       }
       if (inputError) throw inputError
       completed = true
@@ -408,7 +408,15 @@ export namespace Ripgrep {
     }
   }
 
-  const MAX_BATCH_ARGUMENT_CHARACTERS = 12_000
+  class ExitError extends Error {
+    constructor(
+      readonly code: number,
+      message: string,
+    ) {
+      super(message)
+      this.name = "RipgrepExitError"
+    }
+  }
 
   export function batches(paths: string[], baseArgumentCharacters: number) {
     const result: string[][] = []
@@ -455,9 +463,12 @@ export namespace Ripgrep {
     }
   }
 
+  const MAX_BATCH_ARGUMENT_CHARACTERS = 12_000
+
   type HostQuery = {
     cwd: string
     pattern: string
+    path?: string
     glob?: string[]
     limit?: number
     follow?: boolean
@@ -480,7 +491,9 @@ export namespace Ripgrep {
   // Use the same walk (including ignores and glob precedence), then match the
   // immutable text we actually read. Explicit path arguments bypass rg ignores.
   export async function* hostCandidates(input: HostQuery) {
-    yield* frames({ ...input, owner: "host" }, ["--files", "--null", ...hostArgs(input)], "files")
+    const args = ["--files", "--null", ...hostArgs(input)]
+    if (input.path) args.push("--", input.path)
+    yield* frames({ ...input, owner: "host" }, args, "files")
   }
 
   export async function* expandHost(input: HostQuery, source: string, replacement: string) {
@@ -540,12 +553,29 @@ export namespace Ripgrep {
     const args = hostArgs(input)
     if (input.limit !== undefined) args.push("--sort=path")
     args.push("--", input.pattern)
+    if (input.path) args.push(input.path)
 
     // --max-count applies to each file. Stop the producer at the global limit.
     const matches: Match["data"][] = []
-    for await (const record of search({ ...input, owner: "host" }, args)) {
-      matches.push(record.data)
-      if (matches.length === input.limit) break
+    try {
+      for await (const record of search({ ...input, owner: "host" }, args)) {
+        matches.push(record.data)
+        if (matches.length === input.limit) break
+      }
+    } catch (error) {
+      // Ripgrep exits with code 2 when an empty workspace or valid glob filter
+      // leaves zero candidate files to search. Verify via the shared candidate
+      // walk so real I/O errors still propagate while legitimate empty scopes
+      // return [] cleanly.
+      if (error instanceof ExitError && error.code === 2) {
+        let hasCandidate = false
+        for await (const _candidate of hostCandidates(input)) {
+          hasCandidate = true
+          break
+        }
+        if (!hasCandidate) return []
+      }
+      throw error
     }
     input.signal?.throwIfAborted()
     return matches

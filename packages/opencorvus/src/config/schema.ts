@@ -1,7 +1,7 @@
 import { Terminal, Network, ExecutionCapacity, LocalEnvironment } from "./environment-schema"
 import { DEFAULT_HEADER_TIMEOUT_MS, ProviderTransportOptions } from "../provider/protocol"
 import { SandboxModeSchema as SandboxMode } from "@/sandbox/mode"
-import { PermissionMode } from "@/permission/mode"
+import { PermissionMode, PermissionRuleStringSchema } from "@/permission/mode"
 import { Log } from "../util/log"
 import path from "path"
 import z from "zod"
@@ -601,15 +601,15 @@ export const Info = z
     permission_rules: z
       .object({
         allow: z
-          .array(z.string().min(1))
+          .array(PermissionRuleStringSchema)
           .optional()
           .describe("Declarative allow rules applied in ask mode (e.g. 'Bash(git status:*)', 'Read(**)')."),
         ask: z
-          .array(z.string().min(1))
+          .array(PermissionRuleStringSchema)
           .optional()
           .describe("Declarative ask rules that require explicit operator confirmation in ask mode."),
         deny: z
-          .array(z.string().min(1))
+          .array(PermissionRuleStringSchema)
           .optional()
           .describe("Declarative deny rules enforced across both ask and full_access modes (deny always wins)."),
       })

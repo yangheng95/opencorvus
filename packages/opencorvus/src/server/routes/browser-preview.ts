@@ -188,7 +188,7 @@ export const BrowserPreviewRoutes = lazy(() =>
               },
             },
           },
-          ...errors(404),
+          ...errors(400, 404),
           500: namedErrorResponse("Browser preview evidence is corrupt", "BrowserPreviewEvidenceCorruptionError"),
         },
       }),

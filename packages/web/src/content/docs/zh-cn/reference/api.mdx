@@ -215,7 +215,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | POST | `/task/{taskID}/browser-preview/capture` | 采集浏览器预览验证证据 请求体: `targetID`, `viewportIDs`; 错误: `BadRequestError`, `BrowserPreviewTargetCorruptionError`, `NotFoundError`. | `browserPreview.captureTaskTarget` |
 | POST | `/task/{taskID}/browser-preview/compare` | 将预览区域与来源视觉证据对比 请求体: `inlineBindings`, `output`, `targetID`; 错误: `BadRequestError`, `BrowserPreviewTargetCorruptionError`, `NotFoundError`. | `browserPreview.compareTaskTargetRegions` |
 | GET | `/task/{taskID}/browser-preview/evidence/{evidenceID}` | 读取浏览器预览验证证据 错误: `BadRequestError`, `BrowserPreviewEvidenceCorruptionError`, `NotFoundError`. | `browserPreview.readTaskEvidence` |
-| GET | `/task/{taskID}/browser-preview/evidence/{evidenceID}/artifact/{artifactName}` | 读取预览区域对比产物 错误: `BrowserPreviewEvidenceCorruptionError`, `NotFoundError`. | `browserPreview.readTaskEvidenceArtifact` |
+| GET | `/task/{taskID}/browser-preview/evidence/{evidenceID}/artifact/{artifactName}` | 读取预览区域对比产物 错误: `BadRequestError`, `BrowserPreviewEvidenceCorruptionError`, `NotFoundError`. | `browserPreview.readTaskEvidenceArtifact` |
 | GET | `/task/{taskID}/browser-preview/evidence/{evidenceID}/capture.png` | 读取预览证据截图 错误: `BrowserPreviewEvidenceCorruptionError`, `NotFoundError`. | `browserPreview.readTaskEvidenceCapture` |
 | PUT | `/task/{taskID}/browser-preview/target` | 设置任务浏览器预览目标 请求体: `targetID`, `url`, `viewports`; 错误: `BadRequestError`, `BrowserPreviewTargetCorruptionError`, `NotFoundError`. | `browserPreview.selectTaskTarget` |
 | PATCH | `/task/{taskID}/budget` | 更新任务预算 请求体: `budget`; 错误: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.updateBudget` |
@@ -229,7 +229,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | GET | `/task/{taskID}/debug/task-root-ingresses` | 查看任务根入口调试信息 错误: `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.debug.taskRootIngresses` |
 | GET | `/task/{taskID}/events` | 订阅任务事件 错误: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`, `UnknownError`. | `task.events` |
 | GET | `/task/{taskID}/interactions` | 列出任务交互 错误: `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.interactions` |
-| POST | `/task/{taskID}/message` | 处理任务消息 请求体: `attachments`, `channel`, `metadata`, `model`, `requestID`, `resolvedRole`, `source`, `text`, `user_id`, `variant`; 错误: `AttachmentMediaTypeConflictError`, `BadRequestError`, `ConfigCandidateValidationError`, `NotFoundError`, `ProviderModelNotFoundError`, `TaskEmptyMessageError`, `TaskGlobalProjectBindingError`, `TaskOperatorMessageRequestConflictError`, `TaskPackageRevisionBindingError`. | `task.message` |
+| POST | `/task/{taskID}/message` | 处理任务消息 请求体: `attachments`, `channel`, `metadata`, `model`, `requestID`, `resolvedRole`, `source`, `text`, `user_id`, `variant`; 错误: `AttachmentMediaTypeConflictError`, `BadRequestError`, `ConfigCandidateValidationError`, `NotFoundError`, `ProviderModelNotFoundError`, `TaskEmptyMessageError`, `TaskExecutionIneligibleError`, `TaskGlobalProjectBindingError`, `TaskOperatorMessageRequestConflictError`, `TaskPackageRevisionBindingError`. | `task.message` |
 | GET | `/task/{taskID}/operator-model-context` | 获取任务操作员的模型上下文 错误: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.operatorModelContext` |
 | GET | `/task/{taskID}/progress` | 查询任务进度 错误: `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.progress` |
 | GET | `/task/{taskID}/project-archive` | 下载任务项目归档 错误: `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.projectArchive` |
@@ -239,7 +239,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | POST | `/task/{taskID}/session/{sessionID}/operator-steer` | 通过操作员协调引导任务助手会话 请求体: `message`, `request_id`; 错误: `BadRequestError`, `NotFoundError`, `OperatorSteerRequestConflictError`, `OperatorSteerTargetError`, `TaskGlobalProjectBindingError`. | `task.session.operatorSteer` |
 | GET | `/task/{taskID}/status` | 获取任务状态 错误: `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.status` |
 | PATCH | `/task/{taskID}/title` | 更新任务标题 请求体: `title`; 错误: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.updateTitle` |
-| GET | `/task/{taskID}/trace` | 读取任务全部会话的助手跟踪事件 错误: `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.trace` |
+| GET | `/task/{taskID}/trace` | 读取任务全部会话的助手跟踪事件 错误: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.trace` |
 | GET | `/task/{taskID}/transcript` | 获取任务对话记录 错误: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.transcript` |
 | GET | `/task/{taskID}/turn-artifacts` | 将终态产物关联到所属任务轮次 错误: `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.turnArtifacts` |
 | GET | `/task/{taskID}/turn-artifacts/detail` | 按任务轮次或使命子任务目录读取已验证的交付记录 必填查询参数 `scope`; 错误: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.turnArtifactDetails` |
@@ -310,7 +310,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 
 | 方法 | 路径 | 说明 | operationId |
 |---|---|---|---|
-| GET | `/continuous-goal/{kind}/{ownerID}` | 读取持续目标 错误: `ContinuousGoalError`. | `continuousGoal.get` |
+| GET | `/continuous-goal/{kind}/{ownerID}` | 读取持续目标 错误: `BadRequestError`, `ContinuousGoalError`. | `continuousGoal.get` |
 | PATCH | `/continuous-goal/{kind}/{ownerID}` | 更新持续目标 请求体: `expectedRevision`, `goalID`, `reason`, `requestID`, `status`, `tokenBudget`, `turnBudget`; 错误: `BadRequestError`, `ContinuousGoalError`. | `continuousGoal.update` |
 | POST | `/continuous-goal/{kind}/{ownerID}` | 创建持续目标 请求体: `objective`, `requestID`, `tokenBudget`, `turnBudget`; 错误: `BadRequestError`, `ContinuousGoalError`. | `continuousGoal.create` |
 
@@ -320,7 +320,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 |---|---|---|---|
 | POST | `/coding/chat/session` | 创建右侧栏聊天会话 请求体: `model`, `requestID`, `variant`; 错误: `AuthReadError`, `BadRequestError`, `ConfigCandidateValidationError`, `ProjectConversationCreationConflictError`, `ProjectConversationCreationUnavailableError`, `ProviderModelNotFoundError`. | `coding.chat.session.create` |
 | DELETE | `/coding/chat/session/{sessionID}` | 删除右侧栏聊天会话 错误: `ArchiveTargetChangedError`, `BadRequestError`, `NotFoundError`, `SessionDeletionInProgressError`, `TaskBoundSessionDeletionError`, `TaskCancellationIncompleteError`. | `coding.chat.session.delete` |
-| GET | `/coding/chat/session/{sessionID}` | 接管右侧栏聊天会话 错误: `NotFoundError`. | `coding.chat.session.get` |
+| GET | `/coding/chat/session/{sessionID}` | 接管右侧栏聊天会话 错误: `BadRequestError`, `NotFoundError`. | `coding.chat.session.get` |
 | PATCH | `/coding/chat/session/{sessionID}` | 更新右侧栏聊天会话 请求体: `title`; 错误: `BadRequestError`, `NotFoundError`. | `coding.chat.session.update` |
 | POST | `/coding/chat/session/{sessionID}/abort` | 中止右侧栏聊天会话 请求体: `expectedInputMessageID`, `expectedUpdatedAt`, `stopKind`; 错误: `BadRequestError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `coding.chat.session.abort` |
 | PATCH | `/coding/chat/session/{sessionID}/archive` | 归档或恢复右侧栏聊天会话 请求体: `archived`; 错误: `BadRequestError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `coding.chat.session.setArchived` |
@@ -330,7 +330,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | GET | `/coding/cli/profiles` | 列出已安装的编程命令行工具及配置问题 错误: `BadRequestError`. | `coding.cli.profiles` |
 | POST | `/coding/work/session` | 创建右侧栏工作会话 请求体: `model`, `requestID`, `variant`; 错误: `AuthReadError`, `BadRequestError`, `ConfigCandidateValidationError`, `ProjectConversationCreationConflictError`, `ProjectConversationCreationUnavailableError`, `ProviderModelNotFoundError`. | `coding.work.session.create` |
 | DELETE | `/coding/work/session/{sessionID}` | 删除右侧栏工作会话 错误: `ArchiveTargetChangedError`, `BadRequestError`, `NotFoundError`, `SessionDeletionInProgressError`, `TaskBoundSessionDeletionError`, `TaskCancellationIncompleteError`. | `coding.work.session.delete` |
-| GET | `/coding/work/session/{sessionID}` | 接管右侧栏工作会话 错误: `NotFoundError`. | `coding.work.session.get` |
+| GET | `/coding/work/session/{sessionID}` | 接管右侧栏工作会话 错误: `BadRequestError`, `NotFoundError`. | `coding.work.session.get` |
 | PATCH | `/coding/work/session/{sessionID}` | 更新右侧栏工作会话 请求体: `title`; 错误: `BadRequestError`, `NotFoundError`. | `coding.work.session.update` |
 | POST | `/coding/work/session/{sessionID}/abort` | 中止右侧栏工作会话 请求体: `expectedInputMessageID`, `expectedUpdatedAt`, `stopKind`; 错误: `BadRequestError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `coding.work.session.abort` |
 | PATCH | `/coding/work/session/{sessionID}/archive` | 归档或恢复右侧栏工作会话 请求体: `archived`; 错误: `BadRequestError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `coding.work.session.setArchived` |
@@ -384,7 +384,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 
 | 方法 | 路径 | 说明 | operationId |
 |---|---|---|---|
-| POST | `/attachment` | 上传对话附件 必填查询参数 `filename`; 错误: `AttachmentMediaTypeConflictError`. | `attachment.create` |
+| POST | `/attachment` | 上传对话附件 必填查询参数 `filename`; 错误: `AttachmentInvalidImageError`, `AttachmentMediaTypeConflictError`. | `attachment.create` |
 | POST | `/attachment/directory-reference` | 引用本地目录 请求体: `path`; 错误: `AttachmentMediaTypeConflictError`. | `attachment.createDirectoryReference` |
 | GET | `/attachment/{projectID}/{name}` | 获取任务附件 错误: `AttachmentImageRenditionError`, `BadRequestError`, `UnknownError`. | `attachment.get` |
 | GET | `/attachment/{projectID}/{name}/reference` | 读取已验证的附件引用 | `attachment.reference` |
@@ -393,7 +393,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 
 | 方法 | 路径 | 说明 | operationId |
 |---|---|---|---|
-| GET | `/panel/capabilities` | 列出面板能力 | `panel.capabilities` |
+| GET | `/panel/capabilities` | 列出面板能力 错误: `BadRequestError`. | `panel.capabilities` |
 | GET | `/panel/knowledge/memory` | 列出当前项目的记忆文件 | `panel.knowledge.memory.list` |
 | POST | `/panel/knowledge/memory/search` | 搜索记忆 请求体: `limit`, `query`, `resultUnit`; 错误: `BadRequestError`. | `panel.knowledge.memory.search` |
 | DELETE | `/panel/knowledge/memory/{id}` | 删除记忆文件 错误: `NotFoundError`. | `panel.knowledge.memory.delete` |
@@ -472,7 +472,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 
 | 方法 | 路径 | 说明 | operationId |
 |---|---|---|---|
-| GET | `/export/session/{sessionID}` | 导出会话消息 错误: `NotFoundError`. | `export.session` |
+| GET | `/export/session/{sessionID}` | 导出会话消息 错误: `BadRequestError`, `NotFoundError`. | `export.session` |
 
 ### 速记
 
@@ -604,12 +604,12 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | PATCH | `/file/item` | 移动文件项 请求体: `expectedEntryIdentity`, `expectedEntryKind`, `newPath`, `path`; 错误: `BadRequestError`, `FileConflictError`, `FileEntryChangedError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.move` |
 | POST | `/file/item` | 创建文件项 请求体: `content`, `path`, `type`; 错误: `BadRequestError`, `FileConflictError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.create` |
 | POST | `/file/item/copy` | 复制文件项 请求体: `newPath`, `path`; 错误: `BadRequestError`, `FileConflictError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.copy` |
-| POST | `/file/replace-plan` | 按行规划 ripgrep 替换，返回字节范围、计数、expectedRevision 和 expectedEntryIdentity 请求体: `caseSensitive`, `glob`, `pattern`, `preserveCase`, `regex`, `replacement`, `scope`, `targets`, `wholeWord`; 错误: `BadRequestError`, `FileInvalidPathError`, `FileNotFoundError`, `FileWriteConflictError`, `UnknownError`. | `file.replacePlan` |
+| POST | `/file/replace-plan` | 按行规划 ripgrep 替换，返回字节范围、计数、expectedRevision 和 expectedEntryIdentity 请求体: `caseSensitive`, `glob`, `path`, `pattern`, `preserveCase`, `regex`, `replacement`, `scope`, `targets`, `wholeWord`; 错误: `BadRequestError`, `FileInvalidPathError`, `FileNotFoundError`, `FileWriteConflictError`, `RipgrepInvalidQueryError`, `UnknownError`. | `file.replacePlan` |
 | GET | `/file/source-content` | 按绝对路径读取源文件 必填查询参数 `path`; 错误: `BadRequestError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.readSource` |
 | POST | `/file/stat` | 读取文件条目身份和类型 请求体: `paths`; 错误: `BadRequestError`, `FileInvalidPathError`, `UnknownError`. | `file.stat` |
 | GET | `/file/status` | 获取文件状态 错误: `GitSourceEnumerationError`, `UnknownError`. | `file.status` |
 | POST | `/file/upload` | 上传文件 请求体: `files`, `targetDir`; 错误: `BadRequestError`, `FileUploadConflictError`, `FileUploadInvalidContentError`, `FileUploadInvalidNameError`, `FileUploadInvalidTargetError`, `UnknownError`. | `file.upload` |
-| GET | `/find` | 查找文本 必填查询参数 `pattern`; 错误: `BadRequestError`, `UnknownError`. | `find.text` |
+| GET | `/find` | 查找文本 必填查询参数 `pattern`; 错误: `BadRequestError`, `FileInvalidPathError`, `FileNotFoundError`, `RipgrepInvalidQueryError`, `UnknownError`. | `find.text` |
 | GET | `/find/file` | 查找文件 必填查询参数 `query`; 错误: `BadRequestError`, `UnknownError`. | `find.files` |
 
 ### 实验功能
@@ -619,15 +619,15 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | GET | `/experimental/event-schedule` | 列出事件触发的任务 错误: `BadRequestError`. | `experimental.eventschedule.list` |
 | POST | `/experimental/event-schedule` | 创建事件触发的任务 请求体: `cooldownMs`, `eventType`, `match`, `name`, `oneShot`, `prompt`, `sessionId`; 错误: `BadRequestError`, `NotFoundError`. | `experimental.eventschedule.create` |
 | DELETE | `/experimental/event-schedule/{id}` | 取消事件触发的任务 错误: `BadRequestError`, `NotFoundError`. | `experimental.eventschedule.delete` |
-| GET | `/experimental/memory` | 读取会话 MEMORY.MD 文档 必填查询参数 `sessionId`; 错误: `NotFoundError`. | `experimental.memory.get` |
-| GET | `/experimental/project-memory` | 读取整理后的项目 MEMORY.MD 上下文 | `experimental.projectMemory.get` |
+| GET | `/experimental/memory` | 读取会话 MEMORY.MD 文档 必填查询参数 `sessionId`; 错误: `BadRequestError`, `NotFoundError`. | `experimental.memory.get` |
+| GET | `/experimental/project-memory` | 读取整理后的项目 MEMORY.MD 上下文 错误: `BadRequestError`. | `experimental.projectMemory.get` |
 | POST | `/experimental/project-memory/notice/acknowledge` | 确认项目记忆通知 请求体: `generation`; 错误: `BadRequestError`. | `experimental.projectMemory.acknowledgeNotice` |
 | POST | `/experimental/project-memory/organize` | 提取已结束会话的交接记录并整理项目记忆 | `experimental.projectMemory.organize` |
-| GET | `/experimental/project-memory/rollouts` | 列出或搜索当前项目的会话交接摘要 | `experimental.projectMemory.rolloutList` |
+| GET | `/experimental/project-memory/rollouts` | 列出或搜索当前项目的会话交接摘要 错误: `BadRequestError`. | `experimental.projectMemory.rolloutList` |
 | DELETE | `/experimental/project-memory/rollouts/{sessionID}` | 删除会话交接摘要并安排定向遗忘 | `experimental.projectMemory.rolloutDelete` |
-| GET | `/experimental/project-memory/rollouts/{sessionID}` | 读取会话交接摘要的完整 Markdown 内容 错误: `NotFoundError`. | `experimental.projectMemory.rolloutGet` |
+| GET | `/experimental/project-memory/rollouts/{sessionID}` | 读取会话交接摘要的完整 Markdown 内容 错误: `BadRequestError`, `NotFoundError`. | `experimental.projectMemory.rolloutGet` |
 | GET | `/experimental/resource` | 获取 MCP 资源 错误: `UnknownError`. | `experimental.resource.list` |
-| GET | `/experimental/task-plan` | 列出会话任务 必填查询参数 `sessionId`; 错误: `NotFoundError`. | `experimental.taskplan.list` |
+| GET | `/experimental/task-plan` | 列出会话任务 必填查询参数 `sessionId`; 错误: `BadRequestError`, `NotFoundError`. | `experimental.taskplan.list` |
 | GET | `/experimental/tool` | 列出工具 错误: `BadRequestError`. | `tool.list` |
 | GET | `/experimental/tool/ids` | 列出工具标识 错误: `BadRequestError`. | `tool.ids` |
 | GET | `/experimental/workspace` | 列出工作区 | `experimental.workspace.list` |

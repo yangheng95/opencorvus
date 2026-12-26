@@ -156,6 +156,10 @@ export namespace ChannelSupervisor {
   }
 }
 
+class ChannelConfigDiagnosticError extends Error {
+  override readonly name = "ChannelConfigDiagnosticError"
+}
+
 function failureDetail(message: string, env?: Record<string, string>, channel?: string) {
   // Adapter errors can include the upstream response or request URL.
   for (const item of ChannelCatalog) {
@@ -259,8 +263,14 @@ async function syncRuntime(current: State, next: RuntimePlan, force = false) {
     current.status = "running"
     current.detail = "Managed channel runtime active."
   } catch (error) {
-    const causes = error instanceof AggregateError ? error.errors.map(String).join("; ") : String(error)
-    const detail = "Channel runtime failed: " + failureDetail(causes, next.env)
+    const detail =
+      error instanceof ChannelConfigDiagnosticError
+        ? "Channel runtime failed: " + sanitizeMessage(error.message)
+        : "Channel runtime failed: " +
+          failureDetail(
+            error instanceof AggregateError ? error.errors.map(String).join("; ") : String(error),
+            next.env,
+          )
     current.status = "error"
     current.detail = detail
     log.error("channel runtime failed", { detail })
@@ -308,7 +318,7 @@ async function startInProcess(env: Record<string, string>, current: State): Prom
   })
 
   if (adapterNames.length === 0) {
-    if (diagnostics.length) throw new Error(diagnostics.map(item => item.message).join("; "))
+    if (diagnostics.length) throw new ChannelConfigDiagnosticError(diagnostics.map(item => item.message).join("; "))
     throw new Error(`No chat channel configured. ${ADAPTER_HINT}`)
   }
   log.info("channel runtime starting", { channels: adapterNames })

@@ -31,7 +31,7 @@ export const ExportRoutes = lazy(() =>
             },
           },
         },
-        ...errors(404),
+        ...errors(400, 404),
       },
     }),
     validator("param", z.object({ sessionID: z.string() })),

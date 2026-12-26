@@ -169,13 +169,16 @@ function readAcceptedTaskOperatorMessage(
   return { ingressID: ingress.id, message }
 }
 
-async function finishTaskOperatorMessage(taskID: string, accepted: { ingressID: string; message: Message.WithParts }) {
-  const { ingressID, message } = accepted
+async function finishTaskOperatorMessage(
+  taskID: string,
+  accepted: { ingressID: string; message: Message.WithParts; replayed?: boolean },
+) {
+  const { ingressID, message, replayed } = accepted
   if (message.info.role !== "user") {
     throw new Error(`Task-root Message ${message.info.id} is not an accepted user Message.`)
   }
   const wakeStatus = await dispatchPersistedTaskLoop(taskID, ingressID)
-  if (wakeStatus === "ignored") {
+  if (wakeStatus === "ignored" && !replayed) {
     throw new Error(`Task ${taskID} operator message was recorded, but the orchestrator wake was ignored.`)
   }
   const latest = Database.transaction((db) => {
@@ -224,7 +227,7 @@ async function appendAndWakeTaskOperatorMessage(input: {
       throw new Error(`Task ${task.id} changed its root Session or Project before operator acceptance.`)
     }
     const replay = readAcceptedTaskOperatorMessage(db, current, input.identity)
-    if (replay) return replay
+    if (replay) return { ...replay, replayed: true }
     requireExecutableTask(db, task.id)
     let ingressID: string | undefined
     Session.persistMessageWithCommitInTransaction(bundle, () => {

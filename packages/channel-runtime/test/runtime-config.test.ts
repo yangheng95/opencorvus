@@ -27,9 +27,11 @@ describe("runtime config", () => {
     expect(resolveRuntimeConfig(JSON.stringify(input), "passthrough").config).toEqual(input)
   })
 
-  test("reports invalid policy shape at the configuration boundary", () => {
+  test("reports invalid policy shape and malformed permission rule syntax across all profiles", () => {
     expect(() => resolveRuntimeConfig('{"permission":{}}', "standard")).toThrow("permission is retired")
     expect(() => resolveRuntimeConfig('{"permission_rules":{"deny":"edit"}}', "standard")).toThrow("Invalid permission_rules.deny")
+    expect(() => resolveRuntimeConfig('{"permission_rules":{"deny":["Read("]}}', "passthrough")).toThrow("Invalid permission_rules.deny")
+    expect(() => resolveRuntimeConfig('{"permission_rules":{"deny":["   "]}}', "restricted")).toThrow("Invalid permission_rules.deny")
   })
 
   test("rejects invalid JSON and unknown profile instead of using defaults", () => {

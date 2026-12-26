@@ -59,7 +59,12 @@ export namespace Auth {
   export const Api = z
     .object({
       type: z.literal("api"),
-      key: z.string(),
+      key: z
+        .string()
+        .min(1)
+        .refine((value) => value.trim().length > 0, {
+          message: "API key must contain non-whitespace characters",
+        }),
       metadata: z.record(z.string(), z.string()).optional(),
     })
     .meta({ ref: "ApiAuth" })

@@ -64,7 +64,11 @@ export function GlobalEventRoutes() {
           const writeData = (data: string) => closed ? writer.idle() : writer.write(data)
           handler = bind((event: import("@/bus/global").GlobalEvent) => {
             if (toolProgressSuperseded(event.payload)) return
-            void writeData(JSON.stringify(event))
+            const envelope = {
+              directory: typeof event.directory === "string" && event.directory.length > 0 ? event.directory : "global",
+              payload: event.payload,
+            }
+            void writeData(JSON.stringify(envelope))
           })
           try {
             GlobalBus.on("event", handler)

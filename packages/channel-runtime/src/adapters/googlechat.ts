@@ -1,5 +1,5 @@
 import { providerReceipt, providerFailure } from "../adapter"
-import { webhookDefaults } from "@opencorvus-ai/channel-config"
+import { parseGoogleChatServiceAccountJson, webhookDefaults } from "@opencorvus-ai/channel-config"
 import { ListenerOwner, type Admit } from "./listener-owner"
 import { createSign } from "node:crypto"
 import { readFile } from "node:fs/promises"
@@ -257,15 +257,7 @@ export class GoogleChatAdapter implements ChannelAdapter {
   private async account() {
     if (this.cached) return this.cached
     const raw = this.raw.trim().startsWith("{") ? this.raw : await readFile(this.raw, "utf8")
-    let account: Account
-    try {
-      account = JSON.parse(raw) as Account
-    } catch {
-      throw new Error("GOOGLECHAT_SERVICE_ACCOUNT_JSON contains invalid JSON")
-    }
-    if (!account.client_email || !account.private_key) {
-      throw new Error("GOOGLECHAT_SERVICE_ACCOUNT_JSON is invalid")
-    }
+    const account = parseGoogleChatServiceAccountJson(raw)
     this.cached = account
     return account
   }

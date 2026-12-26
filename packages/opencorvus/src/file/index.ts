@@ -249,11 +249,13 @@ export namespace File {
       }
       throw error
     }
-    await notifyEdited([{ file: source }, { file: target }])
+    const node = await nodeForPath(targetFull)
+    const previousPath = path.relative(Instance.directory, sourceFull)
+    await notifyEdited([{ file: previousPath }, { file: node.path }])
     return {
-      previousPath: source,
-      path: target,
-      node: await nodeForPath(targetFull),
+      previousPath,
+      path: node.path,
+      node,
     }
   }
 
@@ -353,11 +355,13 @@ export namespace File {
       }
       throw error
     }
-    await notifyEdited([{ file: source }, { file: target }])
+    const node = await nodeForPath(targetFull)
+    const sourcePath = path.relative(Instance.directory, sourceFull)
+    await notifyEdited([{ file: node.path }])
     return {
-      sourcePath: source,
-      path: target,
-      node: await nodeForPath(targetFull),
+      sourcePath,
+      path: node.path,
+      node,
     }
   }
 

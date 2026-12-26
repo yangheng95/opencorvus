@@ -1,18 +1,26 @@
-import { sliceUtf16 } from "@/util/utf8"
 /**
  * 文本处理工具模块
  * 提供标题提取和内容长度校验功能
  */
 
-/** 标题最大长度（字符数） */
+/** 标题最大长度（Unicode 码点字符数） */
 const TITLE_LENGTH = 15
 
-/** 输入内容最大长度（字符数） */
+/** 输入内容最大长度（Unicode 码点字符数） */
 export const MAX_CONTENT_LENGTH = 2000
 
 /**
+ * 统计字符串中的 Unicode 码点数量，与 Zod v4 string.max() 保持单一事实来源一致
+ */
+export function codePointLength(content: string): number {
+  let count = 0
+  for (const _ of content) count += 1
+  return count
+}
+
+/**
  * 从内容中提取标题
- * 自动提取前 15 个字符作为标题
+ * 自动提取前 15 个 Unicode 字符作为标题
  * @param content - 原始文本内容
  * @returns 提取的标题
  */
@@ -21,9 +29,9 @@ export function extractTitle(content: string): string {
     return ""
   }
 
-  // 去除首尾空白后截取前 15 个字符
+  // 去除首尾空白后按 Unicode 码点截取前 15 个字符
   const trimmed = content.trim()
-  return sliceUtf16(trimmed, 0, TITLE_LENGTH)
+  return Array.from(trimmed).slice(0, TITLE_LENGTH).join("")
 }
 
 /**
@@ -32,5 +40,5 @@ export function extractTitle(content: string): string {
  * @returns 验证是否通过
  */
 export function validateContent(content: string): boolean {
-  return content.trim().length > 0 && content.length <= MAX_CONTENT_LENGTH
+  return content.trim().length > 0 && codePointLength(content) <= MAX_CONTENT_LENGTH
 }

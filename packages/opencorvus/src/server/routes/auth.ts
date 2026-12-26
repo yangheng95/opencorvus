@@ -17,6 +17,15 @@ const AuthMutationResponse = z
   })
   .strict()
 
+const AuthProviderIDParam = z.object({
+  providerID: z
+    .string()
+    .min(1)
+    .refine((value) => value.trim().length > 0, {
+      message: "providerID must contain non-whitespace characters",
+    }),
+})
+
 export const AuthRoutes = lazy(() =>
   new Hono()
     .put(
@@ -38,12 +47,7 @@ export const AuthRoutes = lazy(() =>
           503: AuthReadUnavailableResponse,
         },
       }),
-      validator(
-        "param",
-        z.object({
-          providerID: z.string(),
-        }),
-      ),
+      validator("param", AuthProviderIDParam),
       validator("json", Auth.Info),
       async (c) => {
         const providerID = c.req.valid("param").providerID
@@ -75,12 +79,7 @@ export const AuthRoutes = lazy(() =>
           503: AuthReadUnavailableResponse,
         },
       }),
-      validator(
-        "param",
-        z.object({
-          providerID: z.string(),
-        }),
-      ),
+      validator("param", AuthProviderIDParam),
       async (c) => {
         const providerID = c.req.valid("param").providerID
         await ProviderAuth.disconnect(providerID)

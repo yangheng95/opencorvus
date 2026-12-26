@@ -34,6 +34,41 @@ function text(...values: Array<unknown>) {
   return undefined
 }
 
+export const googleChatServiceAccountError =
+  "GOOGLECHAT_SERVICE_ACCOUNT_JSON must be a JSON object with non-empty client_email and private_key."
+
+export function parseGoogleChatServiceAccountJson(raw: string): { client_email: string; private_key: string; token_uri?: string } {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    throw new Error("GOOGLECHAT_SERVICE_ACCOUNT_JSON contains invalid JSON")
+  }
+  if (
+    !parsed ||
+    typeof parsed !== "object" ||
+    Array.isArray(parsed) ||
+    typeof (parsed as { client_email?: unknown }).client_email !== "string" ||
+    !(parsed as { client_email: string }).client_email.trim() ||
+    typeof (parsed as { private_key?: unknown }).private_key !== "string" ||
+    !(parsed as { private_key: string }).private_key.trim()
+  ) {
+    throw new Error("GOOGLECHAT_SERVICE_ACCOUNT_JSON is invalid")
+  }
+  return parsed as { client_email: string; private_key: string; token_uri?: string }
+}
+
+function googleChatServiceAccountDiagnostic(raw: string | undefined): string | undefined {
+  const trimmed = raw?.trim()
+  if (!trimmed || !trimmed.startsWith("{")) return undefined
+  try {
+    parseGoogleChatServiceAccountJson(trimmed)
+    return undefined
+  } catch (error) {
+    return error instanceof Error ? error.message : googleChatServiceAccountError
+  }
+}
+
 export function resolveChannel(
   id: ChannelName,
   raw: Record<string, unknown> | undefined,
@@ -60,6 +95,8 @@ export function resolveChannel(
   const required = channelRequiredFields(id)
   const complete = required.length > 0 && required.every((field) => values[field.key])
   const partial = Object.values(values).some((value) => value !== undefined)
+  const googleChatError =
+    enabled && id === "googlechat" && complete ? googleChatServiceAccountDiagnostic(values.serviceAccount) : undefined
   const diagnostic =
     enabled && invalidPort
       ? {
@@ -71,7 +108,9 @@ export function resolveChannel(
         ? { code: "invalid_configuration" as const, channel: id, message: weComAgentIdError }
         : enabled && id === "feishu" && partial && !values.verificationToken
           ? { code: "invalid_configuration" as const, channel: id, message: feishuVerificationError }
-          : undefined
+          : googleChatError
+            ? { code: "invalid_configuration" as const, channel: id, message: googleChatError }
+            : undefined
   const status = !enabled
     ? "disabled"
     : diagnostic

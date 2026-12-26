@@ -13,7 +13,9 @@ import {
   TraceEventList,
 } from "@/engine/model"
 import { RewindTaskInput } from "@/engine/rewind"
+import { TaskExecutionIneligibleError } from "@/engine/task"
 import { requireTaskInCurrentProject } from "@/engine/task-project-read"
+import { Identifier } from "@/id/id"
 import { abortChildExecutionForSession } from "@/engine/execution-abort"
 import { EngineService } from "@/task-api"
 import { Session } from "@/session"
@@ -57,8 +59,9 @@ export function orchestratorControl() {
           ),
           ...errors(404),
           409: namedErrorResponse(
-            "Task project binding, request identity, immutable expert-squad profile or attachment conflict",
+            "Task project binding, execution eligibility, request identity, immutable expert-squad profile or attachment conflict",
             "TaskGlobalProjectBindingError",
+            "TaskExecutionIneligibleError",
             "TaskOperatorMessageRequestConflictError",
             "TaskPackageRevisionBindingError",
             "AttachmentMediaTypeConflictError",
@@ -68,7 +71,23 @@ export function orchestratorControl() {
       validator("param", z.object({ taskID: Task.shape.id })),
       validator("json", TaskMessageInput),
       async (c) => {
-        return c.json(await EngineService.handleTaskMessage(c.req.valid("param").taskID, c.req.valid("json")), 202)
+        try {
+          return c.json(await EngineService.handleTaskMessage(c.req.valid("param").taskID, c.req.valid("json")), 202)
+        } catch (error) {
+          if (error instanceof TaskExecutionIneligibleError) {
+            return c.json(
+              {
+                name: "TaskExecutionIneligibleError" as const,
+                data: {
+                  taskID: error.taskID,
+                  message: error.message,
+                },
+              },
+              409,
+            )
+          }
+          throw error
+        }
       },
     )
     .post(
@@ -274,7 +293,7 @@ export function orchestratorControl() {
           409: TaskProjectConflict,
         },
       }),
-      validator("param", z.object({ sessionID: z.string().min(1) })),
+      validator("param", z.object({ sessionID: Identifier.schema("session") })),
       async (c) => {
         return c.json(await EngineService.getSessionTrace(c.req.valid("param").sessionID))
       },
@@ -293,11 +312,11 @@ export function orchestratorControl() {
               },
             },
           },
-          ...errors(404),
+          ...errors(400, 404),
           409: TaskProjectConflict,
         },
       }),
-      validator("param", z.object({ taskID: z.string().min(1) })),
+      validator("param", z.object({ taskID: Task.shape.id })),
       async (c) => {
         return c.json(await EngineService.getTaskTrace(c.req.valid("param").taskID))
       },

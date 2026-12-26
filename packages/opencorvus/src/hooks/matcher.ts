@@ -23,7 +23,8 @@ export const DeclarativeHookEntrySchema = z
     name: z.string().min(1).max(120).optional(),
     matcher: z
       .string()
-      .min(1)
+      .trim()
+      .min(1, "Hook matcher must contain non-whitespace characters when explicitly specified.")
       .max(256)
       .optional()
       .describe("Optional tool matcher: exact name, pipe-separated names ('edit|write'), glob ('mcp_*'), or /regex/."),

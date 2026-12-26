@@ -19,6 +19,7 @@ export const ReplaceRequest = z
     caseSensitive: z.boolean(),
     wholeWord: z.boolean().optional(),
     preserveCase: z.boolean().optional(),
+    path: z.string().min(1).optional(),
     glob: z.string().optional(),
     targets: z
       .array(
@@ -75,15 +76,32 @@ export async function planReplace(
   glob?: string[],
   signal?: AbortSignal,
 ): Promise<z.infer<typeof ReplacePlan>> {
-  const query = { ...request, cwd, glob, signal, fixedStrings: !request.regex }
-  const plan: z.infer<typeof ReplacePlan> = { scope: request.scope, files: [], totalReplacements: 0 }
   const canonicalTargetKey = (rawPath: string) => {
-    const normalized = path.normalize(rawPath)
+    const normalized = path.normalize(rawPath).replace(/\\/g, "/").replace(/^\/+|\/+$/g, "")
     return process.platform === "win32" ? normalized.toLowerCase() : normalized
   }
+  let scopedPath: string | undefined
+  let scopedKey: string | undefined
+  if (request.path !== undefined) {
+    const trimmed = request.path.trim()
+    if (!trimmed) {
+      throw new File.InvalidPathError({ path: request.path, message: "Search folder path must not be blank" })
+    }
+    const entry = await File.stat(trimmed)
+    scopedPath = entry.path
+    scopedKey = canonicalTargetKey(entry.path)
+  }
+  const query = { ...request, cwd, path: scopedPath, glob, signal, fixedStrings: !request.regex }
+  const plan: z.infer<typeof ReplacePlan> = { scope: request.scope, files: [], totalReplacements: 0 }
   const targets = new Map<string, (typeof request.targets)[number]>()
   for (const target of request.targets) {
     const key = canonicalTargetKey(target.path)
+    if (scopedKey && key !== scopedKey && !key.startsWith(`${scopedKey}/`)) {
+      throw new File.InvalidPathError({
+        path: target.path,
+        message: `Replacement target ${target.path} is outside scoped path ${scopedPath}`,
+      })
+    }
     if (targets.has(key)) {
       throw new File.InvalidPathError({
         path: target.path,

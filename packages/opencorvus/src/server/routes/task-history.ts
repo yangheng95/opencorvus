@@ -1,4 +1,4 @@
-import { HttpCursorTime, HttpEventCursor, HttpTaskTranscriptQuery } from "../query-schema"
+import { HttpCursorTime, HttpEventCursor, httpQueryLimit, HttpTaskTranscriptQuery } from "../query-schema"
 import z from "zod"
 import { conversationMessageHasDisplay, conversationTranscriptMessageOrder } from "@/conversation/view"
 import { CONVERSATION_HISTORY_PAGE_LIMIT } from "@/conversation/history-window"
@@ -16,7 +16,7 @@ export const CONVERSATION_EVENT_PAGE_LIMIT = ProtocolStore.TASK_EVENT_PAGE_LIMIT
 export const ConversationEventPageQuery = z.object({
   after: HttpEventCursor.default(0),
   until: HttpEventCursor.optional(),
-  limit: z.coerce.number().int().min(1).max(2000).default(CONVERSATION_EVENT_PAGE_LIMIT),
+  limit: httpQueryLimit(2000).default(CONVERSATION_EVENT_PAGE_LIMIT),
   since: HttpCursorTime.optional(),
 })
 
@@ -98,9 +98,11 @@ export function conversationEventPage(
     sinceTimestamp?: number | null
   },
 ) {
-  const latestSequence = typeof input.until === "number" ? input.until : ProtocolStore.latestTaskSequence(taskID)
+  const actualLatestSequence = ProtocolStore.latestTaskSequence(taskID)
+  const effectiveUntil =
+    typeof input.until === "number" ? Math.min(input.until, actualLatestSequence) : actualLatestSequence
   const rows = ProtocolStore.listTaskEventsAfter(taskID, input.after, {
-    until: latestSequence,
+    until: effectiveUntil,
     limit: input.limit,
     emittedFrom: input.sinceTimestamp,
     emittedThrough: input.rewindCursor,
@@ -111,8 +113,8 @@ export function conversationEventPage(
     events,
     eventReplay: {
       cursor,
-      latestSequence,
-      complete: cursor >= latestSequence || rows.length === 0,
+      latestSequence: actualLatestSequence,
+      complete: cursor >= effectiveUntil || rows.length === 0,
       limit: input.limit,
       sinceTimestamp: input.sinceTimestamp ?? null,
     },

@@ -215,7 +215,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | POST | `/task/{taskID}/browser-preview/capture` | Capture browser preview verification evidence Body: `targetID`, `viewportIDs`; Errors: `BadRequestError`, `BrowserPreviewTargetCorruptionError`, `NotFoundError`. | `browserPreview.captureTaskTarget` |
 | POST | `/task/{taskID}/browser-preview/compare` | Compare browser preview regions against source visual evidence Body: `inlineBindings`, `output`, `targetID`; Errors: `BadRequestError`, `BrowserPreviewTargetCorruptionError`, `NotFoundError`. | `browserPreview.compareTaskTargetRegions` |
 | GET | `/task/{taskID}/browser-preview/evidence/{evidenceID}` | Read browser preview verification evidence Errors: `BadRequestError`, `BrowserPreviewEvidenceCorruptionError`, `NotFoundError`. | `browserPreview.readTaskEvidence` |
-| GET | `/task/{taskID}/browser-preview/evidence/{evidenceID}/artifact/{artifactName}` | Read browser preview region comparison artifact Errors: `BrowserPreviewEvidenceCorruptionError`, `NotFoundError`. | `browserPreview.readTaskEvidenceArtifact` |
+| GET | `/task/{taskID}/browser-preview/evidence/{evidenceID}/artifact/{artifactName}` | Read browser preview region comparison artifact Errors: `BadRequestError`, `BrowserPreviewEvidenceCorruptionError`, `NotFoundError`. | `browserPreview.readTaskEvidenceArtifact` |
 | GET | `/task/{taskID}/browser-preview/evidence/{evidenceID}/capture.png` | Read browser preview evidence screenshot Errors: `BrowserPreviewEvidenceCorruptionError`, `NotFoundError`. | `browserPreview.readTaskEvidenceCapture` |
 | PUT | `/task/{taskID}/browser-preview/target` | Set task browser preview target Body: `targetID`, `url`, `viewports`; Errors: `BadRequestError`, `BrowserPreviewTargetCorruptionError`, `NotFoundError`. | `browserPreview.selectTaskTarget` |
 | PATCH | `/task/{taskID}/budget` | Update task budget Body: `budget`; Errors: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.updateBudget` |
@@ -229,7 +229,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | GET | `/task/{taskID}/debug/task-root-ingresses` | Get Task-root ingress debug projection Errors: `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.debug.taskRootIngresses` |
 | GET | `/task/{taskID}/events` | Subscribe to task events Errors: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`, `UnknownError`. | `task.events` |
 | GET | `/task/{taskID}/interactions` | List task interactions Errors: `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.interactions` |
-| POST | `/task/{taskID}/message` | Handle task message Body: `attachments`, `channel`, `metadata`, `model`, `requestID`, `resolvedRole`, `source`, `text`, `user_id`, `variant`; Errors: `AttachmentMediaTypeConflictError`, `BadRequestError`, `ConfigCandidateValidationError`, `NotFoundError`, `ProviderModelNotFoundError`, `TaskEmptyMessageError`, `TaskGlobalProjectBindingError`, `TaskOperatorMessageRequestConflictError`, `TaskPackageRevisionBindingError`. | `task.message` |
+| POST | `/task/{taskID}/message` | Handle task message Body: `attachments`, `channel`, `metadata`, `model`, `requestID`, `resolvedRole`, `source`, `text`, `user_id`, `variant`; Errors: `AttachmentMediaTypeConflictError`, `BadRequestError`, `ConfigCandidateValidationError`, `NotFoundError`, `ProviderModelNotFoundError`, `TaskEmptyMessageError`, `TaskExecutionIneligibleError`, `TaskGlobalProjectBindingError`, `TaskOperatorMessageRequestConflictError`, `TaskPackageRevisionBindingError`. | `task.message` |
 | GET | `/task/{taskID}/operator-model-context` | Get task operator model context Errors: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.operatorModelContext` |
 | GET | `/task/{taskID}/progress` | Get task progress Errors: `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.progress` |
 | GET | `/task/{taskID}/project-archive` | Download task project archive Errors: `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.projectArchive` |
@@ -239,7 +239,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | POST | `/task/{taskID}/session/{sessionID}/operator-steer` | Steer a task agent session through operator coordination Body: `message`, `request_id`; Errors: `BadRequestError`, `NotFoundError`, `OperatorSteerRequestConflictError`, `OperatorSteerTargetError`, `TaskGlobalProjectBindingError`. | `task.session.operatorSteer` |
 | GET | `/task/{taskID}/status` | Get task status Errors: `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.status` |
 | PATCH | `/task/{taskID}/title` | Update task title Body: `title`; Errors: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.updateTitle` |
-| GET | `/task/{taskID}/trace` | Get task AgentTrace events (all sessions) Errors: `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.trace` |
+| GET | `/task/{taskID}/trace` | Get task AgentTrace events (all sessions) Errors: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.trace` |
 | GET | `/task/{taskID}/transcript` | Page task transcript, newest messages first by page Errors: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.transcript` |
 | GET | `/task/{taskID}/turn-artifacts` | Project terminal artifacts onto the owning Task turn Errors: `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.turnArtifacts` |
 | GET | `/task/{taskID}/turn-artifacts/detail` | Read verified delivery records by Task turn or as one Mission child catalog Required query parameters `scope`; Errors: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.turnArtifactDetails` |
@@ -310,7 +310,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 
 | Method | Path | Summary | operationId |
 |---|---|---|---|
-| GET | `/continuous-goal/{kind}/{ownerID}` | Read continuous goal Errors: `ContinuousGoalError`. | `continuousGoal.get` |
+| GET | `/continuous-goal/{kind}/{ownerID}` | Read continuous goal Errors: `BadRequestError`, `ContinuousGoalError`. | `continuousGoal.get` |
 | PATCH | `/continuous-goal/{kind}/{ownerID}` | Update continuous goal Body: `expectedRevision`, `goalID`, `reason`, `requestID`, `status`, `tokenBudget`, `turnBudget`; Errors: `BadRequestError`, `ContinuousGoalError`. | `continuousGoal.update` |
 | POST | `/continuous-goal/{kind}/{ownerID}` | Create continuous goal Body: `objective`, `requestID`, `tokenBudget`, `turnBudget`; Errors: `BadRequestError`, `ContinuousGoalError`. | `continuousGoal.create` |
 
@@ -320,7 +320,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 |---|---|---|---|
 | POST | `/coding/chat/session` | Create right sidebar Chat session Body: `model`, `requestID`, `variant`; Errors: `AuthReadError`, `BadRequestError`, `ConfigCandidateValidationError`, `ProjectConversationCreationConflictError`, `ProjectConversationCreationUnavailableError`, `ProviderModelNotFoundError`. | `coding.chat.session.create` |
 | DELETE | `/coding/chat/session/{sessionID}` | Delete right sidebar Chat session Errors: `ArchiveTargetChangedError`, `BadRequestError`, `NotFoundError`, `SessionDeletionInProgressError`, `TaskBoundSessionDeletionError`, `TaskCancellationIncompleteError`. | `coding.chat.session.delete` |
-| GET | `/coding/chat/session/{sessionID}` | Claim right sidebar Chat session Errors: `NotFoundError`. | `coding.chat.session.get` |
+| GET | `/coding/chat/session/{sessionID}` | Claim right sidebar Chat session Errors: `BadRequestError`, `NotFoundError`. | `coding.chat.session.get` |
 | PATCH | `/coding/chat/session/{sessionID}` | Update right sidebar Chat session Body: `title`; Errors: `BadRequestError`, `NotFoundError`. | `coding.chat.session.update` |
 | POST | `/coding/chat/session/{sessionID}/abort` | Abort right sidebar Chat session Body: `expectedInputMessageID`, `expectedUpdatedAt`, `stopKind`; Errors: `BadRequestError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `coding.chat.session.abort` |
 | PATCH | `/coding/chat/session/{sessionID}/archive` | Archive or restore right sidebar Chat session Body: `archived`; Errors: `BadRequestError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `coding.chat.session.setArchived` |
@@ -330,7 +330,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | GET | `/coding/cli/profiles` | List installed coding CLIs Errors: `BadRequestError`. | `coding.cli.profiles` |
 | POST | `/coding/work/session` | Create right sidebar Work session Body: `model`, `requestID`, `variant`; Errors: `AuthReadError`, `BadRequestError`, `ConfigCandidateValidationError`, `ProjectConversationCreationConflictError`, `ProjectConversationCreationUnavailableError`, `ProviderModelNotFoundError`. | `coding.work.session.create` |
 | DELETE | `/coding/work/session/{sessionID}` | Delete right sidebar Work session Errors: `ArchiveTargetChangedError`, `BadRequestError`, `NotFoundError`, `SessionDeletionInProgressError`, `TaskBoundSessionDeletionError`, `TaskCancellationIncompleteError`. | `coding.work.session.delete` |
-| GET | `/coding/work/session/{sessionID}` | Claim right sidebar Work session Errors: `NotFoundError`. | `coding.work.session.get` |
+| GET | `/coding/work/session/{sessionID}` | Claim right sidebar Work session Errors: `BadRequestError`, `NotFoundError`. | `coding.work.session.get` |
 | PATCH | `/coding/work/session/{sessionID}` | Update right sidebar Work session Body: `title`; Errors: `BadRequestError`, `NotFoundError`. | `coding.work.session.update` |
 | POST | `/coding/work/session/{sessionID}/abort` | Abort right sidebar Work session Body: `expectedInputMessageID`, `expectedUpdatedAt`, `stopKind`; Errors: `BadRequestError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `coding.work.session.abort` |
 | PATCH | `/coding/work/session/{sessionID}/archive` | Archive or restore right sidebar Work session Body: `archived`; Errors: `BadRequestError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `coding.work.session.setArchived` |
@@ -384,7 +384,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 
 | Method | Path | Summary | operationId |
 |---|---|---|---|
-| POST | `/attachment` | Upload a conversation attachment Required query parameters `filename`; Errors: `AttachmentMediaTypeConflictError`. | `attachment.create` |
+| POST | `/attachment` | Upload a conversation attachment Required query parameters `filename`; Errors: `AttachmentInvalidImageError`, `AttachmentMediaTypeConflictError`. | `attachment.create` |
 | POST | `/attachment/directory-reference` | Reference a local directory Body: `path`; Errors: `AttachmentMediaTypeConflictError`. | `attachment.createDirectoryReference` |
 | GET | `/attachment/{projectID}/{name}` | Fetch a task attachment Errors: `AttachmentImageRenditionError`, `BadRequestError`, `UnknownError`. | `attachment.get` |
 | GET | `/attachment/{projectID}/{name}/reference` | Read a verified attachment reference | `attachment.reference` |
@@ -393,7 +393,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 
 | Method | Path | Summary | operationId |
 |---|---|---|---|
-| GET | `/panel/capabilities` | List panel capabilities | `panel.capabilities` |
+| GET | `/panel/capabilities` | List panel capabilities Errors: `BadRequestError`. | `panel.capabilities` |
 | GET | `/panel/knowledge/memory` | List memory files for current project | `panel.knowledge.memory.list` |
 | POST | `/panel/knowledge/memory/search` | Search memories Body: `limit`, `query`, `resultUnit`; Errors: `BadRequestError`. | `panel.knowledge.memory.search` |
 | DELETE | `/panel/knowledge/memory/{id}` | Delete memory file Errors: `NotFoundError`. | `panel.knowledge.memory.delete` |
@@ -472,7 +472,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 
 | Method | Path | Summary | operationId |
 |---|---|---|---|
-| GET | `/export/session/{sessionID}` | Export session messages Errors: `NotFoundError`. | `export.session` |
+| GET | `/export/session/{sessionID}` | Export session messages Errors: `BadRequestError`, `NotFoundError`. | `export.session` |
 
 ### QuickNote
 
@@ -604,12 +604,12 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | PATCH | `/file/item` | Move file item Body: `expectedEntryIdentity`, `expectedEntryKind`, `newPath`, `path`; Errors: `BadRequestError`, `FileConflictError`, `FileEntryChangedError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.move` |
 | POST | `/file/item` | Create file item Body: `content`, `path`, `type`; Errors: `BadRequestError`, `FileConflictError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.create` |
 | POST | `/file/item/copy` | Copy file item Body: `newPath`, `path`; Errors: `BadRequestError`, `FileConflictError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.copy` |
-| POST | `/file/replace-plan` | Plan line-local ripgrep replacements with byte ranges, counts, expectedRevision and expectedEntryIdentity Body: `caseSensitive`, `glob`, `pattern`, `preserveCase`, `regex`, `replacement`, `scope`, `targets`, `wholeWord`; Errors: `BadRequestError`, `FileInvalidPathError`, `FileNotFoundError`, `FileWriteConflictError`, `UnknownError`. | `file.replacePlan` |
+| POST | `/file/replace-plan` | Plan line-local ripgrep replacements with byte ranges, counts, expectedRevision and expectedEntryIdentity Body: `caseSensitive`, `glob`, `path`, `pattern`, `preserveCase`, `regex`, `replacement`, `scope`, `targets`, `wholeWord`; Errors: `BadRequestError`, `FileInvalidPathError`, `FileNotFoundError`, `FileWriteConflictError`, `RipgrepInvalidQueryError`, `UnknownError`. | `file.replacePlan` |
 | GET | `/file/source-content` | Read an absolute source file Required query parameters `path`; Errors: `BadRequestError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.readSource` |
 | POST | `/file/stat` | Stat file entries Body: `paths`; Errors: `BadRequestError`, `FileInvalidPathError`, `UnknownError`. | `file.stat` |
 | GET | `/file/status` | Get file status Errors: `GitSourceEnumerationError`, `UnknownError`. | `file.status` |
 | POST | `/file/upload` | Upload files Body: `files`, `targetDir`; Errors: `BadRequestError`, `FileUploadConflictError`, `FileUploadInvalidContentError`, `FileUploadInvalidNameError`, `FileUploadInvalidTargetError`, `UnknownError`. | `file.upload` |
-| GET | `/find` | Find text Required query parameters `pattern`; Errors: `BadRequestError`, `UnknownError`. | `find.text` |
+| GET | `/find` | Find text Required query parameters `pattern`; Errors: `BadRequestError`, `FileInvalidPathError`, `FileNotFoundError`, `RipgrepInvalidQueryError`, `UnknownError`. | `find.text` |
 | GET | `/find/file` | Find files Required query parameters `query`; Errors: `BadRequestError`, `UnknownError`. | `find.files` |
 
 ### Experimental
@@ -619,15 +619,15 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | GET | `/experimental/event-schedule` | List event-triggered tasks Errors: `BadRequestError`. | `experimental.eventschedule.list` |
 | POST | `/experimental/event-schedule` | Create event-triggered task Body: `cooldownMs`, `eventType`, `match`, `name`, `oneShot`, `prompt`, `sessionId`; Errors: `BadRequestError`, `NotFoundError`. | `experimental.eventschedule.create` |
 | DELETE | `/experimental/event-schedule/{id}` | Cancel event-triggered task Errors: `BadRequestError`, `NotFoundError`. | `experimental.eventschedule.delete` |
-| GET | `/experimental/memory` | Get the Session MEMORY.MD document Required query parameters `sessionId`; Errors: `NotFoundError`. | `experimental.memory.get` |
-| GET | `/experimental/project-memory` | Get the organized Project MEMORY.MD context | `experimental.projectMemory.get` |
+| GET | `/experimental/memory` | Get the Session MEMORY.MD document Required query parameters `sessionId`; Errors: `BadRequestError`, `NotFoundError`. | `experimental.memory.get` |
+| GET | `/experimental/project-memory` | Get the organized Project MEMORY.MD context Errors: `BadRequestError`. | `experimental.projectMemory.get` |
 | POST | `/experimental/project-memory/notice/acknowledge` | Acknowledge a Project MEMORY.MD notice Body: `generation`; Errors: `BadRequestError`. | `experimental.projectMemory.acknowledgeNotice` |
 | POST | `/experimental/project-memory/organize` | Extract settled session rollouts and organize Project MEMORY.MD | `experimental.projectMemory.organize` |
-| GET | `/experimental/project-memory/rollouts` | List or search session rollout handoff summaries for the active Project | `experimental.projectMemory.rolloutList` |
+| GET | `/experimental/project-memory/rollouts` | List or search session rollout handoff summaries for the active Project Errors: `BadRequestError`. | `experimental.projectMemory.rolloutList` |
 | DELETE | `/experimental/project-memory/rollouts/{sessionID}` | Delete a session rollout summary and schedule surgical forgetting | `experimental.projectMemory.rolloutDelete` |
-| GET | `/experimental/project-memory/rollouts/{sessionID}` | Read full Markdown content of a session rollout summary Errors: `NotFoundError`. | `experimental.projectMemory.rolloutGet` |
+| GET | `/experimental/project-memory/rollouts/{sessionID}` | Read full Markdown content of a session rollout summary Errors: `BadRequestError`, `NotFoundError`. | `experimental.projectMemory.rolloutGet` |
 | GET | `/experimental/resource` | Get MCP resources Errors: `UnknownError`. | `experimental.resource.list` |
-| GET | `/experimental/task-plan` | List tasks for a session Required query parameters `sessionId`; Errors: `NotFoundError`. | `experimental.taskplan.list` |
+| GET | `/experimental/task-plan` | List tasks for a session Required query parameters `sessionId`; Errors: `BadRequestError`, `NotFoundError`. | `experimental.taskplan.list` |
 | GET | `/experimental/tool` | List tools Errors: `BadRequestError`. | `tool.list` |
 | GET | `/experimental/tool/ids` | List tool IDs Errors: `BadRequestError`. | `tool.ids` |
 | GET | `/experimental/workspace` | List workspaces | `experimental.workspace.list` |

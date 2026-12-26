@@ -244,6 +244,7 @@
       "ApiAuth": {
         "properties": {
           "key": {
+            "minLength": 1,
             "type": "string"
           },
           "metadata": {
@@ -651,6 +652,40 @@
           },
           "name": {
             "const": "AttachmentImageRenditionError",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "data"
+        ],
+        "type": "object"
+      },
+      "AttachmentInvalidImageError": {
+        "properties": {
+          "data": {
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "mime": {
+                "type": "string"
+              },
+              "size": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "mime",
+              "size",
+              "message"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "const": "AttachmentInvalidImageError",
             "type": "string"
           }
         },
@@ -12331,6 +12366,10 @@
           "glob": {
             "type": "string"
           },
+          "path": {
+            "minLength": 1,
+            "type": "string"
+          },
           "pattern": {
             "minLength": 1,
             "type": "string"
@@ -22783,6 +22822,38 @@
         ],
         "type": "object"
       },
+      "RipgrepInvalidQueryError": {
+        "properties": {
+          "data": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "regex",
+                  "glob"
+                ],
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "message"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "const": "RipgrepInvalidQueryError",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "data"
+        ],
+        "type": "object"
+      },
       "RsiConversationListResponse": {
         "additionalProperties": false,
         "properties": {
@@ -29141,6 +29212,190 @@
           }
         ]
       },
+      "TaskStreamControlFrame": {
+        "properties": {
+          "emittedAt": {
+            "type": "number"
+          },
+          "event_id": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "orderKey": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "payload": {
+            "properties": {
+              "summary": {
+                "type": "string"
+              },
+              "taskID": {
+                "pattern": "^tsk_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "taskID",
+              "summary"
+            ],
+            "type": "object"
+          },
+          "sequence": {
+            "const": 0,
+            "type": "number"
+          },
+          "source": {
+            "const": "task.event_stream",
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "task_id": {
+            "pattern": "^tsk_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
+            "type": "string"
+          },
+          "timestamp": {
+            "type": "number"
+          },
+          "type": {
+            "enum": [
+              "task.connected",
+              "task.heartbeat"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_id",
+          "task_id",
+          "orderKey",
+          "type",
+          "source",
+          "emittedAt",
+          "timestamp",
+          "sequence",
+          "summary",
+          "payload"
+        ],
+        "type": "object"
+      },
+      "TaskStreamFrame": {
+        "anyOf": [
+          {
+            "properties": {
+              "causation_id": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "correlation_id": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "emittedAt": {
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991,
+                "type": "integer"
+              },
+              "event_id": {
+                "format": "starts_with",
+                "pattern": "^pev.*",
+                "type": "string"
+              },
+              "live_epoch": {
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991,
+                "type": "integer"
+              },
+              "live_sequence": {
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991,
+                "type": "integer"
+              },
+              "notify": {
+                "properties": {
+                  "badge": {
+                    "type": "boolean"
+                  },
+                  "tier": {
+                    "anyOf": [
+                      {
+                        "const": 1,
+                        "type": "number"
+                      },
+                      {
+                        "const": 2,
+                        "type": "number"
+                      },
+                      {
+                        "const": 3,
+                        "type": "number"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "tier"
+                ],
+                "type": "object"
+              },
+              "orderKey": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "payload": {
+                "additionalProperties": {},
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "sequence": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "session_id": {
+                "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
+                "type": "string"
+              },
+              "source": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "summary": {
+                "type": "string"
+              },
+              "task_id": {
+                "pattern": "^tsk_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
+                "type": "string"
+              },
+              "timestamp": {
+                "type": "number"
+              },
+              "type": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "event_id",
+              "task_id",
+              "orderKey",
+              "source",
+              "type",
+              "emittedAt",
+              "timestamp",
+              "summary",
+              "payload"
+            ],
+            "type": "object"
+          },
+          {
+            "$ref": "#/components/schemas/TaskStreamControlFrame"
+          }
+        ]
+      },
       "TelegramChannelConfig": {
         "additionalProperties": false,
         "properties": {
@@ -33201,6 +33456,16 @@
               }
             },
             "description": "The canonical original is already published with another media type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttachmentInvalidImageError"
+                }
+              }
+            },
+            "description": "Uploaded image bytes are empty or unreadable"
           }
         },
         "summary": "Upload a conversation attachment",
@@ -33436,22 +33701,25 @@
             },
             "description": "Unknown attachment or variant"
           },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttachmentImageRenditionError"
+                }
+              }
+            },
+            "description": "Image rendition cannot be generated from this attachment"
+          },
           "500": {
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/AttachmentImageRenditionError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UnknownError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UnknownError"
                 }
               }
             },
-            "description": "Image rendition generation or attachment storage failure"
+            "description": "Attachment storage failure"
           }
         },
         "summary": "Fetch a task attachment",
@@ -33550,6 +33818,7 @@
             "name": "providerID",
             "required": true,
             "schema": {
+              "minLength": 1,
               "type": "string"
             }
           }
@@ -33646,6 +33915,7 @@
             "name": "providerID",
             "required": true,
             "schema": {
+              "minLength": 1,
               "type": "string"
             }
           }
@@ -38900,6 +39170,7 @@
             "name": "sessionID",
             "required": true,
             "schema": {
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           },
@@ -39062,6 +39333,7 @@
             "name": "sessionID",
             "required": true,
             "schema": {
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           }
@@ -39084,6 +39356,16 @@
               }
             },
             "description": "Chat session"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
           },
           "404": {
             "content": {
@@ -39139,6 +39421,7 @@
             "name": "sessionID",
             "required": true,
             "schema": {
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           }
@@ -39244,6 +39527,7 @@
             "name": "sessionID",
             "required": true,
             "schema": {
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           }
@@ -39383,6 +39667,7 @@
             "name": "sessionID",
             "required": true,
             "schema": {
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           }
@@ -39517,6 +39802,7 @@
             "name": "sessionID",
             "required": true,
             "schema": {
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           }
@@ -40018,6 +40304,7 @@
             "name": "sessionID",
             "required": true,
             "schema": {
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           },
@@ -40180,6 +40467,7 @@
             "name": "sessionID",
             "required": true,
             "schema": {
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           }
@@ -40202,6 +40490,16 @@
               }
             },
             "description": "Work session"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
           },
           "404": {
             "content": {
@@ -40257,6 +40555,7 @@
             "name": "sessionID",
             "required": true,
             "schema": {
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           }
@@ -40362,6 +40661,7 @@
             "name": "sessionID",
             "required": true,
             "schema": {
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           }
@@ -40501,6 +40801,7 @@
             "name": "sessionID",
             "required": true,
             "schema": {
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           }
@@ -40635,6 +40936,7 @@
             "name": "sessionID",
             "required": true,
             "schema": {
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           }
@@ -42096,6 +42398,16 @@
             },
             "description": "Current durable continuous goal. Budgets stop new automatic turns; accepted work may settle."
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
           "409": {
             "content": {
               "application/json": {
@@ -43134,6 +43446,16 @@
             },
             "description": "Session MEMORY.MD"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -43320,6 +43642,16 @@
               }
             },
             "description": "Project MEMORY.MD"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
           }
         },
         "summary": "Get the organized Project MEMORY.MD context",
@@ -43602,6 +43934,16 @@
               }
             },
             "description": "Project session rollout summaries"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
           }
         },
         "summary": "List or search session rollout handoff summaries for the active Project",
@@ -43846,6 +44188,16 @@
             },
             "description": "Session rollout summary detail"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -44014,6 +44366,16 @@
               }
             },
             "description": "Tasks"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
           },
           "404": {
             "content": {
@@ -52850,6 +53212,16 @@
             },
             "description": "Session metadata and messages"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -53807,13 +54179,16 @@
                       "$ref": "#/components/schemas/BadRequestError"
                     },
                     {
+                      "$ref": "#/components/schemas/RipgrepInvalidQueryError"
+                    },
+                    {
                       "$ref": "#/components/schemas/FileInvalidPathError"
                     }
                   ]
                 }
               }
             },
-            "description": "Invalid file request"
+            "description": "Invalid search query or path"
           },
           "404": {
             "content": {
@@ -54289,6 +54664,14 @@
           },
           {
             "in": "query",
+            "name": "path",
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
             "name": "glob",
             "schema": {
               "type": "string"
@@ -54380,11 +54763,31 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BadRequestError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RipgrepInvalidQueryError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FileInvalidPathError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Bad request"
+            "description": "Invalid search query or path"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileNotFoundError"
+                }
+              }
+            },
+            "description": "Search folder path not found"
           },
           "500": {
             "content": {
@@ -89520,6 +89923,16 @@
               }
             },
             "description": "Panel capabilities"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
           }
         },
         "summary": "List panel capabilities",
@@ -108742,7 +109155,7 @@
             "name": "sessionID",
             "required": true,
             "schema": {
-              "minLength": 1,
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           }
@@ -122961,6 +123374,16 @@
             },
             "description": "Persisted browser preview region comparison PNG artifact"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -133095,7 +133518,6 @@
             "in": "query",
             "name": "limit",
             "schema": {
-              "default": 500,
               "maximum": 2000,
               "minimum": 1,
               "type": "integer"
@@ -137479,112 +137901,7 @@
             "content": {
               "text/event-stream": {
                 "schema": {
-                  "properties": {
-                    "causation_id": {
-                      "minLength": 1,
-                      "type": "string"
-                    },
-                    "correlation_id": {
-                      "minLength": 1,
-                      "type": "string"
-                    },
-                    "emittedAt": {
-                      "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991,
-                      "type": "integer"
-                    },
-                    "event_id": {
-                      "format": "starts_with",
-                      "pattern": "^pev.*",
-                      "type": "string"
-                    },
-                    "live_epoch": {
-                      "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991,
-                      "type": "integer"
-                    },
-                    "live_sequence": {
-                      "exclusiveMinimum": 0,
-                      "maximum": 9007199254740991,
-                      "type": "integer"
-                    },
-                    "notify": {
-                      "properties": {
-                        "badge": {
-                          "type": "boolean"
-                        },
-                        "tier": {
-                          "anyOf": [
-                            {
-                              "const": 1,
-                              "type": "number"
-                            },
-                            {
-                              "const": 2,
-                              "type": "number"
-                            },
-                            {
-                              "const": 3,
-                              "type": "number"
-                            }
-                          ]
-                        }
-                      },
-                      "required": [
-                        "tier"
-                      ],
-                      "type": "object"
-                    },
-                    "orderKey": {
-                      "minLength": 1,
-                      "type": "string"
-                    },
-                    "payload": {
-                      "additionalProperties": {},
-                      "propertyNames": {
-                        "type": "string"
-                      },
-                      "type": "object"
-                    },
-                    "sequence": {
-                      "maximum": 9007199254740991,
-                      "minimum": 0,
-                      "type": "integer"
-                    },
-                    "session_id": {
-                      "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
-                      "type": "string"
-                    },
-                    "source": {
-                      "minLength": 1,
-                      "type": "string"
-                    },
-                    "summary": {
-                      "type": "string"
-                    },
-                    "task_id": {
-                      "pattern": "^tsk_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
-                      "type": "string"
-                    },
-                    "timestamp": {
-                      "type": "number"
-                    },
-                    "type": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "event_id",
-                    "task_id",
-                    "orderKey",
-                    "source",
-                    "type",
-                    "emittedAt",
-                    "timestamp",
-                    "summary",
-                    "payload"
-                  ],
-                  "type": "object"
+                  "$ref": "#/components/schemas/TaskStreamFrame"
                 }
               }
             },
@@ -138162,6 +138479,26 @@
                           "type": "object"
                         },
                         "name": {
+                          "const": "TaskExecutionIneligibleError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
                           "const": "TaskOperatorMessageRequestConflictError",
                           "type": "string"
                         }
@@ -138216,7 +138553,7 @@
                 }
               }
             },
-            "description": "Task project binding, request identity, immutable expert-squad profile or attachment conflict"
+            "description": "Task project binding, execution eligibility, request identity, immutable expert-squad profile or attachment conflict"
           }
         },
         "summary": "Handle task message",
@@ -141215,7 +141552,7 @@
             "name": "taskID",
             "required": true,
             "schema": {
-              "minLength": 1,
+              "pattern": "^tsk_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
           }
@@ -141288,6 +141625,16 @@
               }
             },
             "description": "Aggregated task AgentTrace events"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
           },
           "404": {
             "content": {

@@ -4,7 +4,7 @@ export default {
   "builtin/academic-paper-review": {
     label: "学术论文审查",
     description:
-      "对手稿进行证据可追溯的审查，覆盖文献、新颖性、逻辑、方法、事实、引文、幻觉风险与呈现方式，并汇总为 revision 指南。",
+      "对手稿进行证据可追溯的审查，覆盖文献、新颖性、逻辑、方法、事实、引文、幻觉风险与呈现方式，并汇总为修订指南。",
     selectorSummary: "用于严格、授权的学术稿件和提交准备审查。",
     agents: {
       "paper-review-charter-planner": {
@@ -37,7 +37,7 @@ export default {
       },
       "paper-review-integration-editor": {
         label: "审查整合编辑器",
-        description: "把各分支汇总进证据登记册，保留分歧，并给出可执行的 revision 顺序。",
+        description: "把各分支汇总进证据登记册，保留分歧，并给出可执行的修订顺序。",
       },
     },
     workflows: {

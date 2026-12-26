@@ -37,6 +37,86 @@ const MIME_EXT: Record<string, string> = {
   "video/quicktime": "mov",
 }
 
+const MIME_TOKEN_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/
+
+/**
+ * Parse and validate an RFC 9110 media type string (e.g. `text/plain` or
+ * `text/plain; charset=utf-8`). Returns the canonical comparison key with
+ * lowercased `type/subtype` and parameter names, or `undefined` when invalid.
+ */
+export function parseValidMimeType(raw: string): string | undefined {
+  const trimmed = raw.trim()
+  if (!trimmed) return undefined
+  const semicolon = trimmed.indexOf(";")
+  const essenceRaw = (semicolon === -1 ? trimmed : trimmed.slice(0, semicolon)).trim()
+  const slash = essenceRaw.indexOf("/")
+  if (slash <= 0 || slash !== essenceRaw.lastIndexOf("/")) return undefined
+  const type = essenceRaw.slice(0, slash)
+  const subtype = essenceRaw.slice(slash + 1)
+  if (!MIME_TOKEN_RE.test(type) || !MIME_TOKEN_RE.test(subtype)) return undefined
+  const essence = `${type.toLowerCase()}/${subtype.toLowerCase()}`
+  if (semicolon === -1) return essence
+  if (semicolon + 1 >= trimmed.length) return undefined
+  const normalizedParams: string[] = []
+  let idx = semicolon + 1
+  while (idx < trimmed.length) {
+    while (idx < trimmed.length && (trimmed[idx] === " " || trimmed[idx] === "\t")) idx++
+    if (idx >= trimmed.length) return undefined
+    const nameStart = idx
+    while (idx < trimmed.length && trimmed[idx] !== "=" && trimmed[idx] !== ";") idx++
+    if (idx >= trimmed.length || trimmed[idx] !== "=") return undefined
+    const name = trimmed.slice(nameStart, idx).trim()
+    if (!MIME_TOKEN_RE.test(name)) return undefined
+    idx++ // skip '='
+    while (idx < trimmed.length && (trimmed[idx] === " " || trimmed[idx] === "\t")) idx++
+    if (idx >= trimmed.length) return undefined
+    let value: string
+    if (trimmed[idx] === '"') {
+      const valStart = idx
+      idx++ // opening quote
+      let closed = false
+      while (idx < trimmed.length) {
+        if (trimmed[idx] === "\\") {
+          idx += 2
+          continue
+        }
+        if (trimmed[idx] === '"') {
+          idx++
+          closed = true
+          break
+        }
+        idx++
+      }
+      if (!closed) return undefined
+      value = trimmed.slice(valStart, idx)
+      while (idx < trimmed.length && (trimmed[idx] === " " || trimmed[idx] === "\t")) idx++
+      if (idx < trimmed.length) {
+        if (trimmed[idx] !== ";") return undefined
+        idx++
+        if (idx >= trimmed.length) return undefined
+      }
+    } else {
+      const valStart = idx
+      while (idx < trimmed.length && trimmed[idx] !== ";") idx++
+      value = trimmed.slice(valStart, idx).trim()
+      if (!value || !MIME_TOKEN_RE.test(value)) return undefined
+      if (idx < trimmed.length) {
+        idx++
+        if (idx >= trimmed.length) return undefined
+      }
+    }
+    normalizedParams.push(`${name.toLowerCase()}=${value}`)
+  }
+  return normalizedParams.length > 0 ? `${essence}; ${normalizedParams.join("; ")}` : essence
+}
+
+export function sameMimeIdentity(a: string, b: string): boolean {
+  const parsedA = parseValidMimeType(a)
+  const parsedB = parseValidMimeType(b)
+  if (parsedA && parsedB) return parsedA === parsedB
+  return a.trim() === b.trim()
+}
+
 export function mediaTypeOf(mime: string): string {
   return (mime || "").split(";", 1)[0]!.trim().toLowerCase()
 }

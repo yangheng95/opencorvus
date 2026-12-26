@@ -72,6 +72,26 @@ export function taskEventReplay(cursor: number, liveCursor: number, write: (data
   }
 }
 
+const TaskStreamControlFrame = z
+  .object({
+    event_id: z.string().min(1),
+    task_id: Task.shape.id,
+    orderKey: z.string().min(1),
+    type: z.enum(["task.connected", "task.heartbeat"]),
+    source: z.literal("task.event_stream"),
+    emittedAt: z.number(),
+    timestamp: z.number(),
+    sequence: z.literal(0),
+    summary: z.string(),
+    payload: z.object({
+      taskID: Task.shape.id,
+      summary: z.string(),
+    }),
+  })
+  .meta({ ref: "TaskStreamControlFrame" })
+
+const TaskStreamFrame = z.union([TaskEvent, TaskStreamControlFrame]).meta({ ref: "TaskStreamFrame" })
+
 export function TaskEventStreamRoutes() {
   return new Hono()
     .get(
@@ -85,7 +105,7 @@ export function TaskEventStreamRoutes() {
             description: "Task event stream",
             content: {
               "text/event-stream": {
-                schema: resolver(TaskEvent),
+                schema: resolver(TaskStreamFrame),
               },
             },
           },
@@ -255,19 +275,22 @@ export function TaskEventStreamRoutes() {
     )
 }
 
-function taskEvent(taskID: string, event: { type: string; properties: Record<string, unknown> }, sequence?: number) {
+function taskEvent(
+  taskID: string,
+  event: { type: "task.connected" | "task.heartbeat"; properties: { taskID: string; summary: string } },
+): z.infer<typeof TaskStreamControlFrame> {
   const now = Date.now()
   const eventID = `${now}-${Math.random().toString(36).slice(2, 10)}`
-  const seq = sequence ?? 0
   return {
     event_id: eventID,
     task_id: taskID,
-    orderKey: timelineOrderKey({ domain: "protocol", time: now, sequence: seq, id: eventID }),
-    type: event.type.replace("engine.", ""),
+    orderKey: timelineOrderKey({ domain: "protocol", time: now, sequence: 0, id: eventID }),
+    type: event.type,
+    source: "task.event_stream",
     emittedAt: now,
     timestamp: now,
-    sequence: seq,
-    summary: typeof event.properties.summary === "string" ? event.properties.summary : event.type,
+    sequence: 0,
+    summary: event.properties.summary,
     payload: event.properties,
   }
 }

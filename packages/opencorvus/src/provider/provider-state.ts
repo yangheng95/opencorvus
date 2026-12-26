@@ -360,7 +360,7 @@ export async function buildState(
       credentialSources[providerID] = { kind: "saved_auth" }
       mergeProvider(providerID, { source: "custom" })
     }
-    if (provider.type === "api") {
+    if (provider.type === "api" && provider.key.trim().length > 0) {
       credentialSources[providerID] = { kind: "saved_auth" }
       mergeProvider(providerID, {
         source: "api",

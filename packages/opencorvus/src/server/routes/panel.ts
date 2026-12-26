@@ -51,6 +51,7 @@ export function PanelRoutes() {
               description: "Panel capabilities",
               content: { "application/json": { schema: resolver(PanelCapabilityResponse) } },
             },
+            ...errors(400),
           },
         }),
         validator("query", PanelCapabilityQuery),

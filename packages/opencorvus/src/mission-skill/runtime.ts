@@ -33,6 +33,8 @@ export namespace MissionSkillRuntime {
     availableToolNames?: Iterable<string>
     activeSkillNames?: Iterable<string>
     grants?: HarnessGrantSet
+    skillPolicy?: Config.Info["skill_policy"]
+    config?: Pick<Config.Info, "skill_policy">
     catalog?: Awaited<ReturnType<typeof MissionSkillCatalog.catalogSnapshot>>
   }): Promise<Surface> {
     if (input.agentID !== "mission") {
@@ -63,6 +65,7 @@ export namespace MissionSkillRuntime {
           .filter((ref) => ref.kind === "mission_skill")
           .map((ref) => CapabilityRefCodec.encode(ref)),
       )
+    const skillPolicy = input.skillPolicy ?? input.config?.skill_policy
     const skills = catalog.skills
       .filter((skill) => !activeSkillNames || activeSkillNames.has(skill.name))
       .map((skill) => {
@@ -73,6 +76,7 @@ export namespace MissionSkillRuntime {
             allowedToolIDs,
             toolAvailable,
             availableToolNames,
+            skillPolicy,
           }) ??
           (executable && !executable.has(CapabilityRefCodec.encode(skillRef(skill)))
             ? "execution_not_granted"
