@@ -13,13 +13,17 @@ export const HttpQueryBoolean = z
   .transform((value) => value === "true")
   .meta({ description: 'Strict HTTP query boolean. Accepts only "true" or "false".' })
 
-export const HttpQueryLimit = z.coerce.number().int().min(1).max(200)
-
-// Sequences and timestamps use decimal integers. Empty values, prefixes and
-// numeric suffixes must not silently move a client's replay position.
+// Sequences, page limits, and timestamps use decimal integers. Hex, scientific
+// notation, empty values, and prefixes must not silently coerce query params.
 export function decimalCursor(schema: z.ZodNumber) {
   return z.preprocess((value) => (typeof value === "string" && /^\d+$/.test(value) ? Number(value) : value), schema)
 }
+
+export function httpQueryLimit(max = 200) {
+  return decimalCursor(z.number().int().min(1).max(max))
+}
+
+export const HttpQueryLimit = httpQueryLimit(200)
 
 const ArchiveTimestamp = z.number().int().positive()
 export const ArchiveDeleteQuery = z.object({ expectedArchivedAt: decimalCursor(ArchiveTimestamp).optional() })
@@ -40,7 +44,7 @@ export function compoundCursor(...keys: string[]) {
 export const HttpTaskListQuery = z.object({
   q: z.string().optional(),
   status: TaskActivityStatus.optional(),
-  limit: HttpQueryLimit.max(100).optional(),
+  limit: httpQueryLimit(100).optional(),
 })
 
 export const HttpGlobalTaskListQuery = HttpTaskListQuery.extend({

@@ -1,5 +1,6 @@
 import * as materialization from "./skill-materialization"
 import { withCatalogProjection } from "./publication-owner"
+import * as fs from "node:fs/promises"
 import z from "zod"
 import path from "path"
 import { isDeepStrictEqual } from "node:util"
@@ -319,9 +320,32 @@ export namespace Skill {
         }
       }
     })
-    const readSkill = async (match: string): Promise<Info | undefined> => {
+    const utf8FatalDecoder = new TextDecoder("utf-8", { fatal: true })
+    const readStrictUtf8 = async (filepath: string): Promise<string> => {
+      const bytes = await fs.readFile(filepath)
+      try {
+        return utf8FatalDecoder.decode(bytes)
+      } catch {
+        throw new InvalidError({
+          path: filepath,
+          message: `Skill file contains invalid UTF-8 byte sequence: ${filepath}`,
+        })
+      }
+    }
+    const assertWithinScanRoot = async (scanRoot: string, match: string): Promise<void> => {
+      const [realRoot, realMatch] = await Promise.all([Filesystem.realpath(scanRoot), Filesystem.realpath(match)])
+      if (!Filesystem.contains(realRoot, realMatch)) {
+        throw new InvalidError({
+          path: match,
+          message: `Skill path escapes its allowed root (${realRoot}) via symlink to ${realMatch}`,
+        })
+      }
+    }
+    const readSkill = async (match: string, containmentRoot?: string): Promise<Info | undefined> => {
       if (isMissionSkillLocation(match, projectScope?.directory)) return
-      const md = await SkillReadDiagnostics.aggregate("skill.parse", () => ConfigMarkdown.parse(match))
+      if (containmentRoot) await assertWithinScanRoot(containmentRoot, match)
+      const text = await readStrictUtf8(match)
+      const md = await SkillReadDiagnostics.aggregate("skill.parse", () => Promise.resolve(ConfigMarkdown.parseText(text, match)))
       const parsed = parseDefinition(md.data, match)
       if (lifetime.expired(parsed)) return
 
@@ -345,11 +369,11 @@ export namespace Skill {
 
     const scanScopeFor = (location: string) =>
       projectScope && Filesystem.contains(projectScope.worktree, location) ? "project" as const : "global" as const
-    const addSkill = async (match: string, sourceKind: "opencorvus" | "configured" | "remote") => {
+    const addSkill = async (match: string, sourceKind: "opencorvus" | "configured" | "remote", containmentRoot?: string) => {
       const scanScope = sourceKind === "remote" ? "remote" : scanScopeFor(match)
       let skill: Info | undefined
       try {
-        skill = await readSkill(match)
+        skill = await readSkill(match, containmentRoot)
       } catch (error) {
         const invalidPath = InvalidError.isInstance(error) ? error.data.path : match
         const detail =
@@ -421,9 +445,12 @@ export namespace Skill {
       match: string,
       scanScope: "project" | "global",
       ecosystem: ExternalSkillEcosystem,
+      containmentRoot?: string,
     ): Promise<ExternalSkillCandidate | undefined> => {
       if (isMissionSkillLocation(match, projectScope?.directory)) return undefined
       try {
+        if (containmentRoot) await assertWithinScanRoot(containmentRoot, match)
+        await readStrictUtf8(match)
         const parsed = await SkillReadDiagnostics.aggregate("skill.parse", () => parseExternalSkillFile(match))
         if (lifetime.expired(parsed)) return undefined
         return externalSkillCandidate(match, ecosystem, parsed)
@@ -473,8 +500,9 @@ export namespace Skill {
         })
         return
       }
+      const containmentRoot = scope === "project" ? (projectScope?.worktree ?? root) : undefined
       for (const match of matches.sort()) {
-        const candidate = await readExternalCandidate(match, scope, ecosystem)
+        const candidate = await readExternalCandidate(match, scope, ecosystem, containmentRoot)
         if (candidate) out.push(candidate)
       }
     }
@@ -507,8 +535,9 @@ export namespace Skill {
         })
         continue
       }
+      const containmentRoot = scanScopeFor(dir) === "project" ? (projectScope?.worktree ?? dir) : undefined
       for (const match of matches) {
-        await addSkill(match, "opencorvus")
+        await addSkill(match, "opencorvus", containmentRoot)
       }
     }
 

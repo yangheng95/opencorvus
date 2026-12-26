@@ -11,6 +11,8 @@ import { ConfigMarkdown } from "@/config/markdown"
 import { Global } from "@/global"
 import { CapabilityRules } from "@/capability/rules"
 import { Instance } from "@/project/instance"
+import { ProjectTable } from "@/project/project.sql"
+import { Database } from "@/storage/db"
 import { Filesystem } from "@/util/filesystem"
 import { Discovery } from "./discovery"
 import { SkillNameSchema } from "./name"
@@ -480,35 +482,103 @@ export namespace SkillManager {
     const refsToRemove = new Set([...removedNames].map((name) => `default/skill/${name}`))
     const current = await Config.get()
     const mounts = current.skill_mounts
-    if (!mounts) return
-    let hasMatch = false
-    for (const squadMounts of Object.values(mounts)) {
-      for (const agentMounts of Object.values(squadMounts ?? {})) {
-        for (const ref of Object.keys(agentMounts ?? {})) {
-          if (refsToRemove.has(ref)) {
-            hasMatch = true
-            break
+    let hasMountMatch = false
+    if (mounts) {
+      for (const squadMounts of Object.values(mounts)) {
+        for (const agentMounts of Object.values(squadMounts ?? {})) {
+          for (const ref of Object.keys(agentMounts ?? {})) {
+            if (refsToRemove.has(ref)) {
+              hasMountMatch = true
+              break
+            }
           }
         }
       }
     }
-    if (!hasMatch) return
+    const caps = current.primary_assistant_capabilities
+    const hasCapabilityMatch = Boolean(
+      caps &&
+        (["chat", "work"] as const).some((agent) => {
+          const skills = caps[agent]?.skills
+          if (!skills) return false
+          return (
+            (skills.enabled ?? []).some((name) => removedNames.has(name)) ||
+            (skills.disabled ?? []).some((name) => removedNames.has(name))
+          )
+        }),
+    )
+    if (!hasMountMatch && !hasCapabilityMatch) return
     await Config.updateProjectPatchAtomic((currentProject) => {
+      const nextPatch: Config.ProjectMergePatch = {}
       const existing = currentProject.skill_mounts
-      if (!existing) return {}
-      const patch: Record<string, Record<string, Record<string, null>>> = {}
-      for (const [squadID, squadMounts] of Object.entries(existing)) {
-        for (const [agentID, agentMounts] of Object.entries(squadMounts ?? {})) {
-          for (const ref of Object.keys(agentMounts ?? {})) {
-            if (!refsToRemove.has(ref)) continue
-            patch[squadID] ??= {}
-            patch[squadID][agentID] ??= {}
-            patch[squadID][agentID][ref] = null
+      if (existing) {
+        const mountPatch: Record<string, Record<string, Record<string, null>>> = {}
+        for (const [squadID, squadMounts] of Object.entries(existing)) {
+          for (const [agentID, agentMounts] of Object.entries(squadMounts ?? {})) {
+            for (const ref of Object.keys(agentMounts ?? {})) {
+              if (!refsToRemove.has(ref)) continue
+              mountPatch[squadID] ??= {}
+              mountPatch[squadID][agentID] ??= {}
+              mountPatch[squadID][agentID][ref] = null
+            }
           }
         }
+        if (Object.keys(mountPatch).length > 0) nextPatch.skill_mounts = mountPatch
       }
-      return Object.keys(patch).length > 0 ? { skill_mounts: patch } : {}
+      const existingCaps = currentProject.primary_assistant_capabilities
+      if (existingCaps) {
+        const capPatch: Record<string, { skills: { enabled?: string[]; disabled?: string[] } }> = {}
+        for (const agent of ["chat", "work"] as const) {
+          const skills = existingCaps[agent]?.skills
+          if (!skills) continue
+          const nextEnabled = skills.enabled?.filter((name) => !removedNames.has(name))
+          const nextDisabled = skills.disabled?.filter((name) => !removedNames.has(name))
+          const enabledChanged = skills.enabled !== undefined && nextEnabled?.length !== skills.enabled.length
+          const disabledChanged = skills.disabled !== undefined && nextDisabled?.length !== skills.disabled.length
+          if (!enabledChanged && !disabledChanged) continue
+          capPatch[agent] = {
+            skills: {
+              ...(enabledChanged ? { enabled: nextEnabled } : {}),
+              ...(disabledChanged ? { disabled: nextDisabled } : {}),
+            },
+          }
+        }
+        if (Object.keys(capPatch).length > 0) nextPatch.primary_assistant_capabilities = capPatch
+      }
+      return nextPatch
     })
+  }
+
+  async function pruneRemovedSkillReferencesAcrossProjects(
+    removedNames: ReadonlySet<string>,
+    includeAllRegisteredProjects: boolean,
+  ): Promise<void> {
+    if (removedNames.size === 0) return
+    const current = Instance.current()
+    const visited = new Set<string>()
+    if (current) {
+      visited.add(Filesystem.normalizeForCompare(current.directory))
+      await pruneRemovedSkillMounts(removedNames)
+    }
+    if (!includeAllRegisteredProjects) return
+    const registeredWorktrees = Database.use((db) =>
+      db
+        .select({ worktree: ProjectTable.worktree })
+        .from(ProjectTable)
+        .all()
+        .map((row) => row.worktree)
+        .filter((worktree): worktree is string => Boolean(worktree)),
+    )
+    for (const worktree of registeredWorktrees) {
+      const normalized = Filesystem.normalizeForCompare(worktree)
+      if (visited.has(normalized)) continue
+      visited.add(normalized)
+      if (!(await Filesystem.isDir(worktree))) continue
+      await Instance.provide({
+        directory: worktree,
+        fn: () => pruneRemovedSkillMounts(removedNames),
+      }).catch(() => {})
+    }
   }
 
   export async function remove(raw: z.input<typeof RemoveInput>) {
@@ -546,6 +616,21 @@ export namespace SkillManager {
             })
             .map((item) => item.name),
         )
+
+        const globalBefore = await Config.getGlobal()
+        const matchedInGlobal =
+          globalBefore.skills?.paths?.some(matchesPath) || globalBefore.skills?.urls?.some(matchesUrl)
+        const existsManagedOnDisk = !remote && Filesystem.contains(managedRoot(), source) && (await Filesystem.exists(source))
+        const existsProjectImportOnDisk = Boolean(projectImportDir && (await Filesystem.exists(projectImportDir)))
+        if (!matchedInGlobal && !existsManagedOnDisk && !existsProjectImportOnDisk) {
+          return false
+        }
+
+        // Prune project skill_mounts and primary_assistant_capabilities BEFORE removing the source so
+        // global-write cross-project validation and subsequent project PATCH /config calls stay valid.
+        if (removedSkillNames.size > 0) {
+          await pruneRemovedSkillReferencesAcrossProjects(removedSkillNames, !projectImportDir)
+        }
 
         let removedFromGlobal = false
         await patchGlobal((next) => {
@@ -586,9 +671,11 @@ export namespace SkillManager {
         await resetInstalledDiscoveryState()
         const afterSkills = await Skill.all().catch(() => [] as Skill.Info[])
         const remainingNames = new Set(afterSkills.map((item) => item.name))
-        const genuinelyRemoved = new Set([...removedSkillNames].filter((name) => !remainingNames.has(name)))
-        await pruneRemovedSkillMounts(genuinelyRemoved)
+        const genuinelyRemoved = new Set(
+          beforeSkills.map((item) => item.name).filter((name) => !remainingNames.has(name)),
+        )
         if (genuinelyRemoved.size > 0) {
+          await pruneRemovedSkillReferencesAcrossProjects(genuinelyRemoved, !projectImportDir)
           await Config.state.resetAll()
           await resetInstalledDiscoveryState()
         }

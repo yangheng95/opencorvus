@@ -101,16 +101,19 @@ function assertSourceNotRuntimeInternal(projectDirectory: string, sourceDirector
   }
 }
 
-export async function loadImportableSourceDirectory(input: ValidateDirectoryInput) {
+export async function loadImportableSourceDirectory(
+  input: ValidateDirectoryInput,
+  options: { persistSnapshot?: boolean } = {},
+) {
   assertSourceNotRuntimeInternal(input.projectDirectory, input.sourceDirectory)
   const source = Filesystem.resolve(input.sourceDirectory)
-  const loaded = await ExpertSquadRegistry.loadSourcePackage(source)
+  const loaded = await ExpertSquadRegistry.loadSourcePackage(source, options)
   assertNoBuiltInCollision(loaded.id)
   return loaded
 }
 
 export async function validateDirectory(input: ValidateDirectoryInput): Promise<ExpertSquadRegistry.Manifest> {
-  return (await loadImportableSourceDirectory(input)).manifest
+  return (await loadImportableSourceDirectory(input, { persistSnapshot: false })).manifest
 }
 
 export function installedRevision(input: {

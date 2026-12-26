@@ -29,18 +29,31 @@ function sourceModelStatus(provider: ModelsDev.ProviderSnapshot, model: ModelsDe
   return model.status ?? "active"
 }
 
-/** Only the connection-presence fact crosses the public catalog boundary. */
-export function publicProvider(info: ProviderInfo): ProviderInfo {
-  const { key: _key, options, ...publicInfo } = info
+function sanitizePublicOptions(options: Record<string, unknown>): Record<string, unknown> {
   const publicOptions = Object.fromEntries(
     Object.entries(options).filter(
       ([key, value]) =>
         typeof value !== "function" && !ProviderError.isStructuredCredentialField(key) && key !== "credentialProvider",
     ),
   )
+  return ProviderError.redactSensitiveProviderValue(publicOptions) as Record<string, unknown>
+}
+
+function publicModel(model: ProviderModel): ProviderModel {
+  return {
+    ...model,
+    options: sanitizePublicOptions(model.options),
+    headers: ProviderError.redactSensitiveProviderValue(model.headers) as ProviderModel["headers"],
+  }
+}
+
+/** Only the connection-presence fact crosses the public catalog boundary. */
+export function publicProvider(info: ProviderInfo): ProviderInfo {
+  const { key: _key, options, models, ...publicInfo } = info
   return {
     ...publicInfo,
-    options: ProviderError.redactSensitiveProviderValue(publicOptions) as ProviderInfo["options"],
+    options: sanitizePublicOptions(options) as ProviderInfo["options"],
+    models: mapValues(models, publicModel),
   }
 }
 

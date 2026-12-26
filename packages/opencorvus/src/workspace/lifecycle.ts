@@ -424,7 +424,7 @@ export namespace WorkspaceLifecycle {
       projectID: input.workspace.projectID,
       workspaceID: input.workspace.id,
       directory: input.removal.registration.directory,
-      branch: input.removal.registration.branch,
+      branch: input.removal.registration.branch ?? null,
     })
     const payload = DeletePayload.parse({
       version: 2,

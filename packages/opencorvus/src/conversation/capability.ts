@@ -275,16 +275,24 @@ export namespace ConversationCapability {
         : disabledSet.has(serverID)
           ? "disabled"
           : "inherit"
-      const status = observed?.statuses[serverID]?.status
+      const observedEntry = observed?.statuses[serverID]
+      const status = observedEntry?.status
+      const manuallyDisconnected =
+        status === "disabled" &&
+        "reason" in (observedEntry ?? {}) &&
+        (observedEntry as { reason?: string }).reason === "manual_disconnect"
       let effective = false
       let source: McpCapabilitySource
 
-      if (!entry || entry.enabled === false) {
-        effective = false
-        source = "disabled_in_mcp_config"
-      } else if (override === "disabled") {
+      if (override === "disabled") {
         effective = false
         source = "explicit_disabled"
+      } else if (manuallyDisconnected) {
+        effective = false
+        source = "disabled_in_mcp_config"
+      } else if (!entry || (entry.enabled === false && status !== "connected")) {
+        effective = false
+        source = "disabled_in_mcp_config"
       } else if (override === "enabled") {
         effective = true
         source = "explicit_enabled"

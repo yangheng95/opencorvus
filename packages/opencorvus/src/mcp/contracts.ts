@@ -115,6 +115,11 @@ export const AuthorizationRequiredError = NamedError.create(
   z.object({ mcpName: z.string(), message: z.string() }),
 )
 
+export const ConfigInvalidError = NamedError.create(
+  "McpConfigInvalidError",
+  z.object({ mcpName: z.string(), message: z.string() }),
+)
+
 export const ConnectionConfigurationChangedError = NamedError.create(
   "MCPConnectionConfigurationChangedError",
   z.object({ mcpName: z.string(), message: z.string() }),

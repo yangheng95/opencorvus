@@ -6,15 +6,19 @@ export const CONVERSATION_TAIL_MESSAGE_LIMIT = 80
 export const CONVERSATION_HISTORY_PAGE_LIMIT = 160
 export const CONVERSATION_ACTIVITY_MEMBER_LIMIT = 24
 
+function decimalPositiveInteger(schema: z.ZodNumber) {
+  return z.preprocess((value) => (typeof value === "string" && /^\d+$/.test(value) ? Number(value) : value), schema)
+}
+
 export const ConversationHydrationQuery = z.object({
-  tail_limit: z.coerce.number().int().min(1).max(2000).optional(),
+  tail_limit: decimalPositiveInteger(z.number().int().min(1).max(2000)).optional(),
 })
 
 export const ConversationHistoryFields = z.object({
-  before: z.coerce.number().positive().optional(),
+  before: decimalPositiveInteger(z.number().positive()).optional(),
   before_order_key: z.string().min(1).optional(),
   before_id: z.string().optional(),
-  limit: z.coerce.number().int().min(1).max(1000).default(CONVERSATION_HISTORY_PAGE_LIMIT),
+  limit: decimalPositiveInteger(z.number().int().min(1).max(1000)).default(CONVERSATION_HISTORY_PAGE_LIMIT),
 })
 
 export function conversationHistoryCursor(query: z.output<typeof ConversationHistoryFields>, ctx: z.RefinementCtx) {

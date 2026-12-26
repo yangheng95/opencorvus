@@ -282,7 +282,7 @@ export namespace ProjectWorktreeDeletion {
       await appendPhase(current, 2, "git_registration_pruned")
       if (!settlement.branchRemoved) throw new Error(`Project worktree branch removal is incomplete`)
       await appendPhase(current, 3, "branch_removed", {
-        branch: current.removal.registration.branch,
+        ...(current.removal.registration.branch ? { branch: current.removal.registration.branch } : {}),
         targetCommit: current.removal.registration.targetCommit,
       })
       if (!settlement.sandboxSettled) throw new Error(`Project sandbox handoff is incomplete`)

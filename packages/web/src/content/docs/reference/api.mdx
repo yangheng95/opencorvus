@@ -348,7 +348,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | POST | `/channel/message` | Handle channel message Body: `allow_create`, `attachments`, `channel`, `model`, `platform`, `reply_to`, `request_id`, `source`, `task_id`, `text`, `thread`, `user_id`; Errors: `BadRequestError`, `ChannelIngressConflict`. | `channel.message` |
 | GET | `/channel/message/{platform}/{requestID}` | Read original channel ingress evidence Errors: `BadRequestError`, `NotFoundError`. | `channel.messageInspect` |
 | GET | `/channel/runtime` | Get managed channel runtime | `channel.runtime` |
-| POST | `/channel/runtime/restart` | Restart managed channel runtime | `channel.runtime.restart` |
+| POST | `/channel/runtime/restart` | Restart managed channel runtime Errors: `ProjectConfigCommittedReconcileError`. | `channel.runtime.restart` |
 
 ### Gateway
 
@@ -583,7 +583,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | Method | Path | Summary | operationId |
 |---|---|---|---|
 | GET | `/pty` | List PTY sessions | `pty.list` |
-| POST | `/pty` | Create PTY session Body: `cwd`, `profileID`, `title`; Errors: `BadRequestError`. | `pty.create` |
+| POST | `/pty` | Create PTY session Body: `cwd`, `profileID`, `size`, `title`; Errors: `BadRequestError`. | `pty.create` |
 | DELETE | `/pty/{ptyID}` | Remove PTY session Errors: `NotFoundError`. | `pty.remove` |
 | GET | `/pty/{ptyID}` | Get PTY session Errors: `NotFoundError`. | `pty.get` |
 | PUT | `/pty/{ptyID}` | Update PTY session Body: `size`, `title`; Errors: `BadRequestError`, `NotFoundError`. | `pty.update` |

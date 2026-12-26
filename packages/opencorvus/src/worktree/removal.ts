@@ -53,7 +53,7 @@ export const ManagedRemovalPlan = z
     registration: z
       .object({
         directory: z.string().min(1),
-        branch: z.string().min(1),
+        branch: z.string().min(1).optional(),
         targetCommit: z.string().regex(/^[a-f0-9]{40,64}$/),
       })
       .strict(),
@@ -217,18 +217,34 @@ export async function captureManagedRemovalPlan(input: {
     }
     if (input.occurrenceID) await assertSelectedOccurrence(input.directory, registration, input.occurrenceID)
     const branch = registration?.branch?.replace(/^refs\/heads\//, "")
-    if (!registration?.path || !branch) {
+    if (!registration?.path) {
       throw new RemoveFailedError({ message: `Managed worktree has no exact Git registration: ${input.directory}` })
     }
-    const target = await runGit(["rev-parse", "--verify", `refs/heads/${branch}^{commit}`], {
-      cwd: primaryDirectory,
-      timeoutProfile: "fast",
-    })
-    const targetCommit = outputText(target.stdout).trim()
-    if (target.exitCode !== 0 || !/^[a-f0-9]{40,64}$/.test(targetCommit)) {
-      throw new RemoveFailedError({
-        message: errorText(target) || `Managed worktree branch cannot be resolved: ${branch}`,
+    let targetCommit: string
+    if (branch) {
+      const target = await runGit(["rev-parse", "--verify", `refs/heads/${branch}^{commit}`], {
+        cwd: primaryDirectory,
+        timeoutProfile: "fast",
       })
+      targetCommit = outputText(target.stdout).trim()
+      if (target.exitCode !== 0 || !/^[a-f0-9]{40,64}$/.test(targetCommit)) {
+        throw new RemoveFailedError({
+          message: errorText(target) || `Managed worktree branch cannot be resolved: ${branch}`,
+        })
+      }
+    } else if (registration.head && /^[a-f0-9]{40,64}$/.test(registration.head)) {
+      targetCommit = registration.head
+    } else {
+      const target = await runGit(["rev-parse", "--verify", "HEAD^{commit}"], {
+        cwd: registration.path,
+        timeoutProfile: "fast",
+      })
+      targetCommit = outputText(target.stdout).trim()
+      if (target.exitCode !== 0 || !/^[a-f0-9]{40,64}$/.test(targetCommit)) {
+        throw new RemoveFailedError({
+          message: errorText(target) || `Managed detached worktree HEAD cannot be resolved: ${input.directory}`,
+        })
+      }
     }
     const sandboxAuthority = Project.exactSandboxAuthority(projectID) ?? null
     const matchedSandboxes: ManagedRemovalPlan["matchedSandboxes"] = []
@@ -263,7 +279,11 @@ export async function captureManagedRemovalPlan(input: {
         input.authority === "project_delete"
           ? { kind: "project_delete" }
           : { kind: "public", releaseSandboxOwnership: input.releaseSandboxOwnership === true },
-      registration: { directory: registration.path, branch, targetCommit },
+      registration: {
+        directory: registration.path,
+        ...(branch ? { branch } : {}),
+        targetCommit,
+      },
       sandboxAuthority,
       matchedSandboxes,
     })
@@ -282,34 +302,36 @@ export async function inspectManagedRemovalSettlement(planInput: ManagedRemovalP
     const registrationPruned = !(await listRegisteredWorktrees(plan.primaryDirectory)).some((entry) =>
       Project.samePath(entry.path, plan.registration.directory),
     )
-    const branch = await runGit(["show-ref", "--verify", "--quiet", `refs/heads/${plan.registration.branch}`], {
-      cwd: plan.primaryDirectory,
-      timeoutProfile: "fast",
-    })
-    let branchRemoved = false
-    if (branch.exitCode === 1) {
-      branchRemoved = true
-    } else if (branch.exitCode !== 0) {
-      throw new RemoveFailedError({
-        message: errorText(branch) || `Failed to inspect worktree branch ${plan.registration.branch}`,
-      })
-    } else {
-      const target = await runGit(["rev-parse", "--verify", `refs/heads/${plan.registration.branch}^{commit}`], {
+    let branchRemoved = !plan.registration.branch
+    if (plan.registration.branch) {
+      const branch = await runGit(["show-ref", "--verify", "--quiet", `refs/heads/${plan.registration.branch}`], {
         cwd: plan.primaryDirectory,
         timeoutProfile: "fast",
       })
-      const currentTarget = outputText(target.stdout).trim()
-      if (target.exitCode !== 0) {
+      if (branch.exitCode === 1) {
+        branchRemoved = true
+      } else if (branch.exitCode !== 0) {
         throw new RemoveFailedError({
-          message: errorText(target) || `Failed to resolve worktree branch ${plan.registration.branch}`,
+          message: errorText(branch) || `Failed to inspect worktree branch ${plan.registration.branch}`,
         })
-      }
-      if (currentTarget !== plan.registration.targetCommit) {
-        throw new RemoveFailedError({
-          message:
-            `Worktree branch ${plan.registration.branch} was replaced: expected ` +
-            `${plan.registration.targetCommit}, observed ${currentTarget}`,
+      } else {
+        const target = await runGit(["rev-parse", "--verify", `refs/heads/${plan.registration.branch}^{commit}`], {
+          cwd: plan.primaryDirectory,
+          timeoutProfile: "fast",
         })
+        const currentTarget = outputText(target.stdout).trim()
+        if (target.exitCode !== 0) {
+          throw new RemoveFailedError({
+            message: errorText(target) || `Failed to resolve worktree branch ${plan.registration.branch}`,
+          })
+        }
+        if (currentTarget !== plan.registration.targetCommit) {
+          throw new RemoveFailedError({
+            message:
+              `Worktree branch ${plan.registration.branch} was replaced: expected ` +
+              `${plan.registration.targetCommit}, observed ${currentTarget}`,
+          })
+        }
       }
     }
     const sandbox = Project.exactSandboxAuthority(plan.projectID)
@@ -612,7 +634,7 @@ export async function removeManagedProjectWorktreeDirectory(input: {
                 projectID,
                 workspaceID: input.workspaceID,
                 directory: input.directory,
-                branch: immutableRemoval.registration.branch,
+                branch: immutableRemoval.registration.branch ?? null,
               })
               lease.assertOwned()
               if (directoryIdentity.status !== "present") effectStarted = true
@@ -779,6 +801,7 @@ async function removePhysical(input: {
 
     const settleBranch = async () => {
       const branch = input.registration.branch
+      if (!branch) return
       const exists = await runGit(["show-ref", "--verify", "--quiet", `refs/heads/${branch}`], {
         cwd: input.primary.requested,
         timeoutProfile: "fast",

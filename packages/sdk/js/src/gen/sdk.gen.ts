@@ -83,6 +83,7 @@ import type {
   ChannelMessageInspectResponses,
   ChannelMessageResponses,
   ChannelRuntimeResponses,
+  ChannelRuntimeRestartErrors,
   ChannelRuntimeRestartResponses,
   ChatCapabilityGetErrors,
   ChatCapabilityGetResponses,
@@ -2116,7 +2117,11 @@ export class Runtime extends HeyApiClient {
     options?: Options<never, ThrowOnError>,
   ) {
     const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "directory" }] }])
-    return (options?.client ?? this.client).post<ChannelRuntimeRestartResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).post<
+      ChannelRuntimeRestartResponses,
+      ChannelRuntimeRestartErrors,
+      ThrowOnError
+    >({
       url: "/channel/runtime/restart",
       ...options,
       ...params,
@@ -15933,6 +15938,10 @@ export class Pty extends HeyApiClient {
       directory?: string
       cwd?: string
       profileID: string
+      size?: {
+        cols: number
+        rows: number
+      }
       title?: string
     },
     options?: Options<never, ThrowOnError>,
@@ -15945,6 +15954,7 @@ export class Pty extends HeyApiClient {
             { in: "query", key: "directory" },
             { in: "body", key: "cwd" },
             { in: "body", key: "profileID" },
+            { in: "body", key: "size" },
             { in: "body", key: "title" },
           ],
         },

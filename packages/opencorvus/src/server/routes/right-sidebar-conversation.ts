@@ -27,10 +27,10 @@ import {
   type ConversationExperience,
 } from "@/chat/session"
 import { AuthReadUnavailableResponse, CancellationIncompleteResponse, badRequestOrNamedErrorResponse, errors, namedErrorResponse, TaskProjectConflict } from "../error"
-import { ArchiveDeleteQuery, HttpQueryLimit, HttpSessionPageQuery } from "../query-schema"
+import { ArchiveDeleteQuery, httpQueryLimit, HttpSessionPageQuery } from "../query-schema"
 
 const ConversationSessionQuery = HttpSessionPageQuery.safeExtend({
-  limit: HttpQueryLimit.max(100).default(20),
+  limit: httpQueryLimit(100).default(20),
 })
 
 const ConversationSessionSelectionInput = z.object({

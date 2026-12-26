@@ -50,6 +50,12 @@ export function* rootSessionsByID() {
   }
 }
 
+function literalTitleSearchCondition(search: string): SQL {
+  if (search.includes("\0")) return sql`0 = 1`
+  const escaped = search.replace(/[\\%_]/g, "\\$&")
+  return sql`${SessionTable.title} LIKE ${`%${escaped}%`} ESCAPE '\\'`
+}
+
 export function* list(input?: {
   directory?: string
   roots?: boolean
@@ -67,7 +73,7 @@ export function* list(input?: {
     conditions.push(gte(SessionTable.time_updated, input.start))
   }
   if (input?.search) {
-    conditions.push(like(SessionTable.title, `%${input.search}%`))
+    conditions.push(literalTitleSearchCondition(input.search))
   }
 
   const limit = input?.limit ?? 100
@@ -121,7 +127,7 @@ export function* listGlobal(input?: {
     )
   }
   if (input?.search) {
-    conditions.push(like(SessionTable.title, `%${input.search}%`))
+    conditions.push(literalTitleSearchCondition(input.search))
   }
   if (!input?.archived) {
     conditions.push(isNull(SessionTable.time_archived))

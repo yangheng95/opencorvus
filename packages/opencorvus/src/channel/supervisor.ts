@@ -104,12 +104,27 @@ export namespace ChannelSupervisor {
     })
   }
 
-  export async function restart() {
+  export async function restart(config?: Record<string, unknown>) {
     const disabled = disabledByProfile()
     if (disabled) return disabled
     const current = await state()
     return withLifecycleOwner(current, async () => {
-      const plan = current.plan
+      let plan: RuntimePlan | undefined
+      try {
+        plan = config ? desired(config) : current.plan
+      } catch (error) {
+        const detail = "Channel runtime failed: " + failureDetail(String(error))
+        current.status = "error"
+        current.detail = detail
+        throw new ChannelSupervisor.RuntimeStartError(
+          {
+            message: detail,
+            detail,
+            channels: [],
+          },
+          { cause: error },
+        )
+      }
       if (!plan) throw new Error("Managed channel restart requires an accepted project configuration.")
       await syncRuntime(current, plan, true)
       return snapshot(current)
@@ -130,7 +145,10 @@ export namespace ChannelSupervisor {
     if (view.channels.includes(id) || (view.status !== "running" && current.plan?.channels.includes(id))) {
       return { runtime_status: view.status, runtime_detail: view.detail }
     }
-    return { runtime_status: view.status === "unavailable" ? "unavailable" : "disabled", runtime_detail: view.detail }
+    return {
+      runtime_status: view.status === "unavailable" ? "unavailable" : "disabled",
+      runtime_detail: view.status === "unavailable" ? view.detail : "Channel runtime disabled.",
+    }
   }
 
   export async function handles(id: string) {

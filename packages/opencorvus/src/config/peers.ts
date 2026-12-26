@@ -183,6 +183,7 @@ export async function settleProjectRuntimeTransition(
 ): Promise<void> {
   await using _owner = await Lock.write(projectRuntimeSettlementKey(transition.directory))
   let settled: Info | undefined
+  let effectiveTransition = transition
   while (true) {
     const pending = pendingPeerTransitions.get(transition.directory)
     if (!pending) break
@@ -191,6 +192,21 @@ export async function settleProjectRuntimeTransition(
       await apply()
       settled = pending.after
     } catch (error) {
+      if (!runtimeConfigsEqual(pending.after, transition.after)) {
+        // The obsolete pending generation still failed on retry while a newer
+        // committed config target exists. Supersede it from the last settled
+        // baseline directly to the newer target so deterministic channel/plugin
+        // validation errors never deadlock recovery patches, while preserving
+        // ordered settlement whenever the pending generation recovers.
+        pendingPeerTransitions.delete(transition.directory)
+        queuedPeerTargets.delete(transition.directory)
+        effectiveTransition = {
+          directory: transition.directory,
+          before: pending.before,
+          after: transition.after,
+        }
+        break
+      }
       queueCurrentConfigAfterPending(transition.directory, transition.after)
       writerRetryDirectories.add(transition.directory)
       ensurePeerConvergenceMonitor()
@@ -201,18 +217,18 @@ export async function settleProjectRuntimeTransition(
   }
   // Canonical reads while preparing a pending transition may have queued
   // this writer's target. Join its successful settlement in this same turn.
-  if (settled && runtimeConfigsEqual(settled, transition.after)) return
-  pendingPeerTransitions.set(transition.directory, transition)
+  if (settled && runtimeConfigsEqual(settled, effectiveTransition.after)) return
+  pendingPeerTransitions.set(effectiveTransition.directory, effectiveTransition)
   try {
-    const apply = await prepareProjectRuntimeTransition(transition, options)
+    const apply = await prepareProjectRuntimeTransition(effectiveTransition, options)
     await apply()
   } catch (error) {
-    writerRetryDirectories.add(transition.directory)
+    writerRetryDirectories.add(effectiveTransition.directory)
     ensurePeerConvergenceMonitor()
-    schedulePendingPeerTransition(transition.directory)
+    schedulePendingPeerTransition(effectiveTransition.directory)
     throw error
   }
-  advancePendingPeerTransition(transition.directory, transition)
+  advancePendingPeerTransition(effectiveTransition.directory, effectiveTransition)
 }
 
 async function runOutsideConfigOwners<T>(run: () => Promise<T>): Promise<T> {
@@ -280,6 +296,12 @@ function schedulePendingPeerTransition(directory: string): void {
       }
     })
     .catch((error) => {
+      const queued = queuedPeerTargets.get(directory)
+      if (pendingPeerTransitions.get(directory) === pending && queued && !runtimeConfigsEqual(pending.after, queued)) {
+        queuedPeerTargets.delete(directory)
+        pendingPeerTransitions.set(directory, { directory, before: pending.before, after: queued })
+        reschedulePending = true
+      }
       log.warn("peer configuration runtime projection failed", {
         directory,
         error: error instanceof Error ? error.message : String(error),

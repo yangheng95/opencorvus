@@ -54,6 +54,8 @@ const NAMED_ERROR_STATUS: ReadonlyMap<string, ContentfulStatusCode> = new Map<st
   ["ChannelIngressOwnerConflictError", 409],
   ["ChannelIngressPayloadConflictError", 409],
   ["ChannelIngressProjectContextConflictError", 409],
+  ["ChannelAttachmentConfigError", 400],
+  ["McpConfigInvalidError", 400],
   ["SchedulerProjectOwnerError", 409],
   ["WorktreeOccurrenceChangedError", 409],
   ["WorktreeDirtyError", 409],
@@ -239,12 +241,26 @@ export function serverErrorResponse(err: Error | unknown, c: Context): Response 
     : normalized instanceof HTTPException
       ? normalized.status
       : 500
+  const logErrorValue =
+    normalized instanceof Error &&
+    (normalized.name === "ProjectConfigCommittedReconcileError" ||
+      normalized.name === "GlobalConfigCommittedReconcileError")
+      ? {
+          name: normalized.name,
+          message: normalized.message,
+          committed: true,
+          failures:
+            normalized instanceof AggregateError
+              ? normalized.errors.map((failure) => (failure instanceof Error ? failure.message : String(failure)))
+              : [],
+        }
+      : normalized
   log.error("request failed", {
     requestID: id,
     method: c.req.method,
     path: c.req.path,
     statusCode: status,
-    error: normalized,
+    error: logErrorValue,
   })
   if (namedError) {
     if (normalized.name === "UnknownError") {

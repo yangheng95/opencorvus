@@ -290,6 +290,16 @@ function searchPattern(search: string | undefined): string | undefined {
   return term ? unicodeCaseInsensitiveGlob(term) : undefined
 }
 
+function canonicalForkSearchPattern(search: string | undefined): string | undefined {
+  const term = search?.trim()
+  if (!term) return undefined
+  const normalized = term
+    .replace(/\s*[（(]\s*分支\s*#(\d+)\s*[）)]/gu, " (fork #$1)")
+    .replace(/分支\s*#(\d+)/gu, "fork #$1")
+  if (normalized === term) return undefined
+  return unicodeCaseInsensitiveGlob(normalized.trim())
+}
+
 function chatExecution(sessionID: string) {
   const status = resolveSessionActivityStatus(sessionID)
   if (status !== "active") return { status }
@@ -475,6 +485,7 @@ function workLedgerChatFromSession(
 function topRowCandidates(input: Required<Pick<WorkLedgerListInput, "limit">> & WorkLedgerListInput) {
   const directory = input.directory?.trim()
   const search = searchPattern(input.search)
+  const forkSearch = canonicalForkSearchPattern(input.search)
   const limit = input.limit + 1
   const archivedOnly = input.archivedOnly === true
   const missionRequestPath = "$.mission.pendingPrompt.text"
@@ -616,6 +627,7 @@ function topRowCandidates(input: Required<Pick<WorkLedgerListInput, "limit">> & 
             OR 'chat' GLOB ${search ?? null}
             OR json_extract(${SessionTable.metadata}, '$.conversation.experience') GLOB ${search ?? null}
             OR ${SessionTable.title} GLOB ${search ?? null}
+            OR (${forkSearch ?? null} IS NOT NULL AND ${SessionTable.title} GLOB ${forkSearch ?? null})
             OR ${SessionTable.id} GLOB ${search ?? null}
             OR ${SessionTable.directory} GLOB ${search ?? null}
             OR ${sessionProjectNameMatches}

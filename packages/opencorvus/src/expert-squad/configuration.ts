@@ -132,7 +132,7 @@ export namespace ExpertSquadConfigurationStore {
       if (typeof value !== "boolean") throw new Error(`Expert squad configuration ${field.key} requires a boolean`)
       return value
     }
-    if (typeof value !== "string" || value.length === 0) {
+    if (typeof value !== "string" || value.trim().length === 0) {
       throw new Error(`Expert squad configuration ${field.key} requires a non-empty string`)
     }
     return value

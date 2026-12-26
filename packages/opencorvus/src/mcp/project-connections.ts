@@ -7,6 +7,7 @@ import {
   ConnectionConfigurationChangedError,
   CatalogBindingStaleError,
   AuthorizationRequiredError,
+  ConfigInvalidError,
 } from "./contracts"
 import {
   intentionalConnectionClosures,
@@ -399,6 +400,30 @@ export async function connect(name: string) {
   return withRuntimeControl(s, name, async () => {
     await assertCurrent("before connection started")
     if (!isMcpConfigured(mcp)) throw mcpNotFound(name)
+    if (mcp.type === "local") {
+      if (!mcp.command[0] || mcp.command[0].trim().length === 0) {
+        throw new ConfigInvalidError({
+          mcpName: name,
+          message: `Local MCP server ${name} requires a non-empty command executable.`,
+        })
+      }
+    } else {
+      let parsed: URL
+      try {
+        parsed = new URL(mcp.url.trim())
+      } catch {
+        throw new ConfigInvalidError({
+          mcpName: name,
+          message: `Remote MCP server ${name} has an invalid URL: ${mcp.url}`,
+        })
+      }
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+        throw new ConfigInvalidError({
+          mcpName: name,
+          message: `Remote MCP server ${name} URL must use http:// or https://.`,
+        })
+      }
+    }
 
     const enabledMcp = { ...mcp, enabled: true } as Config.Mcp
     const identity = mcpConfigIdentity(enabledMcp)

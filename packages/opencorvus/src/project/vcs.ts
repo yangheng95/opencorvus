@@ -404,6 +404,7 @@ export namespace Vcs {
     .object({
       name: z.string(),
       current: z.boolean(),
+      worktreeDirectory: z.string().optional(),
     })
     .meta({
       ref: "VcsBranch",
@@ -633,20 +634,34 @@ export namespace Vcs {
       throw new PrerequisiteError({ reason: "not_git", message: "vcs branches requires a git repository" })
     }
     const text = await gitText(
-      git(["for-each-ref", "--format=%(refname:short)", "--sort=refname", "refs/heads"], {
+      git(["for-each-ref", "--format=%(refname:short)%09%(worktreepath)", "--sort=refname", "refs/heads"], {
         cwd: project.directory,
         timeoutProfile: "fast",
       }),
       "vcs list local branches",
     )
-    const names = text
+    const entries = text
       .split(/\r?\n/)
       .filter(Boolean)
-      .map((name) => name.trim())
-    if (names.some((name) => !name)) throw new Error("vcs list local branches returned an empty branch name")
+      .map((line) => {
+        const [rawName, rawWorktree = ""] = line.split("\t")
+        const name = (rawName ?? "").trim()
+        const worktree = rawWorktree.trim()
+        return { name, worktree }
+      })
+    if (entries.some((entry) => !entry.name)) throw new Error("vcs list local branches returned an empty branch name")
     const current = await currentBranch()
-    return names
-      .map((name) => ({ name, current: name === current }))
+    return entries
+      .map(({ name, worktree }) => {
+        const isCurrent = name === current
+        const otherWorktree =
+          worktree && !isCurrent && !Project.samePath(worktree, project.directory) ? worktree : undefined
+        return {
+          name,
+          current: isCurrent,
+          ...(otherWorktree ? { worktreeDirectory: otherWorktree } : {}),
+        }
+      })
       .toSorted((left, right) => Number(right.current) - Number(left.current) || left.name.localeCompare(right.name))
   }
 

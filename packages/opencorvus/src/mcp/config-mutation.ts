@@ -30,16 +30,57 @@ export const RemoveConfiguredInput = z
 
 const nonblankConfigureName = /\S/
 
+function validateMcpStructure(config: Config.Mcp, context: z.RefinementCtx) {
+  if (config.type === "local") {
+    const executable = config.command[0]
+    if (!executable || executable.trim().length === 0) {
+      context.addIssue({
+        code: "custom",
+        path: ["config", "command"],
+        message: "Local MCP server requires a non-empty command executable.",
+      })
+    }
+    return
+  }
+  const rawUrl = config.url.trim()
+  let parsed: URL
+  try {
+    parsed = new URL(rawUrl)
+  } catch {
+    context.addIssue({
+      code: "custom",
+      path: ["config", "url"],
+      message: "Remote MCP server URL must be an absolute http:// or https:// URL.",
+    })
+    return
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    context.addIssue({
+      code: "custom",
+      path: ["config", "url"],
+      message: `Remote MCP server URL must use http:// or https:// (got ${parsed.protocol}).`,
+    })
+  }
+}
+
 export const ConfigureRequest = z
   .object({
     name: z
       .string()
       .superRefine((name, context) => {
-        if (nonblankConfigureName.test(name)) return
-        context.addIssue({ code: "too_small", origin: "string", minimum: 1, inclusive: true })
+        if (!nonblankConfigureName.test(name)) {
+          context.addIssue({ code: "too_small", origin: "string", minimum: 1, inclusive: true })
+          return
+        }
+        if (name.trim() !== name) {
+          context.addIssue({
+            code: "custom",
+            message: "MCP server name must not contain leading or trailing whitespace.",
+          })
+        }
       })
       .describe(
-        "Exact MCP server name, including any leading or trailing whitespace. Requires a non-whitespace character.",
+        "Exact MCP server name without leading or trailing whitespace. Requires a non-whitespace character.",
       )
       .meta({ minLength: 1, pattern: nonblankConfigureName.source }),
     config: Config.Mcp,
@@ -48,6 +89,7 @@ export const ConfigureRequest = z
   .strict()
 
 export const ConfigureInput = ConfigureRequest.superRefine((input, context) => {
+  validateMcpStructure(input.config, context)
   const hasStaticCredential = input.config.type === "remote" && !!input.config.credential
   if (hasStaticCredential === !!input.credentialSecret) return
   context.addIssue({

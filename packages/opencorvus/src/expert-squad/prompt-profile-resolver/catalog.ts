@@ -43,12 +43,37 @@ import { resolvePackageCapabilitySet } from "./resolve"
 import { resolveSkillProjectionForContext } from "./turn"
 import { activeAgentProjection } from "./prompt"
 
+function disambiguateDisplayLabels<T extends { index: ExpertSquadCatalogIndexEntry }>(rows: readonly T[]): T[] {
+  const idsByLabel = new Map<string, Set<string>>()
+  for (const row of rows) {
+    const label = row.index.display_label
+    let ids = idsByLabel.get(label)
+    if (!ids) {
+      ids = new Set()
+      idsByLabel.set(label, ids)
+    }
+    ids.add(row.index.id)
+  }
+  return rows.map((row) => {
+    const ids = idsByLabel.get(row.index.display_label)
+    if (!ids || ids.size <= 1) return row
+    const disambiguated = `${row.index.display_label} (${row.index.id})`.slice(0, 240)
+    return {
+      ...row,
+      index: {
+        ...row.index,
+        display_label: disambiguated,
+      },
+    }
+  })
+}
+
 async function buildCatalogInventory(projectDirectory?: string) {
   const external = await discoverAvailableExternalPackages(projectDirectory)
   const builtIns = getLoadedBuiltInPackages().map((pkg) => catalogRow({ pkg, builtIn: true }))
   const installed = (pkg: ExpertSquadRegistry.CatalogDeclaration) => catalogRow({ pkg, builtIn: false })
-  const effectiveRows = [...builtIns, ...external.items.map(installed)]
-  const installationRows = [
+  const effectiveRows = disambiguateDisplayLabels([...builtIns, ...external.items.map(installed)])
+  const installationRows = disambiguateDisplayLabels([
     ...builtIns,
     ...external.installations
       .sort((left, right) => {
@@ -56,7 +81,7 @@ async function buildCatalogInventory(projectDirectory?: string) {
         return left.installationScope === "project" ? -1 : 1
       })
       .map(installed),
-  ]
+  ])
   const declarationRevision = (row: (typeof installationRows)[number]) =>
     createHash("sha256")
       .update(JSON.stringify({ version: row.pkg.version, manifest: row.pkg.manifest }))

@@ -1,3 +1,4 @@
+import { ChannelCatalog } from "@opencorvus-ai/channel-config"
 import { type SandboxMode as SandboxModeType } from "@/sandbox/mode"
 import { PermissionMode } from "@/permission/mode"
 import { Log } from "../util/log"
@@ -124,25 +125,85 @@ export const ConfigDirectoryTypoError = NamedError.create(
   }),
 )
 
+const SECRET_CHANNEL_FIELDS = new Map<string, ReadonlySet<string>>(
+  ChannelCatalog.map((item) => [
+    item.id,
+    new Set(item.fields.filter((field) => field.type === "secret").map((field) => field.key)),
+  ]),
+)
+
+const SENSITIVE_CONFIG_KEY_PATTERN =
+  /^(?:api[_-]?key|authorization|proxy-authorization|x-api-key|x-auth-token|cookie|set-cookie|token|secret|password|passwd|private[_-]?key|client[_-]?secret|access[_-]?token|refresh[_-]?token|signing[_-]?secret|app[_-]?secret|bot[_-]?token|app[_-]?token|verification[_-]?token|encrypt[_-]?key|callback[_-]?token|encoding[_-]?aes[_-]?key|webhook[_-]?secret)$/i
+
+function redactSensitiveObject(value: unknown, secretKeys?: ReadonlySet<string>): unknown {
+  if (Array.isArray(value)) return value.map((item) => redactSensitiveObject(item))
+  if (!value || typeof value !== "object") return value
+  const next: Record<string, unknown> = {}
+  for (const [key, entry] of Object.entries(value)) {
+    if (
+      typeof entry === "string" &&
+      entry.length > 0 &&
+      (secretKeys?.has(key) || SENSITIVE_CONFIG_KEY_PATTERN.test(key))
+    ) {
+      next[key] = "<redacted>"
+      continue
+    }
+    if (key.toLowerCase() === "headers" && entry && typeof entry === "object" && !Array.isArray(entry)) {
+      const redactedHeaders: Record<string, unknown> = {}
+      for (const [headerName, headerValue] of Object.entries(entry)) {
+        redactedHeaders[headerName] =
+          typeof headerValue === "string" && headerValue.length > 0 ? "<redacted>" : headerValue
+      }
+      next[key] = redactedHeaders
+      continue
+    }
+    next[key] = redactSensitiveObject(entry)
+  }
+  return next
+}
+
+/** Strip provider and channel secret values before exposing config in diagnostics or error receipts. */
+export function redactConfigForDiagnostics(config: Info): Info {
+  const cloned = structuredClone(config) as Record<string, unknown>
+  if (isRecord(cloned.channel)) {
+    const redactedChannels: Record<string, unknown> = {}
+    for (const [channelID, channelEntry] of Object.entries(cloned.channel)) {
+      redactedChannels[channelID] = redactSensitiveObject(channelEntry, SECRET_CHANNEL_FIELDS.get(channelID))
+    }
+    cloned.channel = redactedChannels
+  }
+  if (isRecord(cloned.provider)) {
+    cloned.provider = redactSensitiveObject(cloned.provider)
+  }
+  if (isRecord(cloned.mcp)) {
+    cloned.mcp = redactSensitiveObject(cloned.mcp)
+  }
+  return cloned as Info
+}
+
 export class GlobalConfigCommittedReconcileError extends AggregateError {
   readonly committed = true
+  readonly config: Info
   constructor(
     errors: readonly unknown[],
-    readonly config: Info,
+    config: Info,
   ) {
     super(errors, "Global configuration committed, but one or more project runtime projections did not fully settle")
     this.name = "GlobalConfigCommittedReconcileError"
+    this.config = redactConfigForDiagnostics(config)
   }
 }
 
 export class ProjectConfigCommittedReconcileError extends AggregateError {
   readonly committed = true
+  readonly config: Info
   constructor(
     errors: readonly unknown[],
-    readonly config: Info,
+    config: Info,
   ) {
     super(errors, "Project configuration committed, but its runtime projection did not fully settle")
     this.name = "ProjectConfigCommittedReconcileError"
+    this.config = redactConfigForDiagnostics(config)
   }
 }
 

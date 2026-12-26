@@ -1,3 +1,4 @@
+import { NamedError } from "@opencorvus-ai/util/error"
 import { currentRuntimeProcessOccurrence, observeRuntimeProcessOccurrence } from "@/runtime/process-occurrence"
 import { Identifier } from "@/id/id"
 import { Global } from "@/global"
@@ -78,6 +79,13 @@ export namespace ChannelAttachment {
     }
   }
 
+  export const ConfigError = NamedError.create(
+    "ChannelAttachmentConfigError",
+    z.object({
+      message: z.string(),
+    }),
+  )
+
   export const Input = z
     .object({
       filename: z.string().trim().min(1),
@@ -91,7 +99,9 @@ export namespace ChannelAttachment {
     const bytes = decodeRawBase64Payload(input.data, `Channel attachment ${input.filename}`)
     const base = await publicUrl()
     if (!base) {
-      throw new Error("No public URL configured. Set OPENCORVUS_PUBLIC_URL or config.server.publicUrl.")
+      throw new ConfigError({
+        message: "No public URL configured. Set OPENCORVUS_PUBLIC_URL or config.server.publicUrl.",
+      })
     }
     const now = Date.now()
     await reconcile(now)
@@ -128,9 +138,12 @@ export namespace ChannelAttachment {
       throw cause
     }
     const token = sign(id, expires)
+    const url = token
+      ? `${base}/channel/attachment/${id}?e=${expires}&s=${token}`
+      : `${base}/channel/attachment/${id}`
     return {
       id,
-      url: `${base}/channel/attachment/${id}?e=${expires}&s=${token}`,
+      url,
       mime: input.mime,
       filename: input.filename,
       expires_at: expires,

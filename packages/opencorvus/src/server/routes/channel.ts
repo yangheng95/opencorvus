@@ -226,13 +226,47 @@ export const ChannelRoutes = lazy(() =>
               },
             },
           },
+          409: {
+            description: "Channel runtime failed to reconcile against the committed project configuration",
+            content: {
+              "application/json": {
+                schema: resolver(
+                  z.object({
+                    name: z.literal("ProjectConfigCommittedReconcileError"),
+                    data: z.object({
+                      committed: z.literal(true),
+                      config: Config.Info,
+                      message: z.string(),
+                      failures: z.array(z.string()),
+                    }),
+                  }),
+                ),
+              },
+            },
+          },
         },
       }),
       async (c) => {
         const disabled = ChannelSupervisor.disabledByProfile()
         if (disabled) return c.json(disabled)
-        await Config.getForProjectRuntime()
-        return c.json(await ChannelSupervisor.restart())
+        let config: Config.Info
+        try {
+          config = await Config.getForProjectRuntime()
+        } catch (error) {
+          if (error instanceof Config.ProjectConfigCommittedReconcileError) {
+            return c.json(Config.committedMutationReceipt(error), 409)
+          }
+          throw error
+        }
+        try {
+          return c.json(await ChannelSupervisor.restart(config))
+        } catch (error) {
+          if (ChannelSupervisor.RuntimeStartError.isInstance(error)) {
+            const reconcile = new Config.ProjectConfigCommittedReconcileError([error], config)
+            return c.json(Config.committedMutationReceipt(reconcile), 409)
+          }
+          throw error
+        }
       },
     ),
 )

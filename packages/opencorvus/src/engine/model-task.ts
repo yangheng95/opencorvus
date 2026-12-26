@@ -30,7 +30,7 @@ const ChannelBinding = z.object({
 })
 
 
-export const CreateTaskInput = z
+export const CreateTaskInputShape = z
   .object({
     project: z.string().optional(),
     /**
@@ -50,7 +50,7 @@ export const CreateTaskInput = z
       })
       .optional(),
     variant: z.string().trim().min(1).optional(),
-    title: z.string().optional(),
+    title: z.string().trim().max(200).optional(),
     request: z.string(),
     /** File attachments (images / PDF / text / audio / video). The preferred
      *  form is the canonical URL returned by POST /attachment. External API
@@ -76,6 +76,17 @@ export const CreateTaskInput = z
     metadata: z.record(z.string(), z.any()).optional(),
   })
   .strict()
+
+export function withNonEmptyTaskRequest<T extends z.ZodType<{ request: string; attachments?: readonly unknown[] }>>(
+  schema: T,
+) {
+  return schema.refine((input) => input.request.trim().length > 0 || (input.attachments?.length ?? 0) > 0, {
+    path: ["request"],
+    message: "Task request must be non-empty unless attachments are provided",
+  })
+}
+
+export const CreateTaskInput = withNonEmptyTaskRequest(CreateTaskInputShape)
 
 export const TaskActivityStatus = z.enum(["running", "inactive"])
 export type TaskActivityStatus = z.infer<typeof TaskActivityStatus>

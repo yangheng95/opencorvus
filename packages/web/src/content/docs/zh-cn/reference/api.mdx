@@ -348,7 +348,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | POST | `/channel/message` | 处理渠道消息 请求体: `allow_create`, `attachments`, `channel`, `model`, `platform`, `reply_to`, `request_id`, `source`, `task_id`, `text`, `thread`, `user_id`; 错误: `BadRequestError`, `ChannelIngressConflict`. | `channel.message` |
 | GET | `/channel/message/{platform}/{requestID}` | 读取渠道原始接收证据 错误: `BadRequestError`, `NotFoundError`. | `channel.messageInspect` |
 | GET | `/channel/runtime` | 获取受管渠道运行时 | `channel.runtime` |
-| POST | `/channel/runtime/restart` | 重启受管渠道运行时 | `channel.runtime.restart` |
+| POST | `/channel/runtime/restart` | 重启受管渠道运行时 错误: `ProjectConfigCommittedReconcileError`. | `channel.runtime.restart` |
 
 ### 网关
 
@@ -583,7 +583,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | 方法 | 路径 | 说明 | operationId |
 |---|---|---|---|
 | GET | `/pty` | 列出伪终端会话 | `pty.list` |
-| POST | `/pty` | 创建伪终端会话 请求体: `cwd`, `profileID`, `title`; 错误: `BadRequestError`. | `pty.create` |
+| POST | `/pty` | 创建伪终端会话 请求体: `cwd`, `profileID`, `size`, `title`; 错误: `BadRequestError`. | `pty.create` |
 | DELETE | `/pty/{ptyID}` | 移除伪终端会话 错误: `NotFoundError`. | `pty.remove` |
 | GET | `/pty/{ptyID}` | 读取伪终端会话 错误: `NotFoundError`. | `pty.get` |
 | PUT | `/pty/{ptyID}` | 更新伪终端会话 请求体: `size`, `title`; 错误: `BadRequestError`, `NotFoundError`. | `pty.update` |

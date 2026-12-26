@@ -8424,6 +8424,7 @@ export type UsageTokenTotals = {
 export type VcsBranch = {
   current: boolean
   name: string
+  worktreeDirectory?: string
 }
 
 export type VcsCommitLogEntry = {
@@ -11070,6 +11071,23 @@ export type ChannelRuntimeRestartData = {
   }
   url: "/channel/runtime/restart"
 }
+
+export type ChannelRuntimeRestartErrors = {
+  /**
+   * Channel runtime failed to reconcile against the committed project configuration
+   */
+  409: {
+    data: {
+      committed: true
+      config: Config
+      failures: Array<string>
+      message: string
+    }
+    name: "ProjectConfigCommittedReconcileError"
+  }
+}
+
+export type ChannelRuntimeRestartError = ChannelRuntimeRestartErrors[keyof ChannelRuntimeRestartErrors]
 
 export type ChannelRuntimeRestartResponses = {
   /**
@@ -26187,7 +26205,7 @@ export type McpAddData = {
     config: McpLocalConfig | McpRemoteConfig
     credentialSecret?: string
     /**
-     * Exact MCP server name, including any leading or trailing whitespace. Requires a non-whitespace character.
+     * Exact MCP server name without leading or trailing whitespace. Requires a non-whitespace character.
      */
     name: string
   }
@@ -30177,6 +30195,10 @@ export type PtyCreateData = {
   body: {
     cwd?: string
     profileID: string
+    size?: {
+      cols: number
+      rows: number
+    }
     title?: string
   }
   path?: never

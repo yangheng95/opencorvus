@@ -99,6 +99,8 @@ export function appendSessionDeletedBoundaryInTransaction(db: Database.TxOrDb, s
 }
 
 export function publishSessionDeletionInTransaction(db: Database.TxOrDb, session: Session.Info): void {
+  const owner = { projectID: session.projectID, directory: session.directory }
+  Bus.publishProjectOwnedInTransaction(Session.Event.Deleted, { info: session }, owner)
   emitArtifactSpaceChangedAfterCommit({
     projectID: session.projectID,
     directory: session.directory,
@@ -118,7 +120,6 @@ export function publishSessionDeletionInTransaction(db: Database.TxOrDb, session
   }
   const sideChat = SideChatIdentity.safeParse(session.metadata?.sideChat)
   if (!sideChat.success) return
-  const owner = { projectID: session.projectID, directory: session.directory }
   Bus.publishProjectOwnedInTransaction(SideChatDeleted, {
     ...owner,
     sourceSessionID: sideChat.data.sourceSessionID,

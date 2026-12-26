@@ -19,6 +19,8 @@ import { Interaction, Artifact, AgentExecutionOccurrence, TaskExecutionProjectio
 export {
   Budget,
   CreateTaskInput,
+  CreateTaskInputShape,
+  withNonEmptyTaskRequest,
   TaskActivityStatus,
   Task,
   Goal,

@@ -1,5 +1,5 @@
 import type z from "zod"
-import { CreateTaskInput, UserUploadBytesList } from "@/engine/model"
+import { CreateTaskInputShape, UserUploadBytesList, withNonEmptyTaskRequest } from "@/engine/model"
 import {
   globalTaskRequestContract,
   canonicalInlineUploadAttachment,
@@ -8,13 +8,17 @@ import {
 /** Global creation owns its carrying Project and directory. Those fields are
  * rejected at the public boundary instead of being accepted but omitted from
  * the immutable allocation request. */
-export const GlobalTaskCreateInput = CreateTaskInput.omit({
-  project: true,
-  directory: true,
-  artifactSources: true,
-  metadata: true,
-  attachments: true,
-}).extend({ attachments: UserUploadBytesList.optional() }).strict()
+export const GlobalTaskCreateInput = withNonEmptyTaskRequest(
+  CreateTaskInputShape.omit({
+    project: true,
+    directory: true,
+    artifactSources: true,
+    metadata: true,
+    attachments: true,
+  })
+    .extend({ attachments: UserUploadBytesList.optional() })
+    .strict(),
+)
 type Input = z.infer<typeof GlobalTaskCreateInput>
 
 function normalizedAttachment(attachment: NonNullable<Input["attachments"]>[number]) {

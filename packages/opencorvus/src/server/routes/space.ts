@@ -15,7 +15,7 @@ import { ArtifactSpace } from "@/artifact-space"
 import { Instance } from "@/project/instance"
 import { validator } from "@/server/validator"
 import { errors } from "../error"
-import { compoundCursor, HttpCursorTime, HttpQueryBoolean, HttpQueryLimit } from "../query-schema"
+import { compoundCursor, HttpCursorTime, HttpQueryBoolean, httpQueryLimit } from "../query-schema"
 
 const ArtifactSpaceListQuerySchema = z
   .object({
@@ -30,7 +30,7 @@ const ArtifactSpaceListQuerySchema = z
     includeScreenshots: HttpQueryBoolean.optional(),
     search: z.string().optional(),
     sort: ArtifactSpaceSort.optional(),
-    limit: HttpQueryLimit.max(100).optional(),
+    limit: httpQueryLimit(100).optional(),
     cursorPinned: HttpQueryBoolean.optional(),
     cursorTime: HttpCursorTime.optional(),
     cursorName: z.string().optional(),

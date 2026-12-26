@@ -139,7 +139,7 @@ export namespace Workspace {
       projectID: workspace.projectID,
       workspaceID: workspace.id,
       directory: removal.registration.directory,
-      branch: removal.registration.branch,
+      branch: removal.registration.branch ?? null,
     })
     if (removal.matchedSandboxes.length > 0) return
     throw new WorkspaceLifecyclePendingError({
@@ -400,7 +400,7 @@ export namespace Workspace {
         })
       }
       await WorkspaceLifecycle.appendPhase(currentEntry, 3, "branch_removed", {
-        branch: currentEntry.removal.registration.branch,
+        ...(currentEntry.removal.registration.branch ? { branch: currentEntry.removal.registration.branch } : {}),
         targetCommit: currentEntry.removal.registration.targetCommit,
       })
       if (!settlement.sandboxSettled) {

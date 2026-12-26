@@ -30325,6 +30325,9 @@
           },
           "name": {
             "type": "string"
+          },
+          "worktreeDirectory": {
+            "type": "string"
           }
         },
         "required": [
@@ -38558,6 +38561,53 @@
               }
             },
             "description": "Restarted channel runtime"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "properties": {
+                        "committed": {
+                          "const": true,
+                          "type": "boolean"
+                        },
+                        "config": {
+                          "$ref": "#/components/schemas/Config"
+                        },
+                        "failures": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "committed",
+                        "config",
+                        "message",
+                        "failures"
+                      ],
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "ProjectConfigCommittedReconcileError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Channel runtime failed to reconcile against the committed project configuration"
           }
         },
         "summary": "Restart managed channel runtime",
@@ -39613,7 +39663,6 @@
             "in": "query",
             "name": "limit",
             "schema": {
-              "default": 20,
               "maximum": 100,
               "minimum": 1,
               "type": "integer"
@@ -40732,7 +40781,6 @@
             "in": "query",
             "name": "limit",
             "schema": {
-              "default": 20,
               "maximum": 100,
               "minimum": 1,
               "type": "integer"
@@ -78823,6 +78871,7 @@
                     "type": "string"
                   },
                   "title": {
+                    "maxLength": 200,
                     "type": "string"
                   },
                   "variant": {
@@ -83651,7 +83700,7 @@
                     "type": "string"
                   },
                   "name": {
-                    "description": "Exact MCP server name, including any leading or trailing whitespace. Requires a non-whitespace character.",
+                    "description": "Exact MCP server name without leading or trailing whitespace. Requires a non-whitespace character.",
                     "minLength": 1,
                     "pattern": "\\S",
                     "type": "string"
@@ -94351,6 +94400,7 @@
           "content": {
             "application/json": {
               "schema": {
+                "additionalProperties": false,
                 "properties": {
                   "cwd": {
                     "type": "string"
@@ -94358,6 +94408,26 @@
                   "profileID": {
                     "minLength": 1,
                     "type": "string"
+                  },
+                  "size": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "cols": {
+                        "maximum": 500,
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      "rows": {
+                        "maximum": 200,
+                        "minimum": 1,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "rows",
+                      "cols"
+                    ],
+                    "type": "object"
                   },
                   "title": {
                     "type": "string"
@@ -94571,6 +94641,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "size": {
+                    "additionalProperties": false,
                     "properties": {
                       "cols": {
                         "maximum": 500,
@@ -101995,7 +102066,6 @@
             "in": "query",
             "name": "limit",
             "schema": {
-              "default": 160,
               "maximum": 1000,
               "minimum": 1,
               "type": "integer"
@@ -115610,6 +115680,7 @@
                     "type": "string"
                   },
                   "title": {
+                    "maxLength": 200,
                     "type": "string"
                   },
                   "variant": {
@@ -133302,7 +133373,6 @@
             "in": "query",
             "name": "limit",
             "schema": {
-              "default": 160,
               "maximum": 1000,
               "minimum": 1,
               "type": "integer"
@@ -135633,7 +135703,6 @@
             "in": "query",
             "name": "limit",
             "schema": {
-              "default": 160,
               "maximum": 1000,
               "minimum": 1,
               "type": "integer"
@@ -141308,7 +141377,6 @@
             "in": "query",
             "name": "limit",
             "schema": {
-              "default": 160,
               "maximum": 1000,
               "minimum": 1,
               "type": "integer"

@@ -9,6 +9,7 @@ import {
   materializeExpertSquadCapabilities,
   type MaterializedExpertSquadCapabilities,
 } from "@/expert-squad/capability-grants"
+import * as fs from "node:fs/promises"
 import path from "path"
 import z from "zod"
 import {
@@ -233,27 +234,48 @@ export async function loadPackageRevisionSnapshot(packageRevisionDigest: string)
   return loadValidatedPackageSnapshot(root, false, digest)
 }
 
-async function loadValidatedPackage(root: string, canonicalFolder: boolean): Promise<LoadedPackage> {
+async function loadValidatedPackage(
+  root: string,
+  canonicalFolder: boolean,
+  options: { persistSnapshot?: boolean } = {},
+): Promise<LoadedPackage> {
   const normalizedSourceRoot = Filesystem.normalizePath(root)
+  // Validate manifest & folder contract in-memory before writing any immutable revision copy to disk.
+  await loadCatalogPackage(normalizedSourceRoot, { canonicalFolder })
+  const persistSnapshot = options.persistSnapshot !== false
+  const digestBefore = await packageDigest(normalizedSourceRoot)
+  const snapshotTarget = path.join(Global.Path.data, "expert-squad-package-revisions", PACKAGE_SNAPSHOT_ABI, digestBefore)
+  const existedBefore = Boolean(await lstatIfExists(snapshotTarget))
   const snapshot = await materializePackageSnapshot(normalizedSourceRoot)
-  const identity = await readPackageMetadata(snapshot.root, { canonicalFolder: false })
-  if (canonicalFolder && identity.id !== path.basename(normalizedSourceRoot)) {
-    throw new Error(`expert squad id "${identity.id}" must match folder "${path.basename(normalizedSourceRoot)}"`)
+  try {
+    const identity = await readPackageMetadata(snapshot.root, { canonicalFolder: false })
+    if (canonicalFolder && identity.id !== path.basename(normalizedSourceRoot)) {
+      throw new Error(`expert squad id "${identity.id}" must match folder "${path.basename(normalizedSourceRoot)}"`)
+    }
+    if (canonicalFolder && identity.namespace !== path.basename(path.dirname(normalizedSourceRoot))) {
+      throw new Error(
+        `expert squad namespace "${identity.namespace}" must match folder "${path.basename(path.dirname(normalizedSourceRoot))}"`,
+      )
+    }
+    const loaded = await loadValidatedPackageSnapshot(snapshot.root, false, snapshot.digest)
+    const sourced: LoadedPackage = {
+      ...loaded,
+      root: normalizedSourceRoot,
+      manifestPath: path.join(normalizedSourceRoot, MANIFEST),
+      readmePath: path.join(normalizedSourceRoot, ...loaded.manifest.readme.split("/")),
+    }
+    deepFreeze(sourced)
+    return sourced
+  } catch (error) {
+    if (!existedBefore) {
+      await fs.rm(snapshot.root, { recursive: true, force: true }).catch(() => undefined)
+    }
+    throw error
+  } finally {
+    if (!persistSnapshot && !existedBefore) {
+      await fs.rm(snapshot.root, { recursive: true, force: true }).catch(() => undefined)
+    }
   }
-  if (canonicalFolder && identity.namespace !== path.basename(path.dirname(normalizedSourceRoot))) {
-    throw new Error(
-      `expert squad namespace "${identity.namespace}" must match folder "${path.basename(path.dirname(normalizedSourceRoot))}"`,
-    )
-  }
-  const loaded = await loadValidatedPackageSnapshot(snapshot.root, false, snapshot.digest)
-  const sourced: LoadedPackage = {
-    ...loaded,
-    root: normalizedSourceRoot,
-    manifestPath: path.join(normalizedSourceRoot, MANIFEST),
-    readmePath: path.join(normalizedSourceRoot, ...loaded.manifest.readme.split("/")),
-  }
-  deepFreeze(sourced)
-  return sourced
 }
 
 export async function loadPackage(root: string): Promise<LoadedPackage> {
@@ -264,11 +286,14 @@ export async function loadPackage(root: string): Promise<LoadedPackage> {
   return loadValidatedPackage(root, true)
 }
 
-export async function loadSourcePackage(root: string): Promise<LoadedPackage> {
+export async function loadSourcePackage(
+  root: string,
+  options: { persistSnapshot?: boolean } = {},
+): Promise<LoadedPackage> {
   if (await Filesystem.exists(path.join(root, EXPERT_SQUAD_INSTALLATION_METADATA_FILE))) {
     throw new Error(`expert squad source package cannot provide Host-owned ${EXPERT_SQUAD_INSTALLATION_METADATA_FILE}`)
   }
-  return loadValidatedPackage(root, false)
+  return loadValidatedPackage(root, false, options)
 }
 
 export async function loadCatalogPackage(

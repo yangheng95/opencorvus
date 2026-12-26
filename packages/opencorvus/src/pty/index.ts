@@ -25,23 +25,28 @@ export namespace Pty {
 
   export type Info = z.infer<typeof Info>
 
-  export const CreateInput = z.object({
-    profileID: z.string().min(1),
-    cwd: z.string().optional(),
-    title: z.string().optional(),
-  })
+  export const Size = z
+    .object({
+      rows: z.number().int().min(1).max(200),
+      cols: z.number().int().min(1).max(500),
+    })
+    .strict()
+
+  export const CreateInput = z
+    .object({
+      profileID: z.string().min(1),
+      cwd: z.string().optional(),
+      title: z.string().optional(),
+      size: Size.optional(),
+    })
+    .strict()
 
   export type CreateInput = z.infer<typeof CreateInput>
 
   export const UpdateInput = z
     .object({
       title: z.string().trim().min(1).optional(),
-      size: z
-        .object({
-          rows: z.number().int().min(1).max(200),
-          cols: z.number().int().min(1).max(500),
-        })
-        .optional(),
+      size: Size.optional(),
     })
     .strict()
     .refine((input) => input.title !== undefined || input.size !== undefined, {
@@ -126,6 +131,8 @@ export namespace Pty {
       }
       const info = await PtyHost.startPrepared({
         command,
+        cols: input.size?.cols,
+        rows: input.size?.rows,
         title: input.title ?? profile.label,
         onExit: (id, event) => {
           const payload = { id, exitCode: event.exitCode }
