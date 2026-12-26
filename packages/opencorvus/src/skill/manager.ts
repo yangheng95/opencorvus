@@ -367,7 +367,24 @@ export namespace SkillManager {
           message: `Refusing to write skill outside project config directory: ${root.info.name}`,
         })
       }
-      return { targetDir, root }
+      const targetSkillFile = path.join(path.resolve(targetDir), "SKILL.md")
+      const manifest = {
+        kind: "path",
+        source: targetSkillFile,
+        installed_at: Date.now(),
+      }
+      const rootWithManifest: ParsedSkillRoot = {
+        ...root,
+        files: [
+          ...root.files.filter((file) => file.relativePath !== MANIFEST),
+          {
+            sourcePath: MANIFEST,
+            relativePath: MANIFEST,
+            bytes: new TextEncoder().encode(`${JSON.stringify(manifest, null, 2)}\n`),
+          },
+        ],
+      }
+      return { targetDir, root: rootWithManifest }
     })
     if (new Set(targets.map((item) => item.targetDir)).size !== targets.length) {
       throw new ImportError({
