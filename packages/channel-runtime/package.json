@@ -1,6 +1,6 @@
 {
   "name": "@opencorvus-ai/channel-runtime",
-  "version": "0.3.11",
+  "version": "0.3.12",
   "type": "module",
   "main": "src/index.ts",
   "dependencies": {

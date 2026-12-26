@@ -4,8 +4,8 @@ import os from "node:os"
 import path from "node:path"
 import { desktopUpdateChannel, desktopUpdateChannelTag, desktopUpdateEndpoint } from "./desktop-update-channel"
 import { parseDesktopUpdateManifest, DesktopUpdateManifestValidationError } from "./desktop-update-manifest"
-import { releaseNotesFor } from "./check-release-notes"
-import { renderReleaseNotes } from "../packages/util/src/changelog"
+import { releaseNotesFor, verifyPublication } from "./check-release-notes"
+import { renderReleaseNotes, standaloneReleaseNotes } from "../packages/util/src/changelog"
 import { generateDesktopUpdateManifest } from "./generate-desktop-update-manifest"
 
 describe("desktop update publication contract", () => {
@@ -58,6 +58,16 @@ describe("desktop update publication contract", () => {
     expect(body).toContain("## 0.0.36beta - 2026-08-08")
     expect(body).toContain("正确渲染 Vega 交互图表")
     expect(body).toContain("Vega interactive charts render correctly")
+  })
+
+  test("verifyPublication accepts Astro hex HTML entities matching CHANGELOG.md", async () => {
+    const entry = releaseNotesFor("0.3.12")
+    const rendered = Bun.markdown
+      .html(standaloneReleaseNotes(entry, "en-US"))
+      .replaceAll("&amp;", "&#x26;")
+      .replaceAll("&quot;", "&#x22;")
+    const page = `<html><body><article id="v0.3.12"><time datetime="${entry.date}">${entry.date}</time><div class="release-copy" lang="en-US">${rendered}</div></article></body></html>`
+    await expect(verifyPublication(entry, "en-US", page)).resolves.toBeUndefined()
   })
 
   test("builds a complete five-platform manifest from exact signed release assets", async () => {

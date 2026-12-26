@@ -29,16 +29,16 @@ async function publicationText(html: string, selector: string) {
     .transform(new Response(html))
     .text()
   return text
-    .replace(/&(?:amp|#38);/g, "&")
-    .replace(/&(?:quot|#34);|[“”]/g, '"')
-    .replace(/&(?:apos|#39|#x27);|[‘’]/g, "'")
+    .replace(/&(?:amp|#38|#x26);/gi, "&")
+    .replace(/&(?:quot|#34|#x22);|[“”]/gi, '"')
+    .replace(/&(?:apos|#39|#x27);|[‘’]/gi, "'")
     .replace(/…/g, "...")
     .replace(/—/g, "---")
     .replace(/–/g, "--")
     .replace(/\s+/g, "")
 }
 
-async function verifyPublication(entry: ChangelogEntry, locale: ChangelogLocale, page: string) {
+export async function verifyPublication(entry: ChangelogEntry, locale: ChangelogLocale, page: string) {
   const article = 'article[id="v' + entry.version + '"]'
   const date = await publicationText(page, article + ' time[datetime="' + entry.date + '"]')
   const body = await publicationText(page, article + ' .release-copy[lang="' + locale + '"]')

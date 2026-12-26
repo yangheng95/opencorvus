@@ -4,6 +4,58 @@
 
 ## 未发布
 
+## 0.3.12 - 2026-12-26
+
+### zh-CN
+
+#### 升级前请读
+
+- 桌面正式版只接收更高版本的正式版，测试版可以接收更高版本的测试版或正式版。安装 0.3.12 后会继续跟随正式通道，更新下载完成后请确认重启以安装。
+- 从 0.3.11 或更早的第二代数据库（OCV2）版本升级时，应用会自动备份原库并执行非破坏性 OCV2 v28 升级（新增 Artifact Space 产物聚合索引表、用户置顶表与 FTS5 全文检索索引，并自动无损回填历史会话与任务中的全部有效产物），原有会话、任务、模型配置与产物全部保留，无需手动清理数据。
+
+#### 新增
+
+- 新增一级主工作面 **Artifact Space（产物空间）**（支持侧栏「产物空间」入口与 `?surface=space` 深链恢复），跨项目、跨会话统一聚合展示所有生成产物：自动合并 `work_artifact_deliver` 交付的 Office 预览、可编辑原件与封面缩略图，涵盖全部 20 种交互式渲染器（含 `mcp-app@1`）、任务快照资源及助手生成文件，并将浏览器/桌面自动截图独立分流避免主画廊刷屏。
+- 产物空间提供画廊/列表双视图切换、多维筛选（全部项目/指定项目、9 大品类、置顶、含已归档、含分支副本）、中英文与非 ASCII 全文检索、最新/更新/名称复合游标分页（「加载更多」）、可展开详情检视器、置顶收藏、下载可编辑原件、一键跳转回源对话/任务/Mission（子代理产物自动联动展开右侧成员会话抽屉）以及「引用到对话继续迭代」，并在右侧停靠栏「交付物」提供快捷入口；底层复用 `/work-ledger/events` 服务端推送事件（SSE）实现跨端增删改与置顶实时同步。
+- 全链路新增 **推理强度（Reasoning Effort / `variant`）** 配置与界面：支持在设置页「常规」配置全局默认推理强度，并在 Chat、Work、Mission 与 Task 输入框直接按需切换当前模型的推理强度；同步打通后端配置、会话/任务创建与执行路由、提供商协议变换、Tauri 原生设置持久化及 OpenAPI / SDK 契约。
+
+#### 调整
+
+- 将「技能与专家团（Skills & Squads）」选择器收归输入框 `+` 菜单，精简输入工具栏视觉干扰并保持行内引用体验一致。
+- 采用「方向 A」黑白建筑层级配色与信号蓝活跃态体系：降低工具执行过程态的视觉噪音、强化失败摘要的真实可读性，并在折叠态工具行移除冗余外挂来源串、统一来源行排版；同时使左下角通知托盘自适应侧栏宽度。
+- 为分段控件、下拉/组合框与勾选/开关控件补齐只读态（`data-readonly`）统一视觉反馈与禁用光标，并统一文档内查找（`Ctrl/Cmd+F`、`F3`、`Enter`/`Shift+Enter`）与 `Escape` 键盘交互守卫。
+
+#### 修复
+
+- 修复冷启动时持久化的过期 `workspaceTaskID` 触发 `WorkspaceLocationError` 的启动故障，支持自动自愈并在同项目切换与任务删除时及时清理失效任务指针。
+- 系统性加固叠加层（Overlay）跨预览器、浏览器停靠栏、交互产物、文件差异、Git 提交、快速打开（Quick Open）、LSP 诊断、任务追踪（Trace）、配置写回与对话框表面的异步取消（`AbortSignal`）透传、权限代次退场守卫、连接态 DOM 焦点恢复与未处理 Promise 收敛，并清理已结束的权限/提问弹窗忽略记录，防止切页、卸载或外部删除会话后出现幽灵状态与陈旧错误覆盖。
+- 修复产物空间在软删除任务/会话、物理删除会话、删除单个文件 `Part` 或消息、更新 Engine Artifact 资源、会话分支复制与非 ASCII 名称排序分页中的边界一致性问题，确保多页加载后刷新不截断且失效检视器自动关闭。
+
+### en-US
+
+#### Before upgrading
+
+- Stable desktop builds receive only newer stable releases, while beta builds can receive newer beta or stable releases. Installing 0.3.12 keeps you on the stable channel; confirm the restart after the download finishes to install the update.
+- Upgrading from 0.3.11 or an earlier OCV2 release automatically backs up your database and performs a non-destructive OCV2 v28 migration (adding Artifact Space aggregation index, pin, and FTS5 full-text search tables and automatically backfilling existing session and task artifacts). All existing sessions, tasks, provider configurations, and artifacts are preserved with no manual cleanup required.
+
+#### Added
+
+- Added the top-level **Artifact Space** workspace surface (accessible from the primary sidebar and restorable via `?surface=space` deep links) aggregating generated deliverables across registered projects, sessions, subagents, side chats, Missions, and Tasks: merges `work_artifact_deliver` Office previews, editable source downloads, and cover thumbnails into single entries, indexes all 20 interactive renderers (including `mcp-app@1`), Task snapshot resources, and assistant-created files, and separates browser/desktop screenshots into their own filter tab.
+- Added Gallery/List view switching, multi-facet filtering (project, 9 categories, pinned, archived, fork copies), bilingual full-text search, compound cursor pagination ("Load more"), an expandable Inspector reusing native artifact/Office/file previewers, pinning, source downloads, one-click navigation back to the originating conversation, Mission, or Task (automatically opening the right-dock subagent drawer for child artifacts), "Quote in chat to continue", a Right Dock Deliveries shortcut, and live Server-Sent Events (SSE) synchronization over `/work-ledger/events`.
+- Added end-to-end **Reasoning Effort (`variant`)** configuration and UI: configure a global default in Settings → General and override per-model reasoning effort directly from the composer across Chat, Work, Mission, and Task flows, wired through backend configuration, execution routes, provider protocol transforms, Tauri native settings persistence, and regenerated OpenAPI / SDK contracts.
+
+#### Changed
+
+- Moved the **Skills & Squads** selector into the composer `+` menu to declutter the composer toolbar while keeping inline reference selection intact.
+- Applied Direction A monochrome hierarchy with signal-blue active accents, quieter tool process colors, and truthful failure summaries; hid trailing `SourceParts` on collapsed tool rows with cleaner source row layout, and sized the bottom-left rail notice tray to follow the sidebar column width.
+- Added consistent read-only (`data-readonly`) visual states across segmented, select, combobox, checkbox, switch, and radio controls, and unified document-find and `Escape` / IME keyboard guards.
+
+#### Fixed
+
+- Fixed cold-start `WorkspaceLocationError` caused by stale persisted `workspaceTaskID` pointers by self-healing invalid pointers on startup and clearing task pointers across same-project navigation and deletion.
+- Hardened Overlay async `AbortSignal` forwarding, retired-authority error guards, connected-DOM focus restoration, unhandled promise convergence, and interaction-dialog dismissal pruning across previewers, the browser dock, artifacts, diff/VCS commit flows, Quick Open, LSP diagnostics, task trace, config/MCP/skill services, and conversation/Mission surfaces.
+- Fixed Artifact Space edge cases across soft-deleted tasks/sessions, physical session deletion, `Session.removePart`/`Session.removeMessage` cleanup, Engine Artifact resource reconciliation, session fork `work_office` metadata parity, non-ASCII Unicode `sort="name"` cursor pagination, multi-page reload window preservation, and automatic closure of ghost Inspectors when an artifact's source is deleted externally.
+
 ## 0.3.11 - 2026-12-25
 
 ### zh-CN
