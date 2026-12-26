@@ -33,19 +33,27 @@ type PackageTreeSnapshot = Readonly<{
 export declare function capturePackageTree(root: string, validateContract?: boolean): Promise<PackageTreeSnapshot>;
 export declare function packageDigest(root: string): Promise<string>;
 export declare function installedPackageDigest(root: string): Promise<string>;
-export declare function materializePackageSnapshot(sourceRoot: string): Promise<Readonly<{
+export declare function writeCapturedPackage(staging: string, snapshot: PackageTreeSnapshot): Promise<void>;
+export declare function materializeCapturedPackageSnapshot(snapshot: PackageTreeSnapshot): Promise<Readonly<{
     root: string;
     digest: string;
+}>>;
+export declare function capturePackageSource(root: string): Promise<Readonly<{
+    digest: string;
+    files: readonly Readonly<{
+        relativePath: string;
+        bytes: Buffer;
+    }>[];
 }>>;
 export declare function readInstalledPackageRevision(root: string, options?: {
     preserveSnapshot?: boolean;
 }): Promise<{
+    packageDigest: string;
+    root: string;
     namespace: string;
     id: string;
     version: string | null;
     schemaVersion: number | null;
-    packageDigest: string;
-    root: string;
 }>;
 export declare function materializeEmbeddedPackageSnapshot(source: EmbeddedPackageSource): Promise<Readonly<{
     root: string;

@@ -6468,7 +6468,7 @@ export declare function loadParsed(data: unknown, origin: ConfigPaths.ParseSourc
     } | undefined;
 };
 export declare function patchJsonc(input: string, patch: unknown, path?: string[], literalField?: "mcp"): string;
-export declare function parseConfigData(text: string, filepath: string): unknown;
+export declare const parseConfigData: typeof ConfigPaths.parseExpanded;
 export declare function canonicalBuiltinText(text: string, source: Source, projected: Source): string;
 export declare function migrateCanonicalConfigText(original: string, origin: ConfigPaths.ParseSource): Promise<{
     text: string;

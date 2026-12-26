@@ -14,7 +14,7 @@ describe("message formatter", () => {
     expect(formatToolStatus("bash", { command: "echo hi" }, { OPENCORVUS_CHANNEL_DEBUG_TOOL_INPUT: "1" })).toBe(
       "`$ echo hi`",
     )
-    expect(formatToolStatus("input", { action: "click", x: 1, y: 2 }, {})).toBe("`input.click`")
+    expect(formatToolStatus("computer_act", { actions: [{ kind: "click" }] }, {})).toBe("`computer_act.click`")
   })
 
   test("parses debug env", () => {

@@ -6,3 +6,9 @@ export declare const PermissionMode: z.ZodEnum<{
     ask: "ask";
 }>;
 export type PermissionMode = z.infer<typeof PermissionMode>;
+export declare function parsePermissionRuleParts(raw: string): {
+    raw: string;
+    tool: string;
+    specifier?: string;
+} | undefined;
+export declare const PermissionRuleStringSchema: z.ZodString;

@@ -7,20 +7,8 @@ type ToolInput = {
   filePath?: string
   name?: string
   action?: string
-  title?: string
-  window_id?: number
-  key?: string
-  x?: number
-  y?: number
-  button?: string
-  text?: string
-  ms?: number
-  direction?: string
-  amount?: number
-  startX?: number
-  startY?: number
-  endX?: number
-  endY?: number
+  mode?: string
+  actions?: { kind?: string }[]
 }
 
 function bool(input: string | undefined) {
@@ -39,6 +27,10 @@ export function toolInputDebug(env: Env = {}) {
 }
 
 export { polishText, splitText } from "@opencorvus-ai/channel-config"
+
+export function isNativeTool(tool: string) {
+  return tool.startsWith("computer_") || tool.startsWith("browser_")
+}
 
 /** Format a brief status message for important tool completions */
 export function formatToolStatus(tool: string, input: unknown, env: Env = {}): string | null {
@@ -60,33 +52,14 @@ export function formatToolStatus(tool: string, input: unknown, env: Env = {}): s
     case "skill":
       if (!debug) return "`skill`"
       return `\`skill: ${data.name ?? "?"}\``
-    case "screen": {
-      const action = data.action
-      if (action === "bind_window" && !debug) return "`screen.bind_window`"
-      if (action === "bind_window") {
-        const target = data.title ?? (typeof data.window_id === "number" ? `#${data.window_id}` : "?")
-        return `\`screen.bind_window: ${target}\``
-      }
-      if (action === "list_windows") return "`screen.list_windows`"
-      if (action === "screenshot") return "`screen.screenshot`"
-      if (action) return `\`screen.${action}\``
-      return "`screen`"
+    default: {
+      if (!isNativeTool(tool)) return null
+      // Only report operation names. Text, URLs, expressions and targets can be private.
+      const actions = Array.isArray(data.actions) ? data.actions.map((entry) => entry?.kind) : []
+      const operations = actions.length ? actions : [data.action ?? data.mode]
+      const names = operations.filter((name): name is string => typeof name === "string" && /^[a-z_]{1,40}$/.test(name))
+      const suffix = names.length ? "." + names.slice(0, 3).join(", ") + (names.length > 3 ? "…" : "") : ""
+      return `\`${tool}${suffix}\``
     }
-    case "input": {
-      const action = data.action
-      if (!action) return "`input`"
-      if (!debug) return `\`input.${action}\``
-      if (action === "key") return `\`input.key: ${data.key ?? "?"}\``
-      if (action === "click") return `\`input.click: (${data.x ?? "?"}, ${data.y ?? "?"}) ${data.button ?? "left"}\``
-      if (action === "type") return `\`input.type: ${Math.min(String(data.text ?? "").length, 999)} chars\``
-      if (action === "wait") return `\`input.wait: ${data.ms ?? "?"}ms\``
-      if (action === "scroll") return `\`input.scroll: ${data.direction ?? "?"} ${data.amount ?? ""}\``
-      if (action === "drag")
-        return `\`input.drag: (${data.startX ?? "?"}, ${data.startY ?? "?"}) -> (${data.endX ?? "?"}, ${data.endY ?? "?"})\``
-      if (action === "move") return `\`input.move: (${data.x ?? "?"}, ${data.y ?? "?"})\``
-      return "`input`"
-    }
-    default:
-      return null
   }
 }

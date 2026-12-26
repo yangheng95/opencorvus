@@ -356,10 +356,6 @@ export declare class BrowserUseError extends BrowserUseError_base {
     constructor(code: BrowserErrorCode, message: string, details?: Record<string, unknown>, options?: ErrorOptions);
     get code(): "BROWSER_DISABLED" | "BROWSER_SESSION_NOT_FOUND" | "BROWSER_TAB_NOT_FOUND" | "STALE_SNAPSHOT" | "BROWSER_ORIGIN_BLOCKED" | "BROWSER_SSRF_BLOCKED" | "BROWSER_HUMAN_TAKEOVER" | "BROWSER_REQUEST_CANCELLED" | "BROWSER_STORAGE_EXPORT_FORBIDDEN" | "BROWSER_ATTACH_FAILED" | "BROWSER_WEBMCP_UNAVAILABLE" | "BROWSER_ACTION_FAILED" | "BROWSER_OPERATION_TIMEOUT" | "BROWSER_WORKER_ERROR";
 }
-export declare const BrowserViewportSchema: z.ZodObject<{
-    width: z.ZodNumber;
-    height: z.ZodNumber;
-}, z.core.$strict>;
 export declare const BrowserSessionParamsSchema: z.ZodObject<{
     action: z.ZodEnum<{
         status: "status";
@@ -635,11 +631,6 @@ export declare const BrowserOperatorScreenshot: z.ZodObject<{
 export declare const BrowserDevToolsInput: z.ZodObject<{
     tabId: z.ZodOptional<z.ZodString>;
 }, z.core.$strict>;
-export declare const BrowserDevToolsScope: z.ZodEnum<{
-    network: "network";
-    console: "console";
-    all: "all";
-}>;
 export declare const BrowserDevToolsClearInput: z.ZodObject<{
     tabId: z.ZodOptional<z.ZodString>;
     scope: z.ZodOptional<z.ZodEnum<{
@@ -659,7 +650,7 @@ export declare const BrowserInspectElementInput: z.ZodObject<{
     y: z.ZodOptional<z.ZodNumber>;
     selector: z.ZodOptional<z.ZodString>;
 }, z.core.$strict>;
-export declare const BrowserConsoleEntrySchema: z.ZodObject<{
+declare const BrowserConsoleEntrySchema: z.ZodObject<{
     level: z.ZodEnum<{
         error: "error";
         warning: "warning";
@@ -674,13 +665,13 @@ export declare const BrowserConsoleEntrySchema: z.ZodObject<{
     id: z.ZodString;
     timestamp: z.ZodNumber;
 }, z.core.$strict>;
-export declare const BrowserPageErrorEntrySchema: z.ZodObject<{
+declare const BrowserPageErrorEntrySchema: z.ZodObject<{
     message: z.ZodString;
     stack: z.ZodOptional<z.ZodString>;
     id: z.ZodString;
     timestamp: z.ZodNumber;
 }, z.core.$strict>;
-export declare const BrowserNetworkEntrySchema: z.ZodObject<{
+declare const BrowserNetworkEntrySchema: z.ZodObject<{
     method: z.ZodString;
     url: z.ZodString;
     resourceType: z.ZodString;
@@ -696,15 +687,7 @@ export declare const BrowserNetworkEntrySchema: z.ZodObject<{
 export type BrowserConsoleEntry = z.infer<typeof BrowserConsoleEntrySchema>;
 export type BrowserPageErrorEntry = z.infer<typeof BrowserPageErrorEntrySchema>;
 export type BrowserNetworkEntry = z.infer<typeof BrowserNetworkEntrySchema>;
-export declare const BrowserPerfMetricsSchema: z.ZodObject<{
-    ttfbMs: z.ZodNullable<z.ZodNumber>;
-    domContentLoadedMs: z.ZodNullable<z.ZodNumber>;
-    loadMs: z.ZodNullable<z.ZodNumber>;
-    resourceCount: z.ZodNumber;
-    transferBytes: z.ZodNullable<z.ZodNumber>;
-    jsHeapUsedBytes: z.ZodNullable<z.ZodNumber>;
-}, z.core.$strict>;
-export declare const BrowserInspectedElementSchema: z.ZodObject<{
+declare const BrowserInspectedElementSchema: z.ZodObject<{
     tag: z.ZodString;
     id: z.ZodOptional<z.ZodString>;
     classes: z.ZodArray<z.ZodString>;
@@ -855,7 +838,7 @@ export declare const BrowserOperatorEvalResult: z.ZodDiscriminatedUnion<[z.ZodOb
     ok: z.ZodLiteral<false>;
     error: z.ZodString;
 }, z.core.$strict>], "ok">;
-export declare const BrowserActionSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
+declare const BrowserActionSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
     kind: z.ZodLiteral<"navigate">;
     url: z.ZodString;
     wait_until: z.ZodOptional<z.ZodEnum<{
@@ -1123,7 +1106,7 @@ export interface BrowserScreencastFrameEvent {
     occurrence: string;
     payload: z.infer<typeof BrowserScreencastFrame>;
 }
-export interface BrowserSessionClosedEvent {
+interface BrowserSessionClosedEvent {
     type: "event";
     event: "session.closed";
     payload: {

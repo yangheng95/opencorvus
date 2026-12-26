@@ -89,8 +89,8 @@ OpenCorvus 是一个面向 AI 编码代理的开发编排工具。它把用户�
 | `src/agent/*` | Agent 身份、runtime template、tool pool、prompt profile、动态 agent、session runtime、权限、原生 agent 注册和投影模型。 |
 | `src/scheduler/*` | 调度相关逻辑。 |
 | `src/delegated-worker/*` | 委托 worker 执行模型。 |
-| `src/requirements/*`, `src/architect/*`, `src/goal/*` | 需求、架构、目标建模相关域逻辑。 |
-| `src/integrity/*`, `src/visual-qa/*`, `src/verification/*`, `src/evidence/*` | 验证证据、完整性判断、视觉检查证据和验收相关逻辑。 |
+| `src/requirements/*`, `src/architect/*`, `src/goal-workload-analyst/*`, `src/continuous-goal/*` | 需求、架构、工作负载分析与持续目标执行域逻辑（目标状态归属 `src/engine/goal-*`）。 |
+| `src/integrity/*`, `src/visual-qa/*`, `src/acceptance/*`, `src/vision-toolkit/*` | 完整性复核、视觉检查证据、验收校验与通用视觉计算原语。 |
 
 ### 4.5 LLM、Provider 与 Prompt
 
@@ -108,7 +108,7 @@ OpenCorvus 是一个面向 AI 编码代理的开发编排工具。它把用户�
 | `src/tool/*` | Agent 可调用工具注册表与具体工具实现。包含 shell、apply_patch、read/write/edit、grep/glob/ls、webfetch/websearch、browser preview、panel、memory、question、todo、plugin tool host、artifact 工具等。 |
 | `src/shell/*`, `src/pty/*`, `src/system-terminal/*` | Shell/PTY/终端执行面。 |
 | `src/file/*`, `src/patch/*`, `src/worktree/*`, `src/workspace/*` | 文件、补丁、worktree 和工作区生命周期。 |
-| `src/browser/*`, `src/browser-preview/*` | Browser Preview、截图/布局证据、target、viewport、region comparison、dev-server 命令等。 |
+| `src/browser/*`, `src/browser-preview/*`, `src/browser-use/*`, `src/computer-use/*` | 浏览器运行时与网页提取、Browser Preview 证据与比对、原生浏览器会话控制及桌面控制。 |
 | `src/mcp/*` | MCP 鉴权、OAuth callback、materialize、provider 接入。MCP 是 Model Context Protocol，用于外部工具/资源协议。 |
 | `src/acp/*` | ACP 相关实现。ACP 是 Agent Client Protocol，用于 agent client 交互协议。 |
 
@@ -123,9 +123,10 @@ OpenCorvus 是一个面向 AI 编码代理的开发编排工具。它把用户�
 | `src/capability/*` | 能力目录、搜索和 preflight。 |
 | `src/panel/*`, `src/gui/*`, `src/workbench/*` | Overlay/Panel 展示模型、workbench board/brief 等 UI 数据投影。 |
 | `src/channel/*` | 渠道接入相关服务端域。 |
-| `src/memory/*`, `src/quicknote/*`, `src/share/*` | 记忆、quick note 和共享能力。 |
-| `src/task-artifact/*`, `src/artifact-catalog/*`, `src/interactive-artifact/*` | 任务产物、产物目录、交互式产物。 |
-| `src/work-ledger/*`, `src/work-office/*` | 工作台 ledger 和办公文档/演示相关能力。 |
+| `src/rsi/*` | 基于 Gateway 的全局 Git 基因组自进化（RSI）评估、回放与技能沉淀运行时。 |
+| `src/memory/*`, `src/quicknote/*` | 跨会话与项目记忆、quick note 创建接口（`src/share/*` 仅余历史 schema 声明）。 |
+| `src/task-artifact/*`, `src/artifact-catalog/*`, `src/interactive-artifact/*`, `src/artifact-space/*` | 任务产物存储、产物目录查询、交互式产物运行时与跨项目产物空间索引。 |
+| `src/work-ledger/*`, `src/work-artifact/*` | 工作台 ledger 投影与办公文档/演示（Office）编排与校验能力。 |
 
 ### 4.8 核心包脚本与测试
 

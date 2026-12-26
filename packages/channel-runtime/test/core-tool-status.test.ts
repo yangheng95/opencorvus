@@ -3,21 +3,25 @@ import { formatToolStatus as status } from "../src/message-formatter"
 
 describe("channel runtime tool status", () => {
   test("hides tool input details by default", () => {
-    expect(status("input", { action: "click", x: 120, y: 80, button: "left" })).toBe("`input.click`")
-    expect(status("screen", { action: "bind_window", title: "OpenCorvus" })).toBe("`screen.bind_window`")
+    expect(status("computer_act", { actions: [{ kind: "click", x: 120, y: 80, button: "left" }] })).toBe(
+      "`computer_act.click`",
+    )
+    expect(status("computer_session", { action: "bind_window", title: "OpenCorvus" })).toBe(
+      "`computer_session.bind_window`",
+    )
     expect(status("bash", { command: "echo secret" })).toBe("`$ bash`")
   })
 
-  test("shows tool input details in debug mode", () => {
+  test("shows shell command details in debug mode while keeping native tool payloads bounded", () => {
     const debug = { OPENCORVUS_CHANNEL_DEBUG_TOOL_INPUT: "1" }
 
-    expect(status("input", { action: "click", x: 120, y: 80, button: "left" }, debug)).toBe(
-      "`input.click: (120, 80) left`",
+    expect(status("computer_act", { actions: [{ kind: "click", x: 120, y: 80, button: "left" }] }, debug)).toBe(
+      "`computer_act.click`",
     )
-    expect(status("screen", { action: "bind_window", title: "OpenCorvus" }, debug)).toBe(
-      "`screen.bind_window: OpenCorvus`",
+    expect(status("computer_session", { action: "bind_window", title: "OpenCorvus" }, debug)).toBe(
+      "`computer_session.bind_window`",
     )
-    expect(status("screen", { action: "bind_window", window_id: 23 }, debug)).toBe("`screen.bind_window: #23`")
+    expect(status("browser_observe", { mode: "snapshot" }, debug)).toBe("`browser_observe.snapshot`")
     expect(status("bash", { command: "echo secret" }, debug)).toBe("`$ echo secret`")
   })
 })

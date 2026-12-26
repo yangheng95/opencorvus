@@ -75,7 +75,10 @@ describe("STT pipeline", () => {
       .register(provider("second", { calls: second }))
 
     await pipeline.init()
-    await expect(pipeline.transcribe(audio())).rejects.toThrow("first failed")
+    await expect(pipeline.transcribe(audio())).rejects.toMatchObject({
+      name: "SttTranscriptionError",
+      reason: "provider_failed",
+    })
 
     expect(first.transcribe).toBe(1)
     expect(second.transcribe).toBe(0)
@@ -88,7 +91,10 @@ describe("STT pipeline", () => {
       .register(provider("first", { available: false, calls: first }))
       .register(provider("second", { calls: second }))
 
-    await expect(pipeline.init()).rejects.toThrow('Provider "first" is not available')
+    await expect(pipeline.init()).rejects.toMatchObject({
+      name: "SttTranscriptionError",
+      reason: "provider_unavailable",
+    })
 
     expect(first.transcribe).toBe(0)
     expect(second.transcribe).toBe(0)
@@ -110,7 +116,10 @@ describe("STT pipeline", () => {
           },
         }),
       ),
-    ).rejects.toThrow("Audio too large")
+    ).rejects.toMatchObject({
+      name: "SttTranscriptionError",
+      reason: "invalid_audio",
+    })
 
     expect(reads.count).toBe(0)
     expect(calls.transcribe).toBe(0)

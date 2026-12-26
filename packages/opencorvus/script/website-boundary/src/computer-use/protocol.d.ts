@@ -5,12 +5,11 @@ export declare const COMPUTER_USE_TOOL_IDS: readonly ["computer_session", "compu
 export declare const COMPUTER_USE_TOOL_ID_SET: Set<string>;
 export declare const WindowIdSchema: z.ZodString;
 export type WindowId = z.infer<typeof WindowIdSchema>;
-export declare const ComputerCaptureScopeSchema: z.ZodEnum<{
+declare const ComputerCaptureScopeSchema: z.ZodEnum<{
     auto: "auto";
     window: "window";
 }>;
 export type ComputerCaptureScope = z.infer<typeof ComputerCaptureScopeSchema>;
-export declare const DEFAULT_SENSITIVE_APP_DENYLIST: readonly string[];
 export declare const ComputerUseConfigSchema: z.ZodObject<{
     enabled: z.ZodDefault<z.ZodBoolean>;
     default_capture_scope: z.ZodDefault<z.ZodEnum<{
@@ -23,7 +22,7 @@ export declare const ComputerUseConfigSchema: z.ZodObject<{
 }, z.core.$strict>;
 export type ComputerUseConfig = z.infer<typeof ComputerUseConfigSchema>;
 export declare const DEFAULT_COMPUTER_USE_CONFIG: Readonly<ComputerUseConfig>;
-export declare const ComputerErrorCodeSchema: z.ZodEnum<{
+declare const ComputerErrorCodeSchema: z.ZodEnum<{
     COMPUTER_DISABLED: "COMPUTER_DISABLED";
     COMPUTER_SESSION_NOT_FOUND: "COMPUTER_SESSION_NOT_FOUND";
     COMPUTER_SESSION_IDENTITY_MISMATCH: "COMPUTER_SESSION_IDENTITY_MISMATCH";
@@ -336,14 +335,6 @@ export declare class ComputerUseError extends ComputerUseError_base {
     get code(): "COMPUTER_DISABLED" | "COMPUTER_SESSION_NOT_FOUND" | "COMPUTER_SESSION_IDENTITY_MISMATCH" | "STALE_OBSERVATION" | "COMPUTER_INPUT_OUT_OF_BOUNDS" | "COMPUTER_RUN_REVOKED" | "COMPUTER_OUTCOME_UNKNOWN" | "COMPUTER_SELF_CONTROL_FORBIDDEN" | "COMPUTER_SENSITIVE_APP_DENIED" | "COMPUTER_TARGET_OCCLUDED" | "COMPUTER_DESKTOP_NOT_ESCALATED" | "COMPUTER_BACKGROUND_UNAVAILABLE" | "COMPUTER_UNSUPPORTED_ACTION" | "COMPUTER_BACKEND_ERROR";
 }
 export declare function normalizeComputerError(error: unknown): ComputerUseError;
-export declare const EscalateDesktopReasonSchema: z.ZodEnum<{
-    other: "other";
-    ax_tree_pixel_mismatch: "ax_tree_pixel_mismatch";
-    background_delivery_failed: "background_delivery_failed";
-    foreground_ineffective: "foreground_ineffective";
-    no_window_target: "no_window_target";
-}>;
-export type EscalateDesktopReason = z.infer<typeof EscalateDesktopReasonSchema>;
 export declare const ComputerSessionParamsSchema: z.ZodObject<{
     action: z.ZodEnum<{
         status: "status";

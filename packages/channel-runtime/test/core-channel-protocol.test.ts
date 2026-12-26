@@ -198,7 +198,7 @@ describe("channel runtime channel protocol", () => {
     core.session.bind("slack:ch:thread", { sessionId: "ses_screen", adapter: channel, channel: "ch", thread: "thread" })
     const bytes = new Uint8Array([1, 2, 3])
     core.client = { attachment: { get: async () => ({ data: bytes.buffer }) } }
-    const event = (state: unknown, tool = "screen") =>
+    const event = (state: unknown, tool = "computer_observe") =>
       core.handleEvent({
         type: "message.part.updated",
         properties: {
@@ -235,13 +235,15 @@ describe("channel runtime channel protocol", () => {
       failure: {
         kind: "capture",
         name: "CaptureError",
-        originSite: "screen",
+        originSite: "computer_observe",
         message: "Capture failed",
         classification: "tool-execution",
         data: { display: 2 },
       },
     })
-    expect(sent.at(-1)).toContain('failed: capture/CaptureError at screen: Capture failed; data={"display":2}')
+    expect(sent.at(-1)).toContain(
+      'failed: capture/CaptureError at computer_observe: Capture failed; data={"display":2}',
+    )
   })
 
   test("surfaces channel ingress failure after sending a visible failure notice", async () => {

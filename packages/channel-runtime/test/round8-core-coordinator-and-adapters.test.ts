@@ -300,8 +300,16 @@ describe("Round 8 OpenAI-compatible STT providers", () => {
         model: "whisper-large-v3",
         baseURL: "https://fail-groq.example/v1",
       })
-      await expect(failingOpenAI.transcribe(audio)).rejects.toThrow("OpenAI API 502: bad gateway")
-      await expect(failingGroq.transcribe(audio)).rejects.toThrow("Groq API 429: rate limited")
+      await expect(failingOpenAI.transcribe(audio)).rejects.toMatchObject({
+        name: "SttTranscriptionError",
+        reason: "provider_failed",
+        detail: "Transcription provider returned HTTP 502",
+      })
+      await expect(failingGroq.transcribe(audio)).rejects.toMatchObject({
+        name: "SttTranscriptionError",
+        reason: "provider_failed",
+        detail: "Transcription provider returned HTTP 429",
+      })
     } finally {
       globalThis.fetch = originalFetch
     }
