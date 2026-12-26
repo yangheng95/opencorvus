@@ -91,7 +91,7 @@ test("Vcs.info resolves committed, modified, untracked, and unborn-HEAD states a
       const info = await Vcs.info()
       expect(info).toEqual({
         initialized: true,
-        branch: undefined,
+        branch: "unborn-main",
         commit: undefined,
         clean: false,
         dirty: true,

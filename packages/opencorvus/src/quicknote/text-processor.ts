@@ -32,5 +32,5 @@ export function extractTitle(content: string): string {
  * @returns 验证是否通过
  */
 export function validateContent(content: string): boolean {
-  return content.length <= MAX_CONTENT_LENGTH
+  return content.trim().length > 0 && content.length <= MAX_CONTENT_LENGTH
 }

@@ -77,9 +77,23 @@ export async function planReplace(
 ): Promise<z.infer<typeof ReplacePlan>> {
   const query = { ...request, cwd, glob, signal, fixedStrings: !request.regex }
   const plan: z.infer<typeof ReplacePlan> = { scope: request.scope, files: [], totalReplacements: 0 }
-  const targets = new Map(request.targets.map((target) => [path.normalize(target.path), target]))
+  const canonicalTargetKey = (rawPath: string) => {
+    const normalized = path.normalize(rawPath)
+    return process.platform === "win32" ? normalized.toLowerCase() : normalized
+  }
+  const targets = new Map<string, (typeof request.targets)[number]>()
+  for (const target of request.targets) {
+    const key = canonicalTargetKey(target.path)
+    if (targets.has(key)) {
+      throw new File.InvalidPathError({
+        path: target.path,
+        message: `Duplicate replacement target path: ${target.path}`,
+      })
+    }
+    targets.set(key, target)
+  }
   for await (const candidate of Ripgrep.hostCandidates(query)) {
-    const key = path.normalize(candidate)
+    const key = canonicalTargetKey(candidate)
     const target = targets.get(key)
     if (!target) continue
     targets.delete(key)

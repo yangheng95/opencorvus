@@ -63,7 +63,7 @@ export namespace Vcs {
     .object({
       /** True when a git repository exists at the working directory. False means no .git is present. */
       initialized: z.boolean(),
-      /** Current branch name. Undefined for an unborn or detached HEAD. */
+      /** Current symbolic branch name. Undefined only when HEAD is detached or uninitialized. */
       branch: z.string().optional(),
       /** Current HEAD commit short hash. Undefined when no commits exist (unborn HEAD). */
       commit: z.string().optional(),
@@ -550,7 +550,7 @@ export namespace Vcs {
     }
 
     return {
-      branch: commit ? rawBranch : undefined,
+      branch: rawBranch,
       entries,
       commit,
       hasUpstream,
@@ -576,9 +576,10 @@ export namespace Vcs {
   }
 
   async function currentBranch(abort?: AbortSignal): Promise<string | undefined> {
-    if (!Project.isGitRepo(currentProject().worktree)) return undefined
+    const cwd = currentProject().directory
+    if (!Project.isGitRepo(cwd)) return undefined
     const result = await git(["symbolic-ref", "--quiet", "--short", "HEAD"], {
-      cwd: currentProject().worktree,
+      cwd,
       abort,
       timeoutProfile: "fast",
     })

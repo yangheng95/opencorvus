@@ -31,7 +31,7 @@ import { DeclarativeHooks } from "@/hooks"
 import { dispatchLifecycleHook } from "@/hooks/runtime"
 import { permissionRequestOwnerBelongsToProject } from "./project-authority"
 import { assertSessionDeletionAdmissionInTransaction, SessionDeletionRuntimeNotSettledError } from "@/session/deletion-cleanup"
-import { Request, type Waiter, Event, PermissionPausedError, type InvocationIdentity, Mode, log, Decision, StaleContinuationError, RejectedError, exactContinuation, OutcomeUnknownError, ExecutionAlreadySucceededError, executionContext, Reply, Resolution, UserReply, Reconciliation } from "./authority-contracts"
+import { Request, type Waiter, Event, PermissionPausedError, PermissionDecisionIneligibleError, type InvocationIdentity, Mode, log, Decision, StaleContinuationError, RejectedError, exactContinuation, OutcomeUnknownError, ExecutionAlreadySucceededError, executionContext, Reply, Resolution, UserReply, Reconciliation } from "./authority-contracts"
 import { decisionFor, settlePendingTerminationInTransaction, type LedgerRow, readInvocationFacts, activeGrant, requestFromRow, appendEvent, settleDecisionInTransaction, staleFor, rowBase, appendPermissionDecisionEventInTransaction, assertAttemptIdentity, requestFacts } from "./authority-ledger"
 import { policyRevision, type InvocationPolicy, automaticDecision, pendingComputerChecks, requiresExplicitSandboxEscalationApproval, requestID, isWorkspaceAutoAdmitted, ledgerEventID } from "./authority-policy"
 import { assertSessionDeletionDeadline, awaitExecutionSettlement, executionFailureText, abandonEffectLease, executeUnderEffectLease, currentTaskForAttempt, appendEffectOutcome, completeExecution, readEffectLease } from "./authority-effects"
@@ -620,7 +620,12 @@ async function replyValidated(input: Reply & { userInput?: InteractionUserInput 
     throw new PermissionLedgerIntegrityError("request_owner_conflict", request.id, [requested.id], "project_id")
   }
   if (!request.choices.includes(input.decision)) {
-    throw new Error(`Permission decision ${input.decision} is not eligible for request ${input.requestID}`)
+    throw new PermissionDecisionIneligibleError({
+      requestID: input.requestID,
+      decision: input.decision,
+      eligibleChoices: [...request.choices],
+      message: `Permission decision ${input.decision} is not eligible for request ${input.requestID}`,
+    })
   }
   const eventType =
     input.decision === "deny" ? "denied" : input.decision === "allow_once" ? "allowed_once" : "grant_created"

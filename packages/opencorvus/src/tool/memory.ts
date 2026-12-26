@@ -56,8 +56,8 @@ export const MemoryTool = Tool.define("memory", {
     }),
     z.object({
       action: z.literal("write"),
-      title: z.string(),
-      content: z.string(),
+      title: z.string().refine((value) => value.trim().length > 0, "Title must contain non-whitespace text"),
+      content: z.string().refine((value) => value.trim().length > 0, "Content must contain non-whitespace text"),
       kind: z.enum(MemoryKinds).optional(),
       key: z.string().optional(),
     }),

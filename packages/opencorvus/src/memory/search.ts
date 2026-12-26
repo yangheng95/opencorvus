@@ -109,8 +109,25 @@ export namespace MemorySearch {
             sql`, `,
           )})`
         : sql``
+    const technicalTerms = [
+      ...new Set(
+        (input.query.normalize("NFC").match(/[^\s]*[^\p{L}\p{M}\p{N}_\s][^\s]*/gu) ?? [])
+          .map((term) => term.toLowerCase())
+          .filter((term) => /[\p{L}\p{N}]/u.test(term)),
+      ),
+    ]
+    const exactMatchExpr = technicalTerms.length
+      ? sql`CASE WHEN ${sql.join(
+          technicalTerms.map((term) => {
+            const pattern = `%${term.replace(/[\\%_]/g, "\\$&")}%`
+            return sql`(lower(mc.content) LIKE ${pattern} ESCAPE '\\' OR lower(mf.title) LIKE ${pattern} ESCAPE '\\')`
+          }),
+          sql` AND `,
+        )} THEN 1 ELSE 0 END`
+      : sql`0`
     const matches = sql`
       SELECT mc.id AS chunk_id, mc.file_id, mc.time_created, memory_fts.rank AS rank, memory_fts.rowid AS fts_rowid,
+        ${exactMatchExpr} AS exact_match,
         CASE mf.kind ${kindWeight} END AS kind_weight,
         min(100, max(0, round(mf.importance))) AS importance,
         min(100, max(0, round(mf.confidence))) AS confidence
@@ -130,20 +147,20 @@ export namespace MemorySearch {
       ? sql`
           WITH matches AS MATERIALIZED (${matches}), ranked AS (
             SELECT *, ROW_NUMBER() OVER (
-              PARTITION BY file_id ORDER BY rank, time_created DESC, chunk_id
+              PARTITION BY file_id ORDER BY exact_match DESC, rank, time_created DESC, chunk_id
             ) AS file_position
             FROM matches
           )
           SELECT * FROM ranked WHERE file_position = 1
         `
       : matches
-    // Rank narrow rows first. A less frequent mention can win on reliability or age.
+    // Rank narrow rows first. Exact punctuation-sensitive technical hits outrank folded tokens before LIMIT.
     const candidateWindow = sql`
-      SELECT chunk_id, fts_rowid, importance, confidence, time_created,
+      SELECT chunk_id, fts_rowid, importance, confidence, time_created, exact_match,
         1.0 / (1.0 + exp((1.0 - abs(rank)) * 1.5)) * kind_weight
           * (0.8 + importance / 200.0) * (0.85 + confidence / 250.0) ${decay} AS score
       FROM (${passages})
-      ORDER BY score DESC, time_created DESC, chunk_id
+      ORDER BY exact_match DESC, score DESC, time_created DESC, chunk_id
       LIMIT ${limit}
     `
     const excerptColumn = excerptMarkers
@@ -183,16 +200,17 @@ export namespace MemorySearch {
         JOIN memory_chunk mc ON mc.id = candidate.chunk_id
         JOIN memory_file mf ON mf.id = mc.file_id
         WHERE candidate.score >= ${minScore}
-        ORDER BY candidate.score DESC, candidate.time_created DESC, candidate.chunk_id
+        ORDER BY candidate.exact_match DESC, candidate.score DESC, candidate.time_created DESC, candidate.chunk_id
       `),
     )
 
     const final = rows.map(({ key, only_chunk, title_excerpt, excerpt, ...hit }): MemorySearchResult => {
-      const result: MemorySearchResult = { ...hit, scope: "project", key: key ?? undefined }
+      const content = hit.content.replace(/\r?\n+$/, "")
+      const result: MemorySearchResult = { ...hit, content, scope: "project", key: key ?? undefined }
       if (only_chunk !== undefined) result.onlyChunk = Boolean(only_chunk)
       if (excerptMarkers && excerpt !== undefined) {
         if (excerpt.includes(excerptMarkers.start)) {
-          result.excerpt = memorySourceExcerpt(hit.content, excerpt, excerptMarkers).text
+          result.excerpt = memorySourceExcerpt(content, excerpt, excerptMarkers).text
         } else if (title_excerpt !== undefined) {
           result.excerpt = memorySourceExcerpt(hit.fileTitle, title_excerpt, excerptMarkers).text
         }

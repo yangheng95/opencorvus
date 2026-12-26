@@ -1,5 +1,6 @@
 import { BusEvent } from "@/bus/bus-event"
 import { Log } from "@/util/log"
+import { NamedError } from "@opencorvus-ai/util/error"
 import { AsyncLocalStorage } from "node:async_hooks"
 import z from "zod"
 import { InteractionUserInput } from "@/memory/interaction-user-input"
@@ -143,6 +144,16 @@ export const McpTask = z.object({
   statusMessage: z.string().optional(),
 })
 export type McpTask = z.infer<typeof McpTask>
+
+export const PermissionDecisionIneligibleError = NamedError.create(
+  "PermissionDecisionIneligibleError",
+  z.object({
+    requestID: z.string(),
+    decision: z.string(),
+    eligibleChoices: z.array(z.string()),
+    message: z.string(),
+  }),
+)
 
 export class RejectedError extends Error {
   override readonly name = "PermissionRejectedError"

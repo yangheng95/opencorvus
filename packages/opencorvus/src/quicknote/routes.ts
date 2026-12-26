@@ -9,7 +9,11 @@ import { errors } from "@/server/error"
 
 const CreateQuickNoteRequest = z
   .object({
-    content: z.string().min(1).max(MAX_CONTENT_LENGTH),
+    content: z
+      .string()
+      .min(1)
+      .max(MAX_CONTENT_LENGTH)
+      .refine((value) => value.trim().length > 0, "Content must contain non-whitespace text"),
   })
   .meta({ ref: "CreateQuickNoteRequest" })
 

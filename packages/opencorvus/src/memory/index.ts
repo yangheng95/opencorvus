@@ -50,6 +50,11 @@ export namespace Memory {
     z.object({ message: z.string(), code: z.literal("invalid_memory_key") }),
   )
 
+  export const InvalidContentError = NamedError.create(
+    "InvalidMemoryContentError",
+    z.object({ message: z.string(), code: z.literal("invalid_memory_content") }),
+  )
+
   function fromFile(row: typeof MemoryFileTable.$inferSelect): MemoryFile {
     return {
       id: row.id,
@@ -68,29 +73,48 @@ export namespace Memory {
 
 
   function splitChunks(markdown: string, maxTokens = 400) {
-    const sections = markdown.split(/^(?=## )/m)
+    if (!markdown.trim()) {
+      throw new InvalidContentError({
+        message: "Memory content must contain non-whitespace text",
+        code: "invalid_memory_content",
+      })
+    }
+    const rawSections = markdown.split(/(?=^## )/m).filter((part) => part.length > 0)
     const chunks: string[] = []
-    for (const section of sections) {
-      const trimmed = section.trim()
-      if (!trimmed) continue
-      if (Token.estimate(trimmed) <= maxTokens) {
-        chunks.push(trimmed)
+    for (let sIndex = 0; sIndex < rawSections.length; sIndex++) {
+      let section = rawSections[sIndex]!
+      if (!section.trim()) continue
+      // Strip only an exact canonical two-newline separator before the next section so
+      // per-section search snippets stay clean while readFileInProject reconstructs the exact original.
+      const hasNextSection = sIndex < rawSections.length - 1
+      if (hasNextSection && section.endsWith("\n\n") && !section.endsWith("\n\n\n")) {
+        section = section.slice(0, -2)
+      }
+      if (Token.estimate(section) <= maxTokens) {
+        chunks.push(section)
         continue
       }
-      const paragraphs = trimmed.split(/\n\n+/)
+      const pieces = section.split(/(\n\n+)/)
+      const paragraphs: Array<{ body: string; sep: string }> = []
+      for (let i = 0; i < pieces.length; i += 2) {
+        const body = pieces[i] ?? ""
+        const sep = pieces[i + 1] ?? ""
+        if (body || sep) paragraphs.push({ body, sep })
+      }
       let current = ""
       for (const para of paragraphs) {
-        const next = current ? current + "\n\n" + para : para
+        const piece = para.sep === "\n\n" ? para.body : para.body + para.sep
+        const next = current ? (current.endsWith("\n") ? current + piece : current + "\n\n" + piece) : piece
         if (Token.estimate(next) > maxTokens && current) {
           chunks.push(current)
-          current = para
+          current = piece
           continue
         }
         current = next
       }
       if (current) chunks.push(current)
     }
-    return chunks.length > 0 ? chunks : [markdown.trim()]
+    return chunks.length > 0 ? chunks : [markdown]
   }
 
   // Within one file the project usually matches. Prefer the narrower file index.
@@ -127,11 +151,12 @@ export namespace Memory {
       .trim()
       .toLowerCase()
       .normalize("NFKD")
-      .replace(/[^\p{L}\p{N}]+/gu, "-")
+      .replace(/[^\p{L}\p{N}+#.@/:$&*~=-]+/gu, "-")
+      .replace(/-{2,}/g, "-")
       .replace(/^-/, "")
-    // Clipping can expose a separator and compatibility letters can expand to capitals.
-    const key = sliceUtf16(normalized, 0, 120).replace(/-$/, "").toLowerCase()
-    if (!key) {
+    // Clipping can expose a trailing separator/period and compatibility letters can expand to capitals.
+    const key = sliceUtf16(normalized, 0, 120).replace(/[-.]+$/, "").toLowerCase()
+    if (!key || !/[\p{L}\p{N}]/u.test(key)) {
       throw new InvalidKeyError({
         message: "Memory key must contain at least one Unicode letter or number",
         code: "invalid_memory_key",
@@ -276,6 +301,12 @@ export namespace Memory {
   function fileMetadata(input: FileInput) {
     const kind = input.kind ?? "note"
     if (isHostOwnedMemoryKind(kind)) throw new Error(`${kind} memory is host-owned`)
+    if (!input.title.trim()) {
+      throw new InvalidContentError({
+        message: "Memory title must contain non-whitespace text",
+        code: "invalid_memory_content",
+      })
+    }
     return {
       title: input.title,
       source: input.source,
@@ -540,7 +571,13 @@ export namespace Memory {
           timeCreated: row.time_created,
           timeUpdated: row.time_updated,
         }))
-      return { file, chunks, content: chunks.map((chunk) => chunk.content).join("\n\n") }
+      let content = ""
+      for (const chunk of chunks) {
+        if (!content) content = chunk.content
+        else if (content.endsWith("\n") || chunk.content.startsWith("\n")) content += chunk.content
+        else content += "\n\n" + chunk.content
+      }
+      return { file, chunks, content }
     })
   }
 

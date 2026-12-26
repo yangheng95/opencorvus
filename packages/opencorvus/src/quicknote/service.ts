@@ -16,6 +16,9 @@ interface CreateNoteResult {
 
 export function createNote(input: { content: string; projectID?: string }): CreateNoteResult {
   const { content } = input
+  if (!content.trim()) {
+    throw new Error("内容不能为空白字符")
+  }
   if (!validateContent(content)) {
     throw new Error(`内容长度不能超过 2000 字符`)
   }

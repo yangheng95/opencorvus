@@ -347,7 +347,12 @@ export namespace Message {
         const continuationMetadata = continuation
           ? (await import("@/provider/transform")).ProviderTransform.compactionContinuationMetadata(model)
           : undefined
-        const parts = continuation ? compactionContinuationTextParts(msg.parts) : msg.parts
+        const rejectedCompaction = !continuation && (msg.info.author === "compaction" || msg.info.agent === "compaction")
+        const parts = continuation
+          ? compactionContinuationTextParts(msg.parts)
+          : rejectedCompaction
+            ? []
+            : msg.parts
         for (const part of parts) {
           if (part.type === "text") {
             const metadata = continuation ? continuationMetadata : differentModel ? undefined : part.metadata

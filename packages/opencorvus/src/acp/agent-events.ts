@@ -257,6 +257,24 @@ export class AcpEvents {
     if (message.info.role !== "assistant" && message.info.role !== "user") return
     const sessionId = message.info.sessionID as string
     const messageId = message.info.id
+    const infoRecord = message.info as Record<string, unknown>
+    const author = typeof infoRecord["author"] === "string" ? infoRecord["author"] : undefined
+    const extra = infoRecord["extra"]
+    const wakeReason =
+      extra && typeof extra === "object" && !Array.isArray(extra) && "wake_reason" in extra
+        ? (extra as Record<string, unknown>)["wake_reason"]
+        : undefined
+    const provenanceMeta =
+      author || wakeReason !== undefined
+        ? {
+            _meta: {
+              opencorvus: {
+                ...(author ? { author } : {}),
+                ...(wakeReason !== undefined ? { wakeReason } : {}),
+              },
+            },
+          }
+        : {}
 
     for (const rawPart of message.parts) {
       const part = rawPart as Record<string, unknown>
@@ -275,6 +293,7 @@ export class AcpEvents {
                   type: "text",
                   text: textStr,
                 },
+                ...provenanceMeta,
               },
             })
             .catch((err) => {
@@ -312,6 +331,7 @@ export class AcpEvents {
                 sessionUpdate: messageChunk,
                 messageId,
                 content: { type: "resource_link", uri: url, name: filename, mimeType: mime },
+                ...provenanceMeta,
               },
             })
             .catch((err) => {
@@ -326,6 +346,7 @@ export class AcpEvents {
                 sessionUpdate: messageChunk,
                 messageId,
                 content: { type: "resource_link", uri: url, name: filename, mimeType: mime },
+                ...provenanceMeta,
               },
             })
             .catch((err) => {
@@ -346,6 +367,7 @@ export class AcpEvents {
                   data: base64Data,
                   uri: attachmentSourceUri(this.sdk, url!),
                 },
+                ...provenanceMeta,
               },
             })
           } else {

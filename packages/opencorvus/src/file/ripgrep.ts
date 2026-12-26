@@ -4,6 +4,7 @@ import fs from "node:fs/promises"
 import type { Readable } from "node:stream"
 import { buffer as readStreamBuffer } from "node:stream/consumers"
 import { lazy } from "@opencorvus-ai/util/lazy"
+import { NamedError } from "@opencorvus-ai/util/error"
 import { Filesystem } from "../util/filesystem"
 import { PhysicalOperationScope } from "../util/physical-operation-scope"
 import { resolveRipgrepRuntime } from "@/runtime/ripgrep"
@@ -15,6 +16,14 @@ export const SEARCH_CODE_TIMEOUT_MS = 30_000
 export const SEARCH_CODE_MAX_OUTPUT_BYTES = 2 * 1024 * 1024
 
 export namespace Ripgrep {
+  export const InvalidQueryError = NamedError.create(
+    "RipgrepInvalidQueryError",
+    z.object({
+      kind: z.enum(["regex", "glob"]),
+      message: z.string(),
+    }),
+  )
+
   const Stats = z.object({
     elapsed: z.object({
       secs: z.number(),
@@ -358,8 +367,17 @@ export namespace Ripgrep {
       const [code, stderrBuffer] = await Promise.all([proc.exited, stderr, proc.outputSettled])
       signal?.throwIfAborted()
       // A search with no matches still emits a JSON summary.
-      const empty = code === 1 && (action === "search" || !sawOutput) && !stderrBuffer.toString().trim()
+      const stderrText = stderrBuffer.toString().trim()
+      const empty = code === 1 && (action === "search" || !sawOutput) && !stderrText
       if (code !== 0 && !empty) {
+        if (code === 2 && stderrText) {
+          if (/error parsing glob/i.test(stderrText)) {
+            throw new InvalidQueryError({ kind: "glob", message: stderrText })
+          }
+          if (/regex parse error/i.test(stderrText)) {
+            throw new InvalidQueryError({ kind: "regex", message: stderrText })
+          }
+        }
         throw new Error(ripgrepFailure(action === "raw" ? "search" : action, code, stderrBuffer))
       }
       if (inputError) throw inputError
