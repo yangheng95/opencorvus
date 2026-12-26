@@ -1,5 +1,6 @@
 # 2026-12 Records
 
+- [OpenCorvus Harness 核心执行引擎、CLI 与产物空间双切片实机审计（26 项缺陷）源码根因优化与复验方案](2026-12-26-harness-execution-cli-space-real-machine-audit-and-optimization.md)
 - [OpenCorvus Harness 安装版两轮实机测试（93 项缺陷）源码根因整改与实机复验方案](2026-12-26-real-machine-audit-remediation.md)
 - [OpenCorvus 第十六轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 87–91）](2026-12-26-round16-systemic-coherence-audit-and-consolidation.md)
 - [OpenCorvus 第十五轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 82–86）](2026-12-26-round15-systemic-coherence-audit-and-consolidation.md)
