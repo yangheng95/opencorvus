@@ -23,6 +23,7 @@ import { busyEnterBehavior } from "../store/session-inbox"
 import { appStore } from "../store/app"
 import { refreshActiveComposerModelFromSession } from "../services/composer-model"
 import { composerMentionDirectiveRanges, ComposerMentionDirectiveError } from "../services/composer-mention"
+import { hasMoreExpertSquads } from "../services/composer-expert-squad-catalog"
 import { ComposerMentionMenu } from "./ComposerMentionMenu"
 import { ComposerReferenceSelector } from "./ComposerReferenceSelector"
 import { COMPOSER_FILE_ATTACHMENT_LIMIT, COMPOSER_FOLDER_ATTACHMENT_LIMIT } from "@opencorvus-ai/transport-protocol"
@@ -502,6 +503,12 @@ export function ChatComposer(props: ChatComposerProps) {
                 selectedKey={selectedMentionOption()?.key ?? ""}
                 error={props.referenceCatalogError}
                 loading={squadMentionLoading()}
+                loadingMoreExpertSquads={props.expertSquadSearch.loadingMoreExpertSquads}
+                loadMoreExpertSquads={props.onExpertSquadQuery && activeSquadMentionQuery() &&
+                  hasMoreExpertSquads(props.expertSquadSearch, activeSquadMentionQuery()!.query)
+                  ? () => props.onExpertSquadQuery?.(
+                    props.expertSquadSearch.query, draftLaunchReferences().expertSquadIDs, props.expertSquadSearch.nextCursor,
+                  ) : undefined}
                 onRetry={props.onReferenceCatalogRetry ? () => props.onReferenceCatalogRetry?.(
                   activeSquadMentionQuery()?.query ?? "",
                   composerMentionDirectiveRanges(text())

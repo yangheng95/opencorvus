@@ -173,10 +173,8 @@ export interface ConnectedModelOption {
 
 /**
  * Return the sorted provider list (connected first, then alphabetical).
- * Each entry includes a `stateLabel` derived from providerState.
  */
-export function sortedProviders(): SortedProvider[] {
-  const catalog = appStore.providerCatalog
+function orderedProviders(catalog: ProviderListResponse | null | undefined): ProviderEntry[] {
   const all: ProviderEntry[] = Array.isArray(catalog?.all) ? [...catalog.all] : []
   const connected: string[] = catalog?.connected ?? []
 
@@ -187,7 +185,11 @@ export function sortedProviders(): SortedProvider[] {
     return (a.name ?? a.id).localeCompare(b.name ?? b.id)
   })
 
-  return all.map((item) => ({
+  return all
+}
+
+export function sortedProviders(): SortedProvider[] {
+  return orderedProviders(appStore.providerCatalog).map((item) => ({
     ...item,
     stateLabel: providerState(item.id).label,
   }))
@@ -203,9 +205,9 @@ export function modelsForProvider(providerID: string): string[] {
 }
 
 /** Return connected project models with their canonical provider variants. */
-export function connectedModelOptions(): ConnectedModelOption[] {
-  return sortedProviders()
-    .filter((provider) => providerConnected(provider.id))
+export function connectedModelOptions(catalog = appStore.providerCatalog): ConnectedModelOption[] {
+  return orderedProviders(catalog)
+    .filter((provider) => catalog?.connected.includes(provider.id))
     .flatMap((provider) =>
       Object.entries(provider.models ?? {})
         .map(([key, rawModel]) => {

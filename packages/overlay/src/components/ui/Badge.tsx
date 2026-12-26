@@ -1,7 +1,7 @@
 import { splitProps } from "solid-js"
 import type { JSX } from "solid-js"
 
-const BADGE_TONES = ["neutral", "accent", "ok", "warn", "bad", "muted"] as const
+const BADGE_TONES = ["neutral", "accent", "ok", "warn", "bad", "danger", "muted"] as const
 const BADGE_SIZES = ["sm", "md"] as const
 
 export type BadgeTone = (typeof BADGE_TONES)[number]

@@ -4,6 +4,20 @@ import { createStore, reconcile } from "solid-js/store"
 import { loadMissions, type MissionRecord } from "./mission"
 import { captureApiAuthority, isApiAuthorityCurrent, assertApiAuthorityCurrent } from "./api"
 
+export type { MissionTask, MissionRecord } from "./mission"
+
+export function missionTaskCounts(tasks: readonly Pick<MissionRecord["tasks"][number], "activityStatus" | "latestTurnFailed">[]) {
+  let running = 0
+  let failedTaskCount = 0
+  let completedIdleCount = 0
+  for (const task of tasks) {
+    if (task.activityStatus === "running") running++
+    if (task.latestTurnFailed === true) failedTaskCount++
+    else if (task.activityStatus === "inactive") completedIdleCount++
+  }
+  return { running, failedTaskCount, completedIdleCount }
+}
+
 const MISSION_BOARD_PAGE_SIZE = 50
 
 interface MissionBoardState {

@@ -12,6 +12,7 @@ import {
   changeGroupsRevisionKey,
   hasDiffBody,
   isKnownTextDiff,
+  loadHistoricalFileSides,
   resolveDiff,
   type ChangeGroup,
   type DiffTarget,
@@ -143,6 +144,7 @@ export function DiffPreviewPanel(props: DiffPreviewPanelProps) {
   })
   const loading = () => change.loading
   const [historical, setHistorical] = createSignal<DiffLineTarget>()
+  let fullHistory: { before: string; after: string } | undefined
   const [opening, setOpening] = createSignal(false)
   const [chatUnavailable, setChatUnavailable] = createSignal(false)
   const [openFailure, setOpenFailure] = createSignal<{ error: unknown } | null>(null)
@@ -156,9 +158,10 @@ export function DiffPreviewPanel(props: DiffPreviewPanelProps) {
   })
   createEffect(
     on(
-      () => [request()?.key, props.directory, props.currentFilePath, boardStore.selectEpoch],
+      () => [request()?.key, props.directory, props.gitScope, props.currentFilePath, boardStore.selectEpoch],
       () => {
         setOpening(false)
+        fullHistory = undefined
         setHistorical(undefined)
         setChatUnavailable(false)
         setOpenFailure(null)
@@ -540,16 +543,47 @@ export function DiffPreviewPanel(props: DiffPreviewPanelProps) {
                             const before = target.side === "before"
                             const path = before ? current.previousPath || current.file : current.file
                             const title = () => `${t(before ? "diff.recorded_before" : "diff.recorded_after")} · ${path} · ${target.line.toLocaleString(localeTag())}`
+                            const mode = props.gitScope
+                            const [reading, setReading] = createSignal(!!mode && !fullHistory)
+                            const [failure, setFailure] = createSignal<{ cause?: unknown }>()
+                            if (mode && !fullHistory) {
+                              const controller = new AbortController()
+                              const { signal } = controller
+                              onCleanup(() => controller.abort())
+                              void loadHistoricalFileSides({
+                                mode, file: current.file, directory: props.directory, signal,
+                                authority: captureApiAuthority(),
+                              }).then(sides => {
+                                if (signal.aborted) return
+                                if (sides) fullHistory = sides
+                                else setFailure({})
+                              }, cause => {
+                                if (!signal.aborted) setFailure({ cause })
+                              }).finally(() => {
+                                if (!signal.aborted) setReading(false)
+                              })
+                            }
                             return (
                               <Dialog open wide title={title()} onClose={() => setHistorical(undefined)}>
-                                <CodeEditor
-                                  readOnly
-                                  path={path}
-                                  ariaLabel={title()}
-                                  value={(before ? current.before : current.after) ?? ""}
-                                  lineRange={{ startLine: target.line, endLine: target.line }}
-                                  onValueChange={() => undefined}
-                                />
+                                <div class="diff-historical-reader">
+                                  <Show when={!reading()} fallback={<p role="status">{t("diff.loading")}</p>}>
+                                    <Show when={failure()}>
+                                      {issue => (
+                                        <Feedback tone="warning" details={issue().cause ? formatErrorDetails(issue().cause) : undefined}>
+                                          {t("diff.incomplete.excerpt")}
+                                        </Feedback>
+                                      )}
+                                    </Show>
+                                    <CodeEditor
+                                      readOnly
+                                      path={path}
+                                      ariaLabel={title()}
+                                      value={fullHistory?.[target.side] ?? current[target.side] ?? ""}
+                                      lineRange={{ startLine: target.line, endLine: target.line }}
+                                      onValueChange={() => undefined}
+                                    />
+                                  </Show>
+                                </div>
                               </Dialog>
                             )
                           }}

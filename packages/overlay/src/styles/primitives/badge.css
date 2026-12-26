@@ -54,6 +54,11 @@
   color: color-mix(in srgb, var(--bad) 72%, var(--text-strong));
 }
 
+.oc-badge[data-tone="danger"] {
+  background: var(--danger-fill);
+  color: var(--text-on-danger);
+}
+
 .oc-badge[data-tone="muted"] {
   background: transparent;
   border-color: transparent;

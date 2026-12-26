@@ -53,7 +53,7 @@ export function committedFileWarning(receipt: object) {
 }
 export type FileListingNode = SdkFileListingNode
 
-export type FileContent = SdkFileContent
+export type FileContent = SdkFileContent & { decodeFailureEncoding?: string }
 
 export interface FileExplorerFolderRequest {
   directory: string

@@ -7,6 +7,7 @@ import {
 } from "../services/composer-mention"
 import { t } from "../utils/i18n"
 import { createAnimationFrameScheduler } from "../utils/animation-frame"
+import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
 import { ListboxItem, ListboxRoot, ListboxSection } from "./ui/Listbox"
 import { ComposerReferenceFeedback } from "./ComposerReferenceFeedback"
@@ -18,6 +19,8 @@ export interface ComposerMentionMenuProps {
   selectedKey: string
   error?: string
   loading?: boolean
+  loadingMoreExpertSquads?: boolean
+  loadMoreExpertSquads?: () => void
   onRetry?: () => void
   onHighlight: (option: ComposerMentionOption) => void
   onSelect: (option: ComposerMentionOption) => void
@@ -214,6 +217,13 @@ export function ComposerMentionMenu(props: ComposerMentionMenuProps) {
               )
             }}
           />
+        </Show>
+        <Show when={props.loadMoreExpertSquads}>
+          <Button type="button" variant="ghost" size="sm" tone="neutral"
+            disabled={props.loadingMoreExpertSquads} aria-busy={props.loadingMoreExpertSquads}
+            onClick={() => props.loadMoreExpertSquads?.()}>
+            {t("expert_squad.load_more")}
+          </Button>
         </Show>
       </div>
     </div>

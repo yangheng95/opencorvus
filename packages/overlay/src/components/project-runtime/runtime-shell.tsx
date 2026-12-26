@@ -328,14 +328,14 @@ export function createRuntimeShell(props: ProjectRuntimeStatusPanelProps) {
               </div>
             </Show>
             <Show when={cleanupWarning()}>
-              {(warning) => <Feedback tone="warning">{warning()}</Feedback>}
+              {(warning) => <Feedback tone="warning" details={warning().details}>{warning().message}</Feedback>}
             </Show>
             <Show when={operationError()}>
               {(failure) => (
                 <Feedback
                   tone="error"
                   data-ui="project-worktree-operation-error"
-                  details={failure().cause ? formatErrorDetails(failure().cause) : undefined}
+                  details={failure().details}
                 >
                   {failure().message}
                 </Feedback>

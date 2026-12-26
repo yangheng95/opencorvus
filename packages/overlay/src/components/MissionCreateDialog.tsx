@@ -30,6 +30,7 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
   const {
     refs, modeHelpID, squadSearchHelpID, mode, setMode, title, setTitle, request, setRequest, projectDirectory,
     targetAvailable, productPillar, expertSquadQuery, setExpertSquadQuery, expertSquadLoading, expertSquadError,
+    hasMoreExpertSquads, loadingMoreExpertSquads, loadMoreExpertSquads, modelPreviewLabel,
     squadResultsReady, marketActionError, marketInstallingID, marketInstallOutcome, installedReceiptID, submitting,
     error, setError, setSubmitAttempted, leaving, cancelLeave, requestLeave, close, discardInput, modeOptions,
     missionTypeOptions, projectOptions, projectHints, selectedProject, selectedExpertSquadIDs,
@@ -273,7 +274,7 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
           </div>
           <TextField.Root class="mission-create-form__expert-squad">
             <TextField.Label>
-              {t("mission_board.create.expert_squad")}
+              <span class="mission-create-form__squad-title">{t("mission_board.create.expert_squad")}</span>
               <Show when={expertSquadLoading()}>
                 <Icon name="loading" size="compact" />
               </Show>
@@ -379,7 +380,7 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
                     onChange={(checked) => updateExpertSquadSelection(squad.id, checked)}
                   >
                     <span class="mission-create-form__option">
-                      <strong>{squad.display_label}</strong>
+                      <strong title={squad.display_label}>{squad.display_label}</strong>
                       <Show when={
                         hasSquadSearch() && squadResultsReady() && !matchingExpertSquadIDs().has(squad.id)
                       }>
@@ -394,6 +395,13 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
                   </Checkbox>
                 )}
               </For>
+              <Show when={hasMoreExpertSquads()}>
+                <Button type="button" variant="outline" size="sm" tone="neutral"
+                  disabled={loadingMoreExpertSquads() || submitting()} aria-busy={loadingMoreExpertSquads()}
+                  onClick={loadMoreExpertSquads}>
+                  {t("expert_squad.load_more")}
+                </Button>
+              </Show>
               <Show when={targetAvailable() && projectDirectory()}>
                 {(directory) => (
                   <Button
@@ -425,7 +433,9 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
               {prerequisiteMessage()}
             </p>
           </Show>
-          <p class="mission-create-form__model-note">{t("mission_board.create.project_model_note")}</p>
+          <p class="mission-create-form__model-note">
+            {t("mission_board.create.project_model_note")} <strong>{modelPreviewLabel()}</strong>
+          </p>
         </fieldset>
 
         <Show when={marketInstallOutcome()?.kind === "unconfirmed"}>

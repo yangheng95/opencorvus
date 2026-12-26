@@ -130,6 +130,7 @@ export function QuickOpenDialog() {
     if (parsedQuery().mode !== "file") return []
     return rankQuickOpenCandidates({
       query: parsedQuery().pathQuery,
+      projectDirectory: scope.directory,
       openTabs: openTabsForProject(),
       workspacePaths: workspacePaths(),
       recentTabIDs: recentFileTabIDs(),
@@ -439,9 +440,11 @@ export function QuickOpenDialog() {
                   <Show
                     when={candidates().length > 0}
                     fallback={
-                      <div class="quick-open-empty" role="status">
-                        {loading() ? t("common.loading") : t("quick_open.empty")}
-                      </div>
+                      <Show when={!errorDetails()}>
+                        <div class="quick-open-empty" role="status">
+                          {loading() ? t("common.loading") : t("quick_open.empty")}
+                        </div>
+                      </Show>
                     }
                   >
                     <For each={candidates()}>

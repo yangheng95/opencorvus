@@ -3,6 +3,7 @@ import { captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
 import type { ExpertSquadMarketIndexItem, ExpertSquadMarketInstallOutcome } from "../services/expert-squad"
 import { createExpertSquadMarketRecommendations } from "../services/expert-squad-market-recommendations"
 import {
+  hasMoreExpertSquads,
   shouldSyncComposerReferenceSquadSearch,
   type ComposerExpertSquadPackage,
 } from "../services/composer-expert-squad-catalog"
@@ -58,7 +59,7 @@ export interface ComposerReferenceSelectorProps extends ReferenceOptionsInput {
   onTextChange?: (text: string) => void
   referenceCatalogKey: string
   referenceCatalogScopeKey: string
-  onExpertSquadQuery?: (query: string, selectedExpertSquadIDs: readonly string[]) => void
+  onExpertSquadQuery?: (query: string, selectedExpertSquadIDs: readonly string[], cursor?: string) => void
   onInstallMoreExpertSquads?: () => void
   // Searching only what is installed answers "which of mine fits" when the
   // question is usually "is there one for this". The catalog the operator has
@@ -554,6 +555,16 @@ export function ComposerReferenceSelector(props: ComposerReferenceSelectorProps)
                         )}
                       </For>
                     </div>
+                  </Show>
+                  <Show when={props.onExpertSquadQuery && hasMoreExpertSquads(props.expertSquadSearch, query())}>
+                    <Button type="button" variant="ghost" size="sm" tone="neutral"
+                      disabled={props.expertSquadSearch.loadingMoreExpertSquads}
+                      aria-busy={props.expertSquadSearch.loadingMoreExpertSquads}
+                      onClick={() => props.onExpertSquadQuery?.(
+                        query(), props.launchReferences.expertSquadIDs, props.expertSquadSearch.nextCursor,
+                      )}>
+                      {t("expert_squad.load_more")}
+                    </Button>
                   </Show>
                   <Button
                     type="button"

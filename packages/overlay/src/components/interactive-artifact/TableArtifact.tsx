@@ -140,6 +140,12 @@ export function TableArtifact(props: TableArtifactProps) {
   const editor = () => props.embedded ? props.editor : undefined
   const editing = () => !!editor()?.active
   let region!: HTMLDivElement
+  createEffect(on([filter, sorting, pageIndex], (_current, previous) => {
+    if (!previous || editing()) return
+    queueMicrotask(() => {
+      if (region && !editing()) region.scrollTop = 0
+    })
+  }))
   createEffect(() => {
     const selection = props.selection
     if (!selection || editing()) return

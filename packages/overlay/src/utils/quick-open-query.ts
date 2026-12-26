@@ -1,5 +1,5 @@
 import fuzzysort from "fuzzysort"
-import { pathWithForwardSeparators } from "./server-path"
+import { normalizeProjectFilePath, pathWithForwardSeparators } from "./server-path"
 
 export interface ParsedQuickOpenQuery {
   mode: "file" | "line" | "symbol"
@@ -123,7 +123,7 @@ export function mergeQuickOpenWorkspacePaths(
   const seen = new Set<string>()
   const merged: string[] = []
   for (const entry of [...latest, ...baseline]) {
-    const key = pathWithForwardSeparators(entry, directory)
+    const key = normalizeProjectFilePath(entry, directory)
     if (!key || seen.has(key)) continue
     seen.add(key)
     merged.push(entry)
@@ -154,7 +154,7 @@ export function rankQuickOpenCandidates(input: {
 
   const openByNormalized = new Map<string, { tabID: string; path: string; dirty: boolean }>()
   for (const tab of orderedOpenTabs) {
-    const normalized = pathWithForwardSeparators(tab.path, input.projectDirectory ?? "")
+    const normalized = normalizeProjectFilePath(tab.path, input.projectDirectory ?? "")
     if (!openByNormalized.has(normalized)) openByNormalized.set(normalized, tab)
   }
 
@@ -162,7 +162,7 @@ export function rankQuickOpenCandidates(input: {
   const pool: QuickOpenCandidate[] = []
 
   const addCandidate = (rawPath: string) => {
-    const normalized = pathWithForwardSeparators(rawPath, input.projectDirectory ?? "")
+    const normalized = normalizeProjectFilePath(rawPath, input.projectDirectory ?? "")
     if (!normalized || seen.has(normalized)) return
     seen.add(normalized)
     const open = openByNormalized.get(normalized)

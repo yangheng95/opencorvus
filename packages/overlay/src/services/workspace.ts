@@ -8,7 +8,7 @@ import {
   isMissingProjectDirectoryError,
   readWorkspaceDirectoryFailure,
 } from "../utils/project-directory-error"
-export { isMissingProjectDirectoryError }
+export { isMissingProjectDirectoryError, readWorkspaceDirectoryFailure }
 import {
   isAbsoluteServerPath, normalizeWorkspaceDirectoryInput, pathWithForwardSeparators,
 } from "../utils/server-path"
@@ -104,7 +104,7 @@ export async function openGlobalChatLauncher(selectionEpoch: number): Promise<vo
   refreshDirectoryFreeConfig(authority, selectionEpoch)
 }
 
-function workspaceDirectoryCheckSummary(error: unknown): string {
+export function workspaceDirectoryCheckSummary(error: unknown): string {
   switch (readWorkspaceDirectoryFailure(error)?.kind) {
     case "missing":
       return t("cwd.path_missing")

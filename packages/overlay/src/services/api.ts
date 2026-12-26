@@ -179,6 +179,11 @@ export class ApiError extends Error {
   }
 }
 
+export function isRequestInterruption(error: unknown): boolean {
+  return error instanceof TypeError || (error instanceof Error &&
+    (error.name === "AbortError" || error.name === "TimeoutError" || error.name === "NetworkError"))
+}
+
 function materializeApiErrorBody(body: unknown): unknown {
   if (!(body instanceof Uint8Array)) return body
   const text = new TextDecoder().decode(body).trim()

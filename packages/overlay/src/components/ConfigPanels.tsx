@@ -1,5 +1,6 @@
-import { ErrorBoundary, For, Show, Suspense, createComponent, createMemo, createResource } from "solid-js"
+import { ErrorBoundary, For, Show, Suspense, createComponent, createMemo, createResource, createSignal } from "solid-js"
 import type { Component } from "solid-js"
+import { detectBundleDrift, isStaleChunkImportError } from "../utils/bundle-drift"
 import { SettingsPanel, SettingsRow, SettingsSurface } from "./settings/layout"
 import { Disclosure } from "./ui/Disclosure"
 import { Button } from "./ui/Button"
@@ -57,7 +58,25 @@ const ReleaseNotesPanel = createSettingsPanel(() => import("./settings/ReleaseNo
 const UsagePanel = createSettingsPanel(() => import("./settings/UsagePanel"))
 function createSettingsPanel<Props extends object>(load: () => Promise<{ default: Component<Props> }>): Component<Props> {
   return (props) => {
-    const [panel, { refetch }] = createResource(load)
+    const [retiredBundle, setRetiredBundle] = createSignal(false)
+    const [panel, { refetch }] = createResource(async () => {
+      try {
+        return await load()
+      } catch (error) {
+        if (isStaleChunkImportError(error)) {
+          const entry = document.querySelector<HTMLScriptElement>('script[type="module"][src]')
+          if (entry) {
+            try {
+              const response = await fetch("/ui/", { cache: "no-store", signal: AbortSignal.timeout(5000) })
+              if (response.ok) setRetiredBundle(detectBundleDrift(entry.src, await response.text()))
+            } catch {
+              // A disconnected host cannot confirm drift. Keep the original import error and Retry.
+            }
+          }
+        }
+        throw error
+      }
+    })
     return (
       <ErrorBoundary
         fallback={(error, reset) => (
@@ -76,11 +95,12 @@ function createSettingsPanel<Props extends object>(load: () => Promise<{ default
                   aria-busy={panel.loading || undefined}
                   onClick={() => {
                     if (panel.loading) return
+                    if (retiredBundle()) return window.location.reload()
                     void refetch()
                     reset()
                   }}
                 >
-                  {t(panel.loading ? "common.retrying" : "common.retry")}
+                  {t(retiredBundle() ? "common.reload" : panel.loading ? "common.retrying" : "common.retry")}
                 </Button>
               }
             >

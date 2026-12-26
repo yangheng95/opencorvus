@@ -5,7 +5,7 @@ export type WorkspaceDirectoryFailure =
   | { kind: "missing" | "not-directory"; directory: string }
   | { kind: "host-path" }
 
-export function readWorkspaceDirectoryFailure(error: unknown): WorkspaceDirectoryFailure | undefined {
+function readDirectWorkspaceDirectoryFailure(error: unknown): WorkspaceDirectoryFailure | undefined {
   if (!(error instanceof ApiError) || error.status !== 400) return
   const body = error.body
   if (!body || typeof body !== "object" || Array.isArray(body)) return
@@ -26,6 +26,17 @@ export function readWorkspaceDirectoryFailure(error: unknown): WorkspaceDirector
     (detail.reason === "windows-path-on-posix" || detail.reason === "posix-path-on-windows")
   ) {
     return { kind: "host-path" }
+  }
+}
+
+export function readWorkspaceDirectoryFailure(error: unknown): WorkspaceDirectoryFailure | undefined {
+  const seen = new Set<unknown>()
+  let current: unknown = error
+  while (current && typeof current === "object" && !seen.has(current)) {
+    seen.add(current)
+    const failure = readDirectWorkspaceDirectoryFailure(current)
+    if (failure) return failure
+    current = "cause" in current ? (current as { cause?: unknown }).cause : undefined
   }
 }
 

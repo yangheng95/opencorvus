@@ -10,7 +10,7 @@ import { Icon } from "./ui/Icon"
 import { Button } from "./ui/Button"
 import { Tooltip } from "./ui/Tooltip"
 import type { TooltipInputPriority } from "./ui/createTooltipInputPriority"
-import { pathRevealLabelKey } from "../services/workspace"
+import { pathRevealLabelKey, readWorkspaceDirectoryFailure, workspaceDirectoryCheckSummary } from "../services/workspace"
 
 export type ProjectActionPresentation = Pick<AppDialogOpenOptions, "openingGuard" | "returnFocusTarget">
 
@@ -124,7 +124,8 @@ export function ProjectLedgerGroup(props: ProjectLedgerGroupProps) {
         promotionError?.status === 400 &&
         promotionBody?.name === "AnonymousProjectPromotionError" &&
         promotionData?.reason === "invalid_name"
-      const specificError = ownedPrompt || invalidName
+      const directoryFailure = readWorkspaceDirectoryFailure(error)
+      const specificError = ownedPrompt || invalidName || directoryFailure
       const errorTitle = t(
         ownedPrompt
           ? "project.promote_anonymous_busy_title"
@@ -132,7 +133,7 @@ export function ProjectLedgerGroup(props: ProjectLedgerGroupProps) {
             ? "project.promote_anonymous_invalid_name_title"
             : "work_ledger.action_failed_title",
       )
-      const errorMessage = t(
+      const errorMessage = directoryFailure ? workspaceDirectoryCheckSummary(error) : t(
         ownedPrompt
           ? "project.promote_anonymous_busy_message"
           : invalidName

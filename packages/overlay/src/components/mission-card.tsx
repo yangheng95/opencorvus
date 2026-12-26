@@ -1,5 +1,5 @@
 import { createMemo, createUniqueId, For, Show } from "solid-js"
-import type { MissionRecord } from "../services/mission"
+import { missionTaskCounts, type MissionRecord, type MissionTask } from "../services/mission-board"
 import { workLedgerProject } from "../services/work-ledger"
 import { projectLedgerDisplayName } from "../utils/project-directory"
 import { detailStamp, relativeTime } from "../utils/time"
@@ -16,7 +16,7 @@ import type { ApiAuthority } from "../services/api"
 
 const MISSION_TASK_PREVIEW_LIMIT = 3
 
-export type MissionTask = MissionRecord["tasks"][number]
+export type { MissionTask }
 export type MissionOpenTarget = Pick<MissionRecord, "sessionID" | "directory" | "productPillar">
 export type SavedDraftReceipt = MissionOpenTarget & { title: string; authority: ApiAuthority }
 export type ProjectOption = { value: string; label: string; parent?: string; distinctPath?: boolean }
@@ -75,18 +75,10 @@ export function MissionBoardCard(props: {
     if (!project) return ""
     return project.distinctPath ? ` ${projectNameID} ${projectParentID}` : ` ${projectNameID}`
   }
-  const taskCounts = createMemo(() =>
-    props.mission.tasks.reduce(
-      (counts, task) => {
-        counts[task.activityStatus] += 1
-        return counts
-      },
-      { running: 0, inactive: 0 },
-    ),
-  )
+  const taskCounts = createMemo(() => missionTaskCounts(props.mission.tasks))
   const taskProgressLabel = createMemo(() =>
     t("mission_board.task_progress", {
-      inactive: taskCounts().inactive.toLocaleString(localeTag()),
+      inactive: taskCounts().completedIdleCount.toLocaleString(localeTag()),
       total: props.mission.tasks.length.toLocaleString(localeTag()),
     }),
   )
@@ -170,7 +162,7 @@ export function MissionBoardCard(props: {
             <progress
               class="mission-board-card__progress"
               max={props.mission.tasks.length}
-              value={taskCounts().inactive}
+              value={taskCounts().completedIdleCount}
               aria-label={taskProgressLabel()}
             />
             <Show when={taskCounts().running > 0}>
@@ -182,6 +174,10 @@ export function MissionBoardCard(props: {
                 </Badge>
               </span>
             </Show>
+          </Show>
+          <Show when={props.mission.boardLane !== "running" && !taskCounts().running &&
+            (props.mission.latestTurnFailed || taskCounts().failedTaskCount > 0)}>
+            <Badge class="mission-board-card__attention" size="sm" tone="danger">{t("permissions.event.execution_failed")}</Badge>
           </Show>
           <Show when={props.mission.pendingInteractions > 0}>
             <Badge class="mission-board-card__attention" size="sm" tone="warn">
@@ -206,7 +202,7 @@ export function MissionBoardCard(props: {
                   title={task.title}
                   aria-label={t("mission_board.open_task", {
                     title: task.title,
-                    status: taskActivityStatusLabel(task.activityStatus),
+                    status: task.latestTurnFailed ? t("permissions.event.execution_failed") : taskActivityStatusLabel(task.activityStatus),
                   })}
                   aria-disabled={props.actionBusy || undefined}
                   onClick={() => {
@@ -215,6 +211,9 @@ export function MissionBoardCard(props: {
                 >
                   <span class="mission-board-card__task-title">{task.title}</span>
                   <span class="mission-board-card__task-meta">
+                    <Show when={task.latestTurnFailed}>
+                      <Badge size="sm" tone="danger">{t("permissions.event.execution_failed")}</Badge>
+                    </Show>
                     <Show when={task.activityStatus === "running"}>
                       <Badge size="sm" tone={taskStatusTone(task.activityStatus)}>
                         {taskActivityStatusLabel(task.activityStatus)}

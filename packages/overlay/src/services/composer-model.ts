@@ -2,6 +2,7 @@ import type { ProviderListResponse } from "@opencorvus-ai/sdk"
 import { projectDirectoryKey } from "../utils/project-directory"
 import { directoryScopedPath } from "./task-path"
 import { sortReasoningVariants } from "./reasoning-effort"
+import { connectedModelOptions } from "./llm-catalog"
 import { batch } from "solid-js"
 import { appStore, setAppStore } from "../store/app"
 import { activeSessionID, activeTaskID, boardStore, rootTaskSessionID } from "../store/board"
@@ -132,7 +133,19 @@ export async function resolveMissionModel(directory: string, authority: ApiAutho
     directory, model, variant: model ? variant : "", catalog: projectModels(directory, catalog, config),
   })
   if (!selection.model) throw new Error(t("provider.test.model_not_projected"))
-  return { model: selection.model, variant: selection.explicit ? selection.effectiveVariant : undefined }
+  const [providerID, ...parts] = selection.model.split("/")
+  const modelID = parts.join("/")
+  const provider = catalog.all.find(item => item.id === providerID)
+  const resolvedID = provider?.models[modelID]?.id || modelID
+  const option = connectedModelOptions(catalog).find(item =>
+    item.providerID === providerID && item.modelID === resolvedID)
+  if (!option) throw new Error(t("provider.test.model_not_projected"))
+  return {
+    model: selection.model,
+    variant: selection.explicit ? selection.effectiveVariant : undefined,
+    option,
+    effectiveVariant: selection.supported ? selection.effectiveVariant : undefined,
+  }
 }
 
 /**

@@ -91,7 +91,12 @@ export function activeMissionHandoff(
   }
 }
 
-export type MissionRecord = MissionListResponse[number]
+type ListedMission = MissionListResponse[number]
+export type MissionTask = ListedMission["tasks"][number] & { latestTurnFailed?: boolean }
+export type MissionRecord = Omit<ListedMission, "tasks"> & {
+  latestTurnFailed?: boolean
+  tasks: MissionTask[]
+}
 export type MissionBoardLane = MissionRecord["boardLane"]
 export type MissionBoardCounts = Record<MissionBoardLane, number>
 
@@ -179,11 +184,17 @@ export async function loadMissions(
   if (opts.cursorSessionID) params.set("cursorSessionID", opts.cursorSessionID)
   if (typeof opts.archived === "boolean") params.set("archived", String(opts.archived))
   const suffix = params.toString() ? `?${params.toString()}` : ""
-  const data = await apiJson<MissionListResponse>(`mission${suffix}`, { signal: opts.signal, authority: opts.authority })
+  const data = await apiJson<MissionRecord[]>(`mission${suffix}`, { signal: opts.signal, authority: opts.authority })
   if (!Array.isArray(data)) {
     throw new Error(
       `loadMissions: server returned non-array body (got ${typeof data}). Server contract has drifted from MissionRecord[].`,
     )
+  }
+  for (const mission of data) {
+    if ([mission, ...mission.tasks].some(item =>
+      item.latestTurnFailed !== undefined && typeof item.latestTurnFailed !== "boolean")) {
+      throw new TypeError("loadMissions: invalid latestTurnFailed")
+    }
   }
   return data
 }

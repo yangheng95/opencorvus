@@ -23,7 +23,7 @@ export function createFileEditorPaneController(props: FileEditorPaneProps) {
     textNavigationTarget, runTextNavigation, findInFile, replaceInFile, handleGoToLineShortcut,
     filteredDocumentSymbols, activeBreadcrumbSymbol, htmlDependencies, downloading, setPdfNavigation,
     tableFormat, projectBinary, officeSource, zipSource, originalDownloadOnly, binarySizeLabel,
-    originalDownloadFailure, downloadable, expanded, expandLabel, syncExpanded, htmlPage, mediaKind,
+    originalDownloadFailure, decodeFailureEncoding, downloadable, expanded, expandLabel, syncExpanded, htmlPage, mediaKind,
     mediaSource, mediaFailure, pdfSource, writable, withDownload, downloadCurrentFile, previewRevision,
     markdownPreview, setMarkdownPreview, setImagePreviewTrigger, previewableFile, previewVisible,
     markdownPreviewVisible, ownsRenderedPreview, claimPreviewFocus, previewImages, jsonPreviewPayload,
@@ -105,7 +105,7 @@ export function createFileEditorPaneController(props: FileEditorPaneProps) {
     },
     media: {
       htmlDependencies, downloading, setPdfNavigation, tableFormat, projectBinary, officeSource, zipSource,
-      originalDownloadOnly, binarySizeLabel, originalDownloadFailure, downloadable, expanded, expandLabel,
+      originalDownloadOnly, binarySizeLabel, originalDownloadFailure, decodeFailureEncoding, downloadable, expanded, expandLabel,
       syncExpanded, ownsWritableProject, tableFile, tableOwner, editTable, htmlPage, mediaKind, mediaSource,
       mediaFailure, pdfSource, writable, withDownload, downloadCurrentFile,
     },

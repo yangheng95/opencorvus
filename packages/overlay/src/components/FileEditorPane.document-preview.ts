@@ -42,7 +42,7 @@ import {
   type FileEditorFailure, type AcceptedFileContent, type FileEditorPaneProps,
 } from "./FileEditorPane.review"
 import {
-  sameFileResourceTarget, canEdit, textPreviewKind, readFileContent, binaryMediaKind, readFileOriginal,
+  sameFileResourceTarget, canEdit, textPreviewKind, readFileContent, binaryMediaKind, readFileOriginal, FileDecodingError,
   isEditableFileSnapshot,
 } from "./FileEditorPane.io"
 
@@ -405,7 +405,11 @@ export function createFileDocumentPreview(props: FileEditorPaneProps) {
       return blob
     } }
   })
-  const originalDownloadOnly = () =>
+  const decodeFailureEncoding = () => {
+    const failure = loadFailure()?.error
+    return failure instanceof FileDecodingError ? failure.encoding : content()?.decodeFailureEncoding
+  }
+  const originalDownloadOnly = () => !!decodeFailureEncoding() ||
     projectBinary() && content()?.encoding !== "base64" && !officeSource() && !zipSource() && !pdfSource() && !mediaKind() && !imageSource()
   const binarySizeLabel = createMemo(() => {
     const size = originalDownloadOnly() ? content()?.sizeBytes : undefined
@@ -416,7 +420,7 @@ export function createFileDocumentPreview(props: FileEditorPaneProps) {
     const failure = error()
     return originalDownloadOnly() && failure?.messageKey === "file.download_failed" ? failure : null
   }
-  const downloadable = () => textContent() || content()?.encoding === "base64" || projectBinary() || !!officeSource()
+  const downloadable = () => !!decodeFailureEncoding() || textContent() || content()?.encoding === "base64" || projectBinary() || !!officeSource()
   const resourceReady = () => !loading() && identityOf(target()) === activeTargetIdentity
   let readerFrame!: HTMLElement
   const [expanded, setExpanded] = createSignal(false)
@@ -583,7 +587,7 @@ export function createFileDocumentPreview(props: FileEditorPaneProps) {
   const downloadCurrentFile = async (linked?: { path: string; current: () => boolean }) => {
     const file = content()
     const resource = target()
-    if (!file || !resource || !downloadable() || isBusy() || fileEditorReserved() || downloading() || !commitCell()) return
+    if (!resource || !downloadable() || isBusy() || fileEditorReserved() || downloading() || !commitCell()) return
     const authority = captureApiAuthority()
     const filename = linked ? linked.path.split("/").at(-1)! : fileTitle()
     await withDownload(async controller => {
@@ -593,9 +597,9 @@ export function createFileDocumentPreview(props: FileEditorPaneProps) {
         let blob: Blob
         if (linked) {
           blob = await readFileOriginal({ directory: resource.directory, path: linked.path }, authority, controller.signal)
-        } else if (file.encoding === "base64") {
+        } else if (file && !decodeFailureEncoding() && file.encoding === "base64") {
           blob = new Blob([bytesToArrayBuffer(base64ToUint8(file.content))], { type: file.mimeType ?? "application/octet-stream" })
-        } else if (file.type === "text" && writable()) {
+        } else if (file?.type === "text" && writable()) {
           blob = new Blob([draft()], { type: `${file.mimeType ?? "text/plain"};charset=utf-8` })
         } else {
           blob = await readFileOriginal(resource, authority, controller.signal)
@@ -663,7 +667,7 @@ export function createFileDocumentPreview(props: FileEditorPaneProps) {
     fullFileLocation, showFileLocation, folderTarget, revealRenderedDocument, toggleDocumentOutline,
     jumpToDocumentSymbol, textNavigationTarget, runTextNavigation, findInFile, replaceInFile,
     handleGoToLineShortcut, filteredDocumentSymbols, activeBreadcrumbSymbol, setPdfNavigation, tableFormat,
-    projectBinary, officeSource, zipSource, binarySizeLabel, originalDownloadFailure, downloadable, expanded,
+    projectBinary, officeSource, zipSource, binarySizeLabel, originalDownloadFailure, decodeFailureEncoding, downloadable, expanded,
     expandLabel, syncExpanded, htmlPage, mediaKind, mediaSource, mediaFailure, pdfSource, withDownload,
     downloadCurrentFile, previewRevision, markdownPreview, setMarkdownPreview, setImagePreviewTrigger,
     markdownPreviewVisible, ownsRenderedPreview, claimPreviewFocus, jsonPreviewPayload, svgPreviewUrl,

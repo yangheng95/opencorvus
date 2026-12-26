@@ -184,7 +184,7 @@ export interface ChatComposerProps {
   referenceCatalogScopeKey: string
   onMarketExpertSquadQuery?: (query: string) => Promise<readonly ExpertSquadMarketIndexItem[]>
   onInstallMarketExpertSquad?: (item: ExpertSquadMarketIndexItem) => Promise<ExpertSquadMarketInstallOutcome>
-  onExpertSquadQuery?: (query: string, selectedExpertSquadIDs: readonly string[]) => void
+  onExpertSquadQuery?: (query: string, selectedExpertSquadIDs: readonly string[], cursor?: string) => void
   onInstallMoreExpertSquads?: () => void
   activeExpertSquadPackage: ComposerExpertSquadPackage | null
   conversationActive: boolean

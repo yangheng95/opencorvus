@@ -8,6 +8,14 @@ import { artifactExportBlob } from "../services/file-download"
 import { bytesToArrayBuffer } from "../utils/binary"
 import { extToLang } from "../utils/markdown"
 
+export class FileDecodingError extends Error {
+  override readonly name = "FileDecodingError"
+
+  constructor(readonly filename: string, readonly encoding: string, cause?: unknown) {
+    super(t("file.text_encoding_failed", { name: filename, encoding }), { cause })
+  }
+}
+
 function fileContentPath(target: FileEditorTarget): string {
   const query = new URLSearchParams({
     path: target.sourceAbsolutePath || target.path,
@@ -28,9 +36,7 @@ export async function readFileContent(target: FileEditorTarget | null, authority
       signal?.throwIfAborted()
       const result = decodeResourceText(bytes, mime)
       if (result.status === "decoding-error") {
-        throw new Error(t("file.text_encoding_failed", { name: filename, encoding: result.encoding.toUpperCase() }), {
-          cause: result.error,
-        })
+        throw new FileDecodingError(filename, result.encoding.toUpperCase(), result.error)
       }
       return { type: "text", content: result.text, mimeType: mime, sizeBytes: size }
     }
@@ -69,7 +75,7 @@ export async function writeFileContent(
 }
 
 export function canEdit(content: FileContent | null | undefined): boolean {
-  return !!content && content.type === "text" && !content.encoding
+  return !!content && content.type === "text" && !content.encoding && !content.decodeFailureEncoding
 }
 
 export function textPreviewKind(filePath: string, mimeType?: string) {
@@ -97,7 +103,8 @@ export function isEditableFileSnapshot(content: FileContent | null | undefined):
     typeof content.resourceID === "string" && Boolean(content.resourceID)
 }
 
-export function fileReadFailureKind(error: unknown): "missing" | "invalid_path" | "failed" {
+export function fileReadFailureKind(error: unknown): "missing" | "invalid_path" | "decoding" | "failed" {
+  if (error instanceof FileDecodingError) return "decoding"
   if (error instanceof ApiError && error.body && typeof error.body === "object") {
     const name = (error.body as { name?: unknown }).name
     if (error.status === 404 && name === "FileNotFoundError") return "missing"

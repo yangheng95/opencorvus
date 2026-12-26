@@ -31,6 +31,12 @@ export interface ActiveLineCommentTarget {
   trigger?: HTMLButtonElement
 }
 
+function commentLabel(side: ActiveLineCommentTarget["side"], number: number, header = false) {
+  const version = t(side === "before" ? "diff.recorded_before" : "diff.recorded_after")
+  const line = number.toLocaleString(localeTag())
+  return `${version} · ${t(header ? "diff.comment_line_label" : "diff.comment_on_line", { line })}`
+}
+
 function InlineCommentComposer(props: {
   target: ActiveLineCommentTarget
   onSubmit: (comment: string) => boolean
@@ -62,7 +68,7 @@ function InlineCommentComposer(props: {
       <Show when={unavailable()}><span role="alert">{t("browser_preview.live.chat_unavailable")}</span></Show>
       <div class="diff-inline-comment__header">
         <span class="diff-inline-comment__label">
-          {t("diff.comment_line_label", { line: props.target.line.toLocaleString(localeTag()) })}
+          {commentLabel(props.target.side, props.target.line, true)}
         </span>
       </div>
       <textarea
@@ -174,8 +180,8 @@ export function DiffLineRow(props: {
                   class="diff-gutter__comment-btn"
                   data-ui="diff-line-comment-trigger"
                   data-comment-key={commentKey()}
-                  title={t("diff.comment_on_line", { line: lineNum().toLocaleString(localeTag()) })}
-                  aria-label={t("diff.comment_on_line", { line: lineNum().toLocaleString(localeTag()) })}
+                  title={commentLabel(commentSide(), lineNum())}
+                  aria-label={commentLabel(commentSide(), lineNum())}
                   onClick={(event) =>
                     props.onStartComment?.({
                       key: commentKey(),
@@ -312,8 +318,8 @@ export function SplitDiffRowView(props: {
                     class="diff-gutter__comment-btn"
                     data-ui="diff-line-comment-trigger"
                     data-comment-key={leftKey()}
-                    title={t("diff.comment_on_line", { line: num().toLocaleString(localeTag()) })}
-                    aria-label={t("diff.comment_on_line", { line: num().toLocaleString(localeTag()) })}
+                    title={commentLabel("before", num())}
+                    aria-label={commentLabel("before", num())}
                     onClick={(event) =>
                       props.onStartComment?.({
                         key: leftKey(),
@@ -365,8 +371,8 @@ export function SplitDiffRowView(props: {
                     class="diff-gutter__comment-btn"
                     data-ui="diff-line-comment-trigger"
                     data-comment-key={rightKey()}
-                    title={t("diff.comment_on_line", { line: num().toLocaleString(localeTag()) })}
-                    aria-label={t("diff.comment_on_line", { line: num().toLocaleString(localeTag()) })}
+                    title={commentLabel("after", num())}
+                    aria-label={commentLabel("after", num())}
                     onClick={(event) =>
                       props.onStartComment?.({
                         key: rightKey(),

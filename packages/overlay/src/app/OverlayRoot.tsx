@@ -508,7 +508,7 @@ export function OverlayRoot() {
           expertSquadSearch={composerExpertSquadCatalog().search}
           referenceCatalogKey={composerReferenceCatalogRequestKey(composerIntent().productPillar)}
           referenceCatalogScopeKey={composerReferenceCatalogScopeKey(composerIntent().productPillar)}
-          onExpertSquadQuery={(query, selectedIDs) => void searchComposerExpertSquads(query, selectedIDs)}
+          onExpertSquadQuery={searchComposerExpertSquads}
           onMarketExpertSquadQuery={searchComposerMarketExpertSquads}
           onInstallMarketExpertSquad={installComposerMarketExpertSquad}
           onInstallMoreExpertSquads={() =>

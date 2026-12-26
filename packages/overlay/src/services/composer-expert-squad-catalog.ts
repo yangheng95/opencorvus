@@ -36,6 +36,8 @@ export interface ComposerExpertSquadSearch {
   query: string
   status: "pending" | "ready" | "failed"
   matchingIDs: readonly string[]
+  nextCursor?: string
+  loadingMoreExpertSquads?: boolean
 }
 
 export interface ComposerExpertSquadCatalogSnapshot {
@@ -184,6 +186,7 @@ export function createComposerReferenceCatalogSnapshotFromSettled(
     search: {
       query: "",
       status: activePackage && results.squads.status === "fulfilled" ? "ready" : "failed",
+      nextCursor: results.squads.status === "fulfilled" ? results.squads.value.next_cursor ?? undefined : undefined,
       matchingIDs:
         results.squads.status === "fulfilled"
           ? results.squads.value.entries
@@ -200,15 +203,39 @@ export function createComposerReferenceCatalogSnapshotFromSettled(
   }
 }
 
+export function mergeExpertSquadPage(
+  page: ExpertSquadCatalogPage,
+  current: readonly ExpertSquadOption[],
+  selectedIDs: readonly string[],
+  previousMatches: readonly string[] = [],
+) {
+  const previous = new Set(previousMatches)
+  const matches = new Map(current.filter(option => previous.has(option.id)).map(option => [option.id, option]))
+  for (const entry of page.entries) matches.set(entry.id, entry)
+  return {
+    options: mergeComposerExpertSquadOptions([...matches.values()], current, selectedIDs),
+    matchingIDs: [...matches.keys()],
+    nextCursor: page.next_cursor ?? undefined,
+  }
+}
+
+export function hasMoreExpertSquads(search: ComposerExpertSquadSearch, query: string) {
+  return search.status === "ready" && search.query === query.trim() && !!search.nextCursor
+}
+
 export function beginComposerExpertSquadSearch(
   snapshot: ComposerExpertSquadCatalogSnapshot,
   requestKey: string,
   query: string,
+  cursor?: string,
 ): ComposerExpertSquadCatalogSnapshot {
   if (snapshot.requestKey !== requestKey) return snapshot
+  if (cursor && (!hasMoreExpertSquads(snapshot.search, query) || snapshot.search.nextCursor !== cursor ||
+    snapshot.search.loadingMoreExpertSquads)) return snapshot
   return {
     ...snapshot,
-    search: { query: query.trim(), status: "pending", matchingIDs: [] },
+    search: cursor ? { ...snapshot.search, loadingMoreExpertSquads: true }
+      : { query: query.trim(), status: "pending", matchingIDs: [] },
     problems: snapshot.problems.filter((problem) => problem.source !== "squad-search"),
   }
 }
@@ -219,23 +246,27 @@ export function updateComposerExpertSquadSearch(
   query: string,
   result: PromiseSettledResult<ExpertSquadCatalogPage>,
   selectedExpertSquadIDs: readonly string[] = [],
+  cursor?: string,
 ): ComposerExpertSquadCatalogSnapshot {
   if (snapshot.requestKey !== requestKey || snapshot.search.query !== query.trim()) return snapshot
+  if (cursor && (!snapshot.search.loadingMoreExpertSquads || snapshot.search.nextCursor !== cursor)) return snapshot
   const problems = snapshot.problems.filter((problem) => problem.source !== "squad-search")
   if (result.status === "rejected") {
     return {
       ...snapshot,
-      search: { query: query.trim(), status: "failed", matchingIDs: [] },
+      search: cursor ? { ...snapshot.search, loadingMoreExpertSquads: false }
+        : { query: query.trim(), status: "failed", matchingIDs: [] },
       problems: [...problems, requestProblem("squad-search", result.reason)],
     }
   }
+  const { options, ...page } = mergeExpertSquadPage(
+    result.value, snapshot.squads, [snapshot.activeID, ...selectedExpertSquadIDs],
+    cursor ? snapshot.search.matchingIDs : [],
+  )
   return {
     ...snapshot,
-    search: { query: query.trim(), status: "ready", matchingIDs: result.value.entries.map((entry) => entry.id) },
-    squads: mergeComposerExpertSquadOptions(result.value.entries, snapshot.squads, [
-      snapshot.activeID,
-      ...selectedExpertSquadIDs,
-    ]),
+    search: { query: query.trim(), status: "ready", ...page },
+    squads: options,
     problems,
   }
 }
@@ -280,7 +311,10 @@ export function createGlobalComposerReferenceCatalogSnapshot(
   return {
     requestKey: key,
     squads: catalog.expert_squads.page.entries,
-    search: { query: "", status: "ready", matchingIDs: catalog.expert_squads.page.entries.map((entry) => entry.id) },
+    search: {
+      query: "", status: "ready", matchingIDs: catalog.expert_squads.page.entries.map((entry) => entry.id),
+      nextCursor: catalog.expert_squads.page.next_cursor ?? undefined,
+    },
     skills,
     chatSkills: skills,
     missionSkills: catalog.mission_skills.mission_skills.map((skill) => ({

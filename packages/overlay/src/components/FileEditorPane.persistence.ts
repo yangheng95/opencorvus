@@ -484,7 +484,7 @@ export function createFilePersistence(
         if (primaryRead === controller) primaryRead = undefined
         if (!current()) return
         setLoading(false)
-        const action = loadFailure() ? preview.refs.loadRetryButton : originalDownloadOnly() ? preview.refs.binaryDownloadButton : undefined
+        const action = originalDownloadOnly() ? preview.refs.binaryDownloadButton : loadFailure() ? preview.refs.loadRetryButton : undefined
         if (
           !revealRequested || fileEditorRevealRevision() !== revealRevision || fileEditorReserved() ||
           !action?.isConnected || !action.clientWidth || !action.clientHeight || !current()

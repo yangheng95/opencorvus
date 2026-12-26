@@ -52,6 +52,7 @@ let expertSquadLoadedRequestKey = ""
 let expertSquadSearchSequence = 0
 
 export function retireExpertCatalogRequest() {
+  expertSquadSearchSequence++
   expertSquadLoadSequence++
   expertSquadInFlight = null
   expertSquadLoadedRequestKey = ""
@@ -163,36 +164,34 @@ export async function installComposerMarketExpertSquad(item: ExpertSquadMarketIn
 export async function searchComposerExpertSquads(
   query: string,
   selectedExpertSquadIDs: readonly string[] = [],
+  cursor?: string,
 ): Promise<void> {
-  const sequence = ++expertSquadSearchSequence
   const authority = captureApiAuthority()
   const productPillar = composerIntent().productPillar
   const requestKey = composerReferenceCatalogRequestKey(composerIntent().productPillar)
   const scope = composerReferenceCatalogScope()
   if (scope.kind === "pending" || scope.kind === "unavailable") return
+  if (cursor) {
+    const current = composerExpertSquadCatalogSnapshot()
+    const pending = beginComposerExpertSquadSearch(current, requestKey, query, cursor)
+    if (pending === current) return
+    setComposerExpertSquadCatalogSnapshot(pending)
+  }
+  const sequence = ++expertSquadSearchSequence
   const owns = () =>
     sequence === expertSquadSearchSequence &&
     isApiAuthorityCurrent(authority) &&
     requestKey === composerReferenceCatalogRequestKey(composerIntent().productPillar)
   try {
-    await refreshExpertSquads(scope, requestKey, selectedExpertSquadIDs)
-    if (!owns()) return
-    setComposerExpertSquadCatalogSnapshot((current) => beginComposerExpertSquadSearch(current, requestKey, query))
-    const page =
-      scope.kind === "global"
-        ? await searchGlobalComposerExpertSquads({
-            query,
-            productPillar,
-            authority,
-            limit: 20,
-          })
-        : await searchExpertSquads({
-            directory: scope.directory,
-            query,
-            productPillar,
-            authority,
-            limit: 20,
-          })
+    if (!cursor) {
+      await refreshExpertSquads(scope, requestKey, selectedExpertSquadIDs)
+      if (!owns()) return
+      setComposerExpertSquadCatalogSnapshot((current) => beginComposerExpertSquadSearch(current, requestKey, query))
+    }
+    const input = { query, cursor, productPillar, authority, limit: 20 }
+    const page = scope.kind === "global"
+      ? await searchGlobalComposerExpertSquads(input)
+      : await searchExpertSquads({ ...input, directory: scope.directory })
     if (!owns()) return
     setComposerExpertSquadCatalogSnapshot((current) =>
       updateComposerExpertSquadSearch(
@@ -200,7 +199,7 @@ export async function searchComposerExpertSquads(
         requestKey,
         query,
         { status: "fulfilled", value: page },
-        selectedExpertSquadIDs,
+        selectedExpertSquadIDs, cursor,
       ),
     )
   } catch (error) {
@@ -212,7 +211,7 @@ export async function searchComposerExpertSquads(
         requestKey,
         query,
         { status: "rejected", reason: error },
-        selectedExpertSquadIDs,
+        selectedExpertSquadIDs, cursor,
       ),
     )
     AppLog.warn("composer-reference", "Expert Squad search failed", { error: message, requestKey })

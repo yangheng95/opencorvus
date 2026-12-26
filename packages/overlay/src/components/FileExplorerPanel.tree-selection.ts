@@ -181,6 +181,14 @@ export function createExplorerTreeSelection(
     focusRow(row, event.currentTarget)
   }
 
+  const activeProjectFilePath = createMemo(() => {
+    const dir = directory()
+    const target = selectedFileTarget()
+    if (!dir || !target || target.attachment || target.sourceAbsolutePath) return ""
+    if (projectDirectoryKey(target.directory) !== projectDirectoryKey(dir)) return ""
+    return normalizeExplorerPath(target.path)
+  })
+
   createEffect(() => {
     const currentDirectory = directory()
     const authority = captureApiAuthority()
@@ -188,19 +196,17 @@ export function createExplorerTreeSelection(
     if (!active() || !currentDirectory) return
     const scope = { directory: currentDirectory, authority, selectionEpoch }
     const intent = ++expansionIntent
-    const selectedTarget = selectedFileTarget()
-    if (!selectedTarget || selectedTarget.directory !== currentDirectory) return
-    const selected = selectedTarget.path
+    const selectedPath = activeProjectFilePath()
+    if (!selectedPath) return
     // Only a listed physical entry can become a destructive selection.
-    const selectedPath = normalizeExplorerPath(selected)
     const parent = parentPath(selectedPath)
     const selection = untrack(selectedItems)
     const selectListed = () => {
-      if (intent !== expansionIntent || !active() || !ownsExplorerOperation(scope) || selectedFileTarget()?.path !== selected || selectedItems() !== selection) return
+      if (intent !== expansionIntent || !active() || !ownsExplorerOperation(scope) || activeProjectFilePath() !== selectedPath || selectedItems() !== selection) return
       const node = childrenByPath().get(parent)?.find((item) => item.path === selectedPath)
       if (node) setSingleSelection(selectionFromNode(node))
     }
-    const ancestors = parentDirectoryPaths(selected)
+    const ancestors = parentDirectoryPaths(selectedPath)
     setExpandedPaths((prev) => new Set([...prev, ...ancestors]))
     untrack(() => {
       for (const path of ancestors) {
@@ -496,14 +502,6 @@ export function createExplorerTreeSelection(
     ++expansionIntent
     setExpandedPaths(new Set<string>([""]))
   }
-
-  const activeProjectFilePath = createMemo(() => {
-    const dir = directory()
-    const target = selectedFileTarget()
-    if (!dir || !target || target.attachment || target.sourceAbsolutePath) return ""
-    if (projectDirectoryKey(target.directory) !== projectDirectoryKey(dir)) return ""
-    return normalizeExplorerPath(target.path)
-  })
 
   async function locateActiveFile(origin: HTMLButtonElement): Promise<void> {
     const targetPath = activeProjectFilePath()

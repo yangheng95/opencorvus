@@ -7,7 +7,7 @@ import {
   ProjectWorktreeList,
   type ProjectWorktreeInfo,
 } from "@opencorvus-ai/transport-protocol"
-import { apiJson, ApiAuthorityChangedError, captureApiAuthority, type ApiAuthority } from "./api"
+import { apiJson, ApiError, ApiAuthorityChangedError, captureApiAuthority, type ApiAuthority } from "./api"
 
 export const PROJECT_WORKTREE_DELETE_TIMEOUT_MILLISECONDS = 15 * 60 * 1000
 
@@ -15,12 +15,48 @@ export type { ProjectWorktreeInfo }
 type Target = Pick<ProjectWorktreeInfo, "directory" | "occurrenceID">
 export type WorktreeRemoval = Target & { receipt: ProjectWorktreeDeleteReceipt }
 
+export function managedWorktreeInventory(items: readonly ProjectWorktreeInfo[]) {
+  const visible = items.filter(item => item.status === "managed")
+  return {
+    visible,
+    removable: visible.filter(item => item.removable),
+    lockedCount: visible.filter(item => !item.removable).length,
+  }
+}
+
+export function confirmedWorktreeTargets(targets: readonly Target[], current: readonly ProjectWorktreeInfo[]) {
+  const byID = new Map(current.map(item => [item.occurrenceID, item]))
+  for (const target of targets) {
+    const item = byID.get(target.occurrenceID)
+    if (!item || item.directory !== target.directory || item.status !== "managed") return "changed"
+    if (!item.removable) return "locked"
+  }
+  return "ready"
+}
+
+export function worktreeFailureSummary(cause: unknown, directory?: string): string {
+  if (cause instanceof ProjectWorktreeBulkDeleteError) return cause.message
+  const body = cause instanceof ApiError ? cause.body : undefined
+  const name = body && typeof body === "object" && "name" in body ? body.name : undefined
+  const reason = name === "WorktreeDirtyError" ? t("vcs.dirty")
+    : name === "WorktreeOccurrenceChangedError" ? t("worktree.refresh")
+    : cause instanceof ApiError ? `${t("common.error")} HTTP ${cause.status}`
+    : t("project_runtime.git_unavailable")
+  return directory ? `${worktreeLabel(directory)} · ${reason}` : reason
+}
+
+function worktreeLabel(directory: string) {
+  const base = directory.split(/[\\/]/).filter(Boolean).at(-1) ?? t("worktree.title")
+  return base.length > 48 ? `${base.slice(0, 22)}…${base.slice(-22)}` : base
+}
+
 export interface ProjectWorktreeDeleteFailure {
   directory: string
   error: string
+  cause?: unknown
 }
 
-export class ProjectWorktreeBulkDeleteError extends Error {
+export class ProjectWorktreeBulkDeleteError extends AggregateError {
   readonly receipts: WorktreeRemoval[]
   get deleted() {
     return this.receipts.length
@@ -28,12 +64,13 @@ export class ProjectWorktreeBulkDeleteError extends Error {
   readonly failures: ProjectWorktreeDeleteFailure[]
 
   constructor(input: { receipts: WorktreeRemoval[]; failures: ProjectWorktreeDeleteFailure[] }) {
-    const failureDetails = input.failures.map((failure) => `${failure.directory}: ${failure.error}`).join("\n")
+    const first = input.failures[0]
     super(
+      input.failures.map(failure => new Error(failure.directory, { cause: failure.cause ?? failure.error })),
       t("worktree.batch_error", {
         deleted: input.receipts.length.toLocaleString(localeTag()),
         failed: input.failures.length.toLocaleString(localeTag()),
-        details: failureDetails,
+        details: first ? worktreeFailureSummary(first.cause, first.directory) : "",
       }),
     )
     this.name = "ProjectWorktreeBulkDeleteError"
@@ -105,6 +142,7 @@ export async function deleteProjectWorktrees(
       }
       failures.push({
         directory,
+        cause: error,
         error: error instanceof Error ? error.message : String(error),
       })
     }
@@ -211,5 +249,19 @@ export function createWorktreeCleanupHistory() {
         t("worktree.preserved", { directory: item.directory, operation, code, message }))).join("\n")
   }
 
-  return { remove, warning }
+  function warningFeedback(directory: string) {
+    const pending = warnings().get(cleanupOwner(directory))
+    const first = pending?.values().next().value
+    if (!first) return
+    const label = worktreeLabel(first.directory)
+    const message = first.kind === "partial"
+      ? t("worktree.cleanup_partial", { accepted: first.accepted.length.toLocaleString(localeTag()), remaining: label })
+      : t("worktree.preserved", {
+          directory: label, operation: first.receipt.preservations[0].operation,
+          code: first.receipt.preservations[0].code, message: t("common.details"),
+        })
+    return { message, details: warning(directory) }
+  }
+
+  return { remove, warning, warningFeedback }
 }

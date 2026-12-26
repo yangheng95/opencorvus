@@ -315,3 +315,18 @@
   font-size: var(--ui-font-body);
   line-height: var(--ui-line-height-tight);
 }
+
+.diff-historical-reader {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: calc(280px * var(--ui-scale));
+  height: min(62vh, calc(480px * var(--ui-scale)));
+  overflow: hidden;
+}
+
+.diff-historical-reader > .file-editor-code {
+  flex: 1 1 0;
+  min-height: 0;
+}

@@ -463,28 +463,27 @@ export interface GitReviewActions {
 
 export type VcsFileDiffEntry = VcsDiffResponse[number]
 
-/**
- * Reconstruct before/after text from a unified diff patch produced by `GET /vcs/diff`.
- * `GET /vcs/diff` defaults to full-file context so each hunk yields exact before/after text.
- */
+const combinedHeader = /^@@@ -\d+(?:,\d+)? -\d+(?:,\d+)? \+\d+(?:,\d+)? @@@/m
+
+/** Compare the first parent (ours) to the result for two-parent Git conflicts. */
 export function reconstructUnifiedPatchSides(patch: string): { before: string; after: string } | null {
   if (!patch) return null
   const rawLines = patch.split(/\r?\n/)
   const beforeLines: string[] = []
   const afterLines: string[] = []
-  let inHunk = false
+  let columns = 0
   let beforeNoNewline = false
   let afterNoNewline = false
   let lastSide: "context" | "del" | "add" | null = null
 
   for (let i = 0; i < rawLines.length; i++) {
     const line = rawLines[i]!
-    if (line.startsWith("@@ ")) {
-      inHunk = true
+    if (line.startsWith("@@ ") || combinedHeader.test(line)) {
+      columns = line.startsWith("@@@") ? 2 : 1
       lastSide = null
       continue
     }
-    if (!inHunk) continue
+    if (!columns) continue
     if (line === "\\ No newline at end of file") {
       if (lastSide === "del") beforeNoNewline = true
       else if (lastSide === "add") afterNoNewline = true
@@ -495,8 +494,14 @@ export function reconstructUnifiedPatchSides(patch: string): { before: string; a
       continue
     }
     if (line === "" && i === rawLines.length - 1) continue
-    const marker = line[0]
-    const body = line.slice(1)
+    const prefix = line.slice(0, columns)
+    // A deletion has no result line. A space beside '-' belongs only to the other parent.
+    if (columns === 2 && prefix === " -") {
+      lastSide = null
+      continue
+    }
+    const marker = prefix[0]
+    const body = line.slice(columns)
     if (marker === " ") {
       beforeLines.push(body)
       afterLines.push(body)
@@ -509,7 +514,7 @@ export function reconstructUnifiedPatchSides(patch: string): { before: string; a
       lastSide = "add"
     }
   }
-  if (!inHunk) return null
+  if (!columns) return null
   const format = (lines: string[], noNewline: boolean) =>
     lines.length === 0 ? "" : lines.join("\n") + (noNewline ? "" : "\n")
   return {
@@ -544,7 +549,8 @@ export function vcsDiffToChangeGroups(
     if (sides) {
       return {
         file: entry.file,
-        gitPatch: gitScope ? entry.patch : undefined,
+        // Combined patches are readable comparisons, not stageable unified hunks.
+        gitPatch: gitScope && entry.patch && !combinedHeader.test(entry.patch) ? entry.patch : undefined,
         openPath: entry.file,
         status: resolvedStatus,
         isText: true,
@@ -591,20 +597,33 @@ export function vcsDiffToChangeGroups(
   ]
 }
 
-export async function loadVcsDiffChangeGroups(input: {
+interface VcsDiffRead {
   directory: string
   mode: VcsDiffMode
   authority?: ApiAuthority
   signal?: AbortSignal
-}): Promise<ChangeGroup[]> {
+}
+
+async function readVcsDiff(input: VcsDiffRead, context?: number): Promise<VcsDiffResponse> {
   const directory = input.directory.trim()
   if (!directory) return []
-  const authority = input.authority ?? captureApiAuthority()
   const basePath = projectScopedPath("vcs/diff", directory)
-  const separator = basePath.includes("?") ? "&" : "?"
-  const entries = await apiJson<VcsDiffResponse>(`${basePath}${separator}mode=${encodeURIComponent(input.mode)}`, {
-    authority,
+  const params = new URLSearchParams({ mode: input.mode })
+  if (context !== undefined) params.set("context", String(context))
+  return apiJson<VcsDiffResponse>(`${basePath}${basePath.includes("?") ? "&" : "?"}${params}`, {
+    authority: input.authority ?? captureApiAuthority(),
     signal: input.signal,
   })
-  return vcsDiffToChangeGroups(entries, input.mode, directory)
+}
+
+export async function loadHistoricalFileSides(input: VcsDiffRead & { mode: GitScope; file: string }) {
+  const entries = await readVcsDiff(input, 100_000_000)
+  const entry = entries.find(item => item.file === input.file)
+  return entry?.patch && !entry.patchTruncated ? reconstructUnifiedPatchSides(entry.patch) : null
+}
+
+export async function loadVcsDiffChangeGroups(input: VcsDiffRead): Promise<ChangeGroup[]> {
+  const directory = input.directory.trim()
+  if (!directory) return []
+  return vcsDiffToChangeGroups(await readVcsDiff(input), input.mode, directory)
 }

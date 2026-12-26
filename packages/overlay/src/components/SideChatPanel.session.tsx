@@ -1,5 +1,5 @@
 import { batch, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack } from "solid-js"
-import { apiJson, captureApiAuthority, getServerUrl, isApiAuthorityCurrent, type ApiAuthority } from "../services/api"
+import { apiJson, ApiError, isRequestInterruption, captureApiAuthority, getServerUrl, isApiAuthorityCurrent, type ApiAuthority } from "../services/api"
 import { boardStore } from "../store/board"
 import {
   conversationDisclosureExpanded, sideChatReadingPosition, setSideChatReadingPosition,
@@ -37,6 +37,8 @@ import { ConversationCard } from "./ConversationCard"
 import { type InteractionData } from "./InteractionCard"
 import { parseComposerCommand } from "../utils/composer-command"
 import { projectDirectoryKey } from "../utils/project-directory"
+
+const LIST_RETRY_DELAYS = [1500, 3000, 6000] as const
 
 export interface SideChatRequest {
   source: SideChatSource
@@ -128,6 +130,11 @@ export function createSideChatSession(props: {
   let listRead: AbortController | undefined
   let createRead: AbortController | undefined
   let listRefreshPending = false
+  let listRetryTimer: ReturnType<typeof setTimeout> | undefined
+  function cancelListRetry() {
+    clearTimeout(listRetryTimer)
+    listRetryTimer = undefined
+  }
   let attemptedRequest: SideChatRequest | undefined
   let scroll!: HTMLDivElement
   let textarea: HTMLTextAreaElement | undefined
@@ -218,6 +225,7 @@ export function createSideChatSession(props: {
   })
   onCleanup(() => {
     disposed = true
+    cancelListRetry()
     generation++
     listRead?.abort()
     listRead = undefined
@@ -232,12 +240,14 @@ export function createSideChatSession(props: {
   }
 
   function requestListRefresh() {
+    cancelListRetry()
     if (!props.source) return
     listRefreshPending = true
     flushListRefresh()
   }
 
-  async function loadSessions(mode: "initial" | "refresh" = "initial") {
+  async function loadSessions(mode: "initial" | "refresh" = "initial", attempt = 0) {
+    cancelListRetry()
     const source = props.source
     if (mode === "initial") {
       generation++
@@ -260,7 +270,10 @@ export function createSideChatSession(props: {
     const authority = captureApiAuthority()
     const request = new AbortController()
     listRead = request
-    const owns = () => listRead === request && !request.signal.aborted && isApiAuthorityCurrent(authority)
+    const epoch = generation
+    const key = sourceKey()
+    const current = () => !disposed && epoch === generation && isApiAuthorityCurrent(authority) && sourceKey() === key
+    const owns = () => listRead === request && !request.signal.aborted && current()
     try {
       const items = await listSideChats({ ...source, authority }, request.signal)
       if (!owns()) return
@@ -274,8 +287,17 @@ export function createSideChatSession(props: {
       if (retryFocused && document.activeElement === document.body && listTrigger?.isConnected) listTrigger.focus()
     } catch (error) {
       if (!owns()) return
-      if (mode === "refresh") setListRefreshError(() => error)
-      else {
+      if (mode === "refresh") {
+        setListRefreshError(() => error)
+        const delay = LIST_RETRY_DELAYS[attempt]
+        if (delay !== undefined && (isRequestInterruption(error) ||
+          (error instanceof ApiError && error.status >= 500 && error.status < 600))) {
+          listRetryTimer = setTimeout(() => {
+            listRetryTimer = undefined
+            if (current() && !listRead && !creating()) void loadSessions("refresh", attempt + 1)
+          }, delay)
+        }
+      } else {
         setSessionListState("error")
         report(error)
       }
@@ -317,6 +339,10 @@ export function createSideChatSession(props: {
     createRead = controller
     const owns = () => current === generation && createRead === controller && !controller.signal.aborted && isApiAuthorityCurrent(authority)
     setCreating(true)
+    if (listRetryTimer !== undefined) {
+      cancelListRetry()
+      listRefreshPending = true
+    }
     if (listRead) {
       listRead.abort()
       listRead = undefined

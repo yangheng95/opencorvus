@@ -16,6 +16,7 @@ import {
   apiJson,
   ApiError,
   ApiAuthorityChangedError,
+  isRequestInterruption,
   captureApiAuthority,
   isApiAuthorityCurrent,
   assertApiAuthorityCurrent,
@@ -131,7 +132,7 @@ export async function loadMeta(
       throw cause
     },
   )
-  const vcsRead = apiJson<VcsInfo>(projectScopedPath("vcs", directory), { authority, signal: abort.signal }).then(
+  const vcsRead = fetchVcsInfo(directory, authority, abort.signal).then(
     (vcs) => {
       if (isCurrent()) setBoardStore({ vcs: vcs ?? null, vcsLoading: false, vcsError: null })
     },
@@ -333,6 +334,15 @@ async function readBranches(
   })
 }
 
+function fetchVcsInfo(directory: string, authority: ApiAuthority, signal?: AbortSignal) {
+  return apiJson<VcsInfo>(projectScopedPath("vcs", directory), { authority, signal })
+}
+
+export async function reconcileInterruptedBranchSwitch(branch: string, directory: string, authority: ApiAuthority) {
+  const info = await fetchVcsInfo(directory, authority)
+  return info.branch === branch
+}
+
 export async function switchVcsBranch(
   branch: string,
   directory = activeProjectDirectory(),
@@ -341,12 +351,19 @@ export async function switchVcsBranch(
   const selectionEpoch = boardStore.selectEpoch
   const requested = branch.trim()
   if (!requested) throw new Error("switchVcsBranch requires a branch")
-  await apiJson(projectScopedPath("vcs/branch", directory), {
-    authority,
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ branch: requested }),
-  })
+  try {
+    await apiJson(projectScopedPath("vcs/branch", directory), {
+      authority,
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ branch: requested }),
+    })
+  } catch (error) {
+    if (!isRequestInterruption(error) || !isApiAuthorityCurrent(authority)) throw error
+    // The POST may already have committed. Observe its result without replaying it.
+    const switched = await reconcileInterruptedBranchSwitch(requested, directory, authority).catch(() => false)
+    if (!switched) throw error
+  }
   invalidateVcsBranches()
   await refreshMetaAfterAcceptedMutation("switch-branch", directory, authority, selectionEpoch)
 }

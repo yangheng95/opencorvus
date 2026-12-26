@@ -66,6 +66,7 @@ export function renderFileEditorBody(controller: FileEditorPaneController, props
       officeSource,
       zipSource,
       binarySizeLabel,
+      decodeFailureEncoding,
       originalDownloadFailure,
       ownsWritableProject,
       tableFile,
@@ -108,6 +109,33 @@ export function renderFileEditorBody(controller: FileEditorPaneController, props
     actions: { reloading, loadFailure, leaveDialogOpen, fileErrorDetails, readFailureKind, reload },
     refs,
   } = controller
+  const originalDownload = () => (
+    <>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        tone="neutral"
+        ref={refs.binaryDownloadButton}
+        disabled={!resourceReady()}
+        aria-disabled={isBusy() || fileEditorReserved() || downloading() || undefined}
+        aria-busy={downloading() || undefined}
+        onClick={() => {
+          if (!isBusy() && !fileEditorReserved() && !downloading()) void downloadCurrentFile()
+        }}
+      >
+        {t(downloading() ? "file.downloading" : originalDownloadFailure() ? "file_editor.retry_download" : "file.download")}
+      </Button>
+      <Show when={originalDownloadFailure()}>
+        {(failure) => (
+          <Feedback class="file-editor-binary-download-feedback" ref={refs.binaryDownloadFeedback}
+            tone="error" details={fileErrorDetails(failure())}>
+            {t(failure().messageKey)}
+          </Feedback>
+        )}
+      </Show>
+    </>
+  )
   return (
     <div class="file-editor-body" data-md-split={markdownSplitVisible() ? "true" : undefined}>
       <Show when={htmlPage()}>
@@ -136,7 +164,7 @@ export function renderFileEditorBody(controller: FileEditorPaneController, props
         }
       >
         <Show
-          when={!loadFailure()}
+          when={!loadFailure() || decodeFailureEncoding()}
           fallback={
             <Feedback
               class="file-editor-load-feedback"
@@ -173,33 +201,17 @@ export function renderFileEditorBody(controller: FileEditorPaneController, props
               <Show when={!zipSource()}><p>{t(projectBinary() ? "file_editor.binary_download_hint" : "file_editor.binary")}</p></Show>
               <Show when={binarySizeLabel()}>{(size) => <p>{size()}</p>}</Show>
               <Show when={zipSource()}>{(source) => <ZipPreview name={fileTitle()} source={source()} />}</Show>
-              <Show when={projectBinary()}>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  tone="neutral"
-                  ref={refs.binaryDownloadButton}
-                  disabled={!resourceReady()}
-                  aria-disabled={isBusy() || fileEditorReserved() || downloading() || undefined}
-                  aria-busy={downloading() || undefined}
-                  onClick={() => {
-                    if (!isBusy() && !fileEditorReserved() && !downloading()) void downloadCurrentFile()
-                  }}
-                >
-                  {t(downloading() ? "file.downloading" : originalDownloadFailure() ? "file_editor.retry_download" : "file.download")}
-                </Button>
-              </Show>
-              <Show when={originalDownloadFailure()}>
-                {(failure) => (
-                  <Feedback class="file-editor-binary-download-feedback" ref={refs.binaryDownloadFeedback}
-                    tone="error" details={fileErrorDetails(failure())}>
-                    {t(failure().messageKey)}
-                  </Feedback>
-                )}
-              </Show>
+              <Show when={projectBinary()}>{originalDownload()}</Show>
             </div>
           }>
+            <Match when={decodeFailureEncoding()}>
+              {(encoding) => (
+                <div class="file-editor-empty">
+                  <p role="alert">{t("file.text_encoding_failed", { name: fileTitle(), encoding: encoding() })}</p>
+                  {originalDownload()}
+                </div>
+              )}
+            </Match>
             <Match when={imageSource()}>
               {(src) => (
                 <div class="file-editor-image">

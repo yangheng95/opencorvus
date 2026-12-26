@@ -1,3 +1,4 @@
+import { Disclosure } from "./ui/Disclosure"
 import { For, Match, Show, Switch } from "solid-js"
 import { t } from "../utils/i18n"
 import { formatErrorDetails } from "../utils/error-details"
@@ -268,7 +269,14 @@ export function renderBrowserStage(model: BrowserPreviewPanelController, props: 
                       {t(isUnreachable() ? "browser_preview.web.unreachable_body" : "browser_preview.web.blocked_body")}
                     </p>
                     <Show when={probe().detail}>
-                      {(detail) => <code class="browser-preview-web-card__detail">{detail()}</code>}
+                      {(detail) => (
+                        <Disclosure.Root>
+                          <Disclosure.Trigger>{t("common.details")}</Disclosure.Trigger>
+                          <Disclosure.Content>
+                            <code class="browser-preview-web-card__detail">{detail()}</code>
+                          </Disclosure.Content>
+                        </Disclosure.Root>
+                      )}
                     </Show>
                     <div class="browser-preview-web-card__actions">
                       <Button
