@@ -202,7 +202,7 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
                     setAddressFeedback(undefined)
                     setAddressDirty(false)
                     setAddressDraft(displayedAddress())
-                  } else if (isFormSubmitShortcut(event, false) && !addressNavigationSupported()) {
+                  } else if (isFormSubmitShortcut(event, false) && !addressNavigationAvailable()) {
                     event.preventDefault()
                     event.currentTarget.form?.requestSubmit()
                   } else {

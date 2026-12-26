@@ -781,7 +781,7 @@ describe("provider declaration edits", () => {
       err = error
     }
     expect(err).toBeInstanceOf(ProviderModelLimitError)
-    expect(err).toMatchObject({ modelID: "custom-bare", field: "context" })
+    expect(err).toMatchObject({ modelID: "custom-bare", field: "context", reason: "invalid" })
 
     // Cross-field limits exceeding context window map to typed ProviderModelLimitError (F-32).
     let inputExceedsErr: unknown
@@ -794,7 +794,7 @@ describe("provider declaration edits", () => {
       inputExceedsErr = error
     }
     expect(inputExceedsErr).toBeInstanceOf(ProviderModelLimitError)
-    expect(inputExceedsErr).toMatchObject({ modelID: "custom-bare", field: "input" })
+    expect(inputExceedsErr).toMatchObject({ modelID: "custom-bare", field: "input", reason: "exceeds_context" })
 
     let outputExceedsErr: unknown
     try {
@@ -806,7 +806,7 @@ describe("provider declaration edits", () => {
       outputExceedsErr = error
     }
     expect(outputExceedsErr).toBeInstanceOf(ProviderModelLimitError)
-    expect(outputExceedsErr).toMatchObject({ modelID: "custom-bare", field: "input" })
+    expect(outputExceedsErr).toMatchObject({ modelID: "custom-bare", field: "input", reason: "exceeds_context" })
 
     let outputOnlyExceedsErr: unknown
     try {
@@ -818,7 +818,7 @@ describe("provider declaration edits", () => {
       outputOnlyExceedsErr = error
     }
     expect(outputOnlyExceedsErr).toBeInstanceOf(ProviderModelLimitError)
-    expect(outputOnlyExceedsErr).toMatchObject({ modelID: "custom-bare", field: "output" })
+    expect(outputOnlyExceedsErr).toMatchObject({ modelID: "custom-bare", field: "output", reason: "exceeds_context" })
   })
 
   test("isProviderFormDirty detects real edits and ignores formatting-only no-ops", () => {

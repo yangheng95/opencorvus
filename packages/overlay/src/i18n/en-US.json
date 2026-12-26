@@ -5932,6 +5932,8 @@
   "provider.form.model_limits_input_placeholder": "Auto",
   "provider.form.model_limits_input_aria": "Max input tokens for {{id}}",
   "provider.form.model_limits_invalid.input": "For '{{id}}', enter a positive whole number of input tokens or leave it blank.",
+  "provider.form.model_limits_exceeds_context.input": "For '{{id}}', Max input cannot exceed Context window.",
+  "provider.form.model_limits_exceeds_context.output": "For '{{id}}', Max output cannot exceed Context window.",
   "browser_extension.pending": "Syncing port",
   "browser_extension.failed": "Port sync failed",
   "browser_extension.superseded": "Server replaced",

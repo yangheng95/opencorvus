@@ -228,6 +228,7 @@ export class ProviderModelLimitError extends Error {
   constructor(
     readonly modelID: string,
     readonly field: keyof ProviderModelLimitFields,
+    readonly reason: "invalid" | "exceeds_context" = "invalid",
   ) {
     super(`${modelID}.${field}`)
     this.name = "ProviderModelLimitError"
@@ -263,10 +264,10 @@ export function parseProviderModelLimits(
       if (value !== undefined) limit[field] = value
     }
     if (limit.context !== undefined && limit.input !== undefined && limit.input > limit.context) {
-      throw new ProviderModelLimitError(modelID, "input")
+      throw new ProviderModelLimitError(modelID, "input", "exceeds_context")
     }
     if (limit.context !== undefined && limit.output !== undefined && limit.output > limit.context) {
-      throw new ProviderModelLimitError(modelID, "output")
+      throw new ProviderModelLimitError(modelID, "output", "exceeds_context")
     }
     if (Object.keys(limit).length) parsed.set(modelID, limit)
   }

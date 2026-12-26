@@ -5932,6 +5932,8 @@
   "provider.form.model_limits_input_placeholder": "自动",
   "provider.form.model_limits_input_aria": "模型 {{id}} 的最大输入（词元）",
   "provider.form.model_limits_invalid.input": "请为模型“{{id}}”的最大输入填写正整数词元数，或留空。",
+  "provider.form.model_limits_exceeds_context.input": "模型“{{id}}”的最大输入不能大于上下文长度。",
+  "provider.form.model_limits_exceeds_context.output": "模型“{{id}}”的最大输出不能大于上下文长度。",
   "browser_extension.pending": "正在同步端口",
   "browser_extension.failed": "端口同步失败",
   "browser_extension.superseded": "服务已更换",

@@ -352,7 +352,12 @@ export function ProviderEditor(props: { controller: ProvidersController; view: R
         <Show when={modelLimitError()}>
           {(err) => (
             <Feedback tone="error">
-              {t(`provider.form.model_limits_invalid.${err().field}`, { id: err().modelID })}
+              {t(
+                err().reason === "exceeds_context"
+                  ? `provider.form.model_limits_exceeds_context.${err().field}`
+                  : `provider.form.model_limits_invalid.${err().field}`,
+                { id: err().modelID },
+              )}
             </Feedback>
           )}
         </Show>

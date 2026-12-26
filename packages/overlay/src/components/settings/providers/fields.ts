@@ -32,7 +32,9 @@ export function createProviderFields(invalidateDiscovery: () => void) {
       parseProviderModelLimits(modelIDs(), modelLimits())
       return undefined
     } catch (error) {
-      if (error instanceof ProviderModelLimitError) return { modelID: error.modelID, field: error.field }
+      if (error instanceof ProviderModelLimitError) {
+        return { modelID: error.modelID, field: error.field, reason: error.reason }
+      }
       throw error
     }
   })
