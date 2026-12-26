@@ -1,6 +1,6 @@
 import type {
   FileCopyData, FileCopyResponse, FileCreateData, FileCreateResponse, FileDeleteResponse, FileMoveData,
-  FileMoveResponse, FileStatData, FileStatResponse, FileUploadData, FileUploadResponse, FileNode as SdkFileNode,
+  FileMoveResponse, FileReadResponse, FileStatData, FileStatResponse, FileUploadData, FileUploadResponse, FileNode as SdkFileNode,
 } from "@opencorvus-ai/sdk"
 import { uint8ToBase64 } from "@opencorvus-ai/transport-protocol"
 import { apiJson, assertApiAuthorityCurrent, captureApiAuthority, type ApiAuthority } from "../api"
@@ -8,7 +8,7 @@ import { projectScopedPath } from "../project-directory"
 import { normalizeProjectFilePath } from "../../utils/server-path"
 import {
   FileEditorAdmissionError, nextActiveFileTabAfterRemoval, type FileOperationScope,
-  type FileEditorCloseHandle, type OpenFileTab, type FileTabRegistry, type TabAdmission,
+  type FileEditorCloseHandle, type FileSaveReceipt, type OpenFileTab, type FileTabRegistry, type TabAdmission,
 } from "./tab-admission"
 
 export type FileNode = SdkFileNode
@@ -67,7 +67,7 @@ export function createFileMutations(
     scope: FileOperationScope,
     applyMutation: (affected: readonly OpenFileTab[]) => void,
     authority: ApiAuthority,
-  ): Promise<{ handle: FileEditorCloseHandle; savedExactTarget: boolean } | undefined> {
+  ): Promise<{ handle: FileEditorCloseHandle; savedExactTarget?: FileSaveReceipt } | undefined> {
     assertApiAuthorityCurrent(authority)
     assertFileEditorAvailable()
     const affected = openFileTabs().filter(({ target }) => {
@@ -91,19 +91,17 @@ export function createFileMutations(
     })
     if (prepared.status !== "ready") throw new FileEditorAdmissionError(prepared.status)
     const ownersAfter = fileEditorOwners()
-    const savedExactTarget = exactDirtyBefore.some((entry) => {
-      const current = ownersAfter.get(entry.tabID)
-      return (
-        current === entry.owner &&
-        current.getRevision() !== entry.preRevision &&
-        !current.isDirty()
-      )
-    })
-    return { handle: prepared.handle, savedExactTarget }
+    for (const { tabID, owner, preRevision } of exactDirtyBefore) {
+      if (ownersAfter.get(tabID) !== owner || owner.getRevision() === preRevision || owner.isDirty()) continue
+      const savedExactTarget = owner.getSavedSnapshot?.()
+      if (savedExactTarget) return { handle: prepared.handle, savedExactTarget }
+    }
+    return { handle: prepared.handle }
   }
 
   async function refreshSourceAfterSave(
     source: ReturnType<typeof mutationSource>,
+    saved: FileSaveReceipt,
     scope: FileOperationScope,
     authority: ApiAuthority,
   ): Promise<ReturnType<typeof mutationSource>> {
@@ -118,6 +116,18 @@ export function createFileMutations(
       (entry) => normalizeProjectFilePath(entry.path, scope.directory) === normalizedTarget,
     )
     if (!fresh || fresh.entryKind !== source.expectedEntryKind) return source
+    // Stat first. A replacement after this read must still pass the server's
+    // physical-entry check against the candidate we actually verified.
+    const live = await apiJson<FileReadResponse>(
+      fileQueryPath("file/content", { path: source.path, includeDiff: "false" }, scope),
+      { authority },
+    )
+    if (live.resourceID !== saved.resourceID || live.revision !== saved.revision) {
+      if (fresh.entryIdentity === source.expectedEntryIdentity) {
+        throw new DOMException("The saved file changed before the operation", "FileEntryChangedError")
+      }
+      return source
+    }
     return { ...source, expectedEntryIdentity: fresh.entryIdentity }
   }
 
@@ -194,7 +204,7 @@ export function createFileMutations(
     try {
       if (!admission) assertFileEditorAvailable()
       const effectiveSource = admission?.savedExactTarget
-        ? await refreshSourceAfterSave(source, scope, authority)
+        ? await refreshSourceAfterSave(source, admission.savedExactTarget, scope, authority)
         : source
       result = await apiJson<FileMoveResponse>(projectScopedPath("file/item", scope.directory), {
         authority,
@@ -243,7 +253,7 @@ export function createFileMutations(
     try {
       if (!admission) assertFileEditorAvailable()
       const effectiveSource = admission?.savedExactTarget
-        ? await refreshSourceAfterSave(source, scope, authority)
+        ? await refreshSourceAfterSave(source, admission.savedExactTarget, scope, authority)
         : source
       const result = await apiJson<FileDeleteResponse>(fileQueryPath("file/item", effectiveSource, scope), {
         authority,

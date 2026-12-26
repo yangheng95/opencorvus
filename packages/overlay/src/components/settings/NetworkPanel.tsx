@@ -28,6 +28,7 @@ import { handleInlineFormEscape } from "./inline-form-escape"
 import { SettingsGroup, SettingsPanel, SettingsRow } from "./layout"
 import { ServerConnectionSettingsGroup } from "./ServerConnectionSettingsGroup"
 import { createSettingsProjectFolderPicker, SettingsProjectFolderButton } from "./SettingsProjectFolderButton"
+import { createProxyDraftCache, proxyDraftKey } from "./network-proxy-draft"
 import { SettingsProjectScope } from "./SettingsProjectScope"
 
 function configuredProxy(): {
@@ -62,6 +63,7 @@ interface NetworkOperationOwner {
   taskID: string
   directory: string
   draftGeneration: number
+  cachedDraft?: symbol
 }
 
 interface NetworkFeedback {
@@ -72,13 +74,9 @@ interface NetworkFeedback {
 }
 
 type ProxyCommit = "saved" | "deleted" | "inherited" | "newer-draft"
-type EphemeralProxyDraft = ReturnType<typeof configuredProxy>
-
-// In-memory-only unsaved proxy draft cache scoped by authority + project + task so
-// switching settings tabs never drops authored inputs, while sensitive fields stay out of storage.
-const ephemeralProxyDrafts = new Map<string, EphemeralProxyDraft>()
-onAuthChange(() => ephemeralProxyDrafts.clear())
-
+const draftKey = () => proxyDraftKey(captureApiAuthority(), activeProjectDirectory(), activeTaskID())
+const proxyDrafts = createProxyDraftCache(draftKey)
+onAuthChange(proxyDrafts.clear)
 
 export default function NetworkPanel() {
   const [llmProvider, setLlmProvider] = createSignal(false)
@@ -114,6 +112,7 @@ export default function NetworkPanel() {
   // A newer authored draft stays independent of the last accepted configuration.
   let adoptedDraftGeneration = 0
   let scopeIdentity = ""
+  let selectionEpoch = -1
   let projectScopeTrigger: HTMLElement | undefined
   let urlInput: HTMLInputElement | undefined
   let usernameInput: HTMLInputElement | undefined
@@ -131,17 +130,17 @@ export default function NetworkPanel() {
   const proxyLoadIssue = () => appStore.configLoadIssues.find((issue) => issue.resource === "config")
 
   createEffect(() => {
-    const taskID = String(activeTaskID() || "").trim()
-    const nextScopeIdentity = `${captureApiAuthority().revision}\u0000${boardStore.selectEpoch}\u0000${taskID}\u0000${directory()}`
+    const nextScopeIdentity = draftKey()
     const scopeChanged = nextScopeIdentity !== scopeIdentity
-    if (scopeChanged) {
+    if (scopeChanged || selectionEpoch !== boardStore.selectEpoch) {
+      selectionEpoch = boardStore.selectEpoch
       scopeIdentity = nextScopeIdentity
       operationGeneration += 1
       testController?.abort()
       testController = undefined
       setWrite(undefined)
       setProxyReload(undefined)
-      adoptedDraftGeneration = draftGeneration
+      if (scopeChanged) adoptedDraftGeneration = draftGeneration
       setTesting(false)
       setError(null)
       setCommit(undefined)
@@ -150,7 +149,7 @@ export default function NetworkPanel() {
     }
     const proxy = configuredProxy()
     if (scopeChanged) {
-      const cached = ephemeralProxyDrafts.get(nextScopeIdentity)
+      const cached = proxyDrafts.read()?.draft
       if (cached && isNetworkProxyDraftDirty(cached, proxy)) {
         draftGeneration += 1
         setLlmProvider(cached.llmProvider)
@@ -161,7 +160,7 @@ export default function NetworkPanel() {
         setTestResult(null)
         return
       }
-      ephemeralProxyDrafts.delete(nextScopeIdentity)
+      proxyDrafts.clear()
     }
     if (write() || adoptedDraftGeneration !== draftGeneration) return
     adoptedDraftGeneration = ++draftGeneration
@@ -173,20 +172,6 @@ export default function NetworkPanel() {
     setTestResult(null)
   })
 
-  createEffect(() => {
-    const key = scopeIdentity
-    if (!key) return
-    const draft: EphemeralProxyDraft = {
-      llmProvider: llmProvider(),
-      webResearch: webResearch(),
-      url: url(),
-      username: username(),
-      password: password(),
-    }
-    if (isNetworkProxyDraftDirty(draft, configuredProxy())) ephemeralProxyDrafts.set(key, draft)
-    else ephemeralProxyDrafts.delete(key)
-  })
-
   function captureOwner(): NetworkOperationOwner {
     return {
       generation: ++operationGeneration,
@@ -195,6 +180,7 @@ export default function NetworkPanel() {
       taskID: String(activeTaskID() || "").trim(),
       directory: directory(),
       draftGeneration,
+      cachedDraft: proxyDrafts.read()?.token,
     }
   }
 
@@ -238,12 +224,12 @@ export default function NetworkPanel() {
   }
 
   function recordProxyCommit(owner: NetworkOperationOwner, committed: Exclude<ProxyCommit, "newer-draft">): void {
+    // A write can commit after this panel has unmounted or a new draft has been authored.
+    if (owner.cachedDraft) proxyDrafts.clear(owner.cachedDraft)
+    if (!ownsScope(owner)) return
     const ownsDraft = ownsCurrentDraft(owner)
     const result = ownsDraft ? committed : "newer-draft"
-    if (ownsDraft) {
-      adoptedDraftGeneration = draftGeneration
-      ephemeralProxyDrafts.delete(scopeIdentity)
-    }
+    if (ownsDraft) adoptedDraftGeneration = draftGeneration
     if (feedbackTimer) clearTimeout(feedbackTimer)
     feedbackTimer = undefined
     setCommit(result)
@@ -263,16 +249,15 @@ export default function NetworkPanel() {
   })
 
   function settleWriteError(owner: NetworkOperationOwner, error: unknown, failedKey: string, removing: boolean) {
-    if (!ownsScope(owner)) return
     const evidence = projectConfigWriteEvidence(error)
-    const details = formatErrorDetails(error)
     if (evidence.kind !== "committed") {
-      setError({ key: failedKey, details })
+      if (ownsScope(owner)) setError({ key: failedKey, details: formatErrorDetails(error) })
       return
     }
     const proxy = (evidence.config.network as { proxy?: unknown } | undefined)?.proxy
     recordProxyCommit(owner, removing ? proxy ? "inherited" : "deleted" : "saved")
-    setError({ warning: true, details, key: ownsCurrentDraft(owner)
+    if (!ownsScope(owner)) return
+    setError({ warning: true, details: formatErrorDetails(error), key: ownsCurrentDraft(owner)
       ? "channel.config_saved_with_issues" : "settings.earlier_saved_warning" })
   }
 
@@ -286,12 +271,17 @@ export default function NetworkPanel() {
 
   function editDraft() {
     draftGeneration += 1
+    if (proxyDirty()) {
+      proxyDrafts.write({
+        llmProvider: llmProvider(), webResearch: webResearch(), url: url(), username: username(), password: password(),
+      })
+    } else proxyDrafts.clear()
     clearFeedback()
   }
 
   function revertProxyDraft() {
     adoptedDraftGeneration = ++draftGeneration
-    ephemeralProxyDrafts.delete(scopeIdentity)
+    proxyDrafts.clear()
     const saved = configuredProxy()
     setLlmProvider(saved.llmProvider)
     setWebResearch(saved.webResearch)
@@ -386,7 +376,6 @@ export default function NetworkPanel() {
         if (ownsScope(owner)) setError({ key: "network.proxy.save_failed" })
         return
       }
-      if (!ownsScope(owner)) return
       recordProxyCommit(owner, nextProxy === null && savedConfig.network?.proxy ? "inherited" : "saved")
     } catch (err) {
       settleWriteError(owner, err, "network.proxy.save_failed", !input.proxyUrl)
@@ -407,7 +396,6 @@ export default function NetworkPanel() {
         if (ownsScope(owner)) setError({ key: "network.proxy.delete_failed" })
         return
       }
-      if (!ownsScope(owner)) return
       recordProxyCommit(owner, savedConfig.network?.proxy ? "inherited" : "deleted")
     } catch (err) {
       settleWriteError(owner, err, "network.proxy.delete_failed", true)

@@ -127,6 +127,7 @@ export function createFileDraftActions(
   const unregisterBeforeNavigate = registerFileEditorBeforeNavigate({
     confirmLeave: () => decideBeforeNavigate(dirty),
     isDirty: dirty,
+    getSavedSnapshot: persistence.getSavedSnapshot,
     save,
     getDraftText: () => (textContent() && !detachedDraft() ? draft() : undefined),
     getRevision: () => draftRevision(),

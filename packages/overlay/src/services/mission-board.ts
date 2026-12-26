@@ -8,6 +8,7 @@ const MISSION_BOARD_PAGE_SIZE = 50
 interface MissionBoardState {
   records: MissionRecord[]
   accepted: boolean
+  acceptedListRevision: number
   loading: boolean
   error: { cause: unknown } | undefined
 }
@@ -15,9 +16,16 @@ interface MissionBoardState {
 export const [missionBoardStore, setMissionBoardStore] = createStore<MissionBoardState>({
   records: [],
   accepted: false,
+  acceptedListRevision: 0,
   loading: false,
   error: undefined,
 })
+
+export function missionDraftPending(sessionID: string, savedAtRevision: number): boolean {
+  if (!missionBoardStore.accepted) return true
+  const current = missionBoardStore.records.find(mission => mission.sessionID === sessionID)
+  return current ? Boolean(current.pendingPrompt) : missionBoardStore.acceptedListRevision === savedAtRevision
+}
 
 let controller: AbortController | undefined
 let loadSequence = 0
@@ -64,6 +72,7 @@ export async function reloadMissionBoard(authority = captureApiAuthority()): Pro
     }
     batch(() => {
       setMissionBoardStore("records", reconcile([...records.values()], { key: "sessionID" }))
+      setMissionBoardStore("acceptedListRevision", revision => revision + 1)
       setMissionBoardStore({ accepted: true, error: undefined })
     })
     return true

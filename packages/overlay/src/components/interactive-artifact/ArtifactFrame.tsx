@@ -18,6 +18,7 @@ import { Feedback } from "../ui/Feedback"
 import { ArtifactActions } from "./ArtifactActions"
 
 export interface InteractiveArtifactDockControl {
+  artifactID: () => string
   inRightDock: () => boolean
   openInRightDock: () => void
 }
@@ -97,7 +98,7 @@ export function ArtifactFrame(props: {
       <section
         class={props.class ? `msg-artifact ${props.class}` : "msg-artifact"}
         data-artifact-renderer={props.kind}
-        data-artifact-id={props.artifactID}
+        data-artifact-id={dock?.artifactID() ?? props.artifactID}
         data-artifact-immersive={immersive() ? "true" : undefined}
         role={immersive() ? "dialog" : undefined}
         aria-label={props.title}

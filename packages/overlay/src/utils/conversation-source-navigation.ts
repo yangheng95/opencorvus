@@ -37,11 +37,10 @@ export function conversationNavigationTarget(
     const artifactID = request.artifactID
     return () => {
       if (!container.isConnected) return null
-      const exact = container.querySelector<HTMLElement>(`[data-artifact-id="${CSS.escape(artifactID)}"]`)
-      if (exact) return exact
-      if (!request.messageID) return container
-      return Array.from(container.querySelectorAll<HTMLElement>("[data-message-ids]"))
-        .find((group) => (JSON.parse(group.dataset.messageIds!) as string[]).includes(request.messageID!)) ?? null
+      // A lazy renderer can mount after the surrounding message. Keep the
+      // request pending until its own frame or docked placeholder is present.
+      expandFoldedTurnProcessIfNeeded(container, request)
+      return container.querySelector<HTMLElement>(`[data-artifact-id="${CSS.escape(artifactID)}"]`)
     }
   }
   if (request.payloadIdentity) {

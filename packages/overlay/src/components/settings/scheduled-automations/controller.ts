@@ -20,7 +20,7 @@ import {
   type AutomationError, type AutomationMutationOwner, type AutomationRefreshRequest, type AutomationSuggestion,
   type ScheduledAutomationsPanelProps, type ScheduledAutomationsController, automationFailure,
 } from "./model"
-import { createAutomationReads } from "./reads"
+import { createAutomationReads, createManualRunWaits } from "./reads"
 
 const DUE_REFRESH_GRACE_MS = 1_500
 
@@ -244,21 +244,16 @@ export function createScheduledAutomationsController(
     }
   }
 
-  let runWait: AbortController | undefined
-  function stopWaiting() {
-    runWait?.abort()
-    runWait = undefined
-    if (runningAutomationID()) {
+  const waits = createManualRunWaits(() => props.active, (owner) => {
+    if (mutationOwner() !== owner) return
+    batch(() => {
       setManualRunRevision((value) => value + 1)
       setMutationOwner(null)
-    }
-  }
+    })
+  })
   createEffect(() => {
     const authority = captureApiAuthority()
-    if (!props.active) {
-      untrack(stopWaiting)
-      return
-    }
+    if (!props.active) return
     const id = selectedID()
     if (!id || showForm() || busyAction() || !hasUnconfirmedRun(id)) return
     untrack(() => {
@@ -275,14 +270,13 @@ export function createScheduledAutomationsController(
       void load(id, { background: true, authority })
       void loadRuns(id)
     })
-    onCleanup(() => untrack(stopWaiting))
   })
 
   async function performRun(id: string): Promise<void> {
-    if (busyAction()) return
-    const authority = captureApiAuthority()
-    const controller = runWait = new AbortController()
-    const owner: AutomationMutationOwner = { kind: "action", id, operation: "run" }
+    if (busyAction() || reads.disposed || !props.active) return
+    const wait = waits.start(id)
+    const { controller, authority, owner } = wait
+    const owns = () => !reads.disposed && waits.current() === wait && isApiAuthorityCurrent(authority)
     setMutationOwner(owner)
     setError(null)
     try {
@@ -291,13 +285,13 @@ export function createScheduledAutomationsController(
           title: t("automations.recover_title"), message: t("automations.recover_detail"),
           cancel: true, kind: "warning", signal: controller.signal,
         })
-        return result.confirmed && runWait === controller && isApiAuthorityCurrent(authority)
+        return result.confirmed && owns()
       })
-      if (reads.disposed || runWait !== controller || !isApiAuthorityCurrent(authority)) return
+      if (!owns()) return
       await load(id, { authority })
-      if (!reads.disposed && runWait === controller && isApiAuthorityCurrent(authority)) await loadRuns(id)
+      if (owns()) await loadRuns(id)
     } catch (cause) {
-      if (reads.disposed || runWait !== controller || !isApiAuthorityCurrent(authority)) return
+      if (!owns()) return
       if (cause instanceof DOMException && cause.name === "AbortError") return
       const failure = manualRunFailure(cause)
       if (failure === "conflict") {
@@ -309,9 +303,7 @@ export function createScheduledAutomationsController(
         setError(automationFailure(cause, "automations.error.run_failed"))
       }
     } finally {
-      if (runWait === controller) runWait = undefined
-      setManualRunRevision((value) => value + 1)
-      if (mutationOwner() === owner) setMutationOwner(null)
+      waits.finish(wait)
     }
   }
 
@@ -610,7 +602,7 @@ export function createScheduledAutomationsController(
     initialLoadError, feedbackRetryPending, statusNeedsCheck, deletionNeedsRetry, listActionDisabled,
     automationsByID, selectedID, selected, selectedRunState, ...list, clearFilters,
     loadRuns, selectAutomation, beginCreate, beginSuggestion, returnToList, beginEdit, cancelForm,
-    submitForm, stopWaiting, performRun, performStatusChange, confirmRemoveAutomation, openRunSession,
+    submitForm, stopWaiting: waits.stop, performRun, performStatusChange, confirmRemoveAutomation, openRunSession,
     sessionTargetID, sessionTargetTitle, missingOpenedSession, projectRead, projectsByID,
     projectReadIssue, loadProjectChoices, timeZoneOptions, ...fields,
   }

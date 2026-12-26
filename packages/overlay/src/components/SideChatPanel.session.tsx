@@ -22,7 +22,10 @@ import {
 import { quotedPrompt, type Quotation } from "../services/quotation"
 import type { SubagentConversationTranscript, SubagentTranscriptMessage } from "../services/subagent-conversation"
 import { subscribeWorkLedgerChanges } from "../services/sse"
-import { captureTranscriptActionFollow, setupAutoScroll, type AutoScrollController } from "../utils/dom-utils"
+import { listenConversationCardScroll } from "../services/conversation-scroll"
+import { conversationNavigationTarget } from "../utils/conversation-source-navigation"
+import { createTargetPulse } from "./ui/target-pulse"
+import { captureTranscriptActionFollow, pauseAutoScrollForReading, setupAutoScroll, type AutoScrollController } from "../utils/dom-utils"
 import { suppressMessageNativeTooltips } from "../utils/message-native-tooltip"
 import { captureConversationReadingAnchor, resolveConversationReadingTop } from "../utils/conversation-reading-anchor"
 import {
@@ -418,6 +421,18 @@ export function createSideChatSession(props: {
           if (follow === controller) follow = undefined
         })
         const owns = () => !disposed && current === occurrence() && selected() === sessionID && isApiAuthorityCurrent(authority)
+        const pulse = createTargetPulse()
+        onCleanup(listenConversationCardScroll((request) => {
+          if (!owns() || request.sessionID !== sessionID || !request.messageID || !scroll.clientHeight ||
+              scroll.closest("[hidden], [inert]") || !messageByID().has(request.messageID)) return false
+          const target = conversationNavigationTarget(scroll, request)?.()
+          if (!target?.isConnected || !target.getClientRects().length) return false
+          pauseAutoScrollForReading(target)
+          target.scrollIntoView({ block: request.block ?? "start", inline: "nearest" })
+          if (request.highlight) pulse(target)
+          rememberReadingPosition()
+          return true
+        }, "side-chat"))
         const dispose = connectSideChat(
           { ...source, sessionID, authority },
           {

@@ -30,7 +30,13 @@ export interface OpenFileTab {
   readonly target: FileEditorTarget
 }
 
+export interface FileSaveReceipt {
+  readonly resourceID: string
+  readonly revision: string
+}
+
 export interface FileEditorNavigationOwner {
+  getSavedSnapshot?: () => FileSaveReceipt | undefined
   confirmLeave: () => Promise<number | null>
   getRevision: () => number
   isBusy: () => boolean

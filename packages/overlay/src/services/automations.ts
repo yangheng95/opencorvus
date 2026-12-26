@@ -1,4 +1,5 @@
-import { apiPrincipal, sameConnectionIdentity } from "./api-state"
+import { createSignal } from "solid-js"
+import { apiPrincipal, onAuthChange, sameConnectionIdentity } from "./api-state"
 import { appStore } from "../store/app"
 import {
   ApiError,
@@ -168,6 +169,10 @@ function manualRunIdentity() {
 
 const settledManualReceipts = new Map<string, { requestID: string; runs: AutomationRunView[] }>()
 
+const [manualRunSettlementRevision, setManualRunSettlementRevision] = createSignal(0)
+export { manualRunSettlementRevision }
+onAuthChange(() => settledManualReceipts.clear())
+
 function isValidManualRunReceipt(id: string, runs: AutomationRunView[]): boolean {
   const fireID = Array.isArray(runs) ? runs[0]?.fireId : undefined
   return Boolean(fireID) && runs.every((run) => run?.automationId === id && run.fireId === fireID && Boolean(run.id))
@@ -181,6 +186,10 @@ export function createManualRunReceipts(storage: ManualRunStorage, identity = ma
       legacy: JSON.stringify(["opencorvus.automation-manual-run.v1", origin, path, id]),
     }
   }
+  function retire(key: string, requestID: string) {
+    if (storage.getItem(key) === requestID) storage.removeItem(key)
+    if (settledManualReceipts.get(key)?.requestID === requestID) settledManualReceipts.delete(key)
+  }
   return {
     storageKey(id: string) {
       return keys(id).current
@@ -192,8 +201,7 @@ export function createManualRunReceipts(storage: ManualRunStorage, identity = ma
       return storage.getItem(keys(id).current)
     },
     retireExact(id: string, requestID: string) {
-      const key = keys(id).current
-      if (storage.getItem(key) === requestID) storage.removeItem(key)
+      retire(keys(id).current, requestID)
     },
     async acquire(id: string, confirmOwner?: () => Promise<boolean>) {
       const { current, legacy } = keys(id)
@@ -217,7 +225,8 @@ export function createManualRunReceipts(storage: ManualRunStorage, identity = ma
         key: current,
         requestID: receipt,
         retire() {
-          if (storage.getItem(current) === receipt) storage.removeItem(current)
+          // An acquired receipt owns its captured principal's key across switches.
+          retire(current, receipt)
         },
       }
     },
@@ -248,14 +257,13 @@ export function reconcilePendingAutomationRun(
   try {
     const key = receipts.storageKey(id)
     const pendingID = receipts.pendingRequestID(id)
-    if (!pendingID) {
+    const settled = settledManualReceipts.get(key)
+    if (!settled) return undefined
+    if (!pendingID || settled.requestID !== pendingID) {
       settledManualReceipts.delete(key)
       return undefined
     }
-    const settled = settledManualReceipts.get(key)
-    if (!settled || settled.requestID !== pendingID) return undefined
     receipts.retireExact(id, pendingID)
-    settledManualReceipts.delete(key)
     return settled.runs
   } catch {
     return undefined
@@ -283,35 +291,33 @@ export async function runAutomationNow(
   const authority = captureApiAuthority()
   signal?.throwIfAborted()
   const { key, requestID, retire } = await receipts.acquire(id, confirmOwner)
-  settledManualReceipts.delete(key)
+  if (settledManualReceipts.get(key)?.requestID !== requestID) settledManualReceipts.delete(key)
   const response = apiJson<AutomationRunView[]>(automationPath(`/${encodeURIComponent(id)}/run`), serverSettledRequest({
     authority,
     method: "POST",
     headers: jsonHeaders,
     body: JSON.stringify({ requestID }),
   }))
-  void response.then(
-    (runs) => {
-      if (signal?.aborted && isApiAuthorityCurrent(authority) && isValidManualRunReceipt(id, runs)) {
-        settledManualReceipts.set(key, { requestID, runs })
-      }
-    },
-    () => undefined,
-  )
   try {
     const runs = await waitForManualReceipt(response, signal)
     signal?.throwIfAborted()
     if (!isValidManualRunReceipt(id, runs)) {
       throw new Error(`Automation ${id} returned an unreadable run receipt.`)
     }
-    settledManualReceipts.delete(key)
     retire()
     return runs
   } catch (error) {
-    const failure = manualRunFailure(error)
-    if (!signal?.aborted && isApiAuthorityCurrent(authority) && (failure === "failed" || failure === "conflict")) {
-      settledManualReceipts.delete(key)
-      retire()
+    if (signal?.aborted) {
+      // Attach after cancellation so a reply racing the local abort is also observed.
+      void response.then((runs) => {
+        if (!isApiAuthorityCurrent(authority) || !isValidManualRunReceipt(id, runs)) return
+        if (receipts.storageKey(id) !== key || receipts.pendingRequestID(id) !== requestID) return
+        settledManualReceipts.set(key, { requestID, runs })
+        setManualRunSettlementRevision(value => value + 1)
+      }).catch(() => undefined)
+    } else {
+      const failure = manualRunFailure(error)
+      if (isApiAuthorityCurrent(authority) && (failure === "failed" || failure === "conflict")) retire()
     }
     throw error
   }

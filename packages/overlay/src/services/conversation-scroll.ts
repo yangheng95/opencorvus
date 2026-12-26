@@ -1,3 +1,5 @@
+import type { ArtifactSpaceItem } from "./artifact-space"
+
 const CONVERSATION_CARD_SCROLL_EVENT = "opencorvus:conversation-card-scroll"
 
 export interface ConversationCardScrollRequest {
@@ -7,10 +9,20 @@ export interface ConversationCardScrollRequest {
   sourceIdentity?: string
   payloadIdentity?: string
   sessionID?: string
-  surface?: "main" | "subagent"
+  surface?: "main" | "subagent" | "side-chat"
   block?: ScrollLogicalPosition
   highlight?: boolean
   readingRestore?: boolean
+}
+
+export function artifactSourceAnchor(
+  item: Pick<ArtifactSpaceItem, "messageID" | "sessionID" | "locator">,
+): Pick<ConversationCardScrollRequest, "messageID" | "sessionID" | "artifactID"> {
+  const locator = item.locator
+  if (locator.kind === "interactive") {
+    return { sessionID: locator.sessionID, messageID: locator.messageID, artifactID: locator.artifactID }
+  }
+  return { sessionID: item.sessionID ?? undefined, messageID: item.messageID ?? undefined }
 }
 
 export interface ConversationCardScrollEventDetail extends ConversationCardScrollRequest {
@@ -35,7 +47,7 @@ export function requestConversationCardScroll(request: ConversationCardScrollReq
 
 export function listenConversationCardScroll(
   handler: (request: ConversationCardScrollRequest) => boolean | Promise<boolean>,
-  surface: "main" | "subagent" = "main",
+  surface: ConversationCardScrollRequest["surface"] = "main",
 ): () => void {
   const listener = (event: Event) => {
     const detail = (event as CustomEvent<ConversationCardScrollEventDetail>).detail

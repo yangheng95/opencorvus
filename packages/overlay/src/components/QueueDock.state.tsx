@@ -163,14 +163,27 @@ export function createQueueState(props: QueueDockProps) {
     }
   }
 
+  function captureEditFocus(id: string) {
+    const owner = occurrence()
+    const row = () => list?.querySelector<HTMLElement>(`[data-queue-item-id="${CSS.escape(id)}"]`)
+    const doc = list?.ownerDocument
+    if (!doc || !row()?.contains(doc.activeElement)) return
+    return () => queueMicrotask(() => {
+      if (disposed || occurrence() !== owner || !list?.isConnected || list.ownerDocument !== doc ||
+          doc.activeElement !== doc.body || edits().some(edit => edit.id === id)) return
+      const current = row()
+      const target = current?.querySelector<HTMLElement>('[data-ui="queue-dock-edit"]:not(:disabled)') ??
+        current?.querySelector<HTMLElement>("button:not(:disabled)")
+      target?.focus({ preventScroll: true })
+    })
+  }
+
   async function saveEdit(current: InboxEdit | undefined, expectedText = current?.original) {
     if (!current || expectedText === undefined || anyActionBusy()) return
     const sessionID = props.sessionID
     const { id, text } = current
     if (!text.trim()) return
-    const editorEl = list?.querySelector<HTMLElement>(`[id$="-edit-${CSS.escape(id)}"]`)
-    const rowEl = editorEl?.closest<HTMLElement>("li") ?? editorEl?.parentElement ?? undefined
-    const shouldRestoreFocus = Boolean(rowEl && list && rowEl.contains(list.ownerDocument.activeElement))
+    const restoreFocus = captureEditFocus(id)
     const owner = occurrence()
     const ok = await runRowAction(
       id,
@@ -187,17 +200,7 @@ export function createQueueState(props: QueueDockProps) {
     )
     if (ok && !disposed && owner === occurrence()) {
       discardInboxEdit(sessionID, { id, text })
-      if (shouldRestoreFocus) {
-        queueMicrotask(() => {
-          if (disposed || !list?.isConnected) return
-          const doc = list.ownerDocument
-          if (doc.activeElement !== doc.body) return
-          const target = rowEl?.isConnected
-            ? rowEl.querySelector<HTMLElement>('[data-ui="queue-dock-edit"]:not(:disabled), button:not(:disabled)')
-            : undefined
-          target?.focus({ preventScroll: true })
-        })
-      }
+      restoreFocus?.()
     }
   }
 
@@ -250,7 +253,7 @@ export function createQueueState(props: QueueDockProps) {
   return {
     listID, setCollapsed, mutatingID, bulkBusy, setErrorMessage, errorMessage, view, nextStep, entries, edits,
     unsent, pendingSubmissions, totalCount, parked, movable, running, canMutate, anyActionBusy, interactionActive,
-    expanded, showHeader, listVisible, formattedCount, runRowAction, saveEdit, handleResumeAll, handleClearAll,
+    expanded, showHeader, listVisible, formattedCount, runRowAction, captureEditFocus, saveEdit, handleResumeAll, handleClearAll,
     get list() { return list },
     set list(value: typeof list) { list = value },
     get focusEditorID() { return focusEditorID },

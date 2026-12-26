@@ -14,7 +14,7 @@ import {
   selectTaskWithUILifecycle,
 } from "./navigation"
 import { openSubagentConversation, requestSideChat } from "./dock"
-import { requestConversationCardScroll } from "../services/conversation-scroll"
+import { artifactSourceAnchor, requestConversationCardScroll, type ConversationCardScrollRequest } from "../services/conversation-scroll"
 import { documentChatTarget, formatFileContextForChat, sendContextToChat } from "../services/right-dock-chat-bridge"
 import { captureApiAuthority, isApiAuthorityCurrent, apiJson } from "../services/api"
 import { loadMissionStatus } from "../services/mission"
@@ -36,34 +36,28 @@ export function openArtifactSpace(intent?: ArtifactSpaceNavigationIntent): void 
 
 function scheduleMessageAnchorScroll(
   owns: () => boolean,
-  messageID: string,
-  sessionID?: string | null,
-  artifactID?: string,
+  anchor: ReturnType<typeof artifactSourceAnchor>,
+  surface: ConversationCardScrollRequest["surface"],
 ): void {
+  const { messageID, sessionID } = anchor
   if (!messageID) return
   let attempts = 0
   const maxAttempts = 12
-  const tryScroll = () => {
+  const tryScroll = async () => {
     if (!owns()) return
     attempts++
-    const card = Object.values(cardTreeStore.cards).find(
-      (candidate) =>
-        candidate.id === messageID ||
-        candidate.messageID === messageID ||
-        candidate.parts.some((part) => part.messageID === messageID),
-    )
-    if (card) {
-      void requestConversationCardScroll({
-        cardID: card.id,
-        messageID,
-        ...(artifactID ? { artifactID } : {}),
-        ...(sessionID ? { sessionID } : {}),
-        block: "center",
-        highlight: true,
-      })
-      return
-    }
-    if (attempts < maxAttempts) {
+    // Producer transcripts are owned by the dock and may have no main-tree card.
+    const cardID = surface === "main"
+      ? Object.values(cardTreeStore.cards).find(candidate =>
+          (!sessionID || !candidate.sessionID || candidate.sessionID === sessionID) &&
+          (candidate.id === messageID || candidate.messageID === messageID ||
+            candidate.parts.some(part => part.messageID === messageID)),
+        )?.id
+      : messageID
+    if (cardID && await requestConversationCardScroll({
+      ...anchor, cardID, surface, block: "center", highlight: true,
+    })) return
+    if (attempts < maxAttempts && owns()) {
       window.setTimeout(tryScroll, 120)
     }
   }
@@ -116,7 +110,9 @@ async function navigateToArtifact(item: ArtifactSpaceItem) {
   if (!owns()) return
   const target = documentChatTarget()
   const root = task ? rootTaskSessionID() : ownerID
-  const producer = item.sessionID
+  const anchor = artifactSourceAnchor(item)
+  const producer = anchor.sessionID
+  let surface: ConversationCardScrollRequest["surface"] = "main"
   if (producer && producer !== root) {
     const child = await apiJson<{
       id: string
@@ -126,13 +122,15 @@ async function navigateToArtifact(item: ArtifactSpaceItem) {
     }>(directoryScopedPath("session/" + encodeURIComponent(producer), item.directory), { authority })
     if (!owns() || child.id !== producer) return
     const sideSource = child.sideChatSourceSessionID ?? child.metadata?.sideChat?.sourceSessionID
-    if (sideSource === root) requestSideChat(undefined, undefined, undefined, producer)
-    else if (child.parentID) openSubagentConversation(producer)
-    else return
-  } else if (item.messageID) {
-    const artifactID = item.locator.kind === "interactive" ? item.locator.artifactID : undefined
-    scheduleMessageAnchorScroll(owns, item.messageID, producer, artifactID)
+    if (sideSource === root) {
+      surface = "side-chat"
+      requestSideChat(undefined, undefined, undefined, producer)
+    } else if (child.parentID) {
+      surface = "subagent"
+      openSubagentConversation(producer)
+    } else return
   }
+  scheduleMessageAnchorScroll(owns, anchor, surface)
   return { target, owns }
 }
 

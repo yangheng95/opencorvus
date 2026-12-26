@@ -51,7 +51,13 @@ export function createFilePersistence(
     previewImages, htmlDependencies, setPreviewRevision, advanceLoadGeneration, resetObservation,
   } = preview
 
-  const [savedBaseline, setSavedBaseline] = createSignal<Pick<FileContent, "content" | "revision" | "resourceID" | "formatWarning"> | null>(null)
+  type Baseline = Pick<FileContent, "content" | "revision" | "resourceID" | "formatWarning">
+  const [savedBaseline, setSavedBaseline] = createSignal<(Baseline & { committedDraftRevision?: number }) | null>(null)
+  function getSavedSnapshot() {
+    const saved = savedBaseline()
+    if (saved?.committedDraftRevision === draftRevision() && saved.resourceID && saved.revision)
+      return { resourceID: saved.resourceID, revision: saved.revision }
+  }
   const [savedDraftCopyPath, setSavedDraftCopyPath] = createSignal<string>()
   const [comparison, setComparison] = createSignal<FileComparison | null>(null)
   const [comparisonMode, setComparisonMode] = createSignal<ComparisonMode>("disk-draft")
@@ -507,13 +513,16 @@ export function createFilePersistence(
     const submittedRevision = draftRevision()
     const requestGeneration = ++saveGeneration
     const owns = () => requestGeneration === saveGeneration && ownsFileTarget(file) && isApiAuthorityCurrent(authority)
-    const acceptSavedSnapshot = (next: EditableFileSnapshot): boolean => {
+    const acceptSavedSnapshot = (next: EditableFileSnapshot, committed: boolean): boolean => {
       const ownsSubmittedDraft = draftRevision() === submittedRevision
       batch(() => {
-        setSavedBaseline({ content: next.content, revision: next.revision, resourceID: next.resourceID, formatWarning: next.formatWarning })
+        const acceptedRevision = bumpDraftRevision(n => n + 1)
+        setSavedBaseline({
+          content: next.content, revision: next.revision, resourceID: next.resourceID, formatWarning: next.formatWarning,
+          committedDraftRevision: committed && ownsSubmittedDraft ? acceptedRevision : undefined,
+        })
         setLoadedObservationKey(observed)
         if (ownsSubmittedDraft) setDraft(next.content)
-        bumpDraftRevision(n => n + 1)
       })
       if (isApiAuthorityCurrent(authority) && projectDirectoryKey(file.directory) === projectDirectoryKey(activeDirectory())) {
         bumpFileWorkbenchRevision()
@@ -526,7 +535,7 @@ export function createFilePersistence(
       const next = await writeFileContent(file, submittedDraft, expectedRevision, authority)
       if (!owns()) return false
       if (!isEditableFileSnapshot(next)) throw new Error("File write did not return a complete editable snapshot")
-      return acceptSavedSnapshot(next)
+      return acceptSavedSnapshot(next, true)
     } catch (cause) {
       if (!owns()) return false
       let messageKey = saveFailureMessageKey(cause)
@@ -537,7 +546,7 @@ export function createFilePersistence(
           if (!owns()) return false
           if (isEditableFileSnapshot(disk)) {
             if (disk.resourceID !== baseline.resourceID) messageKey = "file_editor.save_unconfirmed_resource_changed"
-            else if (disk.content === submittedDraft) return acceptSavedSnapshot(disk)
+            else if (disk.content === submittedDraft) return acceptSavedSnapshot(disk, false)
           }
         } catch (error) {
           observationCause = error
@@ -648,6 +657,6 @@ export function createFilePersistence(
     reviewError, adopting, comparisonDialogID, comparisonReading, pendingDiskUpdate, comparisonDiskContent,
     comparisonOutdated, comparisonPair, snapshot, reviewUnavailable, documentDiff, changeMode,
     retireComparison, comparedDiskForBase, adoptComparedDiskBase, rebindDraft, saveStatus, fileErrorDetails,
-    readFailureKind, save, reload, formatWarning, refs,
+    readFailureKind, save, getSavedSnapshot, reload, formatWarning, refs,
   }
 }

@@ -1,9 +1,9 @@
-import { batch, createMemo, createSignal } from "solid-js"
+import { batch, createEffect, createMemo, createSignal, onCleanup, untrack } from "solid-js"
 import { captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../../../services/api"
 import { formatErrorDetails } from "../../../utils/error-details"
 import { automationTimeZoneOptions, parseAutomationRecurrence } from "../../../services/automation-recurrence"
 import {
-  hasPendingAutomationRun, listAutomationRuns, listAutomations, type AutomationView,
+  hasPendingAutomationRun, manualRunSettlementRevision, listAutomationRuns, listAutomations, type AutomationView,
 } from "../../../services/automations"
 import { workLedgerSessionExecution } from "../../../services/work-ledger"
 import {
@@ -12,6 +12,43 @@ import {
 } from "./model"
 import { createAutomationDraft, isAutomationEditDirty } from "./draft"
 import { createAutomationListProjection } from "./list-projection"
+
+type ManualRunWait = {
+  readonly owner: { readonly kind: "action"; readonly operation: "run"; readonly id: string }
+  readonly authority: ApiAuthority
+  readonly controller: AbortController
+}
+
+export function createManualRunWaits(active: () => boolean, release: (owner: ManualRunWait["owner"]) => void) {
+  const [current, setCurrent] = createSignal<ManualRunWait>()
+  function finish(wait: ManualRunWait, abort = false) {
+    if (current() !== wait) return
+    setCurrent(undefined)
+    if (abort) wait.controller.abort()
+    release(wait.owner)
+  }
+  function stop() {
+    const wait = current()
+    if (wait) finish(wait, true)
+  }
+  function start(id: string) {
+    stop()
+    const wait: ManualRunWait = {
+      owner: { kind: "action", operation: "run", id },
+      authority: captureApiAuthority(),
+      controller: new AbortController(),
+    }
+    setCurrent(wait)
+    return wait
+  }
+  // Selection and receipt reconciliation can rerun while a retry owns the panel.
+  createEffect(() => {
+    const wait = current()
+    if (wait && (!active() || !isApiAuthorityCurrent(wait.authority))) untrack(() => finish(wait, true))
+  })
+  onCleanup(stop)
+  return { start, current, finish, stop }
+}
 
 export function createAutomationReads(
   props: ScheduledAutomationsPanelProps,
@@ -22,6 +59,7 @@ export function createAutomationReads(
   const [manualRunRevision, setManualRunRevision] = createSignal(0)
   const hasUnconfirmedRun = (id: string) => {
     manualRunRevision()
+    manualRunSettlementRevision()
     return hasPendingAutomationRun(id)
   }
   const [runState, setRunState] = createSignal<AutomationRunState>()

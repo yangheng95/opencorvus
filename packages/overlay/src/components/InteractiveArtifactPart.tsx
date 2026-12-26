@@ -147,10 +147,6 @@ export function InteractiveArtifactPart(props: { part: unknown; directory?: stri
       iconName: fileIconName(title),
     })
   }
-  const dockControl = {
-    inRightDock: () => Boolean(props.inRightDock),
-    openInRightDock,
-  }
 
   return (
     <Show
@@ -196,7 +192,11 @@ export function InteractiveArtifactPart(props: { part: unknown; directory?: stri
               }
             >
               {(record) => (
-                <InteractiveArtifactDockContext.Provider value={dockControl}>
+                <InteractiveArtifactDockContext.Provider value={{
+                  artifactID: () => record().id,
+                  inRightDock: () => Boolean(props.inRightDock),
+                  openInRightDock,
+                }}>
                   <Switch
                     fallback={
                       <div class="msg-artifact-state msg-tool-error" role="alert">
@@ -284,7 +284,7 @@ export function InteractiveArtifactPart(props: { part: unknown; directory?: stri
         }
       >
         {(tabID) => (
-          <div class="msg-artifact-docked" data-ui="interactive-artifact-docked">
+          <div class="msg-artifact-docked" data-ui="interactive-artifact-docked" data-artifact-id={source()?.artifactID}>
             <div class="msg-artifact-docked__info">
               <Icon name="panel-right" size="compact" />
               <div class="msg-artifact-docked__copy">

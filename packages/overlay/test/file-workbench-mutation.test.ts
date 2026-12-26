@@ -504,7 +504,7 @@ test("the supplied open authority remains the decision owner across its actual w
   })
 })
 
-test("R4-02: save-and-continue during rename refreshes expectedEntryIdentity from post-save stat", async () => {
+test("R4-02: save-and-continue during rename verifies the committed snapshot before adopting the stat identity", async () => {
   await openFileEditor("Harbor/logbook.txt", { directory: "/repo" })
   let revision = 1
   let dirty = true
@@ -515,6 +515,7 @@ test("R4-02: save-and-continue during rename refreshes expectedEntryIdentity fro
       return revision
     },
     getRevision: () => revision,
+    getSavedSnapshot: () => ({ resourceID: "logbook", revision: "saved" }),
     isDirty: () => dirty,
     isBusy: () => false,
   })
@@ -522,6 +523,7 @@ test("R4-02: save-and-continue during rename refreshes expectedEntryIdentity fro
   const receipt = moved("Harbor/logbook.txt", "Harbor/rescue.txt")
   transport((request) => {
     calls.push({ method: request.method, path: request.path, body: request.body })
+    if (request.path === "file/content") return { body: { resourceID: "logbook", revision: "saved" } }
     if (request.path === "file/stat") {
       return {
         body: [
@@ -552,6 +554,7 @@ test("R4-02: save-and-continue during rename refreshes expectedEntryIdentity fro
       path: "file/stat",
       body: { kind: "json", value: { paths: ["Harbor/logbook.txt"] } },
     },
+    { method: "GET", path: "file/content", body: undefined },
     {
       method: "PATCH",
       path: "file/item",
