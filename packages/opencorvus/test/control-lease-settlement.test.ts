@@ -25,12 +25,15 @@ describe("control lease settlement", () => {
     await Instance.provide({ directory: project.path, fn: async () => {
       const target = { target: "session_control" as const, targetID: Identifier.ascending("session_control") }
       const now = Date.now()
+      using clock = spyOn(Date, "now").mockReturnValue(now - 50_000)
       const previous = acquireControlLease({
         ...target, ownerOccurrenceID: "original", now: now - 50_000, leaseMilliseconds: 180_000,
       }).lease
       const identity = { ...target, leaseID: previous.id, ownerOccurrenceID: previous.owner_occurrence_id }
       const releasedAt = now + 60_000
+      clock.mockReturnValue(releasedAt)
       expect(releaseControlLease({ ...identity, now: releasedAt })).toBe(true)
+      clock.mockReturnValue(now)
       await Database.awaitEffectIdle(10_000)
       Database.close()
       if (operation === "assert") {
@@ -61,17 +64,19 @@ describe("control lease settlement", () => {
         target: "session_control" as const, targetID: Identifier.ascending("session_control"),
         ownerOccurrenceID: "maintainer", leaseMilliseconds: 120_000,
       }
+      using clock = spyOn(Date, "now").mockReturnValue(now)
       const { lease } = acquireControlLease({ ...input, now })
       const heartbeat = { ...input, leaseID: lease.id }
       const deadline = now + 180_000
       let renewed: number
       {
-        using clock = spyOn(Date, "now").mockReturnValue(now + 60_000)
+        clock.mockReturnValue(now + 60_000)
         expect(renewControlLease(heartbeat)).toBe(deadline)
         clock.mockReturnValue(now + 20_000)
         renewed = renewControlLease(heartbeat)
       }
       Database.close()
+      clock.mockReturnValue(now + 150_000)
       const contender = acquireControlLease({ ...input, ownerOccurrenceID: "contender", now: now + 150_000 })
       const grants = Database.use(db => db.select().from(Grant).where(eq(Grant.lease_id, lease.id)).orderBy(Grant.ordinal).all())
       expect({ renewed, contender, grants }).toEqual({
@@ -90,9 +95,9 @@ describe("control lease settlement", () => {
     await using project = await memoryProject()
     await Instance.provide({ directory: project.path, fn: async () => {
       const target = { target: "session_control" as const, targetID: Identifier.ascending("session_control") }
-      const previous = acquireControlLease({
+      const previous = Database.immediateTransaction(db => acquireControlLeaseInTransaction(db, {
         ...target, ownerOccurrenceID: "earlier-session", now: Date.now() - 60_000, leaseMilliseconds: 10_000,
-      }).lease
+      })).lease
       const delayed = {
         ...target, leaseID: previous.id, ownerOccurrenceID: previous.owner_occurrence_id,
         now: previous.time_activated + 1, expiresAt: previous.time_activated + 120_001, leaseMilliseconds: 120_000,
@@ -186,6 +191,7 @@ describe("control lease settlement", () => {
       fn: async () => {
         const targetID = Identifier.ascending("call")
         const now = 3_000_000
+        using clock = spyOn(Date, "now").mockReturnValue(now)
         const held = acquireControlLease({
           target: "effect",
           targetID,
@@ -195,6 +201,7 @@ describe("control lease settlement", () => {
         })
         expect(held.acquired).toBe(true)
 
+        clock.mockReturnValue(now + 25)
         expect(
           releaseControlLease({
             target: "effect",
@@ -227,6 +234,7 @@ describe("control lease settlement", () => {
     await Instance.provide({ directory: project.path, fn: async () => {
       const targetID = Identifier.ascending("call")
       const now = 3_500_000
+      using clock = spyOn(Date, "now").mockReturnValue(now)
       const base = { target: "effect" as const, targetID, now, leaseMilliseconds: 1_000 }
       const first = acquireControlLease({ ...base, ownerOccurrenceID: "original", leaseID: "lease_Z" })
       expect(releaseControlLease({ target: "effect", targetID, leaseID: first.lease.id,
@@ -236,6 +244,7 @@ describe("control lease settlement", () => {
       expect(Database.use(db => currentControlLeaseInTransaction(db, base.target, targetID))).toMatchObject({
         id: first.lease.id, owner_occurrence_id: "original", expires_at: now,
       })
+      clock.mockReturnValue(now + 1)
       const admitted = acquireControlLease({ ...next, now: now + 1 })
       expect(admitted).toMatchObject({ acquired: true, lease: { id: "lease_A", time_activated: now + 1 } })
       expect(acquireControlLease({ ...base, ownerOccurrenceID: "rival", now: now + 2 }))
@@ -252,9 +261,12 @@ describe("control lease settlement", () => {
     const now = 3_600_000
     const base = { target: "task_root_ingress" as const, targetID, now, leaseMilliseconds: 10_000 }
     const winner = await Instance.provide({ directory: project.path, fn: async () => {
+      using clock = spyOn(Date, "now").mockReturnValue(now)
       const first = acquireControlLease({ ...base, leaseID: "act_Z", ownerOccurrenceID: "first" })
       const next = { ...base, leaseID: "act_a", ownerOccurrenceID: "second", supersedeLeaseID: first.lease.id }
+      clock.mockReturnValue(now - 1)
       expect(() => acquireControlLease({ ...next, now: now - 1 })).toThrow(ControlLeaseFenceLostError)
+      clock.mockReturnValue(now)
       const acquired = acquireControlLease(next)
       expect(acquired).toMatchObject({ acquired: true, lease: { id: "act_a", owner_occurrence_id: "second" } })
       return acquired.lease
@@ -264,6 +276,7 @@ describe("control lease settlement", () => {
     Database.close()
     await Instance.provide({ directory: project.path, fn: async () => {
       expect(Database.use(db => currentControlLeaseInTransaction(db, base.target, targetID))).toEqual(winner)
+      using clock = spyOn(Date, "now").mockReturnValue(now)
       expect(() => acquireControlLease({ ...base, leaseID: "act_B", ownerOccurrenceID: "delayed", supersedeLeaseID: winner.id }))
         .toThrow(ControlLeaseFenceLostError)
     } })
@@ -276,6 +289,7 @@ describe("control lease settlement", () => {
       fn: async () => {
         const targetID = Identifier.ascending("call")
         const now = 4_000_000
+        using clock = spyOn(Date, "now").mockReturnValue(now)
         const first = acquireControlLease({
           target: "effect",
           targetID,
@@ -284,6 +298,7 @@ describe("control lease settlement", () => {
           leaseMilliseconds: 1_000,
         })
         expect(first.acquired).toBe(true)
+        clock.mockReturnValue(now + 1_000)
         const second = acquireControlLease({
           target: "effect",
           targetID,
@@ -322,6 +337,7 @@ describe("control lease settlement", () => {
       fn: async () => {
         const targetID = Identifier.ascending("call")
         const now = 6_000_000
+        using clock = spyOn(Date, "now").mockReturnValue(now)
         const mine = acquireControlLease({
           target: "effect",
           targetID,
@@ -330,6 +346,7 @@ describe("control lease settlement", () => {
           leaseMilliseconds: 1_000,
         })
         expect(mine.acquired).toBe(true)
+        clock.mockReturnValue(now + 1_000)
         const taken = acquireControlLease({
           target: "effect",
           targetID,
@@ -365,6 +382,7 @@ describe("control lease settlement", () => {
       fn: async () => {
         const targetID = Identifier.ascending("call")
         const now = 5_000_000
+        using clock = spyOn(Date, "now").mockReturnValue(now)
         const held = acquireControlLease({
           target: "effect",
           targetID,
@@ -373,6 +391,7 @@ describe("control lease settlement", () => {
           leaseMilliseconds: 120_000,
         })
         expect(held.acquired).toBe(true)
+        clock.mockReturnValue(now + 5)
         expect(
           releaseControlLeaseOnErrorPath({
             target: "effect",

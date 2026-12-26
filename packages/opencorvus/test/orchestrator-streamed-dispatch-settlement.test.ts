@@ -1,3 +1,4 @@
+import { registerFixtureModel } from "./fixture/controlled-streaming-provider"
 import { afterEach, expect, spyOn, test } from "bun:test"
 import { MockLanguageModelV3, simulateReadableStream } from "ai/test"
 import { capabilityRef } from "@opencorvus-ai/util/capability-ref"
@@ -92,6 +93,7 @@ for (const { collection, selectGoals, delegatedSelection = false } of [
   test(`dispatch_agents (${selectGoals && !delegatedSelection ? "advanced" : collection ? "light" : "base"}): ${delegatedSelection ? "delegated selection and participant evidence" : selectGoals ? "workload selection and attachment" : "attachment"} continuation recovers the accepted Turn through streamed execution`, async () => {
     using _drain = Bus.TestHooks.suppressAutomaticDurableDrain()
     await using project = await memoryProject()
+    await registerFixtureModel(project.path, model)
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -556,6 +558,7 @@ const targetID = collection ? "light-planner" : profile === "base" ? "base-plann
 test(`${dispatchToolName} (${profile}): ` + (authorityFailure ? "streamed authority transaction rollback recovers the same reserved Session" : recoveryCase ? "streamed failed preparation continues the reserved worker and settles every dispatch" : preparationFails ? "streamed preparation failure permits the next model decision and durable re-read" : `${scenario} streamed dispatch commits a real child descriptor through the visible Tool boundary`), async () => {
   using _durableDrain = Bus.TestHooks.suppressAutomaticDurableDrain()
   await using project = await memoryProject()
+  await registerFixtureModel(project.path, model)
   await Instance.provide({
     directory: project.path,
     fn: async () => {
@@ -873,6 +876,7 @@ for (const secondFails of [false, true]) {
     async () => {
       using _durableDrain = Bus.TestHooks.suppressAutomaticDurableDrain()
       await using project = await memoryProject()
+      await registerFixtureModel(project.path, model)
       await Instance.provide({
         directory: project.path,
         fn: async () => {

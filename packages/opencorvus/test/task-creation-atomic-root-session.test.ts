@@ -1,3 +1,4 @@
+import { registerFixtureModel } from "./fixture/controlled-streaming-provider"
 import { afterEach, describe, expect, test } from "bun:test"
 import { sql } from "drizzle-orm"
 import { BusPublicationOutboxTable } from "../src/bus/bus.sql"
@@ -87,6 +88,7 @@ function aggregateFootprint() {
 describe("Task creation commits its root Session with the Task aggregate", () => {
   test("a failed aggregate commit leaves no visible root Session, and the retried request creates the whole occurrence", async () => {
     await using project = await memoryProject()
+    await registerFixtureModel(project.path, { providerID: "firmware", modelID: "gpt-5" })
     await Instance.provide({
       directory: project.path,
       init: InstanceBootstrap,

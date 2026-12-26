@@ -12,6 +12,7 @@ import { shellCommandAnalysis } from "@/permission/shell-scope"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
+import { Shell } from "@/shell/shell"
 import { ShellOutputAccumulator } from "@/shell/output"
 import { ApplyPatchTool } from "@/tool/apply_patch"
 import { BashTool, isHostKillingInvocations } from "@/tool/bash"
@@ -35,6 +36,14 @@ function hasLoneSurrogate(value: string): boolean {
     }
   }
   return false
+}
+
+// Exercise the real process supervisor with the system shell on Windows,
+// independently of which Git Bash distribution is on the runner's PATH.
+function nativeTestShell() {
+  if (process.platform !== "win32") return
+  const native = { shell: path.join(process.env.SystemRoot!, "System32", "cmd.exe"), supportsTty: false }
+  return spyOn(Shell, "forPolicy").mockReturnValue(native)
 }
 
 afterEach(async () => {
@@ -79,12 +88,15 @@ describe("Harness Round 4: Bounded Output & Handoff Detach, Patch Rollback, AST 
     await Instance.provide({
       directory: project.path,
       fn: async () => {
+        using shell = nativeTestShell()
         const session = await Session.create({ kind: "assistant", title: "Round 4 BG Detach" })
         const bash = await BashTool.init()
         let metadataCalls = 0
         const result = await bash.execute(
           {
-            command: `bun -e "console.log('bg-phase-1'); setTimeout(() => { console.log('bg-phase-2'); }, 150); setTimeout(() => { console.log('bg-phase-3'); }, 300);"`,
+            command: process.platform === "win32"
+              ? "echo bg-phase-1 & set /p gate= & echo bg-phase-2 & echo bg-phase-3"
+              : "echo bg-phase-1; read gate; echo bg-phase-2; echo bg-phase-3",
             description: "Run short background emitter",
             background: true,
           },
@@ -107,6 +119,10 @@ describe("Harness Round 4: Bounded Output & Handoff Detach, Patch Rollback, AST 
         const processID = result.metadata.process_id
         expect(typeof processID).toBe("string")
 
+        // A real stdin handoff proves the later bytes were produced after return.
+        await BackgroundProcessRegistry.writeInput({
+          sessionID: session.id, processID: processID!, data: "continue\n", eof: true,
+        })
         let combined = ""
         let cursor = 0
         const deadline = Date.now() + 5_000
@@ -120,6 +136,7 @@ describe("Harness Round 4: Bounded Output & Handoff Detach, Patch Rollback, AST 
           expect(read).toBeDefined()
           combined += read!.output
           cursor = read!.nextCursor
+          if (read!.snapshot.status !== "running") break
         }
 
         expect(combined).toContain("bg-phase-2")
@@ -162,7 +179,7 @@ describe("Harness Round 4: Bounded Output & Handoff Detach, Patch Rollback, AST 
         ].join("\n")
 
         const formatSpy = spyOn(Format, "file").mockImplementation(async (targetPath: string) => {
-          if (path.resolve(targetPath) === path.resolve(betaPath)) {
+          if ((await fs.readFile(targetPath, "utf8")).trim() === "export const beta = 2") {
             throw new Error("simulated-phase2-formatter-failure")
           }
           return false
@@ -226,6 +243,7 @@ describe("Harness Round 4: Bounded Output & Handoff Detach, Patch Rollback, AST 
     await Instance.provide({
       directory: project.path,
       fn: async () => {
+        using shell = nativeTestShell()
         const session = await Session.create({ kind: "assistant", title: "Round 4 AST Guard" })
         const bash = await BashTool.init()
         const ctx = {

@@ -1,3 +1,4 @@
+import { refreshSpaceOwner } from "@/artifact-space/indexer"
 import z from "zod"
 import { Bus } from "@/bus"
 import { Database } from "@/storage/db"
@@ -35,6 +36,7 @@ export async function updateTaskTitle(taskID: string, title: string) {
   let publication: Bus.Publication | undefined
   Database.transaction((db) => {
     setEngineTaskTitle(db, { taskID, title })
+    refreshSpaceOwner(db, taskID, "task", title)
     publication = Bus.publishOwnedInTransaction(Event.TaskUpdated, {
       taskID,
       summary: "Task title updated",

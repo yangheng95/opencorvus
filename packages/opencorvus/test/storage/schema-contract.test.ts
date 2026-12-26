@@ -271,6 +271,7 @@ test("uses one explicit application table registry for the canonical SQLite sche
   const registeredNames = Object.entries(ApplicationSchema)
     .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
     .map(([key, table]) => ({ key, name: tableName(table) }))
+  expect(registeredNames).toContainEqual({ key: "ArtifactSpaceChangeTable", name: "artifact_space_change" })
   expect(new Set(registeredNames.map((entry) => entry.key)).size).toBe(registeredNames.length)
   expect(new Set(registeredNames.map((entry) => entry.name)).size).toBe(registeredNames.length)
   expect(collectTables().map(tableName)).toEqual(registeredNames.map((entry) => entry.name))
@@ -292,7 +293,7 @@ test("uses one explicit application table registry for the canonical SQLite sche
     const searchTables = sqlite.query<{name: string}, []>(
       "SELECT name FROM pragma_table_list WHERE schema = 'main' AND type = 'virtual' ORDER BY name",
     ).all()
-    expect(searchTables.map(row => row.name)).toEqual(["conversation_user_fts", "memory_fts", "memory_rollout_fts"])
+    expect(searchTables.map(row => row.name)).toEqual(["artifact_space_fts", "conversation_user_fts", "memory_fts", "memory_rollout_fts"])
   } finally {
     sqlite.close(true)
   }

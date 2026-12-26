@@ -6,7 +6,7 @@ import { settleTaskOccurrence } from "@/rsi/occurrence"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
 import { Database, and, asc, eq, gt, inArray, lt, or, sql } from "@/storage/db"
 import { insertEngineArtifact } from "./artifact"
-import { taskExecutionEligible } from "./task-scope"
+import { pendingTaskStop, taskExecutionEligible } from "./task-scope"
 import { taskIngressWithoutDisposition } from "./task-stop-fence"
 import {
   dispatchRecoveryCandidatesInTransaction,
@@ -487,27 +487,8 @@ export function taskControlProjectFrontierSliceInTransaction(
       : db
           .select({ id: ProtocolEventTable.id })
           .from(ProtocolEventTable)
-          .where(
-            and(
-              inArray(
-                ProtocolEventTable.id,
-                rawCancellations.map((row) => row.id),
-              ),
-              sql`NOT EXISTS (
-                SELECT 1 FROM protocol_event settled_stop
-                WHERE settled_stop.aggregate_type = 'task'
-                  AND settled_stop.aggregate_id = ${ProtocolEventTable.aggregate_id}
-                  AND settled_stop.type = 'task.stop.settled'
-                  AND settled_stop.causation_id = ${ProtocolEventTable.id}
-              )`,
-              sql`NOT EXISTS (
-                SELECT 1 FROM protocol_event deleted
-                WHERE deleted.aggregate_type = 'task'
-                  AND deleted.aggregate_id = ${ProtocolEventTable.aggregate_id}
-                  AND deleted.type = 'task.deleted'
-              )`,
-            ),
-          )
+          .innerJoin(EngineTaskTable, pendingTaskStop)
+          .where(inArray(ProtocolEventTable.id, rawCancellations.map((row) => row.id)))
           .all()
           .map((row) => row.id),
   )
@@ -548,6 +529,7 @@ export function taskControlProjectFrontierSliceInTransaction(
   const eligible = new Set(rawTaskIDs.length ? db.select({ id: EngineTaskTable.id }).from(EngineTaskTable)
     .where(and(inArray(EngineTaskTable.id, rawTaskIDs), eq(EngineTaskTable.project_id, input.projectID), taskExecutionEligible))
     .all().map(row => row.id) : [])
+  for (const stop of cancellations) eligible.add(stop.taskID)
   const next = {
     connectionEpoch,
     ingress:

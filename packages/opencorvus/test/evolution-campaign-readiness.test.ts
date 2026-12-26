@@ -70,7 +70,7 @@ test("registered Trial directories preserve complete initial inputs independentl
           requestID: `readiness-${index}`,
           title: `Readiness execution ${index + 1}`,
           request: await readFile(path.join(inputRoot, "request.md"), "utf8"),
-          directory, productPillar: "work", model: "openai/gpt-5.6-luna",
+          directory, productPillar: "work",
           promptProfile: "data-analysis", expectedPackageDigest: installed.after.packageDigest,
         }, { actor: "user" })
         taskIDs.push(taskID)

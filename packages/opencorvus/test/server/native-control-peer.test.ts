@@ -117,7 +117,7 @@ test("the exact peer handles scoped ownership, isolation and stream cancellation
       }
       expect({ owner, method, params }).toEqual({
         owner: "session:" + session.id, method: "operator_input",
-        params: { session_id: "bs_alpha", tab_id: "tab_docs", action: { kind: "navigate", url: "http://localhost:5173/文档" } },
+        params: { _trustedLoopbackOrigins: ["http://localhost:5173"], session_id: "bs_alpha", tab_id: "tab_docs", action: { kind: "navigate", url: "http://localhost:5173/文档" } },
       })
       return {
         session_id: "bs_alpha", tab_id: "tab_docs", title: "文档", url: "http://localhost:5173/文档",

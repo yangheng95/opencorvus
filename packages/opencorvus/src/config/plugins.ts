@@ -235,14 +235,9 @@ export async function loadCommand(dir: string) {
     const file = rel(item, patterns) ?? path.basename(item)
     const name = trim(file)
 
-    const config = {
-      name,
-      ...md.data,
-      template: md.content.trim(),
-    }
-    const parsed = Command.safeParse(config)
+    const parsed = Command.safeParse({ ...md.data, template: md.content.trim() })
     if (parsed.success) {
-      result[config.name] = parsed.data
+      result[name] = parsed.data
       continue
     }
     throw new InvalidError({ path: item, issues: parsed.error.issues }, { cause: parsed.error })

@@ -1,3 +1,4 @@
+import { registerFixtureModel } from "./fixture/controlled-streaming-provider"
 import { afterEach, describe, expect, test } from "bun:test"
 import { TestHooks as TaskControlTestHooks } from "../src/engine/task-root-ingress-delivery"
 import { EngineTaskCreationContractTable, EngineTaskTable } from "../src/engine/engine.sql"
@@ -211,6 +212,7 @@ async function seedMissionChild(
 describe("Mission Task creation exact opened occurrence", () => {
   test("returns a creator-authority error for a foreign assistant claiming Mission creation", async () => {
     await using project = await memoryProject()
+    await registerFixtureModel(project.path, { providerID: "firmware", modelID: "gpt-5" })
     await Instance.provide({
       directory: project.path,
       init: InstanceBootstrap,
@@ -237,6 +239,7 @@ describe("Mission Task creation exact opened occurrence", () => {
     },
   ])("persists and replays a Mission-authored $label request with its original attachment", async ({ label, taskRequest }) => {
     await using project = await memoryProject()
+    await registerFixtureModel(project.path, { providerID: "firmware", modelID: "gpt-5" })
     await Instance.provide({
       directory: project.path,
       init: InstanceBootstrap,
@@ -295,6 +298,7 @@ describe("Mission Task creation exact opened occurrence", () => {
 
   test("creates through the immutable Work-to-Mission caller occurrence", async () => {
     await using project = await memoryProject()
+    await registerFixtureModel(project.path, { providerID: "firmware", modelID: "gpt-5" })
     await Instance.provide({
       directory: project.path,
       init: InstanceBootstrap,
@@ -383,6 +387,7 @@ describe("Mission Task creation exact opened occurrence", () => {
 
   test("replays a committed panel.create_task target from the exact persisted Tool occurrence", async () => {
     await using project = await memoryProject()
+    await registerFixtureModel(project.path, { providerID: "firmware", modelID: "gpt-5" })
     await Instance.provide({
       directory: project.path,
       init: InstanceBootstrap,
@@ -439,6 +444,7 @@ describe("Mission Task creation exact opened occurrence", () => {
 
   test("keeps inherited Mission runtime values out of the immutable caller request", async () => {
     await using project = await memoryProject()
+    await registerFixtureModel(project.path, { providerID: "firmware", modelID: "gpt-5" })
     await Instance.provide({
       directory: project.path,
       init: InstanceBootstrap,
@@ -482,6 +488,7 @@ describe("Mission Task creation exact opened occurrence", () => {
 
   test("commits the Mission child first, then the durable close cancels that stable child and closes", async () => {
     await using project = await memoryProject()
+    await registerFixtureModel(project.path, { providerID: "firmware", modelID: "gpt-5" })
     await Instance.provide({
       directory: project.path,
       init: InstanceBootstrap,
@@ -542,6 +549,7 @@ describe("Mission Task creation exact opened occurrence", () => {
 
   test("a cancelled Mission close leaves the unstarted child for the original closing occurrence to resume", async () => {
     await using project = await memoryProject()
+    await registerFixtureModel(project.path, { providerID: "firmware", modelID: "gpt-5" })
     await Instance.provide({
       directory: project.path,
       init: InstanceBootstrap,
@@ -586,6 +594,7 @@ describe("Mission Task creation exact opened occurrence", () => {
 
   test("cancels active Mission children in fixed batches across a large terminal history", async () => {
     await using project = await memoryProject()
+    await registerFixtureModel(project.path, { providerID: "firmware", modelID: "gpt-5" })
     await Instance.provide({
       directory: project.path,
       init: InstanceBootstrap,
@@ -669,6 +678,7 @@ describe("Mission Task creation exact opened occurrence", () => {
 
   test("returns a typed closure result when closing commits before the stale opened Task insert", async () => {
     await using project = await memoryProject()
+    await registerFixtureModel(project.path, { providerID: "firmware", modelID: "gpt-5" })
     await Instance.provide({
       directory: project.path,
       init: InstanceBootstrap,

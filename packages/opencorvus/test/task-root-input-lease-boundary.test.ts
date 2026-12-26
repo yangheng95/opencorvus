@@ -1,3 +1,4 @@
+import { registerFixtureModel } from "./fixture/controlled-streaming-provider"
 import { afterEach, expect, test } from "bun:test"
 import { EngineService } from "@/task-api"
 import { Instance } from "@/project/instance"
@@ -21,6 +22,7 @@ afterEach(async () => {
 // The scripted reply uses the same Message and activation authority as the real runner.
 test("public inputs queue behind a real activation and advance after its persisted reply", async () => {
   await using project = await memoryProject()
+  await registerFixtureModel(project.path, { providerID: "firmware", modelID: "gpt-5" })
   await Instance.provide({
     directory: project.path,
     init: InstanceBootstrap,

@@ -1,7 +1,7 @@
 import { Database as SQLite } from "bun:sqlite"
 import { memoryIndexTextV1 } from "@/memory/search-text"
 import { sanitizeConversationSearchText } from "@/memory/sanitize-text"
-import { populateArtifactSpaceFtsSqlite } from "@/artifact-space/backfill"
+import { backfillArtifactSpaceSqlite, populateArtifactSpaceFtsSqlite } from "@/artifact-space/backfill"
 import { quoteIdentifier, readSchemaObjects, SchemaMigrationError, type SchemaObject } from "./schema-contract"
 import { queryAllFinalized } from "./sqlite-statement"
 
@@ -323,6 +323,12 @@ export function reconcileDerivedIndexesInTransaction(
   for (const def of definitions) {
     const force = forceNames !== undefined && (forceNames.size === 0 || forceNames.has(def.name))
     if (!force && !missing.has(def.name) && recorded.get(def.name) === def.definitionVersion) continue
+    if (force && def.name === "artifact_space_fts") {
+      // Entry deletion triggers require the virtual table even when repair
+      // is recovering a physically missing index.
+      if (missing.has(def.name)) sqlite.exec(def.ddl)
+      backfillArtifactSpaceSqlite(sqlite)
+    }
     rebuildSingleDerivedIndex(sqlite, def, now)
     rebuilt.push(def.name)
   }

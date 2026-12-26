@@ -426,7 +426,7 @@ describe("search_code bounded execution", () => {
       { id: "bound", name: "glob", arguments: { ...input, offset: cap } },
     ])
     expect(pages[2]).toMatchObject({
-      metadata: { count: 0, offset: cap, totalMatches: cap, hasMore: true, truncated: false },
+      metadata: { count: 0, offset: cap, totalMatches: cap, hasMore: false, truncated: true },
       output: `No files at offset=${cap} within the scan limit of ${cap} files. Narrow the path or pattern.`,
     })
     await Instance.provide({ directory: project.path, fn: async () => {

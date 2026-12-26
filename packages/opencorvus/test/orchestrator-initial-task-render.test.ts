@@ -1,3 +1,4 @@
+import { registerFixtureModel } from "./fixture/controlled-streaming-provider"
 import { afterEach, expect, spyOn, test } from "bun:test"
 import { rejectLocalStream } from "./fixture/rejected-local-stream"
 import { Orchestrator, orchestratorUserText } from "@/orchestrator/agent"
@@ -106,6 +107,7 @@ async function assertInitialTaskRender(streamCase: "normal" | "helper-and-primar
   const originalRequest = "Create one renderable Orchestrator conversation"
   using _durableDrain = streamCase === "normal" ? Bus.TestHooks.suppressAutomaticDurableDrain() : undefined
   await using project = await memoryDirectory()
+  await registerFixtureModel(project.path, model)
   // Exercise ingress independently of repository creation and Git preparation.
   using repository = spyOn(Project, "isGitRepo").mockImplementation(directory => directory === project.path)
   using sources = spyOn(EngineGitProcess, "sourceSnapshotPaths").mockImplementation(async directory =>

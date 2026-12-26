@@ -1,3 +1,4 @@
+import { ARTIFACT_SPACE_COHERENCE_V29_DDL, migrateArtifactSpaceCoherenceV29 } from "./artifact-space-coherence-v29"
 import { RSI_RECEIPTS_V27_DDL } from "./rsi-receipts-v27"
 import { ARTIFACT_SPACE_V28_DDL, migrateArtifactSpaceV28 } from "./artifact-space-v28"
 import { CHANNEL_DELIVERY_V24_DDL } from "./channel-delivery-v24"
@@ -163,5 +164,15 @@ export const DATABASE_MIGRATIONS: readonly SchemaMigration[] = [
     name: "Add Artifact Space aggregated index, pins, and full-text search",
     sql: ARTIFACT_SPACE_V28_DDL,
     migrate: migrateArtifactSpaceV28,
+  },
+  {
+    version: 29,
+    name: "Reconcile Artifact Space ownership, pins, subtitle metrics and committed changes",
+    sql: ARTIFACT_SPACE_COHERENCE_V29_DDL,
+    prepare: {
+      beforeVersion: 28,
+      run(sqlite) { sqlite.exec("CREATE TEMP TABLE space_defer_to_v29 (id INTEGER)") },
+    },
+    migrate: migrateArtifactSpaceCoherenceV29,
   },
 ]

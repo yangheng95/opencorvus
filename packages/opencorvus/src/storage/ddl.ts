@@ -1,4 +1,5 @@
 import { RSI_RECEIPTS_V27_DDL } from "./migrations/rsi-receipts-v27"
+import { ARTIFACT_SPACE_COHERENCE_V29_DDL } from "./migrations/artifact-space-coherence-v29"
 import { ARTIFACT_SPACE_V28_DDL } from "./migrations/artifact-space-v28"
 import { SQL } from "drizzle-orm"
 import { getTableConfig, SQLiteSyncDialect, type AnySQLiteTable } from "drizzle-orm/sqlite-core"
@@ -198,6 +199,7 @@ const promptOwner = ApplicationSchema.SessionPromptOwnerTable
 const inboxVariant = ApplicationSchema.SessionInboxItemTable.variant
 const rsiGenerationVersionNotes = ApplicationSchema.RsiGenomeGenerationTable.version_notes
 const incrementalColumns = new Set<Column>([
+  ApplicationSchema.ArtifactSpaceEntryTable.subtitle_metrics_json,
   ApplicationSchema.InteractiveArtifactTable.mcp_tool_call_id,
   ApplicationSchema.BusPublicationOwnerTable.retain_history,
   ApplicationSchema.ProjectTable.replay_run_id,
@@ -237,6 +239,7 @@ const incrementalTables = new Set<AnySQLiteTable>([
   ApplicationSchema.RsiAuditLogTable,
   ApplicationSchema.ArtifactSpaceEntryTable,
   ApplicationSchema.ArtifactSpacePinTable,
+  ApplicationSchema.ArtifactSpaceChangeTable,
 ])
 
 // Only fresh databases read the live registry. Keep the original trigger text
@@ -344,4 +347,5 @@ export const SCHEMA_DDL = [
   RSI_CONVERGENCE_SCALABILITY_V26_DDL,
   RSI_RECEIPTS_V27_DDL,
   ARTIFACT_SPACE_V28_DDL,
+  ARTIFACT_SPACE_COHERENCE_V29_DDL,
 ].join("\n\n")

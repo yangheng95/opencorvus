@@ -1,3 +1,5 @@
+import { EffectiveConfig } from "@/config/effective"
+import { resolveSessionMessageIdentity } from "./message-identity"
 import { consumedWakeControls, reasonExtra } from "./wake-reason"
 import { conversationExecutionPrompt } from "@/chat/identity"
 import {
@@ -17,11 +19,31 @@ import {
   materializeUserMessage,
   persistMaterializedUserMessageBatchInTransaction,
   prepareUserMessage,
+  preflightUserMessageModel,
   type MaterializedUserMessage,
 } from "./prompt/parts"
 import type { PromptInput } from "./prompt/schema"
 import { SessionPromptOwner } from "./prompt/owner"
 import { SessionPromptState } from "./prompt/state"
+
+// Resolve before enqueue, then revalidate at claim through prepareUserMessage.
+// Existing request IDs go to the transactional equality/conflict check even
+// when the original selection has since disappeared from the catalog.
+export async function preflightInboxSelection(
+  session: Session.Info,
+  input: { requestID?: string; agent?: string; variant?: string; model?: SessionInbox.ModelSelection },
+) {
+  const layers = await EffectiveConfig.layers({ sessionID: session.id, expectedProjectID: session.projectID })
+  const config = await layers.effective()
+  const identity = await resolveSessionMessageIdentity({ session, requestedAgentID: input.agent, config })
+  if (input.variant !== undefined && !(input.requestID && SessionInbox.hasRequest(session.id, input.requestID))) {
+    await preflightUserMessageModel({
+      prompt: { sessionID: session.id, model: input.model, variant: input.variant },
+      config, identity, layers,
+    })
+  }
+  return identity
+}
 
 function entryToPromptInput(session: Session.Info, entry: SessionInbox.Entry): PromptInput {
   const base: PromptInput = {

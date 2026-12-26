@@ -250,9 +250,9 @@ export async function preflightUserMessageModel(input: {
     ? configuredProjectedWorkerVariant(config, runtime)
     : await configuredAgentVariant(identity.baseRole, input.layers)) ?? carried
   const full =
-    input.requireAvailableModel || (!prompt.variant && variant)
+    input.requireAvailableModel || variant !== undefined
       ? await Provider.getModel(model.providerID, model.modelID, { config }).catch((error) => {
-          if (input.requireAvailableModel) throw error
+          if (input.requireAvailableModel || prompt.variant !== undefined) throw error
           log.warn("optional agent variant lookup failed", {
             sessionID: prompt.sessionID,
             agent: identity.agentID,
@@ -266,7 +266,7 @@ export async function preflightUserMessageModel(input: {
       : undefined
   return {
     model,
-    variant: prompt.variant ?? (full && resolveModelVariant(full, variant)),
+    variant: full && resolveModelVariant(full, variant, prompt.variant !== undefined ? "prompt" : undefined),
   }
 }
 

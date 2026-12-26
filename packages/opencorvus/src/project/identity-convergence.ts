@@ -1,3 +1,4 @@
+import { ArtifactSpaceChangeTable, ArtifactSpaceEntryTable, ArtifactSpacePinTable } from "@/artifact-space/artifact-space.sql"
 import { lstatSync } from "node:fs"
 import { randomUUID } from "node:crypto"
 import path from "node:path"
@@ -95,6 +96,19 @@ export namespace ProjectIdentityConvergence {
    * publication outboxes are intentionally absent and handled by blockers.
    */
   const MUTABLE_DOMAIN_MAPPINGS: readonly MutableDomainMapping[] = [
+    {
+      ...mutableDomain("artifact_space_entry", ArtifactSpaceEntryTable),
+      migrate(db, canonicalProjectID, projectIDs) {
+        const canonical = db.select({ directory: ProjectTable.worktree }).from(ProjectTable)
+          .where(eq(ProjectTable.id, canonicalProjectID)).get()!
+        db.update(ArtifactSpaceEntryTable).set({ project_id: canonicalProjectID, directory: canonical.directory })
+          .where(inArray(ArtifactSpaceEntryTable.project_id, projectIDs)).run()
+        for (const id of projectIDs) {
+          db.run(sql`UPDATE artifact_space_fts SET project_id = ${canonicalProjectID} WHERE project_id = ${id}`)
+        }
+      },
+    },
+    mutableDomain("artifact_space_pin", ArtifactSpacePinTable),
     mutableDomain("engine_task", EngineTaskTable),
     mutableDomain("memory_chunk", MemoryChunkTable),
     mutableDomain("memory_file", MemoryFileTable),
@@ -149,6 +163,7 @@ export namespace ProjectIdentityConvergence {
   ]
 
   const EPHEMERAL_CACHE_MAPPINGS = [
+    { name: "artifact_space_change", table: ArtifactSpaceChangeTable },
     { name: "welcome_suggestion_cache", table: WelcomeSuggestionCacheTable },
   ] as const satisfies readonly { name: string; table: ProjectReferenceTable }[]
 

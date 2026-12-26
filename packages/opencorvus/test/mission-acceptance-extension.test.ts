@@ -1,3 +1,4 @@
+import { registerFixtureModel } from "./fixture/controlled-streaming-provider"
 import { Session } from "@/session"
 import { PanelLeafTools } from "@/tool/panel"
 import { Tool } from "@/tool/tool"
@@ -111,6 +112,7 @@ afterEach(async () => {
 for (const recoverLostActivation of [false, true] as const)
   test(`Mission task_owner extension applies in order, rejects stale CAS, and respects stop fence (lostActivation=${recoverLostActivation})`, async () => {
     await using project = await memoryProject()
+    await registerFixtureModel(project.path, { providerID: "firmware", modelID: "gpt-5" })
     await Instance.provide({
       directory: project.path,
       init: InstanceBootstrap,

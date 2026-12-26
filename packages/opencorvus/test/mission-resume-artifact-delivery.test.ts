@@ -1,3 +1,4 @@
+import { registerFixtureModel } from "./fixture/controlled-streaming-provider"
 import { afterEach, expect, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -223,6 +224,7 @@ async function fixture(directory: string) {
 
 test("concurrent resume callers join the committing ingress and validate their own receipt identity", async () => {
   await using project = await memoryProject()
+  await registerFixtureModel(project.path, { providerID: "firmware", modelID: "gpt-5" })
   await Instance.provide({
     directory: project.path,
     init: InstanceBootstrap,
@@ -298,6 +300,7 @@ test("concurrent resume callers join the committing ingress and validate their o
 // are outside this checker; no assistant Messages or Tool outcomes are invented.
 test("same-Task resume commits exact flat imports, readable resources and replay across database reopening", async () => {
   await using project = await memoryProject()
+  await registerFixtureModel(project.path, { providerID: "firmware", modelID: "gpt-5" })
   const accepted = await Instance.provide({
     directory: project.path,
     init: InstanceBootstrap,
@@ -389,6 +392,7 @@ test("same-Task resume commits exact flat imports, readable resources and replay
 
 test("a source occurrence change before commit returns exact authority failure and preserves durable repair state", async () => {
   await using project = await memoryProject()
+  await registerFixtureModel(project.path, { providerID: "firmware", modelID: "gpt-5" })
   await Instance.provide({
     directory: project.path,
     init: InstanceBootstrap,
@@ -430,6 +434,7 @@ test("a source occurrence change before commit returns exact authority failure a
 
 test("corrupt imported evidence uses the durable Mission receipt integrity contract", async () => {
   await using project = await memoryProject()
+  await registerFixtureModel(project.path, { providerID: "firmware", modelID: "gpt-5" })
   await Instance.provide({
     directory: project.path,
     init: InstanceBootstrap,
@@ -485,7 +490,9 @@ test("corrupt imported evidence uses the durable Mission receipt integrity contr
 
 test("foreign Projects and stale target observation anchors retain exact authority contracts", async () => {
   await using project = await memoryProject("resume-main-project")
+  await registerFixtureModel(project.path, { providerID: "firmware", modelID: "gpt-5" })
   await using foreign = await memoryProject("resume-foreign-project")
+  await registerFixtureModel(foreign.path, { providerID: "firmware", modelID: "gpt-5" })
   const other = await Instance.provide({
     directory: foreign.path,
     init: InstanceBootstrap,

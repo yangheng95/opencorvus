@@ -239,6 +239,24 @@ function inspectCurrentSchema(sqlite: SQLite, actual: SchemaObject[], ddl: strin
   if (report.authoritativeDrift.length) return "authoritative_drift"
   assertQuickCheck(sqlite)
   assertForeignKeys(sqlite)
+  if (expectedAuthority.has("table:artifact_space_entry") && !ownership.missing.has("artifact_space_fts")) {
+    // Probe both directions with rowid lookups. Stop at the first mismatched
+    // identity per class, including equal-size indexes with the wrong rows.
+    const problems = queryAllFinalized<{ problem: string }>(sqlite, `
+      SELECT 'artifact_space_entry missing or mismatched search identity' problem WHERE EXISTS (
+        SELECT 1 FROM artifact_space_entry e LEFT JOIN artifact_space_fts f ON f.rowid=e.rowid
+        WHERE f.entry_id IS NOT e.id OR f.project_id IS NOT e.project_id LIMIT 1)
+      UNION ALL SELECT 'artifact_space_fts extra search identity' WHERE EXISTS (
+        SELECT 1 FROM artifact_space_fts f LEFT JOIN artifact_space_entry e ON e.rowid=f.rowid
+        WHERE e.id IS NULL LIMIT 1)
+      UNION ALL SELECT 'artifact_space_pin orphaned identity' WHERE EXISTS (
+        SELECT 1 FROM artifact_space_pin p LEFT JOIN artifact_space_entry e ON e.id=p.entry_id
+        WHERE e.project_id IS NOT p.project_id LIMIT 1)`)
+    report.reconcilableDrift.push(...problems.map(row => row.problem))
+    if (problems.length && !report.staleDerivedIndexes.includes("artifact_space_fts")) {
+      report.staleDerivedIndexes.push("artifact_space_fts")
+    }
+  }
   if (report.reconcilableDrift.length || report.staleDerivedIndexes.length) return "reconcilable_drift"
   return "healthy"
 }
@@ -323,9 +341,10 @@ export type DatabaseRepairReceipt = {
 }
 
 export function repairDatabase(options?: { rebuildFts?: boolean }): DatabaseRepairReceipt {
-  Database.prepareClient(undefined, options ?? {})
+  const rebuildFts = options?.rebuildFts || inspectDatabaseHealth().staleDerivedIndexes.includes("artifact_space_fts")
+  Database.prepareClient(undefined, { rebuildFts })
   const receipt = Database.lastSchemaReceipt()
   if (!receipt) throw new Error("Database opened without a schema receipt.")
-  const rebuiltDerivedIndexes = options?.rebuildFts ? receipt.rebuiltDerivedIndexes : undefined
+  const rebuiltDerivedIndexes = rebuildFts ? receipt.rebuiltDerivedIndexes : undefined
   return { path: Database.Path(), receipt, ...(rebuiltDerivedIndexes ? { rebuiltDerivedIndexes } : {}) }
 }

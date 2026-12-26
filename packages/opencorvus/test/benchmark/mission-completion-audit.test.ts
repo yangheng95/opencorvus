@@ -56,7 +56,7 @@ function audit(turns: ReturnType<typeof completedTurn>[]) {
       tasks: [],
       outcome: turns.at(-1)!.completion,
     },
-    missionStatus: { status: "inactive", tasks: [] },
+    missionStatus: { missionID: "mission", sessionID: "session", status: "inactive", tasks: [] },
     missionTranscript: turns.flatMap((turn) => turn.messages),
     taskTranscripts: [],
   })

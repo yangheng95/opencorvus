@@ -78,6 +78,14 @@ export function checkDatabaseMigrations() {
   replay.exec(DATABASE_MIGRATIONS[0]!.ddl!)
   replay.exec(`PRAGMA application_id = ${DATABASE_APPLICATION_ID}; PRAGMA user_version = 1`)
   const steps: { version: number; violations: unknown[] }[] = []
+  const legacySpace = `
+    INSERT INTO project(id,worktree,time_created,time_updated,sandboxes,generation)
+      VALUES('p','/legacy',1,1,'[]','11111111-1111-4111-8111-111111111111');
+    INSERT INTO session(id,project_id,slug,directory,title,version,kind,time_created,time_updated)
+      VALUES('s','p','legacy','/legacy','History','1','assistant',1,1);
+    INSERT INTO message(id,session_id,time_created,time_updated,data) VALUES('m','s',1,1,'{"role":"assistant"}');
+    INSERT INTO interactive_artifact(id,message_id,payload,time_created,time_updated)
+      VALUES('a','m','{"renderer":"presentation@1","title":"Legacy","slides":[{}]}',1,1);`
   const variants = new Map([
     [10, "DROP TRIGGER engine_task_root_ingress_disposition_insert"],
     [12, "DROP INDEX engine_task_root_ingress_epoch_idx"],
@@ -92,6 +100,15 @@ export function checkDatabaseMigrations() {
       INSERT INTO rsi_budget_reservation(call_id,op_id,step_key,attempt,day,cap_micro,quote,state,created_ms,updated_ms)
       VALUES('call','op','step',1,'2026-12-25',100,'{}','uncertain',1,1)`,
     ],
+    [27, legacySpace],
+    [28, legacySpace + `
+      INSERT INTO artifact_space_entry(id,project_id,directory,owner_kind,owner_id,owner_title,session_id,message_id,
+        source_kind,category,renderer_or_mime,title,subtitle,locator_json,time_created,time_updated)
+        VALUES('ia:s:a','p','/legacy','chat','s','History','s','m','interactive','presentation',
+          'presentation@1','Legacy','1 slides','{"kind":"interactive","sessionID":"s","artifactID":"a","messageID":"m","renderer":"presentation@1"}',1,1);
+      INSERT INTO artifact_space_pin VALUES('ia:s:a','p',71),('orphan','p',1);
+      INSERT INTO database_derived_index(name,definition_version,rebuilt_at)
+        VALUES('artifact_space_fts','artifact_space_fts@v1-han-space',1);`],
   ])
   const snapshots = new Map<number, Buffer>()
   migrateSchema({
@@ -134,6 +151,16 @@ export function checkDatabaseMigrations() {
       assert.deepEqual(queryAllFinalized(drifted, "SELECT * FROM rsi_conversation_revision"), [
         { correlation_id: "corr", revision: 1 },
       ])
+    } else if (from === 27 || from === 28) {
+      assert.deepEqual(queryAllFinalized(drifted, `
+        SELECT e.title, e.subtitle, e.subtitle_metrics_json, f.project_id FROM artifact_space_entry e
+        JOIN artifact_space_fts f ON f.entry_id=e.id WHERE artifact_space_fts MATCH 'legacy'`),
+        [{ title: "Legacy", subtitle: null, subtitle_metrics_json: '[{"kind":"slides","count":1}]', project_id: "p" }])
+      if (from === 28) {
+        assert.deepEqual(queryAllFinalized(drifted, "SELECT * FROM artifact_space_pin"),
+          [{ entry_id: "ia:s:a", project_id: "p", time_pinned: 71 }])
+      }
+      assert.deepEqual(queryAllFinalized(drifted, "PRAGMA foreign_key_check"), [])
     } else assert.ok(receipt.reconciledSchemaObjects?.length)
     assert.deepEqual(readSchemaObjectShape(drifted), expected)
     assert.deepEqual(queryAllFinalized(drifted, "PRAGMA integrity_check"), [{ integrity_check: "ok" }])

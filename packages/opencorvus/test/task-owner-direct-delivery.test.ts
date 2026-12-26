@@ -1,3 +1,4 @@
+import { controlledProviderDefinition } from "./fixture/controlled-streaming-provider"
 import { afterEach, expect, spyOn, test } from "bun:test"
 import { MockLanguageModelV3, simulateReadableStream } from "ai/test"
 import type { LanguageModelV3StreamResult } from "@ai-sdk/provider"
@@ -34,7 +35,10 @@ test("Base root produces and repairs through write/edit, then the same independe
       directory: project.path,
       fn: async () => {
         const selected = { providerID: "owner-contract", modelID: "gpt-6.1-sol" }
-        await Config.updateProjectPatch({ prompt_profile: { active: "base" }, permission_mode: "full_access" })
+        await Config.updateProjectPatch({
+          provider: { [selected.providerID]: controlledProviderDefinition(selected.modelID, "http://127.0.0.1:9/v1") },
+          prompt_profile: { active: "base" }, permission_mode: "full_access",
+        })
         using ingress = Ingress.replaceTaskIngressRunner({
           runner: async (input) => ({
             finalMessageID: await Orchestrator.processTask(

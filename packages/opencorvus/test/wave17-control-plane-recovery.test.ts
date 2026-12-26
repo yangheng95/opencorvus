@@ -1,3 +1,4 @@
+import { findTask } from "@/engine/store"
 import { setEngineTaskArchived } from "@/engine/task"
 import { afterEach, expect, spyOn, test } from "bun:test"
 import { Hono } from "hono"
@@ -463,8 +464,9 @@ test("startup reports peer-owned and then settled cancellation of one exact stop
       taskID, stopped_through_epoch: 1, stopped_through_sequence: 1,
       actor: "user", surface: "api", reason: "interrupt", summary: "Stop requested: interrupt",
     }, { source: "task.cancel", correlationID: "peer-stop" }))
+    const archivedAt = Date.now()
     Database.immediateTransaction(db => setEngineTaskArchived(db, {
-      taskID, timeArchived: Date.now(), timeUpdated: Date.now(),
+      taskID, timeArchived: archivedAt, timeUpdated: archivedAt,
     }))
     const target = { target: "lifecycle" as const, targetID: stop.id, ownerOccurrenceID: "other-runtime" }
     const { lease } = acquireControlLease({ ...target, now: Date.now(), leaseMilliseconds: 60_000 })
@@ -476,6 +478,7 @@ test("startup reports peer-owned and then settled cancellation of one exact stop
       attempted: 1, ownedElsewhere: 0, settled: 1, failures: [],
     })
     expect(ProtocolStore.latestTaskEvent(taskID, "task.stop.settled")?.causationID).toBe(stop.id)
+    expect(findTask(taskID)?.time_archived).toBe(archivedAt)
   } })
 })
 

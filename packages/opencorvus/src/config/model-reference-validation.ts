@@ -5,8 +5,8 @@ import { activeModelReferences } from "./model-references"
 
 /** Inherited choices can become stale. Only explicitly authored choices are errors. */
 export function resolveModelVariant(model: Provider.Model, variant?: string, explicitRoot?: string) {
-  if (!variant) return undefined
-  if (Object.hasOwn(model.variants ?? {}, variant)) return variant
+  if (variant === undefined) return undefined
+  if (model.capabilities.reasoning && Object.hasOwn(model.variants ?? {}, variant)) return variant
   if (explicitRoot) {
     throw new ConfigCandidateValidationError({
       message: `${explicitRoot}.variant: Variant "${variant}" is not available for ${model.providerID}/${model.id}`,
@@ -41,8 +41,11 @@ export async function validateConfigModelReferences(
   let supported = true
   for (const ref of refs) {
     const model = Provider.getModelFromCatalog(catalog, ref.providerID, ref.modelID)
-    if (ref.path[0] === "model" && input.variant) {
-      supported = !!resolveModelVariant(model, input.variant, explicitVariant ? root : undefined)
+    if (ref.variant === undefined) continue
+    if (ref.path[0] === "model") {
+      supported = !!resolveModelVariant(model, ref.variant, explicitVariant ? root : undefined)
+    } else {
+      resolveModelVariant(model, ref.variant, [root, ...ref.path.slice(0, -1)].join("."))
     }
   }
   return supported

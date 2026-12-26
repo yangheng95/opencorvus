@@ -40,6 +40,7 @@ import { Question } from "@/question"
 import { NotFoundError } from "@/storage/db"
 import { Filesystem } from "@/util/filesystem"
 import { listArchivedWorkLedger, listWorkLedger, readWorkLedgerSelection } from "@/work-ledger/projection"
+import { createSpaceChangeReader } from "@/artifact-space/events"
 import { ArtifactSpace } from "@/artifact-space"
 import { errors, TaskProjectConflict } from "../error"
 import { Event as ServerEvent } from "../event"
@@ -375,6 +376,16 @@ export function WorkLedgerRoutes() {
           })
           const writer = createSerializedSSEWriter(stream, () => cleanup())
           const writeData = (data: string) => closed ? writer.idle() : writer.write(data)
+          const readSpaceChanges = createSpaceChangeReader()
+          const deliverSpaceChanges = () => {
+            for (const change of readSpaceChanges()) {
+              writeWorkLedgerEventData(writeData, {
+                type: "space.artifact-changed",
+                sourceType: ArtifactSpace.Event.Changed.type,
+                ...change,
+              })
+            }
+          }
           const readMemoryNotices = ProjectMemory.createNoticeReader()
           const deliverMemoryNotices = () => {
             for (const change of readMemoryNotices()) {
@@ -388,17 +399,10 @@ export function WorkLedgerRoutes() {
           const globalBusListener = bind((event: { directory?: string; payload?: unknown }) => {
             const envelope = event.payload as { type?: unknown; properties?: unknown } | undefined
             if (envelope?.type === ArtifactSpace.Event.Changed.type) {
-              const parsed = ArtifactSpace.Event.Changed.properties.safeParse(envelope.properties)
-              if (parsed.success) {
-                writeWorkLedgerEventData(writeData, {
-                  type: "space.artifact-changed",
-                  sourceType: ArtifactSpace.Event.Changed.type,
-                  projectID: parsed.data.projectID,
-                  directory: parsed.data.directory,
-                  ...(parsed.data.entryID ? { entryID: parsed.data.entryID } : {}),
-                  action: parsed.data.action,
-                  sequence: parsed.data.sequence,
-                })
+              try {
+                deliverSpaceChanges()
+              } catch {
+                cleanup({ closeStream: true })
               }
               return
             }
@@ -549,6 +553,7 @@ export function WorkLedgerRoutes() {
             const deliverCommitted = bind(() => {
               if (closed) return
               try {
+                deliverSpaceChanges()
                 deliverMemoryNotices()
                 for (const event of readTaskEvents()) publishTaskEvent(event)
                 for (const { sessionID } of readPeerActivity()) {

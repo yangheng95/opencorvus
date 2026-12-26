@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test"
+import { afterEach, expect, spyOn, test } from "bun:test"
 import { releaseControlLease } from "@/engine/control-lease"
 import { EngineTaskTable } from "@/engine/engine.sql"
 import { Event } from "@/engine/model"
@@ -26,7 +26,7 @@ afterEach(async () => {
 async function activatedTask(title: string) {
   const taskID = Identifier.ascending("task")
   const root = await Session.create({ kind: "root", title })
-  const now = Date.now() - 1000
+  const now = Date.now()
   const ingress = Database.immediateTransaction((db) => {
     db.insert(EngineTaskTable)
       .values({
@@ -52,6 +52,7 @@ async function activatedTask(title: string) {
       now: now + 1,
     })
   })
+  using clock = spyOn(Date, "now").mockReturnValue(now + 2)
   const lease = acquireTaskRootIngressLease({
     ingressID: ingress.id,
     ownerOccurrenceID: `${taskID}:owner`,
@@ -103,14 +104,16 @@ test.each(["write", "reclaim"] as const)("a Task handback survives clock rollbac
       const { taskID, ingress, lease, now } = await activatedTask("Release before rollback")
       const activationID = lease.activationID
       const ownerOccurrenceID = `${taskID}:owner`
+      using clock = spyOn(Date, "now").mockReturnValue(now + 500)
       expect(releaseControlLease({
         target: "task_root_ingress", targetID: ingress.id,
         leaseID: activationID, ownerOccurrenceID, now: now + 500,
       })).toBe(true)
       Database.close()
       const observedAt = now + 100
+      clock.mockReturnValue(observedAt)
       if (action === "write") {
-        const check = (allowAcceptedActivitySettlement: boolean) => Database.use(db =>
+        const check = (allowAcceptedActivitySettlement: boolean) => Database.transaction(db =>
           assertTaskRootActivationLeaseFenceInTransaction(db, {
             activationID, now: observedAt, allowAcceptedActivitySettlement,
           }),
@@ -144,7 +147,7 @@ test.each(["user", "mission"] as const)(
         const { event, origin } = cancellation(target, actor)
         let failure: unknown
         try {
-          Database.use((db) =>
+          Database.transaction((db) =>
             assertTaskRootActivationLeaseFenceInTransaction(db, {
               activationID: target.lease.activationID,
               now: Date.now(),
@@ -171,7 +174,7 @@ test.each(["user", "mission"] as const)(
           data: { cancellation: expectedOrigin },
         })
         expect(
-          Database.use((db) =>
+          Database.transaction((db) =>
             assertTaskRootActivationLeaseFenceInTransaction(db, {
               activationID: target.lease.activationID,
               now: Date.now(),
@@ -184,7 +187,7 @@ test.each(["user", "mission"] as const)(
           ownerOccurrenceID: `${target.taskID}:owner`,
         })
         expect(
-          Database.use((db) =>
+          Database.transaction((db) =>
             assertTaskRootActivationLeaseFenceInTransaction(db, {
               activationID: peer.lease.activationID,
               now: Date.now(),
@@ -221,7 +224,7 @@ test("a settled stop wave fences the stopped activation while allowing a newer f
         ),
       )
       expect(() =>
-        Database.use((db) =>
+        Database.transaction((db) =>
           assertTaskRootActivationLeaseFenceInTransaction(db, {
             activationID: task.lease.activationID,
             now: Date.now(),

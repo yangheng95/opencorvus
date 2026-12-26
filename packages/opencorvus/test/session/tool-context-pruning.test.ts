@@ -1,5 +1,6 @@
 import { afterEach, expect, spyOn, test } from "bun:test"
 import type { ToolResultOutput } from "@ai-sdk/provider-utils"
+import { migrateCanonicalConfigText, parseStoredLayer } from "@/config/parse"
 import { Config } from "@/config/config"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
@@ -290,14 +291,18 @@ test("append-only projection preserves historical tool results verbatim at the 9
   await Instance.provide({
     directory: project.path,
     fn: async () => {
-      const parsedConfig = Config.Info.parse({
+      const legacy = {
         compaction: {
           auto: true,
           max_context_tokens: 10_000,
           prune: false,
           tool_result: { threshold_chars: 1024, head_chars: 256, tail_chars: 256 },
         },
-      } as Record<string, unknown>)
+      }
+      const path = project.path + "/opencorvus.jsonc"
+      const migrated = await migrateCanonicalConfigText(JSON.stringify(legacy), path)
+      expect(migrated.changed).toBe(true)
+      const parsedConfig = Config.Info.parse(parseStoredLayer(migrated.source, path))
       expect(parsedConfig.compaction).toEqual({ auto: true, max_context_tokens: 10_000 })
 
       const session = await Session.create({ kind: "assistant", title: "Append-only prefix preservation" })

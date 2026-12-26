@@ -1,4 +1,4 @@
-import { thinkingBudget, maxOutputTokens, OUTPUT_TOKEN_MAX } from "./transform-options"
+import { thinkingBudget, reasoningBudgetCeiling } from "./transform-options"
 import { isResponses, protocolCapabilities } from "./protocol-resolver"
 import type { ProviderModel } from "./model-schema"
 import { GLM_EVALUATION_TEMPERATURE, THINKING_MODEL_TOP_P } from "./sampling"
@@ -214,7 +214,7 @@ export function variants(model: ProviderModel): Record<string, Record<string, un
         )
       }
 
-      if ((maxOutputTokens(model) ?? OUTPUT_TOKEN_MAX) <= 1024) return {}
+      if (reasoningBudgetCeiling(model) < 1024) return {}
       return {
         high: {
           thinking: {
@@ -248,7 +248,7 @@ export function variants(model: ProviderModel): Record<string, Record<string, un
       // For Anthropic models on Bedrock, use reasoningConfig with budgetTokens
       // bounded against the model's declared output limit (matching direct Anthropic).
       if (model.api.id.includes("anthropic")) {
-        if ((maxOutputTokens(model) ?? OUTPUT_TOKEN_MAX) <= 1024) return {}
+        if (reasoningBudgetCeiling(model) < 1024) return {}
         return {
           high: {
             reasoningConfig: {
@@ -287,13 +287,13 @@ export function variants(model: ProviderModel): Record<string, Record<string, un
           high: {
             thinkingConfig: {
               includeThoughts: true,
-              thinkingBudget: 16000,
+              thinkingBudget: Math.min(16_000, reasoningBudgetCeiling(model)),
             },
           },
           max: {
             thinkingConfig: {
               includeThoughts: true,
-              thinkingBudget: 24576,
+              thinkingBudget: Math.min(24_576, reasoningBudgetCeiling(model)),
             },
           },
         }

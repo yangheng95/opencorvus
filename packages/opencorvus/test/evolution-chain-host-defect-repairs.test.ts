@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { parseTree, type ParseError } from "jsonc-parser"
 import { acquireControlLease, currentControlLeaseInTransaction, releaseControlLease } from "@/engine/control-lease"
 import { Identifier } from "@/id/id"
@@ -45,6 +45,7 @@ describe("control lease release", () => {
       fn: async () => {
         const targetID = Identifier.ascending("protocol_inbox")
         const now = 1_000_000
+        using clock = spyOn(Date, "now").mockReturnValue(now)
         const leaseMilliseconds = 120_000
 
         const first = acquireControlLease({
@@ -56,6 +57,7 @@ describe("control lease release", () => {
         })
         expect(first.acquired).toBe(true)
 
+        clock.mockReturnValue(now + 500)
         const released = releaseControlLease({
           target: "protocol_delivery",
           targetID,
@@ -91,6 +93,7 @@ describe("control lease release", () => {
       fn: async () => {
         const targetID = Identifier.ascending("protocol_inbox")
         const now = 2_000_000
+        using clock = spyOn(Date, "now").mockReturnValue(now)
         const holding = acquireControlLease({
           target: "protocol_delivery",
           targetID,
@@ -99,6 +102,7 @@ describe("control lease release", () => {
           leaseMilliseconds: 120_000,
         })
 
+        clock.mockReturnValue(now + 10)
         const foreign = releaseControlLease({
           target: "protocol_delivery",
           targetID,

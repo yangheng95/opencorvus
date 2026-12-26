@@ -1,4 +1,4 @@
-import { test, expect, beforeEach, afterAll } from "bun:test"
+import { test, spyOn, expect, beforeEach, afterAll } from "bun:test"
 import { RsiOperationStore as Store, withRsiLease } from "../../src/rsi/operation-store"
 import { acquireControlLease, releaseControlLease } from "../../src/engine/control-lease"
 import { currentRuntimeOccurrenceID } from "../../src/runtime/process-occurrence"
@@ -27,8 +27,12 @@ test("a released lease ahead of the caller clock reports retryable contention in
     now: Date.now() + 60_000,
     leaseMilliseconds: 60_000,
   }
-  const { lease } = acquireControlLease(claim)
-  expect(releaseControlLease({ ...claim, leaseID: lease.id, now: claim.now + 1 })).toBe(true)
+  {
+    using clock = spyOn(Date, "now").mockReturnValue(claim.now)
+    const { lease } = acquireControlLease(claim)
+    clock.mockReturnValue(claim.now + 1)
+    expect(releaseControlLease({ ...claim, leaseID: lease.id, now: claim.now + 1 })).toBe(true)
+  }
   const conflict = await withRsiLease("publish", "global", async () => "published").catch(domainError)
   expect(conflict).toMatchObject({ code: "lease_busy", status: 409 })
   const owner = await withRsiLease("publish", "project:other", async (fence) => fence.targetID)

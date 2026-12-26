@@ -1105,35 +1105,42 @@ describe("Session one-shot delay admission", () => {
           owner,
           now: claimedAt,
         })
-        await Promise.race([reserved, execution])
-        const takeoverAt = claimedAt + 2 * 60 * 1000 + 1
-        const takeover = acquireControlLease({
-          target: "automation",
-          targetID: delay.id,
-          ownerOccurrenceID: "expired-session-delay-takeover",
-          now: takeoverAt,
-          leaseMilliseconds: 60_000,
-        })
-        if (!takeover.acquired) throw new Error("Expected expired Session delay owner takeover")
-        releaseControlLease({
-          target: "automation",
-          targetID: delay.id,
-          leaseID: takeover.lease.id,
-          ownerOccurrenceID: takeover.lease.owner_occurrence_id,
-          now: Date.now(),
-        })
-        const ordinary = await Session.updateMessage({
-          id: Identifier.ascending("message"),
-          sessionID: session.id,
-          role: "user",
-          author: "user",
-          agent: "primary",
-          model: { providerID: "test", modelID: "session-delay" },
-          pendingDelivery: true,
-          time: { created: takeoverAt + 2 },
-        })
-        await beginAssistantWithDelayAdmission(assistantAccepting(session.id, ordinary.id, takeoverAt + 3))
-        releaseReservation()
+        let acceptedID: string
+        try {
+          await Promise.race([reserved, execution.then(() => { throw new Error("Execution settled before reservation") })])
+          const takeoverAt = claimedAt + 2 * 60 * 1000 + 1
+          using clock = spyOn(Date, "now").mockReturnValue(takeoverAt)
+          const takeover = acquireControlLease({
+            target: "automation",
+            targetID: delay.id,
+            ownerOccurrenceID: "expired-session-delay-takeover",
+            now: takeoverAt,
+            leaseMilliseconds: 60_000,
+          })
+          if (!takeover.acquired) throw new Error("Expected expired Session delay owner takeover")
+          releaseControlLease({
+            target: "automation",
+            targetID: delay.id,
+            leaseID: takeover.lease.id,
+            ownerOccurrenceID: takeover.lease.owner_occurrence_id,
+            now: Date.now(),
+          })
+          const ordinary = await Session.updateMessage({
+            id: Identifier.ascending("message"),
+            sessionID: session.id,
+            role: "user",
+            author: "user",
+            agent: "primary",
+            model: { providerID: "test", modelID: "session-delay" },
+            pendingDelivery: true,
+            time: { created: takeoverAt + 2 },
+          })
+          acceptedID = ordinary.id
+          await beginAssistantWithDelayAdmission(assistantAccepting(session.id, acceptedID, takeoverAt + 3))
+        } finally {
+          releaseReservation()
+          await Promise.allSettled([execution])
+        }
         await expect(execution).rejects.toThrow("lost its lease")
 
         const facts = Database.use((db) => {
@@ -1164,7 +1171,7 @@ describe("Session one-shot delay admission", () => {
         expect(facts).toMatchObject({
           settlement: {
             disposition: "input_accepted",
-            accepted_input_message_ids: [ordinary.id],
+            accepted_input_message_ids: [acceptedID],
           },
           receipt: { outcome: "disposition", disposition: "superseded" },
           tombstone: { definition_id: delay.id, revision: 2 },
@@ -1501,9 +1508,10 @@ describe("Session one-shot delay admission", () => {
           completion: Promise.resolve({ ok: true as const }),
         }))
         const run = AutomationService.runDueNow()
-        await firstReserved
-        const manualRun = AutomationService.runNow(manualAutomation.id)
+        let manualRun: ReturnType<typeof AutomationService.runNow>
         try {
+          await Promise.race([firstReserved, run.then(() => { throw new Error("Due run settled before reservation") })])
+          manualRun = AutomationService.runNow(manualAutomation.id)
           await Bun.sleep(25)
         } finally {
           workerClaimAt = firstClaimAt + 10 * 60 * 1000

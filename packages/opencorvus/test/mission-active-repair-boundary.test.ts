@@ -1,3 +1,4 @@
+import { registerFixtureModel } from "./fixture/controlled-streaming-provider"
 import { afterEach, expect, test } from "bun:test"
 import { ArtifactReadInputSchema, type ArtifactReadLocator } from "@opencorvus-ai/plugin/artifact-catalog"
 import { artifactCatalogAuthority, readTaskArtifact } from "@/artifact-catalog"
@@ -98,6 +99,7 @@ test("Panel catalog pages bind a first query or an explicit continuation", () =>
 // Provider replies are fabricated. Worker decisions and transport are not covered.
 test("Mission inspects active repair evidence while formal mutation retains its terminal authority", async () => {
   await using project = await memoryProject()
+  await registerFixtureModel(project.path, { providerID: "firmware", modelID: "gpt-5" })
   await Instance.provide({
     directory: project.path,
     init: InstanceBootstrap,

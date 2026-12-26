@@ -6,6 +6,9 @@ import {
 import { Instance, reenterActiveInstance } from "@/project/instance"
 import { createInstanceState } from "@/project/instance-state"
 import { Project } from "@/project/project"
+import { EngineTaskTable } from "./engine.sql"
+import { ProtocolEventTable } from "@/protocol/protocol.sql"
+import { pendingTaskStop } from "./task-scope"
 import { findTask, listRecoverableTaskIDs } from "./store"
 import { taskRootDirectory } from "./task-directory"
 import { listGlobalMissionProcessRecoveryCandidates } from "@/mission/session"
@@ -63,7 +66,9 @@ function discoverStartedTaskExecutionDirectories(input?: {
   const directories: string[] = []
   const failures: StartedTaskDirectoryDiscovery["failures"] = []
 
-  for (const taskID of listRecoverableTaskIDs()) {
+  const cleanup = Database.use(db => db.selectDistinct({ id: EngineTaskTable.id })
+    .from(ProtocolEventTable).innerJoin(EngineTaskTable, pendingTaskStop).all())
+  for (const taskID of new Set([...listRecoverableTaskIDs(), ...cleanup.map(row => row.id)])) {
     const task = findTask(taskID)
     if (!task) {
       failures.push({

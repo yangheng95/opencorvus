@@ -2,6 +2,7 @@ import { createHash } from "node:crypto"
 import path from "node:path"
 import type {
   ArtifactSpaceCategory,
+  ArtifactSpaceSubtitleMetric,
   ArtifactSpaceDownloadTarget,
   ArtifactSpaceOwnerKind,
 } from "@opencorvus-ai/transport-protocol"
@@ -230,6 +231,7 @@ export function extractInteractivePreviewMeta(payload: Record<string, unknown>):
   title: string
   renderer: string
   subtitle: string | null
+  subtitleMetrics: ArtifactSpaceSubtitleMetric[]
   coverUrl: string | null
   byteSize: number | null
   sourceDownload: ArtifactSpaceDownloadTarget | null
@@ -237,6 +239,7 @@ export function extractInteractivePreviewMeta(payload: Record<string, unknown>):
 } {
   const renderer = typeof payload.renderer === "string" && payload.renderer.trim() ? payload.renderer.trim() : "document@1"
   const title = typeof payload.title === "string" && payload.title.trim() ? payload.title.trim() : renderer
+  const subtitleMetrics: ArtifactSpaceSubtitleMetric[] = []
   let subtitle: string | null = null
   let coverUrl: string | null = null
   let byteSize: number | null = null
@@ -266,7 +269,7 @@ export function extractInteractivePreviewMeta(payload: Record<string, unknown>):
   switch (renderer) {
     case "presentation@1": {
       const slides = Array.isArray(payload.slides) ? payload.slides : []
-      subtitle = slides.length > 0 ? `${slides.length} slides` : null
+      subtitleMetrics.push({ kind: "slides", count: slides.length })
       const firstSlide = slides[0] && typeof slides[0] === "object" ? (slides[0] as Record<string, unknown>) : undefined
       const firstImage = firstSlide?.image && typeof firstSlide.image === "object" ? (firstSlide.image as Record<string, unknown>) : undefined
       if (typeof firstImage?.url === "string" && firstImage.url) coverUrl = firstImage.url
@@ -327,9 +330,8 @@ export function extractInteractivePreviewMeta(payload: Record<string, unknown>):
     case "dashboard@1": {
       const views = Array.isArray(payload.views) ? payload.views : []
       const metrics = Array.isArray(payload.metrics) ? payload.metrics : []
-      subtitle = [metrics.length ? `${metrics.length} metrics` : "", views.length ? `${views.length} views` : ""]
-        .filter(Boolean)
-        .join(" · ") || null
+      if (metrics.length) subtitleMetrics.push({ kind: "metrics", count: metrics.length })
+      if (views.length) subtitleMetrics.push({ kind: "views", count: views.length })
       for (const view of views.slice(0, 12)) {
         if (view && typeof view === "object" && typeof (view as Record<string, unknown>).title === "string") {
           extraSearch.push(String((view as Record<string, unknown>).title))
@@ -362,7 +364,7 @@ export function extractInteractivePreviewMeta(payload: Record<string, unknown>):
     }
     case "notebook@1": {
       const cells = Array.isArray(payload.cells) ? payload.cells : []
-      subtitle = cells.length ? `${cells.length} cells` : null
+      subtitleMetrics.push({ kind: "cells", count: cells.length })
       for (const cell of cells.slice(0, 30)) {
         if (!cell || typeof cell !== "object") continue
         const cellRec = cell as Record<string, unknown>
@@ -393,7 +395,7 @@ export function extractInteractivePreviewMeta(payload: Record<string, unknown>):
     }
     case "chart@1": {
       const data = Array.isArray(payload.data) ? payload.data : []
-      subtitle = data.length ? `${data.length} rows` : null
+      subtitleMetrics.push({ kind: "rows", count: data.length })
       break
     }
     case "diagram@1": {
@@ -406,12 +408,12 @@ export function extractInteractivePreviewMeta(payload: Record<string, unknown>):
     }
     case "candlestick@1": {
       const series = Array.isArray(payload.series) ? payload.series : []
-      subtitle = series.length ? `${series.length} bars` : null
+      subtitleMetrics.push({ kind: "bars", count: series.length })
       break
     }
     case "timeline@1": {
       const items = Array.isArray(payload.items) ? payload.items : []
-      subtitle = items.length ? `${items.length} items` : null
+      subtitleMetrics.push({ kind: "items", count: items.length })
       for (const item of items.slice(0, 20)) {
         if (item && typeof item === "object" && typeof (item as Record<string, unknown>).content === "string") {
           extraSearch.push(String((item as Record<string, unknown>).content))
@@ -422,7 +424,8 @@ export function extractInteractivePreviewMeta(payload: Record<string, unknown>):
     case "network@1": {
       const nodes = Array.isArray(payload.nodes) ? payload.nodes : []
       const edges = Array.isArray(payload.edges) ? payload.edges : []
-      subtitle = nodes.length ? `${nodes.length} nodes · ${edges.length} edges` : null
+      subtitleMetrics.push({ kind: "nodes", count: nodes.length })
+      subtitleMetrics.push({ kind: "edges", count: edges.length })
       for (const node of nodes.slice(0, 25)) {
         if (node && typeof node === "object" && typeof (node as Record<string, unknown>).label === "string") {
           extraSearch.push(String((node as Record<string, unknown>).label))
@@ -432,7 +435,7 @@ export function extractInteractivePreviewMeta(payload: Record<string, unknown>):
     }
     case "tree@1": {
       const nodes = Array.isArray(payload.nodes) ? payload.nodes : []
-      subtitle = nodes.length ? `${nodes.length} nodes` : null
+      subtitleMetrics.push({ kind: "nodes", count: nodes.length })
       for (const node of nodes.slice(0, 25)) {
         if (node && typeof node === "object" && typeof (node as Record<string, unknown>).label === "string") {
           extraSearch.push(String((node as Record<string, unknown>).label))
@@ -443,7 +446,7 @@ export function extractInteractivePreviewMeta(payload: Record<string, unknown>):
     case "map@1": {
       const geojson = payload.geojson && typeof payload.geojson === "object" ? (payload.geojson as Record<string, unknown>) : undefined
       const features = Array.isArray(geojson?.features) ? geojson.features : []
-      subtitle = features.length ? `${features.length} features` : null
+      subtitleMetrics.push({ kind: "features", count: features.length })
       break
     }
     case "terminal@1": {
@@ -468,6 +471,7 @@ export function extractInteractivePreviewMeta(payload: Record<string, unknown>):
     title,
     renderer,
     subtitle,
+    subtitleMetrics,
     coverUrl,
     byteSize,
     sourceDownload,

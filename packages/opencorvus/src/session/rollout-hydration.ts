@@ -1,3 +1,4 @@
+import { syncMessageInTransaction } from "@/artifact-space/indexer"
 import z from "zod"
 import { Identifier } from "@/id/id"
 import { Database, NotFoundError, asc, eq, inArray, sql } from "@/storage/db"
@@ -526,6 +527,7 @@ export function insertRolloutMessages(db: Database.TxOrDb, prepared: ReturnType<
         .where(eq(MessageTable.id, id))
         .run()
     }
+    syncMessageInTransaction(db, id)
   }
 }
 

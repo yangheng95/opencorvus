@@ -1,3 +1,4 @@
+import { registerFixtureModel } from "./fixture/controlled-streaming-provider"
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { resolveSessionExecutionAuthority } from "@/engine/task-session-lineage"
 import { Event } from "@/engine/model"
@@ -80,6 +81,7 @@ async function inputOccurrence(sessionID: string, agent: string) {
 for (const source of ["user", "mission", "provider", "standby", "before-step"] as const) {
   test(`Orchestrator records the exact ${source} disposition while its wake signal remains active`, async () => {
     await using project = await memoryProject(`orchestrator-disposition-${source}`)
+    await registerFixtureModel(project.path, { providerID: model.providerID, modelID: model.id })
     await Instance.provide({
       directory: project.path,
       fn: async () => {

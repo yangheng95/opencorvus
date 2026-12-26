@@ -49,7 +49,7 @@ export namespace SessionInbox {
       author: z.string().min(1),
       agent: z.string().min(1),
       model: ModelSelection.optional(),
-      variant: z.string().min(1).optional(),
+      variant: z.string().trim().min(1).optional(),
       parts: z.array(PartInput),
       metadata: z.record(z.string(), z.unknown()).optional(),
       textPreview: z.string(),
@@ -641,6 +641,15 @@ export namespace SessionInbox {
 
   export type NewItemAdmission = (db: Database.TxOrDb, state: ProjectionState<Position>) => void
 
+  function requestRow(db: Database.TxOrDb, sessionID: string, requestID: string) {
+    return db.select().from(SessionInboxItemTable)
+      .where(and(eq(SessionInboxItemTable.session_id, sessionID), eq(SessionInboxItemTable.request_id, requestID))).get()
+  }
+
+  export function hasRequest(sessionID: string, requestID: string) {
+    return Database.use(db => Boolean(requestRow(db, sessionID, requestID)))
+  }
+
   export function enqueue(rawInput: EnqueueInput, options?: { wakeup?: boolean; admitNew?: NewItemAdmission }): {
     item: Entry
     view: View
@@ -671,11 +680,7 @@ export namespace SessionInbox {
     const result = Database.immediateTransaction((db) => {
       const events = readEvents(db, input.sessionID)
       if (input.requestID) {
-        const existing = db
-          .select()
-          .from(SessionInboxItemTable)
-          .where(and(eq(SessionInboxItemTable.session_id, input.sessionID), eq(SessionInboxItemTable.request_id, input.requestID)))
-          .get()
+        const existing = requestRow(db, input.sessionID, input.requestID)
         if (existing) {
           const { id, time_created: _created, ...original } = existing
           const enqueueEvent = events.find((event) => event.enqueuedID === id)

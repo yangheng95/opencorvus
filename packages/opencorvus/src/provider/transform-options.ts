@@ -97,7 +97,7 @@ export function options(input: {
     result["chat_template_args"] = { enable_thinking: true }
   }
 
-  if (["zai", "zhipuai"].includes(input.model.providerID) && input.model.api.npm === "@ai-sdk/openai-compatible") {
+  if (input.model.capabilities.reasoning && isZhipuCompatible(input.model)) {
     result["thinking"] = {
       type: "enabled",
       clear_thinking: false,
@@ -125,7 +125,7 @@ export function options(input: {
   // Enable thinking by default for kimi-k2.5/k2p5 models using anthropic SDK
   const modelId = input.model.api.id.toLowerCase()
   if (
-    protocol === "anthropic-messages" && (maxOutputTokens(input.model) ?? 0) > 1024 &&
+    input.model.capabilities.reasoning && protocol === "anthropic-messages" && (maxOutputTokens(input.model) ?? 0) > 1024 &&
     (modelId.includes("k2p5") || modelId.includes("kimi-k2.5") || modelId.includes("kimi-k2p5"))
   ) {
     result["thinking"] = {
@@ -255,6 +255,10 @@ export function instructionOptions(
     ...options
   } = input.options
   if (isResponses(model.api.protocol) && options.reasoningEffort === "none") delete options.reasoningSummary
+  if (isZhipuCompatible(model) && (options.thinking as { type?: unknown } | undefined)?.type === "disabled") {
+    options.thinking = { type: "disabled" }
+    delete options.clear_thinking
+  }
   const nonEmptyParts = input.parts?.filter((part) => part.length > 0)
   const projectedInstructions: string | Array<{ role: "system"; content: string }> | undefined =
     nonEmptyParts && nonEmptyParts.length >= 2
@@ -382,10 +386,13 @@ function hasDeepSeekThinkingToolChoiceConflict(model: ProviderModel) {
   return identity.includes("deepseek")
 }
 
+function isZhipuCompatible(model: ProviderModel) {
+  return ["zai", "zhipuai"].includes(model.providerID) && model.api.npm === "@ai-sdk/openai-compatible"
+}
+
 function hasZhipuThinkingToolChoiceConflict(model: ProviderModel, options: { [x: string]: unknown }) {
   return (
-    ["zai", "zhipuai"].includes(model.providerID) &&
-    model.api.npm === "@ai-sdk/openai-compatible" &&
+    isZhipuCompatible(model) &&
     Boolean(options.thinking) &&
     typeof options.thinking === "object" &&
     (options.thinking as { type?: unknown }).type === "enabled"
@@ -444,9 +451,18 @@ export function maxOutputTokens(model: ProviderModel, config?: OutputLimitConfig
   return undefined
 }
 
+/** Shared by the selectable variants and the effective post-hook request. */
+export function reasoningBudgetCeiling(model: ProviderModel, total = maxOutputTokens(model) ?? OUTPUT_TOKEN_MAX) {
+  const reserve = model.api.protocol === "bedrock-converse" || model.api.protocol === "google-gemini"
+    ? Math.min(1024, Math.ceil(total / 2))
+    : 1
+  return Math.max(0, Math.floor(total) - reserve)
+}
+
 export function thinkingBudget(model: ProviderModel, level: "high" | "max") {
   const total = maxOutputTokens(model) ?? OUTPUT_TOKEN_MAX
-  return level === "max" ? Math.min(31_999, total - 1) : Math.min(16_000, Math.max(1024, Math.floor(total / 2 - 1)))
+  const desired = level === "max" ? 31_999 : Math.min(16_000, Math.max(1024, Math.floor(total / 2 - 1)))
+  return Math.min(desired, reasoningBudgetCeiling(model, total))
 }
 
 /**
@@ -464,7 +480,19 @@ export function sdkOutputBudget(
   totalMaxOutputTokens: number | undefined,
   options: Record<string, unknown>,
 ): { maxOutputTokens: number | undefined; options: Record<string, unknown> } {
-  if (totalMaxOutputTokens === undefined || !["anthropic-messages", "bedrock-converse"].includes(model.api.protocol)) {
+  if (totalMaxOutputTokens === undefined) return { maxOutputTokens: undefined, options }
+  const total = Math.max(1, Math.floor(totalMaxOutputTokens))
+  if (model.api.protocol === "google-gemini") {
+    const config = options.thinkingConfig as { thinkingBudget?: unknown } | undefined
+    if (typeof config?.thinkingBudget === "number" && config.thinkingBudget > 0) {
+      const thinkingBudget = Math.min(config.thinkingBudget, reasoningBudgetCeiling(model, total))
+      return {
+        maxOutputTokens: total,
+        options: { ...options, thinkingConfig: { ...config, thinkingBudget } },
+      }
+    }
+  }
+  if (!["anthropic-messages", "bedrock-converse"].includes(model.api.protocol)) {
     return { maxOutputTokens: totalMaxOutputTokens, options }
   }
   const bedrock = model.api.protocol === "bedrock-converse"
@@ -482,8 +510,7 @@ export function sdkOutputBudget(
   ) {
     return { maxOutputTokens: totalMaxOutputTokens, options }
   }
-  const total = Math.max(1, Math.floor(totalMaxOutputTokens))
-  const clampedBudget = Math.min(Math.floor(config.budgetTokens), Math.max(0, total - 1))
+  const clampedBudget = Math.min(Math.floor(config.budgetTokens), reasoningBudgetCeiling(model, total))
   if (clampedBudget < 1024) {
     const adjusted = { ...options }
     delete adjusted[field]

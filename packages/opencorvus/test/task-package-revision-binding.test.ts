@@ -1,3 +1,4 @@
+import { registerFixtureModel } from "./fixture/controlled-streaming-provider"
 import { afterAll, describe, expect, test } from "bun:test"
 import { Identifier } from "../src/id/id"
 import { Instance } from "../src/project/instance"
@@ -146,6 +147,7 @@ async function settleTaskCreationIngress(input: { taskID: string; wakeID?: strin
 describe("Task package revision binding", () => {
   test("enforces the immutable Mission held-Squad authority at Task creation", async () => {
     await using project = await memoryProject()
+    await registerFixtureModel(project.path, { providerID: "firmware", modelID: "gpt-5" })
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -329,6 +331,7 @@ describe("Task package revision binding", () => {
 
   test("creates and idempotently replays a Task against the exact resolved package digest", async () => {
     await using project = await memoryProject()
+    await registerFixtureModel(project.path, { providerID: "firmware", modelID: "gpt-5" })
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -480,6 +483,7 @@ describe("Task package revision binding", () => {
   }, 30_000)
   test("reopens a persisted Task against the same package revision after Project runtime disposal", async () => {
     const project = await memoryProject()
+    await registerFixtureModel(project.path, { providerID: "firmware", modelID: "gpt-5" })
     try {
       const created = await Instance.provide({
         directory: project.path,
@@ -544,6 +548,7 @@ describe("Task package revision binding", () => {
   }, 30_000)
   test("binds an external Task to an exact materialized candidate without changing the installed revision", async () => {
     await using project = await memoryProject()
+    await registerFixtureModel(project.path, { providerID: "firmware", modelID: "gpt-5" })
     await Instance.provide({
       directory: project.path,
       fn: async () => {

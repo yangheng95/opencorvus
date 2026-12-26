@@ -520,6 +520,10 @@ export async function buildState(
         )
           delete provider.models[modelID]
 
+        if (!model.capabilities.reasoning) {
+          model.variants = {}
+          continue
+        }
         if (providerID !== "github-copilot" || !model.variants || !Object.keys(model.variants).length)
           model.variants = ProviderTransform.variants(model)
 

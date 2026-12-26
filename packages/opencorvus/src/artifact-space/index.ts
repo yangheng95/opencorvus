@@ -4,6 +4,8 @@ import {
   removeSessionFilePartInTransaction,
   syncAssistantFilePartInTransaction,
   syncEngineArtifactInTransaction,
+  syncMessageInTransaction,
+  refreshSpaceOwner,
   syncInteractiveArtifactInTransaction,
   syncToolOutcomeAttachmentsInTransaction,
 } from "./indexer"
@@ -20,6 +22,8 @@ export const ArtifactSpace = {
   syncToolOutcomeAttachmentsInTransaction,
   syncAssistantFilePartInTransaction,
   syncEngineArtifactInTransaction,
+  syncMessageInTransaction,
+  refreshSpaceOwner,
   removeSessionFilePartInTransaction,
   notifyRemovedForMessageInTransaction,
 } as const

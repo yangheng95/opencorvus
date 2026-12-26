@@ -3,6 +3,7 @@ import { rm } from "node:fs/promises"
 import path from "node:path"
 import { Config } from "@/config/config"
 import { ConfigPaths } from "@/config/paths"
+import { validateConfigModelReferences } from "@/config/model-reference-validation"
 import { EffectiveConfig } from "@/config/effective"
 import { Global } from "@/global"
 import { configuredProjectedWorkerVariant } from "@/agent/model"
@@ -81,6 +82,11 @@ test("streaming turns honor request, role and root selections through the physic
       const { id: sessionID } = await Session.create({ kind: "assistant", title: "Review" })
       const run = (variant?: string) => SessionPrompt.command({ sessionID, command: "review", arguments: "", variant })
       try {
+        await expect(run("unknown")).rejects.toMatchObject({ name: "ConfigCandidateValidationError" })
+        await expect(SessionWake.wakeWithReceipt({
+          sessionID, prompt: "Review", author: "user", agent: "chat", variant: "unknown",
+          reason: { source: "scheduler.automation", jobID: "review", jobName: "Review", fireID: "fire", scope: "session", recurrence: null },
+        })).rejects.toMatchObject({ name: "ConfigCandidateValidationError" })
         await run()
         await Session.mergeConfigOverlay({ sessionID, patch: { variant: "low" } })
         await run()
@@ -161,6 +167,9 @@ test("Mission wake, dispatch and Task messages bind the accepted variant and cle
   const { missionID, sessionID } = draft.body as { missionID: string; sessionID: string }
   expect(await post(`/mission/${missionID}/dispatch`, { model, variant: "high" })).toMatchObject({ status: 200 })
   expect((await Session.get(sessionID)).metadata?.configOverlay).toMatchObject({ model, variant: "high" })
+  expect(await post(`/session/${sessionID}/inbox`, {
+    requestID: "invalid-mission", variant: "invalid", wakeup: false, parts: [{ type: "text", text: "Check" }],
+  })).toMatchObject({ status: 400, body: { name: "ConfigCandidateValidationError" } })
   const wake = (selection: object) => post("/mission/wake", {
     missionID, productPillar: "work", text: "Summarize it.", ...selection,
   })
@@ -204,7 +213,11 @@ test("global start, inbox and allocation preserve the selected variant on retry"
     variant: "high", parts: [{ type: "text", text: "Check the results." }],
   }
   const enqueue = (body: unknown) => request(`/session/${id}/inbox`, body, directory)
-  expect(await enqueue(queued)).toMatchObject({ status: 200, body: { item: { variant: "high" } } })
+  expect(await enqueue({ ...queued, variant: "   " })).toMatchObject({ status: 400 })
+  expect(await enqueue({ ...queued, variant: "invalid" })).toMatchObject({
+    status: 400, body: { name: "ConfigCandidateValidationError" },
+  })
+  expect(await enqueue({ ...queued, variant: " high " })).toMatchObject({ status: 200, body: { item: { variant: "high" } } })
   expect(await enqueue(queued)).toMatchObject({ status: 200, body: { deduplicated: true, item: { variant: "high" } } })
   expect(await enqueue({ ...queued, variant: "low" })).toMatchObject({ status: 409, body: { name: "SessionInboxRequestConflictError" } })
   using ingress = isolateTaskExecution()
@@ -216,3 +229,19 @@ test("global start, inbox and allocation preserve the selected variant on retry"
   expect((await request("/global/tasks", task)).body.task_id).toBe(accepted.body.task_id)
   expect((await request("/global/tasks", { ...task, variant: "low" })).status).toBe(409)
 }, 120_000)
+
+test("authored role, template and projected worker variants resolve against their own model", async () => {
+  const pair = { model: plain, variant: "high" }
+  const config = settings("http://127.0.0.1:9/v1")
+  for (const [root, selection] of [
+    ["agent.chat", { agent: { chat: pair } }],
+    ["runtime_templates.build", { runtime_templates: { build: pair } }],
+    ["expert_squads.base.agents.reviewer.runtime", { expert_squads: { base: { agents: { reviewer: { runtime: pair } } } } }],
+  ] as const) {
+    const candidate = Config.Info.parse({ ...config, ...selection })
+    await expect(validateConfigModelReferences(candidate, "config", "global")).rejects.toMatchObject({
+      name: "ConfigCandidateValidationError",
+      data: { message: `config.${root}.variant: Variant "high" is not available for effort/plain` },
+    })
+  }
+})

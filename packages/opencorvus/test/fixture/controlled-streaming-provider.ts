@@ -179,6 +179,15 @@ export async function writeControlledProject(
   await fs.writeFile(path.join(root, "opencorvus.jsonc"), JSON.stringify({ ...controlledProjectConfig(model, apiURL), ...settings }), { flag: "wx" })
 }
 
+/** Register only the selected model. Keep the fixture's permission, tool and profile policy intact. */
+export async function registerFixtureModel(directory: string, model: ControlledModel) {
+  const root = path.join(directory, ".opencorvus")
+  await fs.mkdir(root, { recursive: true })
+  await fs.writeFile(path.join(root, "opencorvus.jsonc"), JSON.stringify({
+    provider: { [model.providerID]: controlledProviderDefinition(model.modelID, "http://127.0.0.1:9/v1") },
+  }), { flag: "wx" })
+}
+
 export async function configurePermissionProject(directory: string, model: ControlledModel, apiURL: string) {
   const { Config } = await import("../../src/config/config")
   const { Instance } = await import("../../src/project/instance")

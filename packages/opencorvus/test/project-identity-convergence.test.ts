@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test"
 import { getTableConfig } from "drizzle-orm/sqlite-core"
 import { memoryProject } from "./fixture/memory"
-import { Database, eq } from "../src/storage/db"
+import { ArtifactSpace } from "../src/artifact-space"
+import { interactiveSpaceEntryID } from "../src/artifact-space/classify"
+import { Database, eq, sql } from "../src/storage/db"
 import { ApplicationSchema } from "../src/storage/schema"
 import { ProjectTable } from "../src/project/project.sql"
 import { QuickNoteTable } from "../src/quicknote/quicknote.sql"
@@ -157,6 +159,8 @@ describe("explicit Project identity convergence", () => {
         canonicalProjectID,
         removedProjectIDs: [duplicateProjectID],
         migratedRows: {
+          artifact_space_entry: 0,
+          artifact_space_pin: 0,
           bus_publication_outbox: 0,
           channel_ingress_accepted: 0,
           engine_task: 0,
@@ -186,6 +190,48 @@ describe("explicit Project identity convergence", () => {
       resolvedProjectID: canonicalProjectID,
     })
   }, 90_000)
+
+  test("convergence preserves pinned inline and child artifacts through reopen and search repair", async () => {
+    await using fixture = await memoryProject("space-convergence")
+    const canonicalProjectID = crypto.randomUUID()
+    const duplicate = crypto.randomUUID()
+    for (const id of [canonicalProjectID, duplicate]) insertProject({ id, worktree: fixture.path })
+    const root = Identifier.ascending("session")
+    const child = Identifier.ascending("session")
+    const ids = Database.immediateTransaction(db => [root, child].map((sessionID, index) => {
+      const messageID = Identifier.ascending("message")
+      const artifactID = Identifier.ascending("artifact")
+      db.insert(SessionTable).values({
+        id: sessionID, project_id: duplicate, parent_id: index ? root : null, kind: "assistant",
+        title: "Inline archive", directory: fixture.path, slug: sessionID, version: "1",
+      }).run()
+      db.run(sql`INSERT INTO message(id,session_id,time_created,time_updated,data)
+        VALUES(${messageID},${sessionID},1,1,'{"role":"assistant"}')`)
+      db.run(sql`INSERT INTO interactive_artifact(id,message_id,payload,time_created,time_updated)
+        VALUES(${artifactID},${messageID},'{"schemaVersion":"1","renderer":"document@1","title":"Archiveproof","markdown":"inline"}',1,1)`)
+      ArtifactSpace.syncMessageInTransaction(db, messageID)
+      return interactiveSpaceEntryID(sessionID, artifactID)
+    }))
+    const pin = ArtifactSpace.setPin({ entryID: ids[0]!, projectID: duplicate, directory: fixture.path, pinned: true })
+    const receipt = await convergeProjectIdentity({ worktree: fixture.path, canonicalProjectID })
+    expect(receipt).toMatchObject({ removedProjectIDs: [duplicate], migratedRows: { artifact_space_entry: 2, artifact_space_pin: 1 } })
+    const verify = () => {
+      expect(ArtifactSpace.list({ projectID: canonicalProjectID, search: "Archiveproof" }).items.map(item =>
+        [item.id, item.sessionID, item.ownerID, item.projectID, item.pinnedAt])).toEqual([
+        [ids[0], root, root, canonicalProjectID, pin.pinnedAt],
+        [ids[1], child, root, canonicalProjectID, null],
+      ])
+      expect(Database.use(db => db.all<{ entry_id: string }>(sql`SELECT entry_id FROM artifact_space_fts
+        WHERE artifact_space_fts MATCH 'archiveproof' AND project_id=${canonicalProjectID}`)).map(row => row.entry_id).sort())
+        .toEqual([...ids].sort())
+    }
+    verify()
+    await Database.awaitEffectIdle(10_000)
+    Database.close()
+    verify()
+    Database.rebuildDerivedIndexes(["artifact_space_fts"])
+    verify()
+  })
 
   test("a compound identity collision returns a typed conflict and rolls back every migrated row", async () => {
     await using fixture = await memoryProject()

@@ -5,6 +5,7 @@ import { Identifier } from "../../src/id/id"
 import { publishInteractiveArtifact } from "../../src/interactive-artifact/persist"
 import type { InteractiveArtifactPayload } from "../../src/interactive-artifact/schema"
 import { Instance, runOutsideInstanceContext } from "../../src/project/instance"
+import { Database } from "@/storage/db"
 import { Server } from "../../src/server/server"
 import { Session } from "../../src/session"
 import { recordEngineArtifact } from "../../src/engine/artifact"
@@ -182,7 +183,7 @@ test("GET /work-ledger/events emits space.artifact-changed when an artifact is p
   const reader = sseResp.body!.getReader()
   const decoder = new TextDecoder()
   let buffer = ""
-  const events: Array<{ type: string; entryID?: string; action?: string }> = []
+  const events: Array<{ type: string; entryID?: string; action?: string; sequence: number }> = []
 
   const readUntil = async (predicate: () => boolean) => {
     const deadline = Date.now() + 8_000
@@ -246,6 +247,32 @@ test("GET /work-ledger/events emits space.artifact-changed when an artifact is p
           event.type === "space.artifact-changed" && event.entryID === published.entryID && event.action === "pinned",
       ),
     ).toBe(true)
+
+    const local = events.filter(event => event.type === "space.artifact-changed")
+    expect(local.map(event => event.action)).toEqual(["upserted", "pinned"])
+    expect(local[1]!.sequence).toBeGreaterThan(local[0]!.sequence)
+    const peer = Bun.spawn([process.execPath, "-e", `
+      import { Database } from "./src/storage/db"
+      import { ArtifactSpace } from "./src/artifact-space"
+      if (Database.Path() !== process.env.SPACE_TEST_DATABASE) throw new Error("Wrong peer database")
+      const item = ArtifactSpace.get(process.env.SPACE_TEST_ENTRY)
+      ArtifactSpace.setPin({ entryID: item.id, directory: item.directory, projectID: item.projectID, pinned: false })
+      await Database.awaitEffectIdle(10000)
+      Database.close()
+    `], {
+      env: { ...process.env, SPACE_TEST_DATABASE: Database.Path(), SPACE_TEST_ENTRY: published.entryID },
+      stderr: "pipe", stdout: "ignore",
+    })
+    const [exit, diagnostic] = await Promise.all([peer.exited, new Response(peer.stderr).text()])
+    if (exit !== 0) throw new Error(diagnostic)
+    await readUntil(() => events.some(event => event.type === "space.artifact-changed" && event.sequence > local[1]!.sequence))
+    const changes = events.filter(event => event.type === "space.artifact-changed")
+    expect(changes.map(event => [event.entryID, event.action, event.sequence])).toEqual(
+      Database.allFinalized<{ entry_id: string; action: string; revision: number }>(
+        "SELECT entry_id, action, revision FROM artifact_space_change ORDER BY revision",
+      ).map(row => [row.entry_id, row.action, row.revision]),
+    )
+    expect(changes[2]).toMatchObject({ entryID: published.entryID, action: "pinned" })
   } finally {
     abort.abort()
     await reader.cancel().catch(() => undefined)

@@ -200,20 +200,22 @@ test("a failed multicast DNS withdrawal remains a cleanup failure even if destru
 
 test("the listener and direct stop share the exact physical cleanup failure", async () => {
   const { Server } = await import("@/server/server")
-  const { MDNS } = await import("@/server/mdns")
+  const { ServeRuntimeMemoryMetrics } = await import("@/runtime/memory-metrics")
   const { spyOn } = await import("bun:test")
-  const publish = spyOn(MDNS, "publish").mockReturnValue(true)
-  const unpublish = spyOn(MDNS, "unpublish").mockReturnValue(false)
-  try {
-    const server = Server.listen({ hostname: "127.0.0.2", port: 0, randomPort: true, mdns: true })
-    const transfer = Server.beginRuntimeTransfer(server)
-    const error = await transfer.quiesced.catch((failure: unknown) => failure)
-    expect(error).toBeInstanceOf(Lifecycle.ListenerSettlementError)
-    expect(error).toMatchObject({ listenerStopped: true, message: expect.stringContaining("mDNS unpublish failed") })
-    await expect(server.stop(true)).rejects.toBe(error)
-    expect(unpublish.mock.calls.length).toBe(1)
-  } finally {
-    publish.mockRestore()
-    unpublish.mockRestore()
-  }
+  // Loopback listeners skip multicast publication. Fail a cleanup resource
+  // that the real listener always owns, after releasing its registration.
+  const register = ServeRuntimeMemoryMetrics.register
+  using registration = spyOn(ServeRuntimeMemoryMetrics, "register").mockImplementationOnce(provider => {
+    const release = register(provider)
+    return () => {
+      release()
+      throw new Error("metrics withdrawal failed")
+    }
+  })
+  const server = Server.listen({ hostname: "127.0.0.1", port: 0, randomPort: true })
+  const transfer = Server.beginRuntimeTransfer(server)
+  const error = await transfer.quiesced.catch((failure: unknown) => failure)
+  expect(error).toBeInstanceOf(Lifecycle.ListenerSettlementError)
+  expect(error).toMatchObject({ listenerStopped: true, message: expect.stringContaining("metrics withdrawal failed") })
+  await expect(server.stop(true)).rejects.toBe(error)
 }, 60_000)

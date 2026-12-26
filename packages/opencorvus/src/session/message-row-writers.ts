@@ -524,12 +524,9 @@ export function updatePartRow(
               messageID,
               toolPartID: id,
               toolName: part.tool,
-              attachments: outcome.attachments.map((att) => ({
-                url: att.url,
-                mime: att.mime,
-                ...(att.filename ? { filename: att.filename } : {}),
-              })),
-              timeCreated: outcome.time?.end ?? time,
+              attachments: outcome.attachments,
+              timeCreated: time,
+              completedAt: outcome.time?.end,
             })
           }
           const startMs = existingToolRequest?.data.time?.start ?? request.time.start
@@ -619,9 +616,10 @@ export function updatePartRow(
         id,
         message_id: messageID,
         time_created: created,
+        time_updated: time,
         data: data as PartData,
       })
-      .onConflictDoUpdate({ target: PartTable.id, set: { data: data as PartData } })
+      .onConflictDoUpdate({ target: PartTable.id, set: { data: data as PartData, time_updated: time } })
       .run()
     ConversationHistory.syncPartInTransaction(db, {
       partID: id,

@@ -717,7 +717,6 @@ describe("worktree ownership critical section", () => {
                 request: "Reject an uncomposed external-directory Task before durable registration",
                 directory: unboundWorktree.directory,
                 productPillar: "code",
-                model: "firmware/gpt-5",
                 promptProfile: "base",
               },
               { actor: "user" },
@@ -767,7 +766,6 @@ describe("worktree ownership critical section", () => {
               request: "Publish the durable external-directory Task process binding",
               directory: worktree.directory,
               productPillar: "code",
-              model: "firmware/gpt-5",
               promptProfile: "base",
             },
             { actor: "user" },
@@ -840,7 +838,6 @@ describe("worktree ownership critical section", () => {
             request: "Bind only the admitted filesystem occurrence",
             directory: worktree.directory,
             productPillar: "code",
-            model: "firmware/gpt-5",
             promptProfile: "base",
           },
           { actor: "user" },
@@ -891,48 +888,52 @@ describe("worktree ownership critical section", () => {
           occurrence,
         })
         if (acquired.outcome !== "acquired") throw new Error("Expected reclamation admission")
-        const operationPrefix = ProjectDirectoryAdmission.scopeOperationID(Instance.project.id, "")
-        const plan = Database.Client().all<{ detail: string }>(sql`
-          EXPLAIN QUERY PLAN
-          SELECT operation_id FROM project_directory_admission
-          WHERE operation_id >= ${operationPrefix} AND operation_id < ${`${operationPrefix}\uffff`}
-        `)
-        const fenced = await Session.createNext({
-          kind: "assistant",
-          directory: alias,
-          title: "Fenced Session",
-        }).catch((error) => error)
-        const fencedTask = await EngineService.createTask(
-          {
-            requestID: `task-reclamation-${Identifier.ascending("artifact")}`,
-            request: "Fence a Task owner behind directory reclamation",
-            directory: worktree.directory,
-            productPillar: "code",
-            model: "firmware/gpt-5",
-            promptProfile: "base",
-          },
-          { actor: "user" },
-        ).catch((error) => error)
-        const siblingSession = await Session.createNext({
-          kind: "assistant",
-          directory: project.path,
-          title: "Unrelated primary Session",
-        })
-        using _primaryIngress = TaskControlTestHooks.replaceTaskIngressRunner({
-          runner: async () => ({}),
-        })
-        const siblingTask = await EngineService.createTask(
-          {
-            requestID: `task-primary-progress-${Identifier.ascending("artifact")}`,
-            request: "Continue an unrelated primary Task while a sibling directory is reclaimed",
-            directory: project.path,
-            productPillar: "code",
-            model: "firmware/gpt-5",
-            promptProfile: "base",
-          },
-          { actor: "user" },
-        )
-        ProjectDirectoryAdmission.settle(acquired.token, () => undefined)
+        const { plan, fenced, fencedTask, siblingSession, siblingTask } = await (async () => {
+          try {
+            const operationPrefix = ProjectDirectoryAdmission.scopeOperationID(Instance.project.id, "")
+            const plan = Database.Client().all<{ detail: string }>(sql`
+              EXPLAIN QUERY PLAN
+              SELECT operation_id FROM project_directory_admission
+              WHERE operation_id >= ${operationPrefix} AND operation_id < ${`${operationPrefix}\uffff`}
+            `)
+            const fenced = await Session.createNext({
+              kind: "assistant",
+              directory: alias,
+              title: "Fenced Session",
+            }).catch((error) => error)
+            const fencedTask = await EngineService.createTask(
+              {
+                requestID: `task-reclamation-${Identifier.ascending("artifact")}`,
+                request: "Fence a Task owner behind directory reclamation",
+                directory: worktree.directory,
+                productPillar: "code",
+                promptProfile: "base",
+              },
+              { actor: "user" },
+            ).catch((error) => error)
+            const siblingSession = await Session.createNext({
+              kind: "assistant",
+              directory: project.path,
+              title: "Unrelated primary Session",
+            })
+            using _primaryIngress = TaskControlTestHooks.replaceTaskIngressRunner({
+              runner: async () => ({}),
+            })
+            const siblingTask = await EngineService.createTask(
+              {
+                requestID: `task-primary-progress-${Identifier.ascending("artifact")}`,
+                request: "Continue an unrelated primary Task while a sibling directory is reclaimed",
+                directory: project.path,
+                productPillar: "code",
+                promptProfile: "base",
+              },
+              { actor: "user" },
+            )
+            return { plan, fenced, fencedTask, siblingSession, siblingTask }
+          } finally {
+            ProjectDirectoryAdmission.settle(acquired.token, () => undefined)
+          }
+        })()
         const admitted = await Session.createNext({
           kind: "assistant",
           directory: alias,
@@ -1269,7 +1270,10 @@ describe("worktree ownership critical section", () => {
           releaseSandboxOwnership: true,
         })
         const replacement = await fs.readFile(path.join(worktree.directory, "replacement.txt"), "utf8")
-        const retainedAdmissions = Database.use((db) => db.select().from(ProjectDirectoryAdmissionTable).all().length)
+        const directoryKey = await ProjectDirectoryAdmission.key(worktree.directory)
+        const countAdmissions = () => Database.use(db => db.select().from(ProjectDirectoryAdmissionTable)
+          .where(eq(ProjectDirectoryAdmissionTable.directory_key, directoryKey)).all().length)
+        const retainedAdmissions = countAdmissions()
         await fs.rm(worktree.directory, { recursive: true, force: true })
         const resumed = await Worktree.removeManagedProjectWorktreeDirectory({
           projectID: Instance.project.id,
@@ -1283,7 +1287,7 @@ describe("worktree ownership critical section", () => {
           replacement,
           retainedAdmissions,
           resumed,
-          finalAdmissions: Database.use((db) => db.select().from(ProjectDirectoryAdmissionTable).all().length),
+          finalAdmissions: countAdmissions(),
         }).toEqual({
           replaced: true,
           preserved: { directory: worktree.directory, removed: false, proof: "owned" },

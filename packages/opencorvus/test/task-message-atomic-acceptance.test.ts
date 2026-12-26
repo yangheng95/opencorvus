@@ -1,3 +1,4 @@
+import { controlledProviderDefinition, registerFixtureModel } from "./fixture/controlled-streaming-provider"
 import { afterEach, describe, expect, test } from "bun:test"
 import { sql } from "drizzle-orm"
 import { BusPublicationOutboxTable } from "../src/bus/bus.sql"
@@ -26,6 +27,7 @@ afterEach(async () => {
 describe("Task operator message acceptance is one transaction", () => {
   test("creation and concurrent follow-up retain every canonical URL with its own display name", async () => {
     await using project = await memoryProject("task-resource-identity")
+    await registerFixtureModel(project.path, { providerID: "firmware", modelID: "gpt-5" })
     await Instance.provide({
       directory: project.path,
       init: InstanceBootstrap,
@@ -80,19 +82,8 @@ describe("Task operator message acceptance is one transaction", () => {
         using _ingressRunner = TaskControlTestHooks.replaceTaskIngressRunner({ runner: async () => ({}) })
         await Config.updateProjectPatch({
           provider: {
-            "overlay-test-provider": {
-              name: "Overlay test provider",
-              npm: "@ai-sdk/openai-compatible",
-              api: "http://127.0.0.1:9/overlay-test-model",
-              models: {
-                "overlay-test-model": {
-                  name: "Overlay test model",
-                  tool_call: true,
-                  modalities: { input: ["text"], output: ["text"] },
-                  limit: { context: 1_000_000, output: 4_096 },
-                },
-              },
-            },
+            firmware: controlledProviderDefinition("gpt-5", "http://127.0.0.1:9/v1"),
+            "overlay-test-provider": controlledProviderDefinition("overlay-test-model", "http://127.0.0.1:9/v1"),
           },
         })
         const taskID = await EngineService.createTask(

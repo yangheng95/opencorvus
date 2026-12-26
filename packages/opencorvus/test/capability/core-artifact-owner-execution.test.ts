@@ -1,3 +1,4 @@
+import { registerFixtureModel } from "../fixture/controlled-streaming-provider"
 import { afterEach, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -37,6 +38,7 @@ for (const { projected, policy } of [true, false].flatMap((projected) =>
 )) {
   test(`executes snapshots and exact scheduler Skills through the ${projected ? "projected" : "registry"} Core owner (${policy})`, async () => {
     await using project = await memoryProject()
+    await registerFixtureModel(project.path, { providerID: "firmware", modelID: "gpt-5" })
     await Instance.provide({
       directory: project.path,
       fn: async () => {

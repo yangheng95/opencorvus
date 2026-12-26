@@ -45,7 +45,7 @@ import {
   EngineTaskTable
 } from "./engine.sql"
 import { findTask } from "./store"
-import { taskExecutionEligible } from "./task-scope"
+import { taskExecutionEligible, taskNotDeleted } from "./task-scope"
 import {
   currentTaskIngressEpochInTransaction,
   findPendingTaskStopWaveInTransaction,
@@ -396,7 +396,6 @@ async function activate(input: {
     `task-control:${input.taskID}:${input.ingressID}`,
   )
   try {
-    const now = Date.now()
     // Everything derived from immutable sources is computed before the lease
     // is taken. An integrity violation here is a durable `host_fault` value,
     // and reaching it after acquisition would burn one of only 4 activations
@@ -422,7 +421,6 @@ async function activate(input: {
     const acquired = acquireTaskRootIngressLease({
       ingressID: input.ingressID,
       ownerOccurrenceID: ownerID,
-      now,
       leaseMilliseconds,
       readEvidence: readTaskRootIngressEvidence,
       assertControlOwnerInTransaction: (db) => liveness.assertOwnedInTransaction(db, ownerID),
@@ -499,12 +497,12 @@ async function activate(input: {
   }
 }
 
-function currentProjectOwnsTask(taskID: string): boolean {
+function currentProjectOwnsTask(taskID: string, eligibility = taskExecutionEligible): boolean {
   return Database.use((db) => {
     const task = db
       .select({ id: EngineTaskTable.id })
       .from(EngineTaskTable)
-      .where(and(eq(EngineTaskTable.project_id, Instance.project.id), eq(EngineTaskTable.id, taskID), taskExecutionEligible))
+      .where(and(eq(EngineTaskTable.project_id, Instance.project.id), eq(EngineTaskTable.id, taskID), eligibility))
       .get()
     return Boolean(task)
   })
@@ -566,7 +564,7 @@ async function scanTaskControlPlane(
   taskID: string,
   context: TaskControlScanContext = { pass: 0 },
 ): Promise<TaskControlScanResult> {
-  if (!currentProjectOwnsTask(taskID)) {
+  if (!currentProjectOwnsTask(taskID, taskNotDeleted)) {
     // Task retention is also the lifetime boundary of its process-local page
     // state. A deletion between descriptor pages has no future Project source
     // wake, so leaving this cursor behind would leak one entry per deleted

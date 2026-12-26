@@ -16,7 +16,7 @@ import {
   SCREENSHOT_BROWSER_THUMBNAIL_VARIANT as SHARED_SCREENSHOT_BROWSER_THUMBNAIL_VARIANT
 } from "@opencorvus-ai/transport-protocol"
 import { Project } from "@/project/project"
-import { ProjectRuntimePaths } from "@/project/runtime-paths"
+import { attachmentNamespace, attachmentStorageDir, metadataPath, parseReferenceMetadata } from "./attachment-metadata"
 import { Database } from "@/storage/db"
 import * as retention from "./attachment-retention"
 import { Log } from "@/util/log"
@@ -29,24 +29,8 @@ import z from "zod"
 
 const sharp = requireRuntimePackage<typeof import("sharp", { with: { "resolution-mode": "require" } })>("sharp")
 
-let cachedDatabasePathRaw: string | undefined
-let cachedDatabaseNamespace: string | undefined
-
-function currentDatabaseNamespace(): string {
-  const raw = Database.Path()
-  if (raw === cachedDatabasePathRaw && cachedDatabaseNamespace !== undefined) {
-    return cachedDatabaseNamespace
-  }
-  const databasePath = path.resolve(raw)
-  const pathIdentity = process.platform === "win32" ? databasePath.toLowerCase() : databasePath
-  const databaseNamespace = crypto.createHash("sha256").update(pathIdentity).digest("hex")
-  cachedDatabasePathRaw = raw
-  cachedDatabaseNamespace = databaseNamespace
-  return databaseNamespace
-}
-
 function storageDir(projectDir: string): string {
-  return path.join(ProjectRuntimePaths.attachmentBlobRoot(projectDir), currentDatabaseNamespace())
+  return attachmentStorageDir(projectDir, Database.Path())
 }
 
 const log = Log.create({ service: "attachment-store" })
@@ -163,10 +147,6 @@ export namespace AttachmentStore {
    */
   export function hasProjectIdentityReference(projectID: string): boolean {
     return collectReferencedShas().has(projectID)
-  }
-
-  function metadataPath(abs: string): string {
-    return `${abs}.metadata.json`
   }
 
   export type PublicationResidue = {
@@ -299,44 +279,6 @@ export namespace AttachmentStore {
       intact:
         reference !== undefined && bytes !== undefined && bytes.byteLength === input.size &&
         (await prepareContent(bytes)).sha === input.sha,
-    }
-  }
-
-  function parseReferenceMetadata(text: string, input: { projectID: string; name: string }): Reference {
-    const malformed = `AttachmentStore.readReference: malformed metadata for ${input.projectID}/${input.name}`
-    let value: unknown
-    try {
-      value = JSON.parse(text)
-    } catch (cause) {
-      throw new Error(malformed, { cause })
-    }
-    if (!value || typeof value !== "object" || Array.isArray(value)) {
-      throw new Error(malformed)
-    }
-    const record = value as Record<string, unknown>
-    const sha = typeof record.sha === "string" ? record.sha : ""
-    const url = typeof record.url === "string" ? record.url : ""
-    const mime = typeof record.mime === "string" ? record.mime : ""
-    const size = typeof record.size === "number" ? record.size : Number.NaN
-    const filename = typeof record.filename === "string" ? record.filename : undefined
-    const located = nameFromUrl(url)
-    if (
-      !/^[0-9a-f]{64}$/.test(sha) ||
-      !input.name.startsWith(`${sha}.`) ||
-      !mime ||
-      !Number.isFinite(size) ||
-      size < 0 ||
-      located?.projectID !== input.projectID ||
-      located.name !== input.name
-    ) {
-      throw new Error(`AttachmentStore.readReference: metadata does not match ${input.projectID}/${input.name}`)
-    }
-    return {
-      sha,
-      url,
-      mime,
-      size,
-      ...(filename ? { filename } : {}),
     }
   }
 
@@ -653,7 +595,7 @@ export namespace AttachmentStore {
       variant = IMAGE_PREVIEW_VARIANT
     }
 
-    const key = JSON.stringify([currentDatabaseNamespace(), original.reference.url, variant])
+    const key = JSON.stringify([attachmentNamespace(Database.Path()), original.reference.url, variant])
     const profile = IMAGE_RENDITION_PROFILES[variant]
     return preparedRendition(key, async () => {
       try {

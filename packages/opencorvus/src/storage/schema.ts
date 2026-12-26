@@ -105,6 +105,7 @@ import { ExpertSquadMutationReceiptTable } from "../expert-squad/mutation-receip
 import {
   ArtifactSpaceEntryTable,
   ArtifactSpacePinTable,
+  ArtifactSpaceChangeTable,
 } from "../artifact-space/artifact-space.sql"
 import {
   RsiFamilyTable,
@@ -246,6 +247,7 @@ export {
   RsiAuditLogTable,
   ArtifactSpaceEntryTable,
   ArtifactSpacePinTable,
+  ArtifactSpaceChangeTable,
 }
 
 export const ApplicationSchema = {
@@ -365,4 +367,5 @@ export const ApplicationSchema = {
   RsiAuditLogTable,
   ArtifactSpaceEntryTable,
   ArtifactSpacePinTable,
+  ArtifactSpaceChangeTable,
 } as const satisfies Record<string, AnySQLiteTable>

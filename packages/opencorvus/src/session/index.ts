@@ -312,6 +312,7 @@ export namespace Session {
         .where(eq(SessionTable.id, input.sessionID))
         .returning()
         .get()!
+      if (current.title !== row.title) ArtifactSpace.refreshSpaceOwner(db, row.id, "session", row.title)
       const info = fromRow(row)
       Bus.publishOwnedInTransaction(Event.Updated, {
         info,
@@ -367,6 +368,7 @@ export namespace Session {
           .returning()
           .get()
         if (!row) throw new NotFoundError({ message: `Session not found: ${input.sessionID}` })
+        if (previous && previous.title !== row.title) ArtifactSpace.refreshSpaceOwner(db, row.id, "session", row.title)
         const info = fromRow(row)
         Bus.publishOwnedInTransaction(Event.Updated, {
           info,
@@ -1075,6 +1077,7 @@ export namespace Session {
           .get()
         const partType = removed?.type
         if (!partType) throw new HostProcessingFaultError(`Removed Part ${input.partID} is missing its persisted type`)
+        if (partType === "interactive-artifact") ArtifactSpace.syncMessageInTransaction(db, input.messageID)
         if (partType === "file") {
           ArtifactSpace.removeSessionFilePartInTransaction(db, {
             messageID: input.messageID,

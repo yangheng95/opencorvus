@@ -129,6 +129,7 @@ test.each(["consumed", "failed"])("an expired %s attempt yields its pending cont
     const { id: sessionID } = await Session.create({ kind: "assistant", title: "Expired control" })
     const control = SessionControl.create({ sessionID, kind: "manual_summarize", payload: {} })
     const acquire = (ownerOccurrenceID: string, now: number) => {
+      using clock = spyOn(Date, "now").mockReturnValue(now)
       const grant = acquireControlLease({
         target: "session_control", targetID: control.id, ownerOccurrenceID, now, leaseMilliseconds: 10_000,
       })
@@ -445,7 +446,10 @@ for (const kind of ["assistant", "mission", "orchestrator"] as const) {
                 error: "Exact foreign owner failure",
                 lease,
               })
-            else releaseControlLease({ target: "session_control", targetID: control.id, ...lease, now: releasedAt })
+            else {
+              using clock = spyOn(Date, "now").mockReturnValue(releasedAt)
+              releaseControlLease({ target: "session_control", targetID: control.id, ...lease, now: releasedAt })
+            }
             observations.push(status)
             const result = await Promise.race([
               waiting,

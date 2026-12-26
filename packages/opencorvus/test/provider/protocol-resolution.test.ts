@@ -346,7 +346,7 @@ test("Bedrock manual thinking variants bound budgetTokens and sdkOutputBudget pr
   })
   const model = await Provider.getModelGlobal("amazon-bedrock", "anthropic.claude-sonnet-4-5-20250929-v1:0", config)
   expect(model.variants?.high).toEqual({ reasoningConfig: { type: "enabled", budgetTokens: 7_999 } })
-  expect(model.variants?.max).toEqual({ reasoningConfig: { type: "enabled", budgetTokens: 15_999 } })
+  expect(model.variants?.max).toEqual({ reasoningConfig: { type: "enabled", budgetTokens: 14_976 } })
 
   expect(ProviderTransform.sdkOutputBudget(model, 1, {
     reasoningConfig: { type: "enabled", budgetTokens: 1024 }, trace: true,
@@ -363,8 +363,8 @@ test("Bedrock manual thinking variants bound budgetTokens and sdkOutputBudget pr
     reasoningConfig: { type: "enabled", budgetTokens: 16_000 },
   })
   expect(clamped).toEqual({
-    maxOutputTokens: 1,
-    options: { reasoningConfig: { type: "enabled", budgetTokens: 8_191 } },
+    maxOutputTokens: 1_024,
+    options: { reasoningConfig: { type: "enabled", budgetTokens: 7_168 } },
   })
 })
 

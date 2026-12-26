@@ -417,7 +417,7 @@ export type AcquireTaskRootIngressLeaseResult =
 export function acquireTaskRootIngressLease(input: {
   ingressID: string
   ownerOccurrenceID: string
-  now: number
+  now?: number
   leaseMilliseconds: number
   readEvidence?: TaskRootIngressEvidenceReader
   /** Runtime-owner safety fences must commit atomically with activation. */
@@ -427,10 +427,11 @@ export function acquireTaskRootIngressLease(input: {
     throw new Error("Task-root lease duration must be a positive safe integer")
   }
   return Database.immediateTransaction((db) => {
+    const now = Date.now()
     const facts = taskRootIngressFactsInTransaction(db, input.ingressID, input.readEvidence)
     const task = requireExecutableTask(db, facts.ingress.taskID)
     Project.assertDurableAdmissionOpen(db, task.project_id)
-    const projection = reduceTaskRootIngressFacts(facts, input.now)
+    const projection = reduceTaskRootIngressFacts(facts, now)
     if (projection.state !== "ready") return { acquired: false, projection }
     let after: TaskRootIngressFrontierCursor | undefined
     for (;;) {
@@ -445,7 +446,7 @@ export function acquireTaskRootIngressLease(input: {
       for (const candidate of prior.ingresses) {
         const preceding = reduceTaskRootIngressFacts(
           taskRootIngressFactsInTransaction(db, candidate.id, input.readEvidence),
-          input.now,
+          now,
         )
         if (!taskRootIngressReleasesHeadOfLine(preceding)) {
           return { acquired: false, projection, blockedByIngressID: candidate.id }
@@ -460,7 +461,7 @@ export function acquireTaskRootIngressLease(input: {
       target: "task_root_ingress",
       targetID: input.ingressID,
       ownerOccurrenceID: input.ownerOccurrenceID,
-      now: input.now,
+      now,
       leaseMilliseconds: input.leaseMilliseconds,
       leaseID: activationID,
       // `ready` after an activation means the reducer has proved that exact
@@ -474,11 +475,11 @@ export function acquireTaskRootIngressLease(input: {
         acquired: false,
         projection: reduceTaskRootIngressFacts(
           taskRootIngressFactsInTransaction(db, input.ingressID, input.readEvidence),
-          input.now,
+          now,
         ),
       }
     }
-    const application = applyMissionAcceptanceExtensionAtLease(db, input.ingressID, acquired.lease.id, input.now)
+    const application = applyMissionAcceptanceExtensionAtLease(db, input.ingressID, acquired.lease.id, now)
     if (application?.outcome.result.kind === "rejected")
       return { acquired: false, projection: { state: "input_rejected", evidenceIDs: [application.artifactID] } }
     return {

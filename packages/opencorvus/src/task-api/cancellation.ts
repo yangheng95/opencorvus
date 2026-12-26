@@ -135,7 +135,6 @@ export function createTaskCancellationService(claimLifecycleLease: ClaimLifecycl
     // control-plane scan paces the Task under backoff, and a later scan retries.
     const deadline = Date.now() + 3 * CANCELLATION_CONVERGENCE_LEASE_MS
     for (;;) {
-      const now = Date.now()
       const claimed = Database.immediateTransaction((db) => {
         const pending = findPendingTaskStopWaveInTransaction(db, taskID)
         if (!pending || pending.requestEventID !== requestEventID) return undefined
@@ -144,7 +143,7 @@ export function createTaskCancellationService(claimLifecycleLease: ClaimLifecycl
         const leaseID = claimLifecycleLease(db, {
           targetID: pending.requestEventID,
           ownerOccurrenceID,
-          now,
+          now: Date.now(),
           leaseMilliseconds: CANCELLATION_CONVERGENCE_LEASE_MS,
           leaseID: activationID,
         })

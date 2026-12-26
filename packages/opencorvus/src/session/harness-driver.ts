@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto"
 import { Bus } from "@/bus"
-import { EffectiveConfig } from "@/config/effective"
 import { clearRewindCursorForSession } from "@/engine/rewind"
 import { PermissionAuthority } from "@/permission/authority"
 import { Instance } from "@/project/instance"
@@ -36,7 +35,7 @@ import { SessionEventLog } from "./event-log"
 import { SessionInbox } from "./inbox"
 import { SessionInboxRunner } from "./inbox-runner"
 import { Message } from "./message"
-import { resolveSessionMessageIdentity } from "./message-identity"
+import { preflightInboxSelection } from "./inbox-admission"
 import { MessageStore } from "./message-store"
 import { SessionPrompt } from "./prompt/execution"
 import { SessionPromptState } from "./prompt/state"
@@ -124,10 +123,9 @@ export namespace SessionHarnessDriver {
               const owner = SessionPromptState.promptPhase(sessionID, session.directory) === "open"
                 ? SessionPromptState.promptOwner(sessionID)
                 : undefined
-              const { agentID } = await resolveSessionMessageIdentity({
-                session,
-                requestedAgentID: op.agent,
-                config: await EffectiveConfig.effective({ sessionID, expectedProjectID: session.projectID }),
+              const { agentID } = await preflightInboxSelection(session, {
+                requestID: op.type === "steer" ? op.requestID ?? op.submissionID : submissionID,
+                agent: op.agent, model: op.model, variant: op.variant,
               })
               // A stop or withdrawal during role resolution precedes this admission.
               options?.signal?.throwIfAborted()

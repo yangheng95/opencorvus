@@ -1,4 +1,5 @@
-import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core"
+import { sql } from "drizzle-orm"
+import { check, index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core"
 import type {
   ArtifactSpaceCategory,
   ArtifactSpaceOwnerKind,
@@ -27,6 +28,7 @@ export const ArtifactSpaceEntryTable = sqliteTable(
     renderer_or_mime: text().notNull(),
     title: text().notNull(),
     subtitle: text(),
+    subtitle_metrics_json: text(),
     byte_size: integer(),
     cover_url: text(),
     source_download_json: text(),
@@ -56,4 +58,20 @@ export const ArtifactSpacePinTable = sqliteTable(
     time_pinned: integer().notNull(),
   },
   (table) => [index("artifact_space_pin_project_idx").on(table.project_id, table.time_pinned)],
+)
+
+export const ArtifactSpaceChangeTable = sqliteTable(
+  "artifact_space_change",
+  {
+    revision: integer().primaryKey({ autoIncrement: true }),
+    project_id: text().notNull().references(() => ProjectTable.id, { onDelete: "cascade" }),
+    directory: text().notNull(),
+    entry_id: text(),
+    action: text({ enum: ["upserted", "removed", "pinned"] }).notNull(),
+    writer: text().notNull(),
+  },
+  (table) => [
+    check("artifact_space_change_action", sql`${table.action} IN ('upserted','removed','pinned')`),
+    index("artifact_space_change_project_idx").on(table.project_id),
+  ],
 )

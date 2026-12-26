@@ -1,3 +1,4 @@
+import { resourceIdentity } from "@/engine/artifact-resource-identity"
 import z from "zod"
 import {
   ArtifactProducerSchema,
@@ -52,21 +53,6 @@ function locatorIdentity(value: unknown): string | undefined {
     return `task_artifact_resource:${resourceIdentity(locator.ref)}`
   }
   return undefined
-}
-
-function resourceIdentity(resource: TaskArtifactRef): string {
-  return [
-    resource.snapshot.schema_version,
-    resource.snapshot.project_id,
-    resource.snapshot.task_id,
-    resource.snapshot.snapshot_id,
-    resource.snapshot.manifest_sha256,
-    resource.tree,
-    resource.path,
-    resource.media_type,
-    resource.bytes,
-    resource.sha256,
-  ].join("\u0000")
 }
 
 type DeclaredTurnOutput = z.infer<typeof ConversationTurnArtifactDetail>["declaredOutputs"][number]

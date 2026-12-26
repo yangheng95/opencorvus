@@ -955,8 +955,13 @@ function recoverAfterAdmission(entry: CacheEntry, delay = 100): Promise<void> | 
   if (entry.recovery) return entry.recovery
   const operation = Promise.resolve()
     .then(() => recoveryContext.provide(entry, recover))
-    .then(({ retryable }) => {
-      if (!retryable || entry.recovery !== operation) return
+    .then(({ retryable, live }) => {
+      if (entry.recovery !== operation) return
+      if (!retryable) {
+        // A live continuation may lose its physical owner before the next admission.
+        if (live) entry.recovery = undefined
+        return
+      }
       // Keep the settled claim during backoff so warm admissions neither
       // block nor start competing timers. Teardown releases a cancelled retry.
       void runInstanceBackgroundWork("post-admission recovery", async signal => {

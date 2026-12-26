@@ -109,7 +109,11 @@ for (const version of [1, 22] as const) {
       expect(readSchemaObjectShape(upgraded)).toEqual(readSchemaObjectShape(fresh))
       expect(upgraded.query("PRAGMA foreign_key_check").all()).toEqual([])
       expect(upgraded.query("PRAGMA integrity_check").all()).toEqual([{ integrity_check: "ok" }])
-      expect(history(upgraded)).toEqual(original.history)
+      expect(history(upgraded)).toEqual({
+        ...original.history,
+        definitions: [expect.objectContaining({ name: "artifact_space_fts", definition_version: "artifact_space_fts@v1-han-space" }),
+          ...original.history.definitions],
+      })
       expect(upgraded.query("SELECT id,mcp_tool_call_id FROM interactive_artifact").all())
         .toEqual([{ id: "art_history", mcp_tool_call_id: null }])
       expect(upgraded.query("SELECT name FROM sqlite_schema WHERE type='table' AND name IN ('memory_chunk','memory_embedding','memory_fts') ORDER BY name").all())

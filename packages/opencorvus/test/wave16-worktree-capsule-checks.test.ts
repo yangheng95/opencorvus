@@ -331,7 +331,6 @@ test("task creation and replacement retain opt-outs and discover omitted fields 
         requestID: "wave16-checks",
         request: "Check project source",
         productPillar: "code",
-        model: "firmware/gpt-5",
         promptProfile: schedulerCapability.expertSquadID,
         expectedPackageDigest: schedulerCapability.packageRevision.packageDigest,
         checks,

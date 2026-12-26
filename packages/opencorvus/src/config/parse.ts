@@ -187,6 +187,16 @@ export function canonicalBuiltinText(text: string, source: Source, projected: So
 }
 
 const legacyFields = [
+  { path: ["experimental", "continue_loop_on_deny"], schema: z.boolean() },
+  { path: ["compaction", "prune"], schema: z.boolean() },
+  {
+    path: ["compaction", "tool_result"],
+    schema: z.strictObject({
+      threshold_chars: z.number().int().positive().optional(),
+      head_chars: z.number().int().nonnegative().optional(),
+      tail_chars: z.number().int().nonnegative().optional(),
+    }),
+  },
   { path: ["autoupdate"], schema: z.union([z.boolean(), z.literal("notify")]) },
   { path: ["experimental", "disable_paste_summary"], schema: z.boolean() },
   { path: ["experimental", "primary_tools"], schema: z.array(z.string()) },

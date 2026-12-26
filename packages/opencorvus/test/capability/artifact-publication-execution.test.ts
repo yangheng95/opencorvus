@@ -1,3 +1,4 @@
+import { registerFixtureModel } from "../fixture/controlled-streaming-provider"
 import { afterEach, expect, test } from "bun:test"
 import { capabilityRef, CapabilityRefCodec } from "@opencorvus-ai/util/capability-ref"
 import { HostAgentRegistry } from "../../src/agent/host-agent-registry"
@@ -28,6 +29,7 @@ afterEach(async () => {
 
 test("current package Tool identity reaches formal publication through the real native runtime", async () => {
   await using project = await memoryProject()
+  await registerFixtureModel(project.path, { providerID: "firmware", modelID: "gpt-5" })
   await Instance.provide({
     directory: project.path,
     fn: async () => {

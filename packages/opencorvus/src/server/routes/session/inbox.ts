@@ -5,6 +5,7 @@ import z from "zod"
 import { EffectiveConfig } from "@/config/effective"
 import { SessionPrompt } from "@/session/prompt"
 import { Plugin } from "@/plugin"
+import { preflightInboxSelection } from "@/session/inbox-admission"
 import { SessionInbox } from "@/session/inbox"
 import { SessionInboxRunner } from "@/session/inbox-runner"
 import { currentMissionExecutionClosureInTransaction } from "@/mission/execution-closure"
@@ -100,6 +101,7 @@ export function SessionInboxRoutes() {
         }
         const literalText = SessionInbox.literalText(body.parts)
         if (session.kind === "mission") {
+          if (body.variant) await preflightInboxSelection(session, { ...body, agent: "mission" })
           const result = SessionInboxRunner.enqueueAndWake({
             sessionID,
             directory: session.directory,

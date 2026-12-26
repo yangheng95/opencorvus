@@ -1,3 +1,4 @@
+import { registerFixtureModel } from "../fixture/controlled-streaming-provider"
 import { afterEach, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -62,6 +63,7 @@ for (const [family, representation] of [
 ] as const)
   test(`${family} preserves oversized ${representation} output in its exact Task and Session directory`, async () => {
     await using project = await memoryProject()
+    await registerFixtureModel(project.path, { providerID: "firmware", modelID: "gpt-5" })
     const calls: string[] = []
     const mcpServers = new Set<McpServer>()
     const http = Bun.serve({

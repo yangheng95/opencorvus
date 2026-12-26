@@ -227,6 +227,17 @@ describe("Permission continuation recovery", () => {
     })
   })
 
+  test("warm admission rescans continuations once a live owner exits", async () => {
+    await using project = await memoryProject()
+    using recovery = spyOn(PermissionExecution, "resumeApprovedContinuations")
+      .mockResolvedValueOnce({ resumed: 0, retired: 0, retryable: 0, live: 1 })
+      .mockResolvedValue({ resumed: 1, retired: 0, retryable: 0, live: 0 })
+    const admit = () => Instance.provide({
+      directory: project.path, init: async () => {}, fn: async () => recovery.mock.calls.length,
+    })
+    expect([await admit(), await admit(), await admit()]).toEqual([1, 2, 2])
+  })
+
   test("keeps serving a project whose continuation recovery faults", async () => {
     await using project = await memoryProject()
     await Instance.provide({

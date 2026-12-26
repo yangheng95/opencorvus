@@ -251,10 +251,14 @@ test.each(["succeeded", "retry_wait"] as const)(
       })
       const history = await Server.App().request(`${route}/runs`)
       expect(await history.json()).toEqual(accepted)
+      const fires = await Server.App().request(`${route}/fires`)
+      const fire = (await fires.json() as Array<{ fireId: string; startedAt: number }>)
+        .find(row => row.fireId === accepted[0].fireId)
+      expect(fire).toMatchObject({ fireId: accepted[0].fireId, startedAt: expect.any(Number) })
       const list = await Server.App().request("/global/automations")
       const projected = (await list.json()) as Array<{ id: string }>
       expect(projected.find(({ id }) => id === primary.id)).toMatchObject({
-        revisionId: primary.revisionId, target: { scope: "project", projectIds: [projectID] }, lastRun: accepted[0].startedAt,
+        revisionId: primary.revisionId, target: { scope: "project", projectIds: [projectID] }, lastRun: fire!.startedAt,
       })
       expect(projected.find(({ id }) => id === control.id)).toMatchObject({
         revisionId: control.revisionId, target: { scope: "project", projectIds: [peerID] }, lastRun: null,

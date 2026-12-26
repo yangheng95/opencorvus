@@ -56,6 +56,7 @@ type RawJoinedRow = {
   title: string
   sort_name: string
   subtitle: string | null
+  subtitle_metrics_json: string | null
   byte_size: number | null
   cover_url: string | null
   source_download_json: string | null
@@ -103,6 +104,7 @@ function mapRowToItem(row: RawJoinedRow): ArtifactSpaceItem {
     rendererOrMime: row.renderer_or_mime,
     title: row.title,
     subtitle: row.subtitle,
+    ...(row.subtitle_metrics_json ? { subtitleMetrics: JSON.parse(row.subtitle_metrics_json) } : {}),
     byteSize: row.byte_size,
     coverUrl: row.cover_url,
     sourceDownload: safeParseJson(row.source_download_json),
@@ -115,6 +117,15 @@ function mapRowToItem(row: RawJoinedRow): ArtifactSpaceItem {
     timeUpdated: row.time_updated,
   })
 }
+
+const SPACE_FROM = sql`
+  FROM artifact_space_entry e
+  JOIN project p ON p.id = e.project_id
+  LEFT JOIN session s ON s.id = e.session_id
+  LEFT JOIN session os ON os.id = CASE WHEN e.owner_kind != 'task' THEN e.owner_id ELSE e.session_id END
+  LEFT JOIN engine_task t ON t.id = e.task_id
+  LEFT JOIN artifact_space_pin pin ON pin.entry_id = e.id AND pin.project_id = e.project_id
+`
 
 const BASE_SELECT_SQL = sql`
   SELECT
@@ -137,6 +148,7 @@ const BASE_SELECT_SQL = sql`
     e.title,
     lower(e.title) AS sort_name,
     e.subtitle,
+    e.subtitle_metrics_json,
     e.byte_size,
     e.cover_url,
     e.source_download_json,
@@ -146,23 +158,18 @@ const BASE_SELECT_SQL = sql`
     e.time_updated,
     pin.time_pinned AS time_pinned,
     CASE WHEN e.owner_kind = 'task' THEN t.time_archived ELSE COALESCE(os.time_archived, s.time_archived) END AS live_archived
-  FROM artifact_space_entry e
-  JOIN project p ON p.id = e.project_id
-  LEFT JOIN session s ON s.id = e.session_id
-  LEFT JOIN session os ON os.id = CASE WHEN e.owner_kind != 'task' THEN e.owner_id ELSE e.session_id END
-  LEFT JOIN engine_task t ON t.id = e.task_id
-  LEFT JOIN artifact_space_pin pin ON pin.entry_id = e.id AND pin.project_id = e.project_id
 `
 
 function buildAliveConditions() {
   return sql`
     p.replay_run_id IS NULL
-    AND (e.session_id IS NULL OR (s.id IS NOT NULL AND ${sessionNotDeletedSql(sql.raw("s.id"))}))
-    AND (e.owner_kind = 'task' OR (os.id IS NOT NULL AND ${sessionNotDeletedSql(sql.raw("os.id"))}))
+    AND (e.session_id IS NULL OR (s.project_id = e.project_id AND ${sessionNotDeletedSql(sql.raw("s.id"))}))
+    AND (e.owner_kind = 'task' OR (os.project_id = e.project_id AND ${sessionNotDeletedSql(sql.raw("os.id"))}))
     AND (
       e.task_id IS NULL
       OR (
-        t.id IS NOT NULL
+        t.project_id = e.project_id
+        AND (t.session_id IS NULL OR ${sessionNotDeletedSql(sql.raw("t.session_id"))})
         AND NOT EXISTS (
           SELECT 1 FROM protocol_event pe
           WHERE pe.aggregate_type = 'task' AND pe.aggregate_id = t.id AND pe.type = 'task.deleted'
@@ -210,19 +217,19 @@ export function listArtifactSpace(input: ArtifactSpaceListQuery = {}): ArtifactS
   const includeForkCopies = input.includeForkCopies === true
   const includeScreenshots = input.includeScreenshots === true || input.category === "screenshot"
 
-  let scopedProjectID = input.projectID?.trim() || undefined
-  if (input.directory?.trim()) {
-    const resolvedByDir = resolveProjectIDByDirectory(input.directory.trim())
-    if (!resolvedByDir) {
-      return emptyPage()
+  return Database.readSnapshot((db) => {
+    let scopedProjectID = input.projectID?.trim() || undefined
+    if (input.directory?.trim()) {
+      const resolvedByDir = resolveProjectIDByDirectory(input.directory.trim())
+      if (!resolvedByDir) {
+        return emptyPage()
+      }
+      if (scopedProjectID && scopedProjectID !== resolvedByDir) {
+        return emptyPage()
+      }
+      scopedProjectID = resolvedByDir
     }
-    if (scopedProjectID && scopedProjectID !== resolvedByDir) {
-      return emptyPage()
-    }
-    scopedProjectID = resolvedByDir
-  }
 
-  return Database.use((db) => {
     const alive = buildAliveConditions()
     const archiveCond = includeArchived
       ? sql``
@@ -233,14 +240,19 @@ export function listArtifactSpace(input: ArtifactSpaceListQuery = {}): ArtifactS
     const searchCond = buildSearchCondition(input.search)
     const projectCond = scopedProjectID ? sql`AND e.project_id = ${scopedProjectID}` : sql``
 
-    const projectFacetScopeCond =
-      input.category === "screenshot"
-        ? sql`AND e.category = 'screenshot'`
-        : includeScreenshots
-          ? sql``
-          : sql`AND e.category != 'screenshot'`
+    const categoryCond = input.category
+      ? sql`AND e.category = ${input.category}`
+      : includeScreenshots ? sql`` : sql`AND e.category != 'screenshot'`
+    const pinnedCond = input.pinnedOnly ? sql`AND pin.time_pinned IS NOT NULL` : sql``
+    // Each facet drops only its own selection. The category grouping also
+    // supplies the separate screenshot count and the pinned subset.
+    const scope = (exclude?: "project" | "category") => sql`
+      ${SPACE_FROM}
+      WHERE ${alive} ${archiveCond} ${forkCond} ${ownerCond} ${sourceCond} ${searchCond}
+        ${exclude === "project" ? sql`` : projectCond}
+        ${exclude === "category" ? sql`` : categoryCond}
+        ${pinnedCond}`
 
-    // Facets across all projects (ignoring current project filter for projects list, but applying project filter for category counts).
     const projectFacetRows = db.all<{ project_id: string; directory: string; project_name: string | null; count: number }>(
       sql`
         SELECT
@@ -248,18 +260,7 @@ export function listArtifactSpace(input: ArtifactSpaceListQuery = {}): ArtifactS
           p.worktree AS directory,
           p.name AS project_name,
           COUNT(*) AS count
-        FROM artifact_space_entry e
-        JOIN project p ON p.id = e.project_id
-        LEFT JOIN session s ON s.id = e.session_id
-        LEFT JOIN session os ON os.id = CASE WHEN e.owner_kind != 'task' THEN e.owner_id ELSE e.session_id END
-        LEFT JOIN engine_task t ON t.id = e.task_id
-        WHERE ${alive}
-          ${archiveCond}
-          ${forkCond}
-          ${ownerCond}
-          ${sourceCond}
-          ${searchCond}
-          ${projectFacetScopeCond}
+        ${scope("project")}
         GROUP BY e.project_id, p.worktree, p.name
         ORDER BY count DESC, p.worktree ASC
       `,
@@ -271,19 +272,7 @@ export function listArtifactSpace(input: ArtifactSpaceListQuery = {}): ArtifactS
           e.category,
           COUNT(*) AS count,
           SUM(CASE WHEN pin.time_pinned IS NOT NULL THEN 1 ELSE 0 END) AS pinned_count
-        FROM artifact_space_entry e
-        JOIN project p ON p.id = e.project_id
-        LEFT JOIN session s ON s.id = e.session_id
-        LEFT JOIN session os ON os.id = CASE WHEN e.owner_kind != 'task' THEN e.owner_id ELSE e.session_id END
-        LEFT JOIN engine_task t ON t.id = e.task_id
-        LEFT JOIN artifact_space_pin pin ON pin.entry_id = e.id AND pin.project_id = e.project_id
-        WHERE ${alive}
-          ${projectCond}
-          ${archiveCond}
-          ${forkCond}
-          ${ownerCond}
-          ${sourceCond}
-          ${searchCond}
+        ${scope("category")}
         GROUP BY e.category
       `,
     )
@@ -321,13 +310,6 @@ export function listArtifactSpace(input: ArtifactSpaceListQuery = {}): ArtifactS
       }
     }
 
-    const categoryCond = input.category
-      ? sql`AND e.category = ${input.category}`
-      : includeScreenshots
-        ? sql``
-        : sql`AND e.category != 'screenshot'`
-    const pinnedCond = input.pinnedOnly ? sql`AND pin.time_pinned IS NOT NULL` : sql``
-
     let cursorCond = sql``
     if (input.cursor) {
       const cPinned = input.cursor.pinned ? 1 : 0
@@ -360,15 +342,7 @@ export function listArtifactSpace(input: ArtifactSpaceListQuery = {}): ArtifactS
 
     const rawRows = db.all<RawJoinedRow>(sql`
       ${BASE_SELECT_SQL}
-      WHERE ${alive}
-        ${projectCond}
-        ${archiveCond}
-        ${forkCond}
-        ${ownerCond}
-        ${sourceCond}
-        ${categoryCond}
-        ${pinnedCond}
-        ${searchCond}
+      ${scope()}
         ${cursorCond}
       ${orderBy}
       LIMIT ${limit + 1}
@@ -412,6 +386,7 @@ export function getArtifactSpaceEntry(entryID: string): ArtifactSpaceItem {
   const row = Database.use((db) =>
     db.all<RawJoinedRow>(sql`
       ${BASE_SELECT_SQL}
+      ${SPACE_FROM}
       WHERE e.id = ${entryID}
         AND ${buildAliveConditions()}
       LIMIT 1
@@ -429,8 +404,8 @@ export function setArtifactSpacePin(input: {
   directory: string
   pinned: boolean
 }): ArtifactSpacePinResult {
-  const now = Date.now()
   return Database.immediateTransaction((db) => {
+    const now = Date.now()
     const entry = db.all<{ id: string; project_id: string }>(sql`
       SELECT e.id, e.project_id
       FROM artifact_space_entry e
