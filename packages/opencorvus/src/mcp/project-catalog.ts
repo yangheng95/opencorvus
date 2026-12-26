@@ -1,7 +1,7 @@
 import z from "zod"
 import { Config } from "../config/config"
-import { state, stateSource } from "./instance-state"
-import { type McpState, type McpEntry, Status, type CatalogSnapshot } from "./contracts"
+import { hostSessionConnectionOwners, state, stateSource } from "./instance-state"
+import { type McpState, type McpEntry, Status, type CatalogSnapshot, type ScopedCatalogEntry } from "./contracts"
 import { entries } from "@/util/object"
 import { effectiveRuntimeMcp } from "./project-connections"
 import {
@@ -16,6 +16,34 @@ import { compareCanonicalStrings } from "@/util/canonical-digest"
 import { type Tool as MCPToolDef } from "@modelcontextprotocol/sdk/types.js"
 import { toolDefinitionDigest } from "./tool-binding"
 import { createHash } from "node:crypto"
+
+function liveHostSessionCatalogEntry(serverName: string, expectedDigest: string): ScopedCatalogEntry | undefined {
+  let directory: string
+  try {
+    directory = Instance.directory
+  } catch {
+    return undefined
+  }
+  const active = hostSessionConnectionOwners.inspectAll().find((entry) => entry.key === directory)
+  if (!active) return undefined
+  for (const connection of active.state.values()) {
+    if (connection.attachment || connection.serverName !== serverName) continue
+    try {
+      const match = connection.owner
+        .catalogSnapshot()
+        .entries.find(
+          (entry) =>
+            entry.server_id === serverName &&
+            entry.config_digest === expectedDigest &&
+            entry.status.status === "connected",
+        )
+      if (match) return match
+    } catch {
+      // Skip owners closing concurrently with inspection.
+    }
+  }
+  return undefined
+}
 
 export async function projectStatus() {
   const project = await Config.getProject()
@@ -34,10 +62,15 @@ export function catalogStatusProjection(s: McpState | undefined, config: Record<
       continue
     }
     if (!isMcpConfigured(mcp)) continue
-    result[key] =
+    const projected =
       s && s.statusIdentity[key] === mcpConfigIdentity(mcp)
         ? (s.status[key] ?? { status: "disconnected" })
-        : { status: "disconnected" }
+        : { status: "disconnected" as const }
+    if (projected.status === "disconnected" && liveHostSessionCatalogEntry(key, mcpConfigDigest(key, mcp))) {
+      result[key] = { status: "connected" }
+      continue
+    }
+    result[key] = projected
   }
 
   return result
@@ -61,8 +94,18 @@ export async function discoveredTools(): Promise<Record<string, DiscoveredToolSu
     const mcp = effectiveRuntimeMcp(s, key, configuredMcp)
     if (!isMcpConfigured(mcp) || mcp.enabled === false) continue
     const connection = s.connections[key]
-    if (!connection || connection.configIdentity !== mcpConfigIdentity(mcp)) continue
-    result[key] = connection.capabilitySnapshot.tool_definitions.map((tool) => ({
+    if (connection && connection.configIdentity === mcpConfigIdentity(mcp)) {
+      result[key] = connection.capabilitySnapshot.tool_definitions.map((tool) => ({
+        name: tool.name,
+        ...(tool.description ? { description: tool.description } : {}),
+      }))
+      continue
+    }
+    const statusEntry = s.statusIdentity[key] === mcpConfigIdentity(mcp) ? s.status[key] : undefined
+    if (statusEntry?.status === "disabled") continue
+    const live = liveHostSessionCatalogEntry(key, mcpConfigDigest(key, mcp))
+    if (!live) continue
+    result[key] = live.inventory.tool_definitions.map((tool) => ({
       name: tool.name,
       ...(tool.description ? { description: tool.description } : {}),
     }))

@@ -205,12 +205,13 @@ export namespace MemorySearch {
     )
 
     const final = rows.map(({ key, only_chunk, title_excerpt, excerpt, ...hit }): MemorySearchResult => {
-      const content = hit.content.replace(/\r?\n+$/, "")
+      const content = hit.content.replace(/(?:\r?\n)+$/, "")
       const result: MemorySearchResult = { ...hit, content, scope: "project", key: key ?? undefined }
       if (only_chunk !== undefined) result.onlyChunk = Boolean(only_chunk)
       if (excerptMarkers && excerpt !== undefined) {
         if (excerpt.includes(excerptMarkers.start)) {
-          result.excerpt = memorySourceExcerpt(content, excerpt, excerptMarkers).text
+          // FTS5 highlights map against the persisted chunk text before display trimming.
+          result.excerpt = memorySourceExcerpt(hit.content, excerpt, excerptMarkers).text.replace(/(?:\r?\n)+$/, "")
         } else if (title_excerpt !== undefined) {
           result.excerpt = memorySourceExcerpt(hit.fileTitle, title_excerpt, excerptMarkers).text
         }

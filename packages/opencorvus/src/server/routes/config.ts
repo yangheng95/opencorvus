@@ -5,6 +5,7 @@ import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
 import z from "zod"
 import { Config } from "../../config/config"
+import { redactConfigForDiagnostics } from "../../config/core"
 import { LocalEnvironment } from "@/config/schema"
 import { ProjectEnvironmentConflict } from "@/config/project-write"
 import { ConfigCandidateValidationError } from "@/config/candidate-validation"
@@ -71,7 +72,7 @@ const NetworkProxyTestResponse = z
 
 function configResponse(raw: Config.Info) {
   const { max_executor_groups } = EngineConfig.fromAssistantConfig(raw.assistant)
-  return { ...raw, assistant: { ...raw.assistant, max_executor_groups } }
+  return redactConfigForDiagnostics({ ...raw, assistant: { ...raw.assistant, max_executor_groups } })
 }
 
 export const ConfigRoutes = lazy(() =>

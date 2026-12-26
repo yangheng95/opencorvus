@@ -13,6 +13,7 @@ import { serverHealth } from "../health"
 import { Filesystem } from "../../util/filesystem"
 import { lazy } from "@opencorvus-ai/util/lazy"
 import { Config } from "../../config/config"
+import { redactConfigForDiagnostics } from "../../config/core"
 import { ConfigCandidateValidationError } from "@/config/candidate-validation"
 import { updateGlobalConfigPatch } from "../../config/update-global"
 import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
@@ -526,7 +527,7 @@ export const GlobalRoutes = lazy(() =>
         },
       }),
       async (c) => {
-        return c.json(await Config.getGlobal())
+        return c.json(redactConfigForDiagnostics(await Config.getGlobal()))
       },
     )
     .patch(
@@ -559,7 +560,7 @@ export const GlobalRoutes = lazy(() =>
         }
         try {
           const next = await updateGlobalConfigPatch(partial)
-          return c.json(next)
+          return c.json(redactConfigForDiagnostics(next))
         } catch (error) {
           if (error instanceof Config.GlobalConfigCommittedReconcileError) {
             return c.json(Config.committedMutationReceipt(error), 409)

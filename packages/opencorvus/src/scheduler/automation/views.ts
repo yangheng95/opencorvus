@@ -6,7 +6,7 @@ import {
   type AutomationTarget,
   type AutomationDefinitionReceipt,
 } from "./contracts"
-import { Database, NotFoundError, and, desc, eq, inArray, sql } from "@/storage/db"
+import { Database, NotFoundError, and, desc, eq, exists, inArray, ne, or, sql } from "@/storage/db"
 import {
   automationFrontierEntriesForDefinitionsInTransaction,
   currentAutomationDefinitionsInTransaction,
@@ -19,6 +19,7 @@ import {
   type AutomationRow,
 } from "../automation-projection"
 import {
+  AutomationFireAttemptTable,
   AutomationFireTable,
   AutomationProjectTargetTable,
   AutomationRunTable,
@@ -122,9 +123,23 @@ export function listFireHistory(id: string, page: HistoryPage = {}): AutomationF
   assertPublicDefinition(id)
   return Database.use((db) => {
     const f = AutomationFireTable
+    const latest = latestAutomationDefinitionInTransaction(db, id)
     const query = () =>
       db.select({ fire: f }).from(f).innerJoin(AutomationTable, eq(AutomationTable.id, f.automation_revision_id))
-    const scope = eq(AutomationTable.definition_id, id)
+    const activeOrExecutedFire = latest
+      ? or(
+          eq(f.automation_revision_id, latest.id),
+          ne(f.origin, "scheduled"),
+          exists(db.select({ id: AutomationRunTable.id }).from(AutomationRunTable).where(eq(AutomationRunTable.fire_id, f.id))),
+          exists(
+            db
+              .select({ id: AutomationFireAttemptTable.id })
+              .from(AutomationFireAttemptTable)
+              .where(eq(AutomationFireAttemptTable.fire_id, f.id)),
+          ),
+        )
+      : undefined
+    const scope = and(eq(AutomationTable.definition_id, id), activeOrExecutedFire)
     const cursor = page.cursor
       ? query()
           .where(and(scope, eq(f.id, page.cursor)))

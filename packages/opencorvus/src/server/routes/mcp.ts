@@ -6,6 +6,7 @@ import { MCP } from "../../mcp"
 import { McpDiscovery } from "../../mcp/discovery"
 import { oauthPageLocale } from "../../mcp/oauth-callback"
 import { Config } from "../../config/config"
+import { redactConfigForDiagnostics } from "../../config/core"
 import { badRequestBody, badRequestOrNamedErrorResponse, errors, namedErrorResponse } from "../error"
 import { lazy } from "@opencorvus-ai/util/lazy"
 
@@ -138,7 +139,7 @@ export const McpRoutes = lazy(() => {
         validator("json", MCP.RemoveConfiguredInput),
         async (c) => {
           try {
-            return c.json(await MCP.removeConfigured(c.req.valid("json")))
+            return c.json(redactConfigForDiagnostics((await MCP.removeConfigured(c.req.valid("json"))) as Config.Info))
           } catch (error) {
             const { ConversationCapability } = await import("@/conversation/capability")
             if (ConversationCapability.InvalidAssignmentError.isInstance(error)) {

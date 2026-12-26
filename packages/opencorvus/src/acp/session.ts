@@ -5,8 +5,35 @@ import type { OpenCorvusClient } from "@opencorvus-ai/sdk"
 
 const log = Log.create({ service: "acp-session-manager" })
 
+export function mapAcpInvalidParamsError(error: unknown, context?: Record<string, unknown>): RequestError | undefined {
+  if (error instanceof RequestError) return error
+  const rec = error && typeof error === "object" ? (error as Record<string, unknown>) : undefined
+  const data = rec?.data && typeof rec.data === "object" ? (rec.data as Record<string, unknown>) : undefined
+  const name = typeof rec?.name === "string" ? rec.name : undefined
+  const reason = typeof data?.reason === "string" ? data.reason : undefined
+  const message =
+    typeof data?.message === "string"
+      ? data.message
+      : typeof rec?.message === "string"
+        ? rec.message
+        : undefined
+  if (name === "ProjectDirectoryIntegrityError") {
+    return RequestError.invalidParams(
+      {
+        ...(context ?? {}),
+        name,
+        ...(reason ? { reason } : {}),
+      },
+      message ?? "Invalid working directory",
+    )
+  }
+  return undefined
+}
+
 export function mapAcpSessionLookupError(sessionId: string, operation: string, error: unknown): never {
   if (error instanceof RequestError) throw error
+  const mappedInvalid = mapAcpInvalidParamsError(error, { sessionId, operation })
+  if (mappedInvalid) throw mappedInvalid
   const rec = error && typeof error === "object" ? (error as Record<string, unknown>) : undefined
   const data = rec?.data && typeof rec.data === "object" ? (rec.data as Record<string, unknown>) : undefined
   const name = typeof rec?.name === "string" ? rec.name : undefined
@@ -133,7 +160,15 @@ export class ACPSessionManager {
     const session = this.sessions.get(sessionId)
     if (!session) {
       log.error("session not found", { sessionId })
-      throw RequestError.invalidParams(JSON.stringify({ error: `Session not found: ${sessionId}` }))
+      const message = `Session not found: ${sessionId}`
+      throw RequestError.invalidParams(
+        {
+          sessionId,
+          operation: "session.get",
+          error: { name: "NotFoundError", data: { message } },
+        },
+        message,
+      )
     }
     return session
   }

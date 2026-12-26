@@ -32,6 +32,9 @@ import { currentControlLease } from "@/engine/control-lease"
 import { SessionPromptOwner } from "@/session/prompt/owner"
 import { SessionPromptState } from "@/session/prompt/state"
 import { SessionInboxRunner } from "@/session/inbox-runner"
+import { Question } from "@/question"
+import { awaitSessionPromptFinishedInScope, cancelSessionPromptInScope } from "@/engine/cancellation-scope"
+import { createExecutionCancellationOrigin } from "@/session/prompt/cancellation"
 import { compactionRequests, log, MissionSessionAuthorityConflict } from "./shared"
 
 const SessionCopyBadRequest = {
@@ -301,13 +304,38 @@ export function SessionLifecycleRoutes() {
       async (c) => {
         const sessionID = c.req.valid("param").sessionID
         const updates = c.req.valid("json")
+        const normalizedTitle = updates.title === undefined ? undefined : updates.title.trim()
+        if (normalizedTitle !== undefined && (normalizedTitle.length === 0 || normalizedTitle.length > 200)) {
+          return c.json(badRequestBody("Session title must be 1 to 200 non-whitespace characters"), 400)
+        }
 
         const session = await getActiveProjectSession(sessionID)
         if (updates.time?.archived !== undefined) {
           assertPublicSessionOperationAuthority(session, "session.archive")
-          return c.json(await Session.setArchived({ sessionID, title: updates.title, time: updates.time.archived }))
+          if (updates.time.archived !== null) {
+            const origin = createExecutionCancellationOrigin({
+              actor: "user",
+              source: "session.abort",
+              surface: "api",
+              requestID: resolveRequestID(c),
+              reason: "Session archived",
+              targetSessionID: session.id,
+            })
+            cancelSessionPromptInScope({ session, origin, settleBeforeReuse: true })
+            await awaitSessionPromptFinishedInScope({
+              session,
+              handle: "session.update.archive",
+              publishTerminalStatus: false,
+            })
+            await Question.cancelPendingForSessions({
+              projectID: session.projectID,
+              sessionIDs: [session.id],
+              reason: "Session archived",
+            })
+          }
+          return c.json(await Session.setArchived({ sessionID, title: normalizedTitle, time: updates.time.archived }))
         }
-        if (updates.title !== undefined) return c.json(await Session.setTitle({ sessionID, title: updates.title }))
+        if (normalizedTitle !== undefined) return c.json(await Session.setTitle({ sessionID, title: normalizedTitle }))
         return c.json(session)
       },
     )

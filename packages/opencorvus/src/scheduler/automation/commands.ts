@@ -414,7 +414,7 @@ async function assertPublicInput(input: CreateAutomationInput) {
       )
     }
   }
-  if (input.model && input.target.scope !== "global") {
+  if (input.target.scope !== "global") {
     const modelInput = input.model
     const target = input.target
     const directories =
@@ -434,6 +434,7 @@ async function assertPublicInput(input: CreateAutomationInput) {
       await runInTargetProject({
         directory,
         fn: async () => {
+          if (!modelInput) return
           const model = await Provider.getModel(modelInput.providerID, modelInput.modelID)
           if (input.reasoningEffort && !model.variants?.[input.reasoningEffort]) {
             invalidEffort(

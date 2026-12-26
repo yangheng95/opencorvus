@@ -19,7 +19,7 @@ import { log, sendUsageUpdate } from "./agent-usage"
 import { effectiveAcpSelection, resolveAcpPrimaryMode, resolvePersistedAcpPrimaryMode, decodeAcpSessionListCursor, type AcpSessionListCursor, type AcpPrimarySurface, buildAvailableModels, modelVariants, selectableAcpModes, modelConfigOptions, buildVariantMeta } from "./agent-options"
 import { parseUri, isHttpUri } from "./agent-content"
 import { AcpEvents } from "./agent-events"
-import { mapAcpSessionLookupError } from "./session"
+import { mapAcpInvalidParamsError, mapAcpSessionLookupError } from "./session"
 
 type PromptOccurrence = {
   inputMessageID: string
@@ -489,6 +489,8 @@ export namespace ACP {
     }
 
     private throwACPRequestError(errorValue: unknown): never {
+      const invalidParams = mapAcpInvalidParamsError(errorValue)
+      if (invalidParams) throw invalidParams
       const error = Message.fromError(errorValue, {
         providerID: "unknown",
       })
@@ -503,6 +505,18 @@ export namespace ACP {
         throw RequestError.invalidParams({ configId: params.configId, value: params.value })
       }
       const session = this.sessionManager.get(params.sessionId)
+      const persisted = await this.sdk.session.get(
+        { sessionID: session.id, directory: session.cwd },
+        { throwOnError: false },
+      )
+      if (persisted.error !== undefined || !persisted.data) {
+        this.sessionManager.restore(session.id, undefined)
+        mapAcpSessionLookupError(
+          session.id,
+          "session.get",
+          persisted.error ?? new Error(`Session not found: ${session.id}`),
+        )
+      }
       const providers = await this.sdk.config
         .providers({ directory: session.cwd }, { throwOnError: true })
         .then((x) => x.data!.providers)
@@ -514,13 +528,23 @@ export namespace ACP {
       }
       this.sessionManager.setModel(session.id, selection.model)
       this.sessionManager.setVariant(session.id, selection.variant)
+      const effective = await effectiveAcpSelection({
+        ...session,
+        model: selection.model,
+        variant: selection.variant,
+      })
+      const availableVariants = modelVariants(availableModels, effective.model)
+      const effectiveVariant =
+        effective.variant && availableVariants.includes(effective.variant) ? effective.variant : undefined
+      const baseModelId = `${effective.model.providerID}/${effective.model.modelID}`
+      const currentModelId = effectiveVariant ? `${baseModelId}/${effectiveVariant}` : baseModelId
 
       return {
-        configOptions: modelConfigOptions(selection.modelId, availableModels),
+        configOptions: modelConfigOptions(currentModelId, availableModels),
         _meta: buildVariantMeta({
-          model: selection.model,
-          variant: selection.variant,
-          availableVariants: modelVariants(availableModels, selection.model),
+          model: effective.model,
+          variant: effectiveVariant,
+          availableVariants,
         }),
       }
     }

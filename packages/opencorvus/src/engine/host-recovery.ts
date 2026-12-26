@@ -23,8 +23,12 @@ import { Scheduler } from "@/scheduler"
 import { EventService } from "@/scheduler/event-service"
 import { unresolvedEventProjectIDs } from "@/scheduler/event-projection"
 import { joinAll, mapBounded, settledWork } from "@/util/queue"
-import { Database, asc, desc, eq, gt } from "@/storage/db"
-import { MessageTable } from "@/session/session.sql"
+import { Database, and, asc, desc, eq, gt, ne } from "@/storage/db"
+import { MessageTable, SessionTable, unfinishedLocalAssistantSql } from "@/session/session.sql"
+import { sessionNotDeletedSql } from "@/session/retention-read"
+import { SessionPromptOwner } from "@/session/prompt/owner"
+import { terminalizeRecoveredIncompleteAssistant } from "@/session/interrupted-assistant-recovery"
+import { taskIDForSession } from "./task-session-lineage"
 
 const MISSION_RECOVERY_CONCURRENCY = 4
 const MISSION_RECOVERY_PAGE_SIZE = MISSION_RECOVERY_CONCURRENCY
@@ -366,6 +370,23 @@ export async function recoverStartedTaskExecutions(input?: {
     }
     missionDiscoveryCursor = page.at(-1)!.sessionID
   }
+  const standaloneProjectIDs = Database.readSnapshot((db) =>
+    db
+      .selectDistinct({ projectID: SessionTable.project_id })
+      .from(MessageTable)
+      .innerJoin(SessionTable, eq(SessionTable.id, MessageTable.session_id))
+      .where(and(unfinishedLocalAssistantSql(), sessionNotDeletedSql(SessionTable.id), ne(SessionTable.kind, "mission")))
+      .all()
+      .map((row) => row.projectID),
+  )
+  for (const projectID of standaloneProjectIDs) {
+    const project = Project.get(projectID)
+    if (!project) continue
+    if (input?.scopeProjectWorktree && !Project.samePath(project.worktree, input.scopeProjectWorktree)) continue
+    if (!directories.some((directory) => Project.samePath(directory, project.worktree))) {
+      directories.push(project.worktree)
+    }
+  }
   directories.sort((left, right) => left.localeCompare(right))
   let missionWoken = 0
   let missionCompleted = stopRecovery.missionCompleted
@@ -385,6 +406,7 @@ export async function recoverStartedTaskExecutions(input?: {
               missionWoken += mission.woken
               missionCompleted += mission.completed
             }),
+            reconcileInterruptedStandaloneSessions({ projectID, directory, failures: missionFailures }),
             drainSchedulerMessagesForProject(),
           ])
         },
@@ -458,4 +480,40 @@ async function settleInterruptedExecutionStops(input?: { scopeProjectWorktree?: 
     }
   }))
   return result
+}
+
+async function reconcileInterruptedStandaloneSessions(input: {
+  projectID: string
+  directory: string
+  failures: StartedTaskProjectRecoveryFailure[]
+}): Promise<void> {
+  const sessionIDs = Database.readSnapshot((db) =>
+    db
+      .selectDistinct({ sessionID: SessionTable.id })
+      .from(MessageTable)
+      .innerJoin(SessionTable, eq(SessionTable.id, MessageTable.session_id))
+      .where(
+        and(
+          eq(SessionTable.project_id, input.projectID),
+          unfinishedLocalAssistantSql(),
+          sessionNotDeletedSql(SessionTable.id),
+          ne(SessionTable.kind, "mission"),
+        ),
+      )
+      .all()
+      .map((row) => row.sessionID),
+  )
+  for (const sessionID of sessionIDs) {
+    if (taskIDForSession(sessionID)) continue
+    const observed = SessionPromptOwner.observeCurrent(sessionID)
+    if (observed && observed.observation !== "dead_or_reused") continue
+    try {
+      await terminalizeRecoveredIncompleteAssistant(sessionID)
+    } catch (error) {
+      input.failures.push({
+        directory: input.directory,
+        error: `Standalone Session ${sessionID}: ${error instanceof Error ? error.message : String(error)}`,
+      })
+    }
+  }
 }

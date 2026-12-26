@@ -8,6 +8,7 @@ import { ConfigCandidateValidationError } from "@/config/candidate-error"
 import { ConversationCapability } from "@/conversation/capability"
 import { withConversationCapabilityReferenceRead } from "@/conversation/capability-transaction"
 import { Config } from "@/config/config"
+import { redactConfigForDiagnostics } from "@/config/core"
 import { EffectiveConfig } from "@/config/effective"
 import { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
 import { validateConfigModelReferences } from "@/config/model-reference-validation"
@@ -86,7 +87,7 @@ async function validateSessionConfigBase(config: Config.Info) {
 
 function sessionConfig(config: Config.Info, overlay: Config.Overlay): z.output<typeof SessionConfigResponse> {
   return {
-    config,
+    config: redactConfigForDiagnostics(config),
     origin: originTree(config, overlay.security_preset ? { ...overlay, permission_mode: config.permission_mode } : overlay) as Record<string, unknown>,
   }
 }

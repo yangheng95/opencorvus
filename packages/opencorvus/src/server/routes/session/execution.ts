@@ -221,7 +221,14 @@ async function executePublicSessionExecution(input: {
           isCompletedReplyToUserMessage(reply, messageID))) return reply
         assertReplayableInput(sessionID, messageID)
         if (reply && ownerMatchesCancellation) return reply
-        throw error
+        if (error.origin.source === "session.delete" || !(await Session.get(sessionID).catch(() => undefined))) {
+          throw new NotFoundError({ message: `Session not found: ${sessionID}` })
+        }
+        throw new PublicSessionPromptIdentityConflictError({
+          sessionID,
+          messageID,
+          message: `Message ${messageID} was cancelled before a final reply: ${error.origin.reason}`,
+        })
       }
       if (error instanceof Session.BusyError) {
         await PublicSessionExecutionTestHooks.afterBusyBeforeConvergence?.({ sessionID, messageID })
@@ -318,6 +325,14 @@ async function convergePromptTurn(sessionID: string, messageID: string): Promise
       if (reply && (operatorStopForReply(reply)?.requestID === error.origin.requestID ||
         isCompletedReplyToUserMessage(reply, messageID))) return reply
       assertReplayableInput(sessionID, messageID)
+      if (error.origin.source === "session.delete" || !(await Session.get(sessionID).catch(() => undefined))) {
+        throw new NotFoundError({ message: `Session not found: ${sessionID}` })
+      }
+      throw new PublicSessionPromptIdentityConflictError({
+        sessionID,
+        messageID,
+        message: `Message ${messageID} was cancelled before a final reply: ${error.origin.reason}`,
+      })
     }
     if (!SessionLoop.FailedReplyReplayAdvancedError.isInstance(error as Error)) throw error
     const advanced = error as { data: { failedAssistantMessageID: string } }

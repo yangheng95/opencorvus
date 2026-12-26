@@ -19,6 +19,7 @@ import { toolFailureCauseFromUnknown } from "@/session/tool-failure-cause"
 import { normalizeToolResult } from "@/session/tool-result-normalization"
 import { recoverCompletedToolResult } from "@/session/tool-result-recovery"
 import { requireControlPlaneToolLoaders } from "@/tool/control-plane-tool-provider"
+import { Question } from "@/question"
 
 /**
  * Resume the exact durable coordination Tool occurrence abandoned by a dead
@@ -261,6 +262,13 @@ export async function terminalizeRecoveredIncompleteAssistant(
           time: Message.completedToolTime(part.state.time.start, now),
         },
       })
+      if (!taskID && part.tool === "question") {
+        await Question.cancelPendingForSessions({
+          projectID: Instance.project.id,
+          sessionIDs: [sessionID],
+          reason: interruption.message,
+        })
+      }
       signal?.throwIfAborted()
     }
     Session.completeInterruptedAssistant(
