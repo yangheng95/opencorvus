@@ -7,8 +7,10 @@ use windows_sys::Win32::Foundation::{GetLastError, HANDLE, WAIT_OBJECT_0, WAIT_T
 use windows_sys::Win32::System::JobObjects::TerminateJobObject;
 use windows_sys::Win32::System::Threading::{Sleep, WaitForSingleObject};
 
-pub(super) fn cancellation_requested(cancel_file: &str) -> bool {
-    std::path::Path::new(cancel_file).exists()
+fn cancellation_requested(cancel_file: &str) -> Result<bool, String> {
+    std::path::Path::new(cancel_file)
+        .try_exists()
+        .map_err(|error| format!("Observe cancellation failed: {error}"))
 }
 
 pub(super) fn cancellation_reason(
@@ -17,10 +19,7 @@ pub(super) fn cancellation_reason(
 ) -> Result<Option<&'static str>, String> {
     match unsafe { WaitForSingleObject(owner, 0) } {
         WAIT_OBJECT_0 => Ok(Some("owner_exited")),
-        WAIT_TIMEOUT => std::path::Path::new(cancel_file)
-            .try_exists()
-            .map(|requested| requested.then_some("cancel_requested"))
-            .map_err(|error| format!("Observe cancellation failed: {error}")),
+        WAIT_TIMEOUT => Ok(cancellation_requested(cancel_file)?.then_some("cancel_requested")),
         status => Err(format!("Runtime owner observation failed (wait={status})")),
     }
 }
@@ -133,7 +132,7 @@ pub(super) fn wait_for_job_active_process_zero(
                 ))
             }
         };
-        if owner_dead || cancellation_requested(cancel_file) {
+        if owner_dead || (!cancel_file.is_empty() && cancellation_requested(cancel_file)?) {
             terminate_job_once(job, cancellation_applied)?;
         }
         unsafe { Sleep(10) };

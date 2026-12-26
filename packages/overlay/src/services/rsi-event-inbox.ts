@@ -63,17 +63,30 @@ export function groupedEvents(items: RsiEvent[]) {
   return groups.sort((a, b) => b.at(-1)!.seq - a.at(-1)!.seq)
 }
 
+const HISTORY_LIMIT = 256
+
+function retainHistory(items: RsiEvent[]) {
+  let remaining = HISTORY_LIMIT
+  let start = items.length
+  while (start > 0 && remaining > 0) {
+    if (!pinned(items[--start]!)) remaining--
+  }
+  if (!start) return items
+  const kept = items.slice(0, start).filter(pinned)
+  return kept.length === start ? items : kept.concat(items.slice(start))
+}
+
 function consume(prior: Inbox, page: RsiEventPage, gap?: Inbox["gap"]) {
-  let items = prior.items
+  let items = prior.items.slice()
   for (const e of page.events) {
     if (e.seq <= prior.cursor) continue
     if (e.operationID && e.kind !== "stage")
       items = items.filter((x) => x.kind !== "stage" || x.operationID !== e.operationID)
-    if (pinned(e) || e.kind === "activate" || e.kind === "rollback") items = [...items, e]
+    if (pinned(e) || e.kind === "activate" || e.kind === "rollback") items.push(e)
   }
   if (page.recovery)
     items = items.filter((e) => e.kind !== "stage" || page.recovery!.some((s) => s.stagedOperationID === e.operationID))
-  return { items, cursor: Math.max(prior.cursor, page.nextCursor), gap: gap ?? prior.gap }
+  return { items: retainHistory(items), cursor: Math.max(prior.cursor, page.nextCursor), gap: gap ?? prior.gap }
 }
 
 export const RSI_INBOX_BROADCAST_CHANNEL = "opencorvus-rsi-inbox"
@@ -155,7 +168,9 @@ function connect(authority: ApiAuthority) {
     const prior = await record!.read()
     if (!current()) return
     if (inbox().cursor !== prior.cursor) setRevision((n) => n + 1)
-    syncInboxSignal(prior)
+    if (retainHistory(prior.items) !== prior.items)
+      await update((old) => ({ ...old, items: retainHistory(old.items) }))
+    else syncInboxSignal(prior)
     let cursor = prior.cursor
     let gap: Inbox["gap"]
     while (current()) {

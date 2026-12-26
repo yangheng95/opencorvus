@@ -8,21 +8,22 @@ import { busRuntimeID } from "./peer-change"
 import { isBusTraceEnabled, traceBus } from "../util/debug-trace"
 import { randomUUID } from "node:crypto"
 import { Context } from "../util/context"
+import type { DurableBusCausation } from "./bus.sql"
 import type { Database } from "../storage/db"
 
 export const log = Log.create({ service: "bus" })
-export type Envelope<Properties = unknown, Type extends string = string> = {
+export type Causation = DurableBusCausation
+
+export type SerializedEnvelope<Properties = unknown, Type extends string = string> = {
   occurrenceID: string
   type: Type
   properties: Properties
   causation?: Causation
-  /** Physical publication ownership; subscribers doing async work must stop on abort. */
-  signal?: AbortSignal
 }
 
-export type Causation = {
-  source: string
-  occurrenceID: string
+export type Envelope<Properties = unknown, Type extends string = string> = SerializedEnvelope<Properties, Type> & {
+  /** Physical publication ownership; subscribers doing async work must stop on abort. */
+  signal?: AbortSignal
 }
 
 export const causationContext = Context.create<Causation>("bus-causation")

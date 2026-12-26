@@ -57,10 +57,14 @@ pub(super) fn run_request(request: Request, budget_ms: u64) -> Result<u32, Strin
             return Err(primary);
         }
     };
-    if request.runtime_occurrence_id.is_empty() || request.owner_process_instance_id.is_empty() {
-        return Err("runtime owner occurrence identity is missing".into());
-    }
-    let (owner, target, helper_instance_id) = match prepare_target(&request) {
+    let prepared = if request.runtime_occurrence_id.trim().is_empty()
+        || request.owner_process_instance_id.trim().is_empty()
+    {
+        Err("runtime owner occurrence identity is missing".into())
+    } else {
+        prepare_target(&request)
+    };
+    let (owner, target, helper_instance_id) = match prepared {
         Ok(prepared) => prepared,
         Err(primary) => {
             if let Err(marker) = publish_pre_target_settlement_marker(&request) {
@@ -237,4 +241,41 @@ pub(super) fn run_request(request: Request, budget_ms: u64) -> Result<u32, Strin
         TerminalOutcome::TargetExit,
     )?;
     Ok(code)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use std::{env, fs};
+
+    #[test]
+    fn missing_owner_instance_publishes_correlated_pre_target_receipt() {
+        let pid = std::process::id();
+        let dir = env::temp_dir().join(format!("oc-missing-owner-{pid}"));
+        fs::create_dir(&dir).unwrap();
+        let receipt = dir.join("launch-failed.json");
+        let request = serde_json::from_value(json!({
+            "kind":"command", "executable":"cmd.exe", "args":[], "detached":false,
+            "cancel_file":dir.join("cancel"), "ready_file":dir.join("ready.json"),
+            "launch_failed_file":receipt, "settled_file":dir.join("settled.json"),
+            "request_id":"missing-owner", "owner_pid":pid,
+            "owner_process_instance_id":"", "runtime_occurrence_id":"observed"
+        }))
+        .unwrap();
+        let outcome = run_request(request, 5000);
+        let bytes = fs::read(&receipt);
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(
+            outcome,
+            Err("runtime owner occurrence identity is missing".into())
+        );
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&bytes.unwrap()).unwrap(),
+            json!({
+                "protocol":1, "request_id":"missing-owner", "helper_pid":pid,
+                "stage":"target_not_created", "active_processes":0, "runtime_occurrence_id":"observed"
+            })
+        );
+    }
 }

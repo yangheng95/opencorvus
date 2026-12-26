@@ -92,8 +92,15 @@ fn scan(root: &Path, output: impl Write + Send, stderr: impl Write) -> ExitCode 
         Box::new(move |entry| match write_entry(entry, root, output) {
             Ok(()) => WalkState::Continue,
             Err(error) => {
-                let mut failure = failure.lock().expect("project index failure lock poisoned");
-                failure.get_or_insert(error);
+                match failure.lock() {
+                    Ok(mut slot) => {
+                        slot.get_or_insert(error);
+                    }
+                    Err(poison) => {
+                        *poison.into_inner() =
+                            Some(Failure::Output(io::Error::other("failure lock poisoned")));
+                    }
+                }
                 WalkState::Quit
             }
         })
@@ -120,14 +127,20 @@ fn version_response(arg: &OsStr) -> Option<&'static str> {
     ))
 }
 
+fn write_version(version: &str, mut output: impl Write, stderr: impl Write) -> ExitCode {
+    match writeln!(output, "{version}").and_then(|()| output.flush()) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => Failure::Output(error).report(Path::new("."), stderr),
+    }
+}
+
 fn main() -> ExitCode {
     if let Some(version) = std::env::args_os()
         .nth(1)
         .as_deref()
         .and_then(version_response)
     {
-        println!("{version}");
-        return ExitCode::SUCCESS;
+        return write_version(version, io::stdout().lock(), io::stderr());
     }
     scan(Path::new("."), io::stdout(), io::stderr())
 }
@@ -143,6 +156,14 @@ mod tests {
         for flag in ["--version", "-V"] {
             assert_eq!(version_response(OsStr::new(flag)), Some(expected.as_str()));
         }
+    }
+
+    #[test]
+    fn version_write_failure_uses_output_status() {
+        let mut errors = Vec::new();
+        let code = write_version("version", &mut [0u8; 0][..], &mut errors);
+        assert_eq!(code, ExitCode::from(5));
+        assert!(String::from_utf8(errors).unwrap().contains("error=output"));
     }
 
     #[test]

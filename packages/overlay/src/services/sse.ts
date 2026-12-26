@@ -357,6 +357,7 @@ export function startSSE(source: BoardSource, after = 0, options: SseStartOption
   // of replaying from zero on every reconnect.
   const transport = getHostTransport()
   let liveReplayExpiredClose = false
+  let dispatchFailed = false
   let opened = false
   const failureStatus = (): Extract<SseConnectionStatus, "connecting" | "reconnecting"> =>
     opened || options.connectionStatus === "reconnecting" ? "reconnecting" : "connecting"
@@ -413,7 +414,7 @@ export function startSSE(source: BoardSource, after = 0, options: SseStartOption
           resumeAfter: () => boardStore.taskSequence,
           restart: startSSE,
           connectionStatus: liveReplayExpiredClose ? "connecting" : failureStatus(),
-          beforeRestart: liveReplayExpiredClose
+          beforeRestart: liveReplayExpiredClose || dispatchFailed
             ? (restartedTaskID) => mergeLatestConversationTail(restartedTaskID, { directory, authority })
             : undefined,
           scheduleRetry: scheduleSelectedStreamRetry,
@@ -423,6 +424,14 @@ export function startSSE(source: BoardSource, after = 0, options: SseStartOption
         }),
       )
     }, liveReplayExpiredClose ? LIVE_REPLAY_REOPEN_DELAY_MS : STREAM_RECONNECT_DELAY_MS)
+  }
+  const recoverDispatch = () => {
+    if (!owns() || handle !== sseHandle) return
+    dispatchFailed = true
+    // Retire this reader synchronously, including the rest of this socket
+    // message. Resume only after the selected tail or Session snapshot.
+    handle.close("transport-error")
+    handleClosed("dispatch-failed")
   }
   const handle = transport.openStream(
     {
@@ -442,20 +451,31 @@ export function startSSE(source: BoardSource, after = 0, options: SseStartOption
         armWatchdog(handle)
       },
       onEvent: (data) => {
-        if (!owns() || handle !== sseHandle) return
+        if (!owns() || handle !== sseHandle || dispatchFailed || liveReplayExpiredClose) return
         armWatchdog(handle)
-        // Per 07-panel-reactivity.md constraint 1 and root CLAUDE.md rule 1:
-        // tree-writer's `let it crash` is meaningless if onEvent silently
-        // swallows malformed input or dispatch failures. Both paths surface
-        // through AppLog so the operator can diagnose an empty panel.
         let event: ConversationEvent
         try {
           event = JSON.parse(data)
+          if (!isRecord(event) || typeof event.type !== "string" || !event.type.trim())
+            throw new TypeError("Missing stream event type")
+          if (event.sequence !== undefined && (!Number.isSafeInteger(event.sequence) || event.sequence < 0))
+            throw new TypeError("Invalid selected stream sequence")
         } catch (error) {
+          recoverDispatch()
           logMalformedSsePayload({ stream: "selected-task", taskID, directory, data, error })
           return
         }
         try {
+          if (source.kind === "session" && event.type === "session.snapshot.overflow") {
+            stopSSE()
+            AppLog.error("sse", "Session snapshot exceeds the framed event limit", {
+              diagnosticID: `sse:snapshot-overflow:${source.id}`,
+              diagnosticTitle: t("stream.event"),
+              diagnosticMessage: t("stream.render", { type: event.type }),
+              diagnosticDetails: ssePayloadSample(data),
+            })
+            return
+          }
           if (event.type === "task.heartbeat" || event.type === "session.heartbeat") return
           observeContinuousGoalRefresh({
             kind: source.kind === "task" ? "task" : source.sessionKind === "mission" ? "mission" : "chat",
@@ -475,13 +495,21 @@ export function startSSE(source: BoardSource, after = 0, options: SseStartOption
             return
           }
           if (event.type === "task.live_replay_expired") {
+            // The server ends this stream after the expiration notice.
             liveReplayExpiredClose = true
+            return
+          }
+          if (event.live_sequence !== undefined || event.live_epoch !== undefined) {
+            if (!Number.isSafeInteger(event.live_sequence) || !(event.live_sequence > 0) ||
+                !Number.isSafeInteger(event.live_epoch) || !(event.live_epoch > 0))
+              throw new TypeError("Invalid selected stream live cursor")
           }
           const handled = routeSSEEvent(event, selectedTaskRecoveryScheduler)
           if (!handled) {
             handleEventStreamEvent(event, selectedTaskRecoveryScheduler)
           }
         } catch (err) {
+          recoverDispatch()
           const diagnostic = dispatchEventDiagnostic(event)
           const errorDetails = boundedErrorDetails(err)
           AppLog.error("sse", `dispatch error for event ${event?.type || "<unknown>"}`, {
@@ -496,12 +524,10 @@ export function startSSE(source: BoardSource, after = 0, options: SseStartOption
           })
         }
       },
-      onError: () => {
-        // SSE (Server-Sent Events) errors can happen after the browser
-        // transport has already dropped live-only message deltas. Close the
-        // handle so onClose runs the business reconnect policy: reopen from
-        // the current persisted sequence without clearing the mounted
-        // conversation.
+      onError: (error) => {
+        // Malformed binary or control frames can fail inside the decoder
+        // before onEvent sees a payload. Rebuild the tail for these as well.
+        if (opened && (error instanceof TypeError || error instanceof RangeError)) return recoverDispatch()
         if (!owns() || handle !== sseHandle) return
         setSseStatus(failureStatus())
         handle.close("transport-error")
@@ -533,7 +559,8 @@ export function stopSSE() {
 }
 
 // ── Unified Work Ledger change stream ──
-let workLedgerStream: { handle: StreamHandle; authority: ApiAuthority } | null = null
+let workLedgerAuthority: ApiAuthority | undefined
+let workLedgerStream: StreamHandle | null = null
 let workLedgerRetryTimer: ReturnType<typeof setTimeout> | null = null
 export type WorkLedgerStreamEvent = Exclude<WorkLedgerEvent, { type: "mailbox.changed" | "work-ledger.heartbeat" }>
 
@@ -553,18 +580,31 @@ function dispatchMailboxRefresh(): void {
   }
 }
 
+function reconcileWorkLedgerSubscribers() {
+  if (mailboxChangeHandlers.size + workLedgerChangeHandlers.size === 0) {
+    closeWorkLedgerStream()
+  } else if (workLedgerAuthority && isApiAuthorityCurrent(workLedgerAuthority) && !workLedgerRetryTimer) {
+    startWorkLedgerSSE(workLedgerAuthority)
+  }
+}
+
 export function subscribeMailboxChanges(
   handler: () => void,
 ): () => void {
   mailboxChangeHandlers.add(handler)
-  return () => mailboxChangeHandlers.delete(handler)
+  reconcileWorkLedgerSubscribers()
+  return () => {
+    mailboxChangeHandlers.delete(handler)
+    reconcileWorkLedgerSubscribers()
+  }
 }
 
 export function subscribeWorkLedgerChanges(handler: (event: WorkLedgerStreamEvent) => void): () => void {
   workLedgerChangeHandlers.add(handler)
+  reconcileWorkLedgerSubscribers()
   return () => {
     workLedgerChangeHandlers.delete(handler)
-    if (workLedgerChangeHandlers.size === 0) stopWorkLedgerSSE()
+    reconcileWorkLedgerSubscribers()
   }
 }
 
@@ -583,25 +623,28 @@ function reportWorkLedgerDispatchError(error: unknown, event: WorkLedgerStreamEv
 
 export function startWorkLedgerSSE(authority = captureApiAuthority()) {
   assertApiAuthorityCurrent(authority)
-  if (workLedgerStream && isApiAuthorityCurrent(workLedgerStream.authority)) return
-  stopWorkLedgerSSE()
-  if (workLedgerChangeHandlers.size === 0) return
+  if (workLedgerStream && workLedgerAuthority && isApiAuthorityCurrent(workLedgerAuthority)) return
+  workLedgerAuthority = authority
+  closeWorkLedgerStream()
+  if (workLedgerChangeHandlers.size + mailboxChangeHandlers.size === 0) return
   const transport = getHostTransport()
   const handle = transport.openStream(
     { path: "work-ledger/events", authority },
     {
       onEvent: (data) => {
-        if (!isApiAuthorityCurrent(authority) || handle !== workLedgerStream?.handle) return
+        if (!isApiAuthorityCurrent(authority) || handle !== workLedgerStream) return
         let event: unknown
         try {
           event = JSON.parse(data)
         } catch (error) {
+          handle.close("transport-error")
           logMalformedSsePayload({ stream: "work-ledger", data, error })
           return
         }
         const parsed = WorkLedgerEvent.safeParse(event)
         if (!parsed.success) {
           const error = parsed.error
+          handle.close("transport-error")
           logMalformedSsePayload({ stream: "work-ledger", data, error })
           return
         }
@@ -617,6 +660,7 @@ export function startWorkLedgerSSE(authority = captureApiAuthority()) {
         }
         if (parsed.data.type === "work-ledger.heartbeat") return
         const workLedgerEvent: WorkLedgerStreamEvent = parsed.data
+        let failed = false
         try {
           if (workLedgerEvent.type === "work-ledger.changed" && workLedgerEvent.taskID) {
             handleTaskListNotification(
@@ -630,20 +674,23 @@ export function startWorkLedgerSSE(authority = captureApiAuthority()) {
             )
           }
           for (const handler of [...workLedgerChangeHandlers]) {
-            if (!isApiAuthorityCurrent(authority) || handle !== workLedgerStream?.handle) return
+            if (!isApiAuthorityCurrent(authority) || handle !== workLedgerStream) return
             if (!workLedgerChangeHandlers.has(handler)) continue
             try {
               handler(workLedgerEvent)
             } catch (error) {
+              failed = true
               reportWorkLedgerDispatchError(error, workLedgerEvent)
             }
           }
+          if (failed) handle.close("transport-error")
         } catch (err) {
+          handle.close("transport-error")
           reportWorkLedgerDispatchError(err, workLedgerEvent)
         }
       },
       onClose: (_reason, info) => {
-        if (handle !== workLedgerStream?.handle) return
+        if (handle !== workLedgerStream) return
         workLedgerStream = null
         if (workLedgerRetryTimer) clearTimeout(workLedgerRetryTimer)
         if (info?.current === false || !isApiAuthorityCurrent(authority)) return
@@ -653,20 +700,25 @@ export function startWorkLedgerSSE(authority = captureApiAuthority()) {
         }, 3000)
       },
       onError: () => {
-        if (!isApiAuthorityCurrent(authority) || handle !== workLedgerStream?.handle) return
+        if (!isApiAuthorityCurrent(authority) || handle !== workLedgerStream) return
         handle.close("transport-error")
       },
     },
   )
-  workLedgerStream = { handle, authority }
+  workLedgerStream = handle
 }
 
 export function stopWorkLedgerSSE() {
+  workLedgerAuthority = undefined
+  closeWorkLedgerStream()
+}
+
+function closeWorkLedgerStream() {
   if (workLedgerRetryTimer) {
     clearTimeout(workLedgerRetryTimer)
     workLedgerRetryTimer = null
   }
-  const handle = workLedgerStream?.handle
+  const handle = workLedgerStream
   workLedgerStream = null
   if (handle) handle.close("consumer-dispose")
 }

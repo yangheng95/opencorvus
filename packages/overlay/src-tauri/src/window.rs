@@ -43,34 +43,43 @@ fn overlay_window_constraints(min_size: OverlayWindowSize) -> OverlayWindowConst
     }
 }
 
+type MainConstraints = Result<OverlayWindowConstraints, &'static str>;
+
 pub(crate) fn overlay_main_size_constraints(
     config: &tauri::utils::config::Config,
-) -> OverlayWindowConstraints {
+) -> MainConstraints {
     let main_window = config
         .app
         .windows
         .iter()
         .find(|window| window.label == "main")
-        .expect("main window config must exist");
+        .ok_or("main window config must exist")?;
     let min_size = OverlayWindowSize {
         width: main_window
             .min_width
-            .expect("main window config must set minWidth"),
+            .ok_or("main window config must set minWidth")?,
         height: main_window
             .min_height
-            .expect("main window config must set minHeight"),
+            .ok_or("main window config must set minHeight")?,
     };
     let configured_size = OverlayWindowSize {
         width: main_window.width,
         height: main_window.height,
     };
-    if configured_size.width < min_size.width {
-        panic!("main window config width must be greater than or equal to minWidth");
+    if !min_size.width.is_finite()
+        || !min_size.height.is_finite()
+        || min_size.width <= 0.0
+        || min_size.height <= 0.0
+    {
+        return Err("main window minimum size must be finite and positive");
     }
-    if configured_size.height < min_size.height {
-        panic!("main window config height must be greater than or equal to minHeight");
+    if !configured_size.width.is_finite() || configured_size.width < min_size.width {
+        return Err("main window config width must be greater than or equal to minWidth");
     }
-    overlay_window_constraints(min_size)
+    if !configured_size.height.is_finite() || configured_size.height < min_size.height {
+        return Err("main window config height must be greater than or equal to minHeight");
+    }
+    Ok(overlay_window_constraints(min_size))
 }
 
 fn overlay_window_placement_config(
@@ -97,8 +106,9 @@ fn overlay_window_placement_config(
 
 pub(crate) fn overlay_main_window_placement<R: Runtime>(
     app: &tauri::App<R>,
-    constraints: OverlayWindowConstraints,
+    constraints: MainConstraints,
 ) -> Result<OverlayWindowPlacement, String> {
+    let constraints = constraints?;
     let placement_config = overlay_window_placement_config(app.config())?;
     let monitor = app
         .primary_monitor()
@@ -401,9 +411,11 @@ unsafe extern "system" fn overlay_window_geometry_subclass_proc(
 #[cfg(windows)]
 pub(crate) fn install_overlay_window_geometry_constraints<R: Runtime>(
     window: &tauri::WebviewWindow<R>,
-    constraints: OverlayWindowConstraints,
+    constraints: MainConstraints,
 ) -> Result<(), String> {
     use windows_sys::Win32::UI::Shell::SetWindowSubclass;
+
+    let constraints = constraints?;
 
     let state =
         OVERLAY_WINDOW_GEOMETRY_STATE.get_or_init(|| OverlayWindowGeometryState { constraints });

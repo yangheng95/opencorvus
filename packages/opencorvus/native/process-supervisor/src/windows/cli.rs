@@ -2,7 +2,8 @@ use super::handles::Handle;
 use super::identity::{process_instance_id, ProcessIdentity};
 use super::protocol::{Request, READY_PROTOCOL};
 use super::supervise::run_request;
-use super::tree::{terminate_process_tree, CleanupError};
+use super::tree::{terminate_tree_until, CleanupDeadline, CleanupError};
+use std::ffi::OsStr;
 use std::ptr::null_mut;
 use std::{env, fs};
 use windows_sys::Win32::Foundation::{GetLastError, INVALID_HANDLE_VALUE};
@@ -11,10 +12,27 @@ use windows_sys::Win32::System::Threading::{
     GetCurrentProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
 };
 
+fn usage() -> ! {
+    eprintln!(
+        "usage: opencorvus-process-supervisor --version | --detached-capability | \
+         --request <json-path> <settlement-budget-ms> | --process-instance-id <pid> | \
+         --kill-tree <pid> --creation-time <ticks> --deadline-ms <unix-ms>"
+    );
+    std::process::exit(2)
+}
+
+fn positive<T: std::str::FromStr + Default + PartialOrd>(value: &OsStr) -> T {
+    value
+        .to_str()
+        .and_then(|s| s.parse().ok())
+        .filter(|n| *n > T::default())
+        .unwrap_or_else(|| usage())
+}
+
 pub fn main() {
-    let mut args = env::args().skip(1);
-    match (args.next().as_deref(), args.next()) {
-        (Some("--detached-capability"), None) => {
+    let args: Vec<_> = env::args_os().skip(1).collect();
+    match args.as_slice() {
+        [flag] if flag == "--detached-capability" => {
             let mut contained = 0;
             let observed =
                 unsafe { IsProcessInJob(GetCurrentProcess(), null_mut(), &mut contained) };
@@ -31,12 +49,13 @@ pub fn main() {
             );
             std::process::exit(0);
         }
-        (Some("--version"), None) => {
+        [flag] if flag == "--version" => {
             println!("{}", env!("CARGO_PKG_VERSION"));
             std::process::exit(0);
         }
-        (Some("--request"), Some(request_path)) => {
-            let body = match fs::read_to_string(&request_path) {
+        [flag, request_path, budget] if flag == "--request" => {
+            let budget_ms = positive(budget);
+            let body = match fs::read_to_string(request_path) {
                 Ok(body) => body,
                 Err(err) => {
                     eprintln!("read request failed: {err}");
@@ -50,14 +69,6 @@ pub fn main() {
                     std::process::exit(2);
                 }
             };
-            let Some(budget_ms) = args
-                .next()
-                .and_then(|arg| arg.parse::<u64>().ok())
-                .filter(|ms| *ms > 0)
-            else {
-                eprintln!("request requires a positive settlement budget in milliseconds");
-                std::process::exit(2);
-            };
             match run_request(request, budget_ms) {
                 Ok(code) => std::process::exit(code as i32),
                 Err(err) => {
@@ -66,14 +77,8 @@ pub fn main() {
                 }
             }
         }
-        (Some("--process-instance-id"), Some(pid)) => {
-            let pid = match pid.parse::<u32>() {
-                Ok(pid) if pid > 0 => pid,
-                _ => {
-                    eprintln!("invalid process id for --process-instance-id");
-                    std::process::exit(2);
-                }
-            };
+        [flag, pid] if flag == "--process-instance-id" => {
+            let pid = positive::<u32>(pid);
             let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
             if process.is_null() || process == INVALID_HANDLE_VALUE {
                 let error = unsafe { GetLastError() };
@@ -91,25 +96,19 @@ pub fn main() {
                 }
             }
         }
-        (Some("--kill-tree"), Some(pid)) => {
-            let pid = match pid.parse::<u32>() {
-                Ok(pid) if pid > 0 => pid,
-                _ => {
-                    eprintln!("invalid process id for --kill-tree");
-                    std::process::exit(2);
-                }
+        [flag, pid, creation, ticks, deadline_flag, deadline]
+            if flag == "--kill-tree"
+                && creation == "--creation-time"
+                && deadline_flag == "--deadline-ms" =>
+        {
+            let owner = ProcessIdentity {
+                pid: positive(pid),
+                creation_time: positive(ticks),
             };
-            let Some(creation_time) = args
-                .next()
-                .filter(|arg| arg == "--creation-time")
-                .and_then(|_| args.next())
-                .and_then(|arg| arg.parse::<u64>().ok())
-                .filter(|ticks| *ticks > 0 && args.next().is_none())
-            else {
-                eprintln!("--kill-tree requires --creation-time <ticks>");
-                std::process::exit(2);
-            };
-            match terminate_process_tree(ProcessIdentity { pid, creation_time }) {
+            match CleanupDeadline::from_unix_ms(positive(deadline))
+                .map_err(CleanupError::from)
+                .and_then(|limit| terminate_tree_until(owner, limit))
+            {
                 Ok(()) => std::process::exit(0),
                 Err(CleanupError::OwnerIdentityMismatch) => {
                     eprintln!("owner_identity_mismatch");
@@ -121,11 +120,6 @@ pub fn main() {
                 }
             }
         }
-        _ => {
-            eprintln!(
-                "usage: opencorvus-process-supervisor --version | --request <json> | --process-instance-id <pid> | --kill-tree <pid> --creation-time <ticks>"
-            );
-            std::process::exit(2);
-        }
+        _ => usage(),
     }
 }

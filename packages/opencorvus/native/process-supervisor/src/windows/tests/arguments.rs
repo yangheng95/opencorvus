@@ -235,7 +235,7 @@ fn structured_launch_rejects_interior_nul_before_projection() {
         ("cwd", serde_json::json!("dir\0tail"), "cwd"),
     ] {
         let mut raw = serde_json::json!({
-            "kind":"command","executable":"cmd.exe","args":[],"cwd":null,
+            "kind":"command","executable":"cmd.exe","args":[],"cwd":null,"detached":false,
             "cancel_file":"cancel","ready_file":"ready","settled_file":"settled",
             "launch_failed_file":"failed","request_id":"test","owner_pid":1,
             "owner_process_instance_id":"instance","runtime_occurrence_id":"runtime",

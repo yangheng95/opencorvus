@@ -1,3 +1,4 @@
+import { STREAM_EVENT_MAX_BYTES, StreamEventOverflowError } from "@opencorvus-ai/transport-protocol"
 import { namedErrorResponse } from "./error"
 import type { Context } from "hono"
 import { streamSSE as honoStreamSSE, type SSEStreamingApi } from "hono/streaming"
@@ -22,7 +23,13 @@ export const sseEncodingResponses = {
 }
 
 const MAX_PENDING_FRAMES = 1024
-const MAX_PENDING_BYTES = 8 * 1024 * 1024
+
+// Hono prefixes every logical data line and normalizes its line ending to LF.
+export function sseDataFrameBytes(data: string): number {
+  let bytes = Buffer.byteLength(data) + "data: \n\n".length
+  for (const match of data.matchAll(/\r\n?|\n/g)) bytes += "data: \n".length - match[0].length
+  return bytes
+}
 
 export function createSerializedSSEWriter(stream: SerializedSSEStream, onFailure: (error: unknown) => void) {
   let pendingBytes = 0
@@ -47,11 +54,10 @@ export function createSerializedSSEWriter(stream: SerializedSSEStream, onFailure
     }
   }
 
-  // A single snapshot may be larger than the backlog budget. It can be sent
-  // alone. Never queue an unbounded prefix behind a stalled response reader.
+  // Bound the whole backlog as well as each individual framed event.
   function withinCapacity(frames: number, bytes: number) {
     if (!accepting || stream.aborted) return false
-    if (frames <= MAX_PENDING_FRAMES && (frames === 1 || bytes <= MAX_PENDING_BYTES)) return true
+    if (frames <= MAX_PENDING_FRAMES && bytes <= STREAM_EVENT_MAX_BYTES) return true
     fail(new Error("Server-Sent Events backlog exceeded connection capacity"))
     return false
   }
@@ -59,7 +65,12 @@ export function createSerializedSSEWriter(stream: SerializedSSEStream, onFailure
   return {
     withinCapacity,
     write(data: string) {
-      const bytes = Buffer.byteLength(data)
+      if (!accepting || stream.aborted) return tail
+      const bytes = sseDataFrameBytes(data)
+      if (bytes > STREAM_EVENT_MAX_BYTES) {
+        fail(new StreamEventOverflowError())
+        return tail
+      }
       if (!withinCapacity(pendingFrames + 1, pendingBytes + bytes)) return tail
       pendingBytes += bytes
       pendingFrames++
@@ -159,6 +170,13 @@ function createSSEStream(
         const restoreStreamContext = AsyncLocalStorage.snapshot()
         const bind: StreamSSEBind = (callback) => {
           return (...args) => restoreStreamContext(() => Database.runOutsideContext(() => callback(...args)))
+        }
+        // Check the actual encoded block, including optional event/id/retry
+        // fields, before compression. This also covers direct writeSSE users.
+        const write = stream.write.bind(stream)
+        stream.write = async (frame) => {
+          if (Buffer.byteLength(frame) > STREAM_EVENT_MAX_BYTES) throw new StreamEventOverflowError()
+          return write(frame)
         }
         const detach = attachRequestAbort(c, stream)
         try {

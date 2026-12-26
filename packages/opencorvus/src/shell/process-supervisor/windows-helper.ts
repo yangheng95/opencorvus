@@ -1,3 +1,4 @@
+import { processSettlementDeadline } from "@opencorvus-ai/util/process"
 import path from "node:path"
 import { existsSync } from "node:fs"
 import { windowsSupervisorBuildDirectory } from "@/util/windows-supervisor-build"
@@ -15,7 +16,11 @@ export function resolveWindowsHelper() {
 
 export type ProcessIdentity = { pid: number; processInstanceID: string }
 
-export async function terminateWindowsProcessTree(owner: ProcessIdentity | number, label: string) {
+export async function terminateWindowsProcessTree(
+  owner: ProcessIdentity | number,
+  label: string,
+  deadline = processSettlementDeadline(TERMINATION_CLEANUP_TIMEOUT_MS),
+) {
   // A PID alone cannot authorize a destructive operation. Never obtain
   // replacement evidence at cleanup time.
   const ticks = typeof owner === "object" && /^win32:([1-9]\d*)$/.exec(owner.processInstanceID)?.[1]
@@ -25,7 +30,9 @@ export async function terminateWindowsProcessTree(owner: ProcessIdentity | numbe
     })
   }
   const helper = resolveWindowsHelper()
-  const proc = spawn(helper, ["--kill-tree", String(owner.pid), "--creation-time", ticks], {
+  const timeout = `${label} Windows process tree cleanup deadline exceeded`
+  if (!Number.isSafeInteger(deadline) || deadline <= Date.now()) throw new Error(timeout)
+  const proc = spawn(helper, ["--kill-tree", String(owner.pid), "--creation-time", ticks, "--deadline-ms", String(deadline)], {
     stdio: ["ignore", "pipe", "pipe"],
     windowsHide: true,
   })
@@ -51,11 +58,7 @@ export async function terminateWindowsProcessTree(owner: ProcessIdentity | numbe
     proc.once("error", reject)
   })
   try {
-    const code = await awaitWithTimeout(
-      exited,
-      TERMINATION_CLEANUP_TIMEOUT_MS,
-      `${label} Windows process tree cleanup timed out after ${TERMINATION_CLEANUP_TIMEOUT_MS}ms`,
-    )
+    const code = await awaitWithTimeout(exited, Math.max(0, deadline - Date.now()), timeout)
     if (code === 126) {
       throw Object.assign(new Error(label + ": owner_identity_mismatch"), { code: "owner_identity_mismatch" })
     }

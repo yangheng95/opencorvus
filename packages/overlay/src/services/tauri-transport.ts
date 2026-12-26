@@ -222,11 +222,8 @@ function openSocketStream(input: StreamOpenRequest, handlers: StreamHandlers): S
   let socket: WebSocket | undefined
   let closed = false
   let opened = false
-  const decodeFrame = createStreamSocketDecoder(data => {
-    if (closed) return
-    try {
-      handlers.onEvent(data)
-    } catch {}
+  const decodeFrame = createStreamSocketDecoder((data, parsed) => {
+    if (!closed) handlers.onEvent(data, parsed)
   })
   const lifecycle = (event: StreamLifecycleDetail) => {
     emitStreamLifecycle({
@@ -494,8 +491,8 @@ export function createTauriTransport(
         onOpen: () => {
           if (isApiAuthorityCurrent(authority)) consumer.onOpen?.()
         },
-        onEvent: (data) => {
-          if (isApiAuthorityCurrent(authority)) consumer.onEvent(data)
+        onEvent: (data, parsed) => {
+          if (isApiAuthorityCurrent(authority)) consumer.onEvent(data, parsed)
         },
         onError: (error) => {
           if (isApiAuthorityCurrent(authority)) consumer.onError?.(error)

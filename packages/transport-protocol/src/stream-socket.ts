@@ -1,5 +1,5 @@
-import { createEventReader } from "./stream-event"
-export { STREAM_EVENT_MAX_BYTES, StreamEventOverflowError } from "./stream-event"
+import { createEventReader, type ParsedStreamEvent } from "./stream-event"
+export { type ParsedStreamEvent, STREAM_EVENT_MAX_BYTES, StreamEventOverflowError } from "./stream-event"
 
 /** Physical UI stream transport. Business routes and SSE payloads keep their contracts. */
 export const STREAM_SOCKET_PATH = "/global/transport/stream"
@@ -47,10 +47,10 @@ export function decodeStreamSocketControl(value: unknown): StreamSocketControl {
 }
 
 /** Per-socket wire ordering. Dispatch can fail before a response or while reading its body. */
-export function createStreamSocketDecoder(onEvent: (data: string) => void = () => {}) {
+export function createStreamSocketDecoder(onEvent: (data: string, parsed: ParsedStreamEvent) => void = () => {}) {
   const reader = createEventReader()
   function deliver(bytes?: Uint8Array) {
-    for (const event of reader(bytes)) if (event.data !== undefined) onEvent(event.data)
+    for (const event of reader(bytes)) if (event.data !== undefined) onEvent(event.data, event)
   }
   let phase: "waiting" | "streaming" | "rejected" | "ended" = "waiting"
   return (frame: unknown): StreamSocketControl | { type: "data"; bytes: ArrayBuffer } => {

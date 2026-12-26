@@ -15,7 +15,7 @@
  * desktop and browser hosts from diverging into two-source business logic.
  */
 
-import type { StreamCloseInitiator } from "@opencorvus-ai/transport-protocol"
+import type { ParsedStreamEvent, StreamCloseInitiator } from "@opencorvus-ai/transport-protocol"
 
 export interface ApiAuthority {
   readonly revision: number
@@ -107,7 +107,7 @@ export interface StreamCloseInfo {
 export interface StreamHandlers {
   onOpen?: () => void
   /** Each event's decoded `data` field. */
-  onEvent: (data: string) => void
+  onEvent: (data: string, parsed?: ParsedStreamEvent) => void
   onError?: (err: Error) => void
   /** Fires on disconnect for any reason (server close, network, abort). */
   onClose?: (reason: string, info?: StreamCloseInfo) => void

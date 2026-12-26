@@ -39,7 +39,7 @@ fn owner_admission_refusals_publish_correlated_pre_target_settlement() {
         let outcome = (|| -> Result<(String, serde_json::Value), String> {
             let request: Request = serde_json::from_value(serde_json::json!({
                 "kind":"command", "executable":"cmd.exe", "args":["/d","/s","/c","exit","0"],
-                "cwd":null, "cancel_file":directory.join("cancel"), "ready_file":directory.join("ready.json"),
+                "cwd":null, "detached":false, "cancel_file":directory.join("cancel"), "ready_file":directory.join("ready.json"),
                 "launch_failed_file":directory.join("launch-failed.json"), "settled_file":directory.join("settled.json"),
                 "request_id":request_id, "owner_pid":owner_pid, "owner_process_instance_id":owner_identity,
                 "runtime_occurrence_id":"native-parent-admission"
@@ -69,7 +69,7 @@ fn cancellation_settles_the_suspended_job_before_execution() {
     let handle = Handle(unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, parent) });
     let request: Request = serde_json::from_value(serde_json::json!({
         "kind":"command","executable":env::var("COMSPEC").unwrap(),"args":["/d","/c","exit 23"],
-        "cwd":null,"cancel_file":dir.join("cancel"),"ready_file":dir.join("ready.json"),
+        "cwd":null,"detached":false,"cancel_file":dir.join("cancel"),"ready_file":dir.join("ready.json"),
         "launch_failed_file":dir.join("launch-failed.json"),"settled_file":dir.join("settled.json"),
         "request_id":"suspended","owner_pid":parent,"owner_process_instance_id":process_instance_id(handle.0).unwrap(),
         "runtime_occurrence_id":"runtime"

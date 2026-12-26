@@ -234,6 +234,15 @@ export function parseDurableWindowsRequest(value: unknown, requestDir: string): 
   if (keys.length !== required.length || keys.some((key, index) => key !== required[index])) {
     throw new Error(`Windows supervisor request has unexpected fields: ${requestDir}`)
   }
+  if (kind === "command" &&
+      (typeof request.detached !== "boolean" || typeof request.executable !== "string" ||
+       !Array.isArray(request.args) || !request.args.every((arg: unknown) => typeof arg === "string"))) {
+    throw new TypeError(`Windows supervisor request requires executable, string arguments and boolean detached: ${requestDir}`)
+  }
+  if (kind !== "command" && (typeof request.shell !== "string" || typeof request.command !== "string"))
+    throw new TypeError(`Windows supervisor request requires shell and command: ${requestDir}`)
+  if (request.cwd != null && typeof request.cwd !== "string")
+    throw new TypeError(`Windows supervisor request has invalid cwd: ${requestDir}`)
   if (kind === "gated_shell") {
     const runtime = request.start_gate_runtime
     if (!runtime || typeof runtime !== "object" || Array.isArray(runtime)) {
@@ -254,11 +263,12 @@ export function parseDurableWindowsRequest(value: unknown, requestDir: string): 
     typeof request.request_id !== "string" ||
     request.request_id.length === 0 ||
     typeof request.owner_process_instance_id !== "string" ||
-    request.owner_process_instance_id.length === 0 ||
+    request.owner_process_instance_id.trim().length === 0 ||
     typeof request.runtime_occurrence_id !== "string" ||
-    request.runtime_occurrence_id.length === 0 ||
+    request.runtime_occurrence_id.trim().length === 0 ||
     !Number.isInteger(request.owner_pid) ||
-    Number(request.owner_pid) <= 0
+    Number(request.owner_pid) <= 0 ||
+    Number(request.owner_pid) > 0xffff_ffff
   ) {
     throw new Error(`Windows supervisor request has invalid owner identity: ${requestDir}`)
   }

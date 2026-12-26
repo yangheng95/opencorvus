@@ -97,12 +97,20 @@ fn read_optional(path: &Path, id: &str, kind: &str) -> Result<Option<Vec<u8>>, S
     }
 }
 
+pub(crate) fn identity_path(path: &Path) -> Result<&str, String> {
+    path.to_str()
+        .ok_or_else(|| format!("Process occurrence path is not valid UTF-8: {path:?}"))
+}
+
 pub(crate) fn prepare_managed_process_occurrence(
     data_dir: &Path,
     port: u16,
     executable_path: &Path,
     log_dir: &Path,
 ) -> Result<ManagedProcessOccurrence, String> {
+    identity_path(data_dir)?;
+    identity_path(executable_path)?;
+    identity_path(log_dir)?;
     let started_at_ms = unix_time_millis()?;
     let parent_pid = std::process::id();
     static NEXT_LAUNCH: AtomicU64 = AtomicU64::new(0);
@@ -112,7 +120,7 @@ pub(crate) fn prepare_managed_process_occurrence(
     crate::paths::ensure_private_dir(&directory).map_err(|err| {
         format!(
             "cannot create process occurrence directory {}: {err}",
-            directory.to_string_lossy()
+            directory.display()
         )
     })?;
     let locator_path = directory.join("supervisor-current.json");
@@ -123,7 +131,7 @@ pub(crate) fn prepare_managed_process_occurrence(
             serde_json::from_slice(&bytes).map_err(|err| {
                 format!(
                     "invalid supervisor process occurrence locator {}: {err}",
-                    locator_path.to_string_lossy()
+                    locator_path.display()
                 )
             })?;
         if locator.schema_version != 1 {
@@ -176,7 +184,7 @@ fn replace_file_atomically(temporary: &Path, target: &Path) -> Result<(), String
         if moved == 0 {
             return Err(format!(
                 "cannot atomically replace {}: {}",
-                target.to_string_lossy(),
+                target.display(),
                 std::io::Error::last_os_error()
             ));
         }
@@ -184,12 +192,8 @@ fn replace_file_atomically(temporary: &Path, target: &Path) -> Result<(), String
     }
     #[cfg(not(windows))]
     {
-        fs::rename(temporary, target).map_err(|err| {
-            format!(
-                "cannot atomically replace {}: {err}",
-                target.to_string_lossy()
-            )
-        })
+        fs::rename(temporary, target)
+            .map_err(|err| format!("cannot atomically replace {}: {err}", target.display()))
     }
 }
 
@@ -209,15 +213,17 @@ pub(crate) fn write_managed_process_occurrence(
         predecessor_process_occurrence_id: occurrence.predecessor_id.clone(),
         predecessor_envelope_path: occurrence
             .predecessor_path
-            .as_ref()
-            .map(|path| path.to_string_lossy().to_string()),
+            .as_deref()
+            .map(identity_path)
+            .transpose()?
+            .map(str::to_owned),
         parent_pid: occurrence.parent_pid,
         port: occurrence.port,
         pid: occurrence.pid,
         started_at_ms: occurrence.started_at_ms,
-        executable_path: occurrence.executable_path.to_string_lossy().to_string(),
+        executable_path: identity_path(&occurrence.executable_path)?.to_owned(),
         build_identity: env!("CARGO_PKG_VERSION").to_string(),
-        sidecar_log_path: occurrence.sidecar_log_path.to_string_lossy().to_string(),
+        sidecar_log_path: identity_path(&occurrence.sidecar_log_path)?.to_owned(),
         state: state.to_string(),
         shutdown_source: shutdown_source.map(str::to_string),
         shutdown_reason: shutdown_reason.map(str::to_string),
@@ -230,13 +236,13 @@ pub(crate) fn write_managed_process_occurrence(
     fs::write(&temporary, bytes).map_err(|err| {
         format!(
             "cannot write process occurrence {}: {err}",
-            temporary.to_string_lossy()
+            temporary.display()
         )
     })?;
     crate::paths::harden_private_file(&temporary).map_err(|err| {
         format!(
             "cannot harden process occurrence {}: {err}",
-            temporary.to_string_lossy()
+            temporary.display()
         )
     })?;
     replace_file_atomically(&temporary, &occurrence.path)
@@ -254,7 +260,7 @@ pub(crate) fn publish_managed_process_occurrence_locator(
     let bytes = serde_json::to_vec_pretty(&ManagedProcessOccurrenceLocator {
         schema_version: 1,
         process_occurrence_id: occurrence.id.clone(),
-        envelope_path: occurrence.path.to_string_lossy().to_string(),
+        envelope_path: identity_path(&occurrence.path)?.to_owned(),
     })
     .map_err(|err| err.to_string())?;
     fs::write(&temporary, bytes)
@@ -380,7 +386,7 @@ fn read_managed_process_shutdown_request(
     let request: ManagedProcessShutdownRequest = serde_json::from_slice(&bytes).map_err(|err| {
         format!(
             "invalid managed process shutdown request {}: {err}",
-            occurrence.shutdown_request_path.to_string_lossy()
+            occurrence.shutdown_request_path.display()
         )
     })?;
     if request.schema_version != 1

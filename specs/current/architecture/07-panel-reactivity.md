@@ -524,6 +524,14 @@ that accepted prefix, not future events. The route first emits the typed
 `session.connected` envelope, whose required payload contains the exact Session
 ID and projected connection snapshot, including both complete pending interaction
 arrays, then releases the compacted original events in their retained order.
+A framed Server-Sent Event is limited to eight mebibytes including separators.
+An oversized connection snapshot produces a terminal `session.snapshot.overflow`
+with the measured `bytes` and allowed `maxBytes`. The client reports the error
+and stops automatic retries. A live `session.updated` carries the Session
+identity and metadata for the selected conversation. A malformed event or
+dispatch failure retires the reader before a later event can advance its
+cursor. Task recovery merges the current tail and Session recovery requests a
+fresh connection snapshot.
 
 Session bootstrap and Task live replay use the same conversation buffer rule:
 the latest complete Message metadata or Part snapshot supersedes earlier values
@@ -535,18 +543,20 @@ removals supersede the removed identity, and a complete Task-root Message move
 supersedes its source and destination copies. This avoids replaying historical
 empty text over an already hydrated body. Connected subscribers still receive
 every original live event. Compaction does not advance the retention floor;
-expiry and settlement do. Reopenable `task.settled` and `task.stop.settled`
-trim replay payloads and advance the floor while preserving the live sequence
-in the same epoch. Only irreversible `task.deleted` retires all process-local
-replay identity for that Task, including its sequence and retention floor.
+expiry and settlement do. On `task.settled` or `task.stop.settled`, the server
+retires the current incarnation, releases its replay payloads and moves the
+floor to the last live sequence. The retired entry can still answer cursor
+reads while resident. The next live append allocates a fresh epoch and starts
+its sequence at one. A client presenting an earlier epoch must refresh the
+tail. `task.deleted` removes the entire process-local replay entry immediately.
 
 A zero Task live sequence paired with its snapshot's known epoch is a resume
 cursor, including before the first live event. Retention expiry applies to that
 cursor as well as positive sequences: child Session reads return the canonical
 snapshot, and the selected Task stream emits the existing replay-expired event
 for tail recovery. Only zero without an epoch denotes a fresh subscription after
-hydration. Task completion, failure and cancellation preserve this distinction
-when retiring their retained payloads; reopening preserves the live cursor domain.
+hydration. Completion, failure and cancellation keep this distinction across
+retirement. A durable Task identifier can span multiple live epochs.
 
 An open Task stream binds to the durable Task's Project generation and Session
 lineage, including when the route runs without a Project instance. A committed
@@ -828,10 +838,10 @@ lineage may cite exact Slice revisions as subjects.
 Each Goal row projects independent read-only facets over its current Slice
 revision: exact Session/evidence associations, review-scope associations, and
 acceptance from the current Task completion decision. Selected-Task
-`session.status`, `session.error`, `session.idle`, and `review.stream.*` events
-invalidate the Board alongside Task, run, Slice, interaction, and coordination
-events. Artifact persistence is observed through its real Task/run event rather
-than an invented Artifact event family. Refresh is debounced. Goal rows do not
+`agent.execution.lifecycle`, `artifact.persisted`, `session.error` and
+`review.stream.*` events invalidate the Board alongside Task, run, Goal,
+interaction and coordination events. The lifecycle handler projects Session
+activity and requests one debounced Board refresh. Goal rows do not
 move through a lifecycle: Task owns business lifecycle, Session owns physical
 activity, review verdict remains review-wide evidence, and only a matching
 Completion Decision supplies Goal acceptance.

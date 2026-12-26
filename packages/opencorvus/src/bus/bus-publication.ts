@@ -8,13 +8,13 @@ import { randomUUID } from "node:crypto"
 import { RuntimeExecutionSettlement, type RuntimeExecutionReservation } from "../runtime/execution-settlement"
 import type { Database } from "../storage/db"
 import * as subscriptions from "./bus-subscriptions"
+import type { Envelope, SerializedEnvelope } from "./bus-subscriptions"
 
 const { log, publicationActivity, dispatchTo, subscriberScope, state, occurrenceID, causationContext } = subscriptions
 type Subscription = subscriptions.Subscription
 type PublicationActivityState = subscriptions.PublicationActivityState
 type WildcardSubscription = subscriptions.WildcardSubscription
 
-export type Envelope<Properties = unknown, Type extends string = string> = subscriptions.Envelope<Properties, Type>
 export type Publication = subscriptions.Publication
 
 export function observePublishPromise<T extends Promise<unknown>>(promise: T, type: string): T {
@@ -25,7 +25,7 @@ export function observePublishPromise<T extends Promise<unknown>>(promise: T, ty
 }
 
 export function publishPrepared(
-  payload: Envelope,
+  payload: SerializedEnvelope,
   directory: string,
   subscriptions: Map<string, Subscription[]>,
   ownerSignal?: AbortSignal,
@@ -74,7 +74,7 @@ export function recordEnvelope(event: Envelope): Envelope<Record<string, unknown
 }
 
 async function executePublication(
-  payload: Envelope,
+  payload: SerializedEnvelope,
   directory: string,
   subscriptions: Map<string, Subscription[]>,
   signal: AbortSignal,
@@ -146,7 +146,7 @@ export function publicationActivitySnapshot() {
     )
 }
 
-function retryPrepared(payload: Envelope, directory: string): Publication {
+function retryPrepared(payload: SerializedEnvelope, directory: string): Publication {
   let reservation: RuntimeExecutionReservation | undefined
   let operation: Promise<void>
   try {

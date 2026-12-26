@@ -5,7 +5,6 @@ import {
   WindowsReadinessDeadlineError,
   observeWindowsRequest,
   windowsTargetExitCode,
-  isWindowsSandboxProfile,
 } from "@opencorvus-ai/util/windows-supervisor-receipts"
 import { spawn, type ChildProcess } from "node:child_process"
 import { randomUUID } from "node:crypto"
@@ -19,6 +18,7 @@ import {
 } from "@/runtime/process-occurrence"
 import { PassThrough } from "node:stream"
 import {
+  OwnerSchema,
   type DetachedCommandContext,
   type OwnershipRelease,
   type WindowsSandboxProfile,
@@ -88,7 +88,9 @@ export async function spawnWindowsShell(
       ...(opts.windowsSandboxProfile ? { sandbox_profile: opts.windowsSandboxProfile } : {}),
       command: opts.command,
       shell,
-      ...(startGateRuntime ? { start_gate_runtime: startGateRuntime } : {}),
+      ...(startGateRuntime ? {
+        start_gate_runtime: { executable: startGateRuntime.executable, script: startGateRuntime.script },
+      } : {}),
       cwd: opts.cwd,
       ready_file: readyPath,
       request_id: requestID,
@@ -161,11 +163,12 @@ async function spawnWindowsRequest(opts: {
       owner_process_instance_id: runtimeOwner.processInstanceID,
       runtime_occurrence_id: runtimeOwner.occurrenceID,
     }
-    terminateChildrenOnRootExit = (request as Record<string, unknown>).terminate_children_on_root_exit === true
-    const rawSandboxProfile = (request as Record<string, unknown>).sandbox_profile
-    if (isWindowsSandboxProfile(rawSandboxProfile)) sandboxProfile = rawSandboxProfile
-    windowsRequestObserver?.(request)
-    await Filesystem.writeDurableAtomicIfAbsent(path.join(staging, "request.json"), JSON.stringify(request))
+    const encoded = JSON.stringify(request)
+    const validated = parseDurableWindowsRequest(JSON.parse(encoded), requestDir)
+    terminateChildrenOnRootExit = validated.terminate_children_on_root_exit === true
+    sandboxProfile = validated.sandbox_profile
+    windowsRequestObserver?.(validated)
+    await Filesystem.writeDurableAtomicIfAbsent(path.join(staging, "request.json"), encoded)
     opts.signal?.throwIfAborted()
     await fs.rename(staging, requestDir)
   } catch (error) {
@@ -461,7 +464,12 @@ async function spawnWindowsRequest(opts: {
                       throw new ProcessOwnershipConflictError("Detached successor conflicts with committed transfer")
                     return existing
                   }
-                  const intent = { protocol: 1, request_id: requestID, expected_owner: runtimeOwner, successor }
+                  const intent = {
+                    protocol: 1,
+                    request_id: requestID,
+                    expected_owner: OwnerSchema.parse(runtimeOwner),
+                    successor: OwnerSchema.parse(successor),
+                  }
                   const intentPath = path.join(requestDir, "transfer-request.json")
                   await Filesystem.writeDurableAtomicIfAbsent(intentPath, JSON.stringify(intent))
                   if (JSON.stringify(await readJsonFile(intentPath)) !== JSON.stringify(intent))

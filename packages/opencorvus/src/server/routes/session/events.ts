@@ -1,6 +1,14 @@
+import { STREAM_EVENT_MAX_BYTES } from "@opencorvus-ai/transport-protocol"
 import { Hono } from "hono"
 import { Identifier } from "@/id/id"
-import { sseEncodingResponses, createSerializedSSEWriter, streamAbortSignal, streamGlobalSSE, streamProjectSSE } from "@/server/sse"
+import {
+  createSerializedSSEWriter,
+  sseDataFrameBytes,
+  sseEncodingResponses,
+  streamAbortSignal,
+  streamGlobalSSE,
+  streamProjectSSE,
+} from "@/server/sse"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
 import z from "zod"
@@ -31,6 +39,43 @@ import { sessionLineageIdentity } from "@/engine/task-session-lineage"
 import { conversationTransportEventDisposition, projectConversationTransportTranscript } from "@/conversation/transport"
 import { log } from "./shared"
 import { sessionConversationTailProjection, protocolSessionEvent, pendingPermissionsForConversation } from "./projection"
+
+const SessionMetadataEvent = SessionProtocolEvent.extend({
+  type: z.literal("session.updated"),
+  payload: z.object({
+    sessionID: z.string(),
+    orderKey: z.string(),
+    info: z.object({ id: z.string(), metadata: z.record(z.string(), z.unknown()).optional() }),
+  }),
+})
+
+const SnapshotOverflow = z.object({
+  type: z.literal("session.snapshot.overflow"),
+  bytes: z.number().int().positive(),
+  maxBytes: z.literal(STREAM_EVENT_MAX_BYTES),
+})
+
+export function boundedSessionSnapshot(data: string) {
+  const bytes = sseDataFrameBytes(data)
+  if (bytes <= STREAM_EVENT_MAX_BYTES) return { data, overflow: false }
+  const overflow = SnapshotOverflow.parse({ type: "session.snapshot.overflow", bytes, maxBytes: STREAM_EVENT_MAX_BYTES })
+  return { data: JSON.stringify(overflow), overflow: true }
+}
+
+function selectedSessionEvent(event: ProtocolEventView) {
+  if (event.type !== SessionMetadataEvent.shape.type.value) return protocolSessionEvent(event)
+  return SessionMetadataEvent.parse({
+    event_id: event.id,
+    session_id: event.sessionID,
+    type: event.type,
+    orderKey: event.orderKey,
+    emittedAt: event.time.emitted,
+    timestamp: event.time.emitted,
+    sequence: event.sequence,
+    summary: event.summary,
+    payload: event.payload,
+  })
+}
 
 function includeSessionTreeEvent(
   input: {
@@ -143,7 +188,7 @@ export function SessionEventRoutes() {
             description: "Session event stream",
             content: {
               "text/event-stream": {
-                schema: resolver(SessionStreamEvent),
+                schema: resolver(z.union([SessionStreamEvent, SessionMetadataEvent, SnapshotOverflow])),
               },
             },
           },
@@ -214,7 +259,7 @@ export function SessionEventRoutes() {
               ...(typeof record.capabilities?.resume === "boolean" ? { resume: record.capabilities.resume } : {}),
             }
           }
-          const receiveProtocolEvent = bind((event: Parameters<typeof protocolSessionEvent>[0]) => {
+          const receiveProtocolEvent = bind((event: ProtocolEventView) => {
             if (closed || !event.sessionID || !ownsSession(event.sessionID)) return
             if (conversationTransportEventDisposition(event.type, event.payload) === "omit") return
             if (event.sessionID === sessionID && event.type === SessionInbox.Event.Updated.type) {
@@ -233,7 +278,7 @@ export function SessionEventRoutes() {
               writer.withinCapacity(bufferedProtocolEvents.length, bufferedBytes)
               return
             }
-            void writeData(JSON.stringify(protocolSessionEvent(event)))
+            void writeData(JSON.stringify(selectedSessionEvent(event)))
           })
           try {
             // Local notifications may overtake a peer commit. Advance a single
@@ -256,7 +301,7 @@ export function SessionEventRoutes() {
             })
             const stopSessionProtocol = ProtocolStore.subscribeEvents(receiveLive, {
               aggregate: "session",
-              types: SessionProtocolEventType.options,
+              types: [...SessionProtocolEventType.options, SessionMetadataEvent.shape.type.value],
             })
             const stopTaskLifecycleProtocol = ProtocolStore.subscribeEvents(receiveLive, {
               aggregate: "task",
@@ -309,7 +354,7 @@ export function SessionEventRoutes() {
               }
               await Promise.all([stopSessionProtocol.drain(), stopTaskLifecycleProtocol.drain()])
               const connectedAt = Date.now()
-              await writeData(
+              const snapshot = boundedSessionSnapshot(
                 JSON.stringify(
                   SessionConnectedEvent.parse({
                     event_id: `session-connected-${connectedAt}`,
@@ -328,6 +373,11 @@ export function SessionEventRoutes() {
                   }),
                 ),
               )
+              await writeData(snapshot.data)
+              if (snapshot.overflow) {
+                cleanup()
+                return
+              }
               if (initial) {
                 const reconnectEvents = [
                   ...connectionConversation.executionEvents,
@@ -348,7 +398,7 @@ export function SessionEventRoutes() {
               bufferingProtocolEvents = false
               const releaseWrites = bufferedProtocolEvents
                 .splice(0)
-                .map((event) => writeData(JSON.stringify(protocolSessionEvent(event))))
+                .map((event) => writeData(JSON.stringify(selectedSessionEvent(event))))
               bufferedBytes = 0
               seenProtocolEventIDs.clear()
               supersededIDs.clear()

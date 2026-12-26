@@ -34,7 +34,6 @@ import { markExpertSquadCatalogStale } from "./expert-squad"
 import {
   applyEvent as applyTreeWriterEvent,
   rewindConversationTree,
-  isProjectionPrerequisiteError,
 } from "./tree-writer"
 import { cancelConversationReplay, cancelConversationHistoryPage, refreshConversationTurnArtifacts } from "./conversation"
 import { publishSubagentConversationUpdate } from "./subagent-conversation"
@@ -43,7 +42,7 @@ import { bumpFileWorkbenchRevision } from "./file-workbench"
 import { conversationEventOwner, isBoardInvalidatingEventType, isRouterConsumedNoopEventType } from "./event-policy"
 import { applySessionInboxView, isSessionInboxView } from "../store/session-inbox"
 import { markSelectedLiveEventConsumed } from "./selected-stream-cursor"
-import type { SelectedTaskRecoveryOptions, SelectedTaskRecoveryScheduler } from "./selected-task-recovery"
+import type { SelectedTaskRecoveryScheduler } from "./selected-task-recovery"
 
 function writeSelectedMessageToTree(event: ConversationEvent, sourceEvent: ConversationEvent = event): void {
   applyTreeWriterEvent(event)
@@ -154,7 +153,8 @@ function advanceHandledSelectedTaskSequence(event: ConversationEvent): void {
   setTaskSequence(sequence)
 }
 
-function markHandledSelectedLiveEvent(event: ConversationEvent, accepted = true): void {
+// Commit both cursors only after all synchronous projections have succeeded.
+function commitSelectedEvent(event: ConversationEvent, accepted = true): void {
   const taskID = eventTaskID(event)
   if (taskID && taskID !== activeTaskID()) return
   const task = boardStore.board?.task
@@ -163,6 +163,7 @@ function markHandledSelectedLiveEvent(event: ConversationEvent, accepted = true)
       event, task, taskID: activeTaskID(),
     })
   }
+  advanceHandledSelectedTaskSequence(event)
   markSelectedLiveEventConsumed(event)
 }
 
@@ -177,22 +178,16 @@ function selectedConversationAgentSourceKey(event: ConversationEvent): string {
   return selectedSessionID ? `session:${selectedSessionID}` : ""
 }
 
-function messageWriterRecoveryOptions(error: unknown): SelectedTaskRecoveryOptions | null {
-  if (isProjectionPrerequisiteError(error)) return {}
-  return null
-}
-
 function scheduleSelectedTaskRecovery(
   recovery: SelectedTaskRecoveryScheduler,
   reason: string,
   taskID = activeTaskID(),
-  options: SelectedTaskRecoveryOptions = {},
 ): void {
-  const authority = options.authority ?? captureApiAuthority()
+  const authority = captureApiAuthority()
   const epoch = boardStore.selectEpoch
   const selectedTaskID = String(taskID || "")
   if (!selectedTaskID) return
-  void recovery.recoverConversation(reason, selectedTaskID, { ...options, authority }).catch((error) => {
+  void recovery.recoverConversation(reason, selectedTaskID, { authority }).catch((error) => {
     if (!isApiAuthorityCurrent(authority) || epoch !== boardStore.selectEpoch) return
     if (error instanceof DOMException && error.name === "AbortError") return
     console.error("[sse] selected-task recovery failed", reason, selectedTaskID, error)
@@ -239,54 +234,37 @@ export function routeSSEEvent(event: ConversationEvent, recovery: SelectedTaskRe
 
   // ── Message stream events → batched queue ──
   if (isMessageStreamEvent(type)) {
-    if (shouldRecoverForMessageEvent(event)) {
-      scheduleSelectedTaskRecovery(recovery, `message writer prerequisites missing: ${type}`)
-      return true
-    }
-    // Write only after the prerequisite check. If the message graph cannot
-    // attach this event, selected-task recovery reopens the live stream with
-    // the current persisted/live cursors; it must not clear cardTreeStore.
-    try {
-      writeSelectedMessageToTree(event)
-    } catch (error) {
-      const recoveryOptions = messageWriterRecoveryOptions(error)
-      if (!recoveryOptions) throw error
-      scheduleSelectedTaskRecovery(
-        recovery,
-        `message writer prerequisites missing: ${type}`,
-        activeTaskID(),
-        recoveryOptions,
-      )
-      return true
-    }
-    advanceHandledSelectedTaskSequence(event)
-    markHandledSelectedLiveEvent(event)
+    // The stream owner must retire the current reader on every failed
+    // projection, including a missing prerequisite on a Session stream.
+    if (shouldRecoverForMessageEvent(event))
+      throw new Error(`Message writer prerequisites missing: ${type}`)
+    writeSelectedMessageToTree(event)
+    commitSelectedEvent(event)
     return true
   }
 
   if (type === "session.updated") {
     const properties = eventProperties(event)
-    const sessionID = String(properties?.info?.id || properties?.sessionID || properties?.session_id || "")
-    if (sessionID) markSessionConfigStale(sessionID)
-    if (sessionID && sessionID === activeSessionID()) {
+    const sessionID = properties.info?.id
+    if (!sessionID || (properties.sessionID && properties.sessionID !== sessionID))
+      throw new TypeError("session.updated requires matching Session metadata")
+    markSessionConfigStale(sessionID)
+    if (sessionID === activeSessionID()) {
       const selectedTaskID = rightSidebarConversationSelectedTaskID(properties?.info)
       const board = boardStore.board
       if (selectedTaskID !== undefined && board?.kind === "session" && board.sessionID === sessionID) {
         setBoardStore("board", { ...board, selectedTaskID })
       }
     }
-    advanceHandledSelectedTaskSequence(event)
-    markHandledSelectedLiveEvent(event)
+    commitSelectedEvent(event)
     return true
   }
 
   if (type === "session.inbox.updated") {
     const properties = eventProperties(event)
-    if (isSessionInboxView(properties.view)) {
-      applySessionInboxView(properties.view)
-    }
-    advanceHandledSelectedTaskSequence(event)
-    markHandledSelectedLiveEvent(event)
+    if (!isSessionInboxView(properties.view)) throw new TypeError("Invalid session.inbox.updated view")
+    applySessionInboxView(properties.view)
+    commitSelectedEvent(event)
     return true
   }
 
@@ -304,13 +282,7 @@ export function routeSSEEvent(event: ConversationEvent, recovery: SelectedTaskRe
     ) {
       setBoardStore("board", "changes", properties.diff)
     }
-    advanceHandledSelectedTaskSequence(event)
-    markHandledSelectedLiveEvent(event)
-    return true
-  }
-
-  if (type === "task.live_replay_expired") {
-    markHandledSelectedLiveEvent(event, false)
+    commitSelectedEvent(event)
     return true
   }
 
@@ -328,8 +300,7 @@ export function routeSSEEvent(event: ConversationEvent, recovery: SelectedTaskRe
     if (advanced && taskID === activeTaskID()) {
       scheduleBoard(BOARD_EVENT_DEBOUNCE)
     }
-    advanceHandledSelectedTaskSequence(event)
-    markHandledSelectedLiveEvent(event)
+    commitSelectedEvent(event)
     return true
   }
 
@@ -337,16 +308,14 @@ export function routeSSEEvent(event: ConversationEvent, recovery: SelectedTaskRe
   // Board-only control-plane events continue to the Board refresh path without
   // entering the strict message-card writer.
   if (conversationEventOwner(type) === "tree-writer" && applyTreeWriterEvent(event) === false) {
-    advanceHandledSelectedTaskSequence(event)
-    markHandledSelectedLiveEvent(event, false)
+    commitSelectedEvent(event, false)
     return true
   }
 
   if (type === "todo.updated") {
     const sourceKey = selectedConversationAgentSourceKey(event)
     if (sourceKey) applyLiveConversationAgentTodoUpdated(sourceKey, event)
-    advanceHandledSelectedTaskSequence(event)
-    markHandledSelectedLiveEvent(event)
+    commitSelectedEvent(event)
     return true
   }
 
@@ -366,8 +335,7 @@ export function routeSSEEvent(event: ConversationEvent, recovery: SelectedTaskRe
     if (sourceKey) applyLiveConversationAgentSessionStatus(sourceKey, event)
     const taskID = eventTaskID(event)
     if (taskID && taskID === activeTaskID()) scheduleBoard(BOARD_EVENT_DEBOUNCE)
-    advanceHandledSelectedTaskSequence(event)
-    markHandledSelectedLiveEvent(event)
+    commitSelectedEvent(event)
     return true
   }
 
@@ -383,8 +351,7 @@ export function routeSSEEvent(event: ConversationEvent, recovery: SelectedTaskRe
       cancelConversationHistoryPage()
       const removed = rewindConversationTree(cursor)
       if (cursor) pruneConversationAgentView(cursor, removed)
-      advanceHandledSelectedTaskSequence(event)
-      markHandledSelectedLiveEvent(event)
+      commitSelectedEvent(event)
     })
     if (!cursor) scheduleRewindClearRecovery(recovery, "task rewind cleared", taskID)
     return true
@@ -399,8 +366,7 @@ export function routeSSEEvent(event: ConversationEvent, recovery: SelectedTaskRe
     if (!changedSessionID) throw new Error("config.changed is missing canonical properties.sessionID")
     markSessionConfigStale(changedSessionID)
     void refreshActiveComposerModelFromSession(changedSessionID)
-    advanceHandledSelectedTaskSequence(event)
-    markHandledSelectedLiveEvent(event)
+    commitSelectedEvent(event)
     return true
   }
 
@@ -408,8 +374,7 @@ export function routeSSEEvent(event: ConversationEvent, recovery: SelectedTaskRe
   // messageStore or cardTreeStore. tree-writer whitelists them as no-ops so
   // they remain auditable and don't surface as unknown-event crashes.
   if (isRouterConsumedNoopEventType(type)) {
-    advanceHandledSelectedTaskSequence(event)
-    markHandledSelectedLiveEvent(event)
+    commitSelectedEvent(event)
     return true
   }
 
@@ -468,7 +433,6 @@ export function handleEventStreamEvent(event: ConversationEvent, recovery: Selec
       // rebuild cardTreeStore and compute the next safe resume cursor.
       return
     }
-    setTaskSequence(sequence)
   }
   if (boardInvalidatingEvent(type)) {
     scheduleTaskList(BOARD_EVENT_DEBOUNCE)
@@ -476,7 +440,7 @@ export function handleEventStreamEvent(event: ConversationEvent, recovery: Selec
   if (taskID && taskID === activeTaskID() && shouldRefreshSelectedBoard(type)) {
     scheduleBoard(BOARD_EVENT_DEBOUNCE)
   }
-  markHandledSelectedLiveEvent(event)
+  commitSelectedEvent(event)
 }
 
 /**

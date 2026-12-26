@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util"
 import * as publication from "./bus-publication"
 import {
   observePublishPromise,
@@ -71,7 +72,7 @@ export namespace Bus {
   const ownedPublicationOwners = new Map<string, OwnedPublication>()
   let automaticDrainSuppressedForTest = false
 
-  export type Envelope<Properties = unknown, Type extends string = string> = publication.Envelope<Properties, Type>
+  export type Envelope<Properties = unknown, Type extends string = string> = subscriptions.Envelope<Properties, Type>
   export type Publication = publication.Publication
   export const publicationActivitySnapshot = publication.publicationActivitySnapshot
   export const publish = publication.publish
@@ -334,7 +335,7 @@ export namespace Bus {
       occurrenceID: row.occurrence_id,
       type: row.event_type,
       properties: row.properties,
-      ...(row.causation ? { causation: row.causation as Causation } : {}),
+      ...(row.causation ? { causation: row.causation } : {}),
     }
     Object.defineProperty(payload, "signal", { value: signal, enumerable: false })
     const failures: unknown[] = []
@@ -592,7 +593,10 @@ export namespace Bus {
           existing.project_id !== owner.projectID ||
           existing.directory !== owner.directory ||
           existing.event_type !== def.type ||
-          JSON.stringify(existing.properties) !== JSON.stringify(parsed)
+          !isDeepStrictEqual(existing.causation, causation ?? null) ||
+          // Compare in the outbox's JSON domain (including omitted optional
+          // fields). Object key order is immaterial, array order is not.
+          !isDeepStrictEqual(existing.properties, JSON.parse(JSON.stringify(parsed)))
         ) {
           throw new Error(`Durable Bus occurrence ${exactOccurrenceID} has conflicting immutable input`)
         }

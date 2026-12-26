@@ -10,7 +10,7 @@ const OverlayServerInfoSchema = z
   })
   .strict()
 
-export const StartupFailureKindSchema = z.enum([
+const StartupFailureKindSchema = z.enum([
   "databaseLocked",
   "databaseVersionAhead",
   "databaseMigrationBlocked",
@@ -18,8 +18,6 @@ export const StartupFailureKindSchema = z.enum([
   "startupTimeout",
   "other",
 ])
-
-export type StartupFailureKind = z.infer<typeof StartupFailureKindSchema>
 
 const ManagedStartupFailureSchema = z
   .object({

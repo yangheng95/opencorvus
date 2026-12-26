@@ -5,6 +5,7 @@ import { readPermissionRequestFacts } from "@/permission/ledger-facts"
 import { ProtocolStore } from "@/protocol/store"
 import { Question } from "@/question"
 import { Message, Session } from "@/session"
+import { publicSessionMetadata } from "@/session/session-model"
 import { SessionInbox } from "@/session/inbox"
 import { isStandaloneInteractionSession, sessionRole, taskIDForSession } from "@/engine/task-session-lineage"
 import { originSourceFromMessageExtra, overlayMeta, transcriptIdentities } from "./message-identity"
@@ -72,6 +73,8 @@ function sessionBusEventSessionID(event: SessionBusEvent): string | undefined {
   const props = event.properties
   if (typeof props.sessionID === "string" && props.sessionID.length > 0) return props.sessionID
   const info = props.info
+  if (event.type === Session.Event.Updated.type && info && typeof info === "object" && "id" in info)
+    return typeof info.id === "string" ? info.id : undefined
   if (typeof info === "object" && info !== null && typeof (info as Record<string, unknown>).sessionID === "string") {
     return (info as Record<string, unknown>).sessionID as string
   }
@@ -245,6 +248,15 @@ type ProjectSessionEvent = (
 // The projection table is also the subscription scope. Resolve the definitions
 // after module initialization because Session itself uses the protocol store.
 const projections = lazy((): Record<string, ProjectSessionEvent> => ({
+  [Session.Event.Updated.type]: (sessionID, props) => {
+    const { info } = Session.Event.Updated.properties.parse(props)
+    const orderKey = timelineOrderKey({ domain: "session", time: info.time.created, id: sessionID })
+    return {
+      type: Session.Event.Updated.type,
+      summary: "Session metadata updated",
+      payload: { sessionID, orderKey, info: { id: info.id, metadata: publicSessionMetadata(info.metadata) } },
+    }
+  },
   [Session.Event.Diff.type]: (sessionID, props) => {
     const payload = stampSessionEventPayload(sessionID, props)
     return {

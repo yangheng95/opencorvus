@@ -2,8 +2,20 @@ import z from "zod"
 import { BusEvent } from "@/bus/bus-event"
 import { Log } from "@/util/log"
 import { randomUUID } from "node:crypto"
+import type { Envelope } from "./bus-subscriptions"
 
-export type GlobalEvent = { directory?: string; payload: { type: string; properties: Record<string, unknown>; occurrenceID?: string; signal?: AbortSignal } }
+// Direct global notifications may have no durable occurrence.
+type GlobalPayload = Envelope<Record<string, unknown>>
+export type GlobalEvent = {
+  directory?: string
+  payload: Omit<GlobalPayload, "occurrenceID"> & Partial<Pick<GlobalPayload, "occurrenceID">>
+}
+
+export function validateDurableSubscriptionID(id: string): void {
+  if (!id.trim()) throw new TypeError("Durable Bus subscription durableID must be non-empty")
+  if (id.trim().startsWith("host:")) throw new TypeError(`${id} is reserved for host publication validators`)
+}
+
 type GlobalEventFilter = (event: GlobalEvent) => boolean
 
 type GlobalBusEvents = {
@@ -59,9 +71,7 @@ class GlobalEventBus {
   ): this {
     const options = subscription && "durableID" in subscription ? subscription : undefined
     if (options) {
-      if (!options.durableID.trim()) {
-        throw new Error("Durable Bus subscription durableID must be non-empty")
-      }
+      validateDurableSubscriptionID(options.durableID)
       const durableKey = `${eventName}\u0000${options.durableID}`
       const existing = this.durableListeners.get(durableKey)
       if (existing && existing.callback !== listener) {

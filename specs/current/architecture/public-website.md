@@ -2,6 +2,25 @@
 
 This document is the current authority for the `opencorvus.com` runtime, Expert Squad website Registry, and RackNerd delivery boundary.
 
+## Generated backend boundary
+
+The backend owns the entry list and generator in
+`packages/opencorvus/script/generate-website-boundary.ts`. It emits runtime
+JavaScript re-exports and the reachable TypeScript declarations under
+`packages/opencorvus/script/website-boundary/`. Only declaration imports
+extend the consumer type graph. Implementation imports stay with the backend.
+
+The website owns its build scripts under `packages/web/script/`, including
+`generate-platform-facts.ts`, `generate-public-market.ts` and
+`generate-expert-squad-distribution.ts`. They import the generated entry points
+for the tool and artifact catalogs, Expert Squad inventory, archive and
+Registry operations. The website owns presentation, distribution and public
+Market projections. Backend changes to this contract go through the generator.
+Run `bun packages/opencorvus/script/generate-website-boundary.ts` to regenerate
+and `bun packages/opencorvus/script/generate-website-boundary.ts --check` to
+verify the checked-in output. The public Market generator runs the check
+before consuming the distribution.
+
 ## Serving boundary
 
 - Website archive and deployment jobs check out the product tree with non-cone sparse rules `/*` and `!/specs/`. The website build excludes only `specs/artifacts/`, retaining current architecture and dated records required by the production configuration asset checker. The root changelog, generated API references and all production resources remain in the checkout; generated fixed-point validation and the original job/whole-release deadlines still apply.

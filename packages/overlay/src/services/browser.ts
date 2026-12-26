@@ -143,12 +143,14 @@ export function openBrowserScreencastStream(
   target: BrowserTarget,
   handlers: {
     onOpen?: () => void
+    onReady?: (ownership: BrowserOwnership) => void
     onFrame: (frame: BrowserScreencastFrame) => void
     onError?: (error: Error) => void
     onClose?: (reason: string) => void
   },
 ): StreamHandle {
   const authority = target.authority ?? captureApiAuthority()
+  let ready = false
   return getHostTransport().openStream(
     {
       authority,
@@ -156,10 +158,22 @@ export function openBrowserScreencastStream(
       method: "GET",
     },
     {
-      onOpen: handlers.onOpen,
-      onEvent(raw) {
+      onEvent(raw, parsed) {
+        const event = parsed?.event
+        if (event === "ready" && !ready) {
+          const ownership: BrowserOwnership = JSON.parse(raw)
+          if (ownership?.sessionId !== target.browserSessionID || ownership.ownerSessionID !== target.sessionID ||
+              (ownership.ownership !== "agent" && ownership.ownership !== "human"))
+            throw new TypeError("Invalid browser stream ownership")
+          ready = true
+          handlers.onReady?.(ownership)
+          handlers.onOpen?.()
+          return
+        }
+        if (!ready || event !== "frame") throw new TypeError("Unexpected browser stream event")
         const frame = parseBrowserFrame(raw)
-        if (frame) handlers.onFrame(frame)
+        if (!frame || frame.sessionId !== target.browserSessionID) throw new TypeError("Invalid browser stream frame")
+        handlers.onFrame(frame)
       },
       onError: handlers.onError,
       onClose: (reason) => handlers.onClose?.(reason),

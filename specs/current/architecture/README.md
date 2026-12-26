@@ -52,30 +52,19 @@ checks the listed documents and local Markdown targets.
 
 - [Identity, capabilities and optional scheduling guidance](expert-squad-scheduling.md)
 
-## Recall — Wave 70 contract review
+## Following a contract across systems
 
-Round 12 Slice AR calls for process-instance ownership, recoverable desktop
-maintenance, typed transport and benchmark evidence, and bilingual website
-and architecture alignment. The December consolidation plan, Slice AR audit,
-Rust manifests and tests, package scripts, schema migrations and runtime
-ownership call sites define the review scope. Generated clients belong to
-Wave 71. This review excludes overlay client edits, Git writes, automated
-interface tests and mutable-source acceptance checks.
+Start with the [data plane](02-data.md) for durable facts and the
+[control plane](03-control.md) for publication and delivery ownership.
+Follow a selected Task or Session from the [Task control plane](task-control-plane.md)
+to [panel reactivity](07-panel-reactivity.md) for replay, cursor recovery and
+projection. For native process ownership, consult [server readiness](server-runtime-readiness.md)
+and the [Task runtime directory](task-runtime-directory.md). The [public website](public-website.md)
+owns the consumer side of the generated backend boundary.
 
-Repository searches traced process identifier (PID) only cleanup and benchmark leases past the
-shared occurrence observer, terminal writes before resource release, and
-archive moves guarded only by local startup serialization. Migration takes
-SQLite file locks. Recovery must serialize archivers, exclude database users
-and persist each move. Launch must bind the Job at creation, retain identity
-through settlement and release settled payloads independently of evidence.
-Bind guest results to scope, compensate failed settings replacement, and
-serialize verified updates and destination reservations.
-
-The producer stores case identity under `case`. Decode it there, compare
-frozen input and runtime identity, and retain independent replay. Validate
-native ready and preview envelopes, channel projections, error data and
-stream framing at their boundaries. Verify with both offline Rust suites and
-format checks, package type checks and focused runtime tests, a syntax-tree
-scan for explicit `any` and suppressions, the architecture index and visible
-website review. Physical interruption and independent client contention
-require runtime evidence. No schema or release change belongs to this review.
+The consolidation records for
+[Round 16](../../records/2026-12/2026-12-26-round16-systemic-coherence-audit-and-consolidation.md),
+[Round 17](../../records/2026-12/2026-12-26-round17-systemic-coherence-audit-and-consolidation.md)
+and [Round 18](../../records/2026-12/2026-12-26-round18-systemic-coherence-audit-and-consolidation.md)
+explain the decisions and verification history. The linked subsystem documents
+above define the current contracts.

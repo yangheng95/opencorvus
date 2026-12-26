@@ -501,7 +501,7 @@ export function BrowserRoutes() {
             while (!closed && pending) {
               const frame = pending
               pending = undefined
-              await stream.writeSSE({ event: "frame", data: JSON.stringify(frame) })
+              await stream.writeSSE({ event: "frame", data: JSON.stringify(BrowserScreencastFrame.parse(frame)) })
             }
             writing = false
           }
@@ -516,7 +516,7 @@ export function BrowserRoutes() {
             AbortSignal.any([c.req.raw.signal, consumer.signal]),
           )
           try {
-            if (!closed) await stream.writeSSE({ event: "ready", data: JSON.stringify(existing) })
+            if (!closed) await stream.writeSSE({ event: "ready", data: JSON.stringify(BrowserOwnershipResponse.parse(existing)) })
             void flush().catch(finish)
             await done.promise
           } finally {

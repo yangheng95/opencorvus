@@ -7,9 +7,9 @@ use crate::{
         NativeLocale, OverlayServerInfo, StartupProgress, DEFAULT_SERVER_PORT, LOCAL_SERVER_HOST,
     },
     occurrence::{
-        current_process_instance_id, managed_parent_arguments, prepare_managed_process_occurrence,
-        publish_managed_process_occurrence_locator, terminalize_managed_process_occurrence,
-        write_managed_process_occurrence,
+        current_process_instance_id, identity_path, managed_parent_arguments,
+        prepare_managed_process_occurrence, publish_managed_process_occurrence_locator,
+        terminalize_managed_process_occurrence, write_managed_process_occurrence,
     },
     paths::{overlay_runtime_paths, OverlayRuntimePaths},
     payload::{embedded_payload_total_bytes, ensure_embedded_server_path, ResolvedEmbeddedServer},
@@ -44,7 +44,7 @@ pub(super) fn ensure_sidecar_cwd_dir(sidecar_cwd: &Path) -> Result<(), String> {
     crate::paths::ensure_private_dir(sidecar_cwd).map_err(|err| {
         format!(
             "failed to create sidecar cwd {}: {err}",
-            sidecar_cwd.to_string_lossy()
+            sidecar_cwd.display()
         )
     })
 }
@@ -55,20 +55,16 @@ pub(super) fn sidecar_stdio_targets(path: &Path) -> Result<fs::File, String> {
     crate::paths::ensure_private_dir(log_dir).map_err(|err| {
         format!(
             "cannot create sidecar log directory {}: {err}",
-            log_dir.to_string_lossy()
+            log_dir.display()
         )
     })?;
     let file = fs::OpenOptions::new()
         .create_new(true)
         .append(true)
         .open(path)
-        .map_err(|err| format!("cannot open sidecar log {}: {err}", path.to_string_lossy()))?;
-    crate::paths::harden_private_file(path).map_err(|err| {
-        format!(
-            "cannot harden sidecar log {}: {err}",
-            path.to_string_lossy()
-        )
-    })?;
+        .map_err(|err| format!("cannot open sidecar log {}: {err}", path.display()))?;
+    crate::paths::harden_private_file(path)
+        .map_err(|err| format!("cannot harden sidecar log {}: {err}", path.display()))?;
     Ok(file)
 }
 
@@ -115,8 +111,8 @@ pub(crate) fn start_prepared_server<R: Runtime>(
     ensure_sidecar_cwd_dir(&sidecar_cwd).map_err(|err| {
         format!(
             "{err}\nserver binary: {}\nserver cwd: {}\nserver port: {port}",
-            path.to_string_lossy(),
-            sidecar_cwd.to_string_lossy(),
+            path.display(),
+            sidecar_cwd.display(),
         )
     })?;
     let parent_pid = std::process::id();
@@ -126,6 +122,9 @@ pub(crate) fn start_prepared_server<R: Runtime>(
     // Capture failures before the backend initializes its own logging, including
     // on Windows where the packaged supervisor has no console.
     let sidecar_log_path = process_occurrence.sidecar_log_path.clone();
+    let receipt_path = process_occurrence.startup_receipt_path();
+    let receipt = identity_path(&receipt_path)?;
+    identity_path(&sidecar_log_path)?;
     let log_target = sidecar_stdio_targets(&sidecar_log_path)?;
     write_managed_process_occurrence(
         &process_occurrence,
@@ -144,7 +143,7 @@ pub(crate) fn start_prepared_server<R: Runtime>(
         .arg("--port")
         .arg(port.to_string())
         .arg("--startup-receipt")
-        .arg(process_occurrence.startup_receipt_path())
+        .arg(receipt)
         .arg("--startup-occurrence")
         .arg(&process_occurrence.id)
         .args(managed_parent_arguments(
@@ -198,11 +197,11 @@ pub(crate) fn start_prepared_server<R: Runtime>(
         .err()
         .map(|failure| format!("\nsupervisor evidence persistence failed: {failure}"))
         .unwrap_or_default();
-        let log = sidecar_log_path.to_string_lossy();
+        let log = sidecar_log_path.display();
         format!(
             "failed to spawn bundled opencorvus server: {err}\nserver binary: {}\nserver cwd: {}\nserver port: {port}\nsidecar log: {log}{evidence_error}",
-            path.to_string_lossy(),
-            sidecar_cwd.to_string_lossy(),
+            path.display(),
+            sidecar_cwd.display(),
         )
     })?;
 

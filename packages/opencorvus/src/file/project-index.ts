@@ -4,6 +4,52 @@ import { Filesystem } from "../util/filesystem"
 
 export type ProjectIndex = { files: string[]; dirs: string[] }
 
+// Includes the tag byte, excludes the NUL terminator. This accommodates
+// even a full Windows extended-length path encoded as UTF-8.
+export const PROJECT_INDEX_MAX_RECORD_BYTES = 128 * 1024
+
+export class ProjectIndexFrameError extends Error {
+  override readonly name = "ProjectIndexFrameError"
+  readonly code = "PROJECT_INDEX_INVALID_FRAME"
+
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options)
+  }
+}
+
+export async function decodeProjectIndex(stream: AsyncIterable<Uint8Array>): Promise<ProjectIndex> {
+  const result: ProjectIndex = { files: [], dirs: [] }
+  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
+  const pending = new Uint8Array(PROJECT_INDEX_MAX_RECORD_BYTES)
+  let used = 0
+  for await (const chunk of stream) {
+    let offset = 0
+    while (offset < chunk.length) {
+      const end = chunk.indexOf(0, offset)
+      const bytes = chunk.subarray(offset, end === -1 ? chunk.length : end)
+      if (bytes.length > pending.length - used)
+        throw new ProjectIndexFrameError(`Project index record exceeds ${pending.length} bytes`)
+      pending.set(bytes, used)
+      used += bytes.length
+      if (end === -1) break
+      if (used < 2 || (pending[0] !== 0x66 && pending[0] !== 0x64))
+        throw new ProjectIndexFrameError("Invalid project index entry")
+      let name: string
+      try {
+        name = decoder.decode(pending.subarray(1, used))
+      } catch (cause) {
+        throw new ProjectIndexFrameError("Invalid UTF-8 project index path", { cause })
+      }
+      if (pending[0] === 0x66) result.files.push(name)
+      else result.dirs.push(name + "/")
+      used = 0
+      offset = end + 1
+    }
+  }
+  if (used) throw new ProjectIndexFrameError("Project index ended without an entry terminator")
+  return result
+}
+
 // Keep draining the pipe so the walker can exit even after a large diagnostic.
 async function readDiagnostic(stream: AsyncIterable<Uint8Array | string>) {
   const retained = Buffer.alloc(16 * 1024)
@@ -35,23 +81,10 @@ export async function readProjectIndex(cwd: string, signal?: AbortSignal): Promi
   if (signal?.aborted) terminate()
   const stderr = process.stderr ? readDiagnostic(process.stderr) : Promise.resolve("")
   void stderr.catch(() => undefined)
-  const result: ProjectIndex = { files: [], dirs: [] }
   let completed = false
   try {
     if (!process.stdout || !process.stderr) throw new Error("Project index output is unavailable")
-    const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
-    let pending = ""
-    for await (const chunk of process.stdout as AsyncIterable<Uint8Array>) {
-      pending += decoder.decode(chunk, { stream: true })
-      const entries = pending.split("\0")
-      pending = entries.pop() ?? ""
-      for (const entry of entries) {
-        if (entry.length > 1 && entry[0] === "f") result.files.push(entry.slice(1))
-        else if (entry.length > 1 && entry[0] === "d") result.dirs.push(entry.slice(1) + "/")
-        else throw new Error("Invalid project index entry")
-      }
-    }
-    if (pending + decoder.decode()) throw new Error("Project index ended without an entry terminator")
+    const result = await decodeProjectIndex(process.stdout as AsyncIterable<Uint8Array>)
     const [code, diagnostic] = await Promise.all([process.exited, stderr, process.outputSettled])
     signal?.throwIfAborted()
     if (code !== 0) {

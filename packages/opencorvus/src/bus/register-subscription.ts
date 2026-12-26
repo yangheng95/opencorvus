@@ -1,6 +1,5 @@
-import { DurableBusSubscriptionIdentityConflictError } from "./global"
+import { DurableBusSubscriptionIdentityConflictError, validateDurableSubscriptionID } from "./global"
 import { isBusTraceEnabled, traceBus } from "../util/debug-trace"
-import { ownerVerifierID } from "./outbox-facts"
 import { log, runtimeSubscriberPrefix, state, type Envelope, type Subscription, type WildcardSubscription } from "./bus-subscriptions"
 
 let subscriptionSequence = 0
@@ -13,8 +12,7 @@ export function registerSubscription(
   callbackIdentity: unknown = callback,
 ) {
   const options = scope && "durableID" in scope ? scope : undefined
-  if (options?.durableID === ownerVerifierID)
-    throw new TypeError(`${ownerVerifierID} is the host publication validator`)
+  if (options) validateDurableSubscriptionID(options.durableID)
   log.debug("subscribing", { type })
   if (isBusTraceEnabled()) {
     const stack = new Error().stack
