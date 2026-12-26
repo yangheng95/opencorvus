@@ -102,13 +102,16 @@ export namespace SessionCommand {
     const config = await layers.effective()
     const requestedAgentID = conversationExecutionAgent(session, cmd.agent ?? input.agent) ?? (await PrimaryAssistantRegistry.defaultID({ config }))
     if (!PrimaryAssistantRegistry.isID(requestedAgentID)) {
-      const error = new NamedError.Unknown({
-        message: `Command agent ${JSON.stringify(requestedAgentID)} is not a primary assistant`,
+      const message = `Command agent ${JSON.stringify(requestedAgentID)} is not a primary assistant`
+      const error = new Command.ArgumentsError({
+        command: input.command,
+        reason: "invalid",
+        message,
       })
       await Bus.publishAfterCommit(Session.Event.Error, {
         sessionID: input.sessionID,
         orderKey: sessionLifecycleOrderKey(input.sessionID),
-        error: error.toObject(),
+        error: new NamedError.Unknown({ message }).toObject(),
       })
       throw error
     }

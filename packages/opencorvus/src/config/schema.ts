@@ -222,7 +222,7 @@ export const Provider = ModelsDev.Provider.partial()
       .record(
         z.string(),
         ModelsDev.Model.partial().extend({
-          limit: ModelsDev.Model.shape.limit.partial().optional(),
+          limit: z.object(ModelsDev.Model.shape.limit.shape).partial().optional(),
           status: z.enum(["alpha", "beta"]).optional(),
           variants: z
             .record(
@@ -291,7 +291,7 @@ export const Info = z
       .enum(["manual", "auto", "disabled"])
       .optional()
       .describe(
-        "Control sharing behavior:'manual' allows manual sharing via commands, 'auto' enables automatic sharing, 'disabled' disables all sharing",
+        "Historical sharing setting retained for config-file compatibility. Session sharing is not implemented in this runtime and this setting has no runtime effect.",
       ),
     disabled_providers: z.array(z.string()).optional().describe("Disable providers that are loaded automatically"),
     enabled_providers: z

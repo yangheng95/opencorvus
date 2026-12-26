@@ -18,7 +18,7 @@ import { CrossSessionMemoryCoordinator } from "../../memory/cross-session-coordi
 import { SessionRolloutMemory } from "../../memory/rollout-summary"
 import { EventService } from "../../scheduler/event-service"
 import { canonicalToolInputSchema } from "@/provider/tool-execution-input"
-import { errors, namedErrorResponse } from "../error"
+import { errors, namedErrorResponse, WorktreeNotGitResponse } from "../error"
 import { lazy } from "@opencorvus-ai/util/lazy"
 import { NotFoundError } from "../../storage/db"
 import { assertActiveProjectSession } from "../active-project-session"
@@ -223,6 +223,7 @@ export const ExperimentalRoutes = lazy(() =>
           },
           ...errors(400),
           409: WorkspaceConflict,
+          412: WorktreeNotGitResponse,
         },
       }),
       validator("json", Worktree.CreateInput.optional()),
@@ -266,6 +267,7 @@ export const ExperimentalRoutes = lazy(() =>
           409: namedErrorResponse("Worktree or workspace changed or contains uncommitted changes", "WorktreeOccurrenceChangedError",
             "WorktreeDirtyError", "WorkspaceLifecycleIdentityConflictError",
             "WorkspaceLifecycleAdmissionConflictError", "WorkspaceLifecyclePendingError"),
+          412: WorktreeNotGitResponse,
         },
       }),
       validator("json", Worktree.RemoveInput),
@@ -291,6 +293,7 @@ export const ExperimentalRoutes = lazy(() =>
             description: "Worktree startup outcome is unknown; existing files are preserved",
             content: { "application/json": { schema: resolver(Worktree.StartupOutcomeUnknownError.Schema) } },
           },
+          412: WorktreeNotGitResponse,
           ...errors(400, 404),
         },
       }),

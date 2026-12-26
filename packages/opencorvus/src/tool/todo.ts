@@ -11,7 +11,7 @@ export const TodoTool = Tool.define("todo", {
     z
       .object({
         action: z.literal("write"),
-        todos: z.array(Todo.Info).describe("Complete updated checklist ([] clears)"),
+        todos: z.array(Todo.WriteInfo).describe("Complete updated checklist ([] clears)"),
       })
       .strict(),
   ]),

@@ -150,7 +150,7 @@ async function prepareProject(project?: string) {
   // context.
   if (!Project.isGitRepo(Instance.directory)) {
     throw new Worktree.NotGitError({
-      message: `Cannot create a task in ${Instance.directory}: the directory is not a git repository. Initialize it via POST /project/current/init-git or pick a different working directory.`,
+      message: `Directory is not a Git repository (${Instance.directory}). Initialize Git for this project or select a Git repository before creating a task.`,
     })
   }
   // Commit the canonical ignore and binary checkout policies before executor work begins.

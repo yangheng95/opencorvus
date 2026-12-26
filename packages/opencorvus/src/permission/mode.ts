@@ -13,8 +13,19 @@ export function parsePermissionRuleParts(raw: string): { raw: string; tool: stri
   }
   if (!trimmed.endsWith(")")) return undefined
   const tool = trimmed.slice(0, openIdx).trim()
+  if (!tool || tool.includes(")")) return undefined
+  let depth = 0
+  for (let index = openIdx; index < trimmed.length; index += 1) {
+    const ch = trimmed[index]
+    if (ch === "(") depth += 1
+    else if (ch === ")") {
+      depth -= 1
+      if (depth < 0) return undefined
+      if (depth === 0 && index !== trimmed.length - 1) return undefined
+    }
+  }
+  if (depth !== 0) return undefined
   const specifier = trimmed.slice(openIdx + 1, -1).trim()
-  if (!tool) return undefined
   return { raw: trimmed, tool, specifier: specifier || undefined }
 }
 

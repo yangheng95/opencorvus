@@ -8,7 +8,25 @@ import { mergeDeep } from "remeda"
 import { Instance } from "../project/instance"
 import { createInstanceState } from "../project/instance-state"
 import { entries, values as objectValues } from "@/util/object"
+import { Filesystem } from "@/util/filesystem"
+import { whichAsync } from "@/util/which"
 import { formatterTimeout, runFormatterProcess, type FormatterProcessAuthority } from "./process"
+
+async function isCustomFormatterAvailable(
+  command: readonly string[],
+  environment: Record<string, string> | undefined,
+  authority: FormatterProcessAuthority,
+): Promise<boolean> {
+  const executable = command[0]?.trim()
+  if (!executable) return false
+  const env = environment ? { ...process.env, ...environment } : process.env
+  if (executable.includes("/") || executable.includes("\\")) {
+    const resolved = path.isAbsolute(executable) ? executable : path.resolve(authority.cwd, executable)
+    if ((await Filesystem.exists(resolved)) && !(await Filesystem.isDir(resolved))) return true
+    return (await whichAsync(resolved, env)) !== null
+  }
+  return (await whichAsync(executable, env)) !== null
+}
 
 export namespace Format {
   const log = Log.create({ service: "format" })
@@ -87,7 +105,10 @@ export namespace Format {
 
       if (result.command.length === 0) continue
 
-      result.enabled = existing && !overridesCommand ? existing.enabled : async () => true
+      result.enabled =
+        existing && !overridesCommand
+          ? existing.enabled
+          : (_timeoutMs, authority) => isCustomFormatterAvailable(result.command, result.environment, authority)
       result.name = name
       target.formatters.set(name, result)
     }

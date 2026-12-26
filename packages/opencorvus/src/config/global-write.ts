@@ -32,13 +32,22 @@ type GlobalProjectTransition = {
 
 async function globalProjectDirectories(): Promise<string[]> {
   const [{ Instance }, { Project }] = await Promise.all([import("@/project/instance"), import("@/project/project")])
-  const directories = [...Project.registeredDirectories()]
+  const candidates = [...Project.registeredDirectories()]
   await Instance.forEachActive({
     fn() {
-      if (!Project.isReplay(Instance.project.id)) directories.push(Instance.directory)
+      if (!Project.isReplay(Instance.project.id)) candidates.push(Instance.directory)
     },
   })
-  return [...new Set(directories.map((directory) => Filesystem.resolve(directory)))]
+  const uniqueDirectories = [...new Set(candidates.map((directory) => Filesystem.resolve(directory)))]
+  const present: string[] = []
+  for (const directory of uniqueDirectories) {
+    if (!(await Filesystem.exists(directory))) {
+      log.warn("skipping offline registered project directory during global config validation", { directory })
+      continue
+    }
+    present.push(directory)
+  }
+  return present
 }
 
 async function commitGlobalCandidate(merged: Source, persist: (candidate: Info) => Promise<void>, explicitVariant: boolean) {

@@ -15,7 +15,15 @@ import { Filesystem } from "@/util/filesystem"
 import { Lock } from "@/util/lock"
 import { type LoadStateOptions, TestHooks, mergeConfigConcatArrays, log, managedSecurity } from "./core"
 import { type ConfigLoadOptions, Info, type Source, managedConfigDir } from "./schema"
-import { type SourceRevision, readSourceSnapshot, loadSourceSnapshot, sourceRevisionsAreCurrent } from "./generation"
+import {
+  type ResourceDirectoryRevision,
+  type SourceRevision,
+  readResourceDirectoryRevision,
+  readSourceSnapshot,
+  loadSourceSnapshot,
+  resourceRevisionsAreCurrent,
+  sourceRevisionsAreCurrent,
+} from "./generation"
 import { parseSourceLayer, load, parseEffectiveConfig } from "./parse"
 import { loadPackagedPlugins, loadPlugin, installDependencies, loadCommand, deduplicatePlugins } from "./plugins"
 import { assertGlobalConfigFile } from "./global"
@@ -40,6 +48,11 @@ async function loadStateOnce(options: LoadStateOptions = {}) {
     : undefined
   const { generation: authGeneration, credentials: auth } = await Auth.snapshot()
   const sourceRevisions = new Map<string, SourceRevision>()
+  const resourceRevisions = new Map<string, ResourceDirectoryRevision>()
+  const trackResourceDirectory = async (dir: string, pattern: string) => {
+    const revision = await readResourceDirectoryRevision(dir, pattern)
+    resourceRevisions.set(`${revision.dir}\0${revision.pattern}`, revision)
+  }
   const loadStateFile = async (filepath: string, fileOptions?: ConfigLoadOptions) => {
     if (
       options.globalFileOverride &&
@@ -164,6 +177,7 @@ async function loadStateOnce(options: LoadStateOptions = {}) {
     // then collides with build-agent commits at `git merge --ff-only`
     // time. Those collisions were the root cause of the 2026-04-29
     // gemini-task scaffold merge failure.
+    await trackResourceDirectory(dir, "{plugin,plugins}/**/*.{ts,js,json,jsonc}")
     const localPlugins = await loadPlugin(dir)
     if (!options.readOnly && (isProjectResourceDir || isNonProjectConfigDir) && localPlugins.length > 0) {
       // Readiness is meaningful only while holding the directory generation
@@ -178,6 +192,7 @@ async function loadStateOnce(options: LoadStateOptions = {}) {
       )
     }
 
+    await trackResourceDirectory(dir, "{command,commands}/**/*.md")
     result.command = mergeDeep(result.command ?? {}, await loadCommand(dir))
     result.plugin.push(...localPlugins)
   }
@@ -239,6 +254,7 @@ async function loadStateOnce(options: LoadStateOptions = {}) {
     deps,
     authGeneration,
     sourceRevisions: [...sourceRevisions.values()],
+    resourceRevisions: [...resourceRevisions.values()],
   }
 }
 
@@ -247,7 +263,8 @@ export async function projectSourcesAreCurrent(state: LoadedState): Promise<bool
     isDeepStrictEqual(state.authGeneration, await Auth.generations()) &&
     isDeepStrictEqual(state.discovery, ConfigPaths.discovery()) &&
     state.managedDir === managedConfigDir() &&
-    sourceRevisionsAreCurrent(state.sourceRevisions)
+    (await sourceRevisionsAreCurrent(state.sourceRevisions)) &&
+    (await resourceRevisionsAreCurrent(state.resourceRevisions))
   )
 }
 

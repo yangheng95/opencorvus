@@ -44,6 +44,15 @@ export const Info = z
   })
 export type Info = z.infer<typeof Info>
 
+export function hasSelectableAnswer(question: Pick<Info, "options" | "custom">): boolean {
+  return question.custom !== false || question.options.some((option) => !option.disabled)
+}
+
+export const AskInfo = Info.refine(hasSelectableAnswer, {
+  message: "Closed questions (custom: false) must include at least one enabled option.",
+})
+export type AskInfo = z.infer<typeof AskInfo>
+
 export const Answer = z.array(z.string()).meta({
   ref: "QuestionAnswer",
 })

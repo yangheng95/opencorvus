@@ -32,7 +32,7 @@ export async function prepareTaskCreateDirectory(input: { directory: string; ini
   if (Project.isGitRepo(input.directory)) return
   if (!input.initGit) {
     throw new Worktree.NotGitError({
-      message: `Cannot create a task in ${input.directory}: the directory is not a git repository and init-git=false.`,
+      message: `Directory is not a Git repository (${input.directory}). Initialize Git for this project or select a Git repository before creating a task.`,
     })
   }
   await mkdir(input.directory, { recursive: true })

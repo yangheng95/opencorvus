@@ -69,7 +69,8 @@ export namespace TodoStore {
   }
 
   export async function update(input: { sessionID: string; todos: Todo.Info[] }): Promise<Todo.Info[]> {
-    const sanitizedTodos: Todo.Info[] = input.todos.map((todo) => ({
+    const validatedTodos = z.array(Todo.WriteInfo).parse(input.todos)
+    const sanitizedTodos: Todo.Info[] = validatedTodos.map((todo) => ({
       content: redactInlinePayloads(todo.content),
       status: todo.status,
       priority: todo.priority,

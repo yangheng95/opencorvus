@@ -11,9 +11,19 @@ import { Database, NotFoundError } from "@/storage/db"
 import { Log } from "@/util/log"
 import z from "zod"
 import { values as objectValues } from "@/util/object"
-import { Answer as _Answer, Expiry as _Expiry, Info as _Info, Option as _Option, Request as _Request, QUESTION_UNAVAILABLE } from "./types"
+import {
+  Answer as _Answer,
+  AskInfo as _AskInfo,
+  Expiry as _Expiry,
+  hasSelectableAnswer as _hasSelectableAnswer,
+  Info as _Info,
+  Option as _Option,
+  Request as _Request,
+  QUESTION_UNAVAILABLE,
+} from "./types"
 import type {
   Answer as _AnswerType,
+  AskInfo as _AskInfoType,
   Expiry as _ExpiryType,
   Info as _InfoType,
   Option as _OptionType,
@@ -46,6 +56,11 @@ export namespace Question {
 
   export const Info = _Info
   export type Info = _InfoType
+
+  export const AskInfo = _AskInfo
+  export type AskInfo = _AskInfoType
+
+  export const hasSelectableAnswer = _hasSelectableAnswer
 
   export const Request = _Request
   export type Request = _RequestType
@@ -215,6 +230,19 @@ export namespace Question {
     z.object({ questionNumber: z.number().int().positive(), reason: z.string(), message: z.string() }).strict(),
   )
 
+  function validateQuestions(questions: Info[]) {
+    questions.forEach((question, index) => {
+      if (_hasSelectableAnswer(question)) return
+      const questionNumber = index + 1
+      const reason = "must provide at least one enabled option when custom answers are disabled"
+      throw new AnswerValidationError({
+        questionNumber,
+        reason,
+        message: `Question ${questionNumber} ${reason}`,
+      })
+    })
+  }
+
   function validateAnswers(questions: Info[], answers: Answer[], automatic: boolean) {
     const kind = automatic ? "Automatic" : "User"
     function invalid(questionNumber: number, reason: string): never {
@@ -234,12 +262,17 @@ export namespace Question {
       }
       let selectedOptions = 0
       let customAnswers = 0
+      const seenOptions = new Set<string>()
       for (const value of selected) {
         const option = question.options.find((candidate) => candidate.value === value)
         if (option) {
           if (option.disabled) {
             invalid(index + 1, `references unavailable option "${value}"`)
           }
+          if (seenOptions.has(option.value)) {
+            invalid(index + 1, `selects duplicate option "${value}"`)
+          }
+          seenOptions.add(option.value)
           selectedOptions += 1
           continue
         }
@@ -394,6 +427,7 @@ export namespace Question {
     const s = await state()
     input.signal?.throwIfAborted()
     const id = input.requestID ? Identifier.ascending("question", input.requestID) : Identifier.ascending("question")
+    validateQuestions(input.questions)
     const automaticTimeout = input.automatic ? Math.max(input.automatic.timeoutMs, QUESTION_MIN_TIMEOUT_MS) : undefined
     if (input.automatic) validateAnswers(input.questions, input.automatic.answers, true)
     if (input.automatic && input.expiry !== undefined) {

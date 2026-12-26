@@ -6,7 +6,7 @@ import DESCRIPTION from "./question.txt"
 export const QuestionTool = Tool.define("question", {
   description: DESCRIPTION,
   parameters: z.object({
-    questions: z.array(Question.Info).min(1).max(4).describe("1-4 questions to ask in a single turn."),
+    questions: z.array(Question.AskInfo).min(1).max(4).describe("1-4 questions to ask in a single turn."),
   }),
   async execute(params, ctx) {
     const result = await Question.askAndFormat({

@@ -63,6 +63,7 @@ const PROJECT_IDENTITY_ROUTE_KEYS = new Set([
   "PATCH /config",
   "GET /config/providers",
   "GET /channel",
+  "POST /instance/dispose",
   "GET /path",
   "GET /skill/mounts",
   "GET /mcp",

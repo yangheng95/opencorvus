@@ -11,6 +11,15 @@ export namespace Todo {
     .meta({ ref: "Todo" })
   export type Info = z.infer<typeof Info>
 
+  export const WriteInfo = Info.extend({
+    content: z
+      .string()
+      .trim()
+      .min(1, "Todo content must not be empty")
+      .describe("Brief non-empty description of the task"),
+  })
+  export type WriteInfo = z.infer<typeof WriteInfo>
+
   export const Event = {
     Updated: BusEvent.define(
       "todo.updated",

@@ -2,6 +2,7 @@ import { Flag } from "../flag/flag"
 import { createHash } from "node:crypto"
 import { AsyncLocalStorage } from "node:async_hooks"
 import { Filesystem } from "@/util/filesystem"
+import { Glob } from "@/util/glob"
 import { Lock } from "@/util/lock"
 import { readFile, type ConfigLoadOptions } from "./schema"
 import { migrateCanonicalConfigText, loadParsed } from "./parse"
@@ -11,6 +12,12 @@ export type SourceRevision = Readonly<{
   origin: string | { source: "OPENCORVUS_CONFIG_CONTENT"; dir: string }
   digest: string
   expandedDigest?: string
+}>
+
+export type ResourceDirectoryRevision = Readonly<{
+  dir: string
+  pattern: string
+  digest: string
 }>
 
 type SourceSnapshot = Readonly<{
@@ -107,6 +114,52 @@ export async function sourceRevisionsAreCurrent(revisions: readonly SourceRevisi
       if (text === undefined) return false
       const { expanded } = await migrateCanonicalConfigText(text, expected.origin)
       return sourceDigest(expanded.text) === expected.expandedDigest
+    }),
+  )
+  return current.every(Boolean)
+}
+
+export async function readResourceDirectoryRevision(
+  dir: string,
+  pattern: string,
+): Promise<ResourceDirectoryRevision> {
+  const resolvedDir = Filesystem.resolve(dir)
+  const scanned = (
+    await Glob.scan(pattern, {
+      cwd: resolvedDir,
+      absolute: true,
+      dot: true,
+      symlink: true,
+    })
+  ).toSorted((left, right) => left.localeCompare(right))
+  const hash = createHash("sha256")
+    .update("opencorvus.config-resource-dir.v1\0")
+    .update(resolvedDir)
+    .update("\0")
+    .update(pattern)
+    .update("\0")
+  for (const item of scanned) {
+    const text = await readFile(item)
+    hash
+      .update(Filesystem.resolve(item))
+      .update("\0")
+      .update(sourceDigest(text))
+      .update("\0")
+  }
+  return {
+    dir: resolvedDir,
+    pattern,
+    digest: hash.digest("hex"),
+  }
+}
+
+export async function resourceRevisionsAreCurrent(
+  revisions: readonly ResourceDirectoryRevision[],
+): Promise<boolean> {
+  const current = await Promise.all(
+    revisions.map(async (expected) => {
+      const latest = await readResourceDirectoryRevision(expected.dir, expected.pattern)
+      return latest.digest === expected.digest
     }),
   )
   return current.every(Boolean)
