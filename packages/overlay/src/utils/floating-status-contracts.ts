@@ -130,6 +130,8 @@ export interface FloatingTelemetryInput {
   preferredScope: TelemetryScope | "auto"
   hasSelectedConversation: boolean
   sessionUsage: UsageAggregate
+  /** Canonical server-billed usage for the selected session (`GET /session/:id/usage`), excluding copied fork history (R6-07). */
+  authoritativeSessionUsage?: GlobalTodayTotalsLike | null
   /** Target conversation session's own latest prompt (excludes child subagent cards so subagents never pollute parent context occupancy). */
   targetSessionPrompt?: PromptUsage
   /** Whether a concrete target conversation sessionID has been resolved (when true, missing targetSessionPrompt means 0 rather than child-card fallback). */

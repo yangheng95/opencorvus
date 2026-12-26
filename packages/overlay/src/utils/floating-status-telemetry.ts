@@ -399,10 +399,17 @@ export function computeContextWindowMetrics(input: {
 }
 
 export function deriveFloatingTelemetrySnapshot(input: FloatingTelemetryInput): FloatingTelemetrySnapshot {
-  const sessionBilled =
-    finiteNonNegative(input.sessionUsage.inputTokens) +
-    finiteNonNegative(input.sessionUsage.cacheReadTokens) +
-    finiteNonNegative(input.sessionUsage.cacheWriteTokens)
+  const authoritativeSession = input.authoritativeSessionUsage ?? null
+  const sessionBilled = authoritativeSession
+    ? finiteNonNegative(authoritativeSession.tokens.input) +
+      finiteNonNegative(authoritativeSession.tokens.cacheRead) +
+      finiteNonNegative(authoritativeSession.tokens.cacheWrite)
+    : finiteNonNegative(input.sessionUsage.inputTokens) +
+      finiteNonNegative(input.sessionUsage.cacheReadTokens) +
+      finiteNonNegative(input.sessionUsage.cacheWriteTokens)
+  const sessionTotalTokens = authoritativeSession
+    ? finiteNonNegative(authoritativeSession.tokens.total)
+    : finiteNonNegative(input.sessionUsage.tokens)
   const sessionThroughputMetrics = input.hasSelectedConversation
     ? computeThroughputDisplayMetrics({
         sessionThroughput: input.sessionThroughput,
@@ -414,7 +421,8 @@ export function deriveFloatingTelemetrySnapshot(input: FloatingTelemetryInput): 
     : null
   const sessionHasMetrics =
     sessionBilled > 0 ||
-    finiteNonNegative(input.sessionUsage.tokens) > 0 ||
+    sessionTotalTokens > 0 ||
+    (authoritativeSession !== null && finiteNonNegative(authoritativeSession.calls) > 0) ||
     Boolean(sessionThroughputMetrics?.isLive)
   const globalHasMetrics =
     !!input.globalToday &&
@@ -457,7 +465,16 @@ export function deriveFloatingTelemetrySnapshot(input: FloatingTelemetryInput): 
           cacheReadTokens: today?.cacheRead ?? 0,
           cacheWriteTokens: today?.cacheWrite ?? 0,
         }
-      : { ...input.sessionUsage, totalTokens: input.sessionUsage.tokens },
+      : authoritativeSession
+        ? {
+            totalTokens: authoritativeSession.tokens.total,
+            inputTokens: authoritativeSession.tokens.input,
+            outputTokens: authoritativeSession.tokens.output,
+            reasoningTokens: authoritativeSession.tokens.reasoning,
+            cacheReadTokens: authoritativeSession.tokens.cacheRead,
+            cacheWriteTokens: authoritativeSession.tokens.cacheWrite,
+          }
+        : { ...input.sessionUsage, totalTokens: input.sessionUsage.tokens },
   )
 
   return {
@@ -467,9 +484,17 @@ export function deriveFloatingTelemetrySnapshot(input: FloatingTelemetryInput): 
     context,
     throughput: daily ? null : sessionThroughputMetrics,
     totalTokens: kv.totalAllTokens,
-    costUSD: finiteNonNegative(daily ? input.globalToday?.costUSD : input.sessionUsage.costUSD),
-    estimated: !daily && Boolean(input.sessionUsage.estimated),
-    requests: daily && input.globalToday ? finiteNonNegative(input.globalToday.calls) : null,
+    costUSD: finiteNonNegative(
+      daily ? input.globalToday?.costUSD : authoritativeSession ? authoritativeSession.costUSD : input.sessionUsage.costUSD,
+    ),
+    estimated: !daily && !authoritativeSession && Boolean(input.sessionUsage.estimated),
+    requests: daily
+      ? input.globalToday
+        ? finiteNonNegative(input.globalToday.calls)
+        : null
+      : authoritativeSession
+        ? finiteNonNegative(authoritativeSession.calls)
+        : null,
     modelFull,
     modelCompact,
     activeAgentCount: Math.max(0, Math.floor(input.activeAgentCount)),

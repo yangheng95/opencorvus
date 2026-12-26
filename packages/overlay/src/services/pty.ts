@@ -79,6 +79,27 @@ export function terminalProfileIconName(icon?: TerminalProfileIcon): IconName {
   return "terminal"
 }
 
+/**
+ * Resolve `@xterm/xterm` `windowsPty` options from the bound PTY host identity (R6-04).
+ * Modern Windows ConPTY (>= 21376) keeps reflow enabled while preventing xterm from
+ * pulling scrollback rows back down into the active viewport on expand, where ConPTY's
+ * post-resize viewport repaint would otherwise overwrite them.
+ */
+export function resolveTerminalWindowsPty(input: {
+  command?: string
+  cwd?: string
+  profileIcon?: TerminalProfileIcon
+}): { backend?: "conpty" | "winpty"; buildNumber?: number } {
+  const command = (input.command ?? "").trim()
+  const cwd = (input.cwd ?? "").trim()
+  const isWindowsHost =
+    input.profileIcon === "powershell" ||
+    input.profileIcon === "command-prompt" ||
+    /^[a-zA-Z]:[\\/]/.test(cwd) ||
+    /\.(?:exe|cmd|bat)$/i.test(command)
+  return isWindowsHost ? { backend: "conpty", buildNumber: 22621 } : {}
+}
+
 export function quoteDirectoryForShell(directoryPath: string, icon?: TerminalProfileIcon): string {
   if (icon === "command-prompt") {
     return `cd /d "${directoryPath.replaceAll('"', '""')}"`

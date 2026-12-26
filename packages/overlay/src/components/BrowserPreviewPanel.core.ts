@@ -19,7 +19,7 @@ import {
   recordRecentBrowserUrl, resolveWebEmbedViewportSize, type WebEmbedViewportPresetID,
 } from "../utils/browser-viewport"
 import {
-  canGoBack, canGoForward, currentBrowserHistoryUrl, pushBrowserHistory, stepBrowserHistory,
+  canGoBack, canGoForward, currentBrowserHistoryUrl, pushBrowserHistory, resolveEmbeddedFrameLoad, stepBrowserHistory,
 } from "../utils/browser-history"
 import { createClipboardCopy } from "./ui/clipboard-copy"
 import {
@@ -57,7 +57,44 @@ export function createBrowserCore(
   } = dock
 
   const [bookmarks, setBookmarks] = createSignal(readBrowserBookmarks())
+  const [embedFrameDiverged, setEmbedFrameDiverged] = createSignal(false)
+  let embedFrameLoadCount = 0
+  let embedFrameLoadScope = ""
   const bookmarked = () => isBrowserUrlBookmarked(displayedAddress(), bookmarks())
+  createEffect(() => {
+    const scope = webEmbedHostMode() ? `${acceptedWebProbe()?.finalUrl ?? ""}#${intent.webPreviewNonce()}` : ""
+    if (scope !== embedFrameLoadScope) {
+      embedFrameLoadScope = scope
+      embedFrameLoadCount = 0
+      setEmbedFrameDiverged(false)
+    }
+  })
+  function handleWebEmbedIframeLoad(iframe: HTMLIFrameElement): void {
+    if (!webEmbedHostMode()) return
+    const expectedUrl = acceptedWebProbe()?.finalUrl ?? activeWebPreviewUrl()
+    let readableHref: string | null = null
+    try {
+      const candidate = iframe.contentWindow?.location?.href
+      if (typeof candidate === "string" && candidate && candidate !== "about:blank") {
+        readableHref = candidate
+      }
+    } catch {
+      readableHref = null
+    }
+    const next = resolveEmbeddedFrameLoad({
+      previousLoadCount: embedFrameLoadCount,
+      expectedUrl,
+      readableHref,
+    })
+    embedFrameLoadCount = next.loadCount
+    setEmbedFrameDiverged(next.diverged)
+    if (next.syncedUrl) {
+      setWebHistory((current) => pushBrowserHistory(current, next.syncedUrl!))
+      setAddressDraft(next.syncedUrl)
+      setAddressDirty(false)
+      setAddressFeedback(undefined)
+    }
+  }
   createEffect(() => {
     if (panelActive()) setBookmarks(readBrowserBookmarks())
   })
@@ -407,12 +444,16 @@ export function createBrowserCore(
     }
     if (!webEmbedHostMode()) return
     if (action === "reload" && activeWebPreviewUrl()) {
+      embedFrameLoadCount = 0
+      setEmbedFrameDiverged(false)
       setWebPreviewNonce((value) => value + 1)
       return
     }
     if (action === "back" || action === "forward") {
       const stepped = stepBrowserHistory(webHistory(), action === "back" ? -1 : 1)
       if (!stepped.url) return
+      embedFrameLoadCount = 0
+      setEmbedFrameDiverged(false)
       setWebHistory(stepped.state)
       setAddressFeedback(undefined)
       setAddressDraft(stepped.url)
@@ -577,6 +618,8 @@ export function createBrowserCore(
       return
     }
     if (webEmbedHostMode()) {
+      embedFrameLoadCount = 0
+      setEmbedFrameDiverged(false)
       setWebHistory((current) => pushBrowserHistory(current, url))
       setWebPreviewNonce((value) => value + 1)
       settleNavigation()
@@ -688,7 +731,8 @@ export function createBrowserCore(
     connectRealBrowser, connectNativeRemoteBrowser, cancelLiveConnection, retryLiveConnection,
     fallbackToIsolated, fallbackToExtensionSetup, dismissLiveError, webZoomFactor, activePorts,
     quickUrlEntries, selectViewportPreset, adjustWebZoom, resetWebZoom, webZoomPercentLabel, webCardUrlCopy,
-    stageKind, canNavigateBack, canNavigateForward, navigatePreview, pageTitle, displayedAddress,
+    stageKind, canNavigateBack, canNavigateForward, navigatePreview, embedFrameDiverged, handleWebEmbedIframeLoad,
+    pageTitle, displayedAddress,
     chromeUrlCopy, addressNavigationSupported, addressExternalOpenSupported, addressActionBusy,
     addressInputSupported, addressNavigationReady, addressInputAvailable,
     addressNavigationAvailable, addressExternalOpenAvailable, readAddressInput, requestAddressNavigation: submitAddress,

@@ -48,12 +48,17 @@ function recordSelectedTaskSseActivity(input: {
   active: boolean
   key: string
   startedAt: number
+  runStartedAt?: number
 }): void {
   if (!input.key) return
   const previous = elapsedByKey.get(input.key) ?? { key: input.key, elapsedMs: 0 }
   const next = advanceSseActiveElapsed(previous, input)
   elapsedByKey.set(input.key, next)
-  if (next.elapsedMs !== previous.elapsedMs || next.observedAt !== previous.observedAt) {
+  if (
+    next.elapsedMs !== previous.elapsedMs ||
+    next.observedAt !== previous.observedAt ||
+    next.segmentAnchorAt !== previous.segmentAnchorAt
+  ) {
     setActivityRevision((revision) => revision + 1)
   }
 }
@@ -63,6 +68,7 @@ export function recordSelectedTaskSseEventActivity(input: {
   event: ConversationEvent
   task: RuntimeTask
   taskID: string
+  runStartedAt?: number
 }): void {
   const taskID = String(input.taskID || "")
   if (!taskID || String(input.task?.id || "") !== taskID) return
@@ -77,6 +83,7 @@ export function recordSelectedTaskSseEventActivity(input: {
     key,
     active,
     startedAt,
+    runStartedAt: input.runStartedAt,
     activityAt: selectedTaskSseActivityAt(input.event),
   })
   if (status === "inactive") pauseSelectedTaskSseActivity(key)
@@ -87,16 +94,38 @@ export function recordSelectedTaskSseSnapshot(input: {
   activityAt: number
   task: RuntimeTask
   taskID: string
+  runStartedAt?: number
+  settledDurationMs?: number
 }): void {
   const taskID = String(input.taskID || "")
   if (!taskID || String(input.task?.id || "") !== taskID) return
-  if (!input.active) return
-  if (!Number.isFinite(input.activityAt) || input.activityAt <= 0) return
   const startedAt = Number(input.task?.time?.started)
+  if (!Number.isFinite(startedAt) || startedAt <= 0) return
+  const key = taskRuntimeActivityKey({ taskID, startedAt })
+  if (!input.active) {
+    const duration = input.settledDurationMs
+    if (duration !== undefined && Number.isFinite(duration) && duration > 0) {
+      const previous = elapsedByKey.get(key)
+      if (!previous || previous.elapsedMs === 0) {
+        elapsedByKey.set(key, {
+          key,
+          elapsedMs: Math.max(0, duration),
+          startedAt,
+          observedAt: input.activityAt > 0 ? input.activityAt : undefined,
+          segmentAnchorAt: undefined,
+          runStartedAt: input.runStartedAt,
+        })
+        setActivityRevision((revision) => revision + 1)
+      }
+    }
+    return
+  }
+  if (!Number.isFinite(input.activityAt) || input.activityAt <= 0) return
   recordSelectedTaskSseActivity({
-    key: taskRuntimeActivityKey({ taskID, startedAt }),
+    key,
     active: true,
     startedAt,
+    runStartedAt: input.runStartedAt,
     activityAt: input.activityAt,
   })
 }
@@ -107,7 +136,7 @@ export function pauseSelectedTaskSseActivity(key: string): void {
   if (!previous) return
   const next = pauseSseActiveElapsed(previous, key)
   elapsedByKey.set(key, next)
-  if (next.observedAt !== previous.observedAt) {
+  if (next.segmentAnchorAt !== previous.segmentAnchorAt) {
     setActivityRevision((revision) => revision + 1)
   }
 }

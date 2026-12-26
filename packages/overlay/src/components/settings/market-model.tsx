@@ -20,6 +20,7 @@ import {
 import { getHostTransport } from "../../services/host-transport-runtime"
 import { pickDirectory } from "../../services/workspace"
 import { formatErrorSummary } from "../../utils/error-details"
+import { formatExpertSquadImportError } from "../../utils/expert-squad-import-error"
 import { secureContextFailure } from "../../utils/secure-context"
 
 type BusyAction = "import-folder" | "import-archive" | `handoff:${ExpertSquadInstallationScope}` | `market:${string}`
@@ -57,11 +58,26 @@ export function createMarketModel() {
   const [busyAction, setBusyAction] = createSignal<BusyAction | null>(null)
   const [failure, setError] = createSignal<LocalizedFeedback | { cause: unknown }>()
   const [message, setNotice] = createSignal<LocalizedFeedback>()
+  const [localImportNoticeState, setLocalImportNoticeState] = createSignal<LocalizedFeedback>()
+  const [localImportFailureState, setLocalImportFailureState] = createSignal<LocalizedFeedback | { cause: unknown }>()
   const notice = () => feedbackText(message())
   const error = () => {
     const value = failure()
     if (!value) return ""
     return "cause" in value ? formatErrorSummary(value.cause) : feedbackText(value)
+  }
+  const localImportNotice = () => feedbackText(localImportNoticeState())
+  const localImportError = () => {
+    const value = localImportFailureState()
+    if (!value) return null
+    return "cause" in value ? formatExpertSquadImportError(value.cause) : { message: feedbackText(value) }
+  }
+  const revealLocalImportFeedback = () => {
+    queueMicrotask(() => {
+      if (refs.localImportFeedback?.isConnected) {
+        refs.localImportFeedback.scrollIntoView({ block: "nearest", behavior: "smooth" })
+      }
+    })
   }
   const [galleryQuery, setGalleryQuery] = createSignal("")
   const [debouncedQuery, setDebouncedQuery] = createSignal("")
@@ -76,6 +92,7 @@ export function createMarketModel() {
     archiveInput?: HTMLInputElement
     marketBrowseLink?: HTMLAnchorElement
     marketCountFeedback?: HTMLDivElement
+    localImportFeedback?: HTMLDivElement
   } = { previewReturnFocus: null }
   let pendingArchiveScope: CapturedInstallScope | null = null
   let disposed = false
@@ -335,6 +352,8 @@ export function createMarketModel() {
     setBusyAction("import-archive")
     setError(undefined)
     setNotice(undefined)
+    setLocalImportFailureState(undefined)
+    setLocalImportNoticeState(undefined)
     try {
       const archiveBase64 = await blobToBase64(file)
       if (!ownsInstall(captured)) return
@@ -346,9 +365,13 @@ export function createMarketModel() {
         installationScope: targetScope,
       })
       if (!ownsInstall(captured)) return
-      setNotice({ key: "expert_squad.local_installed", vars: { id: result.after.id } })
+      setLocalImportNoticeState({ key: "expert_squad.local_installed", vars: { id: result.after.id } })
+      revealLocalImportFeedback()
     } catch (caught) {
-      if (ownsInstall(captured)) setError({ cause: caught })
+      if (ownsInstall(captured)) {
+        setLocalImportFailureState({ cause: caught })
+        revealLocalImportFeedback()
+      }
     } finally {
       if (ownsInstall(captured) && refs.archiveInput) refs.archiveInput.value = ""
       finishInstall(captured)
@@ -433,7 +456,8 @@ export function createMarketModel() {
   const scopeAvailable = () => settingsScope().kind === "project"
 
   return {
-    refs, installationScope, setInstallationScope, busyAction, error, notice, galleryQuery, setGalleryQuery,
+    refs, installationScope, setInstallationScope, busyAction, error, notice, localImportNotice, localImportError,
+    galleryQuery, setGalleryQuery,
     galleryPillar, setGalleryPillar, loadingMore, previewEntry, marketRead, retryMarketRead, marketEntries,
     marketNextCursor, showGallerySection, loadMoreMarketEntries, marketFailure, retryPreviewDetail,
     previewDetailLoading, currentPreviewDetail, openMarketPreview, closeMarketPreview, marketCountText, importFolder, openArchivePicker,

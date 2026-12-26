@@ -21,7 +21,7 @@ import { createRightDockController } from "../services/right-dock-controller"
 import { randomUUID } from "../utils/random-id"
 import {
   setBrowserPreviewTabUrls, browserPreviewTabUrls, primaryWorkspaceSurface, refreshWorkLedgerViews,
-  panelComposerDraftKey,
+  panelComposerDraftKey, setSelectedForkSourceSessionID,
 } from "./composer-runtime"
 import { openNewTerminalTab, presentRightDockPanel } from "./dock"
 import {
@@ -250,6 +250,11 @@ export function createSelectionState() {
     const read = selectionRead()
     return read?.kind === "current" ? read.row : null
   }
+  createEffect(() => {
+    const item = readableSelectedItem()
+    setSelectedForkSourceSessionID(item?.kind === "chat" ? item.fork?.sourceSessionID : undefined)
+  })
+  onCleanup(() => setSelectedForkSourceSessionID(undefined))
   createEffect(
     on(
       () => {

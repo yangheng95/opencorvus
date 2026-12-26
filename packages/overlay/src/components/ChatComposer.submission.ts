@@ -132,6 +132,7 @@ export function createComposerSubmission(
     if (!hasExtraContext) return undefined
     if (command.kind === "side" && props.onSideChat) return command
     if (command.kind === "fork" && props.onForkConversation) return command
+    if (command.kind === "compact" && props.onCompactConversation) return command
     return undefined
   })
   const localCommand = createMemo(() => {
@@ -142,6 +143,13 @@ export function createComposerSubmission(
     if (
       command.kind === "fork" &&
       props.onForkConversation &&
+      !composerQuotation(props.draftKey) &&
+      attachments().length === 0
+    )
+      return command
+    if (
+      command.kind === "compact" &&
+      props.onCompactConversation &&
       !composerQuotation(props.draftKey) &&
       attachments().length === 0
     )
@@ -266,6 +274,15 @@ export function createComposerSubmission(
       if (command?.kind === "fork" && props.onForkConversation) {
         await props.onForkConversation(command.text, captureComposerDraftRevision(submittedDraftKey))
         return
+      }
+      if (command?.kind === "compact" && props.onCompactConversation) {
+        const draftRevision = captureComposerDraftRevision(submittedDraftKey)
+        await props.onCompactConversation()
+        if (draftRevision) await clearComposerDraftRevision(draftRevision)
+        return
+      }
+      if (parseComposerCommand(trimmed).kind === "compact") {
+        throw new Error(t("chat.compact.unavailable"))
       }
       const directives = resolveComposerMentionDirectives(trimmed, mentionCatalog())
 

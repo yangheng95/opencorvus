@@ -415,3 +415,34 @@ test("real streaming completion commits visible repairs and the exhausted review
     await provider.server.stop(true)
   }
 }, 180_000)
+
+test("R6-01: evidence preserves prior answered question decisions across new Mission scheduler wake-ups", async () => {
+  await withSession(async session => {
+    const initial = await user(session.id, "Harbor QA: first ask report language via question tool.")
+    const firstReply = await draft(initial)
+    await tool(
+      firstReply,
+      "question",
+      { questions: [{ question: "请选择报告语言（中文或英文）？", header: "报告语言" }] },
+      'User has answered your questions: "请选择报告语言（中文或英文）？"="zh, 请保留英文船名。".',
+      { answers: [["zh", "请保留英文船名。"]] },
+    )
+    await Session.updateMessage({ ...firstReply, finish: "stop", time: { ...firstReply.time, completed: Date.now() } })
+
+    // Simulate a later Mission scheduler wake-up with a distinct parentID
+    const wake = await user(session.id, "Child task completed; continue report delivery.")
+    const wakeReply = await draft(wake, [wake.id])
+    const evidence = collectHabitGuardEvidence({
+      source: wake,
+      message: wakeReply,
+      replyText: "已按中文编写报告并保留英文船名。",
+    })
+    expect(evidence.priorAnsweredQuestions).toEqual([
+      {
+        messageID: firstReply.id,
+        questions: ["请选择报告语言（中文或英文）？"],
+        answer: 'User has answered your questions: "请选择报告语言（中文或英文）？"="zh, 请保留英文船名。".',
+      },
+    ])
+  })
+}, 30_000)

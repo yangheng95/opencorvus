@@ -6,7 +6,7 @@ import { formatErrorDetails } from "../../services/diagnostics"
 import {
   createPtySession, lookupTerminalSession, resolveTerminalIntent, terminalOutputRange, type TerminalIntent,
   terminalReceipt, loadTerminalProfiles, openPtyOutputStream, quoteDirectoryForShell, removePtySession,
-  renamePtySession, ownsTerminalInput, terminalOutputOwner, terminalStreamOutcome, type TerminalLaunch,
+  renamePtySession, resolveTerminalWindowsPty, ownsTerminalInput, terminalOutputOwner, terminalStreamOutcome, type TerminalLaunch,
   type PtySessionInfo,
 } from "../../services/pty"
 import {
@@ -303,6 +303,14 @@ export function createPaneSession(props: TerminalPaneProps) {
           title: customTitle() || boundSession.title,
           profileID: defaultProfileID,
         })
+      if (pane.terminal) {
+        const icon = availableProfiles.find((item) => item.id === defaultProfileID)?.icon
+        pane.terminal.options.windowsPty = resolveTerminalWindowsPty({
+          command: boundSession.command,
+          cwd: boundSession.cwd || directory,
+          profileIcon: icon,
+        })
+      }
       resetTerminalOutput()
       fitScheduler.schedule()
 

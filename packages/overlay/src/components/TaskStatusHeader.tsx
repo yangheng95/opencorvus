@@ -35,16 +35,25 @@ export function TaskStatusHeader(props: { item: () => WorkLedgerItemRow | null }
     return Number(task()?.started || 0)
   })
   const isActive = createMemo(() => status() === ACTIVE_STATUS)
-  const visible = createMemo(() => {
-    const current = execution()
-    if (!current || !workLedgerStatusVisible(status())) return false
-    return isActive()
-  })
   const timedTaskVisible = createMemo(() => execution()?.kind === "task")
   const elapsedKey = createMemo(() => {
     const taskID = String(task()?.id || "")
     if (!taskID || !startedTime()) return ""
     return taskRuntimeActivityKey({ taskID, startedAt: startedTime() })
+  })
+  const activeElapsedMs = createMemo(() => {
+    if (!timedTaskVisible()) return 0
+    return selectedTaskSseActiveElapsedMs(elapsedKey())
+  })
+  const settledElapsedVisible = createMemo(() => {
+    const currentTask = task()
+    if (!currentTask || isActive()) return false
+    return currentTask.lastSettledAt !== undefined && activeElapsedMs() > 0
+  })
+  const visible = createMemo(() => {
+    const current = execution()
+    if (!current || !workLedgerStatusVisible(status())) return false
+    return isActive() || settledElapsedVisible()
   })
   const missingStartedTime = createMemo(() => {
     const taskID = String(task()?.id || "")
@@ -59,7 +68,7 @@ export function TaskStatusHeader(props: { item: () => WorkLedgerItemRow | null }
     if (!timedTaskVisible()) return ""
     const timeError = runtimeTimeError()
     if (timeError) return timeError
-    if (isActive()) return formatDuration(selectedTaskSseActiveElapsedMs(elapsedKey()))
+    if (isActive() || settledElapsedVisible()) return formatDuration(activeElapsedMs())
     return ""
   })
 
@@ -85,6 +94,7 @@ export function TaskStatusHeader(props: { item: () => WorkLedgerItemRow | null }
   })
 
   const labelText = createMemo(() => {
+    if (!isActive()) return ""
     const current = execution()
     return current ? workLedgerPresentationLabel(current) : ""
   })
@@ -95,10 +105,13 @@ export function TaskStatusHeader(props: { item: () => WorkLedgerItemRow | null }
       <div
         class="task-status chat-task-status"
         id="taskStatus"
+        data-settled={!isActive() ? "true" : undefined}
         title={statusTitle()}
         aria-label={statusTitle()}
       >
-        <Icon name="loading" size="compact" class="task-status-spinner" />
+        <Show when={isActive()}>
+          <Icon name="loading" size="compact" class="task-status-spinner" />
+        </Show>
         <span class="status-copy">
           <Show when={labelText()}>
             <span class="status-label" id="statusLabel">

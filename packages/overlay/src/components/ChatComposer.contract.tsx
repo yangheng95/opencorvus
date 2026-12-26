@@ -161,6 +161,7 @@ export interface ChatComposerProps {
   resolveAttachmentDirectory: (selectionEpoch: number, authority: ApiAuthority) => ComposerProjectOperation
   onSideChat?: (prompt: string, sourceDraft: ComposerDraftRevision | undefined) => Promise<void>
   onForkConversation?: (prompt: string, sourceDraft: ComposerDraftRevision | undefined) => Promise<void>
+  onCompactConversation?: () => Promise<void>
   onGoal?: () => void
   goalHud?: () => JSX.Element
   formID?: string

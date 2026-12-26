@@ -107,6 +107,10 @@ export function toolFailurePresentation(value: unknown): {
       parsed.data.kind === "permission-denied"
     const invalidArguments = parsed.data.classification === "tool-input-invalid"
     const streamInterrupted = parsed.data.classification === "llm-activity"
+    const cleanedMessage = stripAnsi(parsed.data.message).trim()
+    const unsettledWorkerFinal = /^Message\s+\S+\s+is not a physically settled worker final for Task\s+\S+/i.test(
+      cleanedMessage,
+    )
     const headline = missing
       ? t("tool.file_not_found")
       : parsed.data.kind === "tool-execution" && parsed.data.name === "FileWriteConflictError"
@@ -115,20 +119,21 @@ export function toolFailurePresentation(value: unknown): {
           ? t("tool.text_decoding_failed")
           : receiptSource
             ? t("tool.work_artifact_receipt_source")
-            : scriptExit
-              ? t("tool.script_worker_exit", { code: new Intl.NumberFormat(localeTag()).format(script!.exitCode as number) })
-              : scriptResult
-                ? t("tool.script_worker_result")
-                : interruption
-                  ? interruption
-                  : permissionDenied
-                    ? t("tool.permission_denied")
-                    : invalidArguments
-                      ? t("tool.invalid_arguments")
-                      : streamInterrupted
-                        ? t("tool.stream_interrupted")
-                        : undefined
-    const cleanedMessage = stripAnsi(parsed.data.message).trim()
+            : unsettledWorkerFinal
+              ? t("tool.agent_message_unsettled")
+              : scriptExit
+                ? t("tool.script_worker_exit", { code: new Intl.NumberFormat(localeTag()).format(script!.exitCode as number) })
+                : scriptResult
+                  ? t("tool.script_worker_result")
+                  : interruption
+                    ? interruption
+                    : permissionDenied
+                      ? t("tool.permission_denied")
+                      : invalidArguments
+                        ? t("tool.invalid_arguments")
+                        : streamInterrupted
+                          ? t("tool.stream_interrupted")
+                          : undefined
     const summary = summarizeFailureMessage(parsed.data.message, parsed.data.name)
     const resolvedHeadline = headline ?? summary ?? t("tool.failure_summary")
     const genericFailure = !headline
@@ -158,7 +163,9 @@ export function toolFailurePresentation(value: unknown): {
       ? typeof path === "string" ? t("explorer.error.not_found", { path }) : resolvedHeadline
       : receiptSource
         ? t("tool.work_artifact_receipt_source_hint")
-        : textDecoding
+        : unsettledWorkerFinal
+          ? t("tool.agent_message_unsettled_hint")
+          : textDecoding
           ? t("tool.text_decoding_failed_hint")
           : scriptExit || scriptResult || interruption
             ? t("tool.failure_details_hint")

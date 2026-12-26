@@ -46,7 +46,21 @@ export function createRightDockController(
   async function select(project?: Project) {
     const key = project && rightDockPersistenceProjectKey(project.serverUrl, project.directory)
     if (project && key && owner?.key === key && owner.authority.revision === project.authority.revision) return
-    const flushed = flush()
+    const suspendedDeparting = Boolean(
+      owner && isRightDockPersistenceSuspendedFor(owner.directory, owner.authority.revision),
+    )
+    let flushed: Promise<void>
+    if (suspendedDeparting) {
+      // Discard any teardown-triggered dirty snapshot scheduled while departing
+      // this project so its clean saved layout (including open editors) stays intact (R6-11).
+      if (pending) {
+        clearTimeout(pending.timer)
+        pending = undefined
+      }
+      flushed = inFlightSave
+    } else {
+      flushed = flush()
+    }
     owner = undefined
     clearRightDockPersistenceSuspension()
     if (!project || !key || !isApiAuthorityCurrent(project.authority)) return

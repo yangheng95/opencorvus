@@ -41,17 +41,46 @@ export function resetConversationProjection(options: { scrollIntent?: "preserve"
   })
 }
 
+function latestTranscriptRunTiming(transcript: VisibleMessageWithParts[]): {
+  runStartedAt?: number
+  settledDurationMs?: number
+} {
+  let latestUserCreated = 0
+  let latestAssistantEnd = 0
+  for (const item of transcript) {
+    const info = item.info
+    const created = Number(info.time?.created || 0)
+    if (info.role === "user" && created > latestUserCreated) {
+      latestUserCreated = created
+    }
+    if (info.role === "assistant") {
+      const completed = Number((info.time as { completed?: number } | undefined)?.completed || 0)
+      const end = completed > 0 ? completed : created
+      if (end > latestAssistantEnd) latestAssistantEnd = end
+    }
+  }
+  const runStartedAt = latestUserCreated > 0 ? latestUserCreated : undefined
+  const settledDurationMs =
+    runStartedAt !== undefined && latestAssistantEnd >= runStartedAt
+      ? latestAssistantEnd - runStartedAt
+      : undefined
+  return { runStartedAt, settledDurationMs }
+}
+
 export function recordHydratedSelectedTaskActivity(input: {
   board: TaskBoard
   transcript: VisibleMessageWithParts[]
   taskID: string
 }): void {
   const task = input.board.task
+  const timing = latestTranscriptRunTiming(input.transcript)
   recordSelectedTaskSseSnapshot({
     task,
     taskID: input.taskID,
     active: task.status === "running",
     activityAt: transcriptActivityTimestamp(input.transcript),
+    runStartedAt: timing.runStartedAt,
+    settledDurationMs: timing.settledDurationMs,
   })
 }
 

@@ -6,6 +6,10 @@ import {
   closeFileEditor, openFileTabs, reconcileFileTabsForProject, prepareFileEditorClose, fileEditorReserved,
   FileEditorAdmissionError, type FileEditorCloseHandle,
 } from "../file-workbench"
+import {
+  clearRightDockPersistenceSuspension,
+  suspendRightDockPersistence,
+} from "../../store/right-dock"
 import { appStore, setAppStore } from "../../store/app"
 import { projectDirectoryKey } from "../../utils/project-directory"
 import { AppLog } from "../../utils/log"
@@ -169,23 +173,42 @@ export async function admitWorkspaceSelection(
     }
     if (!isCurrent()) throw new DOMException("Workspace selection superseded", "AbortError")
   }
+  const currentDir = settingsStore.directory.trim()
+  const switchingProject = Boolean(
+    currentDir &&
+    (!targetDirectory || projectDirectoryKey(currentDir) !== projectDirectoryKey(targetDirectory)),
+  )
+  // Suspend departing project dock persistence BEFORE reconcileFileTabsForProject
+  // closes open editors so intermediate teardown never overwrites the saved dock (R6-11).
+  if (switchingProject) {
+    suspendRightDockPersistence(currentDir, authority.revision)
+  }
   let epoch = previousEpoch
-  const accepted = targetDirectory
-    ? await reconcileFileTabsForProject(targetDirectory, {
-        isCurrent,
-        commit: () => {
-          epoch = beginWorkspaceSelection()
-          observer?.committed?.(epoch)
-        },
-      })
-    : await closeFileEditor({
-        isCurrent,
-        commit: () => {
-          epoch = beginWorkspaceSelection()
-          observer?.committed?.(epoch)
-        },
-      })
-  if (!accepted) throw new DOMException("Workspace selection cancelled or superseded", "AbortError")
+  let accepted = false
+  try {
+    accepted = targetDirectory
+      ? await reconcileFileTabsForProject(targetDirectory, {
+          isCurrent,
+          commit: () => {
+            epoch = beginWorkspaceSelection()
+            observer?.committed?.(epoch)
+          },
+        })
+      : await closeFileEditor({
+          isCurrent,
+          commit: () => {
+            epoch = beginWorkspaceSelection()
+            observer?.committed?.(epoch)
+          },
+        })
+  } catch (error) {
+    if (switchingProject) clearRightDockPersistenceSuspension()
+    throw error
+  }
+  if (!accepted) {
+    if (switchingProject) clearRightDockPersistenceSuspension()
+    throw new DOMException("Workspace selection cancelled or superseded", "AbortError")
+  }
   const retainedProjectFiles = Boolean(targetDirectory) && (launcher || openFileTabs().length > 0)
   return retainedProjectFiles ? { kind: "admitted", epoch, retainedProjectFiles: true } : { kind: "admitted", epoch }
 }

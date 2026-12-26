@@ -26,7 +26,7 @@ export function renderBrowserStage(model: BrowserPreviewPanelController, props: 
     },
     navigation: {
       bindNativePreviewElement, addressExternalOpenSupported, addressActionBusy, addressNavigationAvailable,
-      requestAddressNavigation, openExternalUrl,
+      requestAddressNavigation, openExternalUrl, handleWebEmbedIframeLoad,
     },
     refs,
   } = model
@@ -229,6 +229,7 @@ export function renderBrowserStage(model: BrowserPreviewPanelController, props: 
                         src={probe().finalUrl}
                         sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-downloads"
                         referrerPolicy="no-referrer-when-downgrade"
+                        onLoad={(event) => handleWebEmbedIframeLoad(event.currentTarget)}
                       />
                     </div>
                   </div>

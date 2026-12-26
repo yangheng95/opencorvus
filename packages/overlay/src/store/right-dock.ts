@@ -491,6 +491,12 @@ export function shouldRetainRightDockTab(
   )
 }
 
+export function suspendRightDockPersistence(directory: string, authorityRevision = captureApiAuthority().revision): void {
+  const key = directory.trim() ? projectDirectoryKey(directory.trim()) : ""
+  if (!key) return
+  suspendedPersistenceScope = { directoryKey: key, authorityRevision }
+}
+
 export function reconcileRightDockForContextChange(options: {
   scope: "same-project" | "project-changed"
   retainProjectFiles?: boolean
@@ -501,10 +507,7 @@ export function reconcileRightDockForContextChange(options: {
     const fromKey = options.fromDirectory?.trim() ? projectDirectoryKey(options.fromDirectory.trim()) : ""
     const toKey = options.toDirectory?.trim() ? projectDirectoryKey(options.toDirectory.trim()) : ""
     if (fromKey && fromKey !== toKey) {
-      suspendedPersistenceScope = {
-        directoryKey: fromKey,
-        authorityRevision: captureApiAuthority().revision,
-      }
+      suspendRightDockPersistence(options.fromDirectory!, captureApiAuthority().revision)
     }
     clearClosedRightDockHistory()
   }

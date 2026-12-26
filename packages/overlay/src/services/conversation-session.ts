@@ -393,6 +393,35 @@ export async function createGlobalConversationSession(options: {
   })
 }
 
+export async function compactConversationSession(input: {
+  sessionID: string
+  directory: string
+  model: string
+  authority?: ApiAuthority
+  signal?: AbortSignal
+}): Promise<boolean> {
+  const sessionID = input.sessionID.trim()
+  const directory = input.directory.trim()
+  const rawModel = input.model.trim()
+  const slash = rawModel.indexOf("/")
+  const providerID = slash > 0 ? rawModel.slice(0, slash).trim() : ""
+  const modelID = slash > 0 ? rawModel.slice(slash + 1).trim() : ""
+  if (!sessionID || !directory) {
+    throw new Error(t("chat.compact.unavailable"))
+  }
+  if (!providerID || !modelID) {
+    throw new Error(t("chat.compact.model_required"))
+  }
+  const params = new URLSearchParams({ directory })
+  return apiJson<boolean>(`session/${encodeURIComponent(sessionID)}/summarize?${params.toString()}`, {
+    authority: input.authority ?? captureApiAuthority(),
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ providerID, modelID, auto: false }),
+    signal: input.signal,
+  })
+}
+
 export async function selectConversationSession(options: SelectConversationSessionOptions): Promise<string> {
   const authority = options.authority ?? captureApiAuthority()
   assertApiAuthorityCurrent(authority)

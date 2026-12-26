@@ -64,8 +64,14 @@ export const [missionBoardRefreshToken, setMissionBoardRefreshToken] = createSig
 
 export const [workLedgerSelectionRefreshToken, setWorkLedgerSelectionRefreshToken] = createSignal(0)
 
+let currentSelectedForkSourceSessionID: string | undefined
+
+export function setSelectedForkSourceSessionID(sourceSessionID: string | undefined): void {
+  currentSelectedForkSourceSessionID = sourceSessionID?.trim() || undefined
+}
+
 export function refreshWorkLedgerViews(change?: WorkLedgerChangeIdentity): void {
-  const scope = workLedgerRefreshScope(change, boardStore.selectedSource)
+  const scope = workLedgerRefreshScope(change, boardStore.selectedSource, currentSelectedForkSourceSessionID)
   batch(() => {
     setWorkLedgerListRefreshToken((value) => value + 1)
     if (scope.missionBoard) setMissionBoardRefreshToken((value) => value + 1)

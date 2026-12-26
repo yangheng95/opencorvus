@@ -56,3 +56,35 @@ export function stepBrowserHistory(
     url,
   }
 }
+
+export interface EmbeddedFrameLoadState {
+  loadCount: number
+  diverged: boolean
+  syncedUrl?: string
+}
+
+/**
+ * Pure embedded-iframe load transition (R6-05):
+ * - Same-origin readable href syncs address & history when it differs from the start URL.
+ * - Cross-origin secondary loads (`loadCount >= 2` for the same src) mark the frame as
+ *   diverged so the toolbar never pretends the stale start URL is the live page.
+ */
+export function resolveEmbeddedFrameLoad(input: {
+  previousLoadCount: number
+  expectedUrl: string
+  readableHref: string | null
+}): EmbeddedFrameLoadState {
+  const nextCount = input.previousLoadCount + 1
+  const href = input.readableHref?.trim() || null
+  if (href && /^https?:\/\//i.test(href)) {
+    return {
+      loadCount: nextCount,
+      diverged: false,
+      syncedUrl: href !== input.expectedUrl ? href : undefined,
+    }
+  }
+  return {
+    loadCount: nextCount,
+    diverged: nextCount > 1,
+  }
+}

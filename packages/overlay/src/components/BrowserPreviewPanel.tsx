@@ -46,9 +46,9 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
     },
     navigation: {
       unsent, setUnsent, applyGuestNodeComment, nativePreviewNavigationReady, clearNodeSelection, canNavigateBack,
-      canNavigateForward, navigatePreview, displayedAddress, chromeUrlCopy, addressNavigationSupported,
-      addressActionBusy, addressInputSupported, addressNavigationAvailable, requestAddressNavigation, openModeMenu,
-      openBrowserMenu,
+      canNavigateForward, navigatePreview, embedFrameDiverged, displayedAddress, chromeUrlCopy,
+      addressNavigationSupported, addressActionBusy, addressInputSupported, addressNavigationAvailable,
+      requestAddressNavigation, openModeMenu, openBrowserMenu,
     },
     refs,
   } = model
@@ -153,8 +153,16 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
               size="icon"
               tone="neutral"
               data-ui="browser-preview-reload"
-              title={t("browser_preview.navigation.reload_title")}
-              aria-label={t("browser_preview.navigation.reload_title")}
+              title={t(
+                webEmbedHostMode() && embedFrameDiverged()
+                  ? "browser_preview.navigation.reload_start_title"
+                  : "browser_preview.navigation.reload_title",
+              )}
+              aria-label={t(
+                webEmbedHostMode() && embedFrameDiverged()
+                  ? "browser_preview.navigation.reload_start_title"
+                  : "browser_preview.navigation.reload_title",
+              )}
               disabled={isLive() ? !live.state() : !nativePreviewNavigationReady() && !(webEmbedHostMode() && Boolean(activeWebPreviewUrl()))}
               onClick={() => navigatePreview("reload")}
             >
@@ -303,6 +311,11 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
             onToggleViewportBar={() => setViewportBarOpen((open) => !open)}
             onDisconnect={() => live.disconnect()}
           />
+        </Show>
+        <Show when={webEmbedHostMode() && embedFrameDiverged() && stageKind() === "web-iframe"}>
+          <div class="browser-preview-address-guidance" data-ui="browser-preview-embed-diverged" role="status">
+            {t("browser_preview.embed.navigated_in_frame")}
+          </div>
         </Show>
         <Switch>
           <Match when={addressFeedback()?.key === "use_external" || addressFeedback()?.key === "not_connected"}>

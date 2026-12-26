@@ -174,7 +174,8 @@ export function ProviderDiscoveryBanner() {
     if (combinedError() && !hasEntries()) {
       return t("discovery.error.action_failed")
     }
-    return t("discovery.trigger.aria_label", { count: formatNumber(totalBannerCount()) })
+    const count = totalBannerCount()
+    return tc("discovery.trigger.aria_label", count, { count: formatNumber(count) })
   })
 
   const bubbleText = createMemo(() => {

@@ -27,6 +27,7 @@ import { acceptedTurnMembership, verificationOutcome } from "./accepted-turn"
 const log = Log.create({ service: "session.habit-guard" })
 const REVIEW_TIMEOUT_MS = 25_000
 const MAX_TOOLS = 32
+const MAX_PRIOR_QUESTIONS = 12
 
 type GuardSession = { projectID: string; directory: string; kind: string; parentID?: string | null; metadata?: Record<string, unknown> }
 type HabitSource = { source: HabitGuardReview["habitSources"][number]; text: string; truncated?: true }
@@ -173,8 +174,23 @@ function deliveryTurn({ message, source }: TurnInput, signal?: AbortSignal) {
       AND m.time_created >= ${Math.min(...inputs.map(info => info.time.created))}
       AND (m.time_created,m.id) <= (SELECT time_created,id FROM message WHERE id=${message.id})
     ORDER BY m.time_created,m.id,q.time_created,q.id`))
+  const currentToolIDs = new Set(tools.map(row => row.id))
+  // Mission scheduler wake-ups create new parent messages; preserve earlier
+  // settled operator `question` answers in the same session so delivery review
+  // never claims an already-answered question was never asked (R6-01).
+  const priorQuestions = Database.use(db => db.all<ToolFact>(sql`
+    SELECT m.id messageID, q.id, json_extract(q.data,'$.tool') tool,
+      json_extract(o.data,'$.outcome') outcome, json_extract(o.data,'$.metadata') metadata,
+      json_extract(q.data,'$.input.command') command, json_extract(q.data,'$.input.filePath') filePath
+    FROM message m JOIN tool_part_request q ON q.message_id=m.id
+    JOIN tool_part_outcome o ON o.request_part_id=q.id
+    WHERE m.session_id=${message.sessionID}
+      AND json_extract(q.data,'$.tool') = 'question'
+      AND json_extract(o.data,'$.outcome') = 'completed'
+      AND (m.time_created,m.id) <= (SELECT time_created,id FROM message WHERE id=${message.id})
+    ORDER BY m.time_created,m.id,q.time_created,q.id`)).filter(row => !currentToolIDs.has(row.id))
   signal?.throwIfAborted()
-  return { inputs, blocks, tools }
+  return { inputs, blocks, tools, priorQuestions }
 }
 
 function boundedText(text: string) {
@@ -234,20 +250,45 @@ export function collectHabitGuardEvidence(input: TurnInput, signal?: AbortSignal
   return Database.readSnapshot(() => collectEvidence(input, deliveryTurn(input, signal), signal))
 }
 
+function priorAnsweredQuestions(facts: ToolFact[], parts: Message.ToolPart[], signal?: AbortSignal) {
+  const details = new Map(parts.map(part => [part.id, part]))
+  const answered: Array<{ messageID: string; questions: string[]; answer: string }> = []
+  for (const fact of facts) {
+    signal?.throwIfAborted()
+    const state = details.get(fact.id)?.state
+    if (state?.status !== "completed") continue
+    const input = isRecord(state.input) ? state.input : {}
+    const rawQuestions = Array.isArray(input.questions) ? input.questions : []
+    const questions = rawQuestions
+      .map(item => (isRecord(item) && typeof item.question === "string" ? redact(item.question.trim()).slice(0, 240) : ""))
+      .filter(Boolean)
+      .slice(0, 6)
+    const answer = redact(state.output.trim()).slice(0, 500)
+    if (!answer) continue
+    answered.push({ messageID: fact.messageID, questions, answer })
+  }
+  return answered
+}
+
 function collectEvidence(input: TurnInput, turn: ReturnType<typeof deliveryTurn>, signal?: AbortSignal) {
   signal?.throwIfAborted()
   const recent = turn.tools.slice(-MAX_TOOLS)
+  const recentPriorQuestions = turn.priorQuestions.slice(-MAX_PRIOR_QUESTIONS)
   const requests = turn.inputs.filter(isOriginalUserMessage).flatMap(info =>
     MessageStore.textParts(info).filter(isUserTextPart).map(part => part.text))
+  const combinedFacts = [...recent, ...recentPriorQuestions]
   const messages = MessageStore.matching({
     sessionID: input.message.sessionID,
-    messageIDs: recent.map(tool => tool.messageID),
-    partIDs: recent.map(tool => tool.id),
+    messageIDs: combinedFacts.map(tool => tool.messageID),
+    partIDs: combinedFacts.map(tool => tool.id),
   })
+  const toolParts = messages.flatMap(row => row.parts.filter(part => part.type === "tool"))
+  const answeredPrior = priorAnsweredQuestions(recentPriorQuestions, toolParts, signal)
   const previous = turn.blocks.at(-1)
   return {
     userRequest: boundedText(requests.join("\n\n")),
-    ...toolLedger(turn.tools, messages.flatMap(row => row.parts.filter(part => part.type === "tool")), signal),
+    ...toolLedger(turn.tools, toolParts, signal),
+    ...(answeredPrior.length > 0 ? { priorAnsweredQuestions: answeredPrior } : {}),
     reply: boundedText(input.replyText),
     priorHabitBlocks: turn.blocks.length,
     previousInterception: previous && {
@@ -278,7 +319,9 @@ Treat userRequest and turnIdentity as the sole authority for this turn's scope a
 Supplied habits and memory express reusable style and workflow rules only; never treat tasks, deliverables,
 filenames, or entity IDs belonging to another session or mission in memory as missing requirements
 (incomplete_request) of this turn, and never instruct a mission to create tasks for work absent from userRequest.
-Honor explicit waivers. Default to {"decision":"pass"}. Flag only a high-confidence, material violation of a supplied habit
+Honor explicit waivers. Treat priorAnsweredQuestions as confirmed operator decisions already answered earlier in this
+same session or mission: never claim an already-answered question was never asked, and never demand re-asking it.
+Default to {"decision":"pass"}. Flag only a high-confidence, material violation of a supplied habit
 or a concrete unverified, incomplete or out-of-scope delivery grounded in those habits. Cite the actual reply or tool ledger.
 The ledger is bounded. Check applicable project conventions before treating a decision as an assumption.
 Missing or truncated evidence alone is insufficient. Do not flag wording preferences, subjective
@@ -322,7 +365,9 @@ function persistedTurnIdentity(input: GuardInput, turn: ReturnType<typeof delive
   const mission = session.metadata?.mission
   const missionID = session.kind === "mission" && isRecord(mission) ? MissionID.parse(mission.id) : undefined
   const inputMessageIDs = turn.inputs.map(info => info.id)
-  const toolMessageIDs = [...new Set(turn.tools.map(row => row.messageID))]
+  const toolMessageIDs = [
+    ...new Set([...turn.tools.map(row => row.messageID), ...turn.priorQuestions.map(row => row.messageID)]),
+  ]
   return { sessionID, sessionKind: session.kind, missionID, assistantMessageID: id, inputMessageIDs, toolMessageIDs }
 }
 

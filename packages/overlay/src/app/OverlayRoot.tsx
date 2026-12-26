@@ -1,3 +1,4 @@
+import { compactConversationSession } from "../services/conversation-session"
 import { currentOpenCorvusVariant } from "../services/task"
 import { formatLocalizedSessionTitle } from "../utils/session-title"
 import { createOverlayState } from "./overlay-state"
@@ -437,6 +438,22 @@ export function OverlayRoot() {
                       sourceDraft,
                     }),
                   )
+                }
+              : undefined
+          }
+          onCompactConversation={
+            readableSelectedItem()?.kind === "chat" && !selectedArchived() && !selectionReadError()
+              ? async () => {
+                  const item = readableSelectedItem()
+                  if (!item || item.kind !== "chat" || item.archived !== undefined) {
+                    throw new Error(t("chat.compact.unavailable"))
+                  }
+                  const model = appStore.composerModel.trim() || String(appStore.config?.model || "").trim()
+                  await compactConversationSession({
+                    sessionID: item.sessionID,
+                    directory: item.directory,
+                    model,
+                  })
                 }
               : undefined
           }

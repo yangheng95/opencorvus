@@ -109,11 +109,18 @@ export function workLedgerActionFailureText(action: string, error: unknown, titl
 export function workLedgerRefreshScope(
   change: WorkLedgerChangeIdentity | undefined,
   selected: Pick<BoardSource, "kind" | "id"> | null,
+  selectedForkSourceID?: string | null,
 ): { selection: boolean; missionBoard: boolean } {
   const sessionOnly = Boolean(change?.sessionID && !change.taskID)
+  const matchesSelected =
+    selected !== null &&
+    selected.kind === "session" &&
+    (selected.id === change?.sessionID ||
+      Boolean(selectedForkSourceID && selectedForkSourceID === change?.sessionID))
   return {
-    // Task events can also change a selected Mission through a child Task.
-    selection: selected !== null && (!sessionOnly || (selected.kind === "session" && selected.id === change?.sessionID)),
+    // Task events can also change a selected Mission through a child Task;
+    // source-session archive/restore events also change a selected fork's lineage pill (R6-06).
+    selection: selected !== null && (!sessionOnly || matchesSelected),
     missionBoard: !sessionOnly || !change?.conversationExperience,
   }
 }

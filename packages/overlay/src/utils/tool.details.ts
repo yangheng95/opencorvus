@@ -588,12 +588,23 @@ export function displayToolDetail(name: string, input: unknown, state: unknown, 
     return shortValue(safeState.raw)
   const resultDetail = displayToolResultDetail(name, safeState)
   if (resultDetail) return resultDetail
+  const PANEL_TASK_TITLE_KEYS: Record<string, string> = {
+    "Task created": "tool.panel_task.created",
+    "Task resumed": "tool.panel_task.resumed",
+    "Task paused": "tool.panel_task.paused",
+    "Task cancelled": "tool.panel_task.cancelled",
+    "Task stopped": "tool.panel_task.stopped",
+    "Task completed": "tool.panel_task.completed",
+  }
   if (
     (safeState.status === "completed" || safeState.status === "running") &&
     typeof safeState.title === "string" &&
     safeState.title.trim()
-  )
-    return safeState.title
+  ) {
+    const trimmedTitle = safeState.title.trim()
+    const localizedKey = PANEL_TASK_TITLE_KEYS[trimmedTitle]
+    return localizedKey ? t(localizedKey) : safeState.title
+  }
   // Generic detail extraction for tools outside the named handlers.
   // Failures have already supplied their canonical message above; successful
   // result text takes precedence over generic input fields.

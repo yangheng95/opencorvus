@@ -26,7 +26,8 @@ import { createMarketModel, isMarketEntryInstalledInScope } from "./market-model
 
 export default function ExpertSquadMarketPanel() {
   const {
-    refs, installationScope, setInstallationScope, busyAction, error, notice, galleryQuery, setGalleryQuery,
+    refs, installationScope, setInstallationScope, busyAction, error, notice, localImportNotice, localImportError,
+    galleryQuery, setGalleryQuery,
     galleryPillar, setGalleryPillar, loadingMore, previewEntry, marketRead, retryMarketRead, marketEntries,
     marketNextCursor, showGallerySection, loadMoreMarketEntries, marketFailure, retryPreviewDetail,
     previewDetailLoading, currentPreviewDetail, openMarketPreview, closeMarketPreview, marketCountText, importFolder, openArchivePicker,
@@ -358,6 +359,33 @@ export default function ExpertSquadMarketPanel() {
             onChange={(event) => void importArchive(event.currentTarget.files?.[0])}
           />
         </SettingsSurface>
+        <Show when={localImportNotice()}>
+          {(text) => (
+            <Feedback
+              ref={(element) => {
+                refs.localImportFeedback = element
+              }}
+              tone="success"
+              data-ui="expert-squad-local-import-feedback"
+            >
+              {text()}
+            </Feedback>
+          )}
+        </Show>
+        <Show when={localImportError()}>
+          {(failure) => (
+            <Feedback
+              ref={(element) => {
+                refs.localImportFeedback = element
+              }}
+              tone="error"
+              details={failure().details}
+              data-ui="expert-squad-local-import-feedback"
+            >
+              {failure().message}
+            </Feedback>
+          )}
+        </Show>
       </SettingsGroup>
 
       <Show when={expertSquadInstallHandoff()} keyed>
