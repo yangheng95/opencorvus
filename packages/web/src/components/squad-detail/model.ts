@@ -8,11 +8,7 @@ export interface DetailProps {
 }
 
 export function detailModel({ locale, record, archive }: DetailProps, url: URL, site: URL | undefined) {
-  const { count } = publicNumbers(locale)
   const detailPath = `/market/${record.identity.namespace}/${record.identity.id}/`
-  const displayedPillars = record.pillars
-    .map((pillar) => (locale === "zh-cn" ? { code: "代码与产品", work: "知识与业务" }[pillar] : pillar))
-    .join(" + ")
   const archiveHref = `/api/registry/v1/squads/${encodeURIComponent(record.identity.namespace)}/${encodeURIComponent(record.identity.id)}/${encodeURIComponent(record.identity.version)}/${record.identity.digest}/archive`
   const archiveFilename = `${record.identity.id}-${record.identity.version}.zip`
   /*
@@ -38,12 +34,33 @@ export function detailModel({ locale, record, archive }: DetailProps, url: URL, 
         archiveUrl: `${archiveOrigin}${archiveHref}`,
       }).toString()}`
     : null
+  const copy = {
+    ...detailCopy(locale, record),
+    languageHref: publicPath(locale === "zh-cn" ? "root" : "zh-cn", detailPath),
+  }
+  return { locale, record, archiveHref, archiveFilename, installHandoffHref, copy } as const
+}
+
+export function detailCopy(locale: PublicLocale, record: PublicSquadRecord) {
+  const { count, englishCount } = publicNumbers(locale)
+  const displayedPillars = record.pillars
+    .map((pillar) => (locale === "zh-cn" ? { code: "代码与产品", work: "知识与业务" }[pillar] : pillar))
+    .join(" + ")
+  const referenceFact = (kind: keyof PublicSquadRecord["projectedCapabilities"]) => {
+    const total = record.projectedCapabilities[kind]
+    const owned = record.packageOwnedCapabilities[kind]
+    if (locale === "zh-cn") {
+      const reference = kind === "mcp" ? "服务/工具/提示/资源引用" : "唯一引用"
+      return `${count(total)} 个${reference}，其中 ${count(owned)} 个属于能力包自带子集`
+    }
+    const reference = kind === "mcp" ? "server/tool/prompt/resource reference" : "unique reference"
+    return `${englishCount(total, reference)}; ${count(owned)} ${owned === 1 ? "is" : "are"} the package-owned subset`
+  }
   const copy =
     locale === "zh-cn"
       ? {
           title: `${record.displayLabel[locale]} · 专家团市场 · OpenCorvus`,
           description: record.description[locale],
-          languageHref: publicPath("root", detailPath),
           eyebrow: "使用前检查团队",
           currentSource: "当前数据库发布",
           summary: record.description[locale],
@@ -51,21 +68,21 @@ export function detailModel({ locale, record, archive }: DetailProps, url: URL, 
           demonstrate: "查看角色如何衔接",
           install: "在 OpenCorvus 中安装",
           installHint:
-            "点击后唤起已安装的 OpenCorvus 桌面端；客户端会重新下载并校验这一精确 revision，再由你选择安装 scope。",
+            "点击后将打开已安装的 OpenCorvus 桌面端。客户端会重新下载并校验这一精确修订版，再由你选择安装范围。",
           installGetApp: "还没有桌面端？先安装 OpenCorvus",
-          installOpening: "已请求打开 OpenCorvus 桌面端。请在客户端里选择项目或用户全局 scope 完成安装。",
-          download: "下载这一精确 revision",
-          downloadPreparing: "正在校验并接收这一精确 revision…",
-          downloadReady: "精确 ZIP 已完整接收，浏览器下载已创建。",
-          downloadFailed: "未能下载这一精确 revision。请检查网络后重试。",
+          installOpening: "已请求打开 OpenCorvus 桌面端。请在客户端选择安装范围（仅当前项目或当前用户的所有项目）并完成安装。",
+          download: "下载这一精确修订版",
+          downloadPreparing: "正在校验并接收这一精确修订版…",
+          downloadReady: "已完整接收这一修订版的 ZIP 文件，浏览器已开始下载。",
+          downloadFailed: "未能下载这一精确修订版。请检查网络后重试。",
           trust: "可信机制",
-          revision: "精确 revision",
+          revision: "精确修订版",
           identity: "身份",
           version: "版本",
-          digest: "能力包 SHA-256",
+          digest: "能力包 SHA-256 摘要",
           digestMeaning:
             "SHA-256（Secure Hash Algorithm 256-bit，256 位安全散列算法）绑定这份目录记录与精确能力包内容。",
-          copyDigest: "复制 digest",
+          copyDigest: "复制摘要",
           copied: "已复制",
           copyFailed: "无法复制，请选中上方摘要并手动复制。",
           tabs: ["概览", "Agent 与工作流", "能力与权限", "版本与来源", "安装要求"],
@@ -88,20 +105,11 @@ export function detailModel({ locale, record, archive }: DetailProps, url: URL, 
             "下图展示每一步由谁负责、依赖哪一步完成。它解释团队的协作契约，不是正在执行的任务进度，也不会在网页上排程 Agent。",
           capabilitiesTitle: "能力范围",
           capabilitiesBody:
-            "完整投影包含 built-in、default 与 package-owned 引用；能力包自带子集单独列出，不能拿子集冒充全部权限。",
+            "完整投影包含内置、默认与能力包自带引用。下方单独列出能力包自带子集，方便你区分自带能力与全部权限。",
           capabilityFacts: [
-            [
-              "完整 Skill 投影",
-              `${count(record.projectedCapabilities.skills)} 个唯一引用；其中 ${count(record.packageOwnedCapabilities.skills)} 个属于 package-owned 子集`,
-            ],
-            [
-              "完整工具投影",
-              `${count(record.projectedCapabilities.tools)} 个唯一引用；其中 ${count(record.packageOwnedCapabilities.tools)} 个属于 package-owned 子集`,
-            ],
-            [
-              "完整 MCP 投影",
-              `${count(record.projectedCapabilities.mcp)} 个 server/tool/prompt/resource 引用；其中 ${count(record.packageOwnedCapabilities.mcp)} 个属于 package-owned 子集`,
-            ],
+            ["完整 Skill 投影", referenceFact("skills")],
+            ["完整工具投影", referenceFact("tools")],
+            ["完整 MCP 投影", referenceFact("mcp")],
             [
               "配置要求",
               `${count(record.configuration.fields)} 个字段 · ${count(record.configuration.required)} 个必填`,
@@ -109,41 +117,42 @@ export function detailModel({ locale, record, archive }: DetailProps, url: URL, 
           ],
           provenanceTitle: "版本与来源",
           provenanceBody:
-            "网站导入发布时，会从签名目录指向的精确 ZIP 重建规范化文件树与完整展示事实。客户端安装时仍会再次验证结构、身份与 digest。",
+            "网站导入发布内容时，会从签名目录指定的 ZIP 文件重建规范化文件树和完整的展示信息。客户端安装时会再次验证结构、身份与摘要。",
           demoTitle: "角色与依赖说明",
           demoBody:
-            "这是绑定当前 package digest 的工作流说明，不是正在执行的 Agent、计时器或语言模型输出。真实执行只发生在 OpenCorvus 客户端中。",
-          demoPinned: "演示固定 revision",
+            "本演示根据当前能力包的内容摘要锁定工作流，仅展示角色和依赖关系。实际的 Agent 运行、计时和语言模型输出都发生在 OpenCorvus 客户端中。",
+          demoPinned: "演示固定修订版",
           demoEvidence: "每个节点只有在 depends_on 前序证据完成后才具备调度条件；本页面只解释合同，不推进运行状态。",
           proposedTitle: "当前发布状态",
           proposedBody:
-            "这份条目属于当前数据库发布；导入器已逐字段核对它与 OpenCorvus 签名目录、精确 ZIP 和内容 digest。签名私钥不会进入生产服务器；第三方发布者身份与独立审核服务尚未开放。",
+            "该条目属于数据库当前发布的版本。导入器已对照 OpenCorvus 签名目录、对应的 ZIP 文件和内容摘要逐项核验。签名私钥不会进入生产服务器。第三方发布者身份与独立审核服务尚未开放。",
           installTitle: "安装边界",
           installBody:
-            "网页可以把这一精确 revision 交给已安装的 OpenCorvus 客户端，也可以直接流式下载它的内容寻址 ZIP。两条路都不会由网页完成安装或激活：客户端重新下载后会再次校验字节、digest 与结构，并要求明确选择 scope。",
+            "网页可以将这一精确修订版交给已安装的 OpenCorvus 客户端，也可以直接流式下载按内容寻址的 ZIP 文件。网页不会安装或激活专家团。客户端重新下载后会再次校验字节、摘要与结构，并要求你明确选择安装范围。",
           installSteps: [
-            ["01", "网站数据库定位精确 revision，校验 ZIP 字节数与 SHA-256 后交给客户端，或直接开始下载响应"],
-            ["02", "客户端导入时重算 digest 并严格验证具体能力包"],
-            ["03", "用户明确选择 project 或 user-global scope"],
-            ["04", "Manager 原子导入并返回 mutation receipt"],
+            ["01", "网站在数据库中定位精确修订版，校验 ZIP 字节数与 SHA-256 后交给客户端或开始下载"],
+            ["02", "客户端导入时重新计算摘要并严格验证所选能力包"],
+            ["03", "选择安装范围（仅当前项目或当前用户的所有项目）"],
+            ["04", "Manager 以原子方式导入并返回变更回执"],
             ["05", "安装后另行选择专家团，运行时行为才会变化"],
           ],
           dialogTitle: "安装责任边界",
           dialogBody:
-            "真正的 scope 选择发生在后续执行导入的 OpenCorvus 客户端。这里仅解释 project/global 的不同，不会自行提交安装。",
-          projectScope: "项目 scope",
-          projectScopeBody: "只在当前项目目录生效；同 ID 的项目安装覆盖 global 版本。",
-          globalScope: "用户全局 scope",
-          globalScopeBody: "对当前用户目录可用，但不会自动覆盖项目安装。",
+            "请在 OpenCorvus 客户端导入时选择安装范围。这里仅说明项目安装与用户全局安装的区别，网页不会提交安装请求。",
+          scopeLabel: "安装范围说明",
+          scopePrompt: "请在客户端明确选择安装范围",
+          projectScope: "项目安装范围",
+          projectScopeBody: "只在当前项目目录生效。如果能力包标识相同，项目安装优先于全局安装。",
+          globalScope: "用户全局安装范围",
+          globalScopeBody: "适用于当前用户的所有项目，已有的项目安装仍然优先。",
           noBridge:
-            "公开网页只能交出单个精确 revision，或完成签名资源包下载；它不会批量安装或激活任何团队。scope 说明用于解释客户端责任，不是可提交的网页表单。",
+            "公开网页只能移交单个精确修订版或下载已签名的资源包。批量安装和激活均无法在网页上完成。",
           close: "关闭",
           guide: "阅读发布与安装边界",
         }
       : {
           title: `${record.displayLabel[locale]} · Expert Squad market · OpenCorvus`,
           description: record.description[locale],
-          languageHref: publicPath("zh-cn", detailPath),
           eyebrow: "Inspect the team before use",
           currentSource: "Active database publication",
           summary: record.description[locale],
@@ -174,11 +183,11 @@ export function detailModel({ locale, record, archive }: DetailProps, url: URL, 
           overviewBody: record.selectorSummary[locale],
           facts: [
             ["Product pillars", displayedPillars],
-            ["Agent roster", `${count(record.agents.length)} declared roles`],
-            ["Declared workflows", `${count(record.workflows.length)} complete responsibility and dependency graphs`],
+            ["Agent roster", englishCount(record.agents.length, "declared role")],
+            ["Declared workflows", englishCount(record.workflows.length, "complete responsibility and dependency graph")],
             [
               "Full capability projection",
-              `${count(record.projectedCapabilities.skills)} Skills · ${count(record.projectedCapabilities.tools)} tools · ${count(record.projectedCapabilities.mcp)} MCP refs`,
+              `${englishCount(record.projectedCapabilities.skills, "Skill")} · ${englishCount(record.projectedCapabilities.tools, "tool")} · ${englishCount(record.projectedCapabilities.mcp, "MCP ref")}`,
             ],
           ],
           agentsTitle: "Roles and ownership",
@@ -191,21 +200,12 @@ export function detailModel({ locale, record, archive }: DetailProps, url: URL, 
           capabilitiesBody:
             "The full projection includes built-in, default, and package-owned references. The package-owned subset is disclosed separately and never presented as the complete permission surface.",
           capabilityFacts: [
-            [
-              "Full Skill projection",
-              `${count(record.projectedCapabilities.skills)} unique references; ${count(record.packageOwnedCapabilities.skills)} are the package-owned subset`,
-            ],
-            [
-              "Full tool projection",
-              `${count(record.projectedCapabilities.tools)} unique references; ${count(record.packageOwnedCapabilities.tools)} are the package-owned subset`,
-            ],
-            [
-              "Full MCP projection",
-              `${count(record.projectedCapabilities.mcp)} server/tool/prompt/resource references; ${count(record.packageOwnedCapabilities.mcp)} are the package-owned subset`,
-            ],
+            ["Full Skill projection", referenceFact("skills")],
+            ["Full tool projection", referenceFact("tools")],
+            ["Full MCP projection", referenceFact("mcp")],
             [
               "Configuration",
-              `${count(record.configuration.fields)} fields · ${count(record.configuration.required)} required`,
+              `${englishCount(record.configuration.fields, "field")} · ${count(record.configuration.required)} required`,
             ],
           ],
           provenanceTitle: "Version and provenance",
@@ -236,6 +236,8 @@ export function detailModel({ locale, record, archive }: DetailProps, url: URL, 
           dialogTitle: "Install handoff boundary",
           dialogBody:
             "The OpenCorvus client owns the real scope choice when a later import is performed. This page only explains project and global behavior and does not submit an install itself.",
+          scopeLabel: "Install scope explanation",
+          scopePrompt: "The client requires an explicit scope",
           projectScope: "Project scope",
           projectScopeBody:
             "Applies only inside the current project; the same package ID overrides a global installation.",
@@ -246,7 +248,7 @@ export function detailModel({ locale, record, archive }: DetailProps, url: URL, 
           close: "Close",
           guide: "Read publishing and install boundaries",
         }
-  return { locale, record, archiveHref, archiveFilename, installHandoffHref, copy } as const
+  return copy
 }
 
 export type DetailModel = ReturnType<typeof detailModel>

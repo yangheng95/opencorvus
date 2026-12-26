@@ -1,6 +1,7 @@
 ---
 import LocaleBoot from "./LocaleBoot.astro"
 import type { PublicLocale } from "../content/public-market"
+import { publicTheme } from "../lib/public-theme"
 
 interface Props {
   locale: PublicLocale
@@ -11,83 +12,49 @@ interface Props {
 const { locale, surface, languageHref } = Astro.props
 ---
 
-<script is:inline>
-  // Theme. Applying the stored choice from a deferred script paints the light palette first and
-  // then repaints dark, which reads as a flash of white on every navigation.
+<script is:inline define:vars={{ publicTheme }}>
+  // Resolve the theme before either layout paints. Only an explicit choice goes into storage.
   ;(() => {
     const root = document.documentElement
-    const storageKey = "opencorvus.public-theme"
-    const isTheme = (value) => value === "light" || value === "dark"
-
-    const read = () => {
-      try {
-        const value = localStorage.getItem(storageKey)
-        return isTheme(value) ? value : null
-      } catch {
-        return null
-      }
-    }
-
-    // A theme-color tag without `media` always matches, and browsers honour the first match. So an
-    // explicit choice needs an un-media'd tag inserted ahead of the two media ones, and returning
-    // to "system" needs that tag removed again.
-    const syncThemeColor = (theme) => {
-      const existing = document.querySelector('meta[name="theme-color"]:not([media])')
-      if (!theme) {
-        existing?.remove()
-        return
-      }
-      const color = theme === "dark" ? "#0a0a0a" : "#f9f8f8"
-      if (existing) {
-        existing.setAttribute("content", color)
-        return
-      }
-      const tag = document.createElement("meta")
-      tag.setAttribute("name", "theme-color")
-      tag.setAttribute("content", color)
-      document.head.prepend(tag)
-    }
+    const system = window.matchMedia("(prefers-color-scheme: dark)")
+    const color = document.createElement("meta")
+    color.name = "theme-color"
 
     const apply = (theme) => {
-      if (theme) root.dataset.theme = theme
-      else delete root.dataset.theme
-      syncThemeColor(theme)
+      root.dataset.theme = theme
+      root.style.colorScheme = theme
+      color.content = publicTheme[theme].color
     }
 
-    apply(read())
-
-    // What the reader is looking at right now, override or not. The toggle flips away from this,
-    // not from the stored value — those differ whenever the theme is unset.
-    const resolved = () =>
-      isTheme(root.dataset.theme)
-        ? root.dataset.theme
-        : window.matchMedia("(prefers-color-scheme: dark)").matches
-          ? "dark"
-          : "light"
-
-    const commit = (next) => {
+    const sync = () => {
+      let preference
       try {
-        if (next) localStorage.setItem(storageKey, next)
-        else localStorage.removeItem(storageKey)
+        preference = localStorage.getItem(publicTheme.storageKey)
       } catch {
-        // The in-memory application still holds for this page view.
+        // Storage may be disabled by the browser.
       }
-      apply(next)
+      apply(preference === "light" || preference === "dark" ? preference : system.matches ? "dark" : "light")
     }
+
+    sync()
+    document.head.append(color)
+    system.addEventListener("change", sync)
+    window.addEventListener("storage", (event) => {
+      if (event.key === publicTheme.storageKey || event.key === null) sync()
+    })
+    window.addEventListener("pageshow", (event) => {
+      if (event.persisted) sync()
+    })
 
     document.addEventListener("click", (event) => {
-      const element = event.target instanceof Element ? event.target : null
-      if (!element) return
-
-      if (element.closest("[data-oc-theme-toggle]")) {
-        commit(resolved() === "dark" ? "light" : "dark")
-        return
+      if (!(event.target instanceof Element && event.target.closest("[data-oc-theme-toggle]"))) return
+      const next = publicTheme[root.dataset.theme].opposite
+      apply(next)
+      try {
+        localStorage.setItem(publicTheme.storageKey, next)
+      } catch {
+        // The choice still applies to this page when persistence is disabled.
       }
-
-      const target = element.closest("[data-oc-theme-switch]")
-      if (!target) return
-      // "system" clears the override and hands control back to prefers-color-scheme.
-      commit(isTheme(target.dataset.targetTheme) ? target.dataset.targetTheme : null)
     })
   })()
 </script>

@@ -10,6 +10,8 @@ export function publicNumbers(locale: PublicLocale) {
   const percent = new Intl.NumberFormat(tag, { style: "percent", minimumFractionDigits: 2, maximumFractionDigits: 2 })
   return {
     count,
+    englishCount: (value: number, singular: string, plural = `${singular}s`) =>
+      `${count(value)} ${value === 1 ? singular : plural}`,
     fixed,
     percent: (value: number) => percent.format(value / 100),
     points: (value: number) => fixed(value) + (zh ? " 个百分点" : " pp"),

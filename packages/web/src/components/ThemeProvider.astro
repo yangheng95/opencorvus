@@ -1,0 +1,7 @@
+---
+import OcHeadBoot from "./OcHeadBoot.astro"
+
+const locale = Astro.locals.starlightRoute.lang === "zh-CN" ? "zh-cn" : "root"
+---
+
+<OcHeadBoot {locale} surface="docs" languageHref="" />

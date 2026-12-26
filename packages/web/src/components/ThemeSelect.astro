@@ -1,0 +1,45 @@
+---
+import type { PublicLocale } from "../content/public-market"
+
+interface Props {
+  locale?: PublicLocale
+}
+
+const docs = Astro.props.locale === undefined
+const zh = docs ? Astro.locals.starlightRoute.lang === "zh-CN" : Astro.props.locale === "zh-cn"
+const label = zh ? "切换深浅色模式" : "Toggle light and dark mode"
+---
+
+<button class={docs ? "docs-theme" : "oc-icon-btn"} type="button" data-oc-theme-toggle aria-label={label} title={label}>
+  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path class="moon" d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"></path>
+    <g class="sun">
+      <circle cx="12" cy="12" r="4"></circle>
+      <path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"></path>
+    </g>
+  </svg>
+</button>
+
+<style>
+  :global(:root[data-theme="light"]) .sun,
+  :global(:root[data-theme="dark"]) .moon {
+    display: none;
+  }
+
+  .docs-theme {
+    display: grid;
+    place-items: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    border: 1px solid var(--color-border-weak);
+    border-radius: 4px;
+    background: transparent;
+    color: var(--color-text-strong);
+    cursor: pointer;
+  }
+
+  .docs-theme:hover {
+    background: var(--color-background-weak);
+  }
+</style>

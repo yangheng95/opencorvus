@@ -44,8 +44,8 @@ const {locale,record,copy} = Astro.props as DetailModel
       <div class="dialog-body">
         <h2 id="install-dialog-title">{copy.dialogTitle}</h2>
         <p>{copy.dialogBody}</p>
-        <div class="scope-options" aria-label={locale === "zh-cn" ? "安装 scope 说明" : "Install scope explanation"}>
-          <p class="oc-eyebrow">{locale === "zh-cn" ? "客户端必须明确选择 scope" : "The client requires an explicit scope"}</p>
+        <div class="scope-options" role="group" aria-label={copy.scopeLabel}>
+          <p class="oc-eyebrow">{copy.scopePrompt}</p>
           <article class="scope-option"><span><b>{copy.projectScope}</b><small>{copy.projectScopeBody}</small></span></article>
           <article class="scope-option"><span><b>{copy.globalScope}</b><small>{copy.globalScopeBody}</small></span></article>
         </div>

@@ -1,4 +1,24 @@
 ---
 import Default from "toolbeam-docs-theme/overrides/Header.astro"
+import ThemeSelect from "./ThemeSelect.astro"
 ---
-<Default {...Astro.locals.starlightRoute} />
+<div class="docs-header">
+  <Default {...Astro.locals.starlightRoute} />
+  <div class="sl-hidden md:sl-flex print:hidden">
+    <ThemeSelect />
+  </div>
+</div>
+
+<style>
+  .docs-header {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    height: 100%;
+  }
+
+  .docs-header > :global(.header) {
+    flex: 1;
+    min-width: 0;
+  }
+</style>

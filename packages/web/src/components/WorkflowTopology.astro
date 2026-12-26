@@ -1,5 +1,6 @@
 ---
 import { segmentPublicMarketText, type PublicLocale, type PublicSquadRecord } from "../content/public-market"
+import { publicNumbers } from "../lib/numbers"
 
 type Props = {
   record: PublicSquadRecord
@@ -8,27 +9,27 @@ type Props = {
 }
 
 const { record, locale, expanded = false } = Astro.props
+const { count, englishCount } = publicNumbers(locale)
 const nodeCount = record.workflows.reduce((total, workflow) => total + workflow.nodes.length, 0)
+const nodes = (n: number) => locale === "zh-cn" ? `${count(n)} 个节点` : englishCount(n, "node")
 const copy =
   locale === "zh-cn"
     ? {
-        caption: `固定 revision · ${record.workflows.length} 条工作流 · ${nodeCount} 个节点 · ${record.agents.length} 个 Agent`,
-        revision: "固定 revision",
+        caption: `${count(record.workflows.length)} 条工作流 · ${nodes(nodeCount)} · ${count(record.agents.length)} 个 Agent`,
+        revision: "固定修订版",
         output: "证据输出",
         root: "起点",
-        nodes: "个节点",
       }
     : {
-        caption: `Bound revision · ${record.workflows.length} workflows · ${nodeCount} nodes · ${record.agents.length} Agents`,
+        caption: `${englishCount(record.workflows.length, "workflow")} · ${nodes(nodeCount)} · ${englishCount(record.agents.length, "Agent")}`,
         revision: "Bound revision",
         output: "Evidence output",
         root: "root",
-        nodes: "nodes",
       }
 ---
 
 <figure class:list={["workflow-topology", { "workflow-topology-expanded": expanded }]}>
-  <figcaption>{copy.caption}</figcaption>
+  <figcaption>{copy.revision} · {copy.caption}</figcaption>
   <div class="topology-graph">
     <div class="topology-seal" title={`${record.identity.namespace}/${record.identity.id}@${record.identity.version}`}>
       <span>{copy.revision}</span>
@@ -42,7 +43,7 @@ const copy =
             <strong id={`topology-${record.identity.id}-${workflow.id}`}>
               {segmentPublicMarketText(locale, workflow.displayLabel[locale]).map((segment) => <span lang={segment.lang}>{segment.text}</span>)}
             </strong>
-            <code>{workflow.nodes.length} {copy.nodes}</code>
+            <code>{nodes(workflow.nodes.length)}</code>
           </header>
           <ol>
             {workflow.nodes.map((node, nodeIndex) => (
@@ -62,7 +63,7 @@ const copy =
     </div>
     <div class="topology-output">
       <span>{copy.output}</span>
-      <b>{record.workflows.length}</b>
+      <b>{count(record.workflows.length)}</b>
     </div>
   </div>
 </figure>

@@ -44,8 +44,7 @@ const ogImage = new URL(socialImage ?? `${publicBase}/og.png`, config.url).href
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="description" content={description} />
-    <meta name="theme-color" content="#f9f8f8" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)" />
+    <OcHeadBoot {locale} surface={current} {languageHref} />
     <Favicon />
     <link rel="manifest" href={`${publicBase}/${locale === "zh-cn" ? "site.zh-cn.webmanifest" : "site.webmanifest"}`} />
     <link rel="canonical" href={canonicalUrl} />
@@ -60,7 +59,6 @@ const ogImage = new URL(socialImage ?? `${publicBase}/og.png`, config.url).href
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:image" content={ogImage} />
     <title>{title}</title>
-    <OcHeadBoot {locale} surface={current} {languageHref} />
   </head>
   <body class="oc-surface">
     <OcHeader {locale} {current} {languageHref} />

@@ -2,6 +2,7 @@
 import BrandLightUrl from "../../../overlay/src/opencorvus-logo-light.svg?url"
 import BrandDarkUrl from "../../../overlay/src/opencorvus-logo-dark.svg?url"
 import { publicPath, type PublicLocale } from "../content/public-market"
+import ThemeSelect from "./ThemeSelect.astro"
 import config from "../../config.mjs"
 
 type Props = {
@@ -34,7 +35,6 @@ const copy = {
   docs: zh ? "文档" : "Docs",
   menu: zh ? "打开菜单" : "Open menu",
   close: zh ? "关闭菜单" : "Close menu",
-  theme: zh ? "切换深浅色" : "Toggle colour scheme",
   skip: zh ? "跳到主要内容" : "Skip to content",
 }
 ---
@@ -67,18 +67,7 @@ const copy = {
           data-target-locale="zh-cn" aria-current={zh ? "true" : undefined} hreflang="zh-CN" lang="zh-CN">中</a>
       </div>
 
-      <button class="oc-icon-btn" type="button" data-oc-theme-toggle aria-label={copy.theme} title={copy.theme}>
-        <svg class="oc-icon-moon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-          stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"></path>
-        </svg>
-        <svg class="oc-icon-sun" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-          stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <circle cx="12" cy="12" r="4"></circle>
-          <path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"
-          ></path>
-        </svg>
-      </button>
+      <ThemeSelect {locale} />
 
       <a class="oc-icon-btn oc-github-link" href={config.github} aria-label="GitHub" title="GitHub" rel="noopener">
         <svg width="17" height="17" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
@@ -157,18 +146,6 @@ const copy = {
     display: inline;
   }
 
-  .oc-icon-sun {
-    display: none;
-  }
-
-  :global(:root[data-theme="dark"]) .oc-icon-moon {
-    display: none;
-  }
-
-  :global(:root[data-theme="dark"]) .oc-icon-sun {
-    display: block;
-  }
-
   @media (prefers-color-scheme: dark) {
     :global(:root:not([data-theme="light"])) .oc-brand-mark .oc-brand-light {
       display: none;
@@ -176,14 +153,6 @@ const copy = {
 
     :global(:root:not([data-theme="light"])) .oc-brand-mark .oc-brand-dark {
       display: inline;
-    }
-
-    :global(:root:not([data-theme="light"])) .oc-icon-moon {
-      display: none;
-    }
-
-    :global(:root:not([data-theme="light"])) .oc-icon-sun {
-      display: block;
     }
   }
 
