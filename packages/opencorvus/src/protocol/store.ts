@@ -355,7 +355,7 @@ export namespace ProtocolStore {
       source: "session.delete",
       payload: { cleanupOperationID: authority.cleanupOperationID },
     }
-    const now = Date.now()
+    const now = monotonicAggregateEmittedAt(input.aggregate, input.aggregate_id, Date.now())
     const seq = nextAggregateSequence(input.aggregate, input.aggregate_id)
     const event = insertProtocolEvent(input, seq, now, authority)
     Database.effect(() => publishEventSideEffects(input, event))
@@ -455,7 +455,7 @@ export namespace ProtocolStore {
 
   export function appendEventInTransaction(input: EventInput) {
     Database.requireActiveTransaction("ProtocolStore.appendEventInTransaction")
-    const now = input.emitted_at ?? Date.now()
+    const now = monotonicAggregateEmittedAt(input.aggregate, input.aggregate_id, input.emitted_at ?? Date.now())
     const seq =
       typeof input.seq === "number" && input.seq > 0
         ? reserveExplicitAggregateSequence(input.aggregate, input.aggregate_id, input.seq)
@@ -732,6 +732,19 @@ export namespace ProtocolStore {
   export function liveReplayStats() {
     return { ...taskLiveReplay.liveReplayStats(), subscriptions: globalSubscriptions.size }
   }
+}
+
+function monotonicAggregateEmittedAt(aggregate: ProtocolAggregate, aggregateID: string, requestedNow: number) {
+  Database.requireActiveTransaction("ProtocolStore.monotonicAggregateEmittedAt")
+  const priorMax = Database.use(
+    (db) =>
+      db
+        .select({ emittedAt: sql<number | null>`max(${ProtocolEventTable.emitted_at})` })
+        .from(ProtocolEventTable)
+        .where(and(eq(ProtocolEventTable.aggregate_type, aggregate), eq(ProtocolEventTable.aggregate_id, aggregateID)))
+        .get()?.emittedAt ?? null,
+  )
+  return priorMax === null ? requestedNow : Math.max(requestedNow, priorMax)
 }
 
 function nextAggregateSequence(aggregate: ProtocolAggregate, aggregateID: string) {

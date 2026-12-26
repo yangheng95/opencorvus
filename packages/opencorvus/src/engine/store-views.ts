@@ -111,7 +111,7 @@ export function viewSnapshot(row: ProgressRow) {
 }
 
 function budgetModel(input?: EngineBudget | null) {
-  if (!input) return undefined
+  if (!input || input.max_executor_groups === undefined) return undefined
   return {
     maxExecutorGroups: input.max_executor_groups,
   }

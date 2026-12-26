@@ -112,8 +112,23 @@ export function createDecisionLog(taskID: string): DecisionLog {
       const now = Date.now()
       const value = redactInlinePayloads(entry.value)
       const reason = redactInlinePayloads(entry.reason)
-      const row = Database.use((db) =>
-        db
+      const row = Database.immediateTransaction((db) => {
+        const task = db.all<{ id: string }>(sql`SELECT id FROM engine_task WHERE id = ${taskID} LIMIT 1`)[0]
+        if (!task) {
+          throw new Error(`DecisionLog.append references missing Task ${taskID}`)
+        }
+        if (entry.goalID !== undefined) {
+          const goal = db.all<{ id: string; task_id: string }>(
+            sql`SELECT id, task_id FROM engine_goal WHERE id = ${entry.goalID} LIMIT 1`,
+          )[0]
+          if (!goal) {
+            throw new Error(`DecisionLog.append references missing Goal ${entry.goalID}`)
+          }
+          if (goal.task_id !== taskID) {
+            throw new Error(`DecisionLog.append Goal ${entry.goalID} belongs to Task ${goal.task_id}, not Task ${taskID}`)
+          }
+        }
+        return db
           .insert(DecisionLogTable)
           .values({
             id,
@@ -125,8 +140,9 @@ export function createDecisionLog(taskID: string): DecisionLog {
             reason,
             time_created: now,
           })
-          .returning().get(),
-      )
+          .returning()
+          .get()
+      })
       log.info("decision logged", { taskID, key: entry.key, value, phase: entry.phase })
       return rowToEntry(row)
     },

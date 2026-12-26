@@ -184,11 +184,34 @@ export interface AcquireControlLeaseInput {
  * a window in which the validated fact changes after the lease exists, and the
  * caller then abandons a live lease that no fire owner holds.
  */
+function computeControlLeaseExpiresAt(
+  now: number,
+  leaseMilliseconds: number,
+  operation: "acquire" | "renew",
+): number {
+  if (!Number.isSafeInteger(now) || !Number.isSafeInteger(leaseMilliseconds) || leaseMilliseconds <= 0) {
+    throw new Error(
+      operation === "acquire"
+        ? "Control lease duration must be a positive safe integer"
+        : "Control lease renewal must extend into the future",
+    )
+  }
+  const expiresAt = now + leaseMilliseconds
+  if (!Number.isSafeInteger(expiresAt) || expiresAt <= now) {
+    throw new Error(
+      operation === "acquire"
+        ? "Control lease expiry must be a finite safe integer in the future"
+        : "Control lease renewal must extend into the future",
+    )
+  }
+  return expiresAt
+}
+
 export function acquireControlLeaseInTransaction(
   db: Database.TxOrDb,
   input: AcquireControlLeaseInput,
 ): ControlLeaseAcquisition {
-  if (input.leaseMilliseconds <= 0) throw new Error("Control lease duration must be positive")
+  const expiresAt = computeControlLeaseExpiresAt(input.now, input.leaseMilliseconds, "acquire")
   const authority = controlLeaseAuthorityInTransaction(db, input.target, input.targetID)
   if (authority && isActiveControlLease(authority, input.now) && authority.lease.id !== input.supersedeLeaseID) {
     return { acquired: false as const, lease: authority.lease }
@@ -209,7 +232,7 @@ export function acquireControlLeaseInTransaction(
     target_id: input.targetID,
     owner_occurrence_id: input.ownerOccurrenceID,
     time_activated: input.now,
-    expires_at: input.now + input.leaseMilliseconds,
+    expires_at: expiresAt,
   }
   db.insert(EngineControlActivationLeaseTable).values(lease).run()
   db.insert(EngineControlActivationLeaseGrantTable).values({
@@ -324,8 +347,7 @@ export function renewControlLeaseInTransaction(db: Database.TxOrDb, input: Renew
   // A heartbeat may wait for another writer past the deadline of the original grant.
   const now = Date.now()
   const { lease: current, grant } = requireHeldLease(db, { ...input, now })
-  const requested = now + input.leaseMilliseconds
-  if (!Number.isSafeInteger(requested) || requested <= now) throw new Error("Control lease renewal must extend into the future")
+  const requested = computeControlLeaseExpiresAt(now, input.leaseMilliseconds, "renew")
   // A clock correction cannot withdraw time already granted to this owner.
   const expiresAt = Math.max(current.expires_at, requested)
   const updated = db.update(EngineControlActivationLeaseTable).set({ expires_at: expiresAt })

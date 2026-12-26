@@ -19,9 +19,14 @@ import { ExpertSquadPackageRevisionBindingSchema } from "./expert-squad-package-
 import { CheckConfig } from "./check-config"
 import { AcceptanceSpecSchema } from "@/acceptance/types"
 
-export const Budget = z.object({
-  maxExecutorGroups: z.number().int().positive().optional(),
-})
+export const Budget = z
+  .object({
+    maxExecutorGroups: z.number().int().positive().optional(),
+  })
+  .strict()
+  .refine((value) => value.maxExecutorGroups !== undefined, {
+    message: "Budget must specify at least one limit (e.g. maxExecutorGroups); pass null to clear.",
+  })
 
 const ChannelBinding = z.object({
   platform: z.string(),

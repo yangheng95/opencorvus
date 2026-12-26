@@ -1,4 +1,10 @@
-import { type ExactEngineRow, sha256, type ArtifactReadResult } from "./model"
+import {
+  ArtifactReadNotFoundError,
+  ArtifactReadRangeError,
+  type ExactEngineRow,
+  sha256,
+  type ArtifactReadResult,
+} from "./model"
 import { Database, sql, eq, and, desc } from "@/storage/db"
 import { EngineArtifactTable, type EngineArtifactKind, EngineArtifactVersionTable } from "@/engine/engine.sql"
 import {
@@ -113,13 +119,7 @@ type ExactEngineArtifactReadIndex = Readonly<{
   partition: "current" | "history"
 }>
 
-export class ArtifactReadNotFoundError extends Error {
-  override readonly name = "ArtifactReadNotFoundError"
-}
-
-export class ArtifactReadRangeError extends Error {
-  override readonly name = "ArtifactReadRangeError"
-}
+export { ArtifactReadNotFoundError, ArtifactReadRangeError }
 
 export function exactEngineArtifactReadIndex(input: {
   db: Database.TxOrDb

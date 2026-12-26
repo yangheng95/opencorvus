@@ -19,6 +19,7 @@ import type { ArtifactReadResult } from "./model"
 import { Database } from "@/storage/db"
 import {
   ArtifactReadNotFoundError,
+  ArtifactReadRangeError,
   exactEngineArtifactReadIndex,
   exactEngineArtifactReadWindow,
   boundedEngineArtifactTextReadResult,
@@ -66,9 +67,12 @@ export async function readTaskArtifactBytes(input: {
   const read = ArtifactInlineReadInputSchema.parse(input.read)
   if (read.locator.source === "task_artifact_resource") {
     const ref = read.locator.ref
+    if (ref.snapshot.task_id !== input.authority.taskID) {
+      throw new ArtifactReadNotFoundError(`artifact_read: Task Artifact resource belongs to another Task`)
+    }
     const text = isDecodableText(ref.media_type, ref.path)
     if (read.byte_offset > ref.bytes) {
-      throw new Error(
+      throw new ArtifactReadRangeError(
         `artifact_read resource ${ref.tree}/${ref.path}: byte_offset ${read.byte_offset} exceeds ${ref.bytes}`,
       )
     }
@@ -107,6 +111,9 @@ export async function readTaskArtifact(input: {
   if (read.delivery === "materialized_file") {
     if (read.locator.source !== "task_artifact_resource") {
       throw new Error("artifact_read materialized_file requires one exact task_artifact_resource locator")
+    }
+    if (read.locator.ref.snapshot.task_id !== input.authority.taskID) {
+      throw new ArtifactReadNotFoundError(`artifact_read: Task Artifact resource belongs to another Task`)
     }
     const file = await materializeTaskArtifactResource({ ...input.authority, ref: read.locator.ref })
     return {
@@ -168,13 +175,13 @@ export async function readTaskArtifact(input: {
     })
   }
   if (read.locator.ref.snapshot.task_id !== input.authority.taskID) {
-    throw new Error(`artifact_read: Task Artifact resource belongs to another Task`)
+    throw new ArtifactReadNotFoundError(`artifact_read: Task Artifact resource belongs to another Task`)
   }
   const ref = read.locator.ref
   if (isDecodableText(ref.media_type, ref.path)) {
     const context = `artifact_read resource ${ref.tree}/${ref.path}`
     if (read.byte_offset > ref.bytes)
-      throw new Error(`${context}: byte_offset ${read.byte_offset} exceeds ${ref.bytes}`)
+      throw new ArtifactReadRangeError(`${context}: byte_offset ${read.byte_offset} exceeds ${ref.bytes}`)
     // One lookahead byte distinguishes a split code point from an invalid EOF.
     const { bytes } = await readTaskArtifactContent({
       ...input.authority,
@@ -193,7 +200,7 @@ export async function readTaskArtifact(input: {
     })
   }
   if (read.byte_offset !== 0) {
-    throw new Error(
+    throw new ArtifactReadRangeError(
       "artifact_read binary resource: byte_offset must be 0 because binary media is returned as one complete attachment",
     )
   }

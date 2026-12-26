@@ -1,3 +1,4 @@
+import { HTTPException } from "hono/http-exception"
 import { HttpCursorTime, HttpEventCursor, httpQueryLimit, HttpTaskTranscriptQuery } from "../query-schema"
 import z from "zod"
 import { conversationMessageHasDisplay, conversationTranscriptMessageOrder } from "@/conversation/view"
@@ -99,6 +100,11 @@ export function conversationEventPage(
   },
 ) {
   const actualLatestSequence = ProtocolStore.latestTaskSequence(taskID)
+  if (input.after > actualLatestSequence) {
+    throw new HTTPException(400, {
+      message: `Task event cursor after=${input.after} exceeds latest durable sequence ${actualLatestSequence} for Task ${taskID}`,
+    })
+  }
   const effectiveUntil =
     typeof input.until === "number" ? Math.min(input.until, actualLatestSequence) : actualLatestSequence
   const rows = ProtocolStore.listTaskEventsAfter(taskID, input.after, {

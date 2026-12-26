@@ -200,10 +200,21 @@ export function renderSpecsAsText(specs: readonly AcceptanceSpec[]): string {
     }
     for (const sc of spec.scorers) {
       if (sc.type === "heuristic") {
-        const desc = sc.spec.kind === "shell" ? `shell: ${sc.spec.cmd}` : `script: ${sc.spec.path}`
-        lines.push(`    - [heuristic] ${sc.name} — ${desc}`)
+        const desc =
+          sc.spec.kind === "shell"
+            ? `shell: ${sc.spec.cmd}${sc.spec.cwd ? ` (cwd=${sc.spec.cwd})` : ""}`
+            : `script: ${sc.spec.path}${sc.spec.args?.length ? ` args=${JSON.stringify(sc.spec.args)}` : ""}`
+        const expectExit =
+          sc.expect?.exit_code !== undefined ? ` expect.exit_code=${sc.expect.exit_code}` : ""
+        lines.push(`    - [heuristic] ${sc.name} — ${desc}${expectExit}`)
       } else if (sc.type === "llm_judge") {
-        lines.push(`    - [judge] ${sc.name} — ${sc.criteria}`)
+        const inputs = sc.inputs?.length ? ` [inputs=${sc.inputs.join(", ")}]` : ""
+        lines.push(`    - [judge] ${sc.name} — ${sc.criteria}${inputs}`)
+        if (sc.rubric?.length) {
+          for (const level of sc.rubric) {
+            lines.push(`      * score ${level.score} (${level.label}, ${level.passes ? "pass" : "fail"}): ${level.anchor}`)
+          }
+        }
       } else if (sc.type === "contract_audit") {
         lines.push(
           `    - [contract_audit] ${sc.name} — ${sc.spec.kind} contracts=${sc.spec.contract_ids.join(", ")} expect=${sc.expect.status}`,

@@ -94,30 +94,35 @@ describe("Round 41: DecisionLogBundle UTF-8 byte telemetry", () => {
 
   test.each(["plain", "contract"] as const)("the %s decision summary counts intact text and keeps the complete document", async kind => {
     await using project = await memoryProject()
-    const taskID = Identifier.ascending("task")
-    const log = createDecisionLog(taskID)
-    const heading = kind === "contract" ? "enum Phase\n- wait: " : ""
-    const prefix = "文".repeat(599 - heading.length)
-    const text = prefix + "🦉终"
-    const value = kind === "contract"
-      ? JSON.stringify({ kind: "enum", name: "Phase", variants: [{ value: "wait", meaning: text }] })
-      : text
-    log.append({ phase: "architect", key: kind, value, reason: "review" })
-    expect(log.read()).toMatchObject([{ value }])
-    const prompt = await architectDecisionSection(project.path, taskID)
-    const document = await fs.readFile(ProjectRuntimePaths.decisionLogPaths(project.path, taskID).absolute, "utf8")
-    expect(document).toContain(heading + text)
-    expect(prompt).toContain(heading + prefix + "… [+3 chars truncated]")
-  })
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const taskID = await createEngineGitCheckpointTask({ projectPath: project.path, title: `Decision ${kind}` })
+        const log = createDecisionLog(taskID)
+        const heading = kind === "contract" ? "enum Phase\n- wait: " : ""
+        const prefix = "文".repeat(599 - heading.length)
+        const text = prefix + "🦉终"
+        const value = kind === "contract"
+          ? JSON.stringify({ kind: "enum", name: "Phase", variants: [{ value: "wait", meaning: text }] })
+          : text
+        log.append({ phase: "architect", key: kind, value, reason: "review" })
+        expect(log.read()).toMatchObject([{ value }])
+        const prompt = await architectDecisionSection(project.path, taskID)
+        const document = await fs.readFile(ProjectRuntimePaths.decisionLogPaths(project.path, taskID).absolute, "utf8")
+        expect(document).toContain(heading + text)
+        expect(prompt).toContain(heading + prefix + "… [+3 chars truncated]")
+      },
+    })
+  }, 30_000)
 
   test("logs exact UTF-8 byte length rather than UTF-16 code-unit length for multibyte decision logs", async () => {
     await using project = await memoryProject()
     await Log.init({ print: false, dev: true, level: "INFO" })
-    const taskID = Identifier.ascending("task")
 
     await Instance.provide({
       directory: project.path,
       fn: async () => {
+        const taskID = await createEngineGitCheckpointTask({ projectPath: project.path, title: "UTF-8 decision log" })
         createDecisionLog(taskID).append({
           phase: "architect",
           key: "encoding",
@@ -149,5 +154,5 @@ describe("Round 41: DecisionLogBundle UTF-8 byte telemetry", () => {
         expect(entry?.data?.bytes).toBe(expectedBytes)
       },
     })
-  })
+  }, 30_000)
 })

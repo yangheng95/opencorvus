@@ -1,4 +1,5 @@
 import { Hono } from "hono"
+import { HTTPException } from "hono/http-exception"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
 import { HttpGlobalTaskListQuery, HttpTaskListQuery } from "../query-schema"
@@ -40,6 +41,15 @@ const TaskBindingList = z.array(
   }),
 )
 
+function readTaskRequestIDHeader(raw: string | undefined): string | undefined {
+  if (raw === undefined) return undefined
+  const trimmed = raw.trim()
+  if (!trimmed) {
+    throw new HTTPException(400, { message: "x-opencorvus-request-id header must not be blank" })
+  }
+  return trimmed
+}
+
 export function orchestratorReads() {
   return new Hono()
     .post(
@@ -78,7 +88,7 @@ export function orchestratorReads() {
       validator("json", CreateTaskInput),
       async (c) => {
         const input = c.req.valid("json")
-        const requestID = c.req.header("x-opencorvus-request-id") ?? undefined
+        const requestID = readTaskRequestIDHeader(c.req.header("x-opencorvus-request-id"))
         const taskID = await EngineService.createTask(
           {
             ...input,
@@ -169,10 +179,11 @@ export function orchestratorReads() {
       validator("json", GlobalTaskCreateInput),
       async (c) => {
         const input = c.req.valid("json")
+        const requestID = readTaskRequestIDHeader(c.req.header("x-opencorvus-request-id"))
         return c.json(
           await GlobalTaskService.create({
             ...input,
-            requestID: input.requestID ?? c.req.header("x-opencorvus-request-id") ?? undefined,
+            requestID: input.requestID ?? requestID,
           }),
           202,
         )

@@ -14,9 +14,9 @@ export { deriveTitle } from "@/title/derive"
 
 export function budgetRow(input?: z.infer<typeof Budget>): EngineBudget | undefined {
   if (!input) return undefined
-  return {
-    max_executor_groups: input.maxExecutorGroups,
-  }
+  const row: EngineBudget = {}
+  if (input.maxExecutorGroups !== undefined) row.max_executor_groups = input.maxExecutorGroups
+  return Object.keys(row).length > 0 ? row : undefined
 }
 
 /**

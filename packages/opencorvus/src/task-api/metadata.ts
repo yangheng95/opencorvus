@@ -18,7 +18,7 @@ export async function updateTaskChecks(taskID: string, raw: z.input<typeof Updat
 
 export async function updateTaskBudget(taskID: string, budget: z.input<typeof Budget> | null) {
   requireTaskInCurrentProject(taskID)
-  const parsed = budget ? budgetRow(budget) : null
+  const parsed = budget === null ? null : (budgetRow(Budget.parse(budget)) ?? null)
   let publication: Bus.Publication | undefined
   Database.transaction((db) => {
     setEngineTaskBudget(db, { taskID, budget: parsed })

@@ -124,6 +124,12 @@ export function TaskEventStreamRoutes() {
         if (!occurrence) throw new HTTPException(404, { message: `Task not found: ${taskID}` })
         const cursors = c.req.valid("query")
         const { after = 0, after_live: afterLive = 0, after_live_epoch: afterLiveEpoch } = cursors
+        const actualLatestSequence = ProtocolStore.latestTaskSequence(taskID)
+        if (after > actualLatestSequence) {
+          throw new HTTPException(400, {
+            message: `Task event stream cursor after=${after} exceeds latest durable sequence ${actualLatestSequence} for Task ${taskID}`,
+          })
+        }
         const shouldReplayLive = cursors.after_live !== undefined
         c.header("X-Accel-Buffering", "no")
         c.header("X-Content-Type-Options", "nosniff")

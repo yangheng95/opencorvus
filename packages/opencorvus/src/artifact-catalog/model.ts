@@ -7,6 +7,14 @@ import {
 } from "@opencorvus-ai/plugin/artifact-catalog"
 import { type TaskArtifactRef } from "@opencorvus-ai/plugin/task-artifact"
 
+export class ArtifactReadNotFoundError extends Error {
+  override readonly name = "ArtifactReadNotFoundError"
+}
+
+export class ArtifactReadRangeError extends Error {
+  override readonly name = "ArtifactReadRangeError"
+}
+
 export type EngineCatalogRow = Readonly<{
   id: string
   taskID: string

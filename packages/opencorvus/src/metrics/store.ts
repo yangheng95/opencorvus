@@ -144,12 +144,28 @@ export function writeMetricResult(input: MetricResultInput): MetricResult {
     evidence_fresh: input.evidence_fresh,
     computed_at: now,
   })
-  Database.use((db) =>
-    db
-      .insert(EngineMetricResultTable)
+  Database.immediateTransaction((db) => {
+    const spec = db
+      .select({ id: EngineMetricSpecTable.id, taskID: EngineMetricSpecTable.task_id })
+      .from(EngineMetricSpecTable)
+      .where(eq(EngineMetricSpecTable.id, row.metric_spec_id))
+      .get()
+    if (!spec) {
+      throw new MetricWriteError({
+        code: "metric_spec_not_found",
+        message: `Metric spec ${row.metric_spec_id} does not exist`,
+      })
+    }
+    if (spec.taskID !== row.task_id) {
+      throw new MetricWriteError({
+        code: "metric_spec_task_mismatch",
+        message: `Metric spec ${row.metric_spec_id} belongs to Task ${spec.taskID}, not Task ${row.task_id}`,
+      })
+    }
+    db.insert(EngineMetricResultTable)
       .values({ ...row, evidence_ref: canonicalMetricJSON(row.evidence_ref) })
-      .run(),
-  )
+      .run()
+  })
   return row
 }
 

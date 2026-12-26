@@ -8,6 +8,7 @@ import {
 } from "./task-create-preflight"
 import { generateOpenApi, projectRoutes, routeInventoryApp as buildRouteInventory } from "./openapi"
 import { Hono } from "hono"
+import { HTTPException } from "hono/http-exception"
 import { cors } from "hono/cors"
 import { basicAuth } from "hono/basic-auth"
 import { NamedError } from "@opencorvus-ai/util/error"
@@ -203,6 +204,10 @@ export function createHttpApp(
         }
         const directory = Filesystem.resolve(selectedDirectory)
         if (isTaskCreateRequest(c.req.path, c.req.method)) {
+          const rawHeaderRequestID = c.req.header("x-opencorvus-request-id")
+          if (rawHeaderRequestID !== undefined && rawHeaderRequestID.trim().length === 0) {
+            throw new HTTPException(400, { message: "x-opencorvus-request-id header must not be blank" })
+          }
           await validateTaskCreateBodyBeforeDirectoryPrepare(c.req.raw)
           await prepareTaskCreateDirectory({
             directory,

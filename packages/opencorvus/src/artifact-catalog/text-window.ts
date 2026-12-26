@@ -1,5 +1,5 @@
 import { type ArtifactReadInput } from "@opencorvus-ai/plugin/artifact-catalog"
-import { type ArtifactReadResult } from "./model"
+import { ArtifactReadRangeError, type ArtifactReadResult } from "./model"
 
 export class UTF8ChunkBudgetError extends Error {
   readonly code = "utf8_chunk_budget_too_small"
@@ -49,7 +49,7 @@ export function utf8Chunk(input: { bytes: Uint8Array; offset: number; maxBytes: 
   byteEnd: number
 } {
   if (input.offset > input.bytes.byteLength) {
-    throw new Error(`${input.context}: byte_offset ${input.offset} exceeds ${input.bytes.byteLength}`)
+    throw new ArtifactReadRangeError(`${input.context}: byte_offset ${input.offset} exceeds ${input.bytes.byteLength}`)
   }
   if (input.offset === input.bytes.byteLength) {
     return { text: "", byteEnd: input.offset }
@@ -64,7 +64,7 @@ export function utf8Chunk(input: { bytes: Uint8Array; offset: number; maxBytes: 
     try {
       decoder.decode()
     } catch (cause) {
-      throw new Error(`${input.context}: byte_offset ${input.offset} is not a UTF-8 boundary`, { cause })
+      throw new ArtifactReadRangeError(`${input.context}: byte_offset ${input.offset} is not a UTF-8 boundary`, { cause })
     }
   }
   return decodeUTF8Window({ ...input, bytes: input.bytes.subarray(input.offset) })
@@ -82,7 +82,7 @@ export function textReadResult(input: {
 }): ArtifactReadResult {
   const totalBytes = input.totalBytes ?? input.bytes.byteLength
   if (input.totalBytes !== undefined && input.bytes.length && (input.bytes[0]! & 0xc0) === 0x80) {
-    throw new Error(`${input.context}: byte_offset ${input.byteOffset} is not a UTF-8 boundary`)
+    throw new ArtifactReadRangeError(`${input.context}: byte_offset ${input.byteOffset} is not a UTF-8 boundary`)
   }
   const page = (input.totalBytes === undefined ? utf8Chunk : decodeUTF8Window)({
     bytes: input.bytes,
