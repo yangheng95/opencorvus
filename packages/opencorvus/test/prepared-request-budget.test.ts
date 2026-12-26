@@ -161,8 +161,8 @@ test("the final system hook is included in the ordinary request pressure decisio
 test("the final output reservation admits and streams the same prepared request", async () => {
   await withProvider({ context: 120_000, output: 100_000, budget: 120_000, threshold: 0.9 }, async ({ requests }) => {
     const session = await Session.create({ kind: "assistant", title: "Prepared output reservation" })
-    using hook = spyOn(Plugin, "trigger").mockImplementation(async (name, _input, output: any) => {
-      if (name === "chat.params") output.maxOutputTokens = 20_000
+    using hook = spyOn(Plugin, "trigger").mockImplementation(async (name, _input, output) => {
+      if (name === "chat.params") (output as { maxOutputTokens?: number }).maxOutputTokens = 20_000
       return output
     })
     const reply = await SessionPrompt.prompt({
@@ -237,8 +237,8 @@ for (const pressure of ["threshold", "capacity"] as const) {
       await send("Start here.")
       const output = pressure === "threshold" ? 20_000 : 5_000
       let preparations = 0
-      using hook = spyOn(Plugin, "trigger").mockImplementation(async (name, _input, params: any) => {
-        if (name === "chat.params") params.maxOutputTokens = ++preparations === 2 ? 30_000 : output
+      using hook = spyOn(Plugin, "trigger").mockImplementation(async (name, _input, params) => {
+        if (name === "chat.params") (params as { maxOutputTokens?: number }).maxOutputTokens = ++preparations === 2 ? 30_000 : output
         return params
       })
       const reply = await send("Read this. " + "abc ".repeat(pressure === "threshold" ? 73_000 : 84_000))
@@ -347,8 +347,8 @@ for (const { size, afterSummary } of [
 
 test("the final request admits a single protected input up to its actual capacity", async () => {
   await withProvider({ context: 120_000, output: 100_000, budget: 120_000, threshold: 0.9 }, async ({ requests }) => {
-    using hook = spyOn(Plugin, "trigger").mockImplementation(async (name, _input, params: any) => {
-      if (name === "chat.params") params.maxOutputTokens = 20_000
+    using hook = spyOn(Plugin, "trigger").mockImplementation(async (name, _input, params) => {
+      if (name === "chat.params") (params as { maxOutputTokens?: number }).maxOutputTokens = 20_000
       return params
     })
     const send = async (size: number) => {
@@ -477,8 +477,8 @@ test("recorded usage uses the output reservation and threshold of the request ac
     async ({ project, requests }) => {
       for (const [output, limit, disposition] of [[20_000, 90_000, "continue"], [30_000, 81_000, "compact"]] as const) {
         const { processor, input, assistant } = await preparedTurn(project)
-        using hook = spyOn(Plugin, "trigger").mockImplementation(async (name, _input, params: any) => {
-          if (name === "chat.params") params.maxOutputTokens = output
+        using hook = spyOn(Plugin, "trigger").mockImplementation(async (name, _input, params) => {
+          if (name === "chat.params") (params as { maxOutputTokens?: number }).maxOutputTokens = output
           return params
         })
         const result = await processor.process(input, {
@@ -567,7 +567,7 @@ test("explicit config limit.output=128000 is sent verbatim on the wire without b
   })
 }, 30_000)
 
-test("undeclared custom limit.output omits max_tokens on the wire for OpenAI-compatible gateways", async () => {
+test("undeclared custom output budget uses the OpenAI-compatible gateway request shape", async () => {
   await withProvider({ context: 0, output: 0, budget: 256_000, threshold: 0.9 }, async ({ requests }) => {
     const session = await Session.create({ kind: "assistant", title: "Undeclared custom output cap" })
     const reply = await SessionPrompt.prompt({
@@ -578,6 +578,11 @@ test("undeclared custom limit.output omits max_tokens on the wire for OpenAI-com
       parts: [{ type: "text", text: "Reply briefly." }],
     })
     expect(reply.info).toMatchObject({ finish: "stop" })
-    expect(requests[0]?.max_tokens).toBeUndefined()
+    const request = requests[0]!
+    expect(Object.keys(request).sort()).toEqual(["messages", "model", "stream", "stream_options", "tool_choice", "tools"])
+    expect(request).toMatchObject({
+      model: target.modelID, stream: true, stream_options: { include_usage: true }, tool_choice: "auto",
+      messages: expect.arrayContaining([expect.objectContaining({ role: "user", content: expect.stringContaining("Reply briefly.") })]),
+    })
   })
 }, 30_000)

@@ -5,10 +5,8 @@ import {
   conversationToolFileChanges,
 } from "@opencorvus-ai/transport-protocol"
 import { Message } from "../src/session/message"
-import {
-  projectConversationTransportPart,
-  projectConversationTransportEventPayload,
-} from "../src/conversation/transport"
+import { completedToolPart, toolProjections } from "./fixture/conversation-tool-part"
+import { projectConversationTransportPart } from "../src/conversation/transport"
 
 const sha = "4102141fdaf47468b751e09241c0b9288e091a769f6e9bb33055aee849c941fa"
 const metadata = {
@@ -26,7 +24,7 @@ const metadata = {
 const expected = {
   fileIndex: 0,
   filePath: metadata.filepath,
-  status: "added",
+  status: "added" as const,
   isText: false,
   additions: null,
   deletions: null,
@@ -47,7 +45,7 @@ test("bounded script results preserve mixed native comparisons and report oversi
         title: "save", metadata: { files }, time: { start: 10, end: 20 },
       },
     })
-    return (projectConversationTransportPart(part) as Message.ToolPart).state
+    return completedToolPart(projectConversationTransportPart(part)).state
   }
   const replacement = { ...metadata, filepath: "updated.xlsx", exists: true, previousSource: {
     ...metadata.source, url: `/attachment/prj_source/${"a".repeat(64)}.xlsx`, sha: "a".repeat(64), size: 321,
@@ -95,11 +93,7 @@ test("history, updated and moved transport projections retain the same created a
       time: { start: 10, end: 20 },
     },
   })
-  const projections = [
-    projectConversationTransportPart(part),
-    (projectConversationTransportEventPayload(Message.Event.PartUpdated.type, { part }) as any).part,
-    (projectConversationTransportEventPayload(Message.Event.Moved.type, { parts: [part] }) as any).parts[0],
-  ] as Message.ToolPart[]
+  const projections = toolProjections(part).map(completedToolPart)
   for (const projected of projections) {
     expect(conversationToolFileChanges(projected.state.metadata)).toEqual([expected])
     expect(Buffer.byteLength(JSON.stringify(projected.state))).toBeLessThanOrEqual(
@@ -140,11 +134,7 @@ test("text write comparisons retain actual added and modified status through all
         time: { start: 10, end: 20 },
       },
     })
-    const projections = [
-      projectConversationTransportPart(part),
-      (projectConversationTransportEventPayload(Message.Event.PartUpdated.type, { part }) as any).part,
-      (projectConversationTransportEventPayload(Message.Event.Moved.type, { parts: [part] }) as any).parts[0],
-    ] as Message.ToolPart[]
+    const projections = toolProjections(part).map(completedToolPart)
     for (const projected of projections) {
       expect(conversationToolFileChanges(projected.state.metadata)).toEqual([
         {

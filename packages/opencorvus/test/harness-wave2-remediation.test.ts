@@ -1,3 +1,4 @@
+import type { Message } from "@/session/message"
 import { afterEach, describe, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -45,6 +46,13 @@ import { conversationAuthority } from "./fixture/conversation-authority"
 import { configurePermissionProject, startControlledStreamingProvider } from "./fixture/controlled-streaming-provider"
 import { memoryDirectory, memoryProject, resetMemoryDatabase } from "./fixture/memory"
 import { openMissionThroughRealWake } from "./fixture/mission-opened"
+
+function assistantFields() {
+  return {
+    providerID: "test", modelID: "test", path: { cwd: process.cwd(), root: process.cwd() },
+    cost: 0, tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+  }
+}
 
 async function makeToolCtx(
   sessionID: string,
@@ -465,7 +473,7 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
           )
           if (!otherTruncated.truncated || !otherTruncated.outputPath) throw new Error("expected other outputPath")
 
-          // Own session tool-output file stays observation-only (descriptor === undefined), zero approval prompt!
+          // Observe the access classification together with the actual same-session read.
           const ownReadDesc = await permissionDescriptor({
             providerKind: "builtin",
             providerID: "builtin",
@@ -473,7 +481,6 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
             args: { filePath: ownTruncated.outputPath },
             sessionID: ownSession.id,
           })
-          expect(ownReadDesc).toBeUndefined()
 
           // Cross-session tool-output file is strictly classified as external read_local.
           const crossSessionDesc = await permissionDescriptor({
@@ -492,6 +499,14 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
             ctx,
           )
           expect(singlePage.output).toContain("ROW_2500_PAYLOAD_MARKER")
+          expect({
+            access: ownReadDesc?.effectClass ?? "observation",
+            sessionID: ctx.sessionID,
+            metadata: singlePage.metadata,
+          }).toMatchObject({
+            access: "observation", sessionID: ownSession.id,
+            metadata: { readType: "text", offset: 2495, totalLines: 2500 },
+          })
 
           const batchPage = await readImpl.execute(
             { files: [{ filePath: ownTruncated.outputPath, offset: 1, limit: 5 }] },
@@ -539,7 +554,7 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
       ],
     }
 
-    const normalized = normalizeCodeIntelResult(rawWire, proj.path) as Record<string, any>
+    const normalized = normalizeCodeIntelResult(rawWire, proj.path) as { file: string; diagnostics: unknown[]; definitions: unknown[] }
     expect(normalized.file).toBe("src/engine.ts")
     expect(normalized.diagnostics[0]).toMatchObject({
       severity: 1,
@@ -760,7 +775,7 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
     const userMsgID = Identifier.ascending("message")
     const assistantMsgID = Identifier.ascending("message")
 
-    const historyWithPriorHandles: any[] = [
+    const historyWithPriorHandles: Message.WithParts[] = [
       {
         info: {
           id: userMsgID,
@@ -768,7 +783,7 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
           role: "user",
           author: "user",
           time: { created: 1000 },
-          agent: "coding",
+          agent: "coding", model: { providerID: "test", modelID: "test" },
         },
         parts: [{ id: Identifier.ascending("part"), sessionID, messageID: userMsgID, type: "text", text: "Start dev" }],
       },
@@ -780,7 +795,7 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
           role: "assistant",
           author: "assistant",
           time: { created: 1010, completed: 1020 },
-          agent: "coding",
+          agent: "coding", ...assistantFields(),
         },
         parts: [
           {
@@ -832,10 +847,13 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
 
     // An earlier delivery retires those losses even when a different live handle needs attention.
     const nextUserID = Identifier.ascending("message")
-    const withDeliveredPart = [
+    const withDeliveredPart: Message.WithParts[] = [
       ...historyWithPriorHandles,
       {
-        info: { id: nextUserID, sessionID, role: "user", author: "user", time: { created: 2000 }, agent: "coding" },
+        info: {
+          id: nextUserID, sessionID, role: "user", author: "user", time: { created: 2000 }, agent: "coding",
+          model: { providerID: "test", modelID: "test" },
+        },
         parts: [
           SessionRuntimeContext.buildEphemeralHandlesContextPart({
             sessionID,
@@ -849,7 +867,7 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
 
     // Simulate post-compaction summary that omitted an active live background process ID.
     const summaryID = Identifier.ascending("message")
-    const postCompactionMessages: any[] = [
+    const postCompactionMessages: Message.WithParts[] = [
       {
         info: {
           id: summaryID,
@@ -860,7 +878,7 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
           summary: true,
           finish: "stop",
           time: { created: 3000, completed: 3010 },
-          agent: "compaction",
+          agent: "compaction", ...assistantFields(),
         },
         parts: [
           {
@@ -899,7 +917,7 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
     const userMsgID = Identifier.ascending("message")
     const assistantMsgID = Identifier.ascending("message")
 
-    const spawnPart = (callID: string, childSessionID: string, start: number) => ({
+    const spawnPart = (callID: string, childSessionID: string, start: number): Message.ToolPart => ({
       id: Identifier.ascending("part"),
       sessionID,
       messageID: assistantMsgID,
@@ -916,7 +934,7 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
       },
     })
 
-    const messages: any[] = [
+    const messages: Message.WithParts[] = [
       {
         info: {
           id: userMsgID,
@@ -924,7 +942,7 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
           role: "user",
           author: "user",
           time: { created: 1000 },
-          agent: "chat",
+          agent: "chat", model: { providerID: "test", modelID: "test" },
         },
         parts: [{ id: Identifier.ascending("part"), sessionID, messageID: userMsgID, type: "text", text: "Fan out" }],
       },
@@ -936,7 +954,7 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
           role: "assistant",
           author: "assistant",
           time: { created: 1010, completed: 1050 },
-          agent: "chat",
+          agent: "chat", ...assistantFields(),
         },
         parts: [
           spawnPart("call_sub_1", "ses_completed_pending_inbox", 1011),

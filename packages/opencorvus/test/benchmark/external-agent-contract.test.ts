@@ -1,3 +1,4 @@
+import { fingerprintPromptComposition } from "@/session/prompt-composition"
 import { batchArtifactName, decodeBatchArtifact } from "../../script/benchmark/external-agent/batch-artifact"
 import { describe, expect, test } from "bun:test"
 import fs from "node:fs/promises"
@@ -208,7 +209,7 @@ describe("external agent benchmark contract", () => {
       extendedCount: extended.selection.count,
       basePrefix: extended.cases.slice(0, 50).map(identity),
       base: base.cases.map(identity),
-      uniqueTasks: new Set(extended.cases.map((item: any) => `${item.domain}:${item.task}`)).size,
+      uniqueTasks: new Set(extended.cases.map((item: { domain: string; task: string }) => `${item.domain}:${item.task}`)).size,
       firstAdded: { case_index: extended.cases[50].case_index, batch_index: extended.cases[50].batch_index },
       last: { case_index: extended.cases[599].case_index, batch_index: extended.cases[599].batch_index },
       quotas: extended.selection.domain_quotas,
@@ -1251,13 +1252,23 @@ describe("external agent benchmark contract", () => {
     })
   })
 
-  test("ignores trace events that carry no fingerprint", () => {
-    expect(analyzePromptComposition([{ kind: "agent_turn", sessionID: "ses_c", payload: {} }, {}])).toMatchObject({
-      calls: 0,
-      sessions: [],
-      stable_prefix_share: null,
+  test("attributes the fingerprinted request to its session among unrelated events", () => {
+    const promptComposition = fingerprintPromptComposition({
+      system: ["Retain this request"], messages: [{ role: "user", content: "Evaluate the evidence" }], toolPayloads: [],
     })
+    const request = { kind: "llm_request", sessionID: "ses_retained", requestID: "request_c", payload: { promptComposition } }
+    const analysis = analyzePromptComposition([
+      { kind: "agent_turn", sessionID: "ses_c", payload: {} }, {},
+      { kind: "llm_request", sessionID: "ses_c", payload: {} }, request,
+    ])
+    expect(analysis.sessions).toEqual([{
+      session_id: request.sessionID, calls: 1, stable_prefix_tokens_est: 0,
+      divergent_tokens_est: promptComposition.totalTokensEst, resent_prefix_tokens_est: 0,
+      stable_prefix_share: 0, append_only_calls: 0, physical_system_changes: 0, first_divergent_labels: {},
+    }])
+    expect(analysis).toMatchObject({ calls: 1, divergent_tokens_est: promptComposition.totalTokensEst, stable_prefix_share: 0 })
   })
+
 
   test("accepts prompt-composition evidence when every usage-bearing call has a fingerprinted request attempt", () => {
     const promptComposition = {

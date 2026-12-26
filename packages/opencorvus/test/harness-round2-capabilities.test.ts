@@ -1,3 +1,4 @@
+import { toolSchemaModel } from "./fixture/tool-schema-model"
 import { afterEach, describe, expect, test } from "bun:test"
 import { mkdir, readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
@@ -53,10 +54,10 @@ describe("Harness Round 2: hardening and feature completeness", () => {
   })
 
   test("A4: ProviderTransform enables promptCacheKey across openai, opencorvus, and @ai-sdk/azure (including GPT-6.x) unless explicitly disabled", () => {
+    const model = toolSchemaModel("gpt-6.2-sol", "opencorvus")
     const baseModel = {
-      id: "gpt-6.2-sol",
-      providerID: "opencorvus",
-      api: { id: "gpt-6.2-sol", url: "https://api.example.invalid/v1", npm: "@ai-sdk/openai" },
+      ...model,
+      api: { ...model.api, url: "https://api.example.invalid/v1" },
       capabilities: {
         temperature: true,
         reasoning: true,
@@ -68,7 +69,7 @@ describe("Harness Round 2: hardening and feature completeness", () => {
       },
       limit: { context: 256_000, output: 16_000 },
       options: {},
-    } as any
+    }
 
     const enabled = ProviderTransform.options({
       model: baseModel,
@@ -89,7 +90,9 @@ describe("Harness Round 2: hardening and feature completeness", () => {
       sessionID: "ses_cache_3",
       providerOptions: { setCacheKey: false },
     })
-    expect(optedOut.promptCacheKey).toBeUndefined()
+    expect(optedOut).toEqual({
+      store: false, include: ["reasoning.encrypted_content"], reasoningEffort: "medium", reasoningSummary: "auto",
+    })
   })
 
   test("A4: SessionContextDiagnostics computes cache hit rate and top tool output breakdown", () => {

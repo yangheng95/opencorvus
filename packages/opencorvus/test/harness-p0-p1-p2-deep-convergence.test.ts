@@ -1,3 +1,4 @@
+import { toolSchemaModel } from "./fixture/tool-schema-model"
 import { conversationAuthority } from "./fixture/conversation-authority"
 import { afterEach, describe, expect, test } from "bun:test"
 import fs from "node:fs/promises"
@@ -60,27 +61,15 @@ import { platformToolRef, resolveTestCapabilityTools } from "./fixture/capabilit
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 function mockModel(contextLimit = 4_000) {
+  const model = toolSchemaModel("deep-convergence-model", "deep-convergence-provider", "@ai-sdk/anthropic")
   return {
-    id: "deep-convergence-model",
-    providerID: "deep-convergence-provider",
+    ...model,
     name: "Deep Convergence Test Model",
     limit: { context: contextLimit, input: contextLimit, output: 512 },
-    cost: { available: true, input: 0, output: 0, cache: { read: 0, write: 0 } },
-    capabilities: {
-      toolcall: true,
-      attachment: false,
-      reasoning: false,
-      temperature: true,
-      interleaved: false,
-      input: { text: true, image: false, audio: false, video: false, pdf: false },
-      output: { text: true, image: false, audio: false, video: false, pdf: false },
-    },
-    api: { id: "deep-convergence-model", url: "https://deep-convergence.test.invalid", npm: "@ai-sdk/anthropic" },
-    options: {},
-    headers: {},
-    status: "active",
+    capabilities: { ...model.capabilities, temperature: true },
+    api: { ...model.api, url: "https://deep-convergence.test.invalid" },
     release_date: "2026-12-14",
-  } as any
+  }
 }
 
 async function makeToolCtx(sessionID: string, toolNames: string[]) {
@@ -221,7 +210,7 @@ describe("Harness P0/P1/P2 Deep Convergence Positive Contracts", () => {
 
         // Earlier deployments exposed a different owner under the same public
         // name and enough now-retired tools to exhaust the former history cap.
-        const archived = []
+        const archived: Message.Info[] = []
         for (let group = 0; group < 13; group++) {
           const { user, assistant } = await makeTurn("Earlier tools " + group)
           const activated = Array.from({ length: 5 }, (_, index) => {
@@ -280,7 +269,7 @@ describe("Harness P0/P1/P2 Deep Convergence Positive Contracts", () => {
           state: { status: "running", input: searchParams, time: { start: Date.now() } },
         })
         await resolvedTurn1.tools.capability_search!.execute!(searchParams, {
-          toolCallId: "call_cap_search_p03",
+          toolCallId: "call_cap_search_p03", context: {},
           messages: [],
           abortSignal: new AbortController().signal,
         })
@@ -410,7 +399,7 @@ describe("Harness P0/P1/P2 Deep Convergence Positive Contracts", () => {
     await Instance.provide({
       directory: project.path,
       fn: async () => {
-        await Config.update({ permission_mode: "full_access" })
+        await Config.update(Config.Info.parse({ permission_mode: "full_access" }))
         const session = await Session.create({ kind: "assistant", title: "apply_patch FileTime & auto_format_on_write" })
         const targetFile = path.join(project.path, "demo.txt")
         await fs.writeFile(targetFile, "hello world\n", "utf8")
@@ -585,7 +574,7 @@ describe("Harness P0/P1/P2 Deep Convergence Positive Contracts", () => {
     await Instance.provide({
       directory: project.path,
       fn: async () => {
-        await Config.update({ permission_mode: "full_access" })
+        await Config.update(Config.Info.parse({ permission_mode: "full_access" }))
         const session = await Session.create({ kind: "assistant", title: "HarnessPort SSE" })
 
         // Verify Plugin.openHarnessPort serves live SSE through the Hono route.

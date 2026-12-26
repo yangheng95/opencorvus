@@ -23,7 +23,22 @@ import { Database, eq } from "../../src/storage/db"
 import { abortableIterable } from "../../src/util/stream-activity"
 import * as StreamActivity from "../../src/util/stream-activity"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
-import { mockPreparedStream } from "../fixture/mock-prepared-stream"
+import { mockPreparedStream as installPreparedStream } from "../fixture/mock-prepared-stream"
+
+type Usage = { inputTokens: number; outputTokens: number; totalTokens: number }
+type RetryEvent =
+  | { type: "start" }
+  | { type: "text-start" | "text-end" | "reasoning-start" | "reasoning-end" | "tool-input-end"; id: string }
+  | { type: "text-delta" | "reasoning-delta"; id: string; text: string }
+  | { type: "tool-input-start"; id: string; toolName: string }
+  | { type: "tool-input-delta"; id: string; delta: string }
+  | { type: "tool-call"; toolName: string; toolCallId: string; input: Record<string, unknown> }
+  | { type: "finish-step"; finishReason: "stop"; usage: Usage }
+  | { type: "finish"; finishReason: "stop"; totalUsage: Usage }
+
+function mockPreparedStream(run: (input: LLM.StreamInput) => Promise<{ stream: AsyncIterable<RetryEvent> }>) {
+  return installPreparedStream(run as unknown as Parameters<typeof installPreparedStream>[0])
+}
 
 function providerModel(): Provider.Model {
   return {
@@ -77,6 +92,7 @@ describe("SessionProcessor semantic LLM activity retry", () => {
           role: "user", author: "coding", agent: "coding", time: { created: Date.now() },
           model: { providerID: model.providerID, modelID: model.id },
         })
+        if (user.role !== "user") throw new Error("Expected persisted user")
         const assistant = await Session.updateMessage({
           id: Identifier.ascending("message"), parentID: user.id, sessionID: session.id,
           role: "assistant", author: "coding", agent: "coding",
@@ -85,6 +101,7 @@ describe("SessionProcessor semantic LLM activity retry", () => {
           modelID: model.id, providerID: model.providerID, time: { created: Date.now() },
         })
         const abort = new AbortController().signal
+        if (assistant.role !== "assistant") throw new Error("Expected persisted assistant")
         const processor = SessionProcessor.create({ assistantMessage: assistant, sessionID: session.id, model, abort })
         const configuredIdleMs = (await EngineConfig.get()).activity.session_llm_idle_ms
         let attempts = 0
@@ -112,14 +129,14 @@ describe("SessionProcessor semantic LLM activity retry", () => {
         const streamSpy = mockPreparedStream(async () => {
           attempts += 1
           if (attempts === 1) return {
-            stream: (async function* () {
+            stream: (async function* (): AsyncGenerator<RetryEvent> {
               yield { type: "start" }
               yield { type: `${partType}-start`, id: "abandoned" }
             })(),
-          } as Awaited<ReturnType<typeof LLM.stream>>
+          }
           order.push("successor-started")
           return {
-            stream: (async function* () {
+            stream: (async function* (): AsyncGenerator<RetryEvent> {
               yield { type: "start" }
               yield { type: "text-start", id: "recovered" }
               yield { type: "text-delta", id: "recovered", text: "Recovered complete answer." }
@@ -127,7 +144,7 @@ describe("SessionProcessor semantic LLM activity retry", () => {
               yield { type: "finish-step", finishReason: "stop", usage: { inputTokens: 1, outputTokens: 2, totalTokens: 3 } }
               yield { type: "finish", finishReason: "stop", totalUsage: { inputTokens: 1, outputTokens: 2, totalTokens: 3 } }
             })(),
-          } as Awaited<ReturnType<typeof LLM.stream>>
+          }
         })
         try {
           await processor.process({ user, agentID: "coding", agent, abort, sessionID: session.id, system: [], messages: [], tools: {}, model })
@@ -180,6 +197,7 @@ describe("SessionProcessor semantic LLM activity retry", () => {
           agent: "coding",
           model: { providerID: model.providerID, modelID: model.id },
         })
+        if (user.role !== "user") throw new Error("Expected persisted user")
         const assistant = await Session.updateMessage({
           id: Identifier.ascending("message"),
           parentID: user.id,
@@ -195,6 +213,7 @@ describe("SessionProcessor semantic LLM activity retry", () => {
           time: { created: Date.now() },
         })
         const abort = new AbortController().signal
+        if (assistant.role !== "assistant") throw new Error("Expected persisted assistant")
         const processor = SessionProcessor.create({ assistantMessage: assistant, sessionID: session.id, model, abort })
         const backoffSpy = spyOn(DefaultLLMActivityPolicy, "backoffMs").mockReturnValue(0)
         let attempts = 0
@@ -202,7 +221,7 @@ describe("SessionProcessor semantic LLM activity retry", () => {
         const streamSpy = mockPreparedStream(async (streamInput) => {
           attempts += 1
           if (attempts === 1) {
-            const stream = (async function* () {
+            const stream = (async function* (): AsyncGenerator<RetryEvent> {
               yield { type: "start" }
               yield { type: "tool-input-start", id: "call_abandoned", toolName: "write" }
               while (!streamInput.abort.aborted) {
@@ -211,20 +230,20 @@ describe("SessionProcessor semantic LLM activity retry", () => {
             })()
             return {
               stream: abortableIterable(stream, streamInput.abort),
-            } as Awaited<ReturnType<typeof LLM.stream>>
+            }
           }
           if (attempts === 2) {
             return {
-              stream: (async function* () {
+              stream: (async function* (): AsyncGenerator<RetryEvent> {
                 yield { type: "start" }
                 yield { type: "text-start", id: "network-draft" }
                 yield { type: "text-delta", id: "network-draft", text: "Abandoned before network failure." }
                 throw new Error("Cannot connect to API: The socket connection was closed unexpectedly")
               })(),
-            } as Awaited<ReturnType<typeof LLM.stream>>
+            }
           }
           if (attempts === 3) {
-            const stream = (async function* () {
+            const stream = (async function* (): AsyncGenerator<RetryEvent> {
               yield { type: "start" }
               yield { type: "text-start", id: "second-idle-draft" }
               yield { type: "text-delta", id: "second-idle-draft", text: "Abandoned before a second idle." }
@@ -235,10 +254,10 @@ describe("SessionProcessor semantic LLM activity retry", () => {
             })()
             return {
               stream: abortableIterable(stream, streamInput.abort),
-            } as Awaited<ReturnType<typeof LLM.stream>>
+            }
           }
           return {
-            stream: (async function* () {
+            stream: (async function* (): AsyncGenerator<RetryEvent> {
               yield { type: "start" }
               yield { type: "text-start", id: "recovered" }
               yield { type: "text-delta", id: "recovered", text: "Recovered after repeated transient stalls." }
@@ -254,7 +273,7 @@ describe("SessionProcessor semantic LLM activity retry", () => {
                 totalUsage: { inputTokens: 1, outputTokens: 6, totalTokens: 7 },
               }
             })(),
-          } as Awaited<ReturnType<typeof LLM.stream>>
+          }
         })
 
         try {
@@ -330,6 +349,7 @@ describe("SessionProcessor semantic LLM activity retry", () => {
           agent: "coding",
           model: { providerID: model.providerID, modelID: model.id },
         })
+        if (user.role !== "user") throw new Error("Expected persisted user")
         const assistant = await Session.updateMessage({
           id: Identifier.ascending("message"),
           parentID: user.id,
@@ -345,13 +365,14 @@ describe("SessionProcessor semantic LLM activity retry", () => {
           time: { created: Date.now() },
         })
         const abort = new AbortController().signal
+        if (assistant.role !== "assistant") throw new Error("Expected persisted assistant")
         const processor = SessionProcessor.create({ assistantMessage: assistant, sessionID: session.id, model, abort })
         let attempts = 0
         const { spy: idleSpy } = shortIdleForAttempts(() => attempts, [1])
         const streamSpy = mockPreparedStream(async (streamInput) => {
           attempts += 1
           if (attempts === 1) {
-            const stream = (async function* () {
+            const stream = (async function* (): AsyncGenerator<RetryEvent> {
               yield { type: "start" }
               yield { type: "tool-input-start", id: "call_abandoned", toolName: "write" }
               yield { type: "text-start", id: "text_owned_by_the_attempt" }
@@ -372,10 +393,10 @@ describe("SessionProcessor semantic LLM activity retry", () => {
             })()
             return {
               stream: abortableIterable(stream, streamInput.abort),
-            } as Awaited<ReturnType<typeof LLM.stream>>
+            }
           }
           return {
-            stream: (async function* () {
+            stream: (async function* (): AsyncGenerator<RetryEvent> {
               yield { type: "start" }
               yield { type: "text-start", id: "recovered" }
               yield { type: "text-end", id: "text_not_owned_by_the_recovered_attempt" }
@@ -392,7 +413,7 @@ describe("SessionProcessor semantic LLM activity retry", () => {
                 totalUsage: { inputTokens: 1, outputTokens: 6, totalTokens: 7 },
               }
             })(),
-          } as Awaited<ReturnType<typeof LLM.stream>>
+          }
         })
 
         try {
@@ -454,6 +475,7 @@ describe("SessionProcessor semantic LLM activity retry", () => {
           agent: "coding",
           model: { providerID: model.providerID, modelID: model.id },
         })
+        if (user.role !== "user") throw new Error("Expected persisted user")
         const assistant = await Session.updateMessage({
           id: Identifier.ascending("message"),
           parentID: user.id,
@@ -469,6 +491,7 @@ describe("SessionProcessor semantic LLM activity retry", () => {
           time: { created: Date.now() },
         })
         const abort = new AbortController().signal
+        if (assistant.role !== "assistant") throw new Error("Expected persisted assistant")
         const processor = SessionProcessor.create({ assistantMessage: assistant, sessionID: session.id, model, abort })
         let attempts = 0
         const { spy: idleSpy } = shortIdleForAttempts(() => attempts, [1])
@@ -482,7 +505,7 @@ describe("SessionProcessor semantic LLM activity retry", () => {
           attempts += 1
           if (attempts === 1) {
             firstAttemptSignal = streamInput.abort
-            const stream = (async function* () {
+            const stream = (async function* (): AsyncGenerator<RetryEvent> {
               yield { type: "start" }
               yield { type: "reasoning-start", id: "parked-reasoning" }
               yield { type: "reasoning-delta", id: "parked-reasoning", text: "Reasoning before the parked read." }
@@ -499,11 +522,11 @@ describe("SessionProcessor semantic LLM activity retry", () => {
             })()
             return {
               stream: abortableIterable(stream, streamInput.abort),
-            } as Awaited<ReturnType<typeof LLM.stream>>
+            }
           }
           resolveSecondAttemptStarted(Date.now())
           return {
-            stream: (async function* () {
+            stream: (async function* (): AsyncGenerator<RetryEvent> {
               yield { type: "start" }
               yield { type: "text-start", id: "recovered" }
               yield { type: "text-delta", id: "recovered", text: "Recovered after the reasoning-end idle." }
@@ -519,7 +542,7 @@ describe("SessionProcessor semantic LLM activity retry", () => {
                 totalUsage: { inputTokens: 1, outputTokens: 7, totalTokens: 8 },
               }
             })(),
-          } as Awaited<ReturnType<typeof LLM.stream>>
+          }
         })
 
         const processOperation = processor.process({
@@ -590,7 +613,7 @@ describe("SessionProcessor semantic LLM activity retry", () => {
     const onGlobalEvent = (event: { directory?: string; payload: { type?: string; properties?: unknown } }) =>
       globalEvents.push(event)
     GlobalBus.on("event", onGlobalEvent)
-    let unsubscribe = () => undefined
+    let unsubscribe: () => void = () => undefined
     try {
       await Instance.provide({
         directory: project.path,
@@ -609,6 +632,7 @@ describe("SessionProcessor semantic LLM activity retry", () => {
             agent: "coding",
             model: { providerID: model.providerID, modelID: model.id },
           })
+          if (user.role !== "user") throw new Error("Expected persisted user")
           const assistant = await Session.updateMessage({
             id: Identifier.ascending("message"),
             parentID: user.id,
@@ -624,19 +648,14 @@ describe("SessionProcessor semantic LLM activity retry", () => {
             time: { created: Date.now() },
           })
           const abortController = new AbortController()
+          if (assistant.role !== "assistant") throw new Error("Expected persisted assistant")
           const processor = SessionProcessor.create({
             assistantMessage: assistant,
             sessionID: session.id,
             model,
             abort: abortController.signal,
           })
-          const observedDeltas: Array<{
-            sessionID: string
-            messageID: string
-            partID: string
-            field: string
-            delta: string
-          }> = []
+          const observedDeltas: z.output<typeof Message.Event.PartDelta.properties>[] = []
           unsubscribe = Bus.subscribe(Message.Event.PartDelta, async (event) => {
             await new Promise((resolve) => setTimeout(resolve, 25))
             await Session.get(event.properties.sessionID)
@@ -645,7 +664,7 @@ describe("SessionProcessor semantic LLM activity retry", () => {
           const streamSpy = mockPreparedStream(
             async () =>
               ({
-                stream: (async function* () {
+                stream: (async function* (): AsyncGenerator<RetryEvent> {
                   yield { type: "start" }
                   yield { type: "reasoning-start", id: "reasoning-abort" }
                   setTimeout(
@@ -659,7 +678,7 @@ describe("SessionProcessor semantic LLM activity retry", () => {
                   }
                   await new Promise((resolve) => setTimeout(resolve, 1_000))
                 })(),
-              }) as Awaited<ReturnType<typeof LLM.stream>>,
+              }),
           )
 
           let processResult: string
@@ -681,6 +700,7 @@ describe("SessionProcessor semantic LLM activity retry", () => {
 
           const persisted = await MessageStore.get({ sessionID: session.id, messageID: assistant.id })
           const reasoning = persisted.parts.find((part) => part.type === "reasoning")
+          if (!reasoning) throw new Error("Expected persisted reasoning before abort")
           expect(processResult).toBe("stop")
           expect(persisted.info).toMatchObject({ finish: "error", error: { name: "MessageAbortedError" } })
           expect(reasoning).toMatchObject({
@@ -692,7 +712,7 @@ describe("SessionProcessor semantic LLM activity retry", () => {
             {
               sessionID: session.id,
               messageID: assistant.id,
-              partID: reasoning?.id,
+              partID: reasoning.id,
               field: "text",
               partType: "reasoning",
               delta: "Bounded reasoning before abort.",
@@ -732,6 +752,7 @@ test.each(["immediate", "staged"] as const)("a late transport failure preserves 
       tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
     }))
     const abort = AbortSignal.timeout(10_000)
+
     const processor = SessionProcessor.create({ assistantMessage: assistant, sessionID: session.id, model, abort })
     const staged = mode === "staged"
     const lifecycle = createMcpAppToolLifecycle({
@@ -740,12 +761,14 @@ test.each(["immediate", "staged"] as const)("a late transport failure preserves 
     processor.registerMcpAppToolLifecycle("render", lifecycle)
     using cancellation = spyOn(lifecycle, "cancel").mockRejectedValue(new Error("cancellation rejected"))
     const update = Session.updatePart
-    using admission = spyOn(Session, "updatePart").mockImplementation(async part => {
+    using admission = spyOn(Session as {
+      updatePart(part: Parameters<typeof update>[0]): ReturnType<typeof update>
+    }, "updatePart").mockImplementation(async part => {
       if (part.type === "tool" && part.state.status === "running") throw new Error("staged admission failed")
       return update(part)
     })
     const stream = mockPreparedStream(async () => ({
-      stream: (async function* () {
+      stream: (async function* (): AsyncGenerator<RetryEvent> {
         yield { type: "start" }
         if (staged) {
           yield { type: "tool-input-start", id: "call_render", toolName: "render" }
@@ -754,7 +777,7 @@ test.each(["immediate", "staged"] as const)("a late transport failure preserves 
         yield { type: "finish-step", finishReason: "stop", usage: { inputTokens: 4, outputTokens: 6, totalTokens: 10 } }
         throw Object.assign(new Error("connection reset after finish"), { code: "ECONNRESET" })
       })(),
-    } as Awaited<ReturnType<typeof LLM.stream>>))
+    }))
     try {
       const render = tool({ inputSchema: z.object({ value: z.string() }), execute: async () => "rendered" })
       await processor.process({ user, agentID: "coding", agent, abort, sessionID: session.id, system: [], messages: [], tools: { render }, model })

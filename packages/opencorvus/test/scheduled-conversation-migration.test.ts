@@ -26,9 +26,9 @@ function seed(conversation?: unknown) {
     partID = Identifier.ascending("part")
   const now = Date.now() - 100_000,
     directory = path.dirname(Database.Path())
-  let sessions: any[] = [],
-    messages: any[] = [],
-    parts: any[] = []
+  let sessions: unknown[] = [],
+    messages: unknown[] = [],
+    parts: unknown[] = []
   editTestDatabase((sqlite) => {
     sqlite.run(
       "INSERT INTO project(id,worktree,time_created,time_updated,sandboxes,generation) VALUES(?,?,?,?,'[]',?)",

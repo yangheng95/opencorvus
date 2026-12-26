@@ -1,3 +1,4 @@
+import type { Message } from "@/session/message"
 import { afterEach, expect, test } from "bun:test"
 import { Identifier } from "../../src/id/id"
 import fs from "node:fs/promises"
@@ -33,7 +34,14 @@ test.each(["assistant", "mission"] as const)(
               })
             : await Session.create({ kind, title: "Exact Tool Part read" })
         const child = await Session.create({ kind: "assistant", parentID: root.id, title: "Historical child" })
-        const result = []
+        const result: Array<{
+          session: Session.Info
+          user: Message.Info
+          message: Message.Info
+          target: Message.Part
+          answer: Message.Part
+          output: string
+        }> = []
         for (const session of [root, child]) {
           const user = await Session.updateMessage({
             id: Identifier.ascending("message"),
@@ -53,7 +61,7 @@ test.each(["assistant", "mission"] as const)(
             parentID: user.id,
             modelID: "test-model",
             providerID: "test-provider",
-            mode: "test",
+
             agent: "test-agent",
             path: { cwd: project.path, root: project.path },
             cost: 0,

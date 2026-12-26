@@ -3,6 +3,13 @@ import { AuthorOfficeSpreadsheetInput, spreadsheetBannerHeight, verifiedOfficeCh
 import { countStoredExcelFunctions, validateSafeExcelFormula } from "../../src/work-artifact/office-formula-safety"
 import { materializeToolExecutionInput } from "../../src/provider/tool-execution-input"
 
+type SpreadsheetPlan = {
+  profile: string
+  filename: string
+  locale?: string
+  sheets: Array<{ name: string; columns: string[]; rows: unknown[][] }>
+}
+
 test("merged worksheet banners measure soft wraps within each explicit line", () => {
   expect(spreadsheetBannerHeight("title", "晨港", 130)).toBe(28)
   expect(spreadsheetBannerHeight("subtitle", "本批净额 93,264 分\n最高退回率 29.46%", 130)).toBe(38)
@@ -28,7 +35,7 @@ test.each(["column", "line"])("native %s chart plan binds signed and zero source
   Object.assign(plan.sheets[0]!.charts[0]!, {
     data_labels: "value", data_label_font_size_pt: 12, axis_font_size_pt: 11, data_label_number_format: "#,##0.00",
   })
-  expect(AuthorOfficeSpreadsheetInput.parse(plan)).toEqual(plan)
+  expect<SpreadsheetPlan>(AuthorOfficeSpreadsheetInput.parse(plan)).toEqual(plan)
 })
 
 function scatterPlan() {
@@ -42,7 +49,7 @@ function scatterPlan() {
 test.each([0, 1e-7])("native scatter plan retains %s numeric X and signed zero Y source cells", (firstX) => {
   const plan = scatterPlan()
   plan.sheets[0]!.rows[0]![0] = firstX
-  expect(AuthorOfficeSpreadsheetInput.parse(plan)).toEqual(plan)
+  expect<SpreadsheetPlan>(AuthorOfficeSpreadsheetInput.parse(plan)).toEqual(plan)
 })
 
 test.each(["0.5", null, true, { formula: { function: "COUNT", column: 2, start_row: 2, end_row: 2 } }])(
@@ -115,7 +122,7 @@ function aggregateFormatPlan(format: unknown) {
 
 test.each(["0", "0.00", "0.00;[Red]-0.00;0.00"])("aggregate cell %s format retains the complete original plan and column default", format => {
   const plan = aggregateFormatPlan(format)
-  expect(AuthorOfficeSpreadsheetInput.parse(plan)).toEqual(plan)
+  expect<SpreadsheetPlan>(AuthorOfficeSpreadsheetInput.parse(plan)).toEqual(plan)
 })
 
 test("native red negative column formatting preserves signed, zero and positive numeric data", () => {
@@ -127,14 +134,14 @@ test("native red negative column formatting preserves signed, zero and positive 
       rows: [["001", 15.2, 1], ["002", -6, 1], ["003", 0, 1]],
     }],
   }
-  expect(AuthorOfficeSpreadsheetInput.parse(plan)).toEqual(plan)
+  expect<SpreadsheetPlan>(AuthorOfficeSpreadsheetInput.parse(plan)).toEqual(plan)
 })
 
 test("Provider null inherits the column format while retaining a real blank source cell", () => {
   const provider = aggregateFormatPlan(null)
   const expected = structuredClone(provider)
   delete (expected.sheets[1]!.rows[0]![1] as { number_format?: unknown }).number_format
-  expect(AuthorOfficeSpreadsheetInput.parse(materializeToolExecutionInput(AuthorOfficeSpreadsheetInput, provider))).toEqual(expected)
+  expect<SpreadsheetPlan>(AuthorOfficeSpreadsheetInput.parse(materializeToolExecutionInput(AuthorOfficeSpreadsheetInput, provider))).toEqual(expected)
 })
 
 test("an unsupported aggregate format returns the bounded field error", () => {
@@ -192,7 +199,7 @@ test("institutional financial model preserves safe expressions, rich formats, st
       },
     ],
   }
-  expect(AuthorOfficeSpreadsheetInput.parse(plan)).toEqual(plan)
+  expect<SpreadsheetPlan>(AuthorOfficeSpreadsheetInput.parse(plan)).toEqual(plan)
 })
 
 test.each([
@@ -255,7 +262,7 @@ test.each(["SUM", "COUNT", "COUNTA", "AVERAGE", "MIN", "MAX"].flatMap(operation 
   [">", ">=", "=", "<>", "<", "<="].map(compare => ({ operation, compare })),
 ))("$operation retains its finite numeric $compare condition and original source", ({ operation, compare }) => {
   const plan = numericConditionPlan(operation, { column: 2, compare, value: 0 })
-  expect(AuthorOfficeSpreadsheetInput.parse(plan)).toEqual(plan)
+  expect<SpreadsheetPlan>(AuthorOfficeSpreadsheetInput.parse(plan)).toEqual(plan)
 })
 
 test.each([
@@ -266,7 +273,7 @@ test.each([
   { column: 2, compare: "<=", value: 1e21 },
 ])("two bounded condition kinds preserve their actual data: %j", where => {
   const plan = numericConditionPlan("SUM", where)
-  expect(AuthorOfficeSpreadsheetInput.parse(plan)).toEqual(plan)
+  expect<SpreadsheetPlan>(AuthorOfficeSpreadsheetInput.parse(plan)).toEqual(plan)
 })
 
 test.each(["0", true, null, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY])(
@@ -330,7 +337,7 @@ const recordCountPlan = {
 }
 
 test("COUNTA retains mixed literal identities, a later named source and both text conditions", () => {
-  expect(AuthorOfficeSpreadsheetInput.parse(recordCountPlan)).toEqual(recordCountPlan)
+  expect<SpreadsheetPlan>(AuthorOfficeSpreadsheetInput.parse(recordCountPlan)).toEqual(recordCountPlan)
 })
 
 test.each([undefined, { column: 2, equals: "类型 *" }])("COUNTA retains its earlier same-sheet range: %j", (where) => {
@@ -342,7 +349,7 @@ test.each([undefined, { column: 2, equals: "类型 *" }])("COUNTA retains its ea
     ],
   }]
   const plan = { ...recordCountPlan, sheets }
-  expect(AuthorOfficeSpreadsheetInput.parse(plan)).toEqual(plan)
+  expect<SpreadsheetPlan>(AuthorOfficeSpreadsheetInput.parse(plan)).toEqual(plan)
 })
 
 test.each(["", { formula: { function: "COUNTA", column: 2, start_row: 2, end_row: 2 } }])(
@@ -374,7 +381,7 @@ test("COUNTA Provider null for the optional second condition maps to the same si
   delete expectedFormula.where.and
   const provider = structuredClone(expected)
   ;(provider.sheets[0]!.rows[0]![0] as { formula: { where: Record<string, unknown> } }).formula.where.and = null
-  expect(AuthorOfficeSpreadsheetInput.parse(materializeToolExecutionInput(AuthorOfficeSpreadsheetInput, provider))).toEqual(expected)
+  expect<SpreadsheetPlan>(AuthorOfficeSpreadsheetInput.parse(materializeToolExecutionInput(AuthorOfficeSpreadsheetInput, provider))).toEqual(expected)
 })
 
 test.each([
@@ -402,7 +409,7 @@ test("a numeric-format plan retains signed numbers, zero, text, booleans and bla
       ],
     },
   ]
-  expect(
+  expect<SpreadsheetPlan>(
     AuthorOfficeSpreadsheetInput.parse({
       profile: "office.spreadsheet@1",
       filename: "金额.xlsx",
@@ -451,7 +458,7 @@ test("native aggregate cells retain their explicit operation and earlier numeric
       ],
     },
   ]
-  expect(
+  expect<SpreadsheetPlan>(
     AuthorOfficeSpreadsheetInput.parse({
       profile: "office.spreadsheet@1",
       filename: "结算.xlsx",
@@ -487,7 +494,7 @@ test.each((['AVERAGE', 'MIN', 'MAX'] as const).flatMap((operation) => [
       ],
     },
   ]
-  expect(
+  expect<SpreadsheetPlan>(
     AuthorOfficeSpreadsheetInput.parse({ profile: "office.spreadsheet@1", filename: "原生数值.xlsx", sheets }),
   ).toEqual({
     profile: "office.spreadsheet@1",
@@ -605,7 +612,7 @@ test("a text equality condition retains spaces, quotes and wildcard characters a
       ],
     },
   ]
-  expect(
+  expect<SpreadsheetPlan>(
     AuthorOfficeSpreadsheetInput.parse({
       profile: "office.spreadsheet@1",
       filename: "分类.xlsx",
@@ -633,7 +640,7 @@ test("literal apostrophes retain their original headings, cells and equality pre
         where: { column: 1, equals: "'甲🙂乙" } } }],
     ],
   }]
-  expect(AuthorOfficeSpreadsheetInput.parse({
+  expect<SpreadsheetPlan>(AuthorOfficeSpreadsheetInput.parse({
     profile: "office.spreadsheet@1", filename: "原文.xlsx", locale: "zh-CN", sheets,
   })).toEqual({ profile: "office.spreadsheet@1", filename: "原文.xlsx", locale: "zh-CN", sheets })
 })
@@ -777,7 +784,7 @@ const twoConditionPlan = {
 }
 
 test("two same-row text conditions retain their complete typed plan and literal blank inputs", () => {
-  expect(AuthorOfficeSpreadsheetInput.parse(twoConditionPlan)).toEqual(twoConditionPlan)
+  expect<SpreadsheetPlan>(AuthorOfficeSpreadsheetInput.parse(twoConditionPlan)).toEqual(twoConditionPlan)
 })
 
 test("a strict-provider single condition materializes its optional placeholder and preserves literal blanks", () => {
@@ -787,7 +794,7 @@ test("a strict-provider single condition materializes its optional placeholder a
   const provider = structuredClone(single)
   ;(provider.sheets[0]!.rows[2]![3] as { formula: { where: Record<string, unknown> } }).formula.where.and = null
   ;(provider.sheets[0]!.rows[2]![3] as { formula: Record<string, unknown> }).formula.source_sheet = null
-  expect(AuthorOfficeSpreadsheetInput.parse(materializeToolExecutionInput(AuthorOfficeSpreadsheetInput, provider))).toEqual(single)
+  expect<SpreadsheetPlan>(AuthorOfficeSpreadsheetInput.parse(materializeToolExecutionInput(AuthorOfficeSpreadsheetInput, provider))).toEqual(single)
 })
 
 test("a second condition outside the sheet returns its exact column error", () => {
@@ -817,7 +824,7 @@ test("explicit native column widths retain fractional values and automatic colum
       column_widths: [12.5, null, 80],
     },
   ]
-  expect(
+  expect<SpreadsheetPlan>(
     AuthorOfficeSpreadsheetInput.parse({
       profile: "office.spreadsheet@1",
       filename: "金额.xlsx",
@@ -882,7 +889,7 @@ test("two-condition extrema use the first through last data rows below the sourc
       },
     ],
   }
-  expect(AuthorOfficeSpreadsheetInput.parse(plan)).toEqual(plan)
+  expect<SpreadsheetPlan>(AuthorOfficeSpreadsheetInput.parse(plan)).toEqual(plan)
 })
 
 test("same-sheet numeric criteria read a single titled data row above the formula", () => {
@@ -897,7 +904,7 @@ test("same-sheet numeric criteria read a single titled data row above the formul
       } }]],
     }],
   }
-  expect(AuthorOfficeSpreadsheetInput.parse(plan)).toEqual(plan)
+  expect<SpreadsheetPlan>(AuthorOfficeSpreadsheetInput.parse(plan)).toEqual(plan)
 })
 
 test("a titled sheet reports the second criterion type at the actual first source row", () => {
@@ -965,7 +972,7 @@ test.each([undefined, "核价"])("side-by-side aggregates use literal rows inclu
   const plan = AuthorOfficeSpreadsheetInput.parse({
     profile: "office.spreadsheet@1", filename: "核价.xlsx", sheets: [sheet],
   })
-  expect(plan.sheets[0]!.rows).toEqual([
+  expect<unknown[][]>(plan.sheets[0]!.rows).toEqual([
     ["甲", 12.3, "甲", total], ["乙", 49.85, null, null], [null, null, null, null], ["甲", -2.1, null, null],
   ])
 })
@@ -985,13 +992,13 @@ test.each([
 })
 
 test("top-of-sheet aggregates retain an exact later worksheet reference and both source conditions", () => {
-  expect(AuthorOfficeSpreadsheetInput.parse(crossSheetPlan)).toEqual(crossSheetPlan)
+  expect<SpreadsheetPlan>(AuthorOfficeSpreadsheetInput.parse(crossSheetPlan)).toEqual(crossSheetPlan)
 })
 
 test("an explicit current worksheet retains its earlier-range contract", () => {
   const plan = structuredClone(twoConditionPlan)
   ;(plan.sheets[0]!.rows[2]![3] as { formula: Record<string, unknown> }).formula.source_sheet = "状态"
-  expect(AuthorOfficeSpreadsheetInput.parse(plan)).toEqual(plan)
+  expect<SpreadsheetPlan>(AuthorOfficeSpreadsheetInput.parse(plan)).toEqual(plan)
 })
 
 test.each([
@@ -1073,7 +1080,7 @@ test.each([
   ;(plan.sheets[1]!.rows[1] as unknown[])[column] = value
   const parsed = AuthorOfficeSpreadsheetInput.safeParse(plan)
   expect(parsed.success).toBe(false)
-  expect(parsed.error?.issues).toEqual([
+  expect<Array<{ code: string; path: PropertyKey[]; message: string }> | undefined>(parsed.error?.issues).toEqual([
     { code: "custom", path: ["sheets", 0, "rows", 0, 0, "formula", ...field], message },
     ...(column === 2 ? [{ code: "custom", path: ["sheets", 0, "rows", 0, 1, "formula"], message }] : []),
   ])
@@ -1081,7 +1088,7 @@ test.each([
 
 test("spreadsheet plan accepts merged title/subtitle banners, print setup, waterfall/combo charts, and pastel databar safety", async () => {
   const { safeDataBarColor } = await import("../../src/work-artifact/office-themes")
-  expect(safeDataBarColor("#2563EB")).not.toBe("2563EB")
+  expect(safeDataBarColor("#2563EB")).toBe("B9CDF9")
   expect(safeDataBarColor("#BFDBFE")).toBe("BFDBFE")
 
   const plan = {
@@ -1125,7 +1132,7 @@ test("spreadsheet plan accepts merged title/subtitle banners, print setup, water
       },
     ],
   }
-  expect(AuthorOfficeSpreadsheetInput.parse(plan)).toEqual(plan)
+  expect<SpreadsheetPlan>(AuthorOfficeSpreadsheetInput.parse(plan)).toEqual(plan)
 })
 
 test("author office spreadsheet plan accepts iconset conditional formats and sparklines", () => {
@@ -1166,7 +1173,7 @@ test("author office spreadsheet plan accepts iconset conditional formats and spa
       },
     ],
   }
-  expect(AuthorOfficeSpreadsheetInput.parse(plan)).toEqual(plan)
+  expect<SpreadsheetPlan>(AuthorOfficeSpreadsheetInput.parse(plan)).toEqual(plan)
 })
 
 test("author office spreadsheet plan accepts section_rows, cell_styles, dropdown validations, and stackedColumn charts", () => {
@@ -1204,7 +1211,7 @@ test("author office spreadsheet plan accepts section_rows, cell_styles, dropdown
       },
     ],
   }
-  expect(AuthorOfficeSpreadsheetInput.parse(plan)).toEqual(plan)
+  expect<SpreadsheetPlan>(AuthorOfficeSpreadsheetInput.parse(plan)).toEqual(plan)
 })
 
 test("author office spreadsheet plan accepts chart analytics (axis titles, bounds, reference line, trendline, smooth, markers, value_percent)", () => {
@@ -1261,7 +1268,7 @@ test("author office spreadsheet plan accepts chart analytics (axis titles, bound
       },
     ],
   }
-  expect(AuthorOfficeSpreadsheetInput.parse(plan)).toEqual(plan)
+  expect<SpreadsheetPlan>(AuthorOfficeSpreadsheetInput.parse(plan)).toEqual(plan)
 })
 
 test("author office spreadsheet plan accepts freeze_columns and chart major_unit", () => {
@@ -1292,14 +1299,14 @@ test("author office spreadsheet plan accepts freeze_columns and chart major_unit
       },
     ],
   }
-  expect(AuthorOfficeSpreadsheetInput.parse(plan)).toEqual(plan)
+  expect<SpreadsheetPlan>(AuthorOfficeSpreadsheetInput.parse(plan)).toEqual(plan)
 })
 
 test("chart column spellings identify the same series or report the conflicting field", () => {
   const plan = chartPlan()
   const chart = plan.sheets[0]!.charts[0]!
   Object.assign(chart, { value_columns: [2] })
-  expect(AuthorOfficeSpreadsheetInput.parse(plan)).toEqual(plan)
+  expect<SpreadsheetPlan>(AuthorOfficeSpreadsheetInput.parse(plan)).toEqual(plan)
   for (const columns of [[1], [2, 3]]) {
     Object.assign(chart, { value_columns: columns })
     const parsed = AuthorOfficeSpreadsheetInput.safeParse(plan)

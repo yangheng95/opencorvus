@@ -54,7 +54,7 @@ test("canonical resolved Question snapshots preserve all terminal provenance and
     fn: async () => {
       const session = await Session.create({ kind: "assistant", title: "Resolved Question facts" })
       ensureSessionProtocolBridge()
-      const live: any[] = []
+      const live: Array<{ payload?: Record<string, unknown> }> = []
       const stop = ProtocolStore.subscribeEvents(
         (event) => {
           if (event.sessionID === session.id && event.type.startsWith("question.")) live.push(event)
@@ -174,7 +174,7 @@ test("resolved Question reads use the admitted Project and exact Session set", a
       expect(
         standaloneQuestionSnapshot(own.projectID, set, []).resolvedQuestions.map((event) => ({
           sessionID: event.session_id,
-          requestID: event.payload.request.id,
+          requestID: Question.Request.parse(event.payload.request).id,
         })),
       ).toEqual([{ sessionID: own.sessionID, requestID: own.requestID }])
       expect(

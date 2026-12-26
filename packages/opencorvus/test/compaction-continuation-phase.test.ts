@@ -1,3 +1,5 @@
+import type { LanguageModelV4StreamPart } from "@ai-sdk/provider"
+import { z } from "zod"
 import { expect, test } from "bun:test"
 import { createOpenAI } from "@ai-sdk/openai"
 import type { Provider } from "../src/provider/provider"
@@ -30,7 +32,7 @@ function history(summary: boolean, phase = "final_answer"): Message.WithParts[] 
         time: { created: 1, completed: 2 },
         path: { cwd: "/phase", root: "/phase" },
         cost: 0,
-        tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+        tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
       },
       parts: [
         {
@@ -87,12 +89,13 @@ test("other provider compaction carries its original visible text", async () => 
 })
 
 test("installed Responses streaming serializer sends checkpoint commentary on the actual request", async () => {
-  let body: any
+  const packet = z.object({ input: z.unknown(), stream: z.boolean() })
+  let body!: z.output<typeof packet>
   const sdk = createOpenAI({
     apiKey: "local-phase-contract",
     baseURL: "http://phase-contract.invalid/v1",
-    fetch: async (_url, init) => {
-      body = JSON.parse(String(init?.body))
+    fetch: Object.assign(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      body = packet.parse(JSON.parse(String(init?.body)))
       const terminal = {
         type: "response.completed",
         response: {
@@ -109,14 +112,14 @@ test("installed Responses streaming serializer sends checkpoint commentary on th
         },
       }
       return new Response(`data: ${JSON.stringify(terminal)}\n\n`, { headers: { "content-type": "text/event-stream" } })
-    },
+    }, { preconnect: fetch.preconnect }),
   }).responses("phase-contract")
   const projected = await Message.toModelMessages(history(true), model())
   const response = await sdk.doStream({
     prompt: projected as Parameters<typeof sdk.doStream>[0]["prompt"],
     providerOptions: { openai: { store: false } },
   })
-  const events = []
+  const events: LanguageModelV4StreamPart[] = []
   for await (const event of response.stream) events.push(event)
   expect(body.input).toEqual([{ role: "assistant", content: text, phase: "commentary" }])
   expect(body.stream).toBe(true)

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { CONVERSATION_INLINE_TOOL_STATE_MAX_BYTES, toolExecutionStatus } from "@opencorvus-ai/transport-protocol"
-import { projectConversationTransportEventPayload, projectConversationTransportPart } from "@/conversation/transport"
+import { completedToolPart, toolProjections } from "./fixture/conversation-tool-part"
 import { Message } from "@/session/message"
 
 test.each([
@@ -30,15 +30,12 @@ test.each([
       metadata: { output, ...facts, background: facts.exit === null && !("termination" in facts) },
       time: { start: 10, end: 20 },
     },
-  }) as Message.ToolPart
-  const projections = [
-    projectConversationTransportPart(part),
-    (projectConversationTransportEventPayload(Message.Event.PartUpdated.type, { part }) as any).part,
-    (projectConversationTransportEventPayload(Message.Event.Moved.type, { parts: [part] }) as any).parts[0],
-  ] as Message.ToolPart[]
+  })
+  if (part.type !== "tool") throw new Error("Expected command tool")
+  const projections = toolProjections(part).map(completedToolPart)
   for (const projected of projections) {
     expect(projected.state).toMatchObject({ status: "completed", metadata: facts })
-    if (projected.state.status !== "completed") throw new Error("Expected a delivered command result")
+
     expect(toolExecutionStatus(projected.state, projected.tool)).toBe(status)
     expect(Buffer.byteLength(JSON.stringify(projected.state))).toBeLessThanOrEqual(CONVERSATION_INLINE_TOOL_STATE_MAX_BYTES)
   }

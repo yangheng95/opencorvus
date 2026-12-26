@@ -122,7 +122,6 @@ describe("post-refactor two-arm stability fixes", () => {
           role: "assistant",
           author: "assistant",
           agent: "chat",
-          mode: "chat",
           providerID: testModel.providerID,
           modelID: testModel.modelID,
           path: { cwd: directory, root: directory },
@@ -148,8 +147,6 @@ describe("post-refactor two-arm stability fixes", () => {
             model: resolvedModel,
             agentID: "chat",
             agent: {
-              name: "chat",
-              mode: "primary",
               permission: [],
               options: {},
             },
@@ -172,7 +169,7 @@ describe("post-refactor two-arm stability fixes", () => {
                     metadata: {},
                   }
                 },
-              } as any,
+              },
             },
           },
           { beforeRequest: async () => true },
@@ -241,7 +238,6 @@ describe("post-refactor two-arm stability fixes", () => {
               },
             },
             time_created: now,
-            time_updated: now,
           })
           .run()
         return acceptTaskRootIngressInTransaction(db, {
@@ -258,7 +254,7 @@ describe("post-refactor two-arm stability fixes", () => {
       // so `settleOrchestratorStartupFailure` -> `exhaustFailedIngressIfPresent` executes.
       await Orchestrator.processTask(
         taskID,
-        { type: "task.created", taskID, summary: "start" },
+        { taskCreation: { taskID }, note: "start" },
         undefined,
         ingress.id,
       )
@@ -354,7 +350,6 @@ describe("post-refactor two-arm stability fixes", () => {
               mission: { id: missionID, session_id: missionSession.id },
             },
             time_created: now,
-            time_updated: now,
           })
           .run()
         const accepted = acceptTaskRootIngressInTransaction(db, {
@@ -491,7 +486,7 @@ describe("post-refactor two-arm stability fixes", () => {
           processEnv: {},
           projectDirectory: directory,
           which: () => undefined,
-          fetch: async () => new Response("offline", { status: 503 }),
+          fetch: Object.assign(async () => new Response("offline", { status: 503 }), { preconnect: fetch.preconnect }),
           readRegistryEnv: async () => ({}),
         }
 
@@ -593,7 +588,10 @@ describe("post-refactor two-arm stability fixes", () => {
 
   test("serverErrorResponse maps client-aborted requests to HTTP 499 while keeping live-client aborts at HTTP 500", async () => {
     const cases: Array<{ label: string; createError: (reason?: unknown) => Error }> = [
-      { label: "ProcessAbortedError", createError: () => new ProcessAbortedError("git", 15) },
+      { label: "ProcessAbortedError", createError: () => new ProcessAbortedError("git", {
+        receipt: { occurrenceID: "git-abort", pid: 15, reason: "aborted", exitCode: null, signal: "SIGTERM" },
+        stdout: new Uint8Array(), stderr: new Uint8Array(),
+      }) },
       { label: "LLMActivityAbortedError", createError: (reason) => new LLMActivityAbortedError(0, reason) },
       { label: "AbortError", createError: () => new DOMException("The connection was closed.", "AbortError") },
     ]
@@ -653,11 +651,10 @@ describe("post-refactor two-arm stability fixes", () => {
           const result = await staleWrites(() =>
             SessionPrompt.drainInbox(session.id, () => enqueued.view.revision),
           )
-          expect(result).not.toBe("handed_off")
-          if (result !== "handed_off") {
-            expect(result.info.role).toBe("assistant")
-            expect(result.info.finish).toBe("stop")
-          }
+          if (result === "handed_off") throw new Error("Expected the inbox owner to return its reply")
+          expect(result.info.role).toBe("assistant")
+          if (result.info.role !== "assistant") throw new Error("Expected an assistant reply")
+          expect(result.info.finish).toBe("stop")
           expect(observedSessionID).toBe(session.id)
         } finally {
           SessionLoop.setStepHook(session.id, undefined)
@@ -695,13 +692,14 @@ describe("post-refactor two-arm stability fixes", () => {
           { ...committedConfig, disabled_providers: [...(committedConfig.disabled_providers ?? []), providerID] },
           "project",
         )
-        expect(candidateValidation.providers[providerID]).toBeUndefined()
+        const otherProviders = Object.keys(warmCatalog.providers).filter((id) => id !== providerID).sort()
+        expect(Object.keys(candidateValidation.providers).sort()).toEqual(otherProviders)
         expect((await Provider.catalog()).providers[providerID]?.models[modelID]?.id).toBe(modelID)
 
         // Removing auth immediately invalidates the cache digest and reflects the new auth state.
         await Auth.remove(providerID)
         const postRemoveValidation = await Provider.validationCatalog(committedConfig, "project")
-        expect(postRemoveValidation.providers[providerID]).toBeUndefined()
+        expect(Object.keys(postRemoveValidation.providers).sort()).toEqual(otherProviders)
       } finally {
         if (originalEnvKey === undefined) delete process.env.OPENAI_API_KEY
         else process.env.OPENAI_API_KEY = originalEnvKey

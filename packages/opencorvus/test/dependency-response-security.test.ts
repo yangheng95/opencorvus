@@ -73,7 +73,7 @@ for (const [name, packageFile] of [
       const result = schema.safeParse(oversized)
       expect(result.success).toBe(false)
       expect(
-        result.error.issues.map((issue: any) => ({
+        result.error.issues.map((issue: { code: string; path: PropertyKey[]; maximum?: number; inclusive?: boolean; origin?: string }) => ({
           code: issue.code,
           path: issue.path,
           maximum: issue.maximum,

@@ -45,12 +45,13 @@ test("the original BiDi parser returns command data and its typed invalid-argume
     expect(parser.Browser.parseRemoveUserContextParameters({ userContext: "owned-context" })).toEqual({
       userContext: "owned-context",
     })
-    let error: any
+    let error: unknown
     try {
       parser.Browser.parseRemoveUserContextParameters({})
     } catch (cause) {
       error = cause
     }
+    if (!(error instanceof Error)) throw new Error("Expected a parser error", { cause: error })
     expect(error.constructor.name).toBe("InvalidArgumentException")
     expect(error.message).toContain("userContext")
   }

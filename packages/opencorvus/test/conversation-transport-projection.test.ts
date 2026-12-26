@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test"
+import { completedToolPart, failedToolPart, toolProjections } from "./fixture/conversation-tool-part"
 import {
   CONVERSATION_DEFERRED_TOOL_STATE_METADATA_KEY,
   CONVERSATION_INLINE_TOOL_STATE_MAX_BYTES,
@@ -53,7 +54,7 @@ test.each([false, true])(
       },
     })
     const serialized = JSON.stringify(part.state)
-    for (const projected of projectedTools(part)) {
+    for (const projected of toolProjections({ ...part, orderKey: "identity-order" }).map(failedToolPart)) {
       expect(Message.ToolPart.parse(projected).state.status).toBe("error")
       expect(projected.state).toMatchObject({
         status: "error",
@@ -82,11 +83,9 @@ test.each([false, true])(
           deletions: 1000,
         },
       ])
-      if (projected.state.status === "error") {
-        expect(projected.state.failure.message).toBe(
-          large ? failure.message.slice(0, projected.state.failure.message.length - 1) + "…" : failure.message,
-        )
-      }
+      expect(projected.state.failure.message).toBe(
+        large ? failure.message.slice(0, projected.state.failure.message.length - 1) + "…" : failure.message,
+      )
     }
     expect(part.state).toMatchObject({ status: "error", failure })
   },
@@ -98,8 +97,8 @@ function completedTool(input: {
   tool?: string
   input?: Record<string, unknown>
   metadata?: Record<string, unknown>
-}): Message.ToolPart {
-  return Message.ToolPart.parse({
+}) {
+  return completedToolPart({
     id: input.id,
     sessionID: "ses_transport_projection",
     messageID: "msg_transport_projection",
@@ -117,13 +116,8 @@ function completedTool(input: {
   })
 }
 
-function projectedTools(part: Message.ToolPart): Message.ToolPart[] {
-  const visible = Message.VisiblePart.parse({ ...part, orderKey: "identity-order" })
-  return [
-    projectConversationTransportPart(visible),
-    (projectConversationTransportEventPayload(Message.Event.PartUpdated.type, { part: visible }) as any).part,
-    (projectConversationTransportEventPayload(Message.Event.Moved.type, { parts: [visible] }) as any).parts[0],
-  ] as Message.ToolPart[]
+function projectedTools(part: Message.ToolPart) {
+  return toolProjections({ ...part, orderKey: "identity-order" }).map(completedToolPart)
 }
 
 test("deferred results retain complete occurrence-specific attachment references within the wire budget", () => {
@@ -198,7 +192,7 @@ test("desktop reads carry actual walk coverage across full and deferred conversa
     { coverage: { elements_complete: true, nodes_visited: 8099 }, expected: { visited: 8099 } },
     { coverage: { degraded: true, nodes_visited: 0 }, expected: { partial: true, visited: 0 } },
     { coverage: { elements_complete: false }, expected: { partial: true } },
-  ]) {
+  ] as const) {
     for (const large of [false, true]) {
       const output = JSON.stringify({ mode: "window", element_count: 3, coverage }, null, 2)
         + "\n\n" + "Document \"Results\"\n".repeat(large ? 2000 : 1)
@@ -310,7 +304,7 @@ for (const source of [
       },
     })
     const original = structuredClone(part)
-    const identity = { kind: "mcp", ref: source.ref }
+    const identity = { kind: "mcp" as const, ref: source.ref }
     expect(conversationToolIdentity(part.tool, part.state.input, part.state.metadata)).toEqual(identity)
     for (const projected of projectedTools(part)) {
       expect({ tool: projected.tool, status: projected.state.status, time: projected.state.time })
@@ -400,7 +394,7 @@ test.each(["answered", "expired"] as const)(
       output: "真实答复",
       metadata: { status },
     })
-    const expected = { kind: "question", count: 4, status }
+    const expected = { kind: "question" as const, count: 4, status }
     expect(conversationToolIdentity(part.tool, part.state.input, part.state.metadata)).toEqual(expected)
     expect(Buffer.byteLength(JSON.stringify(input))).toBeGreaterThan(2048)
     for (const projected of projectedTools(part)) {
@@ -433,7 +427,7 @@ test("preserves distinct patch targets and complete observations within the shar
     output: "批次完成",
     metadata: { files, source: "s".repeat(500), title: "t".repeat(500) },
   })
-  const expected = { kind: "patch", count: 8 }
+  const expected = { kind: "patch" as const, count: 8 }
   expect(conversationToolIdentity(part.tool, part.state.input, part.state.metadata)).toEqual(expected)
   for (const projected of projectedTools(part)) {
     const { [CONVERSATION_DEFERRED_TOOL_STATE_METADATA_KEY]: marker, ...metadata } = projected.state.metadata
@@ -520,18 +514,14 @@ test("retains bounded exact file observations in historical, updated and moved T
   })
   part.tool = "apply_patch"
   const visible = Message.VisiblePart.parse({ ...part, orderKey: "patch-order" })
-  const projections = [
-    projectConversationTransportPart(visible),
-    (projectConversationTransportEventPayload(Message.Event.PartUpdated.type, { part: visible }) as any).part,
-    (projectConversationTransportEventPayload(Message.Event.Moved.type, { parts: [visible] }) as any).parts[0],
-  ] as Message.ToolPart[]
+  const projections = toolProjections(visible).map(completedToolPart)
   const expected = [
-    { fileIndex: 0, filePath: "C:/project/docs/goal.md", status: "added", additions: 400, deletions: 0 },
+    { fileIndex: 0, filePath: "C:/project/docs/goal.md", status: "added" as const, additions: 400, deletions: 0 },
     {
       fileIndex: 1,
       filePath: "C:/project/old.md",
       movePath: "C:/project/docs/result.md",
-      status: "modified",
+      status: "modified" as const,
       additions: 1,
       deletions: 1,
     },
@@ -562,7 +552,7 @@ test("shares the state budget with observations while retaining the ordinary met
     },
   })
   part.tool = "edit"
-  const projected = projectConversationTransportPart(part) as Message.ToolPart
+  const projected = completedToolPart(projectConversationTransportPart({ ...part, orderKey: `part:${part.id}` }))
   const { [CONVERSATION_DEFERRED_TOOL_STATE_METADATA_KEY]: marker, ...retained } = projected.state.metadata
   expect(marker).toMatchObject({ kind: "deferred" })
   expect(retained[CONVERSATION_TOOL_FILE_CHANGES_METADATA_KEY]).toEqual([
@@ -596,7 +586,7 @@ test("prioritizes complete file facts over a raw patch body across all transport
   const expected = files.map((file, fileIndex) => ({
     fileIndex,
     filePath: file.filePath,
-    status: "added",
+    status: "added" as const,
     additions: file.additions,
     deletions: file.deletions,
   }))
@@ -670,7 +660,7 @@ test.each([
     output: "x".repeat(CONVERSATION_INLINE_TOOL_STATE_MAX_BYTES),
     metadata: { ...facts, preview: "large preview".repeat(1024) },
   })
-  const projected = projectConversationTransportPart(part) as Message.ToolPart
+  const projected = completedToolPart(projectConversationTransportPart({ ...part, orderKey: `part:${part.id}` }))
   expect(projected.state).toMatchObject({ status: "completed", metadata: facts })
   expect(projected.state.metadata[CONVERSATION_DEFERRED_TOOL_STATE_METADATA_KEY]).toMatchObject({
     kind: "deferred",
@@ -925,7 +915,7 @@ test("projects a large completed Tool into one explicitly bounded state shape", 
       parts: [{ ...part, orderKey: "part-large-attachment-order" }],
     }),
   )
-  const state = (projected.parts[0] as Message.ToolPart).state
+  const state = completedToolPart(projected.parts[0]).state
 
   expect(Object.keys(state).sort()).toEqual(["input", "metadata", "output", "status", "time", "title"])
   expect(state).toMatchObject({
@@ -959,7 +949,7 @@ test.each([
   const part = completedTool({ id: "prt_title_budget", output: "x".repeat(CONVERSATION_INLINE_TOOL_STATE_MAX_BYTES) })
   part.state.title = title
 
-  const projected = projectConversationTransportPart(part) as Message.ToolPart
+  const projected = completedToolPart(projectConversationTransportPart({ ...part, orderKey: `part:${part.id}` }))
 
   expect(projected.state).toMatchObject({ status: "completed", title: expected })
   expect(Buffer.byteLength(JSON.stringify(projected.state.title), "utf8")).toBeLessThanOrEqual(256)

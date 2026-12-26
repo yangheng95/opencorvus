@@ -111,11 +111,12 @@ describe("Harness Phase 3: compact settlement digest and priority compaction tra
               status: "error",
               input: { command: "bun test" },
               failure: {
+                name: "TypeError",
                 kind: "tool-execute-error",
                 classification: "tool-execution",
                 originSite: "bash",
                 message: "CRITICAL_TOOL_FAILURE_SIGNAL: TypeError in cannon.ts:42 " + "trace ".repeat(30),
-              } as any,
+              },
               time: { start: 2, end: 3 },
             },
           },

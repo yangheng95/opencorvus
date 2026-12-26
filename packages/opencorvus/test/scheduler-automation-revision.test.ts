@@ -1,3 +1,4 @@
+import { z } from "zod"
 import { afterEach, expect, test } from "bun:test"
 import { Hono } from "hono"
 import { Instance } from "../src/project/instance"
@@ -11,6 +12,15 @@ import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 afterEach(resetMemoryDatabase)
 
+const row = z.looseObject({
+  id: z.string().optional(),
+  revisionId: z.string().optional(),
+  target: z.unknown().optional(),
+  status: z.string().optional(),
+  prompt: z.string().optional(),
+  success: z.boolean().optional(),
+})
+
 test("HTTP mutations require the observed revision across scopes, lease races, deletion and reopen", async () => {
   await using first = await memoryProject("revision-first")
   await using second = await memoryProject("revision-second")
@@ -20,7 +30,7 @@ test("HTTP mutations require the observed revision across scopes, lease races, d
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
-    fetch: (request) => Instance.provide({ directory: first.path, fn: () => app.fetch(request) }),
+    fetch: async (request) => await Instance.provide({ directory: first.path, fn: () => app.fetch(request) }),
   })
   async function request(route: string, method = "GET", body?: unknown) {
     const response = await fetch(new URL(route, server.url), {
@@ -28,7 +38,13 @@ test("HTTP mutations require the observed revision across scopes, lease races, d
       headers: body ? { "content-type": "application/json" } : undefined,
       body: body ? JSON.stringify(body) : undefined,
     })
-    return { status: response.status, body: (await response.json()) as any }
+    return { status: response.status, body: row.parse(await response.json()) }
+  }
+  async function listed(id: string | undefined) {
+    const response = await fetch(new URL("/global/automations", server.url))
+    const result = row.array().parse(await response.json()).find((item) => item.id === id)
+    if (!result || !id) throw new Error(`Expected automation ${id} in the listing`)
+    return result
   }
   try {
     for (const target of [
@@ -79,14 +95,14 @@ test("HTTP mutations require the observed revision across scopes, lease races, d
         reasoningEffort: null,
       })
       expect(staleForm).toMatchObject({ status: 409, body: { name: "AutomationRevisionConflictError" } })
-      const current = (await request("/global/automations")).body.find((row: any) => row.id === winner.id)
+      const current = await listed(winner.id)
       expect(current).toEqual(winner)
       const saved = await request(route, "PATCH", { expectedRevisionId: current.revisionId, name: "fresh saved name" })
       expect(saved).toMatchObject({ status: 200, body: { name: "fresh saved name", prompt: winner.prompt, target } })
       await Instance.disposeAll()
       await Database.awaitEffectIdle(20_000)
       Database.close()
-      const reopened = (await request("/global/automations")).body.find((row: any) => row.id === winner.id)
+      const reopened = await listed(winner.id)
       expect(reopened).toEqual(saved.body)
       const staleDelete = await request(`${route}?expectedRevisionId=${current.revisionId}`, "DELETE")
       expect(staleDelete).toMatchObject({

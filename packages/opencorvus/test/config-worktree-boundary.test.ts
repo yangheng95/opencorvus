@@ -30,8 +30,11 @@ async function source(directory: string, value: unknown) {
 function selected(config: Config.Info) {
   return { profile: config.prompt_profile.active, mode: config.permission_mode }
 }
-function failure(error: any) {
-  return { name: error?.name, reason: error?.data?.reason, status: error ? namedErrorStatus(error) : undefined }
+function failure(error: unknown) {
+  if (!(error instanceof Error)) throw new Error("Expected a named project error", { cause: error })
+  const data = "data" in error ? error.data : undefined
+  const reason = data && typeof data === "object" && "reason" in data ? data.reason : undefined
+  return { name: error.name, reason, status: namedErrorStatus(error) }
 }
 
 test("a standalone snapshot and its ordinary child Project use the same independent boundary", async () => {

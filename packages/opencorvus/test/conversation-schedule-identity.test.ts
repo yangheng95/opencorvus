@@ -6,15 +6,11 @@ import {
   conversationToolIdentity,
   type ConversationToolIdentity,
 } from "@opencorvus-ai/transport-protocol"
-import {
-  projectConversationTransportEventPayload,
-  projectConversationTransportMessage,
-  projectConversationTransportPart,
-} from "@/conversation/transport"
+import { completedToolPart, messageToolProjection, toolProjections } from "./fixture/conversation-tool-part"
 import { Message } from "@/session/message"
 
-function completed(input: Record<string, unknown>, output: unknown, large: boolean, metadata = {}): Message.ToolPart {
-  return Message.ToolPart.parse({
+function completed(input: Record<string, unknown>, output: unknown, large: boolean, metadata = {}) {
+  return completedToolPart({
     id: "prt_schedule_identity",
     sessionID: "ses_schedule_identity",
     messageID: "msg_schedule_identity",
@@ -32,17 +28,12 @@ function completed(input: Record<string, unknown>, output: unknown, large: boole
   })
 }
 
-function projections(part: Message.ToolPart): Message.ToolPart[] {
+function projections(part: Message.ToolPart) {
   const visible = Message.VisiblePart.parse({ ...part, orderKey: "schedule-identity" })
-  return [
-    projectConversationTransportPart(visible),
-    projectConversationTransportMessage({ info: { id: part.messageID } as any, parts: [visible] }).parts[0],
-    (projectConversationTransportEventPayload(Message.Event.PartUpdated.type, { part: visible }) as any).part,
-    (projectConversationTransportEventPayload(Message.Event.Moved.type, { parts: [visible] }) as any).parts[0],
-  ] as Message.ToolPart[]
+  return [messageToolProjection(visible), ...toolProjections(visible)].map(completedToolPart)
 }
 
-function verify(part: Message.ToolPart, expected: ConversationToolIdentity, large: boolean): void {
+function verify(part: ReturnType<typeof completed>, expected: ConversationToolIdentity, large: boolean): void {
   const original = structuredClone(part)
   expect(conversationToolIdentity(part.tool, part.state.input, part.state.metadata, part.state.output)).toEqual(expected)
   for (const projected of projections(part)) {

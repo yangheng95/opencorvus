@@ -1,3 +1,4 @@
+import { baseline as checkpointMetadata } from "./fixture/git-checkpoint"
 import { afterAll, describe, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -17,6 +18,9 @@ describe("Engine Git fixed process topology", () => {
     await Instance.provide({
       directory: project.path,
       fn: async () => {
+        // Own the two repository rules counted alongside the 2,300 source files.
+        await fs.writeFile(path.join(project.path, ".gitignore"), "*.tmp\n")
+        await fs.writeFile(path.join(project.path, ".gitattributes"), "*.txt text eol=lf\n")
         for (let directoryIndex = 0; directoryIndex < 23; directoryIndex += 1) {
           const directory = path.join(project.path, `batch-${directoryIndex.toString().padStart(2, "0")}`)
           await fs.mkdir(directory)
@@ -37,7 +41,7 @@ describe("Engine Git fixed process topology", () => {
         })
 
         const prepared = await EngineGit.prepare(requireTask(taskID))
-        const baseline = (prepared.task.metadata as any).git.baseline
+        const baseline = checkpointMetadata.parse(prepared.task.metadata).git.baseline
         expect({
           receipt: baseline.checkpoint_receipt,
           repositoryReceipt: baseline.repositories[0].receipt,

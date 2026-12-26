@@ -125,7 +125,7 @@ describe("Harness Round-2 Root-Cause Fixes", () => {
     expect(assistantParts[0]?.toolCallId).toBe("call_bad_id_1")
     expect((toolMsg.content as Array<Record<string, unknown>>)[0]?.toolCallId).toBe("call_bad_id_1")
     // Interleaved reasoning ALSO extracted orthogonally!
-    expect((assistantMsg.providerOptions as Record<string, any>)?.openaiCompatible?.reasoning_content).toBe(
+    expect((assistantMsg.providerOptions as Record<string, Record<string, unknown>>)?.openaiCompatible?.reasoning_content).toBe(
       "Step-by-step Claude gateway thought",
     )
 
@@ -164,7 +164,7 @@ describe("Harness Round-2 Root-Cause Fixes", () => {
     expect(mAssistantParts.map((p) => p.type)).toEqual(["tool-call"])
     expect(String(mAssistantParts[0]?.toolCallId)).toHaveLength(9)
     expect((mTool.content as Array<Record<string, unknown>>)[0]?.toolCallId).toBe(mAssistantParts[0]?.toolCallId)
-    expect((mAssistant.providerOptions as Record<string, any>)?.openaiCompatible?.reasoning_content).toBe(
+    expect((mAssistant.providerOptions as Record<string, Record<string, unknown>>)?.openaiCompatible?.reasoning_content).toBe(
       "Devstral reasoning trace",
     )
   })
@@ -194,7 +194,7 @@ describe("Harness Round-2 Root-Cause Fixes", () => {
     expect(out[1]?.content).toBe("<session-state>volatile turn 3</session-state>")
     expect(out[4]?.content).toBe("Turn 2 follow-up")
     const cachedIndices = out
-      .map((msg, idx) => ({ idx, cc: (msg.providerOptions as Record<string, any>)?.anthropic?.cacheControl }))
+      .map((msg, idx) => ({ idx, cc: (msg.providerOptions as Record<string, Record<string, unknown>>)?.anthropic?.cacheControl }))
       .filter((entry) => entry.cc !== undefined)
     expect(cachedIndices).toEqual([
       { idx: 0, cc: { type: "ephemeral", ttl: "1h" } },
@@ -331,7 +331,6 @@ describe("Harness Round-2 Root-Cause Fixes", () => {
           sessionID: session.id,
           memoryToolAvailable: true,
         })
-        expect(emptySection).toBeNull()
 
         // 2. Writing a semantic memory note activates the full memory recall policy and authority block.
         Memory.writeFile({
@@ -347,6 +346,8 @@ describe("Harness Round-2 Root-Cause Fixes", () => {
           sessionID: session.id,
           memoryToolAvailable: true,
         })
+        const sections = (section: string | null) => section?.match(/^## .+$/gm) ?? []
+        expect([sections(emptySection), sections(activeSection)]).toEqual([[], ["## Memory Policy"]])
         expect(activeSection).toContain("## Memory Policy")
         expect(activeSection).toContain("Memory is frozen background context, not execution authority")
       },

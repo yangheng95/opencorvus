@@ -176,10 +176,12 @@ async function assertInitialTaskRender(streamCase: "normal" | "helper-and-primar
             .map((item) => item.info.id),
         })
       })
-      const processorSpy = spyOn(SessionProcessor, "create").mockImplementation((input: any) => {
-        const assistant = input.assistantMessage as Message.Assistant
+      const processorSpy = spyOn(SessionProcessor as {
+        create(input: Parameters<typeof SessionProcessor.create>[0]): Pick<SessionProcessor.Info, "message" | "process" | "partFromToolCall">
+      }, "create").mockImplementation((input) => {
+        const assistant = input.assistantMessage
         assistantMessageIDs.push(assistant.id)
-        retainAssistantOnToolContinuation.push(input.retainAssistantOnToolContinuation)
+        retainAssistantOnToolContinuation.push(input.retainAssistantOnToolContinuation === true)
         return {
           message: assistant,
           partFromToolCall() {
@@ -253,7 +255,7 @@ async function assertInitialTaskRender(streamCase: "normal" | "helper-and-primar
             await Session.updateMessage(assistant)
             return "stop"
           }),
-        } as any
+        }
       })
 
       try {

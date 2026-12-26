@@ -65,7 +65,7 @@ async function api(directory: string) {
 function node(directory: string, full: string, ignored: boolean, type = "file") {
   return { name: path.basename(full), path: path.relative(directory, full), absolute: full, type, ignored, entryKind: expect.any(String), entryIdentity: expect.any(String) }
 }
-function listed(result: { status: number; body: any }, nodes: ReturnType<typeof node>[]) {
+function listed(result: { status: number; body: unknown }, nodes: ReturnType<typeof node>[]) {
   expect(result).toMatchObject({
     status: 200,
     body: expect.arrayContaining(nodes.map((item) => expect.objectContaining(item))),
@@ -351,8 +351,9 @@ test("a junction worktree container keeps its neutral rule result when listing i
 test("actual rule-read errors retain the public HTTP error and authored file bytes", async () => {
   await using fixture = await project("ignore-read-failure")
   await fs.writeFile(path.join(fixture.path, "note.md"), bytes)
-  await using http = await api(fixture.path)
   const rules = path.join(fixture.path, ".gitignore")
+  await fs.writeFile(rules, "*.tmp\n")
+  await using http = await api(fixture.path)
   await fs.unlink(rules)
   await fs.mkdir(rules)
   expect(await http.list()).toEqual({

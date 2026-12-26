@@ -13,7 +13,9 @@ function startStreamingProvider() {
     idleTimeout: 255,
     async fetch(request) {
       const body = await request.json().catch(() => undefined)
-      const messages = Array.isArray((body as any)?.messages) ? (body as any).messages : []
+      const messages = body && typeof body === "object" && "messages" in body && Array.isArray(body.messages)
+        ? body.messages
+        : []
       const kind = controlledProviderRequestKind(messages)
       requests.push({ kind, body })
       const content =

@@ -93,7 +93,11 @@ describe("harness parity defects remediation", () => {
       mono_zeta: makeDummyTool("mono_zeta"),
       mono_alpha: makeDummyTool("mono_alpha"),
     }
-    const agent = { name: "coding", permission: [], options: {} } as any
+    const agent = { permission: [], options: {} }
+    const user = (tools: Record<string, boolean>) => Message.User.parse({
+      id: "msg_tools", sessionID: "ses_tools", role: "user", author: "user", time: { created: 1 },
+      agent: "coding", model: { providerID: "test", modelID: "test" }, tools,
+    })
 
     const resolvedAll = LLM.resolveTools({ tools: inputTools, agent })
     expect(resolvedAll).toBe(inputTools)
@@ -102,14 +106,14 @@ describe("harness parity defects remediation", () => {
     const resolvedFiltered = LLM.resolveTools({
       tools: inputTools,
       agent,
-      user: { tools: { write: false } } as any,
+      user: user({ write: false }),
     })
     expect(Object.keys(resolvedFiltered)).toEqual(["capability_search", "read", "mono_zeta", "mono_alpha"])
 
     const restricted = LLM.resolveTools({
       tools: inputTools,
       agent: { ...agent, permission: [{ permission: "edit", pattern: "*", action: "deny" }] },
-      user: { tools: { "*": false, read: true, write: true } } as Message.User,
+      user: user({ "*": false, read: true, write: true }),
     })
     expect(Object.keys(restricted)).toEqual(["read"])
   })
@@ -825,7 +829,7 @@ describe("harness parity defects remediation", () => {
                 kind: "conversation" as const,
                 sessionID: session.id,
                 projectID: Instance.project.id,
-                rootDirectory: project.path,
+                directory: project.path,
               }),
               executionSurface: Tool.executionSurface(["edit"], []),
               metadata: () => {},
@@ -872,7 +876,11 @@ describe("harness parity defects remediation", () => {
         }
         await Session.persistMessage({ info: a1Info, parts: [] })
         const afterAssistantKey = timelineMessageOrderKey({ info: a1Info })
-        expect(MessageStore.hasUserMessageAfter(session.id, afterAssistantKey)).toBe(false)
+        const timeline = async () => ({
+          ids: (await Session.messages({ sessionID: session.id })).map(({ info }) => info.id),
+          hasLaterUser: MessageStore.hasUserMessageAfter(session.id, afterAssistantKey),
+        })
+        expect(await timeline()).toEqual({ ids: [u1ID, a1Info.id], hasLaterUser: false })
 
         const u2ID = "msg_automation_00000000000000000000000000000001"
         await Session.persistMessage({
@@ -887,7 +895,7 @@ describe("harness parity defects remediation", () => {
           },
           parts: [],
         })
-        expect(MessageStore.hasUserMessageAfter(session.id, afterAssistantKey)).toBe(true)
+        expect(await timeline()).toEqual({ ids: [u1ID, a1Info.id, u2ID], hasLaterUser: true })
       },
     })
   })
@@ -983,7 +991,9 @@ describe("harness parity defects remediation", () => {
         })
 
         let captured: Parameters<typeof SessionPrompt.prompt>[0] | undefined
-        const promptSpy = spyOn(SessionPrompt, "prompt").mockImplementation(async (input) => {
+        const promptSpy = spyOn(SessionPrompt as {
+          prompt(input: Parameters<typeof SessionPrompt.prompt>[0]): Promise<Message.WithParts>
+        }, "prompt").mockImplementation(async (input) => {
           captured = input
           const inputMessage = await Session.updateMessage({
             id: input.messageID ?? Identifier.ascending("message"),
@@ -1032,13 +1042,13 @@ describe("harness parity defects remediation", () => {
             callID: "call_delegate_ro",
             agent: "coding",
             abort: new AbortController().signal,
-            extra: { model: { providerID: "parent-provider", id: "parent-flagship" } },
+            extra: { model: { ...createMockModel(), providerID: "parent-provider", id: "parent-flagship" } },
             messages: [],
             executionAuthority: Object.freeze({
               kind: "conversation" as const,
               sessionID: parent.id,
               projectID: Instance.project.id,
-              rootDirectory: project.path,
+              directory: project.path,
             }),
             executionSurface: Tool.executionSurface(["delegate_agent"], []),
             metadata: () => {},

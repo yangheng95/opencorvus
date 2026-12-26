@@ -74,11 +74,11 @@ test("PowerPoint text and shapes preserve native soft breaks", () => {
   ).toMatchObject({ text })
 })
 
-function fieldErrors(issues: any[], prefix: PropertyKey[] = []): unknown[] {
+function fieldErrors(issues: import("zod").core.$ZodIssue[], prefix: PropertyKey[] = []): unknown[] {
   return issues.flatMap((issue) => {
     const path = [...prefix, ...issue.path]
     return issue.code === "invalid_union"
-      ? issue.errors.flatMap((branch: any[]) => fieldErrors(branch, path))
+      ? issue.errors.flatMap((branch) => fieldErrors(branch, path))
       : [{ code: issue.code, path, message: issue.message }]
   })
 }

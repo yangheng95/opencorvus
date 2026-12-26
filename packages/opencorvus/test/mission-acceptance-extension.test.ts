@@ -421,7 +421,8 @@ for (const recoverLostActivation of [false, true] as const)
           const refs = new Map<string, string>()
           for (const [driverRef, locator] of locators) {
             const entry = catalog.results[0].value.entries.find(
-              (entry: any) => entry.locator.artifact_id === (locator as any).artifact_id,
+              (entry: { locator: { artifact_id: string }; artifact_locator_ref: string }) =>
+                entry.locator.artifact_id === (locator as { artifact_id: string }).artifact_id,
             )
             if (!entry) throw new Error("Test evidence missing from real catalog page")
             const read = await panelCall("read_task_artifact", {

@@ -429,7 +429,9 @@ async function installPhysicalBuildSpies(options?: { mockProvider?: boolean; rea
   const provider =
     options?.mockProvider === false ? undefined : spyOn(Provider, "getModel").mockResolvedValue(providerModel())
   const ingressRunner = TaskControlTestHooks.replaceTaskIngressRunner({ runner: async () => {} })
-  const processor = options?.realProcessor ? undefined : spyOn(SessionProcessor, "create").mockImplementation((input: any) => {
+  const processor = options?.realProcessor ? undefined : spyOn(SessionProcessor as {
+    create(input: Parameters<typeof SessionProcessor.create>[0]): Pick<SessionProcessor.Info, "message" | "process" | "partFromToolCall">
+  }, "create").mockImplementation((input) => {
     const assistant = input.assistantMessage
     return {
       message: assistant,
@@ -449,7 +451,7 @@ async function installPhysicalBuildSpies(options?: { mockProvider?: boolean; rea
         await Session.updateMessage(assistant)
         return "stop"
       }),
-    } as any
+    }
   })
   return {
     [Symbol.dispose]() {
@@ -758,17 +760,18 @@ describe.serial("Build terminal-fact publication", () => {
       const fixture = await createProductionFixture(project.path, "Build publication drift")
       await executeProductionBuild({ fixture })
       const fact = terminalFacts(fixture.taskID)[0]!
+      const payload = fact.payload as { session_id: string; final_message_id: string }
       expect(() =>
         recordTaskLevelBuildHostObservation({
-        id: fact.id,
-        taskID: fixture.taskID,
-        sessionID: (fact.payload as any).session_id,
-        finalMessageID: (fact.payload as any).final_message_id,
-        executionMode: "current_project",
-        diffs: [],
-        observedArtifactLocators: [],
-        sourceArtifactLocators: [],
-        now: Date.now(),
+          id: fact.id,
+          taskID: fixture.taskID,
+          sessionID: payload.session_id,
+          finalMessageID: payload.final_message_id,
+          executionMode: "current_project",
+          diffs: [],
+          observedArtifactLocators: [],
+          sourceArtifactLocators: [],
+          now: Date.now(),
         }),
       ).toThrow(`Engine Artifact ${fact.id} exact publication identity drift`)
       expect(terminalFacts(fixture.taskID)).toHaveLength(1)

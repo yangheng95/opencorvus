@@ -1,3 +1,4 @@
+import { ProviderPacket } from "./fixture/provider-packet"
 import { SessionLoop } from "@/session/loop"
 import { afterEach, expect, spyOn, test } from "bun:test"
 import { Bus } from "@/bus"
@@ -38,10 +39,10 @@ test("operator inputs move to their exact runtime reply, and a newer model selec
         hostname: "127.0.0.1",
         port: 0,
         async fetch(request) {
-          const body = (await request.json()) as any
-          const messages = body.messages ?? []
+          const body = ProviderPacket.parse(await request.json())
+          const messages = body.messages
           const isMemory = controlledProviderRequestKind(messages) === "memory"
-          const userHistory = JSON.stringify(messages.filter((message: { role?: string }) => message.role === "user"))
+          const userHistory = JSON.stringify(messages.filter((message) => message.role === "user"))
           const input = userHistory.includes("Review the separate scope edit.") ? "scope"
             : userHistory.includes("Use the revised delivery date.") ? "date"
             : userHistory.includes("Use the current budget of 1200.") ? "budget" : undefined
@@ -133,6 +134,7 @@ test("operator inputs move to their exact runtime reply, and a newer model selec
         )
         await settleInputs()
         const task = await EngineService.getTask(taskID)
+        if (!task.sessionID) throw new Error("Expected a root task session")
         const entered = Promise.withResolvers<void>(),
           release = Promise.withResolvers<void>()
         const original = Projection.resolvePinnedTaskSchedulerTurnProjection
@@ -148,7 +150,7 @@ test("operator inputs move to their exact runtime reply, and a newer model selec
           const contract = SessionRuntimeContractStore.get(event.properties.info.sessionID)
           moved.push({
             messageID: event.properties.info.id,
-            runtimeInput: contract?.identity.inputMessageID,
+            runtimeInput: contract && "inputMessageID" in contract.identity ? contract.identity.inputMessageID : undefined,
             taskID: contract?.identity.taskID,
           })
         })

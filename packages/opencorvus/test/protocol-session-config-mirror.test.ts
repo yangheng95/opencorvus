@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test"
 import { EngineTaskTable } from "@/engine/engine.sql"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
-import { ProtocolStore } from "@/protocol/store"
+import { ProtocolStore, type ProtocolEventView } from "@/protocol/store"
 import { mirrorSessionBusEvent } from "@/protocol/session-mirror"
 import { Session } from "@/session"
 import { Database } from "@/storage/db"
@@ -33,15 +33,13 @@ test("mirrors a Task root Session config change into the owning Task live stream
             product_pillar: "work",
             title: "Task model authority",
             request: "Project the persisted Task root model",
-            time_started: now,
             time_created: now,
-            time_updated: now,
           })
           .run(),
       )
 
-      let resolveEvent!: (event: any) => void
-      const delivered = new Promise<any>((resolve) => {
+      let resolveEvent!: (event: ProtocolEventView) => void
+      const delivered = new Promise<ProtocolEventView>((resolve) => {
         resolveEvent = resolve
       })
       const unsubscribe = ProtocolStore.subscribeEvents(resolveEvent, { aggregate: "task", taskID })

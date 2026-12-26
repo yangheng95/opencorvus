@@ -48,25 +48,27 @@ describe("Log lifecycle", () => {
     await Log.init({ print, dev: true })
     const marker = `in-flight-file-write-${print}`
     const order: string[] = []
-    const write = fs.write.bind(fs) as (...args: any[]) => void
+    const write = fs.write.bind(fs)
+    const forward = (args: unknown[]) => Reflect.apply(write, fs, args)
     let complete!: () => void
     const completed = new Promise<void>((resolve) => {
       complete = resolve
     })
     let intercepted = false
-    const interceptedWrite = (...args: any[]) => {
+    const interceptedWrite = (...args: unknown[]) => {
       if (args[0] !== 2 && typeof args[1] === "string" && args[1].includes(marker) && !intercepted) {
         intercepted = true
         const callback = args.at(-1)
-        args[args.length - 1] = (...result: any[]) => {
+        if (typeof callback !== "function") throw new Error("Missing file write callback")
+        args[args.length - 1] = (...result: unknown[]) => {
           order.push("file-write-completed")
           callback(...result)
           complete()
         }
-        setTimeout(() => write(...args), 20)
+        setTimeout(() => forward(args), 20)
         return
       }
-      write(...args)
+      forward(args)
     }
     using _write = spyOn(fs, "write").mockImplementation(interceptedWrite as typeof fs.write)
     try {

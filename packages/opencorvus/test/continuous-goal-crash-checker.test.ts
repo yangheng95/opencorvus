@@ -2,6 +2,50 @@ import { expect, test } from "bun:test"
 import { Identifier } from "@/id/id"
 import { crashCandidate, recoveryCandidate, goalCrashActivity } from "../script/continuous-goal-crash-check"
 
+type Snapshot = Parameters<typeof crashCandidate>[0]
+type Row = Snapshot["session"]
+type Fact = Snapshot["messages"][number]
+type AuditRequest = Parameters<typeof crashCandidate>[1]["requests"][number]
+
+function row(fields: Partial<Row> & { execution_epoch?: number }): Row {
+  return {
+    source_id: "", id: "", type: "", session_id: "", project_id: "", parent_id: "", task_id: "",
+    message_id: "", aggregate_id: "", time_created: 0, time_updated: 0, request_part_id: "",
+    creator_tool_part_id: "", metadata: "{}", data: "{}", payload: "{}", owner_pid: 0, generation: "",
+    occurred_at: 0, total_tokens: 0, provider_id: "", model_id: "", target_id: "", owner_occurrence_id: "",
+    ...fields,
+  }
+}
+
+function fact({ data, ...fields }: Partial<Omit<Row, "data" | "payload">> & { data?: Partial<Fact["data"]> }): Fact {
+  return {
+    ...row(fields),
+    data: {
+      role: "", author: "", type: "", text: "", finish: "", outcome: "", tool: "", callID: "", parentID: "",
+      covered_parts: [], time: { created: fields.time_created ?? 0, completed: 0, end: 0 },
+      ...data,
+    },
+    payload: { goal_id: "", input: { status: "" }, ingressID: "" },
+  }
+}
+
+function streamRequest(sessionID: string, assistantMessageID: string, firstByteReadAt = 200, byteCount = 256): AuditRequest {
+  const model = "exact-model"
+  return {
+    model, streaming: true,
+    response_reader: {
+      boundary: "provider-source-reader", state: "reading", byteCount, firstByteReadAt,
+      requestContext: {
+        sessionID, origin: "agent",
+        streamRequest: {
+          requestID: `request-${assistantMessageID}`, agentID: "goal-agent", providerID: "test", modelID: model, apiModelID: model,
+        },
+        activity: { id: `activity-${assistantMessageID}`, assistantMessageID, attempt: 0 },
+      },
+    },
+  }
+}
+
 for (const kind of ["task", "mission"] as const) {
   test(`${kind} crash checker selects current output with exact accepted-input and physical-reader authority`, () => {
     const continuationID = Identifier.ascending("protocol_event")
@@ -13,47 +57,38 @@ for (const kind of ["task", "mission"] as const) {
     const unrelatedAssistantID = Identifier.ascending("message")
     const ingressID = Identifier.deterministic("artifact", "goal-crash-checker-ingress")
     const textID = Identifier.ascending("part")
-    const promptOwner = { session_id: sessionID, owner_pid: 41, generation: "exact-physical-generation" }
-    const facts: Parameters<typeof crashCandidate>[0] = {
-      session: { id: sessionID },
+    const promptOwner = row({ session_id: sessionID, owner_pid: 41, generation: "exact-physical-generation" })
+    const facts: Snapshot = {
+      session: row({ id: sessionID }),
       ids: [sessionID],
       messages: [
-        { id: inputID, time_created: 100, data: { role: "user", author: "goal-controller" } },
-        ...(kind === "task"
-          ? [{ id: controlID, data: { extra: { orchestrator_control_ingress: { ingress_id: ingressID } } } }]
-          : []),
-        {
-          id: unrelatedAssistantID,
-          session_id: sessionID,
-          time_created: 110,
-          data: { role: "assistant", time: {}, parentID: oldInputID, acceptedInputMessageIDs: [oldInputID] },
-        },
-        {
-          id: assistantID,
-          session_id: sessionID,
-          time_created: 120,
-          data: { role: "assistant", time: {}, parentID: controlID, acceptedInputMessageIDs: [controlID] },
-        },
+        fact({ id: inputID, session_id: sessionID, time_created: 100, data: { role: "user", author: "goal-controller" } }),
+        ...(kind === "task" ? [fact({
+          id: controlID, session_id: sessionID,
+          data: { extra: { orchestrator_control_ingress: { ingress_id: ingressID } } },
+        })] : []),
+        fact({
+          id: unrelatedAssistantID, session_id: sessionID, time_created: 110,
+          data: { role: "assistant", parentID: oldInputID, acceptedInputMessageIDs: [oldInputID] },
+        }),
+        fact({
+          id: assistantID, session_id: sessionID, time_created: 120,
+          data: { role: "assistant", parentID: controlID, acceptedInputMessageIDs: [controlID] },
+        }),
       ],
       parts: [
-        {
-          id: "older-part",
-          message_id: assistantID,
-          time_updated: 150,
+        fact({
+          id: "older-part", message_id: assistantID, time_updated: 150,
           data: { type: "text", text: "Earlier provider request" },
-        },
-        {
-          id: "unrelated-part",
-          message_id: unrelatedAssistantID,
-          time_updated: 230,
+        }),
+        fact({
+          id: "unrelated-part", message_id: unrelatedAssistantID, time_updated: 230,
           data: { type: "text", text: "Another accepted input" },
-        },
-        {
-          id: textID,
-          message_id: assistantID,
-          time_updated: 230,
+        }),
+        fact({
+          id: textID, message_id: assistantID, time_updated: 230,
           data: { type: "text", text: "Actual partial output" },
-        },
+        }),
       ],
       tools: [],
       outcomes: [],
@@ -66,19 +101,13 @@ for (const kind of ["task", "mission"] as const) {
       taskScopes: [],
       taskEvents: [],
       providerUsage: [],
-      continuations: [{ id: continuationID }],
-      ingresses: kind === "task" ? [{ id: ingressID, source_id: inputID, execution_epoch: 2 }] : [],
+      continuations: [fact({ id: continuationID, session_id: sessionID })],
+      ingresses: kind === "task" ? [row({ id: ingressID, source_id: inputID, execution_epoch: 2 })] : [],
       promptOwners: [promptOwner],
     }
-    const reader = (id: string) => ({
-      state: "reading",
-      byteCount: 256,
-      firstByteReadAt: 200,
-      requestContext: { sessionID, activity: { assistantMessageID: id } },
-    })
     const candidate = crashCandidate(facts, {
       pid: 41,
-      requests: [{ response_reader: reader(unrelatedAssistantID) }, { response_reader: reader(assistantID) }],
+      requests: [streamRequest(sessionID, unrelatedAssistantID), streamRequest(sessionID, assistantID)],
     })
     expect(candidate).toMatchObject({
       continuationID,
@@ -92,18 +121,20 @@ for (const kind of ["task", "mission"] as const) {
     const recoveredAssistantID = Identifier.ascending("message")
     const interrupted = facts.messages.find((message) => message.id === assistantID)!
     interrupted.data.time.completed = 300
-    interrupted.data.error = {
+    const interruption = {
       name: "ProcessExecutionInterruptedError",
       data: { message: "Exact process interruption" },
     }
-    facts.promptOwners = [{ session_id: sessionID, owner_pid: 42, generation: "new-physical-generation" }]
-    facts.messages.push({
+    interrupted.data.error = interruption
+    facts.promptOwners = [row({ session_id: sessionID, owner_pid: 42, generation: "new-physical-generation" })]
+    facts.messages.push(fact({
       id: recoveredAssistantID,
       session_id: sessionID,
-      data: { role: "assistant", time: { created: 310 }, parentID: controlID, acceptedInputMessageIDs: [controlID] },
-    })
+      time_created: 310,
+      data: { role: "assistant", parentID: controlID, acceptedInputMessageIDs: [controlID] },
+    }))
     expect(
-      recoveryCandidate(facts, { requests: [{ response_reader: reader(recoveredAssistantID) }] }, candidate!, 42),
+      recoveryCandidate(facts, { requests: [streamRequest(sessionID, recoveredAssistantID)] }, candidate!, 42),
     ).toMatchObject({
       kind: kind === "task" ? "task_ingress" : "accepted_goal_input",
       inputID: controlID,
@@ -140,7 +171,7 @@ test("Mission runtime recovery carries the exact opened event, dead generation a
   const result = recoveryCandidate(
     facts,
     {
-      requests: [{ response_reader: { requestContext: { sessionID, activity: { assistantMessageID: "recovered" } } } }],
+      requests: [streamRequest(sessionID, "recovered")],
     },
     cut,
     52,
@@ -195,16 +226,7 @@ test("Mission repeated recovery replays the previously accepted runtime input an
     facts,
     {
       pid: 62,
-      requests: [
-        {
-          response_reader: {
-            state: "reading",
-            byteCount: 32,
-            firstByteReadAt: 450,
-            requestContext: { sessionID: "mission", activity: { assistantMessageID: "assistant-two" } },
-          },
-        },
-      ],
+      requests: [streamRequest("mission", "assistant-two", 450, 32)],
     },
     { inputID: runtimeInput.id, reason },
   )!
@@ -217,26 +239,15 @@ test("Mission repeated recovery replays the previously accepted runtime input an
   const interrupted = facts.messages.find((message) => message.id === cut.assistantID)!
   interrupted.data.time.completed = 600
   interrupted.data.error = { name: "ProcessExecutionInterruptedError" }
-  facts.promptOwners = [{ session_id: "mission", owner_pid: 63, generation: "generation-three" }]
-  facts.messages.push({
-    id: "assistant-three",
-    data: { role: "assistant", acceptedInputMessageIDs: [runtimeInput.id] },
-  })
+  facts.promptOwners = [row({ session_id: "mission", owner_pid: 63, generation: "generation-three" })]
+  facts.messages.push(fact({
+    id: "assistant-three", session_id: "mission", time_created: 610,
+    data: { role: "assistant", parentID: runtimeInput.id, acceptedInputMessageIDs: [runtimeInput.id] },
+  }))
   expect(
     recoveryCandidate(
       facts,
-      {
-        requests: [
-          {
-            response_reader: {
-              requestContext: {
-                sessionID: "mission",
-                activity: { assistantMessageID: "assistant-three" },
-              },
-            },
-          },
-        ],
-      },
+      { requests: [streamRequest("mission", "assistant-three")] },
       cut,
       63,
     ),
@@ -263,12 +274,14 @@ test("inactivity evidence consists of business frontiers and physical reader pro
     events: [{ id: "event", type: "continuous_goal.created", payload: { input: { objective: "one" } } }],
     usage: [{ id: "usage" }],
   } as unknown as Parameters<typeof goalCrashActivity>[0]
-  const request = {
+  const request: AuditRequest = {
     model: "exact-model",
+    streaming: true,
     status: 200,
-    response_reader: { state: "reading", byteCount: 64, chunkCount: 2, receivedAt: 999 },
+    response_reader: { boundary: "provider-source-reader", state: "reading", byteCount: 64, chunkCount: 2, receivedAt: 999 },
   }
-  expect(goalCrashActivity(facts, { observedAt: 999, requests: [request] })).toEqual({
+  const audit = { observedAt: 999, requests: [request] }
+  expect<object>(goalCrashActivity(facts, audit)).toEqual({
     messages: [{ id: "message", data: { role: "assistant" } }],
     parts: [],
     tools: [],
@@ -332,16 +345,7 @@ test("Mission child cut binds its actual creation Tool and Task ingress to the o
       facts,
       {
         pid: 71,
-        requests: [
-          {
-            response_reader: {
-              state: "reading",
-              byteCount: 64,
-              firstByteReadAt: 100,
-              requestContext: { sessionID: "child-orchestrator", activity: { assistantMessageID: "child-assistant" } },
-            },
-          },
-        ],
+        requests: [streamRequest("child-orchestrator", "child-assistant", 100, 64)],
       },
       undefined,
       true,

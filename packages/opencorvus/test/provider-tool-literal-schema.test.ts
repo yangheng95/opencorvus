@@ -11,7 +11,8 @@ const options = {
   toolCallId: "call_literal_schema_contract",
   messages: [],
   abortSignal: new AbortController().signal,
-} as ToolExecutionOptions
+  context: {},
+} satisfies ToolExecutionOptions<unknown>
 
 test("projects the exact JSON type of finite scalar domains and captures their real values", async () => {
   const properties = {
@@ -168,7 +169,12 @@ test("projects finite values at standard 2019 and 2020 schema positions", () => 
         },
       },
     ],
-  } as never) as Record<string, any>
+  } as never) as {
+    dependentSchemas: Record<string, { properties: { flag: unknown } }>
+    unevaluatedProperties: unknown
+    required: string[]
+    properties: { tuple: unknown; document: { contentSchema: unknown } }
+  }
   expect({
     dependent: declaration.dependentSchemas["属性~/"].properties.flag,
     unevaluatedProperties: declaration.unevaluatedProperties,
@@ -217,7 +223,7 @@ test("authors an exact object tree through the real prepared tool and its origin
       },
     }),
   })
-  const declaration = asSchema(prepared.inputSchema).jsonSchema as Record<string, any>
+  const declaration = asSchema(prepared.inputSchema).jsonSchema as { properties: { marker: unknown } }
   expect(declaration.properties.marker).toEqual({
     description: "精确配置",
     type: "object",
@@ -272,7 +278,7 @@ test("materializes an optional object placeholder while keeping real null leaves
       },
     }),
   })
-  const declaration = asSchema(prepared.inputSchema).jsonSchema as Record<string, any>
+  const declaration = asSchema(prepared.inputSchema).jsonSchema as { properties: { marker: unknown } }
   expect(declaration.properties.marker).toEqual({
     anyOf: [
       {
@@ -318,7 +324,7 @@ test("captures a root object literal including its exact empty object", async ()
 
 test("keeps a reference into literal business data at its original schema location", async () => {
   const schema = {
-    type: "object",
+    type: "object" as const,
     properties: { shape: { const: { type: "string" } }, text: { $ref: "#/properties/shape/const" } },
     required: ["shape", "text"],
     additionalProperties: false,
@@ -337,7 +343,7 @@ test("keeps other constraints on a constant in the same declaration", () => {
     properties: { marker: { const: { source: "北仓" }, minProperties: 1 } },
     required: ["marker"],
     additionalProperties: false,
-  }) as Record<string, any>
+  }) as { properties: { marker: unknown } }
   expect(declaration.properties.marker).toEqual({ const: { source: "北仓" }, minProperties: 1, type: "object" })
   expect(new Ajv({ strict: false }).validate(declaration, { marker: { source: "北仓" } })).toBe(true)
 })

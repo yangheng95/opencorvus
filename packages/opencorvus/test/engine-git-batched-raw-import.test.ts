@@ -15,7 +15,7 @@ async function repository(directory: string) {
   return { workTree: directory, gitDir: result.text().trim() }
 }
 
-function fingerprint(stat: Awaited<ReturnType<typeof fs.stat>>): EngineGitFileFingerprint {
+function fingerprint(stat: import("node:fs").Stats): EngineGitFileFingerprint {
   return {
     device: stat.dev,
     inode: stat.ino,
@@ -36,11 +36,11 @@ describe("Engine Git batched raw import", () => {
       { mark: 2, content: { kind: "bytes" as const, bytes: Buffer.from("second has a different size") } },
     ]
     const originalReadFile = fs.readFile
-    ;(fs as any).readFile = async (...args: Parameters<typeof fs.readFile>) => {
+    fs.readFile = (async (...args: Parameters<typeof fs.readFile>) => {
       const value = await originalReadFile(...args)
       if (path.resolve(String(args[0])) !== path.resolve(marksFile) || typeof value !== "string") return value
       return `${value.trimEnd().split(/\r?\n/).toReversed().join("\n")}\n`
-    }
+    }) as typeof fs.readFile
     try {
       const imported = await EngineGitProcess.importRawBlobs(target, sources, marksFile, "sha1")
       expect(imported.result.exitCode).toBe(0)
@@ -57,7 +57,7 @@ describe("Engine Git batched raw import", () => {
         { mark: 2, bytes: "second has a different size" },
       ])
     } finally {
-      ;(fs as any).readFile = originalReadFile
+      fs.readFile = originalReadFile
     }
   })
 
@@ -71,10 +71,10 @@ describe("Engine Git batched raw import", () => {
     await fs.writeFile(replacementPath, Buffer.alloc(2048, 2))
     const sourceFingerprint = fingerprint(await fs.stat(sourcePath))
     const originalLstat = fs.lstat
-    ;(fs as any).lstat = async (...args: Parameters<typeof fs.lstat>) =>
+    fs.lstat = (async (...args: Parameters<typeof fs.lstat>) =>
       path.resolve(String(args[0])) === path.resolve(sourcePath)
         ? originalLstat(replacementPath)
-        : originalLstat(...args)
+        : originalLstat(...args)) as typeof fs.lstat
     try {
       await expect(
         EngineGitProcess.importRawBlobs(
@@ -85,7 +85,7 @@ describe("Engine Git batched raw import", () => {
         ),
       ).rejects.toThrow(`Engine Git snapshot source changed during import: ${sourcePath}`)
     } finally {
-      ;(fs as any).lstat = originalLstat
+      fs.lstat = originalLstat
     }
   })
 })

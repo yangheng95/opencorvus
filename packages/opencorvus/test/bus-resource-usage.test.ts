@@ -32,8 +32,8 @@ test("global subscriptions persist the accepted targets and preserve replay owne
     const seen: number[] = []
     const listeners = Array.from({ length: 8 }, (_, i) => {
       const owner = i === 0 ? Instance.directory : `other-${i}`
-      const listener = (value: { directory?: string; payload: any }) => {
-        seen.push(value.payload.properties.index)
+      const listener = (value: { directory?: string; payload: { type: string; properties?: unknown } }) => {
+        seen.push(event.properties.parse(value.payload.properties).index)
       }
       GlobalBus.on("event", listener, { matches: (value) => value.directory === owner && value.payload.type === event.type })
       return listener

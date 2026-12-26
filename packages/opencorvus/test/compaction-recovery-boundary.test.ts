@@ -289,7 +289,7 @@ for (const overflow of [false, true]) {
   for (const repeated of [false, true]) {
     test(`a recovered ${repeated ? "repeated" : "first"} checkpoint preserves later accepted input (overflow=${overflow})`, async () => {
       const target = { providerID: "compaction-recovery-boundary", modelID: "checkpoint" }
-      const requests: any[] = []
+      const requests: unknown[] = []
       const server = Bun.serve({
         hostname: "127.0.0.1",
         port: 0,

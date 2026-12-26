@@ -149,7 +149,7 @@ async function api(directory: string) {
 }
 
 function published(
-  result: { status: number; body: any },
+  result: { status: number; body: unknown },
   action: "move" | "copy",
   source: string,
   target: string,
@@ -161,11 +161,11 @@ function published(
   })
 }
 
-function missing(result: { status: number; body: any }, file: string) {
+function missing(result: { status: number; body: unknown }, file: string) {
   expect(result).toMatchObject({ status: 404, body: { name: "FileNotFoundError", data: { path: file } } })
 }
 
-function invalid(result: { status: number; body: any }, file: string) {
+function invalid(result: { status: number; body: unknown }, file: string) {
   expect(result).toMatchObject({ status: 400, body: { name: "FileInvalidPathError", data: { path: file } } })
 }
 
@@ -746,7 +746,7 @@ test.each(["move", "copy"] as const)(
   90_000,
 )
 
-function dependentDestination(result: { status: number; body: any }, target: string) {
+function dependentDestination(result: { status: number; body: unknown }, target: string) {
   expect(result).toEqual({
     status: 400,
     body: {

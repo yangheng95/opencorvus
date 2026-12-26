@@ -215,7 +215,7 @@ test("replacement after a registered candidate returns the physical occurrence e
   await fs.mkdir(directory)
   expect((await hostGit(["init"], { cwd: directory })).exitCode).toBe(0)
   const original = await Project.fromDirectory(directory)
-  let error: any
+  let error: { name?: string; data?: { directory?: string } } | undefined
   {
     using hook = Project.TestHooks.installBeforeDiscoveryCommit(async input => {
       if (input.directory !== directory) return

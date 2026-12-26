@@ -105,7 +105,7 @@ test("the live server supplies instruction sources, Git review statistics and se
 
 test("deletion walks the compound cursor and preserves the active project scope", () => {
   const pages: unknown[] = []
-  function* list(options: any) {
+  function* list(options: { cursorSessionID?: string }) {
     pages.push(options)
     const start = options.cursorSessionID ? 500 : 0
     for (let i = start; i < (start ? 502 : 500); i++)
@@ -170,7 +170,7 @@ test("localized catalog covers aliases, preferences and indexed code blocks", ()
     const catalog = slashHelp(lang)
     for (const [key, entry] of Object.entries(registry))
       for (const word of [key, ...entry.aliases]) {
-        expect(commandName(word)).toBe(key)
+        expect(commandName(word)).toBe(key as keyof typeof registry)
         expect(catalog.find((c) => c.value === word)?.hint).toContain(entry.description[lang === "en-US" ? 0 : 1])
       }
   }
@@ -312,7 +312,7 @@ test("slash dispatch updates server presets and reads live scoped resources over
       await slash(w, command, args, actions)
       return lines.at(-1)
     }
-    for (const next of ["auto", "full-access", "read-only"]) {
+    for (const next of ["auto", "full-access", "read-only"] as const) {
       await invoke("mode", nextPreset(w))
       expect(w.config.security_preset).toBe(next)
     }

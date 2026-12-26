@@ -26,13 +26,20 @@ afterEach(async () => {
   await resetMemoryDatabase()
 })
 
+type QuestionStreamEvent<T extends string = "session.connected" | "question.asked"> = {
+  type: T
+  payload: T extends "session.connected"
+    ? { conversationSnapshot: { pendingQuestions: unknown[] } }
+    : Question.Request
+}
+
 function streamReader(response: Response) {
   const reader = response.body!.getReader(),
     decoder = new TextDecoder()
   let buffer = ""
-  const queued: any[] = []
+  const queued: QuestionStreamEvent[] = []
   return {
-    async next(type: string): Promise<any> {
+    async next<T extends QuestionStreamEvent["type"]>(type: T): Promise<QuestionStreamEvent<T>> {
       const until = Date.now() + 5000
       for (;;) {
         const frames = buffer.split("\n\n")
@@ -46,7 +53,7 @@ function streamReader(response: Response) {
           if (data) queued.push(JSON.parse(data))
         }
         const index = queued.findIndex((event) => event.type === type)
-        if (index >= 0) return queued.splice(index, 1)[0]
+        if (index >= 0) return queued.splice(index, 1)[0] as QuestionStreamEvent<T>
         let timer: ReturnType<typeof setTimeout> | undefined
         try {
           const chunk = await Promise.race([
@@ -297,7 +304,7 @@ test("a real terminal remains the current Session projection after an earlier As
       const stopGate = Bus.subscribeAll(
         async (event) => {
           if (event.type !== Question.Event.Asked.type || event.properties.sessionID !== session.id) return
-          request = event.properties
+          request = Question.Request.parse(event.properties)
           askedOccurrence = event.occurrenceID
           resolveHeld()
           await held
@@ -916,12 +923,12 @@ test("real TCP cold, cutover and reconnect preserve exact non-Task child Questio
       owners.map(async (owner) => {
         const headers = { "x-opencorvus-directory": owner.directory }
         const cold = await fetch(new URL(`/session/${owner.root.id}/conversation`, server!.url), { headers })
-        expect({ status: cold.status, pending: ((await cold.json()) as any).pendingQuestions }).toEqual({
+        expect({ status: cold.status, pending: ((await cold.json()) as { pendingQuestions: unknown[] }).pendingQuestions }).toEqual({
           status: 200,
           pending: owner.visible.map(view),
         })
         const taskCold = await fetch(new URL(`/session/${owner.task.root.id}/conversation`, server!.url), { headers })
-        expect({ status: taskCold.status, sessionID: ((await taskCold.json()) as any).board.sessionID }).toEqual({
+        expect({ status: taskCold.status, sessionID: ((await taskCold.json()) as { board: { sessionID: string } }).board.sessionID }).toEqual({
           status: 200,
           sessionID: owner.task.root.id,
         })

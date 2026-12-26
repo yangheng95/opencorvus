@@ -74,7 +74,7 @@ async function finishWorker(started: ReturnType<typeof startWorker>, mode: Worke
     })
     .find((value) => value?.mode === mode)
   if (!result) throw new Error(`Mission ${mode} worker returned no result: ${stdout}`)
-  return result as Record<string, any>
+  return result as Record<string, unknown>
 }
 
 async function runWorker(worker: string, mode: WorkerMode, input: ReturnType<typeof fixture>, apiURL?: string) {

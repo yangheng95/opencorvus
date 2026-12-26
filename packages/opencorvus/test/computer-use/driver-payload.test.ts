@@ -101,7 +101,7 @@ test("launch maps the target and preserves each argument as a distinct value", (
 
 test("typed driver receives exact targets, click variants, drag direction, keys and cursor coordinates", async () => {
   const sdk = await loadNativeDriverSdk()
-  const calls: Array<{ name: string; input: any }> = []
+  const calls: Array<{ name: string; input: unknown }> = []
   const driver = Object.fromEntries(["click","drag","scroll","typeText","moveCursor","hotkey","pressKey",
     "clipboardRead","clipboardWrite","getScreenSize","getCursorPosition","setWindowFrame"].map(name => [name, async (input: unknown) => {
       calls.push({ name, input })

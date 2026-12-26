@@ -5,11 +5,7 @@ import {
   conversationDeferredToolState,
   conversationToolIdentity,
 } from "@opencorvus-ai/transport-protocol"
-import {
-  projectConversationTransportEventPayload,
-  projectConversationTransportMessage,
-  projectConversationTransportPart,
-} from "@/conversation/transport"
+import { completedToolPart, messageToolProjection, toolProjections } from "./fixture/conversation-tool-part"
 import { Message } from "@/session/message"
 
 for (const large of [false, true]) {
@@ -29,21 +25,17 @@ for (const large of [false, true]) {
             },
             time: { start: 10, end: 20 },
           },
-        }) as Message.ToolPart & { state: Extract<Message.ToolPart["state"], { status: "completed" }>; orderKey: string }
+        })
+        if (part.type !== "tool" || part.state.status !== "completed") throw new Error("Expected completed capability search")
         const original = structuredClone(part)
         const expected = mcp
-          ? { kind: "mcp", ref: "default/mcp/catalog/tool/capability_search" }
-          : { kind: "capability_search", ...counts }
-        const identity = (value: Message.ToolPart) => conversationToolIdentity(
-          value.tool, value.state.input, value.state.metadata, value.state.status === "completed" ? value.state.output : undefined,
+          ? { kind: "mcp" as const, ref: "default/mcp/catalog/tool/capability_search" }
+          : { kind: "capability_search" as const, ...counts }
+        const identity = (value: ReturnType<typeof completedToolPart>) => conversationToolIdentity(
+          value.tool, value.state.input, value.state.metadata, value.state.output,
         )
-        expect(identity(part)).toEqual(expected)
-        const projections = [
-          projectConversationTransportPart(part),
-          projectConversationTransportMessage({ info: { id: part.messageID } as any, parts: [part] }).parts[0],
-          (projectConversationTransportEventPayload(Message.Event.PartUpdated.type, { part }) as any).part,
-          (projectConversationTransportEventPayload(Message.Event.Moved.type, { parts: [part] }) as any).parts[0],
-        ] as Message.ToolPart[]
+        expect(identity(completedToolPart(part))).toEqual(expected)
+        const projections = [messageToolProjection(part), ...toolProjections(part)].map(completedToolPart)
         for (const projected of projections) {
           expect(identity(projected)).toEqual(expected)
           expect({ id: projected.id, callID: projected.callID, state: projected.state.status, time: projected.state.time })

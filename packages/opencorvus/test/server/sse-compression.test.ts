@@ -313,8 +313,11 @@ test("public Session gzip streams hydrate exact project history and reconnect th
           .join("\n"),
       )
       expect(event.type).toBe("session.connected")
-      const message = event.payload.conversationSnapshot.transcript[0]
-      return { sessionID: message.info.sessionID, text: message.parts.find((part: any) => part.type === "text").text }
+      const message: { info: { sessionID: string }; parts: Array<{ type: string; text?: string }> } =
+        event.payload.conversationSnapshot.transcript[0]
+      const part = message.parts.find((part) => part.type === "text")
+      if (typeof part?.text !== "string") throw new Error("Expected a text part in the connection snapshot")
+      return { sessionID: message.info.sessionID, text: part.text }
     } finally {
       clearTimeout(timer)
       try {
@@ -352,9 +355,16 @@ test("public Session gzip streams hydrate exact project history and reconnect th
 
 test("runtime OpenAPI describes automation validation and pre-stream Session errors", async () => {
   const spec = JSON.parse(JSON.stringify(await Server.openapi()))
-  const schema = (response: any) => response.content["application/json"].schema
+  type JsonResponse = {
+    content: { "application/json": { schema: {
+      $ref: string
+      properties: { name: { const: string } }
+      anyOf: Array<{ $ref: string }>
+    } } }
+  }
+  const schema = (response: JsonResponse) => response.content["application/json"].schema
   for (const route of [spec.paths["/global/automations"].post, spec.paths["/global/automations/{id}"].patch]) {
-    expect(schema(route.responses[400]).anyOf.map((branch: any) => branch.$ref)).toEqual([
+    expect(schema(route.responses[400]).anyOf.map((branch) => branch.$ref)).toEqual([
       "#/components/schemas/BadRequestError",
       "#/components/schemas/InvalidAutomationRecurrenceError",
       "#/components/schemas/ProviderModelNotFoundError",

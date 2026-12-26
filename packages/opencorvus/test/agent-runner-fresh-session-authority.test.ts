@@ -263,13 +263,17 @@ test.each(["regular", "repair", "replacement"])(
       })
       const lineage = recordTestDispatchLineage({ origin, childSessionID: freshSessionID })
 
+      const observations: string[] = []
       let processorStarts = 0
       let canonicalFinalMessageID: string | undefined
       let committedSessionID: string | undefined
       let lineageArtifactID: string | undefined
       const providerSpy = spyOn(Provider, "getModel").mockResolvedValue(providerModel())
       const runtimeDisposeSpy = spyOn(SessionRuntimeContractStore, "dispose")
-      const processorSpy = spyOn(SessionProcessor, "create").mockImplementation((input: any) => {
+      const processorSpy = spyOn(SessionProcessor as {
+        create(input: Parameters<typeof SessionProcessor.create>[0]): Pick<SessionProcessor.Info, "message" | "process" | "partFromToolCall">
+      }, "create").mockImplementation((input) => {
+        observations.push(`processor-started:${input.sessionID}`)
         processorStarts++
         const assistant = input.assistantMessage
         return {
@@ -301,7 +305,7 @@ test.each(["regular", "repair", "replacement"])(
             await Session.updateMessage(assistant)
             return firstStep ? "continue" : "stop"
           }),
-        } as any
+        }
       })
 
       const appendSuccessor = async (descriptor: WorkerTurnDescriptor.Info) => {
@@ -359,10 +363,12 @@ test.each(["regular", "repair", "replacement"])(
             expect(WorkerTurnDescriptor.get({ id: descriptor.id, sessionID })).toEqual(descriptor)
             commitDispatchLineageSession(lineage)
             lineageArtifactID = lineage.artifactID
+            observations.push(`lineage-committed:${sessionID}`)
           },
           async onSessionCreated(sessionID) {
             committedSessionID = sessionID
-            expect(processorStarts).toBe(0)
+            observations.push(`session-created:${sessionID}`)
+            expect(observations).toEqual([`lineage-committed:${sessionID}`, `session-created:${sessionID}`])
             const session = await Session.get(sessionID)
             const messages = await Session.messages({ sessionID })
             const descriptor = WorkerTurnDescriptor.latestForSession(sessionID)
@@ -471,6 +477,10 @@ test.each(["regular", "repair", "replacement"])(
         if (isAgentCoordinationHandoffResult(result)) throw new Error("Expected the worker's completed final message")
         expect(result).toEqual({ sessionID: committedSessionID!, finalMessageID: canonicalFinalMessageID! })
         expect(processorStarts).toBe(2)
+        expect(observations).toEqual([
+          `lineage-committed:${freshSessionID}`, `session-created:${freshSessionID}`,
+          `processor-started:${freshSessionID}`, `processor-started:${freshSessionID}`,
+        ])
         expect(await MessageStore.get({ sessionID: committedSessionID!, messageID: result.finalMessageID })).toMatchObject({
           info: { id: canonicalFinalMessageID, parentID: expect.any(String), finish: "stop" },
           parts: [{ type: "text", text: "canonical charter complete" }],

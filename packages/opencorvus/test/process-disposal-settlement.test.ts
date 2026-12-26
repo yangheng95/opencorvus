@@ -91,13 +91,14 @@ test("disposal preserves each original physical, output and cleanup failure", as
     output: Promise.reject(output),
     cleanup: Promise.reject(cleanup),
   })
-  let failure: any
+  let failure: unknown
   try {
     await ProcessSupervisor.disposeAndWaitForExit(handle, "failed original facts")
   } catch (error) {
     failure = error
   }
   expect(failure).toBeInstanceOf(AggregateError)
+  if (!(failure instanceof AggregateError)) throw new Error("Expected aggregate failure", { cause: failure })
   expect(failure.errors).toEqual(expect.arrayContaining([physical, output, cleanup]))
 })
 

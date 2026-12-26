@@ -1,3 +1,7 @@
+import type { z } from "zod"
+import type { SessionConnectedEvent } from "@/engine/model-conversation"
+import type { Message } from "@/session/message"
+import type { SessionInbox } from "@/session/inbox"
 import { afterEach, expect, test } from "bun:test"
 import path from "node:path"
 import { Identifier } from "@/id/id"
@@ -32,12 +36,29 @@ afterEach(async () => {
   await resetMemoryDatabase()
 })
 
+type StreamPayloads = {
+  "session.connected": z.output<typeof SessionConnectedEvent>["payload"]
+  "session.inbox.updated": { view: SessionInbox.View }
+  "message.updated": { info: Message.Info }
+  "message.part.updated": { part: Message.VisiblePart }
+  "agent.execution.lifecycle": { inputMessageID: string; status: { type: string } }
+  "session.diff": { sessionID: string; diff: unknown }
+}
+
+type StreamEvent<T extends string> = {
+  type: T
+  event_id: string
+  sequence: number
+  task_id: string
+  payload: T extends keyof StreamPayloads ? StreamPayloads[T] : unknown
+}
+
 function eventReader(response: Response) {
   const reader = response.body!.getReader()
   const decoder = new TextDecoder()
   let buffer = ""
   return {
-    async next(type: string, timeout = 3000): Promise<any> {
+    async next<T extends string>(type: T, timeout = 3000): Promise<StreamEvent<T>> {
       const deadline = Date.now() + timeout
       let lastEvent = "none"
       for (;;) {
@@ -490,6 +511,7 @@ test("an open Session stream follows a peer's queued input and its exact assista
           const { transcript } = (await events.next("session.connected")).payload.conversationSnapshot
           if (transcript.length === 1) continue
           const [input, reply] = transcript
+          if (input.info.role !== "user" || reply.info.role !== "assistant") throw new Error("Expected a user/reply pair")
           expect({
             input: input.info.id,
             pending: input.info.pendingDelivery === true,
@@ -536,7 +558,7 @@ for (const operation of ["tool-step", "retry", "cutover"] as const) {
           // Finish the child before timing reads or releasing the test database.
           if (cutover) await cutover.promise
           const initial = (await events.next("session.connected")).payload.conversationSnapshot
-          const assistant = initial.transcript.at(-1).info.id
+          const assistant = initial.transcript.at(-1)!.info.id
           if (operation === "tool-step") {
             const partID = Identifier.ascending("part")
             await publishFromPeer(project.path, session.id, partID, operation)
@@ -547,6 +569,7 @@ for (const operation of ["tool-step", "retry", "cutover"] as const) {
             })
             // The completed Part and step are separate commits. A wake can
             // land between them and deliver the still-open Message first.
+            if (step.payload.info.role !== "assistant") throw new Error("Expected the assistant step")
             if (!step.payload.info.finish) step = await events.next("message.updated")
             expect(step.payload.info).toMatchObject({ id: assistant, parentID: input, finish: "tool-calls" })
           } else {
@@ -614,7 +637,9 @@ for (const kind of ["Session", "Task", "Mission"] as const) {
           })
           const events = eventReader(response)
           const initial = await events.next("session.connected")
-          expect(initial.payload.conversationSnapshot.transcript.at(-1).info.parentID).toBe(input)
+          const last = initial.payload.conversationSnapshot.transcript.at(-1)?.info
+          if (last?.role !== "assistant") throw new Error("Expected the last reply")
+          expect(last.parentID).toBe(input)
           return events
         }
         const peer = startPeer(project.path, session.id, input, "progress", partID)

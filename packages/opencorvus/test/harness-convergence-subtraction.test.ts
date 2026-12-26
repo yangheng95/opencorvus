@@ -144,11 +144,13 @@ describe("Harness Convergence & Subtraction Refactor Contracts", () => {
           id: "test:dispatcher-hooks",
           kind: "js-plugin",
           register(ctx) {
-            ctx.registerHook("tool.execute.before", (_event, _input, output: any) => {
+            ctx.registerHook("tool.execute.before", (_event, _input, value) => {
+              const output = value as { args: Record<string, unknown> }
               hookTrace.push("before")
               output.args = { ...output.args, tagged: true }
             })
-            ctx.registerHook("tool.execute.after", (_event, _input, output: any) => {
+            ctx.registerHook("tool.execute.after", (_event, _input, value) => {
+              const output = value as { metadata?: Record<string, unknown> }
               hookTrace.push("after")
               output.metadata = { ...(output.metadata ?? {}), observedByHook: true }
             })

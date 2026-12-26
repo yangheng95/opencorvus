@@ -25,8 +25,8 @@ test("Project rename persists canonical metadata with a serving lease and unavai
     await fs.writeFile(config, JSON.stringify({ model: "rename-unavailable/model", small_model: "rename-unavailable/model" }))
   }
   const updates: Array<{ id: string; name?: string }> = []
-  const onEvent = (event: any) => {
-    if (event.payload.type === Project.Event.Updated.type) updates.push(event.payload.properties)
+  const onEvent = (event: { payload: { type: string; properties?: unknown } }) => {
+    if (event.payload.type === Project.Event.Updated.type) updates.push(Project.Info.parse(event.payload.properties))
   }
   GlobalBus.on("event", onEvent)
   const request = (directory: string, name?: string) => Server.App().request("/project/current", {

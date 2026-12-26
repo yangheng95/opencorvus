@@ -49,7 +49,7 @@ describe("Round 10 GlobalBus single-source-of-truth listener delivery", () => {
     try {
       const hadListeners = await GlobalBus.emit("event", {
         directory: "/tmp/round10",
-        payload: { type: "round10.fanout" },
+        payload: { type: "round10.fanout", properties: {} },
       })
       expect(hadListeners).toBe(true)
       expect(received).toEqual(Array.from({ length: 15 }, (_, index) => index))
@@ -65,7 +65,7 @@ describe("Round 10 GlobalBus single-source-of-truth listener delivery", () => {
     try {
       await GlobalBus.emit("event", {
         directory: "/tmp/round10",
-        payload: { type: "round10.fanout" },
+        payload: { type: "round10.fanout", properties: {} },
       })
       expect(received).toEqual([15])
     } finally {
@@ -109,18 +109,20 @@ describe("Round 10 ACP.Agent event subscription reconnect and shutdown contract"
     const directory = process.cwd()
     const sessionID = "session-round10"
     const permissionReads: string[] = []
+    const hydratedSessions: string[] = []
     const updates: unknown[] = []
 
     const fakeConnection = {
       signal: connectionAbort.signal,
       sessionUpdate: async (update: unknown) => { updates.push(update) },
-      requestPermission: async () => ({ outcome: { outcome: "cancelled" } }),
+      requestPermission: async () => ({ outcome: { outcome: "cancelled" as const } }),
     }
     const fakeSdk = {
-      permission: {
-        list: async (input: { directory: string }) => {
+      session: {
+        conversation: async (input: { sessionID: string; directory: string }) => {
           permissionReads.push(input.directory)
-          return { data: [] }
+          hydratedSessions.push(input.sessionID)
+          return { data: { pendingPermissions: [] } }
         },
       },
       global: {
@@ -158,11 +160,16 @@ describe("Round 10 ACP.Agent event subscription reconnect and shutdown contract"
         })
       }
     }
-    const agent = new ReconnectingAgent(fakeConnection as any, { sdk: fakeSdk as any })
+    type Connection = Pick<ConstructorParameters<typeof ACP.Agent>[0], "signal" | "sessionUpdate" | "requestPermission">
+    const Agent = ReconnectingAgent as unknown as new (
+      connection: Connection, config: { sdk: typeof fakeSdk },
+    ) => ReconnectingAgent
+    const agent = new Agent(fakeConnection, { sdk: fakeSdk })
     agent.restoreSession()
     try {
       await secondStreamDelivered.promise
       expect(permissionReads).toEqual([directory, directory])
+      expect(hydratedSessions).toEqual([sessionID, sessionID])
       expect(updates).toEqual([{
         sessionId: sessionID,
         update: { sessionUpdate: "agent_message_chunk", messageId: "message-round10", content: { type: "text", text: "resumed" } },

@@ -1,3 +1,4 @@
+import { Config } from "@/config/config"
 import { ProviderLLM } from "@/provider/llm"
 import { afterAll, describe, expect, test } from "bun:test"
 import path from "node:path"
@@ -23,6 +24,7 @@ import {
   MetricJudgeInputError,
   MetricJudgeParseError,
   type JudgeRequest,
+  type JudgeRunner,
 } from "../src/metrics/executor"
 import { readResultsForIteration, registerBaselineSpec } from "../src/metrics/store"
 import { MetricExecutionEvidence } from "../src/metrics/types"
@@ -39,10 +41,21 @@ import { memoryDirectory, resetMemoryDatabase } from "./fixture/memory"
 import { streamingModelMetadata, streamingTextModel } from "./fixture/streaming-language"
 import { streamText } from "../src/llm/api"
 
-let project: Awaited<ReturnType<typeof memoryDirectory>> | undefined
+type JudgeEvent = ReturnType<JudgeRunner> extends AsyncIterable<infer E> ? E : never
+type JudgeStreamInput = Parameters<MetricJudgeRuntimeDependencies["streamText"]>[0] & { abortSignal: AbortSignal }
+
+function judgeStream(run: (input: JudgeStreamInput) => { textStream: AsyncIterable<string> }) {
+  return run as unknown as MetricJudgeRuntimeDependencies["streamText"]
+}
+
+const getProvider: MetricJudgeRuntimeDependencies["getProvider"] = async (id) => ({
+  id, name: id, source: "custom", env: [], options: {}, models: {},
+})
+
+let sharedProject: Awaited<ReturnType<typeof memoryDirectory>> | undefined
 
 afterAll(async () => {
-  if (project) await project[Symbol.asyncDispose]()
+  if (sharedProject) await sharedProject[Symbol.asyncDispose]()
   await resetMemoryDatabase()
 })
 
@@ -81,7 +94,8 @@ describe("Metric scorer exact evidence runtime", () => {
       {
         locator: {
           source: "engine_artifact",
-          task_id: "task-production-judge",
+          catalog_revision: 1,
+          expected_sha256: "e".repeat(64),
           artifact_id: "artifact-production-judge",
         },
         mediaType: "application/json",
@@ -109,7 +123,7 @@ describe("Metric scorer exact evidence runtime", () => {
       }) as MetricJudgeRuntimeDependencies["getModel"],
       getProvider: (async (providerID, options) => {
         calls.push({ name: "getProvider", input: { providerID, options } })
-        return { options: {} }
+        return getProvider(providerID, options)
       }) as MetricJudgeRuntimeDependencies["getProvider"],
       getAuth: (async (providerID) => {
         calls.push({ name: "getAuth", input: providerID })
@@ -123,7 +137,7 @@ describe("Metric scorer exact evidence runtime", () => {
         calls.push({ name: "wrapModel", input: { language: inputLanguage, model: inputModel } })
         return language
       }) as MetricJudgeRuntimeDependencies["wrapModel"],
-      streamText: ((input: Record<string, unknown>) => {
+      streamText: judgeStream((input) => {
         streamInput = input
         return {
           textStream: (async function* () {
@@ -131,13 +145,13 @@ describe("Metric scorer exact evidence runtime", () => {
             yield "The immutable evidence satisfies the criterion.\nFINAL_SCORE=1"
           })(),
         }
-      }) as MetricJudgeRuntimeDependencies["streamText"],
+      }),
     }
     const runner = createMetricJudgeRunnerWithDependencies(
       { taskID: "task-production-judge", sessionID: "session-production-judge", owner: { agentID: "reviewer" } } as TaskToolExecutionScope,
       dependencies,
     )
-    const events = []
+    const events: JudgeEvent[] = []
     for await (const event of runner(judgeRequest())) events.push(event)
 
     expect(calls).toEqual([
@@ -173,9 +187,9 @@ describe("Metric scorer exact evidence runtime", () => {
     const runner = createMetricJudgeRunnerWithDependencies(
       { taskID: "task-production-judge", sessionID, owner: { agentID: "evidence-reviewer" } } as TaskToolExecutionScope,
       {
-        effectiveConfig: async () => ({}),
+        effectiveConfig: async () => Config.Info.parse({}),
         getModel: async () => streamingModelMetadata,
-        getProvider: (async () => ({ options: {} })) as MetricJudgeRuntimeDependencies["getProvider"],
+        getProvider,
         getAuth: async () => undefined,
         getLanguage: (async () =>
           streamingTextModel(["Complete.\nFINAL_SCORE=1"])) as MetricJudgeRuntimeDependencies["getLanguage"],
@@ -183,7 +197,7 @@ describe("Metric scorer exact evidence runtime", () => {
         streamText,
       },
     )
-    const events = []
+    const events: JudgeEvent[] = []
     const request = judgeRequest()
     request.spec.evaluator_config.inactivity_timeout_ms = 10_000
     for await (const event of runner(request)) events.push(event)
@@ -206,13 +220,13 @@ describe("Metric scorer exact evidence runtime", () => {
         owner: { agentID: "reviewer" },
       } as TaskToolExecutionScope,
       {
-        effectiveConfig: async () => ({}),
+        effectiveConfig: async () => Config.Info.parse({}),
         getModel: async () => streamingModelMetadata,
-        getProvider: (async () => ({ options: {} })) as MetricJudgeRuntimeDependencies["getProvider"],
+        getProvider,
         getAuth: async () => undefined,
         getLanguage: (async () => streamingTextModel([])) as MetricJudgeRuntimeDependencies["getLanguage"],
-        wrapModel: (model) => model,
-        streamText: ((input: { abortSignal: AbortSignal }) => ({
+        wrapModel: ProviderLLM.wrapModel,
+        streamText: judgeStream((input) => ({
           textStream: (async function* () {
             started.resolve(input.abortSignal)
             await new Promise<void>((resolve) =>
@@ -220,7 +234,7 @@ describe("Metric scorer exact evidence runtime", () => {
             )
             throw new Error("provider closed")
           })(),
-        })) as MetricJudgeRuntimeDependencies["streamText"],
+        })),
       },
     )
     const pending = runner(judgeRequest({ signal: controller.signal }))
@@ -240,16 +254,16 @@ describe("Metric scorer exact evidence runtime", () => {
       const runner = createMetricJudgeRunnerWithDependencies(
         { taskID: "task-production-judge", sessionID: "session-production-judge", owner: { agentID: "reviewer" } } as TaskToolExecutionScope,
         {
-          effectiveConfig: (async () => ({})) as MetricJudgeRuntimeDependencies["effectiveConfig"],
+          effectiveConfig: async () => Config.Info.parse({}),
           getModel: async () => ({ ...streamingModelMetadata, options: { reasoningEffort: "low" } }),
-          getProvider: (async () => ({ options: {} })) as MetricJudgeRuntimeDependencies["getProvider"],
+          getProvider,
           getAuth: (async () => (oauth ? { type: "oauth" } : undefined)) as MetricJudgeRuntimeDependencies["getAuth"],
           getLanguage: (async () => language) as MetricJudgeRuntimeDependencies["getLanguage"],
-          wrapModel: (model) => model,
+          wrapModel: ProviderLLM.wrapModel,
           streamText,
         },
       )
-      const events = []
+      const events: JudgeEvent[] = []
       for await (const event of runner(request)) events.push(event)
       expect(events).toEqual([
         { type: "rationale_delta", text: "The immutable evidence satisfies the criterion.\n" },
@@ -279,13 +293,13 @@ describe("Metric scorer exact evidence runtime", () => {
   test("treats an empty-only production judge stream as real-output inactivity", async () => {
     const language = {} as never
     const dependencies = {
-      effectiveConfig: (async () => ({}) as never) as MetricJudgeRuntimeDependencies["effectiveConfig"],
+      effectiveConfig: async () => Config.Info.parse({}),
       getModel: async () => streamingModelMetadata,
-      getProvider: (async () => ({ options: {} })) as MetricJudgeRuntimeDependencies["getProvider"],
+      getProvider,
       getAuth: async () => undefined,
       getLanguage: (async () => language) as MetricJudgeRuntimeDependencies["getLanguage"],
       wrapModel: (() => language) as MetricJudgeRuntimeDependencies["wrapModel"],
-      streamText: ((input: { abortSignal: AbortSignal }) => {
+      streamText: judgeStream((input) => {
         const textStream = (async function* () {
           while (true) {
             yield ""
@@ -293,7 +307,7 @@ describe("Metric scorer exact evidence runtime", () => {
           }
         })()
         return { textStream: abortableIterable(textStream, input.abortSignal) }
-      }) as MetricJudgeRuntimeDependencies["streamText"],
+      }),
     }
     const runner = createMetricJudgeRunnerWithDependencies(
       { taskID: "task-production-judge", sessionID: "session-production-judge", owner: { agentID: "reviewer" } } as TaskToolExecutionScope,
@@ -336,7 +350,7 @@ describe("Metric scorer exact evidence runtime", () => {
   })
 
   test("publishes measured and unavailable attempts with inactivity and complete selected evidence", async () => {
-    project ??= await memoryDirectory()
+    const project = sharedProject ??= await memoryDirectory()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -428,7 +442,7 @@ describe("Metric scorer exact evidence runtime", () => {
         }
         const runtimeSubject = {
           identity: runtimeSubjectIdentity,
-          workspace: async () => ({ status: "available" as const, directory: project!.path }),
+          workspace: async () => ({ status: "available" as const, directory: project.path }),
         }
         const materializedSource = await readTaskArtifact({
           authority: { projectID: Instance.project.id, projectDirectory: project.path, taskID },
@@ -919,7 +933,7 @@ describe("Metric scorer exact evidence runtime", () => {
   }, 120_000)
 
   test("runs shell scorers only inside the measured subject workspace", async () => {
-    project ??= await memoryDirectory()
+    const project = sharedProject ??= await memoryDirectory()
     const projectPath = project.path
     await Instance.provide({
       directory: projectPath,

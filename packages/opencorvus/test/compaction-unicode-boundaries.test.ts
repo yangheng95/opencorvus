@@ -107,7 +107,7 @@ for (const [label, part, tag, select] of [
       time: { start: 1, end: 2 },
     }),
     "output",
-    (v: any) => v,
+    (v: unknown) => v,
   ],
   [
     "tool metadata",
@@ -120,7 +120,7 @@ for (const [label, part, tag, select] of [
       time: { start: 1, end: 2 },
     }),
     "metadata",
-    (v: any) => v.state.publicDescription,
+    (v: { state: { publicDescription: string } }) => v.state.publicDescription,
   ],
   [
     "tool error details",
@@ -131,7 +131,7 @@ for (const [label, part, tag, select] of [
       time: { start: 1, end: 2 },
     }),
     "error",
-    (v: any) => v.message,
+    (v: { message: string }) => v.message,
   ],
   [
     "user transcript text",
@@ -143,7 +143,7 @@ for (const [label, part, tag, select] of [
       text: boundaryText,
     } as Message.TextPart,
     "text",
-    (v: any) => v,
+    (v: unknown) => v,
   ],
 ] as const) {
   test(`${label} projects complete head and tail source characters`, () => {

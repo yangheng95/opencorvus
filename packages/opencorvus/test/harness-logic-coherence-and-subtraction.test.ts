@@ -1,3 +1,4 @@
+import { toolSchemaModel } from "./fixture/tool-schema-model"
 import { afterEach, describe, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import http from "node:http"
@@ -43,31 +44,14 @@ import { controlledProviderDefinition, startControlledStreamingProvider } from "
 import { memoryDirectory, memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 function makeModel(contextLimit = 20_000) {
+  const model = toolSchemaModel("coherence-test-model", "coherence-test", "@ai-sdk/openai-compatible")
   return {
-    id: "coherence-test-model",
-    providerID: "coherence-test",
-    name: "coherence-test-model",
-    api: {
-      id: "coherence-test-model",
-      url: "http://127.0.0.1:1/v1",
-      npm: "@ai-sdk/openai-compatible",
-    },
-    capabilities: {
-      temperature: true,
-      reasoning: true,
-      attachment: false,
-      toolcall: true,
-      interleaved: false,
-      input: { text: true, image: false, audio: false, video: false, pdf: false },
-      output: { text: true, image: false, audio: false, video: false, pdf: false },
-    },
-    cost: { input: 0, output: 0, cache: { read: 0, write: 0 } },
+    ...model,
+    api: { ...model.api, url: "http://127.0.0.1:1/v1" },
+    capabilities: { ...model.capabilities, temperature: true, reasoning: true },
     limit: { context: contextLimit, output: 2_000 },
-    options: {},
-    headers: {},
-    status: "active",
     release_date: "2026-12-01",
-  } as any
+  }
 }
 
 function makeCompletedToolPart(input: {
@@ -712,7 +696,7 @@ describe("Harness Logic Coherence and Subtraction", () => {
           { command: "echo shared_ast_ok", description: "Static echo via shared shell analysis" },
           makeCtx("call_bash_static"),
         )
-        expect(staticRes.metadata.exit).toBe(0)
+        expect(staticRes.metadata.exit, staticRes.output).toBe(0)
         expect(staticRes.output).toContain("shared_ast_ok")
 
         const activeFlavor = detectPersistentShellFlavor(Shell.acceptable())
@@ -722,7 +706,7 @@ describe("Harness Logic Coherence and Subtraction", () => {
           { command: dynamicCommand, description: "Authorized dynamic shell invocation" },
           makeCtx("call_bash_dynamic"),
         )
-        expect(dynamicRes.metadata.exit).toBe(0)
+        expect(dynamicRes.metadata.exit, dynamicRes.output).toBe(0)
         expect(dynamicRes.output).toContain("dynamic_ast_ok")
       },
     })

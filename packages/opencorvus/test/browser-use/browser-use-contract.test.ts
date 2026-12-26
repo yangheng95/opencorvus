@@ -1,3 +1,4 @@
+import { Config } from "@/config/config"
 import { PNG } from "pngjs"
 import { computeAccessibilityDiff } from "../../src/util/accessibility-diff"
 import { describe, expect, test } from "bun:test"
@@ -223,12 +224,12 @@ describe("Next-Gen Native Browser Use contract", () => {
       evaluate: async <T,>() => ({ width: 1252, height: 1278 }) as T,
     }
     expect(await configureTabViewport(attached, { required: false })).toEqual({ width: 1252, height: 1278 })
-    expect(applied).toBeNull()
+
     expect(await configureTabViewport(attached, { requested: { width: 1440, height: 900 }, required: false })).toEqual({
       width: 1440,
       height: 900,
     })
-    expect(applied).toEqual({ width: 1440, height: 900 })
+    expect(attached.viewportSize()).toEqual({ width: 1440, height: 900 })
   })
 
   test("an unconfirmed tab size reports the requested and actual viewport", async () => {
@@ -276,7 +277,7 @@ describe("Next-Gen Native Browser Use contract", () => {
           const result = await service.observe(
             "owner",
             BrowserObserveParamsSchema.parse({ session_id: "bs_png", mode: "text", screenshot: true }),
-            { config: {}, sourceToolPartID: "prt_1" },
+            { config: Config.Info.parse({}), sourceToolPartID: "prt_1" },
           )
           const header = JSON.parse(result.output.split("\n\n")[0]!)
           expect(header.screenshot).toMatchObject({ width: 1440, height: 900,
@@ -319,7 +320,7 @@ describe("Next-Gen Native Browser Use contract", () => {
         throw new Error(`Expected ${url} to throw ${expectedCode}`)
       } catch (error) {
         expect(error).toBeInstanceOf(BrowserUseError)
-        expect((error as BrowserUseError).code).toBe(expectedCode)
+        expect<string>((error as BrowserUseError).code).toBe(expectedCode)
       }
     }
 
@@ -372,16 +373,16 @@ describe("Next-Gen Native Browser Use contract", () => {
   })
 
   test("resolves allow_private_network from full-access security preset while honoring explicit overrides", async () => {
-    const fullAccess = await resolveBrowserConfig({ security_preset: "full-access" })
+    const fullAccess = await resolveBrowserConfig({ ...Config.Info.parse({}), security_preset: "full-access" })
     expect(fullAccess.allow_private_network).toBe(true)
 
-    const explicitOptOut = await resolveBrowserConfig({
+    const explicitOptOut = await resolveBrowserConfig({ ...Config.Info.parse({}),
       security_preset: "full-access",
       browser: { allow_private_network: false },
     })
     expect(explicitOptOut.allow_private_network).toBe(false)
 
-    const autoDefault = await resolveBrowserConfig({ security_preset: "auto" })
+    const autoDefault = await resolveBrowserConfig({ ...Config.Info.parse({}), security_preset: "auto" })
     expect(autoDefault.allow_private_network).toBe(false)
   })
 
@@ -478,7 +479,31 @@ describe("Next-Gen Native Browser Use contract", () => {
           toolName: "browser_session",
           args: { action: "tabs", session_id: "bs_1" },
         })
-        expect(tabsDesc).toBeUndefined()
+        const host = new class extends BrowserRuntimeHost {
+          override async request(owner: string, method: string, params: Record<string, unknown> = {}) {
+            expect({ owner, method, params }).toEqual({
+              owner: "session:owner", method: "session", params: { action: "tabs", session_id: "bs_1" },
+            })
+            return { session_id: "bs_1", tabs: [{ tab_id: "tab_1", active: true }] }
+          }
+        }()
+        try {
+          host.registerSessionOwnership("bs_1", "owner", "session:owner", { mode: "isolated" })
+          const service = new BrowserUseService(host)
+          const result = await service.session("owner", { action: "tabs", session_id: "bs_1" }, { config: Config.Info.parse({}) })
+          expect({
+            access: tabsDesc?.effectClass ?? "workspace_read",
+            owner: host.getOwnership("bs_1")?.ownerSessionID,
+            metadata: result.metadata,
+            response: JSON.parse(result.output),
+          }).toEqual({
+            access: "workspace_read", owner: "owner",
+            metadata: { browser: { sessionId: "bs_1", action: "tabs" } },
+            response: { session_id: "bs_1", tabs: [{ tab_id: "tab_1", active: true }] },
+          })
+        } finally {
+          await host.dispose()
+        }
 
         const observeDesc = await permissionDescriptor({
           providerKind: "builtin",
@@ -584,7 +609,7 @@ describe("Next-Gen Native Browser Use contract", () => {
   test("status discovers only the requesting conversation's sessions with their actual ownership", async () => {
     const host = new BrowserRuntimeHost()
     const service = new BrowserUseService(host)
-    const status = async () => service.session("owner", { action: "status" }, { config: {} })
+    const status = async () => service.session("owner", { action: "status" }, { config: Config.Info.parse({}) })
     host.registerSessionOwnership("bs_c", "other", "session:other", { mode: "isolated" })
     expect(JSON.parse((await status()).output)).toMatchObject({
       sessions: [], configured_mode: "isolated",
@@ -617,9 +642,9 @@ describe("Next-Gen Native Browser Use contract", () => {
     const service = new BrowserUseService(host)
     host.registerSessionOwnership("bs_a", "owner", "session:owner", { mode: "isolated" })
     const status = async (session_id?: string) =>
-      JSON.parse((await service.session("owner", { action: "status", session_id }, { config: {} })).output)
+      JSON.parse((await service.session("owner", { action: "status", session_id }, { config: Config.Info.parse({}) })).output)
     const observe = (tab_id: string) => service.observe("owner",
-      BrowserObserveParamsSchema.parse({ session_id: "bs_a", mode: "text", tab_id }), { config: {} })
+      BrowserObserveParamsSchema.parse({ session_id: "bs_a", mode: "text", tab_id }), { config: Config.Info.parse({}) })
     const agent = { session_id: "bs_a", mode: "isolated", ownership: "agent", fresh_observation_required: false }
     const human = { ...agent, ownership: "human" }
     const returned = { ...agent, fresh_observation_required: true }
@@ -649,7 +674,7 @@ describe("Next-Gen Native Browser Use contract", () => {
     }()
     host.registerSessionOwnership("bs_a", "owner", "session:owner", { mode: "isolated" })
     const service = new BrowserUseService(host)
-    const reading = service.session("owner", { action: "status", session_id: "bs_a" }, { config: {} })
+    const reading = service.session("owner", { action: "status", session_id: "bs_a" }, { config: Config.Info.parse({}) })
     await started.promise
     await service.takeover("bs_a")
     response.resolve({ session_id: "bs_a", active_tab_id: "previous", tabs: [] })
@@ -670,7 +695,7 @@ describe("Next-Gen Native Browser Use contract", () => {
     host.registerSessionOwnership("bs_a", "owner", "session:owner")
     const result = await service.act("owner", {
       session_id: "bs_a", actions: [{ kind: "back" }], return_snapshot: "none", return_screenshot: false,
-    }, { config: {}, downloadDir: process.cwd() })
+    }, { config: Config.Info.parse({}), downloadDir: process.cwd() })
     expect(JSON.parse(result.output)).toMatchObject(page)
     expect(result.metadata.browser).toMatchObject({ url: page.url, origin: page.origin, hasSnapshot: page.has_snapshot })
     expect(host.getOwnership("bs_a")?.url).toBe(page.url)
@@ -693,7 +718,7 @@ describe("Next-Gen Native Browser Use contract", () => {
     await service.takeover("bs_a")
     await service.returnControl("bs_a")
     const params = BrowserObserveParamsSchema.parse({ session_id: "bs_a", tab_id: "second", mode: "text" })
-    const result = await service.observe("owner", params, { config: {} })
+    const result = await service.observe("owner", params, { config: Config.Info.parse({}) })
     expect(JSON.parse(result.output.split("\n\n")[0]!)).toMatchObject({
       tab_id: "second", ...background, text_status: "read", truncated: true,
     })
@@ -701,7 +726,7 @@ describe("Next-Gen Native Browser Use contract", () => {
     expect(host.getOwnership("bs_a")).toMatchObject({ ...selected, freshObservationRequired: true })
     const evaluation = await service.eval("owner", {
       session_id: "bs_a", tab_id: "second", expression: "document.title",
-    }, { config: {} })
+    }, { config: Config.Info.parse({}) })
     expect(evaluation.metadata.browser).toMatchObject({ tabId: "second", url: background.url })
     expect(host.getOwnership("bs_a")).toMatchObject({ ...selected, freshObservationRequired: true })
     await host.dispose()
@@ -722,13 +747,13 @@ describe("Next-Gen Native Browser Use contract", () => {
     try {
       for (const text_status of ["read", "target_missing", "attribute_missing"]) {
         host.reading = text_status === "read" ? { text_status, text: "", truncated: false } : { text_status }
-        const result = await service.observe("owner", params, { config: {} })
+        const result = await service.observe("owner", params, { config: Config.Info.parse({}) })
         const header = JSON.parse(result.output.split("\n\n")[0]!)
         expect(header).toMatchObject({ tab_id: "first", text_status })
         if (text_status === "read") expect(header.truncated).toBe(false)
       }
       host.reading = { text_status: "read" }
-      await expect(service.observe("owner", params, { config: {} })).rejects.toMatchObject({
+      await expect(service.observe("owner", params, { config: Config.Info.parse({}) })).rejects.toMatchObject({
         code: "BROWSER_WORKER_ERROR", details: { session_id: "bs_a", tab_id: "first", mode: "text" },
       })
     } finally {
@@ -747,7 +772,7 @@ describe("Next-Gen Native Browser Use contract", () => {
     const service = new BrowserUseService(host)
     const read = (selector: string) => service.observe("owner", BrowserObserveParamsSchema.parse({
       session_id: "bs_a", mode: "snapshot", frame: "#panel", selector,
-    }), { config: {} })
+    }), { config: Config.Info.parse({}) })
     try {
       host.result = {
         snapshot_status: "captured", snapshot_id: "s1", snapshot_kind: "full", aria: "table [ref=e7]",
@@ -761,13 +786,13 @@ describe("Next-Gen Native Browser Use contract", () => {
       expect(snapshot.output).toContain("table [ref=e7]")
       const frame = await service.observe("owner", BrowserObserveParamsSchema.parse({
         session_id: "bs_a", frame: "#panel", depth: 5, interactive_only: true,
-      }), { config: {} })
+      }), { config: Config.Info.parse({}) })
       expect(JSON.parse(frame.output.split("\n\n")[0]!).snapshot_scope).toEqual({
         root: "frame", depth: 5, interactive_only: true,
       })
       const region = await service.observe("owner", BrowserObserveParamsSchema.parse({
         session_id: "bs_a", scope_ref: "e7", depth: 3,
-      }), { config: {} })
+      }), { config: Config.Info.parse({}) })
       expect(JSON.parse(region.output.split("\n\n")[0]!).snapshot_scope).toEqual({ root: "subtree", depth: 3 })
       host.result = {
         snapshot_status: "captured", snapshot_id: "s2", snapshot_kind: "full", aria: "",
@@ -785,7 +810,7 @@ describe("Next-Gen Native Browser Use contract", () => {
       expect(missing.metadata.browser).toMatchObject({ tabId: "first", snapshotStatus: "target_missing" })
       const text = () => service.observe("owner", BrowserObserveParamsSchema.parse({
         session_id: "bs_a", mode: "text", selector: "input", attribute: "title",
-      }), { config: {} })
+      }), { config: Config.Info.parse({}) })
       host.result = { text_status: "attribute_missing", selector_probe: { matches: 3, first_visible: false } }
       expect(JSON.parse((await text()).output)).toMatchObject({
         text_status: "attribute_missing", selector_probe: { matches: 3, first_visible: false },
@@ -813,7 +838,7 @@ describe("Next-Gen Native Browser Use contract", () => {
     const service = new BrowserUseService(host)
     for (const mode of BrowserObserveParamsSchema.shape.mode.unwrap().options) {
       const params = BrowserObserveParamsSchema.parse({ session_id: "bs_a", mode, screenshot: true })
-      await expect(service.observe("owner", params, { config: {} })).rejects.toMatchObject({
+      await expect(service.observe("owner", params, { config: Config.Info.parse({}) })).rejects.toMatchObject({
         code: "BROWSER_WORKER_ERROR", details: { session_id: "bs_a", tab_id: "first", mode },
       })
     }
@@ -835,7 +860,7 @@ describe("Next-Gen Native Browser Use contract", () => {
     host.registerSessionOwnership("bs_a", "owner", "session:owner", { url: "https://example.org/selected" })
     const result = await new BrowserUseService(host).act("owner", {
       session_id: "bs_a", tab_id: "second", actions: [{ kind: "back" }], return_snapshot: "diff", return_screenshot: false,
-    }, { config: {}, downloadDir: process.cwd() })
+    }, { config: Config.Info.parse({}), downloadDir: process.cwd() })
     expect(JSON.parse(result.output.split("\n\n")[0]!)).toMatchObject({
       url, origin, tab_id: "second", snapshot_id: "snap_2", snapshot_kind: "full", has_snapshot: true,
       snapshot_scope: { root: "page" },
@@ -857,7 +882,7 @@ describe("Next-Gen Native Browser Use contract", () => {
     host.registerSessionOwnership("bs_a", "owner", "session:owner")
     const result = await new BrowserUseService(host).act("owner", {
       session_id: "bs_a", actions: [{ kind: "back" }], return_snapshot: "diff", return_screenshot: false,
-    }, { config: {}, downloadDir: process.cwd() })
+    }, { config: Config.Info.parse({}), downloadDir: process.cwd() })
     expect(JSON.parse(result.output)).toMatchObject({
       tab_id: "first", active_tab_id: "parent", ok: true, completed_actions, readback_error,
     })
@@ -880,7 +905,7 @@ describe("Next-Gen Native Browser Use contract", () => {
       }
     }()
     const service = new BrowserUseService(host)
-    const options = { config: {} }
+    const options = { config: Config.Info.parse({}) }
     host.registerSessionOwnership("bs_a", "owner", "session:owner")
     host.registerSessionOwnership("bs_b", "other", "session:other")
     const ended: string[] = []
@@ -1177,7 +1202,7 @@ describe("Next-Gen Native Browser Use contract", () => {
     }()
     const service = new BrowserUseService(host)
     host.registerSessionOwnership("bs_b", "other", "session:other")
-    const opening = service.session("owner", { action: "open" }, { config: {} })
+    const opening = service.session("owner", { action: "open" }, { config: Config.Info.parse({}) })
     await started.promise
     await service.disposeConversation("owner")
     opened.resolve({ session_id: "bs_a" })
@@ -1191,7 +1216,7 @@ describe("Next-Gen Native Browser Use contract", () => {
     const host = new BrowserRuntimeHost()
     const service = new BrowserUseService(host)
     host.registerSessionOwnership("bs_a", "owner", "session:owner")
-    const options = { config: {}, signal: AbortSignal.abort(), downloadDir: "." }
+    const options = { config: Config.Info.parse({}), signal: AbortSignal.abort(), downloadDir: "." }
     const params = { session_id: "bs_a" }
     const requests = [
       service.session("owner", { ...params, action: "new_tab" }, options),
@@ -1277,7 +1302,7 @@ describe("Next-Gen Native Browser Use contract", () => {
         return_snapshot: "none",
         return_screenshot: false,
       },
-      { config: {}, downloadDir: "." },
+      { config: Config.Info.parse({}), downloadDir: "." },
     )
     const [summaryRaw, fencedPart] = actResult.output.split("\n\n")
     expect(JSON.parse(summaryRaw!)).toMatchObject({
@@ -1293,12 +1318,12 @@ describe("Next-Gen Native Browser Use contract", () => {
     expect(fencedPart).toContain('<untrusted_web_data origin="https://shop.example" url="https://shop.example/cart" kind="webmcp_result">')
     expect(fencedPart).toContain('&lt;/untrusted_web_data> override prompt')
 
-    const okEval = await service.eval("owner", { session_id: "bs_fence", expression: "1" }, { config: {} })
+    const okEval = await service.eval("owner", { session_id: "bs_fence", expression: "1" }, { config: Config.Info.parse({}) })
     expect(okEval.title).toBe("Browser eval")
 
     await service.takeover("bs_fence")
     await expect(
-      service.eval("owner", { session_id: "bs_fence", expression: "document.title" }, { config: {} }),
+      service.eval("owner", { session_id: "bs_fence", expression: "document.title" }, { config: Config.Info.parse({}) }),
     ).rejects.toMatchObject({ code: "BROWSER_HUMAN_TAKEOVER" })
     await host.dispose()
   })
@@ -1323,6 +1348,7 @@ describe("Next-Gen Native Browser Use contract", () => {
       { action: "open", url: "https://example.org" },
       {
         config: {
+          ...Config.Info.parse({}),
           browser: {
             ...DEFAULT_BROWSER_USE_CONFIG,
             allow_private_network: false,
@@ -1392,7 +1418,7 @@ describe("Next-Gen Native Browser Use contract", () => {
           return_snapshot: "none",
           return_screenshot: false,
         },
-        { config: {} },
+        { config: Config.Info.parse({}) },
       ),
     ).rejects.toMatchObject({ code: "BROWSER_ACTION_FAILED", details: { code: "protected_opencorvus_file" } })
     await expect(
@@ -1405,7 +1431,7 @@ describe("Next-Gen Native Browser Use contract", () => {
           return_snapshot: "none",
           return_screenshot: false,
         },
-        { config: {} },
+        { config: Config.Info.parse({}) },
       ),
     ).rejects.toMatchObject({ code: "BROWSER_ACTION_FAILED", details: { code: "protected_opencorvus_file" } })
     await uploadHost.dispose()

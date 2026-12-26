@@ -458,7 +458,7 @@ describe("Mission Task creation exact opened occurrence", () => {
             .select({ contract: EngineTaskCreationContractTable.contract })
             .from(EngineTaskCreationContractTable)
             .where(eq(EngineTaskCreationContractTable.task_id, taskID))
-            .get()?.contract as any,
+            .get()?.contract as { request: { input: Record<string, unknown> }; resolved: Record<string, unknown> },
         )
         expect({
           caller: {

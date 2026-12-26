@@ -8,11 +8,11 @@ afterEach(async () => {
   Server.resetProjectRoutesAppForTest()
 })
 
-function operationIDs(spec: { paths?: Record<string, any> }) {
+function operationIDs(spec: { paths?: Record<string, Record<string, unknown>> }) {
   return Object.values(spec.paths ?? {})
     .flatMap((item) =>
-      Object.values(item).flatMap((operation: any) =>
-        typeof operation?.operationId === "string" ? [operation.operationId] : [],
+      Object.values(item).flatMap((operation) =>
+        operation && typeof operation === "object" && "operationId" in operation && typeof operation.operationId === "string" ? [operation.operationId] : [],
       ),
     )
     .sort()

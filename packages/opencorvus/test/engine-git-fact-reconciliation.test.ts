@@ -1,3 +1,5 @@
+import { z } from "zod"
+import { GitCheckpoint } from "./fixture/git-checkpoint"
 import { afterAll, describe, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -11,6 +13,19 @@ import { Identifier } from "@/id/id"
 import { hostGit } from "@/util/git"
 import { createEngineGitCheckpointTask } from "./fixture/engine-git"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+
+// Recovery publishes the original Git effect with a reconciliation receipt.
+const baseline = z.object({
+  git: z.object({
+    baseline: GitCheckpoint.extend({
+      checkpoint_receipt: z.object({
+        checkpoint_stage: z.literal("baseline"),
+        outcome: z.literal("success"),
+        reconciled: z.literal(true),
+      }),
+    }),
+  }),
+})
 
 afterAll(async () => {
   await resetMemoryDatabase()
@@ -42,13 +57,14 @@ describe("Engine Git immutable checkpoint facts", () => {
         await fs.writeFile(path.join(project.path, "checkpoint.txt"), "edits after publication\n")
         const replay = await EngineGit.prepare(requireTask(taskID))
         expect(await fs.readFile(path.join(project.path, "checkpoint.txt"), "utf8")).toBe("edits after publication\n")
-        expect((replay.task.metadata as any).git.baseline.checkpoint_receipt).toMatchObject({ outcome: "success", reconciled: true })
+        expect(baseline.parse(replay.task.metadata).git.baseline.checkpoint_receipt).toMatchObject({ outcome: "success", reconciled: true })
         expect((await hostGit(["rev-parse", "HEAD"], { cwd: project.path })).text().trim()).toBe(publishedHead)
 
         const recovered = await EngineGit.prepare(requireTask(taskID))
-        expect((recovered.task.metadata as any).git.baseline.checkpoint_receipt.outcome).toBe("success")
-        const checkpoint = (recovered.task.metadata as any).git.baseline
-        expect(checkpoint.commit).toBe(interrupted!.result.commit)
+        const checkpoint = baseline.parse(recovered.task.metadata).git.baseline
+        expect(checkpoint.checkpoint_receipt.outcome).toBe("success")
+        if (typeof interrupted?.result.commit !== "string") throw new Error("Missing interrupted checkpoint commit")
+        expect(checkpoint.commit).toBe(interrupted.result.commit)
         expect((await hostGit(["rev-parse", checkpoint.checkpoint_ref], { cwd: project.path })).text().trim()).toBe(
           checkpoint.commit,
         )

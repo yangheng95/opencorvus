@@ -28,7 +28,7 @@ function model(id: string) {
     reasoning: false,
     temperature: true,
     tool_call: true,
-    modalities: { input: ["text"], output: ["text"] },
+    modalities: { input: ["text" as const], output: ["text" as const] },
     cost: { input: 1, output: 2 },
     limit: { context: 10000, output: 1000 },
     options: {},
@@ -82,13 +82,13 @@ async function qualify(
     ModelsDev.Data.reset()
     for (const id of ["owned-read", "owned-ready", "opencorvus", "catalog-zero"])
       await Auth.set(id, { type: "api", key: savedKey })
-    await Config.writeGlobal({
+    await Config.writeGlobal(Config.Info.parse({
       enabled_providers: ["owned-read", "owned-ready", "catalog-zero"],
       provider: {
         "owned-read": { name: "Bootstrap", api: endpoint("global"), models: {} },
         "owned-ready": { name: "Known", api: endpoint("known"), models: { "known-model": model("known-model") } },
       },
-    })
+    }))
     await InstanceSetup(project.path, endpoint("project"))
     await Provider.resetAll()
     await run({ endpoint, project: project.path, savedKey, configuredKey, requests, catalog })
@@ -262,13 +262,13 @@ describe.serial("Provider discovery before model availability", () => {
 
   test("live refresh restores a zero-model catalog with the configured API key selected ahead of saved Auth", async () =>
     qualify(async (scope) => {
-      await Config.writeGlobal({
+      await Config.writeGlobal(Config.Info.parse({
         enabled_providers: ["opencorvus"],
         provider: { opencorvus: { api: scope.endpoint("configured"), options: { apiKey: scope.configuredKey } } },
-      })
+      }))
       await Provider.resetAll()
       const response = await Server.App().request("/global/providers/models/refresh", { method: "POST" })
-      const body = (await response.json()) as any
+      const body = (await response.json()) as { ok: boolean; providers: unknown[] }
       expect({ status: response.status, ok: body.ok, providers: body.providers }).toEqual({
         status: 200,
         ok: true,
@@ -283,10 +283,10 @@ describe.serial("Provider discovery before model availability", () => {
 
   test("an explicit empty configured API key produces the credential error contract", async () =>
     qualify(async (scope) => {
-      await Config.writeGlobal({
+      await Config.writeGlobal(Config.Info.parse({
         enabled_providers: ["opencorvus"],
         provider: { opencorvus: { api: scope.endpoint("configured"), options: { apiKey: "" } } },
-      })
+      }))
       await Provider.resetAll()
       const response = await Server.App().request("/global/providers/models/refresh", { method: "POST" })
       expect({ status: response.status, body: await response.json() }).toEqual({

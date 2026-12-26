@@ -111,13 +111,13 @@ describe("Round 19: Log.read boundary handling and Log.files concurrent ENOENT r
     await fs.writeFile(vanishingPath, "ephemeral\n")
 
     const realStat = fs.stat.bind(fs)
-    using _statSpy = spyOn(fs, "stat").mockImplementation((async (target: Parameters<typeof fs.stat>[0], ...rest: any[]) => {
+    using _statSpy = spyOn(fs, "stat").mockImplementation((async (target: Parameters<typeof fs.stat>[0], ...rest: Parameters<typeof fs.stat> extends [unknown, ...infer R] ? R : never) => {
       if (String(target) === vanishingPath) {
         throw Object.assign(new Error(`ENOENT: no such file or directory, stat '${vanishingPath}'`), {
           code: "ENOENT",
         })
       }
-      return await (realStat as (...args: any[]) => ReturnType<typeof fs.stat>)(target, ...rest)
+      return await realStat(target, ...rest)
     }) as typeof fs.stat)
 
     try {

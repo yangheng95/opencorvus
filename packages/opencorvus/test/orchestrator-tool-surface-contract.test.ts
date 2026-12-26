@@ -487,7 +487,10 @@ test("routes the scheduler_message Tool through the exact injected sender port",
           time: { start: now + 2 },
         },
       })
-      const result = await (tools.scheduler_message as any).execute(
+      const scheduler = tools.scheduler_message as {
+        execute(input: Record<string, unknown>, options: Record<string, unknown>): Promise<unknown>
+      }
+      const result = await scheduler.execute(
         {
           kind: "notification",
           target: { kind: "task", task_id: taskID },

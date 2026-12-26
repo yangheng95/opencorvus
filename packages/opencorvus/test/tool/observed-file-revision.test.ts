@@ -1,3 +1,4 @@
+import type { ToolExecutionOptions } from "ai"
 import { Filesystem } from "../../src/util/filesystem"
 import { afterAll, expect, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
@@ -30,6 +31,32 @@ import { memoryDirectory, memoryProject, resetMemoryDatabase } from "../fixture/
 import { prepareDirectoryTaskBinding } from "../fixture/engine-git"
 import { configurePermissionProject, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
 
+type ExactInputs = {
+  read: { filePath: string; offset?: number; column?: number; limit?: number }
+  glob: { pattern: string; path?: string }
+  search_code: { pattern: string; path?: string; max_results?: number }
+}
+
+type ExecutionOptions = ToolExecutionOptions<unknown> & { opencorvus: { sessionID: string } }
+
+function exactTool<K extends keyof ExactInputs>(
+  factory: ReturnType<typeof createCodebaseToolFactory> | ReturnType<typeof createIntegrityAcceptanceToolFactory>,
+  name: K,
+) {
+  const tool = factory.materializeExact(name)
+  if (!tool?.execute) throw new Error(`Expected executable tool ${name}`)
+  // materializeExact erases the key when it combines all factory return types.
+  return tool as unknown as { execute(input: ExactInputs[K], options: ExecutionOptions): Promise<string> }
+}
+
+function fullComparison(diff: unknown) {
+  if (!diff || typeof diff !== "object" || !("before" in diff) || !("after" in diff)
+    || typeof diff.before !== "string" || typeof diff.after !== "string") {
+    throw new Error("Expected a complete file comparison")
+  }
+  return { before: diff.before, after: diff.after }
+}
+
 afterAll(resetMemoryDatabase)
 
 for (const task of [false, true]) {
@@ -42,8 +69,8 @@ for (const task of [false, true]) {
         const target = path.join(directory, name + ".txt")
         await fs.writeFile(target, bytes)
         if (task) {
-          const reader = createCodebaseToolFactory(directory).materializeExact("read")!
-          expect(await reader.execute!({ filePath: name + ".txt" }, { toolCallId: "unicode", messages: [], context: {}, opencorvus: { sessionID: ctx.sessionID } })).toBe(
+          const reader = exactTool(createCodebaseToolFactory(directory), "read")
+          expect(await reader.execute({ filePath: name + ".txt" }, { toolCallId: "unicode", messages: [], context: {}, opencorvus: { sessionID: ctx.sessionID } })).toBe(
             "1: \ufeffA Ā�😀\n2: 交接原文\n\n(End of file - total 2 lines)",
           )
         }
@@ -98,7 +125,7 @@ async function nativeTask(ctx: Tool.Context, directory: string, prepareBinding =
         request: "Retain the exact bytes read",
         priority: "normal",
         time_created: now,
-        time_updated: now,
+
       })
       .run()
     insertTaskProcessBinding({ db, payload: binding })
@@ -117,7 +144,7 @@ test("Task discovery excludes dependency directories and reports a real extra re
   await scope(async (directory, ctx) => {
     await nativeTask(ctx, directory, prepareDirectoryTaskBinding)
     const glob = await ToolRegistry.initialize(GlobTool, { agentID: ctx.agent })
-    const review = createIntegrityAcceptanceToolFactory().materializeExact("glob")!
+    const review = exactTool(createIntegrityAcceptanceToolFactory(), "glob")
     const options = { messages: [], context: {}, opencorvus: { sessionID: ctx.sessionID } }
     const files = ["node_modules/imported.page", "src/node_modules/nested.page", "my_node_modules/local.page", "refs.git/own.page"]
     for (const file of files) {
@@ -126,13 +153,13 @@ test("Task discovery excludes dependency directories and reports a real extra re
     }
     const listing = (await glob.execute({ patterns: ["*.page", "!node_modules"] }, ctx)).output.split("\n")
       .map(file => path.relative(directory, file).replaceAll("\\", "/")).sort()
-    expect(await review.execute!({ pattern: "*.page" }, { ...options, toolCallId: "review" }))
+    expect(await review.execute({ pattern: "*.page" }, { ...options, toolCallId: "review" }))
       .toBe("my_node_modules/local.page\nrefs.git/own.page")
     const names = Array.from({ length: 80 }, (_, i) => `item-${String(i).padStart(2, "0")}.item`)
     await Promise.all(names.map(name => fs.writeFile(path.join(directory, name), "entry")))
-    const exact = await review.execute!({ pattern: "*.item" }, { ...options, toolCallId: "exact" })
+    const exact = await review.execute({ pattern: "*.item" }, { ...options, toolCallId: "exact" })
     await fs.writeFile(path.join(directory, "item-80.item"), "last")
-    const extra = await review.execute!({ pattern: "*.item" }, { ...options, toolCallId: "extra" })
+    const extra = await review.execute({ pattern: "*.item" }, { ...options, toolCallId: "extra" })
     expect({ listing, rows: String(exact).split("\n").length, last: String(extra).split("\n").at(-1) }).toEqual({
       listing: ["my_node_modules/local.page", "refs.git/own.page"], rows: 80, last: "(limited to 80 results)",
     })
@@ -145,21 +172,21 @@ test("Task codebase glob respects a withdrawn invocation and a fresh call enumer
   await scope(async (directory, ctx) => {
     await nativeTask(ctx, directory)
     await fs.writeFile(path.join(directory, "名录.txt"), "entry")
-    const glob = createCodebaseToolFactory(directory).materializeExact("glob")!
+    const glob = exactTool(createCodebaseToolFactory(directory), "glob")
     const options = { messages: [], context: {}, opencorvus: { sessionID: ctx.sessionID } }
     const input = { pattern: "名录.txt" }
     const reason = new Error("Task cancelled before enumeration")
-    await expect(glob.execute!(input, {
+    await expect(glob.execute(input, {
       ...options, toolCallId: "withdrawn", abortSignal: AbortSignal.abort(reason),
     })).rejects.toBe(reason)
-    expect(await glob.execute!(input, { ...options, toolCallId: "fresh" })).toBe(input.pattern)
+    expect(await glob.execute(input, { ...options, toolCallId: "fresh" })).toBe(input.pattern)
   })
 }, 60_000)
 
 test("Task code search reads a single global page across many matching files", async () => {
   await scope(async (directory, ctx) => {
     await nativeTask(ctx, directory, prepareDirectoryTaskBinding)
-    const search = createIntegrityAcceptanceToolFactory().materializeExact("search_code")!
+    const search = exactTool(createIntegrityAcceptanceToolFactory(), "search_code")
     const folder = path.join(directory, "sources")
     await fs.mkdir(folder)
     const line = "page-entry " + "x".repeat(160) + "  "
@@ -170,7 +197,7 @@ test("Task code search reads a single global page across many matching files", a
       await Promise.all(Array.from({ length: Math.min(count - i, 16) }, (_, j) =>
         fs.writeFile(path.join(folder, String(i + j).padStart(4, "0") + ".txt"), content)))
     }
-    const page = await search.execute!(
+    const page = await search.execute(
       { pattern: "page-entry", path: "sources", max_results: limit },
       { messages: [], context: {}, opencorvus: { sessionID: ctx.sessionID }, toolCallId: "many" },
     )
@@ -182,10 +209,10 @@ test("Task code search reads a single global page across many matching files", a
 test("Task code search retains the match in a long line, exact whitespace and the raw output ceiling", async () => {
   await scope(async (directory, ctx) => {
     await nativeTask(ctx, directory)
-    const search = createIntegrityAcceptanceToolFactory().materializeExact("search_code")!
+    const search = exactTool(createIntegrityAcceptanceToolFactory(), "search_code")
     const file = "记录.txt"
     const target = path.join(directory, file)
-    const run = (toolCallId: string) => search.execute!(
+    const run = (toolCallId: string) => search.execute(
       { pattern: "needle", path: file, max_results: 2 },
       { messages: [], context: {}, opencorvus: { sessionID: ctx.sessionID }, toolCallId },
     )
@@ -201,11 +228,11 @@ test("Task code search retains the match in a long line, exact whitespace and th
 test("Task search and read agree on mixed line endings across files and enforce the prefix budget", async () => {
   await scope(async (directory, ctx) => {
     await nativeTask(ctx, directory, prepareDirectoryTaskBinding)
-    const search = createIntegrityAcceptanceToolFactory().materializeExact("search_code")!
+    const search = exactTool(createIntegrityAcceptanceToolFactory(), "search_code")
     const reader = await ToolRegistry.initialize(ReadTool, { agentID: ctx.agent })
     const registrySearch = await ToolRegistry.initialize(SearchCodeTool, { agentID: ctx.agent })
     const options = { messages: [], context: {}, opencorvus: { sessionID: ctx.sessionID } }
-    const run = (toolCallId: string) => search.execute!(
+    const run = (toolCallId: string) => search.execute(
       { pattern: "hit-", max_results: 3 }, { ...options, toolCallId },
     )
     const first = path.join(directory, "a.txt")
@@ -232,8 +259,8 @@ test("Task code search reports real output to its enclosing operation and settle
     const file = "read-progress.txt"
     const target = path.join(directory, file)
     await fs.writeFile(target, "first entry\n".repeat(10_000))
-    const search = createCodebaseToolFactory(directory).materializeExact("search_code")!
-    const run = (toolCallId: string) => search.execute!(
+    const search = exactTool(createCodebaseToolFactory(directory), "search_code")
+    const run = (toolCallId: string) => search.execute(
       { pattern: "entry", path: file, max_results: 1 },
       { messages: [], context: {}, opencorvus: { sessionID: ctx.sessionID }, toolCallId },
     )
@@ -252,8 +279,8 @@ test("Task code search distinguishes no matches, regex errors and cancellation b
     const target = path.join(directory, file)
     // A full listing with these filenames would exceed the search output budget.
     await fs.writeFile(target, "first entry\nsecond entry\n" + "another entry\n".repeat(100_000))
-    const search = createCodebaseToolFactory(directory).materializeExact("search_code")!
-    const run = async (pattern: string, call: string, abortSignal?: AbortSignal) => search.execute!(
+    const search = exactTool(createCodebaseToolFactory(directory), "search_code")
+    const run = async (pattern: string, call: string, abortSignal?: AbortSignal) => search.execute(
       { pattern, path: file, max_results: 2 },
       { messages: [], context: {}, opencorvus: { sessionID: ctx.sessionID }, toolCallId: call, abortSignal },
     )
@@ -488,7 +515,7 @@ for (const operation of ["write", "edit"] as const) {
       expect(await fs.readFile(target, "utf8")).toBe(external)
       await (await ReadTool.init()).execute({ filePath: target }, ctx)
       const saved = await (await WriteTool.init()).execute({ filePath: target, content: external + "本次提交\n" }, ctx)
-      expect({ after: saved.metadata.filediff?.after, actual: await fs.readFile(target, "utf8") }).toEqual({
+      expect({ after: fullComparison(saved.metadata.filediff).after, actual: await fs.readFile(target, "utf8") }).toEqual({
         after: external + "本次提交\n",
         actual: external + "本次提交\n",
       })
@@ -504,7 +531,7 @@ test("unchanged bytes with a future file timestamp remain writable after their a
     await fs.utimes(target, future, future)
     await (await ReadTool.init()).execute({ filePath: target }, ctx)
     const saved = await (await WriteTool.init()).execute({ filePath: target, content: "saved\n" }, ctx)
-    expect({ after: saved.metadata.filediff?.after, actual: await fs.readFile(target, "utf8") }).toEqual({
+    expect({ after: fullComparison(saved.metadata.filediff).after, actual: await fs.readFile(target, "utf8") }).toEqual({
       after: "saved\n",
       actual: "saved\n",
     })
@@ -533,9 +560,9 @@ test("a Task codebase range error keeps the actual read-required write contract"
     await nativeTask(ctx, directory)
     const target = path.join(directory, "range.txt")
     await fs.writeFile(target, "only line\n")
-    const reader = createCodebaseToolFactory(directory).materializeExact("read")!
+    const reader = exactTool(createCodebaseToolFactory(directory), "read")
     const options = { toolCallId: "range", messages: [], context: {}, opencorvus: { sessionID: ctx.sessionID } }
-    const result = await reader.execute!({ filePath: "range.txt", offset: 99 }, options)
+    const result = await reader.execute({ filePath: "range.txt", offset: 99 }, options)
     expect(result).toBe("Error reading file: Offset 99 is out of range for this file (1 lines)")
     const outcome = await (await WriteTool.init())
       .execute({ filePath: target, content: "overwritten\n" }, ctx)
@@ -553,11 +580,11 @@ test("a successful Task codebase read observes the same byte version used by the
     await nativeTask(ctx, directory)
     const target = path.join(directory, "codebase.txt")
     await fs.writeFile(target, "observed\n")
-    const reader = createCodebaseToolFactory(directory).materializeExact("read")!
+    const reader = exactTool(createCodebaseToolFactory(directory), "read")
     const options = { toolCallId: "codebase", messages: [], context: {}, opencorvus: { sessionID: ctx.sessionID } }
-    expect(await reader.execute!({ filePath: "codebase.txt" }, options)).toBe("1: observed\n\n(End of file - total 1 lines)")
+    expect(await reader.execute({ filePath: "codebase.txt" }, options)).toBe("1: observed\n\n(End of file - total 1 lines)")
     const saved = await (await WriteTool.init()).execute({ filePath: target, content: "updated\n" }, ctx)
-    expect({ before: saved.metadata.filediff?.before, actual: await fs.readFile(target, "utf8") }).toEqual({
+    expect({ before: fullComparison(saved.metadata.filediff).before, actual: await fs.readFile(target, "utf8") }).toEqual({
       before: "observed\n",
       actual: "updated\n",
     })
@@ -573,10 +600,10 @@ test.each(["conversation", "task"] as const)("a %s text read preserves valid ori
     await fs.writeFile(valid, text)
     await fs.writeFile(invalid, Buffer.from([0xff]))
     if (kind === "task") {
-      const reader = createCodebaseToolFactory(directory).materializeExact("read")!
+      const reader = exactTool(createCodebaseToolFactory(directory), "read")
       const options = { toolCallId: "encoding", messages: [], context: {}, opencorvus: { sessionID: ctx.sessionID } }
-      expect(await reader.execute!({ filePath: "literal.txt" }, options)).toBe("1: \ufeff原字面�🙂\n2: 末行\n\n(End of file - total 2 lines)")
-      expect(await reader.execute!({ filePath: "invalid.txt" }, options)).toBe("Error reading file: Invalid utf-8 text")
+      expect(await reader.execute({ filePath: "literal.txt" }, options)).toBe("1: \ufeff原字面�🙂\n2: 末行\n\n(End of file - total 2 lines)")
+      expect(await reader.execute({ filePath: "invalid.txt" }, options)).toBe("Error reading file: Invalid utf-8 text")
     } else {
       const reader = await ReadTool.init()
       const result = await reader.execute({ filePath: valid }, ctx)
@@ -589,7 +616,7 @@ test.each(["conversation", "task"] as const)("a %s text read preserves valid ori
       name: "Error", message: `You must read file ${invalid} before overwriting it. Use the Read tool first`,
     })
     const saved = await writer.execute({ filePath: valid, content: text + "saved\n" }, ctx)
-    expect({ before: saved.metadata.filediff?.before, actual: await fs.readFile(valid, "utf8") }).toEqual({ before: text, actual: text + "saved\n" })
+    expect({ before: fullComparison(saved.metadata.filediff).before, actual: await fs.readFile(valid, "utf8") }).toEqual({ before: text, actual: text + "saved\n" })
   })
 })
 
@@ -599,17 +626,17 @@ test("a native Task codebase read continues the original long line and observes 
     const target = path.join(directory, "long-codebase.txt")
     const content = "a".repeat(1999) + "🙂tail\r\nnext\r\n"
     await fs.writeFile(target, content)
-    const reader = createCodebaseToolFactory(directory).materializeExact("read")!
+    const reader = exactTool(createCodebaseToolFactory(directory), "read")
     const options = { toolCallId: "long-codebase", messages: [], context: {}, opencorvus: { sessionID: ctx.sessionID } }
-    expect(await reader.execute!({ filePath: "long-codebase.txt" }, options)).toBe(
+    expect(await reader.execute({ filePath: "long-codebase.txt" }, options)).toBe(
       `1: ${"a".repeat(1999)}\n\n(Showing text through line 1, column 1999 of 2 lines. Use offset=1, column=2000 to continue.)`,
     )
-    expect(await reader.execute!({ filePath: "long-codebase.txt", offset: 1, column: 2000 }, options)).toBe(
+    expect(await reader.execute({ filePath: "long-codebase.txt", offset: 1, column: 2000 }, options)).toBe(
       "1: 🙂tail\n\n(Showing line 1, columns 2000-2005. Use offset=2 to continue.)",
     )
-    expect(await reader.execute!({ filePath: "long-codebase.txt", offset: 2 }, options)).toBe("2: next\n\n(End of file - total 2 lines)")
+    expect(await reader.execute({ filePath: "long-codebase.txt", offset: 2 }, options)).toBe("2: next\n\n(End of file - total 2 lines)")
     const saved = await (await WriteTool.init()).execute({ filePath: target, content: content + "saved\n" }, ctx)
-    expect({ before: saved.metadata.filediff?.before, actual: await fs.readFile(target, "utf8") }).toEqual({ before: content, actual: content + "saved\n" })
+    expect({ before: fullComparison(saved.metadata.filediff).before, actual: await fs.readFile(target, "utf8") }).toEqual({ before: content, actual: content + "saved\n" })
   })
 })
 
@@ -621,9 +648,9 @@ test.each(["conversation", "task"] as const)("a %s read reports late NUL and ret
     await fs.writeFile(target, bytes)
     const message = `Cannot read binary file: ${target} (NUL byte at offset 70006)`
     if (kind === "task") {
-      const reader = createCodebaseToolFactory(directory).materializeExact("read")!
+      const reader = exactTool(createCodebaseToolFactory(directory), "read")
       const options = { toolCallId: "nul", messages: [], context: {}, opencorvus: { sessionID: ctx.sessionID } }
-      expect(await reader.execute!({ filePath: "nul.txt", limit: 1 }, options)).toBe(`Error reading file: ${message}`)
+      expect(await reader.execute({ filePath: "nul.txt", limit: 1 }, options)).toBe(`Error reading file: ${message}`)
     } else {
       expect(await (await ReadTool.init()).execute({ filePath: target, limit: 1 }, ctx).catch(error => error)).toMatchObject({
         name: "BinaryTextFileError", code: "BINARY_TEXT_FILE", reason: "nul", byteOffset: 70_006, message,
@@ -639,7 +666,7 @@ test.each(["conversation", "task"] as const)("a %s read reports late NUL and ret
     expect(read.metadata).toMatchObject({ readType: "text", lines: 2, totalLines: 2, truncated: false })
     expect(read.sources![0]).toMatchObject({ path: target, snippet: "待处理\\0待复核\nNUL,0,null" })
     const saved = await (await WriteTool.init()).execute({ filePath: target, content: literal + "saved\n" }, ctx)
-    expect({ before: saved.metadata.filediff?.before, actual: await fs.readFile(target, "utf8") }).toEqual({ before: literal, actual: literal + "saved\n" })
+    expect({ before: fullComparison(saved.metadata.filediff).before, actual: await fs.readFile(target, "utf8") }).toEqual({ before: literal, actual: literal + "saved\n" })
   })
 })
 
@@ -656,7 +683,7 @@ test("an observer's later file update is compared with the writer's actual captu
     } finally {
       unsubscribe()
     }
-    expect(saved.metadata.filediff?.after).toBe("writer commit\n")
+    expect(fullComparison(saved.metadata.filediff).after).toBe("writer commit\n")
     expect(await fs.readFile(target, "utf8")).toBe("observer update\n")
     const outcome = await writer
       .execute({ filePath: target, content: "next writer commit\n" }, ctx)
@@ -680,7 +707,7 @@ test("parallel Sessions retain their own read versions and a fresh read admits t
     expect(outcome).toMatchObject({ name: "FileWriteConflictError", data: { path: target } })
     await reader.execute({ filePath: target }, second)
     const saved = await writer.execute({ filePath: target, content: "second refreshed\n" }, second)
-    expect({ before: saved.metadata.filediff?.before, actual: await fs.readFile(target, "utf8") }).toEqual({
+    expect({ before: fullComparison(saved.metadata.filediff).before, actual: await fs.readFile(target, "utf8") }).toEqual({
       before: "first session\n",
       actual: "second refreshed\n",
     })
