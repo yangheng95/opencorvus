@@ -1,7 +1,7 @@
 # OpenCorvus Harness 实机深度审计（Slices I–J，41 项确认缺陷）源码根因优化与实机复验方案
 
 > **日期**：2026-12-26
-> **状态**：实施中（Spec 已落盘，准备分后端与前端两批次落地根因修复与实机复验）
+> **状态**：已完成（Batch A 后端 9 项 + Batch B Overlay 15 项共 24 项源码根因优化、49 个后端正向契约回归测试、全仓架构/死代码门禁与端口 `17945` 有头可见 Chromium 双语双主题实机复验均已通过并收口）
 > **基线提交**：`74e1af5fa`（已合入 Round 16 Waves 87–91 及前序 Real-Machine QA Phase 1–2E）
 > **实机取证基线（零仓内修改、零端口/进程/凭据残留）**：
 > - **Slice I（端口 `17941`/`17943`，核心执行链、权限、PTC、持久 Shell、Hooks、Sandbox、Snapshot/Rewind 与 API 契约）**：实测 442 次 HTTP 响应、55 轮真实 `deepseek/deepseek-flash` 流式对话、71 个顶层工具调用、37 条钩子回执，坐实 **18 项缺陷（1 P1 / 11 P2 / 6 P3）**。
@@ -89,7 +89,7 @@
 
 | 阶段 | 提交 SHA | 覆盖项 | 门禁与实机复验状态 |
 | --- | --- | --- | --- |
-| **Spec 落盘** | 待回填 | Slices I–J 41 项实机证据汇总与 23 项零冲突根因整改蓝图 | 待验证 |
-| **Batch A（后端核心优化）** | 待回填 | `I-01`, `I-02`, `I-04`, `I-08`, `I-12`, `I-13`, `I-16`, `J-12` | 待执行 |
-| **Batch B（Overlay 优化）** | 待回填 | `J-01`, `J-03`, `J-04`, `J-05`, `J-08`, `J-09`, `J-10`, `J-11`, `J-12`, `J-13`, `J-14`, `J-16`, `J-17`, `J-18`, `J-19`, `J-20`, `J-21`, `J-22` | 待执行 |
-| **终局实机复验与推送** | 待回填 | 隔离服务端 `17945` + 可见有头 Chromium 双语双主题人工逐图复核 | 待执行 |
+| **Spec 落盘** | `f7276c63d` | Slices I–J 41 项实机证据汇总与 24 项零冲突根因整改蓝图 | 已通过（`specs/README.md` 与 `specs/records/2026-12/README.md` 同步索引，`check:architecture-index` 通过） |
+| **Batch A（后端核心与 API/SDK 优化）** | `f64131179` | `I-01`, `I-02`, `I-04`, `I-08`, `I-12`, `I-13`, `I-16`, `J-12`, `J-13` | 已通过（`packages/opencorvus` `typecheck` 0 错；`harness-slices-ij-remediation.test.ts` 8/8 与 3 组回退契约测试 41/41 合计 49/49 全绿；OpenAPI/JS SDK/双语 API 文档同步） |
+| **Batch B（Overlay 前端自愈与体验优化）** | `e02d4afd7` | `J-01`, `J-03`, `J-04`, `J-05`, `J-08`, `J-09`, `J-10`, `J-11`, `J-12`, `J-13`, `J-14`, `J-16`, `J-17`, `J-18`, `J-19`, `J-20`, `J-21`, `J-22` | 已通过（`packages/overlay` `typecheck` / `check:i18n` / `check:css-tokens` / `build:vite` 全绿；`check:package-topology` / `check:module-topology` `0/0/0` / `check:dead-code` 0 死代码） |
+| **隔离实机复验（端口 `17945` + 可见有头 Chromium）** | 本次台账提交 | 隔离后端 API + `zh-CN` 浅色与 `en-US` 深色可见界面人工逐图复核 | 已通过：后端实证 `I-01`（`400 PublicSessionKindAuthorityError`）、`I-12`（缺失静态资源 `404` + 3 安全响应头）、`J-13`（`GET /mcp/tools` 返回 `verify-mcp` 的 `day_total`/`region_count`）；有头可见界面人工逐图确认 `J-01`（损坏偏好页显示「重置界面偏好」并一键自愈启动）、`J-05`（刷新后保留「已拒绝」系统通知警告）、`J-08`/`J-09`（多标签下活动标签保护宽 `136px`、终端配置选择框 `155px` 完整显示 `Windows PowerShell`）、`J-11`（「新建全局对话」）、`J-13`（双语双主题展开已发现工具，且视觉复核阶段顺带捕获并根治了重进 MCP 页瞬时闪现 `0 tools` 的并发拉取竞态）、`J-16`（大纲中文符号类别 `接口`/`常量`/`函数`）、`J-17`（嵌套 `三层报表.zip` `readZipDirectory` 准确投影 `files: 4, directories: 4`）、`J-18`（XLSX 翻页按钮中文化无障碍名与提示）、`J-19`/`J-20`（移除重复「快速对话」菜单并区分自进化 Sparkles 图标）；0 控制台错误、0 页面异常、0 残留端口监听。 |
