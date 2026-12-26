@@ -1,6 +1,6 @@
 import { providerFailure, DeliveryRejectedError } from "../adapter"
 import { webhookDefaults } from "@opencorvus-ai/channel-config"
-import { ListenerOwner } from "./listener-owner"
+import { ListenerOwner, type Admit } from "./listener-owner"
 import { randomBytes } from "node:crypto"
 import { ReplyPendingError, type ReplyDestination, type ChannelAdapter, type MessageHandler } from "../adapter"
 import { path, setBoundedMapEntry, type Serve } from "./http"
@@ -72,9 +72,10 @@ export class DingTalkAdapter implements ChannelAdapter {
       {
         hostname: this.host,
         port: this.port,
-        fetch: (req) => this.route(req),
+        fetch: (req, admit) => this.route(req, admit),
       },
       signal,
+      this.handler,
     )
     console.log(`[DingTalk] Webhook listening at http://${server.hostname}:${server.port}${this.hook}`)
     if (!this.defaultWebhook) {
@@ -150,7 +151,7 @@ export class DingTalkAdapter implements ChannelAdapter {
     return { receipt: res.headers.get("x-request-id") ?? String(res.status) }
   }
 
-  private async route(req: Request) {
+  private async route(req: Request, admit: Admit) {
     const url = new URL(req.url)
     if (url.pathname !== this.hook) return new Response("Not Found", { status: 404 })
     if (req.method === "GET") return new Response("ok")
@@ -189,23 +190,26 @@ export class DingTalkAdapter implements ChannelAdapter {
     const thread = body.msgId
     const text = (body.text?.content ?? "").trim()
     if (!channel || !user || !thread || !text) return this.encryptedResponse("success", url)
-    if (body.sessionWebhook) {
-      setBoundedMapEntry(
-        this.webhooks,
+    const failure = await admit(
+      {
+        id: thread,
+        platform: this.platform,
         channel,
-        { url: body.sessionWebhook, expiresAt: body.sessionWebhookExpiredTime },
-        DingTalkAdapter.MAX_WEBHOOKS,
-      )
-    }
-
-    const failure = await this.listener.admit(this.handler, {
-      id: thread,
-      platform: this.platform,
-      channel,
-      thread,
-      user,
-      text,
-    })
+        thread,
+        user,
+        text,
+      },
+      () => {
+        if (body.sessionWebhook) {
+          setBoundedMapEntry(
+            this.webhooks,
+            channel,
+            { url: body.sessionWebhook, expiresAt: body.sessionWebhookExpiredTime },
+            DingTalkAdapter.MAX_WEBHOOKS,
+          )
+        }
+      },
+    )
     if (failure) return failure
 
     return this.encryptedResponse("success", url)

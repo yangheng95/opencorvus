@@ -5,6 +5,7 @@ export {
   ChannelSurface,
   type ChannelName,
   webhookDefaults,
+  feishuVerificationError,
   ChannelFieldPlaceholder,
   type ChannelField,
   type ChannelImplementation,

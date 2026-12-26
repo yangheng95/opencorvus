@@ -34,6 +34,8 @@ export const ChannelSurface = z.enum(["panel", "gateway", ...ChannelId.options])
 
 export type ChannelName = z.infer<typeof ChannelId>
 
+export const feishuVerificationError = "Feishu requires FEISHU_VERIFICATION_TOKEN for webhook verification."
+
 const webhookHost = "0.0.0.0"
 export const webhookDefaults = {
   feishu: { host: webhookHost, port: 16666, path: "/feishu" },

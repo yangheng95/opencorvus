@@ -1,3 +1,4 @@
+import type { IncomingMessage } from "../src/adapter"
 import { afterEach, beforeEach, describe, expect, test } from "bun:test"
 import {
   createCipheriv,
@@ -306,7 +307,7 @@ describe("mainstream adapters", () => {
       verifyToken: "check",
       serve: s.serve,
     })
-    const seen: Array<any> = []
+    const seen: Array<IncomingMessage> = []
     adapter.onMessage(async (msg) => {
       seen.push(msg)
     })
@@ -367,7 +368,7 @@ describe("mainstream adapters", () => {
       verifyToken: "check",
       serve: s.serve,
     })
-    const seen: Array<any> = []
+    const seen: Array<IncomingMessage> = []
     adapter.onMessage(async (msg) => {
       seen.push(msg)
     })
@@ -431,7 +432,7 @@ describe("mainstream adapters", () => {
       authAudience: audience,
       serve: s.serve,
     })
-    const seen: Array<any> = []
+    const seen: Array<IncomingMessage> = []
     adapter.onMessage(async (msg) => {
       seen.push(msg)
     })
@@ -488,7 +489,7 @@ describe("mainstream adapters", () => {
       authAudience: audience,
       serve: s.serve,
     })
-    const seen: Array<any> = []
+    const seen: Array<IncomingMessage> = []
     adapter.onMessage(async (msg) => {
       seen.push(msg)
     })
@@ -611,7 +612,7 @@ describe("mainstream adapters", () => {
       appSecret: "bot-secret",
       serve: s.serve,
     })
-    const seen: Array<any> = []
+    const seen: Array<IncomingMessage> = []
     adapter.onMessage(async (msg) => {
       seen.push(msg)
     })
@@ -661,7 +662,7 @@ describe("mainstream adapters", () => {
       appSecret: "bot-secret",
       serve: s.serve,
     })
-    const seen: Array<any> = []
+    const seen: Array<IncomingMessage> = []
     adapter.onMessage(async (msg) => {
       seen.push(msg)
     })
@@ -837,7 +838,7 @@ describe("mainstream adapters", () => {
       secret,
       serve: s.serve,
     })
-    const seen: Array<any> = []
+    const seen: Array<IncomingMessage> = []
     adapter.onMessage(async (msg) => {
       seen.push(msg)
     })
@@ -891,7 +892,7 @@ describe("mainstream adapters", () => {
       token: "line_token",
       serve: unsigned.serve,
     })
-    const unsignedSeen: Array<any> = []
+    const unsignedSeen: Array<IncomingMessage> = []
     noSecret.onMessage(async (msg) => {
       unsignedSeen.push(msg)
     })
@@ -912,7 +913,7 @@ describe("mainstream adapters", () => {
       secret: "line_secret",
       serve: signed.serve,
     })
-    const seen: Array<any> = []
+    const seen: Array<IncomingMessage> = []
     adapter.onMessage(async (msg) => {
       seen.push(msg)
     })
@@ -1022,7 +1023,7 @@ describe("mainstream adapters", () => {
       webhookToken: "hook_token",
       serve: s.serve,
     })
-    const seen: Array<any> = []
+    const seen: Array<IncomingMessage> = []
     adapter.onMessage(async (msg) => {
       seen.push(msg)
     })
@@ -1067,7 +1068,7 @@ describe("mainstream adapters", () => {
       webhookToken: "hook_token",
       serve: s.serve,
     })
-    const seen: Array<any> = []
+    const seen: Array<IncomingMessage> = []
     adapter.onMessage(async (msg) => {
       seen.push(msg)
     })
@@ -1167,7 +1168,7 @@ describe("mainstream adapters", () => {
       encodingAesKey: callbackAesKey,
       serve: s.serve,
     })
-    const seen: Array<any> = []
+    const seen: Array<IncomingMessage> = []
     adapter.onMessage(async (msg) => {
       seen.push(msg)
     })
@@ -1219,7 +1220,7 @@ describe("mainstream adapters", () => {
       encodingAesKey: callbackAesKey,
       serve: s.serve,
     })
-    const seen: Array<any> = []
+    const seen: Array<IncomingMessage> = []
     adapter.onMessage(async (msg) => {
       seen.push(msg)
     })
@@ -1283,7 +1284,7 @@ describe("mainstream adapters", () => {
       encodingAesKey: callbackAesKey,
       serve: s.serve,
     })
-    const seen: Array<any> = []
+    const seen: Array<IncomingMessage> = []
     adapter.onMessage(async (msg) => {
       seen.push(msg)
     })
@@ -1331,7 +1332,7 @@ describe("mainstream adapters", () => {
       encodingAesKey: callbackAesKey,
       serve: s.serve,
     })
-    const seen: Array<any> = []
+    const seen: Array<IncomingMessage> = []
     adapter.onMessage(async (msg) => {
       seen.push(msg)
     })

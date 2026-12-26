@@ -1,4 +1,4 @@
-import { startClient } from "../adapter-lifecycle"
+import { startClient, type RetiredClient } from "../adapter-lifecycle"
 import { providerReceipt } from "../adapter"
 import { App } from "@slack/bolt"
 import { createHttpAudioSource } from "./audio-download"
@@ -16,7 +16,7 @@ export class SlackAdapter implements ChannelAdapter {
   /** Ignore messages older than this timestamp (seconds) to prevent replay on restart */
   private startTimeSec = Date.now() / 1000
 
-  private retired = false
+  private retired?: RetiredClient
 
   constructor(private readonly opts: { token: string; signingSecret?: string; appToken: string }) {
     this.token = opts.token
@@ -39,14 +39,22 @@ export class SlackAdapter implements ChannelAdapter {
 
   async start(signal?: AbortSignal): Promise<void> {
     if (this.startPromise) return this.startPromise
-    let startup!: Promise<void>
+    const startup = this.connect(signal).finally(() => {
+      if (this.startPromise === startup) this.startPromise = undefined
+    })
+    this.startPromise = startup
+    return startup
+  }
+
+  private async connect(signal?: AbortSignal) {
     if (this.retired) {
+      await this.retired.release()
       this.app = this.createApp()
       this.handlersRegistered = false
-      this.retired = false
+      this.retired = undefined
     }
     const app = this.app
-    startup = startClient(signal, async () => {
+    await startClient(signal, async () => {
       this.startTimeSec = Date.now() / 1000
       const auth = await app.client.auth.test()
       signal?.throwIfAborted()
@@ -117,15 +125,12 @@ export class SlackAdapter implements ChannelAdapter {
       }
 
       await app.start()
-    }, () => { this.retired = true }, () => app.stop()).finally(() => {
-      if (this.startPromise === startup) this.startPromise = undefined
-    })
-    this.startPromise = startup
-    return startup
+    }, (owner) => { this.retired = owner }, () => app.stop())
   }
 
   async stop(): Promise<void> {
-    if (!this.retired) await this.app.stop()
+    if (this.retired) await this.retired.release()
+    else await this.app.stop()
   }
 
   async sendMessage(channel: string, thread: string, text: string) {

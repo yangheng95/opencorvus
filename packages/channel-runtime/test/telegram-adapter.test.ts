@@ -1,11 +1,22 @@
+import type { IncomingMessage } from "../src/adapter"
 import { beforeEach, describe, expect, mock, test } from "bun:test"
 import { DEFAULT_STT_MAX_FILE_SIZE_BYTES } from "../src/stt/limits"
+
+type VoiceCtx = {
+  from: { id: number }
+  chat: { id: number }
+  message: {
+    message_id: number
+    caption: string
+    voice: { file_id: string; duration: number; file_size: number }
+  }
+}
 
 let lastBot: FakeTelegramBot | undefined
 let startFailure: Error | undefined
 
 class FakeTelegramBot {
-  handlers = new Map<string, (ctx: any) => Promise<void> | void>()
+  handlers = new Map<string, (ctx: VoiceCtx) => Promise<void> | void>()
   botInfo = { id: 99 }
   running = false
   polling = Promise.withResolvers<void>()
@@ -23,7 +34,7 @@ class FakeTelegramBot {
     lastBot = this
   }
 
-  on(name: string, handler: (ctx: any) => Promise<void> | void) {
+  on(name: string, handler: (ctx: VoiceCtx) => Promise<void> | void) {
     this.handlers.set(name, handler)
   }
 
@@ -43,7 +54,7 @@ class FakeTelegramBot {
     this.polling.resolve()
   }
 
-  async emit(name: string, ctx: any) {
+  async emit(name: string, ctx: VoiceCtx) {
     await this.handlers.get(name)?.(ctx)
   }
 }
@@ -84,7 +95,7 @@ describe("telegram adapter audio source", () => {
     }) as unknown as typeof fetch
 
     const adapter = new TelegramAdapter({ token: "telegram-token" })
-    const seen: any[] = []
+    const seen: IncomingMessage[] = []
     adapter.onMessage(async (msg) => {
       seen.push(msg)
     })
@@ -105,14 +116,16 @@ describe("telegram adapter audio source", () => {
     })
 
     expect(seen).toHaveLength(1)
-    expect(seen[0].audio).toMatchObject({
+    const audio = seen[0]?.audio
+    if (!audio) throw new Error("expected audio")
+    expect(audio).toMatchObject({
       mime: "audio/ogg",
       size: DEFAULT_STT_MAX_FILE_SIZE_BYTES + 1,
       duration: 4,
     })
     expect(lastBot?.getFileCalls).toBe(0)
     expect(fetchCalls.count).toBe(0)
-    await expect(seen[0].audio.read(DEFAULT_STT_MAX_FILE_SIZE_BYTES)).rejects.toThrow("Audio too large")
+    await expect(audio.read(DEFAULT_STT_MAX_FILE_SIZE_BYTES)).rejects.toThrow("Audio too large")
     expect(lastBot?.getFileCalls).toBe(0)
     expect(fetchCalls.count).toBe(0)
   })

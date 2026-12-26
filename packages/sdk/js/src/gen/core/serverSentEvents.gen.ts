@@ -126,15 +126,9 @@ export function createSseClient<TData = unknown>({
 
       attempt++
 
-      const headers =
-        options.headers instanceof Headers
-          ? options.headers
-          : new Headers(options.headers as Record<string, string> | undefined)
-
-      if (lastEventId !== undefined) {
-        headers.set("Last-Event-ID", lastEventId)
-      }
-
+      const headers = new Headers(options.headers)
+      if (lastEventId === "") headers.delete("Last-Event-ID")
+      else if (lastEventId !== undefined) headers.set("Last-Event-ID", lastEventId)
       try {
         const requestInit: RequestInit = {
           redirect: "follow",
@@ -152,14 +146,16 @@ export function createSseClient<TData = unknown>({
         const _fetch = options.fetch ?? globalThis.fetch
         const response = await _fetch(request)
 
-        if (!response.ok) throw new Error(`SSE failed: ${response.status} ${response.statusText}`)
+        if (!response.ok) {
+          await response.body?.cancel()
+          throw new Error(`SSE failed: ${response.status} ${response.statusText}`)
+        }
 
         if (!response.body) throw new Error("No body in SSE response")
 
         const reader = response.body.getReader()
-        const decoder = new TextDecoder()
-        let buffer = ""
-        let previousCR = false
+        const read = createEventReader()
+        let candidate = lastEventId
         let cancellation: Promise<void> | undefined
         const abortHandler = () => {
           cancellation ??= reader.cancel().catch(() => {})
@@ -170,63 +166,26 @@ export function createSseClient<TData = unknown>({
           while (true) {
             if (signal.aborted) return
             const { done, value } = await reader.read()
-            if (signal.aborted || done) break
-            let text = decoder.decode(value, { stream: true })
-            if (!text) continue
-            if (previousCR && text.startsWith("\n")) text = text.slice(1)
-            previousCR = text.endsWith("\r")
-            buffer += text.replace(/\r\n?/g, "\n")
-            const chunks = buffer.split("\n\n")
-            buffer = chunks.pop() ?? ""
-
-            for (const chunk of chunks) {
+            if (signal.aborted) return
+            for (const frame of read(done ? undefined : value)) {
               if (signal.aborted) return
-              const lines = chunk.split("\n")
-              const dataLines: Array<string> = []
-              let eventName: string | undefined
-
-              for (const line of lines) {
-                const colon = line.indexOf(":")
-                const field = colon < 0 ? line : line.slice(0, colon)
-                const value = colon < 0 ? "" : line.slice(colon + (line[colon + 1] === " " ? 2 : 1))
-                if (field === "data") dataLines.push(value)
-                else if (field === "event") eventName = value
-                else if (field === "id" && !value.includes("\0")) lastEventId = value
-                else if (field === "retry" && /^[0-9]+$/.test(value)) retryDelay = Number(value)
+              candidate = frame.id ?? candidate
+              retryDelay = frame.retry ?? retryDelay
+              if (frame.data === undefined) continue
+              let data: unknown = frame.data
+              try {
+                data = JSON.parse(frame.data)
+              } catch {
+                // Plain text is valid event data.
               }
-              if (dataLines.length === 0) continue
-              let data: unknown
-              let parsedJson = false
-
-              if (dataLines.length) {
-                const rawData = dataLines.join("\n")
-                try {
-                  data = JSON.parse(rawData)
-                  parsedJson = true
-                } catch {
-                  data = rawData
-                }
-              }
-
-              if (parsedJson) {
-                if (responseValidator) {
-                  await responseValidator(data)
-                }
-
-                if (responseTransformer) {
-                  data = await responseTransformer(data)
-                }
-              }
-
-              onSseEvent?.({
-                data,
-                event: eventName,
-                id: lastEventId,
-                retry: retryDelay,
-              })
-
+              if (responseValidator) await responseValidator(data)
+              if (responseTransformer) data = await responseTransformer(data)
+              if (signal.aborted) return
+              await onSseEvent?.({ data, event: frame.event, id: candidate, retry: retryDelay })
               yield data as TData extends Record<string, unknown> ? TData[keyof TData] : TData
+              lastEventId = candidate
             }
+            if (done) break
           }
         } finally {
           signal.removeEventListener("abort", abortHandler)
@@ -255,4 +214,68 @@ export function createSseClient<TData = unknown>({
   const stream = createStream()
 
   return { stream }
+}
+
+// Generated from transport-protocol/src/stream-event.ts
+/** Per event, including its SSE framing. A socket frame can carry many events. */
+const STREAM_EVENT_MAX_BYTES = 8 * 1024 * 1024
+
+class StreamEventOverflowError extends RangeError {
+  constructor() {
+    super(`Stream event exceeds ${STREAM_EVENT_MAX_BYTES} bytes`)
+    this.name = "StreamEventOverflowError"
+  }
+}
+
+// UTF-8 continuation bytes cannot be line breaks. Keep raw bytes until a
+// complete block arrives, including a final unterminated block at clean EOF.
+function createEventReader() {
+  const decoder = new TextDecoder()
+  let buffer = new Uint8Array(4096)
+  let used = 0
+  let atLineStart = true
+  let previousCR = false
+
+  function flush() {
+    const block = decoder.decode(buffer.subarray(0, used))
+    used = 0
+    atLineStart = true
+    const data: string[] = []
+    let event: string | undefined
+    let id: string | undefined
+    let retry: number | undefined
+    for (const line of block.split(/\r\n?|\n/)) {
+      const colon = line.indexOf(":")
+      const field = colon < 0 ? line : line.slice(0, colon)
+      const value = colon < 0 ? "" : line.slice(colon + (line[colon + 1] === " " ? 2 : 1))
+      if (field === "data") data.push(value)
+      else if (field === "event") event = value
+      else if (field === "id" && !value.includes("\0")) id = value
+      else if (field === "retry" && /^\d+$/.test(value)) retry = Number(value)
+    }
+    return { data: data.length ? data.join("\n") : undefined, event, id, retry }
+  }
+
+  return function* read(bytes?: Uint8Array) {
+    if (!bytes) {
+      if (used) yield flush()
+      return
+    }
+    for (const byte of bytes) {
+      const continuation = previousCR && byte === 10
+      previousCR = byte === 13
+      if (continuation && !used) continue
+      if (used === STREAM_EVENT_MAX_BYTES) throw new StreamEventOverflowError()
+      if (used === buffer.length) {
+        const next = new Uint8Array(Math.min(buffer.length * 2, STREAM_EVENT_MAX_BYTES))
+        next.set(buffer)
+        buffer = next
+      }
+      buffer[used++] = byte
+      if (continuation) continue
+      const lineBreak = byte === 10 || byte === 13
+      if (lineBreak && atLineStart) yield flush()
+      atLineStart = lineBreak
+    }
+  }
 }

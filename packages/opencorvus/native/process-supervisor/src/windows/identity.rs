@@ -49,7 +49,7 @@ pub(super) fn process_parent_pid(process: HANDLE, pid: u32) -> Result<u32, Strin
     type QueryInformation =
         unsafe extern "system" fn(HANDLE, i32, *mut c_void, u32, *mut u32) -> NTSTATUS;
     // Ntdll is loaded for this process's lifetime; this is a borrowed module.
-    let module = unsafe { GetModuleHandleW(wide_null("ntdll.dll").as_ptr()) };
+    let module = unsafe { GetModuleHandleW(wide_null("ntdll.dll")?.as_ptr()) };
     if module.is_null() {
         return Err(format!(
             "GetModuleHandleW(ntdll.dll) failed (win32={})",

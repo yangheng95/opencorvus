@@ -358,6 +358,9 @@ mod windows {
                 .map(|(k, v)| (k.to_owned(), v.map(OsString::from))),
         ) {
             let normalized = key.to_string_lossy().to_uppercase();
+            if normalized == "WEBVIEW2_USER_DATA_FOLDER" {
+                continue;
+            }
             if let Some(value) = value {
                 let mut entry = key;
                 entry.push("=");

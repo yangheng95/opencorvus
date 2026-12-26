@@ -177,10 +177,112 @@ test.each(["slack", "discord"])(
           }
         : { createClient: () => ({ login: connected, destroy: close }) },
     )
-    await adapter.start(AbortSignal.timeout(500))
     blocked.resolve()
+    await adapter.stop()
+    await adapter.start(AbortSignal.timeout(500))
     expect(started).toEqual([platform])
     await adapter.stop()
   },
   3000,
 )
+
+test.each(["slack", "discord"])(
+  "%s retains failed cancellation and late login cleanup until retry",
+  async (platform) => {
+    const entered = Promise.withResolvers<void>()
+    const login = Promise.withResolvers<void>()
+    const attempts: number[] = []
+    const close = async () => {
+      attempts.push(attempts.length + 1)
+      if (attempts.length < 3) throw new Error("close " + attempts.length)
+    }
+    const connect = () => {
+      entered.resolve()
+      return login.promise
+    }
+    const adapter =
+      platform === "slack"
+        ? new SlackAdapter({ token: "local", appToken: "local" })
+        : new DiscordAdapter({ token: "local" })
+    Object.assign(
+      adapter,
+      platform === "slack"
+        ? {
+            app: {
+              client: { auth: { test: async () => ({ user_id: "bot" }) } },
+              message() {},
+              start: connect,
+              stop: close,
+            },
+          }
+        : { client: { login: connect, destroy: close } },
+    )
+    const controller = new AbortController()
+    const starting = adapter.start(controller.signal)
+    await entered.promise
+    controller.abort()
+    await expect(starting).rejects.toThrow("Cancelled client login cleanup failed")
+    const stopping = adapter.stop()
+    login.resolve()
+    await expect(stopping).rejects.toThrow("close 2")
+    await adapter.stop()
+    expect(attempts).toEqual([1, 2, 3])
+  },
+)
+
+test("one reconciliation drains a newly exposed lower conversation head", async () => {
+  const rows = ["A", "A", "B"].map((channel, index) => ({
+    id: index + 1,
+    channel,
+    thread: "root",
+    reply_to: "root",
+    part: { kind: "text", text: String(index + 1) },
+  }))
+  const confirmed = new Set<number>()
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      const { command } = await request.json()
+      if (command.kind === "pending")
+        return Response.json({
+          status: "page",
+          parts: rows.filter(
+            (row) =>
+              row.id > command.after &&
+              !confirmed.has(row.id) &&
+              rows.find((candidate) => candidate.channel === row.channel && !confirmed.has(candidate.id)) === row,
+          ),
+        })
+      if (command.kind === "begin") return Response.json({ status: "claimed", attempt: "attempt", parts: [] })
+      confirmed.add(command.id)
+      return Response.json({ status: "confirmed", parts: [] })
+    },
+  })
+  const sent: string[] = []
+  try {
+    const client = createOpenCorvusClient({ baseUrl: server.url.origin })
+    const delivery = new Delivery(client, AbortSignal.timeout(3000), () => {})
+    await delivery.reconcile({
+      platform: "slack",
+      onMessage() {},
+      async start() {},
+      async stop() {},
+      media: {
+        kind: "binary",
+        async send() {
+          return { receipt: "ok" }
+        },
+      },
+      async sendMessage(channel, _thread, text) {
+        sent.push(channel + text)
+        return { receipt: text }
+      },
+    })
+    expect(sent.slice(0, 2).sort()).toEqual(["A1", "B3"])
+    expect(sent.slice(2)).toEqual(["A2"])
+    expect([...confirmed].sort()).toEqual([1, 2, 3])
+  } finally {
+    await server.stop(true)
+  }
+})

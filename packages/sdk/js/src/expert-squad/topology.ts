@@ -54,7 +54,10 @@ export function assertDistinctCanonicalIDs(values: readonly string[], field: str
 export function validateExpertSquadManifestDispatchTopology(input: unknown): ExpertSquadManifestV2 {
   const shape = manifestShapeDiagnostics(input)
   throwValidationDiagnostics(shape.diagnostics)
-  const manifest = shape.manifest!
+  return validateParsedTopology(shape.manifest!)
+}
+
+export function validateParsedTopology(manifest: ExpertSquadManifestV2): ExpertSquadManifestV2 {
   const diagnostics: ExpertSquadValidationDiagnostic[] = []
   for (const [workflowID, workflow] of Object.entries(manifest.capability_projection.virtual_workflows ?? {})) {
     const workflowPath = `manifest.capability_projection.virtual_workflows.${workflowID}`

@@ -77,24 +77,18 @@ describe("bundled env", () => {
 
     const result = await applyBundledEnv(now)
 
-    expect({
-      enabled: result.enabled,
-      applied: result.applied,
-      skipped: result.skipped,
-      reason: result.reason,
-      applied_to_env: process.env.BUNDLE_TOKEN,
-      stateWritten: await readFile(data.state, "utf8").then(
-        () => true,
-        () => false,
-      ),
-    }).toEqual({
-      enabled: false,
-      applied: 0,
-      skipped: 1,
+    expect(result).toMatchObject({
       reason: "invalid_bundle",
-      applied_to_env: undefined,
-      stateWritten: false,
+      skipped: 1,
+      invalidLines: [{ line: 2, reason: "missing_assignment" }],
     })
+    await writeFile(data.file, "BUNDLE_TOKEN=corrected\n")
+    expect(await applyBundledEnv(now + 1000)).toMatchObject({
+      enabled: true,
+      applied: 1,
+      firstUsedAt: new Date(now + 1000).toISOString(),
+    })
+    expect(process.env.BUNDLE_TOKEN).toBe("corrected")
   })
 
   test("an invalid variable name is an invalid bundle, not a skipped line", async () => {
@@ -114,7 +108,7 @@ describe("bundled env", () => {
       enabled: false,
       reason: "invalid_bundle",
       skipped: 1,
-      invalidLines: [{ line: 2, text: "1INVALID=nope" }],
+      invalidLines: [{ line: 2, reason: "invalid_variable_name" }],
       windowClaimed: false,
     })
   })

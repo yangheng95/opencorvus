@@ -1,7 +1,7 @@
 use super::{
     page_info::clear_browser_preview_page_info_store,
     scope::{browser_preview_webview_label, with_browser_preview_scope},
-    selection::clear_browser_preview_selection_state,
+    selection::browser_preview_selection_state,
 };
 use tauri::{AppHandle, Manager, Runtime};
 
@@ -66,7 +66,10 @@ pub(crate) fn navigate<R: Runtime>(
             Some(script) => webview.eval(script).map_err(|err| err.to_string())?,
             None => webview.reload().map_err(|err| err.to_string())?,
         }
-        clear_browser_preview_selection_state(&surface_id)?;
+        browser_preview_selection_state(&surface_id)?
+            .lock()
+            .map_err(|err| err.to_string())?
+            .retire_document()?;
         Ok(true)
     })
 }
@@ -79,24 +82,22 @@ fn is_tauri_internal_host(host: &str) -> bool {
         || normalized.ends_with(".ipc.localhost")
 }
 
-pub(super) fn is_allowed_browser_preview_navigation_url(url: &tauri::Url) -> bool {
-    if url.as_str() == "about:blank" {
-        return true;
+pub(super) fn validate_destination(url: &tauri::Url) -> Result<(), String> {
+    if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
+        return Err("browser preview URL must use HTTP or HTTPS".into());
     }
-    if url.scheme() != "http" && url.scheme() != "https" {
-        return false;
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err("browser preview URL must not contain credentials".into());
     }
-    !url.host_str().is_some_and(is_tauri_internal_host)
+    if url.host_str().is_some_and(is_tauri_internal_host) {
+        return Err("browser preview URL cannot target an internal desktop host".into());
+    }
+    Ok(())
 }
 
 pub(super) fn parse_browser_preview_navigation_url(input: &str) -> Result<tauri::Url, String> {
     let url = tauri::Url::parse(input.trim()).map_err(|error| error.to_string())?;
-    if url.scheme() != "http" && url.scheme() != "https" {
-        return Err("browser preview URL must use HTTP or HTTPS".to_string());
-    }
-    if url.host_str().is_some_and(is_tauri_internal_host) {
-        return Err("browser preview URL cannot target an internal desktop host".to_string());
-    }
+    validate_destination(&url)?;
     Ok(url)
 }
 
@@ -113,7 +114,10 @@ pub(crate) fn navigate_url<R: Runtime>(
         .ok_or_else(|| "browser preview webview is not mounted".to_string())?;
     with_browser_preview_scope(&surface_id, &scope_key, |_| {
         clear_browser_preview_page_info_store(&surface_id)?;
-        clear_browser_preview_selection_state(&surface_id)?;
+        browser_preview_selection_state(&surface_id)?
+            .lock()
+            .map_err(|err| err.to_string())?
+            .retire_document()?;
         webview
             .navigate(target_url)
             .map_err(|error| error.to_string())?;

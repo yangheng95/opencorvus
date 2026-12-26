@@ -1,6 +1,6 @@
 import { providerReceipt, providerFailure, DeliveryRejectedError } from "../adapter"
 import { webhookDefaults } from "@opencorvus-ai/channel-config"
-import { ListenerOwner } from "./listener-owner"
+import { ListenerOwner, type Admit } from "./listener-owner"
 import type { ChannelAdapter, MessageHandler } from "../adapter"
 import { safeEqual } from "./callback-crypto"
 import { base, path, type Serve } from "./http"
@@ -66,9 +66,10 @@ export class MattermostAdapter implements ChannelAdapter {
       {
         hostname: this.host,
         port: this.port,
-        fetch: (req) => this.route(req),
+        fetch: (req, admit) => this.route(req, admit),
       },
       signal,
+      this.handler,
     )
     console.log(`[Mattermost] Webhook listening at http://${server.hostname}:${server.port}${this.hook}`)
   }
@@ -138,7 +139,7 @@ export class MattermostAdapter implements ChannelAdapter {
     return (await res.json()) as PostResponse
   }
 
-  private async route(req: Request) {
+  private async route(req: Request, admit: Admit) {
     const url = new URL(req.url)
     if (url.pathname !== this.hook) return new Response("Not Found", { status: 404 })
     if (req.method === "GET") return new Response("ok")
@@ -158,7 +159,7 @@ export class MattermostAdapter implements ChannelAdapter {
     const text = (body.text ?? "").trim()
     if (!channel || !user || !body.post_id || !thread || !text) return Response.json({ ok: true })
 
-    const failure = await this.listener.admit(this.handler, {
+    const failure = await admit({
       id: body.post_id,
       platform: this.platform,
       channel,

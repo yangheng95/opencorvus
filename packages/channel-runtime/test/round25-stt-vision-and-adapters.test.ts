@@ -247,7 +247,7 @@ describe("round 25 STT, Vision, DashScope, and adapter hardening", () => {
       const seenUrls: string[] = []
       let replyBody: unknown = {
         model: "vision-1",
-        choices: [{ delta: { content: "desktop ok" } }],
+        choices: [{ delta: { content: "desktop ok" }, finish_reason: "stop" }],
         usage: { prompt_tokens: 10, completion_tokens: 5 },
       }
       globalThis.fetch = (async (input: RequestInfo | URL) => {

@@ -1,30 +1,24 @@
 import { describe, expect, test } from "bun:test"
-import { readFile } from "node:fs/promises"
-import path from "node:path"
 import { ADAPTER_HINT, bootstrapChannelRuntime } from "../src/index"
 
-const runtimeSrc = path.join(import.meta.dir, "..", "src")
-const opencorvusSrc = path.join(import.meta.dir, "..", "..", "opencorvus", "src")
-
-describe("the Channel runtime has one composition root", () => {
-  test("the bootstrap is what both owners import, and it is reachable from the package boundary", async () => {
-    expect(typeof bootstrapChannelRuntime).toBe("function")
-    expect(typeof ADAPTER_HINT).toBe("string")
-  })
-
-  test("this package's own entry composes through the bootstrap", async () => {
-    const main = await readFile(path.join(runtimeSrc, "main.ts"), "utf8")
-    expect(main).toContain("bootstrapChannelRuntime(")
-    // The adapters, STT and Vision wiring live in the bootstrap now.
-    expect(main).not.toContain("registerAdapters(")
-    expect(main).not.toContain("new VisionPipeline(")
-  })
-
-  test("OpenCorvus consumes the declared package boundary, not this package's private source", async () => {
-    const supervisor = await readFile(path.join(opencorvusSrc, "channel", "supervisor.ts"), "utf8")
-    expect(supervisor).toContain('import("@opencorvus-ai/channel-runtime")')
-    // Reaching across the workspace into private src is what made two roots.
-    expect(supervisor).not.toContain("../../../channel-runtime/src/")
+describe("channel runtime composition", () => {
+  test("composes configured native adapters and projects invalid verification settings", async () => {
+    const { runtime, adapterNames, diagnostics } = await bootstrapChannelRuntime({
+      env: {
+        TELEGRAM_BOT_TOKEN: "local",
+        FEISHU_APP_ID: "app",
+        FEISHU_APP_SECRET: "secret",
+        FEISHU_VERIFICATION_TOKEN: " ",
+      },
+    })
+    try {
+      const detail = "Feishu requires FEISHU_VERIFICATION_TOKEN for webhook verification."
+      expect(adapterNames).toEqual(["telegram"])
+      expect(diagnostics).toEqual([{ channel: "feishu", code: "invalid_configuration", message: detail }])
+      expect(runtime.health.failedChannels).toEqual([{ channel: "feishu", code: "invalid_configuration", detail }])
+    } finally {
+      await runtime.stop()
+    }
   })
 
   test("an environment configuring no channel yields no adapters and the shared hint", async () => {

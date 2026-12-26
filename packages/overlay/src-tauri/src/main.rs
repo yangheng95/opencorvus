@@ -21,6 +21,8 @@ mod settings;
 mod supervisor;
 mod update;
 mod window;
+#[cfg(windows)]
+mod trusted_webviews;
 
 #[cfg(target_os = "macos")]
 use crate::menus::{build_macos_application_menu, NATIVE_MENU_EVENT};
@@ -57,6 +59,10 @@ fn lock_state<'a, T>(
 }
 
 fn main() {
+    // An inherited WebView2 override takes precedence over per-webview
+    // data directories. Clear it before creating any worker threads.
+    #[cfg(windows)]
+    std::env::remove_var("WEBVIEW2_USER_DATA_FOLDER");
     let builder = tauri::Builder::default();
 
     #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
@@ -166,12 +172,11 @@ fn main() {
                 overlay_runtime_paths(app.handle()).map_err(std::io::Error::other)?;
             ensure_private_dir(&runtime_paths.root)?;
             ensure_private_dir(&runtime_paths.webview_dir)?;
-            // F-12: Ensure JS-constructed trusted auxiliary windows (such as
-            // native-menu-surface) share the unified runtime WebView2 data
-            // directory instead of spawning a second app-identifier EBWebView.
+            ensure_private_dir(&runtime_paths.preview_webview_dir())?;
             #[cfg(windows)]
-            if std::env::var_os("WEBVIEW2_USER_DATA_FOLDER").is_none() {
-                std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", &runtime_paths.webview_dir);
+            {
+                app.manage(runtime_paths.clone());
+                app.handle().plugin(trusted_webviews::plugin())?;
             }
             let main_window_config = app
                 .config()

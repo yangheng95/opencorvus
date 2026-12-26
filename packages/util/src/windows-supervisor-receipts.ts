@@ -205,17 +205,22 @@ const rootExit = target.omit({ active_processes: true }).extend({
   target_process_instance_id: z.string().min(1),
   exit_code: z.number().int().min(0).max(0xffffffff),
 })
+const cancelled = z.strictObject({
+  kind: z.literal("cancelled_before_execution"),
+  reason: z.enum(["cancel_requested", "owner_exited"]),
+})
 const settlement = z.discriminatedUnion("stage", [
   target.extend({
     stage: z.literal("target_created_before_ready"),
     target_process_instance_id: z.string().min(1).nullable(),
-    terminal: failure,
+    terminal: z.discriminatedUnion("kind", [failure, cancelled]),
   }),
   target.extend({
     stage: z.literal("target_ready"),
     target_process_instance_id: z.string().min(1),
     terminal: z.discriminatedUnion("kind", [
       failure,
+      cancelled,
       z.strictObject({
         kind: z.literal("target_exit"),
       }),
@@ -226,7 +231,7 @@ type Marker = z.infer<typeof settlement>
 export type WindowsSettlementMarker =
   | Extract<Marker, { stage: "target_created_before_ready" }>
   | (Omit<Extract<Marker, { stage: "target_ready" }>, "terminal"> & {
-      terminal: z.infer<typeof failure> | { kind: "target_exit"; exit_code: number }
+      terminal: z.infer<typeof failure> | z.infer<typeof cancelled> | { kind: "target_exit"; exit_code: number }
     })
 export type WindowsPhysicalSettlement = WindowsPreTargetSettlementMarker | WindowsSettlementMarker
 
@@ -241,7 +246,9 @@ export class WindowsSupervisorFailure extends Error {
         ? "Windows process supervisor failed before target creation"
         : receipt.terminal.kind === "supervisor_failure"
           ? receipt.terminal.operation + ": " + receipt.terminal.message
-          : "Windows supervisor admission failed") + detail,
+          : receipt.terminal.kind === "cancelled_before_execution"
+            ? "Windows target cancelled before execution: " + receipt.terminal.reason
+            : "Windows supervisor admission failed") + detail,
     )
   }
 }
@@ -386,8 +393,10 @@ export function observeWindowsRequest(input: Observation) {
       if (
         admitted ||
         (await readMarker(input.directory, "root-exit.json")) !== undefined ||
-        (marker.terminal.operation !== "identity" && marker.terminal.operation !== "ready") ||
-        (marker.target_process_instance_id === null) !== (marker.terminal.operation === "identity")
+        (marker.terminal.kind === "supervisor_failure" &&
+          !["identity", "ready", "owner"].includes(marker.terminal.operation)) ||
+        (marker.target_process_instance_id === null) !==
+          (marker.terminal.kind === "supervisor_failure" && marker.terminal.operation === "identity")
       )
         throw new Error("Windows pre-ready proof conflicts with target identity")
     } else {
@@ -398,6 +407,11 @@ export function observeWindowsRequest(input: Observation) {
         marker.target_process_instance_id !== ready.target_process_instance_id
       )
         throw new Error("Windows settlement does not match the ready target occurrence")
+      if (
+        marker.terminal.kind === "cancelled_before_execution" &&
+        (await readMarker(input.directory, "root-exit.json")) !== undefined
+      )
+        throw new Error("Suspended cancellation conflicts with a root exit")
       if (marker.terminal.kind === "target_exit") {
         const exit_code = await readRootExit()
         if (exit_code === undefined) return

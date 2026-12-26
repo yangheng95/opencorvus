@@ -13,6 +13,7 @@ function decodedCapabilityRef(value: string) {
 
 export const EXPERT_SQUAD_ID_PATTERN = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/
 export const EXPERT_SQUAD_SCHEMA_VERSION = 2
+// Daily revisions are decimal strings. Producers increment them with BigInt.
 export const EXPERT_SQUAD_VERSION_PATTERN = /^(\d{4})\.(\d{2})\.(\d{2})\.([1-9]\d*)$/
 
 const NonBlankStringSchema = z.string().trim().min(1)

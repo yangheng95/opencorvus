@@ -141,7 +141,7 @@ describe("Round 7 channel-runtime hardening contracts", () => {
       return Response.json({ code: 0, msg: "success" })
     }) as unknown as typeof fetch
 
-    const adapter = new FeishuAdapter({ appId: "app_1", appSecret: "sec_1" })
+    const adapter = new FeishuAdapter({ verificationToken: "verify", appId: "app_1", appSecret: "sec_1" })
     await Promise.all([
       adapter.sendMessage("oc_1", "om_1", "msg-1"),
       adapter.sendMessage("oc_1", "om_2", "msg-2"),

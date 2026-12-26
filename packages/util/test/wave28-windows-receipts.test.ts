@@ -89,3 +89,20 @@ test("conflicting launch and target facts retain the original evidence", () =>
     expect(() => observer.retire()).toThrow("evidence remains unresolved")
     expect(JSON.parse(await readFile(path.join(directory, "ready.json"), "utf8"))).toEqual(ready)
   }))
+
+for (const stage of ["target_created_before_ready", "target_ready"] as const) {
+  test("suspended cancellation proves physical cleanup at " + stage, () =>
+    observe(async (observer, put) => {
+      if (stage === "target_ready") await put("ready.json", ready)
+      const receipt = {
+        ...physical,
+        stage,
+        terminal: { kind: "cancelled_before_execution", reason: "cancel_requested" },
+      } as const
+      await put("settled.json", receipt)
+      const proof = await observer.waitForSettlement()
+      expect(proof).toEqual(receipt)
+      expect(() => windowsTargetExitCode(proof)).toThrow("Windows target cancelled before execution: cancel_requested")
+    }),
+  )
+}

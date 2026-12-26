@@ -1,4 +1,3 @@
-use super::handles::wide_null;
 use super::protocol::{LaunchRequest, Request, ShellRequest, ShellStartGateRuntime};
 use std::path::PathBuf;
 use std::{env, fs};
@@ -147,6 +146,7 @@ const CMD_MAX_UTF16: usize = 8191;
 
 #[derive(Debug, PartialEq)]
 pub(super) enum LaunchError {
+    EmbeddedNul(&'static str),
     CmdCommandUnrepresentable,
     LauncherTooLong,
     Script(String),
@@ -161,6 +161,7 @@ impl From<String> for LaunchError {
 impl From<LaunchError> for String {
     fn from(error: LaunchError) -> Self {
         match error {
+            LaunchError::EmbeddedNul(field) => format!("EmbeddedNul: {field} contains a NUL character"),
             LaunchError::CmdCommandUnrepresentable => "CmdCommandUnrepresentable: cmd.exe requires a faithful command within 8191 UTF-16 units".into(),
             LaunchError::LauncherTooLong => "LauncherTooLong: Windows process command line exceeds 32767 UTF-16 units including NUL".into(),
             LaunchError::Script(message) => message,
@@ -175,7 +176,7 @@ fn is_cmd(path: &str) -> bool {
 }
 
 fn exceeds_windows_command_line_limit(command_line: &str) -> bool {
-    wide_null(command_line).len() > WINDOWS_CREATE_PROCESS_COMMAND_LINE_MAX_UTF16
+    command_line.encode_utf16().count() >= WINDOWS_CREATE_PROCESS_COMMAND_LINE_MAX_UTF16
 }
 
 fn write_shell_script(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
@@ -317,6 +318,13 @@ fn build_shell_launch(
     }
 }
 
+pub(super) fn validate_string(field: &'static str, value: &str) -> Result<(), LaunchError> {
+    if value.contains('\0') {
+        return Err(LaunchError::EmbeddedNul(field));
+    }
+    Ok(())
+}
+
 pub(super) fn launch_shell_request(
     request: ShellRequest,
     start_gate_runtime: Option<ShellStartGateRuntime>,
@@ -336,8 +344,12 @@ pub(super) fn launch_shell_request(
         owner_process_instance_id,
         runtime_occurrence_id,
     } = request;
-    if is_cmd(&shell) && command.contains('\0') {
-        return Err(LaunchError::CmdCommandUnrepresentable);
+    validate_string("shell", &shell)?;
+    validate_string("command", &command)?;
+    validate_string("cwd", cwd.as_deref().unwrap_or_default())?;
+    if let Some(runtime) = &start_gate_runtime {
+        validate_string("wrapper executable", &runtime.executable)?;
+        validate_string("wrapper script", &runtime.script)?;
     }
     let args = shell_args(&shell, &command);
     let literal_posix = prepare_literal_arguments(&shell);
@@ -382,13 +394,13 @@ pub(super) fn launch_shell_request(
     })
 }
 
-pub(super) fn launch_request(request: Request) -> Result<LaunchRequest, String> {
+pub(super) fn launch_request(request: Request) -> Result<LaunchRequest, LaunchError> {
     match request {
-        Request::Shell(request) => launch_shell_request(request, None).map_err(Into::into),
+        Request::Shell(request) => launch_shell_request(request, None),
         Request::GatedShell {
             request,
             start_gate_runtime,
-        } => launch_shell_request(request, Some(start_gate_runtime)).map_err(Into::into),
+        } => launch_shell_request(request, Some(start_gate_runtime)),
         Request::Command {
             executable,
             terminate_children_on_root_exit,
@@ -405,6 +417,11 @@ pub(super) fn launch_request(request: Request) -> Result<LaunchRequest, String> 
             owner_process_instance_id,
             runtime_occurrence_id,
         } => {
+            validate_string("executable", &executable)?;
+            validate_string("cwd", cwd.as_deref().unwrap_or_default())?;
+            for arg in &args {
+                validate_string("argument", arg)?;
+            }
             let literal_posix = prepare_literal_arguments(&executable);
             let command_line = target_command_line(&executable, &args, literal_posix);
             validate_command_line(&executable, &command_line)?;
@@ -429,6 +446,8 @@ pub(super) fn launch_request(request: Request) -> Result<LaunchRequest, String> 
 }
 
 pub(super) fn validate_command_line(executable: &str, line: &str) -> Result<(), LaunchError> {
+    validate_string("executable", executable)?;
+    validate_string("command line", line)?;
     if is_cmd(executable) && line.encode_utf16().count() > CMD_MAX_UTF16 {
         return Err(LaunchError::CmdCommandUnrepresentable);
     }

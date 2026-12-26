@@ -10,6 +10,8 @@ import { BoundedDiagnosticTail } from "./server-diagnostic-tail.js"
 type Config = ConfigGetResponse
 
 export type ServerOptions = {
+  username?: string
+  password?: string
   hostname?: string
   port?: number
   signal?: AbortSignal
@@ -35,6 +37,9 @@ function resolveCommand() {
 }
 
 export async function createOpenCorvusServer(options?: ServerOptions): Promise<OpenCorvusServer> {
+  const env = { ...process.env }
+  if (options?.username !== undefined) env.OPENCORVUS_SERVER_USERNAME = options.username
+  if (options?.password !== undefined) env.OPENCORVUS_SERVER_PASSWORD = options.password
   const hostname = options?.hostname === undefined ? DEFAULT_SERVER_HOST : options.hostname.trim()
   const port = options?.port ?? options?.config?.server?.port ?? DEFAULT_SERVER_PORT
   const startupTimeoutMs = options?.timeout ?? 5_000
@@ -72,7 +77,7 @@ export async function createOpenCorvusServer(options?: ServerOptions): Promise<O
       `--startup-occurrence=${startupOccurrenceID}`,
     ]
     if (options.config?.logLevel) args.push(`--log-level=${options.config.logLevel}`)
-    const config = options.config === undefined ? process.env.OPENCORVUS_CONFIG_CONTENT : JSON.stringify(options.config)
+    const config = options.config === undefined ? env.OPENCORVUS_CONFIG_CONTENT : JSON.stringify(options.config)
 
     let proc: Awaited<ReturnType<typeof NodeProcess.spawn>>
     try {
@@ -83,7 +88,7 @@ export async function createOpenCorvusServer(options?: ServerOptions): Promise<O
         signal: options.signal,
         deadlineAt: startupDeadlineAt,
         env: {
-          ...process.env,
+          ...env,
           ...(config === undefined ? {} : { OPENCORVUS_CONFIG_CONTENT: config }),
         },
       })
@@ -173,10 +178,15 @@ export async function createOpenCorvusServer(options?: ServerOptions): Promise<O
         resolve(serverUrl)
       }
       // Server output is retained for diagnostics only; it decides nothing.
-      const observeOutput = async (source: typeof proc.stdout, append: (chunk: Uint8Array) => void) => {
+      const observeOutput = async (source: typeof proc.stdout) => {
         if (!source) return
-        for await (const chunk of source) {
-          if (state === "pending" || state === "stopping_failure") append(chunk)
+        const append = diagnostics.stream()
+        try {
+          for await (const chunk of source) {
+            if (state === "pending" || state === "stopping_failure") append(chunk)
+          }
+        } finally {
+          if (state === "pending" || state === "stopping_failure") append()
         }
       }
       void receipt.wait(receiptObservation.signal).then(
@@ -197,8 +207,8 @@ export async function createOpenCorvusServer(options?: ServerOptions): Promise<O
         },
       )
       outputObservationSettled = Promise.all([
-        observeOutput(proc.stdout, (chunk) => diagnostics.append(chunk)),
-        observeOutput(proc.stderr, (chunk) => diagnostics.append(chunk)),
+        observeOutput(proc.stdout),
+        observeOutput(proc.stderr),
       ]).then(() => undefined)
       void outputObservationSettled.catch((error) =>
         failStartupAfterCleanup(error instanceof Error ? error : new Error(String(error))),

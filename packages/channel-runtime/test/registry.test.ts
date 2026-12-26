@@ -15,8 +15,12 @@ class Fake implements ChannelAdapter {
   ) {}
   async start() {}
   async stop() {}
-  async sendMessage(_channel: string, _thread: string, _text: string) { return { receipt: "accepted" } }
-  async uploadImage(_channel: string, _thread: string, _imageBuffer: Buffer, _filename: string, _title?: string) { return { receipt: "accepted" } }
+  async sendMessage(_channel: string, _thread: string, _text: string) {
+    return { receipt: "accepted" }
+  }
+  async uploadImage(_channel: string, _thread: string, _imageBuffer: Buffer, _filename: string, _title?: string) {
+    return { receipt: "accepted" }
+  }
   onMessage(_handler: MessageHandler) {}
 }
 
@@ -51,18 +55,17 @@ function factory() {
 }
 
 describe("channel registry", () => {
-  test("does not read process env when caller supplies an empty env", () => {
+  test("registers the supplied Telegram account over ambient Slack configuration", () => {
     const previousBotToken = process.env.SLACK_BOT_TOKEN
     const previousAppToken = process.env.SLACK_APP_TOKEN
     process.env.SLACK_BOT_TOKEN = "xoxb-global"
     process.env.SLACK_APP_TOKEN = "xapp-global"
     try {
       const app = runtime()
-      const result = registerAdapters(app, {}, factory())
+      const result = registerAdapters(app, { TELEGRAM_BOT_TOKEN: "local" }, factory())
 
-      expect(result.names).toEqual([])
-      expect(result.warns).toEqual([])
-      expect(app.list).toHaveLength(0)
+      expect(result).toEqual({ names: ["telegram"], warns: [], diagnostics: [] })
+      expect(app.list).toMatchObject([{ platform: "telegram", options: { token: "local" } }])
     } finally {
       if (previousBotToken === undefined) delete process.env.SLACK_BOT_TOKEN
       else process.env.SLACK_BOT_TOKEN = previousBotToken
@@ -82,6 +85,7 @@ describe("channel registry", () => {
         DISCORD_BOT_TOKEN: "dc-a",
         FEISHU_APP_ID: "cli_a",
         FEISHU_APP_SECRET: "sec_a",
+        FEISHU_VERIFICATION_TOKEN: "verify_a",
       },
       factory(),
     )
@@ -370,20 +374,24 @@ describe("channel registry", () => {
     })
   })
 
-  test("does not register a planned provider even when its env is configured", () => {
+  test("classifies QQBot as planned alongside an available native adapter", () => {
     const app = runtime()
     const result = registerAdapters(
       app,
       {
+        TELEGRAM_BOT_TOKEN: "local",
         QQBOT_APP_ID: "1024",
         QQBOT_CLIENT_SECRET: "qq_secret",
       },
       factory(),
     )
 
-    expect(result.warns).toEqual([])
-    expect(result.names).toEqual([])
-    expect(app.list).toEqual([])
+    expect(result).toEqual({ names: ["telegram"], warns: [], diagnostics: [] })
+    expect(app.list.map((adapter) => adapter.platform)).toEqual(["telegram"])
+    expect(ChannelCatalog.find((item) => item.id === "qqbot")?.implementation).toEqual({
+      kind: "planned",
+      reason: "The provider requires the OpenClaw application runtime instead of a thin standalone contract.",
+    })
   })
 
   test("forwards optional webhook settings from shared channel definitions", () => {
@@ -419,25 +427,22 @@ describe("channel registry", () => {
     )
     expect(READY_CHANNELS).toHaveLength(13)
     expect(PLANNED_CHANNELS).toHaveLength(14)
-    expect(READY_CHANNELS).not.toContain("reef")
-    expect(READY_CHANNELS).not.toContain("imessage")
-    expect(READY_CHANNELS).not.toContain("qqbot")
-    expect(PLANNED_CHANNELS).toContain("qqbot")
-    expect(READY_CHANNELS).not.toContain("qq")
-    expect(ADAPTER_HINT).not.toContain("QQBOT_APP_ID")
+    expect(PLANNED_CHANNELS).toEqual(
+      ChannelCatalog.filter((item) => item.implementation.kind === "planned").map((item) => item.id),
+    )
+    expect(ADAPTER_HINT).toContain("FEISHU_APP_ID + FEISHU_APP_SECRET + FEISHU_VERIFICATION_TOKEN")
   })
 
   test("env examples document every required ChannelCatalog key", () => {
     const requiredEnv = ChannelCatalog.flatMap((channel) =>
       channel.fields.filter((field) => field.required && field.env).map((field) => field.env!),
     )
-    const missing = [".env.example", "packages/channel-runtime/.env.example"].flatMap((relativePath) => {
+    for (const relativePath of [".env.example", "packages/channel-runtime/.env.example"]) {
       const example = readFileSync(resolve(repoRoot, relativePath), "utf8")
-      return requiredEnv
-        .filter((env) => !new RegExp(`^#?\\s*${env}=`, "m").test(example))
-        .map((env) => `${relativePath}:${env}`)
-    })
-
-    expect(missing).toEqual([])
+      const documented = [...example.matchAll(/^#?\s*([A-Z_0-9]+)=/gm)].map((match) => match[1])
+      expect([...new Set(documented.filter((key) => requiredEnv.includes(key)))].sort()).toEqual(
+        [...new Set(requiredEnv)].sort(),
+      )
+    }
   })
 })

@@ -90,12 +90,24 @@ export class Delivery {
     // A page contains only the oldest outstanding part per destination. A confirmed
     // send exposes its successor. A failed head is revisited on the next wake.
     let after = 0
+    let progressed = false
+    const attempted = new Set<number>()
     while (!this.signal.aborted) {
       const page = await operate({ kind: "pending", after })
-      if (!page.parts.length) return
-      after = page.parts.at(-1)!.id
+      if (!page.parts.length) {
+        if (!progressed) return
+        // Confirmations can expose an older successor behind the page cursor.
+        after = 0
+        progressed = false
+        continue
+      }
+      const next = page.parts.at(-1)!.id
+      if (next <= after) throw new Error("Channel delivery cursor did not advance")
+      after = next
       await Promise.all(
         page.parts.map(async ({ id, part, channel, reply_to }) => {
+          if (attempted.has(id)) return
+          attempted.add(id)
           try {
             if (adapter.replyDestination?.(channel)?.status === "pending") return
             // Complete local preparation before fencing the externally visible send.
@@ -128,6 +140,7 @@ export class Delivery {
               providerID: receipt.providerID,
             })
             if (settled.status !== "confirmed") throw new Error("Provider receipt conflict")
+            progressed = true
           } catch (error) {
             if (this.signal.aborted) return
             this.report(

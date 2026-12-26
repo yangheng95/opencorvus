@@ -542,6 +542,9 @@ describe("native command validation", () => {
       kind: "browserPreview.navigateUrl", surfaceID: "tab", scopeKey: "project", url,
     }, { notificationReplacementTag: false })
     expect(navigate("http://localhost:8080/").kind).toBe("browserPreview.navigateUrl")
+    for (const url of ["https://user:secret@example.org", "http://user@example.org", "https://:pwd@example.org"]) {
+      expect(() => navigate(url)).toThrow(new TypeError("Invalid native command payload"))
+    }
     for (const host of ["tauri.localhost", "a.tauri.localhost.", "ipc.localhost", "b.IPC.localhost"]) {
       expect(() => navigate("https://" + host)).toThrow(new TypeError("Invalid native command payload"))
     }
@@ -549,17 +552,17 @@ describe("native command validation", () => {
 
   test("managed startup failures preserve minimal and structured database receipts", () => {
     const failure = {
-      executionId: "launch-24", stage: "health", detail: "Startup failed", recovery: { kind: "stopped" },
+      executionId: "launch-24", stage: "health" as const, detail: "Startup failed", recovery: { kind: "stopped" as const },
     }
     const databaseFailure = {
       ...failure,
-      failureKind: "databaseMigrationBlocked",
+      failureKind: "databaseMigrationBlocked" as const,
       errorCode: "SCHEMA_MIGRATION_REQUIRED",
       databasePath: "data/opencorvus.db",
       backupPath: "data/migration-backups/opencorvus.db.v20-to-v26.sqlite",
     }
     for (const value of [failure, databaseFailure]) {
-      const outcome = { kind: "failed", value }
+      const outcome = { kind: "failed", value } as const
       expect(ManagedServerOutcomeSchema.parse(outcome)).toEqual(outcome)
     }
   })
@@ -567,11 +570,11 @@ describe("native command validation", () => {
   test("native result decoders validate managed lifecycle receipts and host-specific values", () => {
     const server = { port: 7878, url: "http://127.0.0.1:7878", occurrenceId: "launch-24", pid: 45, sidecarLogPath: "server.log" }
     const failure = {
-      executionId: "launch-23", stage: "health", detail: "Health deadline exceeded",
-      logPath: "overlay-startup.log", recovery: { kind: "stopped" },
+      executionId: "launch-23", stage: "health" as const, detail: "Health deadline exceeded",
+      logPath: "overlay-startup.log", recovery: { kind: "stopped" as const },
     }
     for (const kind of ["server.info", "server.restart"] as const) {
-      for (const receipt of [{ kind: "ready", value: server }, { kind: "external" }, { kind: "failed", value: failure }]) {
+      for (const receipt of [{ kind: "ready", value: server }, { kind: "external" }, { kind: "failed", value: failure }] as const) {
         expect(decodeNativeResult(kind, receipt)).toEqual(receipt)
       }
       expect(() => decodeNativeResult(kind, { kind: "ready", value: { ...server, port: 65536 } })).toThrow()

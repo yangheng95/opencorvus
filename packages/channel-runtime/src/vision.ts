@@ -14,6 +14,14 @@ interface VisionPipelineOptions {
   model?: string
 }
 
+export class IncompleteVisionAnalysisError extends Error {
+  override readonly name = "IncompleteVisionAnalysisError"
+  readonly code = "incomplete_analysis"
+  constructor(readonly reason: string) {
+    super("Vision analysis incomplete: " + reason)
+  }
+}
+
 export class VisionPipeline {
   private apiKey: string
   private baseURL: string
@@ -83,6 +91,7 @@ export class VisionPipeline {
       }
 
       const result: VisionAnalysis = { description: "", model: this.model, tokens: { prompt: 0, completion: 0 } }
+      let complete = false
       for await (const chunk of modelStream(res, signal, "Vision API", true)) {
         if (typeof chunk.model === "string" && chunk.model) result.model = chunk.model
         if (isRecord(chunk.usage)) {
@@ -92,11 +101,19 @@ export class VisionPipeline {
         }
         const choice = Array.isArray(chunk.choices) ? chunk.choices[0] : undefined
         if (!choice && isRecord(chunk.usage)) continue
-        if (!isRecord(choice) || !isRecord(choice.delta)) throw new Error("Vision API invalid stream delta")
-        if (choice.finish_reason === "error") throw new Error("Vision API stream error")
+        if (!isRecord(choice)) throw new Error("Vision API invalid stream delta")
+        if (choice.finish_reason != null) {
+          if (choice.finish_reason !== "stop")
+            throw new IncompleteVisionAnalysisError(
+              typeof choice.finish_reason === "string" ? choice.finish_reason : "invalid_reason",
+            )
+          complete = true
+        }
+        if (!isRecord(choice.delta)) throw new Error("Vision API invalid stream delta")
         if (typeof choice.delta.content === "string") result.description += choice.delta.content
       }
       if (!result.description.trim()) throw new Error("Vision API empty stream")
+      if (!complete) throw new IncompleteVisionAnalysisError("missing_finish_reason")
       return result
     } catch (err) {
       // Re-throw with more context for diagnosis

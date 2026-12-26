@@ -41,7 +41,12 @@ export async function createOpenCorvus(options?: OpenCorvusOptions) {
     baseUrl: _ignoredBaseUrl,
     ...clientOptions
   } = options ?? {}
+  const auth = {
+    username: username ?? process.env.OPENCORVUS_SERVER_USERNAME,
+    password: password ?? process.env.OPENCORVUS_SERVER_PASSWORD,
+  }
   const server = await createOpenCorvusServerImpl({
+    ...auth,
     hostname,
     port,
     signal,
@@ -50,12 +55,18 @@ export async function createOpenCorvus(options?: OpenCorvusOptions) {
   })
 
   try {
+    // A caller-supplied Authorization header must not replace the identity
+    // selected for this owned launch. Leave standalone client behavior intact.
+    if (auth.password && clientOptions.headers) {
+      const headers = new Headers(clientOptions.headers as HeadersInit)
+      headers.delete("authorization")
+      clientOptions.headers = headers
+    }
     const client = createOpenCorvusClientImpl({
       ...clientOptions,
       baseUrl: server.url,
       directory,
-      username: username ?? process.env.OPENCORVUS_SERVER_USERNAME,
-      password: password ?? process.env.OPENCORVUS_SERVER_PASSWORD,
+      ...auth,
     })
 
     if (initGit === true) {

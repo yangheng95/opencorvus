@@ -133,7 +133,7 @@ describe("server startup readiness is a framed receipt", () => {
   test("an immediate atomic rename after the initial read delivers the exact launch receipt", async () => {
     const channel = await createStartupReceiptChannel("rapid")
     try {
-      const receipt = { schemaVersion: 1, occurrenceID: "rapid", outcome: "listening", url: "http://127.0.0.1:5101", pid: 37 }
+      const receipt = { schemaVersion: 1, occurrenceID: "rapid", outcome: "listening", url: "http://127.0.0.1:5101", pid: 37 } as const
       writeFileSync(channel.path + ".tmp", JSON.stringify(receipt))
       const waiting = channel.wait(AbortSignal.timeout(1_000))
       renameSync(channel.path + ".tmp", channel.path)
@@ -264,4 +264,12 @@ test("terminal receipts reject contradictory or incomplete outcome evidence", ()
     expect(() => parseStartupReceipt(JSON.stringify({ ...fact, schemaVersion: 1, occurrenceID: "launch" }), "launch"))
       .toThrow(StartupReceiptError)
   }
+})
+
+test("receipt origins preserve the channel route and reject empty query or fragment suffixes", () => {
+  const parse = (suffix: string) => parseStartupReceipt(JSON.stringify({
+    schemaVersion: 1, occurrenceID: "origin", outcome: "listening", url: "http://localhost:8123" + suffix, pid: 1,
+  }), "origin")
+  expect(parse("/")).toMatchObject({ url: "http://localhost:8123" })
+  for (const suffix of ["/?", "/#"]) expect(() => parse(suffix)).toThrow(StartupReceiptError)
 })

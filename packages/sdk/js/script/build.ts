@@ -5,6 +5,7 @@ const dir = fileURLToPath(new URL("..", import.meta.url))
 
 import { $ } from "bun"
 import fs from "node:fs/promises"
+import { readFileSync } from "node:fs"
 import path from "path"
 import { replaceGeneratedArtifactsAfterSuccessfulBuild } from "./generation-transaction"
 
@@ -197,7 +198,7 @@ export async function generatedRoutePolicySource() {
   const block = (await fs.readFile(routePolicySourcePath, "utf8")).trim()
   // Retain the public protocol entry point in the generated attribution.
   return (
-    "// Auto-generated from packages/transport-protocol/src/index.ts by script/build.ts.\n" +
+    "// Auto-generated from packages/transport-protocol/src/route-policy.ts by script/build.ts.\n" +
     "// Do not edit - regenerate via `bun run build`.\n\n" +
     `${block}\n`
   )
@@ -361,13 +362,30 @@ export function patchTransportTemplate(kind: "events" | "fetch", source: string)
 
   `,
   )
-  // Read the physical source directly, so cancellation waits for its cleanup promise.
+  // Inline the transport's byte reader so the published SDK stays self-contained.
+  const framing = readFileSync(path.join(path.dirname(routePolicySourcePath), "stream-event.ts"), "utf8").replace(
+    /^export /gm,
+    "",
+  )
+  replace(
+    /const headers =[\s\S]*?(?=try \{\s*const requestInit)/,
+    `const headers = new Headers(options.headers)
+    if (lastEventId === "") headers.delete("Last-Event-ID")
+    else if (lastEventId !== undefined) headers.set("Last-Event-ID", lastEventId)
+    `,
+  )
+  replace(
+    /if \(!response\.ok\) (throw new Error\([^\n]+\);?)/,
+    `if (!response.ok) {
+      await response.body?.cancel()
+      $1
+    }`,
+  )
   replace(
     /const reader = response\.body[\s\S]*?(?=signal\.addEventListener\(['"]abort['"], abortHandler)/,
     `const reader = response.body.getReader()
-    const decoder = new TextDecoder()
-    let buffer = ""
-    let previousCR = false
+    const read = createEventReader()
+    let candidate = lastEventId
     let cancellation: Promise<void> | undefined
     const abortHandler = () => {
       cancellation ??= reader.cancel().catch(() => {})
@@ -375,15 +393,31 @@ export function patchTransportTemplate(kind: "events" | "fetch", source: string)
     `,
   )
   replace(
-    /const \{ done, value \} = await reader\.read\(\)[\s\S]*?(?=const chunks = buffer\.split)/,
-    String.raw`if (signal.aborted) return
+    /const \{ done, value \} = await reader\.read\(\)[\s\S]*?(?=signal\.removeEventListener\(['"]abort['"], abortHandler)/,
+    `if (signal.aborted) return
     const { done, value } = await reader.read()
-    if (signal.aborted || done) break
-    let text = decoder.decode(value, { stream: true })
-    if (!text) continue
-    if (previousCR && text.startsWith("\n")) text = text.slice(1)
-    previousCR = text.endsWith("\r")
-    buffer += text.replace(/\r\n?/g, "\n")
+    if (signal.aborted) return
+    for (const frame of read(done ? undefined : value)) {
+      if (signal.aborted) return
+      candidate = frame.id ?? candidate
+      retryDelay = frame.retry ?? retryDelay
+      if (frame.data === undefined) continue
+      let data: unknown = frame.data
+      try {
+        data = JSON.parse(frame.data)
+      } catch {
+        // Plain text is valid event data.
+      }
+      if (responseValidator) await responseValidator(data)
+      if (responseTransformer) data = await responseTransformer(data)
+      if (signal.aborted) return
+      await onSseEvent?.({ data, event: frame.event, id: candidate, retry: retryDelay })
+      yield data as (TData extends Record<string, unknown> ? TData[keyof TData] : TData)
+      lastEventId = candidate
+    }
+    if (done) break
+    }
+    } finally {
     `,
   )
   replace(
@@ -395,25 +429,7 @@ export function patchTransportTemplate(kind: "events" | "fetch", source: string)
   )
   replace(/onSseError\?\.\(error\)/, "if (signal.aborted) return\nonSseError?.(error)")
   replace(/await sleep\(backoff\)/, "await sleep(backoff, signal)")
-  replace(/for \(const chunk of chunks\) \{/, "for (const chunk of chunks) {\nif (signal.aborted) return")
-  replace(
-    /for \(const line of lines\) \{[\s\S]*?(?=let data: unknown)/,
-    String.raw`for (const line of lines) {
-      const colon = line.indexOf(":")
-      const field = colon < 0 ? line : line.slice(0, colon)
-      const value = colon < 0 ? "" : line.slice(colon + (line[colon + 1] === " " ? 2 : 1))
-      if (field === "data") dataLines.push(value)
-      else if (field === "event") eventName = value
-      else if (field === "id" && !value.includes("\0")) lastEventId = value
-      else if (field === "retry" && /^[0-9]+$/.test(value)) retryDelay = Number(value)
-    }
-    if (dataLines.length === 0) continue
-    `,
-  )
-  replace(
-    /if \(dataLines.length\) \{\s*yield data as any;?\s*\}/,
-    "yield data as (TData extends Record<string, unknown> ? TData[keyof TData] : TData)",
-  )
+  source += "\n// Generated from transport-protocol/src/stream-event.ts\n" + framing
   return source
 }
 

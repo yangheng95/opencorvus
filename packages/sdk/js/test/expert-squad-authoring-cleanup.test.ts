@@ -43,8 +43,8 @@ afterAll(() => {
 })
 
 if (!runCleanupFailureCase) {
-  test("runs SDK package write cleanup-evidence coverage in an isolated Bun process", { timeout: 0 }, async () => {
-    const child = Bun.spawn([process.execPath, "test", "--timeout=0", path.join(import.meta.dir, "expert-squad-authoring-cleanup.test.ts")], {
+  test("runs SDK package write cleanup-evidence coverage in an isolated Bun process", async () => {
+    const child = Bun.spawn([process.execPath, "test", "--timeout=10000", path.join(import.meta.dir, "expert-squad-authoring-cleanup.test.ts")], {
       cwd: import.meta.dir,
       env: {
         ...process.env,
@@ -60,7 +60,7 @@ if (!runCleanupFailureCase) {
     ])
     expect(exitCode, `${stdout}\n${stderr}`).toBe(0)
     expect(`${stdout}\n${stderr}`).toContain("1 pass")
-  })
+  }, 15000)
 } else {
   const { writeExpertSquadPackage } = await import("../src/expert-squad-authoring")
 

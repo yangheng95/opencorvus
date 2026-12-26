@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { bootstrapChannelRuntime } from "../src/index"
 import { createConfiguredSTT } from "../src/stt/setup"
 import { STTPipeline } from "../src/stt/pipeline"
 import type { AudioBuffer, AudioSource, STTProvider, STTResult } from "../src/stt/types"
@@ -48,7 +49,22 @@ describe("STT pipeline", () => {
   })
 
   test("is disabled when no single provider is configured", async () => {
-    expect(await createConfiguredSTT({})).toBeUndefined()
+    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response(new ReadableStream()) })
+    const messages: string[] = []
+    try {
+      const { runtime } = await bootstrapChannelRuntime({
+        env: { OPENCORVUS_PROJECT_DIR: process.cwd(), OPENCORVUS_CHANNEL_SERVER_URL: server.url.origin },
+        onDiagnostic: message => messages.push(message),
+      })
+      try {
+        expect(messages).toContain("STT disabled (STT_PROVIDER not set)")
+        expect(await runtime.start()).toEqual({ channels: [], failedChannels: [] })
+      } finally {
+        await runtime.stop()
+      }
+    } finally {
+      await server.stop(true)
+    }
   })
 
   test("uses only the configured provider and does not try another provider after failure", async () => {

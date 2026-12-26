@@ -1,6 +1,6 @@
 import { providerReceipt, providerFailure } from "../adapter"
 import { webhookDefaults } from "@opencorvus-ai/channel-config"
-import { ListenerOwner } from "./listener-owner"
+import { ListenerOwner, type Admit } from "./listener-owner"
 import { createSign } from "node:crypto"
 import { readFile } from "node:fs/promises"
 import { createRemoteJWKSet, jwtVerify } from "jose"
@@ -82,9 +82,10 @@ export class GoogleChatAdapter implements ChannelAdapter {
       {
         hostname: this.host,
         port: this.port,
-        fetch: (req) => this.route(req),
+        fetch: (req, admit) => this.route(req, admit),
       },
       signal,
+      this.handler,
     )
     console.log(`[GoogleChat] Webhook listening at http://${server.hostname}:${server.port}${this.hook}`)
   }
@@ -156,7 +157,7 @@ export class GoogleChatAdapter implements ChannelAdapter {
     }
   }
 
-  private async route(req: Request) {
+  private async route(req: Request, admit: Admit) {
     const url = new URL(req.url)
     if (url.pathname !== this.hook) return new Response("Not Found", { status: 404 })
     if (req.method === "GET") return new Response("ok")
@@ -177,7 +178,7 @@ export class GoogleChatAdapter implements ChannelAdapter {
     const text = (body.message?.argumentText ?? body.message?.text ?? "").trim()
     if (!channel || !message || !thread || !user || !text) return Response.json({ ok: true })
 
-    const failure = await this.listener.admit(this.handler, {
+    const failure = await admit({
       id: message,
       platform: this.platform,
       channel,

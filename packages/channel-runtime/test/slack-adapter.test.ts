@@ -1,11 +1,21 @@
+import type { IncomingMessage } from "../src/adapter"
 import { beforeEach, describe, expect, mock, test } from "bun:test"
 import { DEFAULT_STT_MAX_FILE_SIZE_BYTES } from "../src/stt/limits"
+
+type SlackMessage = {
+  user: string
+  channel: string
+  ts: string
+  text: string
+  subtype?: "file_share"
+  files?: Array<{ mimetype: string; url_private: string; name: string; size: number; duration_ms: number }>
+}
 
 let lastApp: FakeSlackApp | undefined
 
 class FakeSlackApp {
-  messageHandler?: (input: { message: any }) => Promise<void> | void
-  eventHandler?: (input: { event: any }) => Promise<void> | void
+  messageHandler?: (input: { message: SlackMessage }) => Promise<void> | void
+  eventHandler?: (input: { event: unknown }) => Promise<void> | void
   client = {
     auth: {
       test: async () => ({ user_id: "bot-user" }),
@@ -20,11 +30,11 @@ class FakeSlackApp {
     lastApp = this
   }
 
-  event(_name: string, handler: (input: { event: any }) => Promise<void> | void) {
+  event(_name: string, handler: (input: { event: unknown }) => Promise<void> | void) {
     this.eventHandler = handler
   }
 
-  message(handler: (input: { message: any }) => Promise<void> | void) {
+  message(handler: (input: { message: SlackMessage }) => Promise<void> | void) {
     this.messageHandler = handler
   }
 
@@ -32,7 +42,7 @@ class FakeSlackApp {
 
   async stop() {}
 
-  async emitMessage(message: any) {
+  async emitMessage(message: SlackMessage) {
     await this.messageHandler?.({ message })
   }
 }
@@ -82,7 +92,7 @@ describe("slack adapter audio source", () => {
     }) as unknown as typeof fetch
 
     const adapter = new SlackAdapter({ token: "xoxb-token", appToken: "xapp-token" })
-    const seen: any[] = []
+    const seen: IncomingMessage[] = []
     adapter.onMessage(async (msg) => {
       seen.push(msg)
     })
@@ -106,14 +116,16 @@ describe("slack adapter audio source", () => {
     })
 
     expect(seen).toHaveLength(1)
-    expect(seen[0].audio).toMatchObject({
+    const audio = seen[0]?.audio
+    if (!audio) throw new Error("expected audio")
+    expect(audio).toMatchObject({
       mime: "audio/ogg",
       filename: "voice.ogg",
       size: DEFAULT_STT_MAX_FILE_SIZE_BYTES + 1,
       duration: 2,
     })
     expect(fetchCalls.count).toBe(0)
-    await expect(seen[0].audio.read(DEFAULT_STT_MAX_FILE_SIZE_BYTES)).rejects.toThrow("Audio too large")
+    await expect(audio.read(DEFAULT_STT_MAX_FILE_SIZE_BYTES)).rejects.toThrow("Audio too large")
     expect(fetchCalls.count).toBe(0)
   })
 })

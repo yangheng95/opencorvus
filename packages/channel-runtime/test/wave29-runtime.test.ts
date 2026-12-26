@@ -1,3 +1,4 @@
+import { SignalAdapter } from "../src/adapters/signal"
 import { expect, test } from "bun:test"
 import { createHmac } from "node:crypto"
 import { mkdtemp, mkdir, writeFile, readFile, rm } from "node:fs/promises"
@@ -211,7 +212,7 @@ test("Vision and Gemini decode streamed UTF-8 deltas, multiple parts, usage and 
       requests.length === 1
         ? [
             { choices: [{ delta: { content: "屏" } }] },
-            { choices: [{ delta: { content: "幕" } }] },
+            { choices: [{ delta: { content: "幕" }, finish_reason: "stop" }] },
             { usage: { prompt_tokens: 4, completion_tokens: 2 }, choices: [] },
             "[DONE]",
           ]
@@ -364,6 +365,7 @@ test("shared overlay mirroring selects Slack by name and delivers every text seg
   const server = Bun.serve({
     hostname: "127.0.0.1", port: 0,
     async fetch(request) {
+      if (new URL(request.url).pathname === "/session/shared/message") return Response.json([])
       if (new URL(request.url).pathname !== "/channel/delivery") return new Response(new ReadableStream())
       const { platform, command } = await request.json()
       if (command.kind === "mirror") {
@@ -495,5 +497,99 @@ test("a stop during terminal owner retirement also retires the requested restart
     gate.resolve()
     await runtime.stop()
     await server.stop(true)
+  }
+})
+
+test("Signal drains 65 startup replies in order while another conversation completes", async () => {
+  const gate = Promise.withResolvers<void>()
+  const items = Array.from({ length: 66 }, (_, i) => ({
+    source: "alice",
+    timestamp: i,
+    dataMessage: { message: String(i), quote: { id: i === 65 ? 2 : 1 } },
+  }))
+  let first = true
+  const server = peer((request) => {
+    if (first && new URL(request.url).pathname.startsWith("/v1/receive/")) {
+      first = false
+      return Response.json(items)
+    }
+    return new Response(new ReadableStream())
+  })
+  const runtime = new ChannelRuntime({ directory: process.cwd(), baseUrl: server.url.origin })
+  const seen: string[] = []
+  runtime.register(new SignalAdapter({ service: server.url.origin, account: "local" }))
+  runtime.handleMessage = async (message) => {
+    if (message.thread === "1") await gate.promise
+    else gate.resolve()
+    seen.push(message.text)
+  }
+  try {
+    expect(await runtime.start()).toEqual({ channels: ["signal"], failedChannels: [] })
+    expect(seen).toEqual(["65", ...Array.from({ length: 65 }, (_, i) => String(i))])
+  } finally {
+    gate.resolve()
+    await runtime.stop()
+    await server.stop(true)
+  }
+})
+
+test("startup and live shared messages converge in persisted order on the same mirror thread", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "channel-replay-"))
+  const sharedFile = path.join(dir, "session.json")
+  const info = (id: string) => ({ role: "assistant", sessionID: "shared", id, time: { completed: 1 } })
+  const queued: string[] = []
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      const route = new URL(request.url).pathname
+      if (route === "/session/shared/message")
+        return Response.json(["historical", "first", "early"].map((id) => ({ info: info(id), parts: [] })))
+      if (route !== "/channel/delivery") return new Response(new ReadableStream())
+      const { command } = await request.json()
+      if (command.kind === "mirror") queued.push(command.thread + "/" + command.messageID)
+      return Response.json({ status: command.kind === "mirror" ? "queued" : "page", parts: [] })
+    },
+  })
+  const runtime = new ChannelRuntime({
+    directory: dir,
+    baseUrl: server.url.origin,
+    sharedFile,
+    sharedMode: true,
+    mirrorChannel: "mirror",
+  })
+  const events = runtime as unknown as { handleEvent(event: unknown): Promise<void> }
+  const emit = (id: string) => events.handleEvent({ type: "message.updated", properties: { info: info(id) } })
+  runtime.register({
+    platform: "slack",
+    onMessage() {},
+    async start() {
+      await emit("early")
+      await emit("first")
+      await emit("early")
+    },
+    async stop() {},
+    async startThread() {
+      return "target"
+    },
+    media: {
+      kind: "binary",
+      async send() {
+        return { receipt: "ok" }
+      },
+    },
+    async sendMessage() {
+      return { receipt: "ok" }
+    },
+  })
+  try {
+    await writeFile(sharedFile, JSON.stringify({ session_id: "shared" }))
+    await runtime.start()
+    await emit("late")
+    expect(queued).toEqual(["target/first", "target/early", "target/late"])
+  } finally {
+    await runtime.stop()
+    await server.stop(true)
+    await rm(dir, { recursive: true, force: true })
   }
 })

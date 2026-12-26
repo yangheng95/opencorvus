@@ -1,3 +1,4 @@
+import type { MessageHandler } from "../src/adapter"
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test"
 
 // audit-2026-04-29 W2-V14 mock — instrumented createOpencode that
@@ -43,8 +44,8 @@ const recordingMock = {
   },
   createOpenCorvusServer: async () => ({ url: "http://127.0.0.1:0", close() {} }),
   createOpencodeServer: async () => ({ url: "http://127.0.0.1:0", close() {} }),
-  OpencodeClient: class {} as any,
-  OpenCorvusClient: class {} as any,
+  OpencodeClient: class {},
+  OpenCorvusClient: class {},
 }
 
 async function* emptyStream() {}
@@ -203,7 +204,7 @@ describe("ChannelRuntime adapter startup settlement", () => {
   function adapter(platform: string, behavior?: { startError?: Error; stopErrors?: Error[]; startupTexts?: string[] }) {
     let startCount = 0
     let stopCount = 0
-    let handler: ((message: any) => Promise<void>) | undefined
+    let handler: MessageHandler | undefined
     const owner = {
       platform,
       async start() {
@@ -227,7 +228,7 @@ describe("ChannelRuntime adapter startup settlement", () => {
       },
       async sendMessage() { return { receipt: "accepted" } },
       media: { kind: "binary" as const, async send() { return { receipt: "accepted" } } },
-      onMessage(next: (message: any) => Promise<void>) {
+      onMessage(next: MessageHandler) {
         handler = next
       },
       counts() {
@@ -364,7 +365,7 @@ describe("ChannelRuntime adapter startup settlement", () => {
     const slowStart = new Promise<void>((resolve) => {
       settleSlowStart = resolve
     })
-    let readyHandler: ((message: any) => Promise<void>) | undefined
+    let readyHandler: MessageHandler | undefined
     const slow = adapter("matrix")
     slow.start = async () => slowStart
     const ready = {
@@ -382,7 +383,7 @@ describe("ChannelRuntime adapter startup settlement", () => {
       async stop() {},
       async sendMessage() { return { receipt: "accepted" } },
       media: { kind: "binary" as const, async send() { return { receipt: "accepted" } } },
-      onMessage(handler: (message: any) => Promise<void>) {
+      onMessage(handler: MessageHandler) {
         readyHandler = handler
       },
     }

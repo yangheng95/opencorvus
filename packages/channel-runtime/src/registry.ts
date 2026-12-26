@@ -19,7 +19,7 @@ const projectors = {
     host: values.webhookHost,
     port,
     path: values.webhookPath,
-    verificationToken: values.verificationToken,
+    verificationToken: values.verificationToken!,
   }),
   whatsapp: (values, port) => ({
     token: values.token!,

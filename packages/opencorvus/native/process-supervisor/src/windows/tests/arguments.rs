@@ -20,7 +20,8 @@ fn oversized_shell_commands_materialize_request_scoped_scripts_within_create_pro
             None,
         )?;
         assert!(
-            wide_null(&bash.command_line).len() <= WINDOWS_CREATE_PROCESS_COMMAND_LINE_MAX_UTF16,
+            wide_null(&bash.command_line).unwrap().len()
+                <= WINDOWS_CREATE_PROCESS_COMMAND_LINE_MAX_UTF16,
             "materialized bash command_line must fit CreateProcessW"
         );
         assert_eq!(
@@ -36,7 +37,8 @@ fn oversized_shell_commands_materialize_request_scoped_scripts_within_create_pro
             }),
         )?;
         assert!(
-            wide_null(&gated.command_line).len() <= WINDOWS_CREATE_PROCESS_COMMAND_LINE_MAX_UTF16,
+            wide_null(&gated.command_line).unwrap().len()
+                <= WINDOWS_CREATE_PROCESS_COMMAND_LINE_MAX_UTF16,
             "materialized gated shell command_line must fit CreateProcessW"
         );
 
@@ -49,7 +51,8 @@ fn oversized_shell_commands_materialize_request_scoped_scripts_within_create_pro
             None,
         )?;
         assert!(
-            wide_null(&pwsh.command_line).len() <= WINDOWS_CREATE_PROCESS_COMMAND_LINE_MAX_UTF16,
+            wide_null(&pwsh.command_line).unwrap().len()
+                <= WINDOWS_CREATE_PROCESS_COMMAND_LINE_MAX_UTF16,
             "materialized PowerShell command_line must fit CreateProcessW"
         );
         let ps1_bytes = fs::read(dir.join("shell-command.ps1")).map_err(|e| e.to_string())?;
@@ -70,7 +73,8 @@ fn oversized_shell_commands_materialize_request_scoped_scripts_within_create_pro
         let cmd =
             launch_shell_request(base_request(r"C:\Windows\System32\cmd.exe", cmd_body), None)?;
         assert!(
-            wide_null(&cmd.command_line).len() <= WINDOWS_CREATE_PROCESS_COMMAND_LINE_MAX_UTF16,
+            wide_null(&cmd.command_line).unwrap().len()
+                <= WINDOWS_CREATE_PROCESS_COMMAND_LINE_MAX_UTF16,
             "materialized cmd command_line must fit CreateProcessW"
         );
         assert!(fs::read_to_string(dir.join("shell-command.cmd"))
@@ -199,10 +203,15 @@ fn create_process_boundary_preserves_utf16_and_quoted_argv() {
     let value = format!(
         "{}{}",
         sample,
-        "x".repeat(32767 - wide_null(&(prefix.clone() + &quote_arg(sample))).len())
+        "x".repeat(
+            32767
+                - wide_null(&(prefix.clone() + &quote_arg(sample)))
+                    .unwrap()
+                    .len()
+        )
     );
     request.command_line = prefix + &quote_arg(&value);
-    assert_eq!(wide_null(&request.command_line).len(), 32767);
+    assert_eq!(wide_null(&request.command_line).unwrap().len(), 32767);
     validate_command_line(&request.application, &request.command_line).unwrap();
     let out = String::from_utf8(run_streams(&request, b"").0).unwrap();
     assert_eq!(
@@ -214,4 +223,67 @@ fn create_process_boundary_preserves_utf16_and_quoted_argv() {
         validate_command_line(&request.application, &request.command_line),
         Err(LaunchError::LauncherTooLong)
     );
+}
+
+#[test]
+fn structured_launch_rejects_interior_nul_before_projection() {
+    use super::super::arguments::{launch_request, LaunchError};
+    let root = env::temp_dir();
+    for (field, value, expected) in [
+        ("executable", serde_json::json!("cmd\0.exe"), "executable"),
+        ("args", serde_json::json!(["abc\0extra"]), "argument"),
+        ("cwd", serde_json::json!("dir\0tail"), "cwd"),
+    ] {
+        let mut raw = serde_json::json!({
+            "kind":"command","executable":"cmd.exe","args":[],"cwd":null,
+            "cancel_file":"cancel","ready_file":"ready","settled_file":"settled",
+            "launch_failed_file":"failed","request_id":"test","owner_pid":1,
+            "owner_process_instance_id":"instance","runtime_occurrence_id":"runtime",
+        });
+        raw[field] = value;
+        assert_eq!(
+            launch_request(serde_json::from_value(raw).unwrap()).err(),
+            Some(LaunchError::EmbeddedNul(expected))
+        );
+    }
+    for (executable, script, expected) in [
+        ("node\0.exe", "run.js", "wrapper executable"),
+        ("node.exe", "run\0.js", "wrapper script"),
+    ] {
+        let gate = ShellStartGateRuntime {
+            executable: executable.into(),
+            script: script.into(),
+        };
+        assert_eq!(
+            launch_shell_request(
+                shell_request(&root, "cmd.exe", "echo ok".into()),
+                Some(gate)
+            )
+            .err(),
+            Some(LaunchError::EmbeddedNul(expected))
+        );
+    }
+    let encoded = wide_null("路径🌊").unwrap();
+    assert_eq!(
+        String::from_utf16(&encoded[..encoded.len() - 1]).unwrap(),
+        "路径🌊"
+    );
+}
+
+#[test]
+fn invalid_command_line_publishes_a_pre_target_receipt() {
+    let root = env::temp_dir().join(format!("oc-invalid-argv-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let request = Request::Shell(shell_request(&root, "cmd.exe", "echo before\0after".into()));
+    let outcome = run_request(request, 5000);
+    let receipt = fs::read(root.join("launch-failed.json"));
+    fs::remove_dir_all(&root).unwrap();
+    assert_eq!(
+        outcome.unwrap_err(),
+        "EmbeddedNul: command contains a NUL character"
+    );
+    let receipt: serde_json::Value = serde_json::from_slice(&receipt.unwrap()).unwrap();
+    assert_eq!(receipt["stage"], "target_not_created");
+    assert_eq!(receipt["active_processes"], 0);
+    assert_eq!(receipt["request_id"], "oversized-shell-test");
 }

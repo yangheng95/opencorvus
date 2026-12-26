@@ -347,7 +347,7 @@ line two]]></Content>
         return Response.json({ code: 230001, msg: "invalid message_id" })
       }) as unknown as typeof fetch
 
-      const adapter = new FeishuAdapter({ appId: "cli_1", appSecret: "sec_1" })
+      const adapter = new FeishuAdapter({ verificationToken: "verify", appId: "cli_1", appSecret: "sec_1" })
       await expect(adapter.sendMessage("oc_1", "om_bad", "hi")).rejects.toThrow(
         "Feishu reply failed: 230001 invalid message_id",
       )
@@ -357,7 +357,7 @@ line two]]></Content>
 
       globalThis.fetch = (async () =>
         Response.json({ code: 99991663, msg: "app secret invalid" })) as unknown as typeof fetch
-      const badTokenAdapter = new FeishuAdapter({ appId: "cli_1", appSecret: "bad" })
+      const badTokenAdapter = new FeishuAdapter({ verificationToken: "verify", appId: "cli_1", appSecret: "bad" })
       await expect(badTokenAdapter.sendMessage("oc_1", "om_1", "hi")).rejects.toThrow(
         "Feishu tenant token failed: 99991663 app secret invalid",
       )
@@ -365,7 +365,7 @@ line two]]></Content>
 
     test("strips multiple leading mentions and rejects non-object JSON webhooks with HTTP 400", async () => {
       const s = stubServe()
-      const adapter = new FeishuAdapter({ appId: "cli_1", appSecret: "sec_1", serve: s.serve })
+      const adapter = new FeishuAdapter({ verificationToken: "verify", appId: "cli_1", appSecret: "sec_1", serve: s.serve })
       const seen: IncomingMessage[] = []
       adapter.onMessage(async (msg) => {
         seen.push(msg)
@@ -386,7 +386,7 @@ line two]]></Content>
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
-            header: { event_type: "im.message.receive_v1" },
+            header: { token: "verify", event_type: "im.message.receive_v1" },
             event: {
               sender: { sender_type: "user", sender_id: { open_id: "ou_1" } },
               message: {
@@ -622,7 +622,7 @@ line two]]></Content>
         expect(
           registerAdapters(
             makeRuntime(),
-            { FEISHU_APP_ID: "cli_1", FEISHU_APP_SECRET: "sec_1", FEISHU_WEBHOOK_PORT: badPort },
+            { FEISHU_APP_ID: "cli_1", FEISHU_APP_SECRET: "sec_1", FEISHU_VERIFICATION_TOKEN: "verify", FEISHU_WEBHOOK_PORT: badPort },
             makeFactory(),
           ),
         ).toMatchObject({ diagnostics: [{ channel: "feishu", code: "invalid_webhook_port" }] })
@@ -631,7 +631,7 @@ line two]]></Content>
       const zeroApp = makeRuntime()
       registerAdapters(
         zeroApp,
-        { FEISHU_APP_ID: "cli_1", FEISHU_APP_SECRET: "sec_1", FEISHU_WEBHOOK_PORT: "0" },
+        { FEISHU_APP_ID: "cli_1", FEISHU_APP_SECRET: "sec_1", FEISHU_VERIFICATION_TOKEN: "verify", FEISHU_WEBHOOK_PORT: "0" },
         makeFactory(),
       )
       expect((zeroApp.list[0]?.options as { port?: number }).port).toBe(0)
@@ -639,7 +639,7 @@ line two]]></Content>
       const validApp = makeRuntime()
       registerAdapters(
         validApp,
-        { FEISHU_APP_ID: "cli_1", FEISHU_APP_SECRET: "sec_1", FEISHU_WEBHOOK_PORT: " 16666 " },
+        { FEISHU_APP_ID: "cli_1", FEISHU_APP_SECRET: "sec_1", FEISHU_VERIFICATION_TOKEN: "verify", FEISHU_WEBHOOK_PORT: " 16666 " },
         makeFactory(),
       )
       expect((validApp.list[0]?.options as { port?: number }).port).toBe(16666)

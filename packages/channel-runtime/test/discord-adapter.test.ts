@@ -1,3 +1,5 @@
+import type { MessageCreateOptions } from "discord.js"
+import type { IncomingMessage } from "../src/adapter"
 import { beforeEach, describe, expect, mock, test } from "bun:test"
 
 type Msg = {
@@ -11,8 +13,8 @@ type Msg = {
   content?: string
 }
 
-let sends: Array<any> = []
-let lastClient: any
+let sends: Array<MessageCreateOptions> = []
+let lastClient: FakeClient
 let sendFailure: Error | undefined
 
 class FakeClient {
@@ -21,7 +23,7 @@ class FakeClient {
     fetch: async (_id: string) => ({
       id: "ch-1",
       isTextBased: () => true,
-      send: async (payload: any) => {
+      send: async (payload: MessageCreateOptions) => {
         sends.push(payload)
         if (sendFailure) throw sendFailure
         return { id: "reply-1" }
@@ -34,7 +36,7 @@ class FakeClient {
     lastClient = this
   }
 
-  once(_name: string, _handler: (...args: any[]) => void) {}
+  once(_name: string, _handler: () => void) {}
 
   on(name: string, handler: (msg: Msg) => Promise<void> | void) {
     this.handlers.set(name, handler)
@@ -80,7 +82,7 @@ beforeEach(() => {
 describe("discord adapter", () => {
   test("maps messageCreate to IncomingMessage with reply root thread id", async () => {
     const adapter = new DiscordAdapter({ token: "x" })
-    const seen: Array<any> = []
+    const seen: Array<IncomingMessage> = []
     adapter.onMessage(async (msg) => {
       seen.push(msg)
     })

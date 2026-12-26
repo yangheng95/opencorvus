@@ -21,7 +21,8 @@ export async function writeExpertSquadPackage(
   input: WriteExpertSquadPackageInput,
 ): Promise<WriteExpertSquadPackageResult> {
   const directory = path.resolve(input.directory)
-  const files = renderExpertSquadPackageFiles(input.definition)
+  // Capture the canonical rendered inventory before opening the staging directory.
+  const files = Object.entries(renderExpertSquadPackageFiles(input.definition))
   const parentDirectory = path.dirname(directory)
   await mkdir(parentDirectory, { recursive: true })
   try {
@@ -36,7 +37,7 @@ export async function writeExpertSquadPackage(
   let stagingDirectory: string | undefined
   try {
     stagingDirectory = await mkdtemp(path.join(parentDirectory, `.${path.basename(directory)}.staging-`))
-    for (const [relativePath, content] of Object.entries(files)) {
+    for (const [relativePath, content] of files) {
       const target = path.join(stagingDirectory, ...relativePath.split("/"))
       await mkdir(path.dirname(target), { recursive: true })
       await writeFile(target, content)
@@ -58,5 +59,5 @@ export async function writeExpertSquadPackage(
     throw error
   }
 
-  return { directory, files: Object.keys(files) }
+  return { directory, files: files.map(([relativePath]) => relativePath) }
 }

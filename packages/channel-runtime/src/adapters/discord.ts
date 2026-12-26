@@ -1,4 +1,4 @@
-import { startClient } from "../adapter-lifecycle"
+import { startClient, type RetiredClient } from "../adapter-lifecycle"
 import { providerReceipt } from "../adapter"
 import {
   AttachmentBuilder,
@@ -36,7 +36,8 @@ export class DiscordAdapter implements ChannelAdapter {
   private token: string
   private handler?: MessageHandler
 
-  private retired = false
+  private retired?: RetiredClient
+  private startPromise?: Promise<void>
 
   constructor(opts: { token: string }) {
     this.token = opts.token
@@ -83,16 +84,34 @@ export class DiscordAdapter implements ChannelAdapter {
   }
 
   async start(signal?: AbortSignal): Promise<void> {
+    if (this.startPromise) return this.startPromise
+    const startup = this.connect(signal).finally(() => {
+      if (this.startPromise === startup) this.startPromise = undefined
+    })
+    this.startPromise = startup
+    return startup
+  }
+
+  private async connect(signal?: AbortSignal) {
     if (this.retired) {
+      await this.retired.release()
       this.client = this.createClient()
-      this.retired = false
+      this.retired = undefined
     }
     const client = this.client
-    await startClient(signal, () => client.login(this.token), () => { this.retired = true }, () => client.destroy())
+    await startClient(
+      signal,
+      () => client.login(this.token),
+      (owner) => {
+        this.retired = owner
+      },
+      () => client.destroy(),
+    )
   }
 
   async stop(): Promise<void> {
-    if (!this.retired) await this.client.destroy()
+    if (this.retired) await this.retired.release()
+    else await this.client.destroy()
   }
 
   private async textChannel(id: string): Promise<SendChannel> {

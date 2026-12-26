@@ -1,6 +1,7 @@
 import { PollFailure, PollRetry } from "./poll-retry"
 import { providerReceipt, providerFailure } from "../adapter"
-import type { ChannelAdapter, MessageHandler } from "../adapter"
+import { byConversation } from "../adapter-lifecycle"
+import type { ChannelAdapter, IncomingMessage, MessageHandler } from "../adapter"
 import { base, deadline } from "./http"
 import { isRecord } from "@opencorvus-ai/util/is-record"
 
@@ -193,7 +194,8 @@ export class SignalAdapter implements ChannelAdapter {
 
   private async dispatch(data: Envelope[], stopSignal?: AbortSignal) {
     if (!this.handler || data.length === 0) return
-    const deliveries: Promise<void>[] = []
+    const handle = this.handler
+    const messages: IncomingMessage[] = []
     for (const item of data) {
       if (!this.running || stopSignal?.aborted) break
       if (!item || typeof item !== "object") continue
@@ -204,19 +206,26 @@ export class SignalAdapter implements ChannelAdapter {
       const occurrence = envelope.dataMessage?.timestamp ?? envelope.timestamp
       if (occurrence === undefined || occurrence === null) continue
       const thread = String(envelope.dataMessage?.quote?.id ?? occurrence)
-      deliveries.push(
-        this.handler({
-          id: `${source}:${occurrence}`,
-          platform: this.platform,
-          channel: source,
-          thread,
-          user: source,
-          text,
-        }),
-      )
+      messages.push({
+        id: `${source}:${occurrence}`,
+        platform: this.platform,
+        channel: source,
+        thread,
+        user: source,
+        text,
+      })
     }
-    for (const result of await Promise.allSettled(deliveries)) {
-      if (result.status === "rejected" && !stopSignal?.aborted) console.error("[Signal] handler error:", result.reason)
-    }
+    await Promise.all(
+      [...byConversation(messages).values()].map(async (group) => {
+        for (const message of group) {
+          if (!this.running || stopSignal?.aborted) return
+          try {
+            await handle(message)
+          } catch (error) {
+            if (!stopSignal?.aborted) console.error("[Signal] handler error:", error)
+          }
+        }
+      }),
+    )
   }
 }

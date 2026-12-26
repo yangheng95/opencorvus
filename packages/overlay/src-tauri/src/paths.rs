@@ -33,6 +33,10 @@ pub(crate) struct OverlayRuntimePaths {
 }
 
 impl OverlayRuntimePaths {
+    pub(crate) fn preview_webview_dir(&self) -> PathBuf {
+        self.webview_dir.join("preview")
+    }
+
     fn from_root(root: PathBuf) -> Result<Self, String> {
         if root.as_os_str().is_empty() || root.to_str().is_some_and(|value| value.trim().is_empty())
         {
@@ -126,6 +130,10 @@ pub(crate) mod tests {
         assert_eq!(paths.log_dir, root.join("log"));
         assert_eq!(paths.embedded_dir, root.join("overlay").join("embedded"));
         assert_eq!(paths.webview_dir, root.join("overlay").join("webview"));
+        assert_eq!(
+            paths.preview_webview_dir(),
+            root.join("overlay").join("webview").join("preview")
+        );
     }
 
     #[test]

@@ -114,9 +114,10 @@ export const nativeCatalog = [
         key: "verificationToken",
         labelKey: "channel.field.feishu.verificationToken",
         type: "secret",
-        description: "Optional Feishu or Lark webhook verification token",
+        description: "Feishu or Lark webhook verification token",
         placeholder: { kind: "hint", key: "channel.placeholder.feishu.verificationToken" },
         env: "FEISHU_VERIFICATION_TOKEN",
+        required: true,
       },
       {
         key: "webhookHost",

@@ -63,11 +63,15 @@ export function computeNextVersion(latestVersion: string, bump?: string): string
         `stable release, or pass env.VERSION explicitly.`,
     )
   }
-  const major = Number(semverMatch[1])
-  const minor = Number(semverMatch[2])
-  const patch = Number(semverMatch[3])
-  const normalised = bump?.toLowerCase()
-  if (normalised === "major") return `${major + 1}.0.0`
-  if (normalised === "minor") return `${major}.${minor + 1}.0`
-  return `${major}.${minor}.${patch + 1}`
+  const [, major, minor, patch] = semverMatch
+  switch (bump?.toLowerCase() ?? "patch") {
+    case "major":
+      return String(BigInt(major!) + 1n) + ".0.0"
+    case "minor":
+      return major + "." + (BigInt(minor!) + 1n) + ".0"
+    case "patch":
+      return major + "." + minor + "." + (BigInt(patch!) + 1n)
+    default:
+      throw new Error("BUMP must be major, minor or patch")
+  }
 }

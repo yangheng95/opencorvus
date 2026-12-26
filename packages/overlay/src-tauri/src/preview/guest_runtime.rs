@@ -10,6 +10,9 @@ pub(super) const BROWSER_PREVIEW_SELECTION_RUNTIME: &str = r###"
   if (window.__OPENCORVUS_PREVIEW_SELECTION__) return;
   var generation = "__SCOPE_GENERATION__";
   var pending = null;
+  // Each loaded document starts numbering its own selection results at one.
+  var documentId = Array.from(crypto.getRandomValues(new Uint8Array(16)),
+    function (byte) { return byte.toString(16).padStart(2, "0"); }).join("");
   var nextResultId = 0;
   var state = { enabled: false, hover: null, selection: null, presentation: null, contextSelection: null, contextRequested: false, pointerTimer: null };
   var ROOT_ID = "__opencorvus_preview_selection_root__";
@@ -54,7 +57,7 @@ pub(super) const BROWSER_PREVIEW_SELECTION_RUNTIME: &str = r###"
   // A read can outlive its host callback. Only an exact receipt retires it.
   function publishResult(result) {
     if (generation === null || hasPublishedResult()) return;
-    pending = { generation: generation, resultId: ++nextResultId, payload: result };
+    pending = { generation: generation, documentId: documentId, resultId: ++nextResultId, payload: result };
   }
   function hasPublishedResult() {
     return pending !== null && pending.generation === generation;
@@ -485,8 +488,8 @@ pub(super) const BROWSER_PREVIEW_SELECTION_RUNTIME: &str = r###"
       if (scope !== generation || !hasPublishedResult()) return JSON.stringify({ kind: "waiting" });
       return JSON.stringify({ kind: "completed", ...pending });
     },
-    acknowledge: function (scope, resultId) {
-      if (scope === generation && hasPublishedResult() && pending.resultId === resultId) pending = null;
+    acknowledge: function (scope, document, resultId) {
+      if (scope === generation && document === documentId && hasPublishedResult() && pending.resultId === resultId) pending = null;
     },
     setEnabled: setEnabled,
     takeContextRequest: function () {

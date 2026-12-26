@@ -19,7 +19,7 @@ afterEach(() => {
 })
 
 describe("vision pipeline", () => {
-  test("does not disable TLS verification when Windows has no SSL_CERT_FILE", async () => {
+  test("streams a vision request using the Windows default trust settings", async () => {
     const platformDescriptor = Object.getOwnPropertyDescriptor(process, "platform")
     Object.defineProperty(process, "platform", {
       value: "win32",
@@ -33,7 +33,7 @@ describe("vision pipeline", () => {
         "data: " +
           JSON.stringify({
             model: "vision-model",
-            choices: [{ delta: { content: "screen" } }],
+            choices: [{ delta: { content: "screen" }, finish_reason: "stop" }],
             usage: { prompt_tokens: 3, completion_tokens: 4 },
           }) +
           "\n\ndata: [DONE]\n\n",
@@ -56,7 +56,23 @@ describe("vision pipeline", () => {
       if (platformDescriptor) Object.defineProperty(process, "platform", platformDescriptor)
     }
 
-    expect(calls).toHaveLength(1)
-    expect((calls[0] as RequestInit & { tls?: { rejectUnauthorized?: boolean } }).tls).toBeUndefined()
+    expect(calls).toMatchObject([{ method: "POST", headers: { "Content-Type": "application/json" } }])
+    expect(JSON.parse(String(calls[0]?.body))).toMatchObject({ stream: true, model: "vision-model" })
+    expect(Object.keys(calls[0] ?? {}).sort()).toEqual(["body", "headers", "method", "signal"])
   })
+
+  for (const reason of ["length", "content_filter", "error", "missing_finish_reason"]) {
+    test("reports incomplete vision output for " + reason, async () => {
+      const choice = {
+        delta: { content: "partial" },
+        finish_reason: reason === "missing_finish_reason" ? null : reason,
+      }
+      globalThis.fetch = Object.assign(
+        async () => new Response("data: " + JSON.stringify({ choices: [choice] }) + "\n\ndata: [DONE]\n\n"),
+        { preconnect: oldFetch.preconnect },
+      )
+      const pipeline = new VisionPipeline({ apiKey: "fixture", baseURL: "https://vision.example.test", model: "model" })
+      await expect(pipeline.analyze("aW1hZ2U=")).rejects.toMatchObject({ code: "incomplete_analysis", reason })
+    })
+  }
 })

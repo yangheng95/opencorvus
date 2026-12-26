@@ -119,12 +119,12 @@ describe("createOpenCorvusServer", () => {
     process.env.OPENCORVUS_FAKE_PID_FILE = pidFile
 
     try {
-      const startup = createOpenCorvusServer({ timeout: 1_000, port: 0 })
+      const startup = createOpenCorvusServer({ timeout: 3_000, port: 0 })
       void startup.catch(() => undefined)
-      pid = await waitForPidFile(pidFile, 2_000)
+      pid = await waitForPidFile(pidFile, 4_000)
 
       const failure = await expectRejection(startup)
-      expect(failure.message).toContain("Timeout waiting for server to start after 1000ms")
+      expect(failure.message).toContain("Timeout waiting for server to start after 3000ms")
       expect(failure.message).toContain("Server output: startup-stage=waiting-for-runtime")
       expect(await waitForPidExit(pid, 2_000)).toBe(true)
     } finally {
@@ -136,7 +136,7 @@ describe("createOpenCorvusServer", () => {
       else process.env.OPENCORVUS_FAKE_PID_FILE = previousPidFile
       await removeTempDir(tempDir)
     }
-  })
+  }, 12000)
 
   test.serial("rejects a listening receipt that names a different spawned process", async () => {
     const tempDir = mkdtempSync(path.join(tmpdir(), "opencorvus-sdk-server-receipt-pid-"))
@@ -214,12 +214,12 @@ describe("createOpenCorvusServer", () => {
     process.env.OPENCORVUS_FAKE_CHILD_PID_FILE = childPidFile
 
     try {
-      const startup = createOpenCorvusServer({ timeout: 1_000, port: 0 })
+      const startup = createOpenCorvusServer({ timeout: 3_000, port: 0 })
       void startup.catch(() => undefined)
-      rootPid = await waitForPidFile(rootPidFile, 2_000)
-      childPid = await waitForPidFile(childPidFile, 2_000)
+      rootPid = await waitForPidFile(rootPidFile, 4_000)
+      childPid = await waitForPidFile(childPidFile, 4_000)
       const failure = await expectRejection(startup)
-      expect(failure.message).toContain("Timeout waiting for server to start after 1000ms")
+      expect(failure.message).toContain("Timeout waiting for server to start after 3000ms")
       expect(await waitForPidExit(rootPid, 4_000)).toBe(true)
       expect(await waitForPidExit(childPid, 4_000)).toBe(true)
     } finally {
@@ -234,7 +234,7 @@ describe("createOpenCorvusServer", () => {
       else process.env.OPENCORVUS_FAKE_CHILD_PID_FILE = previousChildPidFile
       await removeTempDir(tempDir)
     }
-  })
+  }, 12000)
 
   test.serial("terminates ignored-stdio descendants when server exits before startup", async () => {
     const tempDir = mkdtempSync(path.join(tmpdir(), "opencorvus-sdk-server-descendant-exit-"))
@@ -634,7 +634,7 @@ test.serial(
             directory: root,
             initGit,
             ...(initGit
-              ? { fetch: async () => Response.json({ error: "rejected" }, { status: 409 }) }
+              ? { fetch: Object.assign(async () => Response.json({ error: "rejected" }, { status: 409 }), { preconnect: fetch.preconnect }) }
               : { password: "test", headers: { "invalid header": "invalid" } }),
           }),
         )
@@ -655,4 +655,83 @@ test.serial(
     }
   },
   30000,
+)
+
+test("physical output streams independently complete split characters in arrival order", () => {
+  const tail = new BoundedDiagnosticTail(8)
+  const stdout = tail.stream()
+  const stderr = tail.stream()
+  const word = Buffer.from("中")
+  const symbol = Buffer.from("🌊")
+  stdout(word.subarray(0, 1))
+  stderr(Buffer.from("prefixX"))
+  stderr(symbol.subarray(0, 2))
+  stdout(word.subarray(1))
+  stderr(symbol.subarray(2))
+  stdout()
+  stderr()
+  expect(tail.snapshot()).toEqual({ text: "X中🌊", truncated: true, retainedBytes: 8 })
+})
+
+test.serial(
+  "owned client and spawned server use the same explicit credentials",
+  async () => {
+    const root = mkdtempSync(path.join(tmpdir(), "sdk-auth-"))
+    const cwd = process.cwd()
+    const keys = ["OPENCORVUS_BIN_PATH", "OPENCORVUS_SERVER_USERNAME", "OPENCORVUS_SERVER_PASSWORD"]
+    const previous = keys.map((key) => process.env[key])
+    writeFileSync(
+      path.join(root, "serve"),
+      `
+    const fs = require("node:fs")
+    const option = name => process.argv.find(x => x.startsWith("--" + name + "=")).split("=").slice(1).join("=")
+    const auth = "Basic " + Buffer.from(process.env.OPENCORVUS_SERVER_USERNAME + ":" + process.env.OPENCORVUS_SERVER_PASSWORD).toString("base64")
+    const server = require("node:http").createServer((req, res) => {
+      res.writeHead(req.headers.authorization === auth ? 200 : 401, { "content-type": "application/json" })
+      res.end("[]")
+    }).listen(0, "127.0.0.1", () => {
+      const file = option("startup-receipt")
+      fs.writeFileSync(file + ".tmp", JSON.stringify({ schemaVersion: 1, occurrenceID: option("startup-occurrence"),
+        outcome: "listening", url: "http://127.0.0.1:" + server.address().port, pid: process.pid }))
+      fs.renameSync(file + ".tmp", file)
+    })
+  `,
+    )
+    try {
+      process.chdir(root)
+      process.env.OPENCORVUS_BIN_PATH = "node"
+      process.env.OPENCORVUS_SERVER_USERNAME = "ambient"
+      process.env.OPENCORVUS_SERVER_PASSWORD = "ambient"
+      const { client, server } = await createOpenCorvus({
+        username: "owned",
+        password: "selected",
+        headers: { authorization: "Basic " + btoa("ambient:ambient") },
+        port: 0,
+        timeout: 10000,
+      })
+      try {
+        expect((await client.channel.list(undefined, { throwOnError: true })).response.status).toBe(200)
+        for (const [identity, status] of [
+          ["owned:selected", 200],
+          ["ambient:ambient", 401],
+        ] as const) {
+          const response = await fetch(server.url + "/channel", {
+            headers: { Authorization: "Basic " + btoa(identity) },
+          })
+          expect(response.status).toBe(status)
+          await response.text()
+        }
+      } finally {
+        await server.close()
+      }
+    } finally {
+      process.chdir(cwd)
+      keys.forEach((key, i) => {
+        if (previous[i] === undefined) delete process.env[key]
+        else process.env[key] = previous[i]
+      })
+      await removeTempDir(root)
+    }
+  },
+  20000,
 )

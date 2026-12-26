@@ -103,11 +103,11 @@ describe("repository Expert Squad fact and Turn calibration", () => {
 
   for (const root of discoverRepositorySquadRoots()) {
     test(`${root} validates through the SDK and projects a complete package contract`, async () => {
-      const definition = await readPackage(root)
-
-      expect(validateExpertSquadPackageDefinition(definition)).toBe(definition)
+      const definition = validateExpertSquadPackageDefinition(await readPackage(root))
+      expect(definition.manifest.capability_projection.virtual_workflows).toBeObject()
       expect(definition.manifest.id).toBe(path.posix.basename(root))
       expect(definition.manifest.version).toMatch(CANONICAL_VERSION)
+      if (!definition.manifest.description) throw new Error("Missing description for " + root)
       expect(definition.manifest.description.length).toBeGreaterThan(20)
       expect(definition.files[definition.manifest.readme]).toBeDefined()
       expect(definition.files[definition.manifest.selector.instructions]).toBeDefined()
@@ -119,7 +119,7 @@ describe("repository Expert Squad fact and Turn calibration", () => {
     const artifactRoot = path.join(repositoryRoot, "templates/portable-expert-squad-template")
     const definition = await readPackage("templates/portable-expert-squad-template/package")
 
-    expect(validateExpertSquadPackageDefinition(definition)).toBe(definition)
+    expect(validateExpertSquadPackageDefinition(definition)).toEqual(definition)
     expect(definition.manifest.version).toMatch(CANONICAL_VERSION)
     expect(definition.manifest.id).toBe("portable-template")
     const reconciliationPolicyTool = definition.files["tools/reconciliation-policy.ts"]

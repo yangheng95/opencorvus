@@ -1,3 +1,4 @@
+import { STTPipeline } from "../src/stt/pipeline"
 import { describe, expect, test } from "bun:test"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -77,12 +78,15 @@ describe("channel runtime STT handling", () => {
   test("returns the transcription error notice when voice decoding fails", async () => {
     const adapter = new FakeAdapter()
     const { runtime, directory } = await startedRuntime(adapter)
-    runtime.setSTT({
-      isAvailable: true,
+    const pipeline = new STTPipeline({ provider: "fixture" }).register({
+      name: "fixture",
+      isAvailable: async () => true,
       transcribe: async (): Promise<STTResult> => {
         throw new Error("audio too large")
       },
-    } as any)
+    })
+    await pipeline.init()
+    runtime.setSTT(pipeline)
 
     try {
       await adapter.handler!({

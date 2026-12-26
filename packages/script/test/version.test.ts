@@ -103,3 +103,12 @@ test("script versions share the product release contract and reserve development
   }
   expect(() => computeNextVersion("01.2.3")).toThrow(/clean X\.Y\.Z/)
 })
+
+test("release bump accepts only known selectors and increments arbitrary decimal components exactly", () => {
+  for (const selector of ["majoor", "", "patch "])
+    expect(() => computeNextVersion("1.2.3", selector)).toThrow("BUMP must be major, minor or patch")
+  const large = "9007199254740992"
+  expect(computeNextVersion(large + ".1.2", "major")).toBe("9007199254740993.0.0")
+  expect(computeNextVersion("1." + large + ".2", "minor")).toBe("1.9007199254740993.0")
+  expect(computeNextVersion("1.2." + large, "patch")).toBe("1.2.9007199254740993")
+})

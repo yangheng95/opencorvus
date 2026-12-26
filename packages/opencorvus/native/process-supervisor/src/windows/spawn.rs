@@ -40,9 +40,9 @@ pub(super) fn create_suspended_process(
     job: HANDLE,
 ) -> Result<(Handle, Handle, u32), String> {
     let attributes = ProcessThreadAttributeList::for_job(job, standard_handles)?;
-    let mut command_line_w = wide_null(&request.command_line);
-    let application_w = wide_null(&request.application);
-    let cwd_w = request.cwd.as_deref().map(wide_null);
+    let mut command_line_w = wide_null(&request.command_line)?;
+    let application_w = wide_null(&request.application)?;
+    let cwd_w = request.cwd.as_deref().map(wide_null).transpose()?;
     let mut startup: STARTUPINFOEXW = unsafe { std::mem::zeroed() };
     startup.StartupInfo.cb = std::mem::size_of::<STARTUPINFOEXW>() as u32;
     if let Some(handles) = standard_handles {

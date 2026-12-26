@@ -37,6 +37,12 @@ export class BoundedDiagnosticTail {
     if (!Number.isSafeInteger(limit) || limit <= 0) throw new Error("Diagnostic tail limit must be a positive integer")
   }
 
+  /** Each physical pipe owns its incomplete UTF-8 sequence until the next read or EOF. */
+  stream() {
+    const decoder = new TextDecoder()
+    return (chunk?: Uint8Array) => this.append(decoder.decode(chunk, { stream: chunk !== undefined }))
+  }
+
   append(chunk: Buffer | Uint8Array | string): void {
     const next = typeof chunk === "string" ? Buffer.from(chunk, "utf8") : Buffer.from(chunk)
     if (next.length === 0) return

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { mkdtemp, readFile, readdir } from "node:fs/promises"
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import {
@@ -68,6 +68,12 @@ function manifest(): ExpertSquadManifestV2 {
       },
     },
   }
+}
+
+function deliveryNodes(value: ExpertSquadManifestV2) {
+  const delivery = value.capability_projection.virtual_workflows?.delivery
+  if (!delivery) throw new Error("Expected the delivery workflow")
+  return delivery.nodes
 }
 
 function definition(files: ExpertSquadPackageDefinition["files"] = {}): ExpertSquadPackageDefinition {
@@ -226,7 +232,7 @@ describe("expert squad authoring SDK", () => {
     const packageDefinition = definition()
     expect(packageDefinition.manifest.capability_projection.scheduler.capability_refs).toEqual([])
     expect(packageDefinition.manifest.capability_projection.agents["example-builder"]!.capability_refs).toEqual([])
-    expect(validateExpertSquadPackageDefinition(packageDefinition)).toBe(packageDefinition)
+    expect(validateExpertSquadPackageDefinition(packageDefinition)).toEqual(packageDefinition)
   })
 
   test("accepts one Mission-owned Task and rejects an empty collaboration", () => {
@@ -344,23 +350,19 @@ describe("expert squad authoring SDK", () => {
       label: "Example architect",
       base_role: "architect",
     }
-    packageOwnedTopology.capability_projection.virtual_workflows.delivery!.nodes.requirements = {
+    deliveryNodes(packageOwnedTopology).requirements = {
       agent_id: "example-requirements",
       description: "Resolve requirements for the Task and its exact Delivery Slice revision subjects.",
       depends_on: [],
     }
-    packageOwnedTopology.capability_projection.virtual_workflows.delivery!.nodes.architect = {
+    deliveryNodes(packageOwnedTopology).architect = {
       agent_id: "example-architect",
       description: "Coordinate package-owned architecture.",
       depends_on: [],
     }
     const validated = validateExpertSquadManifestDispatchTopology(packageOwnedTopology)
     expect(validated).toEqual(packageOwnedTopology)
-    expect(Object.keys(validated.capability_projection.virtual_workflows.delivery!.nodes)).toEqual([
-      "build",
-      "requirements",
-      "architect",
-    ])
+    expect(Object.keys(deliveryNodes(validated))).toEqual(["build", "requirements", "architect"])
   })
 
   test("accepts Task-scoped Integrity with its explicit platform review execution contract", () => {
@@ -387,21 +389,21 @@ describe("expert squad authoring SDK", () => {
 
   test("rejects invalid workflow references, dependency cycles, and reserved agents", () => {
     const unknownAgent = manifest()
-    unknownAgent.capability_projection.virtual_workflows.delivery!.nodes.build!.agent_id = "missing-agent"
+    deliveryNodes(unknownAgent).build!.agent_id = "missing-agent"
     expect(() => validateExpertSquadManifestDispatchTopology(unknownAgent)).toThrow(/unknown projected agent/)
 
     const unknownDependency = manifest()
-    unknownDependency.capability_projection.virtual_workflows.delivery!.nodes.build!.depends_on = ["missing-node"]
+    deliveryNodes(unknownDependency).build!.depends_on = ["missing-node"]
     expect(() => validateExpertSquadManifestDispatchTopology(unknownDependency)).toThrow(/unknown dependency/)
 
     const cycle = manifest()
     cycle.capability_projection.virtual_workflows!.delivery!.strategy = "dag"
-    cycle.capability_projection.virtual_workflows.delivery!.nodes.review = {
+    deliveryNodes(cycle).review = {
       agent_id: "example-builder",
       description: "Review the delivery.",
       depends_on: ["build"],
     }
-    cycle.capability_projection.virtual_workflows.delivery!.nodes.build!.depends_on = ["review"]
+    deliveryNodes(cycle).build!.depends_on = ["review"]
     expect(() => validateExpertSquadManifestDispatchTopology(cycle)).toThrow(/dependency cycle/)
 
     const reservedAgent = manifest()
@@ -412,12 +414,12 @@ describe("expert squad authoring SDK", () => {
 
   test("rejects non-canonical dependency ordering in the shared dispatch topology", () => {
     const unsortedDependencies = manifest()
-    unsortedDependencies.capability_projection.virtual_workflows.delivery!.nodes.prepare = {
+    deliveryNodes(unsortedDependencies).prepare = {
       agent_id: "example-builder",
       description: "Prepare the delivery.",
       depends_on: [],
     }
-    unsortedDependencies.capability_projection.virtual_workflows.delivery!.nodes.verify = {
+    deliveryNodes(unsortedDependencies).verify = {
       agent_id: "example-builder",
       description: "Verify the delivery.",
       depends_on: ["prepare", "build"],
@@ -427,7 +429,7 @@ describe("expert squad authoring SDK", () => {
 
   test("validates complete package entrypoint ownership before render or write", () => {
     const valid = definition()
-    expect(validateExpertSquadPackageDefinition(valid)).toBe(valid)
+    expect(validateExpertSquadPackageDefinition(valid)).toEqual(valid)
 
     const missingReadme = definition()
     delete (missingReadme.files as Record<string, ExpertSquadPackageFile>)["README.md"]
@@ -672,9 +674,13 @@ describe("expert squad authoring SDK", () => {
   })
 
   test("validation and rendering own the same complete portable inventory", () => {
-    for (const files of [{ "expert-squad.jsonc/a": "a" }, { "Refs/one": "a", "refs/two": "b" }]) {
+    const inventories: Record<string, string>[] = [
+      { "expert-squad.jsonc/a": "a" },
+      { "Refs/one": "a", "refs/two": "b" },
+    ]
+    for (const files of inventories) {
       const input = definition(files)
-      const errors = [validateExpertSquadPackageDefinition, renderExpertSquadPackageFiles].map(check => {
+      const errors = [validateExpertSquadPackageDefinition, renderExpertSquadPackageFiles].map((check) => {
         try {
           check(input)
         } catch (error) {
@@ -732,4 +738,22 @@ describe("expert squad authoring SDK", () => {
     expect(url.searchParams.get("directory")).toBe("C:/projects/sdk-validation")
     expect(await request!.json()).toEqual({ sourceDirectory: "C:/authoring/example-squad" })
   })
+})
+
+test("package validation and publication preserve the same normalized manifest", async () => {
+  const input = definition()
+  input.manifest.name = "  Example  "
+  const normalized = validateExpertSquadPackageDefinition(input)
+  expect(normalized.manifest.name).toBe("Example")
+  const text = renderExpertSquadPackageFiles(input)[EXPERT_SQUAD_MANIFEST_PATH]
+  expect(JSON.parse(String(text))).toEqual(normalized.manifest)
+  const root = await mkdtemp(path.join(os.tmpdir(), "sdk-normalized-"))
+  try {
+    const { directory } = await writeExpertSquadPackage({ directory: path.join(root, "package"), definition: input })
+    expect(JSON.parse(await readFile(path.join(directory, EXPERT_SQUAD_MANIFEST_PATH), "utf8"))).toEqual(
+      normalized.manifest,
+    )
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
 })

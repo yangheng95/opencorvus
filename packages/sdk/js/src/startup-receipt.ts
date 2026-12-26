@@ -60,8 +60,8 @@ export function parseStartupReceipt(raw: string, occurrenceID: string): StartupR
       parsedUrl.password ||
       parsedUrl.port === "0" ||
       parsedUrl.pathname !== "/" ||
-      parsedUrl.search ||
-      parsedUrl.hash ||
+      candidate.url.includes("?") ||
+      candidate.url.includes("#") ||
       candidate.url.trim() !== candidate.url
     ) {
       throw new StartupReceiptError("Server startup receipt requires a bound HTTP origin")
@@ -73,7 +73,7 @@ export function parseStartupReceipt(raw: string, occurrenceID: string): StartupR
       schemaVersion: 1,
       occurrenceID,
       outcome: "listening",
-      url: candidate.url,
+      url: parsedUrl.origin,
       pid: candidate.pid as number,
     }
   }

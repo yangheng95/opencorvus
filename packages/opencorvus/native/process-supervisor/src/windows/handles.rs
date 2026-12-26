@@ -152,9 +152,10 @@ pub(super) fn inherited_standard_handles() -> Result<StandardHandles, String> {
     Ok(handles)
 }
 
-pub(super) fn wide_null(value: &str) -> Vec<u16> {
-    std::ffi::OsStr::new(value)
+pub(super) fn wide_null(value: &str) -> Result<Vec<u16>, super::arguments::LaunchError> {
+    super::arguments::validate_string("Windows string", value)?;
+    Ok(std::ffi::OsStr::new(value)
         .encode_wide()
         .chain(std::iter::once(0))
-        .collect()
+        .collect())
 }

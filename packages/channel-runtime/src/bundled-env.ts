@@ -21,7 +21,7 @@ type BundledEnvResult = {
   skipped: number
   /** The lines a refused bundle could not parse, so the operator can fix the
    *  file instead of guessing which line was wrong. */
-  invalidLines?: Array<{ line: number; text: string }>
+  invalidLines?: InvalidAssignment[]
   file: string
   stateFile: string
   firstUsedAt?: string
@@ -59,9 +59,11 @@ function parseValue(input: string) {
   return value
 }
 
+type InvalidAssignment = { line: number; reason: "missing_assignment" | "invalid_variable_name"; key?: string }
+
 type ParsedBundle =
   | { valid: true; env: Record<string, string> }
-  | { valid: false; invalidLines: Array<{ line: number; text: string }> }
+  | { valid: false; invalidLines: InvalidAssignment[] }
 
 /**
  * Parse the COMPLETE bundle before anything is claimed or applied.
@@ -74,20 +76,20 @@ type ParsedBundle =
  */
 export function parseBundle(raw: string): ParsedBundle {
   const env: Record<string, string> = {}
-  const invalidLines: Array<{ line: number; text: string }> = []
+  const invalidLines: InvalidAssignment[] = []
   const lines = raw.split(/\r?\n/)
   for (let index = 0; index < lines.length; index += 1) {
     const text = lines[index]!.trim()
     if (!text || text.startsWith("#")) continue
     const body = text.startsWith("export ") ? text.slice(7).trim() : text
     const idx = body.indexOf("=")
-    if (idx <= 0) {
-      invalidLines.push({ line: index + 1, text })
+    if (idx < 0) {
+      invalidLines.push({ line: index + 1, reason: "missing_assignment" })
       continue
     }
     const key = body.slice(0, idx).trim()
     if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) {
-      invalidLines.push({ line: index + 1, text })
+      invalidLines.push({ line: index + 1, reason: "invalid_variable_name" })
       continue
     }
     env[key] = parseValue(body.slice(idx + 1))

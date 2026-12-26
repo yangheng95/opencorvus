@@ -4,7 +4,8 @@ import { createOpenCorvusClient } from "../src/client"
 
 const url = "http://localhost/event"
 const encode = (s: string) => new TextEncoder().encode(s)
-const transport = (response: () => Response) => (async () => response()) as typeof fetch
+const transport = (response: (input: RequestInfo | URL) => Response): typeof fetch =>
+  Object.assign(async (input: RequestInfo | URL) => response(input), { preconnect: fetch.preconnect })
 
 test("every byte split preserves multiline event data, UTF-8, event type, id and retry", async () => {
   const bytes = encode("event: part\r\nid: 27\r\nretry: 42\r\ndata: one\r\ndata: 二🎤\r\n\r\ndata: end\r\r")
@@ -152,4 +153,80 @@ test("the installed fetch generator preserves SSE field whitespace and dispatche
     ["4", " a\n\tb\n"],
     ["4", ""],
   ])
+})
+
+for (const failure of ["validate", "transform", "deliver"]) {
+  test("retries from the accepted cursor after failure to " + failure, async () => {
+    const cursors: Array<string | null> = []
+    function check(stage: string, value: unknown) {
+      if (stage === failure && value === 7 && cursors.length === 1) throw new Error(stage)
+    }
+    const { stream } = createSseClient({
+      url,
+      sseMaxRetryAttempts: 2,
+      sseSleepFn: async () => {},
+      fetch: transport((request) => {
+        cursors.push(new Request(request).headers.get("Last-Event-ID"))
+        return new Response((cursors.length === 1 ? "id: 6\ndata: 6\n\n" : "") + "id: 7\ndata: 7\n\n")
+      }),
+      responseValidator: async (data) => {
+        check("validate", data)
+      },
+      responseTransformer: async (data) => {
+        check("transform", data)
+        return data
+      },
+      onSseEvent: async (event) => {
+        check("deliver", event.data)
+      },
+    })
+    expect(await Array.fromAsync(stream)).toEqual([6, 7])
+    expect(cursors).toEqual([null, "6"])
+  })
+}
+
+test("failed response cancellation settles before each reconnect", async () => {
+  const order: string[] = []
+  const { stream } = createSseClient({
+    url,
+    sseMaxRetryAttempts: 3,
+    sseSleepFn: async () => {},
+    fetch: transport(() => {
+      order.push("fetch")
+      if (order.length === 5) return new Response("data: ok")
+      return new Response(
+        new ReadableStream({
+          async cancel() {
+            await Bun.sleep(1)
+            order.push("closed")
+          },
+        }),
+        { status: 503 },
+      )
+    }),
+  })
+  expect(await Array.fromAsync(stream)).toEqual(["ok"])
+  expect(order).toEqual(["fetch", "closed", "fetch", "closed", "fetch"])
+})
+
+test("HTTP stream preserves mixed delimiters and terminal data at every UTF-8 byte split", async () => {
+  const bytes = encode("data: 你好\r\rdata: a\r\ndata: 🎤\r\n\r\ndata:\n\ndata: last")
+  for (let cut = 0; cut <= bytes.length; cut++) {
+    const chunks = [bytes.slice(0, cut), bytes.slice(cut)]
+    const { stream } = createSseClient({
+      url,
+      fetch: transport(
+        () =>
+          new Response(
+            new ReadableStream({
+              start(controller) {
+                for (const chunk of chunks) controller.enqueue(chunk)
+                controller.close()
+              },
+            }),
+          ),
+      ),
+    })
+    expect(await Array.fromAsync(stream)).toEqual(["你好", "a\n🎤", "", "last"])
+  }
 })

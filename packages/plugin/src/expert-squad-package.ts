@@ -1,3 +1,9 @@
+import {
+  ExpertSquadIDSchema,
+  ExpertSquadNamespaceSchema,
+  ExpertSquadVersionSchema,
+  ExpertSquadManifestV2Schema,
+} from "@opencorvus-ai/sdk/expert-squad-manifest-v2"
 import { z } from "zod"
 import { ProjectRelativePathSchema } from "./project-path.js"
 import { TaskArtifactResourceSetLocatorSchema } from "./task-artifact.js"
@@ -21,9 +27,9 @@ export const MaterializedExpertSquadPackageSchema = z
   .object({
     resource_set: TaskArtifactResourceSetLocatorSchema,
     package_digest: SHA256Schema,
-    namespace: z.string().min(1),
-    id: z.string().min(1),
-    version: z.string().min(1),
+    namespace: ExpertSquadNamespaceSchema,
+    id: ExpertSquadIDSchema,
+    version: ExpertSquadVersionSchema,
   })
   .strict()
 
@@ -33,19 +39,19 @@ export const PreparedExpertSquadCandidateSchema = MaterializedExpertSquadPackage
 
 export const InspectedExpertSquadPackageSchema = MaterializedExpertSquadPackageSchema.omit({ resource_set: true })
   .extend({
-    manifest: z.unknown(),
+    manifest: ExpertSquadManifestV2Schema,
     skill_closures: z.array(
       z
         .object({
-          source: z.string().min(1),
-          files: z.array(z.string().min(1)),
+          source: ProjectRelativePathSchema,
+          files: z.array(ProjectRelativePathSchema),
         })
         .strict(),
     ),
     files: z.array(
       z
         .object({
-          path: z.string().min(1),
+          path: ProjectRelativePathSchema,
           sha256: SHA256Schema,
           bytes: z.number().int().nonnegative(),
           utf8_text: z.boolean(),
@@ -55,7 +61,15 @@ export const InspectedExpertSquadPackageSchema = MaterializedExpertSquadPackageS
   })
   .strict()
 
-export const ValidatedExpertSquadPackageSchema = InspectedExpertSquadPackageSchema.extend({
+  .superRefine((value, context) => {
+    for (const key of ["namespace", "id", "version"] as const) {
+      if (value[key] !== value.manifest[key]) {
+        context.addIssue({ code: "custom", path: [key], message: "Identity must match the package manifest" })
+      }
+    }
+  })
+
+export const ValidatedExpertSquadPackageSchema = InspectedExpertSquadPackageSchema.safeExtend({
   resource_set: TaskArtifactResourceSetLocatorSchema,
 }).strict()
 

@@ -210,8 +210,12 @@ export class ChannelRuntime {
     }
     generation.signal.throwIfAborted()
     this.subscribeEvents()
-    await this.lifecycle.start([...this.candidates.values()], (message, accepted) =>
-      this.handleMessage(message, accepted),
+    await this.lifecycle.start(
+      [...this.candidates.values()],
+      (message, accepted) => this.handleMessage(message, accepted),
+      async adapter => {
+        if (adapter.platform === "slack") await this.reconcileShared(true)
+      },
     )
     void generation
       .run(async () => {
@@ -232,6 +236,7 @@ export class ChannelRuntime {
           }
         }
         while (!generation.signal.aborted) {
+          await this.reconcileShared()
           await this.components.deps.wake()
           await abortableSleep(15000, generation.signal)
         }
@@ -288,6 +293,16 @@ export class ChannelRuntime {
     return this.generation.run(() => this.components.consumer.handleEvent(event))
   }
 
+  private async reconcileShared(ready = false) {
+    try {
+      await this.components.consumer.reconcileShared(ready)
+    } catch (error) {
+      this.generation.signal.throwIfAborted()
+      const report = this.options.onDiagnostic ?? console.warn
+      report("Shared message reconciliation failed: " + String(error))
+    }
+  }
+
   private subscribeEvents() {
     const { signal } = this.generation
     void this.generation
@@ -297,7 +312,10 @@ export class ChannelRuntime {
           this.options.directory!.trim(),
           signal,
           (event) => this.handleEvent(event),
-          () => this.components.deps.wake(),
+          async () => {
+            await this.reconcileShared()
+            await this.components.deps.wake()
+          },
         ),
       )
       .catch((error) => {

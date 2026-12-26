@@ -1,7 +1,7 @@
 import { weComAgentId, weComAgentIdError } from "@opencorvus-ai/channel-config"
 import { providerFailure, DeliveryRejectedError } from "../adapter"
 import { webhookDefaults } from "@opencorvus-ai/channel-config"
-import { ListenerOwner } from "./listener-owner"
+import { ListenerOwner, type Admit } from "./listener-owner"
 import type { ChannelAdapter, MessageHandler } from "../adapter"
 import { createSingleFlightTokenCache, path, type Serve } from "./http"
 import { decryptCallbackEnvelope, encryptedXml, verifyCallbackSignature } from "./callback-crypto"
@@ -67,9 +67,10 @@ export class WeComAdapter implements ChannelAdapter {
       {
         hostname: this.host,
         port: this.port,
-        fetch: (req) => this.route(req),
+        fetch: (req, admit) => this.route(req, admit),
       },
       signal,
+      this.handler,
     )
     console.log(`[WeCom] Webhook listening at http://${server.hostname}:${server.port}${this.hook}`)
   }
@@ -153,7 +154,7 @@ export class WeComAdapter implements ChannelAdapter {
     return { receipt: sentData.msgid ?? "errcode=0", providerID: sentData.msgid }
   }
 
-  private async route(req: Request) {
+  private async route(req: Request, admit: Admit) {
     const url = new URL(req.url)
     if (url.pathname !== this.hook) return new Response("Not Found", { status: 404 })
     if (req.method === "GET") {
@@ -180,7 +181,7 @@ export class WeComAdapter implements ChannelAdapter {
     const text = (pick(xml, "Content") ?? "").trim()
     if (!channel || !user || !thread || !text) return new Response("success")
 
-    const failure = await this.listener.admit(this.handler, {
+    const failure = await admit({
       id: thread,
       platform: this.platform,
       channel,

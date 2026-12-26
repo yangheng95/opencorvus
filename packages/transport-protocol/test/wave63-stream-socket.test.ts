@@ -73,3 +73,16 @@ test("the byte budget resets per event and overflow terminates the socket decode
   expect(() => next(Uint8Array.of(65).buffer)).toThrow(StreamEventOverflowError)
   expect(() => next(JSON.stringify(end))).toThrow("after termination")
 })
+
+test("socket preserves mixed delimiters and terminal data at every UTF-8 byte split", () => {
+  const bytes = new TextEncoder().encode("data: 你好\r\rdata: a\r\ndata: 🎤\r\n\r\ndata:\n\ndata: last")
+  for (let cut = 0; cut <= bytes.length; cut++) {
+    const events: string[] = []
+    const next = createStreamSocketDecoder(data => events.push(data))
+    next(JSON.stringify(response))
+    next(bytes.slice(0, cut).buffer)
+    next(bytes.slice(cut).buffer)
+    next(JSON.stringify(end))
+    expect(events).toEqual(["你好", "a\n🎤", "", "last"])
+  }
+})

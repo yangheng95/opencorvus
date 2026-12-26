@@ -1,6 +1,6 @@
 import { providerReceipt, providerFailure, DeliveryRejectedError } from "../adapter"
 import { webhookDefaults } from "@opencorvus-ai/channel-config"
-import { ListenerOwner } from "./listener-owner"
+import { ListenerOwner, type Admit } from "./listener-owner"
 import { createHmac } from "node:crypto"
 import type { ChannelAdapter, MessageHandler } from "../adapter"
 import { safeEqual } from "./callback-crypto"
@@ -84,9 +84,10 @@ export class WhatsappAdapter implements ChannelAdapter {
       {
         hostname: this.host,
         port: this.port,
-        fetch: (req) => this.route(req),
+        fetch: (req, admit) => this.route(req, admit),
       },
       signal,
+      this.handler,
     )
     console.log(`[WhatsApp] Webhook listening at http://${server.hostname}:${server.port}${this.hook}`)
   }
@@ -171,7 +172,7 @@ export class WhatsappAdapter implements ChannelAdapter {
     return data.messages?.[0]?.id
   }
 
-  private async route(req: Request) {
+  private async route(req: Request, admit: Admit) {
     const url = new URL(req.url)
     if (url.pathname !== this.hook) return new Response("Not Found", { status: 404 })
     if (req.method === "GET") return this.challenge(url)
@@ -202,7 +203,7 @@ export class WhatsappAdapter implements ChannelAdapter {
       const text = item.text?.body?.trim() ?? ""
       if (!text) continue
       admissions.push(
-        this.listener.admit(this.handler, {
+        admit({
           id: item.id,
           platform: this.platform,
           channel: item.from,

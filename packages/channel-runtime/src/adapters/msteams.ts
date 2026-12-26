@@ -1,6 +1,6 @@
 import { providerReceipt, providerFailure } from "../adapter"
 import { webhookDefaults } from "@opencorvus-ai/channel-config"
-import { ListenerOwner } from "./listener-owner"
+import { ListenerOwner, type Admit } from "./listener-owner"
 import { ReplyPendingError, type ReplyDestination, type ChannelAdapter, type MessageHandler } from "../adapter"
 import { base, createSingleFlightTokenCache, path, setBoundedMapEntry, type Serve } from "./http"
 import { isRecord } from "@opencorvus-ai/util/is-record"
@@ -65,9 +65,10 @@ export class MSTeamsAdapter implements ChannelAdapter {
       {
         hostname: this.host,
         port: this.port,
-        fetch: (req) => this.route(req),
+        fetch: (req, admit) => this.route(req, admit),
       },
       signal,
+      this.handler,
     )
     console.log(`[MSTeams] Webhook listening at http://${server.hostname}:${server.port}${this.hook}`)
   }
@@ -157,7 +158,7 @@ export class MSTeamsAdapter implements ChannelAdapter {
     return data.id
   }
 
-  private async route(req: Request) {
+  private async route(req: Request, admit: Admit) {
     const url = new URL(req.url)
     if (url.pathname !== this.hook) return new Response("Not Found", { status: 404 })
     if (req.method === "GET") return new Response("ok")
@@ -180,17 +181,20 @@ export class MSTeamsAdapter implements ChannelAdapter {
     if (!body.id || !channel || !serviceUrl || !user || !thread || !text) return Response.json({ ok: true })
     if (user === this.appId) return Response.json({ ok: true })
 
-    setBoundedMapEntry(this.session, channel, { serviceUrl, conversationId: channel }, MSTeamsAdapter.MAX_SESSIONS)
-
-    const failure = await this.listener.admit(this.handler, {
-      id: body.id,
-      platform: this.platform,
-      channel,
-      thread,
-      replyTo: body.id,
-      user,
-      text,
-    })
+    const failure = await admit(
+      {
+        id: body.id,
+        platform: this.platform,
+        channel,
+        thread,
+        replyTo: body.id,
+        user,
+        text,
+      },
+      () => {
+        setBoundedMapEntry(this.session, channel, { serviceUrl, conversationId: channel }, MSTeamsAdapter.MAX_SESSIONS)
+      },
+    )
     if (failure) return failure
 
     return Response.json({ ok: true })

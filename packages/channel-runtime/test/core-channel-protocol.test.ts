@@ -1,3 +1,4 @@
+import type { ChannelDeliveryData, ChannelMessageData } from "@opencorvus-ai/sdk"
 import { describe, expect, test } from "bun:test"
 import type { ChannelAdapter, IncomingMessage } from "../src/adapter"
 import { randomUUID } from "node:crypto"
@@ -79,7 +80,7 @@ describe("channel runtime channel protocol", () => {
           return new Response(new ReadableStream(), { headers: { "content-type": "text/event-stream" } })
         }
         if (url.pathname === "/channel/delivery") {
-          const { platform, command } = (await req.json()) as any
+          const { platform, command } = (await req.json()) as ChannelDeliveryData["body"]
           const pending = queued.get(platform) ?? []
           if (command.kind === "pending") return Response.json({ status: "page", parts: pending.slice(0, 1) })
           if (command.kind === "begin") return Response.json({ status: "claimed", attempt: "attempt", parts: [] })
@@ -90,7 +91,7 @@ describe("channel runtime channel protocol", () => {
         if (url.pathname === item.url) return new Response(png, { headers: { "content-type": item.mime } })
         if (url.searchParams.get("directory") !== directory) return new Response("Missing directory", { status: 400 })
         if (url.pathname === "/channel/message") {
-          const input = (await req.json()) as any
+          const input = (await req.json()) as ChannelMessageData["body"]
           messages.push(input)
           queued.set(
             input.platform,

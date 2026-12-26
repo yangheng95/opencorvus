@@ -1,11 +1,19 @@
 import { adapt, deadline, type Serve, type Server } from "./http"
 import type { IncomingMessage, MessageHandler } from "../adapter"
 
+export type Admit = (message: IncomingMessage, prepare?: () => void) => Promise<Response | undefined>
+type ListenerOptions = Omit<Parameters<Serve>[0], "fetch"> & {
+  fetch: (request: Request, admit: Admit) => Response | Promise<Response>
+}
+
+function unavailable() {
+  return new Response("Channel admission unavailable", { status: 503 })
+}
+
 export class ListenerOwner {
   private server?: Server
   private closing?: Promise<void>
-  private accepting = false
-  private signal?: AbortSignal
+  private owner?: { signal?: AbortSignal }
   private readonly serve: Serve
 
   constructor(serve?: Serve) {
@@ -13,22 +21,35 @@ export class ListenerOwner {
   }
 
   requestSignal() {
-    return deadline(30_000, this.signal)
+    return deadline(30_000, this.owner?.signal)
   }
 
-  start(options: Parameters<Serve>[0], signal?: AbortSignal) {
+  start(options: ListenerOptions, signal?: AbortSignal, handler?: MessageHandler) {
     if (this.server) {
-      if (!this.accepting) throw new Error("Listener cleanup pending")
+      if (!this.owner) throw new Error("Listener cleanup pending")
       return this.server
     }
-    this.signal = signal
-    this.server = this.serve(options)
-    this.accepting = true
+    const owner = { signal }
+    const current = () => this.owner === owner && !signal?.aborted
+    const admit: Admit = async (message, prepare) => {
+      if (!current() || !handler) return unavailable()
+      try {
+        prepare?.()
+        await handler(message)
+      } catch {
+        return unavailable()
+      }
+    }
+    this.server = this.serve({
+      ...options,
+      fetch: (request) => (current() ? options.fetch(request, admit) : unavailable()),
+    })
+    this.owner = owner
     return this.server
   }
 
   stop(): Promise<void> {
-    this.accepting = false
+    this.owner = undefined
     if (this.closing) return this.closing
     const server = this.server
     if (!server) return Promise.resolve()
@@ -41,17 +62,5 @@ export class ListenerOwner {
         this.closing = undefined
       })
     return this.closing
-  }
-
-  async admit(handler: MessageHandler | undefined, message: IncomingMessage): Promise<Response | undefined> {
-    if (this.accepting && !this.signal?.aborted && handler) {
-      try {
-        await handler(message)
-        return
-      } catch {
-        // The provider retries the immutable occurrence. Never expose the request or provider credentials.
-      }
-    }
-    return new Response("Channel admission unavailable", { status: 503 })
   }
 }

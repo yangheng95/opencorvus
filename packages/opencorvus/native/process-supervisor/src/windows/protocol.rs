@@ -155,6 +155,9 @@ pub(super) struct TransferHelper<'a> {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub(super) enum TerminalOutcome<'a> {
     TargetExit,
+    CancelledBeforeExecution {
+        reason: &'static str,
+    },
     SupervisorFailure {
         operation: &'static str,
         message: &'a str,

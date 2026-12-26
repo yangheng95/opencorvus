@@ -1,3 +1,4 @@
+import type { OpenCorvusClient } from "@opencorvus-ai/sdk"
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test"
 import { mkdtemp, rm } from "node:fs/promises"
 import { join } from "node:path"
@@ -56,7 +57,7 @@ function stubClient() {
     },
     channel: {
       message: async () => ({ data: { kind: "interaction", message: "ack" } }),
-      delivery: async ({ command }: any) => {
+      delivery: async ({ command }: Parameters<OpenCorvusClient["channel"]["delivery"]>[0]) => {
         if (command.kind === "pending") {
           const parts = pendingParts.splice(0, 1)
           return { data: { status: "page", parts } }

@@ -14,7 +14,7 @@ if (bundled.expired) {
 } else if (bundled.reason === "invalid_bundle") {
   console.warn(`[ChannelRuntime] Refused invalid bundled env file: ${bundled.file}`)
   for (const invalid of bundled.invalidLines ?? []) {
-    console.warn(`[ChannelRuntime]   line ${invalid.line}: ${invalid.text}`)
+    console.warn(`[ChannelRuntime]   line ${invalid.line}: ${invalid.reason}`)
   }
 }
 

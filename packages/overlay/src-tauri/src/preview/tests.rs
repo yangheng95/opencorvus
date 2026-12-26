@@ -1,7 +1,4 @@
-use super::navigation::{
-    browser_preview_navigation_script, is_allowed_browser_preview_navigation_url,
-    validate_browser_preview_zoom,
-};
+use super::navigation::{browser_preview_navigation_script, validate_browser_preview_zoom};
 use super::page_info::{browser_preview_page_info_store, decode_browser_preview_page_info};
 use super::scope::{
     browser_preview_callback_start_failed, with_browser_preview_scope,
@@ -99,40 +96,50 @@ fn browser_preview_url_navigation_accepts_only_http_and_https_outside_tauri_inte
             .as_str(),
         "http://[::1]:5173/"
     );
-    for rejected in [
-        "file:///tmp/index.html",
-        "about:blank",
-        "tauri://localhost/",
-        "http://tauri.localhost/",
-        "https://tauri.localhost./",
-        "http://ipc.localhost/invoke",
-        "javascript:alert(1)",
-        "ms-msdt:/id%20PCWDiagnostic",
+    assert_eq!(
+        validate_destination(&tauri::Url::parse("https://example.com/").unwrap()),
+        Ok(())
+    );
+    for (expected, inputs) in [
+        (
+            "browser preview URL must use HTTP or HTTPS",
+            &[
+                "file:///tmp/index.html",
+                "file:///etc/passwd",
+                "about:blank",
+                "tauri://localhost/",
+                "javascript:alert(1)",
+                "ms-msdt:/id%20PCWDiagnostic",
+            ][..],
+        ),
+        (
+            "browser preview URL cannot target an internal desktop host",
+            &[
+                "http://tauri.localhost/",
+                "https://tauri.localhost./",
+                "https://sub.tauri.localhost/",
+                "http://ipc.localhost/invoke",
+            ][..],
+        ),
+        (
+            "browser preview URL must not contain credentials",
+            &[
+                "https://user:secret@example.org",
+                "http://user@example.org",
+                "https://:pwd@example.org",
+            ][..],
+        ),
     ] {
-        assert!(
-            parse_browser_preview_navigation_url(rejected).is_err(),
-            "expected preview mount/navigate URL to be rejected: {rejected}"
-        );
-    }
-
-    assert!(is_allowed_browser_preview_navigation_url(
-        &tauri::Url::parse("https://example.com/").unwrap()
-    ));
-    assert!(is_allowed_browser_preview_navigation_url(
-        &tauri::Url::parse("about:blank").unwrap()
-    ));
-    for blocked in [
-        "tauri://localhost/",
-        "http://tauri.localhost/",
-        "https://sub.tauri.localhost/",
-        "http://ipc.localhost/",
-        "file:///etc/passwd",
-        "javascript:alert(1)",
-    ] {
-        assert!(
-            !is_allowed_browser_preview_navigation_url(&tauri::Url::parse(blocked).unwrap()),
-            "expected child webview on_navigation to block: {blocked}"
-        );
+        for input in inputs {
+            assert_eq!(
+                parse_browser_preview_navigation_url(input).unwrap_err(),
+                expected
+            );
+            assert_eq!(
+                validate_destination(&tauri::Url::parse(input).unwrap()).unwrap_err(),
+                expected
+            );
+        }
     }
 }
 
@@ -210,7 +217,7 @@ fn browser_preview_callback_stores_are_isolated_by_surface() {
 
 #[test]
 fn browser_preview_guest_comment_is_the_completed_selection_payload() {
-    let raw = r#""{\"kind\":\"completed\",\"generation\":\"1\",\"resultId\":2,\"payload\":{\"kind\":\"comment\",\"selection\":{\"x\":12,\"y\":24,\"width\":320,\"height\":96,\"label\":\"main#content\",\"sourceHint\":\"src/Content.tsx:12\"},\"comment\":\"  Align this region.  \"}}""#;
+    let raw = r#""{\"kind\":\"completed\",\"generation\":\"1\",\"documentId\":\"0123456789abcdef0123456789abcdef\",\"resultId\":2,\"payload\":{\"kind\":\"comment\",\"selection\":{\"x\":12,\"y\":24,\"width\":320,\"height\":96,\"label\":\"main#content\",\"sourceHint\":\"src/Content.tsx:12\"},\"comment\":\"  Align this region.  \"}}""#;
     let result = decode_guest_selection_payload(raw, 1)
         .expect("comment callback should decode")
         .expect("comment callback should complete");
@@ -467,6 +474,7 @@ fn browser_preview_callback_store_rejects_completion_after_disable_and_reenable(
     state.callbacks.complete(
         &disabled_owner,
         Ok(SelectionDelivery {
+            document_id: "a".repeat(32),
             result_id: 1,
             result: BrowserPreviewSelectionResult::Canceled,
         }),
@@ -474,6 +482,7 @@ fn browser_preview_callback_store_rejects_completion_after_disable_and_reenable(
     state.callbacks.complete(
         &reenabled_owner,
         Ok(SelectionDelivery {
+            document_id: "a".repeat(32),
             result_id: 1,
             result: BrowserPreviewSelectionResult::Canceled,
         }),
@@ -576,7 +585,7 @@ fn delayed_selection_is_delivered_once_per_active_generation() {
     for (generation, comment) in [(1, "original comment"), (2, "replacement comment")] {
         let scope = browser_preview_test_scope("preview", generation);
         let raw=serde_json::to_string(&serde_json::json!({
-            "kind":"completed","generation":generation.to_string(),"resultId":1,
+            "kind":"completed","generation":generation.to_string(),"documentId":"a".repeat(32),"resultId":1,
             "payload":{"kind":"comment","comment":comment,"selection":{"x":0,"y":0,"width":30,"height":50,"label":"target"}}
         }).to_string()).unwrap();
         let owner = {
@@ -612,13 +621,13 @@ fn delayed_selection_is_delivered_once_per_active_generation() {
             if attempt == 0 {
                 assert_eq!(
                     state
-                        .consume(&scope, |_| Err("dispatch failed".into()))
+                        .consume(&scope, |_, _| Err("dispatch failed".into()))
                         .unwrap_err(),
                     "dispatch failed"
                 );
             }
             if let Some(BrowserPreviewSelectionResult::Comment { comment, .. }) = state
-                .consume(&scope, |id| {
+                .consume(&scope, |_, id| {
                     receipts.push((generation, id));
                     Ok(())
                 })
@@ -637,4 +646,38 @@ fn delayed_selection_is_delivered_once_per_active_generation() {
             (2, "replacement comment".into())
         ]
     );
+}
+
+#[test]
+fn replacement_documents_each_deliver_their_first_selection_under_one_scope() {
+    let scope = browser_preview_test_scope("same-scope", 1);
+    let state = Mutex::new(BrowserPreviewSelectionState::default());
+    let mut receipts = Vec::new();
+    for document in ["a".repeat(32), "b".repeat(32)] {
+        let request = {
+            let mut state = state.lock().unwrap();
+            state.retire_document().unwrap();
+            state.enable(scope.clone()).unwrap();
+            state.callbacks.begin(&scope).unwrap().unwrap()
+        };
+        let payload = serde_json::json!({
+            "kind":"completed","generation":"1","documentId":document,"resultId":1,
+            "payload":{"kind":"canceled"}
+        });
+        let raw = serde_json::to_string(&payload.to_string()).unwrap();
+        store_guest_selection_payload(&state, &request, &raw).unwrap();
+        let delivered = state
+            .lock()
+            .unwrap()
+            .consume(&scope, |owner, id| {
+                receipts.push((owner.to_owned(), id));
+                Ok(())
+            })
+            .unwrap();
+        assert!(matches!(
+            delivered,
+            Some(BrowserPreviewSelectionResult::Canceled)
+        ));
+    }
+    assert_eq!(receipts, vec![("a".repeat(32), 1), ("b".repeat(32), 1)]);
 }

@@ -1,6 +1,6 @@
 import { providerFailure, DeliveryRejectedError } from "../adapter"
-import { webhookDefaults } from "@opencorvus-ai/channel-config"
-import { ListenerOwner } from "./listener-owner"
+import { feishuVerificationError, webhookDefaults } from "@opencorvus-ai/channel-config"
+import { ListenerOwner, type Admit } from "./listener-owner"
 import type { ChannelAdapter, MessageHandler } from "../adapter"
 import { safeEqual } from "./callback-crypto"
 import { createSingleFlightTokenCache, path, type Serve } from "./http"
@@ -71,7 +71,7 @@ export class FeishuAdapter implements ChannelAdapter {
   private host: string
   private port: number
   private path: string
-  private verificationToken?: string
+  private verificationToken: string
   readonly durableIngress = true
   private readonly listener: ListenerOwner
   private readonly tenant: () => Promise<string>
@@ -82,7 +82,7 @@ export class FeishuAdapter implements ChannelAdapter {
     host?: string
     port?: number
     path?: string
-    verificationToken?: string
+    verificationToken: string
     serve?: Serve
   }) {
     this.appId = opts.appId
@@ -100,13 +100,15 @@ export class FeishuAdapter implements ChannelAdapter {
   }
 
   async start(signal?: AbortSignal): Promise<void> {
+    if (!this.verificationToken?.trim()) throw new Error(feishuVerificationError)
     const server = this.listener.start(
       {
         hostname: this.host,
         port: this.port,
-        fetch: (req) => this.route(req),
+        fetch: (req, admit) => this.route(req, admit),
       },
       signal,
+      this.handler,
     )
     console.log(`[Feishu] Webhook listening at http://${server.hostname}:${server.port}${this.path}`)
   }
@@ -170,7 +172,7 @@ export class FeishuAdapter implements ChannelAdapter {
     return id
   }
 
-  private async route(req: Request) {
+  private async route(req: Request, admit: Admit) {
     const url = new URL(req.url)
     if (url.pathname !== this.path) return new Response("Not Found", { status: 404 })
     if (req.method === "GET") return new Response("ok")
@@ -187,7 +189,7 @@ export class FeishuAdapter implements ChannelAdapter {
         : typeof body.token === "string"
           ? body.token
           : undefined
-    if (this.verificationToken && (!token || !safeEqual(token, this.verificationToken))) {
+    if (!token || !safeEqual(token, this.verificationToken)) {
       return Response.json({ error: "invalid token" }, { status: 401 })
     }
 
@@ -209,7 +211,7 @@ export class FeishuAdapter implements ChannelAdapter {
     const user = body.event?.sender?.sender_id?.open_id ?? body.event?.sender?.sender_id?.user_id ?? "unknown"
     const thread = msg.root_id ?? msg.parent_id ?? msg.message_id
 
-    const failure = await this.listener.admit(this.handler, {
+    const failure = await admit({
       id: msg.message_id,
       platform: this.platform,
       channel: msg.chat_id,

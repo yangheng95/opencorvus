@@ -1,5 +1,5 @@
 import z from "zod"
-import { type ChannelName } from "./channel-contracts"
+import { feishuVerificationError, type ChannelName } from "./channel-contracts"
 import { ChannelCatalog } from "./catalog"
 
 export const weComAgentId = z.string().trim().regex(/^\d+$/).transform(Number).pipe(z.number().int().positive())
@@ -69,7 +69,9 @@ export function resolveChannel(
         }
       : enabled && id === "wecom" && values.agentId !== undefined && !weComAgentId.safeParse(values.agentId).success
         ? { code: "invalid_configuration" as const, channel: id, message: weComAgentIdError }
-        : undefined
+        : enabled && id === "feishu" && partial && !values.verificationToken
+          ? { code: "invalid_configuration" as const, channel: id, message: feishuVerificationError }
+          : undefined
   const status = !enabled
     ? "disabled"
     : diagnostic

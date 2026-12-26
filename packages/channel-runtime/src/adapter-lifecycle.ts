@@ -6,12 +6,61 @@ const capacity = 1000
 const conversationLimit = 64
 type Dispatch = (message: IncomingMessage, accepted?: () => void) => Promise<void>
 
-// These SDKs do not accept an AbortSignal during login. Retire the physical
-// client on cancellation, including a connection established after retirement.
+async function boundedCleanup<T>(cleanup: Promise<T>) {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      cleanup,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("Client login cleanup pending")), loginCleanupTimeoutMs)
+      }),
+    ])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+// A close during login cannot prove that the SDK will not connect later.
+// Keep both disposal attempts and the physical client until stop joins them.
+function observeCleanup(operation: Promise<unknown>) {
+  // Late login can settle before the lifecycle calls stop. Retain its result,
+  // including failures, so a caller always observes the disposal outcome.
+  return operation.then(
+    () => ({ ok: true as const }),
+    (error) => ({ ok: false as const, error }),
+  )
+}
+
+export class RetiredClient {
+  private cleanup?: ReturnType<typeof observeCleanup>
+
+  constructor(
+    login: Promise<unknown>,
+    immediate: Promise<unknown>,
+    private close: () => Promise<unknown>,
+  ) {
+    this.cleanup = observeCleanup(
+      Promise.allSettled([login, immediate]).then(async ([connection, first]) => {
+        if (connection.status === "fulfilled") await close()
+        else if (first.status === "rejected") throw first.reason
+      }),
+    )
+  }
+
+  async release() {
+    const pending = (this.cleanup ??= observeCleanup(Promise.resolve().then(this.close)))
+    const result = await boundedCleanup(pending)
+    if (!result.ok) {
+      if (this.cleanup === pending) this.cleanup = undefined
+      throw result.error
+    }
+  }
+}
+
 export async function startClient(
   signal: AbortSignal | undefined,
   start: () => Promise<unknown>,
-  retire: () => void,
+  retire: (client: RetiredClient) => void,
   close: () => Promise<unknown>,
 ) {
   signal?.throwIfAborted()
@@ -31,19 +80,28 @@ export async function startClient(
     signal.throwIfAborted()
   } catch (error) {
     if (!signal.aborted) throw error
-    retire()
-    const cleanup = () => Promise.resolve().then(close).catch(() => undefined)
-    void login.then(cleanup, () => undefined)
-    let timer: ReturnType<typeof setTimeout> | undefined
+    const immediate = Promise.resolve().then(close)
+    retire(new RetiredClient(login, immediate, close))
     try {
-      await Promise.race([cleanup(), new Promise<void>(resolve => { timer = setTimeout(resolve, loginCleanupTimeoutMs) })])
-    } finally {
-      clearTimeout(timer)
+      await boundedCleanup(immediate)
+    } catch (cleanup) {
+      throw new AggregateError([signal.reason, cleanup], "Cancelled client login cleanup failed")
     }
     throw signal.reason
   } finally {
     signal.removeEventListener("abort", abort)
   }
+}
+
+export function byConversation(messages: IncomingMessage[]) {
+  const groups = new Map<string, IncomingMessage[]>()
+  for (const message of messages) {
+    const key = conversationKey(message.platform, message.channel, message.thread)
+    const group = groups.get(key)
+    if (group) group.push(message)
+    else groups.set(key, [message])
+  }
+  return groups
 }
 
 class Conversations {
@@ -56,9 +114,21 @@ class Conversations {
     private durable: boolean,
   ) {}
 
+  async drain(buffered: IncomingMessage[]) {
+    // Reserve a single ordered queue slot per conversation before live traffic
+    // can arrive. Only one buffered dispatch per slot is in flight at a time.
+    const results = await Promise.allSettled(
+      [...byConversation(buffered)].map(([key, messages]) => this.enqueueGroup(key, messages)),
+    )
+    for (const result of results) if (result.status === "rejected") throw result.reason
+  }
+
   enqueue(message: IncomingMessage) {
-    if (this.queued >= capacity) return Promise.reject(new Error("Channel delivery capacity exceeded"))
-    const key = conversationKey(message.platform, message.channel, message.thread)
+    return this.enqueueGroup(conversationKey(message.platform, message.channel, message.thread), [message])
+  }
+
+  private enqueueGroup(key: string, messages: IncomingMessage[]) {
+    if (this.queued + messages.length > capacity) return Promise.reject(new Error("Channel delivery capacity exceeded"))
     const conversation = this.conversations.get(key) ?? { depth: 0 }
     if (conversation.depth >= conversationLimit)
       return Promise.reject(new Error("Conversation delivery capacity exceeded"))
@@ -67,18 +137,20 @@ class Conversations {
     const previous = conversation.tail
     const admission = this.durable ? Promise.withResolvers<void>() : undefined
     let acknowledged = false
-    this.queued++
+    this.queued += messages.length
     const operation = this.generation.run(async () => {
       await previous
-      this.generation.signal.throwIfAborted()
-      await this.dispatch(
-        message,
-        admission &&
-          (() => {
-            acknowledged = true
-            admission.resolve()
-          }),
-      )
+      for (const message of messages) {
+        this.generation.signal.throwIfAborted()
+        await this.dispatch(
+          message,
+          admission &&
+            (() => {
+              acknowledged = true
+              admission.resolve()
+            }),
+        )
+      }
       if (admission && !acknowledged) throw new Error("Channel occurrence requires durable admission")
     })
     conversation.tail = operation
@@ -88,7 +160,7 @@ class Conversations {
         } else admission?.reject(error)
       })
       .finally(() => {
-        this.queued--
+        this.queued -= messages.length
         if (--conversation.depth === 0) this.conversations.delete(key)
       })
     return admission?.promise ?? operation
@@ -116,7 +188,7 @@ export class AdapterLifecycle {
     })
   }
 
-  async start(candidates: ChannelAdapter[], dispatch: Dispatch) {
+  async start(candidates: ChannelAdapter[], dispatch: Dispatch, onReady: (adapter: ChannelAdapter) => Promise<void>) {
     const { signal } = this.generation
     const results = await Promise.allSettled(
       candidates.map(async (adapter) => {
@@ -158,9 +230,7 @@ export class AdapterLifecycle {
           ready = true
           this.active.push(adapter)
           this.active.sort((a, b) => candidates.indexOf(a) - candidates.indexOf(b))
-          const deliveries = await Promise.allSettled(buffered.splice(0).map((message) => queue.enqueue(message)))
-          const failure = deliveries.find((item) => item.status === "rejected")
-          if (failure) throw failure.reason
+          await Promise.all([queue.drain(buffered.splice(0)), onReady(adapter)])
         } catch (error) {
           fail(error)
           if (!signal.aborted) {

@@ -11,7 +11,7 @@ import {
   ExpertSquadValidationError,
   throwValidationDiagnostics,
 } from "./diagnostics.js"
-import { manifestShapeDiagnostics, validateExpertSquadManifestDispatchTopology } from "./topology.js"
+import { manifestShapeDiagnostics, validateParsedTopology } from "./topology.js"
 
 export function assertCanonicalRelativePath(value: string): string {
   if (!isCanonicalProjectRelativePath(value)) {
@@ -100,7 +100,7 @@ export function validateExpertSquadPackageDefinition(input: unknown): ExpertSqua
     diagnostics.push({ path: "files", message: "must be an object" })
   }
   throwValidationDiagnostics(diagnostics)
-  const manifest = validateExpertSquadManifestDispatchTopology(manifestShape.manifest)
+  const manifest = validateParsedTopology(manifestShape.manifest!)
   const definition = { manifest, files: candidate.files! }
   const packageDiagnostics = collectPackageFileDiagnostics(definition.files)
   packageDiagnostics.push(
@@ -131,16 +131,16 @@ export function validateExpertSquadPackageDefinition(input: unknown): ExpertSqua
     )
   }
   throwValidationDiagnostics(packageDiagnostics)
-  return input as ExpertSquadPackageDefinition
+  return definition
 }
 
 export function renderExpertSquadPackageFiles(
   definition: ExpertSquadPackageDefinition,
 ): Record<string, ExpertSquadPackageFile> {
-  validateExpertSquadPackageDefinition(definition)
+  const validated = validateExpertSquadPackageDefinition(definition)
   const files = {
-    [EXPERT_SQUAD_MANIFEST_PATH]: `${JSON.stringify(definition.manifest, null, 2)}\n`,
-    ...definition.files,
+    [EXPERT_SQUAD_MANIFEST_PATH]: `${JSON.stringify(validated.manifest, null, 2)}\n`,
+    ...validated.files,
   }
   return Object.fromEntries(Object.entries(files).sort(([left], [right]) => left.localeCompare(right)))
 }

@@ -6,8 +6,8 @@ use super::receipts::{
     publish_ready_marker, publish_root_exit, publish_settlement_marker,
 };
 use super::settlement::{
-    cancellation_requested, settle_target_after_failure, terminate_job_once,
-    wait_for_job_active_process_zero,
+    cancellation_reason, settle_suspended_cancellation, settle_target_after_failure,
+    terminate_job_once, wait_for_job_active_process_zero,
 };
 use super::spawn::prepare_target;
 use super::transfer::commit_transfer_if_requested;
@@ -42,6 +42,7 @@ pub(super) fn run_request(request: Request, budget_ms: u64) -> Result<u32, Strin
     let request = match launch_request(request) {
         Ok(request) => request,
         Err(primary) => {
+            let primary = String::from(primary);
             if !launch_failed_file.is_empty() && !runtime_occurrence_id.is_empty() {
                 if let Err(marker) = publish_pre_target_settlement_marker_fields(
                     &launch_failed_file,
@@ -80,6 +81,31 @@ pub(super) fn run_request(request: Request, budget_ms: u64) -> Result<u32, Strin
         }
     };
 
+    // Observe the verified process handle both before and after publishing
+    // readiness. Neither cancellation path resumes the suspended target.
+    let check_suspended = |ready| {
+        cancellation_reason(owner.0, &request.cancel_file).map_err(|error| {
+            settle_target_after_failure(
+                &budget,
+                "owner",
+                error,
+                &request,
+                &target,
+                Some(&target_instance_id),
+                ready,
+            )
+        })
+    };
+    if let Some(reason) = check_suspended(false)? {
+        return settle_suspended_cancellation(
+            &budget,
+            &request,
+            &target,
+            &target_instance_id,
+            false,
+            reason,
+        );
+    }
     if let Err(error) = publish_ready_marker(
         &request.ready_file,
         &request.request_id,
@@ -112,6 +138,16 @@ pub(super) fn run_request(request: Request, budget_ms: u64) -> Result<u32, Strin
             true,
         )
     };
+    if let Some(reason) = check_suspended(true)? {
+        return settle_suspended_cancellation(
+            &budget,
+            &request,
+            &target,
+            &target_instance_id,
+            true,
+            reason,
+        );
+    }
     if unsafe { ResumeThread(target.thread.0) } == u32::MAX {
         return Err(fail(
             "resume",
@@ -136,12 +172,10 @@ pub(super) fn run_request(request: Request, budget_ms: u64) -> Result<u32, Strin
         if transferred {
             continue;
         }
-        let owner_dead = match unsafe { WaitForSingleObject(owner.0, 0) } {
-            WAIT_OBJECT_0 => true,
-            WAIT_TIMEOUT => false,
-            _ => return Err(fail("owner", "Could not observe runtime owner".into())),
-        };
-        if owner_dead || cancellation_requested(&request.cancel_file) {
+        if cancellation_reason(owner.0, &request.cancel_file)
+            .map_err(|error| fail("owner", error))?
+            .is_some()
+        {
             terminate_job_once(target.job.0, &mut cancelled)
                 .map_err(|error| fail("cancel", error))?;
             wait_for_job_active_process_zero(

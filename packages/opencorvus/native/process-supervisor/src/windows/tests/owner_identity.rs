@@ -60,3 +60,32 @@ fn owner_admission_refusals_publish_correlated_pre_target_settlement() {
         }));
     }
 }
+
+#[test]
+fn cancellation_settles_the_suspended_job_before_execution() {
+    let dir = env::temp_dir().join(format!("oc-suspended-cancel-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let parent = current_parent_pid().unwrap();
+    let handle = Handle(unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, parent) });
+    let request: Request = serde_json::from_value(serde_json::json!({
+        "kind":"command","executable":env::var("COMSPEC").unwrap(),"args":["/d","/c","exit 23"],
+        "cwd":null,"cancel_file":dir.join("cancel"),"ready_file":dir.join("ready.json"),
+        "launch_failed_file":dir.join("launch-failed.json"),"settled_file":dir.join("settled.json"),
+        "request_id":"suspended","owner_pid":parent,"owner_process_instance_id":process_instance_id(handle.0).unwrap(),
+        "runtime_occurrence_id":"runtime"
+    })).unwrap();
+    fs::write(dir.join("cancel"), "9999999999999").unwrap();
+    let result = run_request(request, 5000);
+    let marker = fs::read(dir.join("settled.json"));
+    fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(result, Ok(1));
+    let marker: serde_json::Value = serde_json::from_slice(&marker.unwrap()).unwrap();
+    assert_eq!(marker["stage"], "target_created_before_ready");
+    assert_eq!(marker["request_id"], "suspended");
+    assert_eq!(marker["runtime_occurrence_id"], "runtime");
+    assert_eq!(marker["active_processes"], 0);
+    assert_eq!(
+        marker["terminal"],
+        serde_json::json!({"kind":"cancelled_before_execution","reason":"cancel_requested"})
+    );
+}

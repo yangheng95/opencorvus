@@ -5,7 +5,7 @@ import {
   type ExpertSquadManifestV2,
 } from "../src/expert-squad-authoring"
 
-const resources = { capability_refs: [] } as const
+const resources: { capability_refs: string[] } = { capability_refs: [] }
 
 test("workflow topology analysis reports parallel roots, a join, and deterministic waves", () => {
   const manifest: ExpertSquadManifestV2 = {

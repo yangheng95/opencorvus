@@ -7,11 +7,15 @@ import type { SessionCoordinator } from "./session-coordinator"
 import type { SharedSession } from "./shared-session"
 import type { ChannelRuntimeOptions } from "./contracts"
 import { readStoredImage, type Delivery } from "./delivery"
+import { deadline } from "./adapters/http"
 import { formatToolStatus } from "./message-formatter"
 
 type EventMessageUpdated = Extract<Event, { type: "message.updated" }>
 type EventMessagePartUpdated = Extract<Event, { type: "message.part.updated" }>
 export class EventConsumer {
+  private ready = false
+  private replay?: Promise<void>
+  private readonly pendingMirrors = new Set<string>()
   private readonly userMessageIds = new Set<string>()
   private readonly mirrorBindings = new Map<string, Promise<SessionEntry[]>>()
 
@@ -28,6 +32,47 @@ export class EventConsumer {
       vision: () => VisionPipeline | undefined
     },
   ) {}
+
+  async reconcileShared(ready = false) {
+    if (ready) this.ready = true
+    const sessionID = this.deps.shared?.id
+    if (
+      !this.ready ||
+      !this.pendingMirrors.size ||
+      !sessionID ||
+      !this.deps.options.mirrorChannel ||
+      !this.deps.adapters().some((adapter) => adapter.platform === "slack" && adapter.startThread)
+    )
+      return
+    if (this.replay) return this.replay
+    this.replay = this.replayShared(sessionID).finally(() => {
+      this.replay = undefined
+    })
+    return this.replay
+  }
+
+  private async replayShared(sessionID: string) {
+    const { data, error } = await this.deps.client.session.messages(
+      { sessionID },
+      { signal: deadline(30_000, this.deps.signal) },
+    )
+    if (error || !data) throw new Error("Cannot read persisted shared messages")
+    // The server returns persisted order and owns assistant deduplication per
+    // destination. A new Slack thread must only receive the startup gap, not
+    // every historical turn from earlier runtimes.
+    for (const { info } of data) {
+      this.deps.signal.throwIfAborted()
+      if (this.deps.shared?.id !== sessionID || info.sessionID !== sessionID || !this.pendingMirrors.has(info.id))
+        continue
+      if (info.role === "assistant" && info.time.completed !== undefined) {
+        await this.mirrorAssistant(sessionID, info.id, true)
+      } else if (info.role === "user") {
+        await this.mirrorUser(sessionID, info.id)
+      }
+      if (!this.findSessions(sessionID).length) return
+      this.pendingMirrors.delete(info.id)
+    }
+  }
 
   private async mirrorAssistant(sessionID: string, messageID: string, bind: boolean) {
     let sessions = this.findSessions(sessionID)
@@ -160,9 +205,50 @@ export class EventConsumer {
     }
   }
 
+  private async mirrorUser(sessionID: string, messageID: string) {
+    if (sessionID !== this.deps.shared?.id || this.userMessageIds.has(messageID)) return
+    const { data, error } = await this.deps.client.session.message(
+      { sessionID, messageID },
+      { signal: this.deps.signal },
+    )
+    if (error || !data) throw new Error("Cannot read persisted shared user message")
+    const text = data.parts
+      .flatMap((part) => (part.type === "text" ? [part.text] : []))
+      .join("\n")
+      .trim()
+    if (!text || this.userMessageIds.has(messageID)) return
+    this.userMessageIds.add(messageID)
+    if (this.userMessageIds.size > 500) this.userMessageIds.delete(this.userMessageIds.values().next().value!)
+    try {
+      let sessions = this.findSessions(sessionID)
+      if (!sessions.length) sessions = await this.bindOverlayMirrorIfNeeded(sessionID)
+      if (!sessions.length) this.userMessageIds.delete(messageID)
+      for (const session of sessions)
+        await this.deps.delivery.send(session.adapter, session.channel, session.thread, `> ${text}`)
+    } catch (error) {
+      this.userMessageIds.delete(messageID)
+      throw error
+    }
+  }
+
   async handleEvent(event: Event): Promise<void> {
+    if (this.deps.shared?.id && this.deps.options.mirrorChannel) {
+      if (event.type === "message.updated" && event.properties.info.sessionID === this.deps.shared.id) {
+        if (!this.ready) {
+          const info = event.properties.info
+          if (info.role === "user" || info.time.completed !== undefined) this.pendingMirrors.add(info.id)
+          return
+        }
+        await this.replay
+      }
+      if (event.type === "message.part.updated" && event.properties.part.sessionID === this.deps.shared.id) {
+        if (!this.ready) return
+        await this.replay
+      }
+    }
     if (event.type === "session.deleted") {
       const sessionID = event.properties.info.id
+      if (sessionID === this.deps.shared?.id) this.pendingMirrors.clear()
       this.deps.session.release(sessionID)
       this.mirrorBindings.delete(sessionID)
       return
@@ -181,30 +267,7 @@ export class EventConsumer {
       const info = (event as EventMessageUpdated).properties.info
 
       if (info.role === "user") {
-        if (info.sessionID !== this.deps.shared?.id || this.userMessageIds.has(info.id)) return
-        const { data, error } = await this.deps.client.session.message(
-          { sessionID: info.sessionID, messageID: info.id },
-          { signal: this.deps.signal },
-        )
-        if (error || !data) throw new Error("Cannot read persisted shared user message")
-        const text = data.parts
-          .flatMap((part) => (part.type === "text" ? [part.text] : []))
-          .join("\n")
-          .trim()
-        if (!text || this.userMessageIds.has(info.id)) return
-        this.userMessageIds.add(info.id)
-        if (this.userMessageIds.size > 500) this.userMessageIds.delete(this.userMessageIds.values().next().value!)
-        try {
-          let sessions = this.findSessions(info.sessionID)
-          if (!sessions.length) sessions = await this.bindOverlayMirrorIfNeeded(info.sessionID)
-          if (!sessions.length) this.userMessageIds.delete(info.id)
-          for (const session of sessions)
-            await this.deps.delivery.send(session.adapter, session.channel, session.thread, `> ${text}`)
-        } catch (error) {
-          this.userMessageIds.delete(info.id)
-          throw error
-        }
-        return
+        return this.mirrorUser(info.sessionID, info.id)
       }
 
       if (info.role === "assistant" && info.time.completed !== undefined) {

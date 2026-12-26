@@ -1,3 +1,4 @@
+import type { IncomingMessage } from "../src/adapter"
 import { afterEach, beforeEach, describe, expect, test } from "bun:test"
 import { FeishuAdapter } from "../src/adapters/feishu"
 
@@ -60,16 +61,17 @@ describe("feishu adapter", () => {
     const adapter = new FeishuAdapter({
       appId: "cli_a",
       appSecret: "sec_a",
+      verificationToken: "verify_a",
       serve,
     })
 
-    const seen: Array<any> = []
+    const seen: Array<IncomingMessage> = []
     adapter.onMessage(async (msg) => {
       seen.push(msg)
     })
     await adapter.start()
 
-    const body = textEvent()
+    const body = textEvent("verify_a")
 
     const res = await route!(
       new Request("http://127.0.0.1:16666/feishu", {
@@ -82,6 +84,7 @@ describe("feishu adapter", () => {
     expect(res.status).toBe(200)
     expect(seen).toHaveLength(1)
     expect(seen[0]).toMatchObject({
+      id: "om_2",
       platform: "feishu",
       channel: "oc_1",
       thread: "om_1",
@@ -110,7 +113,7 @@ describe("feishu adapter", () => {
       serve,
     })
 
-    const seen: Array<any> = []
+    const seen: Array<IncomingMessage> = []
     adapter.onMessage(async (msg) => {
       seen.push(msg)
     })
@@ -134,6 +137,7 @@ describe("feishu adapter", () => {
     expect(valid.status).toBe(200)
     expect(seen).toHaveLength(1)
     expect(seen[0]).toMatchObject({
+      id: "om_2",
       platform: "feishu",
       channel: "oc_1",
       thread: "om_1",
@@ -168,6 +172,7 @@ describe("feishu adapter", () => {
     const adapter = new FeishuAdapter({
       appId: "cli_a",
       appSecret: "sec_a",
+      verificationToken: "verify_a",
       serve: () => ({ hostname: "127.0.0.1", port: 16666, async stop() {} }) as Server,
     })
 
@@ -177,4 +182,53 @@ describe("feishu adapter", () => {
     expect(calls[0]?.url).toContain("/auth/v3/tenant_access_token/internal")
     expect(calls[1]?.url).toContain("/im/v1/messages/om_root/reply")
   })
+})
+
+test("Feishu validates configuration before opening the listener", async () => {
+  const adapter = new FeishuAdapter({ appId: "app", appSecret: "secret", verificationToken: "  " })
+  await expect(adapter.start()).rejects.toThrow("Feishu requires FEISHU_VERIFICATION_TOKEN")
+})
+
+test("a delayed request belongs to its original Feishu listener", async () => {
+  const routes: ServeOpts["fetch"][] = []
+  const adapter = new FeishuAdapter({
+    appId: "app",
+    appSecret: "secret",
+    verificationToken: "verify",
+    serve: ({ fetch }) => {
+      routes.push(fetch)
+      return { hostname: "localhost", port: 1, async stop() {} }
+    },
+  })
+  const seen: string[] = []
+  const request = (id: string) =>
+    new Request("http://localhost/feishu", {
+      method: "POST",
+      body: JSON.stringify({
+        header: { event_type: "im.message.receive_v1", token: "verify" },
+        event: { message: { chat_id: "chat", message_id: id, content: '{"text":"hello"}' } },
+      }),
+    })
+  adapter.onMessage(async (message) => {
+    seen.push("first/" + message.id)
+  })
+  await adapter.start()
+  const delayed = request("old")
+  const gate = Promise.withResolvers<void>()
+  const read = delayed.json.bind(delayed)
+  delayed.json = async () => {
+    await gate.promise
+    return read()
+  }
+  const pending = routes[0](delayed)
+  await adapter.stop()
+  adapter.onMessage(async (message) => {
+    seen.push("second/" + message.id)
+  })
+  await adapter.start()
+  gate.resolve()
+  expect((await pending).status).toBe(503)
+  expect((await routes[1](request("new"))).status).toBe(200)
+  expect(seen).toEqual(["second/new"])
+  await adapter.stop()
 })

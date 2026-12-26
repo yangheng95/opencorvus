@@ -1,6 +1,6 @@
 import { providerFailure } from "../adapter"
 import { webhookDefaults } from "@opencorvus-ai/channel-config"
-import { ListenerOwner } from "./listener-owner"
+import { ListenerOwner, type Admit } from "./listener-owner"
 import { createHmac } from "node:crypto"
 import type { ChannelAdapter, MessageHandler } from "../adapter"
 import { safeEqual } from "./callback-crypto"
@@ -55,9 +55,10 @@ export class LineAdapter implements ChannelAdapter {
       {
         hostname: this.host,
         port: this.port,
-        fetch: (req) => this.route(req),
+        fetch: (req, admit) => this.route(req, admit),
       },
       signal,
+      this.handler,
     )
     console.log(`[LINE] Webhook listening at http://${server.hostname}:${server.port}${this.hook}`)
   }
@@ -100,7 +101,7 @@ export class LineAdapter implements ChannelAdapter {
     return { receipt: res.headers.get("x-line-request-id") ?? String(res.status) }
   }
 
-  private async route(req: Request) {
+  private async route(req: Request, admit: Admit) {
     const url = new URL(req.url)
     if (url.pathname !== this.hook) return new Response("Not Found", { status: 404 })
     if (req.method === "GET") return new Response("ok")
@@ -132,7 +133,7 @@ export class LineAdapter implements ChannelAdapter {
       const text = (event.message?.text ?? "").trim()
       if (!channel || !user || !thread || !text) continue
       admissions.push(
-        this.listener.admit(this.handler, {
+        admit({
           id: thread,
           platform: this.platform,
           channel,

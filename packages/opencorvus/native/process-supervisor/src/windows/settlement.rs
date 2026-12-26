@@ -11,6 +11,20 @@ pub(super) fn cancellation_requested(cancel_file: &str) -> bool {
     std::path::Path::new(cancel_file).exists()
 }
 
+pub(super) fn cancellation_reason(
+    owner: HANDLE,
+    cancel_file: &str,
+) -> Result<Option<&'static str>, String> {
+    match unsafe { WaitForSingleObject(owner, 0) } {
+        WAIT_OBJECT_0 => Ok(Some("owner_exited")),
+        WAIT_TIMEOUT => std::path::Path::new(cancel_file)
+            .try_exists()
+            .map(|requested| requested.then_some("cancel_requested"))
+            .map_err(|error| format!("Observe cancellation failed: {error}")),
+        status => Err(format!("Runtime owner observation failed (wait={status})")),
+    }
+}
+
 pub(super) fn terminate_job_once(
     job: HANDLE,
     cancellation_applied: &mut bool,
@@ -124,6 +138,33 @@ pub(super) fn wait_for_job_active_process_zero(
         }
         unsafe { Sleep(10) };
     }
+}
+
+pub(super) fn settle_suspended_cancellation(
+    budget: &SettlementBudget,
+    request: &LaunchRequest,
+    target: &SuspendedTarget,
+    identity: &str,
+    ready: bool,
+    reason: &'static str,
+) -> Result<u32, String> {
+    let mut cancelled = false;
+    terminate_job_once(target.job.0, &mut cancelled)?;
+    wait_for_job_active_process_zero(
+        budget,
+        target.job.0,
+        &request.cancel_file,
+        None,
+        &mut cancelled,
+    )?;
+    publish_settlement_marker(
+        request,
+        target.pid,
+        Some(identity),
+        ready,
+        TerminalOutcome::CancelledBeforeExecution { reason },
+    )?;
+    Ok(1)
 }
 
 pub(super) fn settle_target_after_failure(
