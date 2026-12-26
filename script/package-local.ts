@@ -18,6 +18,8 @@ import { $ } from "bun"
 import path from "path"
 import { fileURLToPath } from "url"
 import { nativeBinaryBuildEnv } from "./package-native-binary"
+import { nativeReleasePlatforms } from "./release-platform-contract"
+import { overlayPackageName } from "../packages/overlay/script/artifact-names"
 import { installerBundler } from "../packages/overlay/script/installer-bundler"
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
@@ -25,7 +27,20 @@ const overlay = path.join(repo, "packages/overlay")
 
 const skipLinux = process.argv.includes("--skip-linux")
 const skipNative = process.argv.includes("--skip-native")
-const linuxTargets = process.argv.filter((a) => a.startsWith("--target=")).map((a) => a.split("=")[1])
+
+export function localDockerPlan(argv: readonly string[]) {
+  const requested = argv.filter((arg) => arg.startsWith("--target=")).map((arg) => arg.slice("--target=".length))
+  const linux = nativeReleasePlatforms.filter((row) => row.platform === "linux")
+  const targets = requested.length ? requested : linux.map((row) => row.nativePlatform)
+  const dockerArgs = targets.map((target) => `--target=${target}`)
+  const outputs = targets.map((target) => {
+    const row = linux.find((entry) => entry.nativePlatform === target)
+    if (!row) throw new Error(`Unsupported Docker target: ${target}`)
+    const name = overlayPackageName("linux", row.architecture)
+    return `packages/overlay/dist/${name}/`
+  })
+  return { dockerArgs, outputs }
+}
 
 export function localBundleTargets(platform: NodeJS.Platform = process.platform): string[] {
   if (platform === "darwin") return ["app", "dmg"]
@@ -48,15 +63,22 @@ export function localCargoTarget(repoRoot: string, env: NodeJS.ProcessEnv = proc
     : path.join(repoRoot, "packages", "overlay", "src-tauri", "target")
 }
 
-export function localBuildEnvironment(repoRoot: string, version: string, env: NodeJS.ProcessEnv = process.env) {
+export function localBuildEnvironment(
+  repoRoot: string,
+  version: string,
+  env: NodeJS.ProcessEnv = process.env,
+): NodeJS.ProcessEnv & { CARGO_TARGET_DIR: string } {
   const buildEnv = nativeBinaryBuildEnv(env, version)
   if (buildEnv.OPENCORVUS_VERSION !== version) {
-    throw new Error(`Local package version must match desktop metadata ${version}; received ${buildEnv.OPENCORVUS_VERSION}`)
+    throw new Error(
+      `Local package version must match desktop metadata ${version}; received ${buildEnv.OPENCORVUS_VERSION}`,
+    )
   }
   return { ...buildEnv, CARGO_TARGET_DIR: localCargoTarget(repoRoot, env) }
 }
 
 async function main() {
+  const docker = skipLinux ? undefined : localDockerPlan(process.argv.slice(2))
   const { version } = await Bun.file(path.join(repo, "packages/opencorvus/package.json")).json()
   const nativeEnvironment = localBuildEnvironment(repo, version)
   const nativeTarget = nativeEnvironment.CARGO_TARGET_DIR
@@ -76,7 +98,7 @@ async function main() {
   }
 
   // ── 2. overlay — Linux targets via Docker ──────────────────────────────────
-  if (!skipLinux) {
+  if (docker) {
     console.log("\n=== overlay Linux targets (Docker) ===")
 
     // Check Docker is available
@@ -85,10 +107,8 @@ async function main() {
       throw new Error(
         "Docker is required for Linux overlay builds. Start Docker Desktop and re-run, or pass --skip-linux explicitly.",
       )
-    } else {
-      const targetArgs = linuxTargets.map((t) => `--target=${t}`).join(" ")
-      await $`bun run script/build-docker.ts ${targetArgs}`.cwd(overlay)
     }
+    await $`bun run script/build-docker.ts ${docker.dockerArgs}`.cwd(overlay)
   } else {
     console.log("  [skip] overlay Linux (--skip-linux)")
   }
@@ -100,9 +120,8 @@ async function main() {
   // ── Summary ─────────────────────────────────────────────────────────────────
   console.log(`
 === Package complete ===
-  overlay (native):    ${nativeBundle}
-  overlay (linux):     packages/overlay/dist-artifacts/{linux-x64,linux-arm64}/
-  overlay (darwin):    — requires macOS machine —
+  overlay (native):    ${skipNative ? "skipped" : nativeBundle}
+  overlay (linux):     ${docker?.outputs.join(", ") ?? "skipped"}
 `)
 }
 

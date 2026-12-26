@@ -1,6 +1,6 @@
 import type { Event, OpenCorvusClient } from "@opencorvus-ai/sdk"
 import { abortableSleep } from "./adapters/http"
-import { canonicalDirectory } from "./shared-session"
+import { canonicalDirectory as serverProjectDirectory } from "./shared-session"
 
 export async function subscribeEvents(
   client: OpenCorvusClient,
@@ -9,7 +9,7 @@ export async function subscribeEvents(
   consume: (event: Event) => Promise<void>,
   connected: () => Promise<void>,
 ) {
-  const project = canonicalDirectory(directory)
+  const project = serverProjectDirectory(directory)
   let delay = 1000
   while (!signal.aborted) {
     try {
@@ -36,7 +36,8 @@ export async function subscribeEvents(
           await connected()
           if (signal.aborted) break
         }
-        if (!envelope?.directory || !envelope.payload || canonicalDirectory(envelope.directory) !== project) continue
+        if (!envelope?.directory || !envelope.payload || serverProjectDirectory(envelope.directory) !== project)
+          continue
         try {
           await consume(envelope.payload)
         } catch (error) {

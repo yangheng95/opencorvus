@@ -8,6 +8,8 @@ const issues: Array<{ file: string; line: number; text: string }> = []
 const patterns = exts.flatMap((ext) => [
   `packages/*/*${ext}`,
   `packages/*/src/**/*${ext}`,
+  `packages/sdk/js/src/**/*${ext}`,
+  `expert-squads/**/*${ext}`,
   `packages/*/script/**/*${ext}`,
   `script/**/*${ext}`,
 ])

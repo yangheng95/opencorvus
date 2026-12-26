@@ -1,9 +1,39 @@
 use super::{
-    page_info::clear_browser_preview_page_info_store,
+    page_info::{browser_preview_page_info_store, PageInfoStore},
     scope::{browser_preview_webview_label, with_browser_preview_scope},
-    selection::browser_preview_selection_state,
+    selection::{browser_preview_selection_state, BrowserPreviewSelectionState},
 };
+use std::sync::{Arc, Mutex, Weak};
 use tauri::{AppHandle, Manager, Runtime};
+
+// Capture the mount's stores once. A late page load must never look up a
+// replacement webview by its reused surface label.
+pub(super) struct DocumentCallbacks {
+    page_info: Weak<PageInfoStore>,
+    selection: Weak<Mutex<BrowserPreviewSelectionState>>,
+}
+
+impl DocumentCallbacks {
+    pub(super) fn for_surface(surface_id: &str) -> Result<Self, String> {
+        Ok(Self {
+            page_info: Arc::downgrade(&browser_preview_page_info_store(surface_id)?),
+            selection: Arc::downgrade(&browser_preview_selection_state(surface_id)?),
+        })
+    }
+
+    pub(super) fn document_started(&self) -> Result<(), String> {
+        if let Some(store) = self.page_info.upgrade() {
+            store.lock().map_err(|err| err.to_string())?.clear();
+        }
+        if let Some(state) = self.selection.upgrade() {
+            state
+                .lock()
+                .map_err(|err| err.to_string())?
+                .retire_document()?;
+        }
+        Ok(())
+    }
+}
 
 pub(super) fn validate_browser_preview_zoom(factor: f64) -> Result<f64, String> {
     if !factor.is_finite() || factor <= 0.0 {
@@ -61,15 +91,11 @@ pub(crate) fn navigate<R: Runtime>(
         .get_webview(&webview_label)
         .ok_or_else(|| "browser preview webview is not mounted".to_string())?;
     with_browser_preview_scope(&surface_id, &scope_key, |_| {
-        clear_browser_preview_page_info_store(&surface_id)?;
+        DocumentCallbacks::for_surface(&surface_id)?.document_started()?;
         match script {
             Some(script) => webview.eval(script).map_err(|err| err.to_string())?,
             None => webview.reload().map_err(|err| err.to_string())?,
         }
-        browser_preview_selection_state(&surface_id)?
-            .lock()
-            .map_err(|err| err.to_string())?
-            .retire_document()?;
         Ok(true)
     })
 }
@@ -113,14 +139,45 @@ pub(crate) fn navigate_url<R: Runtime>(
         .get_webview(&webview_label)
         .ok_or_else(|| "browser preview webview is not mounted".to_string())?;
     with_browser_preview_scope(&surface_id, &scope_key, |_| {
-        clear_browser_preview_page_info_store(&surface_id)?;
-        browser_preview_selection_state(&surface_id)?
-            .lock()
-            .map_err(|err| err.to_string())?
-            .retire_document()?;
+        DocumentCallbacks::for_surface(&surface_id)?.document_started()?;
         webview
             .navigate(target_url)
             .map_err(|error| error.to_string())?;
         Ok(true)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::preview::{scope::BrowserPreviewScopeOwner, BrowserPreviewPageInfo};
+
+    #[test]
+    fn guest_document_start_retires_page_requests_and_selections_in_the_same_scope() {
+        let scope = BrowserPreviewScopeOwner {
+            scope_key: "guest".into(),
+            generation: 1,
+        };
+        let pages = Arc::new(PageInfoStore::default());
+        let selection = Arc::new(Mutex::new(BrowserPreviewSelectionState::default()));
+        let callbacks = DocumentCallbacks {
+            page_info: Arc::downgrade(&pages),
+            selection: Arc::downgrade(&selection),
+        };
+        let page = |title: &str| BrowserPreviewPageInfo {
+            url: format!("https://example.org/{title}"),
+            title: title.into(),
+            annotation_requested: false,
+            interaction_ready: true,
+        };
+        selection.lock().unwrap().enable(scope.clone()).unwrap();
+        let old = pages.lock().unwrap().begin(&scope).unwrap().unwrap();
+        callbacks.document_started().unwrap();
+        assert_eq!(selection.lock().unwrap().next_generation, 2);
+        let mut store = pages.lock().unwrap();
+        let current = store.begin(&scope).unwrap().unwrap();
+        store.complete(&old, Ok(page("A")));
+        store.complete(&current, Ok(page("B")));
+        assert_eq!(store.take(&scope).unwrap().unwrap().title, "B");
+    }
 }

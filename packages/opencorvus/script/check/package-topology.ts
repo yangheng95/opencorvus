@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 import { readdir, readFile } from "node:fs/promises"
 import path from "node:path"
+import ts from "typescript"
 
 /**
  * Workspace package dependencies must form a directed acyclic graph, the
@@ -171,6 +172,43 @@ export function inspectBunLockInputs(input: {
   return drift
 }
 
+const sdkWorkspace = "packages/sdk/js"
+
+export function inspectSdkGeneration(source: string, byPath: ReadonlyMap<string, Manifest>): string[] {
+  const sdk = byPath.get(sdkWorkspace)?.name
+  if (!sdk) return [`Missing workspace name for ${sdkWorkspace}`]
+  const problems = new Set<string>()
+  const inspectPath = (input: string) => {
+    const normalized = path.posix.normalize(input.replaceAll("\\", "/"))
+    const boundary = normalized.indexOf("/src/")
+    if (boundary < 0) return
+    const manifest = byPath.get(normalized.slice(0, boundary))
+    if (manifest?.name && manifest.dependencies?.[sdk]) {
+      problems.add(`SDK build slices ${manifest.name}, which depends on ${sdk}`)
+    }
+  }
+
+  // Include the generator's segmented path.resolve(dir, "..", "..", ...) inputs.
+  const file = ts.createSourceFile("build.ts", source, ts.ScriptTarget.Latest)
+  function visit(node: ts.Node) {
+    if (ts.isStringLiteralLike(node)) inspectPath(node.text)
+    if (
+      ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      ["resolve", "join"].includes(node.expression.name.text)
+    ) {
+      const [base, ...parts] = node.arguments
+      if (base && ts.isIdentifier(base) && parts.every(ts.isStringLiteralLike)) {
+        const root = base.text === "dir" ? sdkWorkspace : base.text === "sdkRoot" ? "packages/sdk" : ""
+        inspectPath(path.posix.join(root, ...parts.map((part) => part.text)))
+      }
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(file)
+  return [...problems]
+}
+
 export async function inspectPackageTopology(root = repositoryRoot): Promise<PackageTopologyInspection> {
   const manifests = await workspaceManifests(root)
   const edges = new Map<string, string[]>()
@@ -190,19 +228,8 @@ export async function inspectPackageTopology(root = repositoryRoot): Promise<Pac
     if (cycle) dependencyCycles.push(cycle.join(" -> "))
   }
 
-  const generationOrderProblems: string[] = []
-  const sdkBuild = await readFile(path.join(root, "packages", "sdk", "js", "script", "build.ts"), "utf8").catch(
-    () => undefined,
-  )
-  if (sdkBuild) {
-    for (const match of sdkBuild.matchAll(/packages\/([a-z0-9-]+)\/src\//g)) {
-      const sliced = `@opencorvus-ai/${match[1]!}`
-      const dependencies = Object.keys(manifests.byName.get(sliced)?.dependencies ?? {})
-      if (dependencies.includes("@opencorvus-ai/sdk")) {
-        generationOrderProblems.push(`SDK build slices ${sliced}, which depends on @opencorvus-ai/sdk`)
-      }
-    }
-  }
+  const sdkBuild = await readFile(path.join(root, sdkWorkspace, "script", "build.ts"), "utf8")
+  const generationOrderProblems = inspectSdkGeneration(sdkBuild, manifests.byPath)
 
   const rootManifest = JSON.parse(await readFile(path.join(root, "package.json"), "utf8")) as RootManifest
   const lock = Bun.JSONC.parse(await readFile(path.join(root, "bun.lock"), "utf8")) as BunLock

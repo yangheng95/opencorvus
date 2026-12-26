@@ -10,16 +10,10 @@ import path from "path"
 import { replaceGeneratedArtifactsAfterSuccessfulBuild } from "./generation-transaction"
 
 const sdkRoot = path.resolve(dir, "..")
-const routePolicySourcePath = path.resolve(dir, "..", "..", "transport-protocol", "src", "route-policy.ts")
-const platformArtifactToolIDsSourcePath = path.resolve(
-  dir,
-  "..",
-  "..",
-  "opencorvus",
-  "src",
-  "tool",
-  "platform-artifact-tool-ids.ts",
-)
+const repositoryRoot = path.resolve(sdkRoot, "../..")
+const routePolicySource = "packages/transport-protocol/src/route-policy.ts"
+const routePolicySourcePath = path.resolve(repositoryRoot, routePolicySource)
+const platformArtifactToolIDsSource = "packages/util/src/platform-artifact-tool-ids.ts"
 
 import { createClient } from "@hey-api/openapi-ts"
 
@@ -198,20 +192,20 @@ export async function generatedRoutePolicySource() {
   const block = (await fs.readFile(routePolicySourcePath, "utf8")).trim()
   // Retain the public protocol entry point in the generated attribution.
   return (
-    "// Auto-generated from packages/transport-protocol/src/route-policy.ts by script/build.ts.\n" +
+    `// Auto-generated from ${routePolicySource} by script/build.ts.\n` +
     "// Do not edit - regenerate via `bun run build`.\n\n" +
     `${block}\n`
   )
 }
 
 async function generatedPlatformArtifactToolIDsSource() {
-  const source = await fs.readFile(platformArtifactToolIDsSourcePath, "utf8")
+  const source = await fs.readFile(path.resolve(repositoryRoot, platformArtifactToolIDsSource), "utf8")
   const firstExport = source.indexOf("export const ")
   if (firstExport < 0) {
     throw new Error("platform Artifact tool ID source does not contain exported constants")
   }
   return (
-    "// Auto-generated from packages/opencorvus/src/tool/platform-artifact-tool-ids.ts.\n" +
+    `// Auto-generated from ${platformArtifactToolIDsSource}.\n` +
     "// Do not edit - regenerate via `bun run build`.\n\n" +
     source.slice(firstExport)
   )

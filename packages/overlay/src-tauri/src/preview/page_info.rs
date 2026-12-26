@@ -50,13 +50,14 @@ enum GuestPageInfoPayload {
     },
 }
 
-pub(super) static BROWSER_PREVIEW_PAGE_INFO: OnceLock<
-    Mutex<HashMap<String, Arc<Mutex<BrowserPreviewCallbackStore<BrowserPreviewPageInfo>>>>>,
-> = OnceLock::new();
+pub(super) type PageInfoStore = Mutex<BrowserPreviewCallbackStore<BrowserPreviewPageInfo>>;
+
+pub(super) static BROWSER_PREVIEW_PAGE_INFO: OnceLock<Mutex<HashMap<String, Arc<PageInfoStore>>>> =
+    OnceLock::new();
 
 pub(super) fn browser_preview_page_info_store(
     surface_id: &str,
-) -> Result<Arc<Mutex<BrowserPreviewCallbackStore<BrowserPreviewPageInfo>>>, String> {
+) -> Result<Arc<PageInfoStore>, String> {
     let mut stores = BROWSER_PREVIEW_PAGE_INFO
         .get_or_init(|| Mutex::new(HashMap::new()))
         .lock()
@@ -107,7 +108,7 @@ pub(super) fn decode_browser_preview_page_info(
 }
 
 fn store_browser_preview_page_info(
-    store: &Mutex<BrowserPreviewCallbackStore<BrowserPreviewPageInfo>>,
+    store: &PageInfoStore,
     owner: &BrowserPreviewCallbackOwner,
     raw: &str,
 ) -> Result<(), String> {

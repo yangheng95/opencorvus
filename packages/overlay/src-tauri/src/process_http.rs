@@ -139,6 +139,7 @@ pub(crate) fn request_server_shutdown(
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum ServerHealth {
     Healthy,
+    DatabaseUnavailable(DatabaseUnavailable),
     Unhealthy(String),
 }
 
@@ -149,10 +150,14 @@ struct ServerHealthPayload {
     database_unavailable: Option<DatabaseUnavailable>,
 }
 
-#[derive(Deserialize)]
-struct DatabaseUnavailable {
-    code: String,
-    message: String,
+#[derive(Debug, Deserialize, PartialEq, Eq)]
+pub(crate) struct DatabaseUnavailable {
+    pub(crate) code: String,
+    pub(crate) message: String,
+    pub(crate) path: Option<String>,
+    pub(crate) operation: Option<String>,
+    #[serde(alias = "backupPath")]
+    pub(crate) backup_path: Option<String>,
 }
 
 pub(crate) fn probe_server_health(
@@ -174,11 +179,10 @@ pub(crate) fn probe_server_health(
         .map_err(|err| format!("health endpoint returned invalid JSON: {err}"))?;
     Ok(if payload.healthy {
         ServerHealth::Healthy
+    } else if let Some(detail) = payload.database_unavailable {
+        ServerHealth::DatabaseUnavailable(detail)
     } else {
-        ServerHealth::Unhealthy(match payload.database_unavailable {
-            Some(detail) => format!("database unavailable: {}: {}", detail.code, detail.message),
-            None => "health endpoint reported unhealthy".to_string(),
-        })
+        ServerHealth::Unhealthy("health endpoint reported unhealthy".to_string())
     })
 }
 
@@ -314,6 +318,35 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn health_probe_preserves_database_failure_fields() {
+        for key in ["backup_path", "backupPath"] {
+            let listener = TcpListener::bind((LOCAL_SERVER_HOST, 0)).unwrap();
+            let address = listener.local_addr().unwrap();
+            let body = serde_json::json!({
+                "healthy": false,
+                "databaseUnavailable": {
+                    "code": "SCHEMA_MIGRATION_FAILED", "message": "upgrade failed",
+                    "path": "data/history.db", "operation": "migrate",
+                    (key): "backup/history.db"
+                }
+            });
+            let worker = respond_once(listener, http_response("200 OK", &body.to_string()));
+            let health = probe_server_health(address, Duration::from_secs(1), None).unwrap();
+            worker.join().unwrap();
+            assert_eq!(
+                health,
+                ServerHealth::DatabaseUnavailable(DatabaseUnavailable {
+                    code: "SCHEMA_MIGRATION_FAILED".into(),
+                    message: "upgrade failed".into(),
+                    path: Some("data/history.db".into()),
+                    operation: Some("migrate".into()),
+                    backup_path: Some("backup/history.db".into()),
+                })
+            );
+        }
+    }
+
+    #[test]
     fn server_health_probe_reports_http_success_with_unhealthy_payload() {
         let listener = TcpListener::bind(("127.0.0.1", 0))
             .expect("test health server should bind to an ephemeral port");
@@ -325,9 +358,10 @@ pub(crate) mod tests {
                 .accept()
                 .expect("test health server should accept one probe");
             let mut request = [0_u8; 512];
-            stream
+            let bytes_read = stream
                 .read(&mut request)
                 .expect("test health server should read the probe");
+            assert!(bytes_read > 0);
             stream
                 .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 17\r\nConnection: close\r\n\r\n{\"healthy\":false}")
                 .expect("test health server should write an unhealthy response");

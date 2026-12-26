@@ -12,6 +12,7 @@ import {
   publicRuntimePackageBuildCommands,
   type PublicRuntimePackageBuildCommand,
 } from "./package-build-environment"
+import { localCargoTarget } from "./package-local"
 import { overlayBundlePatterns, overlayUpdaterContract, updaterSignatureName } from "./release-asset-contract"
 import { runTimedStage } from "./timed-stage"
 
@@ -99,9 +100,13 @@ async function packageVersion(repoRoot: string, env: NodeJS.ProcessEnv): Promise
   return manifest.version.replace(/^v(?=\d)/, "")
 }
 
-export function guiInstallerStagePaths(repoRoot: string, row: GuiInstallerMatrixRow) {
+export function guiInstallerStagePaths(
+  repoRoot: string,
+  row: GuiInstallerMatrixRow,
+  env: NodeJS.ProcessEnv = process.env,
+) {
   const overlayRoot = path.join(repoRoot, "packages", "overlay")
-  const releaseRoot = path.join(overlayRoot, "src-tauri", "target", "release")
+  const releaseRoot = path.join(localCargoTarget(repoRoot, env), "release")
   const platform = overlayPlatformFromNode(row.hostPlatform)
   return {
     overlayRoot,
@@ -116,8 +121,9 @@ export async function stageGuiInstallerArtifacts(
   repoRoot: string,
   row: GuiInstallerMatrixRow,
   version: string,
+  env: NodeJS.ProcessEnv = process.env,
 ): Promise<string[]> {
-  const paths = guiInstallerStagePaths(repoRoot, row)
+  const paths = guiInstallerStagePaths(repoRoot, row, env)
   if (!fs.existsSync(paths.executable)) throw new Error(`Missing GUI executable: ${paths.executable}`)
   if (!fs.existsSync(paths.bundleRoot)) throw new Error(`Missing Tauri bundle directory: ${paths.bundleRoot}`)
 
@@ -153,8 +159,12 @@ export async function stageGuiInstallerArtifacts(
   return staged
 }
 
-async function validateGuiInstallerArtifacts(repoRoot: string, row: GuiInstallerMatrixRow, version: string) {
-  const output = guiInstallerStagePaths(repoRoot, row).output
+async function validateGuiInstallerArtifacts(
+  repoRoot: string,
+  row: GuiInstallerMatrixRow,
+  version: string,
+  output: string,
+) {
   await $`bun ./script/check-release-assets.ts overlay --dir ${output} --platform ${row.id} --version ${version} --require-bundle --require-updater`.cwd(
     repoRoot,
   )
@@ -174,7 +184,11 @@ export async function packageGuiInstallerMatrix(
   }
 
   const version = await packageVersion(repoRoot, env)
-  const buildEnv = await preparePackageBuildEnvironment(repoRoot, guiInstallerBuildEnvironment(env, version))
+  // Resolve relative targets before changing the build working directory to packages/overlay.
+  const buildEnv = await preparePackageBuildEnvironment(repoRoot, {
+    ...guiInstallerBuildEnvironment(env, version),
+    CARGO_TARGET_DIR: localCargoTarget(path.resolve(repoRoot), env),
+  })
   const results: GuiInstallerMatrixResult[] = []
   for (const row of GUI_INSTALLER_MATRIX) {
     if (row !== supported[0]) {
@@ -188,12 +202,17 @@ export async function packageGuiInstallerMatrix(
         })
       }
     }
+    const paths = guiInstallerStagePaths(repoRoot, row, buildEnv)
     if (options.buildOnly) {
-      results.push({ row, status: "compiled", artifacts: [guiInstallerStagePaths(repoRoot, row).executable] })
+      results.push({ row, status: "compiled", artifacts: [paths.executable] })
       continue
     }
-    const artifacts = await runTimedStage("Installer staging", () => stageGuiInstallerArtifacts(repoRoot, row, version))
-    await runTimedStage("Installer validation", () => validateGuiInstallerArtifacts(repoRoot, row, version))
+    const artifacts = await runTimedStage("Installer staging", () =>
+      stageGuiInstallerArtifacts(repoRoot, row, version, buildEnv),
+    )
+    await runTimedStage("Installer validation", () =>
+      validateGuiInstallerArtifacts(repoRoot, row, version, paths.output),
+    )
     results.push({ row, status: "packaged", artifacts })
   }
   return results

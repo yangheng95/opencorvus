@@ -1,13 +1,29 @@
 import { channelRuntimePaths } from "./runtime-paths"
 import path from "node:path"
 import { realpathSync } from "node:fs"
-import { randomUUID } from "node:crypto"
+import { createHash, randomUUID } from "node:crypto"
 import { lstat, mkdir, open, readFile, rename, rm } from "node:fs/promises"
 import lockfile from "proper-lockfile"
 import type { ChannelRuntimeOptions } from "./contracts"
 import { isRecord } from "@opencorvus-ai/util/is-record"
 
+function windowsDirectory(directory: string) {
+  return /^(?:[a-z]:[\\/]|[\\/]{2}[^\\/]+[\\/][^\\/]+)/i.test(directory)
+}
+
+/** Project identity follows the server path syntax, independent of this machine's filesystem. */
 export function canonicalDirectory(directory: string) {
+  const windows = windowsDirectory(directory)
+  const syntax = windows ? path.win32 : path.posix
+  const normalized = syntax.normalize(directory)
+  const project =
+    normalized.endsWith(syntax.sep) && normalized !== syntax.parse(normalized).root
+      ? normalized.slice(0, -1)
+      : normalized
+  return windows ? project.toLowerCase() : project
+}
+
+function localDirectory(directory: string) {
   const resolved = path.resolve(directory)
   let canonical: string
   try {
@@ -21,9 +37,26 @@ export function canonicalDirectory(directory: string) {
 
 function serverIdentity(options: ChannelRuntimeOptions) {
   const base = options.baseUrl?.trim()
-  if (!base) return "local:" + canonicalDirectory(options.dataDirectory ?? channelRuntimePaths().data)
+  if (!base) return "local:" + localDirectory(options.dataDirectory ?? channelRuntimePaths().data)
   const url = new URL(base)
   return url.origin + url.pathname.replace(/\/+$/, "")
+}
+
+function sharedSessionFile(options: ChannelRuntimeOptions, server: string, project: string) {
+  const explicit = options.sharedFile?.trim()
+  if (explicit) return explicit
+  // An attached loopback server can share a native project with the overlay.
+  // A foreign server's project string must never become a local mkdir target.
+  const local =
+    server.startsWith("local:") ||
+    (["localhost", "127.0.0.1", "[::1]"].includes(new URL(server).hostname) &&
+      windowsDirectory(project) === (process.platform === "win32") &&
+      path.isAbsolute(project))
+  if (local) return path.join(project, ".opencorvus", "shared-session.json")
+  const key = createHash("sha256")
+    .update(JSON.stringify([server, project]))
+    .digest("hex")
+  return path.join(options.dataDirectory ?? channelRuntimePaths().data, "shared-sessions", key, "shared-session.json")
 }
 
 export class SharedSession {
@@ -37,9 +70,10 @@ export class SharedSession {
     private signal: AbortSignal,
   ) {
     if (!options.directory?.trim()) throw new Error("Shared session needs a project directory")
-    this.project = canonicalDirectory(options.directory.trim())
+    const directory = options.directory.trim()
+    this.project = options.baseUrl?.trim() ? canonicalDirectory(directory) : localDirectory(directory)
     this.server = serverIdentity(options)
-    this.file = options.sharedFile?.trim() || path.join(this.project, ".opencorvus", "shared-session.json")
+    this.file = sharedSessionFile(options, this.server, this.project)
   }
 
   async load() {

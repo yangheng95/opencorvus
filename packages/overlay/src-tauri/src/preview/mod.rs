@@ -12,7 +12,7 @@ pub(crate) use selection::{
 };
 
 use guest_runtime::BROWSER_PREVIEW_SELECTION_RUNTIME;
-use navigation::{parse_browser_preview_navigation_url, validate_destination};
+use navigation::{parse_browser_preview_navigation_url, validate_destination, DocumentCallbacks};
 use page_info::{clear_browser_preview_page_info_store, BROWSER_PREVIEW_PAGE_INFO};
 use scope::{
     browser_preview_scope_state, browser_preview_webview_label,
@@ -243,8 +243,8 @@ pub(crate) async fn sync<R: Runtime>(
     mount_url: String,
     bounds: BrowserPreviewBounds,
 ) -> Result<bool, BrowserPreviewSyncError> {
-    let webview_label = browser_preview_webview_label(&surface_id)
-        .map_err(|message| BrowserPreviewSyncError::from(message))?;
+    let webview_label =
+        browser_preview_webview_label(&surface_id).map_err(BrowserPreviewSyncError::from)?;
     let _mutation = MOUNT_MUTATION
         .lock()
         .map_err(|err| BrowserPreviewSyncError::from(err.to_string()))?;
@@ -320,10 +320,7 @@ pub(crate) async fn sync<R: Runtime>(
     let runtime_paths = crate::paths::overlay_runtime_paths(&app).map_err(|error| {
         browser_preview_sync_preflight_failed(&app, &surface_id, &webview_label, error)
     })?;
-    // Hold only this mount's store. A late load from a destroyed surface
-    // cannot retire a replacement mounted under the same label.
-    let selection =
-        std::sync::Arc::downgrade(&selection::browser_preview_selection_state(&surface_id)?);
+    let callbacks = DocumentCallbacks::for_surface(&surface_id)?;
     let builder = tauri::webview::WebviewBuilder::<R>::new(
         &webview_label,
         tauri::WebviewUrl::External(mount_url),
@@ -336,14 +333,8 @@ pub(crate) async fn sync<R: Runtime>(
     let builder = builder
         .on_page_load(move |_, payload| {
             if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
-                if let Some(state) = selection.upgrade() {
-                    if let Err(error) = state
-                        .lock()
-                        .map_err(|err| err.to_string())
-                        .and_then(|mut state| state.retire_document())
-                    {
-                        eprintln!("browser preview document retirement failed: {error}");
-                    }
+                if let Err(error) = callbacks.document_started() {
+                    eprintln!("browser preview document retirement failed: {error}");
                 }
             }
         })

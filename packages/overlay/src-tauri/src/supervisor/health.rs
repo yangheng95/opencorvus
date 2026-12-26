@@ -74,6 +74,29 @@ impl From<String> for StartupHealthFailure {
 }
 
 impl StartupHealthFailure {
+    fn terminal(
+        mut detail: String,
+        error_code: Option<String>,
+        database_path: Option<String>,
+        backup_path: Option<String>,
+    ) -> Self {
+        for (field, value) in [
+            ("databasePath", &database_path),
+            ("backupPath", &backup_path),
+        ] {
+            if let Some(value) = value {
+                detail.push_str(&format!("\n{field}: {value}"));
+            }
+        }
+        Self {
+            detail,
+            failure_kind: classify_failure_kind(error_code.as_deref(), false),
+            error_code,
+            database_path,
+            backup_path,
+        }
+    }
+
     fn timeout(detail: String) -> Self {
         Self {
             failure_kind: classify_failure_kind(None, true),
@@ -224,23 +247,11 @@ fn read_startup_receipt(
             backup_path,
         } => {
             let mut detail = format!("Managed backend startup failed: {error}");
-            for (field, value) in [
-                ("errorCode", &error_code),
-                ("databasePath", &database_path),
-                ("backupPath", &backup_path),
-            ] {
-                if let Some(value) = value {
-                    detail.push_str(&format!("\n{field}: {value}"));
-                }
+            if let Some(code) = &error_code {
+                detail.push_str(&format!("\nerrorCode: {code}"));
             }
             Ok(Some(StartupReceiptObservation::Failed(
-                StartupHealthFailure {
-                    detail,
-                    failure_kind: classify_failure_kind(error_code.as_deref(), false),
-                    error_code,
-                    database_path,
-                    backup_path,
-                },
+                StartupHealthFailure::terminal(detail, error_code, database_path, backup_path),
             )))
         }
     }
@@ -470,6 +481,12 @@ pub(crate) fn wait_for_server_health_with_progress(
         })?
         .next()
         .ok_or_else(|| failure("managed backend health address did not resolve".into()))?;
+    let deadline_detail = |observation: &str| {
+        format!(
+            "managed backend did not become healthy within {} seconds: {observation}",
+            timeout.as_secs()
+        )
+    };
     loop {
         verify_owner()?;
         let last_observation = match probe_server_health(
@@ -481,15 +498,76 @@ pub(crate) fn wait_for_server_health_with_progress(
                 verify_owner()?;
                 return Ok(expected);
             }
+            Ok(ServerHealth::DatabaseUnavailable(database)) => {
+                verify_owner()?;
+                let mut detail = format!(
+                    "database unavailable: {}: {}",
+                    database.code, database.message
+                );
+                if let Some(operation) = database.operation {
+                    detail.push_str(&format!("\noperation: {operation}"));
+                }
+                // A probe can finish after the deadline. Keep that timing in the
+                // diagnostic, but the database code always determines the cause.
+                if health_started.elapsed() >= timeout {
+                    detail = deadline_detail(&detail);
+                }
+                return Err(receipt_failure(StartupHealthFailure::terminal(
+                    detail,
+                    Some(database.code),
+                    database.path,
+                    database.backup_path,
+                )));
+            }
             Ok(ServerHealth::Unhealthy(detail)) | Err(detail) => detail,
         };
         let elapsed = health_started.elapsed();
         if elapsed >= timeout {
-            return Err(StartupHealthFailure::timeout(failure(format!(
-                "managed backend did not become healthy within {} seconds: {last_observation}",
-                timeout.as_secs()
+            return Err(StartupHealthFailure::timeout(failure(deadline_detail(
+                &last_observation,
             ))));
         }
         thread::sleep(SERVER_HEALTH_RETRY_INTERVAL.min(timeout - elapsed));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        process_http::tests::{http_response, respond_once},
+        supervisor::tests::with_live_child,
+    };
+    use std::net::TcpListener;
+
+    #[test]
+    fn listening_backend_database_failure_is_a_terminal_startup_fact() {
+        let listener = TcpListener::bind((LOCAL_SERVER_HOST, 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        with_live_child(port, |server, info, launch| {
+            let body = r#"{"healthy":false,"databaseUnavailable":{"code":"SQLITE_BUSY","message":"locked","operation":"open","path":"data/history.db","backupPath":"backup/history.db"}}"#;
+            let worker = respond_once(listener, http_response("200 OK", body));
+            let failure = server
+                .wait_for_startup(
+                    info,
+                    Duration::from_secs(3),
+                    NativeLocale::default(),
+                    0,
+                    &mut |_| {},
+                )
+                .unwrap_err();
+            worker.join().unwrap();
+            assert_eq!(failure.failure_kind, StartupFailureKind::DatabaseLocked);
+            assert_eq!(failure.error_code.as_deref(), Some("SQLITE_BUSY"));
+            assert_eq!(failure.database_path.as_deref(), Some("data/history.db"));
+            assert_eq!(failure.backup_path.as_deref(), Some("backup/history.db"));
+            assert_eq!(
+                failure.detail,
+                format!(
+                    "database unavailable: SQLITE_BUSY: locked\noperation: open\ndatabasePath: data/history.db\nbackupPath: backup/history.db\nsidecar log: {}",
+                    launch.sidecar_log_path.display()
+                )
+            );
+        });
     }
 }

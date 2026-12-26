@@ -1,7 +1,7 @@
 import { Database as SQLite } from "bun:sqlite"
 import assert from "node:assert/strict"
 import { getTableConfig, SQLiteSyncDialect } from "drizzle-orm/sqlite-core"
-import { collectTables, SCHEMA_DDL } from "../../src/storage/ddl"
+import { collectTables, SCHEMA_DDL, tableName } from "../../src/storage/ddl"
 import { reconcileDerivedIndexesInTransaction } from "../../src/storage/derived-index"
 import { DATABASE_MIGRATIONS } from "../../src/storage/migrations"
 import {
@@ -20,11 +20,96 @@ import {
 } from "../../src/storage/schema-migration"
 import { queryAllFinalized } from "../../src/storage/sqlite-statement"
 
-function verifyMappings(sqlite: SQLite) {
+// Only these table/index pairs are owned solely by migration SQL. The replay
+// shape comparison also verifies their full definitions, including predicates
+// and expressions. v24 channel indexes and v27 rsi_resolution_usage are mapped
+// by Drizzle and therefore go through the ordinary index checks below.
+const sqlOnlyIndexes = [
+  // Message, delivery and input references (v2 through v14).
+  "message.message_activation_idx",
+  "bus_publication_outbox.permission_auto_reply_idx",
+  "message.message_pending_delivery_idx",
+  "engine_task_root_ingress.engine_task_root_ingress_source_id_idx",
+  "protocol_event.protocol_event_input_message_idx",
+  // v17 preserves the v16 history under renamed tables and adds authority indexes.
+  "rsi_pointer_v16.rsi_genome_pointer_project_idx",
+  "rsi_capsule_v16.rsi_eval_capsule_scope_bucket_idx",
+  "rsi_capsule_v16.rsi_eval_capsule_fingerprint_idx",
+  "rsi_skill_v16.rsi_skill_telemetry_lifecycle_idx",
+  "rsi_operation.rsi_ready",
+  "rsi_operation.rsi_trace",
+  "rsi_activation.rsi_history",
+  "rsi_budget_reservation.rsi_day",
+  "rsi_runtime_health_event.rsi_streak",
+  "rsi_event.rsi_event_op",
+  "rsi_audit_log.rsi_audit_page",
+  // v18 evaluation identity, costs and evidence traversal.
+  "rsi_evaluation_plan.rsi_plan_op",
+  "rsi_budget_reservation.rsi_run_cost",
+  "rsi_skill_usage_event.rsi_skill_turn",
+  "rsi_evidence_edge.rsi_evidence_back",
+  "rsi_evidence_edge.rsi_evidence_forward",
+  // v20 retention and sparse calendar projections.
+  "event_occurrence.event_occurrence_outbox_idx",
+  "event_job_fire.event_job_fire_source_idx",
+  "tool_part_outcome.tool_part_outcome_calendar_idx",
+  "part.part_calendar_idx",
+  "message.message_summary_idx",
+  // v25 incident payload expression and v26 resolution/queue access paths.
+  "engine_artifact.engine_artifact_incident_idx",
+  "rsi_budget_resolution.rsi_budget_resolution_scope",
+  "rsi_capsule_run.rsi_run_queued",
+  "rsi_plan_member.rsi_plan_member_revision",
+  "rsi_operation.rsi_operation_scope_kind_updated",
+  "rsi_operation.rsi_operation_scope_non_observe",
+]
+
+// Omitted actions mean SQLite's NO ACTION. Keep composite relationships intact:
+// individual column pairs would also match two independent single-column keys.
+const sqlOnlyForeignKeys = [
+  // v17 retained these v16 tables outside the live Drizzle registry.
+  "rsi_pointer_v16(project_id) -> project(id) ON DELETE CASCADE",
+  "rsi_capsule_v16(project_id) -> project(id) ON DELETE CASCADE",
+  "rsi_capsule_v16(source_session_id) -> session(id) ON DELETE SET NULL",
+  "rsi_skill_v16(project_id) -> project(id) ON DELETE CASCADE",
+]
+
+function foreignKey(source: string, target: string, onUpdate = "no action", onDelete = "no action") {
+  const update = onUpdate.toUpperCase()
+  const deletion = onDelete.toUpperCase()
+  return `${source} -> ${target}` +
+    (update === "NO ACTION" ? "" : ` ON UPDATE ${update}`) +
+    (deletion === "NO ACTION" ? "" : ` ON DELETE ${deletion}`)
+}
+
+function verifyConstraints(kind: string, expected: string[], physical: string[]) {
+  const remaining = new Set<string>()
+  for (const key of expected) {
+    assert.ok(!remaining.has(key), `Duplicate ${kind} declaration or stale SQL-only exception: ${key}`)
+    remaining.add(key)
+  }
+  for (const key of physical) {
+    assert.ok(remaining.delete(key), `Undeclared physical ${kind}: ${key}`)
+  }
+  assert.equal(remaining.size, 0, `Missing physical ${kind}: ${[...remaining].join(", ")}`)
+}
+
+export function verifyDatabaseMappings(sqlite: SQLite) {
   const dialect = new SQLiteSyncDialect()
   const tables = collectTables()
+  const expectedIndexes = [...sqlOnlyIndexes]
+  const expectedKeys = [...sqlOnlyForeignKeys]
   for (const table of tables) {
-    const { columns, indexes, name } = getTableConfig(table)
+    const { columns, indexes, name, foreignKeys } = getTableConfig(table)
+    for (const key of foreignKeys) {
+      const reference = key.reference()
+      expectedKeys.push(foreignKey(
+        `${name}(${reference.columns.map((column) => column.name).join(",")})`,
+        `${tableName(reference.foreignTable)}(${reference.foreignColumns.map((column) => column.name).join(",")})`,
+        key.onUpdate,
+        key.onDelete,
+      ))
+    }
     const physical = queryAllFinalized<{ name: string; type: string }>(sqlite, `PRAGMA table_info("${name}")`)
     const actual = physical.map((c) => c.name + ":" + c.type.toLowerCase()).sort()
     assert.deepEqual(actual, columns.map((c) => c.name + ":" + c.getSQLType().toLowerCase()).sort(), name)
@@ -33,6 +118,7 @@ function verifyMappings(sqlite: SQLite) {
       `PRAGMA index_list("${name}")`,
     )
     for (const { config } of indexes) {
+      expectedIndexes.push(`${name}.${config.name}`)
       const index = declared.find((row) => row.name === config.name)
       assert.ok(index, `Missing ${name}.${config.name}`)
       assert.equal(!!index.unique, !!config.unique, config.name)
@@ -54,7 +140,21 @@ function verifyMappings(sqlite: SQLite) {
       )
     }
   }
-  return tables.length
+  const indexes = queryAllFinalized<{ key: string }>(sqlite, `
+    SELECT tbl_name || '.' || name AS key FROM sqlite_master
+    WHERE type = 'index' AND sql IS NOT NULL ORDER BY tbl_name, name`)
+  verifyConstraints("index", expectedIndexes, indexes.map((index) => index.key))
+
+  // Scan every migrated table, including historical tables outside collectTables().
+  const keys = queryAllFinalized<{ source: string; target: string; on_update: string; on_delete: string }>(sqlite, `
+    SELECT m.name || '(' || group_concat(f."from", ',' ORDER BY f.seq) || ')' AS source,
+           f."table" || '(' || group_concat(coalesce(f."to", '<primary>'), ',' ORDER BY f.seq) || ')' AS target,
+           f.on_update, f.on_delete
+    FROM sqlite_master m JOIN pragma_foreign_key_list(m.name) f
+    WHERE m.type = 'table' GROUP BY m.name, f.id ORDER BY m.name, f.id`)
+  verifyConstraints("foreign key", expectedKeys, keys.map((key) =>
+    foreignKey(key.source, key.target, key.on_update, key.on_delete)))
+  return { tables: tables.length, indexes: indexes.length, foreignKeys: keys.length }
 }
 
 export function checkDatabaseMigrations() {
@@ -133,7 +233,7 @@ export function checkDatabaseMigrations() {
   )
   assert.equal(findSchemaObjectDrift(expected, readSchemaObjectShape(replay)), undefined)
 
-  const mapped = verifyMappings(replay)
+  const mapped = verifyDatabaseMappings(replay)
   for (const [from, drift] of variants) {
     const bytes = snapshots.get(from)
     assert.ok(bytes, `The full replay must reach v${from}`)
@@ -174,7 +274,7 @@ export function checkDatabaseMigrations() {
   }
 
   console.log(
-    `database-migrations check ok — OCV2 target version ${version}, ${steps.length} steps replayed with foreign keys checked, ${mapped} Drizzle mappings and v${[...variants.keys()].join("/v")} upgrades verified`,
+    `database-migrations check ok — OCV2 target version ${version}, ${steps.length} steps replayed with foreign keys checked, ${mapped.tables} Drizzle mappings, ${mapped.indexes} indexes, ${mapped.foreignKeys} foreign keys and v${[...variants.keys()].join("/v")} upgrades verified`,
   )
 }
 

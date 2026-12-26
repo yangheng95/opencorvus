@@ -1,10 +1,27 @@
 import { describe, expect, test } from "bun:test"
 import path from "node:path"
-import { localBuildEnvironment, localBundleTargets, localCargoTarget, localTauriBundleConfig } from "./package-local"
+import {
+  localBuildEnvironment,
+  localBundleTargets,
+  localCargoTarget,
+  localDockerPlan,
+  localTauriBundleConfig,
+} from "./package-local"
 
 describe("local package host contract", () => {
+  test("passes one Docker argument per requested architecture and reports the portable packages", () => {
+    const dockerArgs = ["--target=linux-arm64", "--target=linux-x64"]
+    const arm = "packages/overlay/dist/opencorvus-overlay-linux-arm64/"
+    const x64 = "packages/overlay/dist/opencorvus-overlay-linux-x64/"
+    expect(localDockerPlan(["--skip-native", ...dockerArgs])).toEqual({ dockerArgs, outputs: [arm, x64] })
+    expect(localDockerPlan(["--target=linux-x64"]).outputs).toEqual([x64])
+    expect(localDockerPlan([]).outputs).toEqual([x64, arm])
+  })
+
   test("binds the sidecar version to desktop metadata and preserves the explicit Cargo target", () => {
-    expect(localBuildEnvironment("D:\\repo", "0.1.10", { CARGO_TARGET_DIR: "target-local", PATH: "host-tools" })).toEqual({
+    expect(
+      localBuildEnvironment("D:\\repo", "0.1.10", { CARGO_TARGET_DIR: "target-local", PATH: "host-tools" }),
+    ).toEqual({
       CARGO_TARGET_DIR: path.resolve("D:\\repo", "target-local"),
       PATH: "host-tools",
       OPENCORVUS_VERSION: "0.1.10",
@@ -23,9 +40,8 @@ describe("local package host contract", () => {
   })
 
   test("reports the exact isolated Cargo target selected for a live-client-safe package", () => {
-    expect(localCargoTarget("D:\\repo", { CARGO_TARGET_DIR: "D:\\package-target" })).toBe(
-      path.resolve("D:\\package-target"),
-    )
+    const absolute = path.resolve("package-target")
+    expect(localCargoTarget("D:\\repo", { CARGO_TARGET_DIR: absolute })).toBe(absolute)
     expect(localCargoTarget("D:\\repo", { CARGO_TARGET_DIR: "isolated-target" })).toBe(
       path.resolve("D:\\repo", "isolated-target"),
     )
