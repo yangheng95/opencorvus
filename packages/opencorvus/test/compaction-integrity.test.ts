@@ -1,3 +1,5 @@
+import { writeCompactionPreparation } from "@/session/assistant-commits"
+import { SessionPromptState } from "@/session/prompt/state"
 import { acquireControlLease, releaseControlLease, ControlLeaseFenceLostError } from "@/engine/control-lease"
 import { Bus } from "@/bus"
 import { analyzeMessages } from "@/session/context-diagnostics"
@@ -951,7 +953,8 @@ test("a replacement compaction lease publishes and consumes its own checkpoint a
     }
     const first = acquire("initial")
     expect(releaseControlLease({ ...first, now: Date.now() })).toBe(true)
-    const next = acquire("successor")
+    const signal = SessionPromptState.start(session.id, session.directory)!
+    const next = acquire(SessionPromptState.generationForOwner(session.id, signal)!)
     const publish = (controlAttempt: Session.CompactionControlAttempt) => Session.publishCompactionCheckpoint({
       controlAttempt, info: summary,
       part: {
@@ -959,11 +962,29 @@ test("a replacement compaction lease publishes and consumes its own checkpoint a
         type: "compaction", auto: true, anchor_id: source.id,
       },
     })
+    const draft = { ...summary, id: Identifier.ascending("message"), time: { created: Date.now() }, summary: false }
+    expect(() => writeCompactionPreparation(draft, first)).toThrow(ControlLeaseFenceLostError)
+    expect(() => writeCompactionPreparation({ ...draft, finish: "error", time: { ...draft.time, completed: Date.now() } }, first))
+      .toThrow(ControlLeaseFenceLostError)
+    expect(() => writeCompactionPreparation({ ...draft, parentID: Identifier.ascending("message") }, next))
+      .toThrow(ControlLeaseFenceLostError)
     await expect(publish(first)).rejects.toBeInstanceOf(ControlLeaseFenceLostError)
     expect(await publish(next)).toMatchObject({ info: { id: summary.id }, part: { type: "compaction", messageID: summary.id } })
     expect(SessionControl.consume({
       id: control.id, sessionID: session.id, lease: next,
       payload: { ...control.payload, result_summary_message_id: summary.id },
     })).toMatchObject({ status: "consumed", payload: { result_summary_message_id: summary.id } })
+    await SessionPromptState.finish(session.id, signal, session.directory)
+    const checkpoint = await MessageStore.get({ sessionID: session.id, messageID: summary.id })
+    for (const part of checkpoint.parts) {
+      await expect(Session.removePart({ sessionID: session.id, messageID: summary.id, partID: part.id }))
+        .rejects.toMatchObject({ code: "immutable_part" })
+    }
+    await expect(Session.removeMessage({ sessionID: session.id, messageID: summary.id }))
+      .rejects.toMatchObject({ code: "immutable_message" })
+    await expect(Session.updatePart({
+      sessionID: session.id, messageID: source.id, id: Identifier.ascending("part"), type: "compaction", auto: false,
+    })).rejects.toMatchObject({ code: "immutable_part" })
+    expect(await MessageStore.get({ sessionID: session.id, messageID: summary.id })).toEqual(checkpoint)
   } })
 })

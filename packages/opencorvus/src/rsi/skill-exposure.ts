@@ -24,11 +24,25 @@ export function skillExposure(
   sessionID: string,
   parts: Message.ToolPart[],
 ): SkillExposure[] {
-  return targets(basis).map((name) => {
+  const names = targets(basis)
+  if (!names.length) return []
+  // Match the first delivered catalog per agent and tool in this window,
+  // even when an imported history contains later attempts for the same ref.
+  const visibleNames = new Set(db.all<{ name: string }>(sql`
+    WITH first_delivery AS (
+      SELECT min(seq) AS seq FROM session_event
+      WHERE session_id=${sessionID} AND kind='session_control'
+        AND json_extract(payload,'$.control_kind')='skill_surface_baseline'
+        AND seq > (SELECT coalesce(max(seq),0) FROM session_event
+          WHERE session_id=${sessionID} AND kind='compaction_checkpoint')
+      GROUP BY ref_id
+    )
+    SELECT DISTINCT json_extract(n.value,'$.name') AS name
+    FROM first_delivery f JOIN session_event e ON e.session_id=${sessionID} AND e.seq=f.seq,
+      json_each(e.payload,'$.baseline_entries') n`).map(row => row.name))
+  return names.map((name) => {
     const skill = genome.skills.get(name)
-    const visible = !!db.get(sql`SELECT 1 FROM session_event e, json_each(e.payload,'$.baseline_names') n
-      WHERE e.session_id=${sessionID} AND e.kind='session_control'
-      AND json_extract(e.payload,'$.control_kind')='skill_surface_baseline' AND n.value=${name}`)
+    const visible = visibleNames.has(name)
     const load = parts.find(
       (p) =>
         (p.tool === "skill" || p.tool === "mission_skill") &&

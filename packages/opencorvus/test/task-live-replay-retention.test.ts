@@ -1,3 +1,6 @@
+import { recordPeerChange } from "@/bus/peer-change"
+import { Database } from "@/storage/db"
+import { taskEventReplay } from "@/server/routes/task-event-stream"
 import { afterEach, expect, test } from "bun:test"
 import { HttpTaskEventQuery } from "@/server/query-schema"
 import { ProtocolStore } from "@/protocol/store"
@@ -11,14 +14,10 @@ import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 afterEach(async () => { await Instance.disposeAll(); await resetMemoryDatabase() })
 
-// The live replay buffer keeps a bounded recent window of ephemeral task
-// events. Everything trimmed out of that window raises a per-task retention
-// floor that is never lowered for the life of the process, so within minutes
-// of a task streaming anything the floor is non-zero permanently.
 const RETENTION_WINDOW_MS = 30_000
 
 for (const settledType of ["task.settled", "task.stop.settled"]) {
-  test(`${settledType} retires payloads while preserving the live cursor through follow-up turns`, async () => {
+  test(`${settledType} retires payloads while rotating the live cursor through follow-up turns`, async () => {
     await using project = await memoryProject()
     await Instance.provide({ directory: project.path, fn: async () => {
       const taskID = await createEngineGitCheckpointTask({ projectPath: project.path, title: settledType })
@@ -27,7 +26,7 @@ for (const settledType of ["task.settled", "task.stop.settled"]) {
       for (let index = 1; index <= 3; index++) dispatchDelta(taskID, index)
       dispatchDelta(otherID, 1)
       const cursor = ProtocolStore.currentTaskLiveSequence(taskID)
-      const liveEpoch = ProtocolStore.currentTaskLiveEpoch()
+      const liveEpoch = ProtocolStore.currentTaskLiveEpoch(taskID)
       if (settledType === "task.stop.settled") {
         const req = await EngineProtocol.emit(
           Event.TaskStopRequested,
@@ -64,12 +63,22 @@ for (const settledType of ["task.settled", "task.stop.settled"]) {
       expect(ProtocolStore.listTaskLiveEventsAfter(taskID, 0, { liveEpoch })).toMatchObject({
         expired: true, event: { type: "task.live_replay_expired", payload: { taskID, liveEpoch } },
       })
+      const frames: unknown[] = []
+      const mounted = taskEventReplay(0, cursor, async frame => { frames.push(JSON.parse(frame)) }, liveEpoch)
       dispatchDelta(taskID, 4)
-      const replay = ProtocolStore.listTaskLiveEventsAfter(taskID, cursor, { liveEpoch })
-      expect(replay).toMatchObject({ expired: false, events: [{
-        taskID, liveEpoch, liveSequence: cursor + 1, payload: { delta: "delta 4" },
-      }] })
-      expect(ProtocolStore.listTaskLiveEventsAfter(otherID, 0, { liveEpoch })).toMatchObject({
+      const reopened = ProtocolStore.currentTaskLiveEpoch(taskID)
+      expect(reopened).toBeGreaterThan(liveEpoch)
+      const fresh = ProtocolStore.listTaskLiveEventsAfter(taskID, 0)
+      if (fresh.expired) throw new Error("Fresh subscription expired")
+      await mounted.deliver(fresh.events[0]!)
+      expect(frames).toMatchObject([{ live_epoch: reopened, live_sequence: 1 }])
+      expect(ProtocolStore.listTaskLiveEventsAfter(taskID, cursor, { liveEpoch })).toMatchObject({
+        expired: true, event: { type: "task.live_replay_expired" },
+      })
+      expect(ProtocolStore.listTaskLiveEventsAfter(taskID, 0, { liveEpoch: reopened })).toMatchObject({
+        expired: false, events: [{ taskID, liveEpoch: reopened, liveSequence: 1, payload: { delta: "delta 4" } }],
+      })
+      expect(ProtocolStore.listTaskLiveEventsAfter(otherID, 0, { liveEpoch: ProtocolStore.currentTaskLiveEpoch(otherID) })).toMatchObject({
         expired: false, events: [{ taskID: otherID, liveSequence: 1, payload: { delta: "delta 1" } }],
       })
     } })
@@ -102,7 +111,7 @@ test("live replay retention reports an expired resume and returns the current wi
   dispatchDelta(taskID, 2)
   dispatchDelta(taskID, 3)
   expect(ProtocolStore.currentTaskLiveSequence(taskID)).toBe(3)
-  const epoch = ProtocolStore.currentTaskLiveEpoch()
+  const epoch = ProtocolStore.currentTaskLiveEpoch(taskID)
   expect(ProtocolStore.listTaskLiveEventsAfter(taskID, 0, { liveEpoch: epoch })).toMatchObject({
     expired: false,
     events: [1, 2, 3].map((liveSequence) => ({ taskID, liveEpoch: epoch, liveSequence })),
@@ -191,7 +200,7 @@ test("text replay retains the latest complete field value while live subscribers
         { liveSequence: 7, payload: { delta: "D", value: "ABCD" } },
       ],
     })
-    expect(ProtocolStore.listTaskLiveEventsAfter(taskID, cursor, { liveEpoch: ProtocolStore.currentTaskLiveEpoch() })).toEqual(replay)
+    expect(ProtocolStore.listTaskLiveEventsAfter(taskID, cursor, { liveEpoch: ProtocolStore.currentTaskLiveEpoch(taskID) })).toEqual(replay)
     snapshot("Final")
     expect(ProtocolStore.listTaskLiveEventsAfter(taskID, 0)).toMatchObject({
       expired: false,
@@ -332,7 +341,7 @@ test("positive live cursors require an epoch and a future sequence requests reco
   expect(query.error.issues[0]).toMatchObject({ code: "custom", path: ["after_live_epoch"] })
   expect(HttpTaskEventQuery.parse({ after_live: "0" })).toEqual({ after_live: 0 })
   const taskID = Identifier.ascending("task")
-  const liveEpoch = ProtocolStore.currentTaskLiveEpoch()
+  const liveEpoch = ProtocolStore.currentTaskLiveEpoch(taskID)
   expect(HttpTaskEventQuery.parse({ after_live: "8", after_live_epoch: String(liveEpoch) }))
     .toEqual({ after_live: 8, after_live_epoch: liveEpoch })
   dispatchDelta(taskID, 1)
@@ -359,3 +368,48 @@ test("irreversible Task deletion releases both the live sequence and the retenti
     })
   } })
 }, 30_000)
+
+test("least recently used task expires, hydrates and reopens with a newer safe epoch", () => {
+  const oldest = "tsk_oldest"
+  const hot = ProtocolStore.currentTaskLiveEpoch("tsk_hot")
+  const stale = ProtocolStore.currentTaskLiveEpoch(oldest)
+  for (let i = 0; i < 510; i++) ProtocolStore.currentTaskLiveEpoch("tsk_churn_" + i)
+  expect(ProtocolStore.currentTaskLiveEpoch("tsk_hot")).toBe(hot)
+  dispatchDelta("tsk_new", 1)
+  expect(ProtocolStore.liveReplayStats().sequenceTasks).toBe(512)
+  expect(ProtocolStore.listTaskLiveEventsAfter(oldest, 0, { liveEpoch: stale })).toMatchObject({
+    expired: true, event: { type: "task.live_replay_expired" },
+  })
+  const liveEpoch = ProtocolStore.currentTaskLiveEpoch(oldest)
+  expect(Number.isSafeInteger(liveEpoch)).toBe(true)
+  expect(liveEpoch).toBeGreaterThan(stale)
+  dispatchDelta(oldest, 1)
+  expect(ProtocolStore.listTaskLiveEventsAfter(oldest, 0, { liveEpoch })).toMatchObject({
+    expired: false, events: [{ liveSequence: 1, liveEpoch }],
+  })
+  ProtocolStore.expireTaskLiveReplayForPeer(oldest)
+  for (const sequence of [0, 1]) {
+    expect(ProtocolStore.listTaskLiveEventsAfter(oldest, sequence, { liveEpoch })).toMatchObject({
+      expired: true, event: { type: "task.live_replay_expired" },
+    })
+  }
+})
+
+test("a disconnected peer edit invalidates an equal-sequence cursor for its own Task", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const taskID = await createEngineGitCheckpointTask({ projectPath: project.path, title: "Peer edited" })
+    const sessionID = requireTask(taskID).session_id!
+    dispatchDelta(taskID, 1)
+    const liveEpoch = ProtocolStore.currentTaskLiveEpoch(taskID)
+    Database.immediateTransaction(db => recordPeerChange(db, {
+      projectID: Instance.project.id, projectGeneration: Instance.projectGeneration,
+    }, { lane: "assistant", sessionID }, "peer"))
+    expect(ProtocolStore.listTaskLiveEventsAfter(taskID, 1, { liveEpoch })).toMatchObject({
+      expired: true, event: { type: "task.live_replay_expired" },
+    })
+    const hydrated = ProtocolStore.currentTaskLiveEpoch(taskID)
+    expect(hydrated).toBeGreaterThan(liveEpoch)
+    expect(ProtocolStore.listTaskLiveEventsAfter(taskID, 0, { liveEpoch: hydrated })).toEqual({ expired: false, events: [] })
+  } })
+})

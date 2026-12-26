@@ -1,3 +1,4 @@
+import { sessionBelongsToTask } from "@/engine/task-session-lineage"
 import { randomUUID } from "node:crypto"
 import { Database, sql } from "@/storage/db"
 import type { BusEvent } from "./bus-event"
@@ -51,4 +52,15 @@ export function peerMessageReader(scope: "assistant" | Project) {
       return changes
     })
   }
+}
+
+// Retain revision evidence with the replay incarnation, including periods
+// with no active stream. Never advance a different Task's peer cursor.
+export function taskPeerCursor(taskID: string) {
+  const scope = Database.use(db => db.get<Project>(sql`
+    SELECT p.id AS projectID, p.generation AS projectGeneration FROM engine_task t
+    JOIN project p ON p.id=t.project_id WHERE t.id=${taskID}`))
+  if (!scope) return () => false
+  const read = peerMessageReader(scope)
+  return () => read().some(change => sessionBelongsToTask(change.sessionID, taskID))
 }

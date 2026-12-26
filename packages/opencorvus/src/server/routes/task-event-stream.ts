@@ -27,16 +27,17 @@ function errorMessage(error: unknown): string {
 }
 
 type TaskEvent = ReturnType<typeof ProtocolStore.listTaskEventsAfter>[number]
-type TaskFrame = { sequence: number; liveSequence: number; data?: string }
+type TaskFrame = { sequence: number; liveSequence: number; liveEpoch?: number; data?: string }
 
 /** Omitted frames are ordered markers. They must wait behind visible frames. */
-export function taskEventReplay(cursor: number, liveCursor: number, write: (data: string) => Promise<void>) {
+export function taskEventReplay(cursor: number, liveCursor: number, write: (data: string) => Promise<void>, liveEpoch?: number) {
   const buffered: TaskFrame[] = []
   let bytes = 0
   function project(event: TaskEvent): TaskFrame {
     return {
       sequence: event.sequence,
       liveSequence: event.liveSequence ?? 0,
+      liveEpoch: event.liveEpoch,
       data: conversationTransportEventDisposition(event.type, event.payload) === "omit"
         ? undefined : JSON.stringify(protocolTaskEvent(event)),
     }
@@ -46,6 +47,11 @@ export function taskEventReplay(cursor: number, liveCursor: number, write: (data
       if (frame.sequence <= cursor) return
       cursor = frame.sequence
     } else {
+      if (frame.liveEpoch !== undefined) {
+        if (liveEpoch !== undefined && frame.liveEpoch < liveEpoch) return
+        if (liveEpoch !== undefined && frame.liveEpoch > liveEpoch) liveCursor = 0
+        liveEpoch = frame.liveEpoch
+      }
       if (frame.liveSequence <= liveCursor) return
       liveCursor = frame.liveSequence
     }
@@ -134,7 +140,7 @@ export function TaskEventStreamRoutes() {
           })
           const writer = createSerializedSSEWriter(stream, (error) => cleanup({ error }))
           const writeData = (data: string) => closed ? writer.idle() : writer.write(data)
-          const replay = taskEventReplay(after, afterLive, writeData)
+          const replay = taskEventReplay(after, afterLive, writeData, afterLiveEpoch)
           const expireForPeer = async () => {
             const event = ProtocolStore.expireTaskLiveReplayForPeer(taskID)
             await writeData(JSON.stringify(protocolTaskEvent(event)))

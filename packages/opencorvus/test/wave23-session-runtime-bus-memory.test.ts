@@ -347,6 +347,7 @@ test("replay ownership survives warm, inherited and active Project reentry", asy
       return id
     },
   }))
+  await expect(Project.setPinned({ projectID: expected, pinned: true })).rejects.toMatchObject({ name: "NotFoundError" })
   await expect(enter()).rejects.toThrow("owning execution")
   await expect(Instance.tryProvideActive({ directory, fn: () => Instance.project.id })).rejects.toThrow("owning execution")
   await ProjectReplayContext.provide(directory, run, async () => {

@@ -390,7 +390,7 @@ export const TaskConversationHistoryPage = z.object({
 export const TaskConversationSessionPage = TaskConversationHistoryPage.omit({ agentView: true, turnArtifacts: true }).extend({
   removedMessageIDs: z.array(Identifier.schema("message")),
   lastLiveSequence: z.number().int().nonnegative(),
-  liveEpoch: z.number().int().nonnegative(),
+  liveEpoch: z.number().int().positive(),
   transcriptMode: z.enum(["snapshot", "delta"]),
 })
 

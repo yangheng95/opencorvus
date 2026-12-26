@@ -1,38 +1,22 @@
+import * as settlement from "./owner-settlement"
+import { createFinishSignal, cancellationReceipts, retainedCleanup, hasAdoptableRetainedCleanup, adoptRetainedCleanup, pendingReleases, releaseLocalResources, settleRelease } from "./owner-settlement"
+import { SessionPromptLoopFinishedError } from "./owner-settlement"
+export { SessionPromptLoopFinishedError }
 import * as ingress from "./root-ingress-ownership"
 import * as replies from "./reply-callbacks"
 import { type ResultMode as DirectoryResultMode, type PromptState, statesByDirectory, sessionDirectoryIndex, directoryKey, stateEntry, existingStateEntryBySessionID, existingStateEntryByAbort, existingStateEntryForSession, deleteDirectoryIfEmpty } from "./state-directory"
-import { inboxExecution } from "@/application/execution"
 import { Instance } from "../../project/instance"
-import { Log } from "../../util/log"
 import { Message } from "../message"
-import { recordOperatorInputStop } from "../completed-reply"
 import { SessionStatus } from "../status"
 import type { SessionWakeHub } from "../wake-hub"
-import {
-  ExecutionCancellationError,
-  cancellationReasonText,
-  createExecutionCancellationOrigin,
-  isExecutionCancellationError,
-  isOperatorSessionStop,
-  isTaskWideCancellationReason,
-  type ExecutionCancellationOrigin,
-} from "./cancellation"
+import { ExecutionCancellationError, cancellationReasonText, createExecutionCancellationOrigin, isExecutionCancellationError } from "./cancellation"
 import { AsyncLocalStorage } from "node:async_hooks"
 import { WorktreeOwnershipCriticalSection } from "@/worktree/ownership-critical-section"
-import {
-  releaseManagedWorktreeSessionOwner
-} from "@/worktree/managed-session-owner"
 import { awaitWithAbort } from "@/util/abort"
 import { SessionPromptOwner } from "./owner"
-import { Database } from "@/storage/db"
+import { MessageTable } from "../session.sql"
+import { Database, and, eq, sql } from "@/storage/db"
 import type { RuntimeExecutionReservation } from "@/runtime/execution-settlement"
-
-export class SessionPromptLoopFinishedError extends Error {
-  constructor(public readonly sessionID: string) {
-    super(`Session ${sessionID} prompt loop finished before delivering an attached result`)
-    this.name = "SessionPromptLoopFinishedError"
-  }
-}
 
 export class SessionPromptReplyError extends Error {
   constructor(
@@ -54,7 +38,18 @@ export namespace SessionPromptState {
   export import hasCallbacksBeyondResult = replies.hasCallbacksBeyondResult
   export import flushCallbacks = replies.flushCallbacks
   export import rejectAttachedCallbacks = replies.rejectAttachedCallbacks
-  export const log = Log.create({ service: "session.prompt" })
+  export const log = settlement.log
+  export type CancellationReceipt = settlement.CancellationReceipt
+  export const beginTermination = settlement.beginTermination
+  export const cancellationReceipt = settlement.cancellationReceipt
+  export const joinCancellationSettlement = settlement.joinCancellationSettlement
+  export const clearCancellationReceipt = settlement.clearCancellationReceipt
+  export const cancel = settlement.cancel
+  export const cancelOwned = settlement.cancelOwned
+  export const waitForOwnedFinish = settlement.waitForOwnedFinish
+  export const pendingOwnerReleases = settlement.pendingOwnerReleases
+  export const finish = settlement.finish
+  export const release = settlement.release
   export const IDLE_CHAT_LIMITS = { prompts: 8, messageReceipts: 128 } as const
   export type ResultMode = DirectoryResultMode
 
@@ -65,34 +60,6 @@ export namespace SessionPromptState {
     }
   }
 
-  function createFinishSignal() {
-    let settle!: (error?: unknown) => void
-    const finished = new Promise<void>((resolve, reject) => {
-      settle = (error) => (error === undefined ? resolve() : reject(error))
-    })
-    void finished.catch(() => undefined)
-    return { finished, finish: settle }
-  }
-
-  export type CancellationReceipt = {
-    directory: string
-    owner: AbortSignal
-    readonly inputMessageID?: string
-    error: ExecutionCancellationError
-    finished: Promise<void>
-    outcome: "pending" | "succeeded" | "failed"
-    retryCleanup?: () => Promise<void>
-    settle: (error?: unknown) => void
-    reusable: Promise<void>
-    reuse(): void
-    settlementRequired: boolean
-    retryRunning?: boolean
-    cleanupFailures?: number
-    retryTimer?: ReturnType<typeof setTimeout>
-  }
-  const cancellationReceipts = new Map<string, CancellationReceipt>()
-  // Successors can themselves be cancelled while an older generation is still retrying.
-  const retainedCleanup = new Map<string, Map<AbortSignal, CancellationReceipt>>()
   let processSettlementGate: symbol | undefined
   const promptStartReservations = new Map<string, symbol>()
   const promptSettlementReservations = new Map<string, { token: symbol; owner?: AbortSignal }>()
@@ -378,9 +345,16 @@ export namespace SessionPromptState {
     owner.throwIfAborted()
     const match = existingStateEntryByAbort(sessionID, owner)?.promptState[sessionID]
     if (!match || match.terminating) throw new SessionPromptLoopFinishedError(sessionID)
+    Database.immediateTransaction(db => {
+      if (!db.select({ id: MessageTable.id }).from(MessageTable)
+        .where(and(eq(MessageTable.id, inputMessageID), eq(MessageTable.session_id, sessionID),
+          sql`json_extract(${MessageTable.data}, '$.role') = 'user'`)).get()) {
+        throw new Error(`Execution occurrence ${sessionID}/${inputMessageID} is not its durable user message`)
+      }
+      SessionPromptOwner.setExecutionInput(match.durableOwner, inputMessageID)
+    })
     match.standby = undefined
     SessionStatus.beginExecutionOccurrence(sessionID, inputMessageID, owner)
-    SessionPromptOwner.setExecutionInput(match.durableOwner, inputMessageID)
   }
 
   export function enterStandby(sessionID: string, owner: AbortSignal, options?: { idle?: boolean }) {
@@ -563,17 +537,6 @@ export namespace SessionPromptState {
     })
   }
 
-  /** Close this exact owner's admission before publishing its terminal result.
-   * Resource release still belongs to finish(), and retains the same receipt. */
-  export function beginTermination(sessionID: string, owner: AbortSignal, directory?: string): boolean {
-    const match = existingStateEntryForSession(sessionID, directory).promptState?.[sessionID]
-    if (!match || match.abort.signal !== owner) return false
-    match.standby = undefined
-    if (!match.terminating && !match.cancellation) SessionPromptOwner.beginInboxClose(sessionID, match.durableOwner.generation, "finish")
-    match.terminating ??= "closing"
-    return true
-  }
-
   export async function enterLoop(input: {
     sessionID: string
     directory: string
@@ -705,132 +668,6 @@ export namespace SessionPromptState {
     return cancellationReceipt(sessionID, directory)?.finished ?? Promise.resolve()
   }
 
-  /**
-   * A receipt whose only unfinished obligation is the retained physical
-   * worktree-owner release. Everything else about the cancelled prompt has
-   * already terminated, so the retained failure is recovery evidence and must
-   * not gate new prompt admission.
-   */
-  function hasAdoptableRetainedCleanup(receipt: CancellationReceipt): boolean {
-    return receipt.outcome !== "succeeded" && !receipt.settlementRequired && receipt.retryCleanup !== undefined
-  }
-
-  /**
-   * Exit for the retained-cleanup quarantine, tied to the ordinary next
-   * prompt start: re-attempt the release now and let the receipt settle (and
-   * clear) on success, instead of refusing admission until a restart.
-   */
-  function adoptRetainedCleanup(sessionID: string, receipt: CancellationReceipt): void {
-    log.warn("retrying retained cancellation cleanup on prompt start", {
-      sessionID,
-      directory: receipt.directory,
-    })
-    if (cancellationReceipts.get(sessionID) === receipt) {
-      const generations = retainedCleanup.get(sessionID) ?? new Map<AbortSignal, CancellationReceipt>()
-      generations.set(receipt.owner, receipt)
-      retainedCleanup.set(sessionID, generations)
-      cancellationReceipts.delete(sessionID)
-    }
-    if (receipt.retryTimer) {
-      clearTimeout(receipt.retryTimer)
-      receipt.retryTimer = undefined
-    }
-    startCancellationReceiptRetry(sessionID, receipt)
-  }
-
-  function startCancellationReceiptRetry(sessionID: string, receipt: CancellationReceipt): void {
-    if (receipt.outcome !== "failed" || !receipt.retryCleanup || receipt.retryRunning || receipt.retryTimer) return
-    const retry = receipt.retryCleanup
-    if ((receipt.cleanupFailures ?? 0) >= 8) {
-      // The exhausted attempt already reported failure to its waiters.
-      // New joiners wait for the fresh attempt on this same generation.
-      const settlement = createFinishSignal()
-      receipt.finished = settlement.finished
-      receipt.settle = settlement.finish
-    }
-    receipt.outcome = "pending"
-    receipt.retryRunning = true
-    void Promise.resolve()
-      .then(retry)
-      .then(
-        () => {
-          receipt.retryRunning = false
-          receipt.outcome = "succeeded"
-          receipt.retryCleanup = undefined
-          const generations = retainedCleanup.get(sessionID)
-          if (generations?.delete(receipt.owner) && !generations.size) retainedCleanup.delete(sessionID)
-          receipt.settle()
-          if (!receipt.settlementRequired) {
-            receipt.reuse()
-            if (cancellationReceipts.get(sessionID) === receipt) cancellationReceipts.delete(sessionID)
-          }
-        },
-        (error) => {
-          receipt.retryRunning = false
-          receipt.outcome = "failed"
-          receipt.cleanupFailures = (receipt.cleanupFailures ?? 0) + 1
-          if (receipt.cleanupFailures >= 8) {
-            log.error("Worktree prompt cleanup retained for readmission", { sessionID, error: String(error) })
-            receipt.settle(error)
-            return
-          }
-          const timer = setTimeout(() => {
-            if (receipt.retryTimer === timer) receipt.retryTimer = undefined
-            startCancellationReceiptRetry(sessionID, receipt)
-          }, 250)
-          timer.unref()
-          receipt.retryTimer = timer
-        },
-      )
-  }
-
-  export function cancellationReceipt(sessionID: string, directory?: string, owner?: AbortSignal) {
-    const receipt = (owner && retainedCleanup.get(sessionID)?.get(owner)) ?? cancellationReceipts.get(sessionID)
-    if (!receipt) return undefined
-    if (directory !== undefined && receipt.directory !== directoryKey(directory)) return undefined
-    if (owner !== undefined && receipt.owner !== owner) return undefined
-    startCancellationReceiptRetry(sessionID, receipt)
-    return receipt
-  }
-
-  export function joinCancellationSettlement(input: {
-    sessionID: string
-    directory: string
-    owner?: AbortSignal
-    settlementRequired: boolean
-  }) {
-    const retained = input.owner && retainedCleanup.get(input.sessionID)?.get(input.owner)
-    if (retained && retained.directory === directoryKey(input.directory)) {
-      startCancellationReceiptRetry(input.sessionID, retained)
-      return { status: "joined" as const, receipt: retained }
-    }
-    const receipt = cancellationReceipts.get(input.sessionID)
-    if (!receipt) return { status: "missing" as const }
-    if (receipt.directory !== directoryKey(input.directory) || (input.owner && receipt.owner !== input.owner)) {
-      return { status: "mismatch" as const }
-    }
-    const match = existingStateEntryForSession(input.sessionID, input.directory).promptState?.[input.sessionID]
-    if (match) {
-      if (match.abort.signal !== receipt.owner) return { status: "mismatch" as const }
-      if (input.settlementRequired) {
-        match.cancellationSettlementRequired = true
-        receipt.settlementRequired = true
-      }
-    }
-    return { status: "joined" as const, receipt }
-  }
-
-  export function clearCancellationReceipt(sessionID: string, owner: AbortSignal): void {
-    const receipt = cancellationReceipts.get(sessionID)
-    // A failed cleanup stays visible to later cancellation barriers until its
-    // retained release succeeds — through the background retry or through
-    // adoption by the next prompt start — so an explicit clear only applies
-    // to receipts that already settled successfully.
-    if (receipt?.owner !== owner || receipt.outcome !== "succeeded") return
-    receipt.reuse()
-    cancellationReceipts.delete(sessionID)
-  }
-
   export function resume(sessionID: string, directory?: string) {
     if (cancellationReceipts.has(sessionID)) throw new BusyError(sessionID)
     const { promptState: s } = existingStateEntryForSession(sessionID, directory)
@@ -838,105 +675,6 @@ export namespace SessionPromptState {
     if (s[sessionID].terminating) throw new BusyError(sessionID)
 
     return s[sessionID].abort.signal
-  }
-
-  function cancelMatch(
-    sessionID: string,
-    match: NonNullable<PromptState[string]>,
-    options: { origin: ExecutionCancellationOrigin; settlementRequired?: boolean },
-  ): CancellationReceipt {
-    log.info("cancel", { sessionID })
-    match.standby = undefined
-    if (match.cancellation) {
-      const receipt = cancellationReceipts.get(sessionID)
-      if (receipt?.owner === match.abort.signal) {
-        if (options.settlementRequired) {
-          match.cancellationSettlementRequired = true
-          receipt.settlementRequired = true
-        }
-        startCancellationReceiptRetry(sessionID, receipt)
-        return receipt
-      }
-      throw new Error(`Session ${sessionID} cancelled prompt owner is missing its settlement receipt`)
-    }
-    const error = new ExecutionCancellationError({
-      source: "session_prompt",
-      sessionID,
-      message: options.origin.reason,
-      origin: options.origin,
-    })
-    const occurrence = SessionStatus.executionOccurrence(sessionID)
-    const inputMessageID =
-      occurrence?.owner === match.abort.signal &&
-      occurrence.status?.type !== "idle" &&
-      occurrence.status?.type !== "terminal"
-        ? occurrence.inputMessageID
-        : undefined
-    if (options.settlementRequired) match.cancellationSettlementRequired = true
-    const generation = match.durableOwner.generation
-    // Commit the instruction before an abort listener can release the owner.
-    const stop = isOperatorSessionStop(error.origin, sessionID) || isTaskWideCancellationReason(error)
-    SessionPromptOwner.beginInboxClose(sessionID, generation, stop ? "stop" : "finish", (db, executingID) => {
-      if (executingID === inputMessageID) recordOperatorInputStop(db, sessionID, executingID, generation, error.origin)
-    })
-    const resourceSettlement = createFinishSignal()
-    const receipt: CancellationReceipt = {
-      // A detached stop can run outside any Instance or inside a different
-      // Project. The matched generation already owns its resolved directory.
-      directory: match.durableOwner.directory,
-      owner: match.abort.signal,
-      inputMessageID,
-      error,
-      finished: resourceSettlement.finished,
-      outcome: "pending",
-      settle: resourceSettlement.finish,
-      reusable: match.reusable,
-      reuse: match.reuse,
-      settlementRequired: options.settlementRequired === true,
-    }
-    match.cancellation = error
-    cancellationReceipts.set(sessionID, receipt)
-    const now = Date.now()
-    match.timeCancelled = now
-    match.timeUpdated = now
-    // An abort listener can synchronously finish the owner and reject its
-    // callbacks. Deliver the exact cancellation before requesting cleanup.
-    const callbacks = match.callbacks
-    match.callbacks = []
-    for (const cb of callbacks) {
-      cb.reject(error)
-    }
-    try {
-      SessionStatus.abortActivityMonitor(sessionID, error)
-    } finally {
-      match.abort.abort(error)
-    }
-    // Keep the busy slot until the owning prompt loop observes the abort and
-    // calls finish(sessionID, sameAbortSignal). Deleting here lets a retry
-    // start in the same session while the old provider/tool stack is still
-    // unwinding, which races runtime contracts and terminal collectors.
-    return receipt
-  }
-
-  export function cancel(
-    sessionID: string,
-    directory: string | undefined,
-    options: { origin: ExecutionCancellationOrigin; settlementRequired?: boolean },
-  ): CancellationReceipt | undefined {
-    const match = existingStateEntryForSession(sessionID, directory).promptState?.[sessionID]
-    if (!match) return undefined
-    return cancelMatch(sessionID, match, options)
-  }
-
-  export function cancelOwned(
-    sessionID: string,
-    directory: string | undefined,
-    owner: AbortSignal,
-    options: { origin: ExecutionCancellationOrigin; settlementRequired?: boolean },
-  ): CancellationReceipt | undefined {
-    const match = existingStateEntryForSession(sessionID, directory).promptState?.[sessionID]
-    if (!match || match.abort.signal !== owner) return undefined
-    return cancelMatch(sessionID, match, options)
   }
 
   /** A detached reply can reject before the loop has persisted its abort and released its owner. */
@@ -1004,14 +742,6 @@ export namespace SessionPromptState {
     }
   }
 
-  export function waitForOwnedFinish(sessionID: string, directory: string, owner: AbortSignal): Promise<void> {
-    const receipt = retainedCleanup.get(sessionID)?.get(owner) ?? cancellationReceipts.get(sessionID)
-    if (receipt?.directory === directoryKey(directory) && receipt.owner === owner) return receipt.finished
-    const match = existingStateEntryForSession(sessionID, directory).promptState?.[sessionID]
-    if (match?.abort.signal === owner) return match.finished
-    return Promise.resolve()
-  }
-
   export const TestHooks = {
     taskRootIngressSnapshot(rootSessionID: string) {
       return ingress.taskRootIngressSnapshot(rootSessionID)
@@ -1029,211 +759,6 @@ export namespace SessionPromptState {
     isPromptTerminating(sessionID: string, directory?: string) {
       return Boolean(existingStateEntryForSession(sessionID, directory).promptState?.[sessionID]?.terminating)
     },
-  }
-
-  // Keep the exact generation fenced for a subsequent cleanup attempt. A
-  // process restart can also recover it through normal dead-owner admission.
-  const pendingReleases = new Map<string, { authority: SessionPromptOwner.Authority; error: unknown; attempts: number }>()
-
-  export function pendingOwnerReleases() {
-    return [...pendingReleases.values()].map(({ authority, error, attempts }) => ({
-      sessionID: authority.session_id, generation: authority.generation, error, attempts,
-    }))
-  }
-
-  function retryableRelease(error: unknown, attempts: number) {
-    const seen = new Set<unknown>()
-    while (error instanceof Error && !seen.has(error)) {
-      seen.add(error)
-      const code = (error as NodeJS.ErrnoException).code
-      if (code) return /^(SQLITE_BUSY|SQLITE_LOCKED)(_|$)/.test(code)
-      if (!error.cause) return error.constructor === Error && attempts === 1
-      error = error.cause
-    }
-    return false
-  }
-
-  async function releaseDurableOwnerUntilSettled(
-    authority: SessionPromptOwner.Authority,
-  ): Promise<number | undefined> {
-    const deadline = Date.now() + 5000
-    let attempts = 0
-    while (true) {
-      attempts += 1
-      try {
-        return SessionPromptOwner.releaseWithInboxWake(authority)
-      } catch (error) {
-        if (attempts >= 8 || Date.now() >= deadline || !retryableRelease(error, attempts)) {
-          pendingReleases.set(authority.session_id, { authority, error, attempts })
-          log.error("Session prompt owner cleanup required", {
-            sessionID: authority.session_id, generation: authority.generation, attempts, error: String(error),
-          })
-          throw error
-        }
-        log.warn("retrying exact durable Session prompt owner release", {
-          sessionID: authority.session_id,
-          generation: authority.generation,
-          attempts,
-          error: error instanceof Error ? error.message : String(error),
-        })
-        await new Promise<void>((resolve) => setTimeout(resolve, 250))
-      }
-    }
-  }
-
-  function releaseLocalResources(sessionID: string, match: PromptState[string], reason: unknown, errors: unknown[]) {
-    for (const callback of match.callbacks) {
-      try {
-        callback.reject(reason)
-      } catch (error) {
-        errors.push(error)
-      }
-    }
-    match.callbacks = []
-    try {
-      SessionStatus.finishPromptGeneration(sessionID, match.abort.signal)
-    } catch (error) {
-      errors.push(error)
-    }
-    try {
-      match.ownerLifecycle?.[Symbol.dispose]()
-    } catch (error) {
-      errors.push(error)
-    }
-    try {
-      match.directoryOwnership[Symbol.dispose]()
-    } catch (error) {
-      errors.push(error)
-    }
-  }
-
-  function settleRelease(
-    sessionID: string,
-    match: PromptState[string] | undefined,
-    errors: unknown[],
-    worktreeReleaseError?: unknown,
-  ) {
-    const terminalError =
-      errors.length === 1
-        ? errors[0]
-        : errors.length > 1
-          ? new AggregateError(errors, `Failed to terminate prompt resources for ${sessionID}`)
-          : undefined
-    const receipt = match ? cancellationReceipts.get(sessionID) : undefined
-    if (receipt && match && receipt.owner === match.abort.signal) {
-      receipt.outcome = terminalError ? "failed" : "succeeded"
-      if (terminalError && errors.length === 1 && worktreeReleaseError !== undefined) {
-        receipt.retryCleanup = async () => {
-          await releaseManagedWorktreeSessionOwner(match.worktreeOwnerAuthority)
-        }
-        startCancellationReceiptRetry(sessionID, receipt)
-      } else {
-        receipt.settle(terminalError)
-      }
-    }
-    if (match) {
-      const cancellation = receipt?.owner === match.abort.signal ? receipt : undefined
-      // A retained durable owner is retried on admission. Otherwise the
-      // generation's one reusable receipt belongs to cancellation recovery
-      // or carries the final cleanup result to every captured waiter.
-      if (pendingReleases.has(sessionID)) match.reuse()
-      else if (!cancellation) match.reuse(terminalError)
-      else if (!terminalError && !cancellation.settlementRequired) {
-        cancellation.reuse()
-        cancellationReceipts.delete(sessionID)
-      }
-    }
-    match?.finish(terminalError)
-    return terminalError
-  }
-
-  async function terminatePromptResources(input: {
-    sessionID: string
-    abort?: AbortSignal
-    directory?: string
-    reason?: unknown
-  }) {
-    const entry =
-      (input.abort ? existingStateEntryByAbort(input.sessionID, input.abort) : undefined) ??
-      existingStateEntryForSession(input.sessionID, input.directory)
-    const { key, promptState } = entry
-    const match = promptState?.[input.sessionID]
-    if (input.abort && match && match.abort.signal !== input.abort) return
-    if (match?.terminating === "releasing") {
-      await match.finished
-      return
-    }
-    if (match) {
-      beginTermination(input.sessionID, match.abort.signal, key)
-      match.terminating = "releasing"
-    }
-    let through = 0
-    const errors: unknown[] = []
-    let worktreeReleaseError: unknown
-    if (match && key !== undefined) {
-      releaseLocalResources(input.sessionID, match, input.reason ?? new SessionPromptLoopFinishedError(input.sessionID), errors)
-      try {
-        await releaseManagedWorktreeSessionOwner(match.worktreeOwnerAuthority)
-      } catch (releaseError) {
-        worktreeReleaseError = releaseError
-        errors.push(releaseError)
-      }
-      const durableOwnerRelease = await releaseDurableOwnerUntilSettled(match.durableOwner).catch(error => {
-        errors.push(error)
-        return 0
-      })
-      if (durableOwnerRelease !== undefined) through = durableOwnerRelease
-      else {
-        log.warn("Session prompt owner release settled after generation was superseded", {
-          sessionID: input.sessionID,
-          generation: match.durableOwner.generation,
-        })
-      }
-      delete promptState[input.sessionID]
-      if (sessionDirectoryIndex.get(input.sessionID) === key) sessionDirectoryIndex.delete(input.sessionID)
-      deleteDirectoryIfEmpty(key, promptState)
-    }
-    const terminalError = settleRelease(input.sessionID, match, errors, worktreeReleaseError)
-    return { terminalError, wake: through && key ? { directory: key, through } : undefined }
-  }
-
-  export async function finish(sessionID: string, abort?: AbortSignal, directory?: string, reason?: unknown) {
-    const retained = pendingReleases.get(sessionID)
-    if (retained && !abort) {
-      if (directory && directoryKey(directory) !== directoryKey(retained.authority.directory)) return false
-      const through = await releaseDurableOwnerUntilSettled(retained.authority)
-      if (pendingReleases.get(sessionID) !== retained) return false
-      pendingReleases.delete(sessionID)
-      const receipt = cancellationReceipts.get(sessionID)
-      if (receipt && receipt.outcome === "failed") {
-        receipt.outcome = "succeeded"
-        if (!receipt.settlementRequired) cancellationReceipts.delete(sessionID)
-      }
-      if (through) {
-        const SessionInboxRunner = await inboxExecution.get().runner()
-        return SessionInboxRunner.wakeReleased(sessionID, retained.authority.directory, through)
-      }
-      return false
-    }
-    const release = await terminatePromptResources({ sessionID, abort, directory, reason })
-    let resumed = false
-    if (release?.wake) {
-      // The durable handoff survives failure to start the next driver.
-      // Transfer it before surfacing any independent cleanup failure.
-      try {
-        const SessionInboxRunner = await inboxExecution.get().runner()
-        resumed = SessionInboxRunner.wakeReleased(sessionID, release.wake.directory, release.wake.through)
-      } catch (error) {
-        if (release.terminalError) throw new AggregateError([release.terminalError, error], "Session release and inbox wake failed")
-        throw error
-      }
-    }
-    if (release?.terminalError) throw release.terminalError
-    return resumed
-  }
-
-  export async function release(sessionID: string, directory?: string): Promise<void> {
-    await finish(sessionID, undefined, directory)
   }
 
 }

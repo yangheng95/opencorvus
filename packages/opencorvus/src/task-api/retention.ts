@@ -1,28 +1,21 @@
+import { deleteSettledSessionTreeRows, appendTaskDeletedBoundaryInTransaction, appendSessionDeletedBoundaryInTransaction, publishSessionDeletionInTransaction, assertTasksRemainIdle, type TaskCleanupTarget, taskCleanupTarget, settleTaskCleanupOwners, removeTombstonedTaskProjections, RETAINED_SESSION_DELETION_MAX_TERMINAL_ROUNDS, RETAINED_SESSION_DELETION_RETRY_INTERVAL_MS, physicalTaskCancellationOrigin } from "./retention-boundaries"
 import { setTimeout as sleep } from "node:timers/promises"
 import { joinAll } from "@/util/queue"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { PersistentShellRegistry } from "@/shell/persistent-shell"
-import fs from "node:fs/promises"
-import { emitArtifactSpaceChangedAfterCommit } from "@/artifact-space/events"
 import { Bus } from "@/bus"
 import { HostSessionMcpRuntime } from "@/mcp/host-session-runtime"
 import { PermissionAuthority } from "@/permission/authority"
 import { ProtocolStore } from "@/protocol/store"
-import { ProtocolEventTable } from "@/protocol/protocol.sql"
 import {
   deadLetterSchedulerTaskDeliveriesInTransaction,
   deadLetterSchedulerSourceDeliveriesInTransaction,
-  detachProtocolEventsFromDeletedTasksInTransaction,
   deadLetterSchedulerSessionDeliveriesInTransaction,
 } from "@/protocol/delivery"
-import { EngineProtocol } from "@/engine/protocol"
 import { Instance } from "@/project/instance"
-import { Project } from "@/project/project"
-import { ProjectTable } from "@/project/project.sql"
 import { Worktree } from "@/worktree"
 import { Question } from "@/question"
 import { Session } from "@/session"
-import { SessionInbox } from "@/session/inbox"
 import { assertArchiveTarget, assertSessionArchiveTarget } from "@/session/archive-target"
 import { SessionTable } from "@/session/session.sql"
 import {
@@ -44,264 +37,24 @@ import {
 } from "@/session/deletion-cleanup"
 import { sessionNotDeletedSql } from "@/session/retention-read"
 import { rightSidebarConversationExperience } from "@/chat/identity"
-import { SideChatDeleted, SideChatIdentity } from "@/chat/side-chat-identity"
 import { Database, NotFoundError, and, eq, inArray, sql } from "@/storage/db"
-import { Filesystem } from "@/util/filesystem"
 import { MissionSessionAuthorityError } from "@/mission/public-session-authority"
 import { EngineTaskTable } from "@/engine/engine.sql"
-import {
-  assertBuildObservationCleanupsCompleteInTransaction,
-  BuildObservationCleanupPendingError,
-  buildObservationCleanupRowsForTask,
-  settleBuildObservationCleanup,
-} from "@/engine/build-observation-cleanup"
-import { deleteEngineTasksForProjectSessions, setEngineTaskArchived } from "@/engine/task"
+import { assertBuildObservationCleanupsCompleteInTransaction, BuildObservationCleanupPendingError } from "@/engine/build-observation-cleanup"
+import { setEngineTaskArchived } from "@/engine/task"
 import { Event } from "@/engine/model"
 import { assertTaskProjectBinding, requireTaskInCurrentProject } from "@/engine/task-project-read"
+import { SessionPromptOwner } from "@/session/prompt/owner"
 import { SessionPromptState } from "@/session/prompt/state"
-import { createExecutionCancellationOrigin, type ExecutionCancellationOrigin } from "@/session/prompt/cancellation"
 import { assertSessionPromptSubtreeFinished, requestSessionPromptSubtreeCancellation } from "@/engine/cancellation-scope"
-import { createTaskCancellationIncomplete } from "@/engine/cancellation-error"
-import {
-  TaskCancellationOrigin,
-  type TaskCancellationOrigin as TaskCancellationOriginValue,
-} from "@/engine/cancellation-origin"
-import {
-  type TaskRow,
-  projectTaskRowInTransaction,
-  projectTaskRowsInTransaction,
-  taskDeletedInTransaction,
-} from "@/engine/store"
-import { IntentBundle } from "@/intent/bundle"
-import { taskRootDirectory } from "@/engine/task-directory"
-import { ProjectRuntimePaths } from "@/project/runtime-paths"
-import {
-  TaskArtifactDeletionCommittedError,
-  SessionDeleteResult,
-  SessionDeletionInProgressError,
-  TaskBoundSessionDeletionError,
-  type DestructiveTaskOptions,
-  type CancelTaskOptions,
-} from "./contracts"
+import { type TaskCancellationOrigin as TaskCancellationOriginValue } from "@/engine/cancellation-origin"
+import { type TaskRow, projectTaskRowsInTransaction, taskDeletedInTransaction } from "@/engine/store"
+import { SessionDeleteResult, SessionDeletionInProgressError, TaskBoundSessionDeletionError, type DestructiveTaskOptions, type CancelTaskOptions } from "./contracts"
 import {
   awaitTaskRootIngressSettled,
   settleTaskSessionWork,
   CANCEL_INGRESS_SETTLE_INACTIVITY_MS,
 } from "./cancellation"
-
-function deleteSettledSessionTreeRows(
-  tx: Database.TxOrDb,
-  input: { sessionID: string; projectID: string; expectedSessionIDs: string[] },
-): void {
-  Session.deleteExactTreeInProject(tx, input)
-}
-
-function appendTaskDeletedBoundaryInTransaction(db: Database.TxOrDb, task: TaskRow): void {
-  const existing = db
-    .select({ id: ProtocolEventTable.id })
-    .from(ProtocolEventTable)
-    .where(
-      and(
-        eq(ProtocolEventTable.aggregate_type, "task"),
-        eq(ProtocolEventTable.aggregate_id, task.id),
-        eq(ProtocolEventTable.type, Event.TaskDeleted.type),
-      ),
-    )
-    .get()
-  if (existing) return
-  EngineProtocol.emitInTransaction(
-    Event.TaskDeleted,
-    { taskID: task.id, summary: "Task deleted by explicit operator action" },
-    { source: "task.delete" },
-  )
-  const project = db
-    .select({ id: ProjectTable.id, directory: ProjectTable.worktree })
-    .from(ProjectTable)
-    .where(eq(ProjectTable.id, task.project_id))
-    .get()
-  if (!project) throw new Error(`Task ${task.id} Project ${task.project_id} is missing during deletion publication`)
-  Bus.publishProjectOwnedInTransaction(
-    Event.TaskDeleted,
-    {
-      taskID: task.id,
-      summary: "Task deleted by explicit operator action",
-    },
-    { projectID: project.id, directory: Filesystem.resolve(project.directory) },
-  )
-  emitArtifactSpaceChangedAfterCommit({
-    projectID: project.id,
-    directory: Filesystem.resolve(project.directory),
-    action: "removed",
-  })
-}
-
-function appendSessionDeletedBoundaryInTransaction(db: Database.TxOrDb, sessionID: string): void {
-  const existing = db
-    .select({ id: ProtocolEventTable.id })
-    .from(ProtocolEventTable)
-    .where(
-      and(
-        eq(ProtocolEventTable.aggregate_type, "session"),
-        eq(ProtocolEventTable.aggregate_id, sessionID),
-        eq(ProtocolEventTable.type, "session.deleted"),
-      ),
-    )
-    .get()
-  if (existing) return
-  ProtocolStore.appendEventInTransaction({
-    kind: "event",
-    type: "session.deleted",
-    aggregate: "session",
-    aggregate_id: sessionID,
-    source: "session.delete",
-    payload: null,
-  })
-}
-
-function publishSessionDeletionInTransaction(db: Database.TxOrDb, session: Session.Info): void {
-  emitArtifactSpaceChangedAfterCommit({
-    projectID: session.projectID,
-    directory: session.directory,
-    action: "removed",
-  })
-  const parentID = session.parentID
-  if (parentID) {
-    const parent = db.select({ directory: SessionTable.directory }).from(SessionTable)
-      .where(and(eq(SessionTable.id, parentID), eq(SessionTable.project_id, session.projectID), sessionNotDeletedSql(SessionTable.id)))
-      .get()
-    if (parent && SessionInbox.retireDeletedChildWakesInTransaction(db, parentID)) {
-      Database.effect(() => Instance.tryProvideActive({
-        directory: parent.directory,
-        fn: () => SessionInbox.publishCurrentView(parentID),
-      }))
-    }
-  }
-  const sideChat = SideChatIdentity.safeParse(session.metadata?.sideChat)
-  if (!sideChat.success) return
-  const owner = { projectID: session.projectID, directory: session.directory }
-  Bus.publishProjectOwnedInTransaction(SideChatDeleted, {
-    ...owner,
-    sourceSessionID: sideChat.data.sourceSessionID,
-    sessionID: session.id,
-  }, owner)
-}
-
-function assertTasksRemainIdle(db: Database.TxOrDb, tasks: readonly TaskRow[], operation = "physical Task deletion"): void {
-  for (const expected of tasks) {
-    const persisted = db.select().from(EngineTaskTable).where(eq(EngineTaskTable.id, expected.id)).get()
-    const current = persisted ? projectTaskRowInTransaction(db, persisted) : undefined
-    if (
-      !current ||
-      current.project_id !== expected.project_id ||
-      current.session_id !== expected.session_id ||
-      current.activity_status !== "inactive" ||
-      current.stopping
-    ) {
-      throw createTaskCancellationIncomplete({
-        taskID: expected.id,
-        handle: `${operation} ${expected.id}`,
-        cause: "Task identity changed or new work started after execution settlement",
-      })
-    }
-  }
-}
-
-type TaskCleanupTarget = {
-  taskID: string
-  taskArtifactDirectory: string
-  intentProjectDirectory: string
-  cleanupOwners: ReturnType<typeof buildObservationCleanupRowsForTask>
-}
-
-function taskCleanupTarget(task: Pick<TaskRow, "id" | "project_id" | "session_id">): TaskCleanupTarget {
-  const project = Project.get(task.project_id)
-  if (!project) throw new Error(`Task ${task.id} has no owning Project for physical retention`)
-  return {
-    taskID: task.id,
-    taskArtifactDirectory: taskRootDirectory(task),
-    intentProjectDirectory: project.worktree,
-    cleanupOwners: buildObservationCleanupRowsForTask(task.id),
-  }
-}
-
-async function settleTaskCleanupOwners(cleanupTargets: readonly TaskCleanupTarget[], signal?: AbortSignal): Promise<void> {
-  // Cleanup owners remain immutable facts after a Task tombstone. Resolve all
-  // pending/retained physical ref ownership before recording that boundary.
-  for (const target of cleanupTargets) {
-    for (const owner of target.cleanupOwners) {
-      signal?.throwIfAborted()
-      await settleBuildObservationCleanup({
-        observationID: owner.observation_id,
-        releaseRetained: true,
-      })
-    }
-  }
-}
-
-async function removeTombstonedTaskProjections(targets: readonly TaskCleanupTarget[]): Promise<void> {
-  const projections = targets.flatMap(({ taskID, taskArtifactDirectory, intentProjectDirectory }) => {
-    const decision = ProjectRuntimePaths.decisionLogPaths(taskArtifactDirectory, taskID).absolute
-    return [
-      {
-        taskID,
-        path: ProjectRuntimePaths.intentPaths(intentProjectDirectory, taskID).absolute,
-        remove: () => IntentBundle.removeProjection({ taskID, projectDirectory: intentProjectDirectory }),
-      },
-      { taskID, path: decision, remove: () => fs.rm(decision, { force: true }) },
-    ]
-  })
-  const results = await Promise.allSettled(projections.map(item => item.remove()))
-  const failures = results.flatMap((result, i) =>
-    result.status === "rejected" ? [{ ...projections[i]!, cause: result.reason }] : [],
-  )
-  if (!failures.length) return
-  throw new TaskArtifactDeletionCommittedError(
-    {
-      message: `Task deletion committed, but ${failures.length} projection cleanup operation(s) failed.`,
-      committed: true,
-      taskIDs: [...new Set(failures.map(item => item.taskID))].sort(),
-      residuePaths: failures.map(item => item.path).sort(),
-    },
-    { cause: new AggregateError(failures.map(item => item.cause), "Task projection cleanup failed") },
-  )
-}
-
-const RETAINED_SESSION_DELETION_MAX_TERMINAL_ROUNDS = 256
-const RETAINED_SESSION_DELETION_RETRY_INTERVAL_MS = 250
-
-function physicalTaskCancellationOrigin(input: {
-  origin?: TaskCancellationOriginValue
-  defaultSource: "task.delete" | "task.archive" | "session.delete"
-  defaultSurface: string
-  defaultReason: string
-  taskID?: string
-  targetSessionID?: string
-}): ExecutionCancellationOrigin {
-  if (!input.origin) {
-    return createExecutionCancellationOrigin({
-      actor: "user",
-      source: input.defaultSource,
-      surface: input.defaultSurface,
-      reason: input.defaultReason,
-      ...(input.taskID ? { taskID: input.taskID } : {}),
-      ...(input.targetSessionID ? { targetSessionID: input.targetSessionID } : {}),
-    })
-  }
-  const origin = TaskCancellationOrigin.parse(input.origin)
-  return createExecutionCancellationOrigin({
-    actor: origin.actor,
-    source: origin.source,
-    surface: origin.surface,
-    requestID: origin.requestID,
-    reason: origin.reason,
-    ...(input.taskID ? { taskID: input.taskID } : {}),
-    ...(input.targetSessionID ? { targetSessionID: input.targetSessionID } : {}),
-    ...(origin.missionID ? { missionID: origin.missionID } : {}),
-    ...(origin.messageID ? { messageID: origin.messageID } : {}),
-    ...(origin.toolCallID ? { toolCallID: origin.toolCallID } : {}),
-    ...(origin.toolPartID ? { toolPartID: origin.toolPartID } : {}),
-  })
-}
 
 export function createTaskRetentionService(cancelTask: (taskID: string, options: CancelTaskOptions) => Promise<boolean>) {
   async function deleteTask(taskID: string, options?: DestructiveTaskOptions & { expectedArchivedAt?: number }) {
@@ -350,6 +103,7 @@ export function createTaskRetentionService(cancelTask: (taskID: string, options:
         },
         options,
       )
+      SessionPromptOwner.settleForDeletion(settledSessionIDs)
       await Worktree.releaseManagedWorktreeTaskOwners(task.id)
       const deadline = Date.now() + (options?.ingressSettleInactivityMs ?? CANCEL_INGRESS_SETTLE_INACTIVITY_MS)
       for (let round = 1; ; round++) {
@@ -362,6 +116,7 @@ export function createTaskRetentionService(cancelTask: (taskID: string, options:
             const live = db.select({ archived: EngineTaskTable.time_archived }).from(EngineTaskTable)
               .where(eq(EngineTaskTable.id, task.id)).get()
             assertArchiveTarget(options?.expectedArchivedAt, live?.archived)
+            assertSessionDeletionPromptOwnersSettledInTransaction(db, settledSessionIDs)
             assertTasksRemainIdle(db, [task])
             assertBuildObservationCleanupsCompleteInTransaction(db, [task.id])
             deadLetterSchedulerTaskDeliveriesInTransaction(db, {
@@ -392,7 +147,7 @@ export function createTaskRetentionService(cancelTask: (taskID: string, options:
   }
 
   async function setTaskArchived(taskID: string, archived: boolean, options?: DestructiveTaskOptions) {
-    let task = requireTaskInCurrentProject(taskID)
+    let task = requireTaskInCurrentProject(taskID, options?.projectID)
     if ((task.time_archived !== null) === archived) return true
     let publication: Bus.Publication | undefined
     if (archived) {
@@ -416,7 +171,7 @@ export function createTaskRetentionService(cancelTask: (taskID: string, options:
             throw new Error(`setTaskArchived requires cancellation origin while task ${taskID} is running.`)
           }
           await cancelTask(taskID, { ...options, origin: options.origin })
-          task = requireTaskInCurrentProject(taskID)
+          task = requireTaskInCurrentProject(taskID, options?.projectID)
         }
         await awaitTaskRootIngressSettled(
           task,
@@ -435,6 +190,7 @@ export function createTaskRetentionService(cancelTask: (taskID: string, options:
         const timeUpdated = Date.now()
         const { pauseContinuousGoalForArchive } = await import("@/continuous-goal/store")
         Database.immediateTransaction((db) => {
+          requireTaskInCurrentProject(taskID, options?.projectID ?? task.project_id)
           assertTasksRemainIdle(db, [task], "Task archive")
           pauseContinuousGoalForArchive({ taskID })
           setEngineTaskArchived(db, {
@@ -454,6 +210,7 @@ export function createTaskRetentionService(cancelTask: (taskID: string, options:
     } else {
       const timeUpdated = Date.now()
       Database.immediateTransaction((db) => {
+        requireTaskInCurrentProject(taskID, options?.projectID ?? task.project_id)
         setEngineTaskArchived(db, {
           taskID,
           timeArchived: null,
@@ -664,9 +421,8 @@ export function createTaskRetentionService(cancelTask: (taskID: string, options:
         ? await Session.getInProject({ sessionID, projectID: current.project.id })
         : await Session.get(sessionID)
     const sessionIDs = await Session.treeInProject({ sessionID, projectID: root.projectID })
-    const readBoundTasks = (db: Database.TxOrDb) =>
-      projectTaskRowsInTransaction(db, boundTaskRowsForSessionsInTransaction(db, root.projectID, sessionIDs))
-    const bindingConflict = (tasks: TaskRow[], reason?: string) => {
+    const readBindings = (db: Database.TxOrDb) => boundTaskRowsForSessionsInTransaction(db, root.projectID, sessionIDs)
+    const bindingConflict = (tasks: readonly { id: string }[], reason?: string) => {
       const taskIDs = tasks.map((task) => task.id)
       return new TaskBoundSessionDeletionError({
         message:
@@ -677,7 +433,10 @@ export function createTaskRetentionService(cancelTask: (taskID: string, options:
         taskIDs,
       })
     }
-    const boundTasks = Database.use(readBoundTasks)
+    const { bindings: initialBindings, boundTasks } = Database.readSnapshot(db => {
+      const bindings = readBindings(db)
+      return { bindings, boundTasks: projectTaskRowsInTransaction(db, bindings) }
+    })
     if (!input?.deleteTasks && boundTasks.length > 0) {
       throw bindingConflict(boundTasks)
     }
@@ -784,7 +543,7 @@ export function createTaskRetentionService(cancelTask: (taskID: string, options:
     const rootMetadata = root.metadata as Record<string, unknown> | undefined
     if (
       deletionSessions.length !== ids.length ||
-      boundTasks.length > 0 ||
+      initialBindings.length > 0 ||
       root.kind === "mission" ||
       rootMetadata?.panelCreation !== undefined ||
       rootMetadata?.globalChatStart !== undefined ||
@@ -819,9 +578,10 @@ export function createTaskRetentionService(cancelTask: (taskID: string, options:
         terminalRounds += 1
         await settleRuntime({ allowTreeExpansion: true, deadline: settlementDeadline })
         try {
-          cleanupTargets = tasksForDelete.map(taskCleanupTarget)
+          cleanupTargets = initialBindings.map(taskCleanupTarget)
           await settleTaskCleanupOwners(cleanupTargets, signal)
           await runBeforeRetainedSessionDeletionBoundaryCommitForTest(sessionID)
+          SessionPromptOwner.settleForDeletion(ids)
           worktrees = Database.immediateTransaction((db) => {
             admit(db)
             const terminalSessionIDs = Session.treeInProjectInTransaction(db, {
@@ -835,6 +595,11 @@ export function createTaskRetentionService(cancelTask: (taskID: string, options:
             }
             assertSessionDeletionPromptOwnersSettledInTransaction(db, ids)
             PermissionAuthority.assertRequestsSettledForSessionsInTransaction(db, ids)
+            const bindings = boundTaskRowsForSessionsInTransaction(db, root.projectID, ids)
+            const expected = new Set(initialBindings.map(task => task.id))
+            if (bindings.length !== expected.size || bindings.some(task => !expected.has(task.id))) {
+              throw bindingConflict(bindings, "Task bindings changed during retained Session deletion")
+            }
             assertTasksRemainIdle(db, tasksForDelete)
             assertBuildObservationCleanupsCompleteInTransaction(db, tasksForDelete.map(task => task.id))
             deadLetterSchedulerSessionDeliveriesInTransaction(db, {
@@ -895,7 +660,6 @@ export function createTaskRetentionService(cancelTask: (taskID: string, options:
         residue: [...runtimeResidue.values(), ...await cleanupSessionWorktrees(worktrees.values())],
       })
     }
-    const tasksForDelete: TaskRow[] = []
     signal?.throwIfAborted()
     let cleanupPlan = await createSessionDeletionCleanupPlan({
       projectID: root.projectID,
@@ -942,53 +706,24 @@ export function createTaskRetentionService(cancelTask: (taskID: string, options:
       })
       await settleRuntime()
       signal?.throwIfAborted()
+      SessionPromptOwner.settleForDeletion(ids)
       await stageSessionDeletionCleanup(cleanupPlan)
       Database.immediateTransaction((db) => {
         assertSessionDeletionAuthorityInTransaction(db, claim.authority)
         admit(db)
         assertSessionDeletionPromptOwnersSettledInTransaction(db, ids)
-        const currentBoundTasks = readBoundTasks(db)
-        if (!input?.deleteTasks && currentBoundTasks.length > 0) {
-          throw bindingConflict(currentBoundTasks)
-        }
-        if (input?.deleteTasks) {
-          const expectedTaskIDs = new Set(tasksForDelete.map((task) => task.id))
-          if (
-            currentBoundTasks.length !== expectedTaskIDs.size ||
-            currentBoundTasks.some((task) => !expectedTaskIDs.has(task.id))
-          ) {
-            throw bindingConflict(
-              currentBoundTasks,
-              `Session ${sessionID} Task bindings changed during deletion settlement; retry from current Task evidence.`,
-            )
-          }
-        }
-        assertTasksRemainIdle(db, tasksForDelete)
+        const currentBoundTasks = readBindings(db)
+        if (currentBoundTasks.length) throw bindingConflict(currentBoundTasks)
         deadLetterSchedulerSessionDeliveriesInTransaction(db, {
           sessionIDs: ids,
           errorName: "SchedulerRecipientDeletedError",
           message: `Recipient Session tree ${sessionID} was deleted.`,
-        })
-        deadLetterSchedulerTaskDeliveriesInTransaction(db, {
-          taskIDs: tasksForDelete.map((task) => task.id),
-          errorName: "SchedulerRecipientDeletedError",
-          message: `Recipient Task tree for Session ${sessionID} was deleted.`,
         })
         deadLetterSchedulerSourceDeliveriesInTransaction(db, {
           sessionIDs: ids,
           errorName: "SchedulerSourceDeletedError",
           message: `Source Session tree ${sessionID} was deleted.`,
         })
-        detachProtocolEventsFromDeletedTasksInTransaction(
-          db,
-          tasksForDelete.map((task) => task.id),
-        )
-        if (tasksForDelete.length > 0) {
-          deleteEngineTasksForProjectSessions(db, { projectID: root.projectID, sessionIDs: ids })
-          Database.effect(() => {
-            for (const task of tasksForDelete) ProtocolStore.forgetDeletedTaskLiveReplay(task.id)
-          })
-        }
         const deletionBoundaries = claim.authority.leases.map((lease) =>
           ProtocolStore.authorizePhysicalSessionDeletionInTransaction({
             sessionID: lease.sessionID,

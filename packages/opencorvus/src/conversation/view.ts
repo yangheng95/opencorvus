@@ -65,7 +65,7 @@ interface ConversationMessageView {
  * A live write during hydration must still be eligible for replay. */
 export function conversationLiveWatermark(taskID: string, store: Pick<typeof import("@/protocol/store").ProtocolStore,
   "currentTaskLiveEpoch" | "currentTaskLiveSequence">) {
-  return { liveEpoch: store.currentTaskLiveEpoch(), lastLiveSequence: store.currentTaskLiveSequence(taskID) }
+  return { liveEpoch: store.currentTaskLiveEpoch(taskID), lastLiveSequence: store.currentTaskLiveSequence(taskID) }
 }
 
 export interface ConversationView {

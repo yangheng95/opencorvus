@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { renameSync, writeFileSync } from "node:fs"
 import { rename, writeFile } from "node:fs/promises"
 import { StartupReceiptError, createStartupReceiptChannel, parseStartupReceipt } from "../src/startup-receipt.js"
 
@@ -124,6 +125,19 @@ describe("server startup readiness is a framed receipt", () => {
         url: "http://127.0.0.1:5002",
         pid: 9,
       })
+    } finally {
+      await channel.dispose()
+    }
+  })
+
+  test("an immediate atomic rename after the initial read delivers the exact launch receipt", async () => {
+    const channel = await createStartupReceiptChannel("rapid")
+    try {
+      const receipt = { schemaVersion: 1, occurrenceID: "rapid", outcome: "listening", url: "http://127.0.0.1:5101", pid: 37 }
+      writeFileSync(channel.path + ".tmp", JSON.stringify(receipt))
+      const waiting = channel.wait(AbortSignal.timeout(1_000))
+      renameSync(channel.path + ".tmp", channel.path)
+      expect(await waiting).toEqual(receipt)
     } finally {
       await channel.dispose()
     }

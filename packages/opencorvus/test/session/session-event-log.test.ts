@@ -50,7 +50,7 @@ describe("Append-only SessionEventLog and event-driven standby wake", () => {
           sessionID, kind: "session_control", refID: `${agent}:skill`,
           payload: {
             control_kind: SessionRuntimeContext.SKILL_BASELINE_CONTROL_KIND, agent, tool_id: "skill",
-            baseline_names: [name], stable_section: name,
+            baseline_entries: [{ name, description: "" }], stable_section: name,
           },
         })
         const read = () => SessionRuntimeContext.loadSkillSurfaceBaseline(sessionID, "coding", "skill")

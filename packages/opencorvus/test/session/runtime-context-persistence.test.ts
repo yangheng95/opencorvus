@@ -323,11 +323,21 @@ describe("Persisted append-only runtime context", () => {
           },
           parts: [
             { id: Identifier.ascending("part"), sessionID, messageID, type: "text", text: "Partial summary" },
-            ...(missing === "source" ? [{
-              id: Identifier.ascending("part"), sessionID, messageID, type: "compaction" as const, auto: true,
-            }] : []),
           ],
         })
+        if (missing === "source") {
+          // Model a pre-existing orphaned checkpoint. Current writers require its source.
+          const id = Identifier.ascending("part")
+          Database.immediateTransaction(db => {
+            db.insert(PartTable).values({
+              id, message_id: messageID, data: { type: "compaction", auto: true },
+              time_created: created + 2, time_updated: created + 2,
+            }).run()
+            SessionEventLog.appendInTransaction(db, {
+              sessionID, kind: "compaction_checkpoint", refID: id, payload: { part_id: id, message_id: messageID, auto: true },
+            })
+          })
+        }
         await Database.awaitEffectIdle(30_000)
         Database.close()
         const history = await Message.filterCompacted(MessageStore.stream(sessionID))

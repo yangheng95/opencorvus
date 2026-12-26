@@ -61,7 +61,7 @@ test("task replay retains the newest ordered payloads within its byte budget", a
   if (replay.expired) throw new Error("fresh replay required")
   console.log("replay memory", JSON.stringify({ start, end: usage(), events: replay.events.length }))
   expect(replay.events.map(event => event.liveSequence)).toEqual(Array.from({ length: 15 }, (_, i) => 82 + i))
-  const liveEpoch = ProtocolStore.currentTaskLiveEpoch()
+  const liveEpoch = ProtocolStore.currentTaskLiveEpoch(taskID)
   expect(ProtocolStore.listTaskLiveEventsAfter(taskID, 80, { liveEpoch })).toMatchObject({
     expired: true, event: { type: "task.live_replay_expired" },
   })

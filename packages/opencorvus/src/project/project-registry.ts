@@ -252,42 +252,40 @@ export function addSandboxRow(db: Database.TxOrDb, id: string, target: string) {
   )
 }
 
-export function removeExactSandboxRows(
+export function removeSandboxRows(
   db: Database.TxOrDb,
   id: string,
   directories: readonly string[],
-  expected: { sandboxes: readonly string[]; timeUpdated: number },
+  expected?: { sandboxes: readonly string[]; timeUpdated: number },
 ): Info {
-  const targets = new Set(directories.map(comparePath))
+  const key = (directory: string) => comparePath(path.resolve(directory))
+  const targets = new Set(directories.map(key))
   assertRegistryAdmissionOpen(db, id)
   const row = db.select().from(ProjectTable).where(eq(ProjectTable.id, id)).get()
   if (!row) throw new Error(`Project not found: ${id}`)
-  if (
+  if (expected && (
     row.time_updated !== expected.timeUpdated ||
     row.sandboxes.length !== expected.sandboxes.length ||
     row.sandboxes.some((sandbox, index) => sandbox !== expected.sandboxes[index])
-  ) {
+  )) {
     throw new Error(`Project sandbox authority changed during explicit release: ${id}`)
   }
   const remainingTargets = new Set(targets)
-  for (const sandbox of row.sandboxes) remainingTargets.delete(comparePath(sandbox))
-  if (remainingTargets.size > 0) {
+  for (const sandbox of row.sandboxes) remainingTargets.delete(key(sandbox))
+  if (expected && remainingTargets.size > 0) {
     throw new Error(`Project sandbox authority changed during explicit release: ${id}`)
   }
-  if (targets.size === 0) return fromRow(row)
-  return fromRow(
+  if (targets.size === remainingTargets.size) return fromRow(row)
+  const result = fromRow(
     db
       .update(ProjectTable)
-      .set({ sandboxes: row.sandboxes.filter((sandbox) => !targets.has(comparePath(sandbox))), time_updated: Date.now() })
+      .set({ sandboxes: row.sandboxes.filter((sandbox) => !targets.has(key(sandbox))), time_updated: Date.now() })
       .where(eq(ProjectTable.id, id))
       .returning()
       .get(),
   )
-}
-
-export function emitSandboxRelease(result: Info): Info {
-  GlobalBus.emit("event", {
-    payload: { type: Event.Updated.type, properties: result },
+  Database.effect(() => {
+    GlobalBus.emit("event", { payload: { type: Event.Updated.type, properties: result } })
   })
   return result
 }

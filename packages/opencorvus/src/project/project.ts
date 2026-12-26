@@ -1,5 +1,7 @@
+import * as registration from "./registration-authority"
+import { acquireRegistrationAdmissions, capturePhysicalRegistrationAuthority } from "./registration-authority"
 import { projectLifecycle } from "@/application/execution"
-import { ProjectReplayContext } from "./instance-context"
+import { ProjectInstanceContext, ProjectReplayContext } from "./instance-context"
 import z from "zod"
 import { Filesystem } from "../util/filesystem"
 import path from "path"
@@ -16,9 +18,9 @@ import { whichAsync } from "@/util/which"
 import { assertProjectDeletionCleanupAdmissionOpen } from "./deletion-cleanup-admission"
 import { ProjectDirectoryAdmission } from "./directory-admission"
 import { SkillReadDiagnostics } from "@/skill/read-diagnostics"
-import { type Row, log } from "./project-contracts"
+import { log } from "./project-contracts"
 import { assertDirectoryIntegrity, findExactWorktreeRow, discoverGitDirectory, identify, resolveNonGitDirectoryIdentity, sameDirectoryList, isMissingPathError, comparePath } from "./project-identity"
-import { findByRegisteredSandbox, assertRegistryAdmissionOpen, assertRegisteredDirectoryAvailable, launchDirectory, explicitLaunchProjectDirectory, immediateDirectories, projectName, hasOpenCorvusMarker, addSandboxRow, removeExactSandboxRows, emitSandboxRelease } from "./project-registry"
+import { findByRegisteredSandbox, assertRegistryAdmissionOpen, assertRegisteredDirectoryAvailable, launchDirectory, explicitLaunchProjectDirectory, immediateDirectories, projectName, hasOpenCorvusMarker, addSandboxRow, removeSandboxRows } from "./project-registry"
 import * as ProjectRegistry from "./project-registry"
 import * as ProjectContracts from "./project-contracts"
 import * as ProjectIdentity from "./project-identity"
@@ -89,115 +91,7 @@ export namespace Project {
     }
   }
 
-  async function acquireRegistrationAdmissions(directories: readonly string[]) {
-    const canonical = await Promise.all(
-      directories.map(async (directory) => ({ directory, key: await ProjectDirectoryAdmission.key(directory) })),
-    )
-    const ordered = [...new Map(canonical.map((entry) => [entry.key, entry])).values()]
-      .sort((left, right) => left.key.length - right.key.length || left.key.localeCompare(right.key))
-      .filter(
-        (entry, index, entries) =>
-          !entries.slice(0, index).some((ancestor) => Filesystem.contains(ancestor.key, entry.key)),
-      )
-    const operationID = randomUUID()
-    const tokens: ProjectDirectoryAdmission.Token[] = []
-    try {
-      for (const entry of ordered) {
-        const registration = await ProjectDirectoryAdmission.acquire({
-          directory: entry.directory,
-          operationID,
-          kind: "registration",
-        })
-        if (registration.outcome === "owned") {
-          throw new Error("Project registration unexpectedly resolved as owned")
-        }
-        tokens.push(registration.token)
-      }
-      return tokens
-    } catch (error) {
-      if (tokens.length > 0) ProjectDirectoryAdmission.settleMany(tokens, () => undefined)
-      throw error
-    }
-  }
-
-  export function ownershipProjection(rows: readonly Row[]) {
-    return rows
-      .map(({ id, generation, worktree, sandboxes, time_updated }) => ({
-        id,
-        generation,
-        worktree,
-        sandboxes,
-        time_updated,
-      }))
-      .sort((left, right) => left.id.localeCompare(right.id))
-  }
-
-  async function capturePhysicalRegistrationAuthority(projectID: string, directories: readonly string[]) {
-    const rows = Database.runOutsideContext(() => Database.use((db) => db.select().from(ProjectTable).where(registeredProject).all()))
-    const candidates = await Promise.all(
-      directories.map(async (directory) => ({ directory, key: await ProjectDirectoryAdmission.key(directory) })),
-    )
-    const resolveRegistered = (currentRows: readonly Row[]) =>
-      Promise.all(
-        currentRows.flatMap((row) =>
-          [row.worktree, ...row.sandboxes].map(async (directory) => ({
-            projectID: row.id,
-            directory,
-            key: await ProjectDirectoryAdmission.key(directory),
-          })),
-        ),
-      )
-    const registered = await resolveRegistered(rows)
-    const conflictsWith = (
-      currentCandidates: readonly { directory: string; key: string }[],
-      currentRegistered: readonly { projectID: string; directory: string; key: string }[],
-    ) =>
-      [
-        ...new Set(
-          currentRegistered
-            .filter(
-              (entry) =>
-                entry.projectID !== projectID && currentCandidates.some((candidate) => candidate.key === entry.key),
-            )
-            .map((entry) => entry.projectID),
-        ),
-      ].sort()
-    const assertNoPhysicalOwner = (
-      currentCandidates: readonly { directory: string; key: string }[],
-      currentRegistered: readonly { projectID: string; directory: string; key: string }[],
-    ) => {
-      const conflictingProjectIDs = conflictsWith(currentCandidates, currentRegistered)
-      if (conflictingProjectIDs.length === 0) return
-      throw new RegisteredDirectoryConflictError({
-        directory: path.resolve(currentCandidates[0]?.directory ?? ""),
-        projectIDs: [projectID, ...conflictingProjectIDs].sort(),
-        message: `Cannot register a physical directory already owned by Project${conflictingProjectIDs.length === 1 ? "" : "s"} ${conflictingProjectIDs.join(", ")}`,
-      })
-    }
-    assertNoPhysicalOwner(candidates, registered)
-    return {
-      async revalidate() {
-        const currentCandidates = await Promise.all(
-          candidates.map(async ({ directory }) => ({
-            directory,
-            key: await ProjectDirectoryAdmission.key(directory),
-          })),
-        )
-        if (JSON.stringify(currentCandidates) !== JSON.stringify(candidates)) {
-          throw new DirectoryOccurrenceChangedError({
-            directory: path.resolve(directories[0] ?? ""),
-            message: "Project physical directory ownership changed while registration waited for admission",
-          })
-        }
-        // The candidate's durable admission is now held. Re-read the current
-        // registry and resolve only the ownership relation that can affect this
-        // candidate. Disjoint Project commits are irrelevant, while a peer
-        // that won the queue through another alias is rejected before commit.
-        const currentRows = Database.runOutsideContext(() => Database.use((db) => db.select().from(ProjectTable).where(registeredProject).all()))
-        assertNoPhysicalOwner(currentCandidates, await resolveRegistered(currentRows))
-      },
-    }
-  }
+  export const ownershipProjection = registration.ownershipProjection
 
   export async function fromDirectory(
     directory: string,
@@ -473,7 +367,10 @@ export namespace Project {
         settled = true
         const result = committed.result
         if (options.replayRunID) return { project: result, sandbox: data.sandbox, generation: committed.generation }
-        if (Flag.OPENCORVUS_EXPERIMENTAL_ICON_DISCOVERY) discover(result)
+        if (Flag.OPENCORVUS_EXPERIMENTAL_ICON_DISCOVERY) {
+          void discoverIcon(result, committed.generation).catch(error =>
+            log.warn("Project icon discovery failed", { projectID: result.id, error: String(error) }))
+        }
         if (!committed.changed) return { project: result, sandbox: data.sandbox, generation: committed.generation }
         GlobalBus.emit("event", {
           payload: {
@@ -488,7 +385,36 @@ export namespace Project {
     })
   }
 
+  function writeAttributes(id: string, patch: Partial<Pick<ProjectContracts.Row,
+    "time_initialized" | "time_pinned" | "name" | "icon_url" | "icon_color" | "commands" | "time_updated">>,
+    generation?: string, worktree?: string) {
+    const instance = ProjectInstanceContext.tryUse()
+    const expected = generation ?? (instance?.project.id === id ? instance.projectGeneration : undefined)
+    return Database.immediateTransaction(db => {
+      const row = db.select().from(ProjectTable).where(and(eq(ProjectTable.id, id), registeredProject)).get()
+      if (!row) throw new NotFoundError({ message: `Project not found: ${id}` })
+      assertRegistryAdmissionOpen(db, id)
+      if ((expected && row.generation !== expected) || (worktree && row.worktree !== worktree)) {
+        throw new DirectoryOccurrenceChangedError({
+          directory: worktree ?? row.worktree, message: `Project ${id} occurrence changed before attribute update`,
+        })
+      }
+      const updated = db.update(ProjectTable).set({ ...patch, time_updated: patch.time_updated ?? row.time_updated })
+        .where(and(eq(ProjectTable.id, id), eq(ProjectTable.generation, row.generation), registeredProject)).returning().get()
+      if (!updated) throw new NotFoundError({ message: `Project not found: ${id}` })
+      const data = fromRow(updated)
+      Database.effect(() => { GlobalBus.emit("event", { payload: { type: Event.Updated.type, properties: data } }) })
+      return data
+    })
+  }
+
   export async function discover(input: Info) {
+    const observed = occurrence(input.id)
+    if (!observed) throw new NotFoundError({ message: `Project not found: ${input.id}` })
+    return discoverIcon(input, observed.generation)
+  }
+
+  async function discoverIcon(input: Info, generation: string) {
     if (!isGitRepo(input.worktree)) return
     if (input.icon?.override) return
     if (input.icon?.url) return
@@ -503,25 +429,11 @@ export namespace Project {
     const base64 = buffer.toString("base64")
     const mime = Filesystem.mimeType(shortest) || "image/png"
     const url = `data:${mime};base64,${base64}`
-    await update({
-      projectID: input.id,
-      icon: {
-        url,
-      },
-    })
-    return
+    writeAttributes(input.id, { icon_url: url, time_updated: Date.now() }, generation, input.worktree)
   }
 
   export function setInitialized(id: string) {
-    Database.use((db) =>
-      db
-        .update(ProjectTable)
-        .set({
-          time_initialized: Date.now(),
-        })
-        .where(eq(ProjectTable.id, id))
-        .run(),
-    )
+    writeAttributes(id, { time_initialized: Date.now() })
   }
 
   export function relocate(
@@ -763,31 +675,10 @@ export namespace Project {
       icon: Info.shape.icon.optional(),
       commands: Info.shape.commands.optional(),
     }),
-    async (input) => {
-      const result = Database.use((db) =>
-        db
-          .update(ProjectTable)
-          .set({
-            name: input.name,
-            icon_url: input.icon?.url,
-            icon_color: input.icon?.color,
-            commands: input.commands,
-            time_updated: Date.now(),
-          })
-          .where(eq(ProjectTable.id, input.projectID))
-          .returning()
-          .get(),
-      )
-      if (!result) throw new Error(`Project not found: ${input.projectID}`)
-      const data = fromRow(result)
-      GlobalBus.emit("event", {
-        payload: {
-          type: Event.Updated.type,
-          properties: data,
-        },
-      })
-      return data
-    },
+    async (input) => writeAttributes(input.projectID, {
+      name: input.name, icon_url: input.icon?.url, icon_color: input.icon?.color,
+      commands: input.commands, time_updated: Date.now(),
+    }),
   )
 
   export const setPinned = fn(
@@ -795,29 +686,7 @@ export namespace Project {
       projectID: z.string(),
       pinned: z.boolean(),
     }),
-    async (input) => {
-      const result = Database.use((db) =>
-        db
-          .update(ProjectTable)
-          .set({
-            time_pinned: input.pinned ? Date.now() : null,
-            // Pinning is presentation state, not project activity.
-            time_updated: ProjectTable.time_updated,
-          })
-          .where(eq(ProjectTable.id, input.projectID))
-          .returning()
-          .get(),
-      )
-      if (!result) throw new NotFoundError({ message: `Project not found: ${input.projectID}` })
-      const data = fromRow(result)
-      GlobalBus.emit("event", {
-        payload: {
-          type: Event.Updated.type,
-          properties: data,
-        },
-      })
-      return data
-    },
+    async (input) => writeAttributes(input.projectID, { time_pinned: input.pinned ? Date.now() : null }),
   )
 
   export async function addSandbox(id: string, directory: string) {
@@ -951,28 +820,7 @@ export namespace Project {
   }
 
   export async function removeSandbox(id: string, directory: string) {
-    const target = Filesystem.windowsPath(path.resolve(directory))
-    const result = Database.transaction((db) => {
-      assertRegistryAdmissionOpen(db, id)
-      const row = db.select().from(ProjectTable).where(eq(ProjectTable.id, id)).get()
-      if (!row) throw new Error(`Project not found: ${id}`)
-      const sandboxes = row.sandboxes.filter((s) => !samePath(path.resolve(s), target))
-      return db
-        .update(ProjectTable)
-        .set({ sandboxes, time_updated: Date.now() })
-        .where(eq(ProjectTable.id, id))
-        .returning()
-        .get()
-    })
-    if (!result) throw new Error(`Project not found: ${id}`)
-    const data = fromRow(result)
-    GlobalBus.emit("event", {
-      payload: {
-        type: Event.Updated.type,
-        properties: data,
-      },
-    })
-    return data
+    return Database.immediateTransaction(db => ProjectRegistry.removeSandboxRows(db, id, [directory]))
   }
 
   export function removeExactSandboxesWithAdmission(input: {
@@ -985,9 +833,9 @@ export namespace Project {
     let result!: Info
     ProjectDirectoryAdmission.settle(input.admission, (db) => {
       input.assertFilesystemSettlement?.()
-      result = removeExactSandboxRows(db, input.id, input.directories, input.expected)
+      result = removeSandboxRows(db, input.id, input.directories, input.expected)
     })
-    return emitSandboxRelease(result)
+    return result
   }
 
   export function exactSandboxAuthority(id: string): { sandboxes: string[]; timeUpdated: number } | undefined {

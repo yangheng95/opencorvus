@@ -22,7 +22,7 @@ import { SessionLoop } from "../../src/session/loop"
 import { SessionPromptOwner } from "../../src/session/prompt/owner"
 import { SessionHarnessDriver } from "../../src/session/harness-driver"
 import { SESSION_FORKED_CONTROL_KIND } from "../../src/session/fork-lineage"
-import type { Message } from "../../src/session/message"
+import { Message } from "../../src/session/message"
 import { SessionObservationMicroCompactor } from "../../src/session/observation-micro-compaction"
 import { SessionRewind } from "../../src/session/rewind"
 import { SessionSummary } from "../../src/session/summary"
@@ -66,7 +66,7 @@ function recordBaselines(sessionID: string, name: string) {
       sessionID, kind: "session_control", refID: "coding:skill",
       payload: {
         control_kind: SessionRuntimeContext.SKILL_BASELINE_CONTROL_KIND, agent: "coding", tool_id: "skill",
-        baseline_names: ["later"], stable_section: "later",
+        baseline_entries: [{ name: "later", description: "" }], stable_section: "later",
       },
     })
     SessionEventLog.appendInTransaction(db, {
@@ -881,13 +881,13 @@ describe("SOTA Session Fork contracts", () => {
         admit("before checkpoint")
         await Session.persistMessage(makeAssistantMessage(source.id, user.info.id, "First answer"))
         recordBaselines(source.id, "initial")
-        const summary = makeAssistantMessage(source.id, user.info.id, "Summary", {
-          extraParts: messageID => [{
-            id: Identifier.ascending("part"), messageID, sessionID: source.id, type: "compaction", auto: true,
-          }],
-        })
-        await Session.persistMessage({
-          ...summary, info: { ...summary.info, author: "compaction", agent: "compaction", summary: true } as Message.Assistant,
+        const summary = makeAssistantMessage(source.id, user.info.id, "Summary")
+        const info = Message.Assistant.parse({ ...summary.info, author: "compaction", agent: "compaction", summary: true })
+        await Session.persistMessage({ ...summary, info })
+        await Session.publishCompactionCheckpoint({
+          info, part: {
+            id: Identifier.ascending("part"), messageID: info.id, sessionID: source.id, type: "compaction", auto: true,
+          },
         })
         const next = makeUserMessage(source.id, "Continue")
         await Session.persistMessage(next)

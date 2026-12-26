@@ -1,3 +1,5 @@
+import { acquireRegistrationAdmissions, capturePhysicalRegistrationAuthority } from "./registration-authority"
+import { ProjectDirectoryAdmission } from "./directory-admission"
 import { ArtifactSpaceChangeTable, ArtifactSpaceEntryTable, ArtifactSpacePinTable } from "@/artifact-space/artifact-space.sql"
 import { lstatSync } from "node:fs"
 import { randomUUID } from "node:crypto"
@@ -8,7 +10,7 @@ import type { AnySQLiteTable } from "drizzle-orm/sqlite-core"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { Database, eq, sql } from "@/storage/db"
 import { AttachmentStore } from "@/storage/attachment-store"
-import { AutomationProjectTargetTable, AutomationRunTable, AutomationTable } from "@/scheduler/automation.sql"
+import { AutomationProjectTargetTable, AutomationTable } from "@/scheduler/automation.sql"
 import { BusPublicationOutboxTable } from "@/bus/bus.sql"
 import { ChannelDeliveryTable, ChannelIngressAcceptedTable } from "@/channel/channel.sql"
 import {
@@ -17,7 +19,7 @@ import {
   EngineTaskTable,
   EngineTaskWaitRegistrationTable,
 } from "@/engine/engine.sql"
-import { EventJobFireTable, EventJobTable, EventOccurrenceTable } from "@/scheduler/event.sql"
+import { EventJobTable, EventOccurrenceTable } from "@/scheduler/event.sql"
 import {
   MemoryChunkTable,
   MemoryFileTable,
@@ -237,6 +239,15 @@ export namespace ProjectIdentityConvergence {
     duplicateProjectIDs: string[]
     db: Database.TxOrDb
   }) {
+    for (const duplicateProjectID of input.duplicateProjectIDs) {
+      const pin = input.db.get<{ sessionID: string }>(sql`
+        SELECT session_id AS sessionID FROM session_event
+        WHERE kind='session_control' AND json_extract(payload, '$.control_kind')='genome_pin'
+          AND json_extract(payload,'$.project_id')=${duplicateProjectID} LIMIT 1`)
+      if (pin) conflict({
+        ...input, message: `Immutable genome pin in Session ${pin.sessionID} references duplicate Project ${duplicateProjectID}`,
+      })
+    }
     const duplicateTasks = input.db
       .select({ id: EngineTaskTable.id, projectID: EngineTaskTable.project_id })
       .from(EngineTaskTable)
@@ -366,15 +377,19 @@ export namespace ProjectIdentityConvergence {
     const observedMatches = await physicalMatches(observedRows, worktree)
     const observedProjectIDs = observedMatches.map((row) => row.id).sort()
 
+    let tokens: ProjectDirectoryAdmission.Token[] = []
     try {
-      return Database.immediateTransaction((db) => {
+      const roots = [worktree, ...observedMatches.flatMap(row => [row.worktree, ...row.sandboxes])]
+      const physical = await capturePhysicalRegistrationAuthority(canonicalProjectID, roots, observedProjectIDs)
+      tokens = await acquireRegistrationAdmissions(roots)
+      await physical.revalidate()
+      const verified = await physicalMatches(observedRows, worktree)
+      let receipt!: Receipt
+      ProjectDirectoryAdmission.settleMany(tokens, (db) => {
         const all = db.select().from(ProjectTable).where(registeredProject).all()
         const matches = all.filter((row) => observedProjectIDs.includes(row.id))
-        const unchanged =
-          matches.length === observedMatches.length &&
-          matches.every((row) =>
-            observedMatches.some((observed) => observed.id === row.id && observed.generation === row.generation),
-          )
+        const unchanged = JSON.stringify(Project.ownershipProjection(observedRows)) === JSON.stringify(Project.ownershipProjection(all))
+          && JSON.stringify(Project.ownershipProjection(observedMatches)) === JSON.stringify(Project.ownershipProjection(verified))
         const canonical = matches.find((row) => row.id === canonicalProjectID)
         if (!unchanged || matches.length < 2 || !canonical) {
           conflict({
@@ -457,16 +472,18 @@ export namespace ProjectIdentityConvergence {
           db.delete(ProjectTable).where(eq(ProjectTable.id, duplicateProjectID)).run()
         }
         releaseProjectMaintenanceFencesInTransaction(db, { operationID: maintenanceOperationID })
-        return Receipt.parse({
+        receipt = Receipt.parse({
           worktree,
           canonicalProjectID,
           removedProjectIDs: duplicateProjectIDs.sort(),
           migratedRows,
         })
       })
+      tokens = []
+      return receipt
     } catch (cause) {
       if (ConflictError.isInstance(cause)) throw cause
-      conflict({
+      return conflict({
         worktree,
         canonicalProjectID,
         projectIDs:
@@ -474,6 +491,8 @@ export namespace ProjectIdentityConvergence {
         message: `Project identity convergence failed atomically: ${cause instanceof Error ? cause.message : String(cause)}`,
         cause,
       })
+    } finally {
+      if (tokens.length) ProjectDirectoryAdmission.settleMany(tokens, () => undefined)
     }
   }
 }

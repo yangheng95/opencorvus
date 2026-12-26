@@ -1,12 +1,13 @@
+import * as partOps from "./message-part-operations"
+import * as commits from "./assistant-commits"
 import { assertSynchronousResult } from "@/storage/db-lifecycle"
-import * as toolWrites from "./tool-result-writes"
 import {
   type SyncResult,
   assertPartOwner,
   assertMutationOwner,
   withMutationTransaction,
 } from "./tool-result-writes"
-import { assertMessageOwner, upsertMessageRow, updatePartRow, taskRootMessageIsImmutable, assertTaskRootMessageMutable } from "./message-row-writers"
+import { assertMessageOwner, upsertMessageRow, updatePartRow, taskRootMessageIsImmutable } from "./message-row-writers"
 import * as writers from "./message-row-writers"
 import { createSessionFork, type PrepareNextInput } from "./fork-session"
 import { getUsage as getUsageImpl } from "./usage-cost"
@@ -20,7 +21,7 @@ import z from "zod"
 import { Identifier } from "../id/id"
 import { Installation } from "../installation"
 import { Database, NotFoundError, eq, and, desc, inArray, sql } from "../storage/db"
-import { SessionTable, MessageTable, PartTable, ProviderActivityRequestTable, ProviderActivityOutcomeTable, ToolPartRequestTable, ToolPartOutcomeTable, SessionEventTable } from "./session.sql"
+import { SessionTable, MessageTable, SessionEventTable } from "./session.sql"
 import { Project } from "../project/project"
 import { Log } from "../util/log"
 import { Message } from "./message"
@@ -33,15 +34,11 @@ import { FileTime } from "@/file/time"
 import { dispatchLifecycleHook } from "@/hooks/runtime"
 import { Instance } from "../project/instance"
 import path from "path"
+import { realpathSync } from "node:fs"
+import { Filesystem } from "@/util/filesystem"
 import { fn } from "@opencorvus-ai/util/fn"
 import { CapabilityRules } from "@/capability/rules"
-import * as SessionRolloutMemory from "@/memory/rollout-summary-facts"
-import { timelineMessageOrderKey } from "@/timeline/order"
-import * as PartStorage from "./part-storage"
-import { assertControlLeaseInTransaction, ControlLeaseFenceLostError } from "@/engine/control-lease"
 import { SessionControl } from "./control"
-import { CompactionHandoff } from "./compaction-handoff"
-import { CompactionCoverage } from "./compaction-coverage"
 import { SessionStatus as SessionStatusLifecycle } from "./status"
 import { SessionPromptState } from "./prompt/state"
 import { ProjectMemory } from "@/memory/project-memory"
@@ -53,9 +50,6 @@ import { HostProcessingFaultError } from "@/llm/host-fault"
 import type { CopiedToolFacts } from "./tool-part-facts"
 import { ArtifactSpace } from "@/artifact-space"
 import { EngineTaskTable } from "@/engine/engine.sql"
-import { toolResultControl, toolResultDisposition, type ToolResultDisposition } from "./tool-result-control"
-import { SessionPromptOwner } from "./prompt/owner"
-import { settleAbandonedProviderActivity } from "./provider-activity-facts"
 import { rollbackCreatedWorktree } from "@/worktree/rollback"
 import { assertSessionDeletionAdmissionInTransaction } from "./deletion-cleanup"
 import { TREE_QUERY_PAGE_SIZE } from "./tree-sql"
@@ -596,204 +590,14 @@ export namespace Session {
     return deletedCount
   }
 
-  export const updateMessage = fn(Message.Info, async (msg) => {
-    return upsertMessageRow(msg, { publishCreated: true, publishUpdated: true })
-  })
-
-  type RecoveryTarget = { sessionID: string; messageID: string }
-  type InterruptedTurn = { completedAt: number; interruption: Error; recoveredCoordinationPart: boolean }
-
-  /** Close a recovered assistant from its current complete invocation facts.
-   * The caller holds the existing physical Prompt owner through model handoff. */
-  export function completeRecoveredToolMessage(input: RecoveryTarget & { owner: SessionPromptOwner.Authority }) {
-    return Database.immediateTransaction((db) => {
-      const owner = SessionPromptOwner.currentInTransaction(db, input.sessionID)
-      if (input.owner.session_id !== input.sessionID || owner?.generation !== input.owner.generation) {
-        throw new HostProcessingFaultError(`Session ${input.sessionID} permission recovery owner changed before settlement`)
-      }
-      return settleRecoveredAssistant(db, input)
-    })
-  }
-
-  /** The previous physical owner has exited and all recoverable tool requests have been settled. */
-  export function completeInterruptedAssistant(input: RecoveryTarget, turn: InterruptedTurn) {
-    Database.immediateTransaction((db) => {
-      const result = settleRecoveredAssistant(db, input, turn)
-      if (result.status === "waiting") throw new HostProcessingFaultError(`Assistant ${input.messageID} still owns unfinished tools`)
-    })
-  }
-
-  function settleRecoveredAssistant(
-    db: Database.TxOrDb,
-    input: RecoveryTarget,
-    turn?: InterruptedTurn,
-  ): { status: "waiting" | "settled" | "completed"; info: Message.Assistant; disposition: ToolResultDisposition } {
-    const row = db.select().from(MessageTable).where(and(
-      eq(MessageTable.id, input.messageID), eq(MessageTable.session_id, input.sessionID),
-    )).get()
-    if (!row) throw new NotFoundError({ message: `Message not found: ${input.messageID}` })
-    const info = Message.Assistant.parse({ ...row.data, id: row.id, sessionID: row.session_id })
-    if (info.time.completed !== undefined) return { status: "settled", info, disposition: "continue" }
-    const tools = db.select({ outcome: ToolPartOutcomeTable.data }).from(ToolPartRequestTable)
-      .leftJoin(ToolPartOutcomeTable, eq(ToolPartOutcomeTable.request_part_id, ToolPartRequestTable.id))
-      .where(eq(ToolPartRequestTable.message_id, info.id)).all()
-    if (tools.some((tool) => !tool.outcome)) return { status: "waiting", info, disposition: "continue" }
-    let disposition: ToolResultDisposition = "continue"
-    let handoff: Extract<ReturnType<typeof toolResultControl>, { kind: "handoff_drain" }> | undefined
-    for (const { outcome } of tools) {
-      if (outcome?.outcome !== "completed") continue
-      const control = toolResultControl(outcome.metadata)
-      if (control?.kind === "handoff_drain") {
-        if (handoff && (handoff.request_id !== control.request_id || handoff.dispatch_lineage_id !== control.dispatch_lineage_id)) {
-          throw new HostProcessingFaultError("Conflicting coordination handoff tool results in one assistant turn")
-        }
-        handoff = control
-      }
-      const next = toolResultDisposition(control)
-      if (next === "park" || (next === "handoff" && disposition === "continue")) disposition = next
-    }
-    const now = turn?.completedAt ?? Date.now()
-    const abandoned = settleAbandonedProviderActivity({
-      assistantMessageID: info.id, now,
-      reason: turn?.interruption.message ?? `Previous Prompt owner ended before Provider activity for Message ${info.id} completed`,
-    })
-    if (abandoned.length > 0) {
-      log.warn("settled Provider activity abandoned by a previous process", {
-        sessionID: info.sessionID, messageID: info.id, requestIDs: abandoned,
-      })
-    }
-    const providerFailure = db.select({ data: ProviderActivityOutcomeTable.data }).from(ProviderActivityRequestTable)
-      .innerJoin(ProviderActivityOutcomeTable, eq(ProviderActivityOutcomeTable.request_id, ProviderActivityRequestTable.id))
-      .where(eq(ProviderActivityRequestTable.assistant_message_id, info.id)).all()
-      .find(({ data }) => data.outcome !== "done")
-    if (providerFailure && !info.error) {
-      const error = new Error(providerFailure.data.error?.message ?? `Provider activity ${providerFailure.data.outcome}`)
-      error.name = providerFailure.data.error?.name ?? "ProcessExecutionInterruptedError"
-      info.error = Message.fromError(error, { providerID: info.providerID })
-    }
-    if (!info.error && turn && !turn.recoveredCoordinationPart && disposition === "continue") {
-      info.error = Message.fromError(turn.interruption, { providerID: info.providerID })
-    }
-    info.finish = info.error ? "error" : "tool-calls"
-    info.time.completed = now
-    const completed = upsertMessageRow(info, {
-      publishCreated: false, publishUpdated: true, interruption: turn?.interruption,
-    }) as Message.Assistant
-    return { status: "completed", info: completed, disposition }
-  }
-
-  /**
-   * Commit the prepared input context, assistant, accepted delivery batch
-   * and synchronous owner callback together. No I/O in the callback.
-   */
-  export async function beginAssistantReplyWithCommit<Result>(
-    raw: z.input<typeof Message.Assistant>,
-    commit: (db: Database.TxOrDb, inputs: readonly Message.User[]) => SyncResult<Result>,
-    inputContext?: readonly Message.TextPart[],
-  ) {
-    const msg = Message.Assistant.parse(raw)
-    const acceptedInputMessageIDs = msg.acceptedInputMessageIDs
-    if (!acceptedInputMessageIDs) {
-      throw new Error(`New assistant Message ${msg.id} is missing its accepted input Message identities`)
-    }
-    return upsertMessageRow(msg, { publishCreated: true, publishUpdated: true, inputContext }, (db, inputs) =>
-      assertSynchronousResult(commit(db, inputs), "Session.beginAssistantReplyWithCommit"),
-    )
-  }
-
-  /** Persist one assistant Turn and consume its accepted delivery batch atomically. */
-  export const beginAssistantReply = fn(Message.Assistant, async (msg) =>
-    beginAssistantReplyWithCommit(msg, () => undefined),
-  )
-
-  const CompactionControlAttempt = z.object({
-    target: z.literal("session_control"),
-    targetID: z.string(),
-    ownerOccurrenceID: z.string(),
-    leaseID: z.string(),
-  })
-  export type CompactionControlAttempt = z.infer<typeof CompactionControlAttempt>
-
-  const PublishCompactionCheckpointInput = z.object({
-    controlAttempt: CompactionControlAttempt.optional(),
-    info: Message.Assistant,
-    part: Message.CompactionPart,
-  })
-
-  export const publishCompactionCheckpoint = fn(PublishCompactionCheckpointInput, async (input) => {
-    if (input.info.time.completed === undefined || !CompactionHandoff.isValidSummaryMessage(input.info)) {
-      throw new Error(`Compaction checkpoint assistant ${input.info.id} must be a valid completed summary`)
-    }
-    if (input.part.sessionID !== input.info.sessionID || input.part.messageID !== input.info.id) {
-      throw new Error(`Compaction checkpoint ${input.info.id} marker does not belong to its summary assistant`)
-    }
-    let info: Message.VisibleInfo | undefined
-    let part: Message.CompactionPart | undefined
-    withMutationTransaction((db) => {
-      if (input.controlAttempt) {
-        const attempt = input.controlAttempt
-        assertControlLeaseInTransaction(db, { ...attempt, now: Date.now() })
-        if (!SessionControl.hasPending(input.info.sessionID, { id: attempt.targetID })) {
-          throw new ControlLeaseFenceLostError(`Compaction control ${attempt.targetID} is no longer pending in this Session`)
-        }
-      }
-      const parent = db
-        .select({ data: MessageTable.data })
-        .from(MessageTable)
-        .where(and(eq(MessageTable.id, input.info.parentID), eq(MessageTable.session_id, input.info.sessionID)))
-        .get()
-      if (!parent || parent.data.role !== "user") {
-        throw new Error(`Compaction checkpoint ${input.info.id} parent must be a user message`)
-      }
-      const existingCheckpoint = db
-        .select({ id: PartTable.id })
-        .from(PartTable)
-        .where(
-          and(
-            eq(PartTable.message_id, input.info.id),
-            sql`json_extract(${PartTable.data}, '$.type') = 'compaction'`,
-          ),
-        )
-        .get()
-      if (existingCheckpoint && existingCheckpoint.id !== input.part.id) {
-        throw new Error(`Compaction checkpoint assistant ${input.info.id} already owns checkpoint ${existingCheckpoint.id}`)
-      }
-      const continuationParts = MessageStore.getInTransaction(db, {
-        sessionID: input.info.sessionID, messageID: input.info.id,
-      }).parts
-      const continuation = Message.compactionContinuationTextParts(continuationParts)
-        .map((item) => item.text)
-        .join("\n\n")
-      if (!continuation.trim()) {
-        throw new Error(`Compaction checkpoint assistant ${input.info.id} must contain final-step visible text`)
-      }
-      const coverage = input.part.covered_parts ?? []
-      const sources = MessageStore.matching({
-        sessionID: input.info.sessionID,
-        messageIDs: coverage.map(entry => entry.messageID),
-        partIDs: coverage.flatMap(entry => entry.parts.map(part => part.partID)),
-      })
-      const byID = new Map(sources.map(source => [source.info.id, source]))
-      for (const entry of coverage) CompactionCoverage.assertSource(entry, byID.get(entry.messageID))
-      info = upsertMessageRow(input.info, { publishCreated: false, publishUpdated: true })
-      part = updatePartRow(input.part, { publish: true, completedCompactionCheckpoint: true }, db)
-        .outputPart as Message.CompactionPart
-    })
-    if (!info || !part) throw new Error(`Compaction checkpoint ${input.info.id} was not persisted`)
-    // Refresh window-scoped context. The admitted calendar spans all windows.
-    SystemPrompt.clearSession(input.info.sessionID)
-    return { info, part }
-  })
-
-  /**
-   * Write a message row to the database without publishing a Bus event.
-   * Use this when the message needs to exist in the DB (e.g. as an FK target
-   * for parts) but the notification should be deferred until the message is
-   * fully assembled. Follow up with `updateMessage` to publish the event.
-   */
-  export const saveMessage = fn(Message.Info, async (msg) => {
-    return upsertMessageRow(msg, { publishCreated: false, publishUpdated: false })
-  })
+  export const updateMessage = commits.updateMessage
+  export const completeRecoveredToolMessage = commits.completeRecoveredToolMessage
+  export const completeInterruptedAssistant = commits.completeInterruptedAssistant
+  export const beginAssistantReplyWithCommit = commits.beginAssistantReplyWithCommit
+  export const beginAssistantReply = commits.beginAssistantReply
+  export type CompactionControlAttempt = commits.CompactionControlAttempt
+  export const publishCompactionCheckpoint = commits.publishCompactionCheckpoint
+  export const saveMessage = commits.saveMessage
 
   /**
    * Persist one logical message atomically.
@@ -882,9 +686,17 @@ export namespace Session {
     const context = !existing && options.publish
       ? SessionRuntimeContext.buildUserMessagePartsInTransaction(db, { info: visible, parts })
       : []
-    for (const part of parts) if (!streamFirst(part)) write(part)
+    const historical = options.snapshot || options.copiedTools !== undefined
+    for (const part of parts) {
+      if (!streamFirst(part) && !(historical && part.type === "compaction")) write(part)
+    }
     for (const part of context) write(part)
     if (initial !== info) upsertMessageRow(info, { publishCreated: false, publishUpdated: false })
+    if (historical) for (const part of parts) {
+      if (part.type !== "compaction") continue
+      if (info.role !== "assistant") throw new mutations.ImmutableContentError("Checkpoint requires a summary assistant")
+      commits.writeCheckpoint(db, { info, part }, false)
+    }
     if (options.publish) {
       if (!existing) Bus.publishOwnedInTransaction(Message.Event.Updated, { info: visible })
       for (const part of writtenParts) {
@@ -1008,180 +820,21 @@ export namespace Session {
   export const withoutProcessorWrites = mutations.withoutProcessorWrites
   export const assertExternalMutationAllowed = mutations.assertExternalMutationAllowed
 
-  export const removeMessage = fn(
-    z.object({
-      sessionID: Identifier.schema("session"),
-      messageID: Identifier.schema("message"),
-    }),
-    async (input) => {
-      // CASCADE delete handles parts automatically
-      withMutationTransaction((db) => {
-        assertSessionDeletionAdmissionInTransaction(db, input.sessionID)
-        assertMutationOwner(db, input.sessionID, true)
-        const current = db
-          .select({ data: MessageTable.data, timeCreated: MessageTable.time_created })
-          .from(MessageTable)
-          .where(and(eq(MessageTable.id, input.messageID), eq(MessageTable.session_id, input.sessionID)))
-          .get()
-        if (!current) throw new NotFoundError({ message: `Message not found: ${input.messageID}` })
-        assertTaskRootMessageMutable(db, input.messageID)
-        const info = MessageStore.messageWithPersistedCreated(
-          { ...current.data, id: input.messageID, sessionID: input.sessionID } as Message.Info,
-          current.timeCreated,
-        )
-        SessionRolloutMemory.invalidateConversation(db, input.sessionID)
-        ArtifactSpace.notifyRemovedForMessageInTransaction(db, input.messageID)
-        const removed = db
-          .delete(MessageTable)
-          .where(and(eq(MessageTable.id, input.messageID), eq(MessageTable.session_id, input.sessionID)))
-          .returning({ id: MessageTable.id })
-          .get()
-        if (!removed) throw new NotFoundError({ message: `Message not found: ${input.messageID}` })
-        Bus.publishOwnedInTransaction(Message.Event.Removed, {
-          sessionID: input.sessionID,
-          messageID: input.messageID,
-          info,
-        })
-      })
-      return input.messageID
-    },
-  )
-
-  export const removePart = fn(
-    z.object({
-      sessionID: Identifier.schema("session"),
-      messageID: Identifier.schema("message"),
-      partID: Identifier.schema("part"),
-    }),
-    async (input) => {
-      withMutationTransaction((db) => {
-        assertSessionDeletionAdmissionInTransaction(db, input.sessionID)
-        assertMutationOwner(db, input.sessionID, true)
-        const target = db.select({ partID: PartTable.id, toolID: ToolPartRequestTable.id })
-          .from(MessageTable)
-          .leftJoin(PartTable, and(eq(PartTable.id, input.partID), eq(PartTable.message_id, MessageTable.id)))
-          .leftJoin(ToolPartRequestTable, and(
-            eq(ToolPartRequestTable.id, input.partID), eq(ToolPartRequestTable.message_id, MessageTable.id),
-          ))
-          .where(and(eq(MessageTable.id, input.messageID), eq(MessageTable.session_id, input.sessionID))).get()
-        if (!target) throw new NotFoundError({ message: `Message not found: ${input.messageID}` })
-        if (!target.partID && !target.toolID) throw new NotFoundError({ message: `Part not found: ${input.partID}` })
-        assertTaskRootMessageMutable(db, input.messageID)
-        if (target.toolID) throw new ImmutableContentError(`Tool request Part ${input.partID} is immutable`, "immutable_tool_request")
-        const removed = db.delete(PartTable)
-          .where(and(eq(PartTable.id, input.partID), eq(PartTable.message_id, input.messageID)))
-          .returning({
-            type: sql<string>`json_extract(${PartTable.data}, '$.type')`,
-            url: sql<string | null>`json_extract(${PartTable.data}, '$.url')`,
-          })
-          .get()
-        const partType = removed?.type
-        if (!partType) throw new HostProcessingFaultError(`Removed Part ${input.partID} is missing its persisted type`)
-        if (partType === "interactive-artifact") ArtifactSpace.syncMessageInTransaction(db, input.messageID)
-        if (partType === "file") {
-          ArtifactSpace.removeSessionFilePartInTransaction(db, {
-            messageID: input.messageID,
-            partID: input.partID,
-            url: removed.url,
-          })
-        }
-        SessionRolloutMemory.invalidateConversation(db, input.sessionID)
-        Bus.publishOwnedInTransaction(Message.Event.PartRemoved, {
-          sessionID: input.sessionID,
-          messageID: input.messageID,
-          partID: input.partID,
-          partType,
-        })
-      })
-      return input.partID
-    },
-  )
-
-  const UpdatePartInput = Message.Part
-
-  export const InlineBase64InPartError = PartStorage.InlineBase64InPartError
-  export type InlineBase64InPartError = PartStorage.InlineBase64InPartError
-
-  export const appendToolProgress = toolWrites.appendToolProgress
-  export const appendToolProgressWithCommit = toolWrites.appendToolProgressWithCommit
-  export const writePartInTransaction = toolWrites.writePartInTransaction
-  export const persistMessageSources = toolWrites.persistMessageSources
-  export const persistCompletedToolResult = toolWrites.persistCompletedToolResult
-
-  /** Atomically publish one Part update and its parent Message update while a
-   * caller-owned durable fence is valid. `beforeWrite` validates the exact
-   * owner inside the writer transaction; `afterWrite` may consume that owner
-   * only after both Session facts have been accepted by their canonical
-   * writers. */
-  export function updateMessageAndPartWithCommit<Before, After = void>(
-    input: { info: Message.Info; part: Message.Part },
-    beforeWrite: (db: Database.TxOrDb) => SyncResult<Before>,
-    afterWrite?: (db: Database.TxOrDb) => SyncResult<After>,
-  ): { info: Message.VisibleInfo; part: Message.Part } {
-    const info = Message.Info.parse(input.info)
-    const part = Message.Part.parse(input.part)
-    assertPartOwner(info, part)
-    let persistedInfo!: Message.VisibleInfo
-    let persistedPart!: Message.Part
-    withMutationTransaction((db) => {
-      assertSynchronousResult(beforeWrite(db), "Session.beforeWrite")
-      persistedPart = writePartInTransaction(db, part, { publish: true }).outputPart
-      persistedInfo = upsertMessageRow(info, { publishCreated: true, publishUpdated: true })
-      assertSynchronousResult(afterWrite?.(db), "Session.afterWrite")
-    })
-    return { info: persistedInfo, part: persistedPart }
-  }
-
-  async function updatePartImpl(part: Message.Part, signal?: AbortSignal, external = false) {
-    signal?.throwIfAborted()
-    const publishAfterCommit = Database.hasActiveTransaction()
-    const { outputPart, wrotePart } = updatePartRow(part, { publish: true, external })
-    // SSE (Server-Sent Events) stream deltas depend on the part-created
-    // event already being visible to live subscribers. Outside an existing
-    // DB transaction, publish and await that event before callers emit
-    // message.part.delta. Inside a transaction, keep the post-commit effect
-    // boundary so observers never see uncommitted parts.
-    if (wrotePart && !publishAfterCommit) {
-      const messageOrderKey = timelineMessageOrderKey({
-        info: {
-          id: outputPart.messageID,
-          time: {
-            created: Database.use((db) => {
-              const row = db
-                .select({ timeCreated: MessageTable.time_created })
-                .from(MessageTable)
-                .where(
-                  and(eq(MessageTable.id, outputPart.messageID), eq(MessageTable.session_id, outputPart.sessionID)),
-                )
-                .get()
-              if (!row) throw new NotFoundError({ message: `Message not found: ${outputPart.messageID}` })
-              return row.timeCreated
-            }),
-          },
-        },
-      })
-      await withoutProcessorWrites(() =>
-        Bus.publish(
-          Message.Event.PartUpdated,
-          {
-            orderKey: messageOrderKey,
-            part: outputPart as Message.VisiblePart,
-          },
-          { signal },
-        ),
-      )
-    }
-    signal?.throwIfAborted()
-    return outputPart
-  }
-
-  export const editPart = fn(UpdatePartInput, async part => updatePartImpl(part, undefined, true))
-  export const updatePart = fn(UpdatePartInput, async (part) => updatePartImpl(part))
-
-  /** Persist and publish one streamed Part under its physical activity owner. */
-  export function updatePartWithSignal(signal: AbortSignal, part: Message.Part): Promise<Message.Part> {
-    return updatePartImpl(UpdatePartInput.parse(part), signal)
-  }
+  export const removeMessage = partOps.removeMessage
+  export const removePart = partOps.removePart
+  export const InlineBase64InPartError = partOps.InlineBase64InPartError
+  export type InlineBase64InPartError = partOps.InlineBase64InPartError
+  export const appendToolProgress = partOps.appendToolProgress
+  export const appendToolProgressWithCommit = partOps.appendToolProgressWithCommit
+  export const writePartInTransaction = partOps.writePartInTransaction
+  export const persistMessageSources = partOps.persistMessageSources
+  export const persistCompletedToolResult = partOps.persistCompletedToolResult
+  export const updateMessageAndPartWithCommit = partOps.updateMessageAndPartWithCommit
+  export const editPart = partOps.editPart
+  export const updatePart = partOps.updatePart
+  export const updatePartWithSignal = partOps.updatePartWithSignal
+  export const updatePartDelta = partOps.updatePartDelta
+  export const updatePartDeltaWithSignal = partOps.updatePartDeltaWithSignal
 
   export const importSnapshot = fn(
     z.object({
@@ -1216,7 +869,32 @@ export namespace Session {
           owner.slug !== input.info.slug || owner.directory !== input.info.directory)) {
           throw new HostProcessingFaultError(`Session snapshot ${id} conflicts with the persisted identity`)
         }
-        if (!owner) db.insert(SessionTable).values(toRow(input.info)).run()
+        if (!owner) {
+          const occurrence = Project.occurrence(projectID)
+          const directory = input.info.directory
+          const replay = Project.replayOwner(projectID)
+          const authorizedRoot = (root: string) => {
+            if (!Filesystem.contains(root, directory)) return false
+            try {
+              return Filesystem.contains(realpathSync.native(root), realpathSync.native(directory))
+            } catch {
+              return false
+            }
+          }
+          const metadata = input.info.metadata
+          if (Instance.project.id !== projectID || occurrence?.generation !== Instance.projectGeneration ||
+              !path.isAbsolute(directory) || ![occurrence.project.worktree, ...occurrence.project.sandboxes].some(authorizedRoot) ||
+              (metadata?.rsiRunID !== undefined && metadata.rsiRunID !== replay) ||
+              (!replay && metadata?.rsiPlanID !== undefined)) {
+            throw new HostProcessingFaultError(`Session snapshot ${id} conflicts with Project directory or replay ownership`)
+          }
+          if (parentID) {
+            const lineage = lineageInProjectInTransaction(db, { sessionID: parentID, projectID })
+            SessionOwnership.assertParentHops(id, lineage.length)
+            SessionPromptState.assertSessionCreationAllowed(lineage.map(session => session.id))
+          }
+          persistPreparedNextInTransaction(db, input.info)
+        }
 
         for (const msg of input.messages) {
           if (msg.info.sessionID !== id) {
@@ -1227,30 +905,6 @@ export namespace Session {
       })
     },
   )
-
-  // Deltas remain ephemeral live transport. The processor owns their content
-  // accumulator and checkpoints full text through the existing Part writer
-  // on its bounded streamed-Part cadence and at natural/failure boundaries.
-  // Each delta carries the producer's complete field value so a subscriber
-  // can resume across an unpersisted prefix. CLI and ACP consume the original
-  // fragment; no additional text store or per-token transaction is needed.
-  const UpdatePartDeltaInput = Message.Event.PartDelta.properties
-
-  async function updatePartDeltaImpl(input: z.output<typeof UpdatePartDeltaInput>, signal?: AbortSignal) {
-    signal?.throwIfAborted()
-    await Bus.publish(Message.Event.PartDelta, input, { signal })
-    signal?.throwIfAborted()
-  }
-
-  export const updatePartDelta = fn(UpdatePartDeltaInput, async (input) => updatePartDeltaImpl(input))
-
-  /** Publish one ephemeral streamed delta under its physical activity owner. */
-  export function updatePartDeltaWithSignal(
-    signal: AbortSignal,
-    input: z.output<typeof UpdatePartDeltaInput>,
-  ): Promise<void> {
-    return updatePartDeltaImpl(UpdatePartDeltaInput.parse(input), signal)
-  }
 
   export const getUsage = getUsageImpl
 

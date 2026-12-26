@@ -1,5 +1,6 @@
 import { releaseControlLeaseInTransaction } from "@/engine/control-lease"
 import { EngineControlActivationLeaseTable } from "@/engine/engine.sql"
+import { assertDurableAdmissionOpen } from "@/project/project-registry"
 import { Identifier } from "@/id/id"
 import { currentRuntimeProcessOccurrence, observeRuntimeProcessOccurrence } from "@/runtime/process-occurrence"
 import { Database, and, desc, eq, exists, gt, inArray, isNotNull, or, sql, type SQL } from "@/storage/db"
@@ -7,7 +8,7 @@ import { Filesystem } from "@/util/filesystem"
 import { assistantAcceptsInputSql } from "../completed-reply"
 import { compactionControlKinds, MessageTable, SessionControlRecordTable, SessionPromptOwnerTable, SessionTable, unfinishedLocalAssistantSql } from "../session.sql"
 import { readActionableMissionProcessRecoveryWake } from "@/mission/process-recovery-facts"
-import { assertSessionDeletionAdmissionInTransaction } from "../deletion-cleanup"
+import { assertSessionDeletionAdmissionInTransaction, assertSessionDeletionPromptOwnersSettledInTransaction } from "../deletion-cleanup"
 
 export namespace SessionPromptOwner {
   export type Authority = typeof SessionPromptOwnerTable.$inferSelect
@@ -296,6 +297,20 @@ export namespace SessionPromptOwner {
     }
   }
 
+  // Process observation must stay outside the writer lock. Reconcile only
+  // exact dead generations and prove absence again under the deletion fence.
+  export function settleForDeletion(sessionIDs: readonly string[]) {
+    const dead = sessionIDs.map(observeCurrent).filter(owner => owner?.observation === "dead_or_reused")
+    Database.immediateTransaction(db => {
+      for (const observed of dead) {
+        if (observed && currentInTransaction(db, observed.authority.session_id)?.generation === observed.authority.generation) {
+          releaseDeadInTransaction(db, { observed })
+        }
+      }
+      assertSessionDeletionPromptOwnersSettledInTransaction(db, sessionIDs)
+    })
+  }
+
   export function activeExecution(sessionID: string) {
     while (true) {
       const observed = observeCurrent(sessionID)
@@ -386,6 +401,7 @@ export namespace SessionPromptOwner {
         ) {
           throw new Error(`Session prompt owner authority does not match Session ${input.sessionID}`)
         }
+        assertDurableAdmissionOpen(db, input.projectID)
         assertSessionDeletionAdmissionInTransaction(db, input.sessionID)
         input.preflight?.(db)
 

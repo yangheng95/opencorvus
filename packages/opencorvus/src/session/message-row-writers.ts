@@ -321,6 +321,31 @@ export type TransactionPartWriteOptions = {
   addedProviderTools?: number
 }
 
+/** Deletion may not invalidate the history needed to reconstruct a published checkpoint. */
+export function assertCheckpointMutable(db: Database.TxOrDb, input: {
+  sessionID: string; messageID: string; partID?: string
+}) {
+  const dependency = db.get<{ marker: string }>(sql`
+    SELECT p.id AS marker FROM message m JOIN part p ON p.message_id=m.id
+    WHERE m.session_id=${input.sessionID} AND json_extract(p.data,'$.type')='compaction' AND (
+      m.id=${input.messageID} OR
+      (${input.partID ?? null} IS NULL AND ${input.messageID} IN (
+        json_extract(m.data,'$.parentID'),json_extract(p.data,'$.anchor_id'),json_extract(p.data,'$.tail_start_id')
+      )) OR EXISTS (
+        SELECT 1 FROM json_each(p.data,'$.covered_parts') c
+        WHERE json_extract(c.value,'$.messageID')=${input.messageID} AND (
+          ${input.partID ?? null} IS NULL OR EXISTS (
+            SELECT 1 FROM json_each(c.value,'$.parts') item WHERE json_extract(item.value,'$.partID')=${input.partID ?? null}
+          )
+        )
+      )
+    ) LIMIT 1`)
+  if (dependency) throw new ImmutableContentError(
+    `Checkpoint ${dependency.marker} requires ${input.partID ?? input.messageID}`,
+    input.partID ? "immutable_part" : "immutable_message",
+  )
+}
+
 export function updatePartRow(
   part: Message.Part,
   options: TransactionPartWriteOptions & {
@@ -359,6 +384,9 @@ export function updatePartRow(
       .where(and(eq(MessageTable.id, messageID), eq(MessageTable.session_id, sessionID)))
       .get()
     if (!message) throw new NotFoundError({ message: `Message not found: ${messageID}` })
+    if (part.type === "compaction" && !options.completedCompactionCheckpoint) {
+      throw new ImmutableContentError(`Compaction Part ${id} requires validated checkpoint publication`)
+    }
     if (part.type !== "tool") {
       PartStorage.assertOrdinaryPartStorable(id, data, message.data)
     } else if (part.state.status !== "pending") {

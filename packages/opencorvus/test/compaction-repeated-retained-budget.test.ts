@@ -67,21 +67,12 @@ async function addCompletedCompaction(sessionID: string, parentID: string, ancho
     type: "text",
     text: summaryText,
   })
-  await Session.updatePart({
-    id: Identifier.ascending("part"),
-    sessionID,
-    messageID: assistant.id,
-    type: "compaction",
-    auto: true,
-    overflow: false,
-    anchor_id: anchorID,
-    covered_parts: [],
-  })
-  await Session.updateMessage({
-    ...assistant,
-    summary: true,
-    finish: "stop",
-    time: { created: now, completed: now + 1 },
+  await Session.publishCompactionCheckpoint({
+    info: { ...assistant, summary: true, finish: "stop", time: { created: now, completed: now + 1 } },
+    part: {
+      id: Identifier.ascending("part"), sessionID, messageID: assistant.id, type: "compaction",
+      auto: true, overflow: false, anchor_id: anchorID, covered_parts: [],
+    },
   })
   return assistant
 }

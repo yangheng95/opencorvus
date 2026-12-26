@@ -100,6 +100,10 @@ export function checkDatabaseMigrations() {
       INSERT INTO rsi_budget_reservation(call_id,op_id,step_key,attempt,day,cap_micro,quote,state,created_ms,updated_ms)
       VALUES('call','op','step',1,'2026-12-25',100,'{}','uncertain',1,1)`,
     ],
+    [29, legacySpace + `
+      INSERT INTO session_event(session_id,seq,kind,ref_id,payload,time_created)
+      VALUES('s',1,'session_control','coding:skill',
+        '{"control_kind":"skill_surface_baseline","agent":"coding","tool_id":"skill","baseline_names":["first","second"]}',3);`],
     [27, legacySpace],
     [28, legacySpace + `
       INSERT INTO artifact_space_entry(id,project_id,directory,owner_kind,owner_id,owner_title,session_id,message_id,
@@ -144,7 +148,10 @@ export function checkDatabaseMigrations() {
     assert.equal(receipt.action, "migrated")
     assert.equal(receipt.from, from)
     assert.equal(receipt.to, version)
-    if (from === 26) {
+    if (from === 29) {
+      assert.deepEqual(queryAllFinalized(drifted, "SELECT json_extract(payload,'$.baseline_entries') AS entries FROM session_event"),
+        [{ entries: '[{"name":"first","description":""},{"name":"second","description":""}]' }])
+    } else if (from === 26) {
       assert.deepEqual(queryAllFinalized(drifted, "SELECT call_id,cap_micro,state FROM rsi_budget_reservation"), [
         { call_id: "call", cap_micro: 100, state: "uncertain" },
       ])

@@ -1361,7 +1361,7 @@ test("Real OCV2 v27 to v29 upgrade backfills all four legacy artifact sources an
       validate: () => undefined,
     })
     expect(receipt.from).toBe(27)
-    expect(receipt.to).toBe(29)
+    expect(receipt.to).toBe(DATABASE_MIGRATIONS.length)
     expect(sqlite.query("PRAGMA foreign_key_check").all()).toEqual([])
 
     const rows = sqlite

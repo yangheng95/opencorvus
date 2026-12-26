@@ -214,10 +214,11 @@ export function TaskConversationRoutes() {
         const cursors = c.req.valid("query")
         const { after_live_sequence: afterLiveSequence, after_live_epoch: afterLiveEpoch } = cursors
         // Rewinding changes membership without producing live Message events.
-        // A historical snapshot has no live cursor to resume after a clear.
+        // Epoch one is reserved outside the live allocation range. A historical
+        // snapshot must expire after the rewind is cleared.
         const { liveEpoch, lastLiveSequence } = rewindCursor == null
           ? conversationLiveWatermark(taskID, ProtocolStore)
-          : { liveEpoch: 0, lastLiveSequence: 0 }
+          : { liveEpoch: 1, lastLiveSequence: 0 }
         const replay = !cursors.before && rewindCursor == null && afterLiveSequence !== undefined &&
           afterLiveEpoch !== undefined && afterLiveSequence <= lastLiveSequence
           ? ProtocolStore.listTaskLiveEventsAfter(taskID, afterLiveSequence, { liveEpoch: afterLiveEpoch })

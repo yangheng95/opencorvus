@@ -78,7 +78,7 @@ describe("Task rewind fact projection", () => {
     const rewind = await request("rewind", { anchor: { kind: "message", sessionID, messageID: ids[4] } })
     expect(rewind).toMatchObject({ taskID, anchorKind: "message", rewindCount: 1 })
     const cut = await resume(full)
-    expect(cut).toMatchObject({ transcriptMode: "snapshot", liveEpoch: 0, lastLiveSequence: 0 })
+    expect(cut).toMatchObject({ transcriptMode: "snapshot", liveEpoch: 1, lastLiveSequence: 0 })
     const atAnchor = kind === "assistant" ? [] : ids.slice(0, 5)
     expect(messageIDs(cut)).toEqual(atAnchor)
     expect(cut.history).toMatchObject({ hasMore: false, oldestMessageID: atAnchor[0] ?? null })

@@ -144,7 +144,7 @@ test("Mission acceptance wake reads its exact Mission-authored Task-root message
       await Database.awaitEffectIdle(5_000)
       ensureTaskMessageProtocolBridge()
       const liveSequenceBeforeMove = ProtocolStore.currentTaskLiveSequence(taskID)
-      const liveEpochBeforeMove = ProtocolStore.currentTaskLiveEpoch()
+      const liveEpochBeforeMove = ProtocolStore.currentTaskLiveEpoch(taskID)
       const route = new Hono().route("/", EngineRoutes())
       const deliveryEvents: string[] = []
       const unsubscribeMoved = Bus.subscribe(Message.Event.Moved, (event) => {

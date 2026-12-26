@@ -313,7 +313,7 @@ describe("Harness Round 14: RunScriptTool Caching & Bounded IPC, ListTool Window
           changed: true, updated: ["alpha"], removed: ["zeta"], added: [],
         })
         const rows = SessionEventLog.list(sessionID, { kinds: ["session_control"] })
-        expect(rows.map((row) => row.payload.baseline_names)).toEqual([["alpha", "zeta"]])
+        expect(rows.map((row) => row.payload.baseline_entries)).toEqual([initial.currentEntries])
         SessionEventLog.append({ sessionID, kind: "compaction_checkpoint", refID: "checkpoint", payload: {} })
         const refreshed = SystemPrompt.sessionSkills({ sessionID, surface })
         expect(refreshed.stable).toContain("- alpha: Updated")

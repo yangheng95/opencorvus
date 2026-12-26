@@ -1,3 +1,4 @@
+import { migrateSkillBaselineV30 } from "./skill-baseline-canonical-v30"
 import { ARTIFACT_SPACE_COHERENCE_V29_DDL, migrateArtifactSpaceCoherenceV29 } from "./artifact-space-coherence-v29"
 import { RSI_RECEIPTS_V27_DDL } from "./rsi-receipts-v27"
 import { ARTIFACT_SPACE_V28_DDL, migrateArtifactSpaceV28 } from "./artifact-space-v28"
@@ -175,4 +176,5 @@ export const DATABASE_MIGRATIONS: readonly SchemaMigration[] = [
     },
     migrate: migrateArtifactSpaceCoherenceV29,
   },
+  { version: 30, name: "Canonical ordered skill surface baselines", migrate: migrateSkillBaselineV30 },
 ]

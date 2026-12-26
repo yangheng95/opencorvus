@@ -29,7 +29,7 @@ test("expired task replay resumes at the tail watermark and includes intervening
     type: "agent.updated", aggregate: "task", taskID, sessionID, source: "test.watermark",
     orderKey: `live/${value}`, payload: { value },
   })
-  const epoch = ProtocolStore.currentTaskLiveEpoch()
+  const epoch = ProtocolStore.currentTaskLiveEpoch(taskID)
   publish(1)
   const expired = await request(`events?after_live=0&after_live_epoch=${epoch - 1}`)
   expect(await expired.text()).toContain("task.live_replay_expired")

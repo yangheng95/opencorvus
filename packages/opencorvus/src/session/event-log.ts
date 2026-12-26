@@ -1,3 +1,4 @@
+import { convertHistoricalBaseline, readCanonicalBaseline, skillBaselineKind } from "@/storage/migrations/skill-baseline-canonical-v30"
 import { subscribeExternalDatabaseWake as subscribeDatabaseWake } from "./external-database-wake"
 import z from "zod"
 import { Database, and, asc, desc, eq, getColumns, gt, inArray, lte, sql, type SQL } from "@/storage/db"
@@ -215,7 +216,8 @@ export namespace SessionEventLog {
       seq: ++seq,
       kind: event.kind,
       ref_id: event.refID,
-      payload: event.payload,
+      payload: event.kind === "session_control" && event.payload.control_kind === skillBaselineKind
+        ? readCanonicalBaseline(event.payload, event.refID) : event.payload,
       time_created: event.timeCreated ?? Date.now(),
     }))
     for (let index = 0; index < rows.length; index += EVENT_BATCH_SIZE) {
@@ -377,6 +379,9 @@ export namespace SessionEventLog {
           cleanPayload = rest
         }
         const remappedRefID = msgIdMap.get(line.ref_id) ?? partIdMap.get(line.ref_id) ?? line.ref_id
+        if (line.kind === "session_control" && cleanPayload.control_kind === skillBaselineKind) {
+          cleanPayload = convertHistoricalBaseline(cleanPayload, remappedRefID)
+        }
         return { kind: line.kind, refID: remappedRefID, payload: cleanPayload, timeCreated: line.time_created }
       })
       return appendBatchInTransaction(db, targetSessionID, events)

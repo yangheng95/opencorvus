@@ -1,3 +1,6 @@
+import * as scoped from "./task-scoped-reads"
+import crypto from "node:crypto"
+import { taskPeerCursor } from "@/bus/peer-change"
 import { Identifier } from "@/id/id"
 import { Database, and, asc, desc, eq, gt, inArray, lte, sql, type SQL } from "@/storage/db"
 import { Context } from "@/util/context"
@@ -200,11 +203,21 @@ const subscriptionDeliveryContext = Context.create<EventSubscription>("protocol 
 const TASK_LIVE_REPLAY_MAX_EVENTS = 4096
 const TASK_LIVE_REPLAY_MAX_AGE_MS = 30_000
 const TASK_LIVE_REPLAY_SWEEP_MS = 10_000
-const TASK_LIVE_EPOCH = Date.now()
-const taskLiveSequences = new Map<string, number>()
+const TASK_LIVE_REPLAY_MAX_TASKS = 512
 const TASK_LIVE_REPLAY_MAX_BYTES = 8 * 1024 * 1024
-const taskLiveReplayEvents = new Map<string, { events: EventView[]; bytes: number }>()
-const taskLiveRetentionFloors = new Map<string, number>()
+const TASK_LIVE_REPLAY_TOTAL_BYTES = 64 * 1024 * 1024
+type TaskLiveReplayIncarnation = {
+  epoch: number
+  sequence: number
+  floor: number
+  events: EventView[]
+  bytes: number
+  retired: boolean
+  connection: number
+  peerChanged: () => boolean
+}
+const taskLiveReplayIncarnations = new Map<string, TaskLiveReplayIncarnation>()
+let nextTaskLiveEpoch = Math.max(1, Date.now() * 1000 + crypto.randomInt(0, 1000))
 let taskLiveReplaySweepStarted = false
 const TASK_LIVE_REPLAY_RETIRE_EVENT_TYPES = new Set(["task.settled", "task.stop.settled", "task.deleted"])
 
@@ -284,42 +297,71 @@ function eventView(row: EventRow, { orderKey, payload } = projectProtocolContent
   }
 }
 
-function markLiveReplayFloor(taskID: string, sequence: number) {
-  if (sequence <= 0) return
-  taskLiveRetentionFloors.set(taskID, Math.max(taskLiveRetentionFloors.get(taskID) ?? 0, sequence))
+function residentReplay(taskID: string, validatePeer = true) {
+  const state = taskLiveReplayIncarnations.get(taskID)
+  if (!state) return
+  if (state.connection !== Database.physicalConnectionEpoch() || (validatePeer && state.peerChanged())) {
+    taskLiveReplayIncarnations.delete(taskID)
+    return
+  }
+  taskLiveReplayIncarnations.delete(taskID)
+  taskLiveReplayIncarnations.set(taskID, state)
+  return state
+}
+
+function allocateReplay(taskID: string) {
+  if (!Number.isSafeInteger(nextTaskLiveEpoch + 1)) throw new RangeError("Task live epoch exhausted")
+  const state: TaskLiveReplayIncarnation = {
+    epoch: ++nextTaskLiveEpoch, sequence: 0, floor: 0, events: [], bytes: 0, retired: false,
+    connection: Database.physicalConnectionEpoch(), peerChanged: taskPeerCursor(taskID),
+  }
+  const entries = taskLiveReplayIncarnations
+  entries.delete(taskID)
+  if (entries.size >= TASK_LIVE_REPLAY_MAX_TASKS) {
+    const retired = entries.entries().find(([, value]) => value.retired)
+    entries.delete(retired?.[0] ?? entries.keys().next().value!)
+  }
+  entries.set(taskID, state)
+  return state
 }
 
 function replayBytes(event: EventView) {
   return Buffer.byteLength(JSON.stringify(event))
 }
 
-function trimTaskLiveReplay(taskID: string, now: number) {
-  const replay = taskLiveReplayEvents.get(taskID)
-  if (!replay) return
+function trimTaskLiveReplay(replay: TaskLiveReplayIncarnation, now: number) {
   const { events } = replay
   const minTime = now - TASK_LIVE_REPLAY_MAX_AGE_MS
   while (events.length && (events.length > TASK_LIVE_REPLAY_MAX_EVENTS ||
     replay.bytes > TASK_LIVE_REPLAY_MAX_BYTES || events[0]!.time.emitted < minTime)) {
     const expired = events.shift()!
     replay.bytes -= replayBytes(expired)
-    markLiveReplayFloor(taskID, expired.liveSequence ?? 0)
+    replay.floor = Math.max(replay.floor, expired.liveSequence ?? 0)
   }
-  if (events.length === 0) taskLiveReplayEvents.delete(taskID)
 }
 
 function compactTaskLiveReplay(now: number) {
-  for (const taskID of [...taskLiveReplayEvents.keys()]) {
-    trimTaskLiveReplay(taskID, now)
-  }
+  for (const state of taskLiveReplayIncarnations.values()) trimTaskLiveReplay(state, now)
 }
 
 function retireTaskLiveReplay(taskID: string) {
-  // Terminal Tasks can reopen while the same SSE subscription remains mounted.
-  // Payload retention ends here, but this process's live epoch and its clients'
-  // cursors still own the sequence. Reusing earlier numbers silently drops the
-  // new operator Message, assistant Parts and delivery on those subscriptions.
-  markLiveReplayFloor(taskID, taskLiveSequences.get(taskID) ?? 0)
-  taskLiveReplayEvents.delete(taskID)
+  const state = taskLiveReplayIncarnations.get(taskID)
+  if (!state) return
+  state.floor = state.sequence
+  state.events = []
+  state.bytes = 0
+  state.retired = true
+}
+
+function enforceGlobalReplayBudget() {
+  let bytes = 0
+  for (const state of taskLiveReplayIncarnations.values()) bytes += state.bytes
+  if (bytes <= TASK_LIVE_REPLAY_TOTAL_BYTES) return
+  for (const [taskID, state] of taskLiveReplayIncarnations) {
+    bytes -= state.bytes
+    taskLiveReplayIncarnations.delete(taskID)
+    if (bytes <= TASK_LIVE_REPLAY_TOTAL_BYTES) break
+  }
 }
 
 function ensureTaskLiveReplaySweep() {
@@ -357,7 +399,7 @@ function taskLiveReplayExpiredEvent(taskID: string, reason: string): EventView {
     payload: {
       taskID,
       reason,
-      liveEpoch: TASK_LIVE_EPOCH,
+      liveEpoch: taskLiveReplayIncarnations.get(taskID)?.epoch,
     },
     time: { emitted: now, created: now, updated: now },
   }
@@ -660,185 +702,13 @@ export namespace ProtocolStore {
     })
   }
 
-  function compareTextBinary(a: string, b: string): number {
-    return a < b ? -1 : a > b ? 1 : 0
-  }
+  export const listTaskScopedEventRowsByType = scoped.listTaskScopedEventRowsByType
+  export const countTaskScopedEventsByType = scoped.countTaskScopedEventsByType
+  export const findTaskScopedEventRowInTransaction = scoped.findTaskScopedEventRowInTransaction
 
-  function compareEventRecencyDesc(
-    a: Pick<EventRow, "seq" | "emitted_at" | "id">,
-    b: Pick<EventRow, "seq" | "emitted_at" | "id">,
-  ): number {
-    return b.seq - a.seq || b.emitted_at - a.emitted_at || compareTextBinary(b.id, a.id)
-  }
-
-  /**
-   * Returns the newest raw event that claims a Task through either envelope
-   * identity. The cancellation read model validates both identities exactly;
-   * querying only already-valid rows would hide a newer corrupted terminal
-   * fact and silently project an older one.
-   *
-   * Split by canonical aggregate_type + task_id so SQLite uses
-   * `protocol_event_aggregate_seq_idx` and `protocol_event_task_type_session_status_idx`
-   * instead of falling back to a database-wide `protocol_event_type_idx` scan.
-   */
   export function latestTaskEvent(taskID: string, type: string) {
-    const row = Database.use((db) => {
-      const candidates: EventRow[] = []
-      for (const aggregate of ProtocolAggregate.options) {
-        const match = db
-          .select()
-          .from(ProtocolEventTable)
-          .where(
-            and(
-              eq(ProtocolEventTable.aggregate_type, aggregate),
-              eq(ProtocolEventTable.aggregate_id, taskID),
-              eq(ProtocolEventTable.type, type),
-            ),
-          )
-          .orderBy(desc(ProtocolEventTable.seq), desc(ProtocolEventTable.emitted_at), desc(ProtocolEventTable.id))
-          .limit(1)
-          .get()
-        if (match) candidates.push(match)
-      }
-      const taskOwned = db
-        .select()
-        .from(ProtocolEventTable)
-        .where(and(eq(ProtocolEventTable.task_id, taskID), eq(ProtocolEventTable.type, type)))
-        .orderBy(desc(ProtocolEventTable.seq), desc(ProtocolEventTable.emitted_at), desc(ProtocolEventTable.id))
-        .limit(1)
-        .get()
-      if (taskOwned) candidates.push(taskOwned)
-      candidates.sort(compareEventRecencyDesc)
-      return candidates[0]
-    })
+    const row = scoped.latestTaskEventRow(taskID, type)
     return row ? eventView(row) : undefined
-  }
-
-  /**
-   * Indexed dual-branch reader for task-scoped events of a single type.
-   * Avoids combining `protocolEventBelongsToTask(taskID)` (`OR`) with `type = ?`,
-   * which forces SQLite onto a full `protocol_event_type_idx` scan across all tasks.
-   */
-  export function listTaskScopedEventRowsByType(
-    taskID: string,
-    type: string,
-    opts?: {
-      order?: "emitted_asc" | "emitted_desc" | "seq_desc"
-      limit?: number
-      db?: Database.TxOrDb
-    },
-  ): EventRow[] {
-    const order = opts?.order ?? "emitted_asc"
-    const limit = typeof opts?.limit === "number" ? Math.max(1, opts.limit) : undefined
-    const orderColumns =
-      order === "emitted_desc"
-        ? [desc(ProtocolEventTable.emitted_at), desc(ProtocolEventTable.id)]
-        : order === "seq_desc"
-          ? [desc(ProtocolEventTable.seq), desc(ProtocolEventTable.id)]
-          : [asc(ProtocolEventTable.emitted_at), asc(ProtocolEventTable.seq), asc(ProtocolEventTable.id)]
-    const query = (db: Database.TxOrDb) => {
-      const aggregateQuery = db
-        .select()
-        .from(ProtocolEventTable)
-        .where(
-          and(
-            eq(ProtocolEventTable.aggregate_type, "task"),
-            eq(ProtocolEventTable.aggregate_id, taskID),
-            eq(ProtocolEventTable.type, type),
-          ),
-        )
-        .orderBy(...orderColumns)
-      const taskOwnedQuery = db
-        .select()
-        .from(ProtocolEventTable)
-        .where(and(eq(ProtocolEventTable.task_id, taskID), eq(ProtocolEventTable.type, type)))
-        .orderBy(...orderColumns)
-      const combined = [
-        ...(limit !== undefined ? aggregateQuery.limit(limit).all() : aggregateQuery.all()),
-        ...(limit !== undefined ? taskOwnedQuery.limit(limit).all() : taskOwnedQuery.all()),
-      ]
-      const deduped: EventRow[] = []
-      const seen = new Set<string>()
-      for (const row of combined) {
-        if (seen.has(row.id)) continue
-        seen.add(row.id)
-        deduped.push(row)
-      }
-      deduped.sort((a, b) => {
-        if (order === "emitted_desc") return b.emitted_at - a.emitted_at || compareTextBinary(b.id, a.id)
-        if (order === "seq_desc") return b.seq - a.seq || compareTextBinary(b.id, a.id)
-        return a.emitted_at - b.emitted_at || a.seq - b.seq || compareTextBinary(a.id, b.id)
-      })
-      return limit !== undefined ? deduped.slice(0, limit) : deduped
-    }
-    return opts?.db ? query(opts.db) : Database.use(query)
-  }
-
-  /**
-   * Indexed dual-branch count for task-scoped events of a single type.
-   * The two branches are disjoint under `protocol_event_task_identity_shape`.
-   */
-  export function countTaskScopedEventsByType(taskID: string, type: string, db?: Database.TxOrDb): number {
-    const query = (conn: Database.TxOrDb) => {
-      const aggregateCount =
-        conn
-          .select({ count: sql<number>`count(*)` })
-          .from(ProtocolEventTable)
-          .where(
-            and(
-              eq(ProtocolEventTable.aggregate_type, "task"),
-              eq(ProtocolEventTable.aggregate_id, taskID),
-              eq(ProtocolEventTable.type, type),
-            ),
-          )
-          .get()?.count ?? 0
-      const taskOwnedCount =
-        conn
-          .select({ count: sql<number>`count(*)` })
-          .from(ProtocolEventTable)
-          .where(and(eq(ProtocolEventTable.task_id, taskID), eq(ProtocolEventTable.type, type)))
-          .get()?.count ?? 0
-      return aggregateCount + taskOwnedCount
-    }
-    return db ? query(db) : Database.use(query)
-  }
-
-  /**
-   * Indexed dual-branch lookup for a single task-scoped event inside a transaction
-   * (e.g. mailbox invocation idempotency via `protocol_event_mailbox_invocation_idx`
-   * + `protocol_event_task_type_session_status_idx`).
-   */
-  export function findTaskScopedEventRowInTransaction(
-    db: Database.TxOrDb,
-    input: {
-      taskID: string
-      type: string
-      sessionID?: string
-      correlationID?: string
-    },
-  ): EventRow | undefined {
-    const extra = [
-      input.sessionID === undefined ? undefined : eq(ProtocolEventTable.session_id, input.sessionID),
-      input.correlationID === undefined ? undefined : eq(ProtocolEventTable.correlation_id, input.correlationID),
-    ]
-    const aggregateMatch = db
-      .select()
-      .from(ProtocolEventTable)
-      .where(
-        and(
-          eq(ProtocolEventTable.type, input.type),
-          eq(ProtocolEventTable.aggregate_type, "task"),
-          eq(ProtocolEventTable.aggregate_id, input.taskID),
-          ...extra,
-        ),
-      )
-      .get()
-    if (aggregateMatch) return aggregateMatch
-    return db
-      .select()
-      .from(ProtocolEventTable)
-      .where(and(eq(ProtocolEventTable.type, input.type), eq(ProtocolEventTable.task_id, input.taskID), ...extra))
-      .get()
   }
 
   export function latestTaskSequence(taskID: string) {
@@ -853,24 +723,20 @@ export namespace ProtocolStore {
     return row?.seq ?? 0
   }
 
-  export function currentTaskLiveEpoch() {
-    return TASK_LIVE_EPOCH
+  export function currentTaskLiveEpoch(taskID: string) {
+    return (residentReplay(taskID) ?? allocateReplay(taskID)).epoch
   }
 
   export function currentTaskLiveSequence(taskID: string) {
-    return taskLiveSequences.get(taskID) ?? 0
+    return residentReplay(taskID, false)?.sequence ?? 0
   }
 
-  /** A peer's committed Messages are outside this runtime's replay window.
-   * Discard the stale payloads before directing readers to the durable tail. */
   export function forgetDeletedTaskLiveReplay(taskID: string) {
-    taskLiveReplayEvents.delete(taskID)
-    taskLiveSequences.delete(taskID)
-    taskLiveRetentionFloors.delete(taskID)
+    taskLiveReplayIncarnations.delete(taskID)
   }
 
   export function expireTaskLiveReplayForPeer(taskID: string) {
-    retireTaskLiveReplay(taskID)
+    allocateReplay(taskID)
     return taskLiveReplayExpiredEvent(taskID, "selected task conversation changed in another runtime")
   }
 
@@ -879,34 +745,21 @@ export namespace ProtocolStore {
     liveSequence: number,
     opts?: { liveEpoch?: number },
   ): TaskLiveReplayResult {
-    compactTaskLiveReplay(Date.now())
-    const after = Math.max(0, Math.floor(Number(liveSequence) || 0))
-    if ((after > 0 || opts?.liveEpoch !== undefined) && opts?.liveEpoch !== TASK_LIVE_EPOCH) {
-      return {
-        expired: true,
-        event: taskLiveReplayExpiredEvent(taskID, "selected task live replay epoch changed"),
-      }
+    const state = residentReplay(taskID)
+    if (state) trimTaskLiveReplay(state, Date.now())
+    if (liveSequence === 0 && opts?.liveEpoch === undefined) {
+      return { expired: false, events: state?.events.slice() ?? [] }
     }
-    if (after > (taskLiveSequences.get(taskID) ?? 0)) {
+    if (!state || opts?.liveEpoch !== state.epoch || !Number.isSafeInteger(liveSequence)) {
+      return { expired: true, event: taskLiveReplayExpiredEvent(taskID, "selected task live replay epoch changed") }
+    }
+    if (liveSequence > state.sequence) {
       return { expired: true, event: taskLiveReplayExpiredEvent(taskID, "selected task live replay cursor is ahead") }
     }
-    // Zero without an epoch is a fresh subscription after conversation hydration.
-    // A snapshot can also issue a valid zero cursor before the first live event:
-    // its known epoch makes it a resume, subject to the same retention floor as
-    // a positive cursor. Otherwise trimmed updates silently become a partial delta.
-    const floor = taskLiveRetentionFloors.get(taskID) ?? 0
-    const resuming = after > 0 || typeof opts?.liveEpoch === "number"
-    if (resuming && after < floor) {
-      return {
-        expired: true,
-        event: taskLiveReplayExpiredEvent(taskID, "selected task live replay retention expired"),
-      }
+    if (liveSequence < state.floor) {
+      return { expired: true, event: taskLiveReplayExpiredEvent(taskID, "selected task live replay retention expired") }
     }
-    const events = taskLiveReplayEvents.get(taskID)?.events ?? []
-    return {
-      expired: false,
-      events: events.filter((event) => (event.liveSequence ?? 0) > after),
-    }
+    return { expired: false, events: state.events.filter(event => event.liveSequence! > liveSequence) }
   }
 
   export function subscribeEvents(callback: (event: EventView) => void | Promise<void>, filter?: EventFilter) {
@@ -973,8 +826,9 @@ export namespace ProtocolStore {
     if (!orderKey) throw new Error(`ProtocolStore.dispatchEphemeral ${input.type} missing orderKey`)
     const taskID = input.aggregate === "task" ? input.taskID : undefined
     const aggregateID = input.aggregate === "task" ? taskID : input.sessionID
-    const liveSequence = taskID ? (taskLiveSequences.get(taskID) ?? 0) + 1 : undefined
-    if (taskID && liveSequence !== undefined) taskLiveSequences.set(taskID, liveSequence)
+    const resident = taskID ? residentReplay(taskID, false) : undefined
+    const replay = taskID && (!resident || resident.retired) ? allocateReplay(taskID) : resident
+    const liveSequence = replay ? ++replay.sequence : undefined
     const event: EventView = {
       id: Identifier.ascending("protocol_event"),
       kind: "event",
@@ -993,21 +847,20 @@ export namespace ProtocolStore {
       sequence: 0,
       orderKey,
       liveSequence,
-      liveEpoch: taskID ? TASK_LIVE_EPOCH : undefined,
+      liveEpoch: replay?.epoch,
       deadlineMs: undefined,
       summary: payloadText(input.payload ?? null, "summary") ?? input.type,
       payload: input.payload ?? undefined,
       time: { emitted: now, created: now, updated: now },
     }
-    if (taskID) {
+    if (replay) {
       ensureTaskLiveReplaySweep()
-      const replay = taskLiveReplayEvents.get(taskID) ?? { events: [], bytes: 0 }
       replay.bytes += replayBytes(event)
       appendConversationLiveEvent(replay.events, event, (previous) => {
         replay.bytes -= replayBytes(previous)
       })
-      taskLiveReplayEvents.set(taskID, replay)
-      trimTaskLiveReplay(taskID, now)
+      trimTaskLiveReplay(replay, now)
+      enforceGlobalReplayBudget()
     }
     void dispatchEvent(event).catch((error) => {
       log.error("ephemeral protocol subscriber failed", {
@@ -1023,13 +876,15 @@ export namespace ProtocolStore {
   }
 
   export function liveReplayStats() {
-    let events = 0
-    for (const replay of taskLiveReplayEvents.values()) events += replay.events.length
+    let events = 0, tasks = 0
+    for (const replay of taskLiveReplayIncarnations.values()) {
+      events += replay.events.length
+      if (replay.events.length) tasks++
+    }
     return {
-      tasks: taskLiveReplayEvents.size,
-      events,
-      sequenceTasks: taskLiveSequences.size,
-      retentionFloorTasks: taskLiveRetentionFloors.size,
+      tasks, events,
+      sequenceTasks: taskLiveReplayIncarnations.size,
+      retentionFloorTasks: taskLiveReplayIncarnations.size,
       subscriptions: globalSubscriptions.size,
     }
   }

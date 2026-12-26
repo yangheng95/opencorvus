@@ -7,7 +7,9 @@ import z from "zod"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { deleteDecisionLogsForTasks } from "@/decision-log"
 import { assertSessionPromptSubtreeFinished, cancelSessionPromptInScope } from "@/engine/cancellation-scope"
-import { createTaskCancellationIncomplete } from "@/engine/cancellation-error"
+import { SessionPromptOwner } from "@/session/prompt/owner"
+import { assertSessionDeletionPromptOwnersSettledInTransaction } from "@/session/deletion-cleanup"
+import { ProtocolStore } from "@/protocol/store"
 import { EngineTaskTable } from "@/engine/engine.sql"
 import { expireProjectPermissionGrantsInTransaction } from "@/permission/project-authority"
 import { deleteProjectNotes } from "@/quicknote/service"
@@ -418,6 +420,7 @@ function deleteProjectRows(
       .where(eq(SessionTable.project_id, projectID))
       .all()
       .map((row) => row.id)
+    assertSessionDeletionPromptOwnersSettledInTransaction(db, sessionIDs)
     const retiredAt = Date.now()
     retireProjectAutomationsInTransaction(db, projectID, retiredAt)
     retireProjectEventsInTransaction(db, projectID, retiredAt)
@@ -466,6 +469,7 @@ export async function deleteProject(
     }
 
     await cancelRemainingProjectSessionPrompts(projectID, cancellationOrigin, admission)
+    SessionPromptOwner.settleForDeletion(projectPromptSessions(projectID).map(session => session.id))
     const childrenSettled = await Instance.tryProvideActive({
       directory: currentProject.worktree,
       projectDeletionAdmission: admission,
@@ -507,6 +511,7 @@ export async function deleteProject(
     stage = "database-commit"
     deletedSessionIDs = deleteProjectRows(registryAdmission, projectID, finalTaskIDs, workspaceDeletionOccurrenceIDs)
     committed = true
+    for (const taskID of finalTaskIDs) ProtocolStore.forgetDeletedTaskLiveReplay(taskID)
   } catch (error) {
     if (committed) throw error
     const rollbacks = await Promise.allSettled(stagedPlans.toReversed().map((plan) => rollbackProjectRootRemoval(plan)))

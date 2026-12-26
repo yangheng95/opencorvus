@@ -1,4 +1,3 @@
-import { unwatchFile, watchFile } from "node:fs"
 import { mkdtemp, readFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
@@ -123,15 +122,12 @@ export async function createStartupReceiptChannel(occurrenceID: string): Promise
         let settled = false
         let reading = false
         let changed = false
-        // Observe the authoritative file itself. Directory notifications may
-        // coalesce the temporary write and final rename before the receipt is
-        // readable. Stat observation remains live until this launch settles.
-        const observe = () => void check()
-        const watcher = watchFile(file, { interval: STARTUP_RECEIPT_STAT_INTERVAL_MS }, observe)
+        // Every tick reads the launch fact, including a rename racing the first read.
+        const poll = setInterval(() => { void check() }, STARTUP_RECEIPT_STAT_INTERVAL_MS)
+        poll.unref?.()
         const cleanup = () => {
           signal.removeEventListener("abort", abort)
-          watcher.removeListener("error", fail)
-          unwatchFile(file, observe)
+          clearInterval(poll)
         }
         const fail = (error: unknown) => {
           if (settled) return
@@ -165,7 +161,6 @@ export async function createStartupReceiptChannel(occurrenceID: string): Promise
             reading = false
           }
         }
-        watcher.on("error", fail)
         signal.addEventListener("abort", abort, { once: true })
         if (signal.aborted) abort()
         else void check()

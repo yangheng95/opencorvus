@@ -1,0 +1,225 @@
+import { assertSynchronousResult } from "@/storage/db-lifecycle"
+import * as toolWrites from "./tool-result-writes"
+import {
+  type SyncResult,
+  assertPartOwner,
+  assertMutationOwner,
+  withMutationTransaction,
+} from "./tool-result-writes"
+import { upsertMessageRow, updatePartRow, assertCheckpointMutable, assertTaskRootMessageMutable } from "./message-row-writers"
+import { Bus } from "@/bus"
+import z from "zod"
+import { Identifier } from "../id/id"
+import { Database, NotFoundError, eq, and, sql } from "../storage/db"
+import { MessageTable, PartTable, ToolPartRequestTable } from "./session.sql"
+import { Message } from "./message"
+import { MessageStore } from "./message-store"
+import { fn } from "@opencorvus-ai/util/fn"
+import * as SessionRolloutMemory from "@/memory/rollout-summary-facts"
+import { timelineMessageOrderKey } from "@/timeline/order"
+import * as PartStorage from "./part-storage"
+import { HostProcessingFaultError } from "@/llm/host-fault"
+import { ArtifactSpace } from "@/artifact-space"
+import { assertSessionDeletionAdmissionInTransaction } from "./deletion-cleanup"
+import { ImmutableContentError, withoutProcessorWrites } from "./message-mutations"
+
+export const removeMessage = fn(
+  z.object({
+    sessionID: Identifier.schema("session"),
+    messageID: Identifier.schema("message"),
+  }),
+  async (input) => {
+    // CASCADE delete handles parts automatically
+    withMutationTransaction((db) => {
+      assertSessionDeletionAdmissionInTransaction(db, input.sessionID)
+      assertMutationOwner(db, input.sessionID, true)
+      const current = db
+        .select({ data: MessageTable.data, timeCreated: MessageTable.time_created })
+        .from(MessageTable)
+        .where(and(eq(MessageTable.id, input.messageID), eq(MessageTable.session_id, input.sessionID)))
+        .get()
+      if (!current) throw new NotFoundError({ message: `Message not found: ${input.messageID}` })
+      assertTaskRootMessageMutable(db, input.messageID)
+      assertCheckpointMutable(db, input)
+      const info = MessageStore.messageWithPersistedCreated(
+        { ...current.data, id: input.messageID, sessionID: input.sessionID } as Message.Info,
+        current.timeCreated,
+      )
+      SessionRolloutMemory.invalidateConversation(db, input.sessionID)
+      ArtifactSpace.notifyRemovedForMessageInTransaction(db, input.messageID)
+      const removed = db
+        .delete(MessageTable)
+        .where(and(eq(MessageTable.id, input.messageID), eq(MessageTable.session_id, input.sessionID)))
+        .returning({ id: MessageTable.id })
+        .get()
+      if (!removed) throw new NotFoundError({ message: `Message not found: ${input.messageID}` })
+      Bus.publishOwnedInTransaction(Message.Event.Removed, {
+        sessionID: input.sessionID,
+        messageID: input.messageID,
+        info,
+      })
+    })
+    return input.messageID
+  },
+)
+
+export const removePart = fn(
+  z.object({
+    sessionID: Identifier.schema("session"),
+    messageID: Identifier.schema("message"),
+    partID: Identifier.schema("part"),
+  }),
+  async (input) => {
+    withMutationTransaction((db) => {
+      assertSessionDeletionAdmissionInTransaction(db, input.sessionID)
+      assertMutationOwner(db, input.sessionID, true)
+      const target = db.select({ partID: PartTable.id, toolID: ToolPartRequestTable.id })
+        .from(MessageTable)
+        .leftJoin(PartTable, and(eq(PartTable.id, input.partID), eq(PartTable.message_id, MessageTable.id)))
+        .leftJoin(ToolPartRequestTable, and(
+          eq(ToolPartRequestTable.id, input.partID), eq(ToolPartRequestTable.message_id, MessageTable.id),
+        ))
+        .where(and(eq(MessageTable.id, input.messageID), eq(MessageTable.session_id, input.sessionID))).get()
+      if (!target) throw new NotFoundError({ message: `Message not found: ${input.messageID}` })
+      if (!target.partID && !target.toolID) throw new NotFoundError({ message: `Part not found: ${input.partID}` })
+      assertTaskRootMessageMutable(db, input.messageID)
+      assertCheckpointMutable(db, input)
+      if (target.toolID) throw new ImmutableContentError(`Tool request Part ${input.partID} is immutable`, "immutable_tool_request")
+      const removed = db.delete(PartTable)
+        .where(and(eq(PartTable.id, input.partID), eq(PartTable.message_id, input.messageID)))
+        .returning({
+          type: sql<string>`json_extract(${PartTable.data}, '$.type')`,
+          url: sql<string | null>`json_extract(${PartTable.data}, '$.url')`,
+        })
+        .get()
+      const partType = removed?.type
+      if (!partType) throw new HostProcessingFaultError(`Removed Part ${input.partID} is missing its persisted type`)
+      if (partType === "interactive-artifact") ArtifactSpace.syncMessageInTransaction(db, input.messageID)
+      if (partType === "file") {
+        ArtifactSpace.removeSessionFilePartInTransaction(db, {
+          messageID: input.messageID,
+          partID: input.partID,
+          url: removed.url,
+        })
+      }
+      SessionRolloutMemory.invalidateConversation(db, input.sessionID)
+      Bus.publishOwnedInTransaction(Message.Event.PartRemoved, {
+        sessionID: input.sessionID,
+        messageID: input.messageID,
+        partID: input.partID,
+        partType,
+      })
+    })
+    return input.partID
+  },
+)
+
+const UpdatePartInput = Message.Part
+
+export const InlineBase64InPartError = PartStorage.InlineBase64InPartError
+export type InlineBase64InPartError = PartStorage.InlineBase64InPartError
+
+export const appendToolProgress = toolWrites.appendToolProgress
+export const appendToolProgressWithCommit = toolWrites.appendToolProgressWithCommit
+export const writePartInTransaction = toolWrites.writePartInTransaction
+export const persistMessageSources = toolWrites.persistMessageSources
+export const persistCompletedToolResult = toolWrites.persistCompletedToolResult
+
+/** Atomically publish one Part update and its parent Message update while a
+ * caller-owned durable fence is valid. `beforeWrite` validates the exact
+ * owner inside the writer transaction; `afterWrite` may consume that owner
+ * only after both Session facts have been accepted by their canonical
+ * writers. */
+export function updateMessageAndPartWithCommit<Before, After = void>(
+  input: { info: Message.Info; part: Message.Part },
+  beforeWrite: (db: Database.TxOrDb) => SyncResult<Before>,
+  afterWrite?: (db: Database.TxOrDb) => SyncResult<After>,
+): { info: Message.VisibleInfo; part: Message.Part } {
+  const info = Message.Info.parse(input.info)
+  const part = Message.Part.parse(input.part)
+  assertPartOwner(info, part)
+  let persistedInfo!: Message.VisibleInfo
+  let persistedPart!: Message.Part
+  withMutationTransaction((db) => {
+    assertSynchronousResult(beforeWrite(db), "Session.beforeWrite")
+    persistedPart = writePartInTransaction(db, part, { publish: true }).outputPart
+    persistedInfo = upsertMessageRow(info, { publishCreated: true, publishUpdated: true })
+    assertSynchronousResult(afterWrite?.(db), "Session.afterWrite")
+  })
+  return { info: persistedInfo, part: persistedPart }
+}
+
+async function updatePartImpl(part: Message.Part, signal?: AbortSignal, external = false) {
+  signal?.throwIfAborted()
+  const publishAfterCommit = Database.hasActiveTransaction()
+  const { outputPart, wrotePart } = updatePartRow(part, { publish: true, external })
+  // SSE (Server-Sent Events) stream deltas depend on the part-created
+  // event already being visible to live subscribers. Outside an existing
+  // DB transaction, publish and await that event before callers emit
+  // message.part.delta. Inside a transaction, keep the post-commit effect
+  // boundary so observers never see uncommitted parts.
+  if (wrotePart && !publishAfterCommit) {
+    const messageOrderKey = timelineMessageOrderKey({
+      info: {
+        id: outputPart.messageID,
+        time: {
+          created: Database.use((db) => {
+            const row = db
+              .select({ timeCreated: MessageTable.time_created })
+              .from(MessageTable)
+              .where(
+                and(eq(MessageTable.id, outputPart.messageID), eq(MessageTable.session_id, outputPart.sessionID)),
+              )
+              .get()
+            if (!row) throw new NotFoundError({ message: `Message not found: ${outputPart.messageID}` })
+            return row.timeCreated
+          }),
+        },
+      },
+    })
+    await withoutProcessorWrites(() =>
+      Bus.publish(
+        Message.Event.PartUpdated,
+        {
+          orderKey: messageOrderKey,
+          part: outputPart as Message.VisiblePart,
+        },
+        { signal },
+      ),
+    )
+  }
+  signal?.throwIfAborted()
+  return outputPart
+}
+
+export const editPart = fn(UpdatePartInput, async part => updatePartImpl(part, undefined, true))
+export const updatePart = fn(UpdatePartInput, async (part) => updatePartImpl(part))
+
+/** Persist and publish one streamed Part under its physical activity owner. */
+export function updatePartWithSignal(signal: AbortSignal, part: Message.Part): Promise<Message.Part> {
+  return updatePartImpl(UpdatePartInput.parse(part), signal)
+}
+
+// Deltas remain ephemeral live transport. The processor owns their content
+// accumulator and checkpoints full text through the existing Part writer
+// on its bounded streamed-Part cadence and at natural/failure boundaries.
+// Each delta carries the producer's complete field value so a subscriber
+// can resume across an unpersisted prefix. CLI and ACP consume the original
+// fragment; no additional text store or per-token transaction is needed.
+const UpdatePartDeltaInput = Message.Event.PartDelta.properties
+
+async function updatePartDeltaImpl(input: z.output<typeof UpdatePartDeltaInput>, signal?: AbortSignal) {
+  signal?.throwIfAborted()
+  await Bus.publish(Message.Event.PartDelta, input, { signal })
+  signal?.throwIfAborted()
+}
+
+export const updatePartDelta = fn(UpdatePartDeltaInput, async (input) => updatePartDeltaImpl(input))
+
+/** Publish one ephemeral streamed delta under its physical activity owner. */
+export function updatePartDeltaWithSignal(
+  signal: AbortSignal,
+  input: z.output<typeof UpdatePartDeltaInput>,
+): Promise<void> {
+  return updatePartDeltaImpl(UpdatePartDeltaInput.parse(input), signal)
+}

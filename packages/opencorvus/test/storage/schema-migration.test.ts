@@ -24,7 +24,7 @@ const first = 'CREATE TABLE "note" ("id" TEXT PRIMARY KEY, "body" TEXT NOT NULL,
 const second =
   'CREATE TABLE "note" ("id" TEXT PRIMARY KEY, "body" TEXT NOT NULL, "bytes" BLOB, "priority" INTEGER NOT NULL DEFAULT 3); CREATE INDEX "note_body" ON "note"("body");'
 
-function read<T = any>(sqlite: SQLite, sql: string): T[] {
+function read<T = Record<string, unknown>>(sqlite: SQLite, sql: string): T[] {
   const statement = sqlite.query(sql)
   try {
     return statement.all() as T[]
@@ -1097,7 +1097,8 @@ test("migration backup stages VACUUM INTO at an uncreated file inside a private 
   value.sqlite.exec("INSERT INTO note(rowid,id,body) VALUES(7,'backup-contract','preserved')")
   const observedVacuum: Array<{ existedBeforeRun: boolean; parentDirName: string }> = []
   const originalRun = value.sqlite.run.bind(value.sqlite)
-  value.sqlite.run = ((sql: string, ...args: any[]) => {
+  value.sqlite.run = ((...parameters: Parameters<typeof originalRun>) => {
+    const [sql, ...args] = parameters
     if (sql === "VACUUM main INTO ?" && Array.isArray(args[0]) && typeof args[0][0] === "string") {
       const targetPath = args[0][0]
       observedVacuum.push({
@@ -1105,7 +1106,7 @@ test("migration backup stages VACUUM INTO at an uncreated file inside a private 
         parentDirName: path.basename(path.dirname(targetPath)),
       })
     }
-    return originalRun(sql, ...args)
+    return originalRun(...parameters)
   }) as typeof value.sqlite.run
 
   const result = migrateSchema({
@@ -1310,4 +1311,63 @@ test("v27 binds an unambiguous historical price while retaining both events and 
   expect(read(sqlite, "SELECT * FROM rsi_usage_link")).toEqual([{ usage_id: "first", call_id: "call", micro: null }])
   expect(read(sqlite, "SELECT id,priced_usage_id,resolved_micro FROM rsi_budget_resolution"))
     .toEqual([{ id: "settlement", priced_usage_id: "late", resolved_micro: 10 }])
+})
+
+function openSkillDatabase(sqlite: SQLite, to = DATABASE_MIGRATIONS.length) {
+  return migrateSchema({
+    sqlite, databasePath: ":memory:", currentDDL: SCHEMA_DDL, migrations: DATABASE_MIGRATIONS.slice(0, to),
+    applicationId: DATABASE_APPLICATION_ID, validate() {},
+  })
+}
+
+test("fresh OCV2 creates v30, and v29 converts only skill payloads under the immutable trigger", () => {
+  using fresh = new SQLite(":memory:")
+  expect(openSkillDatabase(fresh).to).toBe(30)
+  using sqlite = new SQLite(":memory:")
+  expect(openSkillDatabase(sqlite, 29).to).toBe(29)
+  sqlite.exec(`
+    INSERT INTO project(id,worktree,time_created,time_updated,sandboxes,generation)
+      VALUES('p','/legacy',1,1,'[]','11111111-1111-4111-8111-111111111111');
+    INSERT INTO session(id,project_id,slug,directory,title,version,kind,time_created,time_updated)
+      VALUES('s','p','legacy','/legacy','History','1','assistant',1,1);`)
+  const base = { control_kind: "skill_surface_baseline", agent: "coding", tool_id: "skill", stable_section: "  顺序\n " }
+  const actual = [{ name: "real", description: "original description" }]
+  const inputs = [
+    { ...base, baseline_names: ["b", "a"] },
+    { ...base, baseline_names: ["old"], baseline_entries: actual },
+    { ...base, baseline_entries: [] },
+    { control_kind: "calendar_baseline", snapshot: "delivered" },
+  ]
+  for (const [i, payload] of inputs.entries()) sqlite.run(
+    "INSERT INTO session_event VALUES('s',?,'session_control','coding:skill',?,43)", [i + 1, JSON.stringify(payload)])
+  const identities = () => read(sqlite, "SELECT rowid,session_id,seq,ref_id,time_created FROM session_event ORDER BY seq")
+  const before = identities()
+  const trigger = () => read(sqlite, "SELECT sql FROM sqlite_schema WHERE name='session_event_no_update'")
+  const original = trigger()
+  expect(openSkillDatabase(sqlite)).toMatchObject({ action: "migrated", from: 29, to: 30 })
+  expect(identities()).toEqual(before)
+  expect(read<{ payload: string }>(sqlite, "SELECT payload FROM session_event ORDER BY seq").map(row => JSON.parse(row.payload)))
+    .toEqual([{ ...base, baseline_entries: ["b", "a"].map(name => ({ name, description: "" })) },
+      { ...base, baseline_entries: actual }, inputs[2], inputs[3]])
+  expect(trigger()).toEqual(original)
+  expect(() => sqlite.exec("UPDATE session_event SET payload='{}'")).toThrow("immutable event log")
+  expect(read(sqlite, "PRAGMA integrity_check")).toEqual([{ integrity_check: "ok" }])
+})
+
+test("malformed structured evidence rolls the whole upgrade back to immutable v29", () => {
+  using sqlite = new SQLite(":memory:")
+  openSkillDatabase(sqlite, 29)
+  sqlite.exec(`
+    INSERT INTO project(id,worktree,time_created,time_updated,sandboxes,generation)
+      VALUES('p','/legacy',1,1,'[]','11111111-1111-4111-8111-111111111111');
+    INSERT INTO session(id,project_id,slug,directory,title,version,kind,time_created,time_updated)
+      VALUES('s','p','legacy','/legacy','History','1','assistant',1,1);
+    INSERT INTO session_event VALUES
+      ('s',1,'session_control','a:skill','{"control_kind":"skill_surface_baseline","agent":"a","tool_id":"skill","baseline_names":["a"]}',1),
+      ('s',2,'session_control','a:skill','{"control_kind":"skill_surface_baseline","agent":"a","tool_id":"skill","baseline_entries":null,"baseline_names":["b"]}',2);`)
+  const original = read(sqlite, "SELECT * FROM session_event ORDER BY seq")
+  expect(() => openSkillDatabase(sqlite)).toThrow("Invalid skill surface baseline")
+  expect(schemaVersion(sqlite)).toBe(29)
+  expect(read(sqlite, "SELECT * FROM session_event ORDER BY seq")).toEqual(original)
+  expect(() => sqlite.exec("UPDATE session_event SET payload='{}'")).toThrow("immutable event log")
 })

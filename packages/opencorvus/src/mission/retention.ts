@@ -1,3 +1,5 @@
+import { ProtocolStore } from "@/protocol/store"
+import { SessionDeleteResult } from "@/task-api/contracts"
 import { missionExecution, sessionExecution } from "@/application/execution"
 import z from "zod"
 import { NamedError } from "@opencorvus-ai/util/error"
@@ -201,13 +203,14 @@ function cancellationOrigin(intent: MissionDeleteRetentionIntent): TaskCancellat
 }
 
 export type MissionDeleteRetentionResumeResult =
-  | { status: "completed"; intent: MissionDeleteRetentionIntent }
+  | { status: "completed"; intent: MissionDeleteRetentionIntent; cleanup: SessionDeleteResult }
+  | { status: "residue"; intent: MissionDeleteRetentionIntent; cleanup: SessionDeleteResult }
   | { status: "owned"; intent: MissionDeleteRetentionIntent; leaseExpiresAt: number }
 
 /**
  * Direct HTTP, startup and heartbeat all enter this physical owner. The
  * immutable intent remains the recovery input until EngineService appends the
- * unique session.deleted boundary.
+ * logical boundary and cleanup has produced a durable completion receipt.
  */
 export async function resumeMissionDeleteRetention(input: {
   sessionID: string
@@ -216,9 +219,14 @@ export async function resumeMissionDeleteRetention(input: {
 }): Promise<MissionDeleteRetentionResumeResult> {
   const intent = currentMissionDeleteRetentionIntent(input.sessionID)
   if (!intent) throw new Error(`Mission Session ${input.sessionID} has no delete retention intent`)
-  if (Database.use((db) => sessionDeletedInTransaction(db, input.sessionID))) {
-    return { status: "completed", intent }
+  const completedCleanup = () => {
+    const event = Database.use(db => db.get<{ payload: string }>(sql`
+      SELECT payload FROM protocol_event WHERE aggregate_type='stream' AND aggregate_id=${intent.operationID}
+      AND type='mission.retention.cleanup_completed' AND causation_id=${intent.eventID}`))
+    if (event) return SessionDeleteResult.parse(JSON.parse(event.payload).cleanup)
   }
+  const previous = completedCleanup()
+  if (previous) return { status: "completed", intent, cleanup: previous }
   await afterDeleteCompletionObservedPendingForTest?.(intent)
   const ownerOccurrenceID = Identifier.ascending("call")
   const targetID = `mission:${input.sessionID}`
@@ -270,7 +278,8 @@ export async function resumeMissionDeleteRetention(input: {
       if (!current || current.eventID !== intent.eventID) {
         throw new Error(`Mission delete retention ${intent.eventID} changed before cleanup`)
       }
-      if (!sessionDeletedInTransaction(db, input.sessionID)) return "pending" as const
+      const prior = completedCleanup()
+      if (!prior) return
       releaseControlLeaseInTransaction(db, {
         target: "lifecycle",
         targetID,
@@ -278,13 +287,13 @@ export async function resumeMissionDeleteRetention(input: {
         ownerOccurrenceID,
         now: Date.now(),
       })
-      return "completed" as const
+      return prior
     })
-    if (preEffect === "completed") {
+    if (preEffect) {
       completed = true
-      return { status: "completed", intent }
+      return { status: "completed", intent, cleanup: preEffect }
     }
-    await missionExecution.get().deleteSession(intent.sessionID, {
+    const cleanup = await missionExecution.get().deleteSession(intent.sessionID, {
       deleteTasks: true,
       projectID: input.projectID,
       signal: deadline.signal,
@@ -304,16 +313,17 @@ export async function resumeMissionDeleteRetention(input: {
       if (!exact || exact.eventID !== intent.eventID || !sessionDeletedInTransaction(db, input.sessionID)) {
         throw new Error(`Mission delete retention ${intent.eventID} cleanup did not commit session.deleted`)
       }
-      releaseControlLeaseInTransaction(db, {
-        target: "lifecycle",
-        targetID,
-        leaseID: acquired.lease.id,
-        ownerOccurrenceID,
-        now: Date.now(),
+      const lease = { target: "lifecycle" as const, targetID, leaseID: acquired.lease.id, ownerOccurrenceID, now: Date.now() }
+      assertControlLeaseInTransaction(db, lease)
+      if (!cleanup.residue.length) ProtocolStore.appendEventInTransaction({
+        kind: "event", type: "mission.retention.cleanup_completed", aggregate: "stream", aggregate_id: intent.operationID,
+        session_id: input.sessionID,
+        source: "mission.delete", correlation_id: intent.operationID, causation_id: intent.eventID, payload: { cleanup },
       })
+      releaseControlLeaseInTransaction(db, lease)
     })
     completed = true
-    return { status: "completed", intent }
+    return { status: cleanup.residue.length ? "residue" : "completed", intent, cleanup }
   } finally {
     clearInterval(renewal)
     deadline.clearTimeout()
@@ -333,6 +343,9 @@ export function requireCompletedMissionDeleteRetention(
   result: MissionDeleteRetentionResumeResult,
 ): MissionDeleteRetentionIntent {
   if (result.status === "completed") return result.intent
+  if (result.status === "residue") {
+    throw new AggregateError(result.cleanup.residue, `Mission ${result.intent.missionID} deletion cleanup remains pending`)
+  }
   throw new MissionDeleteRetentionOwnedError({
     message: `Mission ${result.intent.missionID} delete request is owned until ${result.leaseExpiresAt}.`,
     missionID: result.intent.missionID,
