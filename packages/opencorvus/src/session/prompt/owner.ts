@@ -184,32 +184,69 @@ export namespace SessionPromptOwner {
     return db.select().from(SessionPromptOwnerTable).where(eq(SessionPromptOwnerTable.session_id, sessionID)).get()
   }
 
+  function pendingHandoffInTransaction(db: Database.TxOrDb, sessionID: string): number {
+    return db.select({
+      through: sql<number>`json_extract(${SessionTable.metadata}, '$.inboxHandoff.through')`,
+    }).from(SessionTable).where(and(eq(SessionTable.id, sessionID),
+      sql`json_extract(${SessionTable.metadata}, '$.inboxHandoff.sessionID') = ${sessionID}`,
+    )).get()?.through ?? 0
+  }
+
   // During the ownerless interval the cursor belongs to the Session.
   // Move it (never copy it) in the same writer transaction as the owner row.
   function transferWake(db: Database.TxOrDb, sessionID: string, through: number) {
     const table = SessionTable
+    const next = through > 0 ? Math.max(pendingHandoffInTransaction(db, sessionID), through) : 0
     // Moving ownership is not conversation activity. A Drizzle update would
     // apply the Session time_updated hook before a claim has even started.
-    const metadata = through
-      ? sql`json_set(coalesce(${table.metadata}, '{}'), '$.inboxHandoff', json_object('sessionID', ${sessionID}, 'through', ${through}))`
+    const metadata = next
+      ? sql`json_set(coalesce(${table.metadata}, '{}'), '$.inboxHandoff', json_object('sessionID', ${sessionID}, 'through', ${next}))`
       : sql`json_remove(${table.metadata}, '$.inboxHandoff')`
     db.run(sql`UPDATE ${table} SET metadata = ${metadata} WHERE ${table.id} = ${sessionID}`)
   }
 
   export function pendingHandoff(sessionID: string): number {
-    return Database.use(db => db.select({
-      through: sql<number>`json_extract(${SessionTable.metadata}, '$.inboxHandoff.through')`,
-    }).from(SessionTable).where(and(eq(SessionTable.id, sessionID),
-      sql`json_extract(${SessionTable.metadata}, '$.inboxHandoff.sessionID') = ${sessionID}`,
-    )).get()?.through ?? 0)
+    return Database.use(db => pendingHandoffInTransaction(db, sessionID))
   }
 
-  export function requestInboxWake(db: Database.TxOrDb, sessionID: string, through: number) {
+  export function requestInboxWake(
+    db: Database.TxOrDb,
+    sessionID: string,
+    through: number,
+    observed?: ObservedAuthority,
+  ) {
     Database.requireActiveTransaction("SessionPromptOwner.requestInboxWake")
+    const current = currentInTransaction(db, sessionID)
+    if (!current) {
+      transferWake(db, sessionID, through)
+      return
+    }
+    if (observed?.observation === "dead_or_reused" && sameAuthority(current, observed.authority)) {
+      // A proven dead process owner will never wake from standby or release
+      // its row. Stage the handoff directly so a local driver can acquire and
+      // reclaim the dead owner through releaseDeadInTransaction under fences.
+      transferWake(db, sessionID, Math.max(current.inbox_wake_seq, through))
+      return
+    }
     const table = SessionPromptOwnerTable
-    const held = db.update(table).set({ inbox_wake_seq: through })
-      .where(eq(table.session_id, sessionID)).returning({ generation: table.generation }).get()
-    if (!held) transferWake(db, sessionID, through)
+    const next = Math.max(current.inbox_wake_seq, through)
+    db.update(table).set({ inbox_wake_seq: next })
+      .where(and(eq(table.session_id, sessionID), eq(table.generation, current.generation))).run()
+  }
+
+  export function transferDeadOwnerWake(sessionID: string): number {
+    while (true) {
+      const observed = observeCurrent(sessionID)
+      const result = Database.immediateTransaction((db) => {
+        const current = currentInTransaction(db, sessionID)
+        if (!sameAuthority(current, observed?.authority)) return undefined
+        if (current && observed?.observation === "dead_or_reused" && current.inbox_wake_seq > 0) {
+          transferWake(db, sessionID, current.inbox_wake_seq)
+        }
+        return pendingHandoffInTransaction(db, sessionID)
+      })
+      if (result !== undefined) return result
+    }
   }
 
   export function stopHandoff(sessionID: string) {

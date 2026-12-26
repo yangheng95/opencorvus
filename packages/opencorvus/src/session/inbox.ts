@@ -136,14 +136,45 @@ export namespace SessionInbox {
     Database.effect(() => Database.runOutsideContext(notify))
   }
 
-  function publishView(view: View, wake = false): void {
+  const MAX_PUBLISHED_VIEW_CACHE = 256
+  const lastPublishedViews = new Map<string, { signature: string; updatedAt: number }>()
+
+  function viewSignature(currentView: View): string {
+    return JSON.stringify([
+      currentView.revision,
+      currentView.parked,
+      currentView.capabilities.steer,
+      currentView.capabilities.resume,
+      currentView.nextStep.map((entry) => entry.id),
+      currentView.nextTurn.map((entry) => entry.id),
+    ])
+  }
+
+  function recordPublishedView(currentView: View, deduplicate: boolean): number | undefined {
+    const prev = lastPublishedViews.get(currentView.sessionID)
+    const signature = viewSignature(currentView)
+    if (deduplicate && prev?.signature === signature) return undefined
+    const updatedAt = Math.max(Date.now(), (prev?.updatedAt ?? 0) + 1)
+    lastPublishedViews.delete(currentView.sessionID)
+    lastPublishedViews.set(currentView.sessionID, { signature, updatedAt })
+    if (lastPublishedViews.size > MAX_PUBLISHED_VIEW_CACHE) {
+      const oldest = lastPublishedViews.keys().next().value
+      if (oldest !== undefined) lastPublishedViews.delete(oldest)
+    }
+    return updatedAt
+  }
+
+  function publishView(currentView: View, wake = false, deduplicate = false): void {
     afterCommit(() => {
-      void Bus.publish(Event.Updated, {
-        sessionID: view.sessionID,
-        view,
-        updatedAt: Date.now(),
-      })
-      if (wake) notifyWake(view.sessionID)
+      const updatedAt = recordPublishedView(currentView, deduplicate)
+      if (updatedAt !== undefined) {
+        void Bus.publish(Event.Updated, {
+          sessionID: currentView.sessionID,
+          view: currentView,
+          updatedAt,
+        })
+      }
+      if (wake) notifyWake(currentView.sessionID)
     })
   }
 
@@ -158,14 +189,35 @@ export namespace SessionInbox {
     return Database.transaction((db) => buildViewInTransaction(db, materialize(db, readPositions(db, sessionID)), active))
   }
 
+  export type ViewCursor = {
+    revision: number
+    parked?: boolean
+    steer?: boolean
+    resume?: boolean
+  }
+
   /** External commits include unrelated projects. Inspect only the indexed
    * tail before loading any queue contents or observing a prompt owner. */
-  export function updateAfter(sessionID: string, revision: number) {
+  export function updateAfter(sessionID: string, cursor: number | ViewCursor) {
+    const revision = typeof cursor === "number" ? cursor : cursor.revision
     const events = SessionInboxEventTable
     const latest = Database.use((db) => db.select({ seq: events.seq })
       .from(events).where(eq(events.session_id, sessionID)).orderBy(desc(events.seq)).limit(1).get())
-    if (!latest || latest.seq <= revision) return
-    return { sessionID, view: view(sessionID), updatedAt: Date.now() }
+    if (!latest) return
+    if (latest.seq > revision) {
+      const nextView = view(sessionID)
+      const updatedAt = recordPublishedView(nextView, false) ?? Date.now()
+      return { sessionID, view: nextView, updatedAt }
+    }
+    if (typeof cursor === "number") return
+    const nextView = view(sessionID)
+    const stateChanged =
+      (cursor.parked !== undefined && nextView.parked !== cursor.parked) ||
+      (cursor.steer !== undefined && nextView.capabilities.steer !== cursor.steer) ||
+      (cursor.resume !== undefined && nextView.capabilities.resume !== cursor.resume)
+    if (!stateChanged) return
+    const updatedAt = recordPublishedView(nextView, false) ?? Date.now()
+    return { sessionID, view: nextView, updatedAt }
   }
 
   // Edits affect content and version, never lane or claim membership. Keep the
@@ -208,9 +260,9 @@ export namespace SessionInbox {
     return membership(sessionID).nextStep.length > 0
   }
 
-  function requestWake(db: Database.TxOrDb, queue: Queue) {
+  function requestWake(db: Database.TxOrDb, queue: Queue, observed?: SessionPromptOwner.ObservedAuthority) {
     RuntimeExecutionSettlement.assertAdmissionOpen("session_wake_loop")
-    SessionPromptOwner.requestInboxWake(db, queue.sessionID, queue.revision)
+    SessionPromptOwner.requestInboxWake(db, queue.sessionID, queue.revision, observed)
   }
 
   function pendingThrough(queue: Pick<Queue, "nextTurn" | "nextStep">, through: number) {
@@ -243,14 +295,24 @@ export namespace SessionInbox {
   }
 
   export function requestResume(sessionID: string) {
-    const active = isSessionActive(sessionID)
-    return Database.immediateTransaction((db) => {
-      const queue = positionsForUpdate(db, sessionID)
-      const state = materialize(db, queue)
-      const resumed = !!resumeEntry(db, state)
-      if (resumed) requestWake(db, queue)
-      return { resumed, view: buildViewInTransaction(db, state, resumed || active) }
-    })
+    while (true) {
+      const local = localExecution(sessionID)
+      const observed = local === undefined ? SessionPromptOwner.observeCurrent(sessionID) : undefined
+      const attempt = Database.immediateTransaction((db) => {
+        let active = local
+        if (active === undefined) {
+          const owner = SessionPromptOwner.activeExecutionForObservedOwnerInTransaction(db, sessionID, observed)
+          if (!owner.stable) return undefined
+          active = !!owner.active && !owner.active.authority.inbox_closing
+        }
+        const queue = positionsForUpdate(db, sessionID)
+        const state = materialize(db, queue)
+        const resumed = !!resumeEntry(db, state)
+        if (resumed) requestWake(db, queue, observed)
+        return { resumed, view: buildViewInTransaction(db, state, resumed || active) }
+      })
+      if (attempt) return attempt
+    }
   }
 
   export type NewItemAdmission = (db: Database.TxOrDb, state: ProjectionState<Position>) => void
@@ -290,74 +352,86 @@ export namespace SessionInbox {
       parts: input.parts as unknown as Record<string, unknown>[],
       metadata: input.metadata ?? null,
     }
-    const active = isSessionActive(input.sessionID)
-    const result = Database.immediateTransaction((db) => {
-      const events = readEvents(db, input.sessionID)
-      if (input.requestID) {
-        const existing = requestRow(db, input.sessionID, input.requestID)
-        if (existing) {
-          const { id, time_created: _created, ...original } = existing
-          const enqueueEvent = events.find((event) => event.enqueuedID === id)
-          const initialLane: Lane = enqueueEvent?.payload.lane === "next_step" ? "next_step" : "next_turn"
-          if (initialLane !== input.lane || canonicalJSONValue(original) !== canonicalJSONValue(content)) {
-            throw new RequestConflictError({
-              sessionID: input.sessionID,
-              requestID: input.requestID,
-              message: `Inbox request ${input.requestID} was already accepted with different content`,
-            })
+    const result = (() => {
+      while (true) {
+        const local = localExecution(input.sessionID)
+        const observed = local === undefined ? SessionPromptOwner.observeCurrent(input.sessionID) : undefined
+        const attempt = Database.immediateTransaction((db) => {
+          let active = local
+          if (active === undefined) {
+            const owner = SessionPromptOwner.activeExecutionForObservedOwnerInTransaction(db, input.sessionID, observed)
+            if (!owner.stable) return undefined
+            active = !!owner.active && !owner.active.authority.inbox_closing
           }
-          const current = materialize(db, readPositions(db, input.sessionID, events))
-          const liveEntry =
-            current.nextTurn.find((entry) => entry.id === id) ??
-            current.nextStep.find((entry) => entry.id === id) ??
-            current.activeClaim?.items.find((entry) => entry.id === id) ??
-            itemRowToEntry(existing, initialLane)
-          const pos =
-            liveEntry.lane === "next_step"
-              ? current.nextStep.indexOf(liveEntry)
-              : current.nextTurn.indexOf(liveEntry)
-          return {
-            item: liveEntry,
-            view: buildViewInTransaction(db, current, active),
-            deduplicated: true,
-            position: pos,
+          const events = readEvents(db, input.sessionID)
+          if (input.requestID) {
+            const existing = requestRow(db, input.sessionID, input.requestID)
+            if (existing) {
+              const { id, time_created: _created, ...original } = existing
+              const enqueueEvent = events.find((event) => event.enqueuedID === id)
+              const initialLane: Lane = enqueueEvent?.payload.lane === "next_step" ? "next_step" : "next_turn"
+              if (initialLane !== input.lane || canonicalJSONValue(original) !== canonicalJSONValue(content)) {
+                throw new RequestConflictError({
+                  sessionID: input.sessionID,
+                  requestID: input.requestID,
+                  message: `Inbox request ${input.requestID} was already accepted with different content`,
+                })
+              }
+              const current = materialize(db, readPositions(db, input.sessionID, events))
+              const liveEntry =
+                current.nextTurn.find((entry) => entry.id === id) ??
+                current.nextStep.find((entry) => entry.id === id) ??
+                current.activeClaim?.items.find((entry) => entry.id === id) ??
+                itemRowToEntry(existing, initialLane)
+              const pos =
+                liveEntry.lane === "next_step"
+                  ? current.nextStep.indexOf(liveEntry)
+                  : current.nextTurn.indexOf(liveEntry)
+              return {
+                item: liveEntry,
+                view: buildViewInTransaction(db, current, active),
+                deduplicated: true,
+                position: pos,
+              }
+            }
           }
-        }
-      }
 
-      const now = Date.now()
-      const itemID = Identifier.ascending("session_inbox_item")
-      const queue = positionsForUpdate(db, input.sessionID, events)
-      // Exact replays above acknowledge the original receipt. Only a new
-      // append needs approval from the current execution occurrence.
-      options?.admitNew?.(db, queue)
-      db.insert(SessionInboxItemTable)
-        .values({ id: itemID, ...content, time_created: now })
-        .run()
-      appendEvent(db, queue, "enqueued", {
-        itemID,
-        lane: input.lane,
-        ...(input.requestID ? { requestID: input.requestID } : {}),
-      }, now)
-      // The original lane belongs to request identity. Move a deferred steer
-      // atomically so readers only ever see it at the tail of the next turn.
-      const deferred = input.lane === "next_step" && options?.wakeup !== false &&
-        SessionPromptOwner.currentInTransaction(db, input.sessionID)?.inbox_closing
-      if (deferred) {
-        appendEvent(db, queue, "moved", { itemID, toIndex: queue.nextTurn.length }, now)
+          const now = Date.now()
+          const itemID = Identifier.ascending("session_inbox_item")
+          const queue = positionsForUpdate(db, input.sessionID, events)
+          // Exact replays above acknowledge the original receipt. Only a new
+          // append needs approval from the current execution occurrence.
+          options?.admitNew?.(db, queue)
+          db.insert(SessionInboxItemTable)
+            .values({ id: itemID, ...content, time_created: now })
+            .run()
+          appendEvent(db, queue, "enqueued", {
+            itemID,
+            lane: input.lane,
+            ...(input.requestID ? { requestID: input.requestID } : {}),
+          }, now)
+          // The original lane belongs to request identity. Move a deferred steer
+          // atomically so readers only ever see it at the tail of the next turn.
+          const deferred = input.lane === "next_step" && options?.wakeup !== false &&
+            SessionPromptOwner.currentInTransaction(db, input.sessionID)?.inbox_closing
+          if (deferred) {
+            appendEvent(db, queue, "moved", { itemID, toIndex: queue.nextTurn.length }, now)
+          }
+          if (options?.wakeup !== false) requestWake(db, queue, observed)
+          const updated = materialize(db, queue)
+          const list = input.lane === "next_step" && !deferred ? updated.nextStep : updated.nextTurn
+          const position = list.findIndex((entry) => entry.id === itemID)
+          const item = list[position]!
+          return {
+            item,
+            view: buildViewInTransaction(db, updated, active),
+            deduplicated: false,
+            position,
+          }
+        })
+        if (attempt) return attempt
       }
-      if (options?.wakeup !== false) requestWake(db, queue)
-      const updated = materialize(db, queue)
-      const list = input.lane === "next_step" && !deferred ? updated.nextStep : updated.nextTurn
-      const position = list.findIndex((entry) => entry.id === itemID)
-      const item = list[position]!
-      return {
-        item,
-        view: buildViewInTransaction(db, updated, active),
-        deduplicated: false,
-        position,
-      }
-    })
+    })()
     if (!result.deduplicated) publishView(result.view, options?.wakeup !== false)
     return result
   }
@@ -513,7 +587,7 @@ export namespace SessionInbox {
           message: "Select a queued operator message to resume a stopped Mission",
         })
       }
-      if (send) requestWake(db, current)
+      if (send) requestWake(db, current, observed)
       return { steered, view: buildViewInTransaction(db, state, active || send) }
     })
     publishView(result.view, result.steered)
@@ -740,9 +814,9 @@ export namespace SessionInbox {
   }
 
   /** Re-publish the current view (e.g., when transitioning into parked state after Stop). */
-  export function publishCurrentView(sessionID: string): View {
+  export function publishCurrentView(sessionID: string, options?: { ifChanged?: boolean }): View {
     const currentView = view(sessionID)
-    publishView(currentView)
+    publishView(currentView, false, options?.ifChanged === true)
     return currentView
   }
 }

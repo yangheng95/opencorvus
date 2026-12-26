@@ -187,10 +187,11 @@ export namespace SessionInboxRunner {
 
     if (!wakeup) return result
     if (result.deduplicated) {
-      // A replay can recover an interrupted ownerless transfer. It cannot
-      // manufacture a new wake or reopen a Stop that already retired it.
+      // A replay can recover an interrupted ownerless transfer or a wake
+      // stranded on a dead process owner. It cannot manufacture a new wake or
+      // reopen a Stop that already retired it.
       SessionInbox.afterCommit(() => {
-        const outstanding = SessionPromptOwner.pendingHandoff(input.sessionID)
+        const outstanding = SessionPromptOwner.transferDeadOwnerWake(input.sessionID)
         if (outstanding) wakeReleased(input.sessionID, directory, outstanding)
       })
       return result
@@ -273,7 +274,7 @@ export namespace SessionInboxRunner {
     })
     if (!cancellation) await Promise.all(running.map((turn) => turn.done))
     SessionInbox.recoverDeadOwnerClaim(input.session.id)
-    const view = SessionInbox.publishCurrentView(input.session.id)
+    const view = SessionInbox.publishCurrentView(input.session.id, { ifChanged: true })
     return { aborted: true, interrupted: starting.length > 0 || Boolean(cancellation), view }
   }
 

@@ -201,15 +201,24 @@ export function SessionEventRoutes() {
             { sessionTreeIDs, selectedSessionID: sessionID, projectID: session.projectID },
             { sessionID: candidate },
           )
-          let inboxRevision: number | undefined
+          let inboxCursor: SessionInbox.ViewCursor | undefined
+          const captureInboxCursor = (candidate: unknown) => {
+            if (!candidate || typeof candidate !== "object") return
+            const record = candidate as Partial<SessionInbox.View>
+            if (typeof record.revision !== "number") return
+            if (inboxCursor && record.revision < inboxCursor.revision) return
+            inboxCursor = {
+              revision: record.revision,
+              ...(typeof record.parked === "boolean" ? { parked: record.parked } : {}),
+              ...(typeof record.capabilities?.steer === "boolean" ? { steer: record.capabilities.steer } : {}),
+              ...(typeof record.capabilities?.resume === "boolean" ? { resume: record.capabilities.resume } : {}),
+            }
+          }
           const receiveProtocolEvent = bind((event: Parameters<typeof protocolSessionEvent>[0]) => {
             if (closed || !event.sessionID || !ownsSession(event.sessionID)) return
             if (conversationTransportEventDisposition(event.type, event.payload) === "omit") return
             if (event.sessionID === sessionID && event.type === SessionInbox.Event.Updated.type) {
-              const view = event.payload?.view
-              if (view && typeof view === "object" && "revision" in view && typeof view.revision === "number") {
-                inboxRevision = Math.max(inboxRevision ?? 0, view.revision)
-              }
+              captureInboxCursor(event.payload?.view)
             }
             if (bufferingProtocolEvents) {
               if (seenProtocolEventIDs.has(event.id) || supersededIDs.has(event.id)) return
@@ -286,7 +295,7 @@ export function SessionEventRoutes() {
               )
               if (initial) SessionInbox.recoverDeadOwnerClaim(sessionID)
               const inbox = SessionInbox.view(sessionID)
-              inboxRevision = inbox.revision
+              captureInboxCursor(inbox)
               const conversationSnapshot = {
                 changes,
                 transcript: projectConversationTransportTranscript(connectionConversation.transcript),
@@ -372,10 +381,10 @@ export function SessionEventRoutes() {
                 deliverExecution()
                 // Pending inputs have no Message/Part receipt. Mirror just the
                 // committed inbox projection through the normal live buffer.
-                if (inboxRevision === undefined) return
-                const properties = SessionInbox.updateAfter(sessionID, inboxRevision)
+                if (!inboxCursor) return
+                const properties = SessionInbox.updateAfter(sessionID, inboxCursor)
                 if (!properties) return
-                inboxRevision = properties.view.revision
+                captureInboxCursor(properties.view)
                 void mirrorSessionBusEvent({ type: SessionInbox.Event.Updated.type, properties }, sessionID).catch(fail)
               }),
               onWake: bind(() => {
