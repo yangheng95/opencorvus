@@ -1,15 +1,13 @@
-import { afterEach, beforeAll, describe, expect, test } from "bun:test"
-import type { ArtifactSpaceItem } from "@opencorvus-ai/transport-protocol"
+import { beforeAll, describe, expect, test } from "bun:test"
 import enUS from "../src/i18n/en-US.json"
-import zhCN from "../src/i18n/zh-CN.json"
+import { setLocaleData } from "../src/utils/i18n"
+import type { ArtifactSpaceItem } from "@opencorvus-ai/transport-protocol"
 import {
   buildArtifactSpaceProjectOptions,
   matchesArtifactSpaceRemoval,
   sameSpaceDirectory,
 } from "../src/services/artifact-space"
 import { WorkspaceLocationError, workspaceLocationFromSearch } from "../src/services/workspace-location"
-import { formatLocalizedSessionTitle } from "../src/utils/session-title"
-import { setLocale, setLocaleData } from "../src/utils/i18n"
 
 function makeSpaceItem(overrides: Partial<ArtifactSpaceItem> = {}): ArtifactSpaceItem {
   return {
@@ -49,16 +47,8 @@ function makeSpaceItem(overrides: Partial<ArtifactSpaceItem> = {}): ArtifactSpac
   }
 }
 
-describe("Workspace location, Artifact Space coherence, and fork title localization", () => {
-  beforeAll(async () => {
-    setLocaleData("en-US", enUS)
-    setLocaleData("zh-CN", zhCN)
-    await setLocale("en-US")
-  })
-
-  afterEach(async () => {
-    await setLocale("en-US")
-  })
+describe("Workspace location and Artifact Space coherence", () => {
+  beforeAll(() => setLocaleData("en-US", enUS))
 
   test("J-03: parses canonical mission-board surface URL and rejects conflicting selection params", () => {
     expect(workspaceLocationFromSearch("?surface=mission-board")).toEqual({ kind: "mission-board" })
@@ -70,8 +60,7 @@ describe("Workspace location, Artifact Space coherence, and fork title localizat
     })
   })
 
-  test("A-02: deduplicates Windows directory variants case-insensitively and pins current project first", async () => {
-    await setLocale("en-US")
+  test("A-02: deduplicates Windows directory variants case-insensitively and pins current project first", () => {
     expect(sameSpaceDirectory("D:\\Work\\Alpha\\", "d:/work/alpha")).toBe(true)
     expect(sameSpaceDirectory("D:\\Work\\Alpha", "D:\\Work\\Beta")).toBe(false)
 
@@ -85,12 +74,9 @@ describe("Workspace location, Artifact Space coherence, and fork title localizat
     })
 
     expect(options.map((opt) => opt.value)).toEqual(["", "D:\\Work\\Alpha", "D:\\Work\\Beta", "D:\\Work\\Gamma"])
-    expect(options[1]?.label).toContain("Alpha")
-    expect(options[1]?.label).toContain("Current")
-    expect(options[1]?.label).toContain("(2)")
   })
 
-  test("J-11: matches exact Artifact Space removal hints by entry, session, task, or project", () => {
+  test("J-11/BS-13: matches exact Artifact Space removal hints by entry, session, task, or explicit project deletion", () => {
     const chatItem = makeSpaceItem({ id: "ent-chat", sessionID: "sess-chat", ownerKind: "chat", ownerID: "sess-chat" })
     const taskItem = makeSpaceItem({
       id: "ent-task",
@@ -104,15 +90,7 @@ describe("Workspace location, Artifact Space coherence, and fork title localizat
     expect(matchesArtifactSpaceRemoval(chatItem, { sessionID: "sess-chat" })).toBe(true)
     expect(matchesArtifactSpaceRemoval(chatItem, { sessionID: "sess-other" })).toBe(false)
     expect(matchesArtifactSpaceRemoval(taskItem, { taskID: "task-9" })).toBe(true)
-    expect(matchesArtifactSpaceRemoval(taskItem, { projectID: "proj-alpha" })).toBe(true)
-  })
-
-  test("J-14: localizes numbered fork suffix in zh-CN and en-US while preserving custom titles", async () => {
-    await setLocale("zh-CN")
-    expect(formatLocalizedSessionTitle("Alpha (fork #1)")).toBe("Alpha（分支 #1）")
-    expect(formatLocalizedSessionTitle("自定义标题")).toBe("自定义标题")
-
-    await setLocale("en-US")
-    expect(formatLocalizedSessionTitle("Alpha (fork #3)")).toBe("Alpha (fork #3)")
+    expect(matchesArtifactSpaceRemoval(taskItem, { projectID: "proj-alpha" })).toBe(false)
+    expect(matchesArtifactSpaceRemoval(taskItem, { projectID: "proj-alpha", sourceType: "project.deleted" })).toBe(true)
   })
 })

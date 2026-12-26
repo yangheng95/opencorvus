@@ -41,8 +41,12 @@ export function handleWorkLedgerStreamEvent(event: WorkLedgerStreamEvent): void 
       event.action === "removed"
         ? {
             ...(event.entryID ? { entryID: event.entryID } : {}),
+            ...(event.artifactID ? { artifactID: event.artifactID } : {}),
+            ...(event.sessionID ? { sessionID: event.sessionID } : {}),
+            ...(event.taskID ? { taskID: event.taskID } : {}),
             ...(event.projectID ? { projectID: event.projectID } : {}),
             ...(event.directory ? { directory: event.directory } : {}),
+            ...(event.sourceType ? { sourceType: event.sourceType } : {}),
           }
         : undefined,
     )

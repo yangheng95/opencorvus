@@ -1,4 +1,4 @@
-import { encodeBasicAuthHeader, joinServerBaseUrl, routeRequiresProjectDirectory } from "@opencorvus-ai/transport-protocol"
+import { encodeBasicAuthHeader, joinServerBaseUrl, routeRequiresProjectDirectory, type RequestMethod } from "@opencorvus-ai/transport-protocol"
 import { DEFAULT_SERVER } from "./default-server"
 import type { ApiAuthority, StreamCloseInfo, TransportResponse } from "./host-transport"
 import { batch, createSignal, untrack } from "solid-js"
@@ -136,7 +136,7 @@ export function splitPathQuery(path: string): { pathOnly: string; query: Record<
 export function queryWithDirectory(
   path: string,
   query?: QueryMap,
-  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
+  method: RequestMethod = "GET",
 ): Record<string, string | number | boolean> | undefined {
   const pathOnly = path.replace(/^\/+/, "")
   const next: Record<string, string | number | boolean> = {}
@@ -159,7 +159,7 @@ function hasDirectoryQuery(query: Record<string, string | number | boolean> | un
 
 function requireProjectDirectoryQuery(
   pathOnly: string,
-  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
+  method: RequestMethod,
   query: Record<string, string | number | boolean> | undefined,
 ): void {
   if (!routeRequiresProjectDirectory(pathOnly, method)) return
@@ -177,24 +177,23 @@ function relativePath(path: string): string {
 
 export function requestTarget(
   path: string,
-  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
+  method: RequestMethod = "GET",
 ): {
   pathOnly: string
   query: Record<string, string | number | boolean> | undefined
 } {
   const url = relativePath(path)
   const { pathOnly, query } = splitPathQuery(url)
-  const requestMethod = method ?? "GET"
-  const nextQuery = queryWithDirectory(pathOnly, query, requestMethod)
-  requireProjectDirectoryQuery(pathOnly, requestMethod, nextQuery)
+  const nextQuery = queryWithDirectory(pathOnly, query, method)
+  requireProjectDirectoryQuery(pathOnly, method, nextQuery)
   return { pathOnly, query: nextQuery }
 }
 
-export function apiUrl(path: string, baseUrl = serverUrl): string {
+export function apiUrl(path: string, baseUrl = serverUrl, method: RequestMethod = "GET"): string {
   const next = path.replace(/^\/+/, "")
   const { pathOnly, query } = splitPathQuery(next)
   const url = joinServerBaseUrl(baseUrl, pathOnly)
-  const nextQuery = queryWithDirectory(pathOnly, query, "GET")
+  const nextQuery = queryWithDirectory(pathOnly, query, method)
   if (nextQuery) {
     for (const [key, value] of Object.entries(nextQuery)) {
       url.searchParams.set(key, String(value))

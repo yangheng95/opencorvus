@@ -1,5 +1,5 @@
 import { bytesToArrayBuffer } from "../utils/binary"
-import { apiRequest, ApiError } from "./api"
+import { apiRequest, ApiError, assertApiAuthorityCurrent, captureApiAuthority, type ApiAuthority } from "./api"
 import { downloadBlob } from "./file-download"
 
 export const ZIP_ARCHIVE_DOWNLOAD_TIMEOUT_MILLISECONDS = 15 * 60 * 1000
@@ -12,13 +12,18 @@ function contentDispositionFilename(header: string | undefined): string | undefi
   return raw.replace(/[\\/:*?"<>|]+/g, "-") || undefined
 }
 
-export async function downloadZipArchive(input: { path: string }): Promise<boolean> {
+type ArchiveRequest = { path: string; authority?: ApiAuthority }
+
+export async function downloadZipArchive(input: ArchiveRequest): Promise<boolean> {
+  const authority = input.authority ?? captureApiAuthority()
   const method = "GET" as const
   const response = await apiRequest<Uint8Array>(input.path, {
+    authority,
     method,
     responseKind: "binary",
     timeoutMilliseconds: ZIP_ARCHIVE_DOWNLOAD_TIMEOUT_MILLISECONDS,
   })
+  assertApiAuthorityCurrent(authority, { phase: "response", response })
   if (!response.ok) {
     throw new ApiError(response.status, input.path, response.body, response.headers, method)
   }
@@ -31,6 +36,6 @@ export async function downloadZipArchive(input: { path: string }): Promise<boole
   return await downloadBlob(new Blob([bytesToArrayBuffer(response.body)], { type: "application/zip" }), filename)
 }
 
-export async function downloadProjectArchive(input: { path: string }): Promise<boolean> {
+export async function downloadProjectArchive(input: ArchiveRequest): Promise<boolean> {
   return downloadZipArchive(input)
 }

@@ -3,7 +3,9 @@ import {
   SCREENSHOT_BROWSER_THUMBNAIL_VARIANT,
   ArtifactSpaceDownloadTarget,
   ArtifactSpaceTaskResourceLocatorPayload,
+  artifactSpaceRemovalScope,
   attachmentNameFromUrl,
+  type ArtifactSpaceRemovalHint,
   type ArtifactSpaceSubtitleMetric,
   type ArtifactSpaceCategory,
   type ArtifactSpaceCursor,
@@ -21,10 +23,16 @@ import { loadConversationArtifactContent } from "./conversation-artifact"
 import { downloadBlob } from "./file-download"
 import { directoryScopedPath } from "./task-path"
 import { isStoredAttachmentUrl } from "../utils/attachment-resource"
-import { projectDirectoryKey, projectDirectoryLabel } from "../utils/project-directory"
+import {
+  isImplicitProjectDirectory,
+  projectDirectoryKey,
+  projectDirectoryLabel,
+  projectLedgerDisplayName,
+} from "../utils/project-directory"
 import type { IconName } from "../components/ui/Icon"
 
 export type {
+  ArtifactSpaceRemovalHint,
   ArtifactSpaceCategory,
   ArtifactSpaceCursor,
   ArtifactSpaceItem,
@@ -58,24 +66,21 @@ export interface ArtifactSpaceNavigationIntent {
   resetFilters?: boolean
 }
 
-export interface ArtifactSpaceRemovalHint {
-  entryID?: string
-  sessionID?: string
-  taskID?: string
-  projectID?: string
-  directory?: string
-}
-
 export function matchesArtifactSpaceRemoval(item: ArtifactSpaceItem, hint: ArtifactSpaceRemovalHint): boolean {
-  if (hint.entryID) return item.id === hint.entryID
-  if (hint.sessionID && (item.sessionID === hint.sessionID || (item.ownerKind !== "task" && item.ownerID === hint.sessionID))) {
-    return true
+  if (hint.projectID && item.projectID !== hint.projectID) return false
+  const scope = artifactSpaceRemovalScope(hint)
+  if (scope === "invalidate") return false
+  if (scope === "project") return true
+  if (hint.directory && !sameSpaceDirectory(item.directory, hint.directory)) return false
+  if (hint.sessionID && item.sessionID !== hint.sessionID &&
+    !(item.ownerKind !== "task" && item.ownerID === hint.sessionID)) return false
+  if (hint.taskID && item.taskID !== hint.taskID &&
+    !(item.ownerKind === "task" && item.ownerID === hint.taskID)) return false
+  switch (scope) {
+    case "entry": return item.id === hint.entryID
+    case "artifact": return item.locator.kind === "interactive" && item.locator.artifactID === hint.artifactID
+    case "owner": return true
   }
-  if (hint.taskID && (item.taskID === hint.taskID || (item.ownerKind === "task" && item.ownerID === hint.taskID))) {
-    return true
-  }
-  if (hint.projectID && item.projectID === hint.projectID && !hint.sessionID && !hint.taskID) return true
-  return false
 }
 
 export function sameSpaceDirectory(a: string | undefined, b: string | undefined): boolean {
@@ -108,6 +113,25 @@ export interface ArtifactSpaceProjectOption {
   label: string
 }
 
+/**
+ * Single authoritative display name for a project or workspace inside Artifact
+ * Space, matching the sidebar's `Workspace <suffix>` projection for implicit
+ * default workspaces while preserving custom project names.
+ */
+export function artifactSpaceProjectDisplayName(directory: string, rawName?: string | null): string {
+  const trimmedDir = directory.trim()
+  const trimmedName = rawName?.trim() || ""
+  const fallbackSegment = trimmedDir ? projectDirectoryLabel(trimmedDir, trimmedDir).name : ""
+  if (trimmedName && (!isImplicitProjectDirectory(trimmedDir) || trimmedName !== fallbackSegment)) {
+    return trimmedName
+  }
+  return projectLedgerDisplayName({
+    directory: trimmedDir,
+    unknownName: trimmedName || trimmedDir || t("task.project.unknown"),
+    implicitProjectName: t("work_ledger.implicit_project_row"),
+  })
+}
+
 export function buildArtifactSpaceProjectOptions(input: {
   facetProjects: ArtifactSpaceFacets["projects"]
   projectDirectories: readonly string[]
@@ -118,7 +142,12 @@ export function buildArtifactSpaceProjectOptions(input: {
   const byKey = new Map<string, { directory: string; label: string; count?: number; current: boolean }>()
   for (const facet of input.facetProjects) {
     const key = projectDirectoryKey(facet.directory)
-    byKey.set(key, { directory: facet.directory, label: facet.name, count: facet.count, current: key === activeKey })
+    byKey.set(key, {
+      directory: facet.directory,
+      label: artifactSpaceProjectDisplayName(facet.directory, facet.name),
+      count: facet.count,
+      current: key === activeKey,
+    })
   }
   for (const dir of [activeDir, ...input.projectDirectories]) {
     const trimmed = dir.trim()
@@ -127,7 +156,7 @@ export function buildArtifactSpaceProjectOptions(input: {
     if (byKey.has(key)) continue
     byKey.set(key, {
       directory: trimmed,
-      label: projectDirectoryLabel(trimmed, trimmed).name,
+      label: artifactSpaceProjectDisplayName(trimmed),
       current: key === activeKey,
     })
   }
@@ -146,26 +175,20 @@ export function buildArtifactSpaceProjectOptions(input: {
   ]
 }
 
-const [artifactSpaceRefreshToken, setArtifactSpaceRefreshToken] = createSignal(0)
-const [artifactSpaceRemovalHint, setArtifactSpaceRemovalHint] = createSignal<{
-  seq: number
-  hint: ArtifactSpaceRemovalHint
-} | null>(null)
+const [artifactSpaceRefresh, setArtifactSpaceRefresh] = createSignal<{ removal?: ArtifactSpaceRemovalHint }>()
 const [pendingArtifactSpaceIntent, setPendingArtifactSpaceIntent] = createSignal<ArtifactSpaceNavigationIntent | null>(
   null,
 )
 
 onAuthChange(() => {
   setPendingArtifactSpaceIntent(null)
-  setArtifactSpaceRemovalHint(null)
+  setArtifactSpaceRefresh(undefined)
 })
 
-export { artifactSpaceRefreshToken, artifactSpaceRemovalHint, pendingArtifactSpaceIntent, setPendingArtifactSpaceIntent }
+export { artifactSpaceRefresh, pendingArtifactSpaceIntent, setPendingArtifactSpaceIntent }
 
 export function bumpArtifactSpaceRefresh(removal?: ArtifactSpaceRemovalHint): void {
-  const next = artifactSpaceRefreshToken() + 1
-  if (removal) setArtifactSpaceRemovalHint({ seq: next, hint: removal })
-  setArtifactSpaceRefreshToken(next)
+  setArtifactSpaceRefresh({ removal })
 }
 
 /** Notifications share the first deadline. A slow window or page read owns
@@ -259,10 +282,14 @@ export async function getArtifactSpaceEntry(
   options?: { authority?: ApiAuthority; signal?: AbortSignal },
 ): Promise<ArtifactSpaceItem> {
   const authority = options?.authority ?? captureApiAuthority()
-  return apiJson<ArtifactSpaceItem>(`/space/artifacts/${encodeURIComponent(entryID)}`, {
+  const entry = await apiJson<ArtifactSpaceItem>(`/space/artifacts/${encodeURIComponent(entryID)}`, {
     authority,
     signal: options?.signal,
   })
+  options?.signal?.throwIfAborted()
+  assertApiAuthorityCurrent(authority)
+  if (entry.id !== entryID) throw new TypeError("Artifact Space detail identity mismatch")
+  return entry
 }
 
 export async function setArtifactSpacePin(

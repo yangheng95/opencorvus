@@ -42,7 +42,7 @@ export function installShortcuts() {
       const mod = e.ctrlKey || e.metaKey
       const lowerKey = e.key.toLowerCase()
 
-      if (mod && e.altKey && lowerKey === "s" && sideChatSource()) {
+      if (!hasModal && mod && e.altKey && lowerKey === "s" && sideChatSource()) {
         e.preventDefault()
         requestSideChat()
         return

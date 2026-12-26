@@ -181,7 +181,10 @@ export function createFileChangesModel(props: FileChangesViewProps) {
     })
   })
   const rowReviewKey = (row: ChangeRowModel) => reviewEntryKey(row.item.file, row.group.gitScope ?? row.group.id)
-  const rowFingerprint = (row: ChangeRowModel) => reviewItemFingerprint(row.item)
+  const fingerprints = createMemo(() => allRows().map(({ item, group }) =>
+    reviewItemFingerprint(item, group.reviewedFiles?.get(item.file)),
+  ))
+  const rowFingerprint = (row: ChangeRowModel) => fingerprints()[row.index]!
   const isRowViewed = (row: ChangeRowModel) => isReviewItemViewed(reviewedMap(), rowReviewKey(row), rowFingerprint(row))
   const reviewedCount = createMemo(() =>
     countReviewedItems(

@@ -4,7 +4,7 @@ import {
   type ArtifactSpaceOwnerKind, type ArtifactSpaceSort,
 } from "@opencorvus-ai/transport-protocol"
 import {
-  artifactSpaceOwnerKindLabelKey, artifactSpaceRefreshToken, artifactSpaceRemovalHint,
+  artifactSpaceOwnerKindLabelKey, artifactSpaceRefresh,
   buildArtifactSpaceProjectOptions, createArtifactSpaceRefresh, downloadArtifactSpaceItem,
   EMPTY_ARTIFACT_SPACE_FACETS, getArtifactSpaceEntry, listArtifactSpace, matchesArtifactSpaceRemoval,
   readArtifactSpaceWindow, mergeArtifactSpaceItems, pendingArtifactSpaceIntent, sameSpaceDirectory,
@@ -30,8 +30,6 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
   let opener: HTMLElement | undefined
   let queryOwner = new AbortController()
   let consumedIntent: { id: string } | undefined
-  let deepLinkSelectedID: string | null = null
-  let consumedRemovalSeq = 0
   const [incoming, setIncoming] = createSignal<{ id: string }>()
   const owns = (owner: AbortController) => !disposed && props.active() && owner === queryOwner &&
     !owner.signal.aborted && isApiAuthorityCurrent(authority)
@@ -124,7 +122,7 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
     })
   })
 
-  const queryParams = createMemo(() => {
+  const filters = createMemo(() => {
     const currentCategory = category()
     const currentOwnerKind = ownerKind()
     return {
@@ -136,10 +134,9 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
       includeForkCopies: includeForkCopies() || undefined,
       includeScreenshots: currentCategory === "screenshot" ? true : undefined,
       search: debouncedSearch() || undefined,
-      sort: sort(),
-      limit: 40,
     }
   })
+  const queryParams = () => ({ ...filters(), sort: sort(), limit: 40 })
 
   async function reload(preserveItems = false): Promise<void> {
     if (!props.active()) return
@@ -164,12 +161,6 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
         setFacets(page.facets)
         setNextCursor(page.nextCursor)
       })
-      if (preserveItems) {
-        const activeID = selectedID()
-        if (activeID && activeID !== deepLinkSelectedID && !page.items.some((row) => row.id === activeID)) {
-          handleCloseInspector()
-        }
-      }
       if (preserveItems && canvas && top !== undefined) canvas.scrollTop = top
     } catch (cause) {
       if (current()) setError(cause)
@@ -216,7 +207,12 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
   }
 
   // Each query owns all list, detail and mutation work, including a same-ID deep link.
-  createEffect(on([props.active, queryParams, incoming], ([active, , intent]) => {
+  createEffect(on([props.active, filters, incoming, sort], ([active, scope, intent], previous) => {
+    if (active && previous?.[0] && previous[1] === scope && previous[2] === intent) {
+      // Reordering the same scope can displace the selection just like a background refresh.
+      if (owns(queryOwner)) void reload(true)
+      return
+    }
     queryOwner.abort()
     queryOwner = new AbortController()
     activeFetchController?.abort()
@@ -235,11 +231,12 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
     opener = undefined
     const entry = intent && intent !== consumedIntent ? intent.id : null
     consumedIntent = intent
-    deepLinkSelectedID = entry
     setSelectedID(entry)
     if (active && isApiAuthorityCurrent(authority)) void reload()
   }))
 
+  // A refreshed window can move the selection past the cursor. Keep the last
+  // detail visible while the exact reader verifies its identity and existence.
   createEffect(on([selectedID, items], ([id, rows]) => {
     if (!id || !props.active()) return
     const found = rows.find(row => row.id === id)
@@ -253,7 +250,6 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
     const current = () => owns(owner) && !controller.signal.aborted && selectedID() === id
     void getArtifactSpaceEntry(id, { authority, signal: controller.signal }).then(entry => {
       if (!current()) return
-      if (entry.id !== id) throw new TypeError("Artifact Space detail identity mismatch")
       setDirectSelectedItem(entry)
     }).catch(cause => {
       if (!current()) return
@@ -262,15 +258,14 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
     })
   }))
 
-  createEffect(on(artifactSpaceRefreshToken, () => {
-    if (!props.active()) return
-    const removal = artifactSpaceRemovalHint()
-    if (removal && removal.seq > consumedRemovalSeq) {
-      consumedRemovalSeq = removal.seq
+  createEffect(on(artifactSpaceRefresh, refresh => {
+    if (!refresh || !props.active()) return
+    const { removal } = refresh
+    if (removal) {
       const current = selectedItem()
-      if (current && matchesArtifactSpaceRemoval(current, removal.hint)) {
-        handleCloseInspector()
-      }
+      if (current && matchesArtifactSpaceRemoval(current, removal)) handleCloseInspector()
+      else if (removal.directory && directory() && !sameSpaceDirectory(directory(), removal.directory) &&
+        !sameSpaceDirectory(current?.directory, removal.directory)) return
     }
     background.invalidate()
   }, { defer: true }))
@@ -401,7 +396,6 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
   }
 
   const handleSelectItem = (item: ArtifactSpaceItem) => {
-    deepLinkSelectedID = null
     opener = triggerFor(item.id)
     setSelectedID(item.id)
     setDirectSelectedItem(item)
@@ -416,7 +410,6 @@ export function createSpaceGallery(props: ArtifactSpaceProps & { authority: Retu
     const owner = queryOwner
     const origin = opener
     opener = undefined
-    deepLinkSelectedID = null
     queueMicrotask(() => {
       if (!owns(owner) || selectedID()) return
       const target = origin?.isConnected ? origin : (id && triggerFor(id)) || document.getElementById("artifactSpaceTitle")

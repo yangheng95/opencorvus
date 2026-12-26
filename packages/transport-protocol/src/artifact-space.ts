@@ -251,8 +251,24 @@ export const ArtifactSpaceChangedEvent = z
     projectID: z.string().min(1),
     directory: z.string().min(1),
     entryID: z.string().min(1).optional(),
+    artifactID: z.string().min(1).optional(),
+    sessionID: z.string().min(1).optional(),
+    taskID: z.string().min(1).optional(),
     action: z.enum(["upserted", "removed", "pinned"]),
     sequence: z.number(),
   })
   .strict()
 export type ArtifactSpaceChangedEvent = z.infer<typeof ArtifactSpaceChangedEvent>
+
+export type ArtifactSpaceRemovalHint = Partial<Pick<ArtifactSpaceChangedEvent,
+  "projectID" | "directory" | "sourceType" | "entryID" | "artifactID" | "sessionID" | "taskID"
+>>
+
+/** A change-feed gap can omit the entry ID. Only a project deletion removes the whole project. */
+export function artifactSpaceRemovalScope(hint: ArtifactSpaceRemovalHint) {
+  if (hint.entryID) return "entry"
+  if (hint.artifactID) return "artifact"
+  if (hint.sessionID || hint.taskID) return "owner"
+  if (hint.projectID && hint.sourceType === "project.deleted") return "project"
+  return "invalidate"
+}

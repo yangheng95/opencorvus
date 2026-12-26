@@ -221,8 +221,7 @@
   font-size: var(--ui-font-body);
   font-variant-numeric: tabular-nums;
   letter-spacing: var(--ui-letter-spacing-loose);
-  color: var(--text-muted);
-  opacity: var(--ui-opacity-subtle);
+  color: var(--text-soft);
   white-space: nowrap;
   user-select: none;
 }
@@ -240,12 +239,8 @@
   font-size: var(--ui-font-body);
   font-variant-numeric: tabular-nums;
   letter-spacing: var(--ui-letter-spacing-loose);
-  color: var(--text-muted);
-  opacity: var(--ui-opacity-dim);
+  color: var(--text-soft);
   white-space: nowrap;
   user-select: none;
-}
-.card__head:hover .card__duration {
-  opacity: var(--ui-opacity-subtle);
 }
 

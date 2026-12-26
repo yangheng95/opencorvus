@@ -9,10 +9,13 @@ import { createEffect, createSignal, mergeProps, onCleanup, splitProps, type JSX
 import { createAnimationFrameScheduler } from "../../utils/animation-frame"
 import { isPlainEscapeKey } from "../../utils/keyboard"
 import { closeArtifactWorkspace } from "../../utils/top-layer"
-import type { DialogProps } from "./Dialog.types"
+import type { DialogProps as BaseDialogProps } from "./Dialog.types"
 import { ResolvedSlot } from "./ResolvedSlot"
 
-export type { DialogProps } from "./Dialog.types"
+export type DialogProps = BaseDialogProps & {
+  role?: "dialog" | "alertdialog"
+  mount?: Element
+}
 
 const DIALOG_VIEWPORT_MARGIN = 8
 const DIALOG_DRAG_IGNORE_SELECTOR =
@@ -33,7 +36,7 @@ export function dialogOpeningFocusTarget(active: HTMLElement): HTMLElement {
   const visited = new Set<Element>()
   while (!visited.has(target)) {
     visited.add(target)
-    const closingDialog = target.closest<HTMLElement>('[role="dialog"]')
+    const closingDialog = target.closest<HTMLElement>('[role="dialog"], [role="alertdialog"]')
     const inherited = closingDialog && dialogFocusOwners.get(closingDialog)?.()
     if (inherited) {
       target = inherited
@@ -79,6 +82,7 @@ export function Dialog(rawProps: DialogProps) {
   )
   const [local, rest] = splitProps(merged, [
     "open",
+    "mount",
     "title",
     "headerActions",
     "footer",
@@ -320,7 +324,7 @@ export function Dialog(rawProps: DialogProps) {
 
   return (
     <KobalteDialogRoot open={local.open} onOpenChange={closeFromKobalte} modal={local.modal}>
-      <KobalteDialogPortal>
+      <KobalteDialogPortal mount={local.mount}>
         <KobalteDialogOverlay
           class={["dialog-overlay", local.overlayClass].filter(Boolean).join(" ")}
           data-dialog-modal={local.modal ? "true" : "false"}
@@ -347,6 +351,11 @@ export function Dialog(rawProps: DialogProps) {
           }}
           onOpenAutoFocus={handleOpenAutoFocus}
           onCloseAutoFocus={handleCloseAutoFocus}
+          onKeyDown={(event) => {
+            // Keep Solid's portal bubbling out of the underlying inspector.
+            // Kobalte owns dismissal on the same document keydown event.
+            if (rest.role === "alertdialog" && event.key === "Escape") event.stopPropagation()
+          }}
           onEscapeKeyDown={handleEscapeKeyDown}
           onInteractOutside={handleInteractOutside}
           onFocusOutside={(event) => event.preventDefault()}

@@ -8,7 +8,7 @@ import type {
   GlobalBrowserExtensionRevealResponse,
   GlobalBrowserExtensionUninstallData,
 } from "@opencorvus-ai/sdk"
-import { apiJson, apiUrl, assertApiAuthorityCurrent, captureApiAuthority, type ApiAuthority } from "./api"
+import { apiJson, assertApiAuthorityCurrent, captureApiAuthority, type ApiAuthority } from "./api"
 
 const base = "global/browser-extension/"
 
@@ -66,5 +66,5 @@ export function requestBrowserExtensionPairingToken(
 
 export function browserExtensionDownloadUrl(authority = captureApiAuthority()) {
   assertApiAuthorityCurrent(authority)
-  return apiUrl(base + "download")
+  return `/${base}download`
 }

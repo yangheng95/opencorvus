@@ -243,16 +243,12 @@
   background: var(--accent);
 }
 
-.terminal-panel__ports,
-.browser-active-ports {
+.terminal-panel__ports {
   min-width: 0;
   flex: none;
   overflow-x: auto;
   scrollbar-width: thin;
   white-space: nowrap;
-}
-
-.terminal-panel__ports {
   padding: var(--ui-gap-xs) var(--ui-gap-md);
   border-bottom: var(--oc-border-width) solid var(--divider-soft);
 }
@@ -281,10 +277,6 @@
 .terminal-panel__pane-header button:is(:hover, :focus-visible) {
   background: var(--surface-hover);
   color: var(--text-strong);
-}
-
-.browser-active-ports > * {
-  flex: none;
 }
 
 .browser-preview-quick-url-chip {

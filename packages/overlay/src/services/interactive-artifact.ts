@@ -145,6 +145,19 @@ type McpAppEventSubscriber = {
   artifactID: string
   onEvent: (event: McpAppHostEvent) => void
   onError: (error: unknown) => void
+  failureReported?: boolean
+}
+
+// Limit diagnostics to one per subscription and keep guest payloads out of logs.
+function notifySubscriber(subscriber: McpAppEventSubscriber, notification: { event: McpAppHostEvent } | { error: unknown }) {
+  try {
+    if ("event" in notification) subscriber.onEvent(notification.event)
+    else subscriber.onError(notification.error)
+  } catch {
+    if (subscriber.failureReported) return
+    subscriber.failureReported = true
+    console.warn("[mcp-app] Host stream subscriber failed", "event" in notification ? "onEvent" : "onError")
+  }
 }
 
 type SharedMcpAppEventStream = {
@@ -215,17 +228,19 @@ export function openMcpAppHostEventStream(input: {
         {
           onEvent(data) {
             if (!isApiAuthorityCurrent(authority) || sharedMcpAppEventStreams.get(key) !== next) return
+            let event: McpAppHostEvent
             try {
-              const value = McpAppHostEvent.parse(JSON.parse(data))
-              if (value.type === "mcp-app.connected") next.connectedEvent = value
-              for (const subscriber of [...subscribers.values()]) subscriber.onEvent(value)
+              event = McpAppHostEvent.parse(JSON.parse(data))
             } catch (error) {
-              for (const subscriber of [...subscribers.values()]) subscriber.onError(error)
+              for (const subscriber of [...subscribers.values()]) notifySubscriber(subscriber, { error })
+              return
             }
+            if (event.type === "mcp-app.connected") next.connectedEvent = event
+            for (const subscriber of [...subscribers.values()]) notifySubscriber(subscriber, { event })
           },
           onError(error) {
             if (!isApiAuthorityCurrent(authority) || sharedMcpAppEventStreams.get(key) !== next) return
-            for (const subscriber of [...subscribers.values()]) subscriber.onError(error)
+            for (const subscriber of [...subscribers.values()]) notifySubscriber(subscriber, { error })
           },
           onClose(reason, info) {
             next.connectedEvent = undefined
@@ -235,9 +250,8 @@ export function openMcpAppHostEventStream(input: {
               return
             }
             if (sharedMcpAppEventStreams.get(key) === next && subscribers.size > 0) {
-              for (const subscriber of [...subscribers.values()]) {
-                subscriber.onError(new Error(`MCP App Host event stream closed: ${reason}`))
-              }
+              const error = new Error(`MCP App Host event stream closed: ${reason}`)
+              for (const subscriber of [...subscribers.values()]) notifySubscriber(subscriber, { error })
               clearTimeout(next.retry)
               next.retry = setTimeout(connect, STREAM_RECONNECT_DELAY_MS)
             }
@@ -255,7 +269,9 @@ export function openMcpAppHostEventStream(input: {
     if (shared.connectedEvent) {
       const connectedEvent = shared.connectedEvent
       queueMicrotask(() => {
-        if (isApiAuthorityCurrent(authority) && sharedMcpAppEventStreams.get(key) === shared && shared!.subscribers.has(token)) subscriber.onEvent(connectedEvent)
+        if (isApiAuthorityCurrent(authority) && sharedMcpAppEventStreams.get(key) === shared && shared!.subscribers.has(token)) {
+          notifySubscriber(subscriber, { event: connectedEvent })
+        }
       })
     }
   }

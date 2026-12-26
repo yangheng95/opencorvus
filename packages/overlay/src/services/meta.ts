@@ -4,7 +4,7 @@ import type { Path } from "@opencorvus-ai/sdk"
 
 import type {
   VcsBranch, VcsCommitData, VcsCommitMessageStreamData, VcsCommitResult, VcsPushData, VcsPushResult, VcsInfo,
-  VcsFileStatusEntry, VcsCommitLogEntry, VcsStashEntry, VcsStageData, VcsDiscardData,
+  VcsFileStatusEntry, VcsCommitLogEntry, VcsStashEntry, VcsStageData, VcsDiscardData, VcsReviewConflictError,
   VcsCreateBranchData, VcsStashPushData, VcsStashApplyData, VcsStashDropData,
 } from "@opencorvus-ai/sdk"
 import { boardStore, setBoardStore } from "../store/board"
@@ -208,6 +208,31 @@ async function refreshMetaAfterAcceptedMutation(
 export type ReviewedFile = VcsFileStatusEntry & { revision: string; entryIdentity: string }
 type DiscardRequest = Pick<VcsDiscardData["body"], "includeUntracked"> & {
   entries: { path: string; expectedRevision: string; expectedEntryIdentity: string }[]
+}
+
+type ReviewConflictData = VcsReviewConflictError["data"]
+type DiscardRecovery = NonNullable<ReviewConflictData["recovery"]>
+
+function isDiscardRecovery(value: unknown): value is DiscardRecovery {
+  if (!value || typeof value !== "object") return false
+  const lists = value as Partial<Record<keyof DiscardRecovery, unknown>>
+  return [lists.completed, lists.restored, lists.conflicted, lists.uncertain, lists.pending].every(
+    paths => Array.isArray(paths) && paths.every(path => typeof path === "string"),
+  )
+}
+
+/** Decode the server's conflict envelope without replacing the original ApiError. */
+export function decodeVcsReviewConflictError(error: unknown): VcsReviewConflictError | undefined {
+  if (!(error instanceof ApiError) || error.status !== 409) return
+  const body = error.body
+  if (!body || typeof body !== "object" || !("name" in body) || body.name !== "VcsReviewConflictError" ||
+    !("data" in body) || !body.data || typeof body.data !== "object") return
+  const { reason, target, expected, current, message, recovery } = body.data as Partial<Record<keyof ReviewConflictData, unknown>>
+  if (reason !== "file_changed" && reason !== "stash_changed" && reason !== "discard_partial") return
+  if (typeof target !== "string" || typeof expected !== "string" || typeof message !== "string" ||
+    (current !== null && typeof current !== "string")) return
+  if ((reason === "discard_partial" || recovery !== undefined) && !isDiscardRecovery(recovery)) return
+  return body as VcsReviewConflictError
 }
 
 export const loadVcsStatus = (

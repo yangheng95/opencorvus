@@ -563,7 +563,6 @@ async function fetchResourceEntry(
       touchCache(key, cached)
       throw cached.error
     }
-    if (cached?.error) blobCache.delete(key)
     inFlight = createBlobInFlightEntry(raw, key, authority)
     blobInFlight.set(key, inFlight)
   }
@@ -622,18 +621,26 @@ function createBlobInFlightEntry(
   key: string,
   authority?: ApiAuthority,
 ): SharedResourceRead<CachedResource> {
-  let slotReserved = false
-  const entry = shareResourceRead<CachedResource>(async (signal) => {
+  // A transport can settle after its last reader left and a retry claimed the same key.
+  function assertOwner() {
+    entry.signal.throwIfAborted()
+    if (blobInFlight.get(key) !== entry) throw new DOMException("Resource read superseded", "AbortError")
+    if (authority) assertApiAuthorityCurrent(authority)
+  }
+  function publish(blob: Blob): CachedResource {
+    assertOwner()
+    return storeCachedBlob(key, blob, authority)
+  }
+  const entry: SharedResourceRead<CachedResource> = shareResourceRead(async (signal) => {
     // audit-2026-04-29 W2-P4 — bound concurrent fetches so a render
     // burst of 1000 thumbnails doesn't queue 1000 in-flight promises
     // each holding a closure over the transport request.
     await reserveInFlightSlot(signal)
-    slotReserved = true
-    const transport = getHostTransport()
     try {
-      if (authority) assertApiAuthorityCurrent(authority)
+      assertOwner()
+      if (blobCache.get(key)?.error) blobCache.delete(key)
       if (/^data:/i.test(raw)) {
-        return storeCachedBlob(key, decodeDataUrlToBlob(raw))
+        return publish(decodeDataUrlToBlob(raw))
       }
       if (/^blob:/i.test(raw)) {
         const known = blobByObjectUrl.get(raw)
@@ -646,12 +653,11 @@ function createBlobInFlightEntry(
       if (/^(?:blob|file|https?):/i.test(raw)) {
         const res = await fetch(raw, { signal })
         if (!res.ok) throw new Error(`resource ${res.status}: ${raw}`)
-        const blob = await res.blob()
-        return storeCachedBlob(key, blob)
+        return publish(await res.blob())
       }
       const { pathOnly, query } = splitPathQuery(raw.replace(/^\/+/, ""))
       const method = "GET" as const
-      const res = await transport.request<Uint8Array>({
+      const res = await getHostTransport().request<Uint8Array>({
         authority,
         path: pathOnly,
         query,
@@ -663,8 +669,9 @@ function createBlobInFlightEntry(
       if (!res.ok) {
         const error = new ApiError(res.status, raw, res.body, res.headers, method)
         const body = error.body
-        if (authority && !signal.aborted && res.status === 500 && body && typeof body === "object" &&
+        if (authority && res.status === 500 && body && typeof body === "object" &&
           "name" in body && body.name === "AttachmentImageRenditionError") {
+          assertOwner()
           evictToFitOne()
           blobCache.set(key, { error, authority })
         }
@@ -672,13 +679,13 @@ function createBlobInFlightEntry(
       }
       const ct = res.headers["content-type"] || res.headers["Content-Type"] || "application/octet-stream"
       const blob = new Blob([bytesToArrayBuffer(res.body as Uint8Array)], { type: ct })
-      return storeCachedBlob(key, blob, authority)
+      return publish(blob)
     } catch (error) {
       if (error instanceof ApiAuthorityChangedError) throw error
       if (authority) assertApiAuthorityCurrent(authority, { phase: "transport_failure", cause: error })
       throw error
     } finally {
-      if (slotReserved) releaseInFlightSlot()
+      releaseInFlightSlot()
     }
   })
   const forget = () => {

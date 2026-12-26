@@ -1,4 +1,5 @@
-import type { FileChange } from "../components/DiffView"
+import type { ReviewedFile } from "../services/meta"
+import type { FileChange } from "./file-change"
 
 export const REVIEW_VIEWED_STORAGE_KEY = "opencorvus.review.viewed"
 const MAX_STORED_SCOPES = 40
@@ -31,14 +32,38 @@ export function reviewEntryKey(file: string, groupScope?: string): string {
   return normalizedScope ? `${normalizedScope}\0${normalizedFile}` : normalizedFile
 }
 
-export type ReviewFingerprintInput = Pick<FileChange, "status" | "additions" | "deletions" | "previousPath">
+export type ReviewFingerprintInput = Pick<FileChange,
+  "status" | "additions" | "deletions" | "previousPath" | "gitPatch" | "before" | "after" |
+  "beforeObject" | "afterObject" | "beforeAttachment" | "afterAttachment" | "excerpt"
+>
 
-export function reviewItemFingerprint(item: ReviewFingerprintInput): string {
-  const status = item.status ?? "changed"
-  const additions = item.additions === null || item.additions === undefined ? "u" : String(item.additions)
-  const deletions = item.deletions === null || item.deletions === undefined ? "u" : String(item.deletions)
-  const previousPath = item.previousPath ?? ""
-  return `${status}:${additions}:${deletions}:${previousPath}`
+// Keep source text out of the persisted viewed index. Two independent 32-bit
+// accumulators keep the synchronous fingerprint bounded even for full-file diffs.
+function reviewTextIdentity(text: string | undefined) {
+  if (text === undefined) return null
+  let left = 0x811c9dc5
+  let right = 5381
+  for (let index = 0; index < text.length; index++) {
+    const code = text.charCodeAt(index)
+    left = Math.imul(left ^ code, 0x01000193)
+    right = Math.imul(right, 33) ^ code
+  }
+  return [text.length, left, right]
+}
+
+export function reviewItemFingerprint(
+  item: ReviewFingerprintInput,
+  reviewed?: Pick<ReviewedFile, "revision" | "entryIdentity">,
+): string {
+  const excerpt = item.excerpt
+  return JSON.stringify([
+    item.status, item.additions, item.deletions, item.previousPath,
+    reviewed?.revision, reviewed?.entryIdentity,
+    item.beforeObject?.oid, item.afterObject?.oid, item.beforeAttachment?.sha, item.afterAttachment?.sha,
+    reviewTextIdentity(item.gitPatch), reviewTextIdentity(item.before), reviewTextIdentity(item.after),
+    excerpt && [excerpt.firstLine, excerpt.beforeLines, excerpt.afterLines,
+      reviewTextIdentity(excerpt.before), reviewTextIdentity(excerpt.after)],
+  ])
 }
 
 export function isReviewItemViewed(

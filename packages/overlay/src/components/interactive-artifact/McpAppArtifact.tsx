@@ -18,9 +18,9 @@ import { getHostTransport } from "../../services/host-transport-runtime"
 import { promptSessionMessage } from "../../services/chat"
 import { appliedColorScheme, observeAppliedTheme } from "../../services/theme"
 import { AppLog } from "../../utils/log"
-import { closeArtifactWorkspace, openArtifactWorkspace } from "../../utils/top-layer"
+import { closeArtifactWorkspace, openArtifactWorkspace, topLayerPortalMount } from "../../utils/top-layer"
 import { formatNumber, getLocale, t } from "../../utils/i18n"
-import { isPlainEscapeKey } from "../../utils/keyboard"
+import { Dialog } from "../ui/Dialog"
 import { OVERLAY_VERSION } from "../../utils/version"
 import { Button } from "../ui/Button"
 import { ArtifactFrame } from "./ArtifactFrame"
@@ -87,7 +87,6 @@ function McpAppInstance(props: McpAppArtifactProps & { authority: ApiAuthority }
   const [confirmation, setConfirmation] = createSignal<Confirmation>()
   const descriptionID = createUniqueId()
   let cancelButton: HTMLButtonElement | undefined
-  let returnFocus: HTMLElement | undefined
   const [hostError, setHostError] = createSignal<{ cause: unknown }>()
   const lifetime = new AbortController()
   let lifecycleRead: AbortController | undefined
@@ -110,7 +109,6 @@ function McpAppInstance(props: McpAppArtifactProps & { authority: ApiAuthority }
   const askConfirmation = (input: ConfirmationInput): Promise<boolean> => {
     assertCurrent()
     if (confirmation()) return Promise.resolve(false)
-    returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : frame
     return new Promise<boolean>((resolve) => setConfirmation({ ...input, resolve }))
   }
 
@@ -118,20 +116,8 @@ function McpAppInstance(props: McpAppArtifactProps & { authority: ApiAuthority }
     const pending = confirmation()
     if (!pending) return
     setConfirmation(undefined)
-    const target = returnFocus
-    returnFocus = undefined
-    queueMicrotask(() => {
-      if (owns() && !confirmation() && target?.isConnected) target.focus({ preventScroll: true })
-    })
     pending.resolve(approved)
   }
-
-  createEffect(() => {
-    const pending = confirmation()
-    if (pending) queueMicrotask(() => {
-      if (owns() && confirmation() === pending) cancelButton?.focus({ preventScroll: true })
-    })
-  })
 
   const { hostRequest, download } = createMcpHost(props, assertCurrent, owns, setHostError, askConfirmation, lifetime.signal)
   const leaveTopLayer = () => {
@@ -595,35 +581,38 @@ function McpAppInstance(props: McpAppArtifactProps & { authority: ApiAuthority }
         )}
       </Show>
       <Show when={!closed()} fallback={<div class="msg-artifact-state">{t("artifact.mcp_app.closed")}</div>}>
-        <Show when={confirmation()}>
-          {(pending) => (
-            <div
-              class="msg-artifact-app__confirmation"
-              role="alertdialog"
-              aria-label={confirmationTitle(pending())}
-              aria-describedby={descriptionID}
-              onKeyDown={(event) => {
-                if (event.defaultPrevented || !isPlainEscapeKey(event)) return
-                event.preventDefault()
-                event.stopPropagation()
-                answerConfirmation(false)
-              }}
-            >
-              <div>
-                <strong>{confirmationTitle(pending())}</strong>
-                <p id={descriptionID}>{confirmationDetail(pending())}</p>
-              </div>
-              <div class="msg-artifact-app__confirmation-actions">
-                <Button ref={cancelButton} variant="ghost" size="sm" tone="neutral" onClick={() => answerConfirmation(false)}>
-                  {t("common.cancel")}
-                </Button>
-                <Button variant="solid" size="sm" tone="accent" onClick={() => answerConfirmation(true)}>
-                  {t("common.continue")}
-                </Button>
-              </div>
+        <Dialog
+          open={Boolean(confirmation())}
+          role="alertdialog"
+          mount={displayMode() === "inline" ? topLayerPortalMount(shell) : shell}
+          title={<Show when={confirmation()}>{pending => confirmationTitle(pending())}</Show>}
+          aria-describedby={descriptionID}
+          formClass="app-dialog-form"
+          backdropClose={false}
+          onOpenAutoFocus={(event) => {
+            if (!cancelButton) return
+            event.preventDefault()
+            cancelButton.focus({ preventScroll: true })
+          }}
+          onCloseAutoFocus={(event) => {
+            if (!owns()) event.preventDefault()
+          }}
+          onClose={() => answerConfirmation(false)}
+          footer={
+            <div class="msg-artifact-app__confirmation-actions">
+              <Button ref={cancelButton} variant="ghost" size="sm" tone="neutral" onClick={() => answerConfirmation(false)}>
+                {t("common.cancel")}
+              </Button>
+              <Button variant="solid" size="sm" tone="accent" onClick={() => answerConfirmation(true)}>
+                {t("common.continue")}
+              </Button>
             </div>
-          )}
-        </Show>
+          }
+        >
+          <div class="app-dialog-body msg-artifact-app__confirmation">
+            <p id={descriptionID}><Show when={confirmation()}>{pending => confirmationDetail(pending())}</Show></p>
+          </div>
+        </Dialog>
         <Show when={(() => {
           const lifecycle = lifecyclePayload().tool.lifecycle
           return lifecycle.status === "error" && lifecycle.message
