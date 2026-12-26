@@ -82,13 +82,13 @@
 
 ---
 
-## 提交与验收台账（实施后回填）
+## 提交与验收台账（已回填实证）
 
 | 波次 | 提交 SHA | 核心内容 | 独立验证证据 |
 |---|---|---|---|
-| Plan | _待填_ | Round 15 总方案与索引更新 | `bun run check:architecture-index` |
-| Wave 82 | _待填_ | 后端核心 P1/P2 修复与 Top-8 超大模块零环拆分（全 `< 1,000` 行） | `typecheck` + `check:module-topology` + `check:dead-code` + 隔离回归测试 |
-| Wave 83 | _待填_ | Overlay P0/P1/P2、CI `wave56` 修复、7 份伪 `window` 解耦与 8+2 拆分 | `typecheck` + `check:i18n` + `check:css-tokens` + `build` + 非 UI 服务测试 |
-| Wave 84 | _待填_ | 6 共享包收敛、BB-S1～S5 拆分与 Top-25 后端测试 147 `any` + 73 诊断清零 | 6 包与后端 `typecheck` + `0/0/0` 环 + 0 Knip + 测试全绿 |
-| Wave 85 | _待填_ | Rust 原生/Tauri 加固拆分、官网 Marketplace/架构浏览器、8 脚本加固与 `api-zh` 拆分 | 3 Rust crate `cargo test` + Astro check/build/tests/smoke + 脚本检查 |
-| Wave 86 | _待填_ | OpenAPI/SDK/API 文档同步、可见 Chromium 双语视觉验收、全仓硬门禁与推送 | 全套硬门禁 + 截图审阅 + 法证 `ls-tree` + `git push` |
+| Plan | `537f38a31` | Round 15 总方案与索引更新 | `bun run check:architecture-index`（21 篇文档，87 链接全绿） |
+| Wave 83 | `e96ccd3a5` | Overlay P0/P1/P2（BC-01～30）、CI `wave56` 修复、7 份伪 `window` 解耦与 8+2 拆分（90 文件） | `tsc --noEmit` + `check:i18n`（5,714 键）+ `check:css-tokens`（浅 4.84:1 / 深 5.30:1）+ `build` + 官方 `run-unit-tests.ts` 24 份全绿 + 1,196 文件 `0 any / 0` 抑制 + 8 入口全 `< 700` 行 |
+| Wave 82 | `bbad3ae96` | 后端核心 P1/P2（BA-01～13、BB-01～05、BC-01 409 前置条件、BD-15）与 Top-8 超大模块零环拆分（54 文件） | `tsc --noEmit` + Knip 6.57.0 `0` 发现 + `check:control-lease-owners`（21/23）+ 11 组隔离回归测试全绿 + 已提交 `HEAD` 拓扑 `1,984` 模块 `0/0/0` 环 + Top-8 全 `< 1,000` 行 |
+| Wave 85 | `e3f0ebd55` | Rust 原生/Tauri 加固与 `windows/tests/` 拆分、官网 Marketplace/架构浏览器 SSR、8 脚本根治与 `api-zh` 拆分（47 文件） | `process-supervisor`（17 项）、`project-index`（2 项）、`src-tauri`（默认 139 + `--no-default-features` 139）`cargo fmt --check` & `cargo test` 全绿；`packages/web` `astro check` 0 错 + `test:web` / `test:registry` 全绿；根脚本与 `wave85-contracts` 73 项全绿；25 份 TS `0 any / 0` 抑制 |
+| Wave 84 | `55d399605` | 6 共享包收敛（BB-06～09、BB-21/22 + 6 消重）、BB-S1～S5 拆分、Top-25 后端测试 `147 → 0 any` / `73 → 0` 诊断、3 份 CI 变体夹具修复 + `instance-admission`/`pty/host` 根因修复（114 文件） | 6 共享包 `tsc` + 853 测试全绿；`background-command-receipt` 74/74、`headless` 16/16、`dependabot-runtime-contract` 6/6、`wave82-ownership` 8/8、`wave17-control-plane-recovery` 18/18、`sota-harness-alignment` 全绿；已提交 `HEAD` 拓扑 `1,989` 模块 `0/0/0` 环 |
+| Wave 86 | `8cc75ba47`（及本台账提交） | OpenAPI / SDK / 双语 `api.mdx` 同步（43 必填查询字段 + `expectedArchivedAt`）、可见 Chromium（`headless: false`）双语视觉验收、12 项硬门禁、全仓 AST 普查与法证校验 | 全部 12 项硬门禁全绿；3,373 份非测试源码 `0 any / 0` 抑制、314 份 Overlay 测试 `0 any / 0` 抑制、1,312 份后端测试 `383 → 230 any`（`0` 抑制）；实时 HTTP 409 `ArchiveTargetChangedError`、`Vary: Accept-Language` / `Content-Language`、SSR OCV2 v29 / 产物空间 / 推理强度及 15 张深浅双语截图人工审阅通过（0 控制台错误 / 0 失败请求）；法证 `R15_UNIQUE_LIVE=305`、`MISSING_IN_HEAD=0`、`FORBIDDEN=0` |
