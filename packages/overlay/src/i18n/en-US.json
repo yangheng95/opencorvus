@@ -2382,6 +2382,8 @@
   "interaction.icon.permission": "Permission request",
   "interaction.icon.question": "Question",
   "interaction.reject": "Reject",
+  "interaction.reject_reason_label": "Optional rejection note",
+  "interaction.reject_reason_placeholder": "Explain why or suggest an alternative if rejecting…",
   "interaction.skip": "Skip",
   "interaction.submitting": "Submitting response…",
   "llm.auth_choose_method": "Choose authentication method",
@@ -6215,6 +6217,9 @@
   "space.empty.desc": "Documents, slide decks, charts, code, and deliverables generated in conversations and tasks automatically aggregate here.",
   "space.empty.filtered_title": "No artifacts match these filters",
   "space.empty.filtered_desc": "Clear the search query or adjust project, category, and archive filters.",
+  "space.empty.active_title": "No active artifacts in Space",
+  "space.empty.active_desc": "Documents, slide decks, charts, code, and deliverables from active conversations and tasks appear here. Include archived to check archived sessions.",
+  "space.empty.include_archived_action": "Include archived",
   "space.error.load_failed": "Could not load Artifact Space",
   "space.error.load_failed_hint": "Check the server connection and try again.",
   "cmdk.space.open": "Open Artifact Space"

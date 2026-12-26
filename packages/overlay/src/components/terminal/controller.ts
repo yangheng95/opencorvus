@@ -27,7 +27,7 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
     pane, updateSession, disposeSession, captureFocusOwner, restoreTerminalFocus, currentSession, ownsInput, primary, blocks, setBlocks,
     historyOpen, setHistoryOpen, operationFailure, publishReceipt, profiles, selectedProfileID, customTitle,
     setCustomTitle, renaming, renameDraft, setRenameDraft, status, truncationNotice, exitCode, errorDetails,
-    errorSummary, enqueueInput, setSearchResults, search, hasSelection, setHasSelection, scrolledUp, setScrolledUp,
+    errorSummary, enqueueInput, setSearchResults, search, hasSelection, handleSelectionChange, scrolledUp, setScrolledUp,
     adjustTerminalFontSize, resetTerminalFontSize, runCommandInTerminal, copiedSelection, currentDirectory,
     shortDirectory, activeProfile, resolvedTitle, updateScrollState, applyTerminalTheme, fitScheduler, openRename,
     finishRename, outputOwner, sendTerminalToChat, copyTerminalSelection, retrySession, startSession,
@@ -60,7 +60,7 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
       if (status() === "running") pane.capture?.onInput(data)
       enqueueInput(data)
     })
-    selectionSub = pane.terminal.onSelectionChange(() => setHasSelection(Boolean(pane.terminal?.hasSelection())))
+    selectionSub = pane.terminal.onSelectionChange(() => handleSelectionChange())
     scrollSub = pane.terminal.onScroll(() => updateScrollState())
     linkProviderSub = pane.terminal.registerLinkProvider({
       provideLinks(bufferLineNumber, callback) {

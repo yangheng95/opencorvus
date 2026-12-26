@@ -340,7 +340,7 @@ export function PaneToolbar(input: {
               title={`${t(hasSelection() ? "terminal.send_selection_to_chat" : "terminal.send_output_to_chat")} (Ctrl+Shift+L)`}
               aria-label={t(hasSelection() ? "terminal.send_selection_to_chat" : "terminal.send_output_to_chat")}
               disabled={!outputOwner()}
-              onClick={sendTerminalToChat}
+              onClick={() => sendTerminalToChat("auto")}
             >
               <Icon name="quotation" size="compact" />
             </Button>

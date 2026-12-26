@@ -144,17 +144,30 @@ export function replyInteraction(
   })
 }
 
+export function buildRejectInteractionPayload(
+  endpoint: Exclude<InteractionReplyEndpoint, "question">,
+  autoReply: boolean,
+  message?: string,
+): Record<string, unknown> {
+  const trimmed = typeof message === "string" && message.trim() ? message.trim() : undefined
+  if (endpoint === "permission") {
+    return { decision: "deny", ...(trimmed ? { message: trimmed } : {}) }
+  }
+  return { autoReply, ...(trimmed ? { message: trimmed } : {}) }
+}
+
 export function rejectInteraction(
   target: InteractionReplyTarget,
   autoReply: boolean,
   endpoint: InteractionReplyEndpoint = "interaction",
+  message?: string,
 ): Promise<void> {
   return lockedRequest(target, endpoint, async (authority) => {
     if (endpoint === "permission") {
       await apiJson(interactionPath(target, "permission/:id/reply", "permission reject"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ decision: "deny" }),
+        body: JSON.stringify(buildRejectInteractionPayload("permission", autoReply, message)),
         authority,
         timeoutMilliseconds: REPLY_TIMEOUT_MS,
       })
@@ -172,7 +185,7 @@ export function rejectInteraction(
     await apiJson(interactionPath(target, "interaction/:id/reject", "interaction reject"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ autoReply }),
+      body: JSON.stringify(buildRejectInteractionPayload("interaction", autoReply, message)),
       authority,
       timeoutMilliseconds: REPLY_TIMEOUT_MS,
     })

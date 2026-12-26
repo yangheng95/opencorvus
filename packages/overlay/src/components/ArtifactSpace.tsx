@@ -2,7 +2,10 @@ import { Key } from "@solid-primitives/keyed"
 import { For, Show } from "solid-js"
 import { ARTIFACT_SPACE_CATEGORIES, type ArtifactSpaceCategory } from "@opencorvus-ai/transport-protocol"
 import {
-  artifactSpaceCategoryIcon, artifactSpaceCategoryLabelKey, type ArtifactSpaceProjectOption,
+  artifactSpaceCategoryIcon,
+  artifactSpaceCategoryLabelKey,
+  resolveArtifactSpaceEmptyState,
+  type ArtifactSpaceProjectOption,
 } from "../services/artifact-space"
 import { captureApiAuthority } from "../services/api"
 import { formatErrorDetails } from "../services/diagnostics"
@@ -287,20 +290,39 @@ function SpaceGallery(props: ArtifactSpaceProps & { authority: ReturnType<typeof
           >
             <Show
               when={items().length > 0}
-              fallback={
-                <div class="artifact-space__empty" data-ui="artifact-space-empty">
-                  <span class="artifact-space__empty-icon" aria-hidden="true">
-                    <Icon name="expert-squad-catalog" size="large" />
-                  </span>
-                  <strong>{t(hasActiveFilters() ? "space.empty.filtered_title" : "space.empty.title")}</strong>
-                  <p>{t(hasActiveFilters() ? "space.empty.filtered_desc" : "space.empty.desc")}</p>
-                  <Show when={hasActiveFilters()}>
-                    <Button type="button" variant="outline" size="sm" tone="neutral" onClick={clearAllFilters}>
-                      {t("files.clear_filters")}
-                    </Button>
-                  </Show>
-                </div>
-              }
+              fallback={(() => {
+                const empty = () =>
+                  resolveArtifactSpaceEmptyState({
+                    hasActiveFilters: hasActiveFilters(),
+                    includeArchived: includeArchived(),
+                  })
+                return (
+                  <div class="artifact-space__empty" data-ui="artifact-space-empty">
+                    <span class="artifact-space__empty-icon" aria-hidden="true">
+                      <Icon name="expert-squad-catalog" size="large" />
+                    </span>
+                    <strong>{t(empty().titleKey)}</strong>
+                    <p>{t(empty().descKey)}</p>
+                    <Show when={empty().action === "clear_filters"}>
+                      <Button type="button" variant="outline" size="sm" tone="neutral" onClick={clearAllFilters}>
+                        {t("files.clear_filters")}
+                      </Button>
+                    </Show>
+                    <Show when={empty().action === "include_archived"}>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        tone="neutral"
+                        data-ui="space-empty-include-archived"
+                        onClick={() => setIncludeArchived(true)}
+                      >
+                        {t("space.empty.include_archived_action")}
+                      </Button>
+                    </Show>
+                  </div>
+                )
+              })()}
             >
               <div
                 class={layout() === "grid" ? "artifact-space__grid" : "artifact-space__list"}

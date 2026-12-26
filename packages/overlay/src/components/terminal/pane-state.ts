@@ -103,14 +103,38 @@ export function createPaneState(
     if (owns() && !renaming() && !search.searchOpen()) pane.terminal?.focus()
   }
 
+  let searchJumping = false
+  let searchOwnedSelection = false
+
   const { setSearchResults, ...search } = createTerminalSearch({
     viewport: () => pane.viewportHost,
     addon: () => pane.searchAddon,
     input: () => pane.searchInputRef,
-    captureFocusOwner, restoreTerminalFocus,
+    captureFocusOwner,
+    restoreTerminalFocus,
+    onSearchJump: (run) => {
+      searchJumping = true
+      try {
+        run()
+        searchOwnedSelection = Boolean(pane.terminal?.hasSelection())
+      } finally {
+        searchJumping = false
+      }
+    },
+    onClearSearchSelection: () => {
+      if (!searchOwnedSelection) return
+      searchOwnedSelection = false
+      if (pane.terminal?.hasSelection()) pane.terminal.clearSelection()
+    },
   })
   const [hasSelection, setHasSelection] = createSignal(false)
   const [scrolledUp, setScrolledUp] = createSignal(false)
+
+  function handleSelectionChange() {
+    const selected = Boolean(pane.terminal?.hasSelection())
+    if (!searchJumping) searchOwnedSelection = false
+    setHasSelection(selected)
+  }
 
   function adjustTerminalFontSize(delta: number) {
     setSharedTerminalFontSize(sharedTerminalFontSize() + delta)
@@ -255,6 +279,7 @@ export function createPaneState(
   })
 
   function resetTerminalOutput() {
+    searchOwnedSelection = false
     pane.terminal?.clearSelection()
     pane.terminal?.reset()
     if (!disposed) search.refreshSearchHighlights()
@@ -302,7 +327,7 @@ export function createPaneState(
     customTitle, setCustomTitle, renaming, setRenaming, renameDraft, setRenameDraft, setSession,
     status, setStatus, setOutputRange, truncationNotice, exportOutput, exitCode, setExitCode, errorDetails,
     setErrorDetails, setErrorKey, errorSummary, enqueueInput, resetInput, captureFocusOwner,
-    restoreTerminalFocus, setSearchResults, search, hasSelection, setHasSelection, scrolledUp, setScrolledUp,
+    restoreTerminalFocus, setSearchResults, search, hasSelection, setHasSelection, handleSelectionChange, scrolledUp, setScrolledUp,
     adjustTerminalFontSize, resetTerminalFontSize, runCommandInTerminal, copiedSelection, setCopiedSelection,
     currentDirectory, shortDirectory, activeProfile, resolvedTitle, publishTabState, updateScrollState,
     applyTerminalTheme, scheduleRemoteResize, fitScheduler, resetTerminalOutput, teardownActiveSession,

@@ -80,6 +80,28 @@ export function applyRsiConversationStreamEvent(
   }
 }
 
+const RSI_CHECK_MODES = new Set(["curate", "crystallize", "prune", "qualify", "ablate"])
+
+/**
+ * Resolve the user-action label key for an RSI gateway request bubble from
+ * both explicit decision `action` and canonical `mode`, so a readiness check
+ * (`mode: "curate"` with no explicit decision) never renders as "Start evolution".
+ */
+export function resolveRsiUserActionKey(action: unknown, mode: unknown): string {
+  switch (action) {
+    case "approve":
+      return "rsi.chat.request.approve"
+    case "reject":
+      return "rsi.chat.request.reject"
+    case "cancel":
+      return "rsi.chat.request.cancel"
+    default:
+      return typeof mode === "string" && RSI_CHECK_MODES.has(mode)
+        ? `rsi.chat.mode.${mode}`
+        : "rsi.chat.request.start"
+  }
+}
+
 export interface RsiAssistantDisplay {
   action?: string
   verdict?: "approved" | "rejected" | "inconclusive"

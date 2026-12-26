@@ -14,6 +14,11 @@ import {
 } from "../../services/right-dock-chat-bridge"
 import { AppLog } from "../../utils/log"
 import { t } from "../../utils/i18n"
+import {
+  resolveTerminalChatQuote,
+  shouldTerminateTerminalOnRetire,
+  type TerminalChatQuoteMode,
+} from "../../utils/terminal-quote"
 import { createTerminalLineScanner, extractLocalServersFromText } from "../../utils/terminal-ports"
 import { readRecentTerminalBufferText, type TerminalPaneProps } from "./model"
 import { createPaneState } from "./pane-state"
@@ -43,7 +48,7 @@ export function createPaneSession(props: TerminalPaneProps) {
     customTitle, setCustomTitle, renaming, setRenaming, renameDraft, setRenameDraft, setSession,
     status, setStatus, setOutputRange, truncationNotice, exportOutput, exitCode, setExitCode, errorDetails,
     setErrorDetails, setErrorKey, errorSummary, enqueueInput, resetInput, captureFocusOwner,
-    restoreTerminalFocus, setSearchResults, search, hasSelection, setHasSelection, scrolledUp, setScrolledUp,
+    restoreTerminalFocus, setSearchResults, search, hasSelection, setHasSelection, handleSelectionChange, scrolledUp, setScrolledUp,
     adjustTerminalFontSize, resetTerminalFontSize, runCommandInTerminal, copiedSelection, setCopiedSelection,
     currentDirectory, shortDirectory, activeProfile, resolvedTitle, publishTabState, updateScrollState,
     applyTerminalTheme, scheduleRemoteResize, fitScheduler, resetTerminalOutput, teardownActiveSession,
@@ -113,22 +118,25 @@ export function createPaneSession(props: TerminalPaneProps) {
     return terminalOutputOwner(state.activeSessionRef, state.sessionGeneration, currentDirectory())
   }
 
-  function sendTerminalToChat() {
+  function sendTerminalToChat(mode: TerminalChatQuoteMode = "auto") {
     const owner = outputOwner()
     if (!owner) return
     const selection = pane.terminal?.hasSelection() ? pane.terminal.getSelection() : ""
-    const fromSelection = Boolean(selection.trim())
-    const text = fromSelection ? selection : readRecentTerminalBufferText(pane.terminal)
+    const quote = resolveTerminalChatQuote({
+      mode,
+      selection,
+      recentOutput: readRecentTerminalBufferText(pane.terminal),
+    })
     const formatted = formatTerminalContextForChat({
       title: resolvedTitle(),
       directory: owner.directory,
       exitCode: status() === "exited" ? exitCode() : undefined,
-      text: exportOutput(text),
-      fromSelection,
+      text: exportOutput(quote.text),
+      fromSelection: quote.fromSelection,
     })
     if (formatted) {
       sendContextToChat(formatted)
-      if (fromSelection) pane.terminal?.clearSelection()
+      if (quote.fromSelection) pane.terminal?.clearSelection()
     }
   }
 
@@ -439,8 +447,9 @@ export function createPaneSession(props: TerminalPaneProps) {
     state.sentInitialDirectory = false
     if (state.copyFeedbackTimer) clearTimeout(state.copyFeedbackTimer)
     fitScheduler.cancel()
-    // The dock owns final primary closure. A reusable pane only retires its binding.
-    teardownActiveSession(!state.disposed || !primary)
+    // The dock owns final primary closure across project switches and tab unmount.
+    // Only ephemeral non-primary split panes terminate their remote PTY on retire.
+    teardownActiveSession(shouldTerminateTerminalOnRetire(primary))
     setSession(null)
     setProfiles([])
     setHistoryOpen(false)
@@ -465,7 +474,7 @@ export function createPaneSession(props: TerminalPaneProps) {
     pane, updateSession: createTerminalBinding(updateSession, retireSession), disposeSession, captureFocusOwner, restoreTerminalFocus, currentSession, ownsInput, primary, blocks, setBlocks,
     historyOpen, setHistoryOpen, operationFailure, publishReceipt, profiles, selectedProfileID, customTitle,
     setCustomTitle, renaming, renameDraft, setRenameDraft, status, truncationNotice, exitCode, errorDetails,
-    errorSummary, enqueueInput, setSearchResults, search, hasSelection, setHasSelection, scrolledUp, setScrolledUp,
+    errorSummary, enqueueInput, setSearchResults, search, hasSelection, setHasSelection, handleSelectionChange, scrolledUp, setScrolledUp,
     adjustTerminalFontSize, resetTerminalFontSize, runCommandInTerminal, copiedSelection, currentDirectory,
     shortDirectory, activeProfile, resolvedTitle, updateScrollState, applyTerminalTheme, fitScheduler, openRename,
     finishRename, outputOwner, sendTerminalToChat, copyTerminalSelection, retrySession, startSession,

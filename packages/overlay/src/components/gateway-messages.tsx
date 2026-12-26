@@ -3,6 +3,7 @@ import { openConfigDialog } from "../services/config-dialog-control"
 import {
   closeRsiGatewayConversation,
   parseRsiAssistantDisplay,
+  resolveRsiUserActionKey,
   rsiReplayScores,
   type RsiAssistantDisplay,
 } from "../services/rsi-gateway-conversation"
@@ -46,17 +47,8 @@ export function historyDetail(item: RsiConversationSummary) {
   return [t(item.automatic ? "rsi.chat.auto" : "rsi.chat.manual"), formatTimestamp(item.createdAt)].join(" · ")
 }
 
-function userAction(action: unknown) {
-  switch (action) {
-    case "approve":
-      return t("rsi.chat.request.approve")
-    case "reject":
-      return t("rsi.chat.request.reject")
-    case "cancel":
-      return t("rsi.chat.request.cancel")
-    default:
-      return t("rsi.chat.request.start")
-  }
+function userAction(action: unknown, mode: unknown) {
+  return t(resolveRsiUserActionKey(action, mode))
 }
 
 function decisionAction(action: string) {
@@ -331,7 +323,7 @@ export function ConversationMessage(props: { message: RsiConversationMessage; sc
           <div class="rsi-gw-row">
             <Icon name="avatar-user" size="compact" />
             <strong>{t("rsi.chat.participant.user")}</strong>
-            <span>{userAction(msg().metadata.action)}</span>
+            <span>{userAction(msg().metadata.action, mode())}</span>
           </div>
           <Show when={msg().content}>
             <p>{msg().content}</p>

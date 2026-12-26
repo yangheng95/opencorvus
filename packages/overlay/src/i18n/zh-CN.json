@@ -2382,6 +2382,8 @@
   "interaction.icon.permission": "权限请求",
   "interaction.icon.question": "提问",
   "interaction.reject": "拒绝",
+  "interaction.reject_reason_label": "拒批说明（选填）",
+  "interaction.reject_reason_placeholder": "如拒绝，可填写原因或改用方案…",
   "interaction.skip": "跳过",
   "interaction.submitting": "正在提交回复…",
   "llm.auth_choose_method": "选择认证方式",
@@ -6215,6 +6217,9 @@
   "space.empty.desc": "在对话、办公协作或任务中生成的文档、幻灯片、图表、代码与交付文件会自动聚合到这里。",
   "space.empty.filtered_title": "没有符合当前筛选条件的产物",
   "space.empty.filtered_desc": "尝试清空搜索词或调整项目、分类和归档筛选条件。",
+  "space.empty.active_title": "当前暂无活跃产物",
+  "space.empty.active_desc": "活跃对话、办公协作或任务生成的文档、幻灯片、图表、代码与交付文件会自动聚合到这里；可开启“含已归档”查看已归档会话中的产物。",
+  "space.empty.include_archived_action": "查看含已归档",
   "space.error.load_failed": "加载产物空间失败",
   "space.error.load_failed_hint": "请检查服务连接后重试。",
   "cmdk.space.open": "打开产物空间"

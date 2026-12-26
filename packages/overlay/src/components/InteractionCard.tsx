@@ -49,6 +49,7 @@ export interface InteractionCardProps {
 export function InteractionCard(props: InteractionCardProps) {
   const [busy, setBusy] = createSignal(false)
   const [error, setError] = createSignal("")
+  const [rejectReason, setRejectReason] = createSignal("")
   const [countdownNow, setCountdownNow] = createSignal(Date.now())
   const instanceID = createUniqueId()
   let cardElement: HTMLDivElement | undefined
@@ -64,6 +65,7 @@ export function InteractionCard(props: InteractionCardProps) {
     actionGeneration++
     setBusy(false)
     setError("")
+    setRejectReason("")
   })
 
   const isPermission = () => props.interaction.type === "permission"
@@ -219,7 +221,10 @@ export function InteractionCard(props: InteractionCardProps) {
 
   const resolvePermission = (action: PermissionDecision) =>
     runAction((target, endpoint) => replyInteraction(target, action, false, {}, endpoint))
-  const reject = () => runAction((target, endpoint) => rejectInteraction(target, false, endpoint))
+  const reject = () =>
+    runAction((target, endpoint) =>
+      rejectInteraction(target, false, endpoint, isPermission() ? rejectReason() : undefined),
+    )
   const submitAnswers = () =>
     runAction((target, endpoint) => {
       const answers = questions().map((_, idx) => {
@@ -265,6 +270,33 @@ export function InteractionCard(props: InteractionCardProps) {
             interaction={props.interaction}
             revealRegion={isDialogSurface() ? undefined : () => cardElement}
           />
+          <Show when={props.interaction.payload?.choices?.includes("deny")}>
+            <div class="interaction-card__reject-note">
+              <label
+                class="interaction-card__reject-label"
+                for={`${domIDPrefix()}-reject-reason`}
+              >
+                {t("interaction.reject_reason_label")}
+              </label>
+              <AutoGrowTextarea
+                id={`${domIDPrefix()}-reject-reason`}
+                class="interaction-card__reject-input"
+                data-ui="permission-reject-reason"
+                placeholder={t("interaction.reject_reason_placeholder")}
+                rows={1}
+                maxLines={4}
+                readOnly={busy()}
+                aria-busy={busy() || undefined}
+                value={rejectReason()}
+                onKeyDown={(event) => {
+                  if (!isFormSubmitShortcut(event, true)) return
+                  event.preventDefault()
+                  if (!busy()) void reject()
+                }}
+                onInput={(event) => setRejectReason(event.currentTarget.value)}
+              />
+            </div>
+          </Show>
         </Show>
         <Show when={error()}>
           <div

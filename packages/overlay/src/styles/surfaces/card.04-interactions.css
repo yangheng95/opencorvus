@@ -127,6 +127,36 @@
   padding-inline-start: var(--ui-gap-md);
   margin-block-end: var(--ui-gap-sm);
 }
+.interaction-card__reject-note {
+  display: grid;
+  gap: var(--ui-gap-xs);
+  margin-block-end: var(--ui-gap-md);
+}
+.interaction-card__reject-label {
+  color: var(--text-muted);
+  font-size: var(--ui-font-caption);
+  line-height: var(--ui-line-height-tight);
+}
+.interaction-card__reject-input {
+  width: 100%;
+  box-sizing: border-box;
+  border-radius: var(--oc-radius-medium);
+  border: var(--oc-border-width) solid var(--border);
+  background: var(--surface-inset);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--ui-font-body);
+  line-height: var(--ui-line-height-normal);
+  padding: var(--ui-gap-sm) var(--ui-gap-md);
+  resize: none;
+}
+.interaction-card__reject-input::placeholder {
+  color: var(--text-muted);
+}
+.interaction-card__reject-input:focus-visible {
+  outline: calc(2px * var(--ui-scale)) solid color-mix(in srgb, var(--accent) 60%, transparent);
+  outline-offset: calc(2px * var(--ui-scale));
+}
 
 .interaction-card__error {
   min-inline-size: 0;

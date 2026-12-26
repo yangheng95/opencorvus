@@ -288,7 +288,7 @@ export function MailboxPanel(props: MailboxPanelProps) {
                                 return {
                                   source: value.sourceKey ? t(value.sourceKey) : message.sourceAgentID,
                                   summary: value.summary ? t(value.summary.key, value.summary.vars) : value.body,
-                                  detail: value.summary ? value.body : undefined,
+                                  detail: value.detail,
                                 }
                               })
                               const expanded = () => expandedMessageIDs().has(messageID)

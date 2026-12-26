@@ -27,6 +27,8 @@ export function createTerminalSearch(options: {
   input: () => HTMLInputElement | undefined
   captureFocusOwner: () => () => boolean
   restoreTerminalFocus: () => void
+  onSearchJump?: (run: () => void) => void
+  onClearSearchSelection?: () => void
 }) {
   const [searchOpen, setSearchOpen] = createSignal(false)
   const [searchQuery, setSearchQuery] = createSignal("")
@@ -66,6 +68,7 @@ export function createTerminalSearch(options: {
 
   function resetSearchMatches() {
     options.addon()?.clearDecorations()
+    options.onClearSearchSelection?.()
     setSearchResults({ resultIndex: -1, resultCount: 0 })
   }
 
@@ -78,9 +81,13 @@ export function createTerminalSearch(options: {
       return
     }
     const opts = searchOptions(incremental)
-    try {
+    const execute = () => {
       if (direction === "next") searchAddon.findNext(query, opts)
       else searchAddon.findPrevious(query, opts)
+    }
+    try {
+      if (options.onSearchJump) options.onSearchJump(execute)
+      else execute()
     } catch {
       resetSearchMatches()
     }

@@ -108,6 +108,42 @@ export const EMPTY_ARTIFACT_SPACE_FACETS: ArtifactSpaceFacets = {
   projects: [],
 }
 
+export interface ArtifactSpaceEmptyState {
+  titleKey: string
+  descKey: string
+  action: "clear_filters" | "include_archived" | "none"
+}
+
+/**
+ * Derive Artifact Space empty-state copy and primary recovery action from the
+ * actual queried scope so excluding archived conversations by default never
+ * claims the entire library is empty without offering archived visibility.
+ */
+export function resolveArtifactSpaceEmptyState(input: {
+  hasActiveFilters: boolean
+  includeArchived: boolean
+}): ArtifactSpaceEmptyState {
+  if (input.hasActiveFilters) {
+    return {
+      titleKey: "space.empty.filtered_title",
+      descKey: "space.empty.filtered_desc",
+      action: "clear_filters",
+    }
+  }
+  if (!input.includeArchived) {
+    return {
+      titleKey: "space.empty.active_title",
+      descKey: "space.empty.active_desc",
+      action: "include_archived",
+    }
+  }
+  return {
+    titleKey: "space.empty.title",
+    descKey: "space.empty.desc",
+    action: "none",
+  }
+}
+
 export interface ArtifactSpaceProjectOption {
   value: string
   label: string

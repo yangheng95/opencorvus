@@ -38,6 +38,7 @@ import { Button } from "./ui/Button"
 import { DropdownMenu } from "./ui/DropdownMenu"
 import { Icon } from "./ui/Icon"
 import { SegmentedControl } from "./ui/SegmentedControl"
+import { resolveChangesPanelBodyState } from "../utils/changes-panel-state"
 import { feedbackText, t, type LocalizedFeedback } from "../utils/i18n"
 
 export type ReviewScopeMode = "session" | "git" | "branch"
@@ -316,6 +317,14 @@ export function ChangesPanel(props: ChangesPanelProps) {
     panelActive() ? (scopeMode() === "session" ? resolvedGroups.error : resolvedVcsGroups.error) : undefined
 
   const prerequisiteNotice = () => (scopeMode() === "session" ? undefined : vcsPrerequisiteMessage(currentError()))
+
+  const bodyState = () =>
+    resolveChangesPanelBodyState({
+      loading: isLoading(),
+      hasError: Boolean(currentError()),
+      hasPrerequisite: Boolean(prerequisiteNotice()),
+      groupCount: groups().length,
+    })
 
   const emptyMessage = () => {
     if (scopeMode() === "git") {
@@ -756,8 +765,8 @@ export function ChangesPanel(props: ChangesPanelProps) {
           {t("diff.load_failed")}
         </Feedback>
       </Show>
-      <Show when={!prerequisiteNotice() && !(isLoading() && groups().length === 0)} fallback={
-        <Show when={!prerequisiteNotice() && isLoading() && groups().length === 0}>
+      <Show when={bodyState() === "ready"} fallback={
+        <Show when={bodyState() === "loading_empty"}>
           <div class="right-dock-panel-empty" role="status" aria-live="polite">
             <span class="right-dock-panel-empty__icon" aria-hidden="true">
               <Icon name="loading" size="medium" />

@@ -424,7 +424,7 @@ function TerminalPane(props: TerminalPaneProps) {
               tone="neutral"
               data-ui="terminal-exit-send-chat"
               disabled={!outputOwner()}
-              onClick={sendTerminalToChat}
+              onClick={() => sendTerminalToChat("recent")}
             >
               <Icon name="quotation" size="compact" />
               <span>{t("terminal.send_output_to_chat")}</span>

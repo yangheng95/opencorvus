@@ -18,6 +18,7 @@ export function PermissionRequestContent(props: {
 }) {
   let rootElement: HTMLDivElement | undefined
   let detailsTrigger: HTMLElement | undefined
+  let detailsContent: HTMLDivElement | undefined
   let compactTrigger: HTMLElement | undefined
   const payload = () => props.interaction.payload
   const heading = () => props.compact ? t("permission.history") : t("interaction.icon.permission")
@@ -53,12 +54,6 @@ export function PermissionRequestContent(props: {
   const offered = createMemo(() => reusableGrantChoices(payload()?.choices ?? []))
   const grantScopeHint = createMemo(() => permissionGrantScopeHint(payload()?.scope, offered()))
   const grantSummary = createMemo(() => permissionGrantScopeSummary(payload()?.scope))
-  const matchingFields = createMemo(() => {
-    const value = payload()?.scope
-    if (!value?.grant_pattern) return
-    const { provider_kind, provider_id, provider_digest, tool_name, effect_class, grant_pattern } = value
-    return JSON.stringify({ provider_kind, provider_id, provider_digest, tool_name, effect_class, grant_pattern }, null, 2)
-  })
   const scopeLabel = createMemo(() =>
     grantScope().broad ? t("permission.matching_scope") : t("permission.exact_scope"),
   )
@@ -85,7 +80,7 @@ export function PermissionRequestContent(props: {
     </>
   )
   const DetailsContent = () => (
-    <Disclosure.Content>
+    <Disclosure.Content ref={detailsContent}>
       <Show when={props.compact && historyOpen()}>
         <p>{interactionResponseText(props.interaction)}</p>
         <Show when={grantSummary()}>{(summary) => <p>{summary()}</p>}</Show>
@@ -99,6 +94,9 @@ export function PermissionRequestContent(props: {
   const revealExpanded = (trigger: HTMLElement | undefined) => {
     if (!trigger) return
     pauseAutoScrollForReading(trigger, props.revealRegion?.() ?? rootElement)
+    window.requestAnimationFrame(() => {
+      detailsContent?.scrollIntoView({ block: "nearest" })
+    })
   }
   return (
     <div ref={rootElement} class="permission-request" data-compact={props.compact ? "true" : undefined} data-effect={effect()}>
@@ -117,12 +115,10 @@ export function PermissionRequestContent(props: {
                 </p>
               )}
             </Show>
-            <Show when={offered().length > 0 && matchingFields()}>
-              {(fields) => <pre tabIndex={0} aria-label={scopeLabel()}>{fields()}</pre>}
-            </Show>
             <Operation />
             <Disclosure.Root
               class="permission-request__details"
+              data-ui="permission-technical-details"
               onOpenChange={(open) => {
                 if (open) revealExpanded(detailsTrigger)
               }}
