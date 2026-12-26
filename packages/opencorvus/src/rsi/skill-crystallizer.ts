@@ -183,12 +183,12 @@ export namespace SkillCrystallizer {
       ...(input.curation ? ["", "## Gateway Long-Term Window Curation Brief", JSON.stringify(input.curation)] : []),
     ].join("\n")
 
-    const usageSessionID = `rsi-crystallize:${input.projectID}:${input.sessionID}:${crypto.randomUUID()}`
+    const requestID = `rsi-crystallize:${input.projectID}:${input.sessionID}:${crypto.randomUUID()}`
     const decision = await streamCrystallizeDecision({
       conversation: input.conversation,
       note: input.note,
       sessionID: input.sessionID,
-      usageSessionID,
+      requestID,
       global: input.research?.global,
       systemPrompt,
       userPrompt,
@@ -244,7 +244,7 @@ export namespace SkillCrystallizer {
     note?: string
     global?: boolean
     sessionID: string
-    usageSessionID: string
+    requestID: string
     systemPrompt: string
     userPrompt: string
     evidence: readonly PublicDevelopmentEvidence[]
@@ -294,7 +294,7 @@ export namespace SkillCrystallizer {
     return RsiConversation.observeDecision(input.conversation, "crystallizer", model, async (observer) => {
       const raw = await collectLLMText({
         ...observer,
-        context: { sessionID: input.usageSessionID, provider: model.providerID, model: model.id },
+        context: { sessionID: input.requestID, provider: model.providerID, model: model.id },
         external,
         start: (run) =>
           LLM.stream({
@@ -302,7 +302,7 @@ export namespace SkillCrystallizer {
             activity: { id: run.id, attempt: run.attempt },
             agentID: "memory",
             agent: sessionRuntimeFromNativeAgent({ ...helper, prompt: input.systemPrompt }),
-            requestID: `${input.usageSessionID}:${run.attempt}`,
+            requestID: `${input.requestID}:${run.attempt}`,
             system: [input.systemPrompt],
             systemPrecomposed: true,
             globalScope: input.global,
@@ -310,7 +310,7 @@ export namespace SkillCrystallizer {
             tools: {},
             model,
             abort: run.signal,
-            sessionID: input.usageSessionID,
+            usagePurpose: "rsi",
             config,
             messages,
             toolChoice: "none",

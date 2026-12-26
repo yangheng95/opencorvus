@@ -7,12 +7,11 @@ import { isDeepStrictEqual } from "node:util"
 import path from "path"
 import z from "zod"
 import { Config } from "@/config/config"
-import { ConfigMarkdown } from "@/config/markdown"
+import { parseSkillDocument } from "./external"
 import { Global } from "@/global"
 import { CapabilityRules } from "@/capability/rules"
 import { Instance } from "@/project/instance"
-import { ProjectTable } from "@/project/project.sql"
-import { Database } from "@/storage/db"
+import { registeredDirectories } from "@/project/project-registry"
 import { Filesystem } from "@/util/filesystem"
 import { Discovery } from "./discovery"
 import { SkillNameSchema } from "./name"
@@ -24,6 +23,8 @@ import { SkillMarket } from "./market"
 import { SkillReadDiagnostics } from "./read-diagnostics"
 import {
   MANIFEST,
+  SkillOwnershipError,
+  assertPhysicalSkillPath,
   resolveSource,
   trustForSource,
   recommendedPolicy,
@@ -49,7 +50,9 @@ import {
   normalizeGit,
   slug,
   managedGitTarget,
-  verifyGitRemote,
+  managedMarketTarget,
+  assertMarketTargetOwnership,
+  assertInstallationTarget,
   validateSkillDirectory,
   patchGlobal,
   applyPolicyToConfig,
@@ -470,11 +473,8 @@ export namespace SkillManager {
     const projectSkillRoot = path.join(current.directory, ".opencorvus", "skill")
     const normalized = path.basename(source).toLowerCase() === "skill.md" ? path.dirname(source) : source
     if (!Filesystem.contains(projectSkillRoot, normalized)) return undefined
-    const relative = path.relative(projectSkillRoot, normalized)
-    if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) return undefined
-    const topSegment = relative.split(/[\\/]/)[0]
-    if (!topSegment) return undefined
-    return path.join(projectSkillRoot, topSegment)
+    if (path.dirname(normalized) !== projectSkillRoot) throw new SkillOwnershipError(source)
+    return normalized
   }
 
   async function pruneRemovedSkillMounts(removedNames: ReadonlySet<string>): Promise<void> {
@@ -549,35 +549,54 @@ export namespace SkillManager {
     })
   }
 
-  async function pruneRemovedSkillReferencesAcrossProjects(
-    removedNames: ReadonlySet<string>,
-    includeAllRegisteredProjects: boolean,
-  ): Promise<void> {
-    if (removedNames.size === 0) return
-    const current = Instance.current()
-    const visited = new Set<string>()
-    if (current) {
-      visited.add(Filesystem.normalizeForCompare(current.directory))
-      await pruneRemovedSkillMounts(removedNames)
+  async function pruneRemovedSkillReferencesAcrossProjects(input: {
+    source: string
+    projectOnly: boolean
+    deleteDirectory: boolean
+    remote: boolean
+    matchesPath: (value: string) => boolean
+    matchesUrl: (value: string) => boolean
+  }) {
+    const current = Instance.current()?.directory
+    const directories = new Set([...(current ? [current] : []), ...(input.projectOnly ? [] : registeredDirectories())])
+    const plans = new Map<string, Set<string>>()
+    const inProject = <T>(directory: string, fn: () => Promise<T>) =>
+      directory === current ? fn() : Instance.provide({ directory, fn })
+
+    // Complete the inventory pass before changing grants. A failed read leaves the
+    // installation in place so the same removal can be retried under the catalog lock.
+    for (const directory of directories) {
+      if (!(await Filesystem.isDir(directory))) continue
+      await inProject(directory, async () => {
+        const config = await Config.get()
+        if (!config.skill_mounts && !config.primary_assistant_capabilities) return
+        const affected = new Set<string>()
+        for (const skill of await Skill.all()) {
+          if (skill.builtin || skill.bundle || !path.isAbsolute(skill.location)) continue
+          const admitted = input.remote
+            ? (await Discovery.publishedSnapshotSource(path.dirname(skill.location))) === input.source
+            : Filesystem.contains(input.source, skill.location)
+          if (admitted) affected.add(skill.name)
+        }
+        if (!affected.size) return
+        const candidate = await Skill.snapshotForConfig({
+          ...config,
+          skills: {
+            ...config.skills,
+            paths: config.skills?.paths?.filter((item) => !input.matchesPath(item)),
+            urls: config.skills?.urls?.filter((item) => !input.matchesUrl(item)),
+          },
+        }, input.deleteDirectory ? input.source : undefined)
+        const incomplete = candidate.warnings.find((issue) =>
+          issue.kind === "explicit_skill_scan_failed" || issue.kind === "external_skill_scan_failed" ||
+          issue.kind === "skill_source_failed")
+        if (incomplete) throw new Error(incomplete.message)
+        const removed = new Set([...affected].filter((name) => !candidate.skills[name]))
+        if (removed.size) plans.set(directory, removed)
+      })
     }
-    if (!includeAllRegisteredProjects) return
-    const registeredWorktrees = Database.use((db) =>
-      db
-        .select({ worktree: ProjectTable.worktree })
-        .from(ProjectTable)
-        .all()
-        .map((row) => row.worktree)
-        .filter((worktree): worktree is string => Boolean(worktree)),
-    )
-    for (const worktree of registeredWorktrees) {
-      const normalized = Filesystem.normalizeForCompare(worktree)
-      if (visited.has(normalized)) continue
-      visited.add(normalized)
-      if (!(await Filesystem.isDir(worktree))) continue
-      await Instance.provide({
-        directory: worktree,
-        fn: () => pruneRemovedSkillMounts(removedNames),
-      }).catch(() => {})
+    for (const [directory, names] of plans) {
+      await inProject(directory, () => pruneRemovedSkillMounts(names))
     }
   }
 
@@ -595,42 +614,39 @@ export namespace SkillManager {
           : resolveSource(input.source)
     const projectImportDir = !remote && !marketID && input.kind !== "git" ? projectImportSkillDirectory(rawSource) : undefined
     const source = projectImportDir ?? rawSource
+    if (!remote && !marketID && input.kind !== "git" && Filesystem.contains(managedRoot(), source)) {
+      throw new SkillOwnershipError(source)
+    }
 
     return withSkillCatalogMutation(() =>
       withSkillSourceMutation(source, async () => {
-        if (marketID) await assertMarketTargetOwnership(source, marketID)
-        if (input.kind === "git" && (await Filesystem.isDir(source))) await verifyGitRemote(source, normalizeGit(input.source))
+        const ownedDirectory = Boolean(projectImportDir || marketID || input.kind === "git")
+        const exists = ownedDirectory && await assertPhysicalSkillPath(source)
+        const verifyOwner = async () => {
+          if (input.kind === "git") return assertInstallationTarget(source, normalizeGit(input.source), "git_install", true)
+          if (marketID) await assertMarketTargetOwnership(source, marketID)
+          if (!(await assertPhysicalSkillPath(path.join(source, "SKILL.md"), true))) throw new SkillOwnershipError(source)
+          const definitions = await validateSkillDirectory(source)
+          const name = definitions[0]?.name
+          if (!name || definitions.length !== 1 || (projectImportDir && path.basename(source) !== slug(name))) {
+            throw new SkillOwnershipError(source)
+          }
+        }
+        if (exists) await verifyOwner()
         const resolvePath = input.kind === "market" || input.kind === "git" ? resolveGlobalConfiguredPath : resolveSource
         const matchesPath = (value: string) =>
           !remote && (resolvePath(value) === rawSource || resolvePath(value) === source)
         const matchesUrl = (value: string) =>
           (remote || !input.kind) && (value === input.source || (url !== undefined && configuredUrl(value) === url))
 
-        const beforeSkills = await Skill.all().catch(() => [] as Skill.Info[])
-        const removedSkillNames = new Set(
-          beforeSkills
-            .filter((item) => {
-              if (remote) return false
-              const loc = path.resolve(item.location)
-              return Filesystem.contains(source, loc) || loc === path.resolve(rawSource)
-            })
-            .map((item) => item.name),
-        )
-
         const globalBefore = await Config.getGlobal()
         const matchedInGlobal =
           globalBefore.skills?.paths?.some(matchesPath) || globalBefore.skills?.urls?.some(matchesUrl)
-        const existsManagedOnDisk = !remote && Filesystem.contains(managedRoot(), source) && (await Filesystem.exists(source))
-        const existsProjectImportOnDisk = Boolean(projectImportDir && (await Filesystem.exists(projectImportDir)))
-        if (!matchedInGlobal && !existsManagedOnDisk && !existsProjectImportOnDisk) {
-          return false
-        }
+        if (!matchedInGlobal && !exists) return false
 
-        // Prune project skill_mounts and primary_assistant_capabilities BEFORE removing the source so
-        // global-write cross-project validation and subsequent project PATCH /config calls stay valid.
-        if (removedSkillNames.size > 0) {
-          await pruneRemovedSkillReferencesAcrossProjects(removedSkillNames, !projectImportDir)
-        }
+        await pruneRemovedSkillReferencesAcrossProjects({
+          source, remote, projectOnly: Boolean(projectImportDir), deleteDirectory: exists, matchesPath, matchesUrl,
+        })
 
         let removedFromGlobal = false
         await patchGlobal((next) => {
@@ -652,34 +668,13 @@ export namespace SkillManager {
           throw new Error(`Skill source is owned by a lower-priority global config file: ${input.source}`)
         }
 
-        let removedFromDisk = false
-        if (!remote && Filesystem.contains(managedRoot(), source)) {
-          if (await Filesystem.exists(source)) {
-            await rm(source, { recursive: true, force: true })
-            removedFromDisk = true
-          }
-        } else if (projectImportDir && (await Filesystem.exists(projectImportDir))) {
-          await rm(projectImportDir, { recursive: true, force: true })
-          removedFromDisk = true
+        if (exists) {
+          await verifyOwner()
+          await rm(source, { recursive: true, force: false })
         }
-
-        if (!removedFromGlobal && !removedFromDisk) {
-          return false
-        }
-
+        if (!removedFromGlobal && !exists) return false
         await Config.state.resetAll()
         await resetInstalledDiscoveryState()
-        const afterSkills = await Skill.all().catch(() => [] as Skill.Info[])
-        const remainingNames = new Set(afterSkills.map((item) => item.name))
-        const genuinelyRemoved = new Set(
-          beforeSkills.map((item) => item.name).filter((name) => !remainingNames.has(name)),
-        )
-        if (genuinelyRemoved.size > 0) {
-          await pruneRemovedSkillReferencesAcrossProjects(genuinelyRemoved, !projectImportDir)
-          await Config.state.resetAll()
-          await resetInstalledDiscoveryState()
-        }
-
         return true
       }),
     )
@@ -858,37 +853,6 @@ function riskForMarketFiles(
   } as const
 }
 
-function managedMarketTarget(rawID: string) {
-  const identity = SkillMarket.repositoryIdentity(rawID)
-  const root = path.join(SkillManager.managedRoot(), SkillMarket.ID)
-  const target = path.resolve(root, identity.owner, identity.repository, identity.skillID)
-  if (target === path.resolve(root) || !Filesystem.contains(root, target)) {
-    throw new Error(`Invalid Skill Market target identity: ${rawID}`)
-  }
-  return target
-}
-
-async function assertMarketTargetOwnership(target: string, expectedID: string) {
-  if (!(await Filesystem.isDir(target))) return
-  const manifest = await Filesystem.readJson<{
-    kind?: string
-    market_id?: string
-  }>(path.join(target, MANIFEST)).catch(() => undefined)
-  let observedID: string | undefined
-  if (manifest?.kind === "market" && manifest.market_id) {
-    try {
-      observedID = SkillMarket.Identity.parse(manifest.market_id).toLowerCase()
-    } catch {
-      observedID = undefined
-    }
-  }
-  if (observedID !== expectedID) {
-    throw new Error(
-      `Skill Market target ownership mismatch: expected ${expectedID}, received ${observedID ?? "unowned"}`,
-    )
-  }
-}
-
 export function managedGitRepository(value: string) {
   const source = normalizeGit(value)
   return { source, target: managedGitTarget(source) }
@@ -971,7 +935,7 @@ function parseSkillRoots(files: NormalizedSkillFile[]): ParsedSkillRoot[] {
         return dir === "." ? "" : dir
       })
       .filter(Boolean)
-    const parsed = ConfigMarkdown.parseText(new TextDecoder().decode(skillFile.bytes), skillFile.path)
+    const parsed = parseSkillDocument(skillFile.bytes, skillFile.path)
     const definition = Skill.parseDefinition(parsed.data, skillFile.path)
     const info = {
       name: definition.name,
@@ -987,7 +951,7 @@ function parseSkillRoots(files: NormalizedSkillFile[]): ParsedSkillRoot[] {
       })
       .map((file) => ({
         sourcePath: file.path,
-        relativePath: root ? file.path.slice(root.length + 1) : file.path,
+        relativePath: file === skillFile ? "SKILL.md" : root ? file.path.slice(root.length + 1) : file.path,
         bytes: file.bytes,
       }))
       .filter((file) => file.relativePath)

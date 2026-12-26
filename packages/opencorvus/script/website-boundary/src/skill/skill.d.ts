@@ -579,7 +579,7 @@ export declare namespace Skill {
             }>;
         } | undefined;
     }[]>;
-    function snapshotForConfig(config: Config.Info): Promise<{
+    function snapshotForConfig(config: Config.Info, removedDirectory?: string): Promise<{
         expiresAt: number;
         skills: Record<string, {
             name: string;

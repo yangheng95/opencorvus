@@ -358,9 +358,6 @@ async function bindPortWithRetry(
       return { port: address.port, lease }
     } catch (error) {
       if (!isAddressInUse(error)) throw error
-      if (attempt === 0 && port === OAUTH_PORT) {
-        await fetch(`http://localhost:${port}/cancel`, { signal: AbortSignal.timeout(2_000) }).catch(() => undefined)
-      }
       if (attempt + 1 >= attempts) throw error
       await Bun.sleep(OAUTH_BIND_RETRY_DELAY_MS)
     }
@@ -379,12 +376,19 @@ async function startOAuthServer(): Promise<{ port: number; redirectUri: string; 
         const error = url.searchParams.get("error")
         const errorDescription = url.searchParams.get("error_description")
 
+        const current = pendingOAuth.claim(state)
+        if (!current) {
+          res.writeHead(400, { "Content-Type": "text/html; charset=utf-8" })
+          res.end(renderOAuthError("Invalid or already processed OAuth state"))
+          return
+        }
+
         if (error) {
           const errorMsg = errorDescription || error
-          pendingOAuth.reject(new Error(errorMsg))
+          current.reject(new Error(errorMsg))
           res.writeHead(400, { "Content-Type": "text/html; charset=utf-8" })
           res.end(
-            state === pendingOAuth.current?.context.state && error === "access_denied"
+            error === "access_denied"
               ? OauthCallbackPage.cancelled({ provider: "ChatGPT" })
               : renderOAuthError(errorMsg),
           )
@@ -393,24 +397,9 @@ async function startOAuthServer(): Promise<{ port: number; redirectUri: string; 
 
         if (!code) {
           const errorMsg = "Missing authorization code"
-          pendingOAuth.reject(new Error(errorMsg))
+          current.reject(new Error(errorMsg))
           res.writeHead(400, { "Content-Type": "text/html; charset=utf-8" })
           res.end(renderOAuthError(errorMsg))
-          return
-        }
-
-        if (!pendingOAuth.current || state !== pendingOAuth.current.context.state) {
-          const errorMsg = "Invalid state - potential CSRF attack"
-          pendingOAuth.reject(new Error(errorMsg))
-          res.writeHead(400, { "Content-Type": "text/html; charset=utf-8" })
-          res.end(renderOAuthError(errorMsg))
-          return
-        }
-
-        const current = pendingOAuth.claim()
-        if (!current) {
-          res.writeHead(409, { "Content-Type": "text/html; charset=utf-8" })
-          res.end(renderOAuthError("OAuth callback is already being processed"))
           return
         }
 
@@ -424,7 +413,13 @@ async function startOAuthServer(): Promise<{ port: number; redirectUri: string; 
       }
 
       if (url.pathname === "/cancel") {
-        pendingOAuth.reject(new Error("Login cancelled"))
+        const current = pendingOAuth.claim(url.searchParams.get("state"))
+        if (!current) {
+          res.writeHead(400)
+          res.end("Invalid or already processed OAuth state")
+          return
+        }
+        current.reject(new Error("Login cancelled"))
         res.writeHead(200)
         res.end("Login cancelled")
         return
@@ -652,12 +647,9 @@ export async function CodexAuthPlugin(
               method: "auto" as const,
               submit: (pastedUrl: string) => {
                 const parsed = parsePastedOAuthRedirect(pastedUrl, state)
-                if ("error" in parsed) {
-                  pendingOAuth.reject(new Error(parsed.error))
-                  return
-                }
-                const current = pendingOAuth.claim()
+                const current = pendingOAuth.claim(state, callbackPromise)
                 if (!current) return
+                if ("error" in parsed) return current.reject(new Error(parsed.error))
                 exchangeCodeForTokens(parsed.code, current.context.redirectUri, current.context.pkce, current.signal)
                   .then((tokens) => current.resolve(tokens))
                   .catch((err) => current.reject(err instanceof Error ? err : new Error(String(err))))

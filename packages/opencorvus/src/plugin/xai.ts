@@ -327,9 +327,16 @@ async function startOAuthServer(): Promise<{ port: number; redirectUri: string; 
           const error = url.searchParams.get("error")
           const errorDescription = url.searchParams.get("error_description")
 
+          const current = pendingOAuth.claim(state)
+          if (!current) {
+            res.writeHead(400, { "Content-Type": "text/html; charset=utf-8" })
+            res.end(HTML_ERROR("Invalid or already processed OAuth state"))
+            return
+          }
+
           if (error) {
             const errorMsg = errorDescription || error
-            pendingOAuth.reject(new Error(errorMsg))
+            current.reject(new Error(errorMsg))
             res.writeHead(200, { "Content-Type": "text/html" })
             res.end(HTML_ERROR(errorMsg))
             return
@@ -337,24 +344,9 @@ async function startOAuthServer(): Promise<{ port: number; redirectUri: string; 
 
           if (!code) {
             const errorMsg = "Missing authorization code"
-            pendingOAuth.reject(new Error(errorMsg))
+            current.reject(new Error(errorMsg))
             res.writeHead(400, { "Content-Type": "text/html" })
             res.end(HTML_ERROR(errorMsg))
-            return
-          }
-
-          if (!pendingOAuth.current || state !== pendingOAuth.current.context.state) {
-            const errorMsg = "Invalid state - potential CSRF attack"
-            pendingOAuth.reject(new Error(errorMsg))
-            res.writeHead(400, { "Content-Type": "text/html" })
-            res.end(HTML_ERROR(errorMsg))
-            return
-          }
-
-          const current = pendingOAuth.claim()
-          if (!current) {
-            res.writeHead(409, { "Content-Type": "text/html; charset=utf-8" })
-            res.end(HTML_ERROR("OAuth callback is already being processed"))
             return
           }
 
@@ -368,7 +360,13 @@ async function startOAuthServer(): Promise<{ port: number; redirectUri: string; 
         }
 
         if (url.pathname === "/cancel") {
-          pendingOAuth.reject(new Error("Login cancelled"))
+          const current = pendingOAuth.claim(url.searchParams.get("state"))
+          if (!current) {
+            res.writeHead(400)
+            res.end("Invalid or already processed OAuth state")
+            return
+          }
+          current.reject(new Error("Login cancelled"))
           res.writeHead(200)
           res.end("Login cancelled")
           return
@@ -497,12 +495,9 @@ export async function XaiAuthPlugin(input: PluginInput, options: XaiAuthPluginOp
               method: "auto" as const,
               submit: (pastedUrl: string) => {
                 const parsed = parsePastedOAuthRedirect(pastedUrl, state)
-                if ("error" in parsed) {
-                  pendingOAuth.reject(new Error(parsed.error))
-                  return
-                }
-                const current = pendingOAuth.claim()
+                const current = pendingOAuth.claim(state, callbackPromise)
                 if (!current) return
+                if ("error" in parsed) return current.reject(new Error(parsed.error))
                 exchangeCodeForTokens(parsed.code, current.context.pkce, current.signal, options)
                   .then((tokens) => current.resolve(tokens))
                   .catch((err) => current.reject(err instanceof Error ? err : new Error(String(err))))

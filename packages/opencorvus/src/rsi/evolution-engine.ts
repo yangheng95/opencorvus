@@ -359,13 +359,13 @@ export namespace RsiEvolutionEngine {
     })
 
     const external = input.abort ?? new AbortController().signal
-    const sessionID = `rsi-propose:${accounting.operationID}:${crypto.randomUUID()}`
-    const context = { sessionID, provider: model.providerID, model: model.id }
+    const requestID = `rsi-propose:${accounting.operationID}:${crypto.randomUUID()}`
+    const context = { sessionID: requestID, provider: model.providerID, model: model.id }
     const request = {
-      sessionID,
+      usagePurpose: "rsi" as const,
       agentID: "memory",
       agent: sessionRuntimeFromNativeAgent({ ...helper, prompt: systemPrompt }),
-      requestID: sessionID,
+      requestID,
       system: [systemPrompt],
       systemPrecomposed: true,
       globalScope: input.scope === "global",
@@ -669,22 +669,22 @@ export namespace RsiEvolutionEngine {
           notes: `Complete review requires ${totalTokensEst} tokens in a ${usableBudget}-token input window.`,
         }
       }
-      const criticSessionID = `rsi-critic:${rsiScopeKey(input.scope, input.projectID)}:${crypto.randomUUID()}`
+      const criticRequestID = `rsi-critic:${rsiScopeKey(input.scope, input.projectID)}:${crypto.randomUUID()}`
       let validationFailed = false
       try {
         return await RsiConversation.observeDecision(input.conversation, "critic", model, async (observer) => {
           const raw = await collectLLMText({
             ...observer,
-            context: { sessionID: criticSessionID, provider: model.providerID, model: model.id },
+            context: { sessionID: criticRequestID, provider: model.providerID, model: model.id },
             external,
             start: (run) =>
               LLM.stream({
                 rsiAccounting: RsiBudgetLedger.current(),
                 activity: { id: run.id, attempt: run.attempt },
-                sessionID: criticSessionID,
+                usagePurpose: "rsi",
                 agentID: "memory",
                 agent: sessionRuntimeFromNativeAgent({ ...helper, prompt: criticSystem }),
-                requestID: crypto.randomUUID(),
+                requestID: criticRequestID + ":" + run.attempt,
                 system: [criticSystem],
                 systemPrecomposed: true,
                 globalScope: input.scope === "global",

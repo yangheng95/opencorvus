@@ -64,8 +64,19 @@ export function isMcpDisabledOverride(entry: McpEntry): entry is { enabled: fals
   )
 }
 
+export function redactRemoteUrlSummary(rawUrl: string): string {
+  try {
+    const cleaned = rawUrl.replace(/\{env:[^}]+\}|\$\{[^}]+\}/g, "REDACTED")
+    const parsed = new URL(cleaned)
+    return `${parsed.protocol}//${parsed.host}${parsed.pathname}`
+  } catch {
+    return "remote-endpoint"
+  }
+}
+
 export function errorMessage(error: unknown) {
-  return error instanceof Error ? error.message : String(error)
+  const message = error instanceof Error ? error.message : String(error)
+  return message.replace(/https?:\/\/[^\s"'<>]+/gi, redactRemoteUrlSummary)
 }
 
 export function credentialSafeErrorMessage(error: unknown, credentialSecret?: string) {

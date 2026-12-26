@@ -115,7 +115,11 @@ export function isWorkspaceAutoAdmitted(
     if (!workingDirectory) return false
     const workspaceRoot = workspaceRootForPaths([workingDirectory])
     if (!workspaceRoot) return false
-    if (record.safety_tier === "read_only_safe") return true
+    if (record.safety_tier === "read_only_safe") {
+      return Array.isArray(record.commands) && record.commands.length > 0 &&
+        Array.isArray(record.redirects) && record.redirects.length === 0 &&
+        Array.isArray(record.environment_names) && record.environment_names.length === 0
+    }
     if (record.safety_tier === "standard") {
       const effectiveSandbox = Sandbox.resolvePolicy(workspaceRoot, {
         config: options?.config?.sandbox,

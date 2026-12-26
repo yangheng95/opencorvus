@@ -39,11 +39,13 @@ function sanitizePublicOptions(options: Record<string, unknown>): Record<string,
   return ProviderError.redactSensitiveProviderValue(publicOptions) as Record<string, unknown>
 }
 
-function publicModel(model: ProviderModel): ProviderModel {
+export function publicModel(model: ProviderModel): ProviderModel {
   return {
     ...model,
     options: sanitizePublicOptions(model.options),
-    headers: ProviderError.redactSensitiveProviderValue(model.headers) as ProviderModel["headers"],
+    api: { ...model.api, url: model.api.url && ProviderError.redactSensitiveProviderURL(model.api.url) },
+    headers: ProviderError.redactSensitiveProviderValue(model.headers, "headers") as ProviderModel["headers"],
+    variants: ProviderError.redactSensitiveProviderValue(model.variants) as ProviderModel["variants"],
   }
 }
 

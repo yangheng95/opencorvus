@@ -1,3 +1,4 @@
+import { normalizeGitPath, zeroSeparatedRecords } from "./vcs-porcelain"
 import z from "zod"
 import path from "path"
 import fs from "node:fs/promises"
@@ -75,21 +76,11 @@ function patchContext(options?: DiffOptions) {
   return String(Math.min(options?.context ?? PATCH_CONTEXT_LINES, PATCH_CONTEXT_LINES))
 }
 
-export function normalizeGitPath(file: string) {
-  return process.platform === "win32" ? file.replaceAll("\\", "/") : file
-}
-
 function parseStatusCode(code: string): DiffItem["status"] {
   if (!/^[ADMUTXB]$/.test(code)) throw new Error(`vcs diff name-status returned unknown status ${code}`)
   if (code.startsWith("A")) return "added"
   if (code.startsWith("D")) return "deleted"
   return "modified"
-}
-
-export function zeroSeparatedRecords(text: string, label: string): string[] {
-  if (text.length === 0) return []
-  if (!text.endsWith("\0")) throw new Error(`${label} did not end with a NUL record terminator`)
-  return text.slice(0, -1).split("\0")
 }
 
 function parseNameStatus(text: string): DiffItem[] {

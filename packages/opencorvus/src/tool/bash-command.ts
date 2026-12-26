@@ -29,7 +29,12 @@ export function canAppendForegroundLifecycleHint(output: string) {
   return true
 }
 
-export const DIRECTORY_CHANGE_COMMANDS = new Set(["cd", "chdir", "set-location", "sl"])
+const DIRECTORY_CHANGE_COMMANDS = new Set(["cd", "chdir", "set-location", "sl"])
+
+export function directoryChangeTargets(invocation: { executable: string; arguments: readonly string[] }) {
+  if (!DIRECTORY_CHANGE_COMMANDS.has(invocation.executable.toLowerCase())) return []
+  return invocation.arguments.map((arg) => arg.replace(/^-(?:literal)?path:/i, "")).filter((arg) => !arg.startsWith("-"))
+}
 
 function stripShellQuotes(value: string) {
   const trimmed = value.trim()

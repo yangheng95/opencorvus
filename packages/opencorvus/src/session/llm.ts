@@ -63,7 +63,6 @@ export namespace LLM {
     requestID?: string
     /** Real owning processor occurrence; absent for callers without this boundary. */
     activity?: ProviderRequestContext["activity"]
-    sessionID: string
     /** Reuse an already-resolved effective snapshot for one coherent internal attempt. */
     config?: Config.Info
     model: Provider.Model
@@ -103,7 +102,10 @@ export namespace LLM {
     usagePurpose?: import("@/usage/usage.sql").UsagePurpose
     /** Omit session/agent usage attribution for cross-project global helper calls. */
     omitSessionAttribution?: boolean
-  }
+  } & (
+    | { sessionID: string }
+    | { sessionID?: string; requestID: string; usagePurpose: "rsi" | "project_memory" }
+  )
 
   export type StreamResult = ReturnType<typeof streamText<ToolSet>>
 
@@ -209,29 +211,31 @@ export namespace LLM {
     const config = input.config ?? (await EffectiveConfig.effective({ sessionID: input.sessionID }))
     const streamRequest = streamRequestIdentity(input)
     const requestID = streamRequest.requestID
+    const owner = input.omitSessionAttribution ? undefined : input.sessionID
+    const correlationID = input.sessionID ?? requestID
     const agent = input.agent
     const l = log
       .clone()
       .tag("providerID", input.model.providerID)
       .tag("modelID", input.model.id)
-      .tag("sessionID", input.sessionID)
+      .tag(input.sessionID ? "sessionID" : "requestID", correlationID)
       .tag("small", (input.small ?? false).toString())
       .tag("agent", input.agentID)
     const current =
-      input.globalScope || !Identifier.isCanonical("session", input.sessionID)
+      input.globalScope || !input.sessionID || !Identifier.isCanonical("session", input.sessionID)
         ? undefined
         : await Session.get(input.sessionID).catch(() => undefined)
     const parent =
       current?.parentID && Identifier.isCanonical("session", current.parentID)
         ? await Session.get(current.parentID).catch(() => undefined)
         : undefined
-    const cacheSessionID = current ? Session.cacheAffinityKey(current, parent) : input.sessionID
+    const cacheSessionID = current ? Session.cacheAffinityKey(current, parent) : correlationID
     const requestContext: ProviderRequestContext = {
       affinity: cacheSessionID,
       interaction: input.agentID === "compaction" ? "conversation-compaction" :
         input.small || !input.user || HelperAgentRegistry.isID(input.agentID) ? "conversation-background" :
         current?.parentID ? "conversation-subagent" : "conversation-agent",
-      sessionID: input.sessionID,
+      sessionID: correlationID,
       origin: input.origin ?? requestOrigin(),
       streamRequest,
       ...(input.activity ? { activity: input.activity } : {}),
@@ -256,6 +260,7 @@ export namespace LLM {
       ? { system: input.system, headerChanged: false }
       : await prepareSystem({
           ...input,
+          sessionID: correlationID,
           capabilitySurface: input.capabilitySurface ?? { permanentToolIDs: toolKeys },
         })
 
@@ -290,7 +295,7 @@ export namespace LLM {
       ? { params: baseParams, headers: {} as Record<string, string> }
       : await applyRequestHooks(
           {
-            sessionID: input.sessionID,
+            sessionID: correlationID,
             requestID,
             affinity: cacheSessionID,
             agentID: input.agentID,
@@ -318,7 +323,7 @@ export namespace LLM {
       ...(input.model.providerID.startsWith("opencorvus")
         ? {
             "x-opencorvus-project": input.globalScope ? "global" : Instance.project.id,
-            "x-opencorvus-session": input.sessionID,
+            ...(owner ? { "x-opencorvus-session": owner } : {}),
             "x-opencorvus-request": requestID,
             "x-opencorvus-client": Flag.OPENCORVUS_CLIENT,
           }
@@ -382,7 +387,7 @@ export namespace LLM {
           modelID: input.model.id,
           providerID: input.model.providerID,
         })
-        if (AgentTrace.isEnabled()) {
+        if (input.sessionID && AgentTrace.isEnabled()) {
           const parentSessionID = sessionParentID(input.sessionID)
           const taskID = taskIDForSession(input.sessionID)
           if (taskID) {
@@ -423,7 +428,7 @@ export namespace LLM {
         }
 
         const { RsiBudgetLedger } = await import("@/rsi/budget-ledger")
-        const accounting = input.rsiAccounting ?? RsiBudgetLedger.forSession(input.sessionID)
+        const accounting = input.rsiAccounting ?? (owner ? RsiBudgetLedger.forSession(owner) : undefined)
         const reservations = new Map<number, string>()
         const result = streamText({
           reservationForStep: accounting ? (step) => reservations.get(step) : undefined,
@@ -431,7 +436,7 @@ export namespace LLM {
             let prepared = await input.prepareStep?.(step)
             // One streamed response can span multiple provider calls and worker
             // handoffs. Rebuild only the volatile allowance for this exact step.
-            if (accounting?.runID && accounting.stepRoot && !HelperAgentRegistry.isID(input.agentID)) {
+            if (input.sessionID && accounting?.runID && accounting.stepRoot && !HelperAgentRegistry.isID(input.agentID)) {
               const blocks = SystemPrompt.replayStepInstructions(input.sessionID, prepared?.instructions ?? instructions)
               if (blocks) prepared = { ...prepared, instructions: blocks }
             }
@@ -465,7 +470,7 @@ export namespace LLM {
 
             // Budget inspection can defer a request without ever starting it.
             // Helpers share a session for accounting, not its conversation prefix.
-            if (!input.abort.aborted && !HelperAgentRegistry.isID(input.agentID)) {
+            if (input.sessionID && !input.abort.aborted && !HelperAgentRegistry.isID(input.agentID)) {
               input.onPreparedPrefix?.(stepSystem,activeTools,contextBudget.usableBudget)
               SystemPrompt.recordActivePrefix(input.sessionID, {
                 providerID: input.model.providerID,
@@ -508,10 +513,10 @@ export namespace LLM {
           maxOutputTokens: sdkOutput.maxOutputTokens,
           abortSignal: input.abort,
           usagePurpose: input.usagePurpose ?? "session",
-          usageAttribution: input.omitSessionAttribution ? undefined : { sessionID: input.sessionID, agentID: input.agentID },
+          usageAttribution: owner ? { sessionID: owner, agentID: input.agentID } : undefined,
           // Admission and retries can outlive the goal seen during preparation.
           onUsageRecorded:
-            input.omitSessionAttribution || input.agentID === "prediction" ? undefined : captureSessionUsageHook(input.sessionID),
+            !owner || input.agentID === "prediction" ? undefined : captureSessionUsageHook(owner),
           headers: requestHeaders,
           stopWhen: input.stopWhen,
           messages: requestMessages,
@@ -519,7 +524,7 @@ export namespace LLM {
           telemetry: telemetryConfig({
             enabled: config.experimental?.openTelemetry,
             username: config.username,
-            sessionID: input.sessionID,
+            sessionID: correlationID,
           }),
         })
         return result

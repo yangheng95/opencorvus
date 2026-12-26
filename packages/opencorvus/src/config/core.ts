@@ -1,3 +1,4 @@
+import { ProviderError } from "@/provider/error"
 import { ChannelCatalog } from "@opencorvus-ai/channel-config"
 import { ConfigCandidateValidationError } from "./candidate-error"
 import { type SandboxMode as SandboxModeType } from "@/sandbox/mode"
@@ -135,6 +136,24 @@ const SECRET_CHANNEL_FIELDS = new Map<string, ReadonlySet<string>>(
 
 export const REDACTED_CONFIG_SENTINEL = "<redacted>"
 
+function redactConfigValue(value: unknown, container?: string, secretKeys?: ReadonlySet<string>): unknown {
+  if (Array.isArray(value)) return value.map((item) => redactConfigValue(item, container, secretKeys))
+  if (typeof value === "string") {
+    return /^[a-z][\w+.-]*:\/\//i.test(value)
+      ? ProviderError.redactSensitiveProviderURL(value)
+      : ProviderError.redactSensitiveProviderText(value)
+  }
+  if (!isRecord(value)) return value
+  return Object.fromEntries(Object.entries(value).map(([key, entry]) => {
+    // Map keys identify entries, even when a provider or profile is called "token".
+    if (container === "channel") return [key, redactConfigValue(entry, undefined, SECRET_CHANNEL_FIELDS.get(key))]
+    if (container === "headers" || secretKeys?.has(key) || ProviderError.isCredentialKey(key)) {
+      if (typeof entry === "string" && entry) return [key, REDACTED_CONFIG_SENTINEL]
+    }
+    return [key, redactConfigValue(entry, key.toLowerCase())]
+  }))
+}
+
 const REDACTED_CREDENTIAL_KEY_PATTERN =
   /(?:^|[-_ ])(?:key|token|secret|password|passwd|credentials?|bearer|authorization|cookie)$/i
 
@@ -188,53 +207,9 @@ export function assertNoRedactedSecretsInPatch(patch: unknown): void {
   }
 }
 
-const SENSITIVE_CONFIG_KEY_PATTERN =
-  /^(?:api[_-]?key|authorization|proxy-authorization|x-api-key|x-auth-token|cookie|set-cookie|token|secret|password|passwd|private[_-]?key|client[_-]?secret|access[_-]?token|refresh[_-]?token|signing[_-]?secret|app[_-]?secret|bot[_-]?token|app[_-]?token|verification[_-]?token|encrypt[_-]?key|callback[_-]?token|encoding[_-]?aes[_-]?key|webhook[_-]?secret)$/i
-
-function redactSensitiveObject(value: unknown, secretKeys?: ReadonlySet<string>): unknown {
-  if (Array.isArray(value)) return value.map((item) => redactSensitiveObject(item))
-  if (!value || typeof value !== "object") return value
-  const next: Record<string, unknown> = {}
-  for (const [key, entry] of Object.entries(value)) {
-    if (
-      typeof entry === "string" &&
-      entry.length > 0 &&
-      (secretKeys?.has(key) || SENSITIVE_CONFIG_KEY_PATTERN.test(key))
-    ) {
-      next[key] = "<redacted>"
-      continue
-    }
-    if (key.toLowerCase() === "headers" && entry && typeof entry === "object" && !Array.isArray(entry)) {
-      const redactedHeaders: Record<string, unknown> = {}
-      for (const [headerName, headerValue] of Object.entries(entry)) {
-        redactedHeaders[headerName] =
-          typeof headerValue === "string" && headerValue.length > 0 ? "<redacted>" : headerValue
-      }
-      next[key] = redactedHeaders
-      continue
-    }
-    next[key] = redactSensitiveObject(entry)
-  }
-  return next
-}
-
-/** Strip provider and channel secret values before exposing config in diagnostics or error receipts. */
-export function redactConfigForDiagnostics(config: Info): Info {
-  const cloned = structuredClone(config) as Record<string, unknown>
-  if (isRecord(cloned.channel)) {
-    const redactedChannels: Record<string, unknown> = {}
-    for (const [channelID, channelEntry] of Object.entries(cloned.channel)) {
-      redactedChannels[channelID] = redactSensitiveObject(channelEntry, SECRET_CHANNEL_FIELDS.get(channelID))
-    }
-    cloned.channel = redactedChannels
-  }
-  if (isRecord(cloned.provider)) {
-    cloned.provider = redactSensitiveObject(cloned.provider)
-  }
-  if (isRecord(cloned.mcp)) {
-    cloned.mcp = redactSensitiveObject(cloned.mcp)
-  }
-  return cloned as Info
+/** Project the whole tree before a caller selects a config subsection or leaf. */
+export function redactConfigForDiagnostics<T>(config: T): T {
+  return redactConfigValue(config) as T
 }
 
 export class GlobalConfigCommittedReconcileError extends AggregateError {

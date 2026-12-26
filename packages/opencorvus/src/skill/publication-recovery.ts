@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from "node:util"
 import path from "path"
 import type z from "zod"
 import { Config } from "@/config/config"
-import { ConfigMarkdown } from "@/config/markdown"
+import { parseSkillDocument } from "./external"
 import { ConfigPaths } from "@/config/paths"
 import { updateGlobalConfigPatchAtomic } from "@/config/update-global"
 import { Global } from "@/global"
@@ -17,7 +17,10 @@ import { Skill } from "./skill"
 import { which } from "@/util/which"
 import { type SkillCatalogConfigurationEffect, SkillReplacementPublication } from "./replacement-publication"
 import type { SkillManager } from "./manager"
-import { managedRoot, refreshDiscoveryState } from "./installed-inventory"
+import { Instance } from "@/project/instance"
+import { registeredDirectories } from "@/project/project-registry"
+import { SkillMarket } from "./market"
+import { MANIFEST, SkillOwnershipError, assertPhysicalSkillPath, managedRoot, refreshDiscoveryState } from "./installed-inventory"
 
 export type SkillReplacementCut =
   | "intent-published"
@@ -109,6 +112,79 @@ export function managedGitTarget(source: string) {
   return target
 }
 
+export function managedMarketTarget(rawID: string) {
+  const identity = SkillMarket.repositoryIdentity(rawID)
+  const root = path.join(managedRoot(), SkillMarket.ID)
+  const target = path.resolve(root, identity.owner, identity.repository, identity.skillID)
+  if (target === path.resolve(root) || !Filesystem.contains(root, target)) {
+    throw new Error(`Invalid Skill Market target identity: ${rawID}`)
+  }
+  return target
+}
+
+export async function assertMarketTargetOwnership(target: string, expectedID: string) {
+  if (!(await assertPhysicalSkillPath(target))) return
+  await assertPhysicalSkillPath(path.join(target, MANIFEST), true)
+  const manifest = await Filesystem.readJson<{
+    kind?: string
+    market_id?: string
+  }>(path.join(target, MANIFEST)).catch(() => undefined)
+  let observedID: string | undefined
+  if (manifest?.kind === "market" && manifest.market_id) {
+    try {
+      observedID = SkillMarket.Identity.parse(manifest.market_id).toLowerCase()
+    } catch {
+      observedID = undefined
+    }
+  }
+  if (observedID !== expectedID) {
+    throw new SkillOwnershipError(
+      target,
+      `Skill Market target ownership mismatch: expected ${expectedID}, received ${observedID ?? "unowned"}`,
+    )
+  }
+}
+
+/** Bind the directory to an installation identity, including during journal recovery. */
+export async function assertInstallationTarget(
+  target: string,
+  name: string,
+  kind: SkillCatalogConfigurationEffect["kind"],
+  requireExisting: boolean,
+) {
+  const exists = await assertPhysicalSkillPath(target)
+  if (kind === "git_install") {
+    if (managedGitTarget(name) !== target) throw new SkillOwnershipError(target)
+    if (exists) {
+      const manifestPath = path.join(target, MANIFEST)
+      if (!(await assertPhysicalSkillPath(manifestPath, true))) throw new SkillOwnershipError(target)
+      const manifest = await Filesystem.readJson<{ kind: string; source: string }>(manifestPath)
+      if (manifest.kind !== "git" || manifest.source !== name) throw new SkillOwnershipError(target)
+      await verifyGitRemote(target, name)
+    }
+    return
+  }
+  if (kind === "market_install") {
+    const id = path.relative(path.join(managedRoot(), SkillMarket.ID), target).split(path.sep).join("/")
+    if (!SkillMarket.Identity.safeParse(id).success || managedMarketTarget(id) !== target) throw new SkillOwnershipError(target)
+    await assertMarketTargetOwnership(target, id)
+  } else {
+    const project = path.dirname(path.dirname(path.dirname(target)))
+    const imported = path.join(project, ".opencorvus", "skill", slug(name)) === target &&
+      (Instance.current()?.directory === project || registeredDirectories().includes(project))
+    if (!imported && (!requireExisting || Filesystem.contains(managedRoot(), target) ||
+        !(await Config.getGlobal()).skills?.paths?.some((source) => resolveGlobalConfiguredPath(source) === target))) {
+      throw new SkillOwnershipError(target)
+    }
+  }
+  if (exists) {
+    const file = path.join(target, "SKILL.md")
+    if (!(await assertPhysicalSkillPath(file, true))) throw new SkillOwnershipError(target)
+    const definitions = await validateSkillDirectory(target)
+    if (definitions.length !== 1 || definitions[0]?.name !== name) throw new SkillOwnershipError(target)
+  }
+}
+
 export async function verifyGitRemote(directory: string, source: string) {
   const git = which("git")
   if (!git) throw new Error("git is required to install skills from repositories")
@@ -150,7 +226,7 @@ export async function validateSkillDirectory(dir: string): Promise<Skill.Definit
   }
   const definitions: Skill.Definition[] = []
   for (const file of matches.sort()) {
-    const parsed = ConfigMarkdown.parseText(await Filesystem.readText(file), file)
+    const parsed = parseSkillDocument(await readFile(file), file)
     definitions.push(Skill.parseDefinition(parsed.data, file))
   }
   return definitions
@@ -182,16 +258,7 @@ export function applyPolicyToConfig(
 type SkillTreeState = { kind: "absent" } | { kind: "directory"; digest: string }
 
 export async function skillTreeState(target: string): Promise<SkillTreeState> {
-  let stat
-  try {
-    stat = await lstat(target)
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { kind: "absent" }
-    throw error
-  }
-  if (stat.isSymbolicLink() || !stat.isDirectory()) {
-    throw new Error(`Skill replacement path is not a regular directory: ${target}`)
-  }
+  if (!(await assertPhysicalSkillPath(target))) return { kind: "absent" }
   return { kind: "directory", digest: await SkillReplacementPublication.digest(target) }
 }
 
@@ -324,6 +391,12 @@ async function validatePublishedReplacement(entry: SkillReplacementPublication.E
 
 export async function convergeSkillReplacement(entry: SkillReplacementPublication.Entry): Promise<"forward" | "backward"> {
   assertReplacementEntryPaths(entry)
+  for (const item of entry.targets) {
+    const effect = entry.configuration
+    if (("target" in effect && effect.target !== item.target) ||
+        (effect.kind === "git_install" && effect.source !== item.name)) throw new SkillOwnershipError(item.target)
+    await assertInstallationTarget(item.target, item.name, effect.kind, entry.requireExisting)
+  }
   const states = await Promise.all(
     entry.targets.map(async (target) => ({
       target: await skillTreeState(target.target),
@@ -372,6 +445,7 @@ export async function convergeSkillReplacement(entry: SkillReplacementPublicatio
       }
     }
     for (const [index, target] of entry.targets.entries()) {
+      await assertInstallationTarget(target.target, target.name, entry.configuration.kind, entry.requireExisting)
       const staging = await skillTreeState(target.staging)
       if (!stateHasDigest(staging, null) && !stateHasDigest(staging, target.afterDigest)) {
         throw new Error(`Skill replacement ${entry.operationID} staging content changed`)

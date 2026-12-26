@@ -44,6 +44,7 @@ export const ModelsCommand = cmd({
         }
 
         const providers = await Provider.list()
+        const { publicModel } = await import("../../provider/provider-declarations")
 
         function printModels(providerID: string, verbose?: boolean) {
           const provider = providers[providerID]
@@ -52,7 +53,7 @@ export const ModelsCommand = cmd({
             process.stdout.write(`${providerID}/${modelID}`)
             process.stdout.write(EOL)
             if (verbose) {
-              process.stdout.write(JSON.stringify(model, null, 2))
+              process.stdout.write(JSON.stringify(publicModel(model), null, 2))
               process.stdout.write(EOL)
             }
           }

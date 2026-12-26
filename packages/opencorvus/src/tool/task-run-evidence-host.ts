@@ -10,7 +10,7 @@ import {
 import { asc, Database, eq, inArray } from "@/storage/db"
 import { EngineArtifactVersionTable, EngineTaskTable } from "@/engine/engine.sql"
 import { WorkerTurnDescriptorTable } from "@/session/session.sql"
-import { ProviderUsageEventTable } from "@/usage/usage.sql"
+import { UsageStats } from "@/usage"
 import { withTaskArtifactSnapshotCatalog } from "@/task-artifact/store"
 import { TaskPackageRevisionBindingPayloadSchema } from "@/engine/task-package-revision-binding"
 import { SelectedWorkflowBindingSchema } from "@/engine/workflow-binding"
@@ -110,10 +110,7 @@ export async function collectTaskRunEvidence(input: {
         // One DB snapshot owns lifecycle, transcript and recorded usage. A
         // terminal Tool may precede its request's onStepEnd ledger write;
         // later recorded steps therefore produce a different collector resource.
-        const usageEvents = sessionIDs.length === 0 ? [] : db.select().from(ProviderUsageEventTable)
-          .where(inArray(ProviderUsageEventTable.session_id, sessionIDs))
-          .orderBy(asc(ProviderUsageEventTable.occurred_at), asc(ProviderUsageEventTable.id))
-          .all()
+        const usageEvents = UsageStats.effectiveReceipts(db, sessionIDs)
         const partsByMessage = new Map<string, typeof parts>()
         for (const part of parts) {
           const current = partsByMessage.get(part.message_id) ?? []

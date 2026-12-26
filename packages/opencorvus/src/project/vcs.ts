@@ -1,3 +1,4 @@
+import { parsePorcelainV2, zeroSeparatedRecords, type StatusRow } from "./vcs-porcelain"
 import { BusEvent } from "@/bus/bus-event"
 import { Bus } from "@/bus"
 import z from "zod"
@@ -9,7 +10,7 @@ import { Log } from "@/util/log"
 import { hostGit as git } from "@/util/git"
 import { gitSourceSnapshot } from "@/util/git-source-paths"
 import { stageGitSourceEntries, gitSourceEntryGit } from "@/util/git-source-stage"
-import { gitSourceLinkDiffs, type GitSourceLinkDiff } from "@/util/git-source-links"
+import { gitSourceLinkDiffs } from "@/util/git-source-links"
 import { createInstanceState } from "./instance-state"
 import { ProjectInstanceContext } from "./instance-context"
 import { Project } from "./project"
@@ -20,7 +21,7 @@ import { NamedError } from "@opencorvus-ai/util/error"
 import { ProjectGitLock } from "@/worktree/git-lock"
 import { VcsBranchRefreshOwner } from "./vcs-branch-refresh"
 import { ProjectRuntimePaths } from "./runtime-paths"
-import { FileDiff as DiffSchema, MAX_PATCH_BYTES, PATCH_LOAD_CONCURRENCY, VcsPrerequisiteError, type DiffOptions, type PhysicalFileDiff, normalizeGitPath, zeroSeparatedRecords, parseNumstat, gitText, hasHead, defaultBranchRef, mergeBase, diffAgainstRef, diffWithoutHead } from "./vcs-diff"
+import { FileDiff as DiffSchema, MAX_PATCH_BYTES, PATCH_LOAD_CONCURRENCY, VcsPrerequisiteError, type DiffOptions, type PhysicalFileDiff, parseNumstat, gitText, hasHead, defaultBranchRef, mergeBase, diffAgainstRef, diffWithoutHead } from "./vcs-diff"
 
 const logger = Log.create({ service: "vcs" })
 function currentProject() {
@@ -223,9 +224,6 @@ export namespace Vcs {
     return result.text()
   }
 
-  // Keep the unabridged porcelain record (including HEAD/index modes and object IDs)
-  // until the physical observation has been bound to it.
-  type StatusRow = Omit<FileStatusEntry, "revision" | "entryIdentity"> & { record: string }
   async function statusRows(): Promise<StatusRow[]> {
     const cwd = gitDirectory()
     // Match the physical paths used by --no-renames diff and literal index operations.
@@ -233,11 +231,10 @@ export namespace Vcs {
       "--no-optional-locks", "status", "--porcelain=v2", "-z", "--no-renames", "--untracked-files=all",
     ], { cwd, timeoutProfile: "default" }), "vcs status")
     const source = await gitSourceSnapshot(cwd)
-    const links = await gitSourceLinkDiffs({ cwd, timeoutProfile: "default" }, "index", undefined, {
-      source, filterPaths: porcelainV2ChangedPaths(text),
-    })
+    const parsed = await parsePorcelainV2(text, (filterPaths) =>
+      gitSourceLinkDiffs({ cwd, timeoutProfile: "default" }, "index", undefined, { source, filterPaths }))
     const untracked = new Set(source.untracked)
-    return parsePorcelainV2(text, links).entries.filter(entry => !entry.untracked || untracked.has(entry.path))
+    return parsed.entries.filter(entry => !entry.untracked || untracked.has(entry.path))
   }
 
   async function observe(root: string, { record, ...row }: StatusRow): Promise<FileStatusEntry> {
@@ -504,137 +501,6 @@ export namespace Vcs {
     })
   export type PushResult = z.infer<typeof PushResult>
 
-  function fieldAfterSpaces(record: string, count: number, label: string): string {
-    let offset = 0
-    for (let seen = 0; seen < count; seen++) {
-      const next = record.indexOf(" ", offset)
-      if (next === -1) throw new Error(`${label} returned a truncated record: ${record}`)
-      offset = next + 1
-    }
-    const value = record.slice(offset)
-    if (!value) throw new Error(`${label} returned an empty path: ${record}`)
-    return value
-  }
-
-  function porcelainV2ChangedPaths(text: string): Set<string> {
-    const paths = new Set<string>()
-    const records = zeroSeparatedRecords(text, "vcs status")
-    for (let index = 0; index < records.length; index++) {
-      const line = records[index]!
-      const kind = line[0]
-      if (kind === "1" || kind === "2") {
-        paths.add(fieldAfterSpaces(line, kind === "2" ? 9 : 8, "vcs status"))
-        if (kind === "2") index++
-      }
-    }
-    return paths
-  }
-
-  function parsePorcelainV2(
-    text: string,
-    links: Map<string, GitSourceLinkDiff>,
-  ): {
-    branch?: string
-    commit?: string
-    hasUpstream: boolean
-    entries: StatusRow[]
-    ahead: number
-    behind: number
-    staged: number
-    modified: number
-    untracked: number
-    conflicts: number
-  } {
-    let rawBranch: string | undefined
-    let commit: string | undefined
-    let hasUpstream = false
-    let ahead = 0
-    let behind = 0
-    let staged = 0
-    let modified = 0
-    let untracked = 0
-    let conflicts = 0
-    const entries: StatusRow[] = []
-
-    const records = zeroSeparatedRecords(text, "vcs status")
-    for (let index = 0; index < records.length; index++) {
-      const line = records[index]!
-      if (line.startsWith("# ")) {
-        if (line.startsWith("# branch.oid ")) {
-          const oid = line.slice("# branch.oid ".length).trim()
-          if (oid && oid !== "(initial)") commit = oid.slice(0, 7)
-        } else if (line.startsWith("# branch.head ")) {
-          const head = line.slice("# branch.head ".length).trim()
-          if (head && head !== "(detached)") rawBranch = head
-        } else if (line.startsWith("# branch.upstream ")) {
-          if (line.slice("# branch.upstream ".length).trim()) hasUpstream = true
-        } else if (line.startsWith("# branch.ab ")) {
-          const match = line.match(/^# branch\.ab \+(\d+) -(\d+)$/)
-          if (match) {
-            ahead = Number(match[1])
-            behind = Number(match[2])
-          }
-        }
-        continue
-      }
-
-      const kind = line[0]
-      if (kind === "?") {
-        entries.push({
-          record: line, path: normalizeGitPath(fieldAfterSpaces(line, 1, "vcs status")), indexStatus: "?", worktreeStatus: "?",
-          staged: false, unstaged: true, untracked: true, conflicted: false,
-        })
-        untracked += 1
-        continue
-      }
-      if (kind === "!") continue
-
-      if (kind === "1" || kind === "2" || kind === "u") {
-        const x = line[2] ?? "."
-        let y = line[3] ?? "."
-        if (line[1] !== " " || line[4] !== " ") {
-          throw new Error(`vcs status returned an unknown porcelain v2 record: ${line}`)
-        }
-        const pathname = fieldAfterSpaces(line, kind === "2" ? 9 : kind === "u" ? 10 : 8, "vcs status")
-        if (kind === "2") {
-          const source = records[++index]
-          if (!source) throw new Error("vcs status returned an incomplete rename/copy path pair")
-        }
-        if (kind === "u") {
-          conflicts += 1
-        } else {
-          const link = links.get(pathname)
-          if (link && x !== "?" && y !== "R" && y !== "C") {
-            y = link.changed ? link.code : "."
-          }
-        }
-        if (x !== "." && x !== "?") staged += 1
-        if (y !== "." && y !== "?") modified += 1
-        if (x !== "." || y !== ".") entries.push({
-          record: line, path: normalizeGitPath(pathname), indexStatus: x, worktreeStatus: y,
-          staged: kind !== "u" && x !== ".", unstaged: kind === "u" || y !== ".",
-          untracked: false, conflicted: kind === "u",
-        })
-        continue
-      }
-
-      throw new Error(`vcs status returned an unknown porcelain v2 record: ${line}`)
-    }
-
-    return {
-      branch: rawBranch,
-      entries,
-      commit,
-      hasUpstream,
-      ahead,
-      behind,
-      staged,
-      modified,
-      untracked,
-      conflicts,
-    }
-  }
-
   async function hasConfiguredRemote(cwd: string, abort?: AbortSignal): Promise<boolean> {
     const text = await gitText(
       git(["remote"], {
@@ -896,12 +762,8 @@ export namespace Vcs {
     const text = textResult.value
     const source = sourceResult.value
     const configuredRemote = configuredRemoteResult.value
-    const changedPaths = porcelainV2ChangedPaths(text)
-    const links = await gitSourceLinkDiffs({ cwd: directory, abort, timeoutProfile: "fast" }, "index", undefined, {
-      source,
-      filterPaths: changedPaths,
-    })
-    const parsed = parsePorcelainV2(text, links)
+    const parsed = await parsePorcelainV2(text, (filterPaths) =>
+      gitSourceLinkDiffs({ cwd: directory, abort, timeoutProfile: "fast" }, "index", undefined, { source, filterPaths }))
     const hasRemote = parsed.hasUpstream ? true : configuredRemote
     const totalUntracked = parsed.untracked + source.untracked.length
     const dirty = parsed.staged > 0 || parsed.modified > 0 || totalUntracked > 0 || parsed.conflicts > 0

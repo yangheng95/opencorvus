@@ -35,6 +35,7 @@ import {
   ecosystemForDirectoryName,
   globalExternalSkillScanTargets,
   parseExternalSkillFile,
+  parseSkillDocument,
   type ExternalSkillCandidate,
 } from "./external"
 
@@ -239,7 +240,7 @@ export namespace Skill {
     }
   }
 
-  async function loadCatalogState(config: ReturnType<typeof catalogSources>, projectScope?: CatalogProjectScope) {
+  async function loadCatalogState(config: ReturnType<typeof catalogSources>, projectScope?: CatalogProjectScope, removedDirectory?: string) {
     const lifetime = catalogLifetime()
     const skills: Record<string, Info> = Object.create(null)
     const dirs = new Set<string>()
@@ -320,18 +321,6 @@ export namespace Skill {
         }
       }
     })
-    const utf8FatalDecoder = new TextDecoder("utf-8", { fatal: true })
-    const readStrictUtf8 = async (filepath: string): Promise<string> => {
-      const bytes = await fs.readFile(filepath)
-      try {
-        return utf8FatalDecoder.decode(bytes)
-      } catch {
-        throw new InvalidError({
-          path: filepath,
-          message: `Skill file contains invalid UTF-8 byte sequence: ${filepath}`,
-        })
-      }
-    }
     const assertWithinScanRoot = async (scanRoot: string, match: string): Promise<void> => {
       const [realRoot, realMatch] = await Promise.all([Filesystem.realpath(scanRoot), Filesystem.realpath(match)])
       if (!Filesystem.contains(realRoot, realMatch)) {
@@ -342,10 +331,11 @@ export namespace Skill {
       }
     }
     const readSkill = async (match: string, containmentRoot?: string): Promise<Info | undefined> => {
+      if (removedDirectory && Filesystem.contains(removedDirectory, match)) return
       if (isMissionSkillLocation(match, projectScope?.directory)) return
       if (containmentRoot) await assertWithinScanRoot(containmentRoot, match)
-      const text = await readStrictUtf8(match)
-      const md = await SkillReadDiagnostics.aggregate("skill.parse", () => Promise.resolve(ConfigMarkdown.parseText(text, match)))
+      const bytes = await fs.readFile(match)
+      const md = await SkillReadDiagnostics.aggregate("skill.parse", async () => parseSkillDocument(bytes, match))
       const parsed = parseDefinition(md.data, match)
       if (lifetime.expired(parsed)) return
 
@@ -450,7 +440,6 @@ export namespace Skill {
       if (isMissionSkillLocation(match, projectScope?.directory)) return undefined
       try {
         if (containmentRoot) await assertWithinScanRoot(containmentRoot, match)
-        await readStrictUtf8(match)
         const parsed = await SkillReadDiagnostics.aggregate("skill.parse", () => parseExternalSkillFile(match))
         if (lifetime.expired(parsed)) return undefined
         return externalSkillCandidate(match, ecosystem, parsed)
@@ -778,9 +767,9 @@ export namespace Skill {
 
   /** Resolve a candidate with the same discovery rules, without publishing it
    * into the current runtime catalog or retaining another configuration state. */
-  export async function snapshotForConfig(config: Config.Info) {
+  export async function snapshotForConfig(config: Config.Info, removedDirectory?: string) {
     return withCatalogProjection(() =>
-      loadCatalogState(catalogSources(config), { directory: Instance.directory, worktree: Instance.worktree }),
+      loadCatalogState(catalogSources(config), { directory: Instance.directory, worktree: Instance.worktree }, removedDirectory),
     )
   }
 

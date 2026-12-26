@@ -73,6 +73,7 @@ async function startOAuthServer(): Promise<object> {
         }
 
         if (req.method === "POST" && url.pathname === OAUTH_TOKEN_PATH) {
+          const occurrence = pendingOAuth.current
           const chunks: Buffer[] = []
           req.on("data", (chunk: Buffer) => chunks.push(chunk))
           req.on("end", () => {
@@ -80,43 +81,31 @@ async function startOAuthServer(): Promise<object> {
             let body: Record<string, string>
             try {
               body = JSON.parse(raw)
-            } catch (error) {
-              pendingOAuth.reject(error instanceof Error ? error : new Error(String(error)))
+            } catch {
               res.writeHead(400, { "Content-Type": "application/json" })
               res.end(JSON.stringify({ error: "invalid_callback_json" }))
               return
             }
-            if (!pendingOAuth.current) {
-              res.writeHead(409, { "Content-Type": "application/json" })
-              res.end(JSON.stringify({ error: "no_pending_oauth" }))
-              return
-            }
-            if (body.error) {
-              const message = body.error_description || body.error || "OAuth error"
-              pendingOAuth.reject(new Error(String(message)))
-              res.writeHead(200, { "Content-Type": "application/json" })
-              res.end(JSON.stringify({ ok: true }))
-              return
-            }
-            if (!body.access_token) {
-              pendingOAuth.reject(new Error("Missing access_token in callback"))
-              res.writeHead(400, { "Content-Type": "application/json" })
-              res.end(JSON.stringify({ error: "missing_access_token" }))
-              return
-            }
-            if (body.state !== pendingOAuth.current.context.state) {
-              pendingOAuth.reject(new Error("Invalid state - potential CSRF attack"))
+            const current = occurrence && pendingOAuth.claim(body?.state, occurrence)
+            if (!current) {
               res.writeHead(400, { "Content-Type": "application/json" })
               res.end(JSON.stringify({ error: "invalid_state" }))
               return
             }
-            const expires = parseInt(body.expires_in || "0", 10)
-            const current = pendingOAuth.claim()
-            if (!current) {
-              res.writeHead(409, { "Content-Type": "application/json" })
-              res.end(JSON.stringify({ error: "oauth_callback_already_processing" }))
+            if (body.error) {
+              const message = body.error_description || body.error || "OAuth error"
+              current.reject(new Error(String(message)))
+              res.writeHead(200, { "Content-Type": "application/json" })
+              res.end(JSON.stringify({ ok: true }))
               return
             }
+            if (typeof body.access_token !== "string" || !body.access_token) {
+              current.reject(new Error("Missing access_token in callback"))
+              res.writeHead(400, { "Content-Type": "application/json" })
+              res.end(JSON.stringify({ error: "missing_access_token" }))
+              return
+            }
+            const expires = parseInt(body.expires_in || "0", 10)
             current.resolve({
               access_token: body.access_token,
               expires_in: Number.isFinite(expires) && expires > 0 ? expires : 60 * 60 * 24 * 30,

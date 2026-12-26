@@ -10,10 +10,11 @@ import { Process } from "@/util/process"
 import { Skill } from "./skill"
 import { which } from "@/util/which"
 import { SkillCatalogConfigurationEffect, SkillReplacementPublication } from "./replacement-publication"
-import { MANIFEST } from "./installed-inventory"
+import { MANIFEST, assertPhysicalSkillPath, SkillOwnershipError } from "./installed-inventory"
 import { assertCatalogOwner, withCatalogCallback, recoverOpenSkillReplacement } from "./publication-owner"
 import {
   replacementCut,
+  assertInstallationTarget,
   verifyGitRemote,
   validateSkillDirectory,
   skillTreeState,
@@ -64,8 +65,11 @@ export async function replaceSkillDirectories(
     try {
       for (const [index, entry] of entries.entries()) {
         const target = path.resolve(entry.targetDir)
+        await assertInstallationTarget(target, "repository" in entry ? entry.repository : entry.root.info.name,
+          "repository" in entry ? "git_install" : configuration.kind, requireExisting)
         const parent = path.dirname(target)
         await mkdir(parent, { recursive: true })
+        await assertPhysicalSkillPath(parent)
         const staging = replacementStaging(target, operationID, index)
         const backup = replacementBackup(target, operationID, index)
         const before = await skillTreeState(target)
@@ -77,7 +81,6 @@ export async function replaceSkillDirectories(
         let name: string
         if ("repository" in entry) {
           const source = entry.repository
-          if (before.kind === "directory") await verifyGitRemote(target, source)
           const names = await stageGitRepository(source, staging)
           configuration = {
             kind: "git_install",
@@ -90,12 +93,7 @@ export async function replaceSkillDirectories(
         } else {
           const { root } = entry
           name = root.info.name
-          if (before.kind === "directory") {
-            const definitions = await validateSkillDirectory(target)
-            if (definitions.length !== 1 || definitions[0]!.name !== root.info.name) {
-              throw new Error(`Skill import target identity differs from ${JSON.stringify(root.info.name)}`)
-            }
-          }
+          if (!root.files.some((file) => file.relativePath === "SKILL.md")) throw new SkillOwnershipError(target)
           for (const file of root.files) {
             const destination = path.join(staging, ...file.relativePath.split("/"))
             if (!Filesystem.contains(staging, destination)) {
@@ -128,7 +126,12 @@ export async function replaceSkillDirectories(
       })
       await replacementCut("intent-published")
     } catch (error) {
-      await Promise.all(preparedScratch.map((staging) => rm(staging, { recursive: true, force: true })))
+      // After intent publication, only the exact recovery occurrence may clean its scratch tree.
+      if ((await SkillReplacementPublication.open())?.operationID !== operationID) {
+        for (const staging of preparedScratch) {
+          if (await assertPhysicalSkillPath(staging)) await rm(staging, { recursive: true, force: false })
+        }
+      }
       throw error
     }
 
@@ -142,6 +145,8 @@ export async function replaceSkillDirectories(
           await rename(replacement.target, replacement.backup)
           await replacementCut("target-backed-up", index)
         }
+        if (!stateHasDigest(await skillTreeState(replacement.staging), replacement.afterDigest) ||
+            await assertPhysicalSkillPath(replacement.target)) throw new SkillOwnershipError(replacement.target)
         assertCatalogOwner()
         await rename(replacement.staging, replacement.target)
         await replacementCut("target-installed", index)

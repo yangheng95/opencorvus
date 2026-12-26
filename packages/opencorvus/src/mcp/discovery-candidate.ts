@@ -1,4 +1,4 @@
-import { mcpConfigIdentity } from "./identity"
+import { mcpConfigIdentity, redactRemoteUrlSummary } from "./identity"
 import * as DiscoveryContracts from "./discovery-contracts"
 import { stat } from "node:fs/promises"
 import path from "node:path"
@@ -163,15 +163,7 @@ export function redactCommandPreview(command: readonly string[]): string {
   return [exe, ...safeArgs].join(" ")
 }
 
-export function redactRemoteUrlSummary(rawUrl: string): string {
-  try {
-    const cleaned = rawUrl.replace(/\{env:[^}]+\}|\$\{[^}]+\}/g, "REDACTED")
-    const parsed = new URL(cleaned)
-    return `${parsed.protocol}//${parsed.host}${parsed.pathname}`
-  } catch {
-    return "remote-endpoint"
-  }
-}
+export { redactRemoteUrlSummary }
 
 export function detectNativeEquivalent(
   name: string,

@@ -14,12 +14,20 @@ export async function updateGlobalConfigPatchAtomic(
 }
 
 async function commitGlobalConfigMutation(mutate: () => Promise<Config.Info>): Promise<Config.Info> {
+  let next: Config.Info
+  let failure: Config.GlobalConfigCommittedReconcileError | undefined
   try {
-    const next = await mutate()
-    await Config.publishGlobalConfigSettlement()
-    return next
+    next = await mutate()
   } catch (error) {
-    if (error instanceof Config.GlobalConfigCommittedReconcileError) await Config.publishGlobalConfigSettlement()
-    throw error
+    if (!(error instanceof Config.GlobalConfigCommittedReconcileError)) throw error
+    failure = error
+    next = error.config
   }
+  try {
+    await Config.publishGlobalConfigSettlement()
+  } catch (error) {
+    throw new Config.GlobalConfigCommittedReconcileError([...(failure?.errors ?? []), error], next)
+  }
+  if (failure) throw failure
+  return next
 }

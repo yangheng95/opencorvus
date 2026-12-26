@@ -1,6 +1,6 @@
 import { digestFilesystemTree } from "@opencorvus-ai/util/durable-publication"
 import { createMarkdownParser } from "@opencorvus-ai/util/markdown-preview"
-import { readdir, stat } from "node:fs/promises"
+import { readFile, readdir, stat } from "node:fs/promises"
 import path from "node:path"
 import { reservedCoreToolIDs } from "@/agent/tool-pool-data"
 import { ConfigMarkdown } from "@/config/markdown"
@@ -413,6 +413,20 @@ export interface NormalizedExternalSkillData {
   content: string
 }
 
+const skillDecoder = new TextDecoder("utf-8", { fatal: true })
+
+function decodeSkillDocument(bytes: Uint8Array, file: string): string {
+  try {
+    return skillDecoder.decode(bytes)
+  } catch (cause) {
+    throw new Error("Skill file contains invalid UTF-8 byte sequence: " + file, { cause })
+  }
+}
+
+export function parseSkillDocument(bytes: Uint8Array, file: string) {
+  return ConfigMarkdown.parseText(decodeSkillDocument(bytes, file), file)
+}
+
 export async function parseExternalSkillFile(filePath: string): Promise<NormalizedExternalSkillData> {
   const fileStat = await stat(filePath)
   if (!fileStat.isFile()) {
@@ -422,7 +436,7 @@ export async function parseExternalSkillFile(filePath: string): Promise<Normaliz
     throw new Error(`External Skill file exceeds ${MAX_EXTERNAL_SKILL_FILE_BYTES} byte limit: ${filePath}`)
   }
 
-  const rawText = await Filesystem.readText(filePath)
+  const rawText = decodeSkillDocument(await readFile(filePath), filePath)
   const { data, content } = parseExternalMarkdown(rawText, filePath)
   const skillDir = path.dirname(filePath)
   const companion = await readCompanionOpenAiYaml(skillDir)

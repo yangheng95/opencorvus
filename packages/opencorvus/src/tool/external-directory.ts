@@ -60,7 +60,7 @@ export async function writeScope(ctx: Tool.Context, cwd?: string) {
       ? { ...policy, extraWritablePaths: [...policy.extraWritablePaths, session.directory] }
       : policy
 
-  async function checkDirectory(target: string) {
+  async function checkBuildRoot(target: string) {
     if (!buildRoot) return
     const resolved = await resolveThroughExistingAncestor(path.resolve(session.directory, target))
     if (!Filesystem.contains(buildRoot, resolved)) {
@@ -73,17 +73,19 @@ export async function writeScope(ctx: Tool.Context, cwd?: string) {
   return {
     config,
     policy,
-    checkDirectory,
-    isTaskReadDirectory(resolvedTarget: string) {
+    async checkDirectory(target: string, allowTaskRead = false) {
+      await checkBuildRoot(target)
       const authority = ctx.executionAuthority
-      if (authority?.kind !== "task" || authority.sessionID !== session.id) return false
-      const primary = taskPrimaryProjectRoot(authority.taskID, { activeProjectID: session.projectID })
-      // Compare the real destination to the declared directory. A link cannot relocate this root.
-      const reads = ProjectRuntimePaths.taskArtifactReadMaterializationRoot(primary, authority.taskID)
-      return path.relative(reads, resolvedTarget) === ""
+      if (authority?.kind !== "task") return
+      if (allowTaskRead && authority.sessionID === session.id) {
+        const primary = taskPrimaryProjectRoot(authority.taskID, { activeProjectID: session.projectID })
+        const reads = ProjectRuntimePaths.taskArtifactReadMaterializationRoot(primary, authority.taskID)
+        if (path.relative(reads, await resolveThroughExistingAncestor(target)) === "") return
+      }
+      await assertExternalDirectory(ctx, target)
     },
     async checkWrite(target: string) {
-      await checkDirectory(target)
+      await checkBuildRoot(target)
       const authority = ctx.executionAuthority
       if (session.kind === "frontend-design" && authority?.kind === "task" && authority.sessionID === session.id) {
         const primary = taskPrimaryProjectRoot(authority.taskID, { activeProjectID: session.projectID })

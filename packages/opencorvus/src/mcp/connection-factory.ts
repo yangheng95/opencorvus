@@ -11,7 +11,7 @@ import {
   type McpConnection,
 } from "./contracts"
 import { McpCreateCleanupError, closeClientAndTransport, cleanupConnection } from "./connection-cleanup"
-import { errorMessage, mcpAuthKey, credentialSafeErrorMessage, mcpConfigIdentity } from "./identity"
+import { redactRemoteUrlSummary, errorMessage, mcpAuthKey, credentialSafeErrorMessage, mcpConfigIdentity } from "./identity"
 import { Instance } from "../project/instance"
 import { type LocalMcpProcessDiagnostics, createLocalMcpProcessDiagnostics } from "./local-process-diagnostics"
 import { McpOAuthProvider, McpOAuthTokenCommitUncertainError } from "./oauth-provider"
@@ -222,7 +222,7 @@ async function create(key: string, mcp: Config.Mcp, options: CreateOptions) {
             : {
                 key,
                 transport: transportName,
-                url: mcp.url,
+                url: redactRemoteUrlSummary(mcp.url),
                 error: lastError.message,
               },
         )

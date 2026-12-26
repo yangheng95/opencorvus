@@ -400,7 +400,7 @@ function unavailableMessage(error: unknown) {
 
 type OrganizerOwnerResolution = {
   scope: { taskID?: string; sessionID?: string } | undefined
-  sessionID: string
+  sessionID?: string
 }
 
 function organizerOwner(entry: Entry): OrganizerOwnerResolution {
@@ -481,7 +481,7 @@ function rolloutOrganizerOwner(
     }
 
     // All sessions may have been deleted while surgical forgetting cleans MEMORY.MD; fall back to project base config.
-    return { scope: undefined, sessionID: `project-memory:${projectID}` }
+    return { scope: undefined }
   })
 }
 
@@ -700,7 +700,7 @@ export namespace ProjectMemoryOrganizer {
         return disabled()
       }
       const candidateText = await collectLLMText({
-        context: { sessionID, provider: model.providerID, model: model.id },
+        context: { sessionID: sessionID ?? requestID, provider: model.providerID, model: model.id },
         external,
         start: (run) =>
           LLM.stream({
@@ -708,6 +708,7 @@ export namespace ProjectMemoryOrganizer {
             agentID: "memory",
             agent: sessionRuntimeFromNativeAgent(helper),
             requestID,
+            usagePurpose: "project_memory",
             system: [],
             small: true,
             tools: {},

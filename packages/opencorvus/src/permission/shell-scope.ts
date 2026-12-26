@@ -171,9 +171,7 @@ const UNCONDITIONAL_DESTRUCTIVE_EXECUTABLES = new Set([
 const READ_ONLY_SIMPLE_EXECUTABLES = new Set([
   "pwd",
   "whoami",
-  "hostname",
   "uname",
-  "date",
   "which",
   "where",
   "ls",
@@ -183,7 +181,6 @@ const READ_ONLY_SIMPLE_EXECUTABLES = new Set([
   "tail",
   "wc",
   "stat",
-  "file",
   "get-location",
   "gl",
   "get-childitem",
@@ -337,38 +334,28 @@ function isDestructiveInvocation(inv: { executable: string; arguments: readonly 
 }
 
 function isReadOnlyInvocation(inv: { executable: string; arguments: readonly string[] }): boolean {
-  const exe = normalizeExecutableName(inv.executable)
-  if (!exe) return false
+  const exe = inv.executable.toLowerCase()
+  const args = inv.arguments
+  if (!/^[a-z][a-z0-9-]*$/.test(exe)) return false
+  if (args.some((arg) => /[$\x60]/.test(arg) || /^-(?:o|-output)/i.test(arg))) return false
+  if (exe === "hostname" || exe === "date") return args.length === 0
+  if (exe === "file") return args.every((arg) => !arg.startsWith("-") || /^-[biL]+$/.test(arg))
   if (READ_ONLY_SIMPLE_EXECUTABLES.has(exe)) return true
-  if (exe === "git") {
-    let subIdx = 0
-    while (subIdx < inv.arguments.length) {
-      const tok = inv.arguments[subIdx]!
-      if (tok === "-C" || tok === "-c" || tok === "--git-dir" || tok === "--work-tree") {
-        subIdx += 2
-        continue
-      }
-      if (tok.startsWith("-")) {
-        subIdx += 1
-        continue
-      }
-      break
-    }
-    const sub = inv.arguments[subIdx]?.toLowerCase()
-    const subArgs = inv.arguments.slice(subIdx + 1)
-    if (!sub) return true
-    if (GIT_READ_ONLY_SUBCOMMANDS.has(sub)) return true
-    if (
-      sub === "branch" &&
-      subArgs.every((a) => ["--show-current", "--list", "-a", "--all", "-r", "--remotes", "-v", "-vv"].includes(a))
-    ) {
-      return true
-    }
-    if (sub === "remote" && subArgs.every((a) => a === "-v" || a === "--verbose")) {
-      return true
-    }
+  if (exe !== "git") return false
+  let index = 0
+  while (args[index] === "--no-pager" || args[index] === "--no-optional-locks") index++
+  const sub = args[index]
+  const subArgs = args.slice(index + 1)
+  if (!sub) return false
+  if (sub === "branch") {
+    return subArgs.every((arg) => ["--show-current", "--list", "-a", "--all", "-r", "--remotes", "-v", "-vv"].includes(arg))
   }
-  return false
+  if (sub === "remote") return subArgs.every((arg) => arg === "-v" || arg === "--verbose")
+  if (!GIT_READ_ONLY_SUBCOMMANDS.has(sub)) return false
+  // Admit known inspection switches only. Git accepts abbreviated long options,
+  // external diff drivers, output paths and options that update the index.
+  return subArgs.every((arg) => !arg.startsWith("-") ||
+    /^(?:--|-[0-9]+|-n[0-9]*|-[sbpzuv]+|--(?:short|branch|porcelain(?:=v?[12])?|oneline|stat|name-only|name-status|cached|staged|no-color|no-ext-diff|no-textconv|no-patch|show-toplevel|abbrev-ref|verify|all|graph|decorate|max-count=[0-9]+))$/.test(arg))
 }
 
 function classifyShellSafety(input: {
@@ -453,7 +440,10 @@ function freezeAnalysis<T>(value: T): T {
 }
 
 function analyze(command: string, shell: string) {
-  const flavor = detectPersistentShellFlavor(shell)
+  const detected = detectPersistentShellFlavor(shell)
+  const flavor = detected === "posix" && !/(?:^|[\\/])(?:bash|sh|dash|zsh|ksh)(?:\.exe)?$/i.test(shell)
+    ? "unsupported"
+    : detected
   const parse = async () => freezeAnalysis({ ...(await parseCommand(command, flavor)), length: command.length })
   return analyses.load(`${flavor}:${command}`, parse)
 }
@@ -487,6 +477,7 @@ export async function canonicalShellScope(input: {
 }
 
 async function parseCommand(command: string, flavor: ReturnType<typeof detectPersistentShellFlavor>) {
+  if (flavor === "unsupported") return { error: "Permission shell scope requires a supported shell" }
   if (flavor === "powershell") {
     const ps = parsePowerShellCommandAst(command)
     if (!ps.ok)
@@ -514,8 +505,8 @@ async function parseCommand(command: string, flavor: ReturnType<typeof detectPer
       .sort()
     const safetyTier = classifyShellSafety({
       invocations: ps.invocations,
-      hasFileWriteRedirect: ps.hasFileWriteRedirect,
-      parseMode: "ast",
+      hasFileWriteRedirect: ps.redirects.length > 0,
+      parseMode: ps.hasDynamicSyntax ? "raw" : "ast",
     })
     return {
       analysis: {
@@ -543,12 +534,14 @@ async function parseCommand(command: string, flavor: ReturnType<typeof detectPer
     if (syntax.rootNode.hasError) {
       return { error: "Permission shell scope requires a syntactically valid command" }
     }
+    let wrapped = false
     const rawInvocations: Array<{ executable: string; arguments: string[] }> = []
     const commands = syntax.rootNode.descendantsOfType("command").flatMap((node) => {
       if (!node) return []
       const tokens = commandTokens(node)
       if (tokens.length === 0) return []
       const unwrapped = unwrapCommandWrappers(tokens)
+      if (tokens[0] !== unwrapped.executable) wrapped = true
       rawInvocations.push(unwrapped)
       const semantic = [unwrapped.executable, ...unwrapped.arguments]
       const { subcommand, remainingArguments } = extractSubcommandAndArguments(semantic)
@@ -592,8 +585,10 @@ async function parseCommand(command: string, flavor: ReturnType<typeof detectPer
       .sort()
     const safetyTier = classifyShellSafety({
       invocations: rawInvocations,
-      hasFileWriteRedirect,
-      parseMode: "ast",
+      hasFileWriteRedirect: redirects.length > 0,
+      parseMode: wrapped || environment_names.length || syntax.rootNode.descendantsOfType([
+        "command_substitution", "process_substitution", "expansion", "simple_expansion", "function_definition",
+      ]).length ? "raw" : "ast",
     })
     return {
       analysis: { invocations: rawInvocations, hasFileWriteRedirect, fileWriteRedirectTargets, safetyTier },

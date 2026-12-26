@@ -32,7 +32,10 @@ import { Sandbox } from "@/sandbox"
 import { SessionRuntimeContractStore } from "./runtime-contract"
 import { LocalEnvironment } from "@/config/local-environment"
 import { sanitizeShellEnvironment, windowsShellInteropEnv } from "@/shell/environment"
-import { WINDOWS_POSIX_UTF8 } from "@/shell/persistent-worker"
+import { prepareSandboxLaunch } from "@/shell/sandbox-launch"
+import { DEFAULT_BASH_TIMEOUT_MS } from "@/shell/timeout"
+import { createToolExecutionDeadline } from "@/tool/execution-deadline"
+import { shellCommandAnalysis } from "@/permission/shell-scope"
 import { resolveSessionExecutionAuthority, runtimeExecutionOwner } from "@/engine/task-session-lineage"
 import { ProjectMemory } from "@/memory/project-memory"
 import {
@@ -521,7 +524,7 @@ export namespace SessionShell {
           inputMessageID: msg.parentID,
         })
         const execute = async () => {
-          const shellBin = Shell.preferred()
+          const { shell: shellBin } = Shell.forPolicy(sandboxPolicy.mode)
           const shellName = (
             process.platform === "win32" ? path.win32.basename(shellBin, ".exe") : path.basename(shellBin)
           ).toLowerCase()
@@ -535,7 +538,6 @@ export namespace SessionShell {
             bash: [
               "shopt -s expand_aliases",
               "[[ -f ~/.bashrc ]] && source ~/.bashrc >/dev/null 2>&1 || true",
-              ...(process.platform === "win32" ? [WINDOWS_POSIX_UTF8] : []),
             ],
           }
           const supervisedCommand = [...(startupLines[shellName] ?? []), localEnvironment.command].join("\n")
@@ -548,20 +550,34 @@ export namespace SessionShell {
           )
           const guardEnv = await PidGuard.env(shellBin)
           const commandEnvironment = { ...process.env, ...shellEnv.env, ...localEnvironment.variables }
+          const childEnv = sanitizeShellEnvironment(
+            process.env,
+            shellEnv.env,
+            localEnvironment.variables,
+            { TERM: "dumb" },
+            windowsShellInteropEnv(shellBin, commandEnvironment),
+            gitCeilingEnvForWorktree(cwd, commandEnvironment),
+            guardEnv,
+          )
+          using deadline = createToolExecutionDeadline({
+            signal: executionAbort,
+            timeoutMs: DEFAULT_BASH_TIMEOUT_MS,
+            settlementMs: ProcessSupervisor.TERMINATION_CLEANUP_TIMEOUT_MS,
+          })
+          const analysis = await shellCommandAnalysis(localEnvironment.command, { shell: shellBin }).catch(() => undefined)
+          const launch = await prepareSandboxLaunch({
+            policy: sandboxPolicy, shell: shellBin, cwd, command: supervisedCommand, childEnv, deadline,
+            task: executionAuthority.kind === "task",
+            parsedWriteRedirectTargets: analysis?.fileWriteRedirectTargets ?? [],
+          })
+          await using _networkLease = defer(launch.network.closeSandboxNetwork)
           const processOptions = {
-            command: supervisedCommand,
+            command: launch.effectiveCommand,
             terminateChildrenOnRootExit: true,
             shell: shellBin,
-            owner: `session-shell:${input.sessionID}:${msg.id}`,
-            env: sanitizeShellEnvironment(
-              process.env,
-              shellEnv.env,
-              localEnvironment.variables,
-              { TERM: "dumb" },
-              windowsShellInteropEnv(shellBin, commandEnvironment),
-              gitCeilingEnvForWorktree(cwd, commandEnvironment),
-              guardEnv,
-            ),
+            owner: "session-shell:" + input.sessionID + ":" + msg.id,
+            env: childEnv,
+            windowsSandboxProfile: launch.sandboxWrapped?.windowsSandboxProfile,
           }
           executionAbort.throwIfAborted()
           let processProgressMetadata: Record<string, unknown> = {}

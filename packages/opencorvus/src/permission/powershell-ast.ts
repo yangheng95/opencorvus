@@ -34,6 +34,7 @@ export type PowerShellAstResult =
       readonly pipelineCount: number
       readonly redirects: PowerShellRedirectNode[]
       readonly hasFileWriteRedirect: boolean
+      readonly hasDynamicSyntax: boolean
       readonly literalTokens: string[]
       readonly canonicalAst: unknown
     }
@@ -487,6 +488,7 @@ export function parsePowerShellCommandAst(command: string, depth = 0): PowerShel
   const lexed = tokenizePowerShell(command)
   if (!lexed.ok) return lexed
 
+  let hasDynamicSyntax = lexed.subExpressions.length > 0
   const invocations: PowerShellInvocationNode[] = []
   const environmentNameSet = new Set<string>()
   const redirects: PowerShellRedirectNode[] = []
@@ -612,6 +614,7 @@ export function parsePowerShellCommandAst(command: string, depth = 0): PowerShel
         break
       }
 
+      if (cursor > 0) hasDynamicSyntax = true
       const remaining = words.slice(cursor)
       if (remaining.length === 0) {
         canonicalStages.push(["assignment"])
@@ -642,6 +645,7 @@ export function parsePowerShellCommandAst(command: string, depth = 0): PowerShel
         ) {
           return { ok: false, reason: "Dynamic call operator target requires raw permission scope" }
         }
+        hasDynamicSyntax = true
         cmdTokens = cmdTokens.slice(1)
       }
 
@@ -656,6 +660,7 @@ export function parsePowerShellCommandAst(command: string, depth = 0): PowerShel
         if (/\.\s*(invoke|invokecommand|invokescript)\b/i.test(head.value) || cmdTokens.length > 1) {
           return { ok: false, reason: "Dynamic PowerShell member/expression invocation" }
         }
+        hasDynamicSyntax = true
         canonicalStages.push(["var", head.value])
         continue
       }
@@ -707,6 +712,7 @@ export function parsePowerShellCommandAst(command: string, depth = 0): PowerShel
     pipelineCount,
     redirects,
     hasFileWriteRedirect,
+    hasDynamicSyntax,
     literalTokens,
     canonicalAst: ["powershell_program", canonicalStatements],
   }

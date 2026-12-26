@@ -133,15 +133,22 @@ export class ManagedOAuthCallbackOwner<Context, Result> {
     }
   }
 
-  claim(): OAuthCallbackOwner<Context, Result> | undefined {
+  /** A redirect must match both its state and, for asynchronous delivery, the initiating occurrence. */
+  claim(state?: string | null, occurrence?: { readonly signal: AbortSignal }): OAuthCallbackOwner<Context, Result> | undefined {
     if (!this.pending || this.pending.claimed) return
+    if (occurrence && occurrence.signal !== this.pending.signal) return
+    if (arguments.length > 0) {
+      const { context } = this.pending
+      if (!state || !context || typeof context !== "object" || !("state" in context) || context.state !== state) return
+    }
     this.pending.claimed = true
     return this.pending
   }
 
   reject(error: Error): boolean {
-    if (!this.pending) return false
-    this.pending.reject(error)
+    const owner = this.claim()
+    if (!owner) return false
+    owner.reject(error)
     return true
   }
 }

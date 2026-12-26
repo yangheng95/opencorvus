@@ -545,7 +545,7 @@ export const EngineInteractionOutcomeTable = sqliteTable(
  * current/history partition change.
  */
 export const EngineArtifactCatalogRevisionTable = sqliteTable("engine_artifact_catalog_revision", {
-  revision: integer().primaryKey({ autoIncrement: true }),
+  revision: integer().primaryKey(),
 })
 
 export const EngineArtifactTable = sqliteTable(

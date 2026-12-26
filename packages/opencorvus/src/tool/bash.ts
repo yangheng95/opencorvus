@@ -6,14 +6,11 @@ import { StaleContinuationError } from "@/permission/authority-contracts"
 import { resolveCanonicalPathSync } from "@/sandbox"
 import { nodeProcessByteSink } from "@opencorvus-ai/util/process-node"
 import { Tool } from "./tool"
-import path from "path"
 import DESCRIPTION from "./bash.txt"
 import { Log } from "../util/log"
 import { Instance } from "../project/instance"
 export { isHostKillingCommand, isHostKillingInvocations } from "./bash-host-guard"
 
-import { Global } from "@/global"
-import { Filesystem } from "@/util/filesystem"
 import { Flag } from "@/flag/flag.ts"
 import { Shell } from "@/shell/shell"
 import { shellResultOutput, type ShellTermination } from "@opencorvus-ai/util/shell-result"
@@ -24,7 +21,6 @@ import {
   DEFAULT_BASH_TIMEOUT_MS,
 } from "@/shell/timeout"
 import { ProcessSupervisor } from "@/shell/process-supervisor"
-import { Sandbox } from "@/sandbox"
 import { EffectiveConfig } from "@/config/effective"
 import { isFrontendDevServerCommandTokens } from "@/browser-preview/dev-server-command"
 import { shellCommandAnalysis } from "@/permission/shell-scope"
@@ -36,12 +32,7 @@ import { writeScope } from "./external-directory"
 import { LocalEnvironment } from "@/config/local-environment"
 import { sanitizeShellEnvironment, windowsShellInteropEnv } from "@/shell/environment"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
-import {
-  detectPersistentShellFlavor,
-  PersistentShellRegistry,
-  POWERSHELL_UTF8,
-  WINDOWS_POSIX_UTF8,
-} from "@/shell/persistent-shell"
+import { PersistentShellRegistry } from "@/shell/persistent-shell"
 import { BackgroundWakeup } from "@/session/background-wakeup"
 import { executeBashPty } from "./bash-pty"
 import { randomUUID } from "node:crypto"
@@ -51,12 +42,12 @@ import { createToolExecutionDeadline, createToolWaitDeadline, observeToolExecuti
 import {
   foregroundLifecycleHint,
   canAppendForegroundLifecycleHint,
-  DIRECTORY_CHANGE_COMMANDS,
+  directoryChangeTargets,
   resolveStaticPathArg,
   createBashSpawnDiagnostics,
   failedCommandDiagnostic,
 } from "./bash-command"
-import { createBashNetwork } from "./bash-network"
+import { prepareSandboxLaunch } from "@/shell/sandbox-launch"
 
 const DEFAULT_TIMEOUT = Flag.OPENCORVUS_EXPERIMENTAL_BASH_DEFAULT_TIMEOUT_MS || DEFAULT_BASH_TIMEOUT_MS
 
@@ -215,19 +206,9 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
           shouldAppendForegroundLifecycleHint = true
         }
 
-        if (DIRECTORY_CHANGE_COMMANDS.has(invocation.executable.toLowerCase())) {
-          for (const arg of invocation.arguments) {
-            if (arg.startsWith("-")) continue
-            const resolved = await resolveStaticPathArg(arg, cwd)
-            log.info("resolved path", { arg, resolved })
-            if (!resolved) continue
-            // A materialized read is an inspection directory, never an extra writable root.
-            if (oneShot && analysis?.hasFileWriteRedirect === false && scope.isTaskReadDirectory(resolved)) {
-              await scope.checkDirectory(resolved)
-            } else {
-              await scope.checkWrite(resolved)
-            }
-          }
+        for (const arg of directoryChangeTargets(invocation)) {
+          const resolved = await resolveStaticPathArg(arg, cwd)
+          if (resolved) await scope.checkDirectory(resolved, oneShot && analysis?.hasFileWriteRedirect === false)
         }
       }
 
@@ -257,92 +238,13 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
         childEnv,
       })
       const executionAuthority = Tool.requireExecutionAuthority(ctx)
-      const executionCapsuleActive =
-        executionAuthority.kind === "task" && Boolean(process.env.OPENCORVUS_EXECUTION_CAPSULE_DESCRIPTOR?.trim())
-      const baseSandboxPolicy = scope.policy
-      const sandboxPolicy = sandboxEscalated
-        ? Sandbox.SandboxPolicySchema.parse({
-            ...baseSandboxPolicy,
-            mode: "full-access",
-            allowNetwork: true,
-          })
-        : baseSandboxPolicy
-      const sandboxFingerprint = Sandbox.policyFingerprint(sandboxPolicy, { executionCapsuleActive })
-      const detectedSandboxBackend =
-        sandboxPolicy.mode === "full-access" || executionCapsuleActive ? undefined : Sandbox.detectBackend()
-      const network = createBashNetwork(
-        sandboxPolicy,
-        detectedSandboxBackend,
-        executionCapsuleActive,
-        childEnv,
-        deadline,
-      )
-      const { acquireResources, closeSandboxNetwork, closeAfterFailure } = network
-      // The PTY backend cannot apply either Windows token profile. Reject before opening a proxy.
-      if (params.tty && detectedSandboxBackend?.backend === "windows-restricted-token") {
-        throw new Sandbox.SandboxUnavailableError(
-          sandboxPolicy.mode,
-          detectedSandboxBackend,
-          "Windows restricted-token commands require supervised pipes. Use a foreground, background or persistent shell.",
-        )
-      }
-      const degradedShellOnHost =
-        sandboxPolicy.mode !== "full-access" &&
-        !executionCapsuleActive &&
-        Sandbox.describeEnforcement(sandboxPolicy, detectedSandboxBackend).degradedShellOnHost
-      if (degradedShellOnHost && parsedWriteRedirectTargets.length > 0) {
-        for (const rawTarget of parsedWriteRedirectTargets) {
-          if (!rawTarget || /[`$]/.test(rawTarget)) continue
-          const expandedTarget = Filesystem.windowsPath(Filesystem.expandHomePrefix(rawTarget, Global.Path.home))
-          const resolvedTarget = path.isAbsolute(expandedTarget)
-            ? path.resolve(expandedTarget)
-            : path.resolve(cwd, expandedTarget)
-          Sandbox.assertFileWriteAllowed(sandboxPolicy, resolvedTarget)
-        }
-      }
-      deadline.refresh().throwIfAborted()
-
-      if (!params.shell_id) await acquireResources()
-      const shellFlavor = detectPersistentShellFlavor(shell)
-      const runnableCommand =
-        !params.shell_id && shellFlavor === "powershell"
-          ? `${POWERSHELL_UTF8}\n${localEnvironment.command}`
-          : !params.shell_id && process.platform === "win32" && shellFlavor === "posix"
-            ? `${WINDOWS_POSIX_UTF8}\n${localEnvironment.command}`
-            : localEnvironment.command
-      let sandboxWrapped: ReturnType<typeof Sandbox.wrapShellCommand> | undefined
-      if (!params.shell_id && sandboxPolicy.mode !== "full-access") {
-        try {
-          sandboxWrapped = Sandbox.wrapShellCommand({
-            shell,
-            command: runnableCommand,
-            policy: sandboxPolicy,
-            backend: detectedSandboxBackend,
-            executionCapsuleActive,
-            proxyPort: network.proxy?.port,
-            proxyBridge: network.bridge
-              ? {
-                  hostSocketPath: network.bridge.socketPath,
-                  containerSocketPath: network.bridge.containerSocketPath,
-                }
-              : undefined,
-          })
-        } catch (error) {
-          await closeAfterFailure(error)
-          throw error
-        }
-      }
-      const effectiveCommand =
-        sandboxWrapped &&
-        sandboxWrapped.sandboxed &&
-        sandboxWrapped.backend !== "execution-capsule" &&
-        sandboxWrapped.backend !== "windows-restricted-token"
-          ? Sandbox.toPosixShellCommand(sandboxWrapped)
-          : runnableCommand
-      if (deadline.refresh().aborted) {
-        await closeAfterFailure(deadline.signal.reason)
-        throw deadline.signal.reason
-      }
+      const { sandboxPolicy, sandboxFingerprint, executionCapsuleActive, detectedSandboxBackend,
+        network, effectiveCommand, sandboxWrapped } = await prepareSandboxLaunch({
+        policy: scope.policy, shell, cwd, command: localEnvironment.command, childEnv, deadline,
+        parsedWriteRedirectTargets, sandboxEscalated, task: executionAuthority.kind === "task",
+        tty: params.tty, persistent: Boolean(params.shell_id),
+      })
+      const { closeSandboxNetwork, closeAfterFailure } = network
       if (!params.shell_id)
         log.info("spawning shell", {
           ...spawnDiagnostics,

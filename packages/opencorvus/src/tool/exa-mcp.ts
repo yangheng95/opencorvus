@@ -1,6 +1,6 @@
 import { abortAfterAny } from "../util/abort"
 import { readHttpResponseBody } from "../util/http-response-body"
-import { Config } from "../config/config"
+import { EffectiveConfig } from "@/config/effective"
 import { Instance } from "../project/instance"
 import { Sandbox } from "../sandbox"
 import { proxiedFetchInit, resolveNetworkProxy } from "../util/network-proxy"
@@ -161,7 +161,7 @@ export async function exaMcpCall(opts: {
   if (opts.executionAuthority.kind === "task") {
     assertTaskNetworkCapability({ taskID: opts.executionAuthority.taskID, capability: opts.label })
   }
-  const config = await Config.get()
+  const config = await EffectiveConfig.effective({ sessionID: opts.executionAuthority.sessionID })
   let workspaceRoot = process.cwd()
   try {
     workspaceRoot = Instance.directory

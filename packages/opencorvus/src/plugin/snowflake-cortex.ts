@@ -177,19 +177,10 @@ async function startOAuthServer(): Promise<object> {
         const error = url.searchParams.get("error")
         const errorDescription = url.searchParams.get("error_description")
 
-        // CSRF guard: validate state before processing any callback
-        if (!pendingOAuth.current || state !== pendingOAuth.current.context.state) {
-          const message = "Invalid state - potential CSRF attack"
-          pendingOAuth.reject(new Error(message))
-          res.writeHead(400, { "Content-Type": "text/html" })
-          res.end(htmlError(message))
-          return
-        }
-
-        const current = pendingOAuth.claim()
+        const current = pendingOAuth.claim(state)
         if (!current) {
-          res.writeHead(409, { "Content-Type": "text/html" })
-          res.end(htmlError("OAuth callback is already being processed"))
+          res.writeHead(400, { "Content-Type": "text/html; charset=utf-8" })
+          res.end(htmlError("Invalid or already processed OAuth state"))
           return
         }
 
@@ -386,12 +377,9 @@ export async function SnowflakeCortexAuthPlugin(_input: PluginInput): Promise<Ho
               method: "auto" as const,
               submit: (pastedUrl: string) => {
                 const parsed = parsePastedOAuthRedirect(pastedUrl, state)
-                if ("error" in parsed) {
-                  pendingOAuth.reject(new Error(parsed.error))
-                  return
-                }
-                const current = pendingOAuth.claim()
+                const current = pendingOAuth.claim(state, callback)
                 if (!current) return
+                if ("error" in parsed) return current.reject(new Error(parsed.error))
                 exchangeCodeForToken(current.context.account, parsed.code, current.context.pkce, current.signal)
                   .then((tokens) => current.resolve(tokens))
                   .catch((err) => current.reject(err instanceof Error ? err : new Error(String(err))))

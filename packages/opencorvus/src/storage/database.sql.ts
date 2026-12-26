@@ -7,7 +7,7 @@ import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core"
  */
 export const DatabaseAuthorityTable = sqliteTable("database_authority", {
   key: text().primaryKey(),
-  instance_id: text().notNull().unique(),
+  instance_id: text().notNull(),
   time_created: integer().notNull(),
 })
 

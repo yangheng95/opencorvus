@@ -1,3 +1,4 @@
+import { awaitWithAbort } from "@/util/abort"
 import { type SandboxMode } from "./mode"
 import { lookup as dnsLookup } from "node:dns/promises"
 import net from "node:net"
@@ -95,9 +96,11 @@ async function resolveNetworkDestination(
   targetUrl: string,
   options?: {
     enforceDefaultMode?: boolean
+    signal?: AbortSignal
     lookup?: (hostname: string) => Promise<readonly { address: string; family: number }[]>
   },
 ): Promise<string | undefined> {
+  options?.signal?.throwIfAborted()
   assertNetworkUrlAllowed(rawPolicy, targetUrl, options)
   const policy = SandboxPolicySchema.parse(rawPolicy)
   if (policy.allowNetwork || policy.allowedDomains.length === 0) return
@@ -118,8 +121,12 @@ async function resolveNetworkDestination(
 
   let addresses: readonly { address: string; family: number }[]
   try {
-    addresses = options?.lookup ? await options.lookup(hostname) : await dnsLookup(hostname, { all: true })
+    addresses = await awaitWithAbort(
+      options?.lookup ? options.lookup(hostname) : dnsLookup(hostname, { all: true }),
+      options?.signal,
+    )
   } catch (cause) {
+    options?.signal?.throwIfAborted()
     throw new SandboxNetworkDeniedError(
       policy.mode,
       targetUrl,
@@ -188,7 +195,7 @@ export async function fetchWithRedirectGuard(input: {
           : `Redirect target must start with http:// or https://: ${currentUrl}`,
       )
     }
-    const options = { enforceDefaultMode: input.enforceDefaultMode }
+    const options = { enforceDefaultMode: input.enforceDefaultMode, signal: input.signal }
     const address = input.skipDnsResolution
       ? assertNetworkUrlAllowed(input.policy, currentUrl, options)
       : await resolveNetworkDestination(input.policy, currentUrl, options)

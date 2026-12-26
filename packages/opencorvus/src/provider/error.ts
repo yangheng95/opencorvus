@@ -29,6 +29,12 @@ export namespace ProviderError {
     "oauth",
   ])
 
+  export function isCredentialKey(name: string): boolean {
+    const words = name.replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+    return (isStructuredCredentialField(name) && name.toLowerCase() !== "oauth") ||
+      /(?:^|[-_ ])(?:key|token|secret|password|passwd|credentials?|bearer|authorization|cookie)$/i.test(words)
+  }
+
   export function isStructuredCredentialField(name: string): boolean {
     return STRUCTURED_CREDENTIAL_FIELD_NAMES.has(name.replace(/[-_ ]/g, "").toLowerCase())
   }
@@ -75,7 +81,10 @@ export namespace ProviderError {
     parentField: string | undefined,
     ancestors: Set<object>,
   ): unknown {
-    if (typeof input === "string") return redactSensitiveProviderPayloadAtField(input, parentField)
+    if (typeof input === "string") {
+      if (/^[a-z][\w+.-]*:\/\//i.test(input)) return redactSensitiveProviderURL(input)
+      return redactSensitiveProviderPayloadAtField(input, parentField)
+    }
     if (!input || typeof input !== "object") return input
     if (ancestors.has(input)) return "[Circular]"
     ancestors.add(input)
@@ -87,6 +96,7 @@ export namespace ProviderError {
         Object.entries(input as Record<string, unknown>).map(([name, value]) => [
           name,
           isStructuredCredentialField(name) ||
+          isCredentialKey(name) ||
           (isHeaderContainerField(parentField) && SENSITIVE_PROVIDER_HEADER_NAME.test(name))
             ? "<redacted>"
             : redactSensitiveProviderValueAtField(value, name, ancestors),
@@ -97,8 +107,8 @@ export namespace ProviderError {
     }
   }
 
-  export function redactSensitiveProviderValue(input: unknown): unknown {
-    return redactSensitiveProviderValueAtField(input, undefined, new Set<object>())
+  export function redactSensitiveProviderValue(input: unknown, parentField?: string): unknown {
+    return redactSensitiveProviderValueAtField(input, parentField, new Set<object>())
   }
 
   type TextReplacement = { offset: number; length: number; text: string }
@@ -237,13 +247,17 @@ export namespace ProviderError {
         changed = true
       }
       for (const name of [...url.searchParams.keys()]) {
-        if (!SENSITIVE_PROVIDER_HEADER_NAME.test(name)) continue
+        if (!SENSITIVE_PROVIDER_HEADER_NAME.test(name) && !isCredentialKey(name) && !/^(?:sig|signature|auth|jwt)$/i.test(name)) continue
         url.searchParams.set(name, "<redacted>")
+        changed = true
+      }
+      if (url.hash && /(?:^|[#&])(?:token|access_token|id_token|secret|api_key|code)=/i.test(url.hash)) {
+        url.hash = ""
         changed = true
       }
       return changed ? url.toString() : redactSensitiveProviderText(input)
     } catch {
-      return redactSensitiveProviderText(input)
+      return input.includes("@") ? "<redacted>" : redactSensitiveProviderText(input)
     }
   }
 

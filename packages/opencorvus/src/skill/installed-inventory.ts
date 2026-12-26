@@ -1,6 +1,7 @@
 import { managedRoot } from "./replacement-publication"
 export { managedRoot } from "./replacement-publication"
 import path from "path"
+import { lstat } from "node:fs/promises"
 import type z from "zod"
 import { Config } from "@/config/config"
 import { Global } from "@/global"
@@ -16,6 +17,35 @@ import { SkillReadDiagnostics } from "./read-diagnostics"
 import type { SkillManager } from "./manager"
 
 export const MANIFEST = ".opencorvus-skill-source.json"
+
+export class SkillOwnershipError extends Error {
+  override readonly name = "SkillOwnershipError"
+  constructor(readonly target: string, message = "Skill installation ownership mismatch: " + target) {
+    super(message)
+  }
+}
+
+/** Check the nearest existing ancestor even when the leaf has not been created yet. */
+export async function assertPhysicalSkillPath(target: string, file = false): Promise<boolean> {
+  const absolute = path.resolve(target)
+  let current = absolute
+  for (;;) {
+    const info = await lstat(current).catch((error: unknown) => {
+      if (Filesystem.isEnoent(error)) return undefined
+      throw error
+    })
+    if (info) {
+      if (info.isSymbolicLink() || (file && current === absolute ? !info.isFile() : !info.isDirectory()) ||
+          Filesystem.normalizeForCompare(await Filesystem.realpath(current)) !== Filesystem.normalizeForCompare(current)) {
+        throw new SkillOwnershipError(target)
+      }
+      return current === absolute
+    }
+    const parent = path.dirname(current)
+    if (parent === current) throw new SkillOwnershipError(target)
+    current = parent
+  }
+}
 
 export function resolveSource(value: string) {
   const expanded = Filesystem.expandHomePrefix(value, Global.Path.home)
@@ -184,19 +214,22 @@ export function recommendedPolicy(trust: z.infer<typeof SkillManager.Trust>, ris
 }
 
 export async function readManifest(dir: string, root: string) {
+  if (!Filesystem.contains(root, dir)) return undefined
   let current = dir
-  while (true) {
+  while (current !== root) {
     const file = path.join(current, MANIFEST)
-    const manifest = await Filesystem.readJson<{
-      kind?: string
-      source?: string
-      market_id?: string
-      hash?: string
-      upstream_hash?: string
-    }>(file).catch(() => undefined)
-    if (manifest) return manifest
+    if (await assertPhysicalSkillPath(file, true)) {
+      const manifest = await Filesystem.readJson<{
+        kind?: string
+        source?: string
+        market_id?: string
+        hash?: string
+        upstream_hash?: string
+      }>(file).catch(() => undefined)
+      if (manifest) return manifest
+    }
     const parent = path.dirname(current)
-    if (parent === current || current === root) return undefined
+    if (parent === current) return undefined
     current = parent
   }
 }
@@ -240,7 +273,10 @@ export const installedInventoryState = createInstanceState(
               risk,
               recommended_policy: recommendedPolicy(trust, risk),
               managed: !!dir && Filesystem.contains(root, dir),
-              writable: skill.external_ecosystem === undefined && !remoteSource && !!dir && (await Filesystem.isDir(dir)),
+              writable: skill.external_ecosystem === undefined && !remoteSource && !!dir &&
+                !Filesystem.contains(root, dir) &&
+                (path.dirname(dir) === path.join(Config.projectConfigDirectory(), "skill") || configuredPaths.includes(dir)) &&
+                await assertPhysicalSkillPath(skill.location, true).catch(() => false),
             }
           }),
         ),

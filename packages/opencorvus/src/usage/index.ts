@@ -3,7 +3,7 @@ import { RsiBudgetLedger } from "@/rsi/budget-ledger"
 import { DateTime, IANAZone } from "luxon"
 import z from "zod"
 
-import { Database, and, asc, eq, gte, lt, sql } from "@/storage/db"
+import { Database, and, asc, eq, gte, inArray, lt, sql } from "@/storage/db"
 import { Message } from "@/session/message"
 import { ProviderUsageEventTable, type UsagePurpose } from "./usage.sql"
 import { Identifier } from "@/id/id"
@@ -45,8 +45,8 @@ export namespace UsageLedger {
           total_tokens: input.tokens.total,
           cost_usd: input.costUSD,
           billing_status: input.billing?.status ?? "unknown",
-          session_id: original?.session_id ?? input.sessionID ?? null,
-          agent_id: original?.agent_id ?? input.agentID ?? null,
+          session_id: original ? original.session_id : input.sessionID ?? null,
+          agent_id: original ? original.agent_id : input.agentID ?? null,
         })
         .run()
       if (input.callID && RsiBudgetLedger.bindUsageInTransaction(db, input.callID, id).usage_id !== id)
@@ -327,15 +327,17 @@ export namespace UsageStats {
     WHERE l.usage_id=${ProviderUsageEventTable.id} AND res.priced_usage_id IS NOT NULL
   )`
 
+  export function effectiveReceipts(db: Database.TxOrDb, sessionIDs: string[]) {
+    if (!sessionIDs.length) return []
+    return db.select().from(ProviderUsageEventTable)
+      .where(and(effectiveUsage, inArray(ProviderUsageEventTable.session_id, sessionIDs)))
+      .orderBy(asc(ProviderUsageEventTable.occurred_at), asc(ProviderUsageEventTable.id))
+      .all()
+  }
+
   /** A fork owns only requests made under its own identity. */
   export function forSession(sessionID: string) {
-    const rows = Database.use((db) =>
-      db
-        .select()
-        .from(ProviderUsageEventTable)
-        .where(and(effectiveUsage, eq(ProviderUsageEventTable.session_id, sessionID)))
-        .all(),
-    )
+    const rows = Database.use((db) => effectiveReceipts(db, [sessionID]))
     return totalsFor(rows.map(fromLedgerRow))
   }
 

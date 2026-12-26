@@ -571,21 +571,21 @@ export namespace RsiRuntimeCurator {
     })
 
     const external = input.abort ?? new AbortController().signal
-    const curateSessionID = `rsi-curate:${digest.summary.scopeKey}:${Date.now()}`
+    const curateRequestID = `rsi-curate:${input.operationID}`
     const conversation = { correlationID: input.correlationID, operationID: input.operationID, scopeKey: digest.summary.scopeKey }
     const parsed = await RsiConversation.observeDecision(conversation, "curator", model, async (observer) => {
       const raw = await collectLLMText({
         ...observer,
-        context: { sessionID: curateSessionID, provider: model.providerID, model: model.id },
+        context: { sessionID: curateRequestID, provider: model.providerID, model: model.id },
         external,
         start: (run) =>
           LLM.stream({
             rsiAccounting: RsiBudgetLedger.current(),
             activity: { id: run.id, attempt: run.attempt },
-            sessionID: curateSessionID,
+            usagePurpose: "rsi",
             agentID: "memory",
             agent: sessionRuntimeFromNativeAgent({ ...helper, prompt: GATEWAY_RUNTIME_CURATOR_PROMPT }),
-            requestID: `rsi-curate:${input.operationID}:${run.attempt}`,
+            requestID: `${curateRequestID}:${run.attempt}`,
             system: [GATEWAY_RUNTIME_CURATOR_PROMPT],
             systemPrecomposed: true,
             globalScope: input.scope === "global",
