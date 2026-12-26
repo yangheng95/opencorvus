@@ -1,6 +1,6 @@
 import { BrowserRuntime } from "@/browser/runtime"
 import { listTaskArtifactSnapshots, withTaskArtifactPublication } from "@/task-artifact/store"
-import { sidecarLaunchOptions } from "@/browser-preview/sidecar-launch"
+import { sidecarLaunchOptions } from "@/browser/runtime/sidecar-launch"
 import * as capsule from "@/execution-capsule/runtime"
 import { afterEach, expect, spyOn, test } from "bun:test"
 import path from "node:path"

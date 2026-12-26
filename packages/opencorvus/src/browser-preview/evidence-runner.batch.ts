@@ -8,7 +8,7 @@ import { requireBrowserEvidenceIdentity, requireBrowserPreviewPreparationRoot } 
 import path from "node:path"
 import { BrowserRuntime } from "@/browser/runtime"
 import { RUNTIME_CAPTURE_DEFAULTS, type RuntimeCaptureResult } from "@/runtime/capture-contract"
-import { sidecarLaunchOptions } from "./sidecar-launch"
+import { sidecarLaunchOptions } from "@/browser/runtime/sidecar-launch"
 import fs from "node:fs/promises"
 import { browserPreviewViewportByID } from "./viewport"
 import { runTaskBrowserNodeSidecar, BrowserNodeSidecarError } from "@/browser/runtime/node-executor"
@@ -47,13 +47,14 @@ export async function runBrowserPreviewEvidenceJob(
     }
   })
 
+  const processIdentity = { taskID: input.taskID, cwd: input.projectRoot }
   const sidecar = await runTaskBrowserNodeSidecar<unknown>(
-    { taskID: input.taskID, cwd: input.projectRoot },
+    processIdentity,
     {
       script: BROWSER_PREVIEW_BATCH_SCRIPT,
       payload: {
         url: target.url,
-        launchOptions: await sidecarLaunchOptions("task", launchTimeoutMs),
+        launchOptions: await sidecarLaunchOptions(processIdentity, launchTimeoutMs),
         navigationTimeoutMs,
         settleMs,
         minDomDescendants: RUNTIME_CAPTURE_DEFAULTS.min_dom_descendants,

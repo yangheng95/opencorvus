@@ -1,5 +1,5 @@
 import { BROWSER_FAILURE_PRELUDE } from "@/browser/runtime/sidecar-policy"
-import { sidecarLaunchOptions } from "@/browser-preview/sidecar-launch"
+import { sidecarLaunchOptions } from "@/browser/runtime/sidecar-launch"
 import { runExplicitBrowserNodeSidecar, type BrowserNodeSidecarAuthority } from "@/browser/runtime/node-executor"
 import type { SessionExecutionAuthority } from "@/engine/task-session-lineage"
 import z from "zod"
@@ -534,7 +534,7 @@ export async function renderOfficeHtml(
       pagerVersion: pagerPath ? pagedPackage.version : undefined,
       executionAuthority: undefined,
       abort: undefined,
-      launchOptions: await sidecarLaunchOptions(authority.kind, input.timeoutMs),
+      launchOptions: await sidecarLaunchOptions(authority.kind === "task" ? authority : "host", input.timeoutMs),
     },
     signal,
     inactivityTimeoutMs: Math.min(input.timeoutMs, 45_000),

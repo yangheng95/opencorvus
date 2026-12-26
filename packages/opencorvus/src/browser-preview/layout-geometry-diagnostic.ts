@@ -6,7 +6,7 @@ import { isDeepStrictEqual } from "node:util"
 import z from "zod"
 import { BrowserRuntime } from "@/browser/runtime"
 import { BrowserNodeSidecarError, runTaskBrowserNodeSidecar } from "@/browser/runtime/node-executor"
-import { sidecarLaunchOptions } from "./sidecar-launch"
+import { sidecarLaunchOptions } from "@/browser/runtime/sidecar-launch"
 import { Identifier } from "@/id/id"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import { RUNTIME_CAPTURE_DEFAULTS } from "@/runtime/capture-contract"
@@ -638,12 +638,13 @@ async function captureBrowserPreviewLayoutGeometryWithSidecar(
     height: sample.height ?? primaryViewport.height,
     primary: false,
   }))
-  const sidecar = await runTaskBrowserNodeSidecar<unknown>({ taskID: input.taskID, cwd: input.projectRoot }, {
+  const processIdentity = { taskID: input.taskID, cwd: input.projectRoot }
+  const sidecar = await runTaskBrowserNodeSidecar<unknown>(processIdentity, {
     script: BROWSER_PREVIEW_LAYOUT_GEOMETRY_SCRIPT,
     payload: {
       url: target.url,
       route: input.route,
-      launchOptions: await sidecarLaunchOptions("task", launchTimeoutMs),
+      launchOptions: await sidecarLaunchOptions(processIdentity, launchTimeoutMs),
       navigationTimeoutMs,
       settleMs: RUNTIME_CAPTURE_DEFAULTS.settle_ms,
       samples: [primarySample, ...additionalSamples],

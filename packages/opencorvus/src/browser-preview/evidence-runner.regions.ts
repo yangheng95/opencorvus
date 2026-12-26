@@ -15,7 +15,7 @@ import {
 } from "./evidence-runner.match"
 import fs from "node:fs/promises"
 import { BrowserRuntime } from "@/browser/runtime"
-import { sidecarLaunchOptions } from "./sidecar-launch"
+import { sidecarLaunchOptions } from "@/browser/runtime/sidecar-launch"
 import { runTaskBrowserNodeSidecar, BrowserNodeSidecarError } from "@/browser/runtime/node-executor"
 import { BROWSER_PREVIEW_REGION_COMPARISON_SCRIPT } from "./evidence-runner.regionScript"
 import { RUNTIME_CAPTURE_DEFAULTS } from "@/runtime/capture-contract"
@@ -48,14 +48,15 @@ export async function runBrowserPreviewRegionComparisonCapture(
 
   const launchTimeoutMs = BrowserRuntime.resolveBrowserLaunchTimeoutMs(undefined)
   const viewportIDs = Array.from(new Set(sidecarBindings.map((binding) => binding.viewportID)))
+  const processIdentity = { taskID: input.taskID, cwd: input.projectRoot }
   const sidecar = await runTaskBrowserNodeSidecar<unknown>(
-    { taskID: input.taskID, cwd: input.projectRoot },
+    processIdentity,
     {
       script: BROWSER_PREVIEW_REGION_COMPARISON_SCRIPT,
       payload: {
         url: target.url,
         outDir,
-        launchOptions: await sidecarLaunchOptions("task", launchTimeoutMs),
+        launchOptions: await sidecarLaunchOptions(processIdentity, launchTimeoutMs),
         navigationTimeoutMs: RUNTIME_CAPTURE_DEFAULTS.wait_timeout_ms,
         settleMs: RUNTIME_CAPTURE_DEFAULTS.settle_ms,
         viewportIDs,
