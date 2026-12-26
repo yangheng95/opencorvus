@@ -7,7 +7,7 @@ import { NativeAgentInfoSchema } from "@/agent/native-agent-info"
 import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
 import { Global } from "@/global"
 import { generateOpenApi } from "../openapi"
-import { HttpQueryBoolean } from "../query-schema"
+import { HttpQueryBoolean, httpQueryLimit } from "../query-schema"
 import { Instance } from "@/project/instance"
 import { Command } from "@/command"
 import { Format } from "@/format"
@@ -126,9 +126,11 @@ const LogFileNotFoundResponse = {
   content: { "application/json": { schema: resolver(Log.FileNotFoundError.Schema) } },
 }
 
+const logLines = httpQueryLimit(5000)
+const logLineCount = z.pipe(logLines.in, logLines.out.default(500))
 const LogReadQuery = z.object({
   file: Log.FileName.optional(),
-  n: z.coerce.number().int().min(1).max(5000).default(500),
+  n: logLineCount,
 })
 
 export function resetAppRouteFactoriesForOpenApi() {
@@ -594,7 +596,7 @@ export function AppRoutes() {
       validator(
         "query",
         z.object({
-          n: z.coerce.number().int().min(1).max(5000).default(500),
+          n: logLineCount,
         }),
       ),
       async (c) => {

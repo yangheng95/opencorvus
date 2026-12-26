@@ -1,0 +1,646 @@
+import { Database, and, asc, eq, getColumns, gt, sql } from "@/storage/db"
+import { SessionEventTable, type SessionEventKind } from "./session.sql"
+import type { Message } from "./message"
+import { ToolContextPruning } from "./tool-context-pruning"
+
+type SessionEventRecord = typeof SessionEventTable.$inferSelect
+
+export interface SessionEventSummary {
+  readonly totalEvents: number
+  readonly latestSeq: number
+  readonly counts: Readonly<Record<SessionEventKind, number>>
+  readonly toolCallCounts: Readonly<Record<string, number>>
+  readonly lastCompactionSeq?: number
+}
+
+export interface SessionEventTimelineEntry {
+  readonly seq: number
+  readonly kind: SessionEventKind
+  readonly refID: string
+  readonly timeCreated: number
+  readonly label: string
+  readonly action?: string
+  readonly tool?: string
+  readonly outcome?: string
+  readonly durationMs?: number
+  readonly finish?: string
+  readonly model?: string
+  readonly totalTokens?: number
+  readonly cacheReadTokens?: number
+  readonly error?: string
+}
+
+export interface SessionEventTimeline {
+  readonly summary: SessionEventSummary
+  readonly totals: {
+    readonly inputTokens: number
+    readonly outputTokens: number
+    readonly reasoningTokens: number
+    readonly cacheReadTokens: number
+    readonly cacheWriteTokens: number
+    readonly cost: number
+    readonly toolDurationMs: number
+    readonly toolErrorCount: number
+    readonly assistantErrorCount: number
+  }
+  readonly entries: readonly SessionEventTimelineEntry[]
+}
+
+export type HarnessScorecardVerdict = "sota_healthy" | "needs_attention" | "insufficient_data"
+
+export const REPEAT_CALL_GUARD_METADATA_KEY = "repeat_call_guard" as const
+
+export type RepeatCallGuardAction = "advisory" | "soft_warn" | "hard_break"
+
+export interface RepeatCallGuardTelemetry {
+  readonly action: RepeatCallGuardAction
+  readonly count: number
+  readonly cycle_length: number
+  readonly same_step_count?: number
+}
+
+export function parseRepeatCallGuardTelemetry(value: unknown): RepeatCallGuardTelemetry | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined
+  const record = value as Record<string, unknown>
+  if (record.action !== "advisory" && record.action !== "soft_warn" && record.action !== "hard_break") {
+    return undefined
+  }
+  if (typeof record.count !== "number" || !Number.isInteger(record.count) || record.count < 1) return undefined
+  if (typeof record.cycle_length !== "number" || !Number.isInteger(record.cycle_length) || record.cycle_length < 1) {
+    return undefined
+  }
+  const sameStepCount =
+    typeof record.same_step_count === "number" && Number.isInteger(record.same_step_count) && record.same_step_count >= 1
+      ? record.same_step_count
+      : undefined
+  return {
+    action: record.action,
+    count: record.count,
+    cycle_length: record.cycle_length,
+    ...(sameStepCount !== undefined ? { same_step_count: sameStepCount } : {}),
+  }
+}
+
+export interface HarnessBenchmarkScorecard {
+  readonly sessionID: string
+  readonly totalEvents: number
+  readonly userTurns: number
+  readonly assistantTurns: number
+  readonly avgAssistantTurnsPerUserTurn: number
+  readonly firstTurnPromptTokens: number
+  readonly totalPromptTokens: number
+  readonly uncachedInputTokens: number
+  readonly cacheReadTokens: number
+  readonly cacheWriteTokens: number
+  readonly outputTokens: number
+  readonly reasoningTokens: number
+  readonly cacheHitRatePct: number
+  readonly followUpCacheHitRatePct: number | null
+  readonly totalCost: number
+  readonly toolCalls: number
+  readonly toolErrorCount: number
+  readonly toolErrorRatePct: number
+  readonly totalToolDurationMs: number
+  readonly ptcScriptCalls: number
+  readonly repeatCallAdvisories: number
+  readonly repeatCallSoftWarnings: number
+  readonly repeatCallHardBreaks: number
+  readonly capabilitySearchCalls: number
+  readonly capabilityToolRevealEvents: number
+  readonly postRevealFollowUpTurns: number
+  readonly postRevealCacheHitRatePct: number | null
+  readonly steadyFollowUpTurns: number
+  readonly steadyFollowUpCacheHitRatePct: number | null
+  readonly crossInputTurns: number
+  readonly crossInputCacheHitRatePct: number | null
+  readonly otherFollowUpTurns: number
+  readonly estimatedRevealCacheLossTokens: number
+  readonly microCompactionEvents: number
+  readonly microCompactionPartsMasked: number
+  readonly microCompactionCharsSaved: number
+  readonly compactionCheckpoints: number
+  readonly assistantErrorCount: number
+  readonly verdict: HarnessScorecardVerdict
+  readonly findings: readonly string[]
+}
+
+type SummaryGroup = { kind: SessionEventKind; seq: number; count: number; tool: string | null }
+
+/** Only tool calls require a payload lookup. Keep both aggregates in one read snapshot. */
+export function readSummary(sessionID: string): SessionEventSummary {
+  const query = sql`
+    SELECT kind, max(seq) AS seq, count(*) AS count, NULL AS tool, min(seq) AS firstSeq
+    FROM ${SessionEventTable} WHERE session_id = ${sessionID} AND kind <> 'tool_call'
+    GROUP BY kind
+    UNION ALL
+    SELECT kind, max(seq), count(*),
+      CASE WHEN json_type(payload, '$.tool') = 'text' THEN json_extract(payload, '$.tool') END AS tool, min(seq)
+    FROM ${SessionEventTable} WHERE session_id = ${sessionID} AND kind = 'tool_call'
+    GROUP BY tool
+    ORDER BY firstSeq
+  `
+  return summarize(Database.use(db => db.all<SummaryGroup>(query)))
+}
+
+export function projectSummary(events: readonly SessionEventRecord[]): SessionEventSummary {
+  return summarize(events)
+}
+
+function summarize(events: Iterable<SessionEventRecord | SummaryGroup>): SessionEventSummary {
+  const counts: Record<SessionEventKind, number> = {
+    user_input: 0,
+    assistant_turn: 0,
+    tool_call: 0,
+    tool_result: 0,
+    compaction_checkpoint: 0,
+    permission_decision: 0,
+    session_control: 0,
+  }
+  const toolCallCounts: Record<string, number> = Object.create(null)
+  let totalEvents = 0
+  let latestSeq = 0
+  let lastCompactionSeq: number | undefined
+  for (const event of events) {
+    const count = "count" in event ? event.count : 1
+    totalEvents += count
+    counts[event.kind] += count
+    if (event.seq > latestSeq) latestSeq = event.seq
+    if (event.kind === "compaction_checkpoint") {
+      lastCompactionSeq = Math.max(lastCompactionSeq ?? 0, event.seq)
+    }
+    if (event.kind === "tool_call") {
+      const tool = "payload" in event ? event.payload.tool : event.tool
+      if (typeof tool === "string") toolCallCounts[tool] = (toolCallCounts[tool] ?? 0) + count
+    }
+  }
+  return {
+    totalEvents,
+    latestSeq,
+    counts,
+    toolCallCounts,
+    ...(lastCompactionSeq !== undefined ? { lastCompactionSeq } : {}),
+  }
+}
+
+function assistantStep(p: SessionEventRecord["payload"]) {
+  const raw = p.tokens
+  const tokens = raw && typeof raw === "object" && !Array.isArray(raw)
+    ? raw as Partial<Message.Assistant["tokens"]>
+    : undefined
+  const input = typeof tokens?.input === "number" ? tokens.input : 0
+  const output = typeof tokens?.output === "number" ? tokens.output : 0
+  const reasoning = typeof tokens?.reasoning === "number" ? tokens.reasoning : 0
+  const read = typeof tokens?.cache?.read === "number" ? tokens.cache.read : 0
+  const write = typeof tokens?.cache?.write === "number" ? tokens.cache.write : 0
+  const prompt = input + read + write
+  const total = typeof tokens?.total === "number" && tokens.total > 0 ? tokens.total : prompt + output + reasoning
+  const completed = p.completed_at !== undefined || typeof p.finish === "string" ||
+    prompt > 0 || output > 0 || reasoning > 0
+  return { completed, input, output, reasoning, read, write, prompt, total: tokens ? total : undefined }
+}
+
+/**
+ * Pure-function chronological Rollout projection deriving token/cache/cost
+ * totals, tool latency/error metrics, and human-readable trajectory steps
+ * directly from the append-only session event log.
+ */
+export function projectTimeline(events: readonly SessionEventRecord[]): SessionEventTimeline {
+  const entries: SessionEventTimelineEntry[] = []
+  return { ...projectMetrics(events, { entries }), entries }
+}
+
+interface CompletedAssistantSample {
+  readonly refID: string
+  readonly identity: SessionEventRecord["payload"]
+  readonly promptTokens: number
+  readonly cacheReadTokens: number
+}
+
+function projectMetrics(
+  events: Iterable<SessionEventRecord>,
+  output: { entries: SessionEventTimelineEntry[] } | { samples: Map<string, CompletedAssistantSample> },
+) {
+  const summary = summarize(events)
+  let inputTokens = 0
+  let outputTokens = 0
+  let reasoningTokens = 0
+  let cacheReadTokens = 0
+  let cacheWriteTokens = 0
+  let cost = 0
+  let toolDurationMs = 0
+  let toolErrorCount = 0
+  let assistantErrorCount = 0
+  const toolByPartID = new Map<string, string>()
+
+  for (const event of events) {
+    const p = event.payload
+    const finish = typeof p.finish === "string" ? p.finish : undefined
+    const outcome = typeof p.outcome === "string" ? p.outcome : undefined
+    const durationMs =
+      typeof p.duration_ms === "number" && Number.isFinite(p.duration_ms) ? p.duration_ms : undefined
+    const error =
+      typeof p.error_name === "string"
+        ? p.error_name
+        : typeof p.error_kind === "string"
+          ? p.error_kind
+          : undefined
+
+    const step = event.kind === "assistant_turn" ? assistantStep(p) : undefined
+    if (step) {
+      if (error || finish === "error") assistantErrorCount += 1
+      if (typeof p.cost === "number" && Number.isFinite(p.cost)) {
+        cost += p.cost
+      }
+      inputTokens += step.input
+      outputTokens += step.output
+      reasoningTokens += step.reasoning
+      cacheReadTokens += step.read
+      cacheWriteTokens += step.write
+    }
+    if (event.kind === "tool_result") {
+      if (durationMs !== undefined) toolDurationMs += durationMs
+      if (outcome === "failed" || outcome === "error") toolErrorCount += 1
+    }
+
+    if ("samples" in output) {
+      if (step?.completed) {
+        output.samples.set(event.ref_id, {
+          refID: event.ref_id,
+          identity: { parent_id: p.parent_id, agent: p.agent, provider_id: p.provider_id, model_id: p.model_id },
+          promptTokens: step.prompt, cacheReadTokens: step.read,
+        })
+      }
+      continue
+    }
+
+    if (event.kind === "tool_call" && typeof p.tool === "string") {
+      toolByPartID.set(event.ref_id, p.tool)
+    }
+    const action = event.kind === "session_control" && typeof p.action === "string" ? p.action : undefined
+    const tool =
+      typeof p.tool === "string"
+        ? p.tool
+        : event.kind === "tool_result"
+          ? toolByPartID.get(event.ref_id)
+          : undefined
+    const model =
+      typeof p.provider_id === "string" && typeof p.model_id === "string"
+        ? `${p.provider_id}/${p.model_id}`
+        : typeof p.model_id === "string"
+          ? p.model_id
+          : undefined
+    const label = (() => {
+      switch (event.kind) {
+        case "user_input":
+          return `user_input (${typeof p.agent === "string" ? p.agent : "user"})`
+        case "assistant_turn": {
+          const status = finish ? `finish=${finish}` : step?.completed ? "completed" : "started"
+          return `assistant_turn${model ? ` [${model}]` : ""} ${status}${error ? ` error=${error}` : ""}`
+        }
+        case "tool_call":
+          return `tool_call ${tool ?? event.ref_id}`
+        case "tool_result":
+          return `tool_result ${tool ?? event.ref_id} -> ${outcome ?? "unknown"}${durationMs !== undefined ? ` (${durationMs}ms)` : ""}${typeof p.title === "string" && p.title ? `: ${p.title}` : ""}`
+        case "compaction_checkpoint":
+          return `compaction_checkpoint (auto=${Boolean(p.auto)}${p.overflow ? ", overflow=true" : ""})`
+        case "permission_decision":
+          return `permission_decision (${typeof p.decision === "string" ? p.decision : event.ref_id})`
+        case "session_control":
+          if (typeof p.control_kind !== "string") return `session_control (${action ?? event.ref_id})`
+          return `session_control (${p.control_kind})${action ? ` -> ${action}` : ""}`
+      }
+    })()
+
+    output.entries.push({
+      seq: event.seq,
+      kind: event.kind,
+      refID: event.ref_id,
+      timeCreated: event.time_created,
+      label,
+      ...(action ? { action } : {}),
+      ...(tool ? { tool } : {}),
+      ...(outcome ? { outcome } : {}),
+      ...(durationMs !== undefined ? { durationMs } : {}),
+      ...(finish ? { finish } : {}),
+      ...(model ? { model } : {}),
+      ...(step?.total !== undefined ? { totalTokens: step.total, cacheReadTokens: step.read } : {}),
+      ...(error ? { error } : {}),
+    })
+  }
+
+  return {
+    summary,
+    totals: {
+      inputTokens,
+      outputTokens,
+      reasoningTokens,
+      cacheReadTokens,
+      cacheWriteTokens,
+      cost: Number(cost.toFixed(8)),
+      toolDurationMs,
+      toolErrorCount,
+      assistantErrorCount,
+    },
+  }
+}
+
+// Project only scorecard fields. Each traversal restarts at the same snapshot.
+function scorecardEvents(db: Database.TxOrDb, sessionID: string): Iterable<SessionEventRecord> {
+  const table = SessionEventTable
+  const fields = ["finish", "outcome", "duration_ms", "error_name", "error_kind", "cost", "tokens", "tool",
+    "parent_id", "agent", "provider_id", "model_id", "repeat_guard", "capability_reveal_tools",
+    "message_id", "control_kind", "receipts"]
+  const pairs = fields.map(key => sql`${key}, json_extract(${table.payload}, ${"$." + key})`)
+  const payload = sql`json_patch(json_object(${sql.join(pairs, sql`,`)}),
+    case when json_type(${table.payload}, '$.completed_at') is null then '{}'
+    else '{"completed_at":1}' end)`.mapWith(table.payload)
+  return {
+    *[Symbol.iterator]() {
+      let after = 0
+      for (;;) {
+        const rows = db.select({ ...getColumns(table), payload }).from(table)
+          .where(and(eq(table.session_id, sessionID), gt(table.seq, after)))
+          .orderBy(asc(table.seq)).limit(128).all()
+        yield* rows
+        if (rows.length < 128) return
+        after = rows.at(-1)!.seq
+      }
+    },
+  }
+}
+
+/**
+ * Deterministic SOTA Harness Benchmark Scorecard computed directly from a
+ * Session's append-only `SessionEventLog` rollout. Evaluates first-turn
+ * prompt overhead, overall & follow-up KV cache hit rates, tool failure rate,
+ * PTC (`run_script`) adoption, and watermark-latched observation micro-compaction
+ * savings without any extra model call.
+ */
+export function evaluateHarnessScorecard(
+  sessionID: string,
+  preloadedEvents?: readonly SessionEventRecord[],
+): HarnessBenchmarkScorecard {
+  if (preloadedEvents) return scorecard(sessionID, preloadedEvents.filter(event => event.session_id === sessionID))
+  return Database.readSnapshot(db => scorecard(sessionID, scorecardEvents(db, sessionID)))
+}
+
+function scorecard(sessionID: string, events: Iterable<SessionEventRecord>): HarnessBenchmarkScorecard {
+  const completedAssistantByRef = new Map<string, CompletedAssistantSample>()
+  const timeline = projectMetrics(events, { samples: completedAssistantByRef })
+  const revealAssistantRefIDs = new Set<string>()
+  let repeatCallAdvisories = 0
+  let repeatCallSoftWarnings = 0
+  let repeatCallHardBreaks = 0
+  let capabilityToolRevealEvents = 0
+  let microCompactionEvents = 0
+  const masks = new Map<string, ToolContextPruning.Receipt>()
+
+  for (const event of events) {
+    if (event.kind === "tool_result") {
+      const p = event.payload
+      const guard = parseRepeatCallGuardTelemetry(p.repeat_guard)
+      if (guard?.action === "advisory") {
+        repeatCallAdvisories += 1
+      } else if (guard?.action === "soft_warn" || p.error_kind === "repeated-tool-call-warning") {
+        repeatCallSoftWarnings += 1
+      } else if (guard?.action === "hard_break" || p.error_kind === "repeated-tool-call-hard-break") {
+        repeatCallHardBreaks += 1
+      }
+      if (
+        p.tool === "capability_search" &&
+        p.outcome === "completed" &&
+        typeof p.capability_reveal_tools === "number" &&
+        p.capability_reveal_tools > 0
+      ) {
+        capabilityToolRevealEvents += 1
+        // Completion and delivery order can differ. Only the persisted
+        // owner can associate a reveal with an assistant step.
+        if (typeof p.message_id === "string" && p.message_id) revealAssistantRefIDs.add(p.message_id)
+      }
+    } else if (event.kind === "session_control" && event.payload.control_kind === ToolContextPruning.CONTROL_KIND) {
+      microCompactionEvents += 1
+      for (const [id, receipt] of ToolContextPruning.validReceipts(event.payload.receipts)) masks.set(id, receipt)
+    }
+  }
+
+  // Forks and imports rebind receipts. Count only the completed result owned by the recorded assistant.
+  let microCompactionPartsMasked = 0
+  let microCompactionCharsSaved = 0
+  if (masks.size) {
+    for (const event of events) {
+      if (event.kind !== "tool_result" || event.payload.outcome !== "completed") continue
+      const receipt = masks.get(event.ref_id)
+      if (!receipt || receipt.sourceMessageID !== event.payload.message_id) continue
+      microCompactionPartsMasked++
+      microCompactionCharsSaved += receipt.charsBefore - receipt.charsAfter
+      masks.delete(event.ref_id)
+    }
+  }
+
+  const completedSamples = completedAssistantByRef.values()
+  const userTurns = timeline.summary.counts.user_input
+  const assistantTurns = completedAssistantByRef.size
+  const avgAssistantTurnsPerUserTurn =
+    userTurns > 0 ? Number((assistantTurns / userTurns).toFixed(2)) : assistantTurns
+
+  let previous = completedSamples.next().value
+  const firstTurnPromptTokens = previous?.promptTokens ?? 0
+  const uncachedInputTokens = timeline.totals.inputTokens
+  const cacheReadTokens = timeline.totals.cacheReadTokens
+  const cacheWriteTokens = timeline.totals.cacheWriteTokens
+  const totalPromptTokens = uncachedInputTokens + cacheReadTokens + cacheWriteTokens
+  const cacheHitRatePct =
+    totalPromptTokens > 0 ? Number(((cacheReadTokens / totalPromptTokens) * 100).toFixed(2)) : 0
+  const cacheTelemetryActive = cacheReadTokens > 0 || cacheWriteTokens > 0
+
+  function cacheGroup() {
+    return { turns: 0, prompt: 0, read: 0 }
+  }
+  function count(group: ReturnType<typeof cacheGroup>, sample: CompletedAssistantSample) {
+    group.turns++
+    group.prompt += sample.promptTokens
+    group.read += sample.cacheReadTokens
+  }
+  function rate({ prompt, read }: ReturnType<typeof cacheGroup>) {
+    return prompt > 0 ? Number(((read / prompt) * 100).toFixed(2)) : null
+  }
+  const followUp = cacheGroup()
+  const postReveal = cacheGroup()
+  const steady = cacheGroup()
+  const crossInput = cacheGroup()
+  let otherFollowUpTurns = 0
+  let estimatedRevealCacheLossTokens = 0
+
+  for (const curr of completedSamples) {
+    const prev = previous!
+    previous = curr
+    count(followUp, curr)
+    // A new input rematerializes the role's tool surface. It may drop
+    // closed connections even when no capability search occurred.
+    const before = prev.identity
+    const after = curr.identity
+    if (
+      prev.promptTokens <= 0 ||
+      curr.promptTokens <= 0 ||
+      typeof before.parent_id !== "string" || !before.parent_id ||
+      typeof after.parent_id !== "string" || !after.parent_id ||
+      !["agent", "provider_id", "model_id"].every(
+        (key) => typeof before[key] === "string" && before[key] && before[key] === after[key],
+      )
+    ) {
+      otherFollowUpTurns++
+    } else if (before.parent_id !== after.parent_id) {
+      count(crossInput, curr)
+    } else if (revealAssistantRefIDs.has(prev.refID)) {
+      count(postReveal, curr)
+      if (cacheTelemetryActive) {
+        const overlap = Math.min(prev.promptTokens, curr.promptTokens)
+        estimatedRevealCacheLossTokens += Math.max(0, overlap - curr.cacheReadTokens)
+      }
+    } else {
+      count(steady, curr)
+    }
+  }
+  const followUpCacheHitRatePct = rate(followUp)
+  const postRevealFollowUpTurns = postReveal.turns
+  const postRevealCacheHitRatePct = rate(postReveal)
+  const steadyFollowUpCacheHitRatePct = rate(steady)
+
+  const toolCalls = timeline.summary.counts.tool_call
+  const toolErrorCount = timeline.totals.toolErrorCount
+  const toolErrorRatePct = toolCalls > 0 ? Number(((toolErrorCount / toolCalls) * 100).toFixed(2)) : 0
+  const ptcScriptCalls = timeline.summary.toolCallCounts["run_script"] ?? 0
+  const capabilitySearchCalls = timeline.summary.toolCallCounts["capability_search"] ?? 0
+
+  const findings: string[] = []
+  let verdict: HarnessScorecardVerdict = "sota_healthy"
+
+  if (assistantTurns === 0) {
+    verdict = "insufficient_data"
+    findings.push("No completed assistant turns recorded in session event log yet.")
+  } else {
+    if (timeline.totals.assistantErrorCount > 0) {
+      findings.push(
+        `Recorded ${timeline.totals.assistantErrorCount} assistant turn error(s); inspect rollout timeline for provider or protocol failures.`,
+      )
+    }
+    if (repeatCallHardBreaks > 0) {
+      findings.push(
+        `Repeat-call hard circuit breaker tripped ${repeatCallHardBreaks} time(s) (advisories=${repeatCallAdvisories}, soft_warnings=${repeatCallSoftWarnings}); inspect stuck tool loops.`,
+      )
+    }
+    if (toolCalls >= 4 && toolErrorRatePct > 25) {
+      findings.push(
+        `Tool failure rate is ${toolErrorRatePct}% (${toolErrorCount}/${toolCalls}); review tool schemas or sandbox constraints.`,
+      )
+    }
+    if (firstTurnPromptTokens > 25_000) {
+      findings.push(
+        `First-turn prompt consumed ${firstTurnPromptTokens} tokens (>25,000); verify deferred capability discovery is active.`,
+      )
+    }
+    if (followUpCacheHitRatePct !== null && cacheTelemetryActive && followUpCacheHitRatePct < 50) {
+      findings.push(
+        `Follow-up KV cache hit rate is ${followUpCacheHitRatePct}% (<50%). Compare same-input and cross-input steps before attributing a prefix change.`,
+      )
+    }
+    const revealDropPct =
+      steadyFollowUpCacheHitRatePct !== null && postRevealCacheHitRatePct !== null
+        ? steadyFollowUpCacheHitRatePct - postRevealCacheHitRatePct
+        : 0
+    if (
+      postRevealFollowUpTurns > 0 &&
+      cacheTelemetryActive &&
+      (estimatedRevealCacheLossTokens >= 2_000 || revealDropPct >= 20)
+    ) {
+      const steadyNote =
+        steadyFollowUpCacheHitRatePct !== null ? ` vs ${steadyFollowUpCacheHitRatePct}% steady follow-up` : ""
+      findings.push(
+        `capability_search tool-table reveal(s) preceded ${postRevealFollowUpTurns} follow-up turn(s) with ${postRevealCacheHitRatePct ?? 0}% KV cache hit${steadyNote} (estimated ~${estimatedRevealCacheLossTokens} re-prefilled prefix tokens).`,
+      )
+    }
+    if (findings.length > 0) {
+      verdict = "needs_attention"
+    }
+  }
+
+  return {
+    sessionID,
+    totalEvents: timeline.summary.totalEvents,
+    userTurns,
+    assistantTurns,
+    avgAssistantTurnsPerUserTurn,
+    firstTurnPromptTokens,
+    totalPromptTokens,
+    uncachedInputTokens,
+    cacheReadTokens,
+    cacheWriteTokens,
+    outputTokens: timeline.totals.outputTokens,
+    reasoningTokens: timeline.totals.reasoningTokens,
+    cacheHitRatePct,
+    followUpCacheHitRatePct,
+    totalCost: timeline.totals.cost,
+    toolCalls,
+    toolErrorCount,
+    toolErrorRatePct,
+    totalToolDurationMs: timeline.totals.toolDurationMs,
+    ptcScriptCalls,
+    repeatCallAdvisories,
+    repeatCallSoftWarnings,
+    repeatCallHardBreaks,
+    capabilitySearchCalls,
+    capabilityToolRevealEvents,
+    postRevealFollowUpTurns,
+    postRevealCacheHitRatePct,
+    steadyFollowUpTurns: steady.turns,
+    steadyFollowUpCacheHitRatePct,
+    crossInputTurns: crossInput.turns,
+    crossInputCacheHitRatePct: rate(crossInput),
+    otherFollowUpTurns,
+    estimatedRevealCacheLossTokens,
+    microCompactionEvents,
+    microCompactionPartsMasked,
+    microCompactionCharsSaved,
+    compactionCheckpoints: timeline.summary.counts.compaction_checkpoint,
+    assistantErrorCount: timeline.totals.assistantErrorCount,
+    verdict,
+    findings,
+  }
+}
+
+export function formatHarnessScorecard(scorecard: HarnessBenchmarkScorecard, lineEnding = "\n"): string {
+  const hasRepeatGuard =
+    scorecard.repeatCallAdvisories > 0 ||
+    scorecard.repeatCallSoftWarnings > 0 ||
+    scorecard.repeatCallHardBreaks > 0
+  const hasCapabilityReveal = scorecard.capabilitySearchCalls > 0 || scorecard.capabilityToolRevealEvents > 0
+  const formatRate = (value: number | null) => value === null ? "n/a" : `${value}%`
+  const lines = [
+    `Harness Benchmark Scorecard: ${scorecard.sessionID}`,
+    `Verdict: ${scorecard.verdict.toUpperCase()}`,
+    `Turns: ${scorecard.userTurns} user / ${scorecard.assistantTurns} assistant (avg ${scorecard.avgAssistantTurnsPerUserTurn} assistant/user)`,
+    `Prompt tokens: first_turn=${scorecard.firstTurnPromptTokens} | total_prompt=${scorecard.totalPromptTokens} (uncached=${scorecard.uncachedInputTokens}, cache_read=${scorecard.cacheReadTokens}, cache_write=${scorecard.cacheWriteTokens})`,
+    `KV Cache hit rate: overall=${scorecard.cacheHitRatePct}% | follow_up=${formatRate(scorecard.followUpCacheHitRatePct)}`,
+    [
+      `same_input_steady=${scorecard.steadyFollowUpTurns} (hit=${formatRate(scorecard.steadyFollowUpCacheHitRatePct)})`,
+      `post_reveal=${scorecard.postRevealFollowUpTurns} (hit=${formatRate(scorecard.postRevealCacheHitRatePct)})`,
+      `cross_input=${scorecard.crossInputTurns} (hit=${formatRate(scorecard.crossInputCacheHitRatePct)})`,
+      `unclassified=${scorecard.otherFollowUpTurns}`,
+    ].join(" | "),
+    `Output tokens: output=${scorecard.outputTokens} | reasoning=${scorecard.reasoningTokens} | cost=$${scorecard.totalCost}`,
+    `Tools: calls=${scorecard.toolCalls} | errors=${scorecard.toolErrorCount} (${scorecard.toolErrorRatePct}%) | duration=${scorecard.totalToolDurationMs}ms | ptc_scripts=${scorecard.ptcScriptCalls}`,
+    ...(hasRepeatGuard
+      ? [
+          `Repeat-call guard: advisories=${scorecard.repeatCallAdvisories} | soft_warnings=${scorecard.repeatCallSoftWarnings} | hard_breaks=${scorecard.repeatCallHardBreaks}`,
+        ]
+      : []),
+    ...(hasCapabilityReveal
+      ? [
+          `Capability reveals: searches=${scorecard.capabilitySearchCalls} | tool_table_reveals=${scorecard.capabilityToolRevealEvents} | est_loss_tokens=${scorecard.estimatedRevealCacheLossTokens}`,
+        ]
+      : []),
+    `Context management: micro_compactions=${scorecard.microCompactionEvents} (masked_parts=${scorecard.microCompactionPartsMasked}, chars_saved=${scorecard.microCompactionCharsSaved}) | full_compactions=${scorecard.compactionCheckpoints}`,
+    ...(scorecard.findings.length > 0 ? ["Findings:", ...scorecard.findings.map((f) => `  - ${f}`)] : []),
+  ]
+  return lines.join(lineEnding)
+}

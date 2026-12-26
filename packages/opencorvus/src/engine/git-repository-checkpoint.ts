@@ -793,8 +793,7 @@ export async function assertRepositoryAuthorities(root: string, repositories: Fr
   }
   for (const frozen of repositories) {
     const authority = frozen.authority
-    const relative = path.relative(canonicalRoot, authority.workspace)
-    if (relative.startsWith("..") || path.isAbsolute(relative)) {
+    if (!Filesystem.contains(canonicalRoot, authority.workspace)) {
       throw new Error(`Repository authority workspace is outside the Task root: ${authority.workspace}`)
     }
     const canonicalWorkspace = await fs.realpath(authority.workspace)

@@ -5,6 +5,7 @@ import {
   type MulticaOpenCorvusMapping,
   MulticaImportPreviewSchema,
 } from "./contracts"
+import { roleExecutionContract } from "../role-execution-contract"
 import { ExpertSquadRegistry } from "../registry"
 import { SOURCE_CONTRACT, configServerURL, targetAgentID, targetSkillID, TARGET_NAMESPACE } from "./identity"
 import { PlatformCapabilitySetRegistry } from "../../agent/platform-capability-sets"
@@ -103,9 +104,7 @@ export function packageFiles(
       label: agent.name,
       ...(agent.description.trim() ? { description: agent.description } : {}),
       base_role: mapping.agents[agent.id]!.base_role,
-      ...(mapping.agents[agent.id]!.base_role === "integrity"
-        ? { execution_contract: "platform_integrity_review" as const }
-        : {}),
+      ...roleExecutionContract(mapping.agents[agent.id]!.base_role),
       prompt: `agents/${agentID}/system.md`,
       capability_refs: encodedCapabilityRefs([
         PlatformCapabilitySetRegistry.baseRef({

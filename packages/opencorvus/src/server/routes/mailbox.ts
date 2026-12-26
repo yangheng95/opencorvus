@@ -18,12 +18,12 @@ import {
 } from "@/engine/mailbox"
 import { lazy } from "@opencorvus-ai/util/lazy"
 import { errors } from "../error"
-import { compoundCursor, decimalCursor } from "../query-schema"
+import { compoundCursor, decimalCursor, httpQueryLimit } from "../query-schema"
 
 const MailboxListQuery = z
   .object({
     view: MailboxView.optional(),
-    limit: z.coerce.number().int().min(1).max(100).optional(),
+    limit: httpQueryLimit(100).optional(),
     search: z.string().optional(),
     cursorCreatedAt: decimalCursor(MailboxCursor.shape.createdAt).optional(),
     cursorID: MailboxCursor.shape.id.refine((id) => id.trim().length > 0, "Expected a mailbox ID").optional(),

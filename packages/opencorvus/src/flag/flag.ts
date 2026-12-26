@@ -31,8 +31,8 @@ export namespace Flag {
   export declare const OPENCORVUS_DISABLE_EXTERNAL_SKILLS: boolean
   export declare const OPENCORVUS_DISABLE_PROJECT_CONFIG: boolean
   export declare const OPENCORVUS_CLIENT: string
-  export const OPENCORVUS_SERVER_PASSWORD = process.env["OPENCORVUS_SERVER_PASSWORD"]
-  export const OPENCORVUS_SERVER_USERNAME = process.env["OPENCORVUS_SERVER_USERNAME"]
+  export declare const OPENCORVUS_SERVER_PASSWORD: string | undefined
+  export declare const OPENCORVUS_SERVER_USERNAME: string | undefined
   export const OPENCORVUS_BROWSER_EXTENSION_STORE_URL = process.env["OPENCORVUS_BROWSER_EXTENSION_STORE_URL"]?.trim()
   export const OPENCORVUS_ENABLE_QUESTION_TOOL = truthy("OPENCORVUS_ENABLE_QUESTION_TOOL")
 
@@ -102,8 +102,14 @@ Object.defineProperty(Flag, "OPENCORVUS_DISABLE_PROJECT_CONFIG", {
   configurable: false,
 })
 
-// Hosts can replace either configuration source after startup.
-for (const name of ["OPENCORVUS_CONFIG_DIR", "OPENCORVUS_CONFIG_CONTENT", "OPENCORVUS_MODELS_PATH"]) {
+// Configuration sources and server credentials can change after module initialization.
+for (const name of [
+  "OPENCORVUS_CONFIG_DIR",
+  "OPENCORVUS_CONFIG_CONTENT",
+  "OPENCORVUS_MODELS_PATH",
+  "OPENCORVUS_SERVER_USERNAME",
+  "OPENCORVUS_SERVER_PASSWORD",
+]) {
   Object.defineProperty(Flag, name, {
     get: () => process.env[name],
     enumerable: true,

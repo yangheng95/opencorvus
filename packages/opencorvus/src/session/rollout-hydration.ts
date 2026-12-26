@@ -1,3 +1,4 @@
+import { syncPartInTransaction } from "@/memory/history/projection"
 import { syncMessageInTransaction } from "@/artifact-space/indexer"
 import z from "zod"
 import { Identifier } from "@/id/id"
@@ -515,6 +516,14 @@ export function insertRolloutMessages(db: Database.TxOrDb, prepared: ReturnType<
     }
     for (const part of parts) {
       db.insert(PartTable).values({ ...part, message_id: id }).run()
+      syncPartInTransaction(db, {
+        partID: part.id,
+        messageID: id,
+        sessionID,
+        messageData: data,
+        partData: part.data,
+        isNewPart: true,
+      })
     }
     if (artifacts.size) {
       settleMcpAppsInTransaction(db, { sessionID, messageID: id }, {

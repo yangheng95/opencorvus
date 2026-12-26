@@ -80,7 +80,7 @@ const GlobalComposerReferencesResponse = z
   })
   .strict()
 
-export const GlobalRoutes = lazy(() =>
+const globalRoutes = lazy(() =>
   new Hono()
     .get(
       "/publication",
@@ -750,3 +750,10 @@ export const GlobalRoutes = lazy(() =>
     .route("/browser-extension", BrowserExtensionRoutes())
     .route("/rsi", createRsiRoutes("global")),
 )
+
+export const GlobalRoutes = Object.assign(() => globalRoutes(), {
+  reset() {
+    globalRoutes.reset()
+    GlobalProviderRoutes.reset()
+  },
+})

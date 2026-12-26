@@ -19,7 +19,7 @@ import {
 } from "./project"
 import { type SourceRevision, withConfigGenerationRead, configGenerationOwner } from "./generation"
 import { Info } from "./schema"
-import { type RuntimeTransition, ProjectConfigCommittedReconcileError, TestHooks, log } from "./core"
+import { type RuntimeTransition, ProjectConfigCommittedReconcileError, TestHooks, log, redactConfigForDiagnostics } from "./core"
 import { currentGlobalState } from "./global"
 import { Event } from "./parse"
 import { configFileOwner } from "./file"
@@ -117,9 +117,8 @@ async function prepareProjectRuntimeTransition(
   })
   return async () => {
     const resetDerivedCaches = options.resetDerivedCaches !== false
-    if (!isDeepStrictEqual(transition.before.plugin, transition.after.plugin)) {
-      await configEffects.get().reconcilePlugins(transition.after)
-    }
+    // A superseded transition may already have mounted a different generation.
+    await configEffects.get().reconcilePlugins(transition.after)
     const settled = await Promise.allSettled([
       reconcileMcp(),
       ...(resetDerivedCaches ? [Provider.reset(), NativeAgentRegistryLifecycle.reset()] : []),
@@ -141,7 +140,7 @@ async function prepareProjectRuntimeTransition(
         directory: transition.directory,
         payload: {
           type: Event.ProjectChanged.type,
-          properties: transition.after,
+          properties: redactConfigForDiagnostics(transition.after),
         },
       })
     } catch (error) {

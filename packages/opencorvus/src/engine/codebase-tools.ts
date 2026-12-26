@@ -8,6 +8,7 @@ import { tool } from "ai"
 import z from "zod"
 import path from "path"
 import { Instance } from "@/project/instance"
+import { Filesystem } from "@/util/filesystem"
 import { FileTime } from "@/file/time"
 import { PhysicalOperationScope } from "@/util/physical-operation-scope"
 import { Ripgrep } from "@/file/ripgrep"
@@ -80,9 +81,7 @@ export function createCodebaseToolFactory(projectDir?: string, onMaterialize?: (
   function safePath(relPath: string): string | null {
     const root = path.resolve(dir)
     const normalized = path.resolve(root, relPath)
-    const relative = path.relative(root, normalized)
-    if (relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative))) return normalized
-    return null
+    return Filesystem.contains(root, normalized) ? normalized : null
   }
 
   function execution(options: unknown) {

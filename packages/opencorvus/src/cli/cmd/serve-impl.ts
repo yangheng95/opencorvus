@@ -239,6 +239,10 @@ export function installServeDiagnostics() {
   }
 }
 
+export function initialWorkspaceMessage(directory: string) {
+  return local("Initial default workspace for discovery and startup recovery", "工作区发现与启动恢复的初始默认工作区") + " " + directory
+}
+
 export async function handleServeCommand(args: ArgumentsCamelCase<ServeOptions>) {
   // A launcher waiting on the receipt must learn about EVERY terminal
   // outcome, including the ones that happen before a listener is attempted:
@@ -288,7 +292,7 @@ async function handleServeCommandInner(args: ArgumentsCamelCase<ServeOptions>, d
   const projectDir = configuredProjectDir ? path.resolve(configuredProjectDir) : undefined
   if (projectDir) {
     process.env.OPENCORVUS_PROJECT_DIR = projectDir
-    console.log(`Project directory (sandbox): ${projectDir}`)
+    console.log(initialWorkspaceMessage(projectDir))
   }
 
   if (childHandoff) await waitForRestartBind(childHandoff)

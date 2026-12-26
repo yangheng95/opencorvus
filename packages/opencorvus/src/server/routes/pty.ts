@@ -2,6 +2,7 @@
 import { Hono } from "hono"
 import { HTTPException } from "hono/http-exception"
 import { describeRoute, resolver } from "hono-openapi"
+import { decimalCursor } from "../query-schema"
 import { validator } from "@/server/validator"
 import z from "zod"
 import { Pty } from "@/pty"
@@ -12,16 +13,16 @@ import { sseEncodingResponses, createSerializedSSEWriter, streamGlobalSSE, type 
 import { Log } from "../../util/log"
 import { PtyOutputStreamEvent, type PtyStreamEnd } from "@opencorvus-ai/transport-protocol"
 
+// -1 is the resume-at-tail sentinel. All other wire cursors are unsigned decimals.
+const PtyCursor = z.preprocess((value) => (value === "-1" ? -1 : value), decimalCursor(z.number().int().min(-1)))
+
 const log = Log.create({ service: "server.pty" })
 
 type PtyOutputStream = SerializedSSEStream & {
   onAbort(listener: () => void): void
 }
 
-async function streamPtyOutput(
-  stream: PtyOutputStream,
-  preparedConnection: ReturnType<typeof Pty.prepareConnect>,
-) {
+async function streamPtyOutput(stream: PtyOutputStream, preparedConnection: ReturnType<typeof Pty.prepareConnect>) {
   let closed = false
   let closing = false
   let handler: ReturnType<typeof preparedConnection.attach> | undefined
@@ -67,7 +68,11 @@ async function streamPtyOutput(
       }
       const bytes = chunk instanceof ArrayBuffer ? new Uint8Array(chunk) : chunk
       if (bytes[0] !== 0) return
-      const meta = JSON.parse(new TextDecoder().decode(bytes.slice(1))) as { cursor: number; from: number; truncated: boolean }
+      const meta = JSON.parse(new TextDecoder().decode(bytes.slice(1))) as {
+        cursor: number
+        from: number
+        truncated: boolean
+      }
       void write({ type: "cursor", cursor: meta.cursor, from: meta.from, truncated: meta.truncated })
     },
     close,
@@ -228,7 +233,7 @@ export const PtyRoutes = lazy(() =>
         },
       }),
       validator("param", z.object({ ptyID: z.string() })),
-      validator("query", z.object({ cursor: z.coerce.number().int().min(-1).optional() })),
+      validator("query", z.object({ cursor: PtyCursor.optional() })),
       async (c) => {
         const id = c.req.valid("param").ptyID
         if (!Pty.get(id)) throw new NotFoundError({ message: "PTY session not found" })

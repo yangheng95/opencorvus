@@ -421,10 +421,16 @@ function renderOrphanedCompletedToolCallRefs(input: {
 export function renderTaskExecutionFact(input: { taskID: string; activityStatus: "running" | "inactive" }): string {
   return (
     `CURRENT TASK CONTEXT: task_id=${input.taskID}; activity_status=${input.activityStatus}. ` +
-    "This Task is an interactive multi-turn workspace without terminal lifecycle states; respond naturally when done, " +
-    "or dispatch workers / wait when independent work remains."
+    "This Task is an interactive multi-turn workspace. Activity describes the current observation. " +
+    "Respond naturally when done. Dispatch workers or wait when independent work remains."
   )
 }
+
+const dispatchRecoveryGuidance =
+  "Use current Task observations and actual dispatch lineage. Workflow references are optional. " +
+  "For occurrence_not_committed, choose an initial dispatch if work is still needed. " +
+  "For occurrence_committed, continue the same occurrence and child Session using its exact dispatch ID. " +
+  "Preserve the selected Squad and each contributor's actual evidence."
 
 /** Render a TaskDesc as markdown for the Orchestrator system context. */
 export function renderTaskDescription(desc: TaskDesc): string {
@@ -495,10 +501,7 @@ export function renderTaskDescription(desc: TaskDesc): string {
       }
     }
     lines.push(
-      `These are Host/runtime/tooling facts. They do not retroactively change any expert report, Session terminal fact, ` +
-        `Delivery Slice review, or Task business conclusion. Continue from existing facts. Resolve command-side infrastructure directly, then inspect immutable dispatch lineage. ` +
-        `A created-only Session has occurrence_not_committed and does not block the dependency-ready node's one initial dispatch; an occurrence_committed failure must continue through its exact listed dispatch ID. Build cannot replace ` +
-        `another responsibility's actual acceptance evidence. Keep the fixed Squad and Phase; do not create a correction Task.`,
+      "Resolve the infrastructure failure in this Task. Existing expert reports and reviews retain their provenance.",
     )
   }
 
@@ -652,9 +655,7 @@ export function renderTaskDescription(desc: TaskDesc): string {
     }
     lines.push(
       `Each entry is a persisted assistant tool call in this task's session tree with no completion/error result ` +
-        `and no current-process session owner. Treat it as execution evidence from a previous interrupted wake; ` +
-        `inspect the immutable workflow execution evidence before acting. Settle the physical interruption, then use initial for a dependency-ready occurrence_not_committed node or the exact dispatch ID for an occurrence_committed continuation. Preserve the fixed Squad and Phase; ` +
-        `ask the operator only for external authority, destructive approval, or an irreducible product decision.`,
+        "and no current-process session owner. Check the interrupted work before resuming.",
     )
   }
 
@@ -683,9 +684,7 @@ export function renderTaskDescription(desc: TaskDesc): string {
     }
     lines.push(
       `These entries are failed agent/tool sessions made visible to this prompt. ` +
-        `Treat quota/network/provider failures as failed physical child Sessions of the current Task; an attached Delivery Slice revision is only an evidence subject. ` +
-        `Inspect immutable dispatch lineage: use initial when the affected dependency-ready node is occurrence_not_committed, and continue only an occurrence_committed node through its exact dispatch ID. A mandatory non-Build node's terminal-success evidence and Artifact cannot be transferred to Build. ` +
-        `Do not create a new Task or infer a fresh Task start merely because the latest wake repeats the original request.`,
+        `A quota, network or provider failure describes the affected child Session. Evaluate any attached Delivery Slice revision from its own evidence.`,
     )
   }
 
@@ -699,9 +698,17 @@ export function renderTaskDescription(desc: TaskDesc): string {
     }
     lines.push(
       `These entries are persisted tool-call failures with the original ToolFailureCause. ` +
-        `Use them as audit evidence. Repair command-side failures directly, then use initial for an affected dependency-ready occurrence_not_committed node or the exact dispatch ID for an occurrence_committed continuation. Build cannot replace another mandatory node's evidence contract. ` +
-        `Use a terminal lifecycle decision only for a proven external, destructive, fixed-Squad-authority, or irreducible product-decision blocker.`,
+        "Repair command failures directly. Ask the operator for missing authority, destructive approval or a required product decision.",
     )
+  }
+
+  if (
+    desc.recent_infrastructure_failures?.length ||
+    desc.open_tool_calls_without_current_owner?.length ||
+    desc.recent_agent_failures?.length ||
+    desc.recent_tool_execute_failures?.length
+  ) {
+    lines.push("", "## Dispatch recovery", dispatchRecoveryGuidance)
   }
 
   return lines.join("\n")

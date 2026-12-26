@@ -1,4 +1,5 @@
 import "@/application/composition"
+import { LocalEnvironment } from "../../config/schema"
 import type { Argv } from "yargs"
 import { local } from "../interactive/i18n"
 import { runErrorObject } from "../run-error"
@@ -86,7 +87,12 @@ export const ConfigCommand = cmd({
               unknown
             >
             if (args.global) await (await import("../../config/update-global")).updateGlobalConfigPatch(patch)
-            else await Config.updateProjectPatch(patch)
+            else {
+              const expectedLocalEnvironment = Object.hasOwn(patch, "local_environment")
+                ? LocalEnvironment.optional().parse((await Config.getProject()).local_environment) ?? null
+                : undefined
+              await Config.updateProjectPatch(patch, undefined, expectedLocalEnvironment)
+            }
             return output({ path: file, key: args.key, action: args.action })
           }
           const config = args.global

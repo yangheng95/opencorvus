@@ -12,7 +12,7 @@ import { SessionInbox } from "@/session/inbox"
 import { SessionTable } from "@/session/session.sql"
 import { sessionNotDeletedSql } from "@/session/retention-read"
 import { SideChatDeleted, SideChatIdentity } from "@/chat/side-chat-identity"
-import { Database, and, eq } from "@/storage/db"
+import { Database, and, eq, sql } from "@/storage/db"
 import { Filesystem } from "@/util/filesystem"
 import { EngineTaskTable } from "@/engine/engine.sql"
 import { buildObservationCleanupRowsForTask, settleBuildObservationCleanup } from "@/engine/build-observation-cleanup"
@@ -96,6 +96,11 @@ export function appendSessionDeletedBoundaryInTransaction(db: Database.TxOrDb, s
     source: "session.delete",
     payload: null,
   })
+  // Logical deletion retains Parts, so the physical delete trigger will not run.
+  db.run(sql`DELETE FROM conversation_user_fts WHERE rowid IN (
+    SELECT p.rowid FROM message m JOIN part p ON p.message_id = m.id
+    WHERE m.session_id = ${sessionID}
+  )`)
 }
 
 export function publishSessionDeletionInTransaction(db: Database.TxOrDb, session: Session.Info): void {

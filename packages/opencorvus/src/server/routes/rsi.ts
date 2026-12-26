@@ -1,4 +1,4 @@
-import { HttpEventCursor } from "../query-schema"
+import { decimalCursor, HttpEventCursor, httpQueryLimit } from "../query-schema"
 import { sseEncodingResponses, createSerializedSSEWriter, streamGlobalSSE } from "../sse"
 import { RsiConversation } from "@/rsi/conversation"
 import { RsiEventFeed } from "@/rsi/event-feed"
@@ -135,11 +135,17 @@ const OverviewQuerySchema = z.object({
   scope: RsiScopeSchema.optional(),
 })
 
+// Keep defaults on the numeric side of preprocessing so OpenAPI exposes them.
+function pageLimit(max: number, initial: number) {
+  const limit = httpQueryLimit(max)
+  return z.pipe(limit.in, limit.out.default(initial))
+}
+
 const GenerationsQuerySchema = z.object({
   directory: z.string().optional(),
   projectID: z.string().min(1).optional(),
   scope: RsiScopeSchema.default("global"),
-  limit: z.coerce.number().int().min(1).max(100).default(25),
+  limit: pageLimit(100, 25),
 })
 
 const GenerationDiffQuerySchema = z.object({
@@ -168,11 +174,11 @@ const SkillsQuerySchema = z.object({
 const LogsQuerySchema = z.strictObject({
   scope: RsiScopeSchema.optional(),
   projectID: z.string().min(1).optional(),
-  beforeSeq: z.coerce.number().int().positive().optional(),
+  beforeSeq: decimalCursor(z.number().int().positive()).optional(),
   operationID: z.string().min(1).optional(),
   correlationID: z.string().min(1).optional(),
   action: RsiAuditActionSchema.optional(),
-  limit: z.coerce.number().int().min(1).max(200).default(50),
+  limit: pageLimit(200, 50),
 })
 
 const GenerationsListResponseSchema = z
@@ -188,7 +194,7 @@ const SkillsListResponseSchema = z
   .strict()
 
 const ConversationsQuery = OverviewQuerySchema.extend({
-  limit: z.coerce.number().int().min(1).max(50).default(20),
+  limit: pageLimit(50, 20),
 })
 const ConversationParams = z.strictObject({ correlationID: z.string().min(1) })
 const streamResponses = {
@@ -717,7 +723,7 @@ export function createRsiRoutes(surface: "global" | "gateway") {
           scope: RsiScopeSchema.optional(),
           projectID: z.string().min(1).optional(),
           recover: z.stringbool().optional(),
-          limit: z.coerce.number().int().min(1).max(200).default(50),
+          limit: pageLimit(200, 50),
         }),
       ),
       (c) => {

@@ -5,10 +5,7 @@ import { deriveBrowserPreviewUrlsFromDevServerCommand } from "@/browser-preview/
 import { extractBrowserPreviewUrlsFromText } from "@/browser-preview/extract"
 import { browserPreviewPortError, waitForBrowserPreviewUrlReachable } from "@/browser-preview/liveness"
 import { browserPreviewTaskEvidenceRoot } from "@/browser-preview/task-evidence-root"
-import {
-  missingBrowserPreviewTarget,
-  resolveBrowserPreviewTarget,
-} from "@/browser-preview/target"
+import { missingBrowserPreviewTarget, resolveBrowserPreviewTarget } from "@/browser-preview/target"
 import { canonicalBrowserPreviewUrl } from "@/browser-preview/url-identity"
 import { BrowserPreviewViewport, normalizeBrowserPreviewViewports } from "@/browser-preview/viewport"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
@@ -57,7 +54,9 @@ export const BrowserPreviewToolParameters = z.object({
   timeout: z.number().describe("Optional startup readiness wait in milliseconds before this tool returns.").optional(),
   leaseTimeout: z
     .number()
-    .describe("Optional runtime limit in milliseconds. Omit for no automatic timeout. Task checkpoints, cancellation and shutdown still stop the service.")
+    .describe(
+      "Optional runtime limit in milliseconds. Omit for no automatic timeout. Task checkpoints, cancellation and shutdown still stop the service.",
+    )
     .optional(),
   description: z.string().describe("Optional concise label for the service startup command.").optional(),
 })
@@ -101,20 +100,94 @@ export const BrowserPreviewTool = Tool.define(BrowserPreviewToolID, async (initC
         { ...ctx, extra: { ...ctx.extra, bashDisableDefaultLease: true } },
       )
 
-      const processID = startup.metadata.process_id
-      const inspectProcess = () => processID ? BackgroundProcessRegistry.peekOutput(ctx.sessionID, processID) : undefined
-      const targetStartupWaitMs = params.timeout ?? DEFAULT_PREVIEW_TARGET_STARTUP_WAIT_MS
+      const { process_id: processID, pid, refused, exit, background } = startup.metadata
+      const lifetime = { maxLeaseMs: params.leaseTimeout ?? null, endsAtTaskCheckpoint: true }
       let explicitUrlPersisted = false
       const startupCandidates: BrowserPreviewStartupCandidate[] = []
+      const supervised = () => (processID ? BackgroundProcessRegistry.find(ctx.sessionID, processID) : undefined)
+      const isRunning = () => {
+        const entry = supervised()
+        return (
+          !refused &&
+          background &&
+          typeof pid === "number" &&
+          pid > 0 &&
+          exit === null &&
+          !startup.metadata.termination &&
+          entry?.pid === pid &&
+          entry.status === "running" &&
+          !entry.stopping
+        )
+      }
+      const failedStartup = () => {
+        const entry = supervised()
+        const failure = {
+          code: "preview_startup_failed" as const,
+          status: refused
+            ? "refused"
+            : entry?.stopping
+              ? "stopping"
+              : (entry?.status ?? (exit !== null ? "exited" : "unavailable")),
+          refused,
+          exitCode: exit ?? entry?.exitCode ?? null,
+          termination: startup.metadata.termination ?? entry?.termination ?? null,
+        }
+        return {
+          title: "Preview service startup failed",
+          output: JSON.stringify(
+            {
+              kind: "browser_preview_service",
+              taskID,
+              command: params.command,
+              pid,
+              process_id: processID,
+              failure,
+              startupCandidates,
+              explicitUrlPersisted,
+              diagnostics: [startup.output],
+            },
+            null,
+            2,
+          ),
+          metadata: {
+            command: params.command,
+            output: startup.metadata.output,
+            pid,
+            process_id: processID,
+            background,
+            lifetime,
+            targetStatus: "failed" as const,
+            targetID: undefined,
+            targetUrl: undefined,
+            explicitUrlPersisted,
+            startupCandidates,
+            failure,
+            startupTargets: startupCandidates.flatMap((item) =>
+              item.persistedTargetID ? [item.persistedTargetID] : [],
+            ),
+          },
+        }
+      }
+      if (!isRunning()) return failedStartup()
+      const inspectProcess = () =>
+        processID ? BackgroundProcessRegistry.peekOutput(ctx.sessionID, processID) : undefined
+      const targetStartupWaitMs = params.timeout ?? DEFAULT_PREVIEW_TARGET_STARTUP_WAIT_MS
       if (explicitUrl) {
         const reachable = await waitForBrowserPreviewUrlReachable(explicitUrl, {
           signal: ctx.abort,
           timeoutMs: targetStartupWaitMs,
+          isRunning,
           taskID,
           cwd: workdir,
         })
+        if (!isRunning()) return failedStartup()
         if (reachable) {
-          const persisted = await persistBrowserPreviewTarget({ signal: ctx.abort, taskID, url: explicitUrl, viewports })
+          const persisted = await persistBrowserPreviewTarget({
+            signal: ctx.abort,
+            taskID,
+            url: explicitUrl,
+            viewports,
+          })
           explicitUrlPersisted = true
           startupCandidates.push({
             source: "explicit",
@@ -137,6 +210,7 @@ export const BrowserPreviewTool = Tool.define(BrowserPreviewToolID, async (initC
             signal: ctx.abort,
             taskID,
             inspectProcess,
+            isRunning,
             timeoutMs: targetStartupWaitMs,
             viewports,
             cwd: workdir,
@@ -151,9 +225,12 @@ export const BrowserPreviewTool = Tool.define(BrowserPreviewToolID, async (initC
           })
         }
       }
+      if (!isRunning()) return failedStartup()
       for (const url of deriveBrowserPreviewUrlsFromDevServerCommand(params.command)) {
         const reason = browserPreviewPortError(url)
-        const reachable = !reason && await waitForBrowserPreviewUrlReachable(url, { taskID, cwd: workdir, signal: ctx.abort })
+        const reachable =
+          !reason &&
+          (await waitForBrowserPreviewUrlReachable(url, { taskID, cwd: workdir, signal: ctx.abort, isRunning }))
         startupCandidates.push({
           source: "command",
           url,
@@ -162,6 +239,7 @@ export const BrowserPreviewTool = Tool.define(BrowserPreviewToolID, async (initC
         })
       }
 
+      if (!isRunning()) return failedStartup()
       const startupTargets = startupCandidates
         .filter((item) => item.persistedTargetID)
         .map((item) => ({ id: item.persistedTargetID!, url: item.url, source: item.source }))
@@ -179,17 +257,15 @@ export const BrowserPreviewTool = Tool.define(BrowserPreviewToolID, async (initC
               taskID,
               diagnostics: [noStartupTargetDiagnostic],
             })
+      if (!isRunning()) return failedStartup()
       const payload = {
         kind: "browser_preview_service",
         taskID,
         command: params.command,
-        pid: typeof startup.metadata.pid === "number" ? startup.metadata.pid : null,
-        process_id: startup.metadata.process_id,
-        lifetime: {
-          maxLeaseMs: params.leaseTimeout ?? null,
-          endsAtTaskCheckpoint: true,
-        },
-        background: startup.metadata.background === true,
+        pid,
+        process_id: processID,
+        lifetime,
+        background,
         target: {
           id: target.id,
           status: target.status,
@@ -233,6 +309,7 @@ export const BrowserPreviewTool = Tool.define(BrowserPreviewToolID, async (initC
 async function waitForProcessOutputPreviewTargets(input: {
   signal: AbortSignal
   taskID: string
+  isRunning: () => boolean
   inspectProcess: () => ReturnType<typeof BackgroundProcessRegistry.peekOutput>
   timeoutMs: number
   viewports: ReturnType<typeof normalizeBrowserPreviewViewports>
@@ -261,10 +338,12 @@ async function waitForProcessOutputPreviewTargets(input: {
       const remainingMs = Math.max(1, idleTimeoutMs - (Date.now() - lastActivityAt))
       const reachable = await waitForBrowserPreviewUrlReachable(url, {
         timeoutMs: Math.min(PREVIEW_TARGET_PROBE_SLICE_MS, remainingMs),
+        isRunning: input.isRunning,
         taskID: input.taskID,
         cwd: input.cwd,
         signal: input.signal,
       })
+      if (!input.isRunning()) return [...candidates.values()]
       if (!reachable) {
         candidates.set(url, {
           source: "process-output",
@@ -274,7 +353,12 @@ async function waitForProcessOutputPreviewTargets(input: {
         })
         continue
       }
-      const target = await persistBrowserPreviewTarget({ signal: input.signal, taskID: input.taskID, url, viewports: input.viewports })
+      const target = await persistBrowserPreviewTarget({
+        signal: input.signal,
+        taskID: input.taskID,
+        url,
+        viewports: input.viewports,
+      })
       candidates.set(url, {
         source: "process-output",
         url,

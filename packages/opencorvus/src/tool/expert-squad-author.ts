@@ -1,7 +1,9 @@
 import { ExpertSquadConversationAuthoring } from "@/expert-squad/conversation-authoring"
+import { roleExecutionContract } from "@/expert-squad/role-execution-contract"
 import { RuntimeTemplateID } from "@/agent/runtime-template-id"
 import { Instance } from "@/project/instance"
 import {
+  ExpertSquadAgentProjectionSchema,
   ExpertSquadCapabilitySetsSchema,
   ExpertSquadArtifactPublishersSchema,
   ExpertSquadConfigurationSchema,
@@ -44,6 +46,9 @@ const AuthoringAgentInputSchema = z
       .describe(
         "fact-check reviews exactly one existing assistant message per workflow node. Give it exactly one upstream producer dependency; use separate fact-check nodes for separate messages, or synthesize them into one message first. Use deep-research for independent public-source investigation.",
       ),
+    execution_contract: ExpertSquadAgentProjectionSchema.shape.execution_contract.describe(
+      "Only integrity workers use platform_integrity_review. The author supplies it automatically for that role.",
+    ),
     prompt: z.string().trim().min(1),
     capability_refs: AuthoringCapabilityRefs,
   })
@@ -127,6 +132,7 @@ export function buildExpertSquadAuthorDefinition(args: z.infer<typeof ExpertSqua
         agentID,
         {
           ...projection,
+          ...roleExecutionContract(agent.base_role),
           prompt,
         },
       ]

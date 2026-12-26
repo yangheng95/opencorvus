@@ -1,8 +1,10 @@
-import { canonicalBrowserPreviewUrl } from "./url-identity"
+import { canonicalBrowserPreviewUrl, previewLocalAuthority } from "./url-identity"
 import { isLoopbackBrowserPreviewUrl } from "./liveness"
 
-const LOCAL_URL_TOKEN =
-  /(?:^|[\s(<"'=])((?:https?:\/\/)?(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]):\d{1,5}(?:\/[^\s<>"'`]*)?)/gi
+const LOCAL_URL_TOKEN = new RegExp(
+  String.raw`(?:^|[\s(<"'=])((?:https?://)?${previewLocalAuthority.source}(?!\d)(?:[/?#][^\s<>"'\x60]*)?)`,
+  "gi",
+)
 const ANSI_ESCAPE = /\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g
 const MAX_PREVIEW_OUTPUT_SCAN_CHARS = 65_536
 const MAX_EXTRACTED_PREVIEW_URLS = 16

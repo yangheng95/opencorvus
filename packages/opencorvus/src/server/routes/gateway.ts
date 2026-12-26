@@ -16,15 +16,17 @@ import { PanelActionSchema, PanelCapabilityResponse, panelCapabilities } from "@
 import { createPanelUIRequestToolContext, PanelTool } from "@/tool/panel"
 import { requestID as resolveRequestID } from "@/server/error-handler"
 import { errors, namedErrorResponse, SessionForkConflict } from "../error"
+import { httpQueryLimit } from "../query-schema"
 import { createRsiRoutes } from "./rsi"
 
 const GatewayControlMessageInput = ControlMessageInput.omit({ surface: true }).extend({
   surface: z.literal("gateway").optional(),
 })
 
+const statsLimit = httpQueryLimit(500)
 const GatewayStatsQuery = z.object({
   directory: z.string().optional(),
-  limit: z.coerce.number().int().min(1).max(500).default(100),
+  limit: z.pipe(statsLimit.in, statsLimit.out.default(100)),
 })
 
 const GatewayActionResult = z.object({
@@ -80,7 +82,8 @@ function countByStatus(tasks: Array<{ task?: { status?: string } }>) {
 
 async function gatewayStats(input: z.infer<typeof GatewayStatsQuery>) {
   const [board, runtime] = await Promise.all([
-    EngineService.getGlobalTaskBoard({ directory: input.directory ?? Instance.directory, limit: input.limit }),
+    // Directory selection belongs to the instance resolver. Never widen the board from a raw query.
+    EngineService.getGlobalTaskBoard({ directory: Instance.directory, limit: input.limit }),
     ChannelSupervisor.status(),
   ])
   const actions = panelCapabilities("gateway").actions

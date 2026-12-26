@@ -114,7 +114,7 @@ export class CrossTaskArtifactDeliveryAuthorityError extends Error {
     readonly allowedLocators: readonly ArtifactReadLocator[],
   ) {
     super(
-      `Cross-Task Artifact source ${sourceTaskID} is not the exact completion decision or one of its declared deliverables`,
+      `Cross-Task Artifact source ${sourceTaskID} requires a current settled Task observation authorizing the explicit Artifact locator`,
     )
   }
 }
@@ -129,7 +129,7 @@ class CrossTaskArtifactSourceAuthorityError extends Error {
     readonly taskStatus: string,
   ) {
     super(
-      `Cross-Task Artifact source ${sourceTaskID} is ${taskStatus}; authority ${requestedAuthority} does not match its terminal lifecycle`,
+      `Cross-Task Artifact source ${sourceTaskID} is ${taskStatus}. Authority ${requestedAuthority} requires a settled Task observation and an explicit Artifact locator`,
     )
   }
 }
