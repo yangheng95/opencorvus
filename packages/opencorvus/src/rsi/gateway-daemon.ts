@@ -1,5 +1,6 @@
 import { runOutsideInstanceContext } from "@/project/instance"
 import { runtimeProfileID } from "@/snapshot/materialize"
+import { liveRsiOperation } from "./rsi.sql"
 import { sql as querySQL } from "@/storage/db"
 import { EvalBank } from "./eval-bank"
 import { RsiOperationStore as Store, withRsiLease, type Command, type Operation } from "./operation-store"
@@ -195,9 +196,8 @@ export namespace GatewayRsiDaemon {
     schedule(owner, Date.now() + daemonLimits.maintenanceRetryMs)
   }
 
-  function patrol(owner: DaemonRuntime) {
-    const now = Date.now()
-    const scopes = Database.use((db) =>
+  export function automaticPatrolScopes() {
+    return Database.use((db) =>
       db.all<{
         key: string
         projectID: string | null
@@ -206,14 +206,21 @@ export namespace GatewayRsiDaemon {
       }>(querySQL`
       SELECT p.scope_key key,p.project_id projectID,
         (SELECT max(created_ms) FROM rsi_operation WHERE scope_key=p.scope_key AND kind='evolve'
+          AND ${liveRsiOperation()} AND json_extract(request,'$.retiredProjectGeneration') IS NULL
           AND json_extract(request,'$.automatic')=1 AND json_extract(request,'$.curation') IS NULL) last,
         (SELECT updated_ms FROM rsi_operation WHERE scope_key=p.scope_key AND kind='evolve'
+          AND ${liveRsiOperation()} AND json_extract(request,'$.retiredProjectGeneration') IS NULL
           AND json_extract(request,'$.automatic')=1 AND json_extract(request,'$.mode')='curate'
           AND state IN ('failed','conflict','rejected') ORDER BY rowid DESC LIMIT 1) failedAt
       FROM rsi_genome_pointer p LEFT JOIN project pr ON pr.id=p.project_id
       WHERE (p.scope_key='global' OR (pr.id IS NOT NULL AND pr.replay_run_id IS NULL))
         AND json_extract(p.policy,'$.autoEvolveEnabled')=1 ORDER BY p.scope_key DESC`),
     )
+  }
+
+  function patrol(owner: DaemonRuntime) {
+    const now = Date.now()
+    const scopes = automaticPatrolScopes()
     const ready: {
       key: string
       scope: RsiScope

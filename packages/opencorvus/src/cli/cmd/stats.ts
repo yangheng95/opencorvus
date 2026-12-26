@@ -95,6 +95,11 @@ function heading(label: string) {
   return "│" + padCells(" ".repeat(left) + label, 56) + "│"
 }
 
+export function rankedToolUsage(tools: ReturnType<typeof readSessionStats>["tools"], toolLimit?: number) {
+  const sortedTools = tools.toSorted((a, b) => b.count - a.count)
+  return toolLimit === undefined ? sortedTools : sortedTools.slice(0, toolLimit)
+}
+
 function displayStats(stats: ReturnType<typeof readSessionStats>, toolLimit?: number, modelLimit?: number) {
   const width = 56
 
@@ -160,15 +165,14 @@ function displayStats(stats: ReturnType<typeof readSessionStats>, toolLimit?: nu
   console.log()
 
   // Tool Usage section
-  if (stats.tools.length > 0) {
-    const sortedTools = stats.tools.toSorted((a, b) => b.count - a.count)
-    const toolsToDisplay = toolLimit ? sortedTools.slice(0, toolLimit) : sortedTools
+  const toolsToDisplay = rankedToolUsage(stats.tools, toolLimit)
+  if (toolsToDisplay.length > 0) {
 
     console.log("┌────────────────────────────────────────────────────────┐")
     console.log(heading(local("TOOL USAGE", "工具用量")))
     console.log("├────────────────────────────────────────────────────────┤")
 
-    const maxCount = sortedTools[0].count
+    const maxCount = toolsToDisplay[0].count
     const totalToolUsage = stats.tools.reduce((sum, item) => sum + item.count, 0)
 
     for (const { tool, count } of toolsToDisplay) {

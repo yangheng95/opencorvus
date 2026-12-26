@@ -88,9 +88,16 @@ export namespace PackageUpdateClient {
       await disposeHttpResponseBody(owner, error)
       throw error
     }
-    const bytesJSON = await readHttpResponseBody(owner, { maxBytes, error: oversized })
-    signal.throwIfAborted()
-    const envelope = ArchiveEnvelope.parse(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytesJSON)))
+    let envelope: z.infer<typeof ArchiveEnvelope>
+    try {
+      const bytesJSON = await readHttpResponseBody(owner, { maxBytes, error: oversized })
+      signal.throwIfAborted()
+      envelope = ArchiveEnvelope.parse(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytesJSON)))
+    } catch (error) {
+      signal.throwIfAborted()
+      if (error instanceof FetchError || (error instanceof Error && error.name === "AbortError")) throw error
+      throw new FetchError({ message: "Package update server returned an invalid archive response" }, { cause: error })
+    }
     if (envelope.kind !== input.kind) {
       throw new FetchError({
         message: `Package update kind mismatch: expected ${input.kind}, received ${envelope.kind}`,

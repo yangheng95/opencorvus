@@ -1,4 +1,3 @@
-import { createProcessorStreamParts, type StreamedPart } from "./processor-stream-parts"
 import { createHash as prefixHash } from "node:crypto"
 import { RequestBudget } from "./request-budget"
 import { SessionEventLog } from "./event-log"
@@ -17,17 +16,13 @@ import { ContextBudget } from "./context-budget"
 import {
   chunkHeartbeatKind,
   chunkRequiresReplayProtection,
-  reasoningDeltaHasSemanticContent,
-  type LLMActivityEvent,
 } from "@/llm/activity"
 import { toolInputIssues } from "@/llm/repair-hint"
-import { type ToolResultControl } from "./tool-result-control"
-import { parsePartialJson, StreamProviderError, ToolChoiceViolationError } from "ai"
+import { StreamProviderError, ToolChoiceViolationError } from "ai"
 import {
   abortSpeculativeExecutions,
   localComputer,
   localExecutor,
-  projectWireToolsForStream,
   startSpeculativeToolExecution,
   type CollectedToolCall,
 } from "@/runtime/tool-pipeline"
@@ -56,39 +51,12 @@ import { aggregateBilling } from "./usage-cost"
 import type { RepeatedToolCallDecision } from "./processor-continuation"
 
 import type { LLMActivityRun } from "@/llm/activity"
-import type { BatchContext, createStagedCalls } from "./processor-tool-batch"
+import { handleStreamPartChunk } from "./processor-stream-chunks"
+import type { StreamContext } from "./processor-stream-context"
+export type { Admission, StepFinish, StreamContext } from "./processor-stream-context"
+
 const { log } = parts
-export type Admission =
-  | {
-      resolveStagedPart: (
-        toolCallID: string,
-        toolName: string,
-        toolInput: Message.ToolInput,
-      ) => Message.ToolPart | undefined
-      onDurableToolRequestPersisted: () => void
-    }
-  | undefined
-export type StepFinish = {
-  reason: string
-  tokens: Message.StepFinishPart["tokens"]
-  cost: number
-  billing?: Message.StepFinishPart["billing"]
-  timing?: Message.StepFinishPart["timing"]
-}
-export interface StreamContext extends BatchContext {
-  streamParts: ReturnType<typeof createProcessorStreamParts>
-  wireTools: ReturnType<typeof projectWireToolsForStream>
-  stagedCalls: ReturnType<typeof createStagedCalls>["stagedCalls"]
-  options?: { beforeRequest(request: LLM.PreparedRequest): Promise<boolean> }
-  admit(): Promise<void> | undefined
-  activePhase1ToolAdmission: Admission
-  acceptStepFinish(finish: StepFinish): void
-  needsCompaction: boolean
-  readonly parkAfterToolResult: boolean
-  readonly coordinationHandoff: Extract<ToolResultControl, { kind: "handoff_drain" }> | undefined
-  nextStepSequence: number
-  pendingStart?: Extract<LLMActivityEvent, { type: "started" }>
-}
+
 export async function runStreamAttempt(run: LLMActivityRun, ctx: StreamContext) {
   const {
     input,
@@ -115,7 +83,6 @@ export async function runStreamAttempt(run: LLMActivityRun, ctx: StreamContext) 
     mcpAppCalls,
     toolPauseOwner,
     withToolPartLock,
-    publishToolInputDraft,
     retireToolInputDraft,
     priorToolPart,
     preserveSelfCommittedToolPart,
@@ -126,18 +93,7 @@ export async function runStreamAttempt(run: LLMActivityRun, ctx: StreamContext) 
   const { attemptScopes, trackCreatedPart, allocateAttemptPartID, trackToolCall, markToolExecutionStarted } =
     ctx.attempts
 
-  const {
-    textParts,
-    reasoningParts,
-    pendingReasoning,
-    dirtyDrafts,
-    draftPublisher,
-    settleStreamedPartFlush,
-    reasoningPublisher,
-    settleReasoningFlush,
-    closeStreamedPart,
-    closeOpenParts,
-  } = ctx.streamParts
+  const { dirtyDrafts, settleStreamedPartFlush, closeOpenParts } = ctx.streamParts
 
   let attemptEnded = false
   await using _streamExit = {
@@ -336,157 +292,6 @@ export async function runStreamAttempt(run: LLMActivityRun, ctx: StreamContext) 
         case "start":
           observation.reject("control")
           SessionStatus.set(input.sessionID, { type: "streaming" }, statusOwner)
-          break
-
-        case "text-start":
-        case "reasoning-start": {
-          const type = value.type === "text-start" ? "text" : "reasoning"
-          const parts = type === "text" ? textParts : reasoningParts
-          if (parts.has(value.id)) {
-            observation.reject("duplicate_start")
-            break
-          }
-          const part: StreamedPart = {
-            id: allocateAttemptPartID(run.attempt),
-            messageID: input.assistantMessage.id,
-            sessionID: input.assistantMessage.sessionID,
-            type,
-            text: "",
-            time: { start: Date.now() },
-            metadata: value.providerMetadata,
-          }
-          parts.set(value.id, part)
-          await processorSession.updatePartWithSignal(run.signal, part)
-          semanticChunkAccepted = true
-          break
-        }
-
-        case "text-delta":
-        case "reasoning-delta": {
-          const parts = value.type === "text-delta" ? textParts : reasoningParts
-          const part = parts.get(value.id)
-          if (!part) {
-            observation.reject("stream_mismatch")
-            break
-          }
-          const start = part.text.length
-          part.text += value.text
-          if (value.text.length > 0) {
-            if (part.type === "reasoning") stepTimer.markReasoningOutput(value.text)
-            else stepTimer.markOutput()
-          }
-          if (value.providerMetadata) part.metadata = value.providerMetadata
-          if (part.type === "reasoning") {
-            if (value.text && !pendingReasoning.has(part)) pendingReasoning.set(part, start)
-            if (reasoningDeltaHasSemanticContent(value.text)) reasoningPublisher.schedule(run.signal)
-          } else {
-            dirtyDrafts.add(part)
-            draftPublisher.schedule(run.signal)
-            await Session.updatePartDeltaWithSignal(run.signal, {
-              sessionID: part.sessionID,
-              messageID: part.messageID,
-              partID: part.id,
-              partType: part.type,
-              field: "text",
-              delta: value.text,
-              value: part.text,
-            })
-          }
-          semanticChunkAccepted = true
-          break
-        }
-
-        case "text-end":
-        case "reasoning-end": {
-          const parts = value.type === "text-end" ? textParts : reasoningParts
-          const part = parts.get(value.id)
-          if (!part) {
-            observation.reject("stream_mismatch")
-            break
-          }
-          if (part.type === "reasoning") {
-            await settleReasoningFlush(part, run.signal)
-          } else {
-            // A sibling text stream or Tool input can still own a pending snapshot.
-            dirtyDrafts.delete(part)
-            await draftPublisher.join()
-            const output = await Plugin.trigger(
-              "experimental.text.complete",
-              { sessionID: part.sessionID, messageID: part.messageID, partID: part.id },
-              { text: part.text },
-            )
-            part.text = output.text
-          }
-          if (value.providerMetadata) part.metadata = value.providerMetadata
-          await closeStreamedPart(part, run.signal)
-          parts.delete(value.id)
-          semanticChunkAccepted = true
-          break
-        }
-
-        case "tool-input-start": {
-          const { id: toolCallID, toolName } = value
-          if (!toolCallID) {
-            observation.reject("missing_id")
-            break
-          }
-          semanticChunkAccepted = await withToolPartLock(toolCallID, async () => {
-            // A repeated start cannot replace an existing prefix or reopen a durable/staged call.
-            if (priorToolPart(toolCallID) || stagedCalls.has(toolCallID)) {
-              observation.reject("duplicate_start")
-              return false
-            }
-            const lifecycle = mcpAppToolLifecycles.get(toolName)
-            if (lifecycle) {
-              await lifecycle.start(toolCallID)
-              mcpAppCalls.set(toolCallID, lifecycle)
-            }
-            const part: Message.ToolPart = {
-              id: Identifier.ascending("part"),
-              messageID: input.assistantMessage.id,
-              sessionID: input.assistantMessage.sessionID,
-              type: "tool",
-              tool: toolName,
-              callID: toolCallID,
-              state: { status: "pending", input: {}, raw: "", time: { start: Date.now() } },
-            }
-            await processorSession.updatePartWithSignal(run.signal, part)
-            trackToolCall(run.attempt, toolCallID)
-            activeToolParts.set(toolCallID, part)
-            await publishToolInputDraft(part, run.signal)
-            return true
-          })
-          break
-        }
-
-        case "tool-input-delta": {
-          const { id: toolCallID, delta } = value
-          if (!toolCallID || !delta) {
-            observation.reject(!toolCallID ? "missing_id" : "empty_delta")
-            break
-          }
-          const match = activeToolParts.get(toolCallID)
-          if (match && match.state.status === "pending") {
-            stepTimer.markOutput()
-            match.state.raw += delta
-            dirtyDrafts.add(match)
-            draftPublisher.schedule(run.signal)
-            const lifecycle = mcpAppCalls.get(toolCallID)
-            if (lifecycle) {
-              const partial = await parsePartialJson(match.state.raw)
-              if (partial.value && typeof partial.value === "object" && !Array.isArray(partial.value)) {
-                await lifecycle.partial(toolCallID, partial.value as Record<string, unknown>)
-              }
-            }
-            semanticChunkAccepted = true
-          } else {
-            observation.reject(match || stagedCalls.has(toolCallID) ? "not_pending" : "unknown_tool")
-          }
-          break
-        }
-
-        case "tool-input-end":
-          observation.reject("control")
           break
 
         case "tool-call": {
@@ -843,46 +648,22 @@ export async function runStreamAttempt(run: LLMActivityRun, ctx: StreamContext) 
           semanticChunkAccepted = true
           break
 
-        case "source": {
-          observation.reject("nonsemantic")
-          const source =
-            value.sourceType === "url"
-              ? Message.SourceUrlPayload.parse({
-                  type: "source-url",
-                  sourceId: value.id,
-                  url: value.url,
-                  title: value.title,
-                  provider: input.assistantMessage.providerID,
-                  providerMetadata: value.providerMetadata,
-                })
-              : Message.SourceDocumentPayload.parse({
-                  type: "source-document",
-                  sourceId: value.id,
-                  mediaType: value.mediaType,
-                  title: value.title,
-                  filename: value.filename,
-                  provider: input.assistantMessage.providerID,
-                  providerMetadata: value.providerMetadata,
-                })
-          const persisted = await processorSession.persistMessageSources({
-            sessionID: input.assistantMessage.sessionID,
-            messageID: input.assistantMessage.id,
-            sources: [source],
-          })
-          for (const part of persisted) trackCreatedPart(run.attempt, part.id)
-          break
-        }
-
         case "finish":
           observation.reject("control")
           await streamInput.stream?.onEnd?.(value as never)
           attemptEnded = true
           break
 
-        default:
-          observation.reject("unsupported")
-          log.info("unhandled", { type: llmStreamEventType(value) })
-          continue
+        default: {
+          const accepted = await handleStreamPartChunk(value, ctx, run, observation, stepTimer)
+          if (accepted === undefined) {
+            observation.reject("unsupported")
+            log.info("unhandled", { type: llmStreamEventType(value) })
+            continue
+          }
+          semanticChunkAccepted = accepted
+          break
+        }
       }
       // An async chunk hook or publication may settle only after
       // the activity owner has aborted it. Fence the late handler

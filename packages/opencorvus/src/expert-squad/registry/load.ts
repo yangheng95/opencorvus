@@ -10,6 +10,7 @@ import {
   type MaterializedExpertSquadCapabilities,
 } from "@/expert-squad/capability-grants"
 import * as fs from "node:fs/promises"
+import { tmpdir } from "node:os"
 import path from "path"
 import z from "zod"
 import {
@@ -32,7 +33,9 @@ import {
   assertNonBlankFile,
   lstatIfExists,
   packageDigest,
-  materializePackageSnapshot,
+  capturePackageSource,
+  materializeCapturedPackageSnapshot,
+  writeCapturedPackage,
   capturePackageTree,
   parseManifestText,
   assertSafeManifestRelativePath,
@@ -240,23 +243,16 @@ async function loadValidatedPackage(
   options: { persistSnapshot?: boolean } = {},
 ): Promise<LoadedPackage> {
   const normalizedSourceRoot = Filesystem.normalizePath(root)
-  // Validate manifest & folder contract in-memory before writing any immutable revision copy to disk.
-  await loadCatalogPackage(normalizedSourceRoot, { canonicalFolder })
-  const persistSnapshot = options.persistSnapshot !== false
-  const digestBefore = await packageDigest(normalizedSourceRoot)
-  const snapshotTarget = path.join(Global.Path.data, "expert-squad-package-revisions", PACKAGE_SNAPSHOT_ABI, digestBefore)
-  const existedBefore = Boolean(await lstatIfExists(snapshotTarget))
-  const snapshot = await materializePackageSnapshot(normalizedSourceRoot)
+  const captured = await capturePackageSource(normalizedSourceRoot)
+  await catalogFromCapture(normalizedSourceRoot, captured, canonicalFolder)
+  const staging = options.persistSnapshot === false
+    ? await fs.mkdtemp(path.join(tmpdir(), "expert-squad-validation-"))
+    : undefined
   try {
-    const identity = await readPackageMetadata(snapshot.root, { canonicalFolder: false })
-    if (canonicalFolder && identity.id !== path.basename(normalizedSourceRoot)) {
-      throw new Error(`expert squad id "${identity.id}" must match folder "${path.basename(normalizedSourceRoot)}"`)
-    }
-    if (canonicalFolder && identity.namespace !== path.basename(path.dirname(normalizedSourceRoot))) {
-      throw new Error(
-        `expert squad namespace "${identity.namespace}" must match folder "${path.basename(path.dirname(normalizedSourceRoot))}"`,
-      )
-    }
+    if (staging) await writeCapturedPackage(staging, captured)
+    const snapshot = staging
+      ? { root: staging, digest: captured.digest }
+      : await materializeCapturedPackageSnapshot(captured)
     const loaded = await loadValidatedPackageSnapshot(snapshot.root, false, snapshot.digest)
     const sourced: LoadedPackage = {
       ...loaded,
@@ -266,15 +262,8 @@ async function loadValidatedPackage(
     }
     deepFreeze(sourced)
     return sourced
-  } catch (error) {
-    if (!existedBefore) {
-      await fs.rm(snapshot.root, { recursive: true, force: true }).catch(() => undefined)
-    }
-    throw error
   } finally {
-    if (!persistSnapshot && !existedBefore) {
-      await fs.rm(snapshot.root, { recursive: true, force: true }).catch(() => undefined)
-    }
+    if (staging) await fs.rm(staging, { recursive: true, force: true })
   }
 }
 
@@ -301,7 +290,18 @@ export async function loadCatalogPackage(
   options: { canonicalFolder?: boolean } = {},
 ): Promise<CatalogPackage> {
   const normalizedRoot = Filesystem.normalizePath(root)
-  const snapshot = await capturePackageTree(normalizedRoot)
+  return catalogFromCapture(
+    normalizedRoot,
+    await capturePackageTree(normalizedRoot),
+    options.canonicalFolder ?? !isImmutableSnapshotRoot(normalizedRoot),
+  )
+}
+
+async function catalogFromCapture(
+  normalizedRoot: string,
+  snapshot: Awaited<ReturnType<typeof capturePackageTree>>,
+  canonicalFolder: boolean,
+): Promise<CatalogPackage> {
   const file = (relativePath: string, context: string) => {
     const captured = snapshot.files.find((entry) => entry.relativePath === relativePath)
     if (!captured) throw new Error(`${context}: missing file ${relativePath}`)
@@ -309,7 +309,7 @@ export async function loadCatalogPackage(
   }
   const manifest = parseManifestText(file(MANIFEST, "expert squad manifest"), path.join(normalizedRoot, MANIFEST))
   validatePromptProfileManifest(manifest)
-  if (options.canonicalFolder ?? !isImmutableSnapshotRoot(normalizedRoot)) {
+  if (canonicalFolder) {
     const folderID = path.basename(normalizedRoot)
     const folderNamespace = path.basename(path.dirname(normalizedRoot))
     if (manifest.id !== folderID) throw new Error(`expert squad id "${manifest.id}" must match folder "${folderID}"`)

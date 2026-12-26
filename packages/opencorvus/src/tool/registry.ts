@@ -1,3 +1,5 @@
+import { ProjectInstanceContext } from "@/project/instance-context"
+import { isExtensionToolProviderWithDynamicTools } from "@/runtime/extension-host"
 import { createRunScriptTool } from "./run-script-execution"
 import { Tool } from "./tool"
 import { Config } from "../config/config"
@@ -10,27 +12,56 @@ import { EffectiveGenome } from "@/rsi/effective-genome"
 export namespace ToolRegistry {
   const log = Log.create({ service: "tool.registry" })
 
+  export class InvalidDynamicToolError extends Error {
+    override readonly name = "InvalidDynamicToolError"
+
+    constructor(
+      readonly providerID: string,
+      readonly index: number,
+      readonly toolID?: string,
+    ) {
+      super(
+        `Tool provider ${JSON.stringify(providerID)} published an invalid entry at index ${index}: ${JSON.stringify(toolID)}. Expected a non-empty Tool ID and callable init.`,
+      )
+    }
+  }
+
   export async function all(): Promise<readonly Tool.Info[]> {
     const builtins = await builtInGlobalTools(RunScriptTool)
-    const dynamicTools = await Plugin.extensionTools<Tool.Info>()
-    if (dynamicTools.length === 0) return builtins
+    if (!ProjectInstanceContext.tryUse()) return builtins
+    const providers = (await Plugin.extensionHost()).listToolProviders()
     const seenBuiltin = new Set(builtins.map((item) => item.id))
     const seenDynamic = new Set<string>()
     const merged: Tool.Info[] = [...builtins]
-    for (const candidate of dynamicTools) {
-      if (!candidate || typeof candidate.id !== "string" || typeof candidate.init !== "function") {
-        continue
+    for (const [providerID, provider] of providers) {
+      if (!isExtensionToolProviderWithDynamicTools<Tool.Info>(provider)) continue
+      const entries = await provider.resolveTools()
+      if (!Array.isArray(entries)) throw new InvalidDynamicToolError(providerID, 0)
+      for (const [index, candidate] of entries.entries()) {
+        if (
+          !candidate ||
+          typeof candidate.id !== "string" ||
+          !candidate.id.trim() ||
+          candidate.id !== candidate.id.trim() ||
+          typeof candidate.init !== "function"
+        ) {
+          throw new InvalidDynamicToolError(
+            providerID,
+            index,
+            typeof candidate?.id === "string" ? candidate.id : undefined,
+          )
+        }
+        if (seenBuiltin.has(candidate.id)) {
+          throw new Error(
+            `ExtensionHost dynamic tool ${JSON.stringify(candidate.id)} collides with a built-in global Tool ID`,
+          )
+        }
+        if (seenDynamic.has(candidate.id)) {
+          throw new Error(`Duplicate ExtensionHost dynamic tool ID ${JSON.stringify(candidate.id)}`)
+        }
+        seenDynamic.add(candidate.id)
+        merged.push(candidate)
       }
-      if (seenBuiltin.has(candidate.id)) {
-        throw new Error(
-          `ExtensionHost dynamic tool ${JSON.stringify(candidate.id)} collides with a built-in global Tool ID`,
-        )
-      }
-      if (seenDynamic.has(candidate.id)) {
-        throw new Error(`Duplicate ExtensionHost dynamic tool ID ${JSON.stringify(candidate.id)}`)
-      }
-      seenDynamic.add(candidate.id)
-      merged.push(candidate)
     }
     return merged
   }

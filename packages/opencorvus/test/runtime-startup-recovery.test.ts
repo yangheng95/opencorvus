@@ -462,16 +462,16 @@ describe("runtime startup recovery", () => {
   test("completes one graceful listener stop through a transient settlement cleanup failure", async () => {
     using _failure = Server.TestHooks.failNextRuntimeHandoffCommit(1)
     const server = Server.listen({ hostname: "127.0.0.1", port: 0, randomPort: true })
-    const port = server.port
+    const url = new URL(server.url)
     await server.stop(true)
-    expect(port).toBeGreaterThan(0)
+    await expectReleasedListenerToRebind(url)
   }, 60_000)
 
   test("continues the exact graceful-stop receipt after the commit decision", async () => {
     using _failure = Server.TestHooks.failNextRuntimeHandoffPostCommit(1)
     const server = Server.listen({ hostname: "127.0.0.1", port: 0, randomPort: true })
-    const port = server.port
+    const url = new URL(server.url)
     await server.stop(true)
-    expect(port).toBeGreaterThan(0)
+    await expectReleasedListenerToRebind(url)
   }, 60_000)
 })

@@ -4,7 +4,7 @@ import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
 import z from "zod"
-import { errors } from "../error"
+import { errors, namedErrorResponse, PermissionDecisionBadRequest } from "../error"
 import { lazy } from "@opencorvus-ai/util/lazy"
 
 export const PermissionRoutes = lazy(() =>
@@ -19,7 +19,12 @@ export const PermissionRoutes = lazy(() =>
             description: "Committed permission decision",
             content: { "application/json": { schema: resolver(PermissionAuthority.Resolution) } },
           },
-          ...errors(400, 404),
+          400: PermissionDecisionBadRequest,
+          404: namedErrorResponse(
+            "Permission request or harness service not found",
+            "NotFoundError",
+            "PluginServiceNotFoundError",
+          ),
         },
       }),
       validator("param", z.object({ requestID: PermissionAuthority.Identity })),
@@ -94,7 +99,7 @@ export const PermissionRoutes = lazy(() =>
         operationId: "permission.revoke",
         responses: {
           200: { description: "Grant revoked", content: { "application/json": { schema: resolver(z.boolean()) } } },
-          ...errors(404),
+          ...errors(400, 404),
         },
       }),
       validator("param", z.object({ grantID: PermissionAuthority.Identity })),

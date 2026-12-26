@@ -33,8 +33,8 @@ import {
   type ArtifactReadLocator,
   type ArtifactReadRequest,
   type EngineArtifactReadResult,
-} from "../src/artifact-catalog"
-import { ArtifactProducerSchema } from "../src/artifact-producer"
+} from "../src/artifact-catalog.js"
+import { ArtifactProducerSchema } from "../src/artifact-producer.js"
 
 const sha256 = "a".repeat(64)
 const identifier = "id"

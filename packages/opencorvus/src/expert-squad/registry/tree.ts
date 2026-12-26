@@ -7,7 +7,7 @@ import {
   EXPERT_SQUAD_INSTALLATION_METADATA_FILE,
   readExpertSquadInstallationMetadata,
 } from "@/expert-squad/installation-metadata"
-import { ExpertSquadVersionSchema } from "@/expert-squad/version"
+import { parseInstalledIdentity } from "./inventory-cache"
 import { createHash } from "node:crypto"
 import { isUtf8 } from "node:buffer"
 import type { Dirent } from "fs"
@@ -27,7 +27,6 @@ import {
   TOP_LEVEL_DIRECTORIES,
   RUNTIME_INTERNAL_ENTRIES,
   PACKAGE_SNAPSHOT_ABI,
-  InstalledIdentity,
   RefSegment,
 } from "./contract"
 
@@ -358,7 +357,15 @@ async function publishedSnapshotMatches(target: string, digest: string): Promise
   return true
 }
 
-async function materializeCapturedPackageSnapshot(
+export async function writeCapturedPackage(staging: string, snapshot: PackageTreeSnapshot) {
+  for (const file of snapshot.files) {
+    const destination = path.join(staging, ...file.relativePath.split("/"))
+    await mkdir(path.dirname(destination), { recursive: true })
+    await writeFile(destination, file.bytes, { flag: "wx" })
+  }
+}
+
+export async function materializeCapturedPackageSnapshot(
   snapshot: PackageTreeSnapshot,
 ): Promise<Readonly<{ root: string; digest: string }>> {
   return SkillReadDiagnostics.phase(
@@ -383,13 +390,7 @@ async function materializeCapturedPackageSnapshot(
       try {
         await SkillReadDiagnostics.phase(
           "projection.package-staging-write",
-          async () => {
-            for (const file of snapshot.files) {
-              const destination = path.join(staging, ...file.relativePath.split("/"))
-              await mkdir(path.dirname(destination), { recursive: true })
-              await writeFile(destination, file.bytes, { flag: "wx" })
-            }
-          },
+          () => writeCapturedPackage(staging, snapshot),
           publicationMetadata,
         )
         for (let attempt = 1; attempt <= Flag.OPENCORVUS_FILESYSTEM_RENAME_ATTEMPTS; attempt += 1) {
@@ -444,31 +445,20 @@ async function materializeCapturedPackageSnapshot(
   )
 }
 
-export async function materializePackageSnapshot(
-  sourceRoot: string,
-): Promise<Readonly<{ root: string; digest: string }>> {
-  return materializeCapturedPackageSnapshot(
-    await SkillReadDiagnostics.phase("projection.package-source-capture", () => capturePackageTree(sourceRoot)),
-  )
+export function capturePackageSource(root: string) {
+  return SkillReadDiagnostics.phase("projection.package-source-capture", () => capturePackageTree(root))
 }
 
 /** Provisioning inspects installed bytes, not executable capability declarations. */
 export async function readInstalledPackageRevision(root: string, options: { preserveSnapshot?: boolean } = {}) {
-  const snapshot = await SkillReadDiagnostics.phase("projection.package-source-capture", () => capturePackageTree(root))
+  const snapshot = await capturePackageSource(root)
   const manifestFile = snapshot.files.find((file) => file.relativePath === MANIFEST)
   if (!manifestFile) throw new Error(`Installed Expert Squad is missing ${MANIFEST}: ${root}`)
   const raw = parseJsoncText(manifestFile.bytes.toString("utf8"), path.join(root, MANIFEST))
-  const identity = InstalledIdentity.parse(raw)
-  if (identity.id !== path.basename(root) || identity.namespace !== path.basename(path.dirname(root))) {
-    throw new Error(`Installed Expert Squad identity does not match its canonical folder: ${root}`)
-  }
-  const version = ExpertSquadVersionSchema.safeParse(identity.version)
+  const identity = parseInstalledIdentity(raw, { source: "disk", root })
   if (options.preserveSnapshot) await materializeCapturedPackageSnapshot(snapshot)
   return {
-    namespace: identity.namespace,
-    id: identity.id,
-    version: version.success ? version.data : null,
-    schemaVersion: typeof identity.schema_version === "number" ? identity.schema_version : null,
+    ...identity,
     packageDigest: snapshot.digest,
     root,
   }

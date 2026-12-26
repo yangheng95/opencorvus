@@ -20,7 +20,15 @@ import { provideInitializedProjectExecution } from "@/project/independent-projec
 import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
 import { Command } from "@/command"
-import { BAD_REQUEST_SCHEMA, badRequestBody, badRequestOrNamedErrorResponse, errors, namedErrorResponse, PromptUnavailableResponse } from "@/server/error"
+import {
+  badRequestBody,
+  badRequestOrNamedErrorResponse,
+  errors,
+  HookBlockedResponse,
+  namedErrorResponse,
+  PromptUnavailableResponse,
+  SessionExecutionBadRequest,
+} from "@/server/error"
 import { isExecutionCancellationError } from "@/session/prompt/cancellation"
 import {
   completedReplyToUserMessage,
@@ -97,6 +105,38 @@ const PublicSessionPromptIdentity = z
     fingerprint: z.string().regex(/^[0-9a-f]{64}$/),
   })
   .strict()
+
+// SessionInitializer runs the same command execution path as session.command.
+const commandExecutionErrors = {
+  400: badRequestOrNamedErrorResponse(
+    "Invalid command request, arguments, model or configuration",
+    Command.ArgumentsError.Schema,
+    "ProviderModelNotFoundError",
+    "ConfigCandidateValidationError",
+    "MissingModelConfigError",
+  ),
+  404: namedErrorResponse("Session, task or referenced file not found", "NotFoundError", "FileNotFoundError"),
+  403: HookBlockedResponse,
+  409: namedErrorResponse(
+    "Mission authority conflict, public Session execution conflict, or the command changed during template lookup",
+    "RootSessionExecutionAuthorityError",
+    "MissionSessionAuthorityError",
+    "PublicSessionExecutionBusyError",
+    "PublicSessionPromptIdentityConflictError",
+    "TaskGlobalProjectBindingError",
+    "CommandProjectionChangedError",
+    "AttachmentMediaTypeConflictError",
+  ),
+}
+
+export async function lookupExecutionSession(sessionID: string) {
+  try {
+    return await Session.get(sessionID)
+  } catch (error) {
+    if (error instanceof NotFoundError) return undefined
+    throw error
+  }
+}
 
 const PublicSessionPromptIdentityConflictError = NamedError.create(
   "PublicSessionPromptIdentityConflictError",
@@ -221,7 +261,7 @@ async function executePublicSessionExecution(input: {
           isCompletedReplyToUserMessage(reply, messageID))) return reply
         assertReplayableInput(sessionID, messageID)
         if (reply && ownerMatchesCancellation) return reply
-        if (error.origin.source === "session.delete" || !(await Session.get(sessionID).catch(() => undefined))) {
+        if (error.origin.source === "session.delete" || !(await lookupExecutionSession(sessionID))) {
           throw new NotFoundError({ message: `Session not found: ${sessionID}` })
         }
         throw new PublicSessionPromptIdentityConflictError({
@@ -325,7 +365,7 @@ async function convergePromptTurn(sessionID: string, messageID: string): Promise
       if (reply && (operatorStopForReply(reply)?.requestID === error.origin.requestID ||
         isCompletedReplyToUserMessage(reply, messageID))) return reply
       assertReplayableInput(sessionID, messageID)
-      if (error.origin.source === "session.delete" || !(await Session.get(sessionID).catch(() => undefined))) {
+      if (error.origin.source === "session.delete" || !(await lookupExecutionSession(sessionID))) {
         throw new NotFoundError({ message: `Session not found: ${sessionID}` })
       }
       throw new PublicSessionPromptIdentityConflictError({
@@ -522,12 +562,7 @@ export function SessionExecutionRoutes() {
         operationId: "session.init",
         responses: {
           200: { description: "200", content: { "application/json": { schema: resolver(z.boolean()) } } },
-          ...errors(400, 404),
-          409: namedErrorResponse(
-            "Mission authority conflict, or the message identity is already bound to another public Session execution",
-            "MissionSessionAuthorityError",
-            "PublicSessionPromptIdentityConflictError",
-          ),
+          ...commandExecutionErrors,
         },
       }),
       validator(
@@ -589,12 +624,12 @@ export function SessionExecutionRoutes() {
             },
           },
           ...errors(404),
-          400: badRequestOrNamedErrorResponse(
-            "Prompt selection rejected", "ProviderModelNotFoundError", "ConfigCandidateValidationError",
-          ),
+          400: SessionExecutionBadRequest,
+          403: HookBlockedResponse,
           409: namedErrorResponse(
             "Mission authority, execution, message identity or selected task project conflict",
             "TaskGlobalProjectBindingError",
+            "RootSessionExecutionAuthorityError",
             "MissionSessionAuthorityError",
             "PublicSessionExecutionBusyError",
             "PublicSessionPromptIdentityConflictError",
@@ -640,19 +675,7 @@ export function SessionExecutionRoutes() {
               },
             },
           },
-          ...errors(404),
-          400: {
-            description: "Invalid command request or arguments",
-            content: { "application/json": { schema: resolver(z.union([BAD_REQUEST_SCHEMA, Command.ArgumentsError.Schema])) } },
-          },
-          409: namedErrorResponse(
-            "Mission authority conflict, public Session execution conflict, or the command changed during template lookup",
-            "MissionSessionAuthorityError",
-            "PublicSessionExecutionBusyError",
-            "PublicSessionPromptIdentityConflictError",
-            "CommandProjectionChangedError",
-            "AttachmentMediaTypeConflictError",
-          ),
+          ...commandExecutionErrors,
         },
       }),
       validator(
@@ -709,9 +732,12 @@ export function SessionExecutionRoutes() {
               },
             },
           },
-          ...errors(400, 404),
+          ...errors(404),
+          400: SessionExecutionBadRequest,
+          403: HookBlockedResponse,
           409: namedErrorResponse(
             "Mission authority conflict, or the message identity is already bound to another public Session execution",
+            "RootSessionExecutionAuthorityError",
             "MissionSessionAuthorityError",
             "PublicSessionExecutionBusyError",
             "PublicSessionPromptIdentityConflictError",

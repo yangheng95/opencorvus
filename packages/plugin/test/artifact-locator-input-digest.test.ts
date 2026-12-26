@@ -5,7 +5,7 @@ import {
   EngineArtifactLocatorSchema,
   EvidenceLocatorInputListSchema,
   EvidenceLocatorListSchema,
-} from "../src/artifact-catalog"
+} from "../src/artifact-catalog.js"
 
 const snapshot = {
   schema_version: 2,

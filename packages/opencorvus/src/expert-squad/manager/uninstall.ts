@@ -1,3 +1,4 @@
+import { resolveInstalledIdentity } from "../registry/inventory"
 import z from "zod"
 import { ExpertSquadPackageLocations } from "../locations"
 import { ExpertSquadIDSchema, ExpertSquadNamespaceSchema } from "../id"
@@ -106,14 +107,9 @@ export async function uninstallPackage<T>(input: {
     const location = ExpertSquadPackageLocations.resolve(input.installationScope, input.projectDirectory)
     const pending = await pendingUninstall(location, id)
     if (pending) return resumeUninstall(location, pending, input.beforeRemove)
-    const identities = await ExpertSquadRegistry.discoverInstalledPackageIdentities(input.projectDirectory, {
-      reconcileEvolutionMutations: false,
-    })
-    const identity = identities.find(
-      (candidate) => candidate.id === id && candidate.location === input.installationScope,
-    )
+    const identity = await resolveInstalledIdentity({ ...input, id })
     if (!identity) throw new Error(`Expert squad package ${id} is not installed in ${input.installationScope} scope`)
-    if (ExpertSquadRegistry.isImmutableSnapshotRoot(identity.root)) {
+    if (identity.source === "genome") {
       throw new Error(
         `Expert squad ${id} is managed by RSI Self-Evolution Genome; manage or roll it back from Self-Evolution.`,
       )

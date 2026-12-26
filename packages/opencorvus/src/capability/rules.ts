@@ -101,19 +101,24 @@ export namespace CapabilityRules {
     return { action: "allow", permission: subject, pattern: "*" }
   }
 
-  /**
-   * A Tool is disabled when the ruleset denies it for every pattern. That
-   * question is answered by `evaluate` so this module has one matching
-   * semantics: the previous scan here matched the permission alone and then
-   * compared `pattern === "*"` as a literal string, so a blanket rule written
-   * any other way silently failed to disable the Tool while `evaluate` — used
-   * by the very next check in `skill/eligibility.ts` — denied it.
-   */
+  // A later named grant keeps the loader available. The actual request still
+  // has to pass evaluate() for its own name, including any subsequent denial.
   export function disabled(tools: string[], ruleset: Ruleset | undefined): Set<string> {
     const result = new Set<string>()
     if (!ruleset) return result
     for (const tool of tools) {
-      if (evaluate(tool, "*", ruleset).action === "deny") result.add(tool)
+      const blanket = evaluate(tool, "*", ruleset)
+      if (blanket.action !== "deny") continue
+      const subject = permissionSubject(tool)
+      const lastDeny = ruleset.lastIndexOf(blanket)
+      const granted = ruleset.some(
+        (rule, index) =>
+          index > lastDeny &&
+          rule.action !== "deny" &&
+          Wildcard.match(subject, rule.permission) &&
+          evaluate(subject, rule.pattern, ruleset).action !== "deny",
+      )
+      if (!granted) result.add(tool)
     }
     return result
   }

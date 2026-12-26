@@ -1,3 +1,4 @@
+import { resolveInstalledIdentity } from "../registry/inventory"
 import { readdir } from "fs/promises"
 import { ExpertSquadArchive } from "../archive"
 import { ExpertSquadRegistry } from "../registry"
@@ -40,13 +41,10 @@ export async function exportArchive(input: ExportInput): Promise<ExportResult> {
   const id = ExpertSquadRegistry.parseID(input.id, "export id")
   return ExpertSquadInstallLock.run(id, async (lease) => {
     await reconcilePendingPackageMutationUnderLease({ projectDirectory: input.projectDirectory, id, lease })
-    const entries = await ExpertSquadRegistry.discoverInstalledPackageIdentities(input.projectDirectory, {
-      reconcileEvolutionMutations: false,
-    })
-    const entry = entries.find((candidate) => candidate.id === id && candidate.location === input.installationScope)
+    const entry = await resolveInstalledIdentity({ ...input, id })
     if (!entry) throw new Error(`Expert squad package does not exist: ${id}`)
     const root = entry.root
-    if (!ExpertSquadRegistry.isImmutableSnapshotRoot(root)) {
+    if (entry.source === "disk") {
       assertInsideLocation({
         locations: ExpertSquadPackageLocations.discover(input.projectDirectory),
         child: root,

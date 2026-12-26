@@ -424,7 +424,10 @@ export namespace CapabilityCatalogCache {
       }
       for (const owner of owners.sort(compareCanonicalStrings)) {
         const generation = (cache.ownerGenerations.get(owner) ?? 0) + 1
-        cache.ownerGenerations.set(owner, generation)
+        // Keep the most recently invalidated owners, including those without
+        // a published source. Retired IDs cannot outgrow the source cache.
+        cache.ownerGenerations.delete(owner)
+        retainBounded(cache.ownerGenerations, owner, generation, MAX_SOURCE_CACHE_ENTRIES)
         advanced.set(owner, Math.max(advanced.get(owner) ?? 0, generation))
       }
     }

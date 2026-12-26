@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { tool } from "../src/tool"
+import { tool } from "../src/tool.js"
 
 describe("package tool definition", () => {
   test("introspects its description and JSON Schema from the executable bundle ABI", () => {

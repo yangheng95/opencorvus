@@ -49,12 +49,17 @@ export function skillLoaderAvailable(input: {
 
 export function skillDisabledReason(input: {
   skill: Skill.Info
+  now?: number
   runtime: SessionAgentRuntime
   allowedToolIDs: ReadonlySet<string>
   toolAvailable: boolean
   availableToolNames?: ReadonlySet<string>
   skillPolicy?: Record<string, CapabilityRules.Action>
 }): SkillDisabledReason | undefined {
+  // The public mount contract reports time-limited grants as permission denials.
+  if (input.skill.expires_at !== undefined && Date.parse(input.skill.expires_at) <= (input.now ?? Date.now())) {
+    return "permission_denied"
+  }
   if (!input.toolAvailable) return "skill_tool_unavailable"
   if (
     input.skillPolicy &&
@@ -72,7 +77,7 @@ export function skillDisabledReason(input: {
   for (const toolID of input.skill.required_tools) {
     if (!input.allowedToolIDs.has(toolID)) return "missing_required_tool"
     if (input.availableToolNames && !input.availableToolNames.has(toolID)) return "missing_required_tool"
-    if (CapabilityRules.evaluate(toolID, "*", input.runtime.permission).action === "deny") {
+    if (CapabilityRules.disabled([toolID], input.runtime.permission).has(toolID)) {
       return "missing_required_tool"
     }
   }

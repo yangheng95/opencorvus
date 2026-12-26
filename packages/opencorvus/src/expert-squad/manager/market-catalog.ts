@@ -11,7 +11,6 @@ import type { ProductPillar } from "@opencorvus-ai/sdk/expert-squad-manifest-v2"
 import { expertSquadSearchLocalizations } from "../../../generated/expert-squad-search-localization"
 import { decodeCatalogCursor, encodeCatalogCursor } from "../catalog-cursor"
 import z from "zod"
-import { lstat } from "fs/promises"
 
 function payloadCapabilityCounts(loaded: ExpertSquadRegistry.EmbeddedPackageDeclaration) {
   const skills = new Set<string>()
@@ -59,7 +58,8 @@ function payloadCapabilityCounts(loaded: ExpertSquadRegistry.EmbeddedPackageDecl
 type MarketExistingPackage = {
   installationScope: ExpertSquadPackageLocations.InstallationScope
   installedVersion: string | null
-  installedPackageDigest: string
+  source: "disk" | "genome"
+  root: string
 }
 
 const payloadMarketDeclarations = payloadPackageSources.map((source) =>
@@ -68,7 +68,7 @@ const payloadMarketDeclarations = payloadPackageSources.map((source) =>
 const payloadMarketNamespaces = new Map(payloadMarketDeclarations.map(({ id, namespace }) => [id, namespace]))
 
 type MarketInstallation = {
-  scopes: ExpertSquadPackageLocations.InstallationScope[]
+  packages: MarketExistingPackage[]
   projectBlocked: boolean
 }
 
@@ -77,7 +77,7 @@ async function marketInstallations(projectDirectory: string) {
   const stateFor = (id: string) => {
     let state = installations.get(id)
     if (!state) {
-      state = { scopes: [], projectBlocked: false }
+      state = { packages: [], projectBlocked: false }
       installations.set(id, state)
     }
     return state
@@ -86,8 +86,14 @@ async function marketInstallations(projectDirectory: string) {
   for (const declaration of inventory.items) {
     const namespace = payloadMarketNamespaces.get(declaration.id)
     if (namespace === undefined) continue
-    if (namespace === declaration.namespace) stateFor(declaration.id).scopes.push(declaration.location)
-    else if (declaration.location === "project") stateFor(declaration.id).projectBlocked = true
+    if (namespace === declaration.namespace) {
+      stateFor(declaration.id).packages.push({
+        installationScope: declaration.location,
+        installedVersion: declaration.version,
+        source: declaration.source,
+        root: declaration.root,
+      })
+    } else if (declaration.location === "project") stateFor(declaration.id).projectBlocked = true
   }
   const projectPackagesRoot = ExpertSquadPackageLocations.project(projectDirectory).packagesRoot
   for (const issue of inventory.issues) {
@@ -96,7 +102,9 @@ async function marketInstallations(projectDirectory: string) {
     }
   }
   const scopeOrder: Record<ExpertSquadPackageLocations.InstallationScope, number> = { project: 0, global: 1 }
-  for (const state of installations.values()) state.scopes.sort((left, right) => scopeOrder[left] - scopeOrder[right])
+  for (const state of installations.values()) {
+    state.packages.sort((left, right) => scopeOrder[left.installationScope] - scopeOrder[right.installationScope])
+  }
   return installations
 }
 
@@ -184,7 +192,6 @@ function payloadMarketScore(input: {
 const payloadMarketSnapshotCache = new Map<
   string,
   {
-    generation: string
     snapshot: Promise<{
       revision: string
       installations: Map<string, MarketInstallation>
@@ -194,10 +201,12 @@ const payloadMarketSnapshotCache = new Map<
 >()
 
 async function payloadMarketSnapshot(projectDirectory: string) {
-  const key = path.resolve(projectDirectory)
+  const directory = path.resolve(projectDirectory)
+  const genome = () => ExpertSquadRegistry.genomeCacheIdentity(directory)
   return ExpertSquadRegistry.stableInventory(async (generation) => {
+    const key = JSON.stringify([directory, generation])
     const active = payloadMarketSnapshotCache.get(key)
-    if (active?.generation === generation) return active.snapshot
+    if (active) return active.snapshot
     const snapshot = (async () => {
       const installations = await marketInstallations(projectDirectory)
       const revision = createHash("sha256")
@@ -211,7 +220,7 @@ async function payloadMarketSnapshot(projectDirectory: string) {
       return { revision, installations, ranked: new Map<string, typeof payloadMarketDeclarations>() }
     })()
     payloadMarketSnapshotCache.delete(key)
-    payloadMarketSnapshotCache.set(key, { generation, snapshot })
+    payloadMarketSnapshotCache.set(key, { snapshot })
     if (payloadMarketSnapshotCache.size > 64) {
       payloadMarketSnapshotCache.delete(payloadMarketSnapshotCache.keys().next().value!)
     }
@@ -221,7 +230,7 @@ async function payloadMarketSnapshot(projectDirectory: string) {
       if (payloadMarketSnapshotCache.get(key)?.snapshot === snapshot) payloadMarketSnapshotCache.delete(key)
       throw error
     }
-  })
+  }, genome)
 }
 
 export async function payloadMarketPage(input: {
@@ -244,7 +253,7 @@ export async function payloadMarketPage(input: {
     ranked = payloadMarketDeclarations
       .filter((entry) => {
         const installation = snapshot.installations.get(entry.id)
-        const installed = (installation?.scopes.length ?? 0) > 0
+        const installed = (installation?.packages.length ?? 0) > 0
         if (availability === "available") return !installed && !installation?.projectBlocked
         if (availability === "installed") return installed
         return true
@@ -291,7 +300,7 @@ export async function payloadMarketPage(input: {
       ...(entry.description?.length ? { description: entry.description.slice(0, 1_000) } : {}),
       version: entry.version.slice(0, 80),
       productPillars: [...entry.manifest.product_pillars],
-      installationScopes: snapshot.installations.get(entry.id)?.scopes ?? [],
+      installationScopes: snapshot.installations.get(entry.id)?.packages.map((item) => item.installationScope) ?? [],
     })),
     nextCursor:
       nextOffset < ranked.length ? encodeCatalogCursor(snapshot.revision, queryFingerprint, nextOffset) : null,
@@ -307,39 +316,23 @@ export async function payloadMarketDetail(input: {
   const source = payloadPackageSources.find((candidate) => candidate.id === id)
   if (!source) return undefined
   const loaded = ExpertSquadRegistry.loadEmbeddedPackageDeclaration(source)
-  const installations = (
-    await Promise.all(
-      (["project", "global"] as const).map(async (scope): Promise<MarketExistingPackage | undefined> => {
-        const root = ExpertSquadRegistry.installedPackageRoot({
-          projectDirectory: input.projectDirectory,
-          installationScope: scope,
-          namespace: loaded.namespace,
-          id: loaded.id,
-        })
-        const state = await lstat(root).catch((error: NodeJS.ErrnoException) => {
-          if (error.code === "ENOENT") return undefined
-          throw error
-        })
-        if (!state) return undefined
-        if (!state.isDirectory() || state.isSymbolicLink()) throw new Error(`Invalid installed package root: ${root}`)
-        const installed = await ExpertSquadRegistry.readInstalledPackageRevision(root)
-        return installed
-          ? {
-              installationScope: scope,
-              installedVersion: installed.version,
-              installedPackageDigest: installed.packageDigest,
-            }
-          : undefined
-      }),
-    )
+  const snapshot = await payloadMarketSnapshot(input.projectDirectory)
+  const packages = snapshot.installations.get(id)?.packages ?? []
+  const installations = await Promise.all(
+    packages.map(async ({ installationScope, installedVersion, source, root }) => {
+      // Genome roots are verified content-addressed snapshots. Disk installations
+      // are mutable and need their current bytes inspected for drift.
+      const installedPackageDigest = source === "genome"
+        ? path.basename(root)
+        : (await ExpertSquadRegistry.readInstalledPackageRevision(root)).packageDigest
+      return {
+        installationScope,
+        installedVersion,
+        installedPackageDigest,
+        updateAvailable: installedVersion !== loaded.version || installedPackageDigest !== loaded.packageDigest,
+      }
+    }),
   )
-    .filter((item): item is MarketExistingPackage => item !== undefined)
-    .map((item) => ({
-      installationScope: item.installationScope,
-      installedVersion: item.installedVersion,
-      installedPackageDigest: item.installedPackageDigest,
-      updateAvailable: item.installedVersion !== loaded.version || item.installedPackageDigest !== loaded.packageDigest,
-    }))
   return {
     namespace: loaded.namespace,
     id: loaded.id,

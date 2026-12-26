@@ -208,14 +208,20 @@ projectTest("BI-07 a deleted sole target retires the scheduled frontier", async 
   const start = new Date(Date.now() + 10000).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z")
   const job = await AutomationService.create({ name: "Retire", target: { scope: "session", sessionId: session.id },
     recurrence: `DTSTART:${start}\nRRULE:FREQ=DAILY`, prompt: "Report" })
+  expect(Database.readSnapshot(db => currentAutomationFireFrontierInTransaction(db, job.id)))
+    .toMatchObject({ definition_id: job.id, available_at: job.nextRun })
   await EngineService.deleteSession(session.id, { projectID: session.projectID })
   using now = spyOn(Date, "now").mockReturnValue(job.nextRun! + 10)
   await AutomationService.runDueNow()
   expect(AutomationService.listRuns(job.id)).toMatchObject([{ outcome: "disposition", disposition: "target_deleted" }])
   Database.readSnapshot(db => {
     const row = latestAutomationDefinitionInTransaction(db, job.id)!
-    expect(currentAutomationFireFrontierInTransaction(db, job.id) ?? "retired").toBe("retired")
-    expect(projectAutomationFrontierInTransaction(db, row)).toMatchObject({ next_run: null, scheduled_due_at: null })
+    const projected = projectAutomationFrontierInTransaction(db, row)
+    expect({
+      frontier: currentAutomationFireFrontierInTransaction(db, job.id),
+      nextRun: projected.next_run,
+      scheduledDueAt: projected.scheduled_due_at,
+    }).toStrictEqual({ frontier: undefined, nextRun: null, scheduledDueAt: null })
   })
 })
 

@@ -153,7 +153,9 @@ describe("Expert Squad swimlanes 01-03 packages", () => {
       )
       expect(
         Object.fromEntries(Object.entries(workflow.nodes).map(([nodeID, node]) => [nodeID, node.depends_on])),
-      ).toEqual(definition.dependencies)
+      ).toEqual(
+        Object.fromEntries(Object.entries(definition.dependencies).map(([id, dependencies]) => [id, [...dependencies]])),
+      )
     }, 30_000)
   }
 

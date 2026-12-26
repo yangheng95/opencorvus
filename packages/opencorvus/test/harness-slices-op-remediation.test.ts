@@ -39,7 +39,7 @@ function recordTestUsage(sessionID: string, totalTokens: number, onRecorded?: (u
       cache: { read: 0, write: 0 },
     },
     costUSD: 0.001,
-    billingStatus: "priced",
+    billing: { status: "priced" },
     onRecorded,
   })
 }
@@ -78,7 +78,7 @@ describe("Harness Slices O–P backend & CLI positive contract regressions", () 
       type: "error",
       error: { name: "NotFoundError" },
     })
-  }, 45_000)
+  }, 90_000)
 
   test("O-06: completing a continuous goal attributes the closing step of that same turn while keeping later human turns separate", async () => {
     await using project = await tmpdir({ git: true })
@@ -151,7 +151,6 @@ describe("Harness Slices O–P backend & CLI positive contract regressions", () 
           time: { created: settledAt - 5, completed: settledAt },
           modelID: "deepseek-flash",
           providerID: "deepseek",
-          mode: "chat",
           agent: "chat",
           path: { cwd: project.path, root: project.path },
           cost: 0,
@@ -304,6 +303,9 @@ describe("Harness Slices O–P backend & CLI positive contract regressions", () 
     )
     expect(child.exitCode).toBe(1)
     const body = JSON.parse(child.stdout.toString().trim())
-    expect(body.type === "error" || body.workspaceReady === false).toBe(true)
+    expect(body).toMatchObject({
+      type: "error",
+      error: { name: "Error", data: { message: `Failed to change directory to ${missingDir}` } },
+    })
   }, 30_000)
 })

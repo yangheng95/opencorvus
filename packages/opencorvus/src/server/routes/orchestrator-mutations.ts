@@ -12,7 +12,15 @@ import {
   UpdateGoalTitleInput,
 } from "@/engine/model"
 import { EngineService } from "@/task-api"
-import { badRequestBody, errors, namedErrorResponse, TaskProjectConflict, TaskCancellationConflict } from "../error"
+import {
+  badRequestBody,
+  badRequestOrNamedErrorResponse,
+  errors,
+  namedErrorResponse,
+  PermissionDecisionBadRequest,
+  TaskCancellationConflict,
+  TaskProjectConflict,
+} from "../error"
 import { requestID as resolveRequestID } from "../error-handler"
 import { PersistedProjectContext } from "@/server/persisted-project-context"
 import { ArchiveDeleteQuery, ArchiveDeleteBody } from "../query-schema"
@@ -34,7 +42,13 @@ export function orchestratorMutations() {
               },
             },
           },
-          ...errors(400, 404),
+          ...errors(404),
+          400: badRequestOrNamedErrorResponse(
+            "Invalid interaction reply, answer or permission decision",
+            "ConfigCandidateValidationError",
+            "QuestionAnswerValidationError",
+            "PermissionDecisionIneligibleError",
+          ),
           409: TaskProjectConflict,
         },
       }),
@@ -78,7 +92,8 @@ export function orchestratorMutations() {
               },
             },
           },
-          ...errors(400, 404),
+          ...errors(404),
+          400: PermissionDecisionBadRequest,
           409: TaskProjectConflict,
         },
       }),
@@ -128,7 +143,7 @@ export function orchestratorMutations() {
             description: "Goal deleted",
             content: { "application/json": { schema: resolver(GoalMutationResult) } },
           },
-          ...errors(404),
+          ...errors(400, 404),
           409: TaskProjectConflict,
         },
       }),

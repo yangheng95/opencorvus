@@ -30,23 +30,20 @@ export function ensureGenomeExpertSquadBridge(): void {
       // The registry needs both installations before it applies project precedence.
       const projectID = scope === "global" ? null : resolveProjectID(projectDirectory)
       if (!hasActiveGenomeLayer(projectID)) return []
-      try {
-        const ambient = GenomeTreeCache.currentPin()
-        const pin = scope === "global" && ambient && (!projectDirectory || ambient.projectID === resolveProjectID(projectDirectory))
+      const ambient = GenomeTreeCache.currentPin()
+      const pin =
+        scope === "global" && ambient && (!projectDirectory || ambient.projectID === resolveProjectID(projectDirectory))
           ? { ...ambient, projectID: null, projectCommit: "factory", projectActivationID: null }
           : undefined
-        const squads = EffectiveGenome.resolveExpertSquads({ projectID, pin })
-        return squads
-          .filter((squad) => !scope || squad.source === scope)
-          .map((squad) => ({
-            id: squad.id,
-            namespace: squad.namespace,
-            scope: squad.source,
-            files: squad.files,
-          }))
-      } catch {
-        return []
-      }
+      const squads = EffectiveGenome.resolveExpertSquads({ projectID, pin })
+      return squads
+        .filter((squad) => !scope || squad.source === scope)
+        .map((squad) => ({
+          id: squad.id,
+          namespace: squad.namespace,
+          scope: squad.source,
+          files: squad.files,
+        }))
     },
     cacheIdentity(projectDirectory?: string): string {
       const projectID = resolveProjectID(projectDirectory)
@@ -64,7 +61,9 @@ export async function verifyGenomeExpertSquadRuntimeLoad(squad: ResolvedGenomeEx
     })
     const loaded = await ExpertSquadRegistry.loadPackageRevisionSnapshot(snapshot.digest)
     if (loaded.id !== squad.id || loaded.namespace !== squad.namespace) {
-      throw new Error(`Loaded Expert Squad identity ${loaded.namespace}/${loaded.id} mismatched ${squad.namespace}/${squad.id}`)
+      throw new Error(
+        `Loaded Expert Squad identity ${loaded.namespace}/${loaded.id} mismatched ${squad.namespace}/${squad.id}`,
+      )
     }
   } catch (error) {
     throw new RsiDomainError(

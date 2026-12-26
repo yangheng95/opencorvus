@@ -265,6 +265,19 @@ export namespace MissionSkillCatalog {
     "mission-skill",
   )
 
+  // Definition objects can own optional properties whose value is undefined.
+  // Omit those keys on the detached copy used for both hashing and publication.
+  function freezeCatalogValue<T>(value: T): T {
+    if (value && typeof value === "object") {
+      for (const [key, child] of Object.entries(value)) {
+        if (child === undefined) Reflect.deleteProperty(value, key)
+        else freezeCatalogValue(child)
+      }
+      Object.freeze(value)
+    }
+    return value
+  }
+
   export function canonicalCatalogSnapshot(input: { skills: readonly Skill.Info[]; issues: readonly Issue[] }): {
     revision: string
     skills: readonly Skill.Info[]
@@ -277,23 +290,9 @@ export namespace MissionSkillCatalog {
         JSON.stringify([right.kind, right.source, right.path, right.message]),
       ),
     )
-    const revision = canonicalDigestSource("mission-skill-catalog-v1", {
-      skills: skills.map((skill) => ({
-        name: skill.name,
-        description: skill.description,
-        aliases: [...skill.aliases],
-        builtin: skill.builtin,
-        location: skill.location,
-        content: skill.content,
-        required_tools: [...skill.required_tools],
-      })),
-      issues,
-    }).sha256
-    return Object.freeze({
-      revision,
-      skills: Object.freeze(skills),
-      issues: Object.freeze(issues),
-    })
+    const snapshot = freezeCatalogValue(structuredClone({ skills, issues }))
+    const revision = canonicalDigestSource("mission-skill-catalog-v2", snapshot).sha256
+    return Object.freeze({ revision, ...snapshot })
   }
 
   async function readCatalog(options?: { refresh?: boolean }) {

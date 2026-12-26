@@ -188,6 +188,11 @@ afterAll(async () => {
   await resetMemoryDatabase()
 })
 
+function readPrompt(root: string, prompt: string | undefined) {
+  if (!prompt?.trim()) throw new Error("Expected a non-empty package prompt path")
+  return readFile(path.join(root, prompt), "utf8")
+}
+
 describe("Fourth ten-domain Expert Squad package expansion", () => {
   for (const definition of packages) {
     test(
@@ -233,7 +238,7 @@ describe("Fourth ten-domain Expert Squad package expansion", () => {
         expect([...workflow.nodes[definition.join]!.depends_on].sort()).toEqual([...definition.roots].sort())
 
         const promptContents = await Promise.all(
-          Object.values(agents).map((agent) => readFile(path.join(root, agent.prompt), "utf8")),
+          Object.values(agents).map((agent) => readPrompt(root, agent.prompt)),
         )
         expect(promptContents.map((content) => Buffer.byteLength(content) > 900)).toEqual(
           promptContents.map(() => true),

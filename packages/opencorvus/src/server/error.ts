@@ -194,6 +194,23 @@ export function namedErrorResponse(description: string, first: string, ...rest: 
   }
 }
 
+export const HookBlockedResponse = namedErrorResponse(
+  "A declarative hook blocked the requested operation",
+  "DeclarativeHookBlockedError",
+)
+
+export const PermissionDecisionBadRequest = badRequestOrNamedErrorResponse(
+  "Invalid permission reply or ineligible decision",
+  "PermissionDecisionIneligibleError",
+)
+
+export const SessionExecutionBadRequest = badRequestOrNamedErrorResponse(
+  "Invalid session request, model or configuration",
+  "ProviderModelNotFoundError",
+  "ConfigCandidateValidationError",
+  "MissingModelConfigError",
+)
+
 export const CancellationIncompleteResponse = namedErrorResponse(
   "Execution cancellation did not complete",
   "TaskCancellationIncompleteError",
@@ -246,7 +263,11 @@ export const SessionForkConflict = {
   },
 }
 
-export function badRequestOrNamedErrorResponse(description: string, first: string, ...rest: string[]) {
+export function badRequestOrNamedErrorResponse(
+  description: string,
+  first: string | z.ZodType,
+  ...rest: string[]
+) {
   const branch = (name: string) =>
     z.object({
       name: z.literal(name),
@@ -256,7 +277,7 @@ export function badRequestOrNamedErrorResponse(description: string, first: strin
     description,
     content: {
       "application/json": {
-        schema: resolver(z.union([BAD_REQUEST_SCHEMA, branch(first), ...rest.map(branch)])),
+        schema: resolver(z.union([BAD_REQUEST_SCHEMA, typeof first === "string" ? branch(first) : first, ...rest.map(branch)])),
       },
     },
   }

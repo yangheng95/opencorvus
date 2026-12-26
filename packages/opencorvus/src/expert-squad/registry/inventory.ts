@@ -1,7 +1,6 @@
 import { reconcilePendingGlobalPackageMutations, reconcilePendingPackageMutations } from "../package-journal"
 import { Filesystem } from "@/util/filesystem"
 import { ExpertSquadPackageLocations } from "@/expert-squad/locations"
-import { ExpertSquadVersionSchema } from "@/expert-squad/version"
 import type { Dirent } from "fs"
 import path from "path"
 import {
@@ -9,14 +8,12 @@ import {
   type CatalogPackage,
   type InstalledPackageIdentity,
   MANIFEST,
-  InstalledIdentity,
   DiscoveryIssue,
   DISCOVERY_MESSAGE_MAX_LENGTH,
   type DiscoveryResult,
-  type AvailableInstalledPackageIdentity,
+  type AvailableInstalledPackageIdentity as AvailableIdentity,
   ID,
   type CatalogDeclaration,
-  isImmutableSnapshotRoot,
   type ResolvedPackageRevision,
   ResolvedPackageRevisionSchema,
   type EffectiveDiscoveryResult,
@@ -33,8 +30,19 @@ import {
   packageDigest,
 } from "./tree"
 import { readPackageDeclaration } from "./embedded"
-import { availableInventories, stableInventory, clearInventoryProjections } from "./inventory-cache"
+import { parseInstalledIdentity, availableInventories, stableInventory, clearInventoryProjections } from "./inventory-cache"
 export { catalogInventoryGeneration, stableInventory, invalidateAvailable } from "./inventory-cache"
+
+type AvailableInstalledPackageIdentity = AvailableIdentity & { source: "disk" | "genome" }
+
+async function readDiskIdentity(root: string, location: InstalledPackageIdentity["location"]): Promise<AvailableInstalledPackageIdentity> {
+  const manifestPath = path.join(root, MANIFEST)
+  const rawManifest = await readJsoncFile(manifestPath)
+  return {
+    ...parseInstalledIdentity(rawManifest, { root, source: "disk" }),
+    source: "disk", location, root, manifestPath, rawManifest,
+  }
+}
 
 let genomeProvider: GenomeExpertSquadProvider | undefined
 
@@ -94,24 +102,7 @@ async function discoverIdentityLocation(
       if (!entry.isDirectory()) {
         throw new Error(`Expert squad target exists and is not a directory: ${path.join(namespaceRoot, entry.name)}`)
       }
-      const packageRoot = path.join(namespaceRoot, entry.name)
-      const manifestPath = path.join(packageRoot, MANIFEST)
-      const identity = InstalledIdentity.parse(await readJsoncFile(manifestPath))
-      const version = ExpertSquadVersionSchema.safeParse(identity.version)
-      if (identity.namespace !== namespaceEntry.name || identity.id !== entry.name) {
-        throw new Error(
-          `expert squad manifest ${manifestPath} must match canonical namespace/id ${namespaceEntry.name}/${entry.name}`,
-        )
-      }
-      packages.push({
-        namespace: identity.namespace,
-        id: identity.id,
-        version: version.success ? version.data : null,
-        schemaVersion: typeof identity.schema_version === "number" ? identity.schema_version : null,
-        root: packageRoot,
-        manifestPath,
-        location: location.kind,
-      })
+      packages.push(await readDiskIdentity(path.join(namespaceRoot, entry.name), location.kind))
     }
   }
   return packages
@@ -195,24 +186,7 @@ async function discoverIdentityLocationAvailable(
       }
       const manifestPath = path.join(packageRoot, MANIFEST)
       try {
-        const rawManifest = await readJsoncFile(manifestPath)
-        const identity = InstalledIdentity.parse(rawManifest)
-        const version = ExpertSquadVersionSchema.safeParse(identity.version)
-        if (identity.namespace !== namespaceEntry.name || identity.id !== entry.name) {
-          throw new Error(
-            `expert squad manifest ${manifestPath} must match canonical namespace/id ${namespaceEntry.name}/${entry.name}`,
-          )
-        }
-        items.push({
-          namespace: identity.namespace,
-          id: identity.id,
-          version: version.success ? version.data : null,
-          schemaVersion: typeof identity.schema_version === "number" ? identity.schema_version : null,
-          root: packageRoot,
-          manifestPath,
-          location: location.kind,
-          rawManifest,
-        })
+        items.push(await readDiskIdentity(packageRoot, location.kind))
       } catch (error) {
         discoveryIssue(
           issues,
@@ -286,6 +260,7 @@ function reservedIDs(discovered: DiscoveryResult<InstalledPackageIdentity>): Set
 async function materializeGenomeIdentities(input: {
   projectDirectory?: string
   scope: "global" | "project"
+  targetID?: string
   excludeIDs?: ReadonlySet<string>
 }): Promise<DiscoveryResult<AvailableInstalledPackageIdentity>> {
   const entries = genomeProvider?.list({ projectDirectory: input.projectDirectory, scope: input.scope }) ?? []
@@ -293,7 +268,7 @@ async function materializeGenomeIdentities(input: {
   const items: AvailableInstalledPackageIdentity[] = []
   const issues: DiscoveryIssue[] = []
   for (const entry of entries) {
-    if (entry.scope !== input.scope) continue
+    if (entry.scope !== input.scope || (input.targetID && entry.id !== input.targetID)) continue
     if (input.excludeIDs?.has(entry.id)) continue
     try {
       const snapshot = await materializeEmbeddedPackageSnapshot({
@@ -303,13 +278,9 @@ async function materializeGenomeIdentities(input: {
       })
       const manifestPath = path.join(snapshot.root, MANIFEST)
       const rawManifest = parseJsoncText(entry.files[MANIFEST] ?? "", manifestPath)
-      const identity = InstalledIdentity.parse(rawManifest)
-      const version = ExpertSquadVersionSchema.safeParse(identity.version)
       items.push({
-        namespace: identity.namespace,
-        id: identity.id,
-        version: version.success ? version.data : null,
-        schemaVersion: typeof identity.schema_version === "number" ? identity.schema_version : null,
+        ...parseInstalledIdentity(rawManifest, { source: "genome", root: snapshot.root, namespace: entry.namespace, id: entry.id }),
+        source: "genome",
         root: snapshot.root,
         manifestPath,
         location: entry.scope,
@@ -370,7 +341,7 @@ async function discoverEffectiveIdentities(projectDirectory: string): Promise<{
 export async function discoverAvailableIdentities(
   projectDirectory: string,
   options: { view?: "effective" | "installations"; reconcileEvolutionMutations?: boolean } = {},
-): Promise<DiscoveryResult<InstalledPackageIdentity>> {
+): Promise<DiscoveryResult<AvailableInstalledPackageIdentity>> {
   if (options.reconcileEvolutionMutations !== false)
     await reconcilePendingPackageMutations(projectDirectory)
   const result = await discoverEffectiveIdentities(projectDirectory)
@@ -379,7 +350,7 @@ export async function discoverAvailableIdentities(
     : result.effective
 }
 
-export async function discoverGlobalAvailableIdentities(): Promise<DiscoveryResult<InstalledPackageIdentity>> {
+export async function discoverGlobalAvailableIdentities(): Promise<DiscoveryResult<AvailableInstalledPackageIdentity>> {
   await reconcilePendingGlobalPackageMutations()
   const diskGlobal = await discoverAvailableIdentitiesFromLocation(ExpertSquadPackageLocations.global())
   const genomeGlobal = await materializeGenomeIdentities({ scope: "global", excludeIDs: reservedIDs(diskGlobal) })
@@ -395,7 +366,7 @@ async function discoverAvailableFromIdentities(
   const items: CatalogDeclaration[] = []
   const issues = [...discovered.issues]
   for (const identity of discovered.items) {
-    const canonicalFolder = !isImmutableSnapshotRoot(identity.root)
+    const canonicalFolder = identity.source === "disk"
     try {
       items.push({
         ...(identity.rawManifest === undefined
@@ -483,7 +454,7 @@ export async function discoverAvailable(
     await reconcilePendingPackageMutations(projectDirectory)
   }
   return stableInventory(async (generation) => {
-    const key = `${generation}:${Filesystem.normalizePath(projectDirectory)}:${genomeCacheIdentity(projectDirectory)}`
+    const key = JSON.stringify([Filesystem.normalizePath(projectDirectory), generation])
     const active = availableInventories.get(key) as Promise<EffectiveDiscoveryResult<CatalogDeclaration>> | undefined
     if (active) return active
     const inventory = discoverAvailableUncached(projectDirectory)
@@ -496,13 +467,13 @@ export async function discoverAvailable(
       if (availableInventories.get(key) === inventory) availableInventories.delete(key)
       throw error
     }
-  })
+  }, () => genomeCacheIdentity(projectDirectory))
 }
 
 export async function discoverGlobalAvailable(): Promise<DiscoveryResult<CatalogDeclaration>> {
   const load = async () => discoverAvailableFromIdentities(await discoverGlobalAvailableIdentities())
   return stableInventory(async (generation) => {
-    const key = `${generation}:<global>:${genomeCacheIdentity()}`
+    const key = JSON.stringify([null, generation])
     const active = availableInventories.get(key) as Promise<DiscoveryResult<CatalogDeclaration>> | undefined
     if (active) return active
     const inventory = load()
@@ -515,7 +486,38 @@ export async function discoverGlobalAvailable(): Promise<DiscoveryResult<Catalog
       if (availableInventories.get(key) === inventory) availableInventories.delete(key)
       throw error
     }
-  })
+  }, () => genomeCacheIdentity())
+}
+
+/** Resolve a single installation under its mutation lease. Other IDs do not own this target. */
+export async function resolveInstalledIdentity(input: {
+  projectDirectory: string
+  installationScope: ExpertSquadPackageLocations.InstallationScope
+  id: string
+}) {
+  const id = ID.parse(input.id)
+  const location = ExpertSquadPackageLocations.resolve(input.installationScope, input.projectDirectory)
+  const matches: AvailableInstalledPackageIdentity[] = []
+  for (const namespace of await readOptionalDirectoryEntries(location.packagesRoot, "expert-squads")) {
+    if (!namespace.isDirectory()) continue
+    const namespaceRoot = path.join(location.packagesRoot, namespace.name)
+    const root = path.join(namespaceRoot, id)
+    const target = await lstatIfExists(root)
+    if (!target) continue
+    if (!target.isDirectory() || await fileExists(path.join(namespaceRoot, MANIFEST))) {
+      throw new Error(`Invalid installed package root: ${root}`)
+    }
+    matches.push(await readDiskIdentity(root, location.kind))
+  }
+  if (matches.length === 0) {
+    const genome = await materializeGenomeIdentities({
+      projectDirectory: input.projectDirectory, scope: location.kind, targetID: id,
+    })
+    if (genome.issues.length) throw new Error(genome.issues[0].message)
+    matches.push(...genome.items)
+  }
+  if (matches.length > 1) throw new Error(`duplicate expert squad id "${id}" in ${location.kind} scope`)
+  return matches[0]
 }
 
 export async function discoverInstalledPackageIdentities(
