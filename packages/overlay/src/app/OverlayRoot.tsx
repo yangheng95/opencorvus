@@ -1,6 +1,6 @@
 import { compactConversationSession } from "../services/conversation-session"
 import { currentOpenCorvusVariant } from "../services/task"
-import { formatLocalizedSessionTitle } from "../utils/session-title"
+import { formatLocalizedSessionTitle, isPendingDefaultConversationTitle } from "../utils/session-title"
 import { createOverlayState } from "./overlay-state"
 import { App } from "../components/App"
 import {
@@ -131,7 +131,8 @@ import {
 } from "./dock"
 import { Conversation } from "../components/Conversation"
 import { ChatComposer } from "../components/ChatComposer"
-import { canComposeChat, panelMessage } from "../services/chat"
+import { canComposeChat, panelMessage, panelSlashCommand } from "../services/chat"
+import { ComposerCommandError, loadServerSlashCommands } from "../services/composer-command"
 import { composerReferenceCatalogError } from "../services/composer-expert-squad-catalog"
 import {
   retryComposerReferenceCatalog,
@@ -276,7 +277,10 @@ export function OverlayRoot() {
               ? t("work.launcher.title")
               : t("coding_assistant.launcher.title")
             : activeItem?.title
-              ? formatLocalizedSessionTitle(activeItem.title)
+              ? formatLocalizedSessionTitle(activeItem.title, {
+                  experience: activeItem.kind === "chat" ? activeItem.experience : undefined,
+                  pendingDefaultTitle: activeItem.kind === "chat" && isPendingDefaultConversationTitle(activeItem),
+                })
               : (primaryCenterPanel() === "mission"
                 ? t("mission.title")
                 : primaryCenterPanel() === "chat" || isConversationSource()
@@ -569,7 +573,15 @@ export function OverlayRoot() {
             const submitRoute = resolveComposerSubmitRoute(directives)
             const intentRoute = resolveComposerIntentRoute(composerIntent(), submitRoute.kind === "mission")
             const metadata = webSearch ? { web_search: true } : {}
+            const slashCommand = directives.slashCommand
             if (intentRoute.kind === "mission" && (submitRoute.kind === "mission" || missionSubmitActive())) {
+              if (slashCommand) {
+                throw new ComposerCommandError({
+                  code: "unavailable",
+                  command: slashCommand.name,
+                  message: `Slash command /${slashCommand.name} is not available in Mission mode.`,
+                })
+              }
               setExpertSquadLauncherSubmitting(true)
               try {
                 const admission = await requestWorkspaceSelection("project-launch")
@@ -629,6 +641,17 @@ export function OverlayRoot() {
               const directory = activeDirectory().trim()
               const experience = intentRoute.kind === "conversation" ? intentRoute.experience : undefined
               if (!experience) throw new Error("Conversation submit resolved without a conversation experience")
+              if (slashCommand && directory) {
+                const catalog = await loadServerSlashCommands(directory, authority)
+                assertApiAuthorityCurrent(authority)
+                if (!catalog.some((entry) => entry.name === slashCommand.name)) {
+                  throw new ComposerCommandError({
+                    code: "not_found",
+                    command: slashCommand.name,
+                    message: `Command not found: ${slashCommand.name}`,
+                  })
+                }
+              }
               if (directory) {
                 await createConversationSession({
                   authority,
@@ -659,11 +682,22 @@ export function OverlayRoot() {
                   rememberProjectComposerIntent(createdDirectory, submittedIntent),
                 )
               }
-              const result = await panelMessage(text, attachments, metadata, submission.onDispatch, {
-                authority,
-                composerDraftKey: panelComposerDraftKey(),
-                onAccepted: submission.onAccepted,
-              })
+              const result = slashCommand
+                ? await panelSlashCommand({
+                    command: slashCommand.name,
+                    arguments: slashCommand.arguments,
+                    attachments,
+                    metadata,
+                    onDispatch: submission.onDispatch,
+                    authority,
+                    composerDraftKey: panelComposerDraftKey(),
+                    onAccepted: submission.onAccepted,
+                  })
+                : await panelMessage(text, attachments, metadata, submission.onDispatch, {
+                    authority,
+                    composerDraftKey: panelComposerDraftKey(),
+                    onAccepted: submission.onAccepted,
+                  })
               if (!isApiAuthorityCurrent(authority)) return result
               const source = boardStore.selectedSource
               if (
@@ -677,12 +711,23 @@ export function OverlayRoot() {
               return result
             }
             const refreshMissionLedger = isMissionSessionSource()
-            const result = await panelMessage(text, attachments, metadata, submission.onDispatch, {
-              authority,
-              composerDraftKey: panelComposerDraftKey(),
-              onAccepted: submission.onAccepted,
-              queueLane: directives.queueLane,
-            })
+            const result = slashCommand
+              ? await panelSlashCommand({
+                  command: slashCommand.name,
+                  arguments: slashCommand.arguments,
+                  attachments,
+                  metadata,
+                  onDispatch: submission.onDispatch,
+                  authority,
+                  composerDraftKey: panelComposerDraftKey(),
+                  onAccepted: submission.onAccepted,
+                })
+              : await panelMessage(text, attachments, metadata, submission.onDispatch, {
+                  authority,
+                  composerDraftKey: panelComposerDraftKey(),
+                  onAccepted: submission.onAccepted,
+                  queueLane: directives.queueLane,
+                })
             if (!isApiAuthorityCurrent(authority)) return result
             if (refreshMissionLedger) refreshWorkLedgerViews()
             return result

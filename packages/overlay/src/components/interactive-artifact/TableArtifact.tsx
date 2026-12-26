@@ -189,7 +189,7 @@ export function TableArtifact(props: TableArtifactProps) {
           onValueChange={setFilter}
         />
         <span class="msg-artifact-table__count">
-          {t("artifact.table.rows", {
+          {t(props.payload.rows.length === 1 ? "artifact.table.rows_one" : "artifact.table.rows", {
             visible: table.getFilteredRowModel().rows.length.toLocaleString(localeTag()),
             total: props.payload.rows.length.toLocaleString(localeTag()),
           })}

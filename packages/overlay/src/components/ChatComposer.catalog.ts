@@ -24,6 +24,18 @@ import {
   type ComposerMentionEntity, type ComposerMentionOption,
 } from "../services/composer-mention"
 import { shouldResetComposerExpertSquadSearch } from "../services/composer-expert-squad-catalog"
+import {
+  applyComposerSlashOption,
+  buildComposerSlashOptions,
+  ComposerCommandError,
+  composerSlashQueryKey,
+  filterComposerSlashOptions,
+  findComposerSlashQuery,
+  formatComposerCommandError,
+  loadServerSlashCommands,
+  type ComposerSlashOption,
+  type ServerSlashCommand,
+} from "../services/composer-command"
 import { activeProjectDirectory } from "../services/project-directory"
 import { type ChatComposerProps } from "./ChatComposer.contract"
 
@@ -44,6 +56,14 @@ export function createComposerCatalog(props: ChatComposerProps) {
   const [caretPosition, setCaretPosition] = createSignal(0)
   const [dismissedMentionQueryKey, setDismissedMentionQueryKey] = createSignal("")
   const [highlightedMentionKey, setHighlightedMentionKey] = createSignal("")
+  const [dismissedSlashQueryKey, setDismissedSlashQueryKey] = createSignal("")
+  const [highlightedSlashKey, setHighlightedSlashKey] = createSignal("")
+  const [serverSlashCommands, setServerSlashCommands] = createSignal<ServerSlashCommand[]>([])
+  const [slashCatalogLoading, setSlashCatalogLoading] = createSignal(false)
+  const [slashCatalogError, setSlashCatalogError] = createSignal<string | undefined>(undefined)
+  const [slashReloadRevision, setSlashReloadRevision] = createSignal(0)
+  let loadedSlashCatalogKey = ""
+  let slashLoadGeneration = 0
 
   const [savingRunControl, setSavingRunControl] = createSignal<"parallelism" | "unattended" | null>(null)
   const [parallelismFailure, setParallelismFailure] = createSignal<{ cause: unknown }>()
@@ -166,6 +186,135 @@ export function createComposerCatalog(props: ChatComposerProps) {
   })
   const mentionPresentation = createMemo(() => composerMentionPresentationSegments(text()))
   const hasMentionPresentation = createMemo(() => mentionPresentation().some((segment) => segment.kind !== undefined))
+
+  const slashCatalogDirectory = createMemo(() => {
+    const inboxDir = props.sessionInbox?.directory?.trim()
+    if (inboxDir) return inboxDir
+    return activeProjectDirectory().trim()
+  })
+  const activeSlashQuery = createMemo(() => {
+    if (!focused() || !composerEnabled() || busy() || mentionMenuOpen()) return null
+    return findComposerSlashQuery(text(), caretPosition())
+  })
+  const slashMenuOpen = createMemo(() => {
+    const query = activeSlashQuery()
+    if (!query || composerSlashQueryKey(query) === dismissedSlashQueryKey()) return false
+    return true
+  })
+
+  function refreshSlashCommands(force = false): void {
+    const directory = slashCatalogDirectory()
+    const authority = captureApiAuthority()
+    const key = `${authority.revision}:${projectDirectoryKey(directory)}`
+    if (!directory) {
+      loadedSlashCatalogKey = ""
+      setServerSlashCommands([])
+      setSlashCatalogLoading(false)
+      setSlashCatalogError(undefined)
+      return
+    }
+    if (!force && loadedSlashCatalogKey === key && !slashCatalogError()) return
+    const generation = ++slashLoadGeneration
+    setSlashCatalogLoading(true)
+    setSlashCatalogError(undefined)
+    void loadServerSlashCommands(directory, authority)
+      .then((commands) => {
+        if (generation !== slashLoadGeneration || !isApiAuthorityCurrent(authority)) return
+        loadedSlashCatalogKey = key
+        setServerSlashCommands(commands)
+        setSlashCatalogError(undefined)
+      })
+      .catch((error) => {
+        if (generation !== slashLoadGeneration || !isApiAuthorityCurrent(authority)) return
+        setSlashCatalogError(error instanceof Error && error.message ? error.message : String(error))
+      })
+      .finally(() => {
+        if (generation === slashLoadGeneration) setSlashCatalogLoading(false)
+      })
+  }
+
+  createEffect(
+    on(
+      () => [captureApiAuthority().revision, slashCatalogDirectory(), slashReloadRevision()] as const,
+      ([, directory]) => {
+        loadedSlashCatalogKey = ""
+        if (!directory) {
+          setServerSlashCommands([])
+          setSlashCatalogError(undefined)
+          return
+        }
+        if (activeSlashQuery()) refreshSlashCommands(true)
+      },
+    ),
+  )
+
+  createEffect(() => {
+    if (activeSlashQuery()) refreshSlashCommands(false)
+  })
+
+  const localSlashOptions = createMemo(() => {
+    const items: Array<{ name: "goal" | "side" | "fork" | "compact"; description: string; argumentHint?: string }> = []
+    if (props.onGoal) {
+      items.push({ name: "goal", description: t("chat.command.local_goal") })
+    }
+    if (props.onSideChat) {
+      items.push({ name: "side", description: t("chat.command.local_side") })
+    }
+    if (props.onForkConversation) {
+      items.push({ name: "fork", description: t("chat.command.local_fork") })
+    }
+    if (props.onCompactConversation) {
+      items.push({ name: "compact", description: t("chat.command.local_compact") })
+    }
+    return items
+  })
+  const allSlashOptions = createMemo(() =>
+    buildComposerSlashOptions({
+      local: localSlashOptions(),
+      server: serverSlashCommands(),
+    }),
+  )
+  const activeSlashOptions = createMemo(() => {
+    const query = activeSlashQuery()
+    return query ? filterComposerSlashOptions(query.query, allSlashOptions()) : []
+  })
+  const selectedSlashOption = createMemo<ComposerSlashOption | null>(() => {
+    const options = activeSlashOptions()
+    return options.find((option) => option.key === highlightedSlashKey()) ?? options[0] ?? null
+  })
+
+  function resetSlashInteraction(): void {
+    setDismissedSlashQueryKey("")
+    setHighlightedSlashKey("")
+  }
+
+  function retrySlashCommands(): void {
+    setSlashReloadRevision((value) => value + 1)
+    refreshSlashCommands(true)
+  }
+
+  function selectSlashOption(option: ComposerSlashOption): void {
+    const query = activeSlashQuery()
+    if (!query) return
+    const inserted = applyComposerSlashOption(text(), query, option)
+    writeDraftText(inserted.text)
+    setCaretPosition(inserted.caret)
+    resetSlashInteraction()
+    elements.textareaRef?.setSelectionRange(inserted.caret, inserted.caret)
+    queueMicrotask(() => {
+      elements.textareaRef?.focus()
+      elements.textareaRef?.setSelectionRange(inserted.caret, inserted.caret)
+    })
+  }
+
+  function moveSlashHighlight(delta: number): void {
+    const options = activeSlashOptions()
+    if (options.length === 0) return
+    const current = selectedSlashOption()
+    const currentIndex = current ? options.findIndex((option) => option.key === current.key) : 0
+    const nextIndex = (currentIndex + delta + options.length) % options.length
+    setHighlightedSlashKey(options[nextIndex]!.key)
+  }
 
   async function saveRunControl(owner: "parallelism" | "unattended", diff: Record<string, unknown>) {
     if (!runControlState().writable || savingRunControl()) return
@@ -315,6 +464,7 @@ export function createComposerCatalog(props: ChatComposerProps) {
 
   function submitErrorMessage(error: unknown): string {
     if (error instanceof DraftPersistenceError) return t("chat.draft_storage_failed")
+    if (error instanceof ComposerCommandError) return formatComposerCommandError(error)
     if (error instanceof ComposerMentionDirectiveError) {
       if (error.code === "malformed_reference") return t("chat.mention.error_malformed_reference")
       if (error.code === "unknown_skill") return t("chat.mention.error_unknown_skill", { name: error.entity })
@@ -335,6 +485,9 @@ export function createComposerCatalog(props: ChatComposerProps) {
     busy, text, composerEnabled, mentionMenuOpen, focused, updateCaretFromTextarea, writeDraftText,
     mentionCatalog, writeText, setCaretPosition, resetMentionInteraction, activeMentionQuery,
     moveMentionHighlight, selectedMentionOption, selectMentionOption, setDismissedMentionQueryKey,
+    slashMenuOpen, activeSlashQuery, activeSlashOptions, selectedSlashOption, slashCatalogLoading,
+    slashCatalogError, setHighlightedSlashKey, setDismissedSlashQueryKey, moveSlashHighlight,
+    selectSlashOption, resetSlashInteraction, retrySlashCommands,
     applyAtomicMentionEdit, applyAtomicMentionNavigation, setFocused, setHighlightedMentionKey,
     savingRunControl, parallelismFailure, runControlState, activeSquadMentionQuery, squadMentionLoading,
     activeMentionOptions, mentionPresentation, hasMentionPresentation, setUnattended, setParallelism,

@@ -23,8 +23,10 @@ import { busyEnterBehavior } from "../store/session-inbox"
 import { appStore } from "../store/app"
 import { refreshActiveComposerModelFromSession } from "../services/composer-model"
 import { composerMentionDirectiveRanges, ComposerMentionDirectiveError } from "../services/composer-mention"
+import { ComposerCommandError } from "../services/composer-command"
 import { hasMoreExpertSquads } from "../services/composer-expert-squad-catalog"
 import { ComposerMentionMenu } from "./ComposerMentionMenu"
+import { ComposerCommandMenu } from "./ComposerCommandMenu"
 import { ComposerReferenceSelector } from "./ComposerReferenceSelector"
 import { COMPOSER_FILE_ATTACHMENT_LIMIT, COMPOSER_FOLDER_ATTACHMENT_LIMIT } from "@opencorvus-ai/transport-protocol"
 import { composerQuotation, setComposerQuotation } from "../services/composer-draft"
@@ -46,11 +48,14 @@ export function ChatComposer(props: ChatComposerProps) {
       dragover, setFocused, setCaretPosition, setHighlightedMentionKey, submissionError, setSubmissionError,
       uploadingCount, attachmentCounts, savingRunControl, parallelismFailure, runControlState, mentionCatalog,
       activeSquadMentionQuery, squadMentionLoading, activeMentionOptions, mentionMenuOpen, selectedMentionOption,
+      slashMenuOpen, activeSlashOptions, selectedSlashOption, slashCatalogLoading, slashCatalogError,
+      setHighlightedSlashKey,
       mentionPresentation, hasMentionPresentation, setComposing, prediction,
     },
     attachments: {
       setUnattended, setParallelism, showLargeRequestWarning, stopping, syncMentionPresentationScroll,
-      writeDraftText, resetMentionInteraction, updateCaretFromTextarea, selectMentionOption, removeAttachment,
+      writeDraftText, resetMentionInteraction, resetSlashInteraction, retrySlashCommands,
+      updateCaretFromTextarea, selectMentionOption, selectSlashOption, removeAttachment,
       pickerTarget, addFiles, addFolder,
     },
     submission: {
@@ -230,14 +235,19 @@ export function ChatComposer(props: ChatComposerProps) {
           <Feedback
             tone={failure().outcome === "preparation_failed" ? "error" : "warning"}
             title={t(
-              failure().outcome === "accepted"
-                ? "chat.send_accepted_title"
-                : failure().outcome === "receipt_unconfirmed"
-                  ? "chat.send_unconfirmed_title"
-                  : "chat.send_failed_title",
+              failure().cause instanceof ComposerCommandError
+                ? "chat.command.error_title"
+                : failure().outcome === "accepted"
+                  ? "chat.send_accepted_title"
+                  : failure().outcome === "receipt_unconfirmed"
+                    ? "chat.send_unconfirmed_title"
+                    : "chat.send_failed_title",
             )}
             details={
-              failure().cause instanceof ComposerMentionDirectiveError ? undefined : submitErrorMessage(failure().cause)
+              failure().cause instanceof ComposerMentionDirectiveError ||
+              failure().cause instanceof ComposerCommandError
+                ? undefined
+                : submitErrorMessage(failure().cause)
             }
             actions={
               <Button
@@ -251,7 +261,8 @@ export function ChatComposer(props: ChatComposerProps) {
               </Button>
             }
           >
-            {failure().cause instanceof ComposerMentionDirectiveError
+            {failure().cause instanceof ComposerMentionDirectiveError ||
+            failure().cause instanceof ComposerCommandError
               ? submitErrorMessage(failure().cause)
               : t(
                   failure().outcome === "accepted"
@@ -456,13 +467,21 @@ export function ChatComposer(props: ChatComposerProps) {
               data-ui={props.textareaDataUI}
               aria-autocomplete={prediction.text() ? "inline" : "list"}
               aria-describedby={prediction.text() ? "composer-prediction" : undefined}
-              aria-controls={mentionMenuOpen() && activeMentionOptions().length > 0 ? "composerMentionListbox" : undefined}
-              aria-activedescendant={
-                mentionMenuOpen() && selectedMentionOption()
-                  ? `composerMentionOption-${encodeURIComponent(selectedMentionOption()!.key)}`
-                  : undefined
+              aria-controls={
+                slashMenuOpen() && activeSlashOptions().length > 0
+                  ? "composerSlashListbox"
+                  : mentionMenuOpen() && activeMentionOptions().length > 0
+                    ? "composerMentionListbox"
+                    : undefined
               }
-              aria-expanded={mentionMenuOpen() ? "true" : "false"}
+              aria-activedescendant={
+                slashMenuOpen() && selectedSlashOption()
+                  ? `composerSlashOption-${encodeURIComponent(selectedSlashOption()!.key)}`
+                  : mentionMenuOpen() && selectedMentionOption()
+                    ? `composerMentionOption-${encodeURIComponent(selectedMentionOption()!.key)}`
+                    : undefined
+              }
+              aria-expanded={slashMenuOpen() || mentionMenuOpen() ? "true" : "false"}
               onCompositionStart={() => {
                 prediction.dismiss()
                 setComposing(true)
@@ -477,6 +496,7 @@ export function ChatComposer(props: ChatComposerProps) {
                   writeDraftText(value)
                   setCaretPosition(selectionStart ?? value.length)
                   resetMentionInteraction()
+                  resetSlashInteraction()
                 })
               }}
               onScroll={syncMentionPresentationScroll}
@@ -491,6 +511,17 @@ export function ChatComposer(props: ChatComposerProps) {
               onSelect={updateCaretFromTextarea}
               onPaste={handlePaste}
             />
+            <Show when={slashMenuOpen()}>
+              <ComposerCommandMenu
+                options={activeSlashOptions()}
+                selectedKey={selectedSlashOption()?.key ?? ""}
+                loading={slashCatalogLoading()}
+                error={slashCatalogError()}
+                onRetry={retrySlashCommands}
+                onHighlight={(option) => setHighlightedSlashKey(option.key)}
+                onSelect={selectSlashOption}
+              />
+            </Show>
             <Show when={mentionMenuOpen()}>
               <ComposerMentionMenu
                 categories={mentionCatalog().categories}

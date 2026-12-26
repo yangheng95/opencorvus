@@ -425,6 +425,7 @@
 
 /* List row layout */
 .artifact-space-row {
+  container-type: inline-size;
   display: flex;
   align-items: center;
   gap: var(--ui-gap-xs);
@@ -528,12 +529,45 @@
   flex: 0 0 auto;
 }
 
+@container (max-width: 440px) {
+  .artifact-space-row {
+    align-items: flex-start;
+  }
+
+  .artifact-space-row__main {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    column-gap: var(--ui-gap-sm);
+    row-gap: 2px;
+  }
+
+  .artifact-space-row__thumb {
+    grid-row: 1 / span 2;
+    margin-top: 2px;
+  }
+
+  .artifact-space-row__title-line {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+
+  .artifact-space-row__title-line strong {
+    flex: 1 0 100%;
+    min-width: 0;
+  }
+
+  .artifact-space-row__time {
+    grid-column: 2;
+  }
+}
+
 /* Detail Inspector */
 .artifact-space-inspector {
   display: flex;
   flex-direction: column;
   width: min(52%, calc(680px * var(--ui-scale)));
-  min-width: calc(360px * var(--ui-scale));
+  min-width: min(52%, calc(320px * var(--ui-scale)));
   border-left: 1px solid var(--border);
   background: var(--surface);
   min-height: 0;

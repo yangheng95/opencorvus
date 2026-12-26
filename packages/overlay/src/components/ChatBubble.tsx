@@ -316,9 +316,17 @@ export function ChatBubble(props: { node: CardNode; depth: number; collapsible?:
     />
   )
 
+  const hasVisibleInlineMessageFailure = () =>
+    expanded() &&
+    !hookReview(props.node) &&
+    Boolean(props.node.parts.length > 0 || props.node.structuredResponses?.length) &&
+    Boolean(props.node.messageFailures?.some((failure) => Boolean(failure.messageID)))
+
+  const showHeaderErrorIndicator = () => Boolean(errorReason()) && !hasVisibleInlineMessageFailure()
+
   const showIdentityRow = () =>
     collapsible() ||
-    Boolean(errorReason()) ||
+    showHeaderErrorIndicator() ||
     (props.node.pendingInputCount ?? 0) > 0 ||
     Boolean(props.node.steered)
 
@@ -377,7 +385,7 @@ export function ChatBubble(props: { node: CardNode; depth: number; collapsible?:
                   </span>
                 </Button>
               </Show>
-              <Show when={errorReason()}>
+              <Show when={showHeaderErrorIndicator() ? errorReason() : ""}>
                 {(reason) => (
                   <CardErrorReasonIndicator
                     reason={reason()}

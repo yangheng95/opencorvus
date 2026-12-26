@@ -77,7 +77,7 @@ export function MissionBoardCard(props: {
   }
   const taskCounts = createMemo(() => missionTaskCounts(props.mission.tasks))
   const taskProgressLabel = createMemo(() =>
-    t("mission_board.task_progress", {
+    t(props.mission.tasks.length === 1 ? "mission_board.task_progress_one" : "mission_board.task_progress", {
       inactive: taskCounts().completedIdleCount.toLocaleString(localeTag()),
       total: props.mission.tasks.length.toLocaleString(localeTag()),
     }),

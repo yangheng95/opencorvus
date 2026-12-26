@@ -17,6 +17,7 @@ import type { ChatAttachment } from "../services/attachment-reference"
 import type { ComposerIntent, ProductPillar } from "@opencorvus-ai/transport-protocol"
 import type { WorkLedgerKind } from "../services/work-ledger"
 import { ComposerMentionDirectiveError } from "../services/composer-mention"
+import { ComposerCommandError } from "../services/composer-command"
 
 export type { ChatAttachment }
 
@@ -90,7 +91,7 @@ export function shouldClearComposerSubmissionErrorOnTextEdit(
 ): boolean {
   return Boolean(
     failure &&
-      failure.cause instanceof ComposerMentionDirectiveError &&
+      (failure.cause instanceof ComposerMentionDirectiveError || failure.cause instanceof ComposerCommandError) &&
       failure.authoredText !== currentText,
   )
 }
@@ -115,6 +116,7 @@ export interface ComposerSubmitDirectives {
   expertSquadIDs: string[]
   missionSkillNames: string[]
   queueLane?: SessionInboxLane
+  slashCommand?: { name: string; arguments: string }
 }
 
 export interface ComposerSubmissionCallbacks {

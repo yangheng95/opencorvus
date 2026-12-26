@@ -501,3 +501,30 @@
   white-space: nowrap;
 }
 
+.composer-slash-menu-feedback {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-gap-sm);
+  padding: var(--ui-gap-xs) var(--ui-gap-md);
+  color: var(--bad);
+  font-size: var(--ui-font-caption);
+}
+
+.composer-slash-option-heading {
+  display: flex;
+  align-items: baseline;
+  gap: var(--ui-gap-xs);
+  min-width: 0;
+}
+
+.composer-slash-option-args {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-family: var(--mono);
+  font-size: var(--ui-font-caption);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+

@@ -8,7 +8,8 @@ import { t } from "../utils/i18n"
 // This module owns no render-side effects. Callers drive UI updates through
 // reactive Solid stores.
 
-import { apiJson, serverSettledRequest, ApiAuthorityChangedError, captureApiAuthority, isApiAuthorityCurrent, assertApiAuthorityCurrent, type ApiAuthority } from "./api"
+import { apiJson, ApiError, serverSettledRequest, ApiAuthorityChangedError, captureApiAuthority, isApiAuthorityCurrent, assertApiAuthorityCurrent, type ApiAuthority } from "./api"
+import { classifyComposerCommandError, ComposerCommandError } from "./composer-command"
 import {
   messageStore,
   setChatRequest,
@@ -326,6 +327,156 @@ export async function promptSessionMessage(input: {
       setChatRequest(null)
     }
   }
+}
+
+export async function commandSessionMessage(input: {
+  authority?: ApiAuthority
+  sessionID: string
+  directory: string
+  command: string
+  arguments: string
+  attachments?: PromptAttachment[]
+  metadata?: Record<string, unknown>
+  promptProfile?: string
+  model?: { providerID: string; modelID: string }
+  variant?: string
+  onDispatch?: () => void
+  onAccepted?: (input?: AcceptedSessionInput) => void
+  composerDraftKey?: string
+}): Promise<SessionPromptResponse | undefined> {
+  const authority = input.authority ?? captureApiAuthority()
+  assertApiAuthorityCurrent(authority)
+  const epoch = boardStore.selectEpoch
+  const ownsProjection = () => isApiAuthorityCurrent(authority) && epoch === boardStore.selectEpoch
+  const mission = missionExecutionForPrompt(input.sessionID)
+  if (mission) {
+    throw new ComposerCommandError({
+      code: "unavailable",
+      command: input.command,
+      message: `Slash command /${input.command} is not supported in a Mission session.`,
+    })
+  }
+  const requestID = randomUUID()
+  const controller = new AbortController()
+  const request: ChatRequestState = {
+    authority,
+    requestID,
+    controller,
+    target: { kind: "session", sessionID: input.sessionID, directory: input.directory },
+  }
+  let messageID: string | undefined
+  try {
+    setConnectionStatus("online")
+    setChatRequest(request)
+    if (input.promptProfile) {
+      await setSessionExpertSquadActive(input.sessionID, input.promptProfile, input.directory, authority)
+    }
+    const model = input.model ?? (await configuredSessionModel(input, authority))
+    if (!model) throw new Error(`Session model is unresolved: ${input.sessionID}`)
+    assertApiAuthorityCurrent(authority)
+    if (controller.signal.aborted) throw controller.signal.reason ?? new DOMException("Chat request aborted", "AbortError")
+    if (!ownsProjection()) throw new DOMException("Chat request source superseded", "AbortError")
+    const attachmentParts =
+      (input.attachments?.length ?? 0) > 0
+        ? sessionPromptParts("", input.attachments ?? [], input.metadata ?? {}).filter((part) => part.type !== "text")
+        : []
+    const body = {
+      command: input.command,
+      arguments: input.arguments,
+      model: `${model.providerID}/${model.modelID}`,
+      ...(input.variant ? { variant: input.variant } : {}),
+      ...(attachmentParts.length > 0 ? { parts: attachmentParts } : {}),
+    }
+    messageID = input.composerDraftKey
+      ? (await composerSubmission(input.composerDraftKey, JSON.stringify(body))).messageID
+      : `msg_${requestID}`
+    assertApiAuthorityCurrent(authority)
+    if (controller.signal.aborted) throw controller.signal.reason ?? new DOMException("Chat request aborted", "AbortError")
+    if (!ownsProjection()) throw new DOMException("Chat request source superseded", "AbortError")
+    input.onDispatch?.()
+    setChatRequest({ ...request, messageID, composerDraftKey: input.composerDraftKey, onAccepted: input.onAccepted })
+    const accepted = projectedConversationMessageFacts([input.sessionID]).find(
+      (message) => message.id === messageID && message.role === "user",
+    )
+    if (accepted) acknowledgeChatRequestMessage({ id: accepted.id, sessionID: accepted.sessionID, role: accepted.role })
+    const result = await apiJson<SessionPromptResponse>(
+      directoryScopedPath(`session/${encodeURIComponent(input.sessionID)}/command`, input.directory, "session command"),
+      serverSettledRequest({
+        authority,
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          messageID,
+          ...body,
+        }),
+        signal: controller.signal,
+      }),
+    )
+    input.onAccepted?.({ sessionID: input.sessionID, messageID })
+    if (ownsProjection()) ingestPersistedConversationMessage(result)
+    return result
+  } catch (error) {
+    if (error instanceof ApiAuthorityChangedError) throw error
+    if (controller.signal.aborted) return undefined
+    if (
+      error instanceof ApiError &&
+      error.status >= 400 &&
+      error.status < 500 &&
+      input.composerDraftKey &&
+      messageID &&
+      isApiAuthorityCurrent(authority)
+    ) {
+      forgetComposerSubmission(input.composerDraftKey, messageID)
+    }
+    throw classifyComposerCommandError(input.command, error)
+  } finally {
+    clearDispatchedSessionReceipt(request.requestID)
+    if (isApiAuthorityCurrent(authority) && messageStore.chatRequest?.requestID === request.requestID) {
+      setChatRequest(null)
+    }
+  }
+}
+
+export async function panelSlashCommand(input: {
+  command: string
+  arguments: string
+  attachments?: PromptAttachment[]
+  metadata?: PanelMetadata
+  onDispatch?: () => void
+  authority?: ApiAuthority
+  onAccepted?: (input?: AcceptedSessionInput) => void
+  composerDraftKey?: string
+}): Promise<SessionPromptResponse | undefined> {
+  const authority = input.authority ?? captureApiAuthority()
+  assertApiAuthorityCurrent(authority)
+  const sessionID = activeSessionID()
+  if (!sessionID) {
+    throw new ComposerCommandError({
+      code: "unavailable",
+      command: input.command,
+      message: `Slash command /${input.command} requires an active conversation session.`,
+    })
+  }
+  const meta = input.metadata ?? {}
+  const promptProfile = typeof meta.promptProfile === "string" ? meta.promptProfile : undefined
+  const requestMetadata = { ...meta }
+  delete requestMetadata.promptProfile
+  delete requestMetadata.target
+  return commandSessionMessage({
+    authority,
+    sessionID,
+    directory: conversationSourceDirectory({ kind: "session", id: sessionID }),
+    command: input.command,
+    arguments: input.arguments,
+    attachments: input.attachments,
+    metadata: requestMetadata,
+    promptProfile,
+    model: currentOpenCorvusPromptModel(),
+    variant: currentOpenCorvusVariant(),
+    onDispatch: input.onDispatch,
+    onAccepted: input.onAccepted,
+    composerDraftKey: input.composerDraftKey,
+  })
 }
 
 export async function panelMessage(

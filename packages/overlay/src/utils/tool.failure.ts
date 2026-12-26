@@ -73,6 +73,7 @@ export function toolFailurePresentation(value: unknown): {
     const missing = parsed.data.kind === "tool-execution" && parsed.data.name === "FileNotFoundError"
     const receiptSource = parsed.data.kind === "tool-execution" && parsed.data.name === "WorkArtifactReceiptSourceError"
     const textDecoding = parsed.data.kind === "tool-execution" && parsed.data.name === "TextDecodingError"
+    const worktreeNotGit = parsed.data.kind === "tool-execution" && parsed.data.name === "WorktreeNotGitError"
     const status = toolExecutionStatus({ status: "error", failure: parsed.data })
     if (status === "cancelled") {
       return {
@@ -113,7 +114,9 @@ export function toolFailurePresentation(value: unknown): {
     )
     const headline = missing
       ? t("tool.file_not_found")
-      : parsed.data.kind === "tool-execution" && parsed.data.name === "FileWriteConflictError"
+      : worktreeNotGit
+        ? t("tool.worktree_not_git")
+        : parsed.data.kind === "tool-execution" && parsed.data.name === "FileWriteConflictError"
         ? t("tool.file_write_conflict")
         : textDecoding
           ? t("tool.text_decoding_failed")
@@ -161,7 +164,9 @@ export function toolFailurePresentation(value: unknown): {
     })()
     const bodyMessage = missing
       ? typeof path === "string" ? t("explorer.error.not_found", { path }) : resolvedHeadline
-      : receiptSource
+      : worktreeNotGit
+        ? t("tool.worktree_not_git_hint")
+        : receiptSource
         ? t("tool.work_artifact_receipt_source_hint")
         : unsettledWorkerFinal
           ? t("tool.agent_message_unsettled_hint")

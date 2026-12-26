@@ -26,7 +26,9 @@ export function createChatComposerController(props: ChatComposerProps) {
     composerEnabled, busy, text, setFocused, setCaretPosition, setHighlightedMentionKey, savingRunControl,
     parallelismFailure, runControlState, mentionCatalog, activeSquadMentionQuery, squadMentionLoading,
     activeMentionOptions, mentionMenuOpen, selectedMentionOption, mentionPresentation,
-    hasMentionPresentation, setUnattended, setParallelism, syncMentionPresentationScroll, writeDraftText,
+    hasMentionPresentation, slashMenuOpen, activeSlashOptions, selectedSlashOption, slashCatalogLoading,
+    slashCatalogError, setHighlightedSlashKey, selectSlashOption, resetSlashInteraction, retrySlashCommands,
+    setUnattended, setParallelism, syncMentionPresentationScroll, writeDraftText,
     resetMentionInteraction, updateCaretFromTextarea, selectMentionOption, submitErrorMessage, elements,
   } = catalog
   const {
@@ -226,11 +228,14 @@ export function createChatComposerController(props: ChatComposerProps) {
       dragover, setFocused, setCaretPosition, setHighlightedMentionKey, submissionError, setSubmissionError,
       uploadingCount, attachmentCounts, savingRunControl, parallelismFailure, runControlState, mentionCatalog,
       activeSquadMentionQuery, squadMentionLoading, activeMentionOptions, mentionMenuOpen, selectedMentionOption,
+      slashMenuOpen, activeSlashOptions, selectedSlashOption, slashCatalogLoading, slashCatalogError,
+      setHighlightedSlashKey,
       mentionPresentation, hasMentionPresentation, setComposing, prediction,
     },
     attachments: {
       setUnattended, setParallelism, showLargeRequestWarning, stopping, syncMentionPresentationScroll,
-      writeDraftText, resetMentionInteraction, updateCaretFromTextarea, selectMentionOption, removeAttachment,
+      writeDraftText, resetMentionInteraction, resetSlashInteraction, retrySlashCommands,
+      updateCaretFromTextarea, selectMentionOption, selectSlashOption, removeAttachment,
       pickerTarget, addFiles, addFolder,
     },
     submission: {

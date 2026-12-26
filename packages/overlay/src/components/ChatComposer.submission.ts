@@ -20,6 +20,7 @@ import { appStore } from "../store/app"
 import { loadedConnectedModelIDs, resolveComposerModelState } from "../services/composer-model"
 import { composerPrimaryAction } from "../services/composer-primary-action"
 import { parseComposerCommand } from "../utils/composer-command"
+import { ComposerCommandError, composerSlashQueryKey } from "../services/composer-command"
 import { isPlainEscapeKey } from "../utils/keyboard"
 import { isComposerImeKeyboardEvent } from "../services/composer-keyboard"
 import {
@@ -49,6 +50,8 @@ export function createComposerSubmission(
     busy, text, composerEnabled, mentionMenuOpen, focused, updateCaretFromTextarea, writeDraftText,
     mentionCatalog, writeText, setCaretPosition, resetMentionInteraction, activeMentionQuery,
     moveMentionHighlight, selectedMentionOption, selectMentionOption, setDismissedMentionQueryKey,
+    slashMenuOpen, activeSlashQuery, selectedSlashOption, moveSlashHighlight, selectSlashOption,
+    setDismissedSlashQueryKey, resetSlashInteraction,
     applyAtomicMentionEdit, applyAtomicMentionNavigation, elements,
   } = catalog
   const { attachments, uploadingCount, clearAcceptedAttachments, clearStagedAttachmentsOnly } = files
@@ -165,7 +168,7 @@ export function createComposerSubmission(
     draftKey: () => props.draftKey ?? "",
     busy,
     available: () => composerEnabled() && !submitting() && !stopping() && !fileEditorReserved() &&
-      !submissionError() && !composing() && !mentionMenuOpen() && !text() && !attachments().length &&
+      !submissionError() && !composing() && !mentionMenuOpen() && !slashMenuOpen() && !text() && !attachments().length &&
       !uploadingCount() && !composerQuotation(props.draftKey),
   })
 
@@ -285,6 +288,11 @@ export function createComposerSubmission(
       if (parseComposerCommand(trimmed).kind === "compact") {
         throw new Error(t("chat.compact.unavailable"))
       }
+      const parsedCommand = parseComposerCommand(trimmed)
+      const slashCommand =
+        parsedCommand.kind === "slash"
+          ? { name: parsedCommand.name, arguments: parsedCommand.arguments }
+          : undefined
       const directives = resolveComposerMentionDirectives(trimmed, mentionCatalog())
 
       const queueLane: SessionInboxLane | undefined =
@@ -352,6 +360,7 @@ export function createComposerSubmission(
             writeText("")
             setCaretPosition(0)
             resetMentionInteraction()
+            resetSlashInteraction()
             if (elements.textareaRef?.isConnected) elements.textareaRef.setSelectionRange(0, 0)
           }).catch(reportDraftFailure)
         },
@@ -364,6 +373,7 @@ export function createComposerSubmission(
           expertSquadIDs: directives.squadIDs,
           missionSkillNames: directives.missionSkillNames,
           queueLane,
+          slashCommand,
         },
         submission,
         authority,
@@ -372,14 +382,20 @@ export function createComposerSubmission(
     } catch (error) {
       if (!ownsScope()) return
       if (error instanceof DOMException && error.name === "AbortError") return
-      if (!(error instanceof ComposerMentionDirectiveError)) {
+      if (!(error instanceof ComposerMentionDirectiveError) && !(error instanceof ComposerCommandError)) {
         console.error("[ChatComposer] submit failed", error)
       }
       setSubmissionError({
         cause: error,
         authoredText,
         acceptedInput,
-        outcome: accepted ? "accepted" : dispatched ? "receipt_unconfirmed" : "preparation_failed",
+        outcome: accepted
+          ? "accepted"
+          : error instanceof ComposerCommandError
+            ? "preparation_failed"
+            : dispatched
+              ? "receipt_unconfirmed"
+              : "preparation_failed",
       })
     } finally {
       clearOwnActiveSubmission()
@@ -390,6 +406,41 @@ export function createComposerSubmission(
 
   function handleKeyDown(e: KeyboardEvent) {
     if (isComposerImeKeyboardEvent(e)) return
+    if (slashMenuOpen()) {
+      const query = activeSlashQuery()
+      const unmodified = !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey
+      if (unmodified && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+        e.preventDefault()
+        moveSlashHighlight(e.key === "ArrowDown" ? 1 : -1)
+        return
+      }
+      const confirmOption = selectedSlashOption()
+      if (unmodified && e.key === "Tab") {
+        e.preventDefault()
+        if (confirmOption) selectSlashOption(confirmOption)
+        return
+      }
+      if (unmodified && e.key === "Enter") {
+        const exactZeroArg =
+          confirmOption &&
+          query &&
+          query.query === confirmOption.name &&
+          confirmOption.hints.length === 0 &&
+          !confirmOption.hasRequiredArguments
+        if (confirmOption && !exactZeroArg) {
+          e.preventDefault()
+          selectSlashOption(confirmOption)
+          return
+        }
+        if (query) setDismissedSlashQueryKey(composerSlashQueryKey(query))
+      }
+      if (isPlainEscapeKey(e)) {
+        e.preventDefault()
+        e.stopPropagation()
+        if (query) setDismissedSlashQueryKey(composerSlashQueryKey(query))
+        return
+      }
+    }
     if (mentionMenuOpen()) {
       const query = activeMentionQuery()
       const unmodified = !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey

@@ -2,11 +2,34 @@ import { t } from "./i18n"
 
 const GENERATED_FORK_SUFFIX = /^(.+) \(fork #(\d+)\)$/
 
+export interface SessionTitleLocalizationContext {
+  experience?: "chat" | "work"
+  pendingDefaultTitle?: boolean
+}
+
+export function isPendingDefaultConversationTitle(row: {
+  title?: string
+  experience?: "chat" | "work"
+  created?: number
+  updated?: number
+  lastSettledAt?: number
+  fork?: unknown
+}): boolean {
+  if (!row.experience || row.fork || row.lastSettledAt !== undefined) return false
+  if (typeof row.created !== "number" || typeof row.updated !== "number" || row.updated !== row.created) return false
+  return (row.experience === "work" && row.title === "Work") || (row.experience === "chat" && row.title === "Chat")
+}
+
 /**
- * Localize the server-generated `(fork #N)` suffix for UI display while
- * preserving user-authored titles and the persisted backend numbering key.
+ * Localize server-generated `(fork #N)` suffixes and pending unrenamed default
+ * conversation titles ("Work" / "Chat") for UI display while preserving
+ * user-authored titles and the persisted backend numbering key.
  */
-export function formatLocalizedSessionTitle(title: string): string {
+export function formatLocalizedSessionTitle(title: string, context?: SessionTitleLocalizationContext): string {
+  if (context?.pendingDefaultTitle) {
+    if (context.experience === "work" && title === "Work") return t("chat.composer_mode_work")
+    if (context.experience === "chat" && title === "Chat") return t("chat.composer_mode_code")
+  }
   const match = GENERATED_FORK_SUFFIX.exec(title)
   if (!match) return title
   return t("fork.title.numbered", { title: match[1]!, count: match[2]! })

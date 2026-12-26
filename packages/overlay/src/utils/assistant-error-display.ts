@@ -1,5 +1,7 @@
 import { localeTag, t } from "./i18n"
 
+const PROVIDER_HTTP_ERROR_PATTERN = /^Provider\s+([^\s:]+)\s+returned\s+HTTP\s+(\d{3})(?::\s*([\s\S]*))?$/
+
 /** Read the canonical error diagnostic; original text remains available for copy and details. */
 export function assistantFailureDisplay(reason: string, details?: string): { titleKey?: string; reason: string } {
   if (!details) return { reason }
@@ -13,6 +15,20 @@ export function assistantFailureDisplay(reason: string, details?: string): { tit
   if (!("data" in error) || !error.data || typeof error.data !== "object") return { reason }
   const data = error.data
   if (!("message" in data) || typeof data.message !== "string") return { reason }
+  if (error.name === "APIError") {
+    const match = PROVIDER_HTTP_ERROR_PATTERN.exec(data.message.trim())
+    if (match) {
+      const provider = match[1]!
+      const status = match[2]!
+      const detail = (match[3] ?? "").trim()
+      return {
+        reason: detail
+          ? t("card.provider_http_error_with_detail", { provider, status, detail })
+          : t("card.provider_http_error", { provider, status }),
+      }
+    }
+    return { reason }
+  }
   if (error.name === "ProcessExecutionInterruptedError") {
     return { titleKey: "card.response_interrupted_title", reason: t("card.response_interrupted_reason") }
   }
