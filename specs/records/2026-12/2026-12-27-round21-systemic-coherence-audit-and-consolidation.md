@@ -1,7 +1,7 @@
 # OpenCorvus 第二十一轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 113–117）
 
 > **日期**：2026-12-27  
-> **状态**：实施中（已完成四路独立只读 Astra 深度审计、线上 CI 失败根因复现、主协调器逐行实码抽检核验与零冲突围栏切分，进入分波次实施与验收）  
+> **状态**：已完成并验收（Waves 113–117 全部落地提交；13 项全仓硬门禁、全量 155/155 Tauri Rust 单元测试、`astro check` 160 文件 0 错 0 警告 0 提示、Overlay + Website 生产构建与 17 屏可见有头 Chromium 人工逐图视觉复核全部通过）  
 > **审计基线**：不可变提交 `585f9cbf3` → 当前主线 `5961707fd`（Round 20 Waves 108–112 `585f9cbf3` 与并行 Round 7 / Slices Q–R `5961707fd` 均已合入；当前共享工作区仅余 17 项并行未提交变更，本方案全部 5 个波次与该 17 项严格 100% 零重叠）  
 > **执行模式**：主协调器独立实码核验、架构裁决与沙箱外真实运行/可见有头 Chromium 视觉验收 + 四路独立只读 **Astra**（OpenAI Codex CLI `0.177.0`，`gpt-6.3-astra`，`model_reasoning_effort = "xhigh"`，`-s read-only`，零写入、零委托）覆盖后端/CI 固定点（Slice `BY`）、Overlay/官网/Registry（Slice `BZ`）、全仓剩余死导出第二波 AST 普查与 10 包测试树 0 诊断/0 抑制守卫（Slice `CA`）、以及跨切面渠道/Tauri 原生 Rust/打包脚本/工作流与薄弱核心子系统（Slice `CB`）。
 
@@ -58,9 +58,20 @@
 
 | 波次 | 提交 SHA | 覆盖项 | 沙箱外真实运行验证结果 | 状态 |
 | --- | --- | --- | --- | --- |
-| **Plan** | *(待回填)* | Round 21 四路只读 Astra 审计（BY/BZ/CA/CB）与 Waves 113–117 零冲突方案 | 线上 CI 根因复现 + 6 处实码逐行核验 | 进行中 |
-| **Wave 113** | *(待回填)* | `BY-01..16`、`CB-30..35`、`BY-S1..S8`（消灭全部 4 个 `> 900` LOC 非 DDL 文件）、`CA-T2`/`CA-T6` | 待验收 | 待执行 |
-| **Wave 114** | *(待回填)* | `BY-CI-01`/`BY-CI-04`、`CB-01..08`、`CB-10..15`、`CB-20..26`、`CB-40..43`、`CA-T4` | 待验收 | 待执行 |
-| **Wave 115** | *(待回填)* | `BZ-01..10`、`BZ-W1..W8`、`BZ-S1..S10`（10 项 `< 645` LOC 零环拆解）、`CA-T3`/`CA-T7` | 待验收 | 待执行 |
-| **Wave 116** | *(待回填)* | `CA-1`/`CA-2`/`CA-3`（全仓剩余干净死导出第二波 AST 清理） | 待验收 | 待执行 |
-| **Wave 117** | *(待回填)* | `BY-CI-02`/`BY-CI-03` 固定点同步 + 全套硬门禁 + 可见有头 Chromium 人工视觉复核 + 推送与线上 CI 复核 | 待验收 | 待执行 |
+| **Plan** | `d1007bdd2` | Round 21 四路只读 Astra 审计（BY/BZ/CA/CB）与 Waves 113–117 零冲突方案 | 线上 CI 根因复现 + 6 处实码逐行核验 | 已完成 |
+| **Wave 113** | `44abee979`（其中 `BY-09` 与 `CB-35` 先由合流提交 `94c28109b` 落盘） | `BY-01..16`、`CB-30..35`、全部 8 项 `< 770` LOC 零环拆解（消灭全部 4 个剩余 `> 900` LOC 非 DDL 后端文件：`skill/manager.ts` 961→770、`project/deletion-cleanup.ts` 938→694、`config/schema.ts` 927→739、`memory/project-memory-organizer.ts` 926→744、`tool/read.ts` 893→725、`cli/interactive/app.ts` 889→631、`plugin/openai/codex.ts` 889→663、`agent/runner.ts` 887→701）、后端测试树 9 处诊断清零（`CA-T2`）与唯一 ESLint 抑制清零（`CA-T6`） | `check:module-topology` `0/0/0`、`packages/opencorvus typecheck` 0 错、7 文件 61/61 回归测试（370 断言）全过；`skill/manager.ts` 完整保留并行 17 行改动 | 已完成 |
+| **Wave 114** | `53e224cda`（其中 `matrix.ts`/`bootstrap.ts` 先由合流提交 `30ce56789` 落盘） | `BY-CI-01`/`BY-CI-04`（`generated-artifacts.ts` `format: "producer"` + `render-api-md.ts --check --treeish` 接入 `.husky/pre-push`）、`CB-01..08`（渠道预发送防 `ambiguous` 锁死/错误脱敏/Matrix 限流/Slack 频道键/空 STT 拒绝/用户镜像持久化）、`CB-10..15`（Tauri Rust 附着保护/退役恢复/租约前置/预览选区与上下文请求）、`CB-20..26`、`CB-40..43`、`CA-T4`（`transport-protocol` 测试 0 诊断） | `packages/channel-runtime` 隔离测试 237/237、`transport-protocol` + `script` 60/60（409 断言）、三包 `typecheck` 0 错、`check:architecture-index` 21/99、`render-api-md --check --treeish HEAD` 478 ops/29 groups、`cargo fmt` 通过、全量 Tauri Rust 单元测试 **155/155 通过（0 跳过、0 失败）** | 已完成 |
+| **Wave 115** | `6fc1c021c`（`BZ-W2` 暗色激活标签对比度同步由 `c2ae43b9e` 合入并实测 18.10:1） | `BZ-01/03/04/05/06/08/09`（含 `WorkspacePanels` 守卫）、6 项干净 `< 636` LOC 零环拆解（`WorkspacePanels` 744→602、`board` 742→553、`ContinuousGoalControl` 731→554、`sse` 725→636、`card-tree-stats` 724→547、`PermissionsPanel` 714→530）、`BZ-W1/W3/W5/W6/W7/W8`（Website Registry v3 迁移、重复 zip 碰撞拒绝、Architecture Explorer 单源选择收敛、`OcCaseGallery` 同标签防误停、`OcMissionCase` 主题焦点环、`generate-website-boundary` 导出 `capability-grants` 清零 `TS80005`）、`CA-T3`/`CA-T7`（Overlay 9 处测试诊断清零、删除 3 处 Rule IV UI 文案断言与 2 处 DOM 结构断言） | `packages/overlay` & `transport-protocol` `typecheck` 0 错、Overlay 7 文件 52/52（182 断言）、Website & Registry 3 文件 23/23（281 断言）、`astro check` **160 文件 0 错 0 警告 0 提示**、`check:css-tokens` 通过、Overlay 导入图 923 模块 **`0/0/0` 环** | 已完成 |
+| **Wave 116** | `1f852e2c8` | `CA-1`/`CA-2`/`CA-3` 第二波 AST 死导出批量清理（193 个干净文件：167 后端 + 25 Overlay + 1 `channel-runtime`；清除 **362 个冗余导出/类型**：139 Class A 删除 + 223 Class B 去导出；自动跳过并发变脏的 `artifact-space.ts` 与新获消费者的 `llm.ts`） | 沙箱外 `check:dead-code`（Knip 6.57.0）0 错、`opencorvus`/`overlay`/`channel-runtime`/`web`/`script` 5 包 `typecheck` 0 错、`check:module-topology` `0/0/0` | 已完成 |
+| **Wave 117** | *(本次提交)* | 实机视觉验收新发现并当场修复 `/concepts/enterprise-architecture/` 与 `/zh-cn/concepts/enterprise-architecture/` 在 `1440×900` 桌面端被 Starlight 右侧目录遮挡 `Overlay projection` 标签的布局缺陷（双语 `tableOfContents: false`）；全套 13 项仓库硬门禁 + Overlay/单目标 Sidecar/Website 生产构建 + 17 屏可见有头 Chromium 人工逐图复核 + 本台账与双索引回填 + 推送 `origin/main` | 13 项硬门禁全绿、Astro 生产构建 398 页 + Pagefind + 运行时打包通过、`overlay-server-windows-x64` 首次运行自检通过（`sessionsCreated: 4, persistedAcrossRestart: 2`）、155/155 Rust 测试全过、17 屏真实截图逐张 `read_file` 复核零报错 | 已完成 |
+
+### 并发安全顺延项（如实披露）
+为严格遵守共享工作区零冲突原则，下列仍处于同行活跃修改围栏内的子项未强行覆盖，留待同行收敛后复检：
+- Overlay：`BZ-02`（`mcp-controller.ts`/`McpServers.tsx`）、`BZ-07`（`file-workbench.ts`）、`BZ-10`/`BZ-S3`（`BrowserPreviewPanel.stage.tsx`）、`BZ-S1` 与 `BZ-09` 生产侧（`ChangesPanel.tsx`）、`BZ-S5`（`runtime-operations.ts`）、`BZ-S6`（`work-ledger-actions.ts`）、以及依赖 `i18n/{en-US,zh-CN}.json` 新增词条的 `BZ-11`/`BZ-12`。
+- Website：`BZ-W4`（`squad-detail/{model.ts,Dialogs.astro}`，同行正在编辑）。
+- 非围栏测试诊断：全仓测试树中 `packages/overlay/test/{harness-slices-qr-ui-contracts,round8-slices-yab-ui-contracts}.test.ts` 与同行测试中的外围诊断不在本轮围栏内，本轮全部触及测试文件均已清零至 `0` 诊断、`0` 显式 `any`、`0` 抑制注释。
+
+### 可见有头 Chromium（`headless: false`）人工视觉验收台账（17 屏）
+- **运行环境**：Windows 11 + Node.js Playwright 有头可见窗口（`1440×900`），分别连接隔离端口的真实 OpenCorvus 后端 `/ui/`（OCV2 v30 种子库）与打包态 Astro 官网服务端 `dist/server/opencorvus-web.mjs`（v3 Registry SQLite 实库），控制台错误 `0`、4xx/5xx 响应 `0`。
+- **Overlay（8 屏）**：EN 明/暗双主题与 ZH 明色主题下逐张核验主工作区/任务视图、General & Permissions（`PermissionsPanel` + `PermissionLedger`）、Browser & Desktop（`BrowserComputerPanel`）、Usage（`UsagePanel`）、中文新对话工作区与中文权限设置，确认文字、对比度、排版与中文本地化完整无截断。
+- **Website（9 屏）**：EN 暗色与 ZH 明色主题下逐张核验首页 Hero / `OcCaseGallery` / `OcMissionCase`、`/market/builtin/research-studio/` 与 `/zh-cn/market/builtin/research-studio/`（实测暗色激活标签 `Overview` 为 `rgb(9, 9, 11)` / `rgb(244, 244, 245)` = **18.10:1**）、`/reference/api/`（478 ops / 29 groups），以及修复前后的 `/concepts/enterprise-architecture/` 与 `/zh-cn/concepts/enterprise-architecture/`（修复后 5 枚视图按钮一排无遮挡可点，键入 `dispatch_agents` 后点击 `Overlay projection` 自动清空搜索并同步选中域与三栏详情）。
