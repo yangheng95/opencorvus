@@ -11838,6 +11838,9 @@
           "content": {
             "type": "string"
           },
+          "decodeFailureEncoding": {
+            "type": "string"
+          },
           "diff": {
             "type": "string"
           },
@@ -86047,6 +86050,9 @@
                       "interruptible": {
                         "type": "boolean"
                       },
+                      "latestTurnFailed": {
+                        "type": "boolean"
+                      },
                       "missionID": {
                         "maxLength": 64,
                         "minLength": 1,
@@ -86218,6 +86224,9 @@
                             },
                             "id": {
                               "type": "string"
+                            },
+                            "latestTurnFailed": {
+                              "type": "boolean"
                             },
                             "pinned": {
                               "type": "boolean"
@@ -86911,6 +86920,9 @@
                     "interruptible": {
                       "type": "boolean"
                     },
+                    "latestTurnFailed": {
+                      "type": "boolean"
+                    },
                     "missionID": {
                       "maxLength": 64,
                       "minLength": 1,
@@ -87082,6 +87094,9 @@
                           },
                           "id": {
                             "type": "string"
+                          },
+                          "latestTurnFailed": {
+                            "type": "boolean"
                           },
                           "pinned": {
                             "type": "boolean"
@@ -88230,6 +88245,9 @@
                     "interruptible": {
                       "type": "boolean"
                     },
+                    "latestTurnFailed": {
+                      "type": "boolean"
+                    },
                     "missionID": {
                       "maxLength": 64,
                       "minLength": 1,
@@ -88401,6 +88419,9 @@
                           },
                           "id": {
                             "type": "string"
+                          },
+                          "latestTurnFailed": {
+                            "type": "boolean"
                           },
                           "pinned": {
                             "type": "boolean"
@@ -88917,6 +88938,9 @@
                     "interruptible": {
                       "type": "boolean"
                     },
+                    "latestTurnFailed": {
+                      "type": "boolean"
+                    },
                     "missionID": {
                       "maxLength": 64,
                       "minLength": 1,
@@ -89088,6 +89112,9 @@
                           },
                           "id": {
                             "type": "string"
+                          },
+                          "latestTurnFailed": {
+                            "type": "boolean"
                           },
                           "pinned": {
                             "type": "boolean"
@@ -90292,6 +90319,9 @@
                     "interruptible": {
                       "type": "boolean"
                     },
+                    "latestTurnFailed": {
+                      "type": "boolean"
+                    },
                     "missionID": {
                       "maxLength": 64,
                       "minLength": 1,
@@ -90463,6 +90493,9 @@
                           },
                           "id": {
                             "type": "string"
+                          },
+                          "latestTurnFailed": {
+                            "type": "boolean"
                           },
                           "pinned": {
                             "type": "boolean"
@@ -146586,6 +146619,7 @@
           "content": {
             "application/json": {
               "schema": {
+                "additionalProperties": false,
                 "properties": {
                   "branch": {
                     "minLength": 1,
@@ -146911,6 +146945,7 @@
           "content": {
             "application/json": {
               "schema": {
+                "additionalProperties": false,
                 "properties": {
                   "expectedBranch": {
                     "anyOf": [
@@ -147036,6 +147071,7 @@
           "content": {
             "application/json": {
               "schema": {
+                "additionalProperties": false,
                 "properties": {
                   "sessionID": {
                     "minLength": 1,
@@ -147097,6 +147133,8 @@
                         "code": {
                           "enum": [
                             "model_not_configured",
+                            "not_git",
+                            "nothing_to_commit",
                             "generation_failed"
                           ],
                           "type": "string"
@@ -147580,6 +147618,7 @@
           "content": {
             "application/json": {
               "schema": {
+                "additionalProperties": false,
                 "properties": {
                   "expectedBranch": {
                     "anyOf": [

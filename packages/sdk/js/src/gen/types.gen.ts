@@ -3244,6 +3244,7 @@ export type FileConflictError = {
 
 export type FileContent = {
   content: string
+  decodeFailureEncoding?: string
   diff?: string
   /**
    * Canonical attachment display name for project-scoped file content.
@@ -27041,6 +27042,7 @@ export type MissionListResponses = {
     created: number
     directory: string
     interruptible: boolean
+    latestTurnFailed?: boolean
     missionID: string
     outcome?:
       | {
@@ -27081,6 +27083,7 @@ export type MissionListResponses = {
       description: string
       directory: string
       id: string
+      latestTurnFailed?: boolean
       pinned: boolean
       priority: "critical" | "high" | "normal" | "low"
       productPillar: "code" | "work"
@@ -27326,6 +27329,7 @@ export type MissionCreateDraftResponses = {
     created: number
     directory: string
     interruptible: boolean
+    latestTurnFailed?: boolean
     missionID: string
     outcome?:
       | {
@@ -27366,6 +27370,7 @@ export type MissionCreateDraftResponses = {
       description: string
       directory: string
       id: string
+      latestTurnFailed?: boolean
       pinned: boolean
       priority: "critical" | "high" | "normal" | "low"
       productPillar: "code" | "work"
@@ -27750,6 +27755,7 @@ export type MissionSetArchivedResponses = {
     created: number
     directory: string
     interruptible: boolean
+    latestTurnFailed?: boolean
     missionID: string
     outcome?:
       | {
@@ -27790,6 +27796,7 @@ export type MissionSetArchivedResponses = {
       description: string
       directory: string
       id: string
+      latestTurnFailed?: boolean
       pinned: boolean
       priority: "critical" | "high" | "normal" | "low"
       productPillar: "code" | "work"
@@ -27941,6 +27948,7 @@ export type MissionEditDraftResponses = {
     created: number
     directory: string
     interruptible: boolean
+    latestTurnFailed?: boolean
     missionID: string
     outcome?:
       | {
@@ -27981,6 +27989,7 @@ export type MissionEditDraftResponses = {
       description: string
       directory: string
       id: string
+      latestTurnFailed?: boolean
       pinned: boolean
       priority: "critical" | "high" | "normal" | "low"
       productPillar: "code" | "work"
@@ -28314,6 +28323,7 @@ export type MissionRenameResponses = {
     created: number
     directory: string
     interruptible: boolean
+    latestTurnFailed?: boolean
     missionID: string
     outcome?:
       | {
@@ -28354,6 +28364,7 @@ export type MissionRenameResponses = {
       description: string
       directory: string
       id: string
+      latestTurnFailed?: boolean
       pinned: boolean
       priority: "critical" | "high" | "normal" | "low"
       productPillar: "code" | "work"
@@ -45536,7 +45547,7 @@ export type VcsCommitMessageStreamResponses = {
         type: "done"
       }
     | {
-        code: "model_not_configured" | "generation_failed"
+        code: "model_not_configured" | "not_git" | "nothing_to_commit" | "generation_failed"
         message: string
         type: "error"
       }
