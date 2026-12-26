@@ -281,6 +281,7 @@ function ProviderAccountUsageTooltip(props: {
 
 function createProviderAccountUsageState(model: () => string, taskID: () => string) {
   const [refreshTick, setRefreshTick] = createSignal(0)
+  const [pollingPaused, setPollingPaused] = createSignal(false)
   let usageController: AbortController | undefined
   let activeAuthority: ApiAuthority | undefined
   const abortUsage = () => {
@@ -315,10 +316,15 @@ function createProviderAccountUsageState(model: () => string, taskID: () => stri
     })
   })
   createEffect(() => {
+    baseKey()
+    setPollingPaused(false)
+  })
+  createEffect(() => {
     if (!baseKey()) {
       abortUsage()
       return
     }
+    if (pollingPaused()) return
     const interval = createVisibilityInterval(
       () => setRefreshTick((value) => value + 1),
       PROVIDER_ACCOUNT_USAGE_REFRESH_MILLISECONDS,
@@ -340,12 +346,17 @@ function createProviderAccountUsageState(model: () => string, taskID: () => stri
     const controller = new AbortController()
     usageController = controller
     try {
-      return await getProviderAccountUsage({
+      const response = await getProviderAccountUsage({
         providerID: parsed.providerID,
         directory: parsed.directory,
         authority,
         signal: controller.signal,
       })
+      // F-15: Pause periodic polling when the provider reports a deterministic
+      // usage failure (for example uncertain OAuth refresh or missing quota
+      // support) until auth/provider/scope changes reset baseKey().
+      if (response && response.ok === false) setPollingPaused(true)
+      return response
     } catch (error) {
       if (
         controller.signal.aborted ||
@@ -354,6 +365,7 @@ function createProviderAccountUsageState(model: () => string, taskID: () => stri
       ) {
         return undefined
       }
+      setPollingPaused(true)
       throw error
     } finally {
       if (usageController === controller) usageController = undefined

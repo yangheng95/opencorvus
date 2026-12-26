@@ -1,5 +1,6 @@
 import path from "node:path"
-import { realpathSync, statSync } from "node:fs"
+import { createRequire } from "node:module"
+import { existsSync, realpathSync, statSync } from "node:fs"
 import ts from "typescript"
 import ignore from "ignore"
 import { Filesystem } from "@/util/filesystem"
@@ -8,7 +9,61 @@ export const scriptExtensions = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", "
 export const maxFiles = 200
 export const maxDiagnostics = 500
 const maxWorkspaces = 4
+const STDLIB_SENTINEL = "lib.es5.d.ts"
+let cachedDefaultLibDir: string | null | undefined
 const services = new Map<string, ReturnType<typeof createWorkspace>>()
+
+function defaultLibDirCandidates(): string[] {
+  const candidates: string[] = []
+  const seen = new Set<string>()
+  const push = (dir: string | undefined) => {
+    if (!dir) return
+    const resolved = path.resolve(dir)
+    const key = Filesystem.normalizeForCompare(resolved)
+    if (seen.has(key)) return
+    seen.add(key)
+    candidates.push(resolved)
+  }
+  try {
+    push(path.dirname(ts.getDefaultLibFilePath({ target: ts.ScriptTarget.ESNext })))
+  } catch {
+    // Ignore virtual path resolution failures inside compiled binaries.
+  }
+  try {
+    const req = createRequire(import.meta.url)
+    push(path.join(path.dirname(req.resolve("typescript/package.json")), "lib"))
+  } catch {
+    // Compiled single-file executables resolve packaged node_modules next to process.execPath.
+  }
+  const execDir = path.dirname(process.execPath)
+  push(path.join(execDir, "node_modules", "typescript", "lib"))
+  push(path.join(execDir, "..", "node_modules", "typescript", "lib"))
+  return candidates
+}
+
+/**
+ * Resolve a physical directory containing TypeScript standard library
+ * declarations (`lib.*.d.ts`), supporting both source checkouts and compiled
+ * single-file binaries whose bundled `ts.getDefaultLibFilePath` points inside
+ * a virtual filesystem.
+ */
+export function resolveDefaultLibDir(candidates?: readonly string[]): string | undefined {
+  if (!candidates && cachedDefaultLibDir !== undefined) return cachedDefaultLibDir ?? undefined
+  const dirs = candidates ?? defaultLibDirCandidates()
+  for (const dir of dirs) {
+    if (!dir) continue
+    try {
+      if (existsSync(path.join(dir, STDLIB_SENTINEL))) {
+        if (!candidates) cachedDefaultLibDir = dir
+        return dir
+      }
+    } catch {
+      // Skip inaccessible candidate directories.
+    }
+  }
+  if (!candidates) cachedDefaultLibDir = null
+  return undefined
+}
 
 export function supportsScript(file: string) {
   return scriptExtensions.includes(path.extname(file).toLowerCase())
@@ -64,12 +119,15 @@ function createWorkspace(root: string, configFile: string | undefined, configVer
   let buffer: { file: string; text: string; version: string } | undefined
   let revision = 0
   let timer: ReturnType<typeof setTimeout> | undefined
+  const libDir = resolveDefaultLibDir()
   const service = ts.createLanguageService({
     ...ts.sys,
     useCaseSensitiveFileNames: () => ts.sys.useCaseSensitiveFileNames,
     getCompilationSettings: () => settings,
     getCurrentDirectory: () => root,
-    getDefaultLibFileName: ts.getDefaultLibFilePath,
+    getDefaultLibFileName: (options) =>
+      libDir ? path.join(libDir, ts.getDefaultLibFileName(options)) : ts.getDefaultLibFilePath(options),
+    getDefaultLibLocation: () => libDir ?? path.dirname(ts.getDefaultLibFilePath(settings)),
     getScriptFileNames: () => files,
     getScriptVersion: (name) => (buffer?.file === path.normalize(name) ? buffer.version : version(name)),
     getScriptSnapshot(name) {
@@ -87,7 +145,13 @@ function createWorkspace(root: string, configFile: string | undefined, configVer
   }
 
   function diagnostics(file: string) {
-    return [...service.getSyntacticDiagnostics(file), ...service.getSemanticDiagnostics(file)]
+    // F-02: Never emit bogus semantic diagnostics ("Cannot find global type 'Array'")
+    // when standard library declarations are unavailable in the runtime environment.
+    const raw =
+      !libDir && !settings.noLib
+        ? service.getSyntacticDiagnostics(file)
+        : [...service.getSyntacticDiagnostics(file), ...service.getSemanticDiagnostics(file)]
+    return raw
       .slice(0, maxDiagnostics)
       .map((item) => ({
         ...span(item.file!, item.start ?? 0, item.length ?? 0),

@@ -62,9 +62,13 @@ function populateMemoryFts(sqlite: SQLite): void {
     title: string
   }>(
     sqlite,
+    // F-16: Host-owned JSON envelope kinds (project_context, user_message) are
+    // intentionally excluded from live memory_fts writes and relevance search.
+    // Match that exact boundary on rebuild so live and rebuilt indexes agree.
     `SELECT mc.id AS chunk_id, mc.project_id AS project_id, mc.content AS content, mf.title AS title
      FROM memory_chunk mc
      JOIN memory_file mf ON mf.id = mc.file_id AND mf.project_id = mc.project_id
+     WHERE mf.kind NOT IN ('user_message', 'project_context')
      ORDER BY mc.rowid ASC`,
   )
   if (rows.length === 0) return
@@ -206,7 +210,7 @@ function parseStringArrayJson(raw: string): string[] {
 export const DERIVED_INDEX_DEFINITIONS: readonly DerivedIndexDefinition[] = Object.freeze([
   Object.freeze({
     name: "memory_fts",
-    definitionVersion: "memory_fts@v2-han-title",
+    definitionVersion: "memory_fts@v3-exclude-host-owned",
     ddl: MEMORY_FTS_DDL,
     populate: populateMemoryFts,
   }),

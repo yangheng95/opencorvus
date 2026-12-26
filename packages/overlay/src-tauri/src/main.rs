@@ -166,6 +166,13 @@ fn main() {
                 overlay_runtime_paths(app.handle()).map_err(std::io::Error::other)?;
             ensure_private_dir(&runtime_paths.root)?;
             ensure_private_dir(&runtime_paths.webview_dir)?;
+            // F-12: Ensure JS-constructed trusted auxiliary windows (such as
+            // native-menu-surface) share the unified runtime WebView2 data
+            // directory instead of spawning a second app-identifier EBWebView.
+            #[cfg(windows)]
+            if std::env::var_os("WEBVIEW2_USER_DATA_FOLDER").is_none() {
+                std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", &runtime_paths.webview_dir);
+            }
             let main_window_config = app
                 .config()
                 .app
