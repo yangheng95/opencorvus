@@ -235,13 +235,26 @@ export namespace SessionStatus {
     return `${sessionID}:${inputMessageID}`
   }
 
+  function isPreparingOccurrence(sessionID: string, occurrence: ExecutionOccurrence | undefined): boolean {
+    if (!occurrence || occurrence.status !== undefined) return false
+    const owner = occurrence.owner?.deref()
+    if (!owner || owner.aborted) return false
+    return promptGenerationOwners[sessionID]?.signal === owner
+  }
+
   export function get(sessionID: string): Info {
-    return executionOccurrences[sessionID]?.status ?? { type: "idle" }
+    const occurrence = executionOccurrences[sessionID]
+    if (occurrence?.status) return occurrence.status
+    if (isPreparingOccurrence(sessionID, occurrence)) return { type: "streaming" }
+    return { type: "idle" }
   }
 
   export function getExecution(sessionID: string, inputMessageID: string): Info {
     const current = executionOccurrences[sessionID]
-    return current?.inputMessageID === inputMessageID && current.status ? current.status : { type: "idle" }
+    if (current?.inputMessageID !== inputMessageID) return { type: "idle" }
+    if (current.status) return current.status
+    if (isPreparingOccurrence(sessionID, current)) return { type: "streaming" }
+    return { type: "idle" }
   }
 
   /**

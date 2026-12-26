@@ -1,4 +1,4 @@
-import { assertBrowserUploadFileAllowed, snapshotScope, ownerKeyForSession, browserStatus, availableTabs, browserEnvironment, resolveBrowserConfig, persistScreenshot, operatorOrigins, PageReceipt, HistoryReceipt, ViewportReceipt, TabsReceipt, ScreenshotReceipt, pageInfo, historyInfo } from "./browser-receipts"
+import { assertBrowserDownloadDirAllowed, assertBrowserUploadFileAllowed, snapshotScope, ownerKeyForSession, browserStatus, availableTabs, browserEnvironment, resolveBrowserConfig, persistScreenshot, operatorOrigins, PageReceipt, HistoryReceipt, ViewportReceipt, TabsReceipt, ScreenshotReceipt, pageInfo, historyInfo } from "./browser-receipts"
 import path from "node:path"
 import { z } from "zod"
 import { Config } from "@/config/config"
@@ -531,23 +531,35 @@ export class BrowserUseService {
     if (this.host.getOwnership(params.session_id)?.freshObservationRequired) {
       throw new BrowserUseError("STALE_SNAPSHOT", "Observe the browser again after control has been returned.")
     }
-    const config = await resolveBrowserConfig(options?.config)
+    const rawConfig = options?.config ?? await Config.get()
+    const config = await resolveBrowserConfig(rawConfig)
     this.assertEnabled(config)
 
+    const downloadDir = options?.downloadDir ?? path.join(Instance.directory, ".opencorvus", "downloads")
+    const validatedActions: BrowserActParams["actions"] = []
     for (const action of params.actions) {
       if (action.kind === "upload") {
         for (const file of action.files) await assertBrowserUploadFileAllowed(file)
       }
+      if (action.kind === "download") {
+        const managedDefaultDir = !action.destination_dir && !options?.downloadDir ? downloadDir : undefined
+        const allowedDir = assertBrowserDownloadDirAllowed(action.destination_dir ?? downloadDir, rawConfig, {
+          managedDefaultDir,
+        })
+        validatedActions.push({ ...action, destination_dir: allowedDir })
+        continue
+      }
+      validatedActions.push(action)
     }
     const policy = this.policy(config, options?.trustedLoopbackOrigins)
-    for (const action of params.actions) {
+    for (const action of validatedActions) {
       if (action.kind === "navigate") assertBrowserUrlAllowed(action.url, { ...config, ...policy._networkPolicy })
     }
 
     const ownerKey = ownerKeyForSession(ownerSessionID)
-    const downloadDir = options?.downloadDir ?? path.join(Instance.directory, ".opencorvus", "downloads")
     const raw = await this.host.request(ownerKey, "act", {
       ...params,
+      actions: validatedActions,
       _downloadDir: downloadDir,
       ...policy,
     }, signal)

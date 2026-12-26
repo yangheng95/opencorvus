@@ -1,5 +1,4 @@
 import z from "zod"
-import { mergeDeep } from "remeda"
 import {
   type ParseError as JsoncParseError,
   applyEdits,
@@ -24,7 +23,7 @@ import {
   assertProjectOwnedConfigSource,
   ConversationMcpRef,
 } from "./schema"
-import { applySecurityPresetOverlay, log } from "./core"
+import { applySecurityPresetOverlay, log, mergeLayerValues } from "./core"
 import { conversationAgents, legacyBuiltinKinds, migrateLegacyBuiltinMcp } from "./plugins"
 
 export const Event = {
@@ -74,7 +73,7 @@ export function parseSourceLayer(value: unknown, source: string, base: Info = In
   // belongs to the actual layer merge, not the source's writable projection.
   const migratedValue = isRecord(value) ? migrateLegacyBuiltinMcp(value, base) : value
   const effective = parseEffectiveConfig(
-    isRecord(migratedValue) ? mergeDeep(base, migratedValue) : migratedValue,
+    isRecord(migratedValue) ? mergeLayerValues(base as Record<string, unknown>, migratedValue) : migratedValue,
     source,
   )
   return declaredValues(migratedValue, effective) as Source

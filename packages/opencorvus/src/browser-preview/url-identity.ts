@@ -12,7 +12,7 @@ export function canonicalBrowserPreviewUrl(value: unknown): string | undefined {
   const schemeLess = schemeLessLocalUrl.test(raw)
   try {
     const url = new URL(schemeLess ? "http://" + raw : raw)
-    if (schemeLess && url.port === "0") return undefined
+    if (url.port === "0") return undefined
     // A listener can bind every interface. A preview client needs a concrete destination.
     if (url.hostname === "0.0.0.0") url.hostname = "127.0.0.1"
     if (url.hostname === "[::]") url.hostname = "[::1]"

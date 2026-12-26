@@ -61,6 +61,23 @@ export function requiresExplicitSandboxEscalationApproval(
   return sessionMode !== "full_access" || sandbox.modeSource === "explicit" || currentConfig.security_preset === "auto"
 }
 
+/** Reject network targets already forbidden by Sandbox before offering impossible approval prompts. */
+export function assertSandboxAllowsPermissionDescriptor(
+  descriptor: Pick<InvocationPermissionDescriptor, "providerKind" | "toolName">,
+  args: unknown,
+  currentConfig: Config.Info,
+): void {
+  if (descriptor.providerKind !== "builtin" || descriptor.toolName !== "webfetch") return
+  if (!args || typeof args !== "object" || Array.isArray(args)) return
+  const targetUrl = (args as { url?: unknown }).url
+  if (typeof targetUrl !== "string" || !/^https?:\/\//i.test(targetUrl)) return
+  const sandboxPolicy = Sandbox.resolvePolicy(Instance.directory, {
+    config: currentConfig.sandbox,
+    securityPreset: currentConfig.security_preset,
+  })
+  Sandbox.assertNetworkUrlAllowed(sandboxPolicy, targetUrl)
+}
+
 /**
  * Evaluate whether a permission-bearing invocation qualifies for automatic
  * admission under `permission_mode: "workspace_auto"` (Codex `on-request`

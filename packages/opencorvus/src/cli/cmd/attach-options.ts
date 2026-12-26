@@ -31,6 +31,7 @@ export function serverAddress(value: string): string {
  */
 const options = {
   url: {
+    alias: ["attach"],
     coerce: serverAddress,
     type: "string" as const,
     describe: local(

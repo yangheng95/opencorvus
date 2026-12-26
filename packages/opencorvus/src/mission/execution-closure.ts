@@ -576,7 +576,9 @@ async function settleMissionClosing(
     const current = currentMissionExecutionClosure(closing.sessionID)
     if (current?.state === "closed") return current
     throw new MissionExecutionClosingError({
-      message: `Mission ${closing.missionID} close operation ${closing.operationID} is owned until ${acquired.lease.expires_at}.`,
+      message:
+        `Mission ${closing.missionID} ${closing.source} operation ${closing.operationID} is durably recorded as closing ` +
+        `and awaiting lifecycle lease handoff (current owner expires at ${acquired.lease.expires_at}).`,
       missionID: closing.missionID,
       sessionID: closing.sessionID,
       operationID: closing.operationID,

@@ -176,39 +176,41 @@ export namespace CrossSessionMemoryCoordinator {
     }
 
     try {
-      void runInstanceBackgroundWork(`cross-session-memory.sync:${input.projectID}`, async (signal) => {
-        try {
-          do {
-            entry.again = false
-            const currentMinIdleMs = entry.minIdleMs
-            const currentSessionID = entry.sessionID
-            const currentExcludeID = entry.excludeSessionID
-            try {
-              await syncProject({
-                projectID: input.projectID,
-                sessionID: currentSessionID,
-                excludeSessionID: currentExcludeID,
-                minIdleMs: currentMinIdleMs,
-                abort: signal,
-              })
-              if (!signal.aborted) {
-                await WelcomeSuggestions.warmExistingCachesForProject({
+      void Database.runOutsideContext(() =>
+        runInstanceBackgroundWork(`cross-session-memory.sync:${input.projectID}`, async (signal) => {
+          try {
+            do {
+              entry.again = false
+              const currentMinIdleMs = entry.minIdleMs
+              const currentSessionID = entry.sessionID
+              const currentExcludeID = entry.excludeSessionID
+              try {
+                await syncProject({
                   projectID: input.projectID,
+                  sessionID: currentSessionID,
+                  excludeSessionID: currentExcludeID,
+                  minIdleMs: currentMinIdleMs,
                   abort: signal,
                 })
+                if (!signal.aborted) {
+                  await WelcomeSuggestions.warmExistingCachesForProject({
+                    projectID: input.projectID,
+                    abort: signal,
+                  })
+                }
+              } catch (error) {
+                if (signal.aborted) return
+                log.warn("background cross-session memory sync failed", {
+                  projectID: input.projectID,
+                  error: error instanceof Error ? error.message : String(error),
+                })
               }
-            } catch (error) {
-              if (signal.aborted) return
-              log.warn("background cross-session memory sync failed", {
-                projectID: input.projectID,
-                error: error instanceof Error ? error.message : String(error),
-              })
-            }
-          } while (entry.again && !signal.aborted)
-        } finally {
-          clear()
-        }
-      }).finally(clear)
+            } while (entry.again && !signal.aborted)
+          } finally {
+            clear()
+          }
+        }),
+      ).finally(clear)
     } catch (error) {
       clear()
       throw error

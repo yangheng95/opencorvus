@@ -76,7 +76,6 @@ export function processorToolAccess(
     activeToolParts,
     mcpAppToolLifecycles,
     withToolPartLock,
-    retireToolInputDraft,
     priorToolPart,
     openPartForFailure,
     preserveSelfCommittedToolPart,
@@ -123,7 +122,7 @@ export function processorToolAccess(
         }
         const start = existing ? toolStartTime(existing) : Date.now()
         admission()?.onDurableToolRequestPersisted()
-        await retireToolInputDraft(existing)
+        // Promoting a pending draft to running reuses its exact Part ID; publish the running snapshot directly without emitting a spurious PartRemoved.
         const part = await processorSession.updatePart({
           ...(existing ?? {
             id: Identifier.ascending("part"),

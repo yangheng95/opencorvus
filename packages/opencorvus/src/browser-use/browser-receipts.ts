@@ -5,6 +5,7 @@ import { z } from "zod"
 import { Config } from "@/config/config"
 import { Global } from "@/global"
 import { Instance } from "@/project/instance"
+import { Sandbox } from "@/sandbox"
 import { AttachmentStore } from "@/storage/attachment-store"
 import { resolveBrowserUseSettings, BrowserUseError, type BrowserObserveParams, type BrowserUseConfig } from "./protocol"
 import { BrowserRuntime } from "@/browser/runtime"
@@ -47,6 +48,38 @@ export async function assertBrowserUploadFileAllowed(file: string): Promise<void
       )
     }
   }
+}
+
+export function assertBrowserDownloadDirAllowed(
+  targetDir: string,
+  effectiveConfig?: Config.Info,
+  options?: { managedDefaultDir?: string },
+): string {
+  const resolvedDir = path.isAbsolute(targetDir)
+    ? path.resolve(targetDir)
+    : path.resolve(Instance.directory, targetDir)
+  const sandboxPolicy = Sandbox.resolvePolicy(Instance.directory, {
+    config: effectiveConfig?.sandbox,
+    securityPreset: effectiveConfig?.security_preset,
+  })
+  const isManagedDefault =
+    options?.managedDefaultDir !== undefined &&
+    path.resolve(options.managedDefaultDir) === resolvedDir &&
+    sandboxPolicy.mode !== "read-only"
+  if (isManagedDefault) return resolvedDir
+  try {
+    Sandbox.assertFileWriteAllowed(sandboxPolicy, resolvedDir)
+    Sandbox.assertFileWriteAllowed(sandboxPolicy, path.join(resolvedDir, ".opencorvus-download-probe"))
+  } catch (error) {
+    if (error instanceof Sandbox.SandboxWriteDeniedError) {
+      throw new BrowserUseError("BROWSER_ACTION_FAILED", error.message, {
+        code: "download_sandbox_denied",
+        path: resolvedDir,
+      })
+    }
+    throw error
+  }
+  return resolvedDir
 }
 
 export function snapshotScope(params?: BrowserObserveParams) {

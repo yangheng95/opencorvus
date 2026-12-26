@@ -31,8 +31,12 @@ export namespace ProviderError {
 
   export function isCredentialKey(name: string): boolean {
     const words = name.replace(/([a-z0-9])([A-Z])/g, "$1_$2")
-    return (isStructuredCredentialField(name) && name.toLowerCase() !== "oauth") ||
-      /(?:^|[-_ ])(?:key|token|secret|password|passwd|credentials?|bearer|authorization|cookie)$/i.test(words)
+    const compact = name.replace(/[-_ ]/g, "")
+    return (
+      (isStructuredCredentialField(name) && name.toLowerCase() !== "oauth") ||
+      /(?:^|[-_ ])(?:key|token|secret|password|passwd|credentials?|bearer|authorization|cookie|pat)$/i.test(words) ||
+      /(?:password|passwd|secret|apikey|authtoken|accesstoken|refreshtoken|clientsecret|privatekey)$/i.test(compact)
+    )
   }
 
   export function isStructuredCredentialField(name: string): boolean {
@@ -237,6 +241,37 @@ export namespace ProviderError {
     }
   }
 
+  export function isSensitiveURLQueryParam(name: string): boolean {
+    return (
+      SENSITIVE_PROVIDER_HEADER_NAME.test(name) ||
+      isCredentialKey(name) ||
+      /^(?:sig|signature|auth|jwt)$/i.test(name)
+    )
+  }
+
+  function decodeUrlComponentSafe(value: string): string {
+    try {
+      return decodeURIComponent(value)
+    } catch {
+      return value
+    }
+  }
+
+  export function urlContainsRedactedSecret(input: string, sentinel = "<redacted>"): boolean {
+    if (!/^[a-z][\w+.-]*:\/\//i.test(input)) return false
+    try {
+      const url = new URL(input)
+      if (url.username && decodeUrlComponentSafe(url.username).trim() === sentinel) return true
+      if (url.password && decodeUrlComponentSafe(url.password).trim() === sentinel) return true
+      for (const [name, value] of url.searchParams.entries()) {
+        if (isSensitiveURLQueryParam(name) && value.trim() === sentinel) return true
+      }
+      return false
+    } catch {
+      return false
+    }
+  }
+
   export function redactSensitiveProviderURL(input: string): string {
     try {
       const url = new URL(input)
@@ -247,7 +282,7 @@ export namespace ProviderError {
         changed = true
       }
       for (const name of [...url.searchParams.keys()]) {
-        if (!SENSITIVE_PROVIDER_HEADER_NAME.test(name) && !isCredentialKey(name) && !/^(?:sig|signature|auth|jwt)$/i.test(name)) continue
+        if (!isSensitiveURLQueryParam(name)) continue
         url.searchParams.set(name, "<redacted>")
         changed = true
       }

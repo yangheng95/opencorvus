@@ -8,14 +8,11 @@ import { Config } from "@/config/config"
 import { expandHomePath } from "@/util/external-homes"
 import { canonicalDigestSource } from "@/util/canonical-digest"
 import { Filesystem } from "@/util/filesystem"
-import { inlineCredential } from "@/util/inline-credential"
+import { redactCommandArgs } from "@/util/inline-credential"
 import { extractProcessEnvVarFromJsExpr, isCordisJsTagValue } from "@/util/safe-cordis-yaml"
 
 
 const MAX_EXTERNAL_MCP_CONFIG_BYTES = 256 * 1024
-
-const SECRET_ARG_FLAG_PATTERN = /^--?(?:token|api[-_]?key|secret|password|auth|bearer|key)(?:=|$)/i
-const PLAUSIBLE_INLINE_SECRET_PATTERN = new RegExp("^" + inlineCredential.source)
 
 interface NativeEquivalentRule {
   readonly pattern: RegExp
@@ -134,32 +131,9 @@ function expandWorkspacePlaceholders(value: string, home: string, projectDir?: s
 export function redactCommandPreview(command: readonly string[]): string {
   if (command.length === 0) return ""
   const exe = path.basename(command[0]!) || command[0]!
-  const safeArgs: string[] = []
-  let redactNext = false
-  for (let i = 1; i < command.length && safeArgs.length < 4; i += 1) {
-    const arg = command[i]!
-    if (redactNext) {
-      safeArgs.push("<redacted>")
-      redactNext = false
-      continue
-    }
-    if (SECRET_ARG_FLAG_PATTERN.test(arg)) {
-      if (arg.includes("=")) {
-        const flagName = arg.slice(0, arg.indexOf("="))
-        safeArgs.push(`${flagName}=<redacted>`)
-      } else {
-        safeArgs.push(arg)
-        redactNext = true
-      }
-      continue
-    }
-    if (PLAUSIBLE_INLINE_SECRET_PATTERN.test(arg) || /\$\{?[A-Za-z_][A-Za-z0-9_]*\}?/.test(arg)) {
-      safeArgs.push("<redacted>")
-      continue
-    }
-    safeArgs.push(arg)
-  }
-  if (command.length - 1 > safeArgs.length) safeArgs.push("…")
+  const redacted = redactCommandArgs(command, { redactEnvRefs: true })
+  const safeArgs = redacted.slice(1, 5)
+  if (redacted.length - 1 > safeArgs.length) safeArgs.push("…")
   return [exe, ...safeArgs].join(" ")
 }
 

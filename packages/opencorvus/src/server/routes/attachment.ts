@@ -198,6 +198,9 @@ export const AttachmentRoutes = lazy(() =>
             description: "The canonical original is already published with another media type",
             content: { "application/json": { schema: resolver(AttachmentStore.MediaTypeConflictError.Schema) } },
           },
+          413: {
+            description: "Uploaded attachment exceeds the maximum allowed byte size",
+          },
           422: {
             description: "Uploaded image bytes are empty or unreadable",
             content: { "application/json": { schema: resolver(AttachmentStore.InvalidImageError.Schema) } },
@@ -212,7 +215,24 @@ export const AttachmentRoutes = lazy(() =>
         if (!AttachmentStore.parseValidMimeType(rawMime)) {
           return c.json({ message: `Invalid Content-Type media type: ${rawMime}` }, 400)
         }
+        const declaredLength = Number(c.req.header("content-length"))
+        if (Number.isFinite(declaredLength) && declaredLength > AttachmentStore.MAX_LOCAL_FILE_ATTACHMENT_BYTES) {
+          return c.json(
+            {
+              message: `Attachment exceeds maximum upload size of ${AttachmentStore.MAX_LOCAL_FILE_ATTACHMENT_BYTES} bytes`,
+            },
+            413,
+          )
+        }
         const bytes = Buffer.from(await c.req.arrayBuffer())
+        if (bytes.byteLength > AttachmentStore.MAX_LOCAL_FILE_ATTACHMENT_BYTES) {
+          return c.json(
+            {
+              message: `Attachment exceeds maximum upload size of ${AttachmentStore.MAX_LOCAL_FILE_ATTACHMENT_BYTES} bytes`,
+            },
+            413,
+          )
+        }
         await AttachmentStore.validateUploadImageBytes(bytes, rawMime)
         const reference = await AttachmentStore.write(Instance.project.id, bytes, rawMime, filename, c.req.raw.signal)
         return c.json(AttachmentReference.parse(reference))

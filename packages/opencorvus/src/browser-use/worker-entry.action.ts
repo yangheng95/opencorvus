@@ -268,7 +268,11 @@ async function executeSingleAction(
       })
       const suggested = String(download.suggestedFilename?.() ?? `download-${Date.now()}`)
       const safeName = path.basename(suggested) || `download-${Date.now()}`
-      const savedPath = path.join(targetDir, safeName)
+      const resolvedTargetDir = path.resolve(targetDir)
+      const savedPath = path.resolve(resolvedTargetDir, safeName)
+      if (path.dirname(savedPath) !== resolvedTargetDir) {
+        throw new BrowserUseError("BROWSER_ACTION_FAILED", "Invalid download filename.")
+      }
       signal.throwIfAborted()
       let reserved = false
       try {

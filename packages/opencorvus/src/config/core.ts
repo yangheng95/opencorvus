@@ -4,6 +4,11 @@ import { ConfigCandidateValidationError } from "./candidate-error"
 import { type SandboxMode as SandboxModeType } from "@/sandbox/mode"
 import { PermissionMode } from "@/permission/mode"
 import { Log } from "../util/log"
+import {
+  findRedactedCommandArgIndices,
+  isEnvReferenceTemplate,
+  redactCommandArgs,
+} from "@/util/inline-credential"
 import path from "path"
 import z from "zod"
 import { mergeDeep } from "remeda"
@@ -96,10 +101,31 @@ export function applySecurityPresetOverlay(
   return next
 }
 
+export function mergeLayerValues(
+  target: Record<string, unknown>,
+  source: Record<string, unknown>,
+): Record<string, unknown> {
+  const merged = mergeDeep(target, source) as Record<string, unknown>
+  if (isRecord(source.mcp)) {
+    const mergedMcp = isRecord(merged.mcp) ? { ...merged.mcp } : {}
+    for (const [name, entry] of Object.entries(source.mcp)) {
+      if (isRecord(entry) && typeof entry.type === "string") {
+        // A higher-precedence layer defining a full MCP connection (local or remote)
+        // replaces any lower-layer definition wholesale so credentials, headers,
+        // environment variables, and enabled flags never bleed across scopes.
+        mergedMcp[name] = structuredClone(entry)
+      }
+    }
+    merged.mcp = mergedMcp
+  }
+  return merged
+}
+
 export function mergeConfigConcatArrays(target: Info, source: Source): Info {
+  const sourceRecord = isRecord(source) ? (source as Record<string, unknown>) : {}
   const merged = applySecurityPresetOverlay(
-    mergeDeep(target, source) as Record<string, unknown>,
-    isRecord(source) ? (source as Record<string, unknown>) : {},
+    mergeLayerValues(target as Record<string, unknown>, sourceRecord),
+    sourceRecord,
   ) as Info
   if (target.plugin && source.plugin) {
     merged.plugin = Array.from(new Set([...target.plugin, ...source.plugin]))
@@ -136,17 +162,42 @@ const SECRET_CHANNEL_FIELDS = new Map<string, ReadonlySet<string>>(
 
 export const REDACTED_CONFIG_SENTINEL = "<redacted>"
 
+const URL_FIELD_NAME_PATTERN = /(?:^|[-_ ])(?:url|uri|webhook|endpoint)$/i
+
+function isUrlFieldName(name: string): boolean {
+  const words = name.replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+  return URL_FIELD_NAME_PATTERN.test(words)
+}
+
+function redactConfigString(value: string): string {
+  return /^[a-z][\w+.-]*:\/\//i.test(value)
+    ? ProviderError.redactSensitiveProviderURL(value)
+    : ProviderError.redactSensitiveProviderText(value)
+}
+
 function redactConfigValue(value: unknown, container?: string, secretKeys?: ReadonlySet<string>): unknown {
-  if (Array.isArray(value)) return value.map((item) => redactConfigValue(item, container, secretKeys))
+  if (Array.isArray(value)) {
+    if (container === "command" && value.every((item): item is string => typeof item === "string")) {
+      return redactCommandArgs(value, {
+        sentinel: REDACTED_CONFIG_SENTINEL,
+        redactFallbackValue: redactConfigString,
+      })
+    }
+    return value.map((item) => redactConfigValue(item, container, secretKeys))
+  }
   if (typeof value === "string") {
-    return /^[a-z][\w+.-]*:\/\//i.test(value)
-      ? ProviderError.redactSensitiveProviderURL(value)
-      : ProviderError.redactSensitiveProviderText(value)
+    return redactConfigString(value)
   }
   if (!isRecord(value)) return value
   return Object.fromEntries(Object.entries(value).map(([key, entry]) => {
     // Map keys identify entries, even when a provider or profile is called "token".
     if (container === "channel") return [key, redactConfigValue(entry, undefined, SECRET_CHANNEL_FIELDS.get(key))]
+    if (container === "environment") {
+      if (typeof entry === "string" && entry && !isEnvReferenceTemplate(entry)) {
+        return [key, REDACTED_CONFIG_SENTINEL]
+      }
+      return [key, entry]
+    }
     if (container === "headers" || secretKeys?.has(key) || ProviderError.isCredentialKey(key)) {
       if (typeof entry === "string" && entry) return [key, REDACTED_CONFIG_SENTINEL]
     }
@@ -162,9 +213,24 @@ function collectRedactedSecretPatchPaths(
   secretKeys?: ReadonlySet<string>,
 ): void {
   if (Array.isArray(value)) {
+    if (container === "command" && value.every((item): item is string => typeof item === "string")) {
+      const flagged = new Set(findRedactedCommandArgIndices(value, REDACTED_CONFIG_SENTINEL))
+      value.forEach((item, index) => {
+        if (flagged.has(index) || ProviderError.urlContainsRedactedSecret(item, REDACTED_CONFIG_SENTINEL)) {
+          found.push(`${prefix}[${index}]`)
+        }
+      })
+      return
+    }
     value.forEach((item, index) =>
       collectRedactedSecretPatchPaths(item, `${prefix}[${index}]`, found, container, secretKeys),
     )
+    return
+  }
+  if (typeof value === "string") {
+    if (prefix && ProviderError.urlContainsRedactedSecret(value, REDACTED_CONFIG_SENTINEL)) {
+      found.push(prefix)
+    }
     return
   }
   if (!isRecord(value)) return
@@ -174,7 +240,13 @@ function collectRedactedSecretPatchPaths(
       collectRedactedSecretPatchPaths(entry, fieldPath, found, undefined, SECRET_CHANNEL_FIELDS.get(key))
       continue
     }
-    if (container === "headers" || secretKeys?.has(key) || ProviderError.isCredentialKey(key)) {
+    if (
+      container === "headers" ||
+      container === "environment" ||
+      secretKeys?.has(key) ||
+      ProviderError.isCredentialKey(key) ||
+      isUrlFieldName(key)
+    ) {
       if (typeof entry === "string" && entry.trim() === REDACTED_CONFIG_SENTINEL) {
         found.push(fieldPath)
         continue

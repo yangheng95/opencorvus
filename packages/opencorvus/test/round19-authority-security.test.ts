@@ -39,14 +39,14 @@ test("diagnostics and command output honor every catalog secret and nested crede
     channel: channels("sample"),
     network: { proxy: { username: "operator", password: "sample" } },
     provider: { local: { options: { apiKey: "sample", headers: { "X-Private": "sample" } } } },
-    mcp: { helper: { environment: { SERVICE_AUTH_TOKEN: "sample", LANG: "en" } } },
+    mcp: { helper: { environment: { SERVICE_AUTH_TOKEN: "sample", PGPASSWORD: "secret", LANG: "{env:LANG}" } } },
     nested: [{ clientSecret: "sample", token_budget: 42 }],
   }
   const safe = {
     channel: channels("<redacted>"),
     network: { proxy: { username: "operator", password: "<redacted>" } },
     provider: { local: { options: { apiKey: "<redacted>", headers: { "X-Private": "<redacted>" } } } },
-    mcp: { helper: { environment: { SERVICE_AUTH_TOKEN: "<redacted>", LANG: "en" } } },
+    mcp: { helper: { environment: { SERVICE_AUTH_TOKEN: "<redacted>", PGPASSWORD: "<redacted>", LANG: "{env:LANG}" } } },
     nested: [{ clientSecret: "<redacted>", token_budget: 42 }],
   }
   expect(redactConfigForDiagnostics(config)).toEqual(safe)

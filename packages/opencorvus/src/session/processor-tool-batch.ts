@@ -80,15 +80,15 @@ export function createStagedCalls(input: BatchContext["input"], tools: BatchCont
         if (stagedCalls.get(toolCallId) !== call) return
         const { request: staged, draft } = call
         const existing = priorToolPart(toolCallId)
-        // Retirement is settlement work. Keep the request until its
-        // durable write succeeds, even if execution was cancelled.
-        await retireToolInputDraft(draft ?? existing)
         call.draft = undefined
         if (existing && (existing.state.status === "running" || existing.state.status === "completed")) {
+          if (draft && draft.id !== existing.id) await retireToolInputDraft(draft)
           activeToolParts.set(toolCallId, existing)
           stagedCalls.delete(toolCallId)
           return
         }
+        // Only emit PartRemoved if an unpromoted draft has a different ID than the promoted running Part.
+        if (draft && draft.id !== staged.id) await retireToolInputDraft(draft)
         const metadata = staged.metadata
         const nextPart: Message.ToolPart = {
           id: staged.id,

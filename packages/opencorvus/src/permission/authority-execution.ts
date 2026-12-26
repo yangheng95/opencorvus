@@ -33,7 +33,7 @@ import { permissionRequestOwnerBelongsToProject } from "./project-authority"
 import { assertSessionDeletionAdmissionInTransaction, SessionDeletionRuntimeNotSettledError } from "@/session/deletion-cleanup"
 import { Request, type Waiter, Event, PermissionPausedError, PermissionDecisionIneligibleError, type InvocationIdentity, Mode, log, Decision, StaleContinuationError, RejectedError, exactContinuation, OutcomeUnknownError, ExecutionAlreadySucceededError, executionContext, Reply, Resolution, UserReply, Reconciliation } from "./authority-contracts"
 import { decisionFor, settlePendingTerminationInTransaction, type LedgerRow, readInvocationFacts, activeGrant, requestFromRow, appendEvent, settleDecisionInTransaction, staleFor, rowBase, appendPermissionDecisionEventInTransaction, assertAttemptIdentity, requestFacts } from "./authority-ledger"
-import { policyRevision, type InvocationPolicy, automaticDecision, pendingComputerChecks, requiresExplicitSandboxEscalationApproval, requestID, isWorkspaceAutoAdmitted, ledgerEventID } from "./authority-policy"
+import { policyRevision, type InvocationPolicy, automaticDecision, pendingComputerChecks, requiresExplicitSandboxEscalationApproval, assertSandboxAllowsPermissionDescriptor, requestID, isWorkspaceAutoAdmitted, ledgerEventID } from "./authority-policy"
 import { assertSessionDeletionDeadline, awaitExecutionSettlement, executionFailureText, abandonEffectLease, executeUnderEffectLease, currentTaskForAttempt, appendEffectOutcome, completeExecution, readEffectLease } from "./authority-effects"
 
 export let afterSessionDeletionBatchSelectedForTest:
@@ -406,6 +406,7 @@ export async function authorizeAndExecute<T>(
     }
     return run()
   }
+  assertSandboxAllowsPermissionDescriptor(descriptor, input.args, currentConfig)
   const policy = await policyForSession(input, Mode.parse(currentConfig.permission_mode))
   const ruleOutcome = currentConfig.permission_rules
     ? await PermissionPolicyRules.evaluatePermissionRules(currentConfig.permission_rules, {

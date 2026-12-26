@@ -11,6 +11,7 @@ import {
 } from "@/browser-use/protocol"
 import { getBrowserUseService } from "@/browser-use/service"
 import { BAD_REQUEST_SCHEMA, errors } from "../error"
+import { assertActiveProjectSession } from "../active-project-session"
 import { validator } from "../validator"
 
 const BrowserScope = z.object({
@@ -130,12 +131,14 @@ export function BrowserRoutes() {
         operationId: "browser.open",
         responses: {
           200: { description: "Open a browser session for a conversation", content: { "application/json": { schema: resolver(TabsResponse) } } },
+          ...errors(404),
           ...browserErrors(),
         },
       }),
       validator("json", OpenRequest),
-      (c) => {
+      async (c) => {
         const { sessionID, ...body } = c.req.valid("json")
+        await assertActiveProjectSession(sessionID)
         return operate(c, sessionID, { action: "open", body })
       },
     )

@@ -652,16 +652,6 @@ export function createTaskRetentionService(cancelTask: (taskID: string, options:
             for (const task of tasksForDelete) appendTaskDeletedBoundaryInTransaction(db, task)
             for (const id of ids) appendSessionDeletedBoundaryInTransaction(db, id)
             publishSessionDeletionInTransaction(db, root)
-            // The durable session.deleted Protocol fact above is the deletion
-            // authority. The Session Bus event is only an in-process projection for
-            // a retained runtime; deleting a persisted Session whose repository is
-            // absent must not fabricate an Instance merely to notify no listeners.
-            Database.effect(() =>
-              Instance.tryProvideActive({
-                directory: root.directory,
-                fn: () => Bus.publish(Session.Event.Deleted, { info: root }),
-              }),
-            )
             return targets
           })
           break

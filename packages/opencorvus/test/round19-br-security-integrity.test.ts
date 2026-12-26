@@ -47,6 +47,7 @@ test("diagnostic and CLI projections respect channel fields, environment maps an
     mcp: { local: { environment: env }, remote: { url: endpoint, headers: { Custom: "x" } } },
   }
   const safeEnv = { SERVICE_AUTH_TOKEN: mask, PATH: "/opt", HTTP_PROXY: publicEndpoint }
+  const safeMcpEnv = { SERVICE_AUTH_TOKEN: mask, PATH: mask, HTTP_PROXY: mask }
   const expected = {
     channel: { googlechat: { serviceAccount: mask, authAudience: mask }, dingtalk: { defaultWebhook: mask } },
     provider: { p: { options: { authToken: mask }, models: { m: {
@@ -55,7 +56,7 @@ test("diagnostic and CLI projections respect channel fields, environment maps an
     terminal: { profiles: { dev: { env: safeEnv } } },
     local_environment: { variables: safeEnv },
     network: { proxy: { password: mask, url: publicEndpoint } },
-    mcp: { local: { environment: safeEnv }, remote: { url: publicEndpoint, headers: { Custom: mask } } },
+    mcp: { local: { environment: safeMcpEnv }, remote: { url: publicEndpoint, headers: { Custom: mask } } },
   }
   expect(redactConfigForDiagnostics(config)).toEqual(expected)
   expect(configForDisplay(config)).toEqual(expected)
