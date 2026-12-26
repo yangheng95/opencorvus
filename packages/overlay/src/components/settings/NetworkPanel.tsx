@@ -29,6 +29,7 @@ import { SettingsGroup, SettingsPanel, SettingsRow } from "./layout"
 import { ServerConnectionSettingsGroup } from "./ServerConnectionSettingsGroup"
 import { createSettingsProjectFolderPicker, SettingsProjectFolderButton } from "./SettingsProjectFolderButton"
 import { createProxyDraftCache, proxyDraftKey } from "./network-proxy-draft"
+import { formatNetworkProxyTestFeedback } from "./network-proxy-feedback"
 import { SettingsProjectScope } from "./SettingsProjectScope"
 
 // Only a password edit can supply a value to the wire. The cache uses the
@@ -345,19 +346,9 @@ export default function NetworkPanel() {
     }
   }
 
-  function proxyTestMessage(result: NetworkProxyTestResult): string {
-    const durationMs = Math.round(result.durationMs)
-    if (result.ok) {
-      return t("network.proxy.test_success", { code: result.statusCode ?? "-", ms: durationMs })
-    }
-    if (typeof result.statusCode === "number") {
-      return t("network.proxy.test_failed_with_code", {
-        code: result.statusCode,
-        ms: durationMs,
-        reason: result.message,
-      })
-    }
-    return t("network.proxy.test_failed", { reason: result.message })
+  const proxyTestFeedback = () => {
+    const result = testResult()
+    return result ? formatNetworkProxyTestFeedback(result) : undefined
   }
 
   async function saveProxy() {
@@ -639,9 +630,9 @@ export default function NetworkPanel() {
             </Feedback>
           </Show>
 
-          {testResult() ? (
-            <Feedback tone={testResult()!.ok ? "success" : "error"} details={testResult()!.targetUrl}>
-              {proxyTestMessage(testResult()!)}
+          {proxyTestFeedback() ? (
+            <Feedback tone={testResult()!.ok ? "success" : "error"} details={proxyTestFeedback()!.details}>
+              {proxyTestFeedback()!.message}
             </Feedback>
           ) : null}
 

@@ -2,7 +2,7 @@ import { createEffect, createMemo, createUniqueId, on, onCleanup } from "solid-j
 import { createMcpStatus } from "./mcp-status"
 import { createMcpAddDraft } from "./mcp-add-draft"
 import { localeTag, t } from "../../../utils/i18n"
-import { captureApiAuthority } from "../../../services/api"
+import { captureApiAuthority, onAuthChange } from "../../../services/api"
 import { nativeOpen } from "../../../utils/native"
 import { formatErrorDetails } from "../../../services/diagnostics"
 import { createVisibilityInterval } from "../../../utils/visibility-interval"
@@ -17,6 +17,7 @@ import { displayMcpName } from "@opencorvus-ai/util/mcp-name"
 import {
   addMcpServer,
   buildMcpAddRequest,
+  bumpMcpCatalogRevision,
   connectMcp,
   disconnectMcp,
   deleteAllMcp,
@@ -33,7 +34,10 @@ import { createSearchResultNavigation } from "../../ui/SearchField"
 import { createSettingsProjectFolderPicker } from "../SettingsProjectFolderButton"
 import { type ResourceScope } from "./scope"
 import { type McpReadScope, MCP_STATUS_REFRESH_INTERVAL_MS, type FormSelectOption } from "./model"
-import { mcpConnectionAction, mcpReplySummary } from "./presentation"
+import { mcpConnectionAction, mcpReplySummary, parseMcpDeleteReferenceConflict } from "./presentation"
+
+const pendingSubmittedAddDrafts = new Map<string, { form: unknown; name: string; shownName: string }>()
+onAuthChange(() => pendingSubmittedAddDrafts.clear())
 
 export function createMcpController(scope: ResourceScope) {
   const {
@@ -95,10 +99,29 @@ export function createMcpController(scope: ResourceScope) {
       if (!isUncertainMutationReceipt(error)) throw error
       receiptFailure = { cause: error }
     }
-    if (!receiptFailure) onReceipt?.()
+    if (!receiptFailure) {
+      onReceipt?.()
+      notifyResourceChange()
+    }
     if (!current()) return
     const status = await refreshMcpStatus(owner)
     if (current()) return { status, receiptFailure }
+  }
+
+  function reportMcpDeleteError(error: unknown) {
+    const conflict = parseMcpDeleteReferenceConflict(error)
+    if (conflict) {
+      setPanelNotice("mcp.delete_referenced_conflict", {
+        tone: "error",
+        vars: () => ({
+          product: t(conflict.experience === "chat" ? "settings.section.code" : "settings.section.work"),
+          name: displayMcpName(conflict.serverName),
+        }),
+        details: formatErrorDetails(error),
+      })
+      return
+    }
+    setPanelError(error)
   }
 
   const externalMcpReport = createMemo(() =>
@@ -145,6 +168,7 @@ export function createMcpController(scope: ResourceScope) {
       refreshIssues,
     })
     if (imported.length) {
+      bumpMcpCatalogRevision()
       notifyResourceChange()
       await refreshMcpStatus(owner)
     }
@@ -162,7 +186,21 @@ export function createMcpController(scope: ResourceScope) {
     const owner = { directory, authority: captureApiAuthority() }
     void scanExternalMcp({ directory, authority: owner.authority })
     try {
-      await refreshMcpStatus({ directory, authority: owner.authority })
+      const servers = await refreshMcpStatus({ directory, authority: owner.authority })
+      if (servers && ownsMcpScope(owner)) {
+        const activeDraft = currentDraft()
+        const pending = activeDraft ? pendingSubmittedAddDrafts.get(activeDraft.key) : undefined
+        if (activeDraft && pending && pending.form === activeDraft.form && Object.hasOwn(servers, pending.name)) {
+          pendingSubmittedAddDrafts.delete(activeDraft.key)
+          discard(activeDraft)
+          bumpMcpCatalogRevision()
+          notifyResourceChange()
+          setPanelNotice("mcp.earlier_add_completed", {
+            tone: "success",
+            vars: () => ({ name: pending.shownName }),
+          })
+        }
+      }
     } catch (e) {
       if (ownsMcpScope(owner)) setPanelError(e)
     } finally {
@@ -242,7 +280,84 @@ export function createMcpController(scope: ResourceScope) {
       }
       if (!receiptFailure || status) notifyResourceChange()
     } catch (e) {
-      if (current()) setPanelError(e)
+      if (current()) reportMcpDeleteError(e)
+    } finally {
+      if (current()) {
+        mcpActionRequest = undefined
+        setLoading(false)
+      }
+    }
+  }
+
+  async function handleDeleteSingleMcp(name: string, displayName: string, trigger: HTMLButtonElement) {
+    if (loading() || mcpActionRequest) return
+    const directory = currentDirectory()
+    if (!directory) return
+    const owner = { directory, authority: captureApiAuthority() }
+    mcpActionRequest = owner
+    const current = () => mcpActionRequest === owner && ownsMcpScope(owner)
+    const ownsConfirmation = () => current() && !loading() && trigger.isConnected
+    const message = [
+      t("mcp.delete_one_confirm", { name: displayName }),
+      "",
+      t("mcp.delete_all_project"),
+      directory,
+    ].join("\n")
+    try {
+      const decision = await showAppDialog({
+        title: t("mcp.delete_one_title", { name: displayName }),
+        message,
+        kind: "warning",
+        cancel: true,
+        okTone: "danger",
+        okLabel: t("common.delete"),
+        openingGuard: ownsConfirmation,
+        returnFocusTarget: () => {
+          if (!ownsMcpScope(owner)) return null
+          return trigger.isConnected ? trigger : (refs.mcpStatusHeading ?? null)
+        },
+      })
+      if (!decision.confirmed || !ownsConfirmation()) return
+      setLoading(true)
+      setNotice(undefined)
+      const observation = await readMcpStatusAfterMutation(owner, current, () =>
+        deleteAllMcp({ ...owner, names: [name] }),
+      )
+      if (!observation || !current()) return
+      const { status, receiptFailure } = observation
+      if (receiptFailure) {
+        if (status) {
+          const remaining = Object.hasOwn(status, name) ? [name] : []
+          setPanelNotice(remaining.length ? "mcp.delete_targets_still_listed" : "mcp.delete_targets_absent", {
+            tone: "warning",
+            vars: () => ({
+              reply: mcpReplySummary(receiptFailure.cause),
+              directory,
+              count: marketNumber(1),
+              remaining: JSON.stringify(name),
+            }),
+            details: formatErrorDetails(receiptFailure.cause),
+          })
+        } else {
+          const reason = mcpReadFailure()?.error ?? new Error("Current project MCP status was unavailable.")
+          setPanelNotice("mcp.delete_targets_unconfirmed", {
+            tone: "warning",
+            vars: () => ({ reply: mcpReplySummary(receiptFailure.cause), directory }),
+            details: formatErrorDetails(
+              new AggregateError(
+                [receiptFailure.cause, reason],
+                "The project MCP deletion reply and state could not be read",
+              ),
+            ),
+          })
+        }
+      }
+      if (status && !Object.hasOwn(status, name) && refs.mcpStatusHeading?.isConnected) {
+        refs.mcpStatusHeading.focus({ preventScroll: true })
+      }
+      if (!receiptFailure || status) notifyResourceChange()
+    } catch (e) {
+      if (current()) reportMcpDeleteError(e)
     } finally {
       if (current()) {
         mcpActionRequest = undefined
@@ -426,11 +541,13 @@ export function createMcpController(scope: ResourceScope) {
       )
       const { name } = request
       const shownName = displayMcpName(name)
+      pendingSubmittedAddDrafts.set(token.key, { form: token.form, name, shownName })
       const observation = await readMcpStatusAfterMutation(
         owner,
         current,
         () => addMcpServer(request, owner),
         () => {
+          pendingSubmittedAddDrafts.delete(token.key)
           if (!discard(token) && current() && currentDraft()) {
             setPanelNotice("mcp.earlier_add_saved", {
               ...noticeOwner,
@@ -445,6 +562,10 @@ export function createMcpController(scope: ResourceScope) {
       if (receiptFailure) {
         if (status) {
           const observed = Object.hasOwn(status, name) ? status[name] : undefined
+          if (observed) {
+            pendingSubmittedAddDrafts.delete(token.key)
+            discard(token)
+          }
           setPanelNotice(observed ? "mcp.connection_state_observed" : "mcp.add_state_absent", {
             ...noticeOwner,
             tone: "warning",
@@ -473,6 +594,7 @@ export function createMcpController(scope: ResourceScope) {
       }
       if (!receiptFailure || status) notifyResourceChange()
     } catch (e) {
+      pendingSubmittedAddDrafts.delete(token.key)
       if (!current()) return
       if (e instanceof McpArgumentQuoteError) {
         setMcpDraftError({ field: "args", quote: e.quote })
@@ -506,6 +628,7 @@ export function createMcpController(scope: ResourceScope) {
     actionableExternalMcpItems,
     handleImportDiscoveredMcp,
     handleDeleteAllMcp,
+    handleDeleteSingleMcp,
     handleMcpConnection,
     handleMcpAuthorization,
     mcpProjectPicker,

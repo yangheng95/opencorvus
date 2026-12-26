@@ -3,6 +3,7 @@ import { directoryOwnedPath } from "./task-path"
 // configure, connect, disconnect, auth cleanup, and atomic project removal.
 // DOM-rendering is handled by declarative Solid.js components.
 
+import { createSignal } from "solid-js"
 import type { McpStatus } from "@opencorvus-ai/sdk"
 import { externalUrl, isHttpUrl } from "../utils/external-url"
 import { localeTag } from "../utils/i18n"
@@ -206,12 +207,23 @@ export class InvalidMcpAddReceiptError extends Error {
   }
 }
 
+const [mcpCatalogRevision, setMcpCatalogRevision] = createSignal(0)
+
+export { mcpCatalogRevision }
+
+export function bumpMcpCatalogRevision(): void {
+  setMcpCatalogRevision((revision) => revision + 1)
+}
+
+export const MCP_ADD_TIMEOUT_MS = 45_000
+
 export async function addMcpServer(request: McpAddRequest, options: { directory: string; authority: ApiAuthority }): Promise<void> {
   const response = await apiJson<unknown>(directoryOwnedPath("mcp", options), {
     authority: options.authority,
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(request),
+    timeoutMilliseconds: MCP_ADD_TIMEOUT_MS,
   })
   if (!isObjectRecord(response) || !Object.hasOwn(response, request.name)) {
     throw new InvalidMcpAddReceiptError(request.name, "missing_target")
@@ -219,6 +231,7 @@ export async function addMcpServer(request: McpAddRequest, options: { directory:
   if (!isMcpServerStatus(response[request.name])) {
     throw new InvalidMcpAddReceiptError(request.name, "invalid_status")
   }
+  bumpMcpCatalogRevision()
 }
 
 export class InvalidMcpConnectionReceiptError extends Error {
@@ -232,6 +245,7 @@ export class InvalidMcpConnectionReceiptError extends Error {
 async function changeMcpConnection(name: string, action: "connect" | "disconnect", options: McpRequestOptions): Promise<void> {
   const result = await mcpNamedRequest(`mcp/${action}`, "POST", name, options)
   if (result !== true) throw new InvalidMcpConnectionReceiptError(action, name)
+  bumpMcpCatalogRevision()
 }
 
 export type McpDiscoveredTool = {
@@ -287,7 +301,10 @@ export async function startMcpAuthorization(
 ): Promise<{ kind: "connected" } | { kind: "authorize"; url: string }> {
   const response = await mcpNamedRequest("mcp/auth", "POST", name, options, { "Accept-Language": localeTag() })
   if (isObjectRecord(response) && typeof response.authorizationUrl === "string") {
-    if (response.authorizationUrl === "") return { kind: "connected" }
+    if (response.authorizationUrl === "") {
+      bumpMcpCatalogRevision()
+      return { kind: "connected" }
+    }
     try {
       return { kind: "authorize", url: externalUrl(response.authorizationUrl).href }
     } catch {
@@ -330,8 +347,12 @@ export async function deleteAllMcp(options: { directory: string; authority: ApiA
   })
   if (!isObjectRecord(response)) throw new InvalidMcpRemovalReceiptError("invalid_config")
   const definitions = response.mcp
-  if (definitions === undefined) return
+  if (definitions === undefined) {
+    bumpMcpCatalogRevision()
+    return
+  }
   if (!isObjectRecord(definitions)) throw new InvalidMcpRemovalReceiptError("invalid_mcp")
   const remainingNames = options.names.filter((name) => Object.hasOwn(definitions, name))
   if (remainingNames.length) throw new InvalidMcpRemovalReceiptError("targets_still_configured", remainingNames)
+  bumpMcpCatalogRevision()
 }

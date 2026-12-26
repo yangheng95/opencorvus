@@ -4,6 +4,7 @@ import { displayMcpName } from "@opencorvus-ai/util/mcp-name"
 import { Key } from "@solid-primitives/keyed"
 import { batch, createEffect, createMemo, createSignal, createUniqueId, For, on, Show, onCleanup } from "solid-js"
 import { captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../../services/api"
+import { mcpCatalogRevision } from "../../services/mcp"
 import {
   loadConversationCapability,
   updateConversationCapability,
@@ -69,7 +70,7 @@ export default function ConversationCapabilityPanel(props: {
     abortLoad()
   })
 
-  const productLabel = () => t(props.experience === "chat" ? "settings.section.code" : "settings.section.work")
+  const productLabel = () => t(props.experience === "chat" ? "chat.composer_mode_code" : "settings.section.work")
 
   function directory() {
     return String(typeof props.directory === "function" ? props.directory() : props.directory || "").trim()
@@ -166,6 +167,11 @@ export default function ConversationCapabilityPanel(props: {
     if (scope.directory) void readCapability(scope)
   }))
 
+  createEffect(on(mcpCatalogRevision, () => {
+    const scope = currentScope()
+    if (scope.directory && !saving()) void readCapability(scope)
+  }, { defer: true }))
+
   async function mutateAssignment(next: ConversationCapabilityAssignment, origin?: HTMLElement) {
     if (!settings() || assignmentLocked()) return
     const scope = currentScope()
@@ -206,6 +212,7 @@ export default function ConversationCapabilityPanel(props: {
   }
 
   function toggleSkill(name: string, checked: boolean) {
+    if (settings()?.skills.items.find((entry) => entry.ref === name)?.source === "policy_denied") return
     void mutateAssignment({
       kind: "skill",
       ref: name,
@@ -407,6 +414,7 @@ export default function ConversationCapabilityPanel(props: {
                             const item = () => current().skills.items.find((entry) => entry.ref === skill().name)
                             const effective = () => item()?.effective ?? current().skills.effective_refs.includes(skill().name)
                             const override = () => item()?.override ?? "inherit"
+                            const policyDenied = () => item()?.source === "policy_denied"
                             const badge = () => sourceBadge(item()?.source ?? (effective() ? "default_inherited" : "unassigned"))
                             let description: HTMLDetailsElement | undefined
                             return (
@@ -465,6 +473,7 @@ export default function ConversationCapabilityPanel(props: {
                                     </Show>
                                     <Checkbox
                                       checked={effective()}
+                                      disabled={policyDenied()}
                                       readOnly={assignmentLocked()}
                                       aria-keyshortcuts={skillResultKeyShortcuts()}
                                       aria-label={t("settings.product.skill_toggle", {

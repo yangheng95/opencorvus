@@ -2,7 +2,7 @@ import { PanelFeedback } from "./PanelFeedback"
 import { Feedback } from "../../ui/Feedback"
 import { For, Show } from "solid-js"
 import { Key } from "@solid-primitives/keyed"
-import { t } from "../../../utils/i18n"
+import { t, tc } from "../../../utils/i18n"
 import { guardNativeFormEnter } from "../../../utils/keyboard"
 import { formatErrorDetails } from "../../../services/diagnostics"
 import {
@@ -61,6 +61,7 @@ export function McpServers(input: { model: McpModel }) {
     actionableExternalMcpItems,
     handleImportDiscoveredMcp,
     handleDeleteAllMcp,
+    handleDeleteSingleMcp,
     handleMcpConnection,
     handleMcpAuthorization,
     mcpProjectPicker,
@@ -72,6 +73,7 @@ export function McpServers(input: { model: McpModel }) {
     mcpDuplicateNameError,
     mcpArgsError,
     mcpDraftValid,
+    collapseMcpAddForm,
     dismissMcpAddForm,
     toggleMcpAddForm,
     handleAddMcp,
@@ -121,7 +123,7 @@ export function McpServers(input: { model: McpModel }) {
                       tone="neutral"
                       onClick={() => openAssignment()("chat")}
                     >
-                      {t("mcp.open_product_assignment", { product: t("settings.section.code") })}
+                      {t("mcp.open_product_assignment", { product: t("chat.composer_mode_code") })}
                     </Button>
                     <Button
                       type="button"
@@ -208,7 +210,7 @@ export function McpServers(input: { model: McpModel }) {
               noValidate
               onKeyDown={(event) => {
                 if (guardNativeFormEnter(event)) return
-                handleInlineFormEscape(event, dismissMcpAddForm, loading())
+                handleInlineFormEscape(event, collapseMcpAddForm, loading())
               }}
               onSubmit={(event) => {
                 event.preventDefault()
@@ -603,10 +605,11 @@ export function McpServers(input: { model: McpModel }) {
                     const connection = () => entry()[1]
                     const status = () => connection()?.status
                     const label = () => mcpConnectionStatusOrDisabledLabel(status(), connection())
-                    const detail = () => {
+                    const rawError = () => {
                       const value = connection()
-                      return value && "error" in value ? formatMcpConnectionError(value.error) : undefined
+                      return value && "error" in value ? value.error : undefined
                     }
+                    const detail = () => formatMcpConnectionError(rawError())
                     const discoveredTools = () => {
                       const discovery = mcpDiscovery()
                       if (status() !== "connected" || discovery?.status !== "ready") return undefined
@@ -618,7 +621,13 @@ export function McpServers(input: { model: McpModel }) {
                         <SettingsRow
                           class="extension-settings-row"
                           title={<span class="mcp-connection-name">{displayName()}</span>}
-                          desc={detail() || undefined}
+                          desc={
+                            detail() ? (
+                              <span title={rawError() && rawError() !== detail() ? rawError() : undefined}>
+                                {detail()}
+                              </span>
+                            ) : undefined
+                          }
                           interactive
                           actions={
                             <>
@@ -633,9 +642,7 @@ export function McpServers(input: { model: McpModel }) {
                                   onClick={() => toggleMcpToolsExpanded(name())}
                                 >
                                   <Icon name={toolsExpanded() ? "chevron-down" : "chevron"} size="compact" />
-                                  {t("mcp.discovered_tools_count", {
-                                    count: marketNumber(discoveredTools()!.length),
-                                  })}
+                                  {tc("mcp.discovered_tools_count", discoveredTools()!.length)}
                                 </Button>
                               </Show>
                               <Badge tone={mcpConnectionStatusOrDisabledTone(status())}>{label()}</Badge>
@@ -666,6 +673,20 @@ export function McpServers(input: { model: McpModel }) {
                                   </Button>
                                 )}
                               </Show>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                tone="danger"
+                                data-ui="mcp-connection-remove"
+                                aria-disabled={loading() || undefined}
+                                aria-busy={loading() || undefined}
+                                title={t("mcp.delete_one_button", { name: displayName() })}
+                                aria-label={t("mcp.delete_one_button", { name: displayName() })}
+                                onClick={(event) => void handleDeleteSingleMcp(name(), displayName(), event.currentTarget)}
+                              >
+                                {t("common.delete")}
+                              </Button>
                             </>
                           }
                         />

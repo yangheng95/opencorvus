@@ -2,7 +2,7 @@ import { formatErrorDetails } from "../../../services/diagnostics"
 import { Feedback } from "../../ui/Feedback"
 import { createEffect, createSignal, For, Show } from "solid-js"
 import { formatNumber, localeTag, t } from "../../../utils/i18n"
-import { expertSquadDescription } from "../../../utils/expert-squad-description"
+import { expertSquadAgentCopy, expertSquadDescription } from "../../../utils/expert-squad-description"
 import { squadAgentVisual } from "../../../utils/squad-visual"
 import { Button } from "../../ui/Button"
 import { Badge } from "../../ui/Badge"
@@ -434,7 +434,9 @@ export function InstalledDetail(input: { model: ExpertSquadModel }) {
                                     )
                                   })()}
                                   <div>
-                                    <span class="expert-squad-agent-title">{declaredProjection.label}</span>
+                                    <span class="expert-squad-agent-title">
+                                      {expertSquadAgentCopy(squad, { id: agentID, label: declaredProjection.label }).label}
+                                    </span>
                                   </div>
                                 </div>
                                 <Show when={resolvedAccess()}>

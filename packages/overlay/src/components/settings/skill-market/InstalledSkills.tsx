@@ -453,7 +453,13 @@ export function InstalledSkills(input: { model: SkillModel }) {
               </Show>
               <Show when={matchingInstalledSkills().length === 0}>
                 <div role="status">
-                  <SettingsEmpty>{t("skill.installed_search_empty")}</SettingsEmpty>
+                  <SettingsEmpty>
+                    {t(
+                      loading() || currentSkillRead()?.inventory.pending || !skillInventoryCurrent()
+                        ? "skill.installed_search_reloading"
+                        : "skill.installed_search_empty",
+                    )}
+                  </SettingsEmpty>
                 </div>
               </Show>
               <Show when={matchingInstalledSkills().length > 0}>
@@ -461,6 +467,7 @@ export function InstalledSkills(input: { model: SkillModel }) {
                   <For each={matchingInstalledSkills()}>
                     {(item) => {
                       const badge = () => skillSourceBadge(item)
+                      const policyDenied = () => item.policy === "deny"
                       const mergedLocations = () =>
                         (item as SkillItem & { merged_locations?: string[] }).merged_locations ?? []
                       const mounting = () => mountingSkillNames().has(item.name)
@@ -488,7 +495,12 @@ export function InstalledSkills(input: { model: SkillModel }) {
                               <strong>{item.name}</strong>
                               <span class="skill-installed-preview">{item.description}</span>
                             </span>
-                            <Badge tone={badge().tone}>{badge().label}</Badge>
+                            <span style={{ display: "inline-flex", "align-items": "center", gap: "var(--ui-gap-xs)", "flex-shrink": "0" }}>
+                              <Show when={policyDenied()}>
+                                <Badge tone="bad">{t("settings.product.source_policy_denied")}</Badge>
+                              </Show>
+                              <Badge tone={badge().tone}>{badge().label}</Badge>
+                            </span>
                           </Disclosure.Trigger>
                           <Disclosure.Content>
                             <SettingsRow
@@ -527,7 +539,7 @@ export function InstalledSkills(input: { model: SkillModel }) {
                                       size="sm"
                                       tone={mounted() ? "neutral" : "accent"}
                                       data-ui="skill-mount-to-squad"
-                                      disabled={!currentMatrix() || loading() || mounting() || mounted()}
+                                      disabled={!currentMatrix() || loading() || mounting() || mounted() || policyDenied()}
                                       aria-busy={mounting() || undefined}
                                       onClick={() => void handleMountSkillToActiveSquad(item)}
                                     >
