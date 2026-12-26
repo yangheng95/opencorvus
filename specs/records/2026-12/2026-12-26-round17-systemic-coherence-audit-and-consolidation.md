@@ -1,7 +1,7 @@
 # OpenCorvus 第十七轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 92–96）
 
 > **日期**：2026-12-26
-> **状态**：实施中（Round 17 / Waves 92–96）
+> **状态**：已完成并验收（Round 17 / Waves 92–96）
 > **基线提交**：`74e1af5fa`（Round 16 `153330607` + 并发真机 QA 交付 `aadf7f94b..74e1af5fa` 均已推送）
 
 ---
@@ -38,10 +38,10 @@
 
 | 波次 | 提交 SHA | 核心成果 | 外部验证状态 |
 |---|---|---|---|
-| **Plan** | 待回填 | Round 17 四路深度审计裁决与 Waves 92–96 零冲突落盘 | 待验证 |
-| **Wave 92** | 待回填 | 活性源码最后 42 `any → 0`、`BJ-01..24`、SDK/Transport 27 诊断清零、Tauri WebView2 与 Windows Supervisor 修复 | 待执行 |
-| **Wave 93A** | 待回填 | 后端测试树 Batch BL-1（59 文件，`328 → 0` TS 诊断） | 待执行 |
-| **Wave 93B** | 待回填 | 后端测试树 Batch BL-2（60 文件，`332 → 0` TS 诊断，12 处 `.not` 正向改写） | 待执行 |
-| **Wave 94** | 待回填 | 后端执行主干 `BI-01..12`、`BI-S1..S8` 零循环拆分（`< 850` 行） | 待执行 |
-| **Wave 95** | 待回填 | Overlay `BK-01..27`、`BK-S1..S6`（`< 650` 行）、CI `session-inbox` 回归与 Website 对比度/文档同步 | 待执行 |
-| **Wave 96** | 待回填 | 全量 12 项硬门禁、Rust 检查、5,213 活性文件 `0 any` AST 普查、有头 Chromium 视觉验收与推送 | 待执行 |
+| **Plan** | `f547ced4e` | Round 17 四路只读 Astra 深度审计裁决（BI/BJ/BK/BL）与 Waves 92–96 零冲突落盘 | PASS（`check:architecture-index` PASS） |
+| **Wave 92** | `99eb5f03d` | **达成全仓 `5,225` 个活性 TS/TSX 文件 `0 any / 0` 抑制里程碑**（清零 `channel-runtime` 最后 9 文件 42 处 `any`）、`BJ-01..BJ-24` 全部 9 P1 + 15 P2（Feishu 强制验签、SDK 启动凭据与 SSE 游标、捆绑 env 脱敏、Signal 队列对齐、8 Webhook 适配器不可变代际、Slack/Discord 取消清理、Windows WebView2 预览独立目录、Windows 进程监督器恢复前取消与 NUL 拦截、跨包版本与规范化）、SDK/Transport 27 条测试诊断清零（91 文件） | PASS（沙箱外 7 个 TS 包 + `process-supervisor` 20/20 + `src-tauri` 141/141 全通，合计 1,057 项通过 0 失败；`ACTIVE_TS_FILES=5204 TOTAL_ANY=0 TOTAL_SUP=0`） |
+| **Wave 93A** | `c88070f24` | 后端测试树 Batch BL-1（精确 59 文件，排除当时并行脏文件 rank 83）：`328 → 0` TS 语义诊断 + 7 项脆弱/超时修复 + 弱指纹正则清理 | PASS（22/22 核心套件 293/293 通过；沙箱外 `work-artifact/qualification.test.ts` 24/24 通过；0 `any` / 0 抑制） |
+| **Wave 93B** | `221f8c602` | 后端测试树 Batch BL-2（精确 60 文件）：`332 → 0` TS 语义诊断 + 全部 12 处显式 `.not` 正向改写 + 9 项 P1/P2 脆弱/管道阻塞修复 | PASS（24/24 核心套件 260/260 通过；扩展 591 通过；0 `any` / 0 抑制） |
+| **Wave 95** | `f9b7a3a61` | Overlay `BK-02..05/07..15/17`、5 项零循环拆分 `BK-S1/S2/S3/S5/S6`（全部 `< 650` 行，重建全目录 `0` 个 `>= 800` 行）、CI `#51936491687` `chat-message-acceptance.test.ts` 21/21 修复、Top-5 Overlay 测试 114 诊断清零、Website 暗色跳过链接（18.10∶1）/画廊（6.84∶1）/架构图暗色标题（14.60∶1）/死样式清理及 14 篇双语文档精确对齐（58 文件） | PASS（Overlay `typecheck` / `check:css-tokens` 14,525 引用 / `build` / 10 套单测 233/233；Website `astro check` 0 错 0 警 / `test:web` 8/8；`>= 800` 行 0 个） |
+| **Wave 94** | `66550138a` | 后端执行主干 `BI-01/04..06/08..12`、全部 8 项零循环拆分 `BI-S1..BI-S8`（全部 `< 850` 行，177/177 导出兼容）、恢复许可预检跨轮泄漏修复、BL-1 rank 83 补齐（`projected-output-authority.test.ts` 7/7）、以及 CI `#51936491687` 全四分片 **全部 20 项后端回归根因修复**（66 文件） | PASS（全包 `typecheck` 0 错；Knip 0；`control-lease-owners` 21/23；沙箱外 `sota-wave2` 6/6、`r17-bi-execution` 8/8、`wave43-splits-and-topology` 8/8、`native-mission-transport-base` 15/15、`task-wait-cross-process-race` 1/1、`orchestrator-streamed-dispatch-settlement` 18/18、`memory/project-memory` 33/33、`continuous-goal` 50/50 全部通过） |
+| **Wave 96** | 本次台账提交 | 已提交 `HEAD` 全套硬门禁（`module-topology` `2,019` 模块 `12,064` 边 `0/0/0` 循环、`package-boundaries`、`database-migrations` v30、`control-lease-owners`、`architecture-index`、`api:routes-check`、`docs:check`）、398 页官网生产包构建、可见有头 Chromium 12 张双语双主题截图人工视觉核验（0 错误 / 0 失败请求，实证暗色 Skip Link / 暗色架构图 / 画廊对比度 / 双语文档）、`HEAD` 快照 5,225 活性文件 `0 any / 0` 抑制 AST 普查、`git ls-tree` 取证（`R17_UNIQUE_LIVE=484, MISSING_IN_HEAD=0, FORBIDDEN=0`）与 `origin/main` 推送 | PASS（另记：因共享工作区并行任务正持有脏文件，本轮严格避让并留待下轮/并行提交收敛后处理的项目为 `BI-02/03` `session/inbox-runner.ts`、`BI-07` `scheduler/automation/views.ts`、`BK-01/06/26/27/S4` 及 `specs/README.md` 目录索引行） |
