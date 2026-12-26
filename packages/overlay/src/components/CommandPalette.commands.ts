@@ -3,6 +3,7 @@ import { applyLocalePreference } from "../services/locale-preference"
 import { applyThemePreference } from "../services/theme-preference"
 import { themeOptionsForCurrentHost } from "../services/theme-registry"
 import { activeDirectory, browseDirectory, closeProject } from "../services/workspace"
+import { getHostTransport } from "../services/host-transport-runtime"
 import { matchesSearchTerms } from "../services/text-search"
 import { conversationExperienceIcon, conversationExperienceLabel } from "../services/conversation-experience"
 import {
@@ -337,12 +338,13 @@ export function createPaletteCommands(
       run: props.onNewChat,
     })
 
+    const nativePickDir = getHostTransport().capabilities.nativeCommands["workspace.pickDir"]
     cmds.push({
       id: "workspace:open-folder",
-      label: t("cmdk.suggested.open_folder"),
-      shortcut: "Ctrl+O",
+      label: t(nativePickDir ? "cmdk.suggested.open_folder" : "cwd.path_label"),
+      ...(nativePickDir ? { shortcut: "Ctrl+O" } : {}),
       group: t("cmdk.group.suggested"),
-      keywords: "open folder project workspace directory",
+      keywords: "open folder project workspace directory path",
       icon: "folder-open",
       visibleWhenEmpty: true,
       run: browseDirectory,
