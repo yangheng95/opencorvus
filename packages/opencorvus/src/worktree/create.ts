@@ -10,7 +10,7 @@ import { NamedPlan, planNamed } from "./plan"
 import z from "zod"
 import { fn } from "@opencorvus-ai/util/fn"
 import { Instance } from "../project/instance"
-import { slug, shortName } from "./names"
+import { canonicalWorktreeName, shortName } from "./names"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import { Database, eq } from "../storage/db"
 import { ProjectTable } from "../project/project.sql"
@@ -168,7 +168,15 @@ export const create = fn(InternalCreateInput.optional(), async (input) => {
       })
   const primaryDir = primary.directory
   const root = worktreesRoot(primaryDir)
-  const base = plan?.info.name ?? (input?.name ? slug(input.name) : "")
+  let base = ""
+  if (plan) {
+    base = plan.info.name
+  } else if (input?.name !== undefined) {
+    base = canonicalWorktreeName(input.name)
+    if (!base) {
+      throw new CreateFailedError({ message: "Managed worktree name must contain at least one letter or number" })
+    }
+  }
   const scopedInfo = (() => {
     if (input?.taskID && input.sessionID) {
       const name = base || `session-${shortName(input.sessionID)}`
@@ -321,7 +329,7 @@ export const create = fn(InternalCreateInput.optional(), async (input) => {
             reused.info.recovery = readiness.recovery
           } else if (!readiness.ready) {
             if (readiness.populated) {
-              await WorktreeReadiness.commitReady(readiness.id)
+              await WorktreeReadiness.commitReady(readiness.id, reused.info.occurrenceID)
             } else if (readiness.startupStarted) {
               reused.info.recovery = await WorktreeReadiness.preserve(readiness.id)
             } else {
@@ -350,7 +358,7 @@ export const create = fn(InternalCreateInput.optional(), async (input) => {
                   await assertPlan()
                   await startWorktree(reused.info, readiness.id, readiness.startup)
                   lease.assertOwned()
-                  await WorktreeReadiness.commitReady(readiness.id)
+                  await WorktreeReadiness.commitReady(readiness.id, reused.info.occurrenceID)
                 })
               }
             }
@@ -451,7 +459,7 @@ export const create = fn(InternalCreateInput.optional(), async (input) => {
           lease.assertOwned()
           await startWorktree(info, readinessID, startup)
           lease.assertOwned()
-          await WorktreeReadiness.commitReady(readinessID)
+          await WorktreeReadiness.commitReady(readinessID, createdOccurrence)
           return createdOccurrence
         } catch (error) {
           lease.assertOwned()

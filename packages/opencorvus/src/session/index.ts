@@ -25,6 +25,7 @@ import { Message } from "./message"
 import { SessionEventLog } from "./event-log"
 import { SessionObservationMicroCompactor } from "./observation-micro-compaction"
 import { MessageStore } from "./message-store"
+import { TodoStore } from "./todo-store"
 import { SystemPrompt } from "./system"
 import { FileTime } from "@/file/time"
 import { dispatchLifecycleHook } from "@/hooks/runtime"
@@ -704,6 +705,16 @@ export namespace Session {
             throw new HostProcessingFaultError(`Message ${msg.info.id} does not belong to snapshot Session ${id}`)
           }
           bundle.writeMessageContent(db, msg, { publish: false, snapshot: true })
+        }
+        if (!owner) {
+          const historical = TodoStore.extractHistoricalTodos(input.messages)
+          if (historical.found && historical.todos.length > 0) {
+            TodoStore.persistProjectionInTransaction(db, {
+              sessionID: id,
+              revision: Math.max(input.info.time.updated, input.info.time.created),
+              todos: historical.todos,
+            })
+          }
         }
         for (const artifact of input.artifacts ?? []) insertInteractiveArtifactInTransaction(db, artifact)
         publish()

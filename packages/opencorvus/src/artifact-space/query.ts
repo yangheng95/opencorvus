@@ -221,6 +221,28 @@ function resolveProjectIDByDirectory(directory: string): string | undefined {
   })
 }
 
+export interface ArtifactSpaceScopeFilter {
+  directory?: string
+  projectID?: string
+}
+
+type ResolvedArtifactSpaceScope =
+  | { kind: "global" }
+  | { kind: "project"; projectID: string }
+  | { kind: "empty" }
+
+function resolveArtifactSpaceScope(input?: ArtifactSpaceScopeFilter): ResolvedArtifactSpaceScope {
+  let scopedProjectID = input?.projectID?.trim() || undefined
+  const directory = input?.directory?.trim() || undefined
+  if (directory) {
+    const resolvedByDir = resolveProjectIDByDirectory(directory)
+    if (!resolvedByDir) return { kind: "empty" }
+    if (scopedProjectID && scopedProjectID !== resolvedByDir) return { kind: "empty" }
+    scopedProjectID = resolvedByDir
+  }
+  return scopedProjectID ? { kind: "project", projectID: scopedProjectID } : { kind: "global" }
+}
+
 export function listArtifactSpace(input: ArtifactSpaceListQuery = {}): ArtifactSpacePage {
   const limit = Math.min(MAX_LIMIT, Math.max(1, Math.floor(input.limit ?? DEFAULT_LIMIT)))
   const sort: ArtifactSpaceSort = input.sort ?? "newest"
@@ -229,17 +251,11 @@ export function listArtifactSpace(input: ArtifactSpaceListQuery = {}): ArtifactS
   const includeScreenshots = input.includeScreenshots === true || input.category === "screenshot"
 
   return Database.readSnapshot((db) => {
-    let scopedProjectID = input.projectID?.trim() || undefined
-    if (input.directory?.trim()) {
-      const resolvedByDir = resolveProjectIDByDirectory(input.directory.trim())
-      if (!resolvedByDir) {
-        return emptyPage()
-      }
-      if (scopedProjectID && scopedProjectID !== resolvedByDir) {
-        return emptyPage()
-      }
-      scopedProjectID = resolvedByDir
+    const resolvedScope = resolveArtifactSpaceScope({ directory: input.directory, projectID: input.projectID })
+    if (resolvedScope.kind === "empty") {
+      return emptyPage()
     }
+    const scopedProjectID = resolvedScope.kind === "project" ? resolvedScope.projectID : undefined
 
     const alive = buildAliveConditions()
     const archiveCond = includeArchived
@@ -393,16 +409,20 @@ export function listArtifactSpace(input: ArtifactSpaceListQuery = {}): ArtifactS
   })
 }
 
-export function getArtifactSpaceEntry(entryID: string): ArtifactSpaceItem {
-  const row = Database.use((db) =>
-    db.all<RawJoinedRow>(sql`
+export function getArtifactSpaceEntry(entryID: string, scope?: ArtifactSpaceScopeFilter): ArtifactSpaceItem {
+  const row = Database.readSnapshot((db) => {
+    const resolvedScope = resolveArtifactSpaceScope(scope)
+    if (resolvedScope.kind === "empty") return undefined
+    const projectCond = resolvedScope.kind === "project" ? sql`AND e.project_id = ${resolvedScope.projectID}` : sql``
+    return db.all<RawJoinedRow>(sql`
       ${BASE_SELECT_SQL}
       ${SPACE_FROM}
       WHERE e.id = ${entryID}
+        ${projectCond}
         AND ${buildAliveConditions()}
       LIMIT 1
-    `)[0],
-  )
+    `)[0]
+  })
   if (!row) {
     throw new NotFoundError({ message: `Artifact Space entry not found: ${entryID}` })
   }

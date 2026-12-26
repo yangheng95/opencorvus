@@ -2,7 +2,7 @@ import z from "zod"
 import { Info, NotGitError, CreateFailedError } from "./contracts"
 import { Project } from "../project/project"
 import { Instance } from "../project/instance"
-import { slug } from "./names"
+import { canonicalWorktreeName } from "./names"
 import { primaryWorktreeInfo } from "./registry"
 import path from "path"
 import { worktreesRoot } from "./git-operations"
@@ -25,8 +25,8 @@ export async function planNamed(name: string): Promise<NamedPlan> {
   if (!Project.isGitRepo(Instance.directory)) {
     throw new NotGitError({ message: "Worktrees are only supported for git projects" })
   }
-  const base = slug(name)
-  if (!base) throw new CreateFailedError({ message: "Managed worktree name must not be empty" })
+  const base = canonicalWorktreeName(name)
+  if (!base) throw new CreateFailedError({ message: "Managed worktree name must contain at least one letter or number" })
   const primary = await primaryWorktreeInfo()
   const projectOccurrence = Project.occurrence(Instance.project.id)
   if (!projectOccurrence) throw new CreateFailedError({ message: `Project not found: ${Instance.project.id}` })

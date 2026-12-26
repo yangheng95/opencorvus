@@ -286,47 +286,54 @@ export async function executeActiveTurn({
       }
       if (
         !runRuntimeContractTurn &&
-        !compaction &&
         lastAssistant &&
         isCompletedReplyToUserMessage(lastAssistant, lastUser.id)
       ) {
-        const hasQueuedFollowUp =
-          !abort.aborted && (MessageStore.hasPendingInput(sessionID) || hasPendingConversationInbox(session))
-        if (hasQueuedFollowUp) {
-          SessionStatus.markContinuingPromptGeneration(sessionID, abort)
-          if (SessionStatus.isExecuting(SessionStatus.get(sessionID))) {
-            await SessionStatus.settleAcceptedExecutionOccurrence(sessionID, abort)
+        if (compaction) {
+          // Settle the completed reply before servicing a pending compaction so
+          // its reply waiters do not remain attached and trigger a duplicate turn.
+          flushCallbacks(sessionID, lastAssistant, directory, "reply")
+          acceptedInputMessageIDs = undefined
+          surfaceCache.clear()
+        } else {
+          const hasQueuedFollowUp =
+            !abort.aborted && (MessageStore.hasPendingInput(sessionID) || hasPendingConversationInbox(session))
+          if (hasQueuedFollowUp) {
+            SessionStatus.markContinuingPromptGeneration(sessionID, abort)
+            if (SessionStatus.isExecuting(SessionStatus.get(sessionID))) {
+              await SessionStatus.settleAcceptedExecutionOccurrence(sessionID, abort)
+            }
           }
+          flushCallbacks(sessionID, lastAssistant, directory, "reply")
+          if (hasQueuedFollowUp) {
+            if (MessageStore.hasPendingInput(sessionID)) {
+              acceptedInputMessageIDs = undefined
+              surfaceCache.clear()
+              return { kind: "continue", resetStep: true }
+            }
+            if (
+              await tryAdmitNextTurnInbox({
+                session,
+                resumeMissionFrom: input.resume_mission_from,
+                ownerGeneration,
+                abort,
+                hasPendingControls: false,
+                runRuntimeContractTurn: false,
+              })
+            ) {
+              acceptedInputMessageIDs = undefined
+              surfaceCache.clear()
+              return { kind: "continue", resetStep: true }
+            }
+          }
+          const { waitForWake } = await beginStandby({
+            sessionID,
+            abort,
+            afterOrderKey: timelineMessageOrderKey(lastAssistant),
+            ordinaryChat: session.kind === "assistant" && !session.parentID,
+          })
+          return { kind: "break", result: { type: "standby", waitForWake } }
         }
-        flushCallbacks(sessionID, lastAssistant, directory, "reply")
-        if (hasQueuedFollowUp) {
-          if (MessageStore.hasPendingInput(sessionID)) {
-            acceptedInputMessageIDs = undefined
-            surfaceCache.clear()
-            return { kind: "continue", resetStep: true }
-          }
-          if (
-            await tryAdmitNextTurnInbox({
-              session,
-              resumeMissionFrom: input.resume_mission_from,
-              ownerGeneration,
-              abort,
-              hasPendingControls: false,
-              runRuntimeContractTurn: false,
-            })
-          ) {
-            acceptedInputMessageIDs = undefined
-            surfaceCache.clear()
-            return { kind: "continue", resetStep: true }
-          }
-        }
-        const { waitForWake } = await beginStandby({
-          sessionID,
-          abort,
-          afterOrderKey: timelineMessageOrderKey(lastAssistant),
-          ordinaryChat: session.kind === "assistant" && !session.parentID,
-        })
-        return { kind: "break", result: { type: "standby", waitForWake } }
       }
 
       if (

@@ -1,5 +1,5 @@
 import type { Session } from "."
-import type { Message } from "./message"
+import { Message } from "./message"
 import { MessageStore } from "./message-store"
 import type { SessionCompaction } from "./compaction"
 import { CompactionHandoff } from "./compaction-handoff"
@@ -26,6 +26,46 @@ function compactionControlErrorText(error: unknown): string {
   }
   if (error instanceof Error) return `${error.name}: ${error.message}`
   return String(error)
+}
+
+function compactionControlFailurePayload(error: unknown): { error_name: string; error_reason: string } | undefined {
+  if (Message.CompactionSummaryInvalidError.isInstance(error)) {
+    return {
+      error_name: "CompactionSummaryInvalidError",
+      error_reason: error.data.reason,
+    }
+  }
+  return undefined
+}
+
+export function isCompactionNotSmallerError(error: unknown): boolean {
+  const seen = new Set<unknown>()
+  let current: unknown = error
+  while (current !== undefined && current !== null && !seen.has(current)) {
+    seen.add(current)
+    if (Message.CompactionSummaryInvalidError.isInstance(current) && current.data.reason === "not_smaller") {
+      return true
+    }
+    if (typeof current === "object") {
+      const record = current as {
+        name?: unknown
+        errorName?: unknown
+        errorReason?: unknown
+        data?: { reason?: unknown }
+        cause?: unknown
+      }
+      if (record.name === "CompactionSummaryInvalidError" && record.data?.reason === "not_smaller") {
+        return true
+      }
+      if (record.errorName === "CompactionSummaryInvalidError" && record.errorReason === "not_smaller") {
+        return true
+      }
+      current = record.cause
+      continue
+    }
+    break
+  }
+  return false
 }
 
 function compactionControlSettlementConflict(input: {
@@ -98,7 +138,13 @@ export async function executeCompactionControl(
       lease: { leaseID: attempt.leaseID, ownerOccurrenceID },
     }
     settled = result.status === "failed"
-      ? SessionControl.fail({ ...target, error: compactionControlErrorText(result.error) })
+      ? SessionControl.fail({
+          ...target,
+          error: compactionControlErrorText(result.error),
+          ...(compactionControlFailurePayload(result.error)
+            ? { payload: compactionControlFailurePayload(result.error) }
+            : {}),
+        })
       : SessionControl.consume({
           ...target, payload: { ...input.control.payload, result_summary_message_id: result.summaryMessageID },
         })
@@ -128,8 +174,13 @@ export const terminalizeRecoveredIncompleteAssistant = terminalizeRecoveredIncom
 
 export function summaryControlFailure(control: SessionControl.Record) {
   const detail = typeof control.payload.error === "string" ? `: ${control.payload.error}` : ""
-  const error = new Error(`Session ${control.sessionID} summary control ${control.id} failed${detail}`)
+  const error = new Error(`Session ${control.sessionID} summary control ${control.id} failed${detail}`) as Error & {
+    errorName?: string
+    errorReason?: string
+  }
   error.name = "SessionPromptSummaryControlError"
+  if (typeof control.payload.error_name === "string") error.errorName = control.payload.error_name
+  if (typeof control.payload.error_reason === "string") error.errorReason = control.payload.error_reason
   return error
 }
 

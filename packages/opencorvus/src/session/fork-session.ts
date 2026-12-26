@@ -2,7 +2,7 @@ import { Slug } from "@opencorvus-ai/util/slug"
 import z from "zod"
 import { Identifier } from "../id/id"
 import { Database, NotFoundError, eq, and, asc, inArray, or, sql } from "../storage/db"
-import { SessionEventTable, TodoTable, TodoSnapshotTable, type SessionKind } from "./session.sql"
+import { SessionEventTable, TodoTable, type SessionKind } from "./session.sql"
 import { Project } from "../project/project"
 import { Message } from "./message"
 import { MessageCopyEvidence } from "./copy-evidence"
@@ -38,6 +38,7 @@ import { rightSidebarConversationExperience, rightSidebarConversationSelectedTas
 import { EffectiveConfig } from "@/config/effective"
 import { redactInlinePayloads } from "@/util/inline-base64"
 import { Todo } from "./todo"
+import { TodoStore } from "./todo-store"
 import {
   ForkBoundaryMode,
   ForkIsolationMode,
@@ -445,31 +446,9 @@ export function createSessionFork({
           }
         }
 
-        let historicalTodos: Todo.Info[] | undefined
-        let foundHistoricalTodoTool = false
-        if (!side) {
-          for (let mi = clones.length - 1; mi >= 0 && !foundHistoricalTodoTool; mi -= 1) {
-            const parts = clones[mi]!.parts
-            for (let pi = parts.length - 1; pi >= 0; pi -= 1) {
-              const part = parts[pi]!
-              if (part.type === "tool" && part.tool === "todo" && part.state.status === "completed") {
-                const rawTodos = part.state.metadata?.todos
-                if (Array.isArray(rawTodos)) {
-                  const parsedTodos = z.array(Todo.Info).safeParse(rawTodos)
-                  if (parsedTodos.success) {
-                    historicalTodos = parsedTodos.data.map((todo) => ({
-                      content: redactInlinePayloads(todo.content),
-                      status: todo.status,
-                      priority: todo.priority,
-                    }))
-                    foundHistoricalTodoTool = true
-                    break
-                  }
-                }
-              }
-            }
-          }
-        }
+        const historical = side ? { found: false, todos: [] } : TodoStore.extractHistoricalTodos(clones)
+        const foundHistoricalTodoTool = historical.found
+        const historicalTodos = historical.found ? historical.todos : undefined
 
         const effectiveIsolation: z.output<typeof ForkIsolationMode> =
           createdWorktree || !Project.samePath(targetDirectory, original.directory) ? "worktree" : requestedIsolation
@@ -673,32 +652,19 @@ export function createSessionFork({
                     .where(eq(TodoTable.session_id, original.id))
                     .orderBy(asc(TodoTable.position))
                     .all()
-                    .map((row) => ({
-                      content: redactInlinePayloads(row.content),
-                      status: row.status,
-                      priority: row.priority,
-                    }))
+                    .map((row) =>
+                      Todo.Info.parse({
+                        content: redactInlinePayloads(row.content),
+                        status: row.status,
+                        priority: row.priority,
+                      }),
+                    )
                 : []
-            if (todosToPersist.length > 0) {
-              db.insert(TodoSnapshotTable)
-                .values({ session_id: session.id, revision: session.time.created })
-                .onConflictDoUpdate({
-                  target: TodoSnapshotTable.session_id,
-                  set: { revision: session.time.created },
-                })
-                .run()
-              db.insert(TodoTable)
-                .values(
-                  todosToPersist.map((todo, position) => ({
-                    session_id: session.id,
-                    content: todo.content,
-                    status: todo.status,
-                    priority: todo.priority,
-                    position,
-                  })),
-                )
-                .run()
-            }
+            TodoStore.persistProjectionInTransaction(db, {
+              sessionID: session.id,
+              revision: session.time.created,
+              todos: todosToPersist,
+            })
           }
 
           return session

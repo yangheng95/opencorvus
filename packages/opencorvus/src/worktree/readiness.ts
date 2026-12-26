@@ -170,16 +170,26 @@ export namespace WorktreeReadiness {
 
   /** A missing directory can only use the sole unsuperseded completed
    * population in this database and Project generation as branch evidence. */
-  export async function ownsMissingBranch(directory: string, branch: string): Promise<boolean> {
+  export async function missingBranchOccurrenceID(directory: string, branch: string): Promise<string | undefined> {
     const key = ProjectDirectoryAdmission.keySync(directory)
-    const candidates = await frontier(directory, key, caller())
-    if (candidates.length !== 1) return false
+    const owner = caller()
+    const candidates = await frontier(directory, key, owner)
+    if (candidates.length !== 1) return undefined
     const [record] = candidates
-    return (
+    const valid =
       Intent.parse(record.intent.payload).branch === branch &&
       projection(record).ready &&
       record.phases.some((phase) => phase.name === "created")
-    )
+    if (!valid) return undefined
+    const recorded = record.terminal?.payload.worktreeOccurrenceID
+    if (typeof recorded === "string" && recorded.length > 0) return recorded
+    return createHash("sha256")
+      .update(JSON.stringify([owner.projectGeneration, key, branch, record.intent.occurrenceID]))
+      .digest("hex")
+  }
+
+  export async function ownsMissingBranch(directory: string, branch: string): Promise<boolean> {
+    return (await missingBranchOccurrenceID(directory, branch)) !== undefined
   }
 
   async function current(
@@ -344,7 +354,7 @@ export namespace WorktreeReadiness {
   export async function markPopulated(id: string) {
     await phase(id, 4, "populated")
   }
-  export async function commitReady(id: string) {
+  export async function commitReady(id: string, worktreeOccurrenceID?: string) {
     const occurrence = await store().read(kindForID(id), id)
     if (occurrence.terminal?.outcome === "committed") return
     if (!occurrence.phases.some((phase) => phase.name === "populated"))
@@ -352,7 +362,7 @@ export namespace WorktreeReadiness {
     await store().settle(kindForID(id), {
       occurrenceID: id,
       outcome: "committed",
-      payload: {},
+      payload: worktreeOccurrenceID ? { worktreeOccurrenceID } : {},
       timeCreated: Date.now(),
     })
   }

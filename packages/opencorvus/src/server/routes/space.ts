@@ -109,7 +109,7 @@ export function ArtifactSpaceRoutes() {
       describeRoute({
         summary: "Read one Artifact Space entry metadata record",
         description:
-          "Read exact metadata, provenance, cover thumbnail URL, and authoritative opener/download locators for a single Artifact Space entry.",
+          "Read exact metadata, provenance, cover thumbnail URL, and authoritative opener/download locators for a single Artifact Space entry. Omit directory/projectID for the global gallery, or pass an explicit project scope to enforce project-bounded lookup (404 when out of scope).",
         operationId: "space.getArtifact",
         responses: {
           200: {
@@ -124,10 +124,18 @@ export function ArtifactSpaceRoutes() {
         },
       }),
       validator("param", z.object({ entryID: z.string().min(1) })),
+      validator(
+        "query",
+        z.object({
+          directory: z.string().optional(),
+          projectID: z.string().min(1).optional(),
+        }),
+      ),
       (c) => {
         const { entryID } = c.req.valid("param")
+        const query = c.req.valid("query")
         c.header("Cache-Control", "no-store")
-        return c.json(ArtifactSpace.get(entryID))
+        return c.json(ArtifactSpace.get(entryID, { directory: query.directory, projectID: query.projectID }))
       },
     )
     .patch(

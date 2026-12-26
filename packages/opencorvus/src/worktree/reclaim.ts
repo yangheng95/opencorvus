@@ -1,6 +1,7 @@
-import { Info, CreateFailedError, RemoveFailedError } from "./contracts"
+import { Info, CreateFailedError, RemoveFailedError, occurrenceChanged } from "./contracts"
 import { WorktreeOwnershipCriticalSection } from "@/worktree/ownership-critical-section"
 import { Instance } from "../project/instance"
+import { Project } from "../project/project"
 import { exists, runGit, outputText, mutateGit, errorText } from "./git-operations"
 import { readRegistry, findWorktreeEntry, worktreeOccurrenceID } from "./registry"
 import { GitObjectIDSchema } from "../util/git-object-id"
@@ -13,6 +14,74 @@ import { ProjectDirectoryAdmission } from "@/project/directory-admission"
 import { Database } from "../storage/db"
 import { ProjectTable } from "../project/project.sql"
 import { SessionTable } from "@/session/session.sql"
+
+export async function retireMissingManagedWorktree(input: {
+  directory: string
+  branch: string
+  requireMerged: boolean
+  expectedOccurrenceID?: string
+  signal?: AbortSignal
+}): Promise<void> {
+  const { directory, branch, requireMerged, expectedOccurrenceID, signal } = input
+  const ref = `refs/heads/${branch}`
+  const options = { cwd: Instance.worktree, timeoutProfile: "fast" as const, abort: signal }
+  const preserve = (reason: string) =>
+    requireMerged
+      ? new CreateFailedError({
+          message: `Worktree reclaim preserved ${branch} at ${directory}: ${reason}`,
+        })
+      : new RemoveFailedError({
+          message: `Worktree removal preserved ${branch} at ${directory}: ${reason}`,
+        })
+
+  if (namespacePresentSync(directory)) throw preserve("directory reappeared")
+  const entries = await readRegistry(Instance.worktree, signal)
+  const primary = entries[0]
+  const registration = await findWorktreeEntry(entries, directory)
+  const tip = await runGit(["rev-parse", "--verify", `${ref}^{commit}`], options)
+  const commit = outputText(tip.stdout)
+  if (!primary?.branch || !primary.head || tip.exitCode !== 0 || !GitObjectIDSchema.safeParse(commit).success) {
+    throw preserve("commit identity unavailable")
+  }
+  if (requireMerged) {
+    const merged = await runGit(["merge-base", "--is-ancestor", commit, primary.head], options)
+    if (merged.exitCode !== 0) throw preserve(merged.exitCode === 1 ? "unmerged commits" : "ancestry unavailable")
+  }
+  if (
+    registration?.branch !== branch ||
+    registration.head !== commit ||
+    registration.locked ||
+    entries.some((entry) => entry !== registration && entry.branch === branch)
+  ) {
+    throw preserve("exclusive Git registration cannot be proven")
+  }
+  // A missing directory has no live inode to authorize removal. Require both
+  // the exact prunable registration and this Project generation's creation receipt.
+  const missingOccurrenceID = registration.prunable
+    ? await WorktreeReadiness.missingBranchOccurrenceID(directory, branch)
+    : undefined
+  if (!missingOccurrenceID) {
+    throw preserve("missing worktree ownership cannot be proven")
+  }
+  if (expectedOccurrenceID && missingOccurrenceID !== expectedOccurrenceID) {
+    throw occurrenceChanged(directory)
+  }
+  const assertUnclaimed = () => {
+    assertNoExternalDurableDirectoryOwner(directory, Instance.project.id)
+    assertWorkspaceOwnership({ projectID: Instance.project.id, directory, branch })
+    if (namespacePresentSync(directory)) throw preserve("directory reappeared")
+  }
+  assertUnclaimed()
+  const removed = await mutateGit(["worktree", "remove", "--force", directory], options)
+  if (removed.exitCode !== 0) throw preserve(errorText(removed))
+  if ((await readRegistry(Instance.worktree)).some((entry) => entry.branch === branch)) {
+    throw preserve("branch became registered during removal")
+  }
+  assertUnclaimed()
+  const deleted = await mutateGit(["update-ref", "-d", ref, commit], { cwd: Instance.worktree, timeoutProfile: "fast" })
+  if (deleted.exitCode !== 0) throw preserve(errorText(deleted))
+  await Project.removeSandbox(Instance.project.id, directory)
+}
 
 /** Remove a leftover worktree directory and its branch ref so the same
  *  `name` can be reused. Called only when the caller explicitly passed a
@@ -38,6 +107,10 @@ export async function reclaimInfo(
       message: `Worktree reclaim preserved ${branch} at ${directory}: ${reason}`,
     })
   if (probe.exitCode !== 0) throw preserve("branch identity unavailable")
+  if (!present) {
+    await retireMissingManagedWorktree({ directory, branch, requireMerged: true, signal })
+    return info
+  }
   const entries = await readRegistry(Instance.worktree, signal)
   const primary = entries[0]
   const registration = await findWorktreeEntry(entries, directory)
@@ -54,40 +127,34 @@ export async function reclaimInfo(
     entries.some((entry) => entry !== registration && entry.branch === branch)
   )
     throw preserve("exclusive Git registration cannot be proven")
-  if (present) {
-    if (registration.prunable || !(await exists(path.join(directory, ".git"))))
-      throw preserve("worktree linkage cannot be verified")
-    const state = await inspectBlockedMergeWorktree(directory)
-    if (state.mergeHead || state.dirtyPaths.length) throw preserve("worktree has local changes")
-    signal?.throwIfAborted()
-    await removeWithAcquisition({ directory, occurrenceID: await worktreeOccurrenceID(directory, branch) }, ownershipAcquisition)
-    return info
-  }
-
-  // A missing directory has no live inode to authorize removal. Require both
-  // the exact prunable registration and this Project generation's creation receipt.
-  if (!registration.prunable || !(await WorktreeReadiness.ownsMissingBranch(directory, branch)))
-    throw preserve("missing worktree ownership cannot be proven")
-  const assertUnclaimed = () => {
-    assertNoDurableDirectoryOwner(directory)
-    assertWorkspaceOwnership({ projectID: Instance.project.id, directory, branch })
-    if (namespacePresentSync(directory)) throw preserve("directory reappeared")
-  }
-  assertUnclaimed()
-  const removed = await mutateGit(["worktree", "remove", "--force", directory], options)
-  if (removed.exitCode !== 0) throw preserve(errorText(removed))
-  if ((await readRegistry(Instance.worktree)).some((entry) => entry.branch === branch))
-    throw preserve("branch became registered during removal")
-  assertUnclaimed()
-  const deleted = await mutateGit(["update-ref", "-d", ref, commit], { cwd: Instance.worktree, timeoutProfile: "fast" })
-  if (deleted.exitCode !== 0) throw preserve(errorText(deleted))
+  if (registration.prunable || !(await exists(path.join(directory, ".git"))))
+    throw preserve("worktree linkage cannot be verified")
+  const state = await inspectBlockedMergeWorktree(directory)
+  if (state.mergeHead || state.dirtyPaths.length) throw preserve("worktree has local changes")
+  signal?.throwIfAborted()
+  await removeWithAcquisition({ directory, occurrenceID: await worktreeOccurrenceID(directory, branch) }, ownershipAcquisition)
   return info
 }
 
-export function assertNoDurableDirectoryOwner(directory: string) {
+export function hasExternalDurableDirectoryOwner(directory: string, allowProjectSandboxID?: string): boolean {
+  const key = ProjectDirectoryAdmission.keySync(directory)
+  return Database.use((db) => {
+    for (const row of db.select({ id: ProjectTable.id, sandboxes: ProjectTable.sandboxes }).from(ProjectTable).all()) {
+      if (allowProjectSandboxID && row.id === allowProjectSandboxID) continue
+      if (row.sandboxes.some((sandbox) => ProjectDirectoryAdmission.keySync(sandbox) === key)) return true
+    }
+    for (const row of db.select({ directory: SessionTable.directory }).from(SessionTable).all()) {
+      if (ProjectDirectoryAdmission.keySync(row.directory) === key) return true
+    }
+    return false
+  })
+}
+
+export function assertNoExternalDurableDirectoryOwner(directory: string, allowProjectSandboxID?: string) {
   const key = ProjectDirectoryAdmission.keySync(directory)
   Database.use((db) => {
-    for (const row of db.select({ sandboxes: ProjectTable.sandboxes }).from(ProjectTable).all()) {
+    for (const row of db.select({ id: ProjectTable.id, sandboxes: ProjectTable.sandboxes }).from(ProjectTable).all()) {
+      if (allowProjectSandboxID && row.id === allowProjectSandboxID) continue
       if (row.sandboxes.some((sandbox) => ProjectDirectoryAdmission.keySync(sandbox) === key))
         throw new RemoveFailedError({ message: `Durable sandbox owns ${directory}` })
     }
@@ -96,4 +163,8 @@ export function assertNoDurableDirectoryOwner(directory: string) {
         throw new RemoveFailedError({ message: `Durable Session owns ${directory}` })
     }
   })
+}
+
+export function assertNoDurableDirectoryOwner(directory: string) {
+  assertNoExternalDurableDirectoryOwner(directory)
 }

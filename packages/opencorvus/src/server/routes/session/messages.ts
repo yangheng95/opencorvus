@@ -21,6 +21,7 @@ import { SessionRewindApplyError } from "@/session/fork-errors"
 import { SessionControl } from "@/session/control"
 import { SessionPrompt } from "@/session/prompt"
 import { CompactionHandoff } from "@/session/compaction-handoff"
+import { isCompactionNotSmallerError } from "@/session/loop-compaction-control"
 import { compactionRequests, MissionSessionAuthorityConflict } from "./shared"
 
 async function mutateContent<T>(sessionID: string, mutate: () => Promise<T>) {
@@ -133,25 +134,30 @@ export function SessionMessageRoutes() {
             provideInitializedProjectExecution({
               directory: session.directory,
               fn: async () => {
-                const receipt = await (await Plugin.openHarnessPort(sessionID)).submit({
-                  type: "compact",
-                  model: { providerID: body.providerID, modelID: body.modelID },
-                  auto: body.auto,
-                  ...(body.focus ? { focus: body.focus } : {}),
-                  wait: !requestID,
-                })
-                if (!requestID) return receipt.detail?.validSummary === true
-                const controlID = receipt.detail?.controlID
-                const control = typeof controlID === "string" ? SessionControl.get(controlID) : undefined
-                const source = control?.payload.source_user_message_id
-                if (!control || control.sessionID !== sessionID || typeof source !== "string") {
-                  throw new Error("Compaction admission did not identify its Session control and source")
+                try {
+                  const receipt = await (await Plugin.openHarnessPort(sessionID)).submit({
+                    type: "compact",
+                    model: { providerID: body.providerID, modelID: body.modelID },
+                    auto: body.auto,
+                    ...(body.focus ? { focus: body.focus } : {}),
+                    wait: !requestID,
+                  })
+                  if (!requestID) return receipt.detail?.validSummary === true
+                  const controlID = receipt.detail?.controlID
+                  const control = typeof controlID === "string" ? SessionControl.get(controlID) : undefined
+                  const source = control?.payload.source_user_message_id
+                  if (!control || control.sessionID !== sessionID || typeof source !== "string") {
+                    throw new Error("Compaction admission did not identify its Session control and source")
+                  }
+                  pending.controlID = control.id
+                  const summary = await SessionPrompt.loop({
+                    sessionID, result_mode: "summary", summary_source_message_id: source, summary_control_id: control.id,
+                  })
+                  return CompactionHandoff.isCheckpoint(summary)
+                } catch (error) {
+                  if (isCompactionNotSmallerError(error)) return false
+                  throw error
                 }
-                pending.controlID = control.id
-                const summary = await SessionPrompt.loop({
-                  sessionID, result_mode: "summary", summary_source_message_id: source, summary_control_id: control.id,
-                })
-                return CompactionHandoff.isCheckpoint(summary)
               },
             }),
           )

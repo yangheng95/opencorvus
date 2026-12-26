@@ -1,6 +1,8 @@
 import { Bus } from "@/bus"
 import { redactInlinePayloads } from "@/util/inline-base64"
+import z from "zod"
 import { Database, asc, eq, inArray } from "../storage/db"
+import type { Message } from "./message"
 import { TodoSnapshotTable, TodoTable } from "./session.sql"
 import { Todo } from "./todo"
 
@@ -8,6 +10,62 @@ export namespace TodoStore {
   export interface Snapshot {
     todos: Todo.Info[]
     updatedAt: number
+  }
+
+  /**
+   * Extract the latest completed `todo` tool projection from a chronological
+   * sequence of messages. Shared by session fork and fresh snapshot import so
+   * both materialize identical persisted todo state.
+   */
+  export function extractHistoricalTodos(
+    messages: readonly { parts: readonly Message.Part[] }[],
+  ): { found: boolean; todos: Todo.Info[] } {
+    for (let mi = messages.length - 1; mi >= 0; mi -= 1) {
+      const parts = messages[mi]!.parts
+      for (let pi = parts.length - 1; pi >= 0; pi -= 1) {
+        const part = parts[pi]!
+        if (part.type === "tool" && part.tool === "todo" && part.state.status === "completed") {
+          const rawTodos = part.state.metadata?.todos
+          if (!Array.isArray(rawTodos)) continue
+          const parsedTodos = z.array(Todo.Info).safeParse(rawTodos)
+          if (!parsedTodos.success) continue
+          return {
+            found: true,
+            todos: parsedTodos.data.map((todo) => ({
+              content: redactInlinePayloads(todo.content),
+              status: todo.status,
+              priority: todo.priority,
+            })),
+          }
+        }
+      }
+    }
+    return { found: false, todos: [] }
+  }
+
+  export function persistProjectionInTransaction(
+    db: Database.TxOrDb,
+    input: { sessionID: string; revision: number; todos: readonly Todo.Info[] },
+  ): void {
+    if (input.todos.length === 0) return
+    db.insert(TodoSnapshotTable)
+      .values({ session_id: input.sessionID, revision: input.revision })
+      .onConflictDoUpdate({
+        target: TodoSnapshotTable.session_id,
+        set: { revision: input.revision },
+      })
+      .run()
+    db.insert(TodoTable)
+      .values(
+        input.todos.map((todo, position) => ({
+          session_id: input.sessionID,
+          content: redactInlinePayloads(todo.content),
+          status: todo.status,
+          priority: todo.priority,
+          position,
+        })),
+      )
+      .run()
   }
 
   export async function update(input: { sessionID: string; todos: Todo.Info[] }): Promise<Todo.Info[]> {
