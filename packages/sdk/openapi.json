@@ -32887,7 +32887,8 @@
             "type": "string"
           },
           "forceDirtyDigest": {
-            "minLength": 1,
+            "description": "Confirmation for this exact worktree occurrence and reviewed index and filesystem contents",
+            "pattern": "^[a-f0-9]{64}$",
             "type": "string"
           },
           "occurrenceID": {

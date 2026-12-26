@@ -9134,6 +9134,9 @@ export type WorktreeOwnershipObservationError = {
 
 export type WorktreeRemoveInput = {
   directory: string
+  /**
+   * Confirmation for this exact worktree occurrence and reviewed index and filesystem contents
+   */
   forceDirtyDigest?: string
   occurrenceID: string
 }
