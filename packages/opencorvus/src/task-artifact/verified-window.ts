@@ -1,4 +1,3 @@
-import { OFFICE_PROFILE_LIMITS } from "@/work-artifact/profile-registry"
 import { ArtifactIntegrityError } from "./contracts"
 import fs from "node:fs/promises"
 import { sha256 } from "./filesystem"
@@ -7,6 +6,8 @@ import { createHash } from "node:crypto"
 
 export type ResourceWindow = { offset: number; maxBytes: number }
 type VerifiedWindow = ResourceWindow & { size: number; digest: string }
+// Full Task resource reads are bounded independently of document profiles.
+export const TASK_ARTIFACT_MAX_READ_BYTES = 128 * 1024 * 1024
 const RESOURCE_BLOCK_BYTES = 64 * 1024
 // The manifest authenticates the whole resource. Only derive block hashes
 // from those exact bytes. A cold reader streams once and retains no payload.
@@ -120,14 +121,15 @@ export async function readRegularFile(
   context: string,
   window?: VerifiedWindow,
   signal?: AbortSignal,
-  maxBytes: number = OFFICE_PROFILE_LIMITS.outputBytes,
-): Promise<Uint8Array> {
+  maxBytes: number = TASK_ARTIFACT_MAX_READ_BYTES,
+): Promise<Buffer> {
+  signal?.throwIfAborted()
   const lexical = await fs.lstat(file, { bigint: true })
   if (!lexical.isFile() || lexical.isSymbolicLink())
     throw new ArtifactIntegrityError(`${context}: only regular files are allowed`)
   if (lexical.nlink !== 1n) throw new ArtifactIntegrityError(`${context}: hard links are not allowed`)
   const handle = await fs.open(file, "r")
-  let bytes: Uint8Array | undefined
+  let bytes: Buffer | undefined
   let primaryFailure: unknown
   try {
     const before = await handle.stat({ bigint: true })

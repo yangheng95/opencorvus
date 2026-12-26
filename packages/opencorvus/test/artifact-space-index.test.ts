@@ -235,7 +235,7 @@ test("work_artifact_deliver merges preview, editable PPTX download, and cover in
         insertInteractiveArtifactInTransaction(db, record, {
           toolName: "work_artifact_deliver",
           toolAttachments: [
-            { url: pptx.url, mime: pptx.mime, filename: pptx.filename, size: pptx.size },
+            { url: pptx.url, mime: pptx.mime, filename: pptx.filename, byteSize: pptx.size, sourceSha: pptx.sha },
             { url: receipt.url, mime: receipt.mime, filename: receipt.filename, size: receipt.size },
             { url: slide1.url, mime: slide1.mime, filename: slide1.filename, size: slide1.size },
           ],
@@ -246,7 +246,7 @@ test("work_artifact_deliver merges preview, editable PPTX download, and cover in
           toolPartID: Identifier.ascending("part"),
           toolName: "work_artifact_deliver",
           attachments: [
-            { url: pptx.url, mime: pptx.mime, filename: pptx.filename, size: pptx.size },
+            { url: pptx.url, mime: pptx.mime, filename: pptx.filename, byteSize: pptx.size, sourceSha: pptx.sha },
             { url: receipt.url, mime: receipt.mime, filename: receipt.filename, size: receipt.size },
             { url: slide1.url, mime: slide1.mime, filename: slide1.filename, size: slide1.size },
           ],
@@ -746,7 +746,7 @@ test("DOCX work_artifact_deliver merges PDF preview + editable DOCX + cover and 
             input: { profile: "office.document@1" },
             output: "delivered",
             title: "2026 Compliance Policy",
-            metadata: {},
+            metadata: { sourceSha: docx.sha },
             time: { start: Date.now() - 10, end: Date.now() },
             attachments: [
               { id: Identifier.ascending("part"), sessionID: turn.session.id, messageID: openAssistant.id, type: "file", url: docx.url, mime: docx.mime, filename: docx.filename },
@@ -782,6 +782,7 @@ test("DOCX work_artifact_deliver merges PDF preview + editable DOCX + cover and 
   expect(original.id).toBe(interactiveSpaceEntryID(turn.session.id, sourceArtifactID))
   expect(original.sourceKind).toBe("work_office")
   expect(original.category).toBe("document")
+  expect(original.byteSize).toBe(Buffer.byteLength("PK\x03\x04mock-docx"))
   expect(original.coverUrl).toMatch(/^\/attachment\//)
   expect(original.sourceDownload?.kind).toBe("attachment")
   if (original.sourceDownload?.kind === "attachment") {
@@ -801,6 +802,7 @@ test("DOCX work_artifact_deliver merges PDF preview + editable DOCX + cover and 
   expect(forkEntry.sourceKind).toBe("work_office")
   expect(forkEntry.category).toBe("document")
   expect(forkEntry.coverUrl).toBe(original.coverUrl)
+  expect(forkEntry.byteSize).toBe(original.byteSize)
   expect(forkEntry.sourceDownload?.kind).toBe("attachment")
   if (forkEntry.sourceDownload?.kind === "attachment") {
     expect(forkEntry.sourceDownload.filename).toBe("Policy-Memo.docx")
@@ -1117,7 +1119,7 @@ test("Real OCV2 v27 to v29 upgrade backfills all four legacy artifact sources an
 
     // 1. Legacy work_artifact_deliver + presentation@1 interactive artifact (merged into 1 work_office row)
     const toolPartID = "prt_legacy_deliver"
-    const pptxUrl = `/attachment/${projID}/legacy-board.pptx`
+    const pptxUrl = `/attachment/${projID}/${"b".repeat(64)}.pptx`
     const coverUrl = `/attachment/${projID}/legacy-slide-1.png`
     const receiptUrl = `/attachment/${projID}/validation_receipt.json`
     sqlite
@@ -1143,7 +1145,7 @@ test("Real OCV2 v27 to v29 upgrade backfills all four legacy artifact sources an
           outcome: "completed",
           title: "Deliver deck",
           output: "ok",
-          metadata: {},
+          metadata: { sourceSha: "b".repeat(64) },
           time: { end: now + 6 },
           attachments: [
             {

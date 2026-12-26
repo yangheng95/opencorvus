@@ -1,3 +1,4 @@
+import { browserPreviewVerificationLevel } from "@/browser-preview/persist.schema"
 import {
   ArtifactReadLocatorSchema,
   type ArtifactReadLocator,
@@ -73,6 +74,7 @@ export async function assertVisualQaEvidence(input: {
   requirePassed: boolean
 }): Promise<
   | {
+      verificationLevel: ReturnType<typeof browserPreviewVerificationLevel>
       operationKind: PersistedBrowserPreviewEvidence["operationKind"]
       status: PersistedBrowserPreviewEvidence["status"]
       stateID?: string
@@ -117,6 +119,9 @@ export async function assertVisualQaEvidence(input: {
       `visual QA ${input.type} evidence resolved to operation_kind=${evidence.operationKind}; expected ${expectedOperations.join(" or ")}`,
     )
   }
+  if (input.requirePassed && browserPreviewVerificationLevel(evidence) === "interaction-observation") {
+    throw new Error("visual QA requires page verification; this screenshot records an interaction observation")
+  }
   if (input.requirePassed && evidence.status !== "passed") {
     throw new Error(
       `visual QA ${input.type} evidence status=${evidence.status}; accepted visual proof requires status=passed`,
@@ -130,6 +135,7 @@ export async function assertVisualQaEvidence(input: {
     }
   }
   return {
+    verificationLevel: browserPreviewVerificationLevel(evidence),
     operationKind: evidence.operationKind,
     status: evidence.status,
     ...(evidence.regionID ? { regionID: evidence.regionID } : {}),

@@ -24,7 +24,7 @@ function relayAddress(value) {
   const url = new URL(value)
   if (
     url.protocol !== "ws:" ||
-    !["127.0.0.1", "localhost", "[::1]"].includes(url.hostname) ||
+    !isLoopbackHost(url.hostname) ||
     url.username ||
     url.password ||
     url.search ||

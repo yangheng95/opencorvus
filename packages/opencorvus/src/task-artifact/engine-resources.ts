@@ -12,7 +12,7 @@ import { assertTaskArtifactReadAuthority, withTaskArtifactPublication, taskArtif
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import { Filesystem } from "@/util/filesystem"
 import { joinAll, mapBounded } from "@/util/queue"
-import { readRegularFile, BATCH_VERIFY_CONCURRENCY } from "./verified-window"
+import { TASK_ARTIFACT_MAX_READ_BYTES, readRegularFile, BATCH_VERIFY_CONCURRENCY } from "./verified-window"
 import { publishEngineResourceSnapshot } from "./commit"
 import { type TaskArtifactReadAuthority } from "./contracts"
 import { Lock } from "@/util/lock"
@@ -60,7 +60,7 @@ export async function publishEngineArtifactResources(input: {
       return {
         path: `${String(index).padStart(4, "0")}/${TaskArtifactRelativePathSchema.parse(file.resourcePath)}`,
         mediaType: file.mediaType,
-        bytes: await readRegularFile(sourcePath, "Engine Artifact resource source", undefined, input.signal),
+        bytes: await readRegularFile(sourcePath, "Engine Artifact resource source", undefined, input.signal, TASK_ARTIFACT_MAX_READ_BYTES),
       }
     },
   )

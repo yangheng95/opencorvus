@@ -4,7 +4,7 @@ import path from "node:path"
 
 import { BrowserRuntime } from "@/browser/runtime"
 import { runTaskBrowserNodeSidecar } from "@/browser/runtime/node-executor"
-import { resolveBrowserNodeSidecarRuntime } from "@/browser/runtime/node-sidecar"
+import { sidecarLaunchOptions } from "@/browser/runtime/sidecar-launch"
 
 interface RuntimeStateViewport {
   width: number
@@ -166,15 +166,12 @@ async function captureRuntimeStateSnapshotsViaNode(input: {
   signal?: AbortSignal
 }): Promise<RuntimeStateSnapshot[]> {
   if (input.signal?.aborted) throw input.signal.reason
-  const runtime = await resolveBrowserNodeSidecarRuntime()
-  const executablePath = await BrowserRuntime.findBrowserExecutable()
   const launchTimeoutMs = BrowserRuntime.resolveBrowserLaunchTimeoutMs()
   const payloadInput: NodeRuntimeStateInput = {
     url: input.url,
     outputDir: input.outputDir,
     viewport: input.viewport,
-    launchOptions: BrowserRuntime.launchOptions({
-      executablePath, headless: true, timeoutMs: launchTimeoutMs,
+    launchOptions: await sidecarLaunchOptions(input.processIdentity, launchTimeoutMs, {
       args: [
         "--disable-extensions",
         "--disable-background-networking",
@@ -187,7 +184,6 @@ async function captureRuntimeStateSnapshotsViaNode(input: {
   }
   const inactivityTimeoutMs = launchTimeoutMs + 60_000 + 30_000
   const run = await runTaskBrowserNodeSidecar<NodeRuntimeStateResult>(input.processIdentity, {
-    runtime,
     script: NODE_RUNTIME_STATE_SCRIPT,
     payload: payloadInput,
     inactivityTimeoutMs,
@@ -348,16 +344,18 @@ const { chromium } = require(process.argv[3]);
 ${webpageSidecarPolicy("runtime-state capture")}
 
 async function main() {
-  const input = JSON.parse(Buffer.from(process.argv[2], "base64").toString("utf8"));
+  const input = readSidecarInput();
   const captureRuntimeState = eval("(" + input.captureFunctionSource + ")");
   let browser;
   let phase = "launch";
   try {
     browser = await chromium.launch(input.launchOptions);
     const context = await browser.newContext({
+      serviceWorkers: "block",
       viewport: input.viewport,
       extraHTTPHeaders: { "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8" },
     });
+    await configureResearchNetwork(context, input.url);
     const page = await context.newPage();
     const browserFailures = [];
     const assertNoBrowserFailures = (stage) => {

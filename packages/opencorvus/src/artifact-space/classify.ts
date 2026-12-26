@@ -1,3 +1,4 @@
+import { officeCategoryFromMimeOrFilename, WORK_ARTIFACT_VALIDATION_RECEIPT_MIME } from "@/work-artifact/office-delivery"
 import { createHash } from "node:crypto"
 import path from "node:path"
 import type {
@@ -10,12 +11,6 @@ import { sanitizeConversationSearchText } from "@/memory/sanitize-text"
 import { rightSidebarConversationExperience } from "@/chat/identity"
 
 const MAX_SEARCH_TEXT_CHARS = 4_000
-const WORK_ARTIFACT_VALIDATION_RECEIPT_MIME = "application/vnd.opencorvus.work-artifact-validation-receipt+json"
-
-const PPTX_MIME = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
-const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-
 const SCREENSHOT_TOOL_PREFIXES = ["browser_", "computer_", "desktop_", "cua_"] as const
 
 export function interactiveSpaceEntryID(sessionID: string, artifactID: string): string {
@@ -45,30 +40,8 @@ export function isInternalReceiptOrNoiseAttachment(input: {
   mime?: string | null
   filename?: string | null
 }): boolean {
-  const mime = (input.mime ?? "").trim().toLowerCase()
-  const filename = (input.filename ?? "").trim().toLowerCase()
-  if (mime === WORK_ARTIFACT_VALIDATION_RECEIPT_MIME) return true
-  if (filename.endsWith("validation-receipt.json") || filename.endsWith("validation_receipt.json")) return true
-  return false
-}
-
-export function isEditableOfficeSourceMime(mime?: string | null, filename?: string | null): boolean {
-  const normalizedMime = (mime ?? "").trim().toLowerCase()
-  if (normalizedMime === PPTX_MIME || normalizedMime === DOCX_MIME || normalizedMime === XLSX_MIME) return true
-  const ext = path.extname((filename ?? "").trim().toLowerCase())
-  return ext === ".pptx" || ext === ".docx" || ext === ".xlsx"
-}
-
-export function officeCategoryFromMimeOrFilename(
-  mime?: string | null,
-  filename?: string | null,
-): "presentation" | "document" | "spreadsheet" | undefined {
-  const normalizedMime = (mime ?? "").trim().toLowerCase()
-  const ext = path.extname((filename ?? "").trim().toLowerCase())
-  if (normalizedMime === PPTX_MIME || ext === ".pptx") return "presentation"
-  if (normalizedMime === DOCX_MIME || ext === ".docx") return "document"
-  if (normalizedMime === XLSX_MIME || ext === ".xlsx") return "spreadsheet"
-  return undefined
+  const mediaType = input.mime?.split(";", 1)[0]?.trim().toLowerCase()
+  return mediaType === WORK_ARTIFACT_VALIDATION_RECEIPT_MIME
 }
 
 export function categoryForInteractiveRenderer(

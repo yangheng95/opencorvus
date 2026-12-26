@@ -1,3 +1,4 @@
+import z from "zod"
 import type { BrowserConsoleEntry, BrowserPageErrorEntry, BrowserNetworkEntry, BrowserMode } from "./protocol"
 import { FifoPermitPool } from "../util/queue"
 import { BrowserTabs } from "./execution"
@@ -70,11 +71,18 @@ interface Screencast {
   onNavigate?: () => void
 }
 
-export interface BrowserNetworkPolicy {
-  allow_private_network: boolean
-  allowed_origins: string[]
-  blocked_origins: string[]
-  trusted_loopback_origins?: string[]
+const BrowserNetworkPolicySchema = z.object({
+  allow_private_network: z.boolean(),
+  allowed_origins: z.array(z.string()),
+  blocked_origins: z.array(z.string()),
+  trusted_loopback_origins: z.array(z.string()),
+  generation: z.number().int().positive(),
+})
+
+export type BrowserNetworkPolicy = z.infer<typeof BrowserNetworkPolicySchema>
+
+export function parseBrowserNetworkPolicy(policy: unknown, generation: unknown) {
+  return BrowserNetworkPolicySchema.parse({ ...(policy as object), generation })
 }
 
 interface ManagedSession {
@@ -85,7 +93,7 @@ interface ManagedSession {
   sessionId: string
   ownerKey: string
   mode: BrowserMode
-  networkPolicy?: BrowserNetworkPolicy
+  networkPolicy: BrowserNetworkPolicy
   cdpEndpoint?: string
   browser: PlaywrightBrowser
   context: PlaywrightContext

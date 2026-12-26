@@ -32,6 +32,9 @@ function open(id: string, disposeTransport?: () => Promise<void>) {
     sessionId: id,
     ownerKey: "session:worker",
     mode: "isolated",
+    networkPolicy: {
+      generation: 1, allow_private_network: false, allowed_origins: [], blocked_origins: [], trusted_loopback_origins: [],
+    },
     ownsBrowser: false,
     ownsContext: false,
     context: {} as ManagedSession["context"],

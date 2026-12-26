@@ -181,7 +181,35 @@ function deriveEnvelopeCatalogIndex(input: {
   }
 }
 
-export function deriveEngineArtifactCatalogMetadata(input: { kind: EngineArtifactKind; payloadText: string }) {
+/** Kind identity is part of admission. A schema-valid envelope alone
+ * does not establish the producer of a host-owned artifact. */
+export function admitEngineArtifactEnvelope(kind: EngineArtifactKind, payload: unknown, taskID?: string):
+  { envelope: EngineArtifactEnvelope } | { diagnostic: string } {
+  const parsed = EngineArtifactEnvelopeSchema.safeParse(payload)
+  const envelope = parsed.success ? parsed.data : undefined
+  const producer = envelope?.producer
+  if (kind === "browser_preview_evidence" && (
+    envelope?.artifact_type !== BROWSER_PREVIEW_EVIDENCE_ARTIFACT_TYPE ||
+    producer?.owner_kind !== "core" || producer.component_id !== "browser-preview"
+  )) return {
+    diagnostic: `Invalid browser_preview_evidence transport envelope: expected artifact_type=${BROWSER_PREVIEW_EVIDENCE_ARTIFACT_TYPE} ` +
+      "and core producer component_id=browser-preview",
+  }
+  if (kind === "frontend_research_brief" && (
+    envelope?.artifact_type !== FRONTEND_RESEARCH_BRIEF_ARTIFACT_TYPE || producer?.owner_kind !== "core" ||
+    producer.component_id !== FRONTEND_RESEARCH_BRIEF_PRODUCER.component_id ||
+    producer.operation_id !== FRONTEND_RESEARCH_BRIEF_PRODUCER.operation_id
+  )) return {
+    diagnostic: `Invalid frontend_research_brief transport envelope: expected artifact_type=${FRONTEND_RESEARCH_BRIEF_ARTIFACT_TYPE} ` +
+      "and core producer frontend-research/persist-research-brief",
+  }
+  if (!parsed.success) return { diagnostic: `Invalid expert_output transport envelope: ${parsed.error.message}` }
+  if (taskID !== undefined && parsed.data.resources.some(ref => ref.snapshot.task_id !== taskID))
+    return { diagnostic: `Invalid ${kind} transport envelope: resource belongs to another Task` }
+  return { envelope: parsed.data }
+}
+
+export function deriveEngineArtifactCatalogMetadata(input: { kind: EngineArtifactKind; payloadText: string; taskID?: string }) {
   const payloadBytes = Buffer.from(input.payloadText, "utf8")
   const bytes = payloadBytes.byteLength
   const payloadSHA256 = createHash("sha256").update(payloadBytes).digest("hex")
@@ -191,88 +219,6 @@ export function deriveEngineArtifactCatalogMetadata(input: { kind: EngineArtifac
     rawPayload = JSON.parse(input.payloadText)
   } catch {
     rawPayload = undefined
-  }
-  const parsed = EngineArtifactEnvelopeSchema.safeParse(rawPayload)
-  if (input.kind === "browser_preview_evidence") {
-    // The one dedicated Host-owned typed envelope. Its exact artifact_type and
-    // Core `browser-preview` producer are the identity; no other Core kind and
-    // no package payload can project this provenance.
-    const candidate =
-      parsed.success && parsed.data.artifact_type === BROWSER_PREVIEW_EVIDENCE_ARTIFACT_TYPE ? parsed.data : undefined
-    const coreProducer =
-      candidate?.producer.owner_kind === "core" && candidate.producer.component_id === "browser-preview"
-        ? candidate.producer
-        : undefined
-    const envelope = coreProducer ? candidate : undefined
-    if (!envelope || !coreProducer) {
-      const rawDiagnostic =
-        `Invalid browser_preview_evidence transport envelope: expected artifact_type=${BROWSER_PREVIEW_EVIDENCE_ARTIFACT_TYPE} ` +
-        "and core producer component_id=browser-preview"
-      return {
-        payload_sha256: payloadSHA256,
-        payload_bytes: bytes,
-        payload_block_sha256s: blockSHA256s,
-        payload_block_index_sha256: engineArtifactPayloadBlockIndexSHA256({
-          payloadSHA256,
-          payloadBytes: bytes,
-          blockSHA256s,
-        }),
-        catalog_artifact_type: null,
-        catalog_schema_diagnostic: rawDiagnostic,
-        catalog_producer: null,
-        catalog_import_source_task_id: null,
-        catalog_resource_count: 0,
-        catalog_resource_media_types: [],
-        catalog_search_text: "",
-        catalog_search_text_truncated: false,
-      }
-    }
-    return deriveEnvelopeCatalogIndex({
-      envelope,
-      payloadSHA256,
-      payloadBytes: bytes,
-      blockSHA256s,
-    })
-  }
-  if (input.kind === "frontend_research_brief") {
-    const candidate =
-      parsed.success && parsed.data.artifact_type === FRONTEND_RESEARCH_BRIEF_ARTIFACT_TYPE ? parsed.data : undefined
-    const coreProducer =
-      candidate?.producer.owner_kind === "core" &&
-      candidate.producer.component_id === FRONTEND_RESEARCH_BRIEF_PRODUCER.component_id &&
-      candidate.producer.operation_id === FRONTEND_RESEARCH_BRIEF_PRODUCER.operation_id
-        ? candidate.producer
-        : undefined
-    const envelope = coreProducer ? candidate : undefined
-    if (!envelope) {
-      const rawDiagnostic =
-        `Invalid frontend_research_brief transport envelope: expected artifact_type=${FRONTEND_RESEARCH_BRIEF_ARTIFACT_TYPE} ` +
-        "and core producer frontend-research/persist-research-brief"
-      return {
-        payload_sha256: payloadSHA256,
-        payload_bytes: bytes,
-        payload_block_sha256s: blockSHA256s,
-        payload_block_index_sha256: engineArtifactPayloadBlockIndexSHA256({
-          payloadSHA256,
-          payloadBytes: bytes,
-          blockSHA256s,
-        }),
-        catalog_artifact_type: null,
-        catalog_schema_diagnostic: rawDiagnostic,
-        catalog_producer: null,
-        catalog_import_source_task_id: null,
-        catalog_resource_count: 0,
-        catalog_resource_media_types: [],
-        catalog_search_text: "",
-        catalog_search_text_truncated: false,
-      }
-    }
-    return deriveEnvelopeCatalogIndex({
-      envelope,
-      payloadSHA256,
-      payloadBytes: bytes,
-      blockSHA256s,
-    })
   }
   if (!engineArtifactUsesTransportEnvelope(input.kind)) {
     const artifactType = `opencorvus/core/${input.kind}`
@@ -304,8 +250,9 @@ export function deriveEngineArtifactCatalogMetadata(input: { kind: EngineArtifac
     }
     return index
   }
-  if (!parsed.success) {
-    const rawDiagnostic = `Invalid expert_output transport envelope: ${parsed.error.message}`
+  const admission = admitEngineArtifactEnvelope(input.kind, rawPayload, input.taskID)
+  if ("diagnostic" in admission) {
+    const rawDiagnostic = admission.diagnostic
     const index: EngineArtifactDerivedCatalogIndex = {
       payload_sha256: payloadSHA256,
       payload_bytes: bytes,
@@ -327,7 +274,7 @@ export function deriveEngineArtifactCatalogMetadata(input: { kind: EngineArtifac
     return index
   }
   return deriveEnvelopeCatalogIndex({
-    envelope: parsed.data,
+    envelope: admission.envelope,
     payloadSHA256,
     payloadBytes: bytes,
     blockSHA256s,

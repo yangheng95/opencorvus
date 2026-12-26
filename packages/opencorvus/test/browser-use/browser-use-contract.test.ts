@@ -482,7 +482,12 @@ describe("Next-Gen Native Browser Use contract", () => {
         const host = new class extends BrowserRuntimeHost {
           override async request(owner: string, method: string, params: Record<string, unknown> = {}) {
             expect({ owner, method, params }).toEqual({
-              owner: "session:owner", method: "session", params: { action: "tabs", session_id: "bs_1" },
+              owner: "session:owner", method: "session", params: {
+                action: "tabs", session_id: "bs_1", _networkGeneration: 1,
+                _networkPolicy: {
+                  allow_private_network: false, allowed_origins: [], blocked_origins: [], trusted_loopback_origins: [],
+                },
+              },
             })
             return { session_id: "bs_1", tabs: [{ tab_id: "tab_1", active: true }] }
           }

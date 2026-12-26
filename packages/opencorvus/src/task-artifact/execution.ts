@@ -31,7 +31,7 @@ import {
 import { ProjectRelativePathSchema } from "@opencorvus-ai/plugin/project-path"
 import { readTaskArtifactGitCommitFile, committedSubtreeFiles } from "./committed-tree"
 import { Filesystem } from "@/util/filesystem"
-import { readRegularFile } from "./verified-window"
+import { TASK_ARTIFACT_MAX_READ_BYTES, readRegularFile } from "./verified-window"
 
 export function createTaskArtifactStoreExecution(scope: TaskToolExecutionScope): TaskArtifactStoreExecution {
   const stages = new Map<string, StageRecord>()
@@ -172,7 +172,7 @@ export async function publishTaskArtifactProjectFiles(input: {
             `TaskArtifactStore project-file source resolves outside the Task project: ${sourceRelativePath}`,
           )
         }
-        sourceBytes = await readRegularFile(sourcePath, `TaskArtifactStore project-file source ${sourceRelativePath}`)
+        sourceBytes = await readRegularFile(sourcePath, `TaskArtifactStore project-file source ${sourceRelativePath}`, undefined, undefined, TASK_ARTIFACT_MAX_READ_BYTES)
       }
       // The immutable ref keeps the authoritative project-relative identity.
       // Prefixing an ordinal here made a frozen Campaign resource set differ

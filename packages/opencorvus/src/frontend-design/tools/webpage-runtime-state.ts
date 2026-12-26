@@ -1,3 +1,4 @@
+import { isPublicWebpageUrl } from "@/browser/network-policy"
 /**
  * `webpage_runtime_state` tool — captures browser runtime state evidence.
  *
@@ -26,7 +27,7 @@ Writes:
 
 Use this after URL evidence exists when a projected source-acquisition worker needs evidence for sticky/floating navigation, active/selected tabs, expanded controls, viewport-persistent elements, or scroll-state layout. This tool does not generate PRD prose and does not implement UI.`,
   parameters: z.object({
-    url: z.string().url().describe("The source webpage URL to capture in a browser."),
+    url: z.string().url().refine(isPublicWebpageUrl, "A public HTTP(S) webpage is required").describe("The source webpage URL to capture in a browser."),
     viewport_width: z
       .number()
       .int()

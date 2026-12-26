@@ -1,3 +1,5 @@
+import { browserWorkerEnvironment } from "@/browser/runtime/worker-environment"
+import type { OriginPolicy } from "./security"
 import { awaitWithAbort } from "../util/abort"
 import { createHash, randomUUID } from "node:crypto"
 import { readFile } from "node:fs/promises"
@@ -106,6 +108,7 @@ export class BrowserRuntimeHost {
     string,
     {
       state: BrowserOwnershipState
+      updatePolicy?: (policy: OriginPolicy) => void
       revision?: number
       ownerKey: string
       control: AbortController
@@ -130,7 +133,7 @@ export class BrowserRuntimeHost {
       const packageRoot = path.resolve(import.meta.dir, "../..")
       const env: Record<string, string> = {
         ...Object.fromEntries(
-          Object.entries(process.env).filter((entry): entry is [string, string] => typeof entry[1] === "string"),
+          Object.entries(browserWorkerEnvironment()).filter((entry): entry is [string, string] => typeof entry[1] === "string"),
         ),
         ...(packaged
           ? { OPENCORVUS_BROWSER_NODE_PACKAGED: "1" }
@@ -274,6 +277,10 @@ export class BrowserRuntimeHost {
     this.assertActive()
     if (signal?.aborted) throw browserCancellation(cancellation())
     const id = randomUUID()
+    if (typeof params.session_id === "string" && params._networkPolicy) {
+      const entry = this.ownership.get(params.session_id)
+      if (entry?.ownerKey === ownerKey) entry.updatePolicy?.(params._networkPolicy as OriginPolicy)
+    }
     const message: BrowserWorkerRequest = {
       type: "request",
       id,
@@ -335,9 +342,10 @@ export class BrowserRuntimeHost {
     ownerKey: string,
     meta?: { mode?: string; url?: string; title?: string },
     initialOwnership: BrowserOwnershipState["ownership"] = "agent",
+    updatePolicy?: (policy: OriginPolicy) => void,
   ): void {
     this.ownership.set(browserSessionId, {
-      ownerKey,
+      ownerKey, updatePolicy,
       control: new AbortController(),
       state: { sessionId: browserSessionId, ownerSessionID, ownership: initialOwnership, ...meta },
     })

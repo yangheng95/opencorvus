@@ -1,3 +1,4 @@
+import { parseBrowserNetworkPolicy } from "./worker-entry.model"
 import { type BrowserWorkerRequest, normalizeBrowserError, type BrowserWorkerCancel } from "./protocol"
 import { writeMessage, logStderr } from "./worker-entry.wire"
 import { calls, sessionsById, isolatedBrowsers } from "./worker-entry.registry"
@@ -30,6 +31,16 @@ async function handleRequest(req: BrowserWorkerRequest): Promise<void> {
   }
 
   try {
+    // Apply the whole generation before dispatch, including an empty set
+    // of grants. Installed handlers dereference this session on each event.
+    if (req.params && typeof req.params.session_id === "string" && req.params._networkPolicy !== undefined) {
+      const { _networkPolicy, _networkGeneration, ...params } = req.params
+      const session = requireSession(req.ownerKey, String(params.session_id), params.action === "close")
+      const policy = parseBrowserNetworkPolicy(_networkPolicy, _networkGeneration)
+      if (policy.generation <= session.networkPolicy.generation) throw new Error("Stale browser network policy generation")
+      session.networkPolicy = policy
+      req = { ...req, params }
+    }
     let result: Record<string, unknown>
     switch (req.method) {
       case "ping":

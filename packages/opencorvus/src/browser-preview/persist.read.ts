@@ -1,4 +1,5 @@
 import {
+  browserPreviewVerificationLevel,
   BrowserPreviewEvidenceCorruptionError,
   PersistedBrowserPreviewEvidence,
   BROWSER_PREVIEW_EVIDENCE_KIND,
@@ -273,6 +274,7 @@ export function publicBrowserPreviewEvidence(
     stateID: evidence.stateID,
     cropIntent: evidence.cropIntent,
     status: evidence.status,
+    verificationLevel: browserPreviewVerificationLevel(evidence),
     captureAvailable,
     summary: evidence.summary,
     diagnostics: evidence.diagnostics,
@@ -310,7 +312,7 @@ export async function latestBrowserPreviewEvidenceIDs(input: {
       taskID: input.taskID,
       evidenceID: row.id,
     })
-    if (!readable || readable.operationKind !== "preview-capture") continue
+    if (!readable || readable.operationKind !== "preview-capture" || browserPreviewVerificationLevel(readable) !== "verification") continue
     // The immutable capture contract is the URL identity plus the named
     // viewport and both dimensions. Promotion alone does not change it.
     const preset = input.viewports.find((item) => item.id === meta.viewportID)

@@ -1,3 +1,6 @@
+import { attachmentNameFromUrl } from "@opencorvus-ai/transport-protocol"
+import { officeDeliverySource } from "@/work-artifact/office-delivery"
+import { AttachmentStore } from "@/storage/attachment-store"
 import { assertSynchronousResult } from "@/storage/db-lifecycle"
 import { type TransactionPartWriteOptions, updatePartRow } from "./message-row-writers"
 import { SkillAttribution } from "@/rsi/skill-attribution"
@@ -202,6 +205,13 @@ export async function persistCompletedToolResult(input: {
       throw new HostProcessingFaultError(`Tool result display Part ${part.id} belongs to a different Tool invocation`)
     }
   }
+  const attachments = tool.state.attachments ?? []
+  const sourceSha = tool.tool === "work_artifact_deliver" ? tool.state.metadata.sourceSha : undefined
+  const source = officeDeliverySource(attachments, sourceSha)
+  const located = source && attachmentNameFromUrl(source.url)
+  const reference = located && publications.length
+    ? await AttachmentStore.readReference(located.projectID, located.name, input.signal)
+    : undefined
   return withMutationTransaction((db) => {
     if (publications.length) input.signal?.throwIfAborted()
     if (input.expectedResultAttemptID !== undefined) {
@@ -218,14 +228,13 @@ export async function persistCompletedToolResult(input: {
         return { tool: completed, parts: [] }
       }
     }
-    const toolAttachments =
-      tool.state.status === "completed" && Array.isArray(tool.state.attachments)
-        ? tool.state.attachments.map((att) => ({
-            url: att.url,
-            mime: att.mime,
-            ...(att.filename ? { filename: att.filename } : {}),
-          }))
-        : []
+    const toolAttachments = attachments.map(att => ({
+      url: att.url,
+      mime: att.mime,
+      filename: att.filename,
+      ...(typeof sourceSha === "string" ? { sourceSha } : {}),
+      ...(att === source && reference ? { byteSize: reference.size } : {}),
+    }))
     for (const record of publications) {
       insertInteractiveArtifactInTransaction(db, record, {
         toolName: tool.tool,

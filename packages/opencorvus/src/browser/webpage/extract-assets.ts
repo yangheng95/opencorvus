@@ -1,3 +1,5 @@
+import { createBrowserNetworkPolicy } from "../network-policy"
+import { readImageStream } from "./image-stream"
 import { dirname, resolve } from "node:path"
 import type { ToolFiles } from "@opencorvus-ai/plugin"
 import { runTaskBrowserNodeSidecar } from "@/browser/runtime/node-executor"
@@ -39,37 +41,54 @@ export async function nodeDownloadImages(
   const imagesDir = resolve(outputDir, "images")
   await files.mkdir(imagesDir, { recursive: true })
 
+  let remaining = IMAGE_DOWNLOAD_MAX_TOTAL_BYTES
   let totalBytes = 0
   let downloaded = 0
   let skipped = 0
 
   for (let i = 0; i < urls.length; i += IMAGE_DOWNLOAD_CONCURRENCY) {
+    if (!remaining) { skipped += urls.length - i; break }
     const batch = urls.slice(i, i + IMAGE_DOWNLOAD_CONCURRENCY)
     const sidecar = await runTaskBrowserNodeSidecar<
-      Array<{ url: string; error: string } | { url: string; bytes: string; mime: string }>
+      { remaining: number; results: Array<{ url: string; error: string } | { url: string; bytes: string; mime: string }> }
     >(processIdentity, {
       script: String.raw`
-const payload = JSON.parse(Buffer.from(process.argv[2], "base64").toString("utf8"));
+const payload = readSidecarInput();
+const { isPublicWebpageUrl } = (${createBrowserNetworkPolicy.toString()})();
+const readImageStream = ${readImageStream.toString()};
+const budget = { remaining: payload.remaining };
 Promise.all(payload.urls.map(async (url) => {
+  const controller = new AbortController();
+  const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(payload.timeoutMs)]);
   try {
-    const response = await fetch(url, {
-      headers: { "User-Agent": payload.userAgent },
-      signal: AbortSignal.timeout(payload.timeoutMs),
-    });
-    if (!response.ok) return { url, error: "HTTP " + response.status };
-    const contentType = response.headers.get("content-type") || "";
-    if (!contentType.startsWith("image/")) return { url, error: "non-image content-type " + (contentType || "(missing)") };
-    const bytes = Buffer.from(await response.arrayBuffer());
-    if (bytes.length === 0) return { url, error: "empty image response" };
-    if (bytes.length > payload.maxBytes) return { url, error: "image size " + bytes.length + " exceeds " + payload.maxBytes };
-    return { url, bytes: bytes.toString("base64"), mime: contentType.split(";")[0] };
+    let target = url;
+    for (let hop = 0; hop <= 5; hop++) {
+      if (!isPublicWebpageUrl(target)) throw new Error("A public HTTP(S) image URL is required");
+      const response = await fetch(target, {
+        headers: { "User-Agent": payload.userAgent }, signal, redirect: "manual",
+      });
+      const location = response.headers.get("location");
+      if (location && [301, 302, 303, 307, 308].includes(response.status)) {
+        await response.body?.cancel();
+        target = new URL(location, target).href;
+        continue;
+      }
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      const contentType = response.headers.get("content-type") || "";
+      if (!contentType.startsWith("image/")) throw new Error("non-image content-type " + contentType);
+      const bytes = await readImageStream(response, payload.maxBytes, budget, controller);
+      return { url, bytes: bytes.toString("base64"), mime: contentType.split(";")[0] };
+    }
+    throw new Error("image redirect limit exceeded");
   } catch (error) {
+    controller.abort(error);
     return { url, error: error instanceof Error ? error.message : String(error) };
   }
-})).then((result) => process.stdout.write(JSON.stringify(result)));
+})).then(results => process.stdout.write(JSON.stringify({ results, remaining: budget.remaining })));
 `,
       payload: {
         urls: batch,
+        remaining,
         timeoutMs: IMAGE_DOWNLOAD_TIMEOUT_MS,
         maxBytes: IMAGE_DOWNLOAD_MAX_SIZE_BYTES,
         userAgent:
@@ -79,7 +98,8 @@ Promise.all(payload.urls.map(async (url) => {
       signal,
       label: "webpage image download",
     })
-    const results = sidecar.result.map((item) =>
+    remaining = sidecar.result.remaining
+    const results = sidecar.result.results.map((item) =>
       "error" in item ? item : { url: item.url, buf: Buffer.from(item.bytes, "base64"), mime: item.mime },
     )
 
@@ -88,13 +108,6 @@ Promise.all(payload.urls.map(async (url) => {
       if ("error" in r) {
         skipped++
         onProgress?.(`skipped image ${r.url}: ${r.error}`)
-        continue
-      }
-      if (totalBytes + r.buf.length > IMAGE_DOWNLOAD_MAX_TOTAL_BYTES) {
-        skipped++
-        onProgress?.(
-          `skipped image ${r.url}: image download total bytes would exceed ${IMAGE_DOWNLOAD_MAX_TOTAL_BYTES}`,
-        )
         continue
       }
       const ext = mimeToExt(r.mime)

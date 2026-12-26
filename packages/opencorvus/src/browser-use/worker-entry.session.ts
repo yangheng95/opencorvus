@@ -1,6 +1,7 @@
-import { awaitWithAbort } from "../util/abort"
 import z from "zod"
-import type { ManagedSession, PlaywrightBrowser, PlaywrightContext, ManagedTab, BrowserNetworkPolicy } from "./worker-entry.model"
+import { awaitWithAbort } from "../util/abort"
+import { parseBrowserNetworkPolicy } from "./worker-entry.model"
+import type { ManagedSession, PlaywrightBrowser, PlaywrightContext, ManagedTab } from "./worker-entry.model"
 import { type BrowserSessionParams, BrowserSessionParamsSchema, type BrowserMode, BrowserUseError } from "./protocol"
 import {
   realIdentity,
@@ -31,23 +32,16 @@ import { activateTab, tabViewport } from "./worker-entry.cast"
 import type { Page } from "playwright-core"
 import { logStderr } from "./worker-entry.wire"
 
-const NetworkPolicySchema = z.object({
-  allow_private_network: z.boolean(),
-  allowed_origins: z.array(z.string()),
-  blocked_origins: z.array(z.string()),
-  trusted_loopback_origins: z.array(z.string()).optional(),
-})
-
 async function openTab(session: ManagedSession, params: BrowserSessionParams, signal: AbortSignal) {
   signal.throwIfAborted()
-  if (params.url && session.networkPolicy) {
+  if (params.url) {
     assertSessionUrlAllowed(session.networkPolicy, params.url)
   }
   const page = await session.context.newPage()
   try {
     signal.throwIfAborted()
-    if (!session.ownsContext && session.mode !== "extension" && session.networkPolicy) {
-      await installContextNetworkPolicy(page, session.networkPolicy)
+    if (!session.ownsContext && session.mode !== "extension") {
+      await installContextNetworkPolicy(page, session)
     }
     const real = session.mode === "extension"
     const browserTabId = real ? (await realIdentity(page)).tabId : undefined
@@ -82,15 +76,13 @@ async function handleSession(
   rawParams: Record<string, unknown>,
   signal: AbortSignal,
 ): Promise<Record<string, unknown>> {
-  const { _resolvedMode, _cdpEndpoint, _cdpHeaders, _headless, _networkPolicy, _trustedLoopbackOrigins, ...publicParams } = rawParams
+  const { _resolvedMode, _cdpEndpoint, _cdpHeaders, _headless, _networkPolicy, _networkGeneration, ...publicParams } = rawParams
   const params = BrowserSessionParamsSchema.parse(publicParams)
   const runtimeMode = (_resolvedMode as BrowserMode | undefined) ?? params.mode ?? "isolated"
   const cdpEndpoint = typeof _cdpEndpoint === "string" ? _cdpEndpoint : undefined
   const headlessOverride = typeof _headless === "boolean" ? _headless : undefined
-  const parsedPolicy = _networkPolicy !== undefined ? NetworkPolicySchema.safeParse(_networkPolicy) : undefined
-  const networkPolicy: BrowserNetworkPolicy | undefined = parsedPolicy?.success ? parsedPolicy.data : undefined
-
   if (params.action === "open") {
+    const networkPolicy = parseBrowserNetworkPolicy(_networkPolicy, _networkGeneration)
     const viewport = params.viewport ?? DEFAULT_VIEWPORT
     let browser: PlaywrightBrowser
     let context: PlaywrightContext
@@ -210,8 +202,8 @@ async function handleSession(
     session.disconnect = () => browser.off("disconnected", disconnected)
 
     try {
-      if (ownsContext && networkPolicy) {
-        await installContextNetworkPolicy(context, networkPolicy)
+      if (ownsContext) {
+        await installContextNetworkPolicy(context, session)
       }
       if (runtimeMode === "extension") {
         const popup = (page: Page) => {
@@ -249,13 +241,6 @@ async function handleSession(
   }
 
   if (params.action === "new_tab") {
-    if (session.networkPolicy && Array.isArray(_trustedLoopbackOrigins)) {
-      const merged = new Set(session.networkPolicy.trusted_loopback_origins ?? [])
-      for (const origin of _trustedLoopbackOrigins) {
-        if (typeof origin === "string" && origin.trim()) merged.add(origin)
-      }
-      session.networkPolicy.trusted_loopback_origins = [...merged]
-    }
     return openTab(session, params, signal)
   }
 

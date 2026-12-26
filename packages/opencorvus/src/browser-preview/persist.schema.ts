@@ -101,7 +101,12 @@ const BrowserPreviewCaptureSuccess = z
     viewport: z.object({ width: z.number(), height: z.number(), capped: z.boolean() }).strict().optional(),
     layers: z.unknown().optional(),
     dom: z.unknown().optional(),
-    interaction: z.unknown().optional(),
+    interaction: z.object({
+      state_id: z.string().min(1),
+      source_tool_part_id: z.string().min(1),
+      source_tool_ref: z.string().min(1),
+      source_url: z.string().min(1),
+    }).strict().optional(),
     summary: z.string().optional(),
   })
   .strict()
@@ -348,6 +353,14 @@ export const PersistedBrowserPreviewEvidence = z.union([
 ])
 export type PersistedBrowserPreviewEvidence = z.infer<typeof PersistedBrowserPreviewEvidence>
 
+// Interaction provenance survives path stripping and is intrinsic to the
+// capture, including envelopes recorded before this projection was added.
+export function browserPreviewVerificationLevel(evidence: Pick<PersistedBrowserPreviewEvidence, "operationKind" | "capture">) {
+  return evidence.operationKind === "preview-capture" && "interaction" in evidence.capture
+    ? "interaction-observation" as const
+    : "verification" as const
+}
+
 export const PublicBrowserPreviewEvidence = z
   .object({
     id: z.string(),
@@ -359,6 +372,7 @@ export const PublicBrowserPreviewEvidence = z
     stateID: z.string().optional(),
     cropIntent: BrowserPreviewCropIntent.optional(),
     status: BrowserPreviewEvidenceStatus,
+    verificationLevel: z.enum(["verification", "interaction-observation"]),
     captureAvailable: z.boolean(),
     summary: z.string(),
     diagnostics: z.string().array(),

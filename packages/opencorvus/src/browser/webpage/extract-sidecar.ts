@@ -11,8 +11,6 @@ type NodeExtractInput = {
   noScreenshots: boolean
   captureHtml: boolean
   launchOptions: ReturnType<typeof BrowserRuntime.launchOptions>
-  nodeExecutable: string
-  playwrightRequirePath: string
   navigationTimeoutMs: number
   browserProxy?: BrowserRuntime.BrowserProxyConfig
   browserExtractSource: string
@@ -48,11 +46,6 @@ export async function extractPageViaNode(
   const inactivityTimeoutMs = input.launchOptions.timeout + input.navigationTimeoutMs + input.waitMs + 30_000
   try {
     const run = await runTaskBrowserNodeSidecar<NodeExtractResult>(processIdentity, {
-      runtime: {
-        nodeExecutable: input.nodeExecutable,
-        playwrightRequirePath: input.playwrightRequirePath,
-        packaged: false,
-      },
       script: NODE_EXTRACT_SCRIPT,
       payload: input,
       inactivityTimeoutMs,
@@ -85,18 +78,20 @@ const { chromium } = require(process.argv[3]);
 ${webpageSidecarPolicy("URL extraction")}
 
 async function main() {
-  const input = JSON.parse(Buffer.from(process.argv[2], "base64").toString("utf8"));
+  const input = readSidecarInput();
   let browser;
   let phase = "launch";
   try {
     browser = await chromium.launch(input.launchOptions);
     const context = await browser.newContext({
+      serviceWorkers: "block",
       viewport: input.viewport,
       ...(input.browserProxy ? { proxy: input.browserProxy } : {}),
       userAgent:
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
       extraHTTPHeaders: { "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8" },
     });
+    await configureResearchNetwork(context, input.url);
     const page = await context.newPage();
     const browserFailures = [];
     const assertNoBrowserFailures = (stage) => {
@@ -224,8 +219,6 @@ async function main() {
 
     return { ok: true, title, screenshotUrl, screenshotAboveFold, html: result.html, result };
   } catch (error) {
-    if (error instanceof BrowserNodeSidecarError && error.kind === "aborted") throw error
-    signal?.throwIfAborted()
     return {
       ok: false,
       phase,

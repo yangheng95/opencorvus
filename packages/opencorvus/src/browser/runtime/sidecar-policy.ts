@@ -1,3 +1,5 @@
+import { createBrowserNetworkPolicy } from "../network-policy"
+
 /** Shared between the host and isolated browser Node processes. Keep this
  * function closed over its arguments so the serialized policy is identical. */
 export function classifyBrowserFailure(event: "response" | "requestfailed" | "pageerror", url: string, status = 0) {
@@ -26,6 +28,18 @@ function isResourceLoadConsoleError(text) {
 export function webpageSidecarPolicy(stage: "runtime-state capture" | "URL extraction") {
   return String.raw`
 const stage = ${JSON.stringify(stage)};
+const { isPublicWebpageUrl } = (${createBrowserNetworkPolicy.toString()})();
+async function configureResearchNetwork(context, url) {
+  if (!isPublicWebpageUrl(url)) throw new Error("A public HTTP(S) webpage is required");
+  await context.route("**/*", route =>
+    isPublicWebpageUrl(route.request().url()) ? route.continue() : route.abort("blockedbyclient"));
+  await context.routeWebSocket("**/*", socket => {
+    const target = new URL(socket.url());
+    target.protocol = target.protocol === "wss:" ? "https:" : "http:";
+    if (isPublicWebpageUrl(target.href)) socket.connectToServer();
+    else return socket.close({code: 1008, reason: "Private network"});
+  });
+}
 function opencorvusActivityLabel(event, payload) {
   if (payload && typeof payload.url === "function") return event + " " + payload.url();
   if (payload && typeof payload.message === "function") return event + " " + payload.message();

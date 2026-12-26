@@ -1,5 +1,5 @@
 import { type BrowserAction, BrowserUseError, BrowserActParamsSchema, BrowserEvalParamsSchema } from "./protocol"
-import type { ManagedTab, ExtensionSession, DownloadRecord } from "./worker-entry.model"
+import type { ManagedSession, ManagedTab, ExtensionSession, DownloadRecord } from "./worker-entry.model"
 import type { Page } from "playwright-core"
 import { typeBrowserText, runBrowserActions } from "./execution"
 import { constants as fsConstants } from "node:fs"
@@ -7,7 +7,7 @@ import fs from "node:fs/promises"
 import path from "node:path"
 import { pushBounded } from "./worker-entry.telemetry"
 import { invokeWebMcpTool } from "./worker-entry.webtools"
-import { runPageOperation, requireSession, requireTab } from "./worker-entry.tabs"
+import { assertSessionUrlAllowed, runPageOperation, requireSession, requireTab } from "./worker-entry.tabs"
 import { captureViewportScreenshot, captureAriaSnapshot } from "./worker-entry.observe"
 import { assertCaptureStillCurrent, clickPointWithModifiers, safeOrigin, invalidateSnapshot } from "./worker-entry.snap"
 
@@ -52,6 +52,7 @@ function actionRequiresRef(action: BrowserAction): boolean {
 }
 
 async function executeSingleAction(
+  session: ManagedSession,
   tab: ManagedTab,
   action: BrowserAction,
   signal: AbortSignal,
@@ -62,6 +63,7 @@ async function executeSingleAction(
 
   switch (action.kind) {
     case "navigate": {
+      assertSessionUrlAllowed(session.networkPolicy, action.url)
       await page.goto(action.url, { waitUntil: action.wait_until ?? "domcontentloaded", timeout: 30_000, signal })
       return { url: String(page.url?.() ?? action.url) }
     }
@@ -371,7 +373,7 @@ async function handleAct(
             )
           }
           if (actionRequiresRef(action)) assertActionRefsValid(tab, action, params.snapshot_id)
-          return executeSingleAction(tab, action, signal, downloadDir)
+          return executeSingleAction(session, tab, action, signal, downloadDir)
         },
         async () => {
           const closed = session.tabs.closedCode(tab)

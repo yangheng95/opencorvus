@@ -33,7 +33,7 @@ async function handleOperatorInput(
     case "back":
     case "forward":
     case "reload":
-      await executeSingleAction(tab, action, signal, undefined)
+      await executeSingleAction(session, tab, action, signal, undefined)
       break
     case "click": {
       await clickPointWithModifiers(tab.page as Page, action.x, action.y, action.button, action.modifiers, signal)
@@ -104,13 +104,6 @@ async function handleOperator(req: BrowserWorkerRequest, signal: AbortSignal) {
       const navigation = tab.navigation
       switch (req.method) {
         case "operator_input": {
-          if (session.networkPolicy && Array.isArray(params._trustedLoopbackOrigins)) {
-            const merged = new Set(session.networkPolicy.trusted_loopback_origins ?? [])
-            for (const origin of params._trustedLoopbackOrigins) {
-              if (typeof origin === "string" && origin.trim()) merged.add(origin)
-            }
-            session.networkPolicy.trusted_loopback_origins = [...merged]
-          }
           return {
             ...identity,
             ...(await handleOperatorInput(session, tab, BrowserOperatorInputActionSchema.parse(params.action), signal)),

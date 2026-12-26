@@ -1,4 +1,3 @@
-import { findRecentBrowserPreviewTargets } from "@/browser-preview/persist"
 import { Tool } from "@/tool/tool"
 import {
   BrowserActParamsSchema,
@@ -6,23 +5,11 @@ import {
   BrowserObserveParamsSchema,
   BrowserSessionParamsSchema,
 } from "./protocol"
-import { isLoopbackHost, normalizeOrigin } from "./security"
+import { livePreviewOrigins } from "@/browser-preview/live-origins"
 import { getBrowserUseService } from "./service"
 
-function taskTrustedLoopbackOrigins(ctx: Tool.Context): ReadonlySet<string> | undefined {
-  if (ctx.executionAuthority?.kind !== "task") return undefined
-  const origins = new Set<string>()
-  for (const target of findRecentBrowserPreviewTargets(ctx.executionAuthority.taskID)) {
-    try {
-      const parsed = new URL(target.url)
-      if ((parsed.protocol === "http:" || parsed.protocol === "https:") && isLoopbackHost(parsed.hostname)) {
-        origins.add(normalizeOrigin(parsed.href))
-      }
-    } catch {
-      // Ignore malformed historical target entries.
-    }
-  }
-  return origins.size > 0 ? origins : undefined
+function taskTrustedLoopbackOrigins(ctx: Tool.Context) {
+  return ctx.executionAuthority?.kind === "task" ? livePreviewOrigins(ctx.executionAuthority.taskID) : undefined
 }
 
 export const BrowserSessionTool = Tool.define<typeof BrowserSessionParamsSchema, Record<string, unknown>>(
@@ -35,7 +22,7 @@ export const BrowserSessionTool = Tool.define<typeof BrowserSessionParamsSchema,
     async execute(params, ctx) {
       return getBrowserUseService().session(ctx.sessionID, params, {
         ...(await Tool.sessionOptions(ctx)),
-        trustedLoopbackOrigins: taskTrustedLoopbackOrigins(ctx),
+        get trustedLoopbackOrigins() { return taskTrustedLoopbackOrigins(ctx) },
       })
     },
   },
@@ -51,6 +38,7 @@ export const BrowserObserveTool = Tool.define<typeof BrowserObserveParamsSchema,
     async execute(params, ctx) {
       return getBrowserUseService().observe(ctx.sessionID, params, {
         ...(await Tool.sessionOptions(ctx)),
+        get trustedLoopbackOrigins() { return taskTrustedLoopbackOrigins(ctx) },
         sourceToolPartID: typeof ctx.extra?.toolPartID === "string" ? ctx.extra.toolPartID : undefined,
       })
     },
@@ -68,7 +56,7 @@ export const BrowserActTool = Tool.define<typeof BrowserActParamsSchema, Record<
       return getBrowserUseService().act(ctx.sessionID, params, {
         ...(await Tool.sessionOptions(ctx)),
         sourceToolPartID: typeof ctx.extra?.toolPartID === "string" ? ctx.extra.toolPartID : undefined,
-        trustedLoopbackOrigins: taskTrustedLoopbackOrigins(ctx),
+        get trustedLoopbackOrigins() { return taskTrustedLoopbackOrigins(ctx) },
       })
     },
   },
@@ -82,7 +70,10 @@ export const BrowserEvalTool = Tool.define<typeof BrowserEvalParamsSchema, Recor
     parameters: BrowserEvalParamsSchema,
     previewDirection: "both",
     async execute(params, ctx) {
-      return getBrowserUseService().eval(ctx.sessionID, params, await Tool.sessionOptions(ctx))
+      return getBrowserUseService().eval(ctx.sessionID, params, {
+        ...(await Tool.sessionOptions(ctx)),
+        get trustedLoopbackOrigins() { return taskTrustedLoopbackOrigins(ctx) },
+      })
     },
   },
 )

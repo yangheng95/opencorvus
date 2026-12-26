@@ -32,6 +32,20 @@ export class BrowserUseService {
 
   constructor(readonly host: BrowserRuntimeHost = new BrowserRuntimeHost()) {}
 
+  private generation = 0
+
+  private policy(config: BrowserUseConfig, trusted?: ReadonlySet<string>) {
+    return {
+      _networkGeneration: ++this.generation,
+      _networkPolicy: {
+        allow_private_network: config.allow_private_network,
+        allowed_origins: config.allowed_origins,
+        blocked_origins: config.blocked_origins,
+        trusted_loopback_origins: [...(trusted ?? [])],
+      },
+    }
+  }
+
   private assertEnabled(config: BrowserUseConfig): void {
     if (!config.enabled) {
       throw new BrowserUseError("BROWSER_DISABLED", "Built-in Browser Use is disabled by config.browser.enabled.")
@@ -81,28 +95,22 @@ export class BrowserUseService {
       this.assertEnabled(config)
       const ownerKey = ownerKeyForSession(ownerSessionID)
       const resolvedMode = params.mode ?? config.mode
+      const policy = this.policy(config, options?.trustedLoopbackOrigins)
       let browserTabId = params.browser_tab_id
       if (browserTabId !== undefined) {
         if (resolvedMode !== "extension") throw new BrowserUseError("BROWSER_ATTACH_FAILED", "Real tabs require extension mode.")
-        BrowserExtensionRelay.assertTab(browserTabId, config)
+        BrowserExtensionRelay.assertTab(browserTabId, policy._networkPolicy)
       } else if (resolvedMode === "extension" && !params.url) {
-        browserTabId = availableTabs(config).tabs.find(tab => !tab.discarded)?.id
+        browserTabId = availableTabs({ ...config, ...policy._networkPolicy }).tabs.find(tab => !tab.discarded)?.id
       }
-      const ticket = resolvedMode === "extension" ? BrowserExtensionRelay.connect(config) : undefined
+      const ticket = resolvedMode === "extension" ? BrowserExtensionRelay.connect(policy._networkPolicy) : undefined
       let result: Record<string, unknown>
       try {
-        if (params.url && !browserTabId) assertBrowserUrlAllowed(params.url, config, { trustedLoopbackOrigins: options?.trustedLoopbackOrigins })
+        if (params.url && !browserTabId) assertBrowserUrlAllowed(params.url, { ...config, ...policy._networkPolicy })
         result = await this.host.request(ownerKey, "session", {
           ...params, browser_tab_id: browserTabId, _resolvedMode: resolvedMode, _headless: options?.headless ?? config.headless,
           _cdpEndpoint: ticket?.endpoint ?? config.cdp_endpoint, _cdpHeaders: ticket?.headers,
-          _networkPolicy: {
-            allow_private_network: config.allow_private_network,
-            allowed_origins: config.allowed_origins,
-            blocked_origins: config.blocked_origins,
-            ...(options?.trustedLoopbackOrigins?.size
-              ? { trusted_loopback_origins: [...options.trustedLoopbackOrigins] }
-              : {}),
-          },
+          ...policy,
         }, signal, undefined, async (late) => {
           if (typeof late.session_id !== "string" || this.host.getOwnership(late.session_id)) return
           await this.host.request(ownerKey, "session", { action: "close", session_id: late.session_id })
@@ -119,7 +127,7 @@ export class BrowserUseService {
         mode: resolvedMode,
         url: typeof result.url === "string" ? result.url : undefined,
         title: typeof result.title === "string" ? result.title : undefined,
-      }, options?.ownership)
+      }, options?.ownership, ticket?.updatePolicy)
       return { result, resolvedMode }
     } finally {
       this.opening.delete(controller)
@@ -139,9 +147,11 @@ export class BrowserUseService {
     const config = await resolveBrowserConfig(options?.config)
     this.assertEnabled(config)
 
-    if (params.action === "attach_tab") this.assertAttach(params.session_id!, params.browser_tab_id, config)
+    const policy = this.policy(config, options?.trustedLoopbackOrigins)
+    const effective = { ...config, ...policy._networkPolicy }
+    if (params.action === "attach_tab") this.assertAttach(params.session_id!, params.browser_tab_id, effective)
     if (params.action === "new_tab" && params.url) {
-      assertBrowserUrlAllowed(params.url, config, { trustedLoopbackOrigins: options?.trustedLoopbackOrigins })
+      assertBrowserUrlAllowed(params.url, effective)
     }
 
     const ownerKey = ownerKeyForSession(ownerSessionID)
@@ -162,7 +172,7 @@ export class BrowserUseService {
         const sessions = this.host.listSessionsForConversation(ownerSessionID).map(browserStatus)
         return {
           title: "Browser session status",
-          output: JSON.stringify({ sessions, ...await browserEnvironment(config) }, null, 2),
+          output: JSON.stringify({ sessions, ...await browserEnvironment(effective) }, null, 2),
           metadata: { browser: { action: "status", count: sessions.length } },
         }
       }
@@ -172,7 +182,7 @@ export class BrowserUseService {
     let result = await this.host.request(
       ownerKey,
       "session",
-      params,
+      { ...params, ...policy },
       signal,
       undefined,
       lifecycle
@@ -256,8 +266,8 @@ export class BrowserUseService {
     const config = await resolveBrowserConfig()
     this.assertEnabled(config)
     if (params.action === "attach_tab") this.assertAttach(id, params.browser_tab_id, config)
-    const trustedLoopbackOrigins = url ? operatorOrigins(url) : undefined
-    if (url) assertBrowserUrlAllowed(url, config, { trustedLoopbackOrigins })
+    const policy = this.policy(config, operatorOrigins(url))
+    if (url) assertBrowserUrlAllowed(url, { ...config, ...policy._networkPolicy })
     const state = this.host.getOwnership(id)
     if (!state) throw browserCancellation("BROWSER_SESSION_NOT_FOUND")
     const write = method === "operator_input" || method === "set_viewport" || method === "operator_eval" ||
@@ -267,10 +277,7 @@ export class BrowserUseService {
     // Bind to the human control period after takeover. Agent write checks
     // remain exclusive to the agent tool entry points.
     const signal = this.host.bindSession(id, state.ownerSessionID, false, requestSignal)
-    const requestParams =
-      trustedLoopbackOrigins?.size
-        ? { session_id: id, ...params, _trustedLoopbackOrigins: [...trustedLoopbackOrigins] }
-        : { session_id: id, ...params }
+    const requestParams = { session_id: id, ...params, ...policy }
     const raw = await this.host.request(key, method, requestParams, signal)
     if (raw.closed === true) this.host.unregisterSessionOwnership(id)
     else signal.throwIfAborted()
@@ -362,7 +369,7 @@ export class BrowserUseService {
   async observe(
     ownerSessionID: string,
     input: BrowserObserveParams,
-    options?: { config?: Config.Info; sourceToolPartID?: string; signal?: AbortSignal },
+    options?: { config?: Config.Info; sourceToolPartID?: string; signal?: AbortSignal; trustedLoopbackOrigins?: ReadonlySet<string> },
   ): Promise<BrowserToolExecutionResult> {
     const params = BrowserObserveParamsSchema.parse(input)
     const signal = this.host.bindSession(params.session_id, ownerSessionID, false, options?.signal)
@@ -370,7 +377,7 @@ export class BrowserUseService {
     this.assertEnabled(config)
 
     const ownerKey = ownerKeyForSession(ownerSessionID)
-    const raw = await this.host.request(ownerKey, "observe", params, signal)
+    const raw = await this.host.request(ownerKey, "observe", { ...params, ...this.policy(config, options?.trustedLoopbackOrigins) }, signal)
     signal.throwIfAborted()
 
     const url = typeof raw.url === "string" ? raw.url : "about:blank"
@@ -528,14 +535,13 @@ export class BrowserUseService {
     this.assertEnabled(config)
 
     for (const action of params.actions) {
-      if (action.kind === "navigate") {
-        assertBrowserUrlAllowed(action.url, config, { trustedLoopbackOrigins: options?.trustedLoopbackOrigins })
-      }
       if (action.kind === "upload") {
-        for (const file of action.files) {
-          await assertBrowserUploadFileAllowed(file)
-        }
+        for (const file of action.files) await assertBrowserUploadFileAllowed(file)
       }
+    }
+    const policy = this.policy(config, options?.trustedLoopbackOrigins)
+    for (const action of params.actions) {
+      if (action.kind === "navigate") assertBrowserUrlAllowed(action.url, { ...config, ...policy._networkPolicy })
     }
 
     const ownerKey = ownerKeyForSession(ownerSessionID)
@@ -543,6 +549,7 @@ export class BrowserUseService {
     const raw = await this.host.request(ownerKey, "act", {
       ...params,
       _downloadDir: downloadDir,
+      ...policy,
     }, signal)
 
     if (!signal.aborted && raw.active === true && typeof raw.url === "string" && typeof raw.origin === "string") {
@@ -674,7 +681,7 @@ export class BrowserUseService {
   async eval(
     ownerSessionID: string,
     input: BrowserEvalParams,
-    options?: { config?: Config.Info; signal?: AbortSignal },
+    options?: { config?: Config.Info; signal?: AbortSignal; trustedLoopbackOrigins?: ReadonlySet<string> },
   ): Promise<BrowserToolExecutionResult> {
     const params = BrowserEvalParamsSchema.parse(input)
     const signal = this.host.bindSession(params.session_id, ownerSessionID, true, options?.signal)
@@ -682,7 +689,7 @@ export class BrowserUseService {
     this.assertEnabled(config)
 
     const ownerKey = ownerKeyForSession(ownerSessionID)
-    const raw = await this.host.request(ownerKey, "eval", params, signal)
+    const raw = await this.host.request(ownerKey, "eval", { ...params, ...this.policy(config, options?.trustedLoopbackOrigins) }, signal)
     signal.throwIfAborted()
     const url = typeof raw.url === "string" ? raw.url : "about:blank"
     const origin = typeof raw.origin === "string" ? raw.origin : normalizeOrigin(url)

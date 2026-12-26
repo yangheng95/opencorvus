@@ -1,3 +1,6 @@
+import { BROWSER_PREVIEW_EVIDENCE_ARTIFACT_TYPE } from "@/engine/artifact-catalog-constants"
+import { BrowserPreviewCaptureToolID } from "@/tool/browser-preview-tool-ids"
+import { officeDeliverySource } from "@/work-artifact/office-delivery"
 import {
   attachmentNameFromUrl,
   ATTACHMENT_WRITE_URL_PATTERN,
@@ -14,8 +17,8 @@ import path from "node:path"
 import { attachmentStorageDir, metadataPath, parseReferenceMetadata } from "@/storage/attachment-metadata"
 import type { ArtifactSpaceEntryTable } from "./artifact-space.sql"
 import type { EngineArtifactKind } from "@/engine/engine.sql"
-import { engineArtifactUsesTransportEnvelope } from "@/engine/artifact-catalog-metadata"
-import { EngineArtifactEnvelopeSchema } from "@opencorvus-ai/plugin/artifact-catalog"
+import { admitEngineArtifactEnvelope, engineArtifactUsesTransportEnvelope } from "@/engine/artifact-catalog-metadata"
+import { EngineArtifactEnvelopeSchema, type EngineArtifactEnvelope } from "@opencorvus-ai/plugin/artifact-catalog"
 import { resourceIdentity } from "@/engine/artifact-resource-identity"
 import { InteractiveArtifactTable, MessageTable, PartTable, ToolPartOutcomeTable, ToolPartRequestTable, type PartData } from "@/session/session.sql"
 import type { InteractiveArtifactRecord } from "@/interactive-artifact/schema"
@@ -26,7 +29,6 @@ import {
   categoryForMimeAndPath,
   extractInteractivePreviewMeta,
   interactiveSpaceEntryID,
-  isEditableOfficeSourceMime,
   isInternalReceiptOrNoiseAttachment,
   isScreenshotToolName,
   ownerKindFromSession,
@@ -145,6 +147,8 @@ export type ToolAttachmentInput = {
   mime: string
   filename?: string
   size?: number
+  byteSize?: number
+  sourceSha?: string
 }
 
 function resolvePersistedToolContextForInteractiveArtifact(
@@ -180,6 +184,7 @@ function resolvePersistedToolContextForInteractiveArtifact(
     .where(eq(ToolPartOutcomeTable.request_part_id, toolPartID))
     .get()
   const outcomeData = asRecord(outcome?.data)
+  const sourceSha = asRecord(outcomeData?.metadata)?.sourceSha
   const rawAttachments = Array.isArray(outcomeData?.attachments) ? outcomeData.attachments : []
   const toolAttachments: ToolAttachmentInput[] = []
   for (const item of rawAttachments) {
@@ -190,7 +195,7 @@ function resolvePersistedToolContextForInteractiveArtifact(
     if (!url || !mime) continue
     const filename = typeof rec.filename === "string" && rec.filename.trim() ? rec.filename.trim() : undefined
     const size = typeof rec.size === "number" && Number.isFinite(rec.size) ? rec.size : undefined
-    toolAttachments.push({ url, mime, ...(filename ? { filename } : {}), ...(size !== undefined ? { size } : {}) })
+    toolAttachments.push({ url, mime, ...(typeof sourceSha === "string" ? { sourceSha } : {}), ...(filename ? { filename } : {}), ...(size !== undefined ? { size } : {}) })
   }
   return { toolName, toolAttachments }
 }
@@ -225,27 +230,20 @@ export function syncInteractiveArtifactInTransaction(
   let officeByteSize: number | null = null
 
   if (isWorkOfficeDeliver && resolvedToolAttachments?.length) {
-    for (const att of resolvedToolAttachments) {
-      if (!att.url || !att.mime || attachmentNameFromUrl(att.url)?.projectID !== ctx.projectID) continue
-      if (isInternalReceiptOrNoiseAttachment(att)) continue
-      if (!officeSourceDownload && isEditableOfficeSourceMime(att.mime, att.filename)) {
-        officeSourceMime = att.mime
-        officeSourceFilename = att.filename?.trim() || basenameOfPath(att.url)
-        officeByteSize =
-          typeof att.size === "number" && Number.isFinite(att.size) ? Math.max(0, Math.floor(att.size)) : null
-        officeSourceDownload = {
-          kind: "attachment",
-          url: att.url,
-          mime: att.mime,
-          ...(officeSourceFilename ? { filename: officeSourceFilename } : {}),
-          ...(officeByteSize !== null ? { bytes: officeByteSize } : {}),
-        }
-        continue
-      }
-      if (!officeCoverUrl && att.mime.toLowerCase().startsWith("image/")) {
-        officeCoverUrl = att.url
+    const attachments = resolvedToolAttachments.filter(att =>
+      attachmentNameFromUrl(att.url)?.projectID === ctx.projectID && !isInternalReceiptOrNoiseAttachment(att),
+    )
+    const source = officeDeliverySource(attachments, attachments.find(att => att.sourceSha)?.sourceSha)
+    if (source) {
+      const identity = fileIdentity(db, ctx, source.url, source.byteSize ?? source.size)
+      officeSourceMime = source.mime
+      officeSourceFilename = source.filename?.trim() || basenameOfPath(source.url)
+      officeByteSize = identity?.bytes ?? null
+      officeSourceDownload = {
+        kind: "attachment", url: source.url, mime: source.mime, filename: officeSourceFilename, ...identity,
       }
     }
+    officeCoverUrl ??= attachments.find(att => att.mime.toLowerCase().startsWith("image/"))?.url ?? null
   }
 
   const category = categoryForInteractiveRenderer(meta.renderer, {
@@ -254,10 +252,10 @@ export function syncInteractiveArtifactInTransaction(
     payload,
   })
   const sourceKind: ArtifactSpaceSourceKind = isWorkOfficeDeliver ? "work_office" : "interactive"
-  const sourceDownload = officeSourceDownload ?? meta.sourceDownload
+  const sourceDownload = isWorkOfficeDeliver ? officeSourceDownload : meta.sourceDownload
   if (sourceDownload?.kind === "attachment" && attachmentNameFromUrl(sourceDownload.url)?.projectID !== ctx.projectID) return
   const coverUrl = officeCoverUrl && attachmentNameFromUrl(officeCoverUrl)?.projectID === ctx.projectID ? officeCoverUrl : null
-  const byteSize = officeByteSize ?? meta.byteSize
+  const byteSize = isWorkOfficeDeliver ? officeByteSize : meta.byteSize
   const subtitle =
     officeSourceFilename && meta.subtitle
       ? `${officeSourceFilename} · ${meta.subtitle}`
@@ -375,6 +373,18 @@ function projectFile(
   if (!mime || isInternalReceiptOrNoiseAttachment({ url, mime, filename })) return
   const identity = fileIdentity(db, ctx, url, attachment.size)
   if (!identity) return
+  // The capture tool copies the already published task resource into the message
+  // for model inspection. Only collapse an exact match in this Task.
+  if (toolName === BrowserPreviewCaptureToolID && ctx.taskID && identity.sha &&
+    db.get(sql`SELECT 1 FROM engine_artifact a
+      JOIN json_each(a.payload, '$.resources') r
+      WHERE a.task_id = ${ctx.taskID} AND a.kind = 'browser_preview_evidence'
+        AND a.catalog_artifact_type = ${BROWSER_PREVIEW_EVIDENCE_ARTIFACT_TYPE}
+        AND r.key = json_extract(a.payload, '$.payload.resource_roles.capture')
+        AND json_extract(r.value, '$.sha256') = ${identity.sha}
+        AND json_extract(r.value, '$.snapshot.project_id') = ${ctx.projectID}
+        AND json_extract(r.value, '$.snapshot.task_id') = ${ctx.taskID}
+      LIMIT 1`)) return
   const category = categoryForMimeAndPath(mime, filename, { isScreenshotTool: isScreenshotToolName(toolName ?? "") })
   const download: ArtifactSpaceDownloadTarget = { kind: "attachment", url, mime, filename, ...identity }
   const locator: ArtifactSpaceLocator = {
@@ -406,14 +416,25 @@ function projectFile(
   })
 }
 
+// Patch retirement needs the old locator identities only. Admission to
+// the index always uses the kind- and Task-bound envelope below.
 export function taskResourceLocators(payload: unknown, projectID: string) {
   const parsed = EngineArtifactEnvelopeSchema.safeParse(payload)
-  if (!parsed.success) return []
-  return parsed.data.resources.flatMap(ref => {
+  return parsed.success ? projectResources(parsed.data, projectID).map(item => item.locator) : []
+}
+
+function projectResources(envelope: EngineArtifactEnvelope, projectID: string) {
+  const preview = envelope.artifact_type === BROWSER_PREVIEW_EVIDENCE_ARTIFACT_TYPE
+  const roles = asRecord(asRecord(envelope.payload)?.resource_roles)
+  const captures = new Set(Object.entries(roles ?? {})
+    .filter(([role]) => role === "capture" || role === "screenshot" || role === "implementation_crop")
+    .map(([, index]) => index))
+  return envelope.resources.flatMap((ref, index) => {
+    if (preview && roles?.manifest === index) return []
     const locator = ArtifactSpaceTaskResourceLocatorPayload.safeParse({ source: "task_artifact_resource", ref })
     if (!locator.success || ref.snapshot.project_id !== projectID ||
         isInternalReceiptOrNoiseAttachment({ mime: ref.media_type, filename: ref.path })) return []
-    return [locator.data]
+    return [{ locator: locator.data, screenshot: captures.has(index) }]
   })
 }
 
@@ -438,13 +459,15 @@ export function syncEngineArtifactInTransaction(
       AND NOT EXISTS (SELECT 1 FROM protocol_event WHERE aggregate_type='task' AND aggregate_id=t.id AND type='task.deleted')
       AND NOT EXISTS (SELECT 1 FROM protocol_event WHERE aggregate_type='session' AND aggregate_id=t.session_id AND type='session.deleted')`)
   if (!taskRow) return
-  for (const canonicalLocator of taskResourceLocators(input.payload, taskRow.projectID)) {
+  const admission = admitEngineArtifactEnvelope(input.kind, input.payload, input.taskID)
+  if ("diagnostic" in admission) return
+  for (const { locator: canonicalLocator, screenshot } of projectResources(admission.envelope, taskRow.projectID)) {
     const ref = canonicalLocator.ref
     const { path: resourcePath, media_type: mediaType, bytes } = ref
     const identity = resourceIdentity(ref)
     const title = basenameOfPath(resourcePath)
     const dirHint = resourcePath.includes("/") ? resourcePath.slice(0, resourcePath.lastIndexOf("/")) : null
-    const category = categoryForMimeAndPath(mediaType, resourcePath)
+    const category = categoryForMimeAndPath(mediaType, resourcePath, { isScreenshotTool: screenshot })
     const download: ArtifactSpaceDownloadTarget = {
       kind: "task_resource",
       taskID: input.taskID,

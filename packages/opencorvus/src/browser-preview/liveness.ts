@@ -1,8 +1,8 @@
 import { sleepAbortable } from "@/util/abort"
 import { AsyncLruCache } from "@/util/lru-cache"
 import { BrowserNodeSidecarError, runTaskBrowserNodeSidecar } from "@/browser/runtime/node-executor"
+import { isLoopbackHost } from "@/browser/network-policy"
 
-const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "0.0.0.0", "::1", "[::1]"])
 // https://fetch.spec.whatwg.org/#port-blocking
 // Node's task probe rejects these before connecting, even on loopback.
 const FETCH_BLOCKED_PORTS = new Set([
@@ -40,7 +40,7 @@ function canonicalProbeUrl(raw: string): string {
 export function isLoopbackBrowserPreviewUrl(raw: string): boolean {
   try {
     const url = new URL(raw)
-    return LOOPBACK_HOSTS.has(url.hostname.toLowerCase())
+    return isLoopbackHost(url.hostname)
   } catch {
     return false
   }
@@ -65,6 +65,7 @@ export async function waitForBrowserPreviewUrlReachable(
   input: {
     timeoutMs?: number
     intervalMs?: number
+    isRunning?: () => boolean
     taskID?: string
     cwd?: string
     signal?: AbortSignal
@@ -75,7 +76,8 @@ export async function waitForBrowserPreviewUrlReachable(
   const intervalMs = input.intervalMs ?? PREVIEW_TARGET_REACHABILITY_INTERVAL_MS
   const deadline = Date.now() + timeoutMs
   while (Date.now() <= deadline) {
-    if (await probeBrowserPreviewUrl(url, input)) return true
+    if (input.isRunning && !input.isRunning()) return false
+    if (await probeBrowserPreviewUrl(url, input)) return input.isRunning?.() ?? true
     await sleepAbortable(Math.min(intervalMs, deadline - Date.now()), input.signal)
     input.signal?.throwIfAborted()
   }

@@ -12,7 +12,7 @@ import {
   sha256,
   deepFreeze,
 } from "./filesystem"
-import { readRegularFile, indexResource, BATCH_VERIFY_CONCURRENCY, FileExtentExceededError } from "./verified-window"
+import { TASK_ARTIFACT_MAX_READ_BYTES, readRegularFile, indexResource, BATCH_VERIFY_CONCURRENCY, FileExtentExceededError } from "./verified-window"
 import { assertManagedDirectoryPath, ownerFile, assertTaskArtifactReadAuthority } from "./authority"
 import {
   TaskArtifactRelativePathSchema,
@@ -134,7 +134,7 @@ export async function inventoryTree(root: string, context: string): Promise<read
         continue
       }
       if (!info.isFile()) throw new ArtifactIntegrityError(`${context}: special files are not allowed at ${relative}`)
-      const bytes = await readRegularFile(absolute, `${context}/${relative}`)
+      const bytes = await readRegularFile(absolute, `${context}/${relative}`, undefined, undefined, TASK_ARTIFACT_MAX_READ_BYTES)
       files.push(Object.freeze({ path: relative, bytes: bytes.byteLength, sha256: indexResource(bytes) }))
       descendantFiles += 1
     }
@@ -218,17 +218,17 @@ export async function verifySnapshotManifestAtRoot(
     create: false,
     context: "TaskArtifactStore snapshot",
   })
-  const manifestBytes = await readRegularFile(path.join(root, "manifest.json"), "TaskArtifactStore manifest")
+  const manifestBytes = await readRegularFile(path.join(root, "manifest.json"), "TaskArtifactStore manifest", undefined, undefined, TASK_ARTIFACT_MAX_READ_BYTES)
   if (sha256(manifestBytes) !== identity.manifest_sha256) throw new ArtifactIntegrityError("TaskArtifactStore: manifest digest mismatch")
   let decoded: unknown
   try {
-    decoded = JSON.parse(Buffer.from(manifestBytes).toString("utf8"))
+    decoded = JSON.parse(manifestBytes.toString("utf8"))
   } catch (cause) {
     throw new ArtifactIntegrityError("TaskArtifactStore: manifest JSON is invalid", { cause })
   }
   const manifest = TaskArtifactSnapshotManifestSchema.parse(decoded)
   const canonicalManifestBytes = Buffer.from(JSON.stringify(manifest), "utf8")
-  if (!Buffer.from(manifestBytes).equals(canonicalManifestBytes)) {
+  if (!manifestBytes.equals(canonicalManifestBytes)) {
     throw new ArtifactIntegrityError("TaskArtifactStore: manifest bytes are not canonical")
   }
   if (
@@ -297,7 +297,7 @@ export async function listCommittedSnapshotRecordsUnlocked(
     if (!Filesystem.contains(realProject, realRoot)) {
       throw new ArtifactIntegrityError("TaskArtifactStore snapshot: managed path resolves outside the Task project")
     }
-    const manifestBytes = await readRegularFile(path.join(root, "manifest.json"), "TaskArtifactStore manifest", undefined, signal).catch(
+    const manifestBytes = await readRegularFile(path.join(root, "manifest.json"), "TaskArtifactStore manifest", undefined, signal, TASK_ARTIFACT_MAX_READ_BYTES).catch(
       (cause) => {
         // A crash or an active producer may leave prepared bytes. Only the
         // atomically published manifest establishes a committed snapshot.
@@ -308,7 +308,7 @@ export async function listCommittedSnapshotRecordsUnlocked(
     if (!manifestBytes) return undefined
     let decoded: unknown
     try {
-      decoded = JSON.parse(Buffer.from(manifestBytes).toString("utf8"))
+      decoded = JSON.parse(manifestBytes.toString("utf8"))
     } catch (cause) {
       throw new ArtifactIntegrityError(`TaskArtifactStore: snapshot ${entry.name} manifest JSON is invalid`, { cause })
     }
@@ -327,7 +327,7 @@ export async function listCommittedSnapshotRecordsUnlocked(
       throw new ArtifactIntegrityError("TaskArtifactStore: snapshot identity is outside the current Task")
     }
     const canonicalManifestBytes = Buffer.from(JSON.stringify(manifest), "utf8")
-    if (!Buffer.from(manifestBytes).equals(canonicalManifestBytes)) {
+    if (!manifestBytes.equals(canonicalManifestBytes)) {
       throw new ArtifactIntegrityError("TaskArtifactStore: manifest bytes are not canonical")
     }
     await assertSnapshotRootEntries(root, Object.keys(manifest.trees))
@@ -338,7 +338,7 @@ export async function listCommittedSnapshotRecordsUnlocked(
     })
   })
   validateScope()
-  const records = loaded.filter((record): record is TaskArtifactSnapshotRecord => record !== undefined)
+  const records = loaded.filter(record => record !== undefined)
   records.sort(
     (left, right) =>
       left.manifest.publication_sequence - right.manifest.publication_sequence ||

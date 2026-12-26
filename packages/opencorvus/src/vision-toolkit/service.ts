@@ -1,7 +1,7 @@
 import * as nativeFs from "node:fs/promises"
 import path from "node:path"
 import { baseMediaType } from "@opencorvus-ai/util/mime"
-import { encodeVisualDiff, reserveVisualComparison } from "@/browser-preview/visual/evaluate"
+import { encodeVisualDiff, reserveVisualComparison } from "./comparison"
 import { File } from "@/file"
 import type { Message } from "@/session/message"
 import { Instance } from "@/project/instance"

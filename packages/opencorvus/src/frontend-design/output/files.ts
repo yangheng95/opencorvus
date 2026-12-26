@@ -1,5 +1,6 @@
 import path from "node:path"
 import fs from "node:fs"
+import { Filesystem } from "@/util/filesystem"
 import { normalizeReportPath } from "./draft"
 import { createHash } from "node:crypto"
 import { type VisualRegionBindingManifest, VisualRegionBindingManifestSchema } from "../visual-region-binding-schema"
@@ -8,22 +9,20 @@ import { sharp } from "./model"
 export function resolveWorkspaceReportPath(workspaceRoot: string, reportPath: string): string | undefined {
   const root = path.resolve(workspaceRoot)
   if (reportPath.replaceAll("\\", "/").trim().replace(/\/+$/, "") === ".") return root
+  if (reportPath.replaceAll("\\", "/").trim().split("/").includes("..")) return undefined
   const normalized = normalizeReportPath(reportPath)
   if (!normalized) return undefined
   const absolute = path.isAbsolute(reportPath) ? path.resolve(reportPath) : path.resolve(root, ...normalized.split("/"))
-  const relative = path.relative(root, absolute)
-  if (relative.startsWith("..") || path.isAbsolute(relative)) return undefined
-  return absolute
+  return Filesystem.contains(root, absolute) ? absolute : undefined
 }
 
 export function resolveProjectRootRelativeFile(projectRoot: string, reportPath: string): string | undefined {
   if (path.isAbsolute(reportPath)) return undefined
+  if (reportPath.replaceAll("\\", "/").trim().split("/").includes("..")) return undefined
   const normalized = normalizeReportPath(reportPath)
-  if (!normalized || normalized === ".." || normalized.startsWith("../")) return undefined
+  if (!normalized) return undefined
   const absolute = path.resolve(projectRoot, ...normalized.split("/"))
-  const relative = path.relative(projectRoot, absolute)
-  if (relative === "" || relative.startsWith("..") || path.isAbsolute(relative)) return undefined
-  return absolute
+  return absolute !== path.resolve(projectRoot) && Filesystem.contains(projectRoot, absolute) ? absolute : undefined
 }
 
 export function isDirectory(file: string): boolean {
@@ -94,8 +93,7 @@ export function resolveEvidenceArtifactPath(
     ? path.resolve(artifactPath)
     : path.resolve(root, ...rootRelativePath.split("/"))
   const relative = path.relative(root, file)
-  if (relative === "") return undefined
-  if (relative.startsWith("..") || path.isAbsolute(relative)) return undefined
+  if (!relative || !Filesystem.contains(root, file)) return undefined
   const relativePath = normalizeReportPath(relative)
   if (expectedRoot && !isPathInsideExpectedEvidenceRoot(relativePath, expectedRoot)) return undefined
   return { absolutePath: file, relativePath }
@@ -121,7 +119,7 @@ export function verifyEvidenceFile(
     return undefined
   }
   const realRelativePath = normalizeReportPath(path.relative(rootReal, fileReal))
-  if (!realRelativePath || realRelativePath.startsWith("..") || path.isAbsolute(realRelativePath)) return undefined
+  if (!realRelativePath || !Filesystem.contains(rootReal, fileReal)) return undefined
   if (expectedRoot && !isPathInsideExpectedEvidenceRoot(realRelativePath, expectedRoot)) return undefined
   return fileReal
 }
@@ -136,9 +134,7 @@ export function verifiedEvidenceOutputPath(artifactRoot: string, outputPath: str
       const parentReal = fs.realpathSync(parent)
       const target = path.join(parentReal, ...missing.reverse(), path.basename(outputPath))
       const relative = normalizeReportPath(path.relative(rootReal, target))
-      return relative &&
-        !relative.startsWith("..") &&
-        !path.isAbsolute(relative) &&
+      return Filesystem.contains(rootReal, target) &&
         isPathInsideExpectedEvidenceRoot(relative, "visual-html-skeleton")
         ? target
         : undefined
@@ -170,7 +166,7 @@ function resolveProjectRootFile(projectRoot: string, artifactPath: string, label
     ? path.resolve(artifactPath)
     : path.resolve(root, ...normalizeReportPath(artifactPath).split("/"))
   const relative = path.relative(root, resolved)
-  if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) {
+  if (!relative || !Filesystem.contains(root, resolved)) {
     throw new Error(`${label} must stay inside the task project root: ${artifactPath}`)
   }
   if (!isReadableFile(resolved)) throw new Error(`${label} is not a readable file: ${artifactPath}`)

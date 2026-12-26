@@ -1,6 +1,6 @@
 import { BROWSER_FAILURE_PRELUDE } from "@/browser/runtime/sidecar-policy"
 import { type VisualEvidenceCaptureMode } from "./model"
-import { BrowserRuntime } from "@/browser/runtime"
+import { sidecarLaunchOptions } from "@/browser/runtime/sidecar-launch"
 import { pathToFileURL } from "node:url"
 import { runTaskBrowserNodeSidecar } from "@/browser/runtime/node-executor"
 import { createHash } from "node:crypto"
@@ -173,7 +173,6 @@ export async function renderVisualHtmlSkeletonScreenshotForValidation(input: {
   timeoutMs?: number
 }): Promise<Buffer> {
   const timeoutMs = input.timeoutMs ?? 60_000
-  const executablePath = await BrowserRuntime.findBrowserExecutable()
   const url = pathToFileURL(input.entrypointFile)
   url.hash = input.locationHash ?? ""
   const sidecar = await runTaskBrowserNodeSidecar<
@@ -181,7 +180,7 @@ export async function renderVisualHtmlSkeletonScreenshotForValidation(input: {
   >(input.processIdentity, {
     script: StaticHtmlScreenshotScript,
     payload: {
-      launchOptions: BrowserRuntime.launchOptions({ executablePath, headless: true, timeoutMs }),
+      launchOptions: await sidecarLaunchOptions(input.processIdentity, timeoutMs),
       timeoutMs,
       url: url.href,
       viewport: input.viewport,

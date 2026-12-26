@@ -2,13 +2,11 @@ import { WebpageCaptureViewport, requireRenderableCapture } from "@opencorvus-ai
 import { dirname } from "node:path"
 import type { ToolFiles } from "@opencorvus-ai/plugin"
 import { BrowserRuntime } from "@/browser/runtime"
-import { resolveBrowserNodeSidecarRuntime } from "@/browser/runtime/node-sidecar"
+import { sidecarLaunchOptions } from "@/browser/runtime/sidecar-launch"
 import { defaultWebpageEvidenceViewport } from "@/browser/webpage/default-viewport"
 import { BrowserNodeSidecarError } from "@/browser/runtime/node-executor"
 import { ExtractedPageSchema, type ExtractedPage } from "@/browser/webpage/extracted-page"
 import { UrlExtractError } from "./errors"
-import { ExecutionCapsuleRuntimeUnavailableError } from "@/execution-capsule/runtime"
-import { resolveTaskProcessExecution } from "@/engine/task-execution-capsule-binding"
 import { browserExtract, MAX_DEPTH, MAX_CHILDREN, MAX_TEXT_LEN, STYLE_PROPERTIES, SKIP_TAGS } from "./extract-dom"
 import { materializeInlineExtractedPageAssets, IMAGE_DOWNLOAD_MAX_COUNT, nodeDownloadImages } from "./extract-assets"
 import { extractPageViaNode } from "./extract-sidecar"
@@ -58,13 +56,6 @@ export async function extractPage(input: ExtractPageInput): Promise<ExtractedPag
   } = input
   signal?.throwIfAborted()
   const browserProxy = input.browserProxy ?? BrowserRuntime.resolveBrowserProxyConfig()
-  const execution = await resolveTaskProcessExecution(input.processIdentity)
-  if (execution.kind === "task_capsule" && (browserProxy?.username || browserProxy?.password)) {
-    throw new ExecutionCapsuleRuntimeUnavailableError(
-      "Task Browser Capsule does not expose proxy credentials to model-controlled processes",
-    )
-  }
-
   onProgress?.(`Extracting URL: ${url}`)
   onProgress?.(`Viewport: ${viewport.width}x${viewport.height}`)
   if (scopeSelector) onProgress?.(`Scope: ${scopeSelector}`)
@@ -72,10 +63,6 @@ export async function extractPage(input: ExtractPageInput): Promise<ExtractedPag
   const startTime = Date.now()
 
   WebpageCaptureViewport.parse(viewport)
-  const chromePath = await BrowserRuntime.findBrowserExecutable()
-  onProgress?.(`Browser: ${chromePath}`)
-
-  const sidecarRuntime = await resolveBrowserNodeSidecarRuntime()
   const nodeResult = await extractPageViaNode(
     input.processIdentity,
     {
@@ -85,12 +72,8 @@ export async function extractPage(input: ExtractPageInput): Promise<ExtractedPag
       waitMs,
       noScreenshots,
       captureHtml: Boolean(captureHtmlPath),
-      nodeExecutable: sidecarRuntime.nodeExecutable,
-      playwrightRequirePath: sidecarRuntime.playwrightRequirePath,
-      launchOptions: BrowserRuntime.launchOptions({
-        executablePath: chromePath,
-        headless: true,
-        proxyServer: browserProxy?.server,
+      launchOptions: await sidecarLaunchOptions(input.processIdentity, BrowserRuntime.resolveBrowserLaunchTimeoutMs(), {
+        proxy: browserProxy,
         args: [
           "--disable-extensions",
           "--disable-background-networking",

@@ -8,7 +8,8 @@ import { Global } from "@/global"
 import { Filesystem } from "@/util/filesystem"
 import { CROSS_PROCESS_LOCK_RETRY, withProcessLock } from "@/util/process-lock"
 import { extensionIcon, extensionZip } from "./extension-archive"
-import { browserOriginDecision } from "./security"
+import { createBrowserNetworkPolicy } from "../browser/network-policy"
+export { extensionTabAllowed } from "../browser/network-policy"
 import background from "./extension/background.js" with { type: "text" }
 import html from "./extension/popup.html" with { type: "text" }
 import css from "./extension/popup.css" with { type: "text" }
@@ -40,22 +41,6 @@ const manifest = {
   icons,
   action: { default_popup: "popup.html", default_icon: icons },
   background: { service_worker: "background.js" },
-}
-
-// This pure predicate is embedded verbatim into the service worker, which
-// checks the current tab again before chrome.debugger.attach.
-export function extensionTabAllowed(raw: string, serverUrl: string) {
-  if (raw === "about:blank") return true
-  if (!URL.canParse(raw)) return false
-  const url = new URL(raw)
-  if (url.protocol !== "http:" && url.protocol !== "https:") return false
-  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.+$/, "")
-  const local =
-    host === "localhost" ||
-    host === "::1" ||
-    /^127(?:\.\d+){3}$/.test(host) ||
-    /^::ffff:(?:127(?:\.\d+){3}|7f[0-9a-f]{2}:[0-9a-f]{1,4})$/.test(host)
-  return !(local && url.port === new URL(serverUrl).port && /^\/ui(?:\/|$)/.test(url.pathname))
 }
 
 export function extensionAddresses(port: number) {
@@ -342,7 +327,7 @@ function files(port: number, token: string): Record<string, Buffer> {
   return {
     "manifest.json": Buffer.from(json(manifest)),
     "background.js": Buffer.from(
-      `"use strict"\nconst canAttach = ${extensionTabAllowed.toString()}\nconst originDecision = ${browserOriginDecision.toString()}\n${source(background)}`,
+      `"use strict"\nconst { extensionTabAllowed: canAttach, browserOriginDecision: originDecision, isLoopbackHost } = (${createBrowserNetworkPolicy.toString()})()\n${source(background)}`,
     ),
     "popup.html": Buffer.from(source(html)),
     "popup.css": Buffer.from(source(css)),

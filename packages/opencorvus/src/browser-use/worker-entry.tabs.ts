@@ -149,34 +149,16 @@ async function readRealIdentity(page: Page) {
 }
 
 function assertSessionUrlAllowed(policy: BrowserNetworkPolicy, rawUrl: string): void {
-  const config = {
-    ...DEFAULT_BROWSER_USE_CONFIG,
-    allow_private_network: policy.allow_private_network,
-    allowed_origins: policy.allowed_origins,
-    blocked_origins: policy.blocked_origins,
-  }
-  const trustedLoopbackOrigins = policy.trusted_loopback_origins?.length
-    ? new Set(policy.trusted_loopback_origins)
-    : undefined
-  assertBrowserUrlAllowed(rawUrl, config, { trustedLoopbackOrigins })
+  assertBrowserUrlAllowed(rawUrl, { ...DEFAULT_BROWSER_USE_CONFIG, ...policy })
 }
 
 function assertSessionWebSocketAllowed(policy: BrowserNetworkPolicy, rawUrl: string): void {
-  const config = {
-    ...DEFAULT_BROWSER_USE_CONFIG,
-    allow_private_network: policy.allow_private_network,
-    allowed_origins: policy.allowed_origins,
-    blocked_origins: policy.blocked_origins,
-  }
-  const trustedLoopbackOrigins = policy.trusted_loopback_origins?.length
-    ? new Set(policy.trusted_loopback_origins)
-    : undefined
-  assertBrowserWebSocketAllowed(rawUrl, config, { trustedLoopbackOrigins })
+  assertBrowserWebSocketAllowed(rawUrl, { ...DEFAULT_BROWSER_USE_CONFIG, ...policy })
 }
 
 async function installContextNetworkPolicy(
   target: BrowserContext | Page,
-  policy: BrowserNetworkPolicy,
+  session: ManagedSession,
 ): Promise<void> {
   if (typeof target.route === "function") {
     await target.route("**/*", async (route) => {
@@ -195,7 +177,7 @@ async function installContextNetworkPolicy(
         (request.isNavigationRequest() && url !== "about:blank")
       ) {
         try {
-          assertSessionUrlAllowed(policy, url)
+          assertSessionUrlAllowed(session.networkPolicy, url)
         } catch {
           await route.abort("blockedbyclient").catch(() => {})
           return
@@ -207,7 +189,7 @@ async function installContextNetworkPolicy(
   if (typeof target.routeWebSocket === "function") {
     await target.routeWebSocket("**/*", (ws) => {
       try {
-        assertSessionWebSocketAllowed(policy, ws.url())
+        assertSessionWebSocketAllowed(session.networkPolicy, ws.url())
       } catch {
         void ws.close({ code: 1008, reason: "Blocked by browser network policy" }).catch(() => {})
         return
@@ -218,8 +200,7 @@ async function installContextNetworkPolicy(
 }
 
 async function installPageRedirectGuard(session: ManagedSession, tab: ManagedTab): Promise<void> {
-  const policy = session.networkPolicy
-  if (!policy || session.mode === "extension") return
+  if (session.mode === "extension") return
   const context = tab.page.context?.()
   if (!context || typeof context.newCDPSession !== "function") return
   let cdp: CDPSession
@@ -247,7 +228,7 @@ async function installPageRedirectGuard(session: ManagedSession, tab: ManagedTab
           let blocked = false
           try {
             const targetUrl = new URL(location, event.request.url).href
-            assertSessionUrlAllowed(policy, targetUrl)
+            assertSessionUrlAllowed(session.networkPolicy, targetUrl)
           } catch {
             blocked = true
           }
@@ -277,19 +258,17 @@ async function installPageRedirectGuard(session: ManagedSession, tab: ManagedTab
 async function registerPopup(session: ManagedSession, child: Page, opener?: ManagedTab) {
   const live = () => !session.cleanup && !child.isClosed() && sessionsById.get(session.sessionId) === session
   if (!live()) return
-  if (session.networkPolicy) {
-    const popupUrl = String(child.url?.() ?? "")
-    if (popupUrl && popupUrl !== "about:blank") {
-      try {
-        assertSessionUrlAllowed(session.networkPolicy, popupUrl)
-      } catch {
-        if (session.mode !== "extension") await child.close().catch(() => {})
-        return
-      }
+  const popupUrl = String(child.url?.() ?? "")
+  if (popupUrl && popupUrl !== "about:blank") {
+    try {
+      assertSessionUrlAllowed(session.networkPolicy, popupUrl)
+    } catch {
+      if (session.mode !== "extension") await child.close().catch(() => {})
+      return
     }
-    if (!session.ownsContext && session.mode !== "extension") {
-      await installContextNetworkPolicy(child, session.networkPolicy).catch(() => {})
-    }
+  }
+  if (!session.ownsContext && session.mode !== "extension") {
+    await installContextNetworkPolicy(child, session).catch(() => {})
   }
   let browserTabId: number | undefined
   if (session.mode === "extension") {

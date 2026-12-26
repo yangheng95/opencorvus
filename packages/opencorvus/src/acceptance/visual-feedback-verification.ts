@@ -1,3 +1,4 @@
+import { browserPreviewVerificationLevel } from "@/browser-preview/persist.schema"
 import z from "zod"
 import { artifactReadLocatorKey } from "@opencorvus-ai/plugin/artifact-read-locator-key"
 import { browserPreviewRegionIdentityKey } from "@/browser-preview/region-schema"
@@ -204,6 +205,10 @@ export async function validateVisualFeedbackVerification<Row extends VisualFeedb
     }
     if (!evidence) {
       note("evidence_unreadable", `${ref}: browser_preview_evidence row was not found for task ${input.expectedTaskID}`)
+      continue
+    }
+    if (browserPreviewVerificationLevel(evidence) === "interaction-observation") {
+      note("verdict_failed", `${ref}: interaction observation requires separate page verification`)
       continue
     }
     summaries.push(`${ref}: ${evidence.operationKind} status=${evidence.status} ${evidence.summary}`)

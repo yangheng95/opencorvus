@@ -121,6 +121,8 @@ export async function persistBrowserPreviewInteractionCapture(input: {
       targetLocator: target.locator,
       operationKind: "preview-capture",
       manifestPath,
+      // Success here attests registration. The interaction provenance below
+      // determines the verification level on every evidence read.
       status: "passed",
       summary: input.summary,
       capture: {

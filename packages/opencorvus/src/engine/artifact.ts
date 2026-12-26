@@ -88,7 +88,7 @@ function artifactValues(input: EngineArtifactInput, catalogRevision: number) {
   const timeUpdated = input.timeUpdated ?? timeCreated
   const label = exactArtifactLabel(input.label)
   const payloadText = serializeEngineArtifactPayload(input.payload)
-  const metadata = deriveEngineArtifactCatalogMetadata({ kind: input.kind, payloadText })
+  const metadata = deriveEngineArtifactCatalogMetadata({ kind: input.kind, taskID: input.taskID, payloadText })
   return {
     payloadText,
     values: {
@@ -160,7 +160,7 @@ function artifactPatchValues(
   }
   if (input.payload !== undefined) {
     set.payload = sql`${payloadText}` as never
-    metadata = deriveEngineArtifactCatalogMetadata({ kind: row.kind, payloadText })
+    metadata = deriveEngineArtifactCatalogMetadata({ kind: row.kind, taskID: row.task_id, payloadText })
     Object.assign(set, metadata)
   }
   set.catalog_metadata_sha256 = engineArtifactCatalogMetadataSHA256({
@@ -205,7 +205,7 @@ export function insertEngineArtifact(db: Database.TxOrDb, input: EngineArtifactI
       taskID: input.taskID,
       kind: input.kind,
       label: values.label,
-      payload: input.payload,
+      payload: JSON.parse(payloadText) as unknown,
       timeCreated: values.time_created,
       timeUpdated: values.time_updated,
     })
