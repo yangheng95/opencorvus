@@ -1,5 +1,5 @@
 import { createMarkdownProcessor } from "@astrojs/markdown-remark"
-import { CHANGELOG_LOCALES, parseChangelog, standaloneReleaseNotes } from "@opencorvus-ai/util/changelog"
+import { CHANGELOG_LOCALES, parseChangelog, releasePreviewNotes, standaloneReleaseNotes } from "@opencorvus-ai/util/changelog"
 import changelogMarkdown from "../../../../CHANGELOG.md?raw"
 
 export const releaseHistory = parseChangelog(changelogMarkdown)
@@ -9,10 +9,7 @@ export const renderedReleaseHistory = await Promise.all(
     ...entry,
     localized: Object.fromEntries(await Promise.all(CHANGELOG_LOCALES.map(async (locale) => [locale, {
       html: (await processor.render(standaloneReleaseNotes(entry, locale))).code,
-      summaryHtml: (await processor.render(entry.notes[locale]
-          .split("\n")
-          .find((line) => line.startsWith("- "))
-          ?.slice(2) ?? "")).code,
+      summaryHtml: (await processor.render(releasePreviewNotes(entry.notes[locale])[0]?.markdown ?? "")).code,
     }] as const))),
   })),
 )

@@ -390,9 +390,7 @@ export function createPaletteCommands(
         keywords: `${settingKeywords} ${configSectionSearchText(section, t)}`,
         icon: "config-general",
         visibleWhenEmpty: general,
-        run: () => {
-          openConfigDialog(section.id)
-        },
+        run: () => openConfigDialog(section.id),
       })
     }
 

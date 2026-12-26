@@ -5,9 +5,10 @@ import type {
 import { uint8ToBase64 } from "@opencorvus-ai/transport-protocol"
 import { apiJson, assertApiAuthorityCurrent, captureApiAuthority, type ApiAuthority } from "../api"
 import { projectScopedPath } from "../project-directory"
-import { normalizeProjectFilePath } from "../../utils/server-path"
+import { projectDirectoryKey } from "../../utils/project-directory"
+import { isWindowsPath, normalizeProjectFilePath } from "../../utils/server-path"
 import {
-  FileEditorAdmissionError, nextActiveFileTabAfterRemoval, type FileOperationScope,
+  FileEditorAdmissionError, nextActiveFileTabAfterRemoval, type FileOperationScope, type FileEditorTarget,
   type FileEditorCloseHandle, type FileSaveReceipt, type OpenFileTab, type FileTabRegistry, type TabAdmission,
 } from "./tab-admission"
 
@@ -26,13 +27,26 @@ function joinWorkbenchPath(parent: string, child: string, directory: string): st
   return [normalizedParent, normalizedChild].filter(Boolean).join("/")
 }
 
-function descendantSuffix(path: string, base: string, directory: string): string | null {
-  const normalizedPath = normalizeProjectFilePath(path, directory)
-  const normalizedBase = normalizeProjectFilePath(base, directory)
-  if (!normalizedBase) return normalizedPath ? normalizedPath : null
-  if (normalizedPath === normalizedBase) return ""
-  const prefix = `${normalizedBase}/`
-  return normalizedPath.startsWith(prefix) ? normalizedPath.slice(prefix.length) : null
+export function isProjectFileForDirectory(target: FileEditorTarget, directory: string): boolean {
+  return Boolean(directory.trim() && !target.attachment && !target.sourceAbsolutePath &&
+    projectDirectoryKey(target.directory) === projectDirectoryKey(directory))
+}
+
+/** Compare normalized segments, but always return the original case of the remaining path. */
+export function descendantSuffix(path: string, base: string, directory: string): string | null {
+  const root = directory.trim()
+  const windows = isWindowsPath(root)
+  const segments = normalizeProjectFilePath(path, root).split("/")
+  const prefix = normalizeProjectFilePath(base, root)
+  if (!prefix) return null
+  const parents = prefix.split("/")
+  for (const [index, parent] of parents.entries()) {
+    const segment = segments[index]
+    if (segment === undefined || (windows ? segment.toLowerCase() !== parent.toLowerCase() : segment !== parent)) {
+      return null
+    }
+  }
+  return segments.slice(parents.length).join("/")
 }
 
 async function droppedFilePayload(file: File): Promise<FileUploadPayload> {
@@ -71,7 +85,7 @@ export function createFileMutations(
     assertApiAuthorityCurrent(authority)
     assertFileEditorAvailable()
     const affected = openFileTabs().filter(({ target }) => {
-      if (target.sourceAbsolutePath || target.attachment || target.directory !== scope.directory.trim()) return false
+      if (!isProjectFileForDirectory(target, scope.directory)) return false
       return descendantSuffix(target.path, path, scope.directory) !== null
     })
     if (affected.length === 0) return
@@ -111,10 +125,7 @@ export function createFileMutations(
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ paths: [source.path] } satisfies FileStatData["body"]),
     })
-    const normalizedTarget = normalizeProjectFilePath(source.path, scope.directory)
-    const fresh = entries.find(
-      (entry) => normalizeProjectFilePath(entry.path, scope.directory) === normalizedTarget,
-    )
+    const fresh = entries.find((entry) => descendantSuffix(entry.path, source.path, scope.directory) === "")
     if (!fresh || fresh.entryKind !== source.expectedEntryKind) return source
     // Stat first. A replacement after this read must still pass the server's
     // physical-entry check against the candidate we actually verified.

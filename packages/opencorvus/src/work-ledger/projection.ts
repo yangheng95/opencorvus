@@ -290,14 +290,18 @@ function searchPattern(search: string | undefined): string | undefined {
   return term ? unicodeCaseInsensitiveGlob(term) : undefined
 }
 
-function canonicalForkSearchPattern(search: string | undefined): string | undefined {
+export function canonicalForkSearchPattern(search: string | undefined): string | undefined {
   const term = search?.trim()
   if (!term) return undefined
+  // Session titles persist the generated suffix in English. Match the displayed
+  // suffix in this same query, before ordering and cursor pagination.
   const normalized = term
-    .replace(/\s*[（(]\s*分支\s*#(\d+)\s*[）)]/gu, " (fork #$1)")
-    .replace(/分支\s*#(\d+)/gu, "fork #$1")
-  if (normalized === term) return undefined
-  return unicodeCaseInsensitiveGlob(normalized.trim())
+    .replace(/\s*[（(]\s*(?:分支|fork)\s*#(\d+)\s*[）)]/giu, " (fork #$1)")
+    .replace(/(?:分支|\bfork)\s*#(\d+)/giu, "fork #$1")
+    .replace(/\s*[（(]\s*(?:分支|fork)$/iu, " (fork #")
+    .replace(/分支$/u, "fork #")
+    .trim()
+  return normalized === term ? undefined : unicodeCaseInsensitiveGlob(normalized)
 }
 
 function chatExecution(sessionID: string) {

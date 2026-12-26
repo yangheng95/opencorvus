@@ -8,7 +8,7 @@ import { apiJson, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority 
 import { activeProjectDirectory, projectScopedPath } from "./project-directory"
 import { projectDirectoryKey } from "../utils/project-directory"
 import {
-  isAbsoluteServerPath, isWindowsPath, normalizeProjectFilePath, pathWithForwardSeparators,
+  isAbsoluteServerPath, pathWithForwardSeparators,
   shortestDistinctPathSuffixLengths,
 } from "../utils/server-path"
 import { relativePathFrom } from "../utils/tool"
@@ -18,7 +18,7 @@ import {
   type OpenFileTab,
 } from "./file-workbench/tab-admission"
 import { createFileDocuments } from "./file-workbench/documents"
-import { createFileMutations, fileQueryPath, type FileNode } from "./file-workbench/mutations"
+import { createFileMutations, descendantSuffix, fileQueryPath, isProjectFileForDirectory, type FileNode } from "./file-workbench/mutations"
 
 export {
   type FileOperationScope, type FileEditorTarget, type FileDocumentOrigin, type OpenFileTab,
@@ -197,13 +197,10 @@ export function dirtyFileTabCount(): number {
 }
 
 export function dirtyOpenFilePathsForDirectory(directory: string): string[] {
-  const dirKey = projectDirectoryKey(directory.trim())
-  if (!dirKey) return []
   const owners = fileEditorOwners()
   const paths: string[] = []
   for (const tab of openFileTabs()) {
-    if (tab.target.attachment || tab.target.sourceAbsolutePath) continue
-    if (projectDirectoryKey(tab.target.directory) !== dirKey) continue
+    if (!isProjectFileForDirectory(tab.target, directory)) continue
     if (owners.get(tab.id)?.isDirty()) paths.push(tab.target.path)
   }
   return paths
@@ -213,29 +210,17 @@ export function dirtyOpenFileTabsMatchingTargets(
   targets: readonly { path: string; type?: string }[],
   directory: string,
 ): OpenFileTab[] {
-  const dirKey = projectDirectoryKey(directory.trim())
-  if (!dirKey || targets.length === 0) return []
-  const normalizedTargets = targets
-    .map((item) => normalizeProjectFilePath(item.path, directory))
-    .filter((value) => value.length > 0)
-  if (normalizedTargets.length === 0) return []
   const owners = fileEditorOwners()
-  return openFileTabs().filter((tab) => {
-    if (tab.target.attachment || tab.target.sourceAbsolutePath) return false
-    if (projectDirectoryKey(tab.target.directory) !== dirKey) return false
-    if (!owners.get(tab.id)?.isDirty()) return false
-    const tabPath = normalizeProjectFilePath(tab.target.path, directory)
-    return normalizedTargets.some((targetPath) => tabPath === targetPath || tabPath.startsWith(`${targetPath}/`))
-  })
+  return openFileTabs().filter(({ id, target }) =>
+    isProjectFileForDirectory(target, directory) && owners.get(id)?.isDirty() &&
+    targets.some((item) => descendantSuffix(target.path, item.path, directory) !== null),
+  )
 }
 
 export function openFilePathsForDirectory(directory: string): string[] {
-  const dirKey = projectDirectoryKey(directory.trim())
-  if (!dirKey) return []
   const paths: string[] = []
   for (const tab of openFileTabs()) {
-    if (tab.target.attachment || tab.target.sourceAbsolutePath) continue
-    if (projectDirectoryKey(tab.target.directory) !== dirKey) continue
+    if (!isProjectFileForDirectory(tab.target, directory)) continue
     paths.push(tab.target.path)
   }
   return paths
@@ -359,11 +344,7 @@ export function observeFileWorkbenchCheckout(directory: string): void {
 }
 
 export function observeFileEditorDiskChange(directory: string): void {
-  const dirKey = projectDirectoryKey(directory)
-  const hasMatchingOpenTab = openFileTabs().some(
-    ({ target }) =>
-      !target.attachment && !target.sourceAbsolutePath && projectDirectoryKey(target.directory) === dirKey,
-  )
+  const hasMatchingOpenTab = openFileTabs().some(({ target }) => isProjectFileForDirectory(target, directory))
   if (hasMatchingOpenTab) {
     setFileEditorDiskChangeRevision((current) => current + 1)
   }
@@ -376,17 +357,8 @@ export function requestOpenFileDiskCheck(change?: { directory: string; path: str
     const editor = owners.get(tab.id)
     if (!editor?.requestDiskCheck || target.sourceAbsolutePath || target.attachment) continue
     if (change) {
-      if (projectDirectoryKey(change.directory) !== projectDirectoryKey(target.directory)) continue
-      const windows = isWindowsPath(target.directory)
-      const key = (path: string) => {
-        const relative = normalizeProjectFilePath(path, target.directory)
-        return windows ? relative.toLowerCase() : relative
-      }
-      const changed = key(change.path)
-      const matchesPath = (path: string) => {
-        const open = key(path)
-        return changed === open || (changed !== "" && open.startsWith(`${changed}/`))
-      }
+      if (!isProjectFileForDirectory(target, change.directory)) continue
+      const matchesPath = (path: string) => descendantSuffix(path, change.path, target.directory) !== null
       if (!matchesPath(target.path) && (!change.resourceID || change.resourceID !== editor.resourceID?.())) {
         const affected = Array.from(editor.previewPaths?.() ?? []).filter(matchesPath)
         if (affected.length) editor.requestDiskCheck(affected)
@@ -395,16 +367,6 @@ export function requestOpenFileDiskCheck(change?: { directory: string; path: str
     }
     editor.requestDiskCheck()
   }
-}
-
-function isProjectFileForDirectory(target: FileEditorTarget, directory: string): boolean {
-  const trimmed = directory.trim()
-  return Boolean(
-    trimmed &&
-      !target.attachment &&
-      !target.sourceAbsolutePath &&
-      projectDirectoryKey(target.directory) === projectDirectoryKey(trimmed),
-  )
 }
 
 export function prepareFileEditorClose(boundary?: FileEditorCommitBoundary): Promise<FileEditorClosePreparation> {

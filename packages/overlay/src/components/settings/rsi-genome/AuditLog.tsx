@@ -99,29 +99,31 @@ export function AuditLog(input: { model: GenomeModel }) {
         <Show
           when={filteredLogs().length > 0}
           fallback={
-            <Show when={!logError()}>
-              <Show
-                when={(() => {
-                  const active = logActionFilter()
-                  return active === "all" ? undefined : active
-                })()}
-                fallback={<SettingsEmpty>{t("rsi.logs.empty")}</SettingsEmpty>}
-              >
-                {(activeFilter) => (
-                  <SettingsEmpty data-ui="rsi-logs-filtered-empty">
-                    <span>{auditActionLabel(activeFilter())} · 0</span>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      tone="neutral"
-                      data-ui="rsi-logs-filter-reset"
-                      onClick={() => setLogActionFilter("all")}
-                    >
-                      {t("rsi.logs.filter.all")}
-                    </Button>
-                  </SettingsEmpty>
-                )}
+            <Show when={!logsBusy()} fallback={<SettingsEmpty>{t("common.loading")}</SettingsEmpty>}>
+              <Show when={!logError()}>
+                <Show
+                  when={(() => {
+                    const active = logActionFilter()
+                    return active === "all" ? undefined : active
+                  })()}
+                  fallback={<SettingsEmpty>{t("rsi.logs.empty")}</SettingsEmpty>}
+                >
+                  {(activeFilter) => (
+                    <SettingsEmpty data-ui="rsi-logs-filtered-empty">
+                      <span>{auditActionLabel(activeFilter())} · 0</span>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        tone="neutral"
+                        data-ui="rsi-logs-filter-reset"
+                        onClick={() => setLogActionFilter("all")}
+                      >
+                        {t("rsi.logs.filter.all")}
+                      </Button>
+                    </SettingsEmpty>
+                  )}
+                </Show>
               </Show>
             </Show>
           }

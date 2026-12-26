@@ -37,6 +37,12 @@ export default function ArchivePanel(props: { onOpenItem: (row: WorkLedgerItemRo
   const query = createMemo(() => normalizeWorkLedgerSearch(search()))
   const [rows, setRows] = createSignal<WorkLedgerItemRow[]>([])
   const [nextCursor, setNextCursor] = createSignal<WorkLedgerCursor | null>(null)
+  const applyPage = (page: { rows: WorkLedgerItemRow[]; nextCursor: WorkLedgerCursor | null }, append = false) => {
+    batch(() => {
+      setRows((current) => append ? [...current, ...page.rows] : page.rows)
+      setNextCursor(page.nextCursor)
+    })
+  }
   const [readPhase, setReadPhase] = createSignal<ArchiveReadPhase>()
   const loading = () => readPhase() !== undefined
   const [busyID, setBusyID] = createSignal("")
@@ -129,8 +135,7 @@ export default function ArchivePanel(props: { onOpenItem: (row: WorkLedgerItemRo
         headingElement.focus({ preventScroll: true })
       }
       if (background) rowFocus = focusedArchiveAction() ?? rowFocus
-      setRows((current) => (append ? [...current, ...result.rows] : result.rows))
-      setNextCursor(result.nextCursor)
+      applyPage(result, append)
       focusRow = nextFocus
       if (!append && !preserveActionFailure) setFailure(undefined)
     } catch (cause) {
@@ -344,8 +349,7 @@ export default function ArchivePanel(props: { onOpenItem: (row: WorkLedgerItemRo
         authority,
       })
       if (!result || !ownsAction()) return
-      setRows(result.rows)
-      setNextCursor(result.nextCursor)
+      applyPage(result)
     } catch (cause) {
       if (requestController.signal.aborted || !ownsAction() || cause instanceof ApiAuthorityChangedError) return
       recordFailure(`settings:archive:${action}:refresh:${row.kind}:${row.id}`, "refresh", cause)
@@ -453,8 +457,7 @@ export default function ArchivePanel(props: { onOpenItem: (row: WorkLedgerItemRo
       requestGeneration += 1
       controller?.abort()
       controller = undefined
-      setRows([])
-      setNextCursor(null)
+      applyPage({ rows: [], nextCursor: null })
       setBusyID("")
       setFailure(undefined)
       setCommittedAction(undefined)

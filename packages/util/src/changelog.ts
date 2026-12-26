@@ -1,3 +1,5 @@
+import { createMarkdownParser, markdownListPreviewItems } from "./markdown-preview.js"
+
 export const CHANGELOG_LOCALES = ["zh-CN", "en-US"] as const
 export type ChangelogLocale = (typeof CHANGELOG_LOCALES)[number]
 
@@ -159,4 +161,22 @@ export function standaloneReleaseNotes(entry: ChangelogEntry, locale: ChangelogL
 
 export function renderReleaseNotes(entry: ChangelogEntry): string {
   return `## ${entry.displayVersion} - ${entry.date}\n\n### 简体中文\n\n${entry.notes["zh-CN"]}\n\n[完整版本历史](https://opencorvus.com/zh-cn/changelog/${entry.version}/)\n\n### English\n\n${entry.notes["en-US"]}\n\n[Version history](https://opencorvus.com/changelog/${entry.version}/)`
+}
+
+const releaseParser = createMarkdownParser()
+const upgradeHeading = /^(?:before\s+(?:upgrading|you\s+upgrade)|upgrade\s+(?:notes?|guidance|instructions?)|(?:升级|更新)前(?:请读|必读|须知|请阅读|注意事项)?|升级说明|升级提示|更新说明)$/iu
+
+/** Only change lists contribute to the preview. Respect nested headings and literal examples. */
+export function releasePreviewNotes(markdown: string) {
+  let guidanceDepth: number | undefined
+  const changes: string[] = []
+  for (const token of releaseParser.lexer(markdown)) {
+    if (token.type === "heading") {
+      if (guidanceDepth !== undefined && token.depth > guidanceDepth) continue
+      guidanceDepth = upgradeHeading.test(token.text.trim()) ? token.depth : undefined
+    } else if (token.type === "list" && guidanceDepth === undefined) {
+      changes.push(token.raw)
+    }
+  }
+  return markdownListPreviewItems(changes.join("\n\n"))
 }

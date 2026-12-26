@@ -11,7 +11,7 @@ Bun 官方提供 Windows 构建，OpenCorvus 直接复用。
 
 ### 路径处理
 
-- Bash 工具调用路由到配置的 shell（`opencorvus.jsonc` 中的 `shell` 字段）。Windows 上默认优先 `pwsh`，再 `cmd.exe`。
+- Bash 工具使用[配置文件](../config/) `opencorvus.jsonc` 中 `shell` 字段指定的命令行解释器。Windows 上默认优先 `pwsh`，再 `cmd.exe`。
 - Bun 的 `Bun.spawn()` 同时接受正斜杠和反斜杠；OpenCorvus 在传给 LLM 前会做路径归一化。
 - overlay、`opencorvus serve` 均以原生 Windows 二进制运行。
 

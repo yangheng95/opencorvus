@@ -19,16 +19,11 @@ import {
   loadSkillMountMatrix,
   deleteSkill,
   installSkill,
-  searchSkillMarket,
-  inspectSkillMarket,
-  installSkillMarket,
   updateSkill,
   importSkillArchive,
   importSkillFile,
   importSkillPackage,
   type SkillUpdateSource,
-  type SkillMarketCandidate,
-  type SkillMarketDetail,
 } from "../../../services/extensions"
 import { hasEffectiveSkillGrant } from "../../../services/skill-matrix-order"
 import { matchesSearchTerms } from "../../../services/text-search"
@@ -39,6 +34,7 @@ import { type SkillItem, type SkillLibraryRead, type FormSelectOption } from "./
 import { fileToBase64, droppedSkillPayload } from "./file-import"
 import { isRemoteUrl } from "./presentation"
 import { isHttpUrl } from "../../../utils/external-url"
+import { createMarketInstall } from "./market-install"
 
 export function createSkillController(scope: ResourceScope) {
   const {
@@ -61,7 +57,6 @@ export function createSkillController(scope: ResourceScope) {
     { value: "url", label: t("skill.source.url") },
     { value: "git", label: t("skill.source.git") },
   ]
-  const marketRiskLabel = (level: SkillMarketDetail["risk"]["level"]) => t(`skill.market_risk.${level}`)
   const skillPolicyOptions = (): FormSelectOption[] => [
     { value: "allow", label: t("skill.policy.allow") },
     { value: "deny", label: t("skill.policy.deny") },
@@ -71,7 +66,6 @@ export function createSkillController(scope: ResourceScope) {
   let skillReadRequest: SkillInventoryScope | undefined
   let disposed = false
   let skillConfirmOpen = false
-  let marketConfirmOpen = false
 
   function ownsSkillScope(scope: SkillInventoryScope): boolean {
     return !disposed && skillPanelActive() && selectedDirectory() === scope.directory && isApiAuthorityCurrent(scope.authority)
@@ -362,20 +356,7 @@ export function createSkillController(scope: ResourceScope) {
   const [skillForm, setSkillForm] = createStore({ ...initialSkillForm })
   const [skillUrlError, setSkillUrlError] = createSignal(false)
   let pickerSequence = 0
-  const [marketQuery, setMarketQuery] = createSignal("")
-  const [marketSearchResult, setMarketSearchResult] = createSignal<{ query: string; items: SkillMarketCandidate[] }>()
-  const [marketDetail, setMarketDetail] = createSignal<SkillMarketDetail>()
-  const [marketPolicy, setMarketPolicy] = createSignal<"allow" | "deny">("deny")
-  const [marketLoading, setMarketLoading] = createSignal(false)
-  let searchSequence = 0
-  let detailSequence = 0
-  function resetMarket() {
-    ++searchSequence
-    ++detailSequence
-    setMarketLoading(false)
-    setMarketSearchResult(undefined)
-    setMarketDetail(undefined)
-  }
+  const market = createMarketInstall(scope, skillScope, refreshSkillLibrary)
 
   function clearSkillInstallNotice() {
     setNotice((current) => (current?.origin === "skill-install" ? undefined : current))
@@ -421,10 +402,10 @@ export function createSkillController(scope: ResourceScope) {
     on(
       skillOwner,
       () => {
-        resetMarket()
+        market.resetMarket()
         setSkillForm({ ...initialSkillForm })
-        setMarketQuery("")
-        setMarketPolicy("deny")
+        market.setMarketQuery("")
+        market.setMarketPolicy("deny")
         setNotice(undefined)
         setMountingSkillNames(new Set<string>())
         setLoading(false)
@@ -436,98 +417,8 @@ export function createSkillController(scope: ResourceScope) {
     ),
   )
   onCleanup(() => {
-    ++searchSequence
-    ++detailSequence
     setSkillInstallRequest(undefined)
   })
-
-  async function handleMarketSearch() {
-    const owner = skillScope()
-    const query = marketQuery().trim()
-    if (!owner || marketLoading() || query.length < 2) return
-    resetMarket()
-    const sequence = searchSequence
-    const owns = () => sequence === searchSequence && skillScope() === owner
-    setMarketLoading(true)
-    setNotice(undefined)
-    try {
-      const items = await searchSkillMarket(query, owner.authority)
-      if (owns()) setMarketSearchResult({ query, items })
-    } catch (error) {
-      if (owns()) setPanelError(error)
-    } finally {
-      if (owns()) setMarketLoading(false)
-    }
-  }
-
-  async function handleMarketInspect(candidate: SkillMarketCandidate) {
-    const owner = skillScope()
-    if (!owner || marketLoading()) return
-    const sequence = ++detailSequence
-    const owns = () => sequence === detailSequence && skillScope() === owner
-    setMarketLoading(true)
-    setNotice(undefined)
-    setMarketDetail(undefined)
-    try {
-      const detail = await inspectSkillMarket(candidate.id, owner.authority)
-      if (!owns()) return
-      setMarketDetail(detail)
-      setMarketPolicy(detail.recommended_policy)
-    } catch (error) {
-      if (owns()) setPanelError(error)
-    } finally {
-      if (owns()) setMarketLoading(false)
-    }
-  }
-
-  async function handleMarketInstall(detail: SkillMarketDetail) {
-    const owner = skillScope()
-    if (!owner || marketLoading() || marketConfirmOpen || marketDetail() !== detail) return
-    const { directory, authority } = owner
-    const { id, hash } = detail
-    const policy = marketPolicy()
-    const sequence = ++detailSequence
-    const owns = () => sequence === detailSequence && skillScope() === owner
-    marketConfirmOpen = true
-    let approved = false
-    try {
-      approved = await nativeConfirm(
-        t("skill.market_install_confirm", {
-          name: detail.name,
-          source: detail.repository,
-          hash,
-          risk: marketRiskLabel(detail.risk.level),
-          policy: t(`skill.policy.${policy}`),
-        }),
-        { openingGuard: () => owns() && !marketLoading() && marketDetail() === detail },
-      )
-    } finally {
-      marketConfirmOpen = false
-    }
-    if (!approved || !owns() || marketLoading() || marketDetail() !== detail) return
-    setMarketLoading(true)
-    setNotice(undefined)
-    try {
-      const installed = await installSkillMarket(id, hash, policy, authority)
-      if (!owns()) return
-      if (directory) await refreshSkillLibrary(directory)
-      if (!owns()) return
-      setPanelNotice("skill.market_install_success", { vars: () => ({ name: installed.name }), tone: "success" })
-      setMarketDetail({ ...detail, installed: true })
-      setMarketSearchResult((result) => {
-        if (!result) return
-        return {
-          ...result,
-          items: result.items.map((item) => (item.id === detail.id ? { ...item, installed: true } : item)),
-        }
-      })
-      notifyResourceChange()
-    } catch (error) {
-      if (owns()) setPanelError(error)
-    } finally {
-      if (owns()) setMarketLoading(false)
-    }
-  }
 
   async function handleAddSkill() {
     if (!showAddSkill() || skillInstallPending()) return
@@ -670,7 +561,7 @@ export function createSkillController(scope: ResourceScope) {
     canOpenRemoteUrl,
     canPickSkillDirectory,
     skillSourceOptions,
-    marketRiskLabel,
+    ...market,
     skillPolicyOptions,
     skillDragActive,
     setSkillDragActive,
@@ -703,19 +594,7 @@ export function createSkillController(scope: ResourceScope) {
     skillUrlError,
     setSkillUrlError,
     clearSkillInstallNotice,
-    marketQuery,
-    setMarketQuery,
-    marketSearchResult,
-    marketDetail,
-    setMarketDetail,
-    marketPolicy,
-    setMarketPolicy,
-    marketLoading,
-    resetMarket,
     closeSkillInstallForm,
-    handleMarketSearch,
-    handleMarketInspect,
-    handleMarketInstall,
     handleAddSkill,
     handleDroppedSkillDrop,
     handleBrowseFolder,

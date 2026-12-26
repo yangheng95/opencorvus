@@ -17,7 +17,7 @@
 // case-insensitive terms across their metadata. The shared Combobox owns active descendant,
 // listbox option semantics, and keyboard navigation.
 
-import { batch, Show, createEffect, createSignal, on, onCleanup, onMount } from "solid-js"
+import { batch, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js"
 import { unicodeCaseInsensitiveIncludes } from "@opencorvus-ai/util/unicode-search"
 import { hasBlockingModalLayer } from "../utils/top-layer"
 import { isPlainEscapeKey, resolveClearableSearchEscape } from "../utils/keyboard"
@@ -84,7 +84,8 @@ function rowMatches(row: WorkLedgerMissionRow | WorkLedgerTaskRow, query: string
 export function CommandPalette(props: CommandPaletteProps) {
   const palette = useDisclosure()
   const [ledgerRows, setLedgerRows] = createSignal<PaletteLedgerRow[]>([])
-  const [query, setQuery] = createSignal("")
+  const [rawInput, setRawInput] = createSignal("")
+  const query = createMemo(() => normalizeWorkLedgerSearch(rawInput()))
   const [ledgerCursor, setLedgerCursor] = createSignal<WorkLedgerCursor | null>(null)
   const [ledgerLoading, setLedgerLoading] = createSignal(false)
   const [initialLedgerPending, setInitialLedgerPending] = createSignal(false)
@@ -173,7 +174,7 @@ export function CommandPalette(props: CommandPaletteProps) {
         setLedgerLoading(open)
         setInitialLedgerPending(open)
         if (!open) {
-          setQuery("")
+          setRawInput("")
           return
         }
         const search = { query: term, authority, controller: new AbortController(), refreshPending: false }
@@ -359,7 +360,7 @@ export function CommandPalette(props: CommandPaletteProps) {
           event.stopPropagation()
           close()
         }}
-        onInputChange={(value) => setQuery(normalizeWorkLedgerSearch(value))}
+        onInputChange={setRawInput}
         clearable
         clearDataUI="cmdk-clear"
         preserveFocusedOptionOnInputChange={(value) => normalizeWorkLedgerSearch(value) === query()}
@@ -448,7 +449,7 @@ export function CommandPalette(props: CommandPaletteProps) {
         </span>
         <span class="cmdk-hint-item" data-ui="cmdk-hint-escape">
           <kbd class="cmdk-hint-key">Esc</kbd>
-          <span>{resolveClearableSearchEscape(query()) === "clear" ? t("common.clear") : t("cmdk.hint_close")}</span>
+          <span>{resolveClearableSearchEscape(rawInput()) === "clear" ? t("common.clear") : t("cmdk.hint_close")}</span>
         </span>
       </div>
     </Dialog>

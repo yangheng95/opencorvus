@@ -21,6 +21,7 @@ import { SearchField } from "./ui/SearchField"
 import { SegmentedControl } from "./ui/SegmentedControl"
 import { Dialog } from "./ui/Dialog"
 import { reportError } from "../services/diagnostics"
+import { Feedback } from "./ui/Feedback"
 import { downloadBlob } from "../services/file-download"
 import { delimitedTextFormat } from "@opencorvus-ai/util/mime"
 import { delimitedArtifactTable, delimitedCellComparator } from "../services/delimited-text-table"
@@ -159,6 +160,10 @@ function ArtifactContentRenderer(props: ArtifactContentViewProps) {
       throw error
     }
   })
+  const missingResources = createMemo(() => {
+    const missing = snapshotHtmlSource() && snapshotHtmlDocument()?.missing
+    return missing?.length ? missing : undefined
+  })
   const filename = () => props.content.filename ?? props.title
   const officeSelection = createDocumentSelection(() => [readingStateKey(), props.content, props.scope.authority])
   const officeSource = createMemo(() => {
@@ -296,6 +301,15 @@ function ArtifactContentRenderer(props: ArtifactContentViewProps) {
               when={!snapshotHtmlSource() || !snapshotHtmlDocument.loading}
               fallback={<div class="conversation-artifact-inspector__status" role="status">{t("common.loading")}</div>}
             >
+              <Show when={missingResources()}>
+                {(names) => (
+                  <Feedback class="file-editor-load-feedback" tone="warning" details={names().join("\n")}>
+                    {names().length === 1
+                      ? t("file_editor.preview_resource_failed", { name: names()[0] })
+                      : t("file_editor.preview_resources_failed", { count: names().length.toLocaleString(localeTag()) })}
+                  </Feedback>
+                )}
+              </Show>
               <HtmlPreviewFrame
                 title={props.title}
                 html={snapshotHtmlSource() ? (snapshotHtmlDocument()?.html ?? props.content.text!) : props.content.text!}

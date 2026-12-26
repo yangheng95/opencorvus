@@ -1,5 +1,7 @@
 import { createMemo, type JSX } from "solid-js"
 import { openConfigDialog } from "../services/config-dialog-control"
+import { formatErrorDetails, reportError } from "../services/diagnostics"
+import { formatErrorSummary } from "../utils/error-details"
 import { hasOlderConversationHistory } from "../services/conversation"
 import type { ContextCategoryKey } from "../services/session-context"
 import { formatExactTokens, type TelemetryScope } from "../utils/floating-status-telemetry"
@@ -216,7 +218,13 @@ export function createHudModel(props: FloatingStatusHudProps) {
 
   function handleOpenFullUsage(): void {
     setOpenPill(null)
-    void openConfigDialog("usage").catch(() => {})
+    void openConfigDialog("usage").catch((cause: unknown) => {
+      reportError({
+        title: t("common.error"),
+        message: formatErrorSummary(cause),
+        details: formatErrorDetails(cause),
+      })
+    })
   }
 
   const renderCategoryBreakdown = createCategoryRenderer({ locale, closePill: () => setOpenPill(null), snapshot })

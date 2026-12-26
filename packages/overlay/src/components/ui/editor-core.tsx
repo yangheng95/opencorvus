@@ -12,7 +12,6 @@ import {
   keymap,
   runScopeHandlers,
 } from "@codemirror/view"
-import type { SourceFileRange } from "@opencorvus-ai/sdk"
 import { basicSetup, EditorView } from "codemirror"
 import { createEffect, createSignal, on, onCleanup, onMount, splitProps, type JSX } from "solid-js"
 import { t } from "../../utils/i18n"
@@ -45,13 +44,8 @@ import {
   codeEditorValue,
   convertCodeEditorLineEndingEffects,
 } from "./code-editor-line-endings"
-import { createAnimationFrameScheduler, hasRunningLayoutAnimation } from "../../utils/animation-frame"
-import {
-  overlayCodeEditorExtensions,
-  resolveRevealTarget,
-  revealHighlightLines,
-  revealLinesEffect,
-} from "./code-editor-theme"
+import { createEditorReveal, type EditorRevealRequest } from "./editor-reveal"
+import { overlayCodeEditorExtensions, revealLinesEffect } from "./code-editor-theme"
 
 const goToLineBindings = searchKeymap.filter((binding) => binding.run === gotoLine)
 const filePaneLineScope = "file-pane-line-navigation"
@@ -142,9 +136,8 @@ export interface CodeEditorSelectionInfo {
   selectedText: string
 }
 
-export interface CodeEditorProps extends Omit<JSX.HTMLAttributes<HTMLDivElement>, "class" | "classList" | "onChange"> {
+export interface CodeEditorProps extends EditorRevealRequest, Omit<JSX.HTMLAttributes<HTMLDivElement>, "class" | "classList" | "onChange"> {
   value: string
-  path: string
   ariaLabel: string
   onValueChange: (value: string) => void
   onImagePaste?: (files: File[]) => void
@@ -161,9 +154,6 @@ export interface CodeEditorProps extends Omit<JSX.HTMLAttributes<HTMLDivElement>
   onRetireReadingPosition?: (position: CodeEditorReadingPosition) => void
   onGoToLineShortcut?: () => void
   shouldFocusOnMount?: () => boolean
-  lineRange?: SourceFileRange
-  revealRevision?: number
-  revealFocusOrigin?: Element | null
   readOnly?: boolean
   class?: string
 }
@@ -199,8 +189,6 @@ export function createEditorCore(props: CodeEditorProps) {
   const initialReadingPosition = local.initialReadingPosition
   const wrapping = createCodeEditorWrapping(() => view ? [view] : [], initialReadingPosition?.lineWrapping)
   let applyingExternalValue = false
-  let revealedIdentity = ""
-  let revealObserver: ResizeObserver | undefined
   const localeExtension = createCodeEditorLocale(() => view ? [view] : [])
   const languageCompartment = new Compartment()
   const readOnlyCompartment = new Compartment()
@@ -259,96 +247,7 @@ export function createEditorCore(props: CodeEditorProps) {
     setLineEndingLabel(preferred === "\r\n" ? "CRLF" : preferred === "\r" ? "CR" : "LF")
   }
 
-  const revealIdentity = () => {
-    const range = local.lineRange
-    return [local.path, range?.startLine ?? "", range?.endLine ?? "", range?.startColumn ?? "", local.revealRevision ?? 0].join("\0")
-  }
-
-  const focusForReveal = (editor: EditorView) => {
-    const active = document.activeElement
-    if (active === local.revealFocusOrigin || active === document.body || active === editor.contentDOM) editor.focus()
-  }
-
-  /**
-   * Reveal an explicitly opened file, locating and banding any cited range.
-   *
-   * A citation names a location, not a selection. Selecting
-   * `startLine`..`endLine` turned the common whole-file citation (a plain
-   * `read` cites lines 1..N) into "select the entire document", which is
-   * indistinguishable from no jump at all, so the cursor lands on the start
-   * line (and supplied column) and the range is banded instead.
-   *
-   * The file pane mounts this editor after content loading completes. An old
-   * citation may exceed a file's current length; its clamped location still
-   * completes this navigation, allowing subsequent input to keep its cursor.
-   */
-  const revealLineRange = () => {
-    const editor = view
-    if (!editor) return
-    const identity = revealIdentity()
-    if (identity === revealedIdentity) return
-    const range = local.lineRange
-    const target = resolveRevealTarget(editor.state.doc.lines, range)
-    // Explicit file opens share the same layout and keyboard handoff whether
-    // or not they carry a citation. Unranged artifact mounts have no reveal revision.
-    // Retained views keep the request unsettled until their Dock is visible.
-    if (
-      (range || local.revealRevision !== undefined) &&
-      (!host?.clientWidth || !host.clientHeight || host.closest("[inert], [hidden]"))
-    ) return
-    if (!range || !target) {
-      editor.dispatch({ effects: revealLinesEffect(null) })
-      if (local.revealRevision !== undefined) focusForReveal(editor)
-      revealedIdentity = range ? "" : identity
-      return
-    }
-    const line = editor.state.doc.line(target.anchorLine)
-    let column = Math.min((range.startColumn ?? 1) - 1, line.length)
-    const unit = line.text.charCodeAt(column)
-    const previous = line.text.charCodeAt(column - 1)
-    if (unit >= 0xdc00 && unit <= 0xdfff && previous >= 0xd800 && previous <= 0xdbff) column--
-    const anchor = line.from + column
-    editor.dispatch({
-      selection: EditorSelection.cursor(anchor),
-      effects: [
-        revealLinesEffect(revealHighlightLines(editor.state.doc.lines, target)),
-        EditorView.scrollIntoView(anchor, { y: "center" }),
-      ],
-    })
-    // A view mounted in this same frame has not been measured yet, so the
-    // scroll effect would otherwise resolve against a zero-height scroller.
-    editor.requestMeasure()
-    focusForReveal(editor)
-    revealedIdentity = identity
-  }
-
-  const revealAfterMeasure = createAnimationFrameScheduler(revealLineRange)
-  const revealOnLayout = createAnimationFrameScheduler(() => {
-    const editor = view
-    if (!editor) return
-    if (!local.lineRange && local.revealRevision === undefined) {
-      revealLineRange()
-      return
-    }
-    if (revealIdentity() === revealedIdentity) return
-    editor.requestMeasure({
-      key: revealLineRange,
-      read: () => {
-        if (!host?.clientWidth || !host.clientHeight || host.closest("[inert], [hidden]")) {
-          return { visible: false, moving: false }
-        }
-        if (hasRunningLayoutAnimation(host)) return { visible: true, moving: true }
-        return { visible: true, moving: false }
-      },
-      write: ({ visible, moving }) => {
-        if (view !== editor || !visible) return
-        // CodeMirror is still updating in this callback. Dispatch the reveal
-        // in the next frame, after measured wrapping and Dock motion settle.
-        if (moving) revealOnLayout.schedule()
-        else revealAfterMeasure.schedule()
-      },
-    })
-  })
+  const { revealOnLayout, observeReveal, disposeReveal } = createEditorReveal(local, () => view, () => host)
 
   onMount(() => {
     if (!host) return
@@ -509,9 +408,7 @@ export function createEditorCore(props: CodeEditorProps) {
       handleGoToLineShortcut: (event) => view === editor && runScopeHandlers(editor, event, filePaneLineScope),
     })
     if (host.isConnected && !host.closest("[inert], [hidden]") && local.shouldFocusOnMount?.()) editor.focus()
-    revealObserver = new ResizeObserver(revealOnLayout.schedule)
-    revealObserver.observe(host)
-    revealOnLayout.schedule()
+    observeReveal(host)
   })
 
   createEffect(() => {
@@ -712,9 +609,7 @@ export function createEditorCore(props: CodeEditorProps) {
       lineWrapping: wrapping.enabled(),
     })
     local.onNavigationReady?.(undefined)
-    revealOnLayout.cancel()
-    revealAfterMeasure.cancel()
-    revealObserver?.disconnect()
+    disposeReveal()
     view?.destroy()
     view = undefined
   }

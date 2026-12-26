@@ -1,5 +1,5 @@
 import { For, Show, createMemo, createSignal, createUniqueId, onCleanup } from "solid-js"
-import { parseChangelog, requireReleaseNotes, standaloneReleaseNotes, type ChangelogEntry } from "@opencorvus-ai/util/changelog"
+import { parseChangelog, releasePreviewNotes, requireReleaseNotes, standaloneReleaseNotes, type ChangelogEntry } from "@opencorvus-ai/util/changelog"
 import changelog from "../../../../../CHANGELOG.md?raw"
 import { matchesSearchParts, matchesSearchTerms, splitSearchTerms } from "../../services/text-search"
 import { appStore } from "../../store/app"
@@ -18,29 +18,6 @@ import { SettingsEmpty, SettingsPanel, SettingsRow, SettingsSurface } from "./la
 
 const history = parseChangelog(changelog)
 const installed = requireReleaseNotes(history, OVERLAY_VERSION)
-
-const UPGRADE_GUIDANCE_HEADING = /^(before\s+upgrading|upgrade\s+(notes?|guidance|instructions?)|升级前请读|升级说明|升级提示|更新说明)$/i
-
-function releasePreviewNotes(markdownText: string) {
-  const all = markdownListPreviewItems(markdownText)
-  if (all.length <= 1) return all
-  let inUpgradeGuidance = false
-  const specific: typeof all = []
-  for (const rawLine of markdownText.split(/\r?\n/)) {
-    const trimmed = rawLine.trim()
-    const heading = /^#{2,6}\s+(.+)$/.exec(trimmed)
-    if (heading) {
-      inUpgradeGuidance = UPGRADE_GUIDANCE_HEADING.test(heading[1]!.trim())
-      continue
-    }
-    if (inUpgradeGuidance) continue
-    const bullet = /^[-*+]\s+(.+)$/.exec(trimmed)
-    if (!bullet) continue
-    const match = markdownListPreviewItems(`- ${bullet[1]}`)[0]
-    if (match) specific.push(match)
-  }
-  return specific.length > 0 ? specific : all
-}
 
 export default function ReleaseNotesPanel() {
   const locale = () => appStore.locale as keyof ChangelogEntry["notes"]
@@ -98,7 +75,7 @@ export default function ReleaseNotesPanel() {
   ) => {
     const entryMetadata = metadata(entry)
     const bodyTerms = queryTerms().filter((term) => !matchesSearchParts(term, entryMetadata))
-    if (bodyTerms.length === 0) return defaultNotes[0]?.markdown ?? notes[0]?.markdown ?? ""
+    if (bodyTerms.length === 0) return defaultNotes[0]?.markdown ?? ""
 
     let best = notes[0]
     let bestScore = 0
