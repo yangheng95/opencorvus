@@ -2,6 +2,7 @@
 
 - [OpenCorvus 跨层系统性架构一致性审计、裁决与收敛治理方案（Round 20 · Waves 107–111）](records/2026-12/2026-12-27-round20-cross-layer-coherence-and-architecture-reconciliation.md)
 - [OpenCorvus Harness 第六轮 Astra 实机深度测试（Slices Q–T，46 项实证缺陷 / 44 项独立根因 / 38 项零冲突根治）与源码根因优化方案](records/2026-12/2026-12-26-round6-astra-real-machine-audit-and-optimization.md)
+- [OpenCorvus Harness 双切片实机深度审计（Slices O–P + 5 项 M–N 解锁遗留，21 项确认缺陷 / 19 项零冲突根治）源码优化与复验方案](records/2026-12/2026-12-26-harness-slices-op-astra-audit-and-optimization.md)
 - [OpenCorvus 第十九轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 102–107）](records/2026-12/2026-12-27-round19-systemic-coherence-audit-and-consolidation.md)
 - [OpenCorvus Harness 深度实机审计（CLI / Continuous Goal / Hooks / Workbench，Slices O–P 27 项确认缺陷）源码根因优化与实机复验方案](records/2026-12/2026-12-26-harness-slices-o-p-cli-goal-workbench-audit-and-optimization.md)
 - [OpenCorvus Harness 第五轮 Astra 实机深度测试（Slices M–P，62 项新缺陷 / 50 项零冲突根治）与源码根因优化方案](records/2026-12/2026-12-26-round5-astra-real-machine-audit-and-optimization.md)
