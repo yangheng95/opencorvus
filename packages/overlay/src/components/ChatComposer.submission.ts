@@ -10,6 +10,7 @@ import { fileEditorReserved } from "../services/file-workbench"
 import {
   reportDraftFailure, acceptComposerPrediction, captureComposerDraftRevision, clearComposerDraftRevision,
   type ComposerDraftRevision, composerDraftText, composerQuotation, normalizeComposerDraftKey,
+  setComposerDraftAttachments,
 } from "../services/composer-draft"
 import {
   busyEnterBehavior, entryEditableText, laneForBusyEnterBehavior, sessionInboxEdits,
@@ -50,7 +51,7 @@ export function createComposerSubmission(
     moveMentionHighlight, selectedMentionOption, selectMentionOption, setDismissedMentionQueryKey,
     applyAtomicMentionEdit, applyAtomicMentionNavigation, elements,
   } = catalog
-  const { attachments, uploadingCount, clearAcceptedAttachments } = files
+  const { attachments, uploadingCount, clearAcceptedAttachments, clearStagedAttachmentsOnly } = files
 
   const parkedInbox = createMemo(() => {
     const target = props.sessionInbox
@@ -327,12 +328,22 @@ export function createComposerSubmission(
           clearOwnActiveSubmission()
           if (current) {
             props.onAcceptedSubmit()
-            if (cleanup.clearSentAttachments) clearAcceptedAttachments()
+            if (cleanup.clearSentAttachments) {
+              if (cleanup.clearDraftRevision && revision) clearStagedAttachmentsOnly()
+              else clearAcceptedAttachments()
+            }
           }
           if (!cleanup.clearDraftRevision || !revision) return
           void clearComposerDraftRevision(revision).then((cleared) => {
+            if (!cleared) {
+              // Operator modified text after dispatch; strip only the already-sent
+              // attachments while preserving the newly authored follow-up prose (R7-02).
+              if (cleanup.clearSentAttachments && ownsScope()) {
+                setComposerDraftAttachments(scope.key, [])
+              }
+              return
+            }
             if (
-              !cleared ||
               !current ||
               !ownsScope() ||
               composerDraftText(scope.key) ||

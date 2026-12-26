@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, on, onCleanup, type Accessor } from "solid-js"
+import { batch, createEffect, createMemo, createSignal, on, onCleanup, type Accessor } from "solid-js"
 import { ApiAuthorityChangedError, captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
 import { boardStore } from "../store/board"
 import { showAppDialog } from "../services/app-dialog"
@@ -30,7 +30,12 @@ import {
 import { localeTag, t, tc } from "../utils/i18n"
 import { createClipboardCopy } from "./ui/clipboard-copy"
 import { createSearchResultNavigation } from "./ui/SearchField"
-import { SEARCH_HISTORY_LIMIT, readSearchHistory, writeSearchHistory } from "./WorkspaceSearchPanel.history"
+import {
+  readSearchHistory,
+  recordSearchHistoryEntry,
+  writeSearchHistory,
+  type WorkspaceSearchHistoryEntry,
+} from "./WorkspaceSearchPanel.history"
 import { SEARCH_DEBOUNCE_MS, type ReplaceSummaryFeedback } from "./WorkspaceSearchPanel.model"
 import { createReplacementPreview } from "./WorkspaceSearchPanel.preview"
 
@@ -71,8 +76,9 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
   const [wholeWord, setWholeWord] = createSignal(false)
   const [regex, setRegex] = createSignal(false)
   const [preserveCase, setPreserveCase] = createSignal(false)
-  const [searchHistory, setSearchHistory] = createSignal<string[]>([])
+  const [searchHistory, setSearchHistory] = createSignal<WorkspaceSearchHistoryEntry[]>([])
   const [historyCursor, setHistoryCursor] = createSignal(-1)
+  let historyDraftBeforeStep: WorkspaceSearchHistoryEntry | null = null
   const [folderPath, setFolderPath] = createSignal("")
   const [includeGlob, setIncludeGlob] = createSignal("")
   const [excludeGlob, setExcludeGlob] = createSignal("")
@@ -179,6 +185,7 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
   createEffect(on(() => [historyKey(), currentDirectory()] as const, ([key], previous) => {
     setSearchHistory(readSearchHistory(key))
     setHistoryCursor(-1)
+    historyDraftBeforeStep = null
     if (previous !== undefined) {
       replacementOperation += 1
       setReplacing(false)
@@ -277,11 +284,17 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
         const trimmedTerm = pattern.trim()
         if (trimmedTerm && next.totalMatches > 0) {
           setSearchHistory((current) => {
-            const updated = [trimmedTerm, ...current.filter((item) => item !== trimmedTerm)].slice(0, SEARCH_HISTORY_LIMIT)
+            const updated = recordSearchHistoryEntry(current, {
+              pattern: trimmedTerm,
+              caseSensitive: request.caseSensitive,
+              wholeWord: request.wholeWord,
+              regex: request.regex,
+            })
             writeSearchHistory(workspaceHistoryKey(directory, authority), updated)
             return updated
           })
           setHistoryCursor(-1)
+          historyDraftBeforeStep = null
         }
       } catch (error) {
         if (
@@ -421,16 +434,46 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
     if (formatted) sendContextToChat(formatted)
   }
 
+  function applySearchHistoryEntry(entry: WorkspaceSearchHistoryEntry, executeNow = false) {
+    batch(() => {
+      if (executeNow) {
+        setHistoryCursor(-1)
+        historyDraftBeforeStep = null
+      }
+      setCaseSensitive(entry.caseSensitive)
+      setWholeWord(entry.wholeWord)
+      setRegex(entry.regex)
+      setQuery(entry.pattern)
+    })
+    if (executeNow) void runSearch(true)
+  }
+
   function stepSearchHistory(direction: -1 | 1) {
     const list = searchHistory()
     if (list.length === 0) return
-    const current = historyCursor()
+    const currentIndex = historyCursor()
     const next =
       direction > 0
-        ? Math.min(list.length - 1, current + 1)
-        : Math.max(-1, current - 1)
+        ? Math.min(list.length - 1, currentIndex + 1)
+        : Math.max(-1, currentIndex - 1)
+    if (next === currentIndex) return
+    if (currentIndex === -1 && next >= 0) {
+      historyDraftBeforeStep = {
+        pattern: query(),
+        caseSensitive: caseSensitive(),
+        wholeWord: wholeWord(),
+        regex: regex(),
+      }
+    }
     setHistoryCursor(next)
-    setQuery(next >= 0 ? (list[next] ?? "") : "")
+    if (next >= 0) {
+      const entry = list[next]
+      if (entry) applySearchHistoryEntry(entry, false)
+      return
+    }
+    const restored = historyDraftBeforeStep ?? { pattern: "", caseSensitive: false, wholeWord: false, regex: false }
+    historyDraftBeforeStep = null
+    applySearchHistoryEntry(restored, false)
   }
 
   const matchNavigation = createSearchResultNavigation(
@@ -545,7 +588,7 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
     errorSummary, errorDetails, regexError, replaceFeedback, result, collapsedFiles, openEditorsOnly, setOpenEditorsOnly,
     currentDirectory, hasQuery, hasFilters, visibleGroups, resultsCopy, allCollapsed, runSearch, toggleFileGroup,
     dismissFileGroup, dismissSingleMatch, toggleAllGroups, openMatch, quoteMatch, sendVisibleResultsToChat,
-    stepSearchHistory, matchNavigation, preview, previewLines, previewError, executeReplaceForPaths,
+    stepSearchHistory, applySearchHistoryEntry, matchNavigation, preview, previewLines, previewError, executeReplaceForPaths,
     replaceAllVisible, summaryText, focusSearchInput,
   }
 }

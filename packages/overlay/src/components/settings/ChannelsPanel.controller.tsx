@@ -16,6 +16,11 @@ import { getHostTransport } from "../../services/host-transport-runtime"
 import { nativeOpen } from "../../utils/native"
 import { Button } from "../ui/Button"
 import { createSettingsProjectFolderPicker } from "./SettingsProjectFolderButton"
+import {
+  clearEphemeralChannelPublicUrlDraft,
+  readEphemeralChannelPublicUrlDraft,
+  writeEphemeralChannelPublicUrlDraft,
+} from "./channel-public-url-draft"
 import { showAppDialog } from "../../services/app-dialog"
 
 export type ChannelEntry = ChannelListResponse[number]
@@ -163,7 +168,13 @@ export function createChannelsPanel(props: ChannelsPanelProps) {
   }
 
   const publicUrl = createMemo(() => configuredPublicUrl(appStore.config))
-  const [publicUrlDraft, setPublicUrlDraft] = createSignal<string>()
+  const [publicUrlDraft, setPublicUrlDraftState] = createSignal<string>(
+    readEphemeralChannelPublicUrlDraft(currentScopeIdentity(), publicUrl()),
+  )
+  const setPublicUrlDraft = (value: string | undefined) => {
+    setPublicUrlDraftState(value)
+    writeEphemeralChannelPublicUrlDraft(currentScopeIdentity(), value, publicUrl())
+  }
   const localPublicUrl = () => publicUrlDraft() ?? publicUrl()
   const publicUrlDirty = createMemo(() => isPublicUrlDraftDirty(localPublicUrl(), publicUrl()))
   const [publicUrlInvalid, setPublicUrlInvalid] = createSignal(false)
@@ -197,7 +208,7 @@ export function createChannelsPanel(props: ChannelsPanelProps) {
     const identity = currentScopeIdentity()
     if (identity === scopeIdentity) return
     scopeIdentity = identity
-    setPublicUrlDraft(undefined)
+    setPublicUrlDraftState(readEphemeralChannelPublicUrlDraft(identity, publicUrl()))
     setPublicUrlInvalid(false)
     returnToEditTrigger = undefined
     invalidateSaveOwner()
@@ -413,7 +424,8 @@ export function createChannelsPanel(props: ChannelsPanelProps) {
 
   function adoptPublicUrlSave(editRevision: number, confirmed: string): boolean {
     if (publicUrlEditRevision !== editRevision && localPublicUrl().trim() !== confirmed) return false
-    setPublicUrlDraft(undefined)
+    clearEphemeralChannelPublicUrlDraft(currentScopeIdentity())
+    setPublicUrlDraftState(undefined)
     setPublicUrlInvalid(false)
     return true
   }

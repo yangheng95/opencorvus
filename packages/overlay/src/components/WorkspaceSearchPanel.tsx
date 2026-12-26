@@ -9,6 +9,7 @@ import { Feedback } from "./ui/Feedback"
 import { Icon } from "./ui/Icon"
 import { SearchField } from "./ui/SearchField"
 import { TextField } from "./ui/TextField"
+import { searchHistoryModeBadges } from "./WorkspaceSearchPanel.history"
 import { createWorkspaceSearchModel, type WorkspaceSearchPanelProps } from "./workspace-search-model"
 
 export { type WorkspaceSearchPanelProps } from "./workspace-search-model"
@@ -22,7 +23,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
     errorSummary, errorDetails, regexError, replaceFeedback, result, collapsedFiles, openEditorsOnly, setOpenEditorsOnly,
     currentDirectory, hasQuery, hasFilters, visibleGroups, resultsCopy, allCollapsed, runSearch, toggleFileGroup,
     dismissFileGroup, dismissSingleMatch, toggleAllGroups, openMatch, quoteMatch, sendVisibleResultsToChat,
-    stepSearchHistory, matchNavigation, preview, previewLines, previewError, executeReplaceForPaths,
+    stepSearchHistory, applySearchHistoryEntry, matchNavigation, preview, previewLines, previewError, executeReplaceForPaths,
     replaceAllVisible, summaryText, focusSearchInput,
   } = createWorkspaceSearchModel(props)
 
@@ -449,19 +450,27 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
                     <span class="workspace-search-history__label">{t("workspace_search.recent_searches")}</span>
                     <div class="workspace-search-history__chips">
                       <For each={searchHistory().slice(0, 8)}>
-                        {(term) => (
-                          <button
-                            type="button"
-                            class="workspace-search-history__chip"
-                            data-ui="workspace-search-history-chip"
-                            onClick={() => {
-                              setQuery(term)
-                              void runSearch(true)
-                            }}
-                          >
-                            {term}
-                          </button>
-                        )}
+                        {(entry) => {
+                          const badges = searchHistoryModeBadges(entry)
+                          return (
+                            <button
+                              type="button"
+                              class="workspace-search-history__chip"
+                              data-ui="workspace-search-history-chip"
+                              data-regex={entry.regex ? "true" : undefined}
+                              data-case-sensitive={entry.caseSensitive ? "true" : undefined}
+                              data-whole-word={entry.wholeWord ? "true" : undefined}
+                              onClick={() => applySearchHistoryEntry(entry, true)}
+                            >
+                              <span>{entry.pattern}</span>
+                              <Show when={badges.length > 0}>
+                                <span class="workspace-search-history__modes" aria-hidden="true">
+                                  {badges.join(" ")}
+                                </span>
+                              </Show>
+                            </button>
+                          )
+                        }}
                       </For>
                     </div>
                   </div>

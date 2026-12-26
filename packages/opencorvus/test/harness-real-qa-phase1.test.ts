@@ -581,7 +581,7 @@ describe("Harness Real-Machine QA Phase 1 positive contract regressions", () => 
     })
   }, 30_000)
 
-  test("R2-21: Vega-Lite publication rejects $schema missing .json suffix and accepts valid schema URLs", () => {
+  test("R2-21 / R7-05: Vega-Lite publication rejects malformed or mismatched $schema and canonicalizes v6 schema URLs", () => {
     expect(() =>
       validateVegaPublication({
         schemaVersion: "1",
@@ -589,7 +589,7 @@ describe("Harness Real-Machine QA Phase 1 positive contract regressions", () => 
         renderer: "chart@1",
         data: [{ category: "A", value: 10 }],
         spec: {
-          $schema: "https://vega.github.io/schema/vega-lite/v5",
+          $schema: "https://vega.github.io/schema/vega-lite/v6",
           mark: "bar",
           encoding: {
             x: { field: "category", type: "nominal" },
@@ -606,7 +606,7 @@ describe("Harness Real-Machine QA Phase 1 positive contract regressions", () => 
         renderer: "chart@1",
         data: [{ category: "A", value: 10 }],
         spec: {
-          $schema: "https://vega.github.io/schema/vega-lite/v5.json",
+          $schema: "https://vega.github.io/schema/vega-lite/v6.json",
           mark: "bar",
           encoding: {
             x: { field: "category", type: "nominal" },
@@ -614,6 +614,10 @@ describe("Harness Real-Machine QA Phase 1 positive contract regressions", () => 
           },
         },
       }),
-    ).toBeUndefined()
+    ).toMatchObject({
+      spec: {
+        $schema: "https://vega.github.io/schema/vega-lite/v6.json",
+      },
+    })
   })
 })

@@ -50,9 +50,15 @@ export function createComposerAttachments(props: ChatComposerProps, catalog: Ret
     }
     setChatAttachments(nextValue)
   }
-  // Clears already-accepted attachments without bumping the persisted text draft revision.
+  // Clears already-accepted attachments in both persisted draft and live staged state
+  // (used for attachment-only submissions or when post-dispatch text must be preserved).
   const clearAcceptedAttachments = () => {
     setComposerDraftAttachments(props.draftKey, [])
+    setChatAttachments([])
+  }
+  // Clears live staged chips without mutating the persisted draft revision so
+  // clearComposerDraftRevision can atomically consume the matching text+attachment draft (R7-02).
+  const clearStagedAttachmentsOnly = () => {
     setChatAttachments([])
   }
   const [dragover, setDragover] = createSignal(false)
@@ -280,7 +286,7 @@ export function createComposerAttachments(props: ChatComposerProps, catalog: Ret
   }
 
   return {
-    attachments, uploadingCount, setAttachments, clearAcceptedAttachments, attachmentDisplayLabel, attachmentParts,
+    attachments, uploadingCount, setAttachments, clearAcceptedAttachments, clearStagedAttachmentsOnly, attachmentDisplayLabel, attachmentParts,
     dragover, attachmentCounts, removeAttachment, pickerTarget, addFiles, addFolder, handleDragOver, handleDragLeave, handleDrop,
     handlePaste,
   }

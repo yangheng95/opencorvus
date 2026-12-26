@@ -195,7 +195,7 @@ export async function prepareInteractiveArtifactRecord(input: {
   signal?: AbortSignal
   payload: unknown
 }): Promise<InteractiveArtifactRecord> {
-  const payload = InteractiveArtifactPayload.parse(input.payload)
+  let payload = InteractiveArtifactPayload.parse(input.payload)
   const owner = Database.use((db) =>
     db
       .select({ projectID: SessionTable.project_id })
@@ -207,7 +207,7 @@ export async function prepareInteractiveArtifactRecord(input: {
   if (!owner) throw new Error(`Interactive artifact owner message not found: ${input.messageID}`)
   if (payload.renderer === "chart@1" || payload.renderer === "dashboard@1") {
     const { validateVegaPublication } = await import("./vega-publication")
-    validateVegaPublication(payload)
+    payload = validateVegaPublication(payload)
   }
   await validateInteractiveArtifact(payload, ({ url, mime }) =>
     AttachmentStore.readVerifiedReference({ projectID: owner.projectID, url, mime, signal: input.signal }),

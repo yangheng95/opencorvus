@@ -456,6 +456,13 @@
   color: var(--text-strong);
 }
 
+.workspace-search-history__modes {
+  font-family: var(--mono);
+  font-size: var(--ui-font-caption);
+  color: var(--text-muted);
+  opacity: 0.85;
+}
+
 .browser-preview-quick-url-chip[data-recent="true"] {
   background: var(--surface-inset);
   color: var(--text);
