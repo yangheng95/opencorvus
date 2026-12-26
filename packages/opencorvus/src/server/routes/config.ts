@@ -261,7 +261,12 @@ export const ConfigRoutes = lazy(() =>
         const providers = await Provider.list().then((x) => mapValues(x, (item) => Provider.publicProvider(item)))
         return c.json({
           providers: Object.values(providers),
-          default: mapValues(providers, (item) => Provider.sort(Object.values(item.models))[0].id),
+          default: Object.fromEntries(
+            Object.entries(providers).flatMap(([id, item]) => {
+              const first = Provider.selectDefaultChatModel(Object.values(item.models))
+              return first ? [[id, first.id]] : []
+            }),
+          ),
         })
       },
     ),

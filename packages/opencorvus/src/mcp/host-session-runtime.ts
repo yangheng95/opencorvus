@@ -20,16 +20,14 @@ import { catalogToolBindings, catalogPromptBindings, catalogResourceBindings } f
 import { bindExactToolAssertion, exactToolAssertion, toolAuthorityBinding } from "./tool-binding"
 import { createScopedConnectionOwner, withScopedClient } from "./scoped-connections"
 import { inspectScopedCapabilitySnapshot, exactScopedCatalogTool } from "./scoped-tools"
+import {
+  hostSessionConnectionOwners as connectionOwners,
+  isManuallyDisconnected,
+  type HostSessionRuntimeKind,
+  type SessionConnection,
+} from "./instance-state"
 import { canonicalDigestSource, compareCanonicalStrings } from "@/util/canonical-digest"
 import { capabilityRef, type CapabilityRef } from "@opencorvus-ai/util/capability-ref"
-
-type HostSessionRuntimeKind = `mcp:${string}`
-
-type SessionConnection = {
-  owner: ScopedConnectionOwner
-  generation: string
-  attachment?: ScopedConnectionInput
-}
 
 const log = Log.create({ service: "host-session-mcp" })
 const replacements = createInstanceState(
@@ -40,17 +38,6 @@ const preparing = new AsyncLocalStorage<{
   sessionID: string
   staged: Map<string, SessionConnection>
 }>()
-
-const connectionOwners = createInstanceState(
-  () => new Map<string, SessionConnection>(),
-  async (owners) => {
-    const results = await Promise.allSettled([...owners.values()].map(({ owner }) => owner.close()))
-    const failures = results.flatMap((result) => (result.status === "rejected" ? [result.reason] : []))
-    if (failures.length === 1) throw failures[0]
-    if (failures.length > 1) throw new AggregateError(failures, "Host Session MCP cleanup failed")
-  },
-  "host-session-runtime-mcp",
-)
 
 function bindingRecord<T extends { readonly runtime_name: string }>(
   bindings: readonly T[],
@@ -282,6 +269,7 @@ export namespace HostSessionMcpRuntime {
     if (attached?.attachment) return { owner: attached.owner, scope: attached.attachment }
     const configured = input.config.mcp?.[input.serverName]
     if (!configured || !("type" in configured) || configured.enabled === false) return
+    if (await isManuallyDisconnected(input.serverName)) return
     const owners = connectionOwners()
     const key = ownerKey(`mcp:${input.serverName}`, input.sessionID)
     const scope = {
@@ -300,7 +288,7 @@ export namespace HostSessionMcpRuntime {
       if (!input.prepare) throw new CatalogBindingStaleError([`mcp.${input.serverName}.generation`])
       owner = createScopedConnectionOwner(scope.connectionIdentity)
       // Drop the old inventory and revoke its tools before waiting for active calls to drain.
-      owners.set(key, { owner, generation })
+      owners.set(key, { owner, generation, serverName: input.serverName })
       await current?.owner.close()
       if (owners.get(key)?.owner !== owner) throw new CatalogBindingStaleError([`mcp.${input.serverName}.generation`])
     }
@@ -314,13 +302,13 @@ export namespace HostSessionMcpRuntime {
     settleUnselected: boolean,
   ): Promise<void> {
     const selected = [...new Set(selectedServerRefs)].sort(compareCanonicalStrings)
-    const desiredKinds = new Set<HostSessionRuntimeKind>(
-      selected.flatMap((serverName) => {
-        const configured = config.mcp?.[serverName]
-        if (!configured || !("type" in configured) || configured.enabled === false) return []
-        return [`mcp:${serverName}` as const]
-      }),
-    )
+    const desiredKinds = new Set<HostSessionRuntimeKind>()
+    for (const serverName of selected) {
+      const configured = config.mcp?.[serverName]
+      if (!configured || !("type" in configured) || configured.enabled === false) continue
+      if (await isManuallyDisconnected(serverName)) continue
+      desiredKinds.add(`mcp:${serverName}`)
+    }
     const sessionSuffix = `:${sessionID}`
     const staleKinds = [...connectionOwners().keys()]
       .filter(key => !connectionOwners().get(key)?.attachment)

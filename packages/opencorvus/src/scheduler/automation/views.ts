@@ -25,6 +25,7 @@ import {
   AutomationTable,
 } from "../automation.sql"
 import { SessionTable } from "@/session/session.sql"
+import { ProjectTable } from "@/project/project.sql"
 import { rightSidebarConversationExperience } from "@/chat/identity"
 import { missionProductPillar } from "@/mission/session"
 import { Session } from "@/session"
@@ -262,17 +263,36 @@ function sessionTargetView(db: Database.TxOrDb, target: AutomationTarget): Autom
   }
 }
 
+function targetPermanentlyMissing(
+  db: Database.TxOrDb,
+  target: AutomationTarget,
+  targetSession: AutomationView["targetSession"],
+): boolean {
+  if (target.scope === "session") return targetSession === null
+  if (target.scope === "project") {
+    return (
+      target.projectIds.length > 0 &&
+      target.projectIds.every(
+        (projectID) => !db.select({ id: ProjectTable.id }).from(ProjectTable).where(eq(ProjectTable.id, projectID)).get(),
+      )
+    )
+  }
+  return false
+}
+
 export function view(db: Database.TxOrDb, row: AutomationRow): AutomationView {
   if (row.kind === "delay" || !row.recurrence) {
     throw new Error(`Automation ${row.id} is not a public recurring automation`)
   }
   const target = targetForRevision(db, { revisionID: row.revision_id, scope: row.scope, sessionID: row.session_id })
+  const targetSession = sessionTargetView(db, target)
+  const targetMissing = targetPermanentlyMissing(db, target, targetSession)
   return {
     id: row.id,
     revisionId: row.revision_id,
     name: row.name,
     target,
-    targetSession: sessionTargetView(db, target),
+    targetSession,
     recurrence: row.recurrence,
     executionMode: row.execution_mode,
     model: row.model_provider_id && row.model_id ? { providerID: row.model_provider_id, modelID: row.model_id } : null,
@@ -282,7 +302,7 @@ export function view(db: Database.TxOrDb, row: AutomationRow): AutomationView {
     lastRun: row.last_run,
     pendingState: row.pending_state,
     // The scheduler retains the current due instant until settlement for recovery.
-    nextRun: row.pending_state === "running" ? null : row.next_run,
+    nextRun: row.pending_state === "running" || targetMissing ? null : row.next_run,
     failureCount: row.failure_count,
     lastError: row.last_error ?? null,
   }

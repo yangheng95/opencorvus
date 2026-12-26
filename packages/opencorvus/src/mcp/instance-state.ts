@@ -7,6 +7,8 @@ import {
   type MCPClient,
   type McpConnection,
   Status,
+  type ScopedConnectionInput,
+  type ScopedConnectionOwner,
   type ScopedConnectionOwnerState,
   type McpState,
   log,
@@ -84,6 +86,52 @@ export const stateSource = createInstanceState(
   disposeMcpState,
   "mcp",
 )
+
+export type HostSessionRuntimeKind = `mcp:${string}`
+
+export type SessionConnection = {
+  owner: ScopedConnectionOwner
+  generation: string
+  serverName?: string
+  attachment?: ScopedConnectionInput
+}
+
+export const hostSessionConnectionOwners = createInstanceState(
+  () => new Map<string, SessionConnection>(),
+  async (owners) => {
+    const results = await Promise.allSettled([...owners.values()].map(({ owner }) => owner.close()))
+    const failures = results.flatMap((result) => (result.status === "rejected" ? [result.reason] : []))
+    if (failures.length === 1) throw failures[0]
+    if (failures.length > 1) throw new AggregateError(failures, "Host Session MCP cleanup failed")
+  },
+  "host-session-runtime-mcp",
+)
+
+export async function isManuallyDisconnected(name: string): Promise<boolean> {
+  const entry = stateSource.inspectAll().find((candidate) => candidate.key === Instance.directory)
+  if (!entry) return false
+  const snapshot = await entry.state.catch(() => undefined)
+  const current = snapshot?.status[name]
+  return current?.status === "disabled" && current.reason === "manual_disconnect"
+}
+
+export async function closeHostSessionServer(serverName: string): Promise<void> {
+  const entry = hostSessionConnectionOwners.inspectAll().find((candidate) => candidate.key === Instance.directory)
+  if (!entry) return
+  const owners = entry.state
+  const matched: ScopedConnectionOwner[] = []
+  for (const [key, sessionConnection] of owners.entries()) {
+    if (sessionConnection.attachment) continue
+    if (sessionConnection.serverName !== serverName) continue
+    owners.delete(key)
+    matched.push(sessionConnection.owner)
+  }
+  if (matched.length === 0) return
+  const results = await Promise.allSettled(matched.map((owner) => owner.close()))
+  const failures = results.flatMap((result) => (result.status === "rejected" ? [result.reason] : []))
+  if (failures.length === 1) throw failures[0]
+  if (failures.length > 1) throw new AggregateError(failures, `Host Session MCP close failed for ${serverName}`)
+}
 
 export async function state() {
   return withConfigAdmission(() => stateSource())

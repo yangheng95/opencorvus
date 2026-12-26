@@ -21,7 +21,7 @@ import { Instance } from "../project/instance"
 import { createSafely } from "./connection-factory"
 import { runWithIndependentProjectIdentity } from "../project/independent-project-identity"
 import { entries } from "@/util/object"
-import { state } from "./instance-state"
+import { closeHostSessionServer, state } from "./instance-state"
 
 function publishRuntimeConnection(
   state: McpState,
@@ -438,7 +438,10 @@ export async function disconnect(name: string) {
     const ownedConnections = [...(s.connectionCleanupPending.get(name) ?? [])].filter(
       (connection) => connection.configIdentity === runtimeIdentity && connection.ownerGeneration === ownerGeneration,
     )
-    await Promise.all(ownedConnections.map((connection) => settleConnectionCleanup(s, name, connection)))
+    await Promise.all([
+      ...ownedConnections.map((connection) => settleConnectionCleanup(s, name, connection)),
+      closeHostSessionServer(name),
+    ])
     const override = s.runtimeConnectionOverrides[name]
     if (override?.ownerIdentity === ownerIdentity && override.ownerGeneration === ownerGeneration)
       delete s.runtimeConnectionOverrides[name]

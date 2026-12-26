@@ -347,7 +347,8 @@ async function inspectDirtyWorktree(directory: string): Promise<
       message: errorText(result) || `Failed to inspect uncommitted worktree changes: ${directory}`,
     })
   }
-  const raw = outputText(result.stdout)
+  // Preserve leading XY status whitespace in porcelain -z output (e.g. " M A.txt\0").
+  const raw = result.stdout?.length ? new TextDecoder().decode(result.stdout) : ""
   if (!raw) return { dirty: false }
   const tokens = raw.split("\0")
   const entries: string[] = []

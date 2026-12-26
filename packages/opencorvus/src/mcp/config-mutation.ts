@@ -1,7 +1,7 @@
 import type { ProjectConfigReconciliation } from "../config/mcp-reconciliation"
 import z from "zod/v4"
 import { Config } from "../config/config"
-import { state, stateSource } from "./instance-state"
+import { closeHostSessionServer, state, stateSource } from "./instance-state"
 import { withRuntimeControl, ensureConfiguredConnections } from "./project-connections"
 import { McpAuth } from "./auth"
 import { mcpAuthKey, mcpConfigIdentity, mcpNotFound, isMcpConfigured } from "./identity"
@@ -193,9 +193,12 @@ async function cleanupRemovedProjectNames(s: McpState, names: readonly string[])
     delete s.runtimeConnectionOverrides[name]
     queueConnectionCleanup(s, name, s.connections[name])
   }
-  const tasks = names.flatMap((name) =>
-    [...(s.connectionCleanupPending.get(name) ?? [])].map((connection) => settleConnectionCleanup(s, name, connection)),
-  )
+  const tasks = [
+    ...names.flatMap((name) =>
+      [...(s.connectionCleanupPending.get(name) ?? [])].map((connection) => settleConnectionCleanup(s, name, connection)),
+    ),
+    ...names.map((name) => closeHostSessionServer(name)),
+  ]
   const results = await Promise.allSettled(tasks)
   const failures = results.filter((result): result is PromiseRejectedResult => result.status === "rejected")
   if (failures.length > 0) {
@@ -382,6 +385,9 @@ async function reconcileProjectConfig(s: McpState, input: { before: Config.Info;
   const cleanupTasks: Promise<void>[] = []
   for (const [name, pending] of s.connectionCleanupPending) {
     for (const connection of pending) cleanupTasks.push(settleConnectionCleanup(s, name, connection))
+  }
+  for (const name of changed) {
+    cleanupTasks.push(closeHostSessionServer(name))
   }
 
   const cleanup = await Promise.allSettled(cleanupTasks)
