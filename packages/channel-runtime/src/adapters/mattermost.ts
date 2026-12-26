@@ -48,6 +48,15 @@ export class MattermostAdapter implements ChannelAdapter {
     serve?: Serve
   }) {
     this.url = base(opts.url)
+    let parsedUrl: URL
+    try {
+      parsedUrl = new URL(this.url)
+    } catch {
+      throw new Error("Mattermost url must be a valid http:// or https:// URL")
+    }
+    if ((parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") || !parsedUrl.hostname) {
+      throw new Error("Mattermost url must be a valid http:// or https:// URL")
+    }
     this.token = opts.token
     this.webhookToken = opts.webhookToken
     if (!this.webhookToken.trim()) throw new Error("Mattermost webhook token is required")
@@ -150,17 +159,36 @@ export class MattermostAdapter implements ChannelAdapter {
       ? await req.json().catch(() => undefined)
       : await this.form(req).catch(() => undefined)
     if (!isRecord(parsed)) return Response.json({ error: "invalid body" }, { status: 400 })
-    const body = parsed as HookBody
-    if (!this.valid(body.token)) return Response.json({ error: "invalid token" }, { status: 401 })
+    const stringField = (key: keyof HookBody): string | undefined | null => {
+      const value = parsed[key]
+      if (value === undefined || value === null) return undefined
+      if (typeof value !== "string") return null
+      return value
+    }
+    const token = stringField("token")
+    const channel = stringField("channel_id")
+    const user = stringField("user_id")
+    const postId = stringField("post_id")
+    const rootId = stringField("root_id")
+    const rawText = stringField("text")
+    if (
+      token === null ||
+      channel === null ||
+      user === null ||
+      postId === null ||
+      rootId === null ||
+      rawText === null
+    ) {
+      return Response.json({ error: "invalid body" }, { status: 400 })
+    }
+    if (!this.valid(token)) return Response.json({ error: "invalid token" }, { status: 401 })
 
-    const channel = body.channel_id
-    const user = body.user_id
-    const thread = body.root_id?.trim() || body.post_id
-    const text = (body.text ?? "").trim()
-    if (!channel || !user || !body.post_id || !thread || !text) return Response.json({ ok: true })
+    const thread = rootId?.trim() || postId
+    const text = (rawText ?? "").trim()
+    if (!channel || !user || !postId || !thread || !text) return Response.json({ ok: true })
 
     const failure = await admit({
-      id: body.post_id,
+      id: postId,
       platform: this.platform,
       channel,
       thread,

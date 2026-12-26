@@ -134,15 +134,55 @@ fn write_version(version: &str, mut output: impl Write, stderr: impl Write) -> E
     }
 }
 
-fn main() -> ExitCode {
-    if let Some(version) = std::env::args_os()
-        .nth(1)
-        .as_deref()
-        .and_then(version_response)
-    {
-        return write_version(version, io::stdout().lock(), io::stderr());
+#[derive(Debug, PartialEq, Eq)]
+enum CliAction {
+    Scan,
+    Version(&'static str),
+}
+
+fn parse_cli_args<I, S>(args: I) -> Result<CliAction, String>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<OsStr>,
+{
+    let mut iter = args.into_iter();
+    let Some(first) = iter.next() else {
+        return Ok(CliAction::Scan);
+    };
+    let rest = iter.next();
+    if let Some(version) = version_response(first.as_ref()) {
+        if rest.is_none() {
+            return Ok(CliAction::Version(version));
+        }
+        return Err(format!(
+            "unexpected argument after {}: {}",
+            first.as_ref().to_string_lossy(),
+            rest.unwrap().as_ref().to_string_lossy()
+        ));
     }
-    scan(Path::new("."), io::stdout(), io::stderr())
+    Err(format!(
+        "unsupported argument: {} (usage: opencorvus-project-index [--version|-V])",
+        first.as_ref().to_string_lossy()
+    ))
+}
+
+fn run_cli<I, S>(args: I, stdout: impl Write + Send, mut stderr: impl Write) -> ExitCode
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<OsStr>,
+{
+    match parse_cli_args(args) {
+        Ok(CliAction::Scan) => scan(Path::new("."), stdout, stderr),
+        Ok(CliAction::Version(version)) => write_version(version, stdout, stderr),
+        Err(message) => {
+            let _ = writeln!(stderr, "opencorvus-project-index: {message}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+fn main() -> ExitCode {
+    run_cli(std::env::args_os().skip(1), io::stdout(), io::stderr())
 }
 
 #[cfg(test)]
@@ -152,9 +192,23 @@ mod tests {
 
     #[test]
     fn version_flags_report_package_identity() {
-        let expected = format!("{} {}", env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"));
+        let expected = concat!(env!("CARGO_PKG_NAME"), " ", env!("CARGO_PKG_VERSION"));
         for flag in ["--version", "-V"] {
-            assert_eq!(version_response(OsStr::new(flag)), Some(expected.as_str()));
+            assert_eq!(version_response(OsStr::new(flag)), Some(expected));
+            assert_eq!(parse_cli_args([flag]), Ok(CliAction::Version(expected)));
+        }
+        assert_eq!(parse_cli_args(Vec::<&str>::new()), Ok(CliAction::Scan));
+    }
+
+    #[test]
+    fn unsupported_arguments_exit_with_usage_status() {
+        for invalid in [vec!["--no-such-argument"], vec!["--version", "bad"], vec!["/extra/path"]] {
+            let mut stdout = Vec::new();
+            let mut stderr = Vec::new();
+            let code = run_cli(invalid, &mut stdout, &mut stderr);
+            assert_eq!(code, ExitCode::from(2));
+            assert!(stdout.is_empty());
+            assert!(String::from_utf8(stderr).unwrap().contains("opencorvus-project-index:"));
         }
     }
 

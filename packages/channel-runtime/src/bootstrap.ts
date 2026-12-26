@@ -1,5 +1,8 @@
+import { createHash } from "node:crypto"
 import { homedir } from "node:os"
+import path from "node:path"
 import { resolveOpenCorvusRuntimePaths } from "@opencorvus-ai/util/runtime-paths"
+import { base } from "./adapters/http"
 import { ChannelRuntime } from "./core"
 import { registerAdapters, ADAPTER_HINT } from "./registry"
 import { SlackAdapter } from "./adapters/slack"
@@ -51,6 +54,14 @@ export type ChannelBootstrap = {
   dashscope: { key?: string; baseURL?: string }
 }
 
+function matrixSyncStateFile(dataDir: string, projectDir: string | undefined, homeserver: string) {
+  const key = createHash("sha256")
+    .update(JSON.stringify([projectDir ?? "", base(homeserver)]))
+    .digest("hex")
+    .slice(0, 24)
+  return path.join(dataDir, "channel-state", `matrix-${key}.json`)
+}
+
 export async function bootstrapChannelRuntime(input: ChannelBootstrapInput): Promise<ChannelBootstrap> {
   const env = Object.freeze({ ...input.env })
   const say = input.onDiagnostic ?? (() => {})
@@ -72,7 +83,7 @@ export async function bootstrapChannelRuntime(input: ChannelBootstrapInput): Pro
     password: env.OPENCORVUS_SERVER_PASSWORD,
     directory: env.OPENCORVUS_PROJECT_DIR?.trim(),
     mirrorStdout: env.OPENCORVUS_MIRROR_STDOUT === "1",
-    mirrorChannel: env.SLACK_CHANNEL_ID?.trim(),
+    mirrorChannel: env.SLACK_CHANNEL_ID?.trim() || undefined,
     visionDiffThreshold: Number(env.OPENCORVUS_MONITOR_DIFF_THRESHOLD) || 2,
     debugToolInput: env.OPENCORVUS_CHANNEL_DEBUG_TOOL_INPUT,
     sharedMode: env.OPENCORVUS_SHARED_SESSION_MODE === "1",
@@ -112,7 +123,11 @@ export async function bootstrapChannelRuntime(input: ChannelBootstrapInput): Pro
     googlechat: (opts) => new GoogleChatAdapter(opts),
     msteams: (opts) => new MSTeamsAdapter(opts),
     line: (opts) => new LineAdapter(opts),
-    matrix: (opts) => new MatrixAdapter(opts),
+    matrix: (opts) =>
+      new MatrixAdapter({
+        ...opts,
+        stateFile: matrixSyncStateFile(paths.data, env.OPENCORVUS_PROJECT_DIR?.trim(), opts.homeserver),
+      }),
     mattermost: (opts) => new MattermostAdapter(opts),
     signal: (opts) => new SignalAdapter(opts),
     wecom: (opts) => new WeComAdapter(opts),

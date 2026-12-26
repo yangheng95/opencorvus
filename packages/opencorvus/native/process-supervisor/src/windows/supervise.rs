@@ -155,6 +155,7 @@ pub(super) fn run_request(request: Request, budget_ms: u64) -> Result<u32, Strin
     }
     let mut transferred = false;
     let mut cancelled = false;
+    let mut root_cancellation_reason: Option<&'static str> = None;
     loop {
         match unsafe { WaitForSingleObject(target.process.0, 20) } {
             WAIT_OBJECT_0 => break,
@@ -171,10 +172,12 @@ pub(super) fn run_request(request: Request, budget_ms: u64) -> Result<u32, Strin
         if transferred {
             continue;
         }
-        if cancellation_reason(owner.0, &request.cancel_file)
+        if let Some(reason) = cancellation_reason(owner.0, &request.cancel_file)
             .map_err(|error| fail("owner", error))?
-            .is_some()
         {
+            if root_cancellation_reason.is_none() {
+                root_cancellation_reason = Some(reason);
+            }
             terminate_job_once(target.job.0, &mut cancelled)
                 .map_err(|error| fail("cancel", error))?;
             wait_for_job_active_process_zero(
@@ -238,7 +241,9 @@ pub(super) fn run_request(request: Request, budget_ms: u64) -> Result<u32, Strin
         target.pid,
         Some(&target_instance_id),
         true,
-        TerminalOutcome::TargetExit,
+        TerminalOutcome::TargetExit {
+            cancellation_reason: root_cancellation_reason,
+        },
     )?;
     Ok(code)
 }

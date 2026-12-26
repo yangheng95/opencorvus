@@ -77,6 +77,32 @@ export function webhookPathname(raw: string): string | undefined {
   return url.pathname.replace(/^\/+/, "/")
 }
 
+const HTTP_ENDPOINT_FIELDS: Partial<Record<ChannelName, readonly string[]>> = {
+  matrix: ["homeserver"],
+  mattermost: ["url"],
+  signal: ["service"],
+  dingtalk: ["defaultWebhook"],
+}
+
+function httpEndpointDiagnostic(id: ChannelName, values: Record<string, string | undefined>): string | undefined {
+  const fields = HTTP_ENDPOINT_FIELDS[id]
+  if (!fields) return undefined
+  for (const key of fields) {
+    const raw = values[key]?.trim()
+    if (!raw) continue
+    let parsed: URL
+    try {
+      parsed = new URL(raw)
+    } catch {
+      return `Channel ${id} ${key} must be a valid http:// or https:// URL.`
+    }
+    if ((parsed.protocol !== "http:" && parsed.protocol !== "https:") || !parsed.hostname) {
+      return `Channel ${id} ${key} must be a valid http:// or https:// URL.`
+    }
+  }
+  return undefined
+}
+
 export function resolveChannel(
   id: ChannelName,
   raw: Record<string, unknown> | undefined,
@@ -108,6 +134,7 @@ export function resolveChannel(
   const required = channelRequiredFields(id)
   const complete = required.length > 0 && required.every((field) => values[field.key])
   const partial = Object.values(values).some((value) => value !== undefined)
+  const endpointError = enabled ? httpEndpointDiagnostic(id, values) : undefined
   const googleChatError =
     enabled && id === "googlechat" && complete ? googleChatServiceAccountDiagnostic(values.serviceAccount) : undefined
   const diagnostic =
@@ -123,13 +150,15 @@ export function resolveChannel(
             channel: id,
             message: "webhookPath must be a nonempty pathname without queries, fragments, whitespace, controls, backslashes or parent segments.",
           }
-        : enabled && id === "wecom" && values.agentId !== undefined && !weComAgentId.safeParse(values.agentId).success
-          ? { code: "invalid_configuration" as const, channel: id, message: weComAgentIdError }
-          : enabled && id === "feishu" && partial && !values.verificationToken
-            ? { code: "invalid_configuration" as const, channel: id, message: feishuVerificationError }
-            : googleChatError
-              ? { code: "invalid_configuration" as const, channel: id, message: googleChatError }
-              : undefined
+        : endpointError
+          ? { code: "invalid_configuration" as const, channel: id, message: endpointError }
+          : enabled && id === "wecom" && values.agentId !== undefined && !weComAgentId.safeParse(values.agentId).success
+            ? { code: "invalid_configuration" as const, channel: id, message: weComAgentIdError }
+            : enabled && id === "feishu" && partial && !values.verificationToken
+              ? { code: "invalid_configuration" as const, channel: id, message: feishuVerificationError }
+              : googleChatError
+                ? { code: "invalid_configuration" as const, channel: id, message: googleChatError }
+                : undefined
   const status = !enabled
     ? "disabled"
     : diagnostic

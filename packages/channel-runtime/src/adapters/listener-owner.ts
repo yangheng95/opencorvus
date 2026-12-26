@@ -10,6 +10,19 @@ function unavailable() {
   return new Response("Channel admission unavailable", { status: 503 })
 }
 
+function permanentRejection(error: unknown): Response | undefined {
+  if (error && typeof error === "object" && "name" in error) {
+    const name = (error as { name?: unknown }).name
+    if (name === "ChannelIngressPayloadConflictError") {
+      return Response.json(
+        { error: "Channel ingress payload conflict", code: "CHANNEL_INGRESS_PAYLOAD_CONFLICT" },
+        { status: 409 },
+      )
+    }
+  }
+  return undefined
+}
+
 export class ListenerOwner {
   private server?: Server
   private closing?: Promise<void>
@@ -36,8 +49,8 @@ export class ListenerOwner {
       try {
         prepare?.()
         await handler(message)
-      } catch {
-        return unavailable()
+      } catch (error) {
+        return permanentRejection(error) ?? unavailable()
       }
     }
     this.server = this.serve({

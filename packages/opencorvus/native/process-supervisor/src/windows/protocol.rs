@@ -155,7 +155,10 @@ pub(super) struct TransferHelper<'a> {
 #[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum TerminalOutcome<'a> {
-    TargetExit,
+    TargetExit {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        cancellation_reason: Option<&'static str>,
+    },
     CancelledBeforeExecution {
         reason: &'static str,
     },

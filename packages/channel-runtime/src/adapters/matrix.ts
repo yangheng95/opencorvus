@@ -1,6 +1,10 @@
+import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises"
+import path from "node:path"
+import { randomUUID } from "node:crypto"
 import { PollFailure, PollRetry } from "./poll-retry"
-import { providerReceipt, providerFailure, DeliveryRejectedError } from "../adapter"
-import type { ChannelAdapter, MessageHandler } from "../adapter"
+import { admitConversations } from "../adapter-lifecycle"
+import { providerReceipt, providerFailure } from "../adapter"
+import type { ChannelAdapter, IncomingMessage, MessageHandler } from "../adapter"
 import { base, deadline } from "./http"
 
 type SyncResponse = {
@@ -31,13 +35,14 @@ type UploadResponse = {
 }
 
 export class MatrixAdapter implements ChannelAdapter {
-  readonly media = { kind: "binary", send: this.uploadImage.bind(this) } as const
+  readonly media = { kind: "binary", prepare: this.prepareImage.bind(this), send: this.uploadImage.bind(this) } as const
   readonly platform = "matrix"
   readonly durableIngress = true
   private handler?: MessageHandler
   private homeserver: string
   private token: string
   private since?: string
+  private readonly stateFile?: string
   private userId?: string
   private running = false
   private abortController?: AbortController
@@ -50,10 +55,48 @@ export class MatrixAdapter implements ChannelAdapter {
   private startPromise?: Promise<void>
   private loop?: Promise<void>
 
-  constructor(opts: { homeserver: string; token: string; since?: string }) {
+  constructor(opts: { homeserver: string; token: string; since?: string; stateFile?: string }) {
     this.homeserver = base(opts.homeserver)
     this.token = opts.token
     this.since = opts.since
+    this.stateFile = opts.stateFile
+  }
+
+  private async loadPersistedCursor(userId: string | undefined): Promise<string | undefined> {
+    if (!this.stateFile || !userId) return undefined
+    try {
+      const raw = await readFile(this.stateFile, "utf8")
+      const parsed = JSON.parse(raw) as { homeserver?: unknown; userId?: unknown; next_batch?: unknown }
+      if (
+        parsed.homeserver === this.homeserver &&
+        parsed.userId === userId &&
+        typeof parsed.next_batch === "string" &&
+        parsed.next_batch.trim().length > 0
+      ) {
+        return parsed.next_batch
+      }
+    } catch {
+      // Missing or unreadable state file falls back to the configured initial seed.
+    }
+    return undefined
+  }
+
+  private async persistCursor(nextBatch: string): Promise<void> {
+    if (!this.stateFile || !this.userId) return
+    const dir = path.dirname(this.stateFile)
+    const temp = `${this.stateFile}.${randomUUID()}.tmp`
+    await mkdir(dir, { recursive: true })
+    try {
+      await writeFile(
+        temp,
+        JSON.stringify({ homeserver: this.homeserver, userId: this.userId, next_batch: nextBatch }),
+        "utf8",
+      )
+      await rename(temp, this.stateFile)
+    } catch (error) {
+      await unlink(temp).catch(() => undefined)
+      throw error
+    }
   }
 
   onMessage(handler: MessageHandler): void {
@@ -73,6 +116,9 @@ export class MatrixAdapter implements ChannelAdapter {
         const userId = await this.whoami(signal)
         if (signal.aborted || this.abortController !== controller) return
         this.userId = userId
+        const persisted = await this.loadPersistedCursor(userId)
+        if (signal.aborted || this.abortController !== controller) return
+        if (persisted) this.since = persisted
         this.running = true
         this.loop = this.syncLoop(signal).catch((error) => {
           if (!signal.aborted) {
@@ -130,6 +176,10 @@ export class MatrixAdapter implements ChannelAdapter {
   }
 
   async uploadImage(channel: string, thread: string, imageBuffer: Buffer, filename: string, title?: string) {
+    return (await this.prepareImage(channel, thread, imageBuffer, filename, title))()
+  }
+
+  private async prepareImage(channel: string, thread: string, imageBuffer: Buffer, filename: string, title?: string) {
     const uploaded = await fetch(
       `${this.homeserver}/_matrix/media/v3/upload?filename=${encodeURIComponent(filename)}`,
       {
@@ -142,27 +192,28 @@ export class MatrixAdapter implements ChannelAdapter {
         signal: deadline(30_000, this.lifetime),
       },
     )
-    if (!uploaded.ok)
-      throw new DeliveryRejectedError(`Matrix upload failed: ${uploaded.status} ${await uploaded.text()}`)
+    if (!uploaded.ok) throw await providerFailure(uploaded, "Matrix upload", true)
     const data = (await uploaded.json()) as UploadResponse
     if (!data.content_uri) throw new Error("Matrix upload failed: missing content_uri")
 
-    const result = await this.send(channel, {
-      msgtype: "m.image",
-      body: title ?? filename,
-      url: data.content_uri,
-      info: {
-        size: imageBuffer.length,
-      },
-      "m.relates_to": thread
-        ? {
-            "m.in_reply_to": {
-              event_id: thread,
-            },
-          }
-        : undefined,
-    })
-    return providerReceipt(result.event_id)
+    return async () => {
+      const result = await this.send(channel, {
+        msgtype: "m.image",
+        body: title ?? filename,
+        url: data.content_uri,
+        info: {
+          size: imageBuffer.length,
+        },
+        "m.relates_to": thread
+          ? {
+              "m.in_reply_to": {
+                event_id: thread,
+              },
+            }
+          : undefined,
+      })
+      return providerReceipt(result.event_id)
+    }
   }
 
   private async send(channel: string, payload: Record<string, unknown>) {
@@ -215,7 +266,7 @@ export class MatrixAdapter implements ChannelAdapter {
         await retry.wait()
         continue
       }
-      const admissions: Promise<void>[] = []
+      const messages: IncomingMessage[] = []
 
       for (const [channel, room] of Object.entries(data.rooms?.join ?? {})) {
         if (!this.running || stopSignal.aborted) break
@@ -241,27 +292,30 @@ export class MatrixAdapter implements ChannelAdapter {
             (relates?.rel_type === "m.thread" ? relates.event_id : undefined) ??
             relates?.["m.in_reply_to"]?.event_id ??
             event.event_id
-          admissions.push(
-            this.handler({
-              id: event.event_id,
-              platform: this.platform,
-              channel,
-              thread,
-              replyTo: event.event_id,
-              user: event.sender,
-              text,
-            }),
-          )
+          messages.push({
+            id: event.event_id,
+            platform: this.platform,
+            channel,
+            thread,
+            replyTo: event.event_id,
+            user: event.sender,
+            text,
+          })
         }
       }
-      const results = await Promise.allSettled(admissions)
+      const admitted = await admitConversations(messages, this.handler, stopSignal)
       if (!this.running || stopSignal.aborted) break
-      if (results.some((item) => item.status === "rejected")) {
+      if (!admitted) {
         await retry.wait()
         continue
       }
       retry.reset()
-      this.since = data.next_batch ?? this.since
+      if (data.next_batch && data.next_batch !== this.since) {
+        this.since = data.next_batch
+        await this.persistCursor(data.next_batch).catch((error) => {
+          console.warn("[Matrix] Failed to persist sync cursor:", error)
+        })
+      }
     }
   }
 

@@ -223,6 +223,7 @@ const settlement = z.discriminatedUnion("stage", [
       cancelled,
       z.strictObject({
         kind: z.literal("target_exit"),
+        cancellation_reason: z.enum(["cancel_requested", "owner_exited"]).optional(),
       }),
     ]),
   }),
@@ -231,7 +232,10 @@ type Marker = z.infer<typeof settlement>
 export type WindowsSettlementMarker =
   | Extract<Marker, { stage: "target_created_before_ready" }>
   | (Omit<Extract<Marker, { stage: "target_ready" }>, "terminal"> & {
-      terminal: z.infer<typeof failure> | z.infer<typeof cancelled> | { kind: "target_exit"; exit_code: number }
+      terminal:
+        | z.infer<typeof failure>
+        | z.infer<typeof cancelled>
+        | { kind: "target_exit"; exit_code: number; cancellation_reason?: "cancel_requested" | "owner_exited" }
     })
 export type WindowsPhysicalSettlement = WindowsPreTargetSettlementMarker | WindowsSettlementMarker
 
@@ -415,7 +419,16 @@ export function observeWindowsRequest(input: Observation) {
       if (marker.terminal.kind === "target_exit") {
         const exit_code = await readRootExit()
         if (exit_code === undefined) return
-        return (proof = { ...marker, terminal: { kind: "target_exit", exit_code } })
+        return (proof = {
+          ...marker,
+          terminal: {
+            kind: "target_exit",
+            exit_code,
+            ...(marker.terminal.cancellation_reason
+              ? { cancellation_reason: marker.terminal.cancellation_reason }
+              : {}),
+          },
+        })
       }
       return (proof = { ...marker, terminal: marker.terminal })
     }
