@@ -6,13 +6,14 @@ import { observeCompaction, type StreamBody } from "./compaction-request"
 import assert from "node:assert/strict"
 import fs from "node:fs/promises"
 import path from "node:path"
-import { execFileSync } from "node:child_process"
+import { NodeProcess } from "@opencorvus-ai/util/process-node"
+import { processSettlementDeadline } from "@opencorvus-ai/util/process"
 import { Database as SQLite } from "bun:sqlite"
 import {
   bootstrapIsolatedTestRuntime,
   applyIsolatedTestUserEnvironment,
 } from "@opencorvus-ai/util/test-runtime-environment"
-import { prepareTestProcessSupervisor } from "./prepare-test-process-supervisor"
+import { prepareCheckerSupervisor } from "./real-provider-audit"
 import { readGoalCrashSnapshot } from "./continuous-goal-crash-check"
 import { CompactionPolicyCase } from "./compaction-policy-case"
 
@@ -58,7 +59,7 @@ assert.equal(
 const runtime = await bootstrapIsolatedTestRuntime("runner")
 applyIsolatedTestUserEnvironment(runtime)
 process.env.OPENCORVUS_TASK_PROCESS_MODE = "native"
-const supervisor = prepareTestProcessSupervisor()
+const supervisor = await prepareCheckerSupervisor()
 if (supervisor) process.env.OPENCORVUS_PROCESS_SUPERVISOR = supervisor
 const { controlledMemoryReply, controlledProviderRequestKind } = await import(
   "../test/fixture/controlled-streaming-provider"
@@ -201,6 +202,7 @@ async function waitFor<T>(
   let lastActivity = Date.now()
   let previous = ""
   for (;;) {
+    if (Date.now() >= child.deadline) throw new Error(child.phase + " backend deadline exceeded")
     if (child.child.exitCode !== null || child.child.signalCode != null)
       throw new Error(`${label}: owned backend exited`)
     if (errors.length) throw new Error(errors.join("\n"))
@@ -215,8 +217,22 @@ async function waitFor<T>(
     await Bun.sleep(100)
   }
 }
+async function bounded<T>(work: Promise<T>, deadline: number, label: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(label + " deadline exceeded")), Math.max(0, deadline - Date.now()))
+  })
+  try {
+    return await Promise.race([work, timeout])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+// The cut must be an immediate SIGKILL, without graceful shutdown first.
 function launch(phase: string) {
   const startedAt = Date.now()
+  const deadline = startedAt + 15 * 60_000
   const receipt = path.join(evidenceRoot, phase + "-startup.json")
   const child = Bun.spawn(
     [
@@ -239,34 +255,68 @@ function launch(phase: string) {
       env: { ...process.env, OPENCORVUS_COMPACTION_CHECK_ORIGIN: observationOrigin },
       stdout: "pipe",
       stderr: "pipe",
+      timeout: deadline - Date.now(),
+      killSignal: "SIGKILL",
     },
   )
-  const state = {
+  let lastStartupActivity = startedAt
+  const drain = (stream: ReadableStream<Uint8Array>, name: string) => {
+    const reader = stream.getReader()
+    const decoder = new TextDecoder()
+    let text = ""
+    let remaining = 8 * 1024 * 1024
+    const done = (async () => {
+      for (;;) {
+        const { done, value } = await bounded(reader.read(), deadline, phase + " " + name)
+        if (done) return text + decoder.decode()
+        text += decoder.decode(value.subarray(0, remaining), { stream: true })
+        remaining -= value.byteLength
+        lastStartupActivity = Date.now()
+        if (remaining < 0 || Date.now() >= deadline)
+          throw new Error(remaining < 0 ? "output limit exceeded" : "deadline exceeded")
+      }
+    })().catch((error) => {
+      errors.push(phase + " " + name + ": " + String(error))
+      try {
+        child.kill("SIGKILL")
+      } catch (error) {
+        errors.push(String(error))
+      }
+      void reader.cancel().catch((error) => errors.push(String(error)))
+      return text
+    })
+    return {
+      name,
+      async save(until: number) {
+        let output: string
+        try {
+          output = await bounded(done, until, phase + " " + name)
+        } catch (error) {
+          void reader.cancel().catch(() => {})
+          throw error
+        }
+        await fs.writeFile(path.join(evidenceRoot, phase + "-" + name + ".log"), output)
+      },
+    }
+  }
+  return {
     phase,
     startedAt,
     receipt,
     child,
-    stdout: Promise.resolve(""),
-    stderr: Promise.resolve(""),
-    lastStartupActivity: Date.now(),
+    deadline,
     url: "",
+    get lastStartupActivity() {
+      return lastStartupActivity
+    },
+    pipes: [drain(child.stdout, "stdout"), drain(child.stderr, "stderr")],
   }
-  const drain = async (stream: ReadableStream<Uint8Array>) => {
-    const decoder = new TextDecoder()
-    let text = ""
-    for await (const chunk of stream) {
-      text += decoder.decode(chunk, { stream: true })
-      state.lastStartupActivity = Date.now()
-    }
-    return text + decoder.decode()
-  }
-  state.stdout = drain(child.stdout)
-  state.stderr = drain(child.stderr)
-  return state
 }
 async function ready(child: ReturnType<typeof launch>) {
   let receipt: { pid: number; outcome: string; url: string } | undefined
   while (!receipt) {
+    if (Date.now() >= child.startedAt + 300_000) throw new Error("Backend startup deadline exceeded")
+    if (Date.now() >= child.deadline) throw new Error(child.phase + " backend deadline exceeded")
     if (child.child.exitCode !== null || child.child.signalCode != null)
       throw new Error("Backend exited during startup")
     receipt = await fs.readFile(child.receipt, "utf8").then(JSON.parse, () => undefined)
@@ -611,7 +661,13 @@ try {
       ["add", "evidence.txt"],
       ["commit", "-m", "Isolated project evidence"],
     ])
-      execFileSync("git", args, { cwd: item.project, stdio: "ignore", windowsHide: true })
+      await NodeProcess.run({
+        command: { executable: "git", args },
+        cwd: item.project,
+        windowsHide: true,
+        deadlineAt: Date.now() + 30_000,
+        maxOutputBytes: 1024 * 1024,
+      })
   }
   backend = launch("before")
   children.push(backend)
@@ -757,7 +813,7 @@ try {
   await save("before-controls.json", originalControls)
   cutStarted = true
   backend.child.kill("SIGKILL")
-  await backend.child.exited
+  await bounded(backend.child.exited, processSettlementDeadline(), "Crash cut exit")
   await save("crashed-facts.json", cases.map(facts))
   console.log(JSON.stringify({ stage: "crashed", pid: backend.child.pid, owners: cases.map((item) => item.ownerID) }))
   generation = "recover"
@@ -883,8 +939,7 @@ try {
     }
   }
   await save("after-facts.json", after)
-  result.status = "passed"
-  console.log(JSON.stringify({ stage: "passed", projects: cases.length, requests: requests.length }))
+  result.status = "settling"
 } catch (error) {
   result.status = "failed"
   result.error = error instanceof Error ? error.stack : String(error)
@@ -894,29 +949,54 @@ try {
     if (item.ownerID && item.rootSessionID) await save(`${item.name}-failed-facts.json`, facts(item))
 } finally {
   result.settlement = []
-  for (const child of children) {
-    if (child.child.exitCode === null && child.child.signalCode == null) child.child.kill("SIGTERM")
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const timeout = new Promise<false>((resolve) => {
-      timer = setTimeout(() => resolve(false), 30_000)
-    })
-    const settled = await Promise.race([child.child.exited.then(() => true), timeout]).finally(() =>
-      clearTimeout(timer),
-    )
-    if (!settled) {
-      child.child.kill("SIGKILL")
-      await child.child.exited
+  async function cleanup(label: string, operation: () => Promise<unknown>) {
+    try {
+      await operation()
+    } catch (error) {
+      errors.push(label + ": " + String(error))
     }
-    await fs.writeFile(path.join(evidenceRoot, child.phase + "-stdout.log"), await child.stdout)
-    await fs.writeFile(path.join(evidenceRoot, child.phase + "-stderr.log"), await child.stderr)
-    result.settlement.push({
-      pid: child.child.pid,
-      exitCode: child.child.exitCode,
-      signalCode: child.child.signalCode,
-      forcedCleanup: !settled,
-    })
   }
-  await Promise.allSettled(cases.flatMap((item) => (item.summaryRequest ? [item.summaryRequest] : [])))
-  await provider.stop(true)
+  for (const child of children) {
+    const processHandle = child.child
+    const grace = processSettlementDeadline(30_000)
+    let forced = false
+    await cleanup(child.phase + " graceful stop", async () => {
+      if (processHandle.exitCode === null && processHandle.signalCode == null) processHandle.kill("SIGTERM")
+      await bounded(processHandle.exited, grace, child.phase + " graceful stop")
+    })
+    const until = processSettlementDeadline()
+    if (processHandle.exitCode === null && processHandle.signalCode == null) {
+      forced = true
+      await cleanup(child.phase + " force", async () => {
+        processHandle.kill("SIGKILL")
+      })
+    }
+    await Promise.all([
+      cleanup(child.phase + " exit", () => bounded(processHandle.exited, until, child.phase + " exit")),
+      ...child.pipes.map((pipe) => cleanup(child.phase + " " + pipe.name, () => pipe.save(until))),
+    ])
+    result.settlement.push({
+      pid: processHandle.pid,
+      exitCode: processHandle.exitCode,
+      signalCode: processHandle.signalCode,
+      forcedCleanup: forced,
+    })
+    if (forced) errors.push(child.phase + " exceeded graceful shutdown deadline")
+  }
+  await cleanup("summary requests", () =>
+    bounded(
+      Promise.allSettled(cases.flatMap((item) => (item.summaryRequest ? [item.summaryRequest] : []))),
+      processSettlementDeadline(),
+      "summary settlement",
+    ),
+  )
+  await cleanup("provider stop", () =>
+    bounded(Promise.resolve(provider.stop(true)), processSettlementDeadline(), "provider stop"),
+  )
+  if (errors.length || result.status !== "settling") {
+    result.status = "failed"
+    process.exitCode = 1
+  } else result.status = "passed"
   await report()
+  console.log(JSON.stringify({ stage: result.status, projects: cases.length, requests: requests.length }))
 }

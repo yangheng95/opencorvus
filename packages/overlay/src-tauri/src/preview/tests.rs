@@ -9,7 +9,8 @@ use super::scope::{
     BROWSER_PREVIEW_WEBVIEW_LABEL_PREFIX,
 };
 use super::selection::{
-    browser_preview_selection_state, decode_guest_selection_payload, BrowserPreviewSelectionState,
+    browser_preview_selection_state, decode_guest_selection_payload, store_guest_selection_payload,
+    BrowserPreviewSelectionState, SelectionDelivery,
 };
 use super::*;
 use std::sync::Arc;
@@ -209,11 +210,11 @@ fn browser_preview_callback_stores_are_isolated_by_surface() {
 
 #[test]
 fn browser_preview_guest_comment_is_the_completed_selection_payload() {
-    let raw = r#""{\"kind\":\"comment\",\"selection\":{\"x\":12,\"y\":24,\"width\":320,\"height\":96,\"label\":\"main#content\",\"sourceHint\":\"src/Content.tsx:12\"},\"comment\":\"  Align this region.  \"}""#;
-    let result = decode_guest_selection_payload(raw)
+    let raw = r#""{\"kind\":\"completed\",\"generation\":\"1\",\"resultId\":2,\"payload\":{\"kind\":\"comment\",\"selection\":{\"x\":12,\"y\":24,\"width\":320,\"height\":96,\"label\":\"main#content\",\"sourceHint\":\"src/Content.tsx:12\"},\"comment\":\"  Align this region.  \"}}""#;
+    let result = decode_guest_selection_payload(raw, 1)
         .expect("comment callback should decode")
         .expect("comment callback should complete");
-    let value = serde_json::to_value(result).expect("comment result should serialize");
+    let value = serde_json::to_value(result.result).expect("comment result should serialize");
     assert_eq!(value["kind"], "comment");
     assert_eq!(value["comment"], "Align this region.");
     assert_eq!(value["selection"]["label"], "main#content");
@@ -463,13 +464,19 @@ fn browser_preview_callback_store_rejects_completion_after_disable_and_reenable(
         .expect("reenabled selection request should begin")
         .expect("reenabled selection request owner");
 
-    state
-        .callbacks
-        .complete(&disabled_owner, Ok(BrowserPreviewSelectionResult::Canceled));
-    assert!(state.callbacks.take(&scope).is_none());
+    state.callbacks.complete(
+        &disabled_owner,
+        Ok(SelectionDelivery {
+            result_id: 1,
+            result: BrowserPreviewSelectionResult::Canceled,
+        }),
+    );
     state.callbacks.complete(
         &reenabled_owner,
-        Ok(BrowserPreviewSelectionResult::Canceled),
+        Ok(SelectionDelivery {
+            result_id: 1,
+            result: BrowserPreviewSelectionResult::Canceled,
+        }),
     );
     assert_eq!(
         serde_json::to_value(
@@ -478,6 +485,7 @@ fn browser_preview_callback_store_rejects_completion_after_disable_and_reenable(
                 .take(&scope)
                 .expect("reenabled completion")
                 .unwrap()
+                .result
         )
         .expect("completion should serialize")["kind"],
         "canceled"
@@ -517,13 +525,13 @@ fn browser_preview_zoom_accepts_canonical_boundary_factors() {
 #[test]
 fn browser_preview_guest_callback_distinguishes_waiting_from_failure() {
     let waiting = r#""{\"kind\":\"waiting\"}""#;
-    assert!(decode_guest_selection_payload(waiting)
+    assert!(decode_guest_selection_payload(waiting, 1)
         .expect("waiting payload should decode")
         .is_none());
 
     let failure = r#""{\"kind\":\"error\",\"message\":\"guest global is inaccessible\"}""#;
     assert_eq!(
-        decode_guest_selection_payload(failure)
+        decode_guest_selection_payload(failure, 1)
             .expect_err("guest runtime failure must not become waiting"),
         "browser preview guest selection failed: guest global is inaccessible"
     );
@@ -558,4 +566,75 @@ fn mount_retirement_resolves_only_the_current_registry_owner() {
         .lock()
         .unwrap()
         .remove(surface);
+}
+
+#[test]
+fn delayed_selection_is_delivered_once_per_active_generation() {
+    let state = Mutex::new(BrowserPreviewSelectionState::default());
+    let mut delivered = vec![];
+    let mut previous: Option<(super::scope::BrowserPreviewCallbackOwner, String)> = None;
+    for (generation, comment) in [(1, "original comment"), (2, "replacement comment")] {
+        let scope = browser_preview_test_scope("preview", generation);
+        let raw=serde_json::to_string(&serde_json::json!({
+            "kind":"completed","generation":generation.to_string(),"resultId":1,
+            "payload":{"kind":"comment","comment":comment,"selection":{"x":0,"y":0,"width":30,"height":50,"label":"target"}}
+        }).to_string()).unwrap();
+        let owner = {
+            let mut state = state.lock().unwrap();
+            state.enable(scope.clone()).unwrap();
+            state
+                .callbacks
+                .begin_at(
+                    &scope,
+                    std::time::Instant::now() - std::time::Duration::from_secs(6),
+                )
+                .unwrap()
+                .unwrap()
+        };
+        if let Some((old, old_raw)) = previous.as_ref() {
+            store_guest_selection_payload(&state, old, old_raw).unwrap();
+        }
+        let mut receipts = Vec::new();
+        for attempt in 0..2 {
+            let request = if attempt == 0 {
+                owner.clone()
+            } else {
+                state
+                    .lock()
+                    .unwrap()
+                    .callbacks
+                    .begin(&scope)
+                    .unwrap()
+                    .unwrap()
+            };
+            store_guest_selection_payload(&state, &request, &raw).unwrap();
+            let mut state = state.lock().unwrap();
+            if attempt == 0 {
+                assert_eq!(
+                    state
+                        .consume(&scope, |_| Err("dispatch failed".into()))
+                        .unwrap_err(),
+                    "dispatch failed"
+                );
+            }
+            if let Some(BrowserPreviewSelectionResult::Comment { comment, .. }) = state
+                .consume(&scope, |id| {
+                    receipts.push((generation, id));
+                    Ok(())
+                })
+                .unwrap()
+            {
+                delivered.push((generation, comment));
+            }
+        }
+        assert_eq!(receipts, vec![(generation, 1), (generation, 1)]);
+        previous = Some((owner, raw));
+    }
+    assert_eq!(
+        delivered,
+        vec![
+            (1, "original comment".into()),
+            (2, "replacement comment".into())
+        ]
+    );
 }

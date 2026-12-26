@@ -143,6 +143,37 @@ fn shell_args(shell: &str, command: &str) -> Vec<String> {
 /// `win32=206` (`ERROR_FILENAME_EXCED_RANGE`).
 pub(super) const WINDOWS_CREATE_PROCESS_COMMAND_LINE_MAX_UTF16: usize = 32_767;
 
+const CMD_MAX_UTF16: usize = 8191;
+
+#[derive(Debug, PartialEq)]
+pub(super) enum LaunchError {
+    CmdCommandUnrepresentable,
+    LauncherTooLong,
+    Script(String),
+}
+
+impl From<String> for LaunchError {
+    fn from(message: String) -> Self {
+        Self::Script(message)
+    }
+}
+
+impl From<LaunchError> for String {
+    fn from(error: LaunchError) -> Self {
+        match error {
+            LaunchError::CmdCommandUnrepresentable => "CmdCommandUnrepresentable: cmd.exe requires a faithful command within 8191 UTF-16 units".into(),
+            LaunchError::LauncherTooLong => "LauncherTooLong: Windows process command line exceeds 32767 UTF-16 units including NUL".into(),
+            LaunchError::Script(message) => message,
+        }
+    }
+}
+
+fn is_cmd(path: &str) -> bool {
+    std::path::Path::new(path)
+        .file_stem()
+        .is_some_and(|name| name.eq_ignore_ascii_case("cmd"))
+}
+
 fn exceeds_windows_command_line_limit(command_line: &str) -> bool {
     wide_null(command_line).len() > WINDOWS_CREATE_PROCESS_COMMAND_LINE_MAX_UTF16
 }
@@ -162,7 +193,7 @@ fn materialize_shell_script_args(
     shell: &str,
     command: &str,
     ready_file: &str,
-) -> Result<Vec<String>, String> {
+) -> Result<Vec<String>, LaunchError> {
     let request_dir = std::path::Path::new(ready_file)
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
@@ -195,7 +226,20 @@ fn materialize_shell_script_args(
             ])
         }
         "cmd" => {
+            // A BOM-less batch file is decoded under the ambient OEM code
+            // page. Never silently change Unicode or positional expansion.
+            if !command.is_ascii()
+                || command.contains('%')
+                || command.lines().any(|line| {
+                    line.len() > CMD_MAX_UTF16 || line.ends_with('^') || line.contains('\r')
+                })
+            {
+                return Err(LaunchError::CmdCommandUnrepresentable);
+            }
             let script_path = request_dir.join("shell-command.cmd");
+            if script_path.as_os_str().to_string_lossy().contains('%') {
+                return Err(LaunchError::CmdCommandUnrepresentable);
+            }
             let normalized = command.replace("\r\n", "\n").replace('\n', "\r\n");
             let mut content = String::with_capacity(13 + normalized.len());
             content.push_str("@echo off\r\n");
@@ -208,8 +252,7 @@ fn materialize_shell_script_args(
                 "/d".into(),
                 "/s".into(),
                 "/c".into(),
-                "call".into(),
-                script_path.to_string_lossy().into_owned(),
+                format!("\"{}\"", script_path.display()),
             ])
         }
         _ if uses_wsl_arguments(shell) => {
@@ -239,31 +282,45 @@ fn build_shell_launch(
     literal_posix: bool,
     start_gate_runtime: Option<&ShellStartGateRuntime>,
 ) -> (String, String, bool) {
-    let target_line = target_command_line(shell, args, literal_posix);
+    // /s /c strips exactly one pair of delimiters. CRT backslash
+    // escaping inside this payload would change literal quotes.
+    let encoded = if is_cmd(shell) {
+        vec![
+            args[0].clone(),
+            args[1].clone(),
+            args[2].clone(),
+            format!("\"{}\"", args[3]),
+        ]
+    } else {
+        args.iter()
+            .map(|arg| quote_target_argument(arg, literal_posix))
+            .collect()
+    };
+    let target_line = format!("{} {}", quote_arg(shell), encoded.join(" "));
+    let exceeds_target = validate_command_line(shell, &target_line).is_err();
     if let Some(runtime) = start_gate_runtime {
         // The existing gate keeps its process identity and start
         // admission. Native argv encoding has this single owner.
         let plan = serde_json::json!({
             "executable": shell,
             "argv0": quote_arg(shell),
-            "args": args.iter().map(|arg| quote_target_argument(arg, literal_posix)).collect::<Vec<_>>(),
+            "args": encoded,
             "windowsVerbatimArguments": true,
         });
         let runtime_args = vec!["-e".into(), runtime.script.clone(), plan.to_string()];
         let wrapper_line = target_command_line(&runtime.executable, &runtime_args, false);
-        let exceeds = exceeds_windows_command_line_limit(&target_line)
-            || exceeds_windows_command_line_limit(&wrapper_line);
+        let exceeds =
+            exceeds_target || validate_command_line(&runtime.executable, &wrapper_line).is_err();
         (runtime.executable.clone(), wrapper_line, exceeds)
     } else {
-        let exceeds = exceeds_windows_command_line_limit(&target_line);
-        (shell.to_string(), target_line, exceeds)
+        (shell.to_string(), target_line, exceeds_target)
     }
 }
 
 pub(super) fn launch_shell_request(
     request: ShellRequest,
     start_gate_runtime: Option<ShellStartGateRuntime>,
-) -> Result<LaunchRequest, String> {
+) -> Result<LaunchRequest, LaunchError> {
     let ShellRequest {
         command,
         terminate_children_on_root_exit,
@@ -279,18 +336,30 @@ pub(super) fn launch_shell_request(
         owner_process_instance_id,
         runtime_occurrence_id,
     } = request;
+    if is_cmd(&shell) && command.contains('\0') {
+        return Err(LaunchError::CmdCommandUnrepresentable);
+    }
     let args = shell_args(&shell, &command);
     let literal_posix = prepare_literal_arguments(&shell);
     let (application, command_line, exceeds) =
         build_shell_launch(&shell, &args, literal_posix, start_gate_runtime.as_ref());
     let (application, command_line) = if exceeds {
         let script_args = materialize_shell_script_args(&shell, &command, &ready_file)?;
-        let (script_app, script_line, _) = build_shell_launch(
+        let (script_app, script_line, exceeds) = build_shell_launch(
             &shell,
             &script_args,
             literal_posix,
             start_gate_runtime.as_ref(),
         );
+        if exceeds {
+            return Err(
+                if is_cmd(&shell) && !exceeds_windows_command_line_limit(&script_line) {
+                    LaunchError::CmdCommandUnrepresentable
+                } else {
+                    LaunchError::LauncherTooLong
+                },
+            );
+        }
         (script_app, script_line)
     } else {
         (application, command_line)
@@ -315,11 +384,11 @@ pub(super) fn launch_shell_request(
 
 pub(super) fn launch_request(request: Request) -> Result<LaunchRequest, String> {
     match request {
-        Request::Shell(request) => launch_shell_request(request, None),
+        Request::Shell(request) => launch_shell_request(request, None).map_err(Into::into),
         Request::GatedShell {
             request,
             start_gate_runtime,
-        } => launch_shell_request(request, Some(start_gate_runtime)),
+        } => launch_shell_request(request, Some(start_gate_runtime)).map_err(Into::into),
         Request::Command {
             executable,
             terminate_children_on_root_exit,
@@ -338,6 +407,7 @@ pub(super) fn launch_request(request: Request) -> Result<LaunchRequest, String> 
         } => {
             let literal_posix = prepare_literal_arguments(&executable);
             let command_line = target_command_line(&executable, &args, literal_posix);
+            validate_command_line(&executable, &command_line)?;
             Ok(LaunchRequest {
                 application: executable,
                 terminate_children_on_root_exit,
@@ -356,4 +426,14 @@ pub(super) fn launch_request(request: Request) -> Result<LaunchRequest, String> 
             })
         }
     }
+}
+
+pub(super) fn validate_command_line(executable: &str, line: &str) -> Result<(), LaunchError> {
+    if is_cmd(executable) && line.encode_utf16().count() > CMD_MAX_UTF16 {
+        return Err(LaunchError::CmdCommandUnrepresentable);
+    }
+    if exceeds_windows_command_line_limit(line) {
+        return Err(LaunchError::LauncherTooLong);
+    }
+    Ok(())
 }

@@ -5,13 +5,12 @@ import { decodeBenchmarkEvents } from "./event-record"
 import crypto from "node:crypto"
 import fs from "node:fs/promises"
 import path from "node:path"
-import { verifySelectedCaseSet } from "./verify-selected-case-set"
-import { verifyAutomationBenchRestrictedShells } from "./restricted-shell-evidence"
+import { verifySelectedCaseSet, replayScore, evidenceInventory } from "./verify-automationbench-evidence"
+import { readSealedSandboxAudit, type SealedFile, verifyAutomationBenchRestrictedShells } from "./restricted-shell-evidence"
 import { inspectAutomationBenchTerminalCostEvidence } from "./terminal-cost-evidence"
 import {
-  AUTOMATIONBENCH_BASE_RESTRICTED_SHELL_CASE_COUNT,
   AUTOMATIONBENCH_SETTLED_BATCH_STATUSES,
-  automationBenchRestrictedShellAuthority,
+  auditInstalledRestrictedShell,
   evidenceFileSetMatches,
   paperEvidenceChecks,
   auditBenchmarkIsolation,
@@ -91,17 +90,6 @@ async function arguments_() {
   }
 }
 
-async function walk(directory: string): Promise<string[]> {
-  const entries = await fs.readdir(directory, { withFileTypes: true })
-  const nested = await Promise.all(
-    entries.map((entry) => {
-      const target = path.join(directory, entry.name)
-      return entry.isDirectory() ? walk(target) : Promise.resolve([target])
-    }),
-  )
-  return nested.flat()
-}
-
 async function sha256(file: string) {
   return crypto
     .createHash("sha256")
@@ -128,19 +116,19 @@ async function inspectManifest(directory: string, payload: Result | Failure, isR
       run_id?: string
       run_key?: string
       generated_at: number
-      files: Array<{ path: string; bytes: number; sha256: string }>
+      files: SealedFile[]
     }
     if (manifest.legacy_generated) return { ...manifest, verified: false, reason: "legacy_inventory" }
-    const actualFiles = (await fs.readdir(directory, { withFileTypes: true }))
-      .filter((entry) => entry.isFile() && entry.name !== "evidence-manifest.json")
-      .map((entry) => entry.name)
+    const actualFiles = inventory
+      .names(directory)
+      .filter((name) => name !== "evidence-manifest.json")
       .sort()
     const expectedFiles = manifest.files.map((entry) => entry.path).sort()
     if (!evidenceFileSetMatches(actualFiles, expectedFiles)) {
       return { ...manifest, verified: false, reason: "manifest_file_set_mismatch" }
     }
     for (const expected of manifest.files) {
-      const file = path.join(directory, expected.path)
+      const file = inventory.requireFile(expected.path, directory)
       const stat = await fs.stat(file)
       const actualHash = await sha256(file)
       if (stat.size !== expected.bytes || actualHash !== expected.sha256) {
@@ -162,15 +150,15 @@ async function inspectManifest(directory: string, payload: Result | Failure, isR
   if (isResult || payload.run.id || payload.run.key) {
     return { schema_version: 1, generated_at: null, files: [], verified: false, reason: "sealed_manifest_missing" }
   }
-  const entries = await fs.readdir(directory, { withFileTypes: true })
   const files = await Promise.all(
-    entries
-      .filter((entry) => entry.isFile() && entry.name !== "evidence-manifest.json")
-      .sort((left, right) => left.name.localeCompare(right.name))
-      .map(async (entry) => {
-        const file = path.join(directory, entry.name)
+    inventory
+      .names(directory)
+      .filter((name) => name !== "evidence-manifest.json")
+      .sort((left, right) => left.localeCompare(right))
+      .map(async (name) => {
+        const file = inventory.requireFile(name, directory)
         const stat = await fs.stat(file)
-        return { path: entry.name, bytes: stat.size, sha256: await sha256(file) }
+        return { path: name, bytes: stat.size, sha256: await sha256(file) }
       }),
   )
   const manifest = {
@@ -245,53 +233,8 @@ async function inspectPermanentInvalidation(
   directory: string,
   manifest: Parameters<typeof permanentRunInvalidation>[1],
 ) {
-  const names = await fs.readdir(directory)
+  const names = inventory.names(directory)
   return permanentRunInvalidation(names, manifest)
-}
-
-async function replayScorer(directory: string, result: Result, python: string) {
-  const benchmark = result.benchmark
-  if (!benchmark.domain) throw new Error("Missing benchmark domain")
-  const expected = {
-    partial_credit: benchmark.diagnostic_metrics?.partial_credit ?? benchmark.metrics?.partial_credit,
-    task_completed_correctly:
-      benchmark.diagnostic_metrics?.task_completed_correctly ?? benchmark.metrics?.task_completed_correctly,
-    assertion_results: benchmark.assertion_results,
-    scorer_state_schema: benchmark.scorer_state_schema,
-    transient_assertion_state: benchmark.transient_assertion_state,
-    end_state_sha256: benchmark.end_state_sha256,
-    initial_world_sha256: benchmark.initial_world_sha256,
-    final_world_sha256: benchmark.final_world_sha256,
-    tool_attempts: benchmark.tool_attempts,
-    tool_succeeded: benchmark.tool_succeeded,
-    tool_failed: benchmark.tool_failed,
-  }
-  const child = Bun.spawn(
-    [
-      python,
-      path.join(import.meta.dir, "verify_automationbench_replay.py"),
-      "--domain",
-      benchmark.domain,
-      "--task",
-      benchmark.task,
-      "--events",
-      path.join(directory, "automationbench-events.jsonl"),
-      "--initial-world",
-      path.join(directory, "automationbench-initial-world.json"),
-      "--final-world",
-      path.join(directory, "automationbench-final-world.json"),
-    ],
-    { cwd: import.meta.dir, stdin: "pipe", stdout: "pipe", stderr: "pipe" },
-  )
-  child.stdin.write(JSON.stringify(expected))
-  child.stdin.end()
-  const [exitCode, stdout] = await Promise.all([
-    child.exited,
-    new Response(child.stdout).text(),
-    new Response(child.stderr).text(),
-  ])
-  if (exitCode !== 0) throw new Error("independent_scorer_replay_failed")
-  return JSON.parse(stdout)
 }
 
 async function inspectRawRunEvidence(
@@ -301,8 +244,7 @@ async function inspectRawRunEvidence(
     sourceData: string
     python: string
     protectedSecrets: Array<{ label: string; value: string }>
-    extendedWrapperSHA256: string
-    baseCaseCount: number
+    sealedFiles: readonly SealedFile[]
     extendedCaseCount: number
     legacyTraceRunIDs: Set<string>
     independentReplay: PromiseSettledResult<unknown> | undefined
@@ -341,7 +283,7 @@ async function inspectRawRunEvidence(
         .readFile(path.join(directory, "automationbench-events.jsonl"), "utf8")
         .then((text) => decodeBenchmarkEvents(text)),
       fs.readFile(path.join(directory, "scorer-replay-audit.json"), "utf8").then(JSON.parse),
-      fs.readFile(path.join(directory, "sandbox-isolation-audit.json"), "utf8").then(JSON.parse),
+      readSealedSandboxAudit(directory, input.sealedFiles),
       fs.readFile(path.join(directory, "protected-root-isolation-audit.json"), "utf8").then(JSON.parse),
       fs.readFile(path.join(directory, "skill-projection.json"), "utf8").then(JSON.parse),
       // Runs sealed before the snapshot existed still have to be classifiable,
@@ -494,12 +436,11 @@ async function inspectRawRunEvidence(
     })
     const replayPassed = replayAudit.passed
     const expectedAgentUID = 60_000 + Number(result.benchmark.case_index)
-    const restrictedShellAuthority = automationBenchRestrictedShellAuthority({
+    const restrictedShellAuthority = auditInstalledRestrictedShell({
       caseIndex: result.benchmark.case_index,
-      baseCount: input.baseCaseCount,
       extendedCount: input.extendedCaseCount,
-      sealedSHA256: sandboxAudit.wrapper_sha256,
-      extendedSHA256: input.extendedWrapperSHA256,
+      manifestWrapperSHA256: sandboxAudit.wrapper_sha256,
+      installed: restrictedShells,
     })
     const sandboxPassed =
       sandboxAudit.passed === true &&
@@ -599,9 +540,7 @@ await fs
 const restrictedShells = await verifyAutomationBenchRestrictedShells({
   base: cli.baseRestrictedShell,
   extended: cli.extendedRestrictedShell,
-  sourceDirectory: import.meta.dir,
 })
-const extendedRestrictedShellSHA256 = restrictedShells.extended_sha256
 const caseSetBytes = await fs.readFile(cli.caseSet)
 const caseSetSHA256 = crypto.createHash("sha256").update(caseSetBytes).digest("hex")
 const caseSet = JSON.parse(caseSetBytes.toString("utf8")) as {
@@ -631,9 +570,9 @@ await fs.writeFile(caseSetArtifacts[0]!, caseSetBytes)
 const protectedSecrets = sourceAuthSecretLeaves(
   parseProviderFile(await fs.readFile(path.join(cli.sourceData, "auth.json"), "utf8"), "auth.json"),
 )
-const dispositions = JSON.parse(
-  (await readOptional(path.join(root, "run-dispositions.json"))) ?? '{"runs":{}}',
-) as { runs: Record<string, { status: string; reason: string }> }
+const dispositions = JSON.parse((await readOptional(path.join(root, "run-dispositions.json"))) ?? '{"runs":{}}') as {
+  runs: Record<string, { status: string; reason: string }>
+}
 const legacyTraceAttestation = JSON.parse(
   (await readOptional(path.join(root, "legacy-trace-environment-attestation.json"))) ?? '{"runs":[]}',
 )
@@ -642,7 +581,8 @@ if ((legacyTraceAttestation.runs?.length ?? 0) > 0 && !legacyTraceAttestationAud
   throw new Error(`Legacy trace environment attestation failed: ${legacyTraceAttestationAudit.violations.join(", ")}`)
 }
 const legacyTraceRunIDs = new Set(legacyTraceAttestationAudit.run_ids)
-const files = await walk(root)
+const inventory = await evidenceInventory(root)
+const files = inventory.files
 const records: Array<Attempt> = []
 const terminalDirectorySet = new Set(
   files
@@ -667,7 +607,7 @@ const scoredEntries = terminalEntries.filter(
 const replayOutcomes = await mapSettledWithBoundedConcurrency(
   scoredEntries,
   SCORER_REPLAY_CONCURRENCY,
-  async ({ directory, payload }) => replayScorer(directory, payload, cli.python),
+  async ({ directory, payload }) => replayScore(directory, payload, cli.python),
 )
 const independentReplayByDirectory = new Map(
   scoredEntries.map((entry, index) => [entry.directory, replayOutcomes[index]!] as const),
@@ -687,8 +627,7 @@ for (const { directory, payload, isResult, terminalAmbiguous } of terminalEntrie
     python: cli.python,
     protectedSecrets,
     legacyTraceRunIDs,
-    extendedWrapperSHA256: extendedRestrictedShellSHA256,
-    baseCaseCount: AUTOMATIONBENCH_BASE_RESTRICTED_SHELL_CASE_COUNT,
+    sealedFiles: manifest.verified ? manifest.files : [],
     extendedCaseCount: caseSet.selection.count,
     independentReplay: independentReplayByDirectory.get(directory),
   })
@@ -915,7 +854,7 @@ for (const runID of legacyTraceRunIDs) {
   }
 }
 
-const batchPlanArtifacts = await walk(path.join(root, "batch-plans")).catch(() => [] as string[])
+const batchPlanArtifacts = files.filter((file) => file.startsWith(path.join(root, "batch-plans") + path.sep))
 const batchRedactionAudits = await Promise.all(
   batchPlanArtifacts
     .filter((file) => file.endsWith("-redaction-receipt.json"))

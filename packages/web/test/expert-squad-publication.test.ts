@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test"
 import {
   createCatalogSignatureMessage,
+  PublicationExpired,
+  matchesDistribution,
   fetchVerifiedExpertSquadBundle,
   resolveVerifiedExpertSquadBundle,
   type ExpertSquadTrustedKey,
@@ -24,7 +26,8 @@ async function publication() {
       resources,
       packages: Array.from({ length: resources.total }, (_, index) => ({
         id: `squad-${index}`,
-        disposition: index < resources.embeddedAlreadyAvailable ? "embedded_already_available" : "bundled_market_importable",
+        disposition:
+          index < resources.embeddedAlreadyAvailable ? "embedded_already_available" : "bundled_market_importable",
       })),
     })}\n`,
   )
@@ -50,7 +53,9 @@ async function publication() {
     catalogSha256,
     bundle,
   })
-  const signatureBase64 = Buffer.from(await crypto.subtle.sign("Ed25519", keyPair.privateKey, message)).toString("base64")
+  const signatureBase64 = Buffer.from(await crypto.subtle.sign("Ed25519", keyPair.privateKey, message)).toString(
+    "base64",
+  )
   const envelopeBytes = encoder.encode(
     `${JSON.stringify({
       protocol: "opencorvus/expert-squad-catalog-signatures@1",
@@ -93,11 +98,11 @@ function fetcher(fixture: Awaited<ReturnType<typeof publication>>, pointer: unkn
     [fixture.catalog.path, fixture.catalogBytes],
     [fixture.signatures.path, fixture.envelopeBytes],
   ])
-  return (async (input: RequestInfo | URL) => {
+  return async (input: RequestInfo | URL) => {
     const path = String(input)
     const body = bodies.get(path)
     return body === undefined ? new Response("not found", { status: 404 }) : new Response(body)
-  })
+  }
 }
 
 async function expectFailure(promise: Promise<unknown>, message: string) {
@@ -191,6 +196,13 @@ describe("signed Expert Squad publication resolver", () => {
       publicationVersion: 1,
       expiresAt: "2030-01-01T00:00:00Z",
     }
+    await expect(
+      fetchVerifiedExpertSquadBundle({ ...bundle, expiresAt: "2000-01-01T00:00:00Z" }, async () => new Response(bytes)),
+    ).rejects.toBeInstanceOf(PublicationExpired)
+    await expectFailure(
+      fetchVerifiedExpertSquadBundle(bundle, async () => new Response(new Uint8Array(bytes.length))),
+      "bundle digest does not match",
+    )
     const blob = await fetchVerifiedExpertSquadBundle(bundle, async () => new Response(bytes))
     expect(Buffer.from(await blob.arrayBuffer())).toEqual(Buffer.from(bytes))
     await expectFailure(
@@ -198,4 +210,24 @@ describe("signed Expert Squad publication resolver", () => {
       "bundle byte length does not match",
     )
   })
+})
+
+test("publication identity binds the active inventory and both resource classes", () => {
+  const distribution = { ...resources, catalogSha256: "a".repeat(64) }
+  expect(
+    [
+      distribution,
+      { ...distribution, catalogSha256: "b".repeat(64) },
+      { ...distribution, total: resources.total + 1 },
+    ].map((active) => matchesDistribution(active, resources.total, distribution)),
+  ).toEqual([true, false, false])
+})
+
+import { StorageUnavailable, versionStorage } from "../src/lib/market-client"
+test("unavailable rollback storage returns an explicit initialization error", () => {
+  const storage = versionStorage(() => {
+    throw new Error("denied")
+  })
+  expect(() => storage.getItem("version")).toThrow(StorageUnavailable)
+  expect(() => storage.setItem("version", "2")).toThrow(StorageUnavailable)
 })

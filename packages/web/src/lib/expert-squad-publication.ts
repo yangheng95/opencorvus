@@ -137,6 +137,29 @@ function sameResources(left: ExpertSquadResources, right: ExpertSquadResources) 
   )
 }
 
+export class PublicationExpired extends Error {
+  constructor() {
+    super("Invalid Expert Squad publication: publication is expired")
+  }
+}
+
+function assertFresh(expiresAt: string, now = Date.now()) {
+  const expiry = Date.parse(expiresAt)
+  if (!Number.isFinite(expiry) || expiry <= now) throw new PublicationExpired()
+}
+
+export function matchesDistribution(
+  publication: ExpertSquadResources & { catalogSha256: string },
+  size: number,
+  distribution: ExpertSquadResources & { catalogSha256: string },
+) {
+  return (
+    size === publication.total &&
+    distribution.catalogSha256 === publication.catalogSha256 &&
+    sameResources(publication, distribution)
+  )
+}
+
 export async function resolveVerifiedExpertSquadBundle(options: {
   pointerUrl: string
   expectedCatalog: ContentReference
@@ -164,8 +187,7 @@ export async function resolveVerifiedExpertSquadBundle(options: {
   if (pointer?.protocol !== "opencorvus/expert-squad-publication@1") fail("pointer protocol is invalid")
   if (!Number.isSafeInteger(pointer.publicationVersion) || pointer.publicationVersion <= 0) fail("version is invalid")
   if (typeof pointer.expiresAt !== "string" || !UTC_INSTANT.test(pointer.expiresAt)) fail("expiry is invalid")
-  const expiry = Date.parse(pointer.expiresAt)
-  if (!Number.isFinite(expiry) || expiry <= (options.now ?? Date.now())) fail("publication is expired")
+  assertFresh(pointer.expiresAt, options.now)
   const expectedResources = resourceCounts(options.expectedResources, "expected")
   const pointerResources = resourceCounts(pointer.resources, "pointer")
   if (!sameResources(pointerResources, expectedResources)) fail("resource counts do not match this website build")
@@ -244,6 +266,7 @@ export async function resolveVerifiedExpertSquadBundle(options: {
   }
   if (validSignatures < envelope.threshold) fail("signature threshold is not satisfied")
 
+  assertFresh(pointer.expiresAt, options.now)
   const storage = options.storage
   if (storage) {
     const stored = Number(storage.getItem(VERSION_STORAGE_KEY) ?? "0")
@@ -253,14 +276,13 @@ export async function resolveVerifiedExpertSquadBundle(options: {
   return { ...bundle, publicationVersion: pointer.publicationVersion, expiresAt: pointer.expiresAt }
 }
 
-export async function fetchVerifiedExpertSquadBundle(
-  bundle: VerifiedExpertSquadBundle,
-  fetchImpl: FetchLike = fetch,
-) {
+export async function fetchVerifiedExpertSquadBundle(bundle: VerifiedExpertSquadBundle, fetchImpl: FetchLike = fetch) {
+  assertFresh(bundle.expiresAt)
   const response = await fetchImpl(bundle.path, { cache: "no-cache", headers: { Accept: "application/zip" } })
   if (!response.ok) fail(`bundle returned ${response.status}`)
   const bytes = new Uint8Array(await response.arrayBuffer())
   if (bytes.byteLength !== bundle.bytes) fail("bundle byte length does not match")
   if ((await sha256(bytes)) !== bundle.sha256) fail("bundle digest does not match")
+  assertFresh(bundle.expiresAt)
   return new Blob([bytes], { type: "application/zip" })
 }

@@ -420,6 +420,32 @@ export function automationBenchRestrictedShellAuthority(input: {
   return { passed: violations.length === 0, authority, expected_sha256: expectedSHA256 ?? null, violations }
 }
 
+// The verified run manifest binds sandbox-isolation-audit.json, including
+// wrapper_sha256. Installed bytes are observations, never the expectation.
+export function auditInstalledRestrictedShell(input: {
+  caseIndex: unknown
+  extendedCount: number
+  manifestWrapperSHA256: unknown
+  installed: { base: string; extended: string }
+}) {
+  const frozen = input.manifestWrapperSHA256
+  const range = {
+    caseIndex: input.caseIndex,
+    baseCount: AUTOMATIONBENCH_BASE_RESTRICTED_SHELL_CASE_COUNT,
+    extendedCount: input.extendedCount,
+  }
+  const base = automationBenchRestrictedShellSourceFile(range) === "restricted-agent-shell-base.sh"
+  const observed = base ? input.installed.base : input.installed.extended
+  const audit = automationBenchRestrictedShellAuthority({
+    ...range,
+    sealedSHA256: observed,
+    extendedSHA256: typeof frozen === "string" ? frozen : "",
+  })
+  if (typeof frozen !== "string" || !/^[0-9a-f]{64}$/.test(frozen) || frozen !== observed)
+    return { ...audit, passed: false, violations: ["restricted_shell_executable_integrity_mismatch"] }
+  return audit
+}
+
 export function activeAutomationBenchBatchRunIDs(
   active: Array<{ batch_run_id?: string }>,
   anchoredPlans: Array<{ batch_run_id?: string } | undefined>,

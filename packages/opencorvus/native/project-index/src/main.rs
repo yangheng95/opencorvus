@@ -1,20 +1,57 @@
 use ignore::{DirEntry, WalkBuilder, WalkState};
 use std::{
-    error::Error,
     ffi::OsStr,
     io::{self, Write},
     path::Path,
+    process::ExitCode,
     sync::Mutex,
 };
+
+#[derive(Debug)]
+enum Failure {
+    Traversal(String),
+    Policy(String),
+    UnsupportedPath(String),
+    Output(io::Error),
+}
+
+impl Failure {
+    fn report(&self, root: &Path, mut stderr: impl Write) -> ExitCode {
+        let (code, tag, message) = match self {
+            Self::Traversal(msg) => (2, "traversal", msg.clone()),
+            Self::Policy(msg) => (3, "ignore-policy", msg.clone()),
+            Self::UnsupportedPath(msg) => (4, "unsupported-non-utf8-path", msg.clone()),
+            Self::Output(err) => (5, "output", err.to_string()),
+        };
+        let _ = writeln!(
+            stderr,
+            "project-index error={tag} root={root:?} detail={message:?}"
+        );
+        ExitCode::from(code)
+    }
+}
+
+// Validate the entire name before emitting even the type byte. Newlines
+// belong to names and the sole record delimiter is NUL.
+fn write_record(mut output: impl Write, tag: u8, path: &Path) -> Result<(), Failure> {
+    let name = path
+        .to_str()
+        .ok_or_else(|| Failure::UnsupportedPath(format!("{path:?}")))?;
+    output
+        .write_all(&[tag])
+        .and_then(|_| output.write_all(name.as_bytes()))
+        .and_then(|_| output.write_all(&[0]))
+        .map_err(Failure::Output)
+}
 
 fn write_entry(
     entry: Result<DirEntry, ignore::Error>,
     root: &Path,
-    output: &Mutex<io::BufWriter<io::Stdout>>,
-) -> Result<(), Box<dyn Error>> {
-    let entry = entry?;
+    output: &Mutex<impl Write>,
+) -> Result<(), Failure> {
+    let entry = entry.map_err(|e| Failure::Traversal(e.to_string()))?;
     if let Some(error) = entry.error() {
-        eprintln!("{error}");
+        return Err(Failure::Policy(format!("{:?}: {error}", entry.path())));
     }
     if entry.depth() == 0 {
         return Ok(());
@@ -29,21 +66,17 @@ fn write_entry(
     } else {
         return Ok(());
     };
-    let relative = entry.path().strip_prefix(root)?;
-    let name = relative
-        .to_str()
-        .ok_or("project path is not valid Unicode")?;
+    let relative = entry
+        .path()
+        .strip_prefix(root)
+        .map_err(|e| Failure::Traversal(e.to_string()))?;
     let mut output = output
         .lock()
-        .map_err(|_| "project index output lock poisoned")?;
-    output.write_all(&[tag])?;
-    output.write_all(name.as_bytes())?;
-    output.write_all(&[0])?;
-    Ok(())
+        .map_err(|_| Failure::Output(io::Error::other("output lock poisoned")))?;
+    write_record(&mut *output, tag, relative)
 }
 
-fn main() -> Result<(), Box<dyn Error>> {
-    let root = Path::new(".");
+fn scan(root: &Path, output: impl Write + Send, stderr: impl Write) -> ExitCode {
     let mut walker = WalkBuilder::new(root);
     walker
         .hidden(false)
@@ -51,8 +84,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         .add_custom_ignore_filename(".rgignore")
         .filter_entry(|entry| entry.depth() == 0 || entry.file_name() != OsStr::new(".git"));
 
-    let output = Mutex::new(io::BufWriter::new(io::stdout()));
-    let failure = Mutex::new(None::<String>);
+    let output = Mutex::new(io::BufWriter::new(output));
+    let failure = Mutex::new(None::<Failure>);
     walker.build_parallel().run(|| {
         let output = &output;
         let failure = &failure;
@@ -60,14 +93,88 @@ fn main() -> Result<(), Box<dyn Error>> {
             Ok(()) => WalkState::Continue,
             Err(error) => {
                 let mut failure = failure.lock().expect("project index failure lock poisoned");
-                failure.get_or_insert_with(|| error.to_string());
+                failure.get_or_insert(error);
                 WalkState::Quit
             }
         })
     });
-    if let Some(error) = failure.into_inner()? {
-        return Err(error.into());
+    let flush = output
+        .into_inner()
+        .unwrap_or_else(|err| err.into_inner())
+        .flush();
+    match failure
+        .into_inner()
+        .unwrap_or_else(|err| err.into_inner())
+        .or_else(|| flush.err().map(Failure::Output))
+    {
+        Some(e) => e.report(root, stderr),
+        None => ExitCode::SUCCESS,
     }
-    output.into_inner()?.flush()?;
-    Ok(())
+}
+
+fn main() -> ExitCode {
+    scan(Path::new("."), io::stdout(), io::stderr())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn nested_ignore_policy_and_parse_failure() {
+        let root = std::env::temp_dir().join(format!("index-test-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        fs::create_dir(root.join(".git")).unwrap();
+        fs::create_dir(root.join("dir")).unwrap();
+        for (path, data) in [
+            (".gitignore", "*.log\n"),
+            ("dir/.gitignore", "!keep.log\n*.tmp\n"),
+            ("dir/keep.log", "a"),
+            ("dir/drop.log", "b"),
+            ("dir/a.tmp", "c"),
+        ] {
+            fs::write(root.join(path), data).unwrap();
+        }
+        let mut output = vec![];
+        let mut errors = vec![];
+        assert_eq!(scan(&root, &mut output, &mut errors), ExitCode::SUCCESS);
+        let text = String::from_utf8(output).unwrap().replace('\\', "/");
+        let mut names: Vec<_> = text.split_terminator('\0').collect();
+        names.sort();
+        assert_eq!(
+            names,
+            ["ddir", "f.gitignore", "fdir/.gitignore", "fdir/keep.log"]
+        );
+        fs::write(root.join("dir/.gitignore"), "[z-a]\n").unwrap();
+        let result = scan(&root, io::sink(), &mut errors);
+        fs::remove_dir_all(&root).unwrap();
+        assert_eq!(result, ExitCode::from(3));
+        let diagnostic = String::from_utf8(errors).unwrap();
+        assert!(diagnostic.contains("error=ignore-policy") && diagnostic.contains(".gitignore"));
+    }
+
+    #[test]
+    fn unsupported_names_have_distinct_status_and_preserve_neighbor_frames() {
+        #[cfg(windows)]
+        let invalid = {
+            use std::os::windows::ffi::OsStringExt;
+            std::ffi::OsString::from_wide(&[0xd800])
+        };
+        #[cfg(unix)]
+        let invalid = {
+            use std::os::unix::ffi::OsStringExt;
+            std::ffi::OsString::from_vec(vec![0xff])
+        };
+        let mut output = vec![];
+        let mut errors = vec![];
+        write_record(&mut output, b'f', Path::new("one\n二")).unwrap();
+        let error = write_record(&mut output, b'f', Path::new(&invalid)).unwrap_err();
+        assert_eq!(error.report(Path::new("."), &mut errors), ExitCode::from(4));
+        assert!(String::from_utf8(errors)
+            .unwrap()
+            .contains("error=unsupported-non-utf8-path"));
+        write_record(&mut output, b'd', Path::new("three")).unwrap();
+        assert_eq!(output, "fone\n二\0dthree\0".as_bytes());
+    }
 }

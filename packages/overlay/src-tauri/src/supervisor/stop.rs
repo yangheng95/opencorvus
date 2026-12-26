@@ -106,7 +106,7 @@ pub(super) fn stop_with_timeout(
         } else {
             "early_exit"
         },
-        (admitted || settlement.root_forced || settlement.descendants_forced)
+        (admitted || settlement.root.forced() || settlement.descendants_forced)
             .then_some("tauri-supervisor"),
         settlement,
     )?;
@@ -114,10 +114,10 @@ pub(super) fn stop_with_timeout(
         root: match classification {
             "forced_exit" => RootExit::Forced,
             "graceful_exit" => RootExit::Graceful,
-            "early_exit" if !running => RootExit::AlreadyExited,
+            "early_exit" => RootExit::AlreadyExited,
             _ => RootExit::ShutdownFailed,
         },
-        status: settlement.root_status,
+        status: settlement.root.status(),
         descendants_forced: settlement.descendants_forced,
     })
 }

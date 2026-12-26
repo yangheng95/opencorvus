@@ -14,9 +14,25 @@ pub(crate) use std::process::Child;
 pub(crate) use windows::Child;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TerminationObservation {
+    AlreadyExited(ExitStatus),
+    ForcedTermination(ExitStatus),
+}
+
+impl TerminationObservation {
+    pub(crate) fn status(self) -> ExitStatus {
+        match self {
+            Self::AlreadyExited(status) | Self::ForcedTermination(status) => status,
+        }
+    }
+    pub(crate) fn forced(self) -> bool {
+        matches!(self, Self::ForcedTermination(_))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct TreeSettlement {
-    pub(crate) root_status: ExitStatus,
-    pub(crate) root_forced: bool,
+    pub(crate) root: TerminationObservation,
     pub(crate) descendants_forced: bool,
 }
 
@@ -25,7 +41,7 @@ pub(crate) struct Sidecar {
     pub(crate) child: Child,
     #[cfg(windows)]
     job: windows::Job,
-    root_forced: bool,
+    termination_requested: bool,
     descendants_forced: bool,
 }
 
@@ -61,7 +77,7 @@ impl Sidecar {
             child,
             #[cfg(windows)]
             job,
-            root_forced: false,
+            termination_requested: false,
             descendants_forced: false,
         })
     }
@@ -74,19 +90,34 @@ impl Sidecar {
         Ok(())
     }
 
-    pub(crate) fn settle(&mut self) -> Result<TreeSettlement, String> {
-        let deadline = Instant::now() + Duration::from_secs(5);
-        // Reap the root separately. Any remaining job/group members are then
-        // descendants, including when the root exited before our first poll.
-        if self.child.try_wait().map_err(|e| e.to_string())?.is_none() {
-            self.child
-                .kill()
-                .map_err(|e| format!("Sidecar root termination failed: {e}"))?;
-            self.root_forced = true;
+    // The first live observation is only admission to terminate. A natural
+    // exit may still win before the kernel accepts our request.
+    fn terminate_root(&mut self, deadline: Instant) -> Result<TerminationObservation, String> {
+        if !self.termination_requested {
+            match self.child.kill() {
+                Ok(()) => self.termination_requested = true,
+                Err(error) => {
+                    if let Some(status) = self.child.try_wait().map_err(|e| e.to_string())? {
+                        return Ok(TerminationObservation::AlreadyExited(status));
+                    }
+                    return Err(format!("Sidecar root termination failed: {error}"));
+                }
+            }
         }
-        let root_status = loop {
+        loop {
             if let Some(status) = self.child.try_wait().map_err(|e| e.to_string())? {
-                break status;
+                #[cfg(windows)]
+                let killed = status.code() == Some(windows::TERMINATION_CODE as i32);
+                #[cfg(unix)]
+                let killed = {
+                    use std::os::unix::process::ExitStatusExt;
+                    status.signal() == Some(9)
+                };
+                return Ok(if self.termination_requested && killed {
+                    TerminationObservation::ForcedTermination(status)
+                } else {
+                    TerminationObservation::AlreadyExited(status)
+                });
             }
             if Instant::now() >= deadline {
                 return Err(format!(
@@ -95,6 +126,16 @@ impl Sidecar {
                 ));
             }
             std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    pub(crate) fn settle(&mut self) -> Result<TreeSettlement, String> {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let root = match self.child.try_wait().map_err(|e| e.to_string())? {
+            Some(status) if !self.termination_requested => {
+                TerminationObservation::AlreadyExited(status)
+            }
+            _ => self.terminate_root(deadline)?,
         };
         // A Windows console host can briefly outlive the reaped command.
         // Allow normal job teardown within the existing settlement deadline.
@@ -128,8 +169,7 @@ impl Sidecar {
             };
             if empty {
                 return Ok(TreeSettlement {
-                    root_status,
-                    root_forced: self.root_forced,
+                    root,
                     descendants_forced: self.descendants_forced,
                 });
             }
@@ -212,6 +252,8 @@ mod windows {
         }
     }
 
+    // Distinguish our termination request from a racing ordinary exit code (including 1).
+    pub(super) const TERMINATION_CODE: u32 = 0xE04F4356;
     pub(crate) struct Child {
         process: OwnedHandle,
         thread: OwnedHandle,
@@ -234,11 +276,8 @@ mod windows {
             Ok(())
         }
         pub(super) fn kill(&mut self) -> io::Result<()> {
-            if unsafe { TerminateProcess(self.process.as_raw_handle(), 1) } == 0 {
-                let error = io::Error::last_os_error();
-                if self.try_wait()?.is_none() {
-                    return Err(error);
-                }
+            if unsafe { TerminateProcess(self.process.as_raw_handle(), TERMINATION_CODE) } == 0 {
+                return Err(io::Error::last_os_error());
             }
             Ok(())
         }
@@ -491,15 +530,53 @@ mod tests {
                 assert!(owner.child.wait().unwrap().success());
             }
             let settlement = owner.settle().unwrap();
+            let directory = tempfile::tempdir().unwrap();
+            let launch = crate::occurrence::prepare_managed_process_occurrence(
+                directory.path(),
+                7878,
+                std::path::Path::new("server"),
+                directory.path(),
+            )
+            .unwrap();
+            assert_eq!(
+                crate::occurrence::terminalize_managed_process_occurrence(
+                    &launch,
+                    "early_exit",
+                    None,
+                    Some(settlement)
+                )
+                .unwrap(),
+                if force { "forced_exit" } else { "early_exit" }
+            );
             assert_eq!(
                 (
-                    settlement.root_status.success(),
-                    settlement.root_forced,
+                    settlement.root.status().success(),
+                    settlement.root.forced(),
                     settlement.descendants_forced
                 ),
                 (!force, force, false)
             );
         }
+    }
+
+    #[test]
+    fn natural_exit_between_stop_observation_and_termination_keeps_its_status() {
+        let mut command = Command::new(if cfg!(windows) { "sort.exe" } else { "sort" });
+        let mut owner = Sidecar::spawn(&mut command, None, true).unwrap();
+        owner.start().unwrap();
+        assert_eq!(owner.child.try_wait().unwrap(), None);
+        drop(owner.child.stdin.take());
+        let natural = owner.child.wait().unwrap();
+        assert_eq!(
+            owner
+                .terminate_root(Instant::now() + Duration::from_secs(5))
+                .unwrap(),
+            TerminationObservation::AlreadyExited(natural)
+        );
+        assert_eq!(
+            owner.settle().unwrap().root,
+            TerminationObservation::AlreadyExited(natural)
+        );
     }
 
     #[test]
@@ -524,8 +601,7 @@ mod tests {
         assert_eq!(
             settlement,
             TreeSettlement {
-                root_status: root,
-                root_forced: false,
+                root: TerminationObservation::AlreadyExited(root),
                 descendants_forced: true
             }
         );

@@ -1,8 +1,6 @@
-import { execFileSync } from "node:child_process"
-import { RealProviderAudit, CredentialRedactor, assertCopiedOAuthAccess } from "./real-provider-audit"
+import { RealProviderRun, checkerCommand, prepareCheckerSupervisor } from "./real-provider-audit"
 import { bootstrapIsolatedTestRuntime, applyIsolatedTestUserEnvironment } from "@opencorvus-ai/util/test-runtime-environment"
-import { prepareTestProcessSupervisor } from "./prepare-test-process-supervisor"
-import { createHash, randomBytes } from "node:crypto"
+import { randomBytes } from "node:crypto"
 import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
@@ -28,18 +26,13 @@ const model = process.env[MODEL]?.trim()
 if (!model || !model.includes("/")) throw new Error(`${MODEL} must explicitly select the authorized Provider/model`)
 const maxRequests = Number(process.env.MISSION_TASK_DUPLEX_E2E_MAX_REQUESTS ?? "512")
 if (!Number.isSafeInteger(maxRequests) || maxRequests <= 0) throw new Error("Request budget must be a positive integer")
-const supervisor = prepareTestProcessSupervisor()
+const supervisor = await prepareCheckerSupervisor()
 const isolated = await bootstrapIsolatedTestRuntime("runner")
 applyIsolatedTestUserEnvironment(isolated)
 if (supervisor) process.env.OPENCORVUS_PROCESS_SUPERVISOR = supervisor
-let audit: RealProviderAudit | undefined
-const redactor = new CredentialRedactor()
-redactor.collect(process.env)
 let runFailure: unknown
 let cleanupRuntime: (() => Promise<void>) | undefined
 let stopServer: (() => Promise<void>) | undefined
-let preflight: unknown
-let provenance: Record<string, unknown> = {}
 const nonce = `DUPLEX-${randomBytes(5).toString("hex")}`
 const root = await fs.mkdtemp(path.join(os.tmpdir(), "opencorvus-mission-task-duplex-e2e-"))
 const runtimeRoot = path.join(root, "runtime")
@@ -48,15 +41,9 @@ const resultPath = process.env[RESULT]?.trim()
   ? path.resolve(process.env[RESULT]!.trim())
   : path.join(root, "result.json")
 
-async function command(args: string[], cwd: string) {
-  const child = Bun.spawn(args, { cwd, stdout: "pipe", stderr: "pipe" })
-  const [code, stdout, stderr] = await Promise.all([
-    child.exited,
-    new Response(child.stdout).text(),
-    new Response(child.stderr).text(),
-  ])
-  if (code !== 0) throw new Error(`${args.join(" ")} failed: ${(stderr || stdout).trim()}`)
-}
+const run = new RealProviderRun({ model, maxRequests, runtimeRoot, root, resultPath })
+const { result, redactor } = run
+redactor.collect(process.env)
 
 async function initializeProject() {
   await fs.mkdir(projectDirectory, { recursive: true })
@@ -68,24 +55,7 @@ async function initializeProject() {
     ["git", "add", "README.md"],
     ["git", "commit", "-m", "test: initialize Mission Task duplex e2e"],
   ])
-    await command(args, projectDirectory)
-}
-
-async function copyAuthority() {
-  const source = path.resolve(authoritySource!)
-  const stat = await fs.stat(source)
-  if (!stat.isFile()) throw new Error(`${AUTH_SOURCE} is not a file: ${source}`)
-  const dataDirectory = path.join(runtimeRoot, "data")
-  await fs.mkdir(dataDirectory, { recursive: true })
-  redactor.collect(JSON.parse(await fs.readFile(source, "utf8")))
-  await fs.copyFile(source, path.join(dataDirectory, "auth.json"))
-
-  const catalogSource = path.join(path.dirname(source), "models.json")
-  const catalog = await fs.stat(catalogSource).catch(() => undefined)
-  if (!catalog?.isFile()) {
-    throw new Error(`The isolated real-provider checker requires the model catalog beside ${AUTH_SOURCE}: ${catalogSource}`)
-  }
-  await fs.copyFile(catalogSource, path.join(dataDirectory, "models.json"))
+    await checkerCommand(args, projectDirectory)
 }
 
 for (const key of [
@@ -104,23 +74,10 @@ process.env.OPENCORVUS_CONFIG_CONTENT = JSON.stringify({ permission_mode: "full_
 process.env.OPENCORVUS_TASK_PROCESS_MODE = "native"
 
 try {
-const repositoryRoot = execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim()
-const patch = execFileSync("git", ["diff", "HEAD", "--", "packages", "expert-squads", "script"], { cwd: repositoryRoot })
-await fs.writeFile(path.join(root, "source.patch"), patch)
-provenance = { sourceSHA: execFileSync("git", ["rev-parse", "HEAD"], { cwd: repositoryRoot, encoding: "utf8" }).trim(), sourceDiffSHA256: createHash("sha256").update(patch).digest("hex"), checkerSHA256: createHash("sha256").update(await fs.readFile(import.meta.filename)).digest("hex"), auditSHA256: createHash("sha256").update(await fs.readFile(path.join(import.meta.dir, "real-provider-audit.ts"))).digest("hex"), runtime: { executable: process.execPath, bun: Bun.version } }
-await fs.writeFile(path.join(root, "run.json"), JSON.stringify({ ...provenance, model, maxRequests, root }, null, 2))
-process.stdout.write(`[duplex-e2e] evidence=${resultPath}\n`)
 await initializeProject()
-await copyAuthority()
-const { Auth } = await import("@/auth")
-const credential = await Auth.get(model.slice(0, model.indexOf("/")))
-if (!credential) throw new Error("Authorized Provider credential is unavailable in the isolated runtime")
-const copiedAuthority = credential.type === "oauth" ? { copiedOAuthExpiresAt: credential.expires } : undefined
-if (copiedAuthority) assertCopiedOAuthAccess(copiedAuthority.copiedOAuthExpiresAt)
-using providerAudit = new RealProviderAudit(model.slice(model.indexOf("/") + 1), maxRequests, undefined, copiedAuthority)
-audit = providerAudit
-process.stdout.write(`[duplex-e2e] credential-present kind=${credential.type} copied-oauth-refresh=forbidden\n`)
-
+const audit = await run.prepare(path.resolve(authoritySource))
+await run.provenance(import.meta.filename)
+process.stdout.write("[duplex-e2e] evidence=" + resultPath + "\n")
 const [
   { listenWithRecoveredServerRuntime, requireRecoveredServerRuntime },
   { recoverStartedTaskExecutions, assertStartedTaskProjectRecoverySucceeded },
@@ -182,8 +139,7 @@ cleanupRuntime = async () => {
 }
 const { Provider } = await import("@/provider/provider")
 await Instance.provide({ directory: projectDirectory, fn: async () => {
-  const projected = await Provider.getModel(model.slice(0, model.indexOf("/")), providerAudit.modelID)
-  if (projected.api.id !== providerAudit.modelID) throw new Error("Authorized model projection differs from actual API model")
+  run.verifyProjection(await Provider.getModel(run.providerID, run.modelID))
 } })
 const prepared = await requireRecoveredServerRuntime(await listenWithRecoveredServerRuntime({
   options: { hostname: "127.0.0.1", port: 0, randomPort: true },
@@ -197,7 +153,7 @@ const base = server.url.toString().replace(/\/$/, "")
 const missionURL = new URL(`${base}/mission/wake`)
 missionURL.searchParams.set("directory", projectDirectory)
 
-preflight = await audit.preflight({ serverURL: server.url, model, inactivityMs: INACTIVITY_MS, activity: SessionStatus.getActivity })
+result.preflight = await audit.preflight({ serverURL: server.url, model, inactivityMs: INACTIVITY_MS, activity: SessionStatus.getActivity })
 const missionPrompt = [
   `Prove autonomous direct coordination between one Mission and two child Task schedulers. The acceptance nonce is ${nonce}.`,
   "Launch exactly two active child Tasks, first titled 'Duplex responder B' and then 'Duplex initiator A'. Do not create another Task.",
@@ -818,8 +774,7 @@ while (Date.now() < activityDeadline.deadlineMs) {
     replyTo: event.reply_to,
     correlationID: event.correlation_id,
   }))
-  const result = {
-    ok: true,
+  Object.assign(result, {
     model,
     nonce,
     harnessDiscovery: {
@@ -866,30 +821,14 @@ while (Date.now() < activityDeadline.deadlineMs) {
       attempt: row.attempt,
       deliveryResult: row.delivery_result,
     })),
-  }
-  await fs.mkdir(path.dirname(resultPath), { recursive: true })
-  await fs.writeFile(resultPath, redactor.redact(`${JSON.stringify(result, null, 2)}\n`), "utf8")
-  process.stdout.write(`[duplex-e2e] PASS evidence=${resultPath}\n`)
+  })
+  await run.publish()
 } catch (error) {
   runFailure = error
 } finally {
   const cleanupErrors: string[] = []
   try { await cleanupRuntime?.() } catch (error) { cleanupErrors.push(String(error)) }
-  try { redactor.collect(JSON.parse(await fs.readFile(path.join(runtimeRoot, "data", "auth.json"), "utf8"))) }
-  catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") cleanupErrors.push(String(error)) }
-  for (const name of ["auth.json", "models.json"]) {
-    try { await fs.rm(path.join(runtimeRoot, "data", name), { force: true }) }
-    catch (error) { cleanupErrors.push(String(error)) }
-  }
-  let existing: Record<string, unknown> = {}
-  try { existing = JSON.parse(await fs.readFile(resultPath, "utf8")) }
-  catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") cleanupErrors.push(String(error)) }
-  const result = { ...existing, ...provenance, model, maxRequests, preflight, requests: audit?.requests ?? [],
-    status: audit?.exhausted ? "budget_exhausted" : runFailure || cleanupErrors.length ? "failed" : "passed",
-    error: runFailure instanceof Error ? runFailure.message : runFailure === undefined ? undefined : String(runFailure),
-    credentialCleanup: cleanupErrors.length ? "failed" : "passed", cleanupErrors, evidenceRoot: root }
-  await fs.mkdir(path.dirname(resultPath), { recursive: true })
-  await fs.writeFile(resultPath, redactor.redact(JSON.stringify(result, null, 2)))
-  process.stdout.write(`[duplex-e2e] ${result.status} evidence=${resultPath}\n`)
-  if (result.status !== "passed") process.exitCode = 1
+  const terminal = await run.finish(runFailure, cleanupErrors)
+  process.exitCode = terminal.exitCode
+  process.stdout.write("[duplex-e2e] " + terminal.status + " evidence=" + resultPath + "\n")
 }

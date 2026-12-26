@@ -86,6 +86,17 @@ fn unix_time_millis() -> Result<u128, String> {
         .map_err(|err| format!("system clock is before Unix epoch: {err}"))
 }
 
+fn read_optional(path: &Path, id: &str, kind: &str) -> Result<Option<Vec<u8>>, String> {
+    match fs::read(path) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(format!(
+            "cannot read {kind} for occurrence {id} at {}: {error}",
+            path.display()
+        )),
+    }
+}
+
 pub(crate) fn prepare_managed_process_occurrence(
     data_dir: &Path,
     port: u16,
@@ -105,13 +116,9 @@ pub(crate) fn prepare_managed_process_occurrence(
         )
     })?;
     let locator_path = directory.join("supervisor-current.json");
-    let predecessor = if locator_path.exists() {
-        let bytes = fs::read(&locator_path).map_err(|err| {
-            format!(
-                "cannot read supervisor process occurrence locator {}: {err}",
-                locator_path.to_string_lossy()
-            )
-        })?;
+    let predecessor = if let Some(bytes) =
+        read_optional(&locator_path, &id, "supervisor process occurrence locator")?
+    {
         let locator: ManagedProcessOccurrenceLocator =
             serde_json::from_slice(&bytes).map_err(|err| {
                 format!(
@@ -303,7 +310,7 @@ fn publish_terminal(
         .duration_since(UNIX_EPOCH)
         .map_err(|e| e.to_string())?
         .as_millis();
-    let exit_status = settlement.map(|result| result.root_status);
+    let exit_status = settlement.map(|result| result.root.status());
     #[cfg(unix)]
     let exit_signal = exit_status.and_then(|status| {
         use std::os::unix::process::ExitStatusExt;
@@ -320,7 +327,7 @@ fn publish_terminal(
         observed_state,
         shutdown_request.as_ref().map(|request| request.phase),
         exit_status.is_some_and(|status| status.success()),
-        settlement.is_some_and(|result| result.root_forced),
+        settlement.is_some_and(|result| result.root.forced()),
     );
     // The v2 backend decoder rejects additional keys. Keep the original root
     // classification and append the cleanup fact to its diagnostic reason.
@@ -362,15 +369,14 @@ fn managed_process_terminal_state(
 fn read_managed_process_shutdown_request(
     occurrence: &ManagedProcessOccurrence,
 ) -> Result<Option<ManagedProcessShutdownRequest>, String> {
-    if !occurrence.shutdown_request_path.exists() {
+    let Some(bytes) = read_optional(
+        &occurrence.shutdown_request_path,
+        &occurrence.id,
+        "managed process shutdown request",
+    )?
+    else {
         return Ok(None);
-    }
-    let bytes = fs::read(&occurrence.shutdown_request_path).map_err(|err| {
-        format!(
-            "cannot read managed process shutdown request {}: {err}",
-            occurrence.shutdown_request_path.to_string_lossy()
-        )
-    })?;
+    };
     let request: ManagedProcessShutdownRequest = serde_json::from_slice(&bytes).map_err(|err| {
         format!(
             "invalid managed process shutdown request {}: {err}",
@@ -493,6 +499,51 @@ pub(crate) fn managed_parent_arguments(pid: u32, process_instance_id: &str) -> [
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn optional_observations_preserve_missing_unreadable_and_valid_shutdown() {
+        let dir = tempfile::tempdir().unwrap();
+        let make = || {
+            prepare_managed_process_occurrence(dir.path(), 7878, Path::new("server"), dir.path())
+        };
+        let launch = make().unwrap();
+        assert_eq!(launch.predecessor_id, None);
+        let read_request = || read_managed_process_shutdown_request(&launch);
+        assert!(matches!(read_request(), Ok(None)));
+        let path = &launch.shutdown_request_path;
+        fs::create_dir(path).unwrap();
+        let Err(error) = read_request() else {
+            panic!("expected observation error")
+        };
+        assert!(error.contains(&launch.id) && error.contains(&path.display().to_string()));
+        fs::remove_dir(path).unwrap();
+        fs::write(
+            path,
+            serde_json::to_vec(&serde_json::json!({
+                "schema_version":1,"process_occurrence_id":launch.id,"source":"internal-restart",
+                "requested_at_ms":launch.started_at_ms,"reason":"new version","phase":"settled"
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let request = read_request().unwrap().unwrap();
+        assert_eq!(
+            (request.source.as_str(), request.reason.as_str()),
+            ("internal-restart", "new version")
+        );
+        assert!(matches!(request.phase, ShutdownPhase::Settled));
+        let locator = dir
+            .path()
+            .join("process-occurrences")
+            .join("supervisor-current.json");
+        fs::create_dir(&locator).unwrap();
+        let Err(error) = make() else {
+            panic!("expected locator error")
+        };
+        assert!(
+            error.contains("occurrence process_") && error.contains(&locator.display().to_string())
+        );
+    }
 
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]

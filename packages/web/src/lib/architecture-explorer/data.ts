@@ -89,8 +89,8 @@ export const architectureViews: ArchView[] = [
     id: "data",
     title: { en: "Data spine", zh: "数据与证据" },
     summary: {
-      en: "The current durable model centers on engine_artifact rows, not retired run/evaluation tables.",
-      zh: "通过引擎产物表（engine_artifact）追溯分派、执行观察与交付决定。",
+      en: "OCV2 SQLite v29 stores execution evidence in engine_artifact and tracks Artifact Space changes across processes.",
+      zh: "OCV2 SQLite v29 通过 engine_artifact 保存执行证据，并跨进程跟踪产物空间的变更。",
     },
     sequence: ["engine-spine", "a2a-coordination", "worktree-execution", "verification", "overlay-projection", "docs-ops"],
     contracts: [
@@ -212,10 +212,11 @@ export const architectureDomains: ArchDomain[] = [
             { en: "Reconstruct board/progress/brief projections from durable records.", zh: "从已保存的记录重建看板、进度和任务摘要。" },
     ],
     boundaries: [
-      { en: "No retired Goal attempt, Goal result, Goal workspace, or engine_evaluation record should be described as current.", zh: "目标进度由交付切片版本和执行证据推导。" },
+      { en: "Goal progress is derived from Delivery Slice revisions and execution evidence.", zh: "目标进度由交付切片版本和执行证据推导。" },
       { en: "Does not render operator UI; overlay projects from its events and snapshots.", zh: "工作台根据引擎事件与快照渲染界面。" },
     ],
     records: [
+      "artifact_space_entry", "artifact_space_change", "artifact_space_pin",
       "engine_artifact kind=dispatch_lineage",
       "engine_artifact kind=build_host_observation",
       "engine_artifact kind=host_verification_observation",
@@ -228,8 +229,25 @@ export const architectureDomains: ArchDomain[] = [
       "packages/opencorvus/src/engine/persist.ts",
       "packages/opencorvus/src/engine/store.ts",
       "packages/opencorvus/src/engine/describe.ts",
+      "packages/opencorvus/src/storage/schema-migration.ts",
+      "packages/opencorvus/src/storage/migrations/index.ts",
+      "packages/opencorvus/src/storage/migrations/artifact-space-coherence-v29.ts",
+      "packages/opencorvus/src/artifact-space/query.ts",
+      "packages/opencorvus/src/server/routes/space.ts",
     ],
     components: [
+      {
+        id: "sqlite-ocv2",
+        title: { en: "OCV2 SQLite v29", zh: "OCV2 SQLite 第 29 版" },
+        responsibility: { en: "Schema migration v29 adds subtitle metrics and a monotonic Artifact Space change revision. Removing an entry clears its pin.", zh: "第 29 版结构迁移新增副标题指标和单调递增的产物空间变更序号。删除条目时同步清除置顶记录。" },
+        sources: ["packages/opencorvus/src/storage/schema-migration.ts", "packages/opencorvus/src/storage/migrations/index.ts", "packages/opencorvus/src/storage/migrations/artifact-space-coherence-v29.ts"],
+      },
+      {
+        id: "artifact-space",
+        title: { en: "Artifact Space", zh: "产物空间" },
+        responsibility: { en: "Query project artifacts, inspect individual entries and pin them through the Space routes.", zh: "通过产物空间路由查询项目产物、查看条目详情和管理置顶。" },
+        sources: ["packages/opencorvus/src/artifact-space/query.ts", "packages/opencorvus/src/server/routes/space.ts"],
+      },
       {
         id: "engine-service",
         title: { en: "EngineService", zh: "任务引擎服务" },
@@ -628,8 +646,16 @@ export const architectureDomains: ArchDomain[] = [
       "packages/opencorvus/src/plugin/index.ts",
       "packages/opencorvus/src/skill/manager.ts",
       "packages/channel-runtime",
+      "packages/opencorvus/src/provider/transform-variants.ts",
+      "packages/opencorvus/src/config/model-reference-validation.ts",
     ],
     components: [
+      {
+        id: "reasoning-effort",
+        title: { en: "Reasoning Effort", zh: "推理强度" },
+        responsibility: { en: "The provider exposes supported effort levels in ProviderModel.variants. Configuration validates config.variant against the selected reasoning model.", zh: "提供商通过 ProviderModel.variants 声明支持的推理强度。配置层按所选推理模型校验 config.variant。" },
+        sources: ["packages/opencorvus/src/provider/transform-variants.ts", "packages/opencorvus/src/config/model-reference-validation.ts"],
+      },
       {
         id: "provider-layer",
         title: { en: "Provider layer", zh: "模型提供商" },

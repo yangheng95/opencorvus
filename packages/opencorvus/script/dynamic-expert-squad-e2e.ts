@@ -1,12 +1,10 @@
 import { collectTaskHistory } from "./task-history"
 import { createHash, randomBytes } from "node:crypto"
-import { execFileSync } from "node:child_process"
-import { RealProviderAudit, CredentialRedactor } from "./real-provider-audit"
+import { RealProviderRun, checkerCommand, prepareCheckerSupervisor } from "./real-provider-audit"
 import {
   bootstrapIsolatedTestRuntime,
   applyIsolatedTestUserEnvironment,
 } from "@opencorvus-ai/util/test-runtime-environment"
-import { prepareTestProcessSupervisor } from "./prepare-test-process-supervisor"
 import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
@@ -30,21 +28,12 @@ if (process.env[ALLOW_REAL_PROVIDER] !== "1") {
 const authoritySource = process.env[AUTH_SOURCE]?.trim()
 if (!authoritySource) throw new Error(`${AUTH_SOURCE} must name an existing auth.json authority file.`)
 const model = process.env[MODEL]?.trim() || "openai/gpt-5.6-luna"
-const modelSeparator = model.indexOf("/")
-if (modelSeparator <= 0 || modelSeparator === model.length - 1) {
-  throw new Error(`${MODEL} must be a provider/model reference, received ${JSON.stringify(model)}.`)
-}
-const providerID = model.slice(0, modelSeparator)
-const modelID = model.slice(modelSeparator + 1)
 const maxRequests = Number(process.env.DYNAMIC_EXPERT_SQUAD_E2E_MAX_REQUESTS ?? "128")
 if (!Number.isSafeInteger(maxRequests) || maxRequests <= 0) throw new Error("Request budget must be a positive integer")
-const supervisor = prepareTestProcessSupervisor()
+const supervisor = await prepareCheckerSupervisor()
 const isolated = await bootstrapIsolatedTestRuntime("runner")
 applyIsolatedTestUserEnvironment(isolated)
 if (supervisor) process.env.OPENCORVUS_PROCESS_SUPERVISOR = supervisor
-using audit = new RealProviderAudit(modelID, maxRequests)
-const redactor = new CredentialRedactor()
-redactor.collect(process.env)
 const runID = randomBytes(8).toString("hex")
 const root = await fs.mkdtemp(path.join(os.tmpdir(), `opencorvus-dynamic-e2e-${runID}-`))
 const runtimeRoot = path.join(root, "runtime")
@@ -60,7 +49,6 @@ const runtime: {
   ProcessSupervisor?: { disposeLiveProcessesUnder(directory: string): Promise<unknown> }
 } = {}
 let primaryFailure: unknown
-let result: { status: string; [field: string]: unknown } = { status: "running", model, maxRequests, evidenceRoot: root }
 
 type TranscriptMessage = Awaited<ReturnType<typeof collectTaskHistory>>[number]
 type DynamicTool = {
@@ -83,15 +71,9 @@ async function requiredEmbeddedDynamicPackage() {
   return { id: pkg.id, version: pkg.version, packageDigest: pkg.packageDigest }
 }
 
-async function command(args: string[], cwd: string) {
-  const child = Bun.spawn(args, { cwd, stdout: "pipe", stderr: "pipe" })
-  const [code, stdout, stderr] = await Promise.all([
-    child.exited,
-    new Response(child.stdout).text(),
-    new Response(child.stderr).text(),
-  ])
-  if (code !== 0) throw new Error(`${args.join(" ")} failed: ${(stderr || stdout).trim()}`)
-}
+const run = new RealProviderRun({ model, maxRequests, runtimeRoot, root, resultPath })
+const { result, redactor, providerID, modelID } = run
+redactor.collect(process.env)
 
 async function initializeProject() {
   await fs.mkdir(path.join(projectDirectory, "evidence"), { recursive: true })
@@ -115,49 +97,11 @@ async function initializeProject() {
     ["git", "add", "README.md", "evidence/orion.txt", "evidence/nebula.txt"],
     ["git", "commit", "-m", "test: initialize Dynamic frontier e2e"],
   ]) {
-    await command(args, projectDirectory)
+    await checkerCommand(args, projectDirectory)
   }
-}
-
-async function copyProviderAuthority() {
-  const source = path.resolve(authoritySource!)
-  if (!(await fs.stat(source)).isFile()) throw new Error(`${AUTH_SOURCE} is not a file: ${source}`)
-  const configuredModelsSource = process.env[MODELS_SOURCE]?.trim()
-  const catalogSource = configuredModelsSource
-    ? path.resolve(configuredModelsSource)
-    : path.join(path.dirname(source), "models.json")
-  if (!(await fs.stat(catalogSource)).isFile()) {
-    throw new Error(`${MODELS_SOURCE} must name models.json, or models.json must exist beside ${AUTH_SOURCE}.`)
-  }
-  const dataDirectory = path.join(runtimeRoot, "data")
-  await fs.mkdir(dataDirectory, { recursive: true })
-  redactor.collect(JSON.parse(await fs.readFile(source, "utf8")))
-  await Promise.all([
-    fs.copyFile(source, path.join(dataDirectory, "auth.json")),
-    fs.copyFile(catalogSource, path.join(dataDirectory, "models.json")),
-  ])
 }
 
 try {
-  const repositoryRoot = execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim()
-  const patch = execFileSync("git", ["diff", "HEAD", "--", "packages", "expert-squads", "script"], {
-    cwd: repositoryRoot,
-  })
-  result = {
-    ...result,
-    sourceSHA: execFileSync("git", ["rev-parse", "HEAD"], { cwd: repositoryRoot, encoding: "utf8" }).trim(),
-    sourceDiffSHA256: createHash("sha256").update(patch).digest("hex"),
-    checkerSHA256: createHash("sha256")
-      .update(await fs.readFile(import.meta.filename))
-      .digest("hex"),
-    auditSHA256: createHash("sha256")
-      .update(await fs.readFile(path.join(import.meta.dir, "real-provider-audit.ts")))
-      .digest("hex"),
-    runtime: { executable: process.execPath, bun: Bun.version },
-  }
-  await fs.writeFile(path.join(root, "source.patch"), patch)
-  await fs.writeFile(path.join(root, "run.json"), JSON.stringify(result, null, 2))
-  process.stdout.write(`[dynamic-e2e] evidence=${resultPath}\n`)
   for (const key of [
     "OPENCORVUS_API_KEY",
     "OPENCORVUS_CONFIG",
@@ -179,7 +123,9 @@ try {
 
   const embeddedPackage = await requiredEmbeddedDynamicPackage()
   await initializeProject()
-  await copyProviderAuthority()
+  const audit = await run.prepare(path.resolve(authoritySource), process.env[MODELS_SOURCE]?.trim())
+  await run.provenance(import.meta.filename)
+  process.stdout.write("[dynamic-e2e] evidence=" + resultPath + "\n")
 
   const [
     { listenWithRecoveredServerRuntime, requireRecoveredServerRuntime },
@@ -344,13 +290,13 @@ try {
   }
 
   const providerCatalog = await requestJSON<{
-    all: Array<{ id: string; models: Record<string, { api: { id: string } }> }>
+    all: Array<{ id: string; models: Record<string, { id: string; providerID: string; api: { id: string } }> }>
     connected: string[]
   }>("/provider")
   const provider = providerCatalog.all.find((entry) => entry.id === providerID)
-  const projectedModelIDs = Object.keys(provider?.models ?? {})
-  if (!projectedModelIDs.includes(modelID))
-    throw new Error("Authorized model is missing from the isolated catalog projection")
+  run.verifyProjection(provider?.models[modelID])
+  if (!providerCatalog.connected.includes(providerID))
+    throw new Error("Authorized Provider credential is unavailable in the isolated runtime")
   result.preflight = await audit.preflight({
     serverURL: server.url,
     model,
@@ -396,7 +342,7 @@ try {
   let inactivityDeadline = Date.now() + INACTIVITY_MS
   while (Date.now() < inactivityDeadline) {
     if (audit.exhausted) throw new Error("E2E_REQUEST_BUDGET_EXHAUSTED")
-    ;;[board, transcript] = await Promise.all([
+    ;[board, transcript] = await Promise.all([
       requestJSON(`/task/${taskID}/board`).then((value) => TaskBoard.parse(value)),
       collectTaskHistory(taskID, requestJSON),
     ])
@@ -418,18 +364,8 @@ try {
       lastSignature = signature
       inactivityDeadline = Date.now() + INACTIVITY_MS
     }
-    await fs.writeFile(
-      resultPath,
-      JSON.stringify(
-        {
-          ...result,
-          requests: audit.requests,
-          observation: { taskStatus: board.task?.status, messages: transcript.length, tools: tools.length },
-        },
-        null,
-        2,
-      ),
-    )
+    result.observation = { taskStatus: board.task?.status, messages: transcript.length, tools: tools.length }
+    await run.publish()
     if (board.task.status === "inactive" && !board.task.cancellation && currentTaskObservationAnchor(taskID).settled)
       break
     await Bun.sleep(POLL_MS)
@@ -670,10 +606,7 @@ try {
     requests: usage.requests,
     outcomes: usage.outcomes,
   })
-  result = {
-    ...result,
-    status: "passed",
-    ok: true,
+  Object.assign(result, {
     runID,
     model,
     taskID,
@@ -712,9 +645,8 @@ try {
       byAgent: usage.byAgent,
       total: usage.total,
     },
-  }
-  await fs.mkdir(path.dirname(resultPath), { recursive: true })
-  await fs.writeFile(resultPath, `${JSON.stringify(result, null, 2)}\n`, "utf8")
+  })
+  await run.publish()
   process.stdout.write(`[dynamic-e2e] functional checks passed; cleanup pending, tokens=${usage.total.total}\n`)
 } catch (error) {
   primaryFailure = error
@@ -737,37 +669,7 @@ try {
   } catch (error) {
     cleanupFailures.push(error)
   }
-  try {
-    redactor.collect(JSON.parse(await fs.readFile(path.join(runtimeRoot, "data/auth.json"), "utf8")))
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") cleanupFailures.push(error)
-  }
-  const credentialErrors: unknown[] = []
-  for (const file of [path.join(runtimeRoot, "data", "auth.json"), path.join(runtimeRoot, "data", "models.json")]) {
-    try {
-      await fs.rm(file, { force: true })
-    } catch (error) {
-      credentialErrors.push(error)
-    }
-  }
-  cleanupFailures.push(...credentialErrors)
-  result.requests = audit.requests
-  result.credentialCleanup = credentialErrors.length ? "failed" : "passed"
-  result.cleanupErrors = cleanupFailures.map(String)
-  if (primaryFailure || cleanupFailures.length || audit.exhausted) {
-    result.status = audit.exhausted ? "budget_exhausted" : "failed"
-    result.error =
-      primaryFailure instanceof Error
-        ? primaryFailure.message
-        : primaryFailure
-          ? String(primaryFailure)
-          : audit.exhausted
-            ? "E2E_REQUEST_BUDGET_EXHAUSTED"
-            : "Owned runtime cleanup failed"
-  }
-  result.ok = result.status === "passed"
-  await fs.mkdir(path.dirname(resultPath), { recursive: true })
-  await fs.writeFile(resultPath, redactor.redact(JSON.stringify(result, null, 2)) + "\n", "utf8")
-  process.stdout.write(`[dynamic-e2e] ${result.status} evidence=${resultPath}\n`)
-  if (result.status !== "passed") process.exitCode = 1
+  const terminal = await run.finish(primaryFailure, cleanupFailures)
+  process.exitCode = terminal.exitCode
+  process.stdout.write("[dynamic-e2e] " + terminal.status + " evidence=" + resultPath + "\n")
 }

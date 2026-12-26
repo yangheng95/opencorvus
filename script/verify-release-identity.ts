@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { NodeProcess } from "../packages/util/src/process-node"
 import { readFileSync } from "node:fs"
 import { parseChangelog, requireReleaseNotes, renderReleaseNotes } from "../packages/util/src/changelog"
 
@@ -83,17 +84,19 @@ type ReleasePublicationRecord = ReleasePublicationOwnership & {
 }
 
 async function runGitHubApi(args: string[]): Promise<GitHubApiResult> {
-  const child = Bun.spawn(["gh", ...args], {
-    env: process.env,
-    stdout: "pipe",
-    stderr: "pipe",
+  const result = await NodeProcess.run({
+    command: { executable: "gh", args },
+    deadlineAt: Date.now() + 60_000,
+    maxOutputBytes: 8 * 1024 * 1024,
+    windowsHide: true,
+    nothrow: true,
   })
-  const [exitCode, stdout, stderr] = await Promise.all([
-    child.exited,
-    new Response(child.stdout).text(),
-    new Response(child.stderr).text(),
-  ])
-  return { exitCode, stdout, stderr }
+  const decoder = new TextDecoder()
+  return {
+    exitCode: result.receipt.exitCode ?? 1,
+    stdout: decoder.decode(result.stdout),
+    stderr: decoder.decode(result.stderr),
+  }
 }
 
 function httpStatus(result: GitHubApiResult): number | undefined {

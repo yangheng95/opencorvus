@@ -39,7 +39,7 @@ pub(super) fn create_suspended_process(
     standard_handles: Option<&StandardHandles>,
     job: HANDLE,
 ) -> Result<(Handle, Handle, u32), String> {
-    let attributes = ProcessThreadAttributeList::for_job(job)?;
+    let attributes = ProcessThreadAttributeList::for_job(job, standard_handles)?;
     let mut command_line_w = wide_null(&request.command_line);
     let application_w = wide_null(&request.application);
     let cwd_w = request.cwd.as_deref().map(wide_null);

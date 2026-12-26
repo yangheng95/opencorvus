@@ -99,3 +99,24 @@ test("detail, archive and view handlers return localized structured errors", asy
     { error: { code: "site_view_origin_rejected", message: "仅允许从本站同源页面记录访问量。" } },
   ])
 })
+
+import { componentByID, itemSearchText, domainByID, viewByID } from "../src/lib/architecture-explorer/lookup"
+import { initialSelection, architectureFacts } from "../src/lib/architecture-explorer/render"
+import { architectureDomains } from "../src/lib/architecture-explorer/data"
+test("both architecture catalogs resolve the initial domain, migration and model ownership", () => {
+  const engine = domainByID(initialSelection.domain)
+  expect(viewByID(initialSelection.view).sequence).toContain(engine.id)
+  for (const locale of ["en", "zh"] as const) {
+    expect(architectureFacts(locale)[0]).toBe(new Intl.NumberFormat(locale).format(architectureDomains.length))
+    for (const [id, domain, source] of [
+      ["sqlite-ocv2", "engine-spine", "storage/schema-migration.ts"],
+      ["artifact-space", "engine-spine", "artifact-space/query.ts"],
+      ["reasoning-effort", "provider-extension", "provider/transform-variants.ts"],
+    ] as const) {
+      const found = componentByID(id)
+      expect(found.domain.id).toBe(domain)
+      expect(found.component.sources).toContain("packages/opencorvus/src/" + source)
+      expect(itemSearchText(found.domain, locale)).toContain(found.component.title[locale].toLowerCase())
+    }
+  }
+})

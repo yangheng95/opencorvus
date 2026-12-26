@@ -10,6 +10,7 @@ pub(super) const BROWSER_PREVIEW_SELECTION_RUNTIME: &str = r###"
   if (window.__OPENCORVUS_PREVIEW_SELECTION__) return;
   var generation = "__SCOPE_GENERATION__";
   var pending = null;
+  var nextResultId = 0;
   var state = { enabled: false, hover: null, selection: null, presentation: null, contextSelection: null, contextRequested: false, pointerTimer: null };
   var ROOT_ID = "__opencorvus_preview_selection_root__";
   var root = null;
@@ -50,10 +51,10 @@ pub(super) const BROWSER_PREVIEW_SELECTION_RUNTIME: &str = r###"
     var normalized = text(value).replace(/\s+/g, " ").trim();
     return normalized.length > max ? normalized.slice(0, max - 1) + "…" : normalized;
   }
-  // The guest publishes only completed comment/cancel results. The host drains
-  // this value through `eval_with_callback` while selection mode is active.
+  // A read can outlive its host callback. Only an exact receipt retires it.
   function publishResult(result) {
-    if (generation !== null) pending = { generation: generation, payload: JSON.stringify(result) };
+    if (generation === null || hasPublishedResult()) return;
+    pending = { generation: generation, resultId: ++nextResultId, payload: result };
   }
   function hasPublishedResult() {
     return pending !== null && pending.generation === generation;
@@ -385,6 +386,7 @@ pub(super) const BROWSER_PREVIEW_SELECTION_RUNTIME: &str = r###"
     }
   }
   function onContextMenu(evt) {
+    if (hasPublishedResult()) return;
     if (commentOpen()) {
       evt.preventDefault();
       evt.stopPropagation();
@@ -454,7 +456,7 @@ pub(super) const BROWSER_PREVIEW_SELECTION_RUNTIME: &str = r###"
       }
       // A fast passive right-click submission can complete before the host has
       // armed its pull owner. Preserve that completed payload so the ensuing
-      // host poll drains the exact same result as toolbar-driven selection.
+      // host poll sees the same result as toolbar-driven selection.
       if (hasPublishedResult()) {
         state.enabled = false;
         return;
@@ -465,6 +467,7 @@ pub(super) const BROWSER_PREVIEW_SELECTION_RUNTIME: &str = r###"
       document.documentElement.style.cursor = "crosshair";
       document.documentElement.style.userSelect = "none";
     } else if (!commentOpen()) {
+      pending = null;
       cleanup();
     }
   }
@@ -478,11 +481,12 @@ pub(super) const BROWSER_PREVIEW_SELECTION_RUNTIME: &str = r###"
   window.__OPENCORVUS_PREVIEW_SELECTION__ = {
     bindScope: bindScope,
     clearScope: clearScope,
-    drain: function (scope) {
+    peek: function (scope) {
       if (scope !== generation || !hasPublishedResult()) return JSON.stringify({ kind: "waiting" });
-      var result = pending.payload;
-      pending = null;
-      return result;
+      return JSON.stringify({ kind: "completed", ...pending });
+    },
+    acknowledge: function (scope, resultId) {
+      if (scope === generation && hasPublishedResult() && pending.resultId === resultId) pending = null;
     },
     setEnabled: setEnabled,
     takeContextRequest: function () {

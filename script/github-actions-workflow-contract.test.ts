@@ -7,6 +7,72 @@ import { classifyCIPaths } from "./ci-scope"
 import { chromiumProfile } from "./ci-chromium-sandbox"
 import { selectBackendTestFiles } from "../packages/opencorvus/script/test-shard"
 import { RELEASE_BUDGET_MINUTES } from "./release-automation"
+import { NodeProcess } from "../packages/util/src/process-node"
+import type { ProcessSpawnRequest } from "../packages/util/src/process"
+
+async function workflowCommand(
+  [executable, ...args]: string[],
+  options: Pick<ProcessSpawnRequest, "cwd" | "env" | "stdout" | "stderr"> = {},
+) {
+  if (!executable) throw new Error("Workflow command is empty")
+  const result = await NodeProcess.run({
+    ...options,
+    command: { executable, args },
+    nothrow: true,
+    windowsHide: true,
+    deadlineAt: Date.now() + 30_000,
+    maxOutputBytes: 16 * 1024 * 1024,
+  })
+  return { exitCode: result.receipt.exitCode, stdout: Buffer.from(result.stdout), stderr: Buffer.from(result.stderr) }
+}
+
+let resolvedBash: Promise<string> | undefined
+function gitBash() {
+  return (resolvedBash ??= resolveGitBash())
+}
+
+async function resolveGitBash(override = process.env.OPENCORVUS_GIT_BASH_PATH || process.env.GIT_BASH) {
+  if (process.platform !== "win32") return "bash"
+  async function checked(candidate: string) {
+    if (!path.isAbsolute(candidate)) return
+    const file = await fs.realpath(candidate).catch(() => undefined)
+    if (
+      !file ||
+      path.basename(file).toLowerCase() !== "bash.exe" ||
+      /[\\/](?:system32|sysnative|syswow64)[\\/]bash\.exe$/i.test(file)
+    )
+      return
+    if ((await fs.stat(file)).isFile()) return file
+  }
+  if (override) {
+    const file = await checked(override)
+    if (!file) throw new Error("Invalid Git Bash override")
+    return file
+  }
+  const exec = await workflowCommand(["git", "--exec-path"])
+  const roots = new Set<string>()
+  if (exec.exitCode === 0) roots.add(path.resolve(exec.stdout.toString().trim(), "../../.."))
+  const installed = await workflowCommand(["where.exe", "git"])
+  for (const file of installed.stdout.toString().split(/\r?\n/).filter(Boolean))
+    roots.add(path.resolve(path.dirname(file), ".."))
+  for (const root of roots) {
+    for (const suffix of ["usr/bin/bash.exe", "bin/bash.exe"]) {
+      const file = await checked(path.join(root, suffix))
+      if (file) return file
+    }
+  }
+  throw new Error("Git Bash not found. Set OPENCORVUS_GIT_BASH_PATH to a Git Bash executable.")
+}
+
+if (process.platform === "win32") {
+  test("Git Bash accepts the installed override and reports a Windows subsystem launcher as invalid", async () => {
+    const executable = await resolveGitBash(await gitBash())
+    const probe = await workflowCommand([executable, "-c", "printf '%s' 'verified shell'"])
+    expect([probe.exitCode, probe.stdout.toString()]).toEqual([0, "verified shell"])
+    const launcher = path.join(process.env.SystemRoot!, "System32", "bash.exe")
+    await expect(resolveGitBash(launcher)).rejects.toThrow("Invalid Git Bash override")
+  })
+}
 
 type WorkflowStep = {
   id?: string
@@ -72,9 +138,9 @@ describe("GitHub Actions workflow contract", () => {
     expect(steps[preparation]?.run).toContain('require("playwright").chromium.executablePath()')
   })
 
-  test("the backend test task receives the job's pinned Office browser directory", () => {
+  test("the backend test task receives the job's pinned Office browser directory", async () => {
     const cwd = path.resolve(import.meta.dir, "..")
-    const plan = Bun.spawnSync(
+    const plan = await workflowCommand(
       [process.execPath, "x", "--no-install", "turbo", "run", "test", "--filter=opencorvus", "--dry=json"],
       { cwd, env: { ...process.env, PLAYWRIGHT_BROWSERS_PATH: path.join(os.tmpdir(), "opencorvus-office-browsers") } },
     )
@@ -110,11 +176,11 @@ profile opencorvus-ci-chromium "${browser}" flags=(unconfined) {
     }
   })
 
-  test("the native shards run the entire tracked backend inventory exactly once on each host", () => {
+  test("the native shards run the entire tracked backend inventory exactly once on each host", async () => {
     const repository = path.resolve(import.meta.dir, "..")
     const backend = "packages/opencorvus"
     const cwd = path.join(repository, backend)
-    const tracked = Bun.spawnSync(["git", "ls-files", "-z", "--", `${backend}/test/*.test.ts`], { cwd: repository })
+    const tracked = await workflowCommand(["git", "ls-files", "-z", "--", `${backend}/test/*.test.ts`], { cwd: repository })
     expect(tracked.exitCode).toBe(0)
     const files = tracked.stdout.toString().split("\0")
       .filter(file => file && file !== `${backend}/test/isolated-test-entry.test.ts`)
@@ -268,8 +334,8 @@ profile opencorvus-ci-chromium "${browser}" flags=(unconfined) {
         printf '%s\0' "$@" >> "$OPENCORVUS_WORKFLOW_CALLS"
         printf '%s\n' '{"workflow_fixture":true}'
       }`
-      const bash = process.platform === "win32" ? "C:/Program Files/Git/usr/bin/bash.exe" : "bash"
-      const result = Bun.spawnSync([bash, "-e", "-o", "pipefail", "-c",
+      const bash = await gitBash()
+      const result = await workflowCommand([bash, "-e", "-o", "pipefail", "-c",
         `${capture}\n${run.replaceAll("${{ matrix.platform }}", "linux-x64")}`,
       ], {
         cwd: root,
@@ -315,8 +381,8 @@ profile opencorvus-ci-chromium "${browser}" flags=(unconfined) {
       const workflow = await readWorkflow("test.yml")
       const step = workflow.jobs?.unit?.steps?.find(({ name }) => name === "Run unit tests")
       if (!step?.run) throw new Error("CI unit runner step is missing")
-      const bash = process.platform === "win32" ? "C:/Program Files/Git/usr/bin/bash.exe" : "bash"
-      const result = Bun.spawnSync([bash, "-e", "-o", "pipefail", "-c", `bunx() { printf '%s\\0' "$@"; }\n${step.run}`], {
+      const bash = await gitBash()
+      const result = await workflowCommand([bash, "-e", "-o", "pipefail", "-c", `bunx() { printf '%s\\0' "$@"; }\n${step.run}`], {
         env: { ...process.env, SELECTED_TEST_FILES: input, TEST_SHARD: input ? "1/1" : "3/4" }, stdout: "pipe", stderr: "pipe",
       })
       expect(result.exitCode, result.stderr.toString()).toBe(0)
@@ -377,7 +443,7 @@ profile opencorvus-ci-chromium "${browser}" flags=(unconfined) {
       env: { RELEASE_RUN_ID: "${{ inputs.release_run_id || github.run_id }}" },
       run: "bun script/release-automation.ts watch-website",
     })
-    const bash = process.platform === "win32" ? "C:/Program Files/Git/usr/bin/bash.exe" : "bash"
+    const bash = await gitBash()
     for (const scenario of [
       { workflow: release, env: { PREPARE: "success", OVERLAY: "success", CLI: "success", ASSETS: "success", PUBLICATION: "success" }, exit: 0 },
       { workflow: release, env: { PREPARE: "success", OVERLAY: "failure", CLI: "success", ASSETS: "success", PUBLICATION: "skipped" }, exit: 1 },
@@ -388,7 +454,7 @@ profile opencorvus-ci-chromium "${browser}" flags=(unconfined) {
     ]) {
       const resultJob = scenario.workflow.jobs?.result
       expect(resultJob?.if).toBe("${{ !cancelled() }}")
-      const result = Bun.spawnSync([bash, "-e", "-o", "pipefail", "-c", resultJob!.steps![0]!.run!], {
+      const result = await workflowCommand([bash, "-e", "-o", "pipefail", "-c", resultJob!.steps![0]!.run!], {
         env: { ...process.env, ...scenario.env }, stdout: "pipe", stderr: "pipe",
       })
       expect(result.exitCode, result.stderr.toString()).toBe(scenario.exit)
@@ -418,7 +484,7 @@ profile opencorvus-ci-chromium "${browser}" flags=(unconfined) {
     const workflow = await readWorkflow("test.yml")
     const checker = workflow.jobs?.required?.steps?.find(({ name }) => name === "Verify applicable checks passed")?.run
     expect(typeof checker).toBe("string")
-    const bash = process.platform === "win32" ? "C:/Program Files/Git/usr/bin/bash.exe" : "bash"
+    const bash = await gitBash()
     for (const input of [
       {
         scope: classifyCIPaths(["CHANGELOG.md"]),
@@ -485,7 +551,7 @@ profile opencorvus-ci-chromium "${browser}" flags=(unconfined) {
       },
     ]) {
       for (const audit of ["success", "failure", "cancelled", "skipped"]) {
-        const result = Bun.spawnSync([bash, "-e", "-c", checker!], {
+        const result = await workflowCommand([bash, "-e", "-c", checker!], {
           env: {
             ...process.env,
             AUDIT: audit,
@@ -703,8 +769,8 @@ profile opencorvus-ci-chromium "${browser}" flags=(unconfined) {
       const selectedTemporary = path.join(root, "selected-temporary")
       await fs.mkdir(selectedTemporary)
       const environment = { ...process.env, TEMP: selectedTemporary, TMP: selectedTemporary, TMPDIR: selectedTemporary }
-      const bash = process.platform === "win32" ? "C:/Program Files/Git/usr/bin/bash.exe" : "bash"
-      const result = Bun.spawnSync([bash, "-e", "-o", "pipefail", "-c", selector!.run!], {
+      const bash = await gitBash()
+      const result = await workflowCommand([bash, "-e", "-o", "pipefail", "-c", selector!.run!], {
         cwd: root,
         env: { ...environment, GITHUB_OUTPUT: "evidence.out" },
         stdout: "pipe",
@@ -723,8 +789,8 @@ profile opencorvus-ci-chromium "${browser}" flags=(unconfined) {
       await fs.writeFile(path.join(root, "turbo.json"), JSON.stringify({ ...configuration, tasks: { probe: { cache: false } } }))
       await fs.writeFile(path.join(root, "probe.cjs"),
         'const fs=require("node:fs"),os=require("node:os");fs.writeFileSync("observed.json",JSON.stringify({temporary:fs.realpathSync(os.tmpdir()),TEMP:process.env.TEMP,TMP:process.env.TMP,TMPDIR:process.env.TMPDIR}));')
-      const task = Bun.spawnSync([process.execPath, Bun.resolveSync("turbo", repository), "run", "probe"], {
-        cwd: root, env: environment, stdout: "pipe", stderr: "pipe", timeout: 30_000,
+      const task = await workflowCommand([process.execPath, Bun.resolveSync("turbo", repository), "run", "probe"], {
+        cwd: root, env: environment, stdout: "pipe", stderr: "pipe",
       })
       expect({ exit: task.exitCode, stderr: task.stderr.toString() }).toMatchObject({ exit: 0 })
       expect(JSON.parse(await fs.readFile(path.join(root, "observed.json"), "utf8")))
@@ -1011,7 +1077,7 @@ profile opencorvus-ci-chromium "${browser}" flags=(unconfined) {
       env: { OVERLAY_BUILD_PLATFORM: "all" },
       run: 'bun script/overlay-build-selection.ts >> "$GITHUB_OUTPUT"',
     })
-    const result = Bun.spawnSync([process.execPath, path.join(import.meta.dir, "overlay-build-selection.ts")], {
+    const result = await workflowCommand([process.execPath, path.join(import.meta.dir, "overlay-build-selection.ts")], {
       env: { ...process.env, ...selection!.env },
     })
     expect(result.exitCode).toBe(0)

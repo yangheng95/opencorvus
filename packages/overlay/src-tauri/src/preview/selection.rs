@@ -227,10 +227,32 @@ pub(super) struct BrowserPreviewSelectionOwner {
 pub(super) struct BrowserPreviewSelectionState {
     pub(super) active: Option<BrowserPreviewSelectionOwner>,
     pub(super) next_generation: u64,
-    pub(super) callbacks: BrowserPreviewCallbackStore<BrowserPreviewSelectionResult>,
+    pub(super) callbacks: BrowserPreviewCallbackStore<SelectionDelivery>,
+    last_delivery: Option<(u64, u64)>,
 }
 
 impl BrowserPreviewSelectionState {
+    pub(super) fn consume(
+        &mut self,
+        scope: &BrowserPreviewScopeOwner,
+        acknowledge: impl FnOnce(u64) -> Result<(), String>,
+    ) -> Result<Option<BrowserPreviewSelectionResult>, String> {
+        // Keep the validated host copy until the acknowledgement is queued.
+        // A subsequent poll may observe the same slot before guest dispatch.
+        if let Some(delivery) = self.callbacks.peek(scope) {
+            acknowledge(delivery.result_id)?;
+        }
+        let Some(delivery) = self.callbacks.take(scope).transpose()? else {
+            return Ok(None);
+        };
+        let receipt = (scope.generation, delivery.result_id);
+        if self.last_delivery == Some(receipt) {
+            return Ok(None);
+        }
+        self.last_delivery = Some(receipt);
+        Ok(Some(delivery.result))
+    }
+
     pub(super) fn enable(
         &mut self,
         scope: BrowserPreviewScopeOwner,
@@ -416,24 +438,41 @@ pub(crate) fn selection_set_enabled<R: Runtime>(
 // via `eval_with_callback` while the overlay is polling for completion.
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
-enum GuestSelectionPayload {
+enum GuestSelectionEnvelope {
     Waiting {},
-    Comment {
-        selection: BrowserPreviewSelection,
-        comment: String,
+    Completed {
+        generation: String,
+        #[serde(rename = "resultId")]
+        result_id: u64,
+        payload: GuestSelectionPayload,
     },
-    Canceled {},
     Error {
         message: String,
     },
 }
 
-// Read and clear the generation-bound guest slot that stores the latest selection/cancel. The
+#[derive(Debug)]
+pub(super) struct SelectionDelivery {
+    pub(super) result_id: u64,
+    pub(super) result: BrowserPreviewSelectionResult,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+enum GuestSelectionPayload {
+    Comment {
+        selection: BrowserPreviewSelection,
+        comment: String,
+    },
+    Canceled {},
+}
+
+// Read without clearing the generation-bound guest slot that stores the latest selection/cancel. The
 // expression always returns one JSON document as a string, which wry serializes
 // into the callback as a JSON string. This is the sole callback wire format.
-const BROWSER_PREVIEW_SELECTION_DRAIN_SCRIPT: &str = r#"(function () {
+const BROWSER_PREVIEW_SELECTION_PEEK_SCRIPT: &str = r#"(function () {
   try {
-    return window.__OPENCORVUS_PREVIEW_SELECTION__?.drain("__SCOPE_GENERATION__") ?? JSON.stringify({ kind: "waiting" });
+    return window.__OPENCORVUS_PREVIEW_SELECTION__?.peek("__SCOPE_GENERATION__") ?? JSON.stringify({ kind: "waiting" });
   } catch (err) {
     return JSON.stringify({ kind: "error", message: String(err && err.message ? err.message : err) });
   }
@@ -441,16 +480,30 @@ const BROWSER_PREVIEW_SELECTION_DRAIN_SCRIPT: &str = r#"(function () {
 
 pub(super) fn decode_guest_selection_payload(
     raw: &str,
-) -> Result<Option<BrowserPreviewSelectionResult>, String> {
+    generation: u64,
+) -> Result<Option<SelectionDelivery>, String> {
     let inner = serde_json::from_str::<String>(raw.trim())
         .map_err(|err| format!("browser preview selection callback is not a JSON string: {err}"))?;
-    let payload = serde_json::from_str::<GuestSelectionPayload>(&inner)
+    let payload = serde_json::from_str::<GuestSelectionEnvelope>(&inner)
         .map_err(|err| format!("browser preview guest selection payload is invalid: {err}"))?;
-    let result = match payload {
-        GuestSelectionPayload::Waiting {} => return Ok(None),
-        GuestSelectionPayload::Error { message } => {
-            return Err(format!("browser preview guest selection failed: {message}"));
+    let (result_id, payload) = match payload {
+        GuestSelectionEnvelope::Waiting {} => return Ok(None),
+        GuestSelectionEnvelope::Error { message } => {
+            return Err(format!("browser preview guest selection failed: {message}"))
         }
+        GuestSelectionEnvelope::Completed {
+            generation: actual,
+            result_id,
+            payload,
+        } => {
+            if actual != generation.to_string() || !(1..=9_007_199_254_740_991).contains(&result_id)
+            {
+                return Err("browser preview selection receipt identity mismatch".into());
+            }
+            (result_id, payload)
+        }
+    };
+    let result = match payload {
         GuestSelectionPayload::Canceled {} => BrowserPreviewSelectionResult::Canceled,
         GuestSelectionPayload::Comment { selection, comment } => {
             let selection = validate_browser_preview_selection(selection)?;
@@ -464,18 +517,21 @@ pub(super) fn decode_guest_selection_payload(
             }
         }
     };
-    Ok(Some(result))
+    Ok(Some(SelectionDelivery { result_id, result }))
 }
 
-fn store_guest_selection_payload(
+pub(super) fn store_guest_selection_payload(
     state: &Mutex<BrowserPreviewSelectionState>,
     owner: &BrowserPreviewCallbackOwner,
     raw: &str,
 ) -> Result<(), String> {
     let mut state = state.lock().map_err(|err| err.to_string())?;
-    match decode_guest_selection_payload(raw) {
+    let Some(active) = &state.active else {
+        return Ok(());
+    };
+    match decode_guest_selection_payload(raw, active.scope.generation) {
         Ok(None) => state.callbacks.cancel(owner),
-        Ok(Some(result)) => state.callbacks.complete(owner, Ok(result)),
+        Ok(Some(result)) => state.callbacks.complete_retained(owner, Ok(result)),
         Err(error) => state.callbacks.complete(owner, Err(error)),
     }
     Ok(())
@@ -506,8 +562,12 @@ pub(crate) fn selection_take<R: Runtime>(
                     "browser preview selection is not enabled for the active scope".to_string()
                 })?;
             let callback_scope = active.scope.clone();
-            if let Some(completion) = state.callbacks.take(&callback_scope) {
-                return completion.map(Some);
+            if let Some(result) = state.consume(&callback_scope, |id| {
+                webview.eval(scope.guest_script(&format!(
+                    "window.__OPENCORVUS_PREVIEW_SELECTION__?.acknowledge('__SCOPE_GENERATION__', {id});"
+                ))).map_err(|err|err.to_string())
+            })? {
+                return Ok(Some(result));
             }
             state.callbacks.begin(&callback_scope)?
         };
@@ -515,7 +575,7 @@ pub(crate) fn selection_take<R: Runtime>(
             let callback_owner = owner.clone();
             let callback_state = std::sync::Arc::downgrade(&selection_state);
             if let Err(error) = webview.eval_with_callback(
-                scope.guest_script(BROWSER_PREVIEW_SELECTION_DRAIN_SCRIPT),
+                scope.guest_script(BROWSER_PREVIEW_SELECTION_PEEK_SCRIPT),
                 move |raw| {
                     let Some(callback_state) = callback_state.upgrade() else {
                         return;

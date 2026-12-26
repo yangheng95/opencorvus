@@ -1,0 +1,164 @@
+use super::*;
+
+#[test]
+fn transfer_codecs_preserve_canonical_process_occurrence_id_fields() {
+    let owner =
+        serde_json::json!({"occurrenceID":"old-runtime","pid":41,"processInstanceID":"win32:101"});
+    let successor =
+        serde_json::json!({"occurrenceID":"new-runtime","pid":42,"processInstanceID":"win32:102"});
+    let request: TransferRequest = serde_json::from_value(serde_json::json!({
+        "protocol":1,"request_id":"request-1","expected_owner":owner,"successor":successor
+    }))
+    .expect("decode current transfer request");
+    assert_eq!(
+        request.expected_owner,
+        ProcessOwner {
+            occurrence_id: "old-runtime".into(),
+            pid: 41,
+            process_instance_id: "win32:101".into()
+        }
+    );
+    let ready: RestartReady = serde_json::from_value(serde_json::json!({
+        "protocol":1,"request_id":"request-1","successor":successor,"url":"http://127.0.0.1:17888"
+    }))
+    .expect("decode current application Ready");
+    assert_eq!(ready.successor, request.successor);
+    let receipt = TransferReceipt {
+        protocol: 1,
+        request_id: "request-1",
+        outcome: "committed",
+        previous_owner: &request.expected_owner,
+        successor: &request.successor,
+        helper: TransferHelper {
+            pid: 43,
+            process_instance_id: "win32:103",
+        },
+    };
+    assert_eq!(
+        serde_json::to_value(receipt).expect("encode committed receipt"),
+        serde_json::json!({
+            "protocol":1,"request_id":"request-1","outcome":"committed","previous_owner":owner,
+            "successor":successor,"helper":{"pid":43,"processInstanceID":"win32:103"}
+        })
+    );
+}
+
+#[test]
+fn transfer_release_failure_settles_the_original_job_before_reporting_failure() {
+    exercise_transfer(true, false)
+}
+
+#[test]
+fn transfer_releases_provisional_job_ownership_to_the_successor() {
+    exercise_transfer(false, false)
+}
+
+#[test]
+fn interrupted_transfer_keeps_exact_intent_and_successor_job_lifetime() {
+    exercise_transfer(false, true)
+}
+
+fn exercise_transfer(fail_release: bool, interrupt: bool) {
+    let root = env::temp_dir().join(format!(
+        "transfer-test-{}-{fail_release}-{interrupt}",
+        std::process::id()
+    ));
+    let request = LaunchRequest {
+        settled_file: root.join("settled.json").to_string_lossy().into_owned(),
+        request_id: "native-transfer".into(),
+        ..detached_request()
+    };
+    let target = create_suspended_target(&request, None).unwrap();
+    fs::create_dir_all(&root).unwrap();
+    let owner = ProcessOwner {
+        occurrence_id: "parent".into(),
+        pid: std::process::id(),
+        process_instance_id: "parent-instance".into(),
+    };
+    let successor = ProcessOwner {
+        occurrence_id: "successor".into(),
+        pid: target.pid,
+        process_instance_id: process_instance_id(target.process.0).unwrap(),
+    };
+    let receipt = TransferReceipt {
+        protocol: 1,
+        request_id: "native-transfer",
+        outcome: "committed",
+        previous_owner: &owner,
+        successor: &successor,
+        helper: TransferHelper {
+            pid: std::process::id(),
+            process_instance_id: "helper",
+        },
+    };
+    if fail_release {
+        // An invalid Job handle exercises the actual failing kernel call.
+        // The owner still has the original handle to reclaim the tree.
+        let error = super::super::transfer::commit_receipt(
+            &root,
+            std::ptr::null_mut(),
+            target.process.0,
+            &receipt,
+        )
+        .unwrap_err();
+        assert!(matches!(
+            error,
+            super::super::transfer::TransferError::PreCommitRelease(_)
+        ));
+        let message = settle_target_after_failure(
+            &super::super::settlement::SettlementBudget::new(5000),
+            "transfer",
+            error.to_string(),
+            &request,
+            &target,
+            Some(&successor.process_instance_id),
+            true,
+        );
+        let settlement: serde_json::Value =
+            serde_json::from_slice(&fs::read(&request.settled_file).unwrap()).unwrap();
+        assert_eq!(
+            settlement["terminal"],
+            serde_json::json!({"kind":"supervisor_failure","operation":"transfer","message":message})
+        );
+        assert_eq!(settlement["active_processes"], 0);
+        assert_eq!(job_active_process_count(target.job.0).unwrap(), 0);
+        fs::remove_file(&request.settled_file).unwrap();
+        fs::remove_file(root.join("transfer-pending.json")).unwrap();
+        fs::remove_dir(root).unwrap();
+        return;
+    }
+    if interrupt {
+        super::super::transfer::prepare_transfer(&root, target.job.0, target.process.0, &receipt)
+            .unwrap();
+        let file = root.join("transfer-pending.json");
+        let mut expected = serde_json::to_value(&receipt).unwrap();
+        expected["outcome"] = serde_json::json!("pending");
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&fs::read(&file).unwrap()).unwrap(),
+            expected
+        );
+        fs::remove_file(file).unwrap();
+    } else {
+        super::super::transfer::commit_receipt(&root, target.job.0, target.process.0, &receipt)
+            .unwrap();
+        let file = root.join("transfer-receipt.json");
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&fs::read(&file).unwrap()).unwrap(),
+            serde_json::to_value(receipt).unwrap()
+        );
+        fs::remove_file(file).unwrap();
+    }
+    fs::remove_dir(root).unwrap();
+    drop(target.job);
+    assert_eq!(unsafe { ResumeThread(target.thread.0) }, 1);
+    assert_eq!(
+        unsafe { WaitForSingleObject(target.process.0, 5000) },
+        WAIT_OBJECT_0
+    );
+    let mut code = 0;
+    assert_eq!(
+        unsafe { GetExitCodeProcess(target.process.0, &mut code) },
+        1
+    );
+    assert_eq!(code, 21);
+}

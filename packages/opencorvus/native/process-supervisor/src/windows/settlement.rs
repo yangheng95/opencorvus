@@ -2,6 +2,7 @@ use super::handles::SuspendedTarget;
 use super::job::job_active_process_count;
 use super::protocol::{LaunchRequest, TerminalOutcome};
 use super::receipts::publish_settlement_marker;
+use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::{GetLastError, HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT};
 use windows_sys::Win32::System::JobObjects::TerminateJobObject;
 use windows_sys::Win32::System::Threading::{Sleep, WaitForSingleObject};
@@ -31,7 +32,7 @@ pub(super) fn terminate_job_once(
 // Re-entering failure settlement must never extend this occurrence's budget.
 pub(super) struct SettlementBudget {
     milliseconds: u64,
-    deadline: std::cell::Cell<Option<u128>>,
+    deadline: std::cell::Cell<Option<Instant>>,
 }
 
 impl SettlementBudget {
@@ -43,19 +44,51 @@ impl SettlementBudget {
     }
 
     pub(super) fn check(&self, cancel_file: &str) -> Result<(), String> {
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_err(|e| e.to_string())?
-            .as_millis();
-        let mut limit = self
-            .deadline
-            .get()
-            .unwrap_or(now + self.milliseconds as u128);
-        if cancellation_requested(cancel_file) {
-            let raw = std::fs::read_to_string(cancel_file).map_err(|e| e.to_string())?;
-            limit = limit.min(raw.parse::<u128>().map_err(|e| e.to_string())?);
+        let start = Instant::now();
+        // Establish ownership before any fallible file or clock observation.
+        self.start(start);
+        let external = if cancel_file.is_empty() {
+            None
+        } else {
+            match std::fs::read_to_string(cancel_file) {
+                Ok(raw) => {
+                    let absolute = raw.parse::<u128>().map_err(|e| e.to_string())?;
+                    let now = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map_err(|e| e.to_string())?
+                        .as_millis();
+                    Some(absolute.saturating_sub(now))
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+                Err(e) => return Err(e.to_string()),
+            }
+        };
+        self.check_at(start, external, Instant::now())
+    }
+
+    fn start(&self, now: Instant) -> Instant {
+        let deadline = self.deadline.get().unwrap_or_else(|| {
+            now.checked_add(Duration::from_millis(self.milliseconds))
+                .unwrap_or(now)
+        });
+        self.deadline.set(Some(deadline));
+        deadline
+    }
+
+    pub(super) fn check_at(
+        &self,
+        start: Instant,
+        remaining_ms: Option<u128>,
+        now: Instant,
+    ) -> Result<(), String> {
+        let mut limit = self.start(start);
+        if let Some(ms) = remaining_ms {
+            let duration = Duration::from_millis(ms.min(self.milliseconds as u128) as u64);
+            if let Some(external) = start.checked_add(duration) {
+                limit = limit.min(external);
+                self.deadline.set(Some(limit));
+            }
         }
-        self.deadline.set(Some(limit));
         if now >= limit {
             return Err("Job membership remains unresolved at settlement deadline".into());
         }

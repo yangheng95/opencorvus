@@ -37,3 +37,10 @@ export type ArchCopy = {
   noSearch: string
   statLabels: string[]
 }
+
+export type ArchitectureSelection = {
+  view: string
+  domain: string
+  component: string
+  search: string
+}

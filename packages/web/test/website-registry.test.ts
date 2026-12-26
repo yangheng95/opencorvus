@@ -222,6 +222,19 @@ test(
     const variants=[page,detail,registry.representation("root",{limit:1,offset})!,
       registry.representation("zh-cn",{limit:1,offset:offset+1})!]
     expect(new Set(variants.map(item=>registryResponse(item).headers.get("etag"))).size).toBe(4)
+    const { apiLocale, localizedHeaders } = await import("../src/lib/website-api")
+    for (const language of ["en", "zh-CN"]) {
+      const request = new Request("https://example.test/api/registry/v1/squads", {headers: {"Accept-Language": language}})
+      const locale = apiLocale(request)
+      const label = records[offset]!.displayLabel[locale]
+      for (const selection of [{limit:1, offset}, {namespace:"builtin", id:"frontend-replica"}]) {
+        const response = registryResponse(registry.representation(locale, selection)!)
+        expect(response.headers.get("Content-Language")).toBe(language)
+        expect(response.headers.get("Vary")).toBe("Accept-Language")
+        expect(await response.json()).toMatchObject({locale:language, ...("limit" in selection ? {records:[{label}]} : {record:{label}})})
+      }
+    }
+    expect(localizedHeaders("en",{Vary:"Origin"}).get("Vary")).toBe("Origin, Accept-Language")
     const frontend = registry.squad("builtin", "frontend-replica")
     expect(frontend).toEqual(records[offset])
     const expectedFrontend = seed.packages.find(

@@ -7,7 +7,7 @@ use windows_sys::Win32::System::Console::{
 };
 use windows_sys::Win32::System::Threading::{
     DeleteProcThreadAttributeList, InitializeProcThreadAttributeList, UpdateProcThreadAttribute,
-    PROC_THREAD_ATTRIBUTE_JOB_LIST,
+    PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROC_THREAD_ATTRIBUTE_JOB_LIST,
 };
 
 pub(super) struct Handle(pub(super) HANDLE);
@@ -24,15 +24,29 @@ impl Drop for Handle {
 
 pub(super) struct ProcessThreadAttributeList {
     pub(super) _storage: Vec<usize>,
-    pub(super) _jobs: Box<[HANDLE]>,
+    streams: Box<[HANDLE]>,
+    _jobs: Box<[HANDLE]>,
     pub(super) pointer: *mut c_void,
 }
 
 impl ProcessThreadAttributeList {
-    pub(super) fn for_job(job: HANDLE) -> Result<Self, String> {
+    pub(super) fn for_job(job: HANDLE, handles: Option<&StandardHandles>) -> Result<Self, String> {
+        let mut streams = Vec::new();
+        if let Some(handles) = handles {
+            for handle in [handles.input, handles.output, handles.error] {
+                if !handle.is_null() && handle != INVALID_HANDLE_VALUE && !streams.contains(&handle)
+                {
+                    streams.push(handle);
+                }
+            }
+            if streams.is_empty() {
+                return Err("No valid standard handles to inherit".into());
+            }
+        }
+        let slots = if streams.is_empty() { 1 } else { 2 };
         let mut byte_count = 0usize;
         unsafe {
-            InitializeProcThreadAttributeList(null_mut(), 1, 0, &mut byte_count);
+            InitializeProcThreadAttributeList(null_mut(), slots, 0, &mut byte_count);
         }
         if byte_count == 0 {
             let error = unsafe { GetLastError() };
@@ -45,7 +59,7 @@ impl ProcessThreadAttributeList {
         let mut storage = vec![0usize; word_count];
         let pointer = storage.as_mut_ptr() as *mut c_void;
         let initialized =
-            unsafe { InitializeProcThreadAttributeList(pointer, 1, 0, &mut byte_count) };
+            unsafe { InitializeProcThreadAttributeList(pointer, slots, 0, &mut byte_count) };
         if initialized == 0 {
             let error = unsafe { GetLastError() };
             return Err(format!(
@@ -53,32 +67,46 @@ impl ProcessThreadAttributeList {
             ));
         }
 
-        let jobs: Box<[HANDLE]> = vec![job].into_boxed_slice();
+        let list = Self {
+            _storage: storage,
+            _jobs: Box::new([job]),
+            streams: streams.into_boxed_slice(),
+            pointer,
+        };
+        list.install(
+            PROC_THREAD_ATTRIBUTE_JOB_LIST as usize,
+            &list._jobs,
+            "JOB_LIST",
+        )?;
+        if !list.streams.is_empty() {
+            list.install(
+                PROC_THREAD_ATTRIBUTE_HANDLE_LIST as usize,
+                &list.streams,
+                "HANDLE_LIST",
+            )?;
+        }
+        Ok(list)
+    }
+
+    fn install(&self, key: usize, values: &[HANDLE], name: &str) -> Result<(), String> {
         let updated = unsafe {
             UpdateProcThreadAttribute(
-                pointer,
+                self.pointer,
                 0,
-                PROC_THREAD_ATTRIBUTE_JOB_LIST as usize,
-                jobs.as_ptr() as *const c_void,
-                std::mem::size_of_val(jobs.as_ref()),
+                key,
+                values.as_ptr().cast(),
+                std::mem::size_of_val(values),
                 null_mut(),
                 null(),
             )
         };
         if updated == 0 {
             let error = unsafe { GetLastError() };
-            unsafe {
-                DeleteProcThreadAttributeList(pointer);
-            }
             return Err(format!(
-                "UpdateProcThreadAttribute(PROC_THREAD_ATTRIBUTE_JOB_LIST) failed (win32={error})"
+                "UpdateProcThreadAttribute(PROC_THREAD_ATTRIBUTE_{name}) failed (win32={error})"
             ));
         }
-        Ok(Self {
-            _storage: storage,
-            _jobs: jobs,
-            pointer,
-        })
+        Ok(())
     }
 }
 

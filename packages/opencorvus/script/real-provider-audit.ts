@@ -1,5 +1,11 @@
+import fs from "node:fs/promises"
+import path from "node:path"
+import { expectedTestProcessSupervisor } from "./test-process-supervisor"
+import { NodeProcess } from "@opencorvus-ai/util/process-node"
 import z from "zod"
 import { Auth } from "../src/auth"
+import { Global } from "../src/global"
+import { Filesystem } from "../src/util/filesystem"
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
 import { ProviderError } from "../src/provider/error"
@@ -354,6 +360,55 @@ export const ChatMessages = z.array(
   }),
 )
 
+export class UnsupportedProviderAuditBodyError extends Error {
+  override readonly name = "UnsupportedProviderAuditBodyError"
+  constructor() {
+    super("Unsupported credential-bearing Provider request body")
+  }
+}
+
+async function auditRequestBody(input: RequestInfo | URL, init?: RequestInit) {
+  const body = init?.body
+  if (typeof body === "string") return body
+  if (body instanceof URLSearchParams) return body.toString()
+  try {
+    const decoder = new TextDecoder("utf-8", { fatal: true })
+    if (body instanceof ArrayBuffer || body instanceof Uint8Array) return decoder.decode(body)
+    if (body == null) {
+      if (!(input instanceof Request) || !input.body) return
+      if (input.headers.get("content-type")?.toLowerCase().startsWith("multipart/"))
+        throw new UnsupportedProviderAuditBodyError()
+      return decoder.decode(await input.clone().arrayBuffer())
+    }
+  } catch {
+    throw new UnsupportedProviderAuditBodyError()
+  }
+  throw new UnsupportedProviderAuditBodyError()
+}
+
+export async function inspectProviderBody(
+  input: RequestInfo | URL,
+  init?: RequestInit,
+  authority?: { copiedOAuthExpiresAt: number },
+) {
+  if (authority) assertCopiedOAuthAccess(authority.copiedOAuthExpiresAt)
+  const body = await auditRequestBody(input, init)
+  if (authority) assertCopiedOAuthAccess(authority.copiedOAuthExpiresAt)
+  let parsed: { model?: string; stream?: boolean; grant_type?: string } | undefined
+  if (body) {
+    try {
+      parsed = JSON.parse(body)
+    } catch {}
+    if (
+      authority &&
+      (parsed?.grant_type === "refresh_token" ||
+        new URLSearchParams(body).getAll("grant_type").includes("refresh_token"))
+    )
+      throw new CopiedOAuthRefreshForbiddenError()
+  }
+  return { body, parsed }
+}
+
 export class RealProviderAudit implements Disposable {
   readonly requests: Array<{
     model: string
@@ -400,40 +455,26 @@ export class RealProviderAudit implements Disposable {
       if (!this.localOrigins.has(new URL(url).origin)) {
         // A copy has access authority only. Refreshing it would fork the source's
         // rotating credential generation into an independent, disposable store.
-        if (authority) assertCopiedOAuthAccess(authority.copiedOAuthExpiresAt)
-        const body =
-          typeof init?.body === "string" ? init.body : input instanceof Request ? await input.clone().text() : undefined
-        if (body) {
-          let parsed: { model?: string; stream?: boolean; grant_type?: string } | undefined
-          try {
-            parsed = JSON.parse(body)
-          } catch {}
-          if (
-            authority &&
-            (parsed?.grant_type === "refresh_token" || new URLSearchParams(body).get("grant_type") === "refresh_token")
-          ) {
-            throw new CopiedOAuthRefreshForbiddenError()
+        const { body, parsed } = await inspectProviderBody(input, init, authority)
+        if (body && parsed?.model) {
+          assert.equal(parsed.model, modelID, "Actual outgoing request model differs from authorized model")
+          assert.equal(parsed.stream, true, "Every real Provider request must stream")
+          if (maxRequests !== null && this.requests.length >= maxRequests) {
+            this.exhausted = true
+            this.#publish()
+            throw new Error("E2E_REQUEST_BUDGET_EXHAUSTED")
           }
-          if (parsed?.model) {
-            assert.equal(parsed.model, modelID, "Actual outgoing request model differs from authorized model")
-            assert.equal(parsed.stream, true, "Every real Provider request must stream")
-            if (maxRequests !== null && this.requests.length >= maxRequests) {
-              this.exhausted = true
-              this.#publish()
-              throw new Error("E2E_REQUEST_BUDGET_EXHAUSTED")
-            }
-            entry = {
-              model: parsed.model,
-              streaming: true,
-              response_reader: { boundary: "provider-source-reader", state: "awaiting_response" },
-              ...(toolDeclarations
-                ? { tool_declarations: projectToolDeclarations(parsed, toolDeclarations.redactor) }
-                : {}),
-              ...(observeInput ? { input_evidence: observeInput(body, parsed) } : {}),
-            }
-            this.requests.push(entry)
-            this.#publish(entry)
+          entry = {
+            model: parsed.model,
+            streaming: true,
+            response_reader: { boundary: "provider-source-reader", state: "awaiting_response" },
+            ...(toolDeclarations
+              ? { tool_declarations: projectToolDeclarations(parsed, toolDeclarations.redactor) }
+              : {}),
+            ...(observeInput ? { input_evidence: observeInput(body, parsed) } : {}),
           }
+          this.requests.push(entry)
+          this.#publish(entry)
         }
       }
       let response: Response
@@ -772,4 +813,158 @@ export function selectedCredential(value: unknown, providerID: string, redactor:
     throw new Error("Selected Provider has no usable saved credential")
   if (info.type === "oauth") assertCopiedOAuthAccess(info.expires)
   return info
+}
+
+export async function prepareCheckerSupervisor() {
+  const helper = expectedTestProcessSupervisor()
+  if (!helper) return
+  await NodeProcess.run({
+    command: { executable: process.execPath, args: [path.join(import.meta.dir, "prepare-test-process-supervisor.ts")] },
+    deadlineAt: Date.now() + 300_000,
+    maxOutputBytes: 8 * 1024 * 1024,
+    windowsHide: true,
+  })
+  if (!(await fs.stat(helper)).isFile()) throw new Error("Native checker supervisor was not published")
+  return helper
+}
+
+export async function checkerCommand([executable, ...args]: string[], cwd = process.cwd()) {
+  if (!executable) throw new Error("Missing checker executable")
+  const result = await NodeProcess.run({
+    command: { executable, args },
+    cwd,
+    windowsHide: true,
+    deadlineAt: Date.now() + 30000,
+    maxOutputBytes: 32 * 1024 * 1024,
+  })
+  return Buffer.from(result.stdout)
+}
+
+export class RealProviderRun {
+  readonly result: Record<string, unknown>
+  readonly redactor = new CredentialRedactor()
+  readonly providerID: string
+  readonly modelID: string
+  private audit?: RealProviderAudit
+  private readonly owned: string[] = []
+  constructor(
+    readonly options: { model: string; maxRequests: number; runtimeRoot: string; root: string; resultPath: string },
+  ) {
+    const { model, maxRequests, root } = options
+    const separator = model.indexOf("/")
+    if (separator <= 0 || separator === model.length - 1) throw new Error("Expected an authorized Provider/model")
+    this.providerID = model.slice(0, separator)
+    this.modelID = model.slice(separator + 1)
+    this.result = { status: "running", model, maxRequests, evidenceRoot: root }
+  }
+
+  async prepare(source: string, models?: string) {
+    const { runtimeRoot, maxRequests } = this.options
+    const data = path.join(runtimeRoot, "data")
+    const snapshot = await fs.readFile(source, "utf8")
+    const credential = selectedCredential(parseProviderFile(snapshot, "auth.json"), this.providerID, this.redactor)
+    const authority = credential.type === "oauth" ? { copiedOAuthExpiresAt: credential.expires } : undefined
+    const catalog = await fs.readFile(models || path.join(path.dirname(source), "models.json"), "utf8")
+    this.redactor.collect(parseProviderFile(catalog, "models.json"))
+    const copies: string[] = []
+    this.result.copiedFiles = copies
+    await fs.mkdir(data, { recursive: true })
+    // Write the checked snapshots, never reopen a source that could rotate
+    // between validation and copying. Own each file before writing its bytes.
+    for (const [name, raw] of [
+      ["auth.json", snapshot],
+      ["models.json", catalog],
+    ] as const) {
+      const target = path.join(data, name)
+      const file = await fs.open(target, "wx", 0o600)
+      this.owned.push(target)
+      try {
+        await file.writeFile(raw)
+      } finally {
+        await file.close()
+      }
+      copies.push(name)
+    }
+    const installed = await Global.provideRoot(runtimeRoot, () => Auth.get(this.providerID))
+    if (!installed || installed.type !== credential.type)
+      throw new Error("Authorized Provider credential is unavailable in the isolated runtime")
+    this.result.credentialType = installed.type
+    this.audit = new RealProviderAudit(this.modelID, maxRequests, undefined, authority)
+    this.result.requests = this.audit.requests
+    return this.audit
+  }
+
+  verifyProjection(projected?: { providerID: string; id: string; api: { id: string } }) {
+    if (!projected || projected.providerID !== this.providerID || projected.id !== this.modelID)
+      throw new Error("Authorized model is missing from the isolated catalog projection")
+    if (projected.api.id !== this.modelID) throw new Error("Authorized model projection differs from actual API model")
+    this.result.projection = { providerID: projected.providerID, modelID: projected.id, apiID: projected.api.id }
+  }
+
+  async publish(target = this.options.resultPath) {
+    await Filesystem.writeAtomic(target, this.redactor.serialize(this.result, 2) + "\n", 0o600)
+  }
+
+  async provenance(checker: string) {
+    const git = async (...args: string[]) => (await checkerCommand(["git", ...args])).toString("utf8").trim()
+    const repository = await git("rev-parse", "--show-toplevel")
+    const patch = await checkerCommand(["git", "diff", "HEAD", "--", "packages", "expert-squads", "script"], repository)
+    const safePatch = this.redactor.redact(patch.toString("utf8"))
+    Object.assign(this.result, {
+      sourceSHA: await git("rev-parse", "HEAD"),
+      sourceDiffSHA256: sha256(safePatch),
+      checkerSHA256: sha256(await fs.readFile(checker, "utf8")),
+      auditSHA256: sha256(await fs.readFile(import.meta.filename, "utf8")),
+      runtime: { executable: process.execPath, bun: Bun.version },
+    })
+    await Filesystem.writeAtomic(path.join(this.options.root, "source.patch"), safePatch, 0o600)
+    await this.publish(path.join(this.options.root, "run.json"))
+    await this.publish()
+  }
+
+  async finish(failure: unknown, cleanupFailures: unknown[]) {
+    try {
+      this.audit?.[Symbol.dispose]()
+    } catch (error) {
+      cleanupFailures.push(error)
+    }
+    const credentialErrors: unknown[] = []
+    for (const file of this.owned) {
+      if (path.basename(file) === "auth.json") {
+        try {
+          this.redactor.collectSavedAuth(parseProviderFile(await fs.readFile(file, "utf8"), "auth.json"))
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "ENOENT") credentialErrors.push(error)
+        }
+      }
+      try {
+        await fs.rm(file, { force: true })
+      } catch (error) {
+        credentialErrors.push(error)
+      }
+    }
+    cleanupFailures.push(...credentialErrors)
+    const exhausted = this.audit?.exhausted
+    const ok = !!this.audit && !exhausted && failure === undefined && cleanupFailures.length === 0
+    const status = ok ? "passed" : exhausted ? "budget_exhausted" : "failed"
+    const exitCode = ok ? 0 : 1
+    Object.assign(this.result, {
+      ok,
+      status,
+      exitCode,
+      credentialCleanup: credentialErrors.length ? "failed" : "passed",
+      cleanupErrors: cleanupFailures.map(String),
+      error: ok
+        ? undefined
+        : failure instanceof Error
+          ? failure.message
+          : failure !== undefined
+            ? String(failure)
+            : exhausted
+              ? "E2E_REQUEST_BUDGET_EXHAUSTED"
+              : "Owned runtime cleanup failed",
+    })
+    await this.publish()
+    return { status, exitCode }
+  }
 }

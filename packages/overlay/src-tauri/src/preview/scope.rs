@@ -91,7 +91,7 @@ impl<T> BrowserPreviewCallbackStore<T> {
         self.begin_at(scope, std::time::Instant::now())
     }
 
-    fn begin_at(
+    pub(super) fn begin_at(
         &mut self,
         scope: &BrowserPreviewScopeOwner,
         now: std::time::Instant,
@@ -123,13 +123,31 @@ impl<T> BrowserPreviewCallbackStore<T> {
         owner: &BrowserPreviewCallbackOwner,
         completion: Result<T, String>,
     ) {
-        if self.pending.as_ref() != Some(owner) {
-            return;
-        }
-        self.pending = None;
         if std::time::Instant::now() < owner.expires_at {
+            self.complete_retained(owner, completion);
+        } else {
+            self.cancel(owner);
+        }
+    }
+
+    // A retained guest result remains available after the poll interval.
+    // Replacement or retirement still invalidates the exact request owner.
+    pub(super) fn complete_retained(
+        &mut self,
+        owner: &BrowserPreviewCallbackOwner,
+        completion: Result<T, String>,
+    ) {
+        if self.pending.as_ref() == Some(owner) {
+            self.pending = None;
             self.completion = Some((owner.clone(), completion));
         }
+    }
+
+    pub(super) fn peek(&self, scope: &BrowserPreviewScopeOwner) -> Option<&T> {
+        self.completion
+            .as_ref()
+            .filter(|(owner, _)| &owner.scope == scope)
+            .and_then(|(_, result)| result.as_ref().ok())
     }
 
     pub(super) fn take(&mut self, scope: &BrowserPreviewScopeOwner) -> Option<Result<T, String>> {

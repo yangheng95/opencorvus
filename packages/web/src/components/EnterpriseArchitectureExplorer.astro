@@ -1,7 +1,10 @@
 ---
 import "../styles/enterprise-architecture-explorer.css"
 
+import {architectureSections} from "../lib/architecture-explorer/render"
+import {architectureCopy} from "../lib/architecture-explorer/data"
 const locale = Astro.props.locale === "zh" ? "zh" : "en"
+const sections=architectureSections(locale)
 ---
 
 <section class="oc-arch-explorer" data-oc-architecture-explorer data-locale={locale}>
@@ -22,29 +25,29 @@ const locale = Astro.props.locale === "zh" ? "zh" : "en"
   <div class="oc-arch-control-strip">
     <label class="oc-arch-search">
       <span>{locale === "zh" ? "检索组件、源码或产物" : "Search component / source / artifact"}</span>
-      <input data-arch-search type="search" autocomplete="off" />
+      <input data-arch-search disabled placeholder={architectureCopy[locale].searchPlaceholder} type="search" autocomplete="off" />
     </label>
-    <div class="oc-arch-view-tabs" role="group" data-arch-view-tabs aria-label={locale === "zh" ? "架构视图" : "Architecture views"}></div>
+    <div class="oc-arch-view-tabs" role="group" data-arch-view-tabs set:html={sections["view-tabs"]} aria-label={locale === "zh" ? "架构视图" : "Architecture views"}></div>
   </div>
 
-  <div class="oc-arch-stats" data-arch-stats></div>
+  <div class="oc-arch-stats" data-arch-stats set:html={sections["stats"]}></div>
 
   <div class="oc-arch-shell">
     <aside class="oc-arch-domain-rail">
       <div class="oc-arch-panel-head">
         <span>{locale === "zh" ? "领域目录" : "Domain index"}</span>
-        <strong data-arch-domain-count></strong>
+        <strong data-arch-domain-count set:html={sections["domain-count"]}></strong>
       </div>
-      <nav data-arch-domain-list aria-label={locale === "zh" ? "架构领域" : "Architecture domains"}></nav>
+      <nav data-arch-domain-list set:html={sections["domain-list"]} aria-label={locale === "zh" ? "架构领域" : "Architecture domains"}></nav>
     </aside>
 
     <div class="oc-arch-main">
       <section class="oc-arch-flow" aria-label={locale === "zh" ? "当前运行链路" : "Current runtime chain"}>
         <div class="oc-arch-section-title">
-          <span data-arch-view-title></span>
-          <p data-arch-view-summary></p>
+          <span data-arch-view-title set:html={sections["view-title"]}></span>
+          <p data-arch-view-summary set:html={sections["view-summary"]}></p>
         </div>
-        <div class="oc-arch-flow-steps" data-arch-flow></div>
+        <div class="oc-arch-flow-steps" data-arch-flow set:html={sections["flow"]}></div>
       </section>
 
       <section class="oc-arch-blueprint" aria-label={locale === "zh" ? "架构领域蓝图" : "Architecture domain blueprint"}>
@@ -58,7 +61,7 @@ const locale = Astro.props.locale === "zh" ? "zh" : "en"
             }
           </p>
         </div>
-        <div class="oc-arch-domain-grid" data-arch-domain-grid></div>
+        <div class="oc-arch-domain-grid" data-arch-domain-grid set:html={sections["domain-grid"]}></div>
       </section>
 
       <section class="oc-arch-contracts" aria-label={locale === "zh" ? "契约矩阵" : "Contract matrix"}>
@@ -72,11 +75,11 @@ const locale = Astro.props.locale === "zh" ? "zh" : "en"
             }
           </p>
         </div>
-        <div class="oc-arch-contract-list" data-arch-contracts></div>
+        <div class="oc-arch-contract-list" data-arch-contracts set:html={sections["contracts"]}></div>
       </section>
     </div>
 
-    <aside class="oc-arch-inspector" data-arch-inspector aria-live="polite"></aside>
+    <aside class="oc-arch-inspector" data-arch-inspector set:html={sections["inspector"]} aria-live="polite"></aside>
   </div>
 
   <section class="oc-arch-evidence" aria-label={locale === "zh" ? "当前证据索引" : "Current evidence index"}>
@@ -84,7 +87,7 @@ const locale = Astro.props.locale === "zh" ? "zh" : "en"
       <span>{locale === "zh" ? "证据索引" : "Evidence index"}</span>
       <p>{locale === "zh" ? "选中领域后，这里只展示该领域的源码锚点和持久记录。" : "After selecting a domain, this shows only that domain's source anchors and durable records."}</p>
     </div>
-    <div class="oc-arch-evidence-grid" data-arch-evidence></div>
+    <div class="oc-arch-evidence-grid" data-arch-evidence set:html={sections["evidence"]}></div>
   </section>
 </section>
 

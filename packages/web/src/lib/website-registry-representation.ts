@@ -1,3 +1,4 @@
+import { localizedHeaders } from "./website-api"
 import type { BaseRow } from "./website-registry-revisions"
 import { type PublicSquadRecord } from "../content/public-market"
 import { sha256 } from "./website-registry-schema"
@@ -18,11 +19,11 @@ function presentation(
 export function registryResponse(representation: NonNullable<ReturnType<typeof projectRepresentation>>) {
   const body = JSON.stringify(representation)
   return new Response(body, {
-    headers: {
+    headers: localizedHeaders(representation.locale, {
       "content-type": "application/json; charset=utf-8",
       "cache-control": "public, max-age=30, must-revalidate",
       etag: `"${sha256(body)}"`,
-    },
+    }),
   })
 }
 
