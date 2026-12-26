@@ -742,9 +742,25 @@ describe("Append-only SessionEventLog and event-driven standby wake", () => {
         expect(parsed[0]!.version).toBe(1)
 
         const replay = await Session.create({ kind: "assistant", title: "Replay Target" })
-        const damaged = async (mutate: (lines: any[]) => void, inlinePartID?: string) => {
+        type MutableRollout = {
+          session_id: string
+          payload: {
+            outcome_id?: string
+            _rollout_hydration: {
+              messages: Array<{
+                time_created: number | null
+                parts: Array<{ data: Record<string, unknown> }>
+                tool_requests: Array<{
+                  data: Record<string, unknown>
+                  outcome?: { data: { output: string | null } }
+                }>
+              }>
+            }
+          }
+        }
+        const damaged = async (mutate: (lines: MutableRollout[]) => void, inlinePartID?: string) => {
           const rows = structuredClone(parsed)
-          mutate(rows)
+          mutate(rows as unknown as MutableRollout[])
           const invalid = rows.map((row) => JSON.stringify(row)).join("\n")
           const imported = SessionEventLog.importJsonl(replay.id, invalid)
           if (inlinePartID) {
@@ -766,11 +782,11 @@ describe("Append-only SessionEventLog and event-driven standby wake", () => {
           first.payload._rollout_hydration.messages[1].tool_requests[0].data.metadata = { source: binary }
         }, toolPartID)
         await damaged(([first]) => {
-          first.payload._rollout_hydration.messages[1].tool_requests[0].outcome.data.output = binary
+          first.payload._rollout_hydration.messages[1].tool_requests[0].outcome!.data.output = binary
         }, toolPartID)
         await damaged(([first]) => { first.payload._rollout_hydration.messages[0].time_created = null })
         await damaged(([first]) => { first.payload._rollout_hydration.messages.shift() })
-        await damaged(([first]) => { first.payload._rollout_hydration.messages[1].tool_requests[0].outcome.data.output = null })
+        await damaged(([first]) => { first.payload._rollout_hydration.messages[1].tool_requests[0].outcome!.data.output = null })
         await damaged(([first]) => { delete first.payload._rollout_hydration.messages[1].tool_requests[0].outcome })
         await damaged((rows) => { rows[3].payload.outcome_id = Identifier.ascending("part") })
         await damaged(([first]) => { first.payload._rollout_hydration.messages.push(first.payload._rollout_hydration.messages[0]) })

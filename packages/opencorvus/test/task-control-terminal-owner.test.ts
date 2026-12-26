@@ -239,7 +239,7 @@ for (const disposition of ["complete", "die"] as const)
         })
         expect(
           findDispatchSettlementByDispatchID({ taskID: fixture.taskID, dispatchID: fixture.lineage.dispatchID })
-            ?.payload.outcome,
+            ?.payload.outcome as { kind: string; session_id: string; final_message_id: string; failed_operation?: string },
         ).toEqual({
           kind: disposition === "complete" ? "terminal_success" : "partial",
           session_id: fixture.worker.id,
@@ -258,7 +258,7 @@ for (const disposition of ["complete", "die"] as const)
         ).find(
           (event) =>
             event.type === "agent.execution.lifecycle" &&
-            (event.payload as any).status?.final_message_id === fixture.final.id,
+            (event.payload as { status?: { final_message_id?: string } }).status?.final_message_id === fixture.final.id,
         )!
         const settlement = findDispatchSettlementByDispatchID({
           taskID: fixture.taskID,

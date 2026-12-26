@@ -29,6 +29,12 @@ import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 afterAll(resetMemoryDatabase)
 
+function fullComparison<T extends object>(diff: T | undefined) {
+  if (!diff || !("before" in diff) || typeof diff.before !== "string" ||
+    !("after" in diff) || typeof diff.after !== "string") throw new Error("Expected a full text comparison")
+  return diff as T & { before: string; after: string }
+}
+
 async function context(): Promise<Tool.Context> {
   const session = await Session.create({ kind: "assistant", title: "Attachment write contract" })
   return {
@@ -119,7 +125,7 @@ test("write saves exact attachment bytes and publishes the actual local edit", a
       try {
         const result = await (await WriteTool.init()).execute({ filePath, attachmentUrl: reference.url }, ctx)
         expect(await fs.readFile(filePath)).toEqual(bytes)
-        expect(result.metadata).toEqual({
+        expect(result.metadata as typeof result.metadata & { truncated: boolean }).toEqual({
           filepath: filePath,
           exists: false,
           source: reference,
@@ -272,9 +278,7 @@ test("attachment writes use the Task native filesystem authority and exact works
             title: "Attachment native write",
             request: "Save exact canonical bytes",
             priority: "normal",
-            time_started: now,
             time_created: now,
-            time_updated: now,
           })
           .run()
         insertTaskProcessBinding({ db, payload: binding })
@@ -335,7 +339,7 @@ test("text writes deliver the actual added and overwritten file comparisons", as
         additions: 3,
         deletions: 0,
       })
-      expect(await fs.readFile(filePath, "utf8")).toBe(first.metadata.filediff?.after)
+      expect(await fs.readFile(filePath, "utf8")).toBe(fullComparison(first.metadata.filediff).after)
       const replaced = await writer.execute({ filePath, content: "新正文\n" }, ctx)
       expect(replaced.metadata.filediff).toEqual({
         file: filePath,
@@ -346,7 +350,7 @@ test("text writes deliver the actual added and overwritten file comparisons", as
         additions: 1,
         deletions: 3,
       })
-      expect(await fs.readFile(filePath, "utf8")).toBe(replaced.metadata.filediff?.after)
+      expect(await fs.readFile(filePath, "utf8")).toBe(fullComparison(replaced.metadata.filediff).after)
     },
   })
 })
@@ -359,7 +363,7 @@ test("text comparison after is read from actual UTF-8 file bytes", async () => {
       const ctx = await context(),
         filePath = path.join(project.path, "encoding.txt")
       const result = await (await WriteTool.init()).execute({ filePath, content: "\uD800\n" }, ctx)
-      expect({ comparison: result.metadata.filediff?.after, bytes: [...(await fs.readFile(filePath))] }).toEqual({
+      expect({ comparison: fullComparison(result.metadata.filediff).after, bytes: [...(await fs.readFile(filePath))] }).toEqual({
         comparison: "\uFFFD\n",
         bytes: [239, 191, 189, 10],
       })
@@ -385,7 +389,7 @@ test("parallel sessions serialize a new text destination and return the current 
         name: "Error",
         message: `You must read file ${filePath} before overwriting it. Use the Read tool first`,
       })
-      expect(await fs.readFile(filePath, "utf8")).toBe(completed[0]?.value.metadata.filediff?.after)
+      expect(await fs.readFile(filePath, "utf8")).toBe(fullComparison(completed[0]?.value.metadata.filediff).after)
     },
   })
 })
@@ -511,7 +515,7 @@ test("parallel writes from one session record their actual ordered file endpoint
       const results = await Promise.all(
         ["First\n", "Second\n"].map((content) => writer.execute({ filePath, content }, ctx)),
       )
-      const observations = results.map((result) => result.metadata.filediff!),
+      const observations = results.map((result) => fullComparison(result.metadata.filediff)),
         created = observations.find((item) => item.status === "added")!,
         modified = observations.find((item) => item.status === "modified")!
       expect(observations.map((item) => item.status).sort()).toEqual(["added", "modified"])
@@ -567,7 +571,7 @@ test.skipIf(process.platform !== "win32")("Windows path casing aliases share the
       const results = await Promise.all(
         paths.map((filePath, index) => writer.execute({ filePath, content: `Alias ${index}\n` }, ctx)),
       )
-      const observations = results.map((result) => result.metadata.filediff!),
+      const observations = results.map((result) => fullComparison(result.metadata.filediff)),
         created = observations.find((item) => item.status === "added")!,
         modified = observations.find((item) => item.status === "modified")!
       expect(observations.map((item) => item.status).sort()).toEqual(["added", "modified"])
@@ -595,11 +599,13 @@ test("write and edit share the same actual file interval while parallel Tool cal
         writer.execute({ filePath, content: "Anchor Written\n" }, ctx),
         editor.execute({ filePath, oldString: "Anchor", newString: "Checked" }, ctx),
       ])
-      const observations = [written.metadata.filediff!, edited.metadata.filediff],
+      const writeDiff = fullComparison(written.metadata.filediff)
+      const editDiff = fullComparison(edited.metadata.filediff)
+      const observations = [writeDiff, editDiff],
         first = observations.find((item) => item.before === initial)!,
         last = observations.find((item) => item !== first)!
-      expect(written.metadata.filediff?.after).toBe("Anchor Written\n")
-      expect(edited.metadata.filediff.after).toBe(edited.metadata.filediff.before.replace("Anchor", "Checked"))
+      expect(writeDiff.after).toBe("Anchor Written\n")
+      expect(editDiff.after).toBe(editDiff.before.replace("Anchor", "Checked"))
       expect(first.after).toBe(last.before)
       expect(await fs.readFile(filePath, "utf8")).toBe(last.after)
     },

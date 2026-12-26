@@ -27,7 +27,7 @@ type Scope = {
   headers: Record<string, string>
 }
 
-type Reply = { status: number; body: any }
+type Reply = { status: number; body: unknown }
 
 async function withPublicScope(
   count: number,
@@ -112,7 +112,7 @@ async function waitForRequest(scope: Scope, request: Parameters<Parameters<typeo
     const hydrated = await request(scope, `/session/${scope.session!.id}/conversation`)
     if (hydrated.status !== 200)
       throw new Error(`Conversation HTTP ${hydrated.status}: ${JSON.stringify(hydrated.body)}`)
-    const pending = hydrated.body.pendingPermissions.find(
+    const pending = (hydrated.body as { pendingPermissions: PermissionAuthority.Request[] }).pendingPermissions.find(
       (item: PermissionAuthority.Request) => item.sessionID === scope.session!.id,
     )
     if (pending) return PermissionAuthority.Request.parse(pending)
@@ -250,9 +250,9 @@ test("public denial reaches the next actual stream and a durable reply, then exa
     expect(current.provider.promptRequests().length).toBe(3)
     const ledger = await request(current, "/permission/history")
     expect(
-      ledger.body
-        .filter((row: any) => row.request_id === pending.id)
-        .map((row: any) => row.event_type)
+      (ledger.body as { request_id: string; event_type: string }[])
+        .filter((row) => row.request_id === pending.id)
+        .map((row) => row.event_type)
         .sort(),
     ).toEqual(["denied", "requested"])
   })
@@ -309,7 +309,8 @@ test("public abort during an actual pending read preserves the exact cancelled P
     await waitForRequest(current, request)
     expect(await request(current, `/session/${current.session!.id}/abort`, {})).toEqual({ status: 200, body: true })
     const result = await reply
-    expect(result).toMatchObject({
+    const aborted = Message.WithParts.parse(result.body)
+    expect(structuredClone(result)).toMatchObject({
       status: 200,
       body: {
         info: {
@@ -326,7 +327,7 @@ test("public abort during an actual pending read preserves the exact cancelled P
       fn: () => completedReplyToUserMessage(current.session!.id, input.messageID, true),
     })
     expect(canonical?.info).toMatchObject({
-      id: result.body.info.id,
+      id: aborted.info.id,
       acceptedInputMessageIDs: [input.messageID],
       error: { name: "MessageAbortedError" },
     })

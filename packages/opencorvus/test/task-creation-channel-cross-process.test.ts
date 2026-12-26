@@ -1,3 +1,4 @@
+import { z } from "zod"
 import { describe, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -50,7 +51,10 @@ describe("Task creation channel identity cross-process convergence", () => {
       expect(exitCode, stderr).toBe(0)
       const line = stdout.trim().split(/\r?\n/).findLast((candidate) => candidate.startsWith("{"))
       if (!line) throw new Error(`Task channel worker returned no JSON: ${stderr || stdout}`)
-      return JSON.parse(line) as any
+      return z.looseObject({
+        status: z.number().optional(),
+        body: z.looseObject({ task_id: z.string().optional() }).optional(),
+      }).parse(JSON.parse(line))
     }
     try {
       expect(await read(spawn("init", "initialization"))).toEqual({ initialized: true })
@@ -68,7 +72,8 @@ describe("Task creation channel identity cross-process convergence", () => {
       await fs.writeFile(path.join(barrier, `${requestID}.go`), "go")
       const raced = await Promise.all([read(first), read(second)])
       expect(raced.map((result) => result.status), JSON.stringify(raced)).toEqual([202, 202])
-      expect(raced[0].body.task_id).toBe(raced[1].body.task_id)
+      const taskID = z.string().min(1).parse(raced[0].body?.task_id)
+      expect(raced[1].body?.task_id).toBe(taskID)
 
       const conflict = await read(spawn("request", requestID, undefined, 2))
       expect(conflict).toMatchObject({
@@ -76,10 +81,10 @@ describe("Task creation channel identity cross-process convergence", () => {
         body: { name: "TaskCreationIdentityConflictError" },
       })
       expect(await read(spawn("inspect", requestID))).toEqual({
-        tasks: [{ id: raced[0].body.task_id, sessionID: expect.any(String) }],
-        contracts: [{ taskID: raced[0].body.task_id }],
-        bindings: [{ taskID: raced[0].body.task_id, payload: { revision: 1 } }],
-        ingresses: [{ taskID: raced[0].body.task_id }],
+        tasks: [{ id: taskID, sessionID: expect.any(String) }],
+        contracts: [{ taskID: taskID }],
+        bindings: [{ taskID: taskID, payload: { revision: 1 } }],
+        ingresses: [{ taskID: taskID }],
         rootSessions: [{ id: expect.any(String) }],
       })
 

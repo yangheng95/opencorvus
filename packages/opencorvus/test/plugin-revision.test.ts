@@ -1,3 +1,4 @@
+import { z } from "zod"
 import { retireShellRuntime } from "../src/plugin/host/mount"
 import { ExtensionHost } from "../src/runtime/extension-host"
 import { afterEach, describe, expect, test } from "bun:test"
@@ -25,8 +26,8 @@ async function loadedToolDefinition(root: string) {
     directory: root,
     fn: async () => {
       const revision = await Plugin.revision()
-      const output = { description: "unset", parameters: {} }
-      await Plugin.trigger("tool.definition", { toolID: "revision_probe" }, output as any)
+      const output = { description: "unset", parameters: z.object({}) }
+      await Plugin.trigger("tool.definition", { toolID: "revision_probe" }, output)
       return { revision, description: output.description }
     },
   })
@@ -301,8 +302,8 @@ describe("Plugin materialization revision", () => {
         fn: async () => {
           const revision = await Plugin.revision()
           await writeFile(resource, "second-resource-snapshot")
-          const output = { description: "unset", parameters: {} }
-          await Plugin.trigger("tool.definition", { toolID: "resource_probe" }, output as any)
+          const output = { description: "unset", parameters: z.object({}) }
+          await Plugin.trigger("tool.definition", { toolID: "resource_probe" }, output)
           return { revision, description: output.description }
         },
       })

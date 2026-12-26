@@ -95,23 +95,23 @@ async function inspect() {
       .get(),
   )
   if (!allocation) throw new Error(`Global Chat ${requestID} has no allocation`)
+  const metadata = session.metadata as { configOverlay?: { model?: string }; globalChatStart?: { version?: number } } | undefined
   return {
     sessionID: session.id,
     messageID,
     userCount: messages.filter((message) => message.info.id === messageID && message.info.role === "user").length,
     assistantCount: assistant.length,
-    assistantStates: assistant.map((message) => ({
-      id: message.info.id,
-      finish: message.info.finish,
-      error: message.info.error,
-    })),
+    assistantStates: assistant.map(({ info }) => {
+      if (info.role !== "assistant") throw new Error("Expected assistant reply")
+      return { id: info.id, finish: info.finish, error: info.error }
+    }),
     assistantTexts: assistant.flatMap((message) =>
       message.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])),
     ),
     anonymousProjectCount: Project.list().filter((project) => ImplicitProject.isAnonymousDirectory(project.worktree))
       .length,
-    frozenModel: ((session.metadata as Record<string, any> | undefined)?.configOverlay as Record<string, unknown> | undefined)?.model,
-    identityVersion: (session.metadata as Record<string, any> | undefined)?.globalChatStart?.version,
+    frozenModel: metadata?.configOverlay?.model,
+    identityVersion: metadata?.globalChatStart?.version,
     allocationProtocol: allocation.request_contract.protocol,
     allocationFingerprint: allocation.request_fingerprint,
     allocationCanonicalFingerprint: taskCreationContractFingerprint(

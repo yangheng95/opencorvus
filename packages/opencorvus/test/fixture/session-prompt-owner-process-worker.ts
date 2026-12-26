@@ -1,3 +1,4 @@
+import { z } from "zod"
 import fs from "node:fs/promises"
 import fsSync from "node:fs"
 import path from "node:path"
@@ -220,27 +221,32 @@ async function run() {
           },
         ),
       )
-      const body = (await response.json()) as any
-      const result =
-        mode.startsWith("summarize")
-          ? response.ok
-            ? { status: response.status, summarized: body }
-            : {
-                status: response.status,
-                error: body.name,
-                errorMessage: body.message,
-                errorData: body.data,
-              }
-          : {
-              status: response.status,
-              assistantID: body.info?.id,
-              parentID: body.info?.parentID,
-              accepted: body.info?.acceptedInputMessageIDs,
-              finish: body.info?.finish,
-              error: body.name ?? body.info?.error?.name,
-              errorMessage: body.message ?? body.info?.error?.data?.message,
-              errorData: body.data,
-            }
+      const payload: unknown = await response.json()
+      const Reply = z.object({
+        name: z.string().optional(), message: z.string().optional(), data: z.unknown().optional(),
+        info: z.object({
+          id: z.string(), parentID: z.string().optional(), acceptedInputMessageIDs: z.array(z.string()).optional(),
+          finish: z.string().optional(),
+          error: z.object({ name: z.string(), data: z.object({ message: z.string().optional() }).optional() }).optional(),
+        }).optional(),
+      })
+      const summarize = mode.startsWith("summarize")
+      const result = (() => {
+        const status = response.status
+        if (summarize && response.ok) return { status, summarized: payload }
+        const body = Reply.parse(payload)
+        if (summarize) return { status, error: body.name, errorMessage: body.message, errorData: body.data }
+        return {
+          status,
+          assistantID: body.info?.id,
+          parentID: body.info?.parentID,
+          accepted: body.info?.acceptedInputMessageIDs,
+          finish: body.info?.finish,
+          error: body.name ?? body.info?.error?.name,
+          errorMessage: body.message ?? body.info?.error?.data?.message,
+          errorData: body.data,
+        }
+      })()
       await publishJSONBarrier(path.join(barrierDirectory, `${label}.response.json`), result)
       if (hold === "hold") {
         while (!(await fs.stat(path.join(barrierDirectory, `${label}.exit`)).catch(() => undefined))) {

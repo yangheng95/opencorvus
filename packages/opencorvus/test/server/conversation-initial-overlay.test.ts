@@ -53,14 +53,14 @@ describe("conversation creation commits its model overlay in the Session insert"
 
     // The response Session — the first published fact — already carries the
     // validated overlay; there is no post-create patch to lose.
-    expect((session.metadata as any)?.configOverlay?.model).toBe(MODEL)
+    expect((session.metadata as { configOverlay?: { model?: string } } | undefined)?.configOverlay?.model).toBe(MODEL)
 
     // The durable row is the same fact.
     await Instance.provide({
       directory: project.path,
       fn: async () => {
         const stored = await Session.get(session.id)
-        expect((stored.metadata as any)?.configOverlay?.model).toBe(MODEL)
+        expect((stored.metadata as { configOverlay?: { model?: string } } | undefined)?.configOverlay?.model).toBe(MODEL)
       },
     })
   }, 60_000)

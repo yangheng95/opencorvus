@@ -53,24 +53,34 @@ test("session-owned servers with the same name have independent command inventor
 
 test("stream establishment revalidates a durable approval and projects its canonical ID once", async () => {
   const controller = new AbortController()
+  const listening = Promise.withResolvers<void>()
   const connected = Promise.withResolvers<void>()
+  const prompted = Promise.withResolvers<void>()
+  const replayed = Promise.withResolvers<void>()
   const accepted = Promise.withResolvers<string>()
   const request = { id: "per_review", sessionID: "ses_editor", toolName: "write", toolCallID: "call",
     choices: ["allow_once"], summary: "Save file", scope: { path: "report.txt" } }
   const prompts: string[] = []
   const signals: AbortSignal[] = []
+  const reads: { sessionID: string; directory: string }[] = []
   const sdk = {
     global: { event: async () => ({ stream: (async function* () {
+      listening.resolve()
       await connected.promise
       yield { payload: { type: "server.connected" } }
+      await prompted.promise
       yield { payload: { type: "permission.asked", properties: request } }
+      replayed.resolve()
       await accepted.promise
     })() }) },
-    permission: {
-      list: async (_input: unknown, options: { signal: AbortSignal }) => {
+    session: {
+      conversation: async (input: { sessionID: string; directory: string }, options: { signal: AbortSignal }) => {
         signals.push(options.signal)
-        return { data: [request] }
+        reads.push(input)
+        return { data: { pendingPermissions: [{ ...request, orderKey: "pending-1" }] } }
       },
+    },
+    permission: {
       reply: async (input: { requestID: string }) => accepted.resolve(input.requestID),
     },
   }
@@ -82,17 +92,33 @@ test("stream establishment revalidates a durable approval and projects its canon
       })
     }
   }
-  const editor = new Editor({ signal: controller.signal, requestPermission: async (params: any) => {
-    prompts.push(params._meta.requestID)
-    return { outcome: { outcome: "selected", optionId: "allow_once" } }
-  } } as never, { sdk } as never)
+  type Connection = ConstructorParameters<typeof AcpEvents>[0]
+  type Options = ConstructorParameters<typeof AcpEvents>[1]
+  const connection: Pick<Connection, "signal" | "requestPermission"> = {
+    signal: controller.signal,
+    requestPermission: async params => {
+      const requestID = params._meta?.requestID
+      if (typeof requestID !== "string") throw new Error("Expected a permission request ID")
+      prompts.push(requestID)
+      prompted.resolve()
+      await replayed.promise
+      return { outcome: { outcome: "selected", optionId: "allow_once" } }
+    },
+  }
+  // This stream only needs the global subscription and approval operations.
+  const options: Options = { sdk: sdk as unknown as Options["sdk"] }
+  const editor = new Editor(connection as Connection, options)
   try {
-    await Bun.sleep(1)
+    await listening.promise
     editor.activate()
     connected.resolve()
+    await prompted.promise
+    expect(signals).toEqual([signals[0], signals[0]])
     expect(await accepted.promise).toBe(request.id)
     expect(prompts).toEqual([request.id])
-    expect(signals).toEqual([signals[0], signals[0]])
+    const scope = { sessionID: request.sessionID, directory: process.cwd() }
+    expect(reads).toEqual([scope, scope, scope])
+    expect(signals[2]).toBe(signals[0])
   } finally {
     controller.abort()
   }
@@ -250,7 +276,7 @@ for (const transaction of ["transaction", "immediateTransaction"] as const) {
   test(transaction + " inside Database.use owns its commit and effect", () => {
     const id = "prj_" + crypto.randomUUID()
     const effects: string[] = []
-    expect(() => Database.use(() => {
+    expect(() => Database.use<void>(() => {
       Database[transaction](db => {
         db.insert(ProjectTable).values({ id, generation: crypto.randomUUID(), sandboxes: [],
           worktree: path.join(Global.Path.data, id), time_created: 1, time_updated: 1 }).run()

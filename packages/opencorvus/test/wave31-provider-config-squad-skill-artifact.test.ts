@@ -476,7 +476,12 @@ async function request(url: string, method: string, body: unknown) {
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   })
-  return { status: response.status, body: (await response.json()) as Record<string, any> }
+  const reply = z.looseObject({
+    id: z.string().optional(), revisionId: z.string().optional(),
+    document: z.looseObject({ tokenLimit: z.number() }).optional(),
+    note: z.looseObject({ id: z.string() }).optional(),
+  })
+  return { status: response.status, body: reply.parse(await response.json()) }
 }
 
 test("P2-09 a committed global mutation returns a documented 409 receipt", async () => {
@@ -500,7 +505,9 @@ test("P2-09 a committed global mutation returns a documented 409 receipt", async
     GlobalBus.off("event", fail)
   }
   const spec = await Server.openapi()
-  const schema = spec.paths["/global/config"]!.patch!.responses["409"] as any
+  const schema = spec.paths["/global/config"]!.patch!.responses["409"] as {
+    content: Record<string, { schema: { anyOf: unknown[] } }>
+  }
   expect(schema.content["application/json"].schema.anyOf).toHaveLength(2)
 }, 90000)
 
@@ -529,6 +536,7 @@ test("P2-11 global notes and personal preference reads honor the configured 100 
   await Config.updateGlobalPatch({ experimental: { memory: { global_token_limit: 100 } } })
   expect(GlobalUserMemory.read({ tokenLimit: 100 }).tokenLimit).toBe(100)
   const add = await request("/global/user-memory/notes", "POST", { content: "Use metric units." })
+  if (!add.body.document || !add.body.note) throw new Error("Expected note and memory document")
   expect(add.body.document.tokenLimit).toBe(100)
   const removed = await Server.App().request("/global/user-memory/notes/" + add.body.note.id, { method: "DELETE" })
   expect(await removed.json()).toMatchObject({ document: { tokenLimit: 100 } })

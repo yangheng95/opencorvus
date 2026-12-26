@@ -1,3 +1,4 @@
+import { toolSchemaModel } from "../fixture/tool-schema-model"
 import { afterEach, expect, test } from "bun:test"
 import { Config } from "../../src/config/config"
 import { PrimaryAssistantRegistry } from "../../src/agent/primary-assistant-registry"
@@ -32,23 +33,11 @@ test.each(["chat", "work", "coding"] as const)(
           },
         })
         const config = await Config.get()
-        const model = {
-          id: "native-skill-model",
-          providerID: "native-skill-provider",
-          name: "Native Skill contract",
-          limit: { context: 1_000_000, input: 900_000, output: 4_096 },
-          cost: { available: true, input: 0, output: 0, cache: { read: 0, write: 0 } },
-          capabilities: {
-            toolcall: true,
-            attachment: false,
-            reasoning: false,
-            temperature: true,
-            input: { text: true, image: false, audio: false, video: false },
-            output: { text: true, image: false, audio: false, video: false },
-          },
-          api: { id: "native-skill", npm: "@ai-sdk/anthropic" },
-          options: {},
-        } as any
+        const model = toolSchemaModel("native-skill", "native-skill-provider", "@ai-sdk/anthropic")
+        model.id = "native-skill-model"
+        model.name = "Native Skill contract"
+        model.limit = { context: 1_000_000, input: 900_000, output: 4_096 }
+        model.capabilities.temperature = true
         const session = await Session.create({ kind: "assistant", title: `${agentID} Skill scope` })
         const user = await Session.updateMessage({
           id: Identifier.ascending("message"),
@@ -102,7 +91,7 @@ test.each(["chat", "work", "coding"] as const)(
         expect(Object.keys(resolved.tools)).toContain("skill")
         const list = (await resolved.tools.skill!.execute!(
           {},
-          { toolCallId: "call_list_native_skills", messages: [], abortSignal: new AbortController().signal },
+          { toolCallId: "call_list_native_skills", messages: [], context: {}, abortSignal: new AbortController().signal },
         )) as Parameters<typeof processor.completeRecoveredToolPart>[0]["output"]
         expect(list.metadata.names).toEqual(
           agentID === "chat" ? ["research-report"] : agentID === "work" ? ["work-artifacts"] : [],

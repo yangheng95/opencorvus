@@ -78,7 +78,6 @@ function userMessage(id: string, text: string, extra?: Partial<Message.User>): M
 
 function simpleTool(name: string): AITool {
   return tool({
-    id: name as any,
     description: `Test tool ${name}`,
     inputSchema: jsonSchema({
       type: "object",
@@ -182,7 +181,7 @@ describe("AgentLoop business-agnostic microkernel", () => {
     const msgs = [
       userMessage("msg_u_struct", "return JSON", {
         format: {
-          type: "json_schema",
+          type: "json_schema", retryCount: 2,
           schema: {
             type: "object",
             properties: { answer: { type: "number" } },
@@ -229,13 +228,13 @@ describe("AgentLoop business-agnostic microkernel", () => {
             expect(toolChoice).toEqual({ type: "tool", toolName: "StructuredOutput" })
             const invalid = tools.StructuredOutput.execute!(
               { answer: "not-a-number" },
-              { toolCallId: "call_bad", messages: [] },
+              { toolCallId: "call_bad", messages: [], context: {} },
             )
             await expect(invalid).rejects.toThrow("did not match the registered JSON schema")
 
             const valid = await tools.StructuredOutput.execute!(
               { answer: 42 },
-              { toolCallId: "call_ok", messages: [] },
+              { toolCallId: "call_ok", messages: [], context: {} },
             )
             expect(valid).toMatchObject({ metadata: { valid: true } })
             return { disposition: "continue", structuredOutput: capturedInAdapter }
@@ -331,7 +330,6 @@ describe("AgentLoop business-agnostic microkernel", () => {
     const bloatedTools: Record<string, AITool> = {}
     for (let i = 0; i < 40; i++) {
       bloatedTools[`huge_${i}`] = tool({
-        id: `huge_${i}` as any,
         description: "D".repeat(1_200),
         inputSchema: jsonSchema({ type: "object", properties: { payload: { type: "string" } } }),
         async execute() {

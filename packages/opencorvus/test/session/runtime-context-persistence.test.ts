@@ -1,3 +1,4 @@
+import { ProviderPacket } from "../fixture/provider-packet"
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test"
 import path from "node:path"
 import { tool } from "ai"
@@ -453,14 +454,14 @@ describe("Persisted append-only runtime context", () => {
 
   test("mid-turn midnight crossing during tool execution persists <current_time_reminder> once on the settled ToolPart", async () => {
     const target = { providerID: "cal-tool-local", modelID: "runner" }
-    const requests: any[] = []
+    const requests: ProviderPacket[] = []
     let step = 0
 
     const server = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
       async fetch(request) {
-        requests.push(await request.json())
+        requests.push(ProviderPacket.parse(await request.json()))
         step += 1
         if (step <= 2) {
           return new Response(

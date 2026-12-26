@@ -1,3 +1,6 @@
+import { CapabilityRules } from "@/capability/rules"
+import type { CapabilityRevealReceiptV3 } from "@/capability/reveal-receipt"
+import { toolSchemaModel } from "../fixture/tool-schema-model"
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { capabilityRef } from "@opencorvus-ai/util/capability-ref"
 import path from "node:path"
@@ -20,23 +23,10 @@ import { MissionStateTool } from "../../src/tool/mission-state"
 import { Tool } from "../../src/tool/tool"
 import { ToolRegistry } from "../../src/tool/registry"
 
-const model = {
-  id: "native-mission-transport-model",
-  providerID: "openai",
-  name: "Native Mission transport",
-  limit: { context: 1_000_000, input: 900_000, output: 4_096 },
-  cost: { available: true, input: 0, output: 0, cache: { read: 0, write: 0 } },
-  capabilities: {
-    toolcall: true,
-    attachment: false,
-    reasoning: false,
-    temperature: true,
-    input: { text: true, image: false, audio: false, video: false },
-    output: { text: true, image: false, audio: false, video: false },
-  },
-  api: { id: "native-mission-transport-model", npm: "@ai-sdk/openai" },
-  options: {},
-} as any
+const model = toolSchemaModel("native-mission-transport-model", "openai", "@ai-sdk/openai")
+model.name = "Native Mission transport"
+model.limit = { context: 1_000_000, input: 900_000, output: 4_096 }
+model.capabilities.temperature = true
 
 const packageRevision = {
   scope: "built_in" as const,
@@ -216,7 +206,7 @@ describe("native Mission transport base", () => {
         const toolInput = { name: descriptor.behavior.name }
         const output = (await reconstructed.tools.mission_skill!.execute!(toolInput, {
           toolCallId: "call_load_reconstructed_mission_skill",
-          messages: [],
+          messages: [], context: {},
           abortSignal: new AbortController().signal,
         })) as Parameters<typeof processor.completeRecoveredToolPart>[0]["output"]
         expect(output.metadata.name).toBe("general")
@@ -230,16 +220,19 @@ describe("native Mission transport base", () => {
           ...common,
           tools: { mission_skill: false },
         })
-        expect(switchedOff.tools.mission_skill).toBeUndefined()
+        const remaining = missionRoutineNames.filter(name => name !== "mission_skill")
+        expect(Object.keys(switchedOff.tools).sort()).toEqual(remaining)
+        expect(CapabilityRules.evaluate("mission_skill", "*", common.session.permission).action).toBe("allow")
         await Session.setPermission({
           sessionID: common.session.id,
           permission: [{ permission: "mission_skill", pattern: "*", action: "deny" }],
         })
-        const denied = await resolveTestCapabilityTools({
-          ...common,
-          session: await Session.get(common.session.id),
+        const restricted = await Session.get(common.session.id)
+        const denied = await resolveTestCapabilityTools({ ...common, session: restricted })
+        expect(Object.keys(denied.tools).sort()).toEqual(remaining)
+        expect(CapabilityRules.evaluate("mission_skill", "*", restricted.permission)).toEqual({
+          permission: "mission_skill", pattern: "*", action: "deny",
         })
-        expect(denied.tools.mission_skill).toBeUndefined()
       },
     })
   }, 30_000)
@@ -320,7 +313,7 @@ describe("native Mission transport base", () => {
       const occurrence = await createMissionOccurrence(project.path, "mission-native-squad-reveal")
       const initial = await resolveTestCapabilityTools(occurrence.common)
       const squad = capabilityRef({ kind: "expert_squad", source: "platform", owner_ref: "expert-squad-registry", local_ref: "base" })
-      const result = await initial.tools.capability_search!.execute!({ queries: [""], kinds: ["expert_squad"], exact_refs: [squad], limit: 1 }, { toolCallId: "reveal-held-base", messages: [], abortSignal: new AbortController().signal }) as { metadata: Record<string, any> }
+      const result = await initial.tools.capability_search!.execute!({ queries: [""], kinds: ["expert_squad"], exact_refs: [squad], limit: 1 }, { toolCallId: "reveal-held-base", messages: [], context: {}, abortSignal: new AbortController().signal }) as { metadata: { opencorvus_capability_reveal_v3: CapabilityRevealReceiptV3 } }
       expect(result.metadata.opencorvus_capability_reveal_v3.activated).toMatchObject([{ requested_ref: squad, provider_name: "panel_create_task" }])
       const replayed = await resolveTestCapabilityTools(occurrence.common)
       expect(Object.keys(replayed.tools).sort()).toEqual(missionRoutineNames)
@@ -335,8 +328,8 @@ describe("native Mission transport base", () => {
       const queryRef = capabilityRef({ kind: "tool", source: "platform", owner_ref: "tool-registry", local_ref: "panel_query_task" })
       const result = await initial.tools.capability_search!.execute!(
         { queries: [""], kinds: ["tool"], exact_refs: [queryRef], limit: 1 },
-        { toolCallId: "reveal-permanent-task-query", messages: [], abortSignal: new AbortController().signal },
-      ) as { metadata: Record<string, any> }
+        { toolCallId: "reveal-permanent-task-query", messages: [], context: {}, abortSignal: new AbortController().signal },
+      ) as { metadata: { opencorvus_capability_reveal_v3: CapabilityRevealReceiptV3 } }
       expect(result.metadata.opencorvus_capability_reveal_v3.active_refs).toEqual([queryRef])
       const replayed = await resolveTestCapabilityTools(occurrence.common)
       expect(Object.keys(replayed.tools).sort()).toEqual(missionRoutineNames)
@@ -360,7 +353,7 @@ describe("native Mission transport base", () => {
           { queries: [""], exact_refs: [], limit: 5 },
           {
             toolCallId: "call_monotonic_native_mission_search",
-            messages: [],
+            messages: [], context: {},
             abortSignal: new AbortController().signal,
           },
         )
@@ -415,7 +408,7 @@ describe("native Mission transport base", () => {
         }
         const options = (toolCallId: string) => ({
           toolCallId,
-          messages: [],
+          messages: [], context: {},
           abortSignal: new AbortController().signal,
         })
         const emptyStateResult = await missionState.execute(

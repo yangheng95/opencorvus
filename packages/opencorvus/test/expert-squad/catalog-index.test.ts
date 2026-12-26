@@ -1,3 +1,4 @@
+import { toolSchemaModel } from "../fixture/tool-schema-model"
 import { describe, expect, spyOn, test } from "bun:test"
 import { PromptProfileResolver } from "../../src/expert-squad/prompt-profile-resolver"
 import { memoryProject } from "../fixture/memory"
@@ -287,23 +288,10 @@ describe("Expert Squad catalog index", () => {
             },
           ],
         })
-        const model = {
-          id: "test-model",
-          providerID: "test-provider",
-          name: "Capability catalog test",
-          limit: { context: 1_000_000, input: 900_000, output: 4_096 },
-          cost: { available: true, input: 0, output: 0, cache: { read: 0, write: 0 } },
-          capabilities: {
-            toolcall: true,
-            attachment: false,
-            reasoning: false,
-            temperature: true,
-            input: { text: true, image: false, audio: false, video: false },
-            output: { text: true, image: false, audio: false, video: false },
-          },
-          api: { id: "test-model", npm: "@ai-sdk/openai-compatible" },
-          options: {},
-        } as any
+        const model = toolSchemaModel("test-model", "test-provider", "@ai-sdk/openai-compatible")
+        model.name = "Capability catalog test"
+        model.limit = { context: 1_000_000, input: 900_000, output: 4_096 }
+        model.capabilities.temperature = true
         const assistant = {
           id: Identifier.ascending("message"),
           sessionID: mission.id,
@@ -346,7 +334,7 @@ describe("Expert Squad catalog index", () => {
           { queries: [""], kinds: ["expert_squad"], exact_refs: [], limit: 5 },
           {
             toolCallId: "call_hundred_held_capability_search",
-            messages: [],
+            messages: [], context: {},
             abortSignal: new AbortController().signal,
           },
         )
@@ -368,7 +356,7 @@ describe("Expert Squad catalog index", () => {
           },
           {
             toolCallId: "call_mismatched_pillar_capability_search",
-            messages: [],
+            messages: [], context: {},
             abortSignal: new AbortController().signal,
           },
         )

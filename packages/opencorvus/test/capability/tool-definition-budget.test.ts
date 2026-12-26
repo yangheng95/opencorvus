@@ -1,3 +1,4 @@
+import type { CapabilityRevealReceiptV3 } from "@/capability/reveal-receipt"
 import { afterAll, describe, expect, spyOn, test } from "bun:test"
 import { tool as aiTool } from "ai"
 import path from "node:path"
@@ -406,7 +407,7 @@ describe("Provider Tool definition accounting", () => {
               messages: [], context: {},
               abortSignal: new AbortController().signal,
             },
-          )) as { metadata: Record<string, any> }
+          )) as { metadata: Record<typeof CAPABILITY_REVEAL_RECEIPT_METADATA_KEY, CapabilityRevealReceiptV3> }
           const receipt = result.metadata[CAPABILITY_REVEAL_RECEIPT_METADATA_KEY]
           expect({
             revision: receipt.revision,

@@ -93,7 +93,7 @@ describe("SOTA Harness context, Byte-0 KV invariance, native parallel OpenAI cal
           new MockLanguageModelV3({
             doStream: async (options) => {
               streamCalls += 1
-              observedParallelFlags.push((options.providerOptions as any)?.openai?.parallelToolCalls)
+              observedParallelFlags.push(options.providerOptions?.openai?.parallelToolCalls)
               if (streamCalls === 1) {
                 return {
                   stream: simulateReadableStream({
@@ -314,7 +314,7 @@ describe("SOTA Harness context, Byte-0 KV invariance, native parallel OpenAI cal
                   )
                 toolsChars = JSON.stringify(options.tools ?? []).length
                 toolNames = Array.isArray(options.tools)
-                  ? options.tools.map((item: any) => item.name).sort()
+                  ? options.tools.map((item) => item.name).sort()
                   : []
                 return {
                   stream: simulateReadableStream({
@@ -421,7 +421,7 @@ describe("SOTA Harness context, Byte-0 KV invariance, native parallel OpenAI cal
                 }
               }
               revealedStep2Tools = Array.isArray(options.tools)
-                ? options.tools.map((item: any) => item.name).sort()
+                ? options.tools.map((item) => item.name).sort()
                 : []
               return {
                 stream: simulateReadableStream({
@@ -553,7 +553,7 @@ describe("SOTA Harness context, Byte-0 KV invariance, native parallel OpenAI cal
             abort: new AbortController().signal,
             messages: [],
             metadata() {},
-            executionAuthority: { kind: "conversation", projectID: Instance.project.id, sessionID: session.id },
+            executionAuthority: { kind: "conversation", directory: Instance.directory, projectID: Instance.project.id, sessionID: session.id },
             executionSurface: Tool.executionSurface(["apply_patch"], []),
           },
         )
@@ -603,7 +603,7 @@ describe("SOTA Harness context, Byte-0 KV invariance, native parallel OpenAI cal
               abort: new AbortController().signal,
               messages: [],
               metadata() {},
-              executionAuthority: { kind: "conversation", projectID: Instance.project.id, sessionID: session.id },
+              executionAuthority: { kind: "conversation", directory: Instance.directory, projectID: Instance.project.id, sessionID: session.id },
               executionSurface: Tool.executionSurface(["apply_patch"], []),
             },
           ),

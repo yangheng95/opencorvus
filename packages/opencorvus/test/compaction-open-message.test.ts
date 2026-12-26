@@ -1,3 +1,4 @@
+import { ProviderPacket } from "./fixture/provider-packet"
 import { afterEach, expect, test } from "bun:test"
 import { Config } from "@/config/config"
 import { Instance } from "@/project/instance"
@@ -23,12 +24,12 @@ for (const { kind, completed } of (["assistant", "mission"] as const).flatMap((k
 )) {
   test(`a ${kind} ${completed ? "completed" : "still-open"} execution Message retains Parts appended after its compaction`, async () => {
     const target = { providerID: "open-message-local", modelID: "checkpoint" }
-    const requests: any[] = []
+    const requests: ProviderPacket[] = []
     const server = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
       async fetch(request) {
-        const body = (await request.json()) as any
+        const body = ProviderPacket.parse(await request.json())
         requests.push(body)
         const event = (delta: unknown, finish: string | null) =>
           `data: ${JSON.stringify({ id: "open-message-summary", object: "chat.completion.chunk", created: 1, model: target.modelID, choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`

@@ -42,7 +42,7 @@ import { SessionPromptOwner } from "@/session/prompt/owner"
 import { SessionPromptState } from "@/session/prompt/state"
 import { SessionStatus } from "@/session/status"
 import { MessageTable } from "@/session/session.sql"
-
+import type { Message } from "@/session/message"
 afterEach(resetMemoryDatabase)
 
 async function openMissionOccurrence(
@@ -99,6 +99,11 @@ function retireSyntheticAutomationDefinitions(definitionIDs: string[]): void {
   })
 }
 
+function dueTime(value: number | null | undefined) {
+  if (typeof value !== "number") throw new Error("Expected a scheduled execution time")
+  return value
+}
+
 async function acquireDurablePromptExecution(
   session: Awaited<ReturnType<typeof Session.create>>,
   projectPath: string,
@@ -133,6 +138,7 @@ async function acquireDurablePromptExecution(
     tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
     time: { created: Date.now() },
   })
+  if (assistant.role !== "assistant") throw new Error("Expected assistant reply")
   let released = false
   return {
     owner: owner.authority,
@@ -168,7 +174,8 @@ describe("scheduler immutable definition and fire identity", () => {
         recurrence: `DTSTART:${stamp}\nRRULE:FREQ=SECONDLY;INTERVAL=120`,
         prompt: "do not claim after owner cancellation",
       })
-      using _clock = spyOn(Date, "now").mockImplementation(() => automation.nextRun + 1)
+      const due = dueTime(automation.nextRun)
+      using _clock = spyOn(Date, "now").mockImplementation(() => due + 1)
 
       const controller = new AbortController()
       const reason = new DOMException("Automation owner cancelled after permit grant", "AbortError")
@@ -219,7 +226,7 @@ describe("scheduler immutable definition and fire identity", () => {
         activation: Promise.resolve({ owner: new AbortController().signal }),
         completion: Promise.resolve({ ok: true as const }),
       }))
-      now = automation.nextRun + 1
+      now = dueTime(automation.nextRun) + 1
       console.info(JSON.stringify({ schedulerFixture: "scheduled-successor", clock: "controlled fixture clock", admissionDelta, phase: "due", now: Date.now(), firstDueAt: first.scheduled_due_at }))
       await AutomationService.TestHooks.runDueWithSignal(new AbortController().signal)
       console.info(JSON.stringify({ schedulerFixture: "scheduled-successor", clock: "controlled fixture clock", admissionDelta, phase: "settled", now: Date.now(), firstDueAt: first.scheduled_due_at }))
@@ -258,9 +265,10 @@ describe("scheduler immutable definition and fire identity", () => {
       await expect(AutomationService.runNow(automation.id)).rejects.toThrow("manual retry frontier")
       const manual = AutomationService.listFireHistory(automation.id).find((fire) => fire.origin === "manual_api")!
       expect(manual).toMatchObject({ state: "retry_wait", attemptCount: 1 })
-      const due = Database.use((db) => dueAutomationFireIDsInTransaction(db, manual.retryAt!))
+      const retryAt = dueTime(manual.retryAt)
+      const due = Database.use((db) => dueAutomationFireIDsInTransaction(db, retryAt))
         .filter((entry) => entry.definition_id === automation.id)
-      expect(due.map(entry => [entry.fire_id, entry.available_at])).toEqual([[manual.fireId, manual.retryAt]])
+      expect(due.map(entry => [entry.fire_id, entry.available_at])).toEqual([[manual.fireId, retryAt]])
     } })
   }, 30_000)
 
@@ -387,6 +395,13 @@ describe("scheduler immutable definition and fire identity", () => {
     await Instance.provide({ directory: project.path, fn: async () => {
       const idle = await Session.create({ kind: "assistant", title: "long idle Automation target" })
       const baseTime = Date.now() - 10_000
+      const completed = (parentID: string, created: number): Omit<Message.Assistant, "id" | "sessionID"> => ({
+        role: "assistant", author: "assistant", parentID, acceptedInputMessageIDs: [parentID],
+        agent: "assistant", modelID: "test", providerID: "test",
+        path: { cwd: project.path, root: project.path }, cost: 0,
+        tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
+        finish: "stop", time: { created, completed: created + 1 },
+      })
       Database.transaction((db) => {
         for (let index = 0; index < 211; index += 1) {
           const id = Identifier.ascending("message")
@@ -395,22 +410,7 @@ describe("scheduler immutable definition and fire identity", () => {
             session_id: idle.id,
             time_created: baseTime + index,
             time_updated: baseTime + index,
-            data: {
-              id,
-              sessionID: idle.id,
-              role: "assistant",
-              author: "assistant",
-              parentID: `msg_completed_parent_${index}`,
-              acceptedInputMessageIDs: [`msg_completed_parent_${index}`],
-              agent: "assistant",
-              modelID: "test",
-              providerID: "test",
-              path: { cwd: project.path, root: project.path },
-              cost: 0,
-              tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
-              finish: "stop",
-              time: { created: baseTime + index, completed: baseTime + index + 1 },
-            },
+            data: completed(`msg_completed_parent_${index}`, baseTime + index),
           }).run()
         }
       })
@@ -448,22 +448,7 @@ describe("scheduler immutable definition and fire identity", () => {
               session_id: busy.id,
               time_created: baseTime + index,
               time_updated: baseTime + index,
-              data: {
-                id,
-                sessionID: busy.id,
-                role: "assistant",
-                author: "assistant",
-                parentID: `msg_busy_completed_parent_${index}`,
-                acceptedInputMessageIDs: [`msg_busy_completed_parent_${index}`],
-                agent: "assistant",
-                modelID: "test",
-                providerID: "test",
-                path: { cwd: project.path, root: project.path },
-                cost: 0,
-                tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
-                finish: "stop",
-                time: { created: baseTime + index, completed: baseTime + index + 1 },
-              },
+              data: completed(`msg_busy_completed_parent_${index}`, baseTime + index),
             }).run()
           }
         })
@@ -532,7 +517,7 @@ describe("scheduler immutable definition and fire identity", () => {
         tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
         time: { created: Date.now() },
       })
-
+      if (assistant.role !== "assistant") throw new Error("Expected assistant reply")
       try {
         const startsAt = Date.now() + 3_000
         const stamp = new Date(startsAt)
@@ -546,7 +531,7 @@ describe("scheduler immutable definition and fire identity", () => {
           prompt: "retain this due occurrence",
         })
         await expect(AutomationService.runNow(automation.id)).rejects.toBeInstanceOf(AutomationRunningConflictError)
-        now = automation.nextRun + 1
+        now = dueTime(automation.nextRun) + 1
         await AutomationService.runDueNow()
 
         const delayed = Database.use((db) =>
@@ -1014,7 +999,7 @@ describe("scheduler immutable definition and fire identity", () => {
         return { compared, stages }
       })
       expect(compared.map((entry) => entry.full)).toEqual(compared.map((entry) => entry.frontier))
-      expect(compared.filter((entry) => entry.frontier.nextRun <= now).map((entry) => entry.definitionID))
+      expect(compared.filter((entry) => dueTime(entry.frontier.nextRun) <= now).map((entry) => entry.definitionID))
         .toEqual(definitionIDs.filter((_, index) => index % 4 === 0))
       expect(compared.find((entry) => entry.definitionID === "atm_frontier_page_95")?.frontier.failureCount).toBe(0)
       expect(stages).toEqual([
@@ -1209,7 +1194,7 @@ describe("scheduler immutable definition and fire identity", () => {
         activation: Promise.resolve({ owner: new AbortController().signal }),
         completion: Promise.resolve({ ok: true as const }),
       }))
-      const exactDue = AutomationService.list().find((row) => row.id === automation.id)!.nextRun
+      const exactDue = dueTime(AutomationService.list().find((row) => row.id === automation.id)!.nextRun)
       using _clock = spyOn(Date, "now").mockImplementation(() => exactDue)
       const manualOwner = `manual-exact-due:${exactDue}`
       const manual = AutomationService.TestHooks.claim(automation.id, manualOwner, exactDue, true)!
@@ -1353,12 +1338,13 @@ describe("scheduler immutable definition and fire identity", () => {
       using _crash = AutomationService.TestHooks.installAfterRunReservation(() => {
         throw new Error("simulated Automation process crash after durable reservation")
       })
-      const settlementTime = automation.nextRun! + 7
+      const scheduledAt = dueTime(automation.nextRun)
+      const settlementTime = scheduledAt + 7
       using clock = spyOn(Date, "now").mockImplementation(() => settlementTime)
       const owner = `scheduled-closed-reservation:${automation.nextRun}`
-      const claimed = AutomationService.TestHooks.claim(automation.id, owner, automation.nextRun, false)!
+      const claimed = AutomationService.TestHooks.claim(automation.id, owner, scheduledAt, false)!
       await expect(
-        AutomationService.TestHooks.executeClaimedOccurrence({ job: claimed, owner, now: automation.nextRun }),
+        AutomationService.TestHooks.executeClaimedOccurrence({ job: claimed, owner, now: scheduledAt }),
       ).rejects.toThrow("simulated Automation process crash")
       const { run, fires, frontier, attempt, lease } = Database.use((db) => {
         const revision = db.select({ id: AutomationTable.id }).from(AutomationTable)
@@ -1390,7 +1376,7 @@ describe("scheduler immutable definition and fire identity", () => {
         time_created: Date.now(),
       }).run())).toThrow("automation_run_receipt: terminal Mission reservation requires its exact closure receipt")
       expect({ finalLeaseExpiry: lease.expires_at, attemptCreatedAt: attempt.time_created })
-        .toEqual({ finalLeaseExpiry: settlementTime, attemptCreatedAt: automation.nextRun })
+        .toEqual({ finalLeaseExpiry: settlementTime, attemptCreatedAt: scheduledAt })
       expect(receipts[0]?.time_created).toBe(settlementTime)
       expect(attempt.lease_expires_at).toBeGreaterThan(attempt.time_created)
       expect(fires).toHaveLength(2)
@@ -1573,13 +1559,15 @@ describe("scheduler immutable definition and fire identity", () => {
       const outerProjectID = Instance.project.id
       const outerDirectory = Instance.directory
       const globalConversationConfig = await Config.get()
-      const creatorInputs: Array<{ experience: string; model?: string; sessionID?: string }> = []
+      const creatorInputs: Parameters<typeof GlobalConversationService.create>[0][] = []
       const wakeContexts: Array<{ sessionID: string; projectID: string; directory: string }> = []
       const originalCreate = GlobalConversationService.create
       const createGlobalConversation = spyOn(GlobalConversationService, "create").mockImplementation(
         async (input) => {
           creatorInputs.push(input)
-          const created = await originalCreate({ ...input, configSnapshot: globalConversationConfig })
+          const created = await originalCreate(input.initialConfigOverlay
+            ? input
+            : { ...input, configSnapshot: globalConversationConfig })
           carryingProjectID = created.session.projectID
           return created
         },

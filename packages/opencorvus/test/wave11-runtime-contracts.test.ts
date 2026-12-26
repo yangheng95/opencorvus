@@ -1,3 +1,4 @@
+import { z } from "zod"
 import { afterEach, expect, spyOn, test } from "bun:test"
 import path from "node:path"
 import fs from "node:fs/promises"
@@ -73,8 +74,8 @@ test("discovered JSONC manifest loads its own service and backend hook", async (
   try {
     await Instance.provide({ directory: project.path, fn: async () => {
       expect((await Config.get()).plugin).toContain(pathToFileURL(manifest).href)
-      const output = { description: "", parameters: {} }
-      await Plugin.trigger("tool.definition", { toolID: "probe" }, output as any)
+      const output = { description: "", parameters: z.object({}) }
+      await Plugin.trigger("tool.definition", { toolID: "probe" }, output)
       expect(output.description).toBe("manifest hook")
     } })
   } finally {
@@ -128,23 +129,25 @@ test("package update bounds and releases HTTP bodies and honors caller cancellat
     const bytes = Buffer.from("package")
     const envelope = { ...request, version: "1", archive_base64: bytes.toString("base64"),
       sha256: createHash("sha256").update(bytes).digest("hex") }
-    expect(await PackageUpdateClient.fetchArchive({ ...request, fetcher: async () => Response.json(envelope) }))
+    const fetcher = (run: (url: Parameters<typeof fetch>[0], options?: RequestInit) => Promise<Response>) =>
+      Object.assign(run, { preconnect: fetch.preconnect })
+    expect(await PackageUpdateClient.fetchArchive({ ...request, fetcher: fetcher(async () => Response.json(envelope)) }))
       .toEqual({ version: "1", bytes: Uint8Array.from(bytes) })
     for (const status of [200, 503]) {
       let reason: unknown
       const body = new ReadableStream({ cancel(error) { reason = error } })
-      const error = await PackageUpdateClient.fetchArchive({ ...request, fetcher: async () =>
-        new Response(body, { status, headers: { "content-length": "99999999" } }) }).catch(error => error)
+      const error = await PackageUpdateClient.fetchArchive({ ...request, fetcher: fetcher(async () =>
+        new Response(body, { status, headers: { "content-length": "99999999" } })) }).catch(error => error)
       expect(error.message).toContain(status === 200 ? "response exceeds" : "request failed: 503")
       expect(reason).toBe(error)
     }
     const controller = new AbortController()
     const cancelled = new Error("cancelled by caller")
-    await expect(PackageUpdateClient.fetchArchive({ ...request, signal: controller.signal, fetcher: async (_, options) => {
+    await expect(PackageUpdateClient.fetchArchive({ ...request, signal: controller.signal, fetcher: fetcher(async (_, options) => {
       controller.abort(cancelled)
       options!.signal!.throwIfAborted()
       return Response.json(envelope)
-    } })).rejects.toBe(cancelled)
+    }) })).rejects.toBe(cancelled)
   } })
 })
 

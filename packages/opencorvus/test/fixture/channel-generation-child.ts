@@ -34,8 +34,10 @@ await Instance.provide({
     async function call(requestID: string) {
       try {
         return { status: "success", result: await ChannelIngress.message({ ...input, request_id: requestID }) }
-      } catch (error: any) {
-        return { status: "error", error: error.toObject?.() ?? { name: error.name, message: String(error) } }
+      } catch (error: unknown) {
+        if (!(error instanceof Error)) throw error
+        const serialized = "toObject" in error && typeof error.toObject === "function" ? error.toObject() : undefined
+        return { status: "error", error: serialized ?? { name: error.name, message: String(error) } }
       }
     }
     console.log(

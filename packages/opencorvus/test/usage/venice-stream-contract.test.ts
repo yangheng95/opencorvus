@@ -1,3 +1,4 @@
+import { z } from "zod"
 import { afterEach, expect, test } from "bun:test"
 import { createRequire } from "node:module"
 import { Config } from "@/config/config"
@@ -60,12 +61,16 @@ afterEach(async () => {
 for (const format of ["registry-esm", "published-commonjs"] as const) {
   for (const scenario of scenarios) {
     test(`${format}: ${scenario.name}`, async () => {
-      const packets: Record<string, any>[] = []
+      const Packet = z.looseObject({
+        model: z.string(), stream: z.literal(true),
+        stream_options: z.object({ include_usage: z.boolean() }).optional(),
+      })
+      const packets: z.output<typeof Packet>[] = []
       const participant = Bun.serve({
         hostname: "127.0.0.1",
         port: 0,
         async fetch(request) {
-          const packet = (await request.json()) as Record<string, any>
+          const packet = Packet.parse(await request.json())
           packets.push(packet)
           const base = { id: "owned-venice-contract", object: "chat.completion.chunk", created: 1, model: packet.model }
           const delta = {
@@ -143,7 +148,7 @@ for (const format of ["registry-esm", "published-commonjs"] as const) {
               expect(response.status).toBe(200)
               const stats = (await response.json()) as UsageStats.Response
               expect(stats.current.summary.calls).toBe(1)
-              if ("expected" in scenario) {
+              if (scenario.expected && scenario.cost !== undefined) {
                 expect(usage.totalTokens).toBe(scenario.expected.total)
                 expect(Session.getUsage({ model, usage })).toEqual({
                   tokens: scenario.expected,

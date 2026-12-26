@@ -11,7 +11,7 @@ import { ExpertSquadRegistry } from "../../src/expert-squad/registry"
 import { Identifier } from "../../src/id/id"
 import { Instance } from "../../src/project/instance"
 import { Session } from "../../src/session"
-import { EngineArtifactEnvelopeSchema, type ArtifactReadRequest } from "@opencorvus-ai/plugin"
+import { EngineArtifactEnvelopeSchema, type ArtifactReadRequest, type ToolHost } from "@opencorvus-ai/plugin"
 import { artifactCatalogAuthority, readTaskArtifact, searchTaskArtifacts } from "../../src/artifact-catalog"
 import { recordEngineArtifact } from "../../src/engine/artifact"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
@@ -107,19 +107,37 @@ describe("native Task package-tool process authority", () => {
         const published = {
           locator: {
             artifact_id: "art_package_tool_native_runtime",
-            task_id: taskID,
+            source: "engine_artifact" as const,
             catalog_revision: 1,
-            payload_sha256: "b".repeat(64),
+            expected_sha256: "b".repeat(64),
           },
           sha256: "b".repeat(64),
         }
-        const host = {
+        const unexpected = (): never => { throw new Error("Unexpected operation in package publisher") }
+        const host: ToolHost = {
           kind: "task",
           managedRuntimeDirectory: project.path,
-          engineArtifacts: {
-            publish: async () => published,
+          files: {
+            access: unexpected, copyFile: unexpected, cp: unexpected, lstat: unexpected, mkdir: unexpected,
+            mkdtemp: unexpected, readFile: unexpected, readdir: unexpected, realpath: unexpected,
+            rename: unexpected, rm: unexpected, stat: unexpected, writeFile: unexpected,
           },
-        } as any
+          fetch: unexpected,
+          runCommand: unexpected,
+          engineArtifacts: { publish: async () => published, read: unexpected, search: unexpected, select: unexpected },
+          taskArtifacts: {
+            stage: unexpected, publish: unexpected, resources: unexpected, materialize: unexpected,
+            verify: unexpected, read: unexpected,
+          },
+          taskRuns: { collect: unexpected },
+          expertSquadPackages: {
+            inspectRevision: unexpected, prepareCandidate: unexpected, publishCommitSubtree: unexpected,
+            validateResourceSet: unexpected,
+          },
+          metrics: {
+            recordedSnapshot: unexpected, assertRecordedSnapshot: unexpected, evaluate: unexpected, recorded: unexpected,
+          },
+        }
         const context = {
           sessionID: session.id,
           messageID: Identifier.ascending("message"),

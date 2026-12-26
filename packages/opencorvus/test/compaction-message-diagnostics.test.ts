@@ -1,3 +1,4 @@
+import { ProviderPacket } from "./fixture/provider-packet"
 import { afterEach, expect, test } from "bun:test"
 import { Bus } from "@/bus"
 import { resolveSessionActivityStatus } from "@/session/lifecycle"
@@ -140,11 +141,12 @@ test("single-step streamed compaction receives inline Message diagnostics across
     hostname: "127.0.0.1",
     port: 0,
     async fetch(request) {
-      const body = (await request.json()) as any
-      expect(body).toMatchObject({ model: target.modelID, stream: true })
-      expect(body.tools ?? []).toEqual([])
+      const body = ProviderPacket.parse(await request.json())
+      expect({ model: body.model, stream: body.stream, tools: body.tools ?? [], messages: body.messages }).toEqual({
+        model: target.modelID, stream: true, tools: [], messages: expect.arrayContaining([expect.objectContaining({ role: "user" })]),
+      })
       const text = body.messages
-        .map((m: any) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content)))
+        .map((m) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content)))
         .join("\n")
       const index = observed.push(text)
       const chunk = (delta: unknown, finish: string | null) =>

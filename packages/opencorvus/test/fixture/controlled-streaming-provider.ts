@@ -226,7 +226,9 @@ export function startControlledStreamingProvider(options?: {
       const released = Promise.withResolvers<void>()
       const responded = Promise.withResolvers<void>()
       const index = requests.length
-      const messages = Array.isArray((body as any)?.messages) ? (body as any).messages : []
+      const messages = body && typeof body === "object" && "messages" in body && Array.isArray(body.messages)
+        ? body.messages as { role: string; content: unknown }[]
+        : []
       const kind = options?.memoryModelID
         ? (body as { model?: string })?.model === options.memoryModelID
           ? "memory"

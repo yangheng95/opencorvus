@@ -188,7 +188,7 @@ try {
             projectID: Instance.project.id,
             projectGeneration: Instance.projectGeneration,
           }),
-          error: error instanceof Error ? { name: error.name, data: (error as any).data } : null,
+          error: error instanceof Error ? { name: error.name, data: (error as Error & { data?: unknown }).data } : null,
           admissions: Database.allFinalized("SELECT * FROM project_directory_admission"),
           occurrences: await WorktreeReadiness.history(target),
           sourceHistory: await WorktreeReadiness.history(
@@ -246,7 +246,7 @@ try {
       return {
         info,
         error:
-          error instanceof Error ? { name: error.name, message: (error as any).data?.message ?? error.message } : null,
+          error instanceof Error ? { name: error.name, message: (error as Error & { data?: { message?: string } }).data?.message ?? error.message } : null,
         admission,
         tracked: await fs.readFile(path.join(info?.directory ?? target, "tracked.txt"), "utf8").catch(() => null),
         effects: (await fs.readFile(path.join(info?.directory ?? target, "effects.txt"), "utf8").catch(() => ""))

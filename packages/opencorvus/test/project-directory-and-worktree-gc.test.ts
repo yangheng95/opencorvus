@@ -1,3 +1,4 @@
+import type { ProcessorPort } from "./fixture/stream-event"
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -27,7 +28,7 @@ import { insertEngineInteractionRequest } from "@/engine/interaction-request"
 import { findInteraction } from "@/engine/store"
 import { Identifier } from "@/id/id"
 import { ProjectDirectoryAdmissionTable, ProjectMaintenanceFenceTable, ProjectTable } from "@/project/project.sql"
-import { deleteProject, ProjectDeleteTestHooks } from "@/project/delete"
+import { deleteProject, ProjectDeletePendingError, ProjectDeleteTestHooks } from "@/project/delete"
 import { closeProjectDeletionRegistryAdmission } from "@/project/deletion-registry"
 import { recoverProjectMaintenanceFences } from "@/project/deletion-registry"
 import {
@@ -186,7 +187,7 @@ describe("Project directory integrity", () => {
     const error = await Filesystem.renameDurableNoReplace(missing, target).catch(
       (cause) => cause as NodeJS.ErrnoException,
     )
-
+    if (!error) throw new Error("Expected missing source error")
     expect({
       code: error.code,
       source: await fs.stat(missing).then(
@@ -207,7 +208,7 @@ describe("Project directory integrity", () => {
     const error = await Filesystem.renameDurableNoReplace(source, `${source}.quarantine`).catch(
       (cause) => cause as NodeJS.ErrnoException,
     )
-
+    if (!error) throw new Error("Expected invalid ancestor error")
     expect({
       acceptedCode: error.code === "ENOENT" || error.code === "ENOTDIR" ? error.code : "unexpected",
       parent: await fs.readFile(parent, "utf8"),
@@ -1090,7 +1091,7 @@ describe("Project directory integrity", () => {
           runtimeTemplateABIVersion: 1,
           dispatchAdapterABIVersion: 1,
           projectionHash: "e".repeat(64),
-        }
+        } as const
         const workflowBinding = {
           kind: "virtual_workflow" as const,
           workflow_id: "project-delete-workflow",
@@ -1197,7 +1198,7 @@ describe("Project directory integrity", () => {
             productPillar: "work",
             title: "Workflow node owner",
             request: taskRequest,
-            priority: 0,
+            priority: "normal",
             metadata: {},
             timeCreated: now,
           })
@@ -1486,7 +1487,8 @@ describe("Project directory integrity", () => {
     let processorCancelled!: (reason: unknown) => void
     const processorCancellation = new Promise<unknown>((resolve) => (processorCancelled = resolve))
     const provider = spyOn(Provider, "getModel").mockResolvedValue(sessionLoopDeletionProviderModel())
-    const processor = spyOn(SessionProcessor, "create").mockImplementation((input: any) => {
+    const processors: ProcessorPort = SessionProcessor
+    const processor = spyOn(processors, "create").mockImplementation((input) => {
       const assistant = input.assistantMessage
       return {
         message: assistant,
@@ -1495,7 +1497,7 @@ describe("Project directory integrity", () => {
         },
         process: withPreparedProcessorStep(async () => {
           processorStarted()
-          await new Promise<never>((_resolve, reject) => {
+          return new Promise<never>((_resolve, reject) => {
             const cancel = () => {
               processorCancelled(input.abort.reason)
               reject(input.abort.reason)
@@ -1504,7 +1506,7 @@ describe("Project directory integrity", () => {
             else input.abort.addEventListener("abort", cancel, { once: true })
           })
         }),
-      } as any
+      }
     })
     let terminalLifecycle: ReturnType<typeof ProtocolStore.latestTaskEvent>
     using _stopEvidence = ProjectDeleteTestHooks.replaceBeforeDatabaseCommit(() => {
@@ -1527,7 +1529,7 @@ describe("Project directory integrity", () => {
         publishSession = resolve
         rejectSession = reject
       })
-      setup = Instance.provide({
+      setup = (async () => await Instance.provide({
         directory: project.path,
         init: InstanceBootstrap,
         fn: async () => {
@@ -1572,7 +1574,7 @@ describe("Project directory integrity", () => {
           appendFixtureTaskLifecycle({ taskID, sessionID: root.id, now, terminal: false })
           publishSession({ created, firstInputMessageID, firstPrompt })
         },
-      }).catch((error) => {
+      }))().catch((error) => {
         rejectSession(error)
         throw error
       })
@@ -2294,12 +2296,13 @@ describe("Project directory integrity", () => {
     await Instance.disposeAll()
     const stateRoot = ProjectRuntimePaths.projectRuntimeRoot(project.path)
     const actualLstat = fs.lstat.bind(fs)
-    const lstat = spyOn(fs, "lstat").mockImplementation(async (target, options) => {
+    const lstat = spyOn(fs, "lstat").mockImplementation((async (...args: Parameters<typeof fs.lstat>) => {
+      const [target] = args
       if (String(target) === stateRoot) {
         throw Object.assign(new Error(`access denied: ${stateRoot}`), { code: "EACCES" })
       }
-      return actualLstat(target, options as never)
-    })
+      return actualLstat(...args)
+    }) as typeof fs.lstat)
     try {
       const error = await deleteProject(registered.project, {
         actor: "user",
@@ -2311,6 +2314,8 @@ describe("Project directory integrity", () => {
         () => undefined,
         (cause) => cause as NodeJS.ErrnoException,
       )
+      if (!ProjectDeletePendingError.isInstance(error) || !(error.cause instanceof Error))
+        throw new Error("Expected deletion preflight failure with the filesystem cause")
       const rows = Database.use((db) => ({
         tasks: db.select().from(EngineTaskTable).where(eq(EngineTaskTable.id, taskID)).all().length,
         sessions: db.select().from(SessionTable).where(eq(SessionTable.id, session.id)).all().length,
@@ -2319,7 +2324,7 @@ describe("Project directory integrity", () => {
       expect({
         name: error?.name,
         stage: error?.data?.stage,
-        cause: error?.cause?.message,
+        cause: error.cause.message,
         projectIDs: Project.list().map((item) => item.id),
         rows,
       }).toEqual({
@@ -2421,12 +2426,13 @@ describe("Project directory integrity", () => {
     await Instance.disposeAll()
     const anonymous = spyOn(ImplicitProject, "isAnonymousDirectory").mockReturnValue(true)
     const actualLstat = fs.lstat.bind(fs)
-    const lstat = spyOn(fs, "lstat").mockImplementation(async (target, options) => {
+    const lstat = spyOn(fs, "lstat").mockImplementation((async (...args: Parameters<typeof fs.lstat>) => {
+      const [target] = args
       if (String(target) === project.path) {
         throw Object.assign(new Error(`access denied: ${project.path}`), { code: "EACCES" })
       }
-      return actualLstat(target, options as never)
-    })
+      return actualLstat(...args)
+    }) as typeof fs.lstat)
     try {
       const error = await deleteProject(registered.project, {
         actor: "user",
@@ -2434,7 +2440,8 @@ describe("Project directory integrity", () => {
         surface: "api",
         requestID: "request_anonymous_delete_eacces",
         reason: "Verify inaccessible anonymous root fails before database deletion",
-      }).catch((cause) => cause as NodeJS.ErrnoException)
+      }).catch((cause: unknown) => cause)
+      if (!ProjectDeletePendingError.isInstance(error)) throw new Error("Expected anonymous deletion preflight failure")
       expect({ name: error.name, stage: error.data?.stage, projectIDs: Project.list().map((item) => item.id) }).toEqual(
         {
           name: "ProjectDeletePendingError",
@@ -2461,6 +2468,7 @@ describe("Project directory integrity", () => {
       (cause) => cause as Error,
     )
     await Instance.disposeProjectEntries(registered.project.id)
+    if (!(error instanceof Error)) throw new Error("Expected project admission failure")
     expect({ name: error.name, message: error.message }).toEqual({
       name: "Error",
       message: `Project ${registered.project.id} instance admission is closed during deletion`,
@@ -2621,11 +2629,9 @@ describe("Project directory integrity", () => {
             productPillar: "work",
             title: "Rejected during deletion",
             request: "Durable admission is authoritative.",
-            priority: 0,
+            priority: "normal",
             metadata: {},
-            timeStarted: now,
             timeCreated: now,
-            timeUpdated: now,
           }),
         ),
       )

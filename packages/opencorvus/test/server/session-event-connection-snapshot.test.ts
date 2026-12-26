@@ -1,3 +1,4 @@
+import { eventOfType, type EventEnvelope, type StreamEvent, type StreamEventName } from "../fixture/stream-event"
 import { afterEach, expect, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import { randomUUID } from "node:crypto"
@@ -149,13 +150,13 @@ function sessionEventReader(response: Response) {
   const reader = response.body.getReader()
   const decoder = new TextDecoder()
   let buffered = ""
-  const queued: any[] = []
+  const queued: EventEnvelope[] = []
   return {
-    async next(type: string): Promise<any> {
+    async next<K extends StreamEventName>(type: K): Promise<StreamEvent<K>> {
       const deadline = Date.now() + 5_000
       while (Date.now() < deadline) {
         const queuedIndex = queued.findIndex((event) => event.type === type)
-        if (queuedIndex >= 0) return queued.splice(queuedIndex, 1)[0]
+        if (queuedIndex >= 0) return eventOfType(queued.splice(queuedIndex, 1)[0]!, type)
         const frames = buffered.split("\n\n")
         buffered = frames.pop() ?? ""
         for (const frame of frames) {
@@ -168,7 +169,7 @@ function sessionEventReader(response: Response) {
           queued.push(JSON.parse(data))
         }
         const frameIndex = queued.findIndex((event) => event.type === type)
-        if (frameIndex >= 0) return queued.splice(frameIndex, 1)[0]
+        if (frameIndex >= 0) return eventOfType(queued.splice(frameIndex, 1)[0]!, type)
         const remaining = deadline - Date.now()
         const result = await Promise.race([
           reader.read(),
@@ -234,7 +235,7 @@ test.each(["idle", "mixed"] as const)("ordinary Session hydrate, history and rec
             { input: inputs[0]!.id, status: "completed", error: null },
             { input: inputs[1]!.id, status: "error", error: failure },
           ]
-      const eventFacts = (events: any[]) =>
+      const eventFacts = (events: StreamEvent<"agent.execution.lifecycle">[]) =>
         events.map((event) => ({
           id: event.event_id,
           input: event.payload.inputMessageID,
@@ -1105,7 +1106,7 @@ test("session.connected publishes a pageable canonical tail after a long disconn
       const snapshot = connected.payload.conversationSnapshot
 
       expect({
-        messageIDs: snapshot.transcript.map((message: any) => message.info.id),
+        messageIDs: snapshot.transcript.map((message) => message.info.id),
         history: snapshot.history,
       }).toEqual({
         messageIDs: messageIDs.slice(-80),
@@ -1175,12 +1176,16 @@ test("session.connected precedes a newer live Part update captured after snapsho
       await Session.updatePart({
         id: partID, sessionID: work.id, messageID: message.id, type: "text", text: "following live update",
       })
-      expect((await events.next("message.part.updated")).payload.part.text).toBe("following live update")
+      const following = await events.next("message.part.updated")
+      const firstPart = connected.payload.conversationSnapshot.transcript[0]?.parts[0]
+      if (firstPart?.type !== "text" || livePart.payload.part.type !== "text" || following.payload.part.type !== "text")
+        throw new Error("Expected text parts in the snapshot and both updates")
+      expect(following.payload.part.text).toBe("following live update")
       await events.cancel()
       abort.abort()
 
       expect({
-        snapshotText: connected.payload.conversationSnapshot.transcript[0]?.parts[0]?.text,
+        snapshotText: firstPart.text,
         liveSessionID: livePart.session_id,
         livePartID: livePart.payload.part.id,
         liveText: livePart.payload.part.text,
@@ -1272,12 +1277,13 @@ test("two project streams receive their own non-Task child Message and Part even
     [eventsA, eventsB].map(async (events) => [
       await events.next("message.updated"),
       await events.next("message.part.updated"),
-    ]),
+    ] as const),
   )
   await Promise.all([eventsA.cancel(), eventsB.cancel()])
   abortA.abort()
   abortB.abort()
 
+  if (partA.payload.part.type !== "text" || partB.payload.part.type !== "text") throw new Error("Expected project text updates")
   expect([
     {
       sessionID: messageA.session_id,

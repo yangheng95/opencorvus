@@ -41,11 +41,11 @@ for (const cut of ["receipt-cut", "transaction-cut", "mission-cut"] as const) {
           payload: { tool: { lifecycle: { status: "cancelled", input: { value: "incomplete" } } } },
         })
       }
-      expect(recovered.before.parts.find((part: any) => part.type === "tool")).toMatchObject({ state: { status: "running" } })
-      expect(recovered.first.parts.find((part: any) => part.type === "tool")).toMatchObject({
+      expect(recovered.before.parts.find((part: { type: string; id: string; text?: string }) => part.type === "tool")).toMatchObject({ state: { status: "running" } })
+      expect(recovered.first.parts.find((part: { type: string; id: string; text?: string }) => part.type === "tool")).toMatchObject({
         id: original.state.partID, state: { status: "completed", output: original.state.output },
       })
-      expect(recovered.first.parts.filter((part: any) => part.type === "source-file")).toMatchObject(original.state.sources)
+      expect(recovered.first.parts.filter((part: { type: string; id: string; text?: string }) => part.type === "source-file")).toMatchObject(original.state.sources)
       expect(recovered.second).toEqual(recovered.first)
       expect({ starts: recovered.executionStarts, successes: recovered.executionSuccesses }).toEqual({ starts: 1, successes: 1 })
     } finally {

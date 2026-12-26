@@ -83,7 +83,7 @@ describe("effectful private stage Tool materializers", () => {
       adapterID: "requirements",
       toolName: "register_requirement",
     })
-    expect(collector.execute?.({ value: "collector" }, { toolCallId: "collector", messages: [] } as any)).resolves.toBe(
+    expect(collector.execute?.({ value: "collector" }, { toolCallId: "collector", messages: [], context: {} })).resolves.toBe(
       "OK:collector",
     )
   })

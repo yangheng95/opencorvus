@@ -193,7 +193,9 @@ describe("Channel ingress fact storage", () => {
             headers: { "x-opencorvus-directory": project.path },
           })
           expect(response.status).toBe(200)
-          const page = (await response.json()) as any
+          const page = z.looseObject({
+            body: z.looseObject({ data: z.string(), nextByteOffset: z.number().nullable() }),
+          }).parse(await response.json())
           expect(Buffer.byteLength(JSON.stringify(page))).toBeLessThanOrEqual(32768)
           buffers.push(Buffer.from(page.body.data, "base64"))
           byteOffset = page.body.nextByteOffset
@@ -204,8 +206,11 @@ describe("Channel ingress fact storage", () => {
             headers: { "x-opencorvus-directory": project.path },
           })
           expect(response.status).toBe(200)
-          const page = (await response.json()) as any
-          sources.push(...page.sourceOccurrences.map((source: any) => source.occurrenceID))
+          const page = z.object({
+            sourceOccurrences: z.array(z.object({ occurrenceID: z.string() })),
+            nextSource: z.string().nullish(),
+          }).parse(await response.json())
+          sources.push(...page.sourceOccurrences.map((source) => source.occurrenceID))
           afterSource = page.nextSource ?? undefined
         } while (afterSource)
         expect({ originalBytes: Buffer.concat(buffers).toString("utf8"), sources }).toEqual({

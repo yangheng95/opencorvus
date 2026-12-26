@@ -3,7 +3,7 @@ import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import which from "which"
-import { FrontendRenderReviewCaptureToolInputSchema } from "../src/frontend-design/schema"
+import { FrontendReferenceComparisonCaptureToolInputSchema, FrontendRenderReviewCaptureToolInputSchema } from "../src/frontend-design/schema"
 import { runHostBrowserNodeSidecar } from "../src/browser/runtime/node-executor"
 import {
   FrontendVisualEvidencePageValidationError,
@@ -11,6 +11,21 @@ import {
   frontendVisualEvidenceToolchainFailureResult,
   materializeFrontendCaptureVisualEvidenceTool,
 } from "../src/frontend-design/output-tools"
+
+type Capture = ReturnType<typeof materializeFrontendCaptureVisualEvidenceTool>
+type ReferenceInput = ReturnType<typeof FrontendReferenceComparisonCaptureToolInputSchema.parse>
+type ReviewInput = ReturnType<typeof FrontendRenderReviewCaptureToolInputSchema.parse>
+type CaptureExecutor<T> = Extract<Capture["execute"], (value: T, options: never) => unknown>
+
+function executeCapture(capture: Capture, input: ReferenceInput | ReviewInput, toolCallId: string) {
+  const options = { toolCallId, messages: [], context: {} }
+  if (input.kind === "reference_comparison") {
+    const execute = capture.execute as CaptureExecutor<ReferenceInput>
+    return execute(input, options)
+  }
+  const execute = capture.execute as CaptureExecutor<ReviewInput>
+  return execute(input, options)
+}
 
 const temporaryDirectories: string[] = []
 
@@ -38,12 +53,13 @@ describe("Frontend visual sidecar contract", () => {
     await fs.writeFile(path.join(directory, "visual-html-skeleton/index.html"), "<!doctype html><title>source</title>")
     await fs.writeFile(path.join(directory, "visual-html-skeleton/desktop.png"), Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aF9sAAAAASUVORK5CYII=", "base64"))
     const capture = materializeFrontendCaptureVisualEvidenceTool({ mode: "reference_parity", artifactRoot: directory, workspaceRoot: directory, taskID: "capture-alias" })
-    const result = await capture.execute?.({
+    const input = FrontendReferenceComparisonCaptureToolInputSchema.parse({
       kind: "reference_comparison", id: "alias", rendered_entrypoint: "visual-html-skeleton/index.html",
       screenshot_artifact: "visual-html-skeleton/desktop.png", source_reference_artifact: "visual-html-skeleton/desktop.png",
       viewport: { width: 1440, height: 900, label: "desktop" }, location_hash: "",
       capture_mode: "viewport",
-    }, { toolCallId: "alias", messages: [] } as any)
+    })
+    const result = await executeCapture(capture, input, "alias")
     expect(result).toBe("Error: screenshot_artifact must have a distinct path from the declared source_reference_artifact.")
   })
 
@@ -58,11 +74,12 @@ describe("Frontend visual sidecar contract", () => {
     await fs.writeFile(path.join(skeleton, "index.html"), "<!doctype html><title>source</title>")
     await fs.symlink(outside, path.join(skeleton, "output"), "junction")
     const capture = materializeFrontendCaptureVisualEvidenceTool({ mode: "greenfield_original", artifactRoot, workspaceRoot: directory, taskID: "capture-path" })
-    const result = await capture.execute?.({
+    const input = FrontendRenderReviewCaptureToolInputSchema.parse({
       kind: "render_review", id: "path", rendered_entrypoint: "visual-html-skeleton/index.html",
       screenshot_artifact: "visual-html-skeleton/output/new/desktop.png", viewport: { width: 1440, height: 900, label: "desktop" }, location_hash: "",
       capture_mode: "viewport",
-    }, { toolCallId: "path", messages: [] } as any)
+    })
+    const result = await executeCapture(capture, input, "path")
     expect(result).toBe("Error: screenshot_artifact output parent must resolve inside the Task visual-html-skeleton root.")
   })
 
@@ -72,6 +89,7 @@ describe("Frontend visual sidecar contract", () => {
     const playwrightModule = path.join(directory, "playwright.cjs")
     await fs.writeFile(playwrightModule, 'module.exports = { chromium: { authority: "exact-playwright" } }\n')
     const nodeExecutable = which.sync("node")
+    if (!nodeExecutable) throw new Error("Node executable required for the sidecar")
 
     const run = await runHostBrowserNodeSidecar<{
       payload: { authority: string }
@@ -131,18 +149,16 @@ process.stdout.write(JSON.stringify({ payload, playwrightAuthority: chromium.aut
       },
     )
 
-    const result = await capture.execute?.(
-      {
-        kind: "render_review",
-        id: "render-review-fixture",
-        rendered_entrypoint: "visual-html-skeleton/index.html",
-        screenshot_artifact: "visual-html-skeleton/desktop-1440x900.png",
-        viewport: { width: 1440, height: 900, label: "desktop-1440x900" },
-        location_hash: "",
-        capture_mode: "full_page",
-      },
-      { toolCallId: "capture-fixture", messages: [] } as any,
-    )
+    const input = FrontendRenderReviewCaptureToolInputSchema.parse({
+      kind: "render_review",
+      id: "render-review-fixture",
+      rendered_entrypoint: "visual-html-skeleton/index.html",
+      screenshot_artifact: "visual-html-skeleton/desktop-1440x900.png",
+      viewport: { width: 1440, height: 900, label: "desktop-1440x900" },
+      location_hash: "",
+      capture_mode: "full_page",
+    })
+    const result = await executeCapture(capture, input, "capture-fixture")
     const failure = JSON.parse(String(result))
 
     expect(failure).toMatchObject({
@@ -179,18 +195,16 @@ process.stdout.write(JSON.stringify({ payload, playwrightAuthority: chromium.aut
       },
     )
 
-    const result = await capture.execute?.(
-      {
-        kind: "render_review",
-        id: "render-review-page-validation",
-        rendered_entrypoint: "visual-html-skeleton/index.html",
-        screenshot_artifact: "visual-html-skeleton/preview/page-validation.png",
-        viewport: { width: 1440, height: 900, label: "desktop-1440x900" },
-        location_hash: "",
-        capture_mode: "full_page",
-      },
-      { toolCallId: "capture-page-validation", messages: [] } as any,
-    )
+    const input = FrontendRenderReviewCaptureToolInputSchema.parse({
+      kind: "render_review",
+      id: "render-review-page-validation",
+      rendered_entrypoint: "visual-html-skeleton/index.html",
+      screenshot_artifact: "visual-html-skeleton/preview/page-validation.png",
+      viewport: { width: 1440, height: 900, label: "desktop-1440x900" },
+      location_hash: "",
+      capture_mode: "full_page",
+    })
+    const result = await executeCapture(capture, input, "capture-page-validation")
 
     expect(result).toBe(expected)
     expect(JSON.parse(String(result))).toMatchObject({

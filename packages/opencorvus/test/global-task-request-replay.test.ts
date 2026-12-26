@@ -1,3 +1,4 @@
+import { z } from "zod"
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -447,12 +448,16 @@ describe("global Task request occurrence", () => {
     if (!processRoot) throw new Error("Global Task promotion replay requires the test runtime")
     const destinationParent = await createManagedTemporaryDirectory(processRoot, "global-task-promotion-")
     try {
+      const project = Project.get(accepted.project_id)
+      if (!project) throw new Error("Expected the retained project before promotion")
       const promoted = await ImplicitProject.promote({
-        project: Project.get(accepted.project_id),
+        project,
         destinationParent,
         name: "retained-global-task",
       })
-      expect(promoted.directory).not.toBe(accepted.directory)
+      const destination = path.join(await fs.realpath(destinationParent), "retained-global-task")
+      expect(promoted.directory).toBe(destination)
+      expect(Project.get(accepted.project_id)).toMatchObject({ id: accepted.project_id, worktree: destination })
       expect(await GlobalTaskService.create({ ...base, requestID })).toEqual({
         ...accepted,
         directory: promoted.directory,
@@ -663,7 +668,17 @@ describe("global Task request occurrence", () => {
         .split(/\r?\n/)
         .findLast((candidate) => candidate.startsWith("{"))
       if (!line) throw new Error(`Global Task worker returned no JSON: ${stderr || stdout}`)
-      return JSON.parse(line) as any
+      return z.looseObject({
+        result: z.looseObject({ task_id: z.string(), project_id: z.string() }).optional(),
+        intent: z.string().optional(),
+        allocations: z.array(z.looseObject({
+          materializedProjectID: z.string().nullish(),
+          materializedProjectGeneration: z.string().nullish(),
+          taskResolution: z.looseObject({
+            package_revision: z.looseObject({ packageDigest: z.string() }),
+          }).nullish(),
+        })).optional(),
+      }).parse(JSON.parse(line))
     }
     try {
       expect(await read(spawn("init"))).toEqual({ initialized: true })
@@ -682,6 +697,7 @@ describe("global Task request occurrence", () => {
       expect(before).toMatchObject({ allocations: [{ directory: allocated.directory }], tasks: [], projectCount: 0 })
 
       const recovered = await read(spawn("recover"))
+      if (!recovered.result) throw new Error("Expected allocation recovery")
       expect(recovered).toMatchObject({
         result: { directory: allocated.directory },
         allocations: [{ directory: allocated.directory }],
@@ -697,6 +713,7 @@ describe("global Task request occurrence", () => {
       ])
       expect(committedExit, committedStderr).toBe(88)
       const projected = await read(spawn("recover", committedRequestID))
+      if (!projected.result) throw new Error("Expected committed task recovery")
       expect(projected).toMatchObject({
         result: { task_id: projected.result.task_id, project_id: projected.result.project_id },
         tasks: [{ id: projected.result.task_id, projectID: projected.result.project_id }],
@@ -712,6 +729,9 @@ describe("global Task request occurrence", () => {
       ])
       expect(resolvedExit, resolvedStderr).toBe(89)
       const frozen = await read(spawn("inspect", resolvedRequestID))
+      const allocation = frozen.allocations?.[0]
+      if (!allocation?.taskResolution || !allocation.materializedProjectID || !allocation.materializedProjectGeneration)
+        throw new Error("Expected a materialized project with a frozen package resolution")
       expect(frozen).toMatchObject({
         tasks: [],
         allocations: [
@@ -735,8 +755,8 @@ describe("global Task request occurrence", () => {
         tasks: [],
         allocations: [
           {
-            materializedProjectID: frozen.allocations[0].materializedProjectID,
-            materializedProjectGeneration: frozen.allocations[0].materializedProjectGeneration,
+            materializedProjectID: allocation.materializedProjectID,
+            materializedProjectGeneration: allocation.materializedProjectGeneration,
             targetID: null,
           },
         ],
@@ -744,16 +764,17 @@ describe("global Task request occurrence", () => {
       })
       expect(await read(spawn("mutate-defaults", resolvedRequestID))).toEqual({ mutated: true })
       const resolvedRecovery = await read(spawn("recover", resolvedRequestID))
+      if (!resolvedRecovery.result) throw new Error("Expected resolved task recovery")
       expect(resolvedRecovery).toMatchObject({
         result: {
           task_id: resolvedRecovery.result.task_id,
-          project_id: frozen.allocations[0].materializedProjectID,
+          project_id: allocation.materializedProjectID,
         },
         allocations: [
           {
-            materializedProjectID: frozen.allocations[0].materializedProjectID,
-            materializedProjectGeneration: frozen.allocations[0].materializedProjectGeneration,
-            projectID: frozen.allocations[0].materializedProjectID,
+            materializedProjectID: allocation.materializedProjectID,
+            materializedProjectGeneration: allocation.materializedProjectGeneration,
+            projectID: allocation.materializedProjectID,
             targetID: resolvedRecovery.result.task_id,
           },
         ],
@@ -766,7 +787,7 @@ describe("global Task request occurrence", () => {
                 prompt_profile_id: "base",
                 package_revision: {
                   id: "base",
-                  package_digest: frozen.allocations[0].taskResolution.package_revision.packageDigest,
+                  package_digest: allocation.taskResolution.package_revision.packageDigest,
                 },
               },
             },

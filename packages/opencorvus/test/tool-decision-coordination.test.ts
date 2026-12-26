@@ -1,3 +1,4 @@
+import { toolSchemaModel } from "./fixture/tool-schema-model"
 import { describe, expect, test } from "bun:test"
 import z from "zod"
 import {
@@ -15,23 +16,11 @@ import {
   toolExecutionModeOf,
 } from "@/tool/execution-mode"
 
-const providerModel = {
-  id: "tool-execution-mode-model",
-  providerID: "tool-execution-mode-provider",
-  name: "Tool execution mode",
-  limit: { context: 1_000_000, input: 900_000, output: 4_096 },
-  cost: { available: true, input: 0, output: 0, cache: { read: 0, write: 0 } },
-  capabilities: {
-    toolcall: true,
-    attachment: false,
-    reasoning: false,
-    temperature: true,
-    input: { text: true, image: false, audio: false, video: false },
-    output: { text: true, image: false, audio: false, video: false },
-  },
-  api: { id: "tool-execution-mode", npm: "@ai-sdk/anthropic" },
-  options: {},
-} as any
+const providerModel = toolSchemaModel("tool-execution-mode", "tool-execution-mode-provider", "@ai-sdk/anthropic")
+providerModel.id = "tool-execution-mode-model"
+providerModel.name = "Tool execution mode"
+providerModel.limit = { context: 1_000_000, input: 900_000, output: 4_096 }
+providerModel.capabilities.temperature = true
 
 /**
  * The durable reduction accepts one assistant turn's decision set only when it
@@ -308,7 +297,7 @@ describe("assistant-turn decision coordination", () => {
         async execute(args: { action: "query" | "mutation" }) {
           return { title: args.action, output: args.action, metadata: {} }
         },
-      } as any,
+      },
       (args) => ((args as { action: string }).action === "query" ? "ordinary" : "turn_control_exclusive"),
     )
     const prepared = SessionLoop.prepareProviderTool({

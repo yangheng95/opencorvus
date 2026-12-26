@@ -1,3 +1,4 @@
+import { Tool } from "@/tool/tool"
 import { afterEach, describe, expect, test } from "bun:test"
 import { Config } from "../../src/config/config"
 import { EffectiveConfig } from "../../src/config/effective"
@@ -589,7 +590,7 @@ describe("Dynamic Team Collaboration engine & team_collab tool", () => {
           }),
           projectDirectory: project.path,
           includeMcpTools: false,
-          system: async () => ["test"],
+          system: ["test"],
           systemMode: "complete",
           runOnce: true,
           resources: {
@@ -599,7 +600,7 @@ describe("Dynamic Team Collaboration engine & team_collab tool", () => {
                 toolIDs: projectedToolIDs,
                 kind: "projected",
                 factoryInput: (toolID) => ({ source: "scheduler-projection", tool_id: toolID }),
-                materialize: async () => ({}) as any,
+                materialize: async toolID => { throw new Error(`Unexpected materialization of ${toolID}`) },
               }),
             }),
           },
@@ -611,12 +612,15 @@ describe("Dynamic Team Collaboration engine & team_collab tool", () => {
             callID: Identifier.ascending("call"),
             agent: "orchestrator",
             abort: new AbortController().signal,
-            executionAuthority: { kind: "task" as const, taskID },
+            executionAuthority: {
+              kind: "task" as const, taskID, projectID: Instance.project.id, sessionID: orchestrator.id, directory: project.path,
+            },
+            executionSurface: Tool.executionSurface(projectedToolIDs, orchestrator.permission ?? []),
             messages: [],
             extra: {},
             metadata() {},
             ask: async () => {},
-          } as any
+          }
 
           const created = await executeTeamCollab(
             {
@@ -644,7 +648,7 @@ describe("Dynamic Team Collaboration engine & team_collab tool", () => {
             { ...ctx, callID: Identifier.ascending("call") },
           )
           const parsedRoster = JSON.parse(roster.output)
-          expect(parsedRoster.members.map((m: any) => m.memberName)).toEqual(["api-scout", "api-builder"])
+          expect(parsedRoster.members.map((m: { memberName: string }) => m.memberName)).toEqual(["api-scout", "api-builder"])
           expect(parsedRoster.board.items[0].title).toBe("Verify auth refresh end-to-end")
           expect(parsedRoster.recent_messages[0].subject).toBe("Board initialized")
           expect(reduceTaskTeamBoard(taskID).counts.total).toBe(1)

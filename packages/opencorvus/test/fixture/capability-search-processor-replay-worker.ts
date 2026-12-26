@@ -1,3 +1,5 @@
+import type { ProviderModel } from "@/provider/model-schema"
+import { processorStream } from "./stream-event"
 import "../../src/application/composition"
 import fs from "node:fs/promises"
 import { Config } from "@/config/config"
@@ -20,7 +22,7 @@ const state = JSON.parse(await fs.readFile(statePath, "utf8")) as {
   userID: string
   callID: string
   params: Record<string, unknown>
-  model: any
+  model: ProviderModel
 }
 
 installDefaultControlPlaneToolLoaders()
@@ -54,13 +56,16 @@ try {
         messages: await Session.messages({ sessionID: session.id }),
       })
       const original = LLM.prepare
-      LLM.prepare = preparedStreamImplementation((async (input: any) => {
+      LLM.prepare = preparedStreamImplementation(processorStream(async (input) => {
         const search = input.tools.capability_search
+        if (!search?.execute) throw new Error("Expected executable capability search")
+        const execute = search.execute
         return {
           stream: (async function* () {
             yield { type: "start" }
             yield { type: "tool-call", toolCallId: state.callID, toolName: "capability_search", input: state.params }
-            const output = await search.execute(state.params, {
+            const output = await execute(state.params, {
+              context: {},
               toolCallId: state.callID,
               messages: input.messages,
               abortSignal: input.abort,
@@ -84,7 +89,7 @@ try {
             }
           })(),
         }
-      }) as typeof LLM.stream)
+      }))
       try {
         await processor.process({
           user: persistedUser.info,

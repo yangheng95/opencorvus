@@ -1,3 +1,4 @@
+import { z } from "zod"
 import { afterEach, describe, expect, test } from "bun:test"
 import { Identifier } from "../../src/id/id"
 import { ensureMissionSession } from "../../src/mission/session"
@@ -535,9 +536,13 @@ describe("session conversation history", () => {
           headers,
         })
         expect(hydrateResponse.status).toBe(200)
-        const hydrate = (await hydrateResponse.json()) as any
+        const Page = z.object({
+          transcript: z.array(z.object({ info: z.object({ id: z.string() }) })),
+          history: z.looseObject({ oldestTimestamp: z.number(), oldestOrderKey: z.string(), oldestMessageID: z.string() }),
+        })
+        const hydrate = Page.parse(await hydrateResponse.json())
         expect({
-          ids: hydrate.transcript.map((message: any) => message.info.id),
+          ids: hydrate.transcript.map((message) => message.info.id),
           history: hydrate.history,
         }).toEqual({
           ids: messageIDs.slice(-3),
@@ -556,9 +561,9 @@ describe("session conversation history", () => {
           { headers },
         )
         expect(historyResponse.status).toBe(200)
-        const history = (await historyResponse.json()) as any
+        const history = Page.parse(await historyResponse.json())
         expect({
-          ids: history.transcript.map((message: any) => message.info.id),
+          ids: history.transcript.map((message) => message.info.id),
           history: history.history,
         }).toEqual({
           ids: messageIDs.slice(5, 9),

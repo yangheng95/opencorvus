@@ -47,9 +47,12 @@ export function persistEstablishedTask(input: Omit<PersistTaskInput, "creationCo
       creator,
     }),
   })
-  const sessionMetadata = (input.rootSession.metadata ?? {}) as Record<string, any>
-  const snapshot = (sessionMetadata.taskConfigSnapshot ?? {}) as Record<string, any>
-  const overlay = (sessionMetadata.configOverlay ?? {}) as Record<string, any>
+  const sessionMetadata = (input.rootSession.metadata ?? {}) as {
+    taskConfigSnapshot?: { model?: string }
+    configOverlay?: { model?: string }
+  }
+  const snapshot = sessionMetadata.taskConfigSnapshot ?? {}
+  const overlay = sessionMetadata.configOverlay ?? {}
   const process = input.executionCapsuleBinding.protocol === "task-native-process-binding-v2"
     ? {
         protocol: input.executionCapsuleBinding.protocol,

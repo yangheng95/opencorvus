@@ -490,7 +490,7 @@ describe("Light Expert Squad package", () => {
           })
           providerSpy = spyOn(Provider, "getModel").mockResolvedValue(providerModel())
           const createProcessor = SessionProcessor.create
-          processorSpy = spyOn(SessionProcessor, "create").mockImplementation((input: any) => {
+          processorSpy = spyOn(SessionProcessor, "create").mockImplementation((input: Parameters<typeof SessionProcessor.create>[0]) => {
             const assistant = input.assistantMessage
             const processor = createProcessor(input)
             return {
@@ -654,7 +654,7 @@ describe("Light Expert Squad package", () => {
                   throw error
                 }
               }),
-            } as any
+            }
           })
 
           const targets = ["light-planner", "light-planner", "light-investigator", "light-investigator"] as const
@@ -852,7 +852,7 @@ describe("Light Expert Squad package", () => {
             })
           }
           const providerContract = asSchema(reader.inputSchema) as {
-            jsonSchema: any
+            jsonSchema: { properties: Record<string, unknown> }
             validate?: (
               value: unknown,
             ) => Promise<

@@ -1,3 +1,4 @@
+import type { ProcessorPort } from "../fixture/stream-event"
 import { sourcePackageVersion } from "./capability-grant-fixture"
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import path from "node:path"
@@ -519,7 +520,8 @@ describe("Dynamic Expert Squad package", () => {
           // The lease waits for both workers when this callback exits.
           using workerRelease = { [Symbol.dispose]: () => release.resolve() }
           providerSpy = spyOn(Provider, "getModel").mockResolvedValue(providerModel())
-          processorSpy = spyOn(SessionProcessor, "create").mockImplementation((input: any) => {
+          const processors: ProcessorPort = SessionProcessor
+          processorSpy = spyOn(processors, "create").mockImplementation((input) => {
             const assistant = input.assistantMessage
             return {
               message: assistant,
@@ -544,7 +546,7 @@ describe("Dynamic Expert Squad package", () => {
                 if (finishes === 2) resolveFinished()
                 return "stop"
               }),
-            } as any
+            }
           })
 
           const frontierTool = createExactOrchestratorTool({
@@ -567,7 +569,7 @@ describe("Dynamic Expert Squad package", () => {
                 visibleToolName: "dispatch_agents",
               },
             } as never,
-          )) as { output: string; title: string; metadata: { members: any[] } }
+          )) as { output: string; title: string; metadata: { members: { status: string; outcome: { kind: string; session_id: string } }[] } }
           await Session.updatePart({
             id: frontierPartID,
             sessionID: orchestrator.id,

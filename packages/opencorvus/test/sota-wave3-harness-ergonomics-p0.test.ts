@@ -1,3 +1,4 @@
+import { ProviderPacket } from "./fixture/provider-packet"
 import { afterEach, describe, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -43,12 +44,12 @@ describe("SOTA Wave 3 P0 — Harness Ergonomics & Intuitiveness", () => {
       })}\n\n`
 
     let step = 0
-    const requests: any[] = []
+    const requests: ProviderPacket[] = []
     const server = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
       async fetch(request) {
-        requests.push(await request.json())
+        requests.push(ProviderPacket.parse(await request.json()))
         step += 1
         if (step <= 4) {
           return new Response(
@@ -201,9 +202,8 @@ describe("SOTA Wave 3 P0 — Harness Ergonomics & Intuitiveness", () => {
     const observedActions: string[] = []
     for (let i = 1; i <= 6; i++) {
       const decision = evaluateRepeatedToolCall(run, "custom_mcp_query", { q: "status" }, Date.now(), `s:${i}`)
-      observedActions.push(decision.action)
       const advisory = decision.recordFailure?.(new Error(`Distinct error #${i}`))
-      expect(advisory).toBeUndefined()
+      observedActions.push(advisory ? "advisory" : decision.action)
     }
     expect(observedActions).toEqual(["allow", "allow", "allow", "allow", "allow", "allow"])
   }, 30_000)
@@ -356,7 +356,7 @@ describe("SOTA Wave 3 P0 — Harness Ergonomics & Intuitiveness", () => {
         expect(autoConfig.permission_mode).toBe("workspace_auto")
 
         // Default full_access without explicit sandbox.mode allows escalated commands immediately.
-        await Config.updateProjectPatch({ security_preset: null as any, permission_mode: "full_access" })
+        await Config.updateProjectPatch({ security_preset: null, permission_mode: "full_access" })
         const defaultConfig = await Config.get()
         expect(defaultConfig.permission_mode).toBe("full_access")
         const session = await Session.create({ kind: "assistant", title: "Wave3 P0-3 sandbox escalation" })
@@ -382,7 +382,7 @@ describe("SOTA Wave 3 P0 — Harness Ergonomics & Intuitiveness", () => {
 
         // Explicit workspace-write sandbox pauses for operator approval even when permission_mode is full_access.
         await Config.updateProjectPatch({ sandbox: { mode: "workspace-write" } })
-        let executed = false
+        const order: string[] = []
         let pendingRequestID: string | undefined
         const pendingRun = PermissionAuthority.authorizeAndExecute(
           {
@@ -401,7 +401,7 @@ describe("SOTA Wave 3 P0 — Harness Ergonomics & Intuitiveness", () => {
             },
           },
           async () => {
-            executed = true
+            order.push("execute")
             return { output: "escalated ok" }
           },
         )
@@ -411,12 +411,13 @@ describe("SOTA Wave 3 P0 — Harness Ergonomics & Intuitiveness", () => {
           if (pending.length > 0) {
             pendingRequestID = pending[0]!.id
             expect(pending[0]!.mode).toBe("ask")
+            order.push("ask")
             break
           }
           await Bun.sleep(20)
         }
         expect(pendingRequestID).toBeDefined()
-        expect(executed).toBe(false)
+        order.push("allow_once")
         await PermissionAuthority.reply({
           requestID: pendingRequestID!,
           decision: "allow_once",
@@ -424,7 +425,7 @@ describe("SOTA Wave 3 P0 — Harness Ergonomics & Intuitiveness", () => {
         })
         const result = await pendingRun
         expect(result).toEqual({ output: "escalated ok" })
-        expect(executed).toBe(true)
+        expect(order).toEqual(["ask", "allow_once", "execute"])
       },
     })
   }, 30_000)
@@ -439,6 +440,8 @@ describe("SOTA Wave 3 P0 — Harness Ergonomics & Intuitiveness", () => {
     await Instance.provide({
       directory: project.path,
       fn: async () => {
+        await fs.writeFile(path.join(project.path, ".gitattributes"), "* text=auto\n")
+        await fs.writeFile(path.join(project.path, ".gitignore"), "node_modules/\n")
         await fs.mkdir(path.join(project.path, "src"), { recursive: true })
         await fs.mkdir(path.join(project.path, ".opencorvus", ".r", "tasks", "task_1"), { recursive: true })
         await fs.mkdir(path.join(project.path, ".opencorvus-worktrees", "wt_1"), { recursive: true })

@@ -1,3 +1,4 @@
+import { z } from "zod"
 import { describe, expect, test } from "bun:test"
 import { payloadPackageSources } from "../../generated/expert-squad-payload"
 import { ExpertSquadRegistry } from "../../src/expert-squad/registry"
@@ -136,21 +137,26 @@ describe("built-in typed publisher provider schemas", () => {
   })
   test("project every published Artifact type as one correlated strict payload branch", () => {
     const projected = publishers.map(({ publisher, artifactTypes }) => {
-      const schema = publisher.introspect().inputSchema as {
-        properties: { artifact: { oneOf: Array<Record<string, unknown>> } }
-      }
-      const branches = schema.properties.artifact.oneOf as Array<{
-        additionalProperties: boolean
-        properties: {
-          artifact_type: { const: string }
-          payload: { type: string; additionalProperties: boolean }
-        }
-        required: string[]
-      }>
+      const Branch = z.looseObject({
+        additionalProperties: z.boolean(),
+        properties: z.looseObject({
+          artifact_type: z.object({ const: z.string() }),
+          payload: z.record(z.string(), z.unknown()),
+        }),
+        required: z.array(z.string()),
+      })
+      const schema = z.looseObject({
+        properties: z.looseObject({ artifact: z.looseObject({ oneOf: z.array(Branch) }) }),
+      }).parse(publisher.introspect().inputSchema)
+      const branches = schema.properties.artifact.oneOf
       const payloadSchema = (branch: (typeof branches)[number]) => {
-        const payload = branch.properties.payload as Record<string, unknown>
+        const payload = branch.properties.payload
         if (typeof payload.$ref !== "string") return payload
-        return payload.$ref.slice(2).split("/").reduce((value: any, key) => value[key.replace(/~1/g, "/").replace(/~0/g, "~")], schema) as Record<string, unknown>
+        const target = payload.$ref.slice(2).split("/").reduce<unknown>((value, key) => {
+          if (!value || typeof value !== "object") throw new Error(`Invalid schema pointer segment ${key}`)
+          return (value as Record<string, unknown>)[key.replace(/~1/g, "/").replace(/~0/g, "~")]
+        }, schema)
+        return z.record(z.string(), z.unknown()).parse(target)
       }
       return {
         artifactTypes: branches.map((branch) => branch.properties.artifact_type.const),

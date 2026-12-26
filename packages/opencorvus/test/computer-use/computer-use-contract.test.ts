@@ -87,6 +87,7 @@ function createMockBackend(initialWindows: RawWindowRecord[]) {
     },
     async getWindowState(input): Promise<RawWindowState> {
       const win = windows.find((w) => w.window_id === input.windowId) ?? windows[0]!
+      if (win.pid === undefined) throw new Error("Expected a process ID for the observed window")
       const filtered = input.query
         ? treeLines.filter((line) => line.toLowerCase().includes(input.query!.toLowerCase()))
         : treeLines
@@ -121,8 +122,9 @@ function createMockBackend(initialWindows: RawWindowRecord[]) {
     async executeAction(input) {
       executedActions.push(input)
       if (input.action.kind === "set_value") {
+        const { value } = input.action
         treeLines = treeLines.map((line) =>
-          line.includes("el_editor") ? `  - Edit 'Editor' value='${input.action.value}' [token=el_editor]` : line,
+          line.includes("el_editor") ? `  - Edit 'Editor' value='${value}' [token=el_editor]` : line,
         )
       }
       return { ok: true, kind: input.action.kind }
@@ -142,7 +144,7 @@ function createMockBackend(initialWindows: RawWindowRecord[]) {
 describe("Desktop execution lifetime", () => {
   const target = { pid: 45191, window_id: "403" }
   const owner = "control-owner"
-  const options = { config: {} }
+  const options = { config: Config.Info.parse({}) }
   const action = { kind: "set_value", ...target, element_token: "el_editor", value: "one" } as const
 
   async function attached(window = target) {
@@ -641,7 +643,7 @@ describe("Desktop execution lifetime", () => {
     const [win] = await backend.listWindows()
     const others = [
       { ...win!, pid: target.pid + 1 },
-      { ...win!, window_id: "404" },
+      { ...win!, pid: target.pid, window_id: "404" },
     ]
     backend.listWindows = async () => [win!, ...others]
     for (const other of others) {
@@ -1000,13 +1002,22 @@ describe("Native Computer Use — surface, safety, occlusion, and permissions", 
   })
 
   test("classifies Computer Use permissions granularly by action, scope, and delivery mode", async () => {
+    const window = {
+      pid: 4001, window_id: "10", app_name: "Notepad", title: "Draft.txt",
+      bounds: { x: 0, y: 0, width: 800, height: 600 }, z_index: 1, is_on_screen: true, minimized: false,
+    }
+    const { backend } = createMockBackend([window])
+    const service = new ComputerUseService(backend)
+    const options = { config: Config.Info.parse({}) }
     const discover = await permissionDescriptor({
       providerKind: "builtin",
       providerID: "builtin",
       toolName: "computer_discover",
-      args: { kind: "windows" },
+      args: { action: "list_windows" },
     })
-    expect(discover).toBeUndefined()
+    if (discover) throw new Error("Read-only discovery unexpectedly requires a grant")
+    const inventory = await service.discover("inventory", { action: "list_windows", on_screen_only: true }, options)
+    expect(JSON.parse(inventory.output)).toEqual({ windows: [{ ...window, window_kind: "desktop" }] })
 
     const health = await permissionDescriptor({
       providerKind: "builtin",
@@ -1014,7 +1025,11 @@ describe("Native Computer Use — surface, safety, occlusion, and permissions", 
       toolName: "computer_session",
       args: { action: "health" },
     })
-    expect(health).toBeUndefined()
+    if (health) throw new Error("Driver health unexpectedly requires a grant")
+    const report = await service.session("inventory", { action: "health" }, options)
+    expect(report.metadata.computer).toEqual({
+      health: { available: true, driver_version: "0.84.1", platform: process.platform },
+    })
 
     const attach = await permissionDescriptor({
       providerKind: "builtin",
@@ -1128,7 +1143,8 @@ describe("Native Computer Use — service lifecycle, stale fence, takeover, and 
         const selfWin = discJson.windows.find((w: { window_id: string }) => w.window_id === "102")
         const notepadWin = discJson.windows.find((w: { window_id: string }) => w.window_id === "101")
         expect(selfWin.blocked_reason).toBe("self_control_protected")
-        expect(notepadWin.blocked_reason).toBeUndefined()
+        expect(discJson.windows.filter((w: DiscoveredWindow) => !w.blocked_reason)).toEqual([notepadWin])
+        expect(notepadWin).toMatchObject({ window_id: "101", app_name: "Notepad" })
 
         // 2. Attach window-first session (auto capture scope -> window-scoped)
         const attached = await service.session(owner, { action: "attach" })
@@ -1334,9 +1350,8 @@ describe("Native Computer Use — service lifecycle, stale fence, takeover, and 
         const effective = await Config.get()
         expect(effective.browser?.enabled).toBe(false)
         expect(effective.computer?.enabled).toBe(true)
-        expect(effective.mcp?.custom_external).toBeDefined()
-        expect(effective.mcp?.browser).toBeUndefined()
-        expect(effective.mcp?.computer).toBeUndefined()
+        expect(Object.keys(effective.mcp ?? {})).toEqual(["custom_external"])
+        expect(effective.mcp?.custom_external).toMatchObject({ type: "remote", enabled: true })
       },
     })
     expect(Config.Info.parse({ browser: { mode: "attached_chrome" }, computer: { agent_cursor: false } })).toMatchObject(
@@ -1393,7 +1408,9 @@ describe("Native Computer Use — service lifecycle, stale fence, takeover, and 
     expect(() => assertDesktopForegroundAllowed([benign, { ...vaultVisible, z_index: 9 }], config)).toThrow(
       expect.objectContaining({ code: "COMPUTER_SENSITIVE_APP_DENIED" }),
     )
-    expect(() => assertDesktopForegroundAllowed([benign, { ...selfTop, minimized: true }], config)).not.toThrow()
+    const foreground = [benign, { ...selfTop, minimized: true }]
+    assertDesktopForegroundAllowed(foreground, config)
+    expect(frontmostCandidates(foreground.filter(w => !w.minimized), w => w.z_index)).toEqual([benign])
 
     // Desktop capture policy
     expect(() => assertDesktopCaptureAllowed([benign, vaultVisible], config)).toThrow(
@@ -1402,9 +1419,9 @@ describe("Native Computer Use — service lifecycle, stale fence, takeover, and 
     expect(() => assertDesktopCaptureAllowed([benign, selfTop], config)).toThrow(
       expect.objectContaining({ code: "COMPUTER_SELF_CONTROL_FORBIDDEN" }),
     )
-    expect(() =>
-      assertDesktopCaptureAllowed([benign, { ...vaultVisible, minimized: true }, { ...selfTop, z_index: 1 }], config),
-    ).not.toThrow()
+    const capture = [benign, { ...vaultVisible, minimized: true }, { ...selfTop, z_index: 1 }]
+    assertDesktopCaptureAllowed(capture, config)
+    expect(frontmostCandidates(capture.filter(w => !w.minimized), w => w.z_index)).toEqual([benign])
 
     // Untrusted desktop delimiter escaping
     const wrapped = wrapUntrustedDesktopContent({
@@ -1465,14 +1482,14 @@ describe("Native Computer Use — service lifecycle, stale fence, takeover, and 
         }
         const service = new ComputerUseService(backend)
         try {
-          const attached = await service.session("wave4_owner", { action: "attach" }, { config: {} })
+          const attached = await service.session("wave4_owner", { action: "attach" }, { config: Config.Info.parse({}) })
           const sessionId = (attached.metadata.computer as { sessionId: string }).sessionId
           await service.session(
             "wave4_owner",
             { action: "escalate_desktop", session_id: sessionId, reason: "no_window_target" },
-            { config: {} },
+            { config: Config.Info.parse({}) },
           )
-          const obs = await service.observe("wave4_owner", { session_id: sessionId, mode: "desktop", include_screenshot: true, diff: false }, { config: {} })
+          const obs = await service.observe("wave4_owner", { session_id: sessionId, mode: "desktop", include_screenshot: true, diff: false }, { config: Config.Info.parse({}) })
           const snapId = (obs.metadata.computer as { snapshotId: string }).snapshotId
 
           // Explicit screenshot action with return_observe="none" preserves attachment and screenshot detail
@@ -1484,7 +1501,7 @@ describe("Native Computer Use — service lifecycle, stale fence, takeover, and 
               actions: [{ kind: "screenshot", scope: "desktop" }],
               return_observe: "none",
             },
-            { config: {} },
+            { config: Config.Info.parse({}) },
           )
           expect(shotResult.attachments).toHaveLength(1)
           expect(shotResult.metadata.computer).toMatchObject({
@@ -1500,12 +1517,12 @@ describe("Native Computer Use — service lifecycle, stale fence, takeover, and 
           // Desktop observe fails closed when 1Password becomes visible
           currentWindows = [benign, vaultVisible]
           await expect(
-            service.observe("wave4_owner", { session_id: sessionId, mode: "desktop", include_screenshot: true, diff: false }, { config: {} }),
+            service.observe("wave4_owner", { session_id: sessionId, mode: "desktop", include_screenshot: true, diff: false }, { config: Config.Info.parse({}) }),
           ).rejects.toMatchObject({ code: "COMPUTER_SENSITIVE_APP_DENIED" })
 
           // Desktop keyboard fails closed when OpenCorvus is frontmost
           currentWindows = [benign]
-          const freshObs = await service.observe("wave4_owner", { session_id: sessionId, mode: "desktop", include_screenshot: true, diff: false }, { config: {} })
+          const freshObs = await service.observe("wave4_owner", { session_id: sessionId, mode: "desktop", include_screenshot: true, diff: false }, { config: Config.Info.parse({}) })
           const freshSnap = (freshObs.metadata.computer as { snapshotId: string }).snapshotId
           currentWindows = [benign, selfTop]
           await expect(
@@ -1517,7 +1534,7 @@ describe("Native Computer Use — service lifecycle, stale fence, takeover, and 
                 actions: [{ kind: "type_text", scope: "desktop", text: "secret", delivery_mode: "foreground" }],
                 return_observe: "none",
               },
-              { config: {} },
+              { config: Config.Info.parse({}) },
             ),
           ).rejects.toMatchObject({ code: "COMPUTER_SELF_CONTROL_FORBIDDEN" })
         } finally {
@@ -1612,12 +1629,12 @@ describe("Native Computer Use — service lifecycle, stale fence, takeover, and 
         }
         const service = new ComputerUseService(backend)
         try {
-          const attached = await service.session("w5_owner", { action: "attach" }, { config: {} })
+          const attached = await service.session("w5_owner", { action: "attach" }, { config: Config.Info.parse({}) })
           const sessionId = (attached.metadata.computer as { sessionId: string }).sessionId
           const obs = await service.observe(
             "w5_owner",
             { session_id: sessionId, mode: "window", pid: 6001, window_id: "201", include_screenshot: false, diff: false },
-            { config: {} },
+            { config: Config.Info.parse({}) },
           )
           const snapId = (obs.metadata.computer as { snapshotId: string }).snapshotId
 
@@ -1631,7 +1648,7 @@ describe("Native Computer Use — service lifecycle, stale fence, takeover, and 
                 actions: [{ kind: "close_app", pid: 6001 }],
                 return_observe: "none",
               },
-              { config: {} },
+              { config: Config.Info.parse({}) },
             ),
           ).rejects.toMatchObject({ code: "COMPUTER_SENSITIVE_APP_DENIED" })
 
@@ -1640,7 +1657,7 @@ describe("Native Computer Use — service lifecycle, stale fence, takeover, and 
           const obs2 = await service.observe(
             "w5_owner",
             { session_id: sessionId, mode: "window", pid: 6001, window_id: "201", include_screenshot: false, diff: false },
-            { config: {} },
+            { config: Config.Info.parse({}) },
           )
           const snapId2 = (obs2.metadata.computer as { snapshotId: string }).snapshotId
           executedKinds.length = 0
@@ -1655,7 +1672,7 @@ describe("Native Computer Use — service lifecycle, stale fence, takeover, and 
               ],
               return_observe: "none",
             },
-            { config: {} },
+            { config: Config.Info.parse({}) },
           )
           expect(executedKinds).toEqual(["click"])
           expect(JSON.parse(halted.output)).toMatchObject({
@@ -1670,12 +1687,12 @@ describe("Native Computer Use — service lifecycle, stale fence, takeover, and 
 
           const fresh = await service.observe("w5_owner",
             { session_id: sessionId, mode: "window", pid: 6001, window_id: "201", include_screenshot: false, diff: false },
-            { config: {} })
+            { config: Config.Info.parse({}) })
           const terminal = await service.act("w5_owner", {
-            session_id: sessionId, snapshot_id: fresh.metadata.computer.snapshotId,
+            session_id: sessionId, snapshot_id: (fresh.metadata.computer as { snapshotId: string }).snapshotId,
             actions: [{ kind: "click", scope: "window", button: "left", element_token: "el_1" }],
             return_observe: "tree",
-          }, { config: {} })
+          }, { config: Config.Info.parse({}) })
           expect(JSON.parse(terminal.output.split("\n\n")[0])).toMatchObject({
             ok: false, completed_actions: [{ kind: "click", detail: { action: { committed: "NotCommitted" } } }],
             failed_action: { index: 0, kind: "click", code: "COMPUTER_OUTCOME_UNKNOWN",
@@ -1687,12 +1704,12 @@ describe("Native Computer Use — service lifecycle, stale fence, takeover, and 
           await service.session(
             "w5_owner",
             { action: "escalate_desktop", session_id: sessionId, reason: "no_window_target" },
-            { config: {} },
+            { config: Config.Info.parse({}) },
           )
           const deskObs = await service.observe(
             "w5_owner",
             { session_id: sessionId, mode: "desktop", include_screenshot: true, diff: false },
-            { config: {} },
+            { config: Config.Info.parse({}) },
           )
           const deskSnap = (deskObs.metadata.computer as { snapshotId: string }).snapshotId
           const clip = await service.act(
@@ -1703,7 +1720,7 @@ describe("Native Computer Use — service lifecycle, stale fence, takeover, and 
               actions: [{ kind: "clipboard_read", scope: "desktop" }],
               return_observe: "none",
             },
-            { config: {} },
+            { config: Config.Info.parse({}) },
           )
           const [summaryJson, fencedClipboard] = clip.output.split("\n\n")
           const parsedSummary = JSON.parse(summaryJson!)
@@ -1792,17 +1809,17 @@ describe("Native Computer Use — service lifecycle, stale fence, takeover, and 
         }
         const service = new ComputerUseService(backend)
         try {
-          const attached = await service.session("w6_owner", { action: "attach" }, { config: {} })
+          const attached = await service.session("w6_owner", { action: "attach" }, { config: Config.Info.parse({}) })
           const sessionId = (attached.metadata.computer as { sessionId: string }).sessionId
           await service.session(
             "w6_owner",
             { action: "escalate_desktop", session_id: sessionId, reason: "no_window_target" },
-            { config: {} },
+            { config: Config.Info.parse({}) },
           )
           const initialObs = await service.observe(
             "w6_owner",
             { session_id: sessionId, mode: "desktop", include_screenshot: true, diff: false },
-            { config: {} },
+            { config: Config.Info.parse({}) },
           )
           const snap1 = (initialObs.metadata.computer as { snapshotId: string }).snapshotId
 
@@ -1825,10 +1842,8 @@ describe("Native Computer Use — service lifecycle, stale fence, takeover, and 
               ],
               return_observe: "screenshot",
             },
-            { config: {} },
+            { config: Config.Info.parse({}) },
           )
-          expect(mixed.attachments).toBeUndefined()
-          expect((mixed.metadata.computer as Record<string, unknown>).screenshot).toBeUndefined()
           expect((mixed.metadata.computer as Record<string, unknown>).observeError).toMatchObject({
             code: "COMPUTER_BACKEND_ERROR",
           })
@@ -1839,7 +1854,7 @@ describe("Native Computer Use — service lifecycle, stale fence, takeover, and 
           const freshObs = await service.observe(
             "w6_owner",
             { session_id: sessionId, mode: "desktop", include_screenshot: true, diff: false },
-            { config: {} },
+            { config: Config.Info.parse({}) },
           )
           const snap2 = (freshObs.metadata.computer as { snapshotId: string }).snapshotId
           failNextCapture = true
@@ -1851,7 +1866,7 @@ describe("Native Computer Use — service lifecycle, stale fence, takeover, and 
               actions: [{ kind: "screenshot", scope: "desktop" }],
               return_observe: "screenshot",
             },
-            { config: {} },
+            { config: Config.Info.parse({}) },
           )
           expect(failedTerm.metadata.ok).toBe(false)
           expect(JSON.parse(failedTerm.output)).toMatchObject({

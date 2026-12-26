@@ -1,3 +1,4 @@
+import { z } from "zod"
 import "../../src/application/composition"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -133,7 +134,11 @@ async function run() {
             body: JSON.stringify({ messageID, agent: "chat", model, command }),
           }),
         )
-        const body = (await response.json()) as any
+        const body = z.object({
+          name: z.string().optional(),
+          info: z.object({ id: z.string(), finish: z.string().optional() }).optional(),
+          parts: z.array(z.object({ state: z.object({ status: z.string() }).optional() })).optional(),
+        }).parse(await response.json())
         return {
           status: response.status,
           errorName: body.name,

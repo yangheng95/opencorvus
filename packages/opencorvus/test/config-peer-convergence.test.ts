@@ -30,9 +30,9 @@ describe.serial("cross-process Config convergence", () => {
       scanning.resolve()
       await resume.promise
     }
-    const listener = (event: { directory?: string; payload: { type?: string; properties?: Config.Info } }) => {
+    const listener = (event: GlobalEvent) => {
       if (event.directory === later.path && event.payload.type === Config.Event.ProjectChanged.type) {
-        const name = event.payload.properties?.username
+        const name = Config.Info.parse(event.payload.properties).username
         if (name === "peer-after-open") changed.resolve(name)
       }
     }
@@ -84,9 +84,9 @@ describe.serial("cross-process Config convergence", () => {
         preparation.resolve()
         await release.promise
       }
-      const listener = (event: { directory?: string; payload: { type?: string; properties?: Config.Info } }) => {
+      const listener = (event: GlobalEvent) => {
         if (event.directory !== project.path || event.payload.type !== Config.Event.ProjectChanged.type) return
-        const username = event.payload.properties?.username
+        const username = Config.Info.parse(event.payload.properties).username
         if (username) observed.push(username)
         if (username === "joined-final") {
           finalAttempts++
@@ -170,11 +170,11 @@ describe.serial("cross-process Config convergence", () => {
     const retried = new Promise<void>((resolve) => {
       resolveRetried = resolve
     })
-    const listener = (event: { directory?: string; payload: { type?: string; properties?: Config.Info } }) => {
+    const listener = (event: GlobalEvent) => {
       if (
         event.directory !== project.path ||
         event.payload.type !== Config.Event.ProjectChanged.type ||
-        event.payload.properties?.username !== "retry-after"
+        Config.Info.parse(event.payload.properties).username !== "retry-after"
       ) {
         return
       }
@@ -218,11 +218,11 @@ describe.serial("cross-process Config convergence", () => {
     })
     const timeline: string[] = []
     let matchingEvents = 0
-    const listener = (event: { directory?: string; payload: { type?: string; properties?: Config.Info } }) => {
+    const listener = (event: GlobalEvent) => {
       if (
         event.directory !== project.path ||
         event.payload.type !== Config.Event.ProjectChanged.type ||
-        event.payload.properties?.username !== "drain-after"
+        Config.Info.parse(event.payload.properties).username !== "drain-after"
       ) {
         return
       }
@@ -299,9 +299,9 @@ describe.serial("cross-process Config convergence", () => {
       resolveLater = resolve
     })
     const observed: string[] = []
-    const listener = async (event: { directory?: string; payload: { type?: string; properties?: Config.Info } }) => {
+    const listener = async (event: GlobalEvent) => {
       if (event.directory !== changedProject.path || event.payload.type !== Config.Event.ProjectChanged.type) return
-      const description = event.payload.properties?.agent?.coding?.description
+      const description = Config.Info.parse(event.payload.properties).agent?.coding?.description
       if (!description) return
       observed.push(description)
       if (description === "peer-middle") {
@@ -351,10 +351,10 @@ describe.serial("cross-process Config convergence", () => {
       if (middleExitCode !== 0) {
         throw new Error(`Middle peer configuration writer exited ${middleExitCode}: ${await middleStderr}`)
       }
-      finalMutation = Instance.provide({
+      finalMutation = (async () => await Instance.provide({
         directory: changedProject.path,
         fn: () => Config.updateProjectPatch({ agent: { coding: { description: "peer-after" } } }),
-      })
+      }))()
       await within("local Project settlement admission", localSettlementReady)
       releaseMiddle()
       await within("final queued peer transition", finalObserved)
@@ -375,8 +375,8 @@ describe.serial("cross-process Config convergence", () => {
           stderr: "pipe",
         },
       )
-      laterStdout = new Response(laterWorker.stdout).text()
-      laterStderr = new Response(laterWorker.stderr).text()
+      laterStdout = new Response(laterWorker.stdout as ReadableStream<Uint8Array>).text()
+      laterStderr = new Response(laterWorker.stderr as ReadableStream<Uint8Array>).text()
       await within("peer write after local writer reset", laterObserved)
       const laterExitCode = await laterWorker.exited
       if (laterExitCode !== 0) throw new Error(`Later peer writer exited ${laterExitCode}: ${await laterStderr}`)
@@ -478,17 +478,17 @@ describe.serial("cross-process Config convergence", () => {
         resolveCrossSource = resolve
       })
       const observed = new Map<string, string[]>()
-      const listener = async (event: { directory?: string; payload: { type?: string; properties?: Config.Info } }) => {
+      const listener = async (event: GlobalEvent) => {
         if (event.payload.type !== Config.Event.ProjectChanged.type) return
         if (event.directory !== firstProject.path && event.directory !== secondProject.path) return
-        const username = event.payload.properties?.username
+        const username = Config.Info.parse(event.payload.properties).username
         if (username !== "peer-global-middle" && username !== "peer-global-after" && username !== "peer-global-later") {
           return
         }
         const label =
           username === "peer-global-middle" &&
           event.directory === firstProject.path &&
-          event.payload.properties?.agent?.coding?.description === "cross-source"
+          Config.Info.parse(event.payload.properties).agent?.coding?.description === "cross-source"
             ? "cross-source"
             : username
         const entries = observed.get(event.directory) ?? []
@@ -577,8 +577,8 @@ describe.serial("cross-process Config convergence", () => {
             stderr: "pipe",
           },
         )
-        crossSourceStdout = new Response(crossSourceWorker.stdout).text()
-        crossSourceStderr = new Response(crossSourceWorker.stderr).text()
+        crossSourceStdout = new Response(crossSourceWorker.stdout as ReadableStream<Uint8Array>).text()
+        crossSourceStderr = new Response(crossSourceWorker.stderr as ReadableStream<Uint8Array>).text()
         const crossSourceExitCode = await within("cross-source peer writer commit", crossSourceWorker.exited)
         if (crossSourceExitCode !== 0) {
           throw new Error(`Cross-source peer writer exited ${crossSourceExitCode}: ${await crossSourceStderr}`)
@@ -609,8 +609,8 @@ describe.serial("cross-process Config convergence", () => {
             stderr: "pipe",
           },
         )
-        laterStdout = new Response(laterWorker.stdout).text()
-        laterStderr = new Response(laterWorker.stderr).text()
+        laterStdout = new Response(laterWorker.stdout as ReadableStream<Uint8Array>).text()
+        laterStderr = new Response(laterWorker.stderr as ReadableStream<Uint8Array>).text()
         await within("peer global write after local writer reset", laterChanged, 30_000)
         const laterExitCode = await laterWorker.exited
         if (laterExitCode !== 0)
@@ -641,10 +641,10 @@ describe.serial("cross-process Config convergence", () => {
         }).toEqual({
           exitCode: 0,
           stdout: { username: "peer-global-middle" },
-          observed: [
+          observed: ([
             [firstProject.path, ["peer-global-middle", "cross-source", "peer-global-after", "peer-global-later"]],
             [secondProject.path, ["peer-global-middle", "peer-global-after", "peer-global-later"]],
-          ].sort(([left], [right]) => left.localeCompare(right)),
+          ] satisfies [string, string[]][]).sort(([left], [right]) => left.localeCompare(right)),
           localUsername: "peer-global-after",
           crossSourceExitCode: 0,
           crossSourceStdout: { description: "cross-source" },

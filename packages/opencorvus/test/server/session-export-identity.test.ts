@@ -55,6 +55,7 @@ for (const experience of ["chat", "work"] as const) {
       })
       const reply = "完整回复\n保留原始换行和 Unicode。"
       await Session.updatePart({ id: Identifier.ascending("part"), messageID: assistant.id, sessionID: session.id, type: "text", text: reply })
+      if (assistant.role !== "assistant") throw new Error("Expected an assistant to complete")
       await Session.updateMessage({ ...assistant, time: { created: 121, completed: 122 } })
       return { session, ids: [...ids, assistant.id], texts: [...texts, reply] }
     } })
@@ -62,8 +63,9 @@ for (const experience of ["chat", "work"] as const) {
     const result = await read(project.path, original.session.id)
     expect(result.status).toBe(200)
     expect(result.body.session).toEqual({ id: original.session.id, title: original.session.title, time: original.session.time })
-    expect(result.body.messages.map((message: any) => message.info.id)).toEqual(original.ids)
-    expect(result.body.messages.map((message: any) => message.parts.map((part: any) => part.text))).toEqual(original.texts.map(text => [text]))
+    const messages: { info: { id: string }; parts: { text: string }[] }[] = result.body.messages
+    expect(messages.map(message => message.info.id)).toEqual(original.ids)
+    expect(messages.map(message => message.parts.map(part => part.text))).toEqual(original.texts.map(text => [text]))
     expect(result.body.messages.at(-1).info).toMatchObject({ role: "assistant", author: experience, time: { created: 121, completed: 122 } })
   }, 60_000)
 }

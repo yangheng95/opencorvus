@@ -1,3 +1,4 @@
+import { ProviderPacket } from "./provider-packet"
 import fs from "node:fs/promises"
 import path from "node:path"
 import z from "zod"
@@ -28,13 +29,13 @@ if (mode?.startsWith("event-")) {
     hostname: "127.0.0.1",
     port: prior?.providerPort ?? 0,
     async fetch(request) {
-      const body = (await request.json()) as any
+      const body = ProviderPacket.parse(await request.json())
       const { controlledMemoryReply, controlledProviderRequestKind } = await import("./controlled-streaming-provider")
       const content =
         controlledProviderRequestKind(body.messages ?? []) === "memory"
           ? controlledMemoryReply(body.messages)
           : "Actual Event target reply."
-      const chunk = (delta: any, finish: any) =>
+      const chunk = (delta: { role?: "assistant"; content?: string }, finish: "stop" | null) =>
         `data: ${JSON.stringify({ id: "event-actual", object: "chat.completion.chunk", created: Math.floor(Date.now() / 1000), model: "event", choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`
       return new Response(
         chunk({ role: "assistant" }, null) + chunk({ content }, null) + chunk({}, "stop") + "data: [DONE]\n\n",

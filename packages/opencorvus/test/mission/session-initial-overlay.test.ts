@@ -165,7 +165,7 @@ describe("Mission Session creation commits its model overlay", () => {
         expect({
           sameSession: again.id === first.id,
           title: again.title,
-          model: ((again.metadata as any)?.configOverlay ?? {}).model,
+          model: ((again.metadata as { configOverlay?: { model?: string } } | undefined)?.configOverlay ?? {}).model,
         }).toEqual({
           sameSession: true,
           title: "First title",

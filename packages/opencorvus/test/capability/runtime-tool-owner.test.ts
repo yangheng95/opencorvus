@@ -1,3 +1,5 @@
+import { textSHA256 } from "@/expert-squad/projection-hash"
+import { createStageToolMaterializerBinding } from "@/agent/stage-tool-materializer"
 import { describe, expect, spyOn, test } from "bun:test"
 import * as Runner from "@/agent/runner"
 import { VisualQaAgent } from "@/visual-qa/agent"
@@ -179,23 +181,37 @@ describe("exact Runtime Tool factory owner", () => {
   })
 
   test("reconstructs a non-requirements mixed adapter collector from its occurrence binding", async () => {
-    const payload = {
+    const toolID = "register_visual_qa_check_item"
+    const taskID = "task_visual_recovery"
+    const stageOwned = [toolID, "register_visual_qa_problem_dom_region"]
+    const payload: WorkerTurnDescriptor.Payload = {
       identity: {
-        dispatchAdapterID: "visual_qa",
-        dispatchAdapterABIVersion: 1,
-        agentID: "visual-reviewer",
+        agentID: "visual-reviewer", baseRole: "visual-qa", sessionKind: "visual-qa",
+        dispatchAdapterID: "visual_qa", runtimeTemplateABIVersion: 1, dispatchAdapterABIVersion: 1,
+        projectionHash: textSHA256("visual-reviewer"),
       },
-      lifecycle: { taskID: "task_visual_recovery" },
-      messageAuthority: { user_message_id: "message_visual_recovery" },
+      expertSquadID: "advanced",
+      packageRevision: {
+        scope: "built_in", projectID: null, namespace: "builtin", id: "advanced",
+        version: "2026.12.19.1", packageDigest: "a".repeat(64),
+      },
+      model: { selection: "explicit", providerID: "test", modelID: "visual-review" },
+      prompt: { systemMode: "complete", systemSha256: textSHA256("Review the supplied visual evidence.") },
+      output: { format: "text", resultMode: "reply" },
+      lifecycle: { taskID, workScope: { kind: "task" } },
+      messageAuthority: {
+        user_message_id: Identifier.ascending("message"),
+        control_text_parts: [{ part_id: Identifier.ascending("part"), text_sha256: textSHA256("Inspect navigation") }],
+      },
       tools: {
+        enabled: stageOwned, stageOwned,
         stageMaterializers: {
-          register_visual_qa_problem_dom_region: {
-            input: { taskID: "task_visual_recovery", projectRoot: "C:/visual-recovery" },
-          },
+          register_visual_qa_problem_dom_region: createStageToolMaterializerBinding({
+            id: "visual-qa.problem-dom-region", input: { taskID, projectRoot: "C:/visual-recovery" },
+          }),
         },
       },
-    } as any
-    const toolID = "register_visual_qa_check_item"
+    }
     const reducerVersion = DispatchAdapterContractRegistry.collectorReducerVersion("visual_qa")
     const refs = durableToolkitInputRefs(payload)
     const effectfulToolID = "register_visual_qa_problem_dom_region"

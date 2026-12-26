@@ -1,3 +1,4 @@
+import { processorStream } from "./fixture/stream-event"
 import { SessionRuntimeContractMissingError } from "@/session/runtime-contract-error"
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
@@ -150,7 +151,7 @@ describe("SessionLoop Tool execution authority integration", () => {
         const session = await Session.create({ kind: "assistant", title: "Control direct Task query" })
         const provider = spyOn(Provider, "getModel").mockResolvedValue(model)
         let providerStep = 0
-        const stream = mockPreparedStream(async (input) => {
+        const stream = mockPreparedStream(processorStream(async (input) => {
           providerStep += 1
           if (providerStep === 1) {
             expect(Object.keys(input.tools).sort()).toEqual([
@@ -201,7 +202,7 @@ describe("SessionLoop Tool execution authority integration", () => {
                   totalUsage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
                 }
               })(),
-            } as Awaited<ReturnType<typeof LLM.stream>>
+            }
           }
           return {
             stream: (async function* () {
@@ -220,8 +221,8 @@ describe("SessionLoop Tool execution authority integration", () => {
                 totalUsage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
               }
             })(),
-          } as Awaited<ReturnType<typeof LLM.stream>>
-        })
+          }
+        }))
         try {
           const reply = await withControlPromptContext(session.id, { surface: "panel", allowCreate: true }, () =>
             SessionPrompt.prompt({
@@ -597,6 +598,7 @@ describe("SessionLoop Tool execution authority integration", () => {
           providerID: model.providerID,
           time: { created: Date.now() },
         })
+        if (assistant.role !== "assistant") throw new Error("Expected coding assistant")
         const abort = new AbortController().signal
         const processor = SessionProcessor.create({ assistantMessage: assistant, sessionID: session.id, model, abort })
         const tools = (
@@ -626,7 +628,7 @@ describe("SessionLoop Tool execution authority integration", () => {
         try {
           await edit.execute(input, {
             toolCallId: toolCallID,
-            messages: [],
+            messages: [], context: {},
             abortSignal: abort,
           })
           observed = observe.mock.calls.map((call) => [call[0]])
@@ -727,7 +729,7 @@ describe("SessionLoop Tool execution authority integration", () => {
         const stopAsked = Bus.subscribe(PermissionAuthority.Event.Asked, ({ properties }) => resolveAsked(properties))
         const pending = tools.write!.execute!(toolInput, {
           toolCallId: toolCallID,
-          messages: [],
+          messages: [], context: {},
           abortSignal: abort,
         }).catch((error) => error)
         const request = await Promise.race([
@@ -768,7 +770,7 @@ describe("SessionLoop Tool execution authority integration", () => {
       fn: async () => {
         const modelSpy = spyOn(Provider, "getModel").mockResolvedValue(model)
         const streamSpy = mockPreparedStream(
-          async () =>
+          processorStream(async () =>
             ({
               stream: (async function* () {
                 yield { type: "start" }
@@ -783,7 +785,7 @@ describe("SessionLoop Tool execution authority integration", () => {
                   totalUsage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
                 }
               })(),
-            }) as Awaited<ReturnType<typeof LLM.stream>>,
+            })),
         )
         try {
           expect(await PermissionAuthority.resumeApprovedContinuations()).toEqual({
@@ -903,6 +905,7 @@ describe("SessionLoop Tool execution authority integration", () => {
           source: "user",
           kind: "user_content",
         })
+        if (user.role !== "user" || userPart.type !== "text") throw new Error("Expected worker control text")
         const contextTools = {}
         const owner = MCP.createScopedConnectionOwner(
           `worker:${taskID}:${session.id}`,
@@ -1035,7 +1038,7 @@ describe("SessionLoop Tool execution authority integration", () => {
         const skillPending = tools.skill!
           .execute!(skillInput, {
             toolCallId: "call_projected_worker_explicit_skill",
-            messages: [],
+            messages: [], context: {},
             abortSignal: abort,
           })
           .catch((error) => error)
@@ -1064,7 +1067,7 @@ describe("SessionLoop Tool execution authority integration", () => {
         const stopAsked = Bus.subscribe(PermissionAuthority.Event.Asked, ({ properties }) => resolveAsked(properties))
         const pending = tools.write!.execute!(toolInput, {
           toolCallId: toolCallID,
-          messages: [],
+          messages: [], context: {},
           abortSignal: abort,
         }).catch((error) => error)
         const request = await asked
@@ -1193,6 +1196,7 @@ describe("SessionLoop Tool execution authority integration", () => {
           type: "text",
           text: "Inspect the current Architect draft through persisted Tool authority.",
         })
+        if (architectUser.role !== "user" || architectUserPart.type !== "text") throw new Error("Expected worker control text")
         const architectOutputTools = createArchitectOutputTools({
           selectedExistingGoals(options, toolName) {
             assertArchitectOutputToolTurnIdentity({ taskID, toolName, options })
@@ -1324,6 +1328,7 @@ describe("SessionLoop Tool execution authority integration", () => {
             .map((item) => item.ref.local_ref),
         ).toEqual([...architectStageOwned].sort())
         const architectAbort = new AbortController().signal
+        if (architectAssistant.role !== "assistant") throw new Error("Expected architect assistant")
         const architectProcessor = SessionProcessor.create({
           assistantMessage: architectAssistant,
           sessionID: architectSession.id,
@@ -1352,7 +1357,7 @@ describe("SessionLoop Tool execution authority integration", () => {
           {},
           {
             toolCallId: architectToolCallID,
-            messages: [],
+            messages: [], context: {},
             abortSignal: architectAbort,
           },
         )
@@ -1389,6 +1394,7 @@ describe("SessionLoop Tool execution authority integration", () => {
           type: "text",
           text: "Register the persisted runtime decision.",
         })
+        if (user.role !== "user" || userPart.type !== "text") throw new Error("Expected worker control text")
         const outputTools = createRequirementsOutputToolFactory({ taskID })
         const stageOwned = ["register_requirement", "register_decision"]
         const requirementsRuntimeTools = Object.fromEntries(
@@ -1526,7 +1532,7 @@ describe("SessionLoop Tool execution authority integration", () => {
         const stopAsked = Bus.subscribe(PermissionAuthority.Event.Asked, ({ properties }) => resolveAsked(properties))
         const pending = tools.register_decision!.execute!(toolInput, {
           toolCallId: toolCallID,
-          messages: [],
+          messages: [], context: {},
           abortSignal: abort,
         }).catch((error) => error)
         const request = await Promise.race([
@@ -1676,6 +1682,7 @@ describe("SessionLoop Tool execution authority integration", () => {
           type: "text",
           text: "process restart decision",
         })
+        if (user.role !== "user" || userPart.type !== "text") throw new Error("Expected worker control text")
         const outputTools = createRequirementsOutputToolFactory({ taskID })
         const stageOwned = ["register_requirement", "register_decision"]
         const requirementsRuntimeTools = Object.fromEntries(
@@ -1824,7 +1831,7 @@ describe("SessionLoop Tool execution authority integration", () => {
         }
         const collectorRaw = await tools.register_requirement!.execute!(collectorInput, {
           toolCallId: collectorCallID,
-          messages: [],
+          messages: [], context: {},
           abortSignal: abort,
         })
         const collectorOutput = normalizeToolResult(collectorRaw)
@@ -1839,7 +1846,7 @@ describe("SessionLoop Tool execution authority integration", () => {
         })
         const pending = tools.register_decision!.execute!(toolInput, {
           toolCallId: toolCallID,
-          messages: [],
+          messages: [], context: {},
           abortSignal: abort,
         }).catch((error) => error)
         const request = await asked

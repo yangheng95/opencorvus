@@ -1,3 +1,5 @@
+import { Config } from "@/config/config"
+import { z } from "zod"
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { Instance, runOutsideInstanceContext } from "../../src/project/instance"
 import fs from "node:fs/promises"
@@ -24,6 +26,13 @@ import { controlledProviderDefinition } from "../fixture/controlled-streaming-pr
 import { Database } from "../../src/storage/db"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 import { persistNaturalTaskReply } from "../fixture/task-root-reply"
+
+const Conversation = z.object({
+  transcript: z.array(z.object({
+    info: z.object({ id: z.string(), author: z.string(), agent: z.string() }),
+    parts: z.array(z.object({ type: z.string(), text: z.string().optional() })),
+  })),
+})
 
 afterEach(async () => {
   Server.resetProjectRoutesAppForTest()
@@ -155,8 +164,8 @@ describe("source-scoped side conversations", () => {
         await reply(side.id, sideInput, "Independent Chat answer")
         const response = await Server.App().request(`/session/${side.id}/conversation`, { headers: { "x-opencorvus-directory": project.path } })
         expect(response.status).toBe(200)
-        const body = await response.json()
-        expect(body.transcript.map((message: any) => ({ author: message.info.author, agent: message.info.agent, text: message.parts.find((part: any) => part.type === "text")?.text }))).toEqual([
+        const body = Conversation.parse(await response.json())
+        expect(body.transcript.map((message) => ({ author: message.info.author, agent: message.info.agent, text: message.parts.find((part) => part.type === "text")?.text }))).toEqual([
           { author: "user", agent: "work", text: "Original Work question" },
           { author: "work", agent: "work", text: "Original Work answer" },
           { author: "user", agent: "chat", text: "Independent Chat question" },
@@ -396,8 +405,8 @@ describe("source-scoped side conversations", () => {
           expect(((await list.json()) as Session.Info[]).map((item) => item.id)).toEqual([side.id])
           const view = await Server.App().request(`/session/${side.id}/conversation`, { headers })
           expect(view.status).toBe(200)
-          const payload = (await view.json()) as any
-          expect(payload.transcript.map((message: any) => message.parts[0]?.text)).toEqual([
+          const payload = Conversation.parse(await view.json())
+          expect(payload.transcript.map((message) => message.parts[0]?.text)).toEqual([
             "Explain the design",
             "The design uses independent sessions.",
             "> independent sessions\n\nWhy?",
@@ -409,7 +418,7 @@ describe("source-scoped side conversations", () => {
             agentID: "chat",
             agent: { options: {}, prompt: "Primary assistant" },
             model: await Provider.getModel("test", "side-chat", {
-              config: { provider: { test: controlledProviderDefinition("side-chat", "http://127.0.0.1:1/v1") } },
+              config: Config.Info.parse({ provider: { test: controlledProviderDefinition("side-chat", "http://127.0.0.1:1/v1") } }),
             }),
             system: [],
           })

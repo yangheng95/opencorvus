@@ -108,7 +108,7 @@ async function withStagedWake(
           resources: {
             mcp,
             tools: createRuntimeToolOwner({
-              leaves: testRuntimeToolFactories(raw as any, "projected", { source: "scheduler-projection" }),
+              leaves: testRuntimeToolFactories(raw, "projected", { source: "scheduler-projection" }),
             }),
           },
         },

@@ -1,3 +1,5 @@
+import { eventOfType, type EventEnvelope, type StreamEventName } from "../fixture/stream-event"
+import { ProviderPacket } from "../fixture/provider-packet"
 import { afterEach, expect, test } from "bun:test"
 import http from "node:http"
 import { once } from "node:events"
@@ -28,13 +30,13 @@ async function prefixProvider(prefix: string, suffix: string, failFirst = false)
   const release = Promise.withResolvers<void>()
   const prefixSent = Promise.withResolvers<void>()
   let phase = "awaiting-request"
-  const requests: any[] = []
+  const requests: ProviderPacket[] = []
   const sockets = new Set<import("node:net").Socket>()
   const closed: Promise<void>[] = []
   const server = http.createServer(async (request, response) => {
     let source = ""
     for await (const chunk of request) source += String(chunk)
-    const body = JSON.parse(source)
+    const body = ProviderPacket.parse(JSON.parse(source))
     requests.push(body)
     const first = requests.length === 1
     response.on("close", () => {
@@ -122,6 +124,11 @@ function inactivityReceipt<T>(label: string) {
   return { promise: result.promise, progress, resolve: result.resolve, dispose: () => clearTimeout(timer) }
 }
 
+function completedTime(part: Message.TextPart) {
+  if (part.time?.end === undefined) throw new Error(`Missing end time for text part ${part.id}`)
+  return { start: part.time.start, end: part.time.end }
+}
+
 async function connectedFrame(response: Response) {
   if (!response.body) throw new Error("Actual Session SSE has no body")
   const reader = response.body.getReader()
@@ -141,8 +148,8 @@ async function connectedFrame(response: Response) {
           .map((line) => line.slice(5).trimStart())
           .join("\n")
         if (!data) continue
-        const event = JSON.parse(data)
-        if (event.type === "session.connected") return event
+        const event: EventEnvelope = JSON.parse(data)
+        if (event.type === "session.connected") return eventOfType(event, "session.connected")
       }
     }
   } finally {
@@ -340,9 +347,9 @@ test("a running HTTP Provider persists its exact prefix for a late Session subsc
         expect(response.status).toBe(200)
         const connected = await connectedFrame(response)
         const restored = connected.payload.conversationSnapshot.transcript.find(
-          (entry: any) => entry.info.id === fixture.assistantID,
+          (entry) => entry.info.id === fixture.assistantID,
         )
-        expect(restored.parts.find((part: any) => part.id === published.id)).toMatchObject({
+        expect(restored?.parts.find((part) => part.id === published.id)).toMatchObject({
           id: published.id,
           text: prefix,
           time: { start: startedAt },
@@ -356,7 +363,7 @@ test("a running HTTP Provider persists its exact prefix for a late Session subsc
       const finishedPart = complete.parts.find(
         (part): part is Message.TextPart => part.id === published.id && part.type === "text",
       )!
-      const finishedTime = { ...finishedPart.time! }
+      const finishedTime = completedTime(finishedPart)
       expect(finishedTime.start).toBe(startedAt)
       expect(finishedTime.end).toBeGreaterThan(startedAt)
       expect(observed.completed).toContainEqual({ id: published.id, time: finishedTime })
@@ -408,14 +415,14 @@ test("a late Session stream receives the complete field after missing an unpersi
       reader = response.body!.getReader()
       const decoder = new TextDecoder()
       let pending = ""
-      const next = async (type: string) => {
+      const next = async <K extends StreamEventName>(type: K) => {
         for (;;) {
           const boundary = pending.indexOf("\n\n")
           if (boundary >= 0) {
             const frame = pending.slice(0, boundary)
             pending = pending.slice(boundary + 2)
             const data = frame.split("\n").filter((line) => line.startsWith("data:")).map((line) => line.slice(5).trimStart()).join("\n")
-            if (data) { const event = JSON.parse(data); if (event.type === type) return event }
+            if (data) { const event: EventEnvelope = JSON.parse(data); if (event.type === type) return eventOfType(event, type) }
             continue
           }
           const chunk = await reader!.read()
@@ -451,7 +458,7 @@ test("natural short completion commits its complete text and stream deltas", asy
       const complete = await MessageStore.get({ sessionID: fixture.sessionID, messageID: fixture.assistantID })
       const finishedPart = complete.parts.find((part): part is Message.TextPart => part.type === "text")!
       expect(observed.starts.get(finishedPart.id)).toEqual(expect.any(Number))
-      const finishedTime = { ...finishedPart.time! }
+      const finishedTime = completedTime(finishedPart)
       expect(finishedTime.start).toBe(observed.starts.get(finishedPart.id)!)
       expect(finishedTime.end).toBeGreaterThanOrEqual(observed.starts.get(finishedPart.id)!)
       expect(observed.completed).toContainEqual({ id: finishedPart.id, time: finishedTime })
@@ -491,7 +498,7 @@ test("external cancellation finalizes the exact accepted partial text under the 
       const finishedPart = complete.parts.find(
         (part): part is Message.TextPart => part.id === published.id && part.type === "text",
       )!
-      const finishedTime = { ...finishedPart.time! }
+      const finishedTime = completedTime(finishedPart)
       expect(finishedTime.start).toBe(startedAt)
       expect(finishedTime.end).toBeGreaterThan(startedAt)
       expect(observed.completed).toContainEqual({ id: published.id, time: finishedTime })
@@ -520,7 +527,7 @@ test("a real interrupted HTTP attempt recovers to one complete accepted answer",
         const complete = await MessageStore.get({ sessionID: fixture.sessionID, messageID: fixture.assistantID })
         const finishedPart = complete.parts.find((part): part is Message.TextPart => part.type === "text")!
         expect(observed.starts.get(finishedPart.id)).toEqual(expect.any(Number))
-        const finishedTime = { ...finishedPart.time! }
+        const finishedTime = completedTime(finishedPart)
         expect(finishedTime.start).toBe(observed.starts.get(finishedPart.id)!)
         expect(finishedTime.end).toBeGreaterThanOrEqual(observed.starts.get(finishedPart.id)!)
         expect(observed.completed).toContainEqual({ id: finishedPart.id, time: finishedTime })
@@ -590,7 +597,7 @@ test("two concurrent Projects retain their own exact running prefix and final te
           const finishedPart = complete.parts.find(
             (part): part is Message.TextPart => part.id === published.id && part.type === "text",
           )!
-          const finishedTime = { ...finishedPart.time! }
+          const finishedTime = completedTime(finishedPart)
           expect(finishedTime.start).toBe(startedAt)
           expect(finishedTime.end).toBeGreaterThan(startedAt)
           expect(observed.completed).toContainEqual({ id: published.id, time: finishedTime })

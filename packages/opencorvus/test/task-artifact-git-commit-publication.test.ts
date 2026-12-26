@@ -318,8 +318,8 @@ describe("Task Artifact immutable Git commit publication", () => {
     expect(current.description).toContain("take a fresh snapshot of the final reviewed set")
     expect(createArtifactSnapshotAiTool("snapshot-description").description).toBe(current.description)
     const managed = await ArtifactSnapshotTool.init({ artifactSnapshotSource: "merged_primary_commit" })
-    const currentSchema = asSchema(current.parameters as never).jsonSchema as Record<string, any>
-    const managedSchema = asSchema(managed.parameters as never).jsonSchema as Record<string, any>
+    const currentSchema = asSchema(current.parameters as never).jsonSchema as { properties: Record<string, unknown>; required?: string[] }
+    const managedSchema = asSchema(managed.parameters as never).jsonSchema as { properties: Record<string, unknown>; required?: string[] }
     const files = [{ path: "artifacts/result.md", media_type: "text/markdown" }]
 
     expect({

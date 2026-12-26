@@ -103,9 +103,15 @@ async function createBoundTask() {
   return { taskID, session }
 }
 
+function rootSession(taskID: string) {
+  const id = requireTask(taskID).session_id
+  if (!id) throw new Error(`Expected a root session for ${taskID}`)
+  return id
+}
+
 async function settleTaskCreationIngress(input: { taskID: string; wakeID?: string }) {
   if (!input.wakeID) throw new Error(`Task ${input.taskID} creation runner requires its exact ingress ID`)
-  const rootSessionID = requireTask(input.taskID).session_id
+  const rootSessionID = rootSession(input.taskID)
   const session = await Session.create({
     kind: "orchestrator",
     parentID: rootSessionID,
@@ -127,7 +133,6 @@ async function settleTaskCreationIngress(input: { taskID: string; wakeID?: strin
     cost: 0,
     tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
     finish: "stop",
-    taskIngress: { id: input.wakeID, kind: "task_creation" },
   }
   await Session.persistMessage({
     info,
@@ -213,7 +218,7 @@ describe("Task package revision binding", () => {
               request: "Attempt a Mission Task without an explicit Expert Squad",
               productPillar: "code",
               model: "firmware/gpt-5",
-            },
+            } as Parameters<typeof EngineService.createTask>[0],
             missionCreator,
           )
           throw new Error("Expected explicit Mission Expert Squad authority contract")
@@ -233,7 +238,7 @@ describe("Task package revision binding", () => {
       fn: async () => {
         const { taskID } = await createBoundTask()
         const expectedBinding = {
-          scope: "built_in",
+          scope: "built_in" as const,
           project_id: null,
           namespace: "builtin",
           id: "base",
@@ -247,7 +252,7 @@ describe("Task package revision binding", () => {
         expect(
           taskRootOwnsPackageRevisionBinding({
             projectID: Instance.project.id,
-            sessionID: requireTask(taskID).session_id,
+            sessionID: rootSession(taskID),
           }),
         ).toBe(true)
 
@@ -347,7 +352,7 @@ describe("Task package revision binding", () => {
         const input = {
           requestID,
           request: "Create an exact package-pinned Task",
-          productPillar: "code",
+          productPillar: "code" as const,
           model: "firmware/gpt-5",
           promptProfile: "base",
           expectedPackageDigest: resolved.packageDigest,
@@ -359,6 +364,7 @@ describe("Task package revision binding", () => {
         expect(replayTaskID).toBe(firstTaskID)
         expect(requireTaskCreationIngressID(replayTaskID)).toBe(firstCreationIngressID)
         const firstTask = requireTask(firstTaskID)
+        if (!firstTask.session_id) throw new Error("Expected a package-pinned root session")
         expect((await Session.get(firstTask.session_id)).permission).toEqual([
           { permission: "websearch", pattern: "*", action: "allow" },
         ])
@@ -612,12 +618,13 @@ describe("Task package revision binding", () => {
           `${await readFile(path.join(candidateDirectory, "README.md"), "utf8")}\nCandidate benchmark revision.\n`,
         )
         const candidate = await ExpertSquadRegistry.loadSourcePackage(candidateDirectory)
-
+        const pillar = candidateManifest.product_pillars[0]
+        if (pillar !== "code" && pillar !== "work") throw new Error("Expected a task product pillar")
         const taskID = await EngineService.createTask(
           {
             requestID: `candidate-pin-${Identifier.ascending("artifact")}`,
             request: "Execute against the exact materialized candidate revision",
-            productPillar: candidateManifest.product_pillars[0]!,
+            productPillar: pillar,
             model: "firmware/gpt-5",
             promptProfile: "prism",
             expectedPackageDigest: candidate.packageDigest,
@@ -649,7 +656,7 @@ describe("Task package revision binding", () => {
             })
           ).packageRevision.packageDigest,
         ).toBe(candidate.packageDigest)
-        const sessionID = requireTask(taskID).session_id
+        const sessionID = rootSession(taskID)
         const packageRevisionForSession = taskPackageRevisionForSession(sessionID)
         expect(packageRevisionForSession?.packageDigest).toBe(candidate.packageDigest)
         const [projectConfig, effectiveConfig] = await Promise.all([

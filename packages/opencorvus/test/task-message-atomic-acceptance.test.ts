@@ -56,7 +56,7 @@ describe("Task operator message acceptance is one transaction", () => {
         expect(replay.user_message.info.id).toBe(first.user_message.info.id)
         expect(first.user_message.parts.filter((part) => part.type === "file")).toMatchObject(files)
         const expected = files.map((file) => ({
-          ...file, sha: plain.sha, size: bytes.length, source: "user-upload", intent: "task_input",
+          ...file, sha: plain.sha, size: bytes.length, source: "user-upload" as const, intent: "task_input" as const,
         }))
         expect(requireTask(initial).attachments).toEqual(expected)
         expect(requireTask(taskID).attachments).toEqual(expected)
@@ -99,7 +99,7 @@ describe("Task operator message acceptance is one transaction", () => {
         const task = await EngineService.getTask(taskID)
         const overlayModel = async () => {
           const rootSession = await Session.get(task.sessionID!)
-          const overlay = (rootSession.metadata as Record<string, any> | undefined)?.configOverlay
+          const overlay = (rootSession.metadata as { configOverlay?: { model?: string } } | undefined)?.configOverlay
           return typeof overlay?.model === "string" ? overlay.model : undefined
         }
         const userMessageCount = async () =>

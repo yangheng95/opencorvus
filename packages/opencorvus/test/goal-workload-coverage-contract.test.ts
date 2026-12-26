@@ -742,7 +742,7 @@ describe("Goal Workload coverage contract", () => {
         child.exited,
       ])
       expect(exitCode, stderr).toBe(expectedExit)
-      return JSON.parse(stdout.trim()) as Record<string, any>
+      return z.looseObject({}).parse(JSON.parse(stdout.trim()))
     }
     const waitForReady = async (workers: Array<{ label: string; child: ReturnType<typeof spawn> }>) => {
       const deadline = Date.now() + 120_000
@@ -771,7 +771,11 @@ describe("Goal Workload coverage contract", () => {
         { label: "publication-b", child: second },
       ])
       await fs.writeFile(path.join(barrier, "go"), "go")
-      const receipts = await Promise.all([read(first), read(second)])
+      const Publication = z.object({
+        publication: z.looseObject({ deliveryStatus: z.string(), locator: z.record(z.string(), z.unknown()) }),
+        exactArtifactCount: z.number(),
+      })
+      const receipts = Publication.array().parse(await Promise.all([read(first), read(second)]))
       expect(receipts.map((receipt) => receipt.publication)).toEqual([
         expect.objectContaining({ deliveryStatus: "complete" }),
         expect.objectContaining({ deliveryStatus: "complete" }),
@@ -821,7 +825,7 @@ describe("Goal Workload coverage contract", () => {
         child.exited,
       ])
       expect(exitCode, stderr).toBe(0)
-      return JSON.parse(stdout.trim()) as Record<string, any>
+      return z.looseObject({ winner: z.looseObject({ kind: z.string() }).optional() }).parse(JSON.parse(stdout.trim()))
     }
     const waitForReady = async (workers: Array<{ label: string; child: ReturnType<typeof spawn> }>) => {
       const deadline = Date.now() + 120_000
@@ -871,6 +875,7 @@ describe("Goal Workload coverage contract", () => {
         if (candidate.expected === undefined) {
           await fs.writeFile(path.join(barrier, simultaneousRelease), "go")
           const [firstReceipt, secondReceipt] = await Promise.all([read(first), read(second)])
+          if (!firstReceipt.winner || !secondReceipt.winner) throw new Error("Expected both settlement winners")
           expect([firstReceipt.winner.kind, secondReceipt.winner.kind]).toSatisfy(
             (kinds: string[]) => kinds[0] === kinds[1] && (kinds[0] === "terminal_success" || kinds[0] === "partial"),
           )
@@ -879,6 +884,7 @@ describe("Goal Workload coverage contract", () => {
           const firstReceipt = await read(first)
           await fs.writeFile(path.join(barrier, `release-${candidate.index}-second`), "go")
           const secondReceipt = await read(second)
+          if (!firstReceipt.winner || !secondReceipt.winner) throw new Error("Expected both settlement winners")
           expect([firstReceipt.winner.kind, secondReceipt.winner.kind]).toEqual([
             candidate.expected,
             candidate.expected,

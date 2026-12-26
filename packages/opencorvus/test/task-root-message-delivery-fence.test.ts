@@ -153,9 +153,15 @@ describe("accepted Task-root Message delivery", () => {
         fn: async () => {
           ensureTaskMessageProtocolBridge()
           const suspended = Bus.TestHooks.suppressAutomaticDurableDrain()
-          const events: any[] = []
+          type BridgePayload = {
+            info?: { id: string }
+            part?: { messageID: string }
+            messageID?: string
+            parts?: Pick<Message.Part, "id" | "type">[]
+          }
+          const events: { type: string; payload: BridgePayload }[] = []
           const stop = ProtocolStore.subscribeEvents((event) => {
-            if (event.source === "session.bridge") events.push(event)
+            if (event.source === "session.bridge") events.push({ type: event.type, payload: event.payload ?? {} })
           })
           try {
             const accepted = await acceptedRootMessage(`${author} delayed original input`, author, true)
@@ -167,12 +173,12 @@ describe("accepted Task-root Message delivery", () => {
             commit()
             const originals = Database.use((db) => db.select().from(BusPublicationOutboxTable).all()).filter(
               (row) =>
-                [
+                new Set<string>([
                   Message.Event.Updated.type,
                   Message.Event.PartUpdated.type,
                   Message.Event.PartRemoved.type,
                   Message.Event.Moved.type,
-                ].includes(row.event_type) && JSON.stringify(row.properties).includes(accepted.messageID),
+                ]).has(row.event_type) && JSON.stringify(row.properties).includes(accepted.messageID),
             )
             suspended[Symbol.dispose]()
             Bus.resumeDurablePublications()
@@ -226,7 +232,7 @@ describe("accepted Task-root Message delivery", () => {
               messageID: accepted.messageID,
             })
             expect(actual.parts.map((part) => ({ id: part.id, type: part.type }))).toEqual(
-              observed[0].payload.parts.map((part: any) => ({ id: part.id, type: part.type })),
+              observed[0].payload.parts!.map((part) => ({ id: part.id, type: part.type })),
             )
             const priorPart = originals.find((row) => row.event_type === Message.Event.PartUpdated.type)!
               .properties as { orderKey: string; part: Message.VisiblePart }
@@ -235,6 +241,7 @@ describe("accepted Task-root Message delivery", () => {
                 row.event_type === Message.Event.PartUpdated.type &&
                 (row.properties as { part?: { type?: string } }).part?.type === "source-url",
             )!.properties as { orderKey: string; part: Message.VisiblePart }
+            if (priorReference.part.type !== "source-url") throw new Error("Expected original source URL")
             for (const { properties, error } of [
               {
                 properties: { ...priorPart, part: { ...priorPart.part, orderKey: "invalid-original-part-key" } },

@@ -42,7 +42,7 @@ describe("anonymous Project promotion journal", () => {
     const runtimeRoot = await fs.mkdtemp(path.join(path.dirname(Global.Path.temporary), "promotion-race-"))
     const destinationParent = path.join(runtimeRoot, "destinations")
     const fixture = path.join(import.meta.dir, "fixture", "project-promotion-child.ts")
-    const env = { ...process.env, OPENCORVUS_HOME: runtimeRoot }
+    const env: NodeJS.ProcessEnv = { ...process.env, OPENCORVUS_HOME: runtimeRoot }
     delete env.OPENCORVUS_TEST_HOME
     delete env.OPENCORVUS_TEST_PROCESS_ROOT
     const setup = Bun.spawn([process.execPath, fixture, "setup", "-", destinationParent], {
@@ -63,7 +63,11 @@ describe("anonymous Project promotion journal", () => {
       Bun.spawn(command, { cwd: path.join(import.meta.dir, ".."), env, stdout: "pipe", stderr: "pipe" }),
       Bun.spawn(command, { cwd: path.join(import.meta.dir, ".."), env, stdout: "pipe", stderr: "pipe" }),
     ]
-    const exits = await Promise.all(children.map((child) => child.exited))
+    const results = await Promise.all(children.map(async child => ({
+      exit: await child.exited,
+      stderr: await new Response(child.stderr).text(),
+    })))
+    const exits = results.map(result => result.exit)
     const occurrences = await new DurablePublicationStore(path.join(runtimeRoot, "data", "durable-publications")).list(
       "project-promotion",
     )
@@ -74,13 +78,15 @@ describe("anonymous Project promotion journal", () => {
       sourceExists: await Filesystem.exists(prepared.source),
       destinationExists: await Filesystem.exists(path.join(destinationParent, "one-winner")),
     }).toEqual({
-      exits: [0, expect.any(Number)],
+      exits: [0, 1],
       occurrences: 1,
       terminals: 1,
       sourceExists: false,
       destinationExists: true,
     })
-    expect(exits[1]).not.toBe(0)
+    const refusal = results.find(result => result.exit === 1)!.stderr
+    expect(refusal).toMatch(/already completed an earlier anonymous promotion|Only a canonical anonymous project can be converted|ENOENT: .*realpath/)
+    expect(occurrences[0]!.phases.map(phase => phase.name)).toEqual(["prepared", "published"])
     await fs.rm(runtimeRoot, { recursive: true, force: true })
   }, 90_000)
 
@@ -88,7 +94,7 @@ describe("anonymous Project promotion journal", () => {
     const runtimeRoot = await fs.mkdtemp(path.join(path.dirname(Global.Path.temporary), "promotion-terminal-crash-"))
     const destinationParent = path.join(runtimeRoot, "destinations")
     const fixture = path.join(import.meta.dir, "fixture", "project-promotion-child.ts")
-    const env = { ...process.env, OPENCORVUS_HOME: runtimeRoot }
+    const env: NodeJS.ProcessEnv = { ...process.env, OPENCORVUS_HOME: runtimeRoot }
     delete env.OPENCORVUS_TEST_HOME
     delete env.OPENCORVUS_TEST_PROCESS_ROOT
     const run = (args: string[]) =>
@@ -114,13 +120,17 @@ describe("anonymous Project promotion journal", () => {
       "terminal-published",
     ])
     await new Response(killed.stdout).text()
-    await new Response(killed.stderr).text()
-    expect(await killed.exited).not.toBe(0)
+    const stderr = await new Response(killed.stderr).text()
+    const exit = await killed.exited
+    if (process.platform === "win32") expect(exit, stderr).toBe(1)
+    else expect(killed.signalCode, stderr).toBe("SIGKILL")
 
     const store = new DurablePublicationStore(path.join(runtimeRoot, "data", "durable-publications"))
     const beforeRecovery = await store.list("project-promotion")
     expect(beforeRecovery).toHaveLength(1)
     expect(beforeRecovery[0]?.terminal?.outcome).toBe("committed")
+    expect(beforeRecovery[0]!.phases.map(phase => phase.name)).toEqual(["prepared", "published"])
+    expect(beforeRecovery[0]!.intent.payload).toMatchObject({ projectID: prepared.projectID, name: "terminal-recovered" })
 
     const recovery = run(["recover", prepared.projectID, destinationParent])
     const recoveryOutput = await new Response(recovery.stdout).text()
@@ -147,7 +157,7 @@ describe("anonymous Project promotion journal", () => {
     const runtimeRoot = await fs.mkdtemp(path.join(path.dirname(Global.Path.temporary), "promotion-intent-crash-"))
     const destinationParent = path.join(runtimeRoot, "destinations")
     const fixture = path.join(import.meta.dir, "fixture", "project-promotion-child.ts")
-    const env = { ...process.env, OPENCORVUS_HOME: runtimeRoot }
+    const env: NodeJS.ProcessEnv = { ...process.env, OPENCORVUS_HOME: runtimeRoot }
     delete env.OPENCORVUS_TEST_HOME
     delete env.OPENCORVUS_TEST_PROCESS_ROOT
     const run = (args: string[]) =>
@@ -174,13 +184,20 @@ describe("anonymous Project promotion journal", () => {
       "occurrence-published",
     ])
     await new Response(killed.stdout).text()
-    await new Response(killed.stderr).text()
-    expect(await killed.exited).not.toBe(0)
+    const stderr = await new Response(killed.stderr).text()
+    const exit = await killed.exited
+    if (process.platform === "win32") expect(exit, stderr).toBe(1)
+    else expect(killed.signalCode, stderr).toBe("SIGKILL")
 
     const store = new DurablePublicationStore(path.join(runtimeRoot, "data", "durable-publications"))
     const beforeRecovery = await store.list("project-promotion")
     expect(beforeRecovery).toHaveLength(1)
-    expect(beforeRecovery[0]?.terminal).toBeUndefined()
+    expect(beforeRecovery[0]!.intent.payload).toMatchObject({
+      projectID: prepared.projectID, source: prepared.source, name: "intent-recovered",
+    })
+    const occurrence = beforeRecovery[0]!
+    expect([occurrence.intent.kind, ...occurrence.phases.map(phase => phase.name),
+      ...(occurrence.terminal ? [occurrence.terminal.outcome] : [])]).toEqual(["project-promotion"])
     expect(await Filesystem.exists(prepared.source)).toBe(true)
 
     const inspection = run(["inspect", prepared.projectID, destinationParent])
@@ -209,13 +226,13 @@ describe("anonymous Project promotion journal", () => {
       worktree: recovered.project?.worktree,
       sourceExists: await Filesystem.exists(prepared.source),
       destinationExists: await Filesystem.exists(path.join(destinationParent, "intent-recovered")),
-      receipt: (await store.list("project-promotion"))[0]?.terminal?.outcome,
+      receipt: (await store.list("project-promotion"))[0]?.terminal,
     }).toEqual({
       recovered: { forward: 0, backward: 1, failures: [] },
       worktree: prepared.source,
       sourceExists: true,
       destinationExists: false,
-      receipt: "rolled_back",
+      receipt: expect.objectContaining({ occurrenceID: occurrence.intent.occurrenceID, outcome: "rolled_back" }),
     })
     await fs.rm(runtimeRoot, { recursive: true, force: true })
   }, 90_000)
@@ -225,7 +242,7 @@ describe("anonymous Project promotion journal", () => {
     const destinationParent = path.join(runtimeRoot, "destinations")
     const promotionFixture = path.join(import.meta.dir, "fixture", "project-promotion-child.ts")
     const creationFixture = path.join(import.meta.dir, "fixture", "implicit-project-creation-child.ts")
-    const env = { ...process.env, OPENCORVUS_HOME: runtimeRoot }
+    const env: NodeJS.ProcessEnv = { ...process.env, OPENCORVUS_HOME: runtimeRoot }
     delete env.OPENCORVUS_TEST_HOME
     delete env.OPENCORVUS_TEST_PROCESS_ROOT
     const start = (fixture: string, args: string[]) =>
@@ -314,7 +331,7 @@ describe("anonymous Project promotion journal", () => {
     const destinationParent = path.join(runtimeRoot, "destinations")
     const promotionFixture = path.join(import.meta.dir, "fixture", "project-promotion-child.ts")
     const creationFixture = path.join(import.meta.dir, "fixture", "implicit-project-creation-child.ts")
-    const env = { ...process.env, OPENCORVUS_HOME: runtimeRoot }
+    const env: NodeJS.ProcessEnv = { ...process.env, OPENCORVUS_HOME: runtimeRoot }
     delete env.OPENCORVUS_TEST_HOME
     delete env.OPENCORVUS_TEST_PROCESS_ROOT
     const start = (fixture: string, args: string[]) =>
@@ -389,7 +406,7 @@ describe("anonymous Project promotion journal", () => {
     const destinationParent = path.join(runtimeRoot, "destinations")
     const promotionFixture = path.join(import.meta.dir, "fixture", "project-promotion-child.ts")
     const creationFixture = path.join(import.meta.dir, "fixture", "implicit-project-creation-child.ts")
-    const env = { ...process.env, OPENCORVUS_HOME: runtimeRoot }
+    const env: NodeJS.ProcessEnv = { ...process.env, OPENCORVUS_HOME: runtimeRoot }
     delete env.OPENCORVUS_TEST_HOME
     delete env.OPENCORVUS_TEST_PROCESS_ROOT
     const start = (fixture: string, args: string[]) =>
@@ -460,7 +477,7 @@ describe("anonymous Project promotion journal", () => {
     const destinationParent = path.join(runtimeRoot, "destinations")
     const promotionFixture = path.join(import.meta.dir, "fixture", "project-promotion-child.ts")
     const creationFixture = path.join(import.meta.dir, "fixture", "implicit-project-creation-child.ts")
-    const env = { ...process.env, OPENCORVUS_HOME: runtimeRoot }
+    const env: NodeJS.ProcessEnv = { ...process.env, OPENCORVUS_HOME: runtimeRoot }
     delete env.OPENCORVUS_TEST_HOME
     delete env.OPENCORVUS_TEST_PROCESS_ROOT
     const start = (fixture: string, args: string[]) =>
@@ -505,7 +522,7 @@ describe("anonymous Project promotion journal", () => {
         .map((row: { directory: string }) => row.directory)
         .sort() as string[]
       expect(workspaces).toHaveLength(2)
-      const outcomes = []
+      const outcomes: { outcome: string; errorName: string; errorMessage: string }[] = []
       for (const [index, workspace] of workspaces.entries()) {
         const queued = path.join(runtimeRoot, `workspace-${index}-queued`)
         const registration = await collect(
@@ -902,7 +919,7 @@ describe("anonymous Project promotion journal", () => {
     }
   }, 60_000)
 
-  test("the promotion fence returns one deterministic error contract for Project and Session writers", async () => {
+  test("the promotion fence blocks Project admission and rejects both Project and Session database writes", async () => {
     await using _anchor = await memoryProject()
     const anonymous = await ImplicitProject.create()
     const sessionID = await Instance.provide({
@@ -915,20 +932,20 @@ describe("anonymous Project promotion journal", () => {
       ensureProjectPromotionFenceInTransaction(db, { project, operationID })
     })
 
-    const projectError = await Project.update({ projectID: anonymous.project.id, name: "blocked" }).catch(
-      (error) => error as { code?: string; message?: string },
-    )
-    const sessionError = await Session.setTitle({ sessionID, title: "Blocked" }).catch(
-      (error) => error as { code?: string; message?: string },
-    )
-    expect({
-      project: { code: projectError.code, message: projectError.message },
-      session: { code: sessionError.code, message: sessionError.message },
-    }).toEqual({
-      project: { code: "SQLITE_CONSTRAINT_TRIGGER", message: expect.stringContaining("project_promotion_fenced") },
-      session: { code: "SQLITE_CONSTRAINT_TRIGGER", message: expect.stringContaining("project_promotion_fenced") },
-    })
-    Database.transaction((db) => releaseProjectMaintenanceFencesInTransaction(db, { operationID }))
+    const fenceError = { code: "SQLITE_CONSTRAINT_TRIGGER", message: expect.stringContaining("project_promotion_fenced") }
+    try {
+      const projectID = anonymous.project.id
+      await expect(Project.update({ projectID, name: "blocked" })).rejects.toMatchObject({
+        name: "ProjectDurableAdmissionClosedError", data: { projectID },
+      })
+      // The public registry rejects the write before SQLite runs the promotion trigger.
+      expect(() => Database.immediateTransaction(db =>
+        db.update(ProjectTable).set({ name: "blocked" }).where(eq(ProjectTable.id, projectID)).run(),
+      )).toThrow(expect.objectContaining(fenceError))
+      await expect(Session.setTitle({ sessionID, title: "Blocked" })).rejects.toMatchObject(fenceError)
+    } finally {
+      Database.transaction((db) => releaseProjectMaintenanceFencesInTransaction(db, { operationID }))
+    }
   }, 60_000)
 
   test("recovery rejects an operation path that is not derived from its occurrence identity", async () => {
