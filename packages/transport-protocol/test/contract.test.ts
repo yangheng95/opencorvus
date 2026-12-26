@@ -26,6 +26,9 @@ import {
   isDelegatedContextMessage,
   isConversationRenderableMessagePartType,
   parseConversationInteractiveArtifactMessagePart,
+  ArtifactSpaceItem,
+  ArtifactSpaceLocator,
+  ArtifactSpaceSubtitleMetric,
   decodeNativeResult,
   isNativeCommand,
   parseNativeCommand,
@@ -792,6 +795,77 @@ describe("conversation message part projection", () => {
       },
     })
     expect(JSON.stringify(tool).length).toBeLessThan(1_200)
+  })
+
+  test("validates structured Artifact Space subtitle metrics and canonical task resource locators", () => {
+    const metrics = ArtifactSpaceSubtitleMetric.array().parse([
+      { kind: "nodes", count: 12 },
+      { kind: "edges", count: 18 },
+    ])
+    const sha = "a".repeat(64)
+    const locator = ArtifactSpaceLocator.parse({
+      kind: "task_resource",
+      taskID: "tsk_demo",
+      path: "reports/summary.pdf",
+      mediaType: "application/pdf",
+      locator: {
+        source: "task_artifact_resource",
+        ref: {
+          snapshot: {
+            schema_version: 2,
+            project_id: "proj_demo",
+            task_id: "tsk_demo",
+            snapshot_id: "11111111-2222-4333-8444-555555555555",
+            manifest_sha256: sha,
+          },
+          tree: "output",
+          path: "reports/summary.pdf",
+          media_type: "application/pdf",
+          bytes: 4096,
+          sha256: sha,
+        },
+      },
+    })
+    const item = ArtifactSpaceItem.parse({
+      id: "as_demo",
+      projectID: "proj_demo",
+      directory: "/workspace/demo",
+      projectName: "demo",
+      ownerKind: "task",
+      ownerID: "tsk_demo",
+      ownerTitle: "Demo Task",
+      sessionID: "ses_demo",
+      taskID: "tsk_demo",
+      messageID: null,
+      sourceKind: "task_resource",
+      category: "document",
+      rendererOrMime: "application/pdf",
+      title: "summary.pdf",
+      subtitle: null,
+      subtitleMetrics: metrics,
+      byteSize: 4096,
+      coverUrl: null,
+      sourceDownload: null,
+      locator,
+      pinned: false,
+      pinnedAt: null,
+      archived: null,
+      isForkCopy: false,
+      timeCreated: 100,
+      timeUpdated: 200,
+    })
+    expect(item.subtitleMetrics).toEqual(metrics)
+    const rejected = ArtifactSpaceLocator.safeParse({
+      kind: "task_resource",
+      taskID: "tsk_demo",
+      path: "reports/summary.pdf",
+      mediaType: "application/pdf",
+      locator: { source: "task_artifact_resource", ref: { path: "reports/summary.pdf" } },
+    })
+    expect(rejected.success).toBe(false)
+    if (!rejected.success) {
+      expect(rejected.error.issues.map((issue) => issue.path.join("."))).toContain("locator.ref.snapshot")
+    }
   })
 
 })

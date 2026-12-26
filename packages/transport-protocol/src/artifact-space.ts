@@ -26,6 +26,63 @@ export type ArtifactSpaceOwnerKind = z.infer<typeof ArtifactSpaceOwnerKind>
 export const ArtifactSpaceSort = z.enum(["newest", "updated", "name"])
 export type ArtifactSpaceSort = z.infer<typeof ArtifactSpaceSort>
 
+export const ARTIFACT_SPACE_SUBTITLE_METRIC_KINDS = [
+  "slides",
+  "metrics",
+  "views",
+  "cells",
+  "rows",
+  "bars",
+  "items",
+  "nodes",
+  "edges",
+  "features",
+] as const
+
+export const ArtifactSpaceSubtitleMetricKind = z.enum(ARTIFACT_SPACE_SUBTITLE_METRIC_KINDS)
+export type ArtifactSpaceSubtitleMetricKind = z.infer<typeof ArtifactSpaceSubtitleMetricKind>
+
+export const ArtifactSpaceSubtitleMetric = z
+  .object({
+    kind: ArtifactSpaceSubtitleMetricKind,
+    count: z.number().int().nonnegative(),
+  })
+  .strict()
+export type ArtifactSpaceSubtitleMetric = z.infer<typeof ArtifactSpaceSubtitleMetric>
+
+const ArtifactSpaceSHA256 = z.string().regex(/^[a-f0-9]{64}$/)
+
+export const ArtifactSpaceTaskSnapshotIdentity = z
+  .object({
+    schema_version: z.literal(2),
+    project_id: z.string().min(1),
+    task_id: z.string().min(1),
+    snapshot_id: z.string().uuid(),
+    manifest_sha256: ArtifactSpaceSHA256,
+  })
+  .strict()
+export type ArtifactSpaceTaskSnapshotIdentity = z.infer<typeof ArtifactSpaceTaskSnapshotIdentity>
+
+export const ArtifactSpaceTaskResourceRef = z
+  .object({
+    snapshot: ArtifactSpaceTaskSnapshotIdentity,
+    tree: z.string().min(1),
+    path: z.string().min(1),
+    media_type: z.string().min(1),
+    bytes: z.number().int().nonnegative(),
+    sha256: ArtifactSpaceSHA256,
+  })
+  .strict()
+export type ArtifactSpaceTaskResourceRef = z.infer<typeof ArtifactSpaceTaskResourceRef>
+
+export const ArtifactSpaceTaskResourceLocatorPayload = z
+  .object({
+    source: z.literal("task_artifact_resource"),
+    ref: ArtifactSpaceTaskResourceRef,
+  })
+  .strict()
+export type ArtifactSpaceTaskResourceLocatorPayload = z.infer<typeof ArtifactSpaceTaskResourceLocatorPayload>
+
 export const ArtifactSpaceDownloadTarget = z.discriminatedUnion("kind", [
   z
     .object({
@@ -41,7 +98,7 @@ export const ArtifactSpaceDownloadTarget = z.discriminatedUnion("kind", [
     .object({
       kind: z.literal("task_resource"),
       taskID: z.string().min(1),
-      locator: z.record(z.string(), z.unknown()),
+      locator: ArtifactSpaceTaskResourceLocatorPayload,
       filename: z.string().min(1),
       mime: z.string().min(1),
       bytes: z.number().int().nonnegative().optional(),
@@ -64,7 +121,7 @@ export const ArtifactSpaceLocator = z.discriminatedUnion("kind", [
     .object({
       kind: z.literal("task_resource"),
       taskID: z.string().min(1),
-      locator: z.record(z.string(), z.unknown()),
+      locator: ArtifactSpaceTaskResourceLocatorPayload,
       path: z.string().min(1),
       mediaType: z.string().min(1),
     })
@@ -77,6 +134,8 @@ export const ArtifactSpaceLocator = z.discriminatedUnion("kind", [
       url: z.string().min(1),
       mime: z.string().min(1),
       filename: z.string().min(1),
+      bytes: z.number().int().nonnegative().optional(),
+      sha: ArtifactSpaceSHA256.optional(),
     })
     .strict(),
 ])
@@ -99,6 +158,7 @@ export const ArtifactSpaceItem = z
     rendererOrMime: z.string().min(1),
     title: z.string().min(1),
     subtitle: z.string().nullable(),
+    subtitleMetrics: ArtifactSpaceSubtitleMetric.array().optional(),
     byteSize: z.number().int().nonnegative().nullable(),
     coverUrl: z.string().min(1).nullable(),
     sourceDownload: ArtifactSpaceDownloadTarget.nullable(),
