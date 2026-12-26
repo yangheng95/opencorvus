@@ -36063,18 +36063,34 @@ export type SpaceListArtifactsResponses = {
         | {
             kind: "task_resource"
             locator: {
-              [key: string]: unknown
+              ref: {
+                bytes: number
+                media_type: string
+                path: string
+                sha256: string
+                snapshot: {
+                  manifest_sha256: string
+                  project_id: string
+                  schema_version: 2
+                  snapshot_id: string
+                  task_id: string
+                }
+                tree: string
+              }
+              source: "task_artifact_resource"
             }
             mediaType: string
             path: string
             taskID: string
           }
         | {
+            bytes?: number
             filename: string
             kind: "session_file"
             messageID: string
             mime: string
             sessionID: string
+            sha?: string
             url: string
           }
       messageID: string | null
@@ -36101,7 +36117,21 @@ export type SpaceListArtifactsResponses = {
             filename: string
             kind: "task_resource"
             locator: {
-              [key: string]: unknown
+              ref: {
+                bytes: number
+                media_type: string
+                path: string
+                sha256: string
+                snapshot: {
+                  manifest_sha256: string
+                  project_id: string
+                  schema_version: 2
+                  snapshot_id: string
+                  task_id: string
+                }
+                tree: string
+              }
+              source: "task_artifact_resource"
             }
             mime: string
             taskID: string
@@ -36109,6 +36139,10 @@ export type SpaceListArtifactsResponses = {
         | null
       sourceKind: "work_office" | "interactive" | "task_resource" | "session_file"
       subtitle: string | null
+      subtitleMetrics?: Array<{
+        count: number
+        kind: "slides" | "metrics" | "views" | "cells" | "rows" | "bars" | "items" | "nodes" | "edges" | "features"
+      }>
       taskID: string | null
       timeCreated: number
       timeUpdated: number
@@ -36184,18 +36218,34 @@ export type SpaceGetArtifactResponses = {
       | {
           kind: "task_resource"
           locator: {
-            [key: string]: unknown
+            ref: {
+              bytes: number
+              media_type: string
+              path: string
+              sha256: string
+              snapshot: {
+                manifest_sha256: string
+                project_id: string
+                schema_version: 2
+                snapshot_id: string
+                task_id: string
+              }
+              tree: string
+            }
+            source: "task_artifact_resource"
           }
           mediaType: string
           path: string
           taskID: string
         }
       | {
+          bytes?: number
           filename: string
           kind: "session_file"
           messageID: string
           mime: string
           sessionID: string
+          sha?: string
           url: string
         }
     messageID: string | null
@@ -36222,7 +36272,21 @@ export type SpaceGetArtifactResponses = {
           filename: string
           kind: "task_resource"
           locator: {
-            [key: string]: unknown
+            ref: {
+              bytes: number
+              media_type: string
+              path: string
+              sha256: string
+              snapshot: {
+                manifest_sha256: string
+                project_id: string
+                schema_version: 2
+                snapshot_id: string
+                task_id: string
+              }
+              tree: string
+            }
+            source: "task_artifact_resource"
           }
           mime: string
           taskID: string
@@ -36230,6 +36294,10 @@ export type SpaceGetArtifactResponses = {
       | null
     sourceKind: "work_office" | "interactive" | "task_resource" | "session_file"
     subtitle: string | null
+    subtitleMetrics?: Array<{
+      count: number
+      kind: "slides" | "metrics" | "views" | "cells" | "rows" | "bars" | "items" | "nodes" | "edges" | "features"
+    }>
     taskID: string | null
     timeCreated: number
     timeUpdated: number
