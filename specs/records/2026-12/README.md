@@ -1,5 +1,6 @@
 # 2026-12 Records
 
+- [OpenCorvus Harness 第八轮 Astra 实机深度审计（Slices Y–AB，端口 18121–18125，34 项核验项 / 25 项根治）与源码优化交付方案](2026-12-27-round8-harness-slices-y-ab-ports-18121-18125-audit-and-optimization.md)
 - [OpenCorvus Harness 第八轮 Astra 实机深度测试（Slices Y–AB，端口 17951–17955，44 项实证缺陷 / 31 项零冲突根治）与源码根因优化方案](2026-12-27-round8-slices-y-ab-astra-real-machine-audit-and-optimization.md)
 - [OpenCorvus Harness 双切片实机深度审计（Slices S–T + P-05/P-08 解锁复核，17 项确认缺陷 / 16 项零冲突根治）源码优化与复验方案](2026-12-27-harness-slices-st-astra-audit-and-optimization.md)
 - [OpenCorvus Harness 第七轮 Astra 实机深度测试（Slices U–X，41 项实证缺陷 / 40 项独立根因 / 35 项零冲突根治）与源码根因优化方案](2026-12-27-round7-astra-real-machine-audit-and-optimization.md)
