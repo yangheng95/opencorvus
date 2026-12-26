@@ -1,5 +1,8 @@
 import { commands } from "../command-info"
+import { targetOptions } from "../run-options"
+import { local } from "../interactive/i18n"
 import type { Argv } from "yargs"
+import path from "node:path"
 import { ExitCode } from "../exit"
 import { cmd } from "./cmd"
 import { UI } from "../ui"
@@ -10,24 +13,25 @@ export const ModelsCommand = cmd({
   builder: (yargs: Argv) => {
     return yargs
       .positional("provider", {
-        describe: "provider ID to filter models by",
+        describe: local("provider ID to filter models by", "按服务商标识筛选模型"),
         type: "string",
         array: false,
       })
       .option("verbose", {
-        describe: "use more verbose model output (includes metadata like costs)",
+        describe: local("use more verbose model output (includes metadata like costs)", "输出更详细的模型元数据"),
         type: "boolean",
       })
       .option("refresh", {
-        describe: "refresh the provider registry cache",
+        describe: local("refresh the provider registry cache", "刷新服务商模型目录缓存"),
         type: "boolean",
       })
+      .option("dir", targetOptions.dir)
   },
   handler: async (args) => {
     const { Instance } = await import("../../project/instance")
     const { Provider } = await import("../../provider/provider")
     await Instance.provide({
-      directory: process.cwd(),
+      directory: args.dir?.trim() ? path.resolve(args.dir.trim()) : process.cwd(),
       async fn() {
         if (args.refresh) {
           const result = await Provider.refreshCatalog()

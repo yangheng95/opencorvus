@@ -15,6 +15,8 @@ import {
 import { SessionPromptOwner } from "./prompt/owner"
 import { SessionPromptState } from "./prompt/state"
 import { SessionStatus } from "./status"
+import { BackgroundProcessRegistry } from "@/shell/background-registry"
+import { PersistentShellRegistry } from "@/shell/persistent-shell"
 
 const log = Log.create({ service: "session.inbox" })
 
@@ -230,12 +232,15 @@ export namespace SessionInboxRunner {
 
   /**
    * Stop an active Session turn while preserving and parking queued inbox work
-   * by default (explicit `clearInbox: true` discards queued items).
+   * by default (explicit `clearInbox: true` discards queued items; explicit
+   * `stopBackground: true` also stops session-owned detached background commands
+   * and persistent shells).
    */
   export async function abortSession(input: {
     session: Pick<Session.Info, "id" | "directory">
     origin: ExecutionCancellationOrigin
     clearInbox?: boolean
+    stopBackground?: boolean
   }): Promise<{ aborted: true; interrupted: boolean; view: SessionInbox.View }> {
     // Freeze this stop's scope before cancellation can synchronously accept another turn.
     const starting = [...(turns.get(input.session.id) ?? [])].filter((turn) => turn.directory === input.session.directory)
@@ -273,6 +278,12 @@ export namespace SessionInboxRunner {
       handle: "session.abort",
     })
     if (!cancellation) await Promise.all(running.map((turn) => turn.done))
+    if (input.stopBackground === true) {
+      await Promise.all([
+        BackgroundProcessRegistry.disposeSession(input.session.id, input.session.directory),
+        PersistentShellRegistry.disposeSession(input.session.id, "session aborted", input.session.directory),
+      ])
+    }
     SessionInbox.recoverDeadOwnerClaim(input.session.id)
     const view = SessionInbox.publishCurrentView(input.session.id, { ifChanged: true })
     return { aborted: true, interrupted: starting.length > 0 || Boolean(cancellation), view }

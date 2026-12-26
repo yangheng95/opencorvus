@@ -525,9 +525,9 @@ function describeEnforcement(
   }
 
   let networkEnforcement: SandboxEnforcementReport["networkEnforcement"]
-  if (policy.mode === "full-access" || policy.allowNetwork) {
+  if (policy.allowNetwork) {
     networkEnforcement = "unconfined"
-  } else if (backend.networkIsolation) {
+  } else if (policy.mode !== "full-access" && backend.networkIsolation) {
     networkEnforcement = "kernel-isolated"
   } else {
     networkEnforcement = "proxy-enforced"
@@ -546,7 +546,9 @@ function describeEnforcement(
 
   const summary =
     policy.mode === "full-access"
-      ? "full-access (file writes, shell filesystem, and network unconfined)"
+      ? policy.allowNetwork
+        ? "full-access (file writes, shell filesystem, and network unconfined)"
+        : `full-access (file writes and shell filesystem unconfined; network: ${networkEnforcement})`
       : degradedShellOnHost
         ? `${policy.mode} (file tools: ${fileWriteEnforcement}; shell FS: unconfined on ${backend.backend}; network: ${networkEnforcement})`
         : `${policy.mode} (file tools: ${fileWriteEnforcement}; shell FS: ${shellFilesystemEnforcement}; network: ${networkEnforcement})`

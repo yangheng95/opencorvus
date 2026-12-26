@@ -306,7 +306,7 @@ args: { text: tool.schema.string() }, async execute(args) { return args.text } }
                   const preview = boundary === "bytes" ? body.slice(1) : body.split("\n").slice(1).join("\n")
                   const removed = boundary === "bytes" ? "1 bytes" : "1 lines"
                   expect(result.output).toBe(
-                    `...${removed} truncated...\n\nThe tool output was truncated. Full output saved to: ${outputPath}\nUse Read with offset/limit to view the required sections.\n\n${preview}`,
+                    `...${removed} truncated...\n\nThe tool output was truncated. Full output saved to: ${outputPath}\nUse Read with offset/limit (or column for long lines) or search_code to view the required sections.\n\n${preview}`,
                   )
                   recovered.push({ sessionID: session.id, path: outputPath })
                 }

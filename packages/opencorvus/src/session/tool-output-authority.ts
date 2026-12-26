@@ -7,7 +7,7 @@ export type CompletedToolPart = Message.ToolPart & {
 }
 
 export function toolOutputRecoveryHint(file: string) {
-  return `The tool output was truncated. Full output saved to: ${file}\nUse Read with offset/limit to view the required sections.`
+  return `The tool output was truncated. Full output saved to: ${file}\nUse Read with offset/limit (or column for long lines) or search_code to view the required sections.`
 }
 
 // Generic text previews can contain fragments of JSON. Only a complete

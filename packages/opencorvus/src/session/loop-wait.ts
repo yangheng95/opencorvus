@@ -183,7 +183,8 @@ export async function terminalizeIncompleteAssistant(input: {
   candidate.finish = "error"
   candidate.time.completed = Date.now()
   try {
-    await Session.updateMessage(candidate)
+    const committed = await Session.updateMessage(candidate)
+    candidate.time.created = committed.time.created
   } catch (persistenceError) {
     throw new AggregateError(
       [input.error, persistenceError],

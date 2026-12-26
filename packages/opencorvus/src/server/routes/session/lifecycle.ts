@@ -42,6 +42,7 @@ const SessionCopyBadRequest = {
 
 const AbortBody = z.object({
   clearInbox: z.boolean().optional(),
+  stopBackground: z.boolean().optional(),
   expectedInputMessageID: Identifier.schema("message").optional(),
   expectedControlID: Identifier.schema("session_control").optional(),
 }).strict()
@@ -375,7 +376,8 @@ export function SessionLifecycleRoutes() {
       "/:sessionID/abort",
       describeRoute({
         summary: "Abort session",
-        description: "Abort an active session and stop any ongoing AI processing or command execution.",
+        description:
+          "Abort an active session's ongoing AI processing and foreground command execution. Detached background processes and persistent shells remain running unless stopBackground is true.",
         operationId: "session.abort",
         requestBody: {
           required: false,
@@ -415,12 +417,12 @@ export function SessionLifecycleRoutes() {
         }
         const session = await assertActiveProjectSession(sessionID)
         assertPublicSessionOperationAuthority(session, "session.abort")
-        const { clearInbox, expectedInputMessageID } = parsedAbortBody.data
+        const { clearInbox, stopBackground, expectedInputMessageID } = parsedAbortBody.data
         const requestID = c.req.header("x-opencorvus-compaction-request")
         const pending = requestID ? compactionRequests.get(requestID) : undefined
         if (requestID !== undefined && (pending?.sessionID !== sessionID || !pending.controlID)) return c.json(false)
         const expectedControlID = pending?.controlID ?? parsedAbortBody.data.expectedControlID
-        const peer = sessionAbortPeer(c.req.raw, sessionID, "session", clearInbox, expectedInputMessageID, undefined, expectedControlID)
+        const peer = sessionAbortPeer(c.req.raw, sessionID, "session", clearInbox, expectedInputMessageID, undefined, expectedControlID, stopBackground === true)
         if (peer) return peer
         const port = await Plugin.openHarnessPort(session.id)
         // Opening the port yields. Check the physical occurrence afterwards,
@@ -449,6 +451,7 @@ export function SessionLifecycleRoutes() {
           surface: "session",
           reason: "session aborted",
           clearInbox: clearInbox === true,
+          ...(stopBackground === true ? { stopBackground: true } : {}),
         })
         return c.json(true)
       },

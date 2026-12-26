@@ -44,7 +44,9 @@ const Control = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("abort"), sessionID: z.string().min(1),
     surface: z.enum(["session", "chat", "work"]),
-    clearInbox: z.boolean(), inputMessageID: z.string().min(1).nullable(),
+    clearInbox: z.boolean(),
+    stopBackground: z.boolean().optional(),
+    inputMessageID: z.string().min(1).nullable(),
     expectedInputMessageID: z.string().min(1).optional(),
     expectedControlID: z.string().min(1).optional(),
     expectedUpdatedAt: z.number().optional(),
@@ -130,7 +132,12 @@ function requestFor(control: Control, owner: Authority, signal: AbortSignal) {
     headers.set(inputHeader, control.inputMessageID ?? "")
     headers.set("content-type", "application/json")
     body = JSON.stringify(control.surface === "session"
-      ? { clearInbox: control.clearInbox, expectedInputMessageID: control.expectedInputMessageID, expectedControlID: control.expectedControlID }
+      ? {
+          clearInbox: control.clearInbox,
+          ...(control.stopBackground ? { stopBackground: true } : {}),
+          expectedInputMessageID: control.expectedInputMessageID,
+          expectedControlID: control.expectedControlID,
+        }
       : control.expectedInputMessageID
         ? { stopKind: "foreground", expectedInputMessageID: control.expectedInputMessageID }
         : { stopKind: "background", expectedUpdatedAt: control.expectedUpdatedAt })
@@ -297,9 +304,19 @@ function unavailable() {
 
 export function sessionAbortPeer(
   request: Request, sessionID: string, surface: "session" | "chat" | "work", clearInbox = false, expectedInputMessageID?: string, expectedUpdatedAt?: number,
-  expectedControlID?: string,
+  expectedControlID?: string, stopBackground = false,
 ) {
-  return nativeControlPeer(request, { kind: "abort", sessionID, surface, clearInbox, inputMessageID: null, expectedInputMessageID, expectedUpdatedAt, expectedControlID })
+  return nativeControlPeer(request, {
+    kind: "abort",
+    sessionID,
+    surface,
+    clearInbox,
+    ...(stopBackground ? { stopBackground: true } : {}),
+    inputMessageID: null,
+    expectedInputMessageID,
+    expectedUpdatedAt,
+    expectedControlID,
+  })
 }
 
 export function nativeControlPeer(request: Request, control: Control) {

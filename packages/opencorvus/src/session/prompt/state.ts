@@ -79,7 +79,45 @@ export namespace SessionPromptState {
     preflight?: (db: Database.TxOrDb) => void,
     lifecycle?: (owner: AbortSignal) => Disposable,
   ): Result {
-    return promptOwnerCapture.run({ sessionID, capture, preflight, lifecycle }, run)
+    const parent = captureFor(sessionID)
+    return promptOwnerCapture.run(
+      {
+        sessionID,
+        capture: parent
+          ? (owner, startedOwner, generation) => {
+              if (parent.notified !== owner) {
+                parent.capture(owner, startedOwner, generation)
+                parent.notified = owner
+              }
+              capture(owner, startedOwner, generation)
+            }
+          : capture,
+        preflight:
+          parent?.preflight || preflight
+            ? (db) => {
+                parent?.preflight?.(db)
+                preflight?.(db)
+              }
+            : undefined,
+        lifecycle:
+          parent?.lifecycle || lifecycle
+            ? (owner) => {
+                const parentDisposable = parent?.lifecycle?.(owner)
+                const childDisposable = lifecycle?.(owner)
+                return {
+                  [Symbol.dispose]() {
+                    try {
+                      childDisposable?.[Symbol.dispose]()
+                    } finally {
+                      parentDisposable?.[Symbol.dispose]()
+                    }
+                  },
+                }
+              }
+            : undefined,
+      },
+      run,
+    )
   }
 
   function captureFor(sessionID: string) {

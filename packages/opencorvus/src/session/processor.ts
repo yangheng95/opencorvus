@@ -718,10 +718,19 @@ export namespace SessionProcessor {
               }
             }
             if (!resumedFromMidStreamDrop) {
-              log.error("process", {
-                error: original,
-                stack: JSON.stringify((original as { stack?: unknown })?.stack),
-              })
+              if (isExecutionCancellationError(original)) {
+                log.info("process cancelled", {
+                  sessionID: input.sessionID,
+                  messageID: input.assistantMessage.id,
+                  reason: original.message,
+                  source: original.origin.source,
+                })
+              } else {
+                log.error("process", {
+                  error: original,
+                  stack: JSON.stringify((original as { stack?: unknown })?.stack),
+                })
+              }
               const error =
                 canonicalActivityErrors.get(original) ??
                 Message.fromError(original, { providerID: input.model.providerID })

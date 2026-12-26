@@ -367,7 +367,7 @@ export async function processTurn(
         const ensureTurnAdmitted = async () => {
           if (turnAdmitted) return
           stepInput.abort.throwIfAborted()
-          await Session.beginAssistantReplyWithCommit(assistantMessage, (db, acceptedInputs) => {
+          const committed = await Session.beginAssistantReplyWithCommit(assistantMessage, (db, acceptedInputs) => {
             calendar.commit?.(db)
             pendingMemoryBaselineCommit?.(db)
             pendingSkillBaselineCommit?.(db)
@@ -378,6 +378,7 @@ export async function processTurn(
               now: Date.now(),
             })
           }, pendingRuntimeContextParts)
+          assistantMessage.time.created = committed.time.created
           SessionPromptState.bindMessageOwner(stepInput.sessionID, assistantMessage.id, stepInput.abort)
           turnAdmitted = true
           await SessionStatus.set(

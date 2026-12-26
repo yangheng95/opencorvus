@@ -100,6 +100,7 @@ export const HarnessOpSchema = z
         submissionID: z.string().min(1).optional(),
         reason: z.string().min(1).optional(),
         clearInbox: z.boolean().optional(),
+        stopBackground: z.boolean().optional(),
         surface: z.string().min(1).optional(),
       })
       .strict(),

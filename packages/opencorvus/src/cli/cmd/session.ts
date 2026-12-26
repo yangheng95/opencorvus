@@ -15,7 +15,12 @@ import { EOL } from "os"
 import path from "path"
 import type { SessionDeleteResult } from "@/task-api"
 import { randomUUID } from "node:crypto"
+import { targetOptions } from "../run-options"
 import { assertPublicSessionOperationAuthority } from "@/mission/public-session-authority"
+
+function targetDirectory(dir?: string): string {
+  return dir?.trim() ? path.resolve(dir.trim()) : process.cwd()
+}
 
 async function pagerCmd() {
   const { Filesystem } = await import("../../util/filesystem")
@@ -105,12 +110,13 @@ const SessionRolloutCommand = cmd({
         alias: "o",
         type: "string",
         describe: local("write rollout output to a file path instead of stdout", "将记录写入指定文件"),
-      }),
+      })
+      .option("dir", targetOptions.dir),
   handler: async (args) => {
     const { SessionEventLog } = await import("../../session/event-log")
     const { bootstrap } = await import("../bootstrap")
     await bootstrap(
-      process.cwd(),
+      targetDirectory(args.dir),
       async () => {
         if (!(await sessionForExport(args.sessionID))) return
         let rendered: string
@@ -253,11 +259,12 @@ const SessionEventsCommand = cmd({
           "maximum number of events to emit (nonnegative integer, zero closes immediately)",
           "最多输出的事件数（非负整数，0 立即退出）",
         ),
-      }),
+      })
+      .option("dir", targetOptions.dir),
   handler: async (args) => {
     const { Plugin } = await import("@/plugin")
     const { bootstrap } = await import("../bootstrap")
-    await bootstrap(process.cwd(), async () => {
+    await bootstrap(targetDirectory(args.dir), async () => {
       const port = await Plugin.openHarnessPort(args.sessionID)
       if (args.live) {
         for await (const frame of port.stream({
@@ -299,11 +306,12 @@ const SessionSubmitCommand = cmd({
         type: "string",
         describe: local("JSON-encoded HarnessOp payload", "JSON 格式的 HarnessOp 操作内容"),
         demandOption: true,
-      }),
+      })
+      .option("dir", targetOptions.dir),
   handler: async (args) => {
     const { Plugin } = await import("@/plugin")
     const { bootstrap } = await import("../bootstrap")
-    await bootstrap(process.cwd(), async () => {
+    await bootstrap(targetDirectory(args.dir), async () => {
       let rawParsed: unknown
       try {
         rawParsed = JSON.parse(args.op)
@@ -343,11 +351,12 @@ const SessionContextCommand = cmd({
         type: "boolean",
         describe: local("output diagnostics as JSON", "以 JSON 输出诊断"),
         default: false,
-      }),
+      })
+      .option("dir", targetOptions.dir),
   handler: async (args) => {
     const { SessionContextDiagnostics } = await import("../../session/context-diagnostics")
     const { bootstrap } = await import("../bootstrap")
-    await bootstrap(process.cwd(), async () => {
+    await bootstrap(targetDirectory(args.dir), async () => {
       const report = await SessionContextDiagnostics.inspect(args.sessionID)
       if (args.json) {
         process.stdout.write(JSON.stringify(report, null, 2) + EOL)
@@ -409,7 +418,8 @@ const SessionForkCommand = cmd({
         type: "boolean",
         describe: local("output forked session metadata as JSON", "以 JSON 输出派生会话元数据"),
         default: false,
-      }),
+      })
+      .option("dir", targetOptions.dir),
   handler: async (args) => {
     const { Session } = await import("../../session")
     const { Plugin } = await import("@/plugin")
@@ -419,7 +429,7 @@ const SessionForkCommand = cmd({
         "Cannot combine --through and --before; choose either an inclusive or exclusive message boundary.",
       )
     }
-    await bootstrap(process.cwd(), async () => {
+    await bootstrap(targetDirectory(args.dir), async () => {
       const port = await Plugin.openHarnessPort(args.sessionID)
       const receipt = await port.submit({
         type: "fork",
@@ -481,7 +491,8 @@ const SessionRewindCommand = cmd({
         type: "boolean",
         describe: t("rewindJSON"),
         default: false,
-      }),
+      })
+      .option("dir", targetOptions.dir),
   handler: async (args) => {
     const { SessionRewind } = await import("../../session/rewind")
     const { bootstrap } = await import("../bootstrap")
@@ -493,7 +504,7 @@ const SessionRewindCommand = cmd({
     if ((args.apply || args.fork) && !args.previewToken) {
       return fail("RewindPreviewRequiredError", t("needPreview"))
     }
-    await bootstrap(process.cwd(), async () => {
+    await bootstrap(targetDirectory(args.dir), async () => {
       const result = await SessionRewind.rewindAndFork({
         expectedPreviewToken: args.previewToken,
         sessionID: args.sessionID,
@@ -580,13 +591,14 @@ const SessionDeleteCommand = cmd({
         type: "boolean",
         describe: local("skip confirmation prompt", "跳过确认"),
         default: false,
-      }),
+      })
+      .option("dir", targetOptions.dir),
   handler: async (args) => {
     const { Session } = await import("../../session")
     const { bootstrap } = await import("../bootstrap")
     const prompts = await import("@clack/prompts")
     const { EngineService } = await import("@/task-api")
-    await bootstrap(process.cwd(), async () => {
+    await bootstrap(targetDirectory(args.dir), async () => {
       const { Instance } = await import("../../project/instance")
       const roots = args.sessionID ? [] : deletionCandidates(Session.listGlobal, Instance.project.id)
       const term = args.search?.toLowerCase()
@@ -606,6 +618,16 @@ const SessionDeleteCommand = cmd({
         const session = await Session.get(args.sessionID).catch(() => null)
         if (!session) {
           UI.error(local(`Session not found: ${args.sessionID}`, `未找到会话 ${args.sessionID}`))
+          process.exitCode = ExitCode.FAILURE
+          return
+        }
+        if (session.projectID !== Instance.project.id) {
+          UI.error(
+            local(
+              `Session ${args.sessionID} belongs to project "${session.directory}", not "${Instance.directory}". Re-run with --dir "${session.directory}".`,
+              `会话 ${args.sessionID} 属于项目“${session.directory}”，而非当前目录“${Instance.directory}”。请使用 --dir "${session.directory}" 重试。`,
+            ),
+          )
           process.exitCode = ExitCode.FAILURE
           return
         }
@@ -655,18 +677,23 @@ const SessionDeleteCommand = cmd({
         local(`Deleting ${targets.length} session${suffix}...`, `正在删除 ${number(targets.length)} 个会话…`),
       )
       const results: SessionDeleteResult[] = []
-      for (const target of targets) {
-        results.push(
-          await EngineService.deleteSession(target.id, {
-            cancellationOrigin: {
-              actor: "user",
-              source: "session.delete",
-              surface: "api",
-              requestID: randomUUID(),
-              reason: "session deleted from the command-line interface",
-            },
-          }),
-        )
+      try {
+        for (const target of targets) {
+          results.push(
+            await EngineService.deleteSession(target.id, {
+              cancellationOrigin: {
+                actor: "user",
+                source: "session.delete",
+                surface: "api",
+                requestID: randomUUID(),
+                reason: "session deleted from the command-line interface",
+              },
+            }),
+          )
+        }
+      } catch (error) {
+        spinner.stop(local("Session deletion failed", "删除会话失败"), 1)
+        throw error
       }
       const retained = results.filter((result) => result.sessionHistoryRetained).length
       const authorizationAudit = results.filter((result) => result.authorizationAuditRetained).length
@@ -698,12 +725,13 @@ const SessionListCommand = cmd({
         choices: ["table", "json"],
         default: "table",
       })
+      .option("dir", targetOptions.dir)
   },
   handler: async (args) => {
     const { Session } = await import("../../session")
     const { bootstrap } = await import("../bootstrap")
     await bootstrap(
-      process.cwd(),
+      targetDirectory(args.dir),
       async () => {
         const sessions = [...Session.list({ roots: true, limit: args.maxCount })]
         if (args.format === "json") {

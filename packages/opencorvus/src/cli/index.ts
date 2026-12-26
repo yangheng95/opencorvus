@@ -23,8 +23,8 @@ function usage() {
   return (
     renderLogo() +
     local(
-      "\n\nUsage: opencorvus [prompt..] [options]\n       opencorvus <command> [options]\n",
-      "\n\n用法：opencorvus [提示词..] [选项]\n      opencorvus <命令> [选项]\n",
+      "\n\nUsage: opencorvus [prompt..] [options]\n       opencorvus <command> [options]\n\nExamples:\n  opencorvus -p \"Summarize this repo\"                 Run a headless prompt\n  opencorvus run --attach http://127.0.0.1:7878 \"Hi\"  Attach to a running server (flag, not subcommand)\n",
+      "\n\n用法：opencorvus [提示词..] [选项]\n      opencorvus <命令> [选项]\n\n示例：\n  opencorvus -p \"总结当前仓库\"                          执行无头提示词\n  opencorvus run --attach http://127.0.0.1:7878 \"你好\"  连接到已有服务（使用 --attach 选项，而非子命令）\n",
     ) +
     commandHelp()
   )

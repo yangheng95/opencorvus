@@ -16991,7 +16991,7 @@ export class Session4 extends HeyApiClient {
   /**
    * Abort session
    *
-   * Abort an active session and stop any ongoing AI processing or command execution.
+   * Abort an active session's ongoing AI processing and foreground command execution. Detached background processes and persistent shells remain running unless stopBackground is true.
    */
   public abort<ThrowOnError extends boolean = false>(
     parameters: {
@@ -17000,6 +17000,7 @@ export class Session4 extends HeyApiClient {
       clearInbox?: boolean
       expectedControlID?: string
       expectedInputMessageID?: string
+      stopBackground?: boolean
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -17013,6 +17014,7 @@ export class Session4 extends HeyApiClient {
             { in: "body", key: "clearInbox" },
             { in: "body", key: "expectedControlID" },
             { in: "body", key: "expectedInputMessageID" },
+            { in: "body", key: "stopBackground" },
           ],
         },
       ],

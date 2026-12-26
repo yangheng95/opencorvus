@@ -76,6 +76,9 @@ export const WriteTool = Tool.define("write", {
         if (error?.code === "ENOENT") return undefined
         throw error
       })
+      if (stat?.isDirectory()) {
+        throw new Error(`Path is a directory, not a file: ${filepath}`)
+      }
       const exists = Boolean(stat)
       let attachment: AttachmentStore.Reference | undefined
       let previousSource: AttachmentStore.Reference | undefined

@@ -36,7 +36,7 @@ const htmlTextSelectors = [
   })),
   { selector: "a", options: { ignoreHref: true } },
   ...["h1", "h2", "h3", "h4", "h5", "h6"].map((selector) => ({ selector, options: { uppercase: false } })),
-  { selector: "table", options: { uppercaseHeaderCells: false } },
+  { selector: "table", format: "dataTable", options: { uppercaseHeaderCells: false, colSpacing: 2, rowSpacing: 0 } },
 ]
 const extractTextFromHTML = compileHtmlToText({
   // Process the whole input, including fragments, through the same document path.
@@ -73,19 +73,69 @@ const htmlToMarkdownService = (() => {
     emDelimiter: "*",
   })
   service.remove(["script", "style", "meta", "link"])
+  service.addRule("gfmTable", {
+    filter: "table",
+    replacement(_content, node) {
+      const table = node as unknown as {
+        querySelectorAll?: (selector: string) => Iterable<{
+          querySelectorAll?: (selector: string) => Iterable<{ textContent?: string | null; tagName?: string }>
+        }>
+      }
+      const trs = table.querySelectorAll ? Array.from(table.querySelectorAll("tr")) : []
+      const rows: string[][] = []
+      for (const tr of trs) {
+        const cells = tr.querySelectorAll ? Array.from(tr.querySelectorAll("th, td")) : []
+        if (cells.length === 0) continue
+        rows.push(
+          cells.map((cell) =>
+            (cell.textContent ?? "")
+              .replace(/\r?\n+/g, " ")
+              .replace(/\s+/g, " ")
+              .trim()
+              .replace(/\|/g, "\\|"),
+          ),
+        )
+      }
+      if (rows.length === 0) return ""
+      const width = Math.max(...rows.map((row) => row.length))
+      const pad = (row: string[]) => Array.from({ length: width }, (_, i) => row[i] ?? "")
+      const header = pad(rows[0]!)
+      const separator = Array.from({ length: width }, () => "---")
+      const body = rows.slice(1).map(pad)
+      const lines = [
+        `| ${header.join(" | ")} |`,
+        `| ${separator.join(" | ")} |`,
+        ...body.map((row) => `| ${row.join(" | ")} |`),
+      ]
+      return `\n\n${lines.join("\n")}\n\n`
+    },
+  })
   return service
 })()
 
-export const WebFetchParameters = z.object({
-  url: z.string().describe("HTTP/HTTPS URL to fetch"),
-  format: z
-    .enum(["text", "markdown", "html"])
-    .default("markdown")
-    .describe("Output format: markdown (default), text, or html"),
-  timeout: numericInput(z.number().finite().positive().describe("Timeout seconds (max 120)")).optional(),
-})
+export const WebFetchParameters = z
+  .object({
+    url: z.string().describe("HTTP/HTTPS URL to fetch"),
+    format: z
+      .enum(["text", "markdown", "html"])
+      .default("markdown")
+      .describe("Output format: markdown (default), text, or html"),
+    timeout: numericInput(z.number().finite().positive().describe("Timeout seconds (max 120)")).optional(),
+  })
+  .strict()
 
-export const WebFetchTool = Tool.define("webfetch", {
+interface WebFetchMetadata {
+  [key: string]: unknown
+  binary?: boolean
+  mime?: string
+  originalBytes?: number
+  shownBytes?: number
+  omittedBytes?: number
+  webfetchOutputClipped?: boolean
+  webfetchEmbeddedAttachmentCount?: number
+}
+
+export const WebFetchTool = Tool.define<typeof WebFetchParameters, WebFetchMetadata>("webfetch", {
   description: DESCRIPTION,
   parameters: WebFetchParameters,
   execute: executeWebFetch,
@@ -211,6 +261,41 @@ export async function executeWebFetch(params: z.infer<typeof WebFetchParameters>
       }
     }
 
+    if (mime === "application/pdf") {
+      const base64Content = Buffer.from(arrayBuffer).toString("base64")
+      return {
+        title,
+        output: `PDF document fetched successfully (${arrayBuffer.byteLength} bytes). Attached as application/pdf; do not treat raw PDF bytes as plain text.`,
+        metadata: {
+          binary: true,
+          mime,
+          originalBytes: arrayBuffer.byteLength,
+        },
+        attachments: [
+          {
+            type: "file" as const,
+            mime,
+            url: `data:${mime};base64,${base64Content}`,
+          },
+        ],
+        sources: [source],
+      }
+    }
+
+    if (isBinaryResponse(mime, arrayBuffer)) {
+      const effectiveMime = mime || "application/octet-stream"
+      return {
+        title,
+        output: `Binary response (${effectiveMime}, ${arrayBuffer.byteLength} bytes) cannot be rendered as ${params.format}.`,
+        metadata: {
+          binary: true,
+          mime: effectiveMime,
+          originalBytes: arrayBuffer.byteLength,
+        },
+        sources: [source],
+      }
+    }
+
     const content = decodeFetchedText(arrayBuffer, mediaType)
     const htmlDocument = isHtmlMime(mime) ? createDocument(content) : undefined
     const documentTitle = htmlDocument ? htmlDocument.title.trim() || undefined : fetchedMarkdownTitle(mime, content)
@@ -235,6 +320,48 @@ export async function executeWebFetch(params: z.infer<typeof WebFetchParameters>
   } finally {
     clearTimeout()
   }
+}
+
+function isBinaryResponse(mime: string, bytes: Uint8Array): boolean {
+  if (
+    mime.startsWith("audio/") ||
+    mime.startsWith("video/") ||
+    mime.startsWith("font/") ||
+    mime === "application/octet-stream" ||
+    mime === "application/zip" ||
+    mime === "application/gzip" ||
+    mime === "application/x-gzip" ||
+    mime === "application/x-tar" ||
+    mime === "application/x-7z-compressed" ||
+    mime === "application/wasm" ||
+    mime === "application/msword" ||
+    (mime.startsWith("application/vnd.") && !mime.endsWith("+xml") && !mime.endsWith("+json"))
+  ) {
+    return true
+  }
+  const explicitTextual =
+    mime.startsWith("text/") ||
+    mime === "application/json" ||
+    mime === "application/xml" ||
+    mime === "application/xhtml+xml" ||
+    mime === "application/javascript" ||
+    mime === "application/typescript" ||
+    mime === "application/ecmascript" ||
+    mime === "application/yaml" ||
+    mime === "application/x-yaml" ||
+    mime === "application/toml" ||
+    mime === "application/graphql" ||
+    mime === "application/sql" ||
+    mime === "application/x-www-form-urlencoded" ||
+    mime === "image/svg+xml" ||
+    mime.endsWith("+json") ||
+    mime.endsWith("+xml")
+  if (explicitTextual) return false
+  const probeLength = Math.min(bytes.byteLength, 8192)
+  for (let index = 0; index < probeLength; index += 1) {
+    if (bytes[index] === 0) return true
+  }
+  return false
 }
 
 function decodeFetchedText(bytes: Uint8Array, mediaType: MIMEType | undefined): string {

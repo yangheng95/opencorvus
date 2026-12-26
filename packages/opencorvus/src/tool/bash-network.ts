@@ -42,15 +42,16 @@ export function createBashNetwork(
   const acquireResources = async () => {
     deadline.refresh().throwIfAborted()
     if (
-      sandboxPolicy.mode !== "full-access" &&
       !sandboxPolicy.allowNetwork &&
-      (sandboxPolicy.allowedDomains.length > 0 || !detectedSandboxBackend?.networkIsolation) &&
+      (sandboxPolicy.mode === "full-access" ||
+        sandboxPolicy.allowedDomains.length > 0 ||
+        !detectedSandboxBackend?.networkIsolation) &&
       !executionCapsuleActive
     ) {
       sandboxProxy = await Sandbox.startSandboxNetworkProxy({
         allowedDomains: sandboxPolicy.allowedDomains,
       })
-      if (detectedSandboxBackend?.backend === "bubblewrap") {
+      if (sandboxPolicy.mode !== "full-access" && detectedSandboxBackend?.backend === "bubblewrap") {
         try {
           bwrapProxyBridge = await Sandbox.startBwrapProxyBridge({
             targetPort: sandboxProxy.port,

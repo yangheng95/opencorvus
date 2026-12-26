@@ -207,14 +207,19 @@ async function executePublicSessionExecution(input: {
       )
     } catch (error) {
       if (isExecutionCancellationError(error) && error.sessionID === sessionID) {
-        if (promptGenerationOwner?.aborted && promptGenerationOwner.reason === error) {
+        const ownerMatchesCancellation =
+          promptGenerationOwner?.aborted &&
+          (promptGenerationOwner.reason === error ||
+            (isExecutionCancellationError(promptGenerationOwner.reason) &&
+              promptGenerationOwner.reason.origin.requestID === error.origin.requestID))
+        if (ownerMatchesCancellation && promptGenerationOwner) {
           await SessionPrompt.waitForOwnedFinish(sessionID, directory, promptGenerationOwner)
         }
         const reply = await completedReplyToUserMessage(sessionID, messageID, true)
         if (reply && (operatorStopForReply(reply)?.requestID === error.origin.requestID ||
           isCompletedReplyToUserMessage(reply, messageID))) return reply
         assertReplayableInput(sessionID, messageID)
-        if (reply && promptGenerationOwner?.reason === error) return reply
+        if (reply && ownerMatchesCancellation) return reply
         throw error
       }
       if (error instanceof Session.BusyError) {
@@ -278,22 +283,39 @@ async function convergePromptTurn(sessionID: string, messageID: string): Promise
   const prior = await completedReplyToUserMessage(sessionID, messageID, true)
   if (prior && (isCompletedReplyToUserMessage(prior, messageID) || operatorStopForReply(prior))) return prior
   const session = await Session.get(sessionID)
+  let promptGenerationOwner: AbortSignal | undefined
   try {
     return await SessionContext.provide(session, () =>
       provideInitializedProjectExecution({
         directory: session.directory,
         fn: () =>
-          SessionPrompt.loop({
+          SessionPrompt.withPromptOwnerCapture(
             sessionID,
-            reply_to_message_id: messageID,
-            retry_failed_reply: true,
-          }),
+            (owner) => {
+              promptGenerationOwner = owner
+            },
+            () =>
+              SessionPrompt.loop({
+                sessionID,
+                reply_to_message_id: messageID,
+                retry_failed_reply: true,
+              }),
+          ),
       }),
     )
   } catch (error) {
     if (isExecutionCancellationError(error) && error.sessionID === sessionID) {
+      const ownerMatchesCancellation =
+        promptGenerationOwner?.aborted &&
+        (promptGenerationOwner.reason === error ||
+          (isExecutionCancellationError(promptGenerationOwner.reason) &&
+            promptGenerationOwner.reason.origin.requestID === error.origin.requestID))
+      if (ownerMatchesCancellation && promptGenerationOwner) {
+        await SessionPrompt.waitForOwnedFinish(sessionID, session.directory, promptGenerationOwner)
+      }
       const reply = await completedReplyToUserMessage(sessionID, messageID, true)
-      if (reply && operatorStopForReply(reply)?.requestID === error.origin.requestID) return reply
+      if (reply && (operatorStopForReply(reply)?.requestID === error.origin.requestID ||
+        isCompletedReplyToUserMessage(reply, messageID))) return reply
       assertReplayableInput(sessionID, messageID)
     }
     if (!SessionLoop.FailedReplyReplayAdvancedError.isInstance(error as Error)) throw error

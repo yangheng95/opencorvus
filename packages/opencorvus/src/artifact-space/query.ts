@@ -184,8 +184,19 @@ function buildSearchCondition(searchRaw?: string) {
   if (!cleaned) return sql``
   const phrases = memoryFtsPhrases(cleaned, MAX_FTS_TOKENS)
   const likePattern = `%${asciiLower(cleaned).replace(/[\\%_]/g, "\\$&")}%`
+  const hasPunctuation = /[^\p{L}\p{M}\p{N}_\s]/u.test(cleaned)
+  const literalCond = sql`(
+    lower(e.title) LIKE ${likePattern} ESCAPE '\\'
+    OR lower(COALESCE(e.subtitle, '')) LIKE ${likePattern} ESCAPE '\\'
+    OR lower(COALESCE(CASE WHEN e.owner_kind = 'task' THEN t.title ELSE os.title END, e.owner_title)) LIKE ${likePattern} ESCAPE '\\'
+    OR lower(COALESCE(e.search_text, '')) LIKE ${likePattern} ESCAPE '\\'
+  )`
   if (phrases.length > 0) {
     const ftsQuery = phrases.join(" ")
+    if (hasPunctuation) {
+      return sql`AND e.rowid IN (SELECT rowid FROM artifact_space_fts WHERE artifact_space_fts MATCH ${ftsQuery})
+        AND ${literalCond}`
+    }
     return sql`AND (
       e.rowid IN (SELECT rowid FROM artifact_space_fts WHERE artifact_space_fts MATCH ${ftsQuery})
       OR lower(e.title) LIKE ${likePattern} ESCAPE '\\'
@@ -193,20 +204,20 @@ function buildSearchCondition(searchRaw?: string) {
       OR lower(COALESCE(CASE WHEN e.owner_kind = 'task' THEN t.title ELSE os.title END, e.owner_title)) LIKE ${likePattern} ESCAPE '\\'
     )`
   }
-  return sql`AND (
-    lower(e.title) LIKE ${likePattern} ESCAPE '\\'
-    OR lower(COALESCE(e.subtitle, '')) LIKE ${likePattern} ESCAPE '\\'
-    OR lower(COALESCE(CASE WHEN e.owner_kind = 'task' THEN t.title ELSE os.title END, e.owner_title)) LIKE ${likePattern} ESCAPE '\\'
-  )`
+  return sql`AND ${literalCond}`
 }
 
 function resolveProjectIDByDirectory(directory: string): string | undefined {
   const target = normalizeDirectoryKey(directory)
   return Database.use((db) => {
-    const rows = db.all<{ id: string; worktree: string }>(
-      sql`SELECT id, worktree FROM project WHERE replay_run_id IS NULL`,
+    const rows = db.all<{ id: string; worktree: string; sandboxes: string | null }>(
+      sql`SELECT id, worktree, sandboxes FROM project WHERE replay_run_id IS NULL`,
     )
-    return rows.find((row) => normalizeDirectoryKey(row.worktree) === target)?.id
+    return rows.find((row) => {
+      if (normalizeDirectoryKey(row.worktree) === target) return true
+      const sandboxes = safeParseJson<unknown[]>(row.sandboxes)
+      return Array.isArray(sandboxes) && sandboxes.some((dir) => typeof dir === "string" && dir.trim() && normalizeDirectoryKey(dir) === target)
+    })?.id
   })
 }
 

@@ -30989,6 +30989,7 @@ export type SessionAbortData = {
     clearInbox?: boolean
     expectedControlID?: string
     expectedInputMessageID?: string
+    stopBackground?: boolean
   }
   path: {
     sessionID: string

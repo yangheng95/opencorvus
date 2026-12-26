@@ -96143,7 +96143,7 @@
     },
     "/session/{sessionID}/abort": {
       "post": {
-        "description": "Abort an active session and stop any ongoing AI processing or command execution.",
+        "description": "Abort an active session's ongoing AI processing and foreground command execution. Detached background processes and persistent shells remain running unless stopBackground is true.",
         "operationId": "session.abort",
         "parameters": [
           {
@@ -96182,6 +96182,9 @@
                     "format": "starts_with",
                     "pattern": "^msg.*",
                     "type": "string"
+                  },
+                  "stopBackground": {
+                    "type": "boolean"
                   }
                 },
                 "type": "object"

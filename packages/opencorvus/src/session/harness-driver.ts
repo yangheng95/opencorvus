@@ -254,6 +254,7 @@ export namespace SessionHarnessDriver {
               session,
               origin,
               clearInbox: op.clearInbox === true,
+              stopBackground: op.stopBackground === true,
             })
             return {
               submissionID,
