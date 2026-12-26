@@ -11,6 +11,10 @@ import {
   type ExpertSquadOption,
 } from "../services/expert-squad"
 import { createExpertSquadMarketRecommendations } from "../services/expert-squad-market-recommendations"
+import { mergeExpertSquadPage } from "../services/composer-expert-squad-catalog"
+import { resolveMissionModel } from "../services/composer-model"
+import { reasoningEffortLabel } from "../services/reasoning-effort"
+import { modelOptionLabel } from "./settings/scheduled-automations/model"
 import { projectDirectoryHints, projectDirectoryLabel, projectLedgerDisplayName } from "../utils/project-directory"
 import { workLedgerProject } from "../services/work-ledger"
 import { formatNumber, localeTag, t } from "../utils/i18n"
@@ -26,8 +30,8 @@ export type SelectOption = {
   label: string
   description?: string
 }
-type SquadSearchResult = { options: ExpertSquadOption[]; matchingIDs: readonly string[] }
-type SquadReadFailure = { operation: "context" | "search"; cause: unknown }
+type SquadSearchResult = { options: ExpertSquadOption[]; matchingIDs: readonly string[]; nextCursor?: string }
+type SquadReadFailure = { operation: "context" | "search" | "more"; cause: unknown }
 
 export interface MissionCreateRequest {
   requestID: string
@@ -60,19 +64,6 @@ export interface MissionCreateDialogProps {
   onCreateWithAI: (input: MissionCreateRequest) => Promise<void>
 }
 
-function mergeSquadOptions(
-  incoming: readonly ExpertSquadOption[],
-  current: readonly ExpertSquadOption[],
-  selectedIDs: readonly string[],
-): ExpertSquadOption[] {
-  const merged = new Map(incoming.map((option) => [option.id, option]))
-  for (const selectedID of selectedIDs) {
-    const selected = current.find((option) => option.id === selectedID)
-    if (selected && !merged.has(selected.id)) merged.set(selected.id, selected)
-  }
-  return [...merged.values()]
-}
-
 export function createMissionDialogModel(props: MissionCreateDialogProps) {
   const modeHelpID = createUniqueId()
   const squadSearchHelpID = createUniqueId()
@@ -83,14 +74,41 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
   const [draftAuthority, setDraftAuthority] = createSignal(captureApiAuthority())
   const targetAvailable = createMemo(() => isApiAuthorityCurrent(draftAuthority()) &&
     !!projectDirectory() && props.projectDirectories.includes(projectDirectory()))
+  const [modelPreview, setModelPreview] = createSignal<Awaited<ReturnType<typeof resolveMissionModel>> | "failed">()
+  createEffect(() => {
+    setModelPreview(undefined)
+    if (!props.open || !targetAvailable()) return
+    let current = true
+    onCleanup(() => { current = false })
+    void resolveMissionModel(projectDirectory(), draftAuthority()).then(
+      selection => { if (current) setModelPreview(selection) },
+      () => { if (current) setModelPreview("failed") },
+    )
+  })
+  const modelPreviewLabel = createMemo(() => {
+    if (!targetAvailable()) return ""
+    const preview = modelPreview()
+    if (!preview) return t("common.loading")
+    if (preview === "failed") return t("chat.model_config_failed_title")
+    const label = modelOptionLabel(preview.option)
+    return preview.effectiveVariant === undefined ? label : `${label} · ${reasoningEffortLabel(preview.effectiveVariant)}`
+  })
   const [productPillar, setProductPillar] = createSignal<MissionTypeSelection>("")
   const [expertSquadResult, setExpertSquadResult] = createSignal<SquadSearchResult>({ options: [], matchingIDs: [] })
   const expertSquads = () => expertSquadResult().options
   const [expertSquadIDs, setExpertSquadIDs] = createSignal<string[]>([])
   const [expertSquadQuery, setExpertSquadQuery] = createSignal("")
-  const [expertSquadLoading, setExpertSquadLoading] = createSignal(false)
+  const [squadRead, setSquadRead] = createSignal<"first" | "more">()
+  const expertSquadLoading = () => squadRead() === "first"
+  const loadingMoreExpertSquads = () => squadRead() === "more"
   const [expertSquadError, setExpertSquadError] = createSignal<SquadReadFailure>()
-  const squadResultsReady = () => !expertSquadLoading() && !expertSquadError()
+  const squadResultsReady = () => !expertSquadLoading() && (!expertSquadError() || expertSquadError()?.operation === "more")
+  const hasMoreExpertSquads = () => targetAvailable() && squadResultsReady() && !!expertSquadResult().nextCursor
+  function loadMoreExpertSquads() {
+    if (hasMoreExpertSquads() && !loadingMoreExpertSquads() && !submitting()) {
+      void searchSquads(expertSquadQuery(), undefined, expertSquadResult().nextCursor)
+    }
+  }
   const [marketActionError, setMarketActionError] = createSignal("")
   const [marketInstallingID, setMarketInstallingID] = createSignal("")
   const [marketInstallOutcome, setMarketInstallOutcome] = createSignal<ExpertSquadMarketInstallOutcome>()
@@ -165,7 +183,7 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
     action?.()
   }
 
-  createEffect(on([mode, projectDirectory, productPillar, expertSquadIDs], cancelLeave, { defer: true }))
+  createEffect(on([mode, projectDirectory, productPillar], cancelLeave, { defer: true }))
 
   const modeOptions = createMemo<SegmentedControlOption<MissionCreateMode>[]>(() => [
     { value: "ai", label: t("mission_board.create.ai") },
@@ -266,6 +284,7 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
 
   function updateExpertSquadSelection(id: string, checked: boolean): void {
     if (submitting() || expertSquadLoading()) return
+    cancelLeave()
     if (!isCurrentSquadCandidate(id)) {
       if (checked) return
       if (refs.expertSquadSearchRef?.isConnected) refs.expertSquadSearchRef.focus()
@@ -311,7 +330,7 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
     const authority = captureApiAuthority()
     setExpertSquadIDs([])
     setExpertSquadResult({ options: [], matchingIDs: [] })
-    setExpertSquadLoading(true)
+    setSquadRead("first")
     if (!retryTrigger) setExpertSquadError(undefined)
     try {
       const [catalog, page] = await Promise.all([
@@ -323,37 +342,38 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
       const activeID = squads.some((squad) => squad.id === catalog.active.effective)
         ? catalog.active.effective
         : (squads[0]?.id ?? "")
-      setExpertSquadResult({ options: squads, matchingIDs: page.entries.map((squad) => squad.id) })
+      setExpertSquadResult(mergeExpertSquadPage(page, [], []))
       setExpertSquadIDs(activeID ? [activeID] : [])
       acceptExpertSquadRead(retryTrigger)
     } catch (nextError) {
       if (!ownsSquadRequest(generation, sequence, directory, pillar, authority)) return
       setExpertSquadError({ operation: "context", cause: nextError })
     } finally {
-      if (ownsSquadRequest(generation, sequence, directory, pillar, authority)) setExpertSquadLoading(false)
+      if (ownsSquadRequest(generation, sequence, directory, pillar, authority)) setSquadRead(undefined)
     }
   }
 
-  async function searchSquads(query: string, retryTrigger?: HTMLButtonElement): Promise<void> {
+  async function searchSquads(query: string, retryTrigger?: HTMLButtonElement, cursor?: string): Promise<void> {
     const directory = projectDirectory()
     const pillar = productPillar()
     if (!targetAvailable() || !directory || !pillar) return
     const generation = dialogGeneration
     const sequence = ++expertSquadRequestSequence
     const authority = captureApiAuthority()
-    setExpertSquadLoading(true)
+    setSquadRead(cursor ? "more" : "first")
     if (!retryTrigger) setExpertSquadError(undefined)
     try {
-      const page = await searchExpertSquads({ directory, productPillar: pillar, query, limit: 20, authority })
-      if (!ownsSquadRequest(generation, sequence, directory, pillar, authority)) return
-      const squads = mergeSquadOptions(page.entries, expertSquads(), expertSquadIDs())
-      setExpertSquadResult({ options: squads, matchingIDs: page.entries.map((squad) => squad.id) })
+      const page = await searchExpertSquads({ directory, productPillar: pillar, query, cursor, limit: 20, authority })
+      if (!ownsSquadRequest(generation, sequence, directory, pillar, authority) || query !== expertSquadQuery()) return
+      setExpertSquadResult(mergeExpertSquadPage(
+        page, expertSquads(), expertSquadIDs(), cursor ? expertSquadResult().matchingIDs : [],
+      ))
       acceptExpertSquadRead(retryTrigger)
     } catch (nextError) {
       if (!ownsSquadRequest(generation, sequence, directory, pillar, authority)) return
-      setExpertSquadError({ operation: "search", cause: nextError })
+      setExpertSquadError({ operation: cursor ? "more" : "search", cause: nextError })
     } finally {
-      if (ownsSquadRequest(generation, sequence, directory, pillar, authority)) setExpertSquadLoading(false)
+      if (ownsSquadRequest(generation, sequence, directory, pillar, authority)) setSquadRead(undefined)
     }
   }
 
@@ -370,7 +390,7 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
     const generation = dialogGeneration
     const sequence = ++expertSquadRequestSequence
     const owns = () => isApiAuthorityCurrent(authority) && ownsSquadRequest(generation, sequence, directory, pillar)
-    setExpertSquadLoading(true)
+    setSquadRead("first")
     setExpertSquadError(undefined)
     try {
       const [page, exact] = await Promise.all([
@@ -384,15 +404,12 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
       const entries = installed
         ? [installed, ...page.entries.filter((entry) => entry.id !== installed.id)]
         : page.entries
-      setExpertSquadResult({
-        options: mergeSquadOptions(entries, expertSquads(), expertSquadIDs()),
-        matchingIDs: entries.map((squad) => squad.id),
-      })
+      setExpertSquadResult(mergeExpertSquadPage({ ...page, entries }, expertSquads(), expertSquadIDs()))
     } catch (nextError) {
       if (!owns()) return
       setExpertSquadError({ operation: "search", cause: nextError })
     } finally {
-      if (ownsSquadRequest(generation, sequence, directory, pillar)) setExpertSquadLoading(false)
+      if (ownsSquadRequest(generation, sequence, directory, pillar)) setSquadRead(undefined)
     }
   }
 
@@ -405,7 +422,7 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
     setExpertSquadQuery("")
     setExpertSquadResult({ options: [], matchingIDs: [] })
     setExpertSquadIDs([])
-    setExpertSquadLoading(false)
+    setSquadRead(undefined)
     setExpertSquadError(undefined)
     setMarketActionError("")
     const pillar = productPillar()
@@ -426,6 +443,7 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
     const pillar = productPillar()
     const failure = expertSquadError()
     if (!targetAvailable() || !directory || !pillar || !failure || submitting() || expertSquadLoading()) return
+    if (failure.operation === "more") return loadMoreExpertSquads()
     if (failure.operation === "search") {
       void searchSquads(expertSquadQuery(), trigger)
       return
@@ -459,7 +477,7 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
         setExpertSquadResult({ options: [], matchingIDs: [] })
         setExpertSquadIDs([])
         setExpertSquadQuery("")
-        setExpertSquadLoading(false)
+        setSquadRead(undefined)
         setExpertSquadError(undefined)
         setMarketActionError("")
         setSubmitting(false)
@@ -481,7 +499,7 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
     creationAttempt = undefined
     setSubmitting(false)
     expertSquadRequestSequence++
-    setExpertSquadLoading(false)
+    setSquadRead(undefined)
     if (title() || request()) return
     changeProject(directories.includes(props.defaultProjectDirectory) ? props.defaultProjectDirectory : directories[0] ?? "")
   }))
@@ -626,6 +644,7 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
   return {
     refs, modeHelpID, squadSearchHelpID, mode, setMode, title, setTitle, request, setRequest, projectDirectory,
     targetAvailable, productPillar, expertSquadQuery, setExpertSquadQuery, expertSquadLoading, expertSquadError,
+    hasMoreExpertSquads, loadingMoreExpertSquads, loadMoreExpertSquads, modelPreviewLabel,
     squadResultsReady, marketActionError, marketInstallingID, marketInstallOutcome, installedReceiptID, submitting,
     error, setError, setSubmitAttempted, leaving, cancelLeave, requestLeave, close, discardInput, modeOptions,
     missionTypeOptions, projectOptions, projectHints, selectedProject, selectedExpertSquadIDs,

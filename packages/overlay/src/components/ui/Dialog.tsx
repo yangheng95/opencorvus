@@ -30,6 +30,15 @@ function clampOffset(value: number, min: number, max: number): number {
 }
 
 const dialogFocusOwners = new WeakMap<HTMLElement, () => HTMLElement | undefined | null>()
+const openModalDialogStack: HTMLElement[] = []
+
+function syncModalDialogInertness() {
+  const top = openModalDialogStack.at(-1)
+  for (const element of openModalDialogStack) {
+    if (element === top) element.removeAttribute("inert")
+    else element.setAttribute("inert", "")
+  }
+}
 
 export function dialogOpeningFocusTarget(active: HTMLElement): HTMLElement {
   let target = active
@@ -123,6 +132,7 @@ export function Dialog(rawProps: DialogProps) {
     | undefined
   const [dialogOffset, setDialogOffset] = createSignal({ x: 0, y: 0 })
   const [dialogForm, setDialogForm] = createSignal<HTMLDivElement>()
+  const [dialogContent, setDialogContent] = createSignal<HTMLElement>()
   const [dragging, setDragging] = createSignal(false)
 
   function cancelPendingDialogDrag() {
@@ -290,6 +300,19 @@ export function Dialog(rawProps: DialogProps) {
     local.modal ? undefined : { "pointer-events": "none" }
 
   createEffect(() => {
+    const element = dialogContent()
+    if (!local.open || !local.modal || !element) return
+    openModalDialogStack.push(element)
+    syncModalDialogInertness()
+    onCleanup(() => {
+      const idx = openModalDialogStack.lastIndexOf(element)
+      if (idx >= 0) openModalDialogStack.splice(idx, 1)
+      element.removeAttribute("inert")
+      syncModalDialogInertness()
+    })
+  })
+
+  createEffect(() => {
     if (local.open) {
       setDialogOffset({ x: 0, y: 0 })
       return
@@ -344,6 +367,7 @@ export function Dialog(rawProps: DialogProps) {
           aria-modal={local.modal ? "true" : undefined}
           ref={(el) => {
             dialogRef = el
+            setDialogContent(el)
             dialogFocusOwners.set(el, () => !local.open
               ? local.returnFocusTarget ? local.returnFocusTarget() : focusReturnTarget
               : undefined)

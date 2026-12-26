@@ -1,5 +1,5 @@
 import { t } from "../utils/i18n"
-import { createEffect, createMemo, createSignal, onCleanup } from "solid-js"
+import { batch, createEffect, createMemo, createSignal, onCleanup } from "solid-js"
 import { type WebEmbedProbeResult } from "../services/browser-preview"
 import {
   browserPreviewNativeSurfaceAvailable, browserPreviewNativeUrlNavigationAvailable, navigateBrowserPreviewNativeUrl,
@@ -15,7 +15,7 @@ import {
 } from "../utils/browser-bookmarks"
 import { resolveLiveDockStage, type BrowserDockMode } from "../utils/browser-dock"
 import {
-  clampCustomBrowserViewport, clampWebEmbedZoom, mergeBrowserQuickUrls, readRecentBrowserUrls,
+  clampCustomBrowserViewport, clampWebEmbedZoom, isSameOriginBrowserUrl, mergeBrowserQuickUrls, readRecentBrowserUrls,
   recordRecentBrowserUrl, resolveWebEmbedViewportSize, type WebEmbedViewportPresetID,
 } from "../utils/browser-viewport"
 import {
@@ -287,10 +287,12 @@ export function createBrowserCore(
   const [recentUrls, setRecentUrls] = createSignal<string[]>(readRecentBrowserUrls())
   const activePorts = createMemo(() => detectedPortsForDirectory(props.directory()))
   const quickUrlEntries = createMemo(() => {
-    const urls = new Set(activePorts().map(entry => entry.url))
-    const saved = mergeBrowserQuickUrls(recentUrls(), typeof window !== "undefined" ? window.location.origin : undefined)
+    const selfOrigin = typeof window !== "undefined" ? window.location.origin : undefined
+    const livePorts = activePorts().filter(entry => !isSameOriginBrowserUrl(entry.url, selfOrigin))
+    const urls = new Set(livePorts.map(entry => entry.url))
+    const saved = mergeBrowserQuickUrls(recentUrls(), selfOrigin)
     return [
-      ...activePorts().map(entry => ({ url: entry.url, recent: false, live: true })),
+      ...livePorts.map(entry => ({ url: entry.url, recent: false, live: true })),
       ...saved.filter(entry => !urls.has(entry.url)).map(entry => ({ ...entry, live: false })),
     ]
   })
@@ -452,13 +454,16 @@ export function createBrowserCore(
     if (action === "back" || action === "forward") {
       const stepped = stepBrowserHistory(webHistory(), action === "back" ? -1 : 1)
       if (!stepped.url) return
+      const previousUrl = activeWebPreviewUrl()
       embedFrameLoadCount = 0
-      setEmbedFrameDiverged(false)
-      setWebHistory(stepped.state)
-      setAddressFeedback(undefined)
-      setAddressDraft(stepped.url)
-      setAddressDirty(false)
-      setWebPreviewNonce((value) => value + 1)
+      batch(() => {
+        setEmbedFrameDiverged(false)
+        setWebHistory(stepped.state)
+        setAddressFeedback(undefined)
+        setAddressDraft(stepped.url!)
+        setAddressDirty(false)
+        if (stepped.url === previousUrl) setWebPreviewNonce((value) => value + 1)
+      })
     }
   }
 
@@ -618,10 +623,13 @@ export function createBrowserCore(
       return
     }
     if (webEmbedHostMode()) {
+      const previousUrl = activeWebPreviewUrl()
       embedFrameLoadCount = 0
-      setEmbedFrameDiverged(false)
-      setWebHistory((current) => pushBrowserHistory(current, url))
-      setWebPreviewNonce((value) => value + 1)
+      batch(() => {
+        setEmbedFrameDiverged(false)
+        setWebHistory((current) => pushBrowserHistory(current, url))
+        if (url === previousUrl) setWebPreviewNonce((value) => value + 1)
+      })
       settleNavigation()
       return
     }

@@ -6,6 +6,7 @@ import {
   discardInboxEdit, sessionInboxEdits, sessionInboxView, sessionPendingInboxSubmissions, type InboxEdit,
 } from "../store/session-inbox"
 import { localeTag, t } from "../utils/i18n"
+import { showAppDialog } from "../services/app-dialog"
 
 export interface QueueDockProps {
   sessionID: string
@@ -227,12 +228,26 @@ export function createQueueState(props: QueueDockProps) {
     }
   }
 
-  async function handleClearAll() {
-    if (!canMutate() || anyActionBusy()) return
+  async function handleClearAll(opener?: HTMLButtonElement) {
+    if (!canMutate() || anyActionBusy() || props.parkedEditPending) return
     const sessionID = props.sessionID
+    const expectedRevision = view()?.revision
+    const countLabel = formattedCount()
     const authority = captureApiAuthority()
     const owner = occurrence()
     const owns = () => !disposed && occurrence() === owner && isApiAuthorityCurrent(authority)
+    const confirmed = await showAppDialog({
+      title: t("queue.clear_all"),
+      message: t("queue.count", { count: countLabel }),
+      kind: "warning",
+      cancel: true,
+      okLabel: t("queue.clear_all"),
+      okTone: "danger",
+      openingGuard: () => owns() && !props.parkedEditPending && totalCount() > 0,
+      returnFocusTarget: () => (owns() && opener?.isConnected ? opener : null),
+    })
+    if (!confirmed.confirmed || !owns() || props.parkedEditPending) return
+    if (expectedRevision !== undefined && view()?.revision !== expectedRevision) return
     setBulkBusy("clear")
     setErrorMessage(null)
     try {

@@ -406,18 +406,30 @@ export function createFileDraftActions(
     if (!base || !file || !dirty() || isBusy() || fileEditorReserved()) return
     const generation = preview.refs.loadGeneration
     const authority = captureApiAuthority()
+    const pane = opener.closest<HTMLElement>(".file-editor-pane")
     const owns = () => generation === preview.refs.loadGeneration && ownsFileTarget(file) && isApiAuthorityCurrent(authority)
+    let reverted = false
+    const resolveEditorFocus = (): HTMLElement | null => {
+      if (!owns()) return null
+      if (!reverted) return opener.isConnected ? opener : null
+      const editorTarget =
+        pane?.querySelector<HTMLElement>('.cm-content[contenteditable="true"]') ??
+        pane?.querySelector<HTMLElement>(".file-editor-header button:enabled") ??
+        null
+      return editorTarget?.isConnected ? editorTarget : null
+    }
     await showAppDialog({
       title: t("file_editor.revert_title"),
       message: t("file_editor.revert_message", { path: fileIdentityLabel() }),
       cancel: true,
       okLabel: t("file_editor.revert"),
       openingGuard: owns,
-      returnFocusTarget: () => (owns() ? opener : null),
+      returnFocusTarget: resolveEditorFocus,
       onConfirm: async () => {
         if (!owns()) return
         const currentBase = savedBaseline()
         if (!currentBase) return
+        reverted = true
         updateDraft(currentBase.content)
         setError(null)
       },

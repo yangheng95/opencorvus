@@ -49,17 +49,17 @@ export function AppDialogHost() {
     if (target instanceof HTMLInputElement) target.select()
     return true
   }
-  createEffect(on(() => dialogStore.app.epoch, (epoch) => {
-    const active = document.activeElement
-    if (!dialogStore.app.open || !dialogRef?.isConnected || (active !== document.body && !dialogRef.contains(active))) return
-    queueMicrotask(() => {
-      if (
-        !dialogStore.app.open || dialogStore.app.epoch !== epoch || !dialogRef?.isConnected ||
-        document.activeElement !== active || (active !== document.body && !dialogRef.contains(active)) ||
-        initialFocusTarget() === active
-      ) return
+  createEffect(on(() => [dialogStore.app.open, dialogStore.app.epoch] as const, ([open, epoch]) => {
+    if (!open) return
+    const syncFocus = () => {
+      if (!dialogStore.app.open || dialogStore.app.epoch !== epoch || !dialogRef?.isConnected) return
+      const active = document.activeElement
+      if (active && dialogRef.contains(active) && initialFocusTarget() === active) return
+      if (active && dialogRef.contains(active) && active !== dialogRef) return
       focusInitialChoice()
-    })
+    }
+    queueMicrotask(syncFocus)
+    requestAnimationFrame(syncFocus)
   }))
 
   const selectOptions = () => (dialogStore.app.selectOptions || []) as AppDialogSelectOption[]

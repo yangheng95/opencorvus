@@ -496,9 +496,10 @@ export function QueueDock(props: QueueDockProps) {
                     size="mini"
                     tone="neutral"
                     data-ui="queue-dock-clear-all"
+                    disabled={props.parkedEditPending}
                     aria-disabled={anyActionBusy() || undefined}
                     aria-busy={bulkBusy() === "clear" || undefined}
-                    onClick={() => void handleClearAll()}
+                    onClick={(event) => void handleClearAll(event.currentTarget)}
                   >
                     <span>{t("queue.clear_all")}</span>
                   </Button>

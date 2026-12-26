@@ -127,7 +127,9 @@ export function createBrowserNavigation(
     const generation = ++browserMenuGeneration
     const owns = () => !disposed && generation === browserMenuGeneration
     const nativeActionsAvailable = nativePreviewZoomActive()
-    const webZoomAvailable = !isLive() && webEmbedHostMode() && Boolean(activeWebPreviewUrl())
+    const liveConnected = isLive() && Boolean(live.state())
+    const viewportAvailable = stageKind() === "web-iframe" || liveConnected
+    const webZoomAvailable = !isLive() && webEmbedHostMode() && stageKind() === "web-iframe"
     const zoomAvailable = nativeActionsAvailable || webZoomAvailable
     const currentZoom = nativeActionsAvailable ? zoomFactor() : webZoomFactor()
     const minZoom = nativeActionsAvailable ? BROWSER_PREVIEW_ZOOM_MIN : WEB_EMBED_ZOOM_MIN
@@ -135,8 +137,6 @@ export function createBrowserNavigation(
     const zoomLabel = nativeActionsAvailable ? zoomPercentLabel() : webZoomPercentLabel()
     const currentUrl = displayedAddress() || addressDraft().trim()
     const canBookmark = Boolean(normalizeBookmarkUrl(displayedAddress()))
-    const liveConnected = isLive() && Boolean(live.state())
-    const viewportAvailable = stageKind() === "web-iframe" || liveConnected
     setBrowserMenuError("")
     setBrowserMenuOpen(true)
     try {
@@ -209,7 +209,8 @@ export function createBrowserNavigation(
               },
               {
                 id: "open-external",
-                label: t("browser_preview.address.open"),
+                label: t("browser_preview.web.open_new_tab"),
+                ariaLabel: t("browser_preview.address.open"),
                 icon: "open-external",
                 enabled: addressExternalOpenAvailable() && Boolean(currentUrl),
               },

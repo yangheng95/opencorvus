@@ -31,7 +31,13 @@ interface RetainedGlobalEditDraft {
   draft: string
 }
 
+interface RetainedGlobalNoteDraft {
+  authorityRevision: number
+  draft: string
+}
+
 const [retainedGlobalEdit, setRetainedGlobalEdit] = createSignal<RetainedGlobalEditDraft>()
+const [retainedGlobalNote, setRetainedGlobalNote] = createSignal<RetainedGlobalNoteDraft>()
 
 function parseCapacityExceeded(cause: unknown): { used: number; limit: number } | undefined {
   if (!(cause instanceof ApiError) || cause.status !== 400 || !cause.body || typeof cause.body !== "object") return
@@ -121,7 +127,13 @@ export function GlobalPreferencesSection(props: {
       setGlobalEditBaseRevision(0)
       setEditingGlobal(false)
     }
-    setGlobalNoteDraft("")
+    const retainedNote = untrack(retainedGlobalNote)
+    if (retainedNote && retainedNote.authorityRevision === authority.revision) {
+      setGlobalNoteDraft(retainedNote.draft)
+    } else {
+      if (retainedNote) setRetainedGlobalNote(undefined)
+      setGlobalNoteDraft("")
+    }
     setSavingGlobalEdit(false)
     setAddingGlobalNote(false)
     setOrganizingGlobal(false)
@@ -185,16 +197,24 @@ export function GlobalPreferencesSection(props: {
     const doc = globalValue()
     if (disposed || !doc) return
     const authority = captureApiAuthority()
+    const retained = untrack(retainedGlobalEdit)
+    const reuseRetained =
+      retained !== undefined &&
+      retained.authorityRevision === authority.revision &&
+      retained.baseRevision === doc.revision &&
+      isGlobalMemoryDraftDirty(retained.draft, retained.initial)
+    const initial = reuseRetained ? retained.initial : doc.content
+    const draft = reuseRetained ? retained.draft : doc.content
     setGlobalEditError(undefined)
-    setGlobalEditInitial(doc.content)
-    setGlobalEditDraft(doc.content)
+    setGlobalEditInitial(initial)
+    setGlobalEditDraft(draft)
     setGlobalEditBaseRevision(doc.revision)
     setEditingGlobal(true)
     setRetainedGlobalEdit({
       authorityRevision: authority.revision,
       baseRevision: doc.revision,
-      initial: doc.content,
-      draft: doc.content,
+      initial,
+      draft,
     })
     queueMicrotask(() => {
       if (disposed || !isApiAuthorityCurrent(authority) || !editingGlobal() || !editGlobalTextareaRef?.isConnected) return
@@ -202,6 +222,21 @@ export function GlobalPreferencesSection(props: {
         editGlobalTextareaRef.focus({ preventScroll: true })
       }
     })
+  }
+
+  function collapseEditGlobal() {
+    if (disposed || savingGlobalEdit()) return
+    const restoreFocus = Boolean(editGlobalFormRef?.contains(document.activeElement))
+    setGlobalEditError(undefined)
+    if (!globalEditDirty()) setRetainedGlobalEdit(undefined)
+    setEditingGlobal(false)
+    if (restoreFocus) {
+      queueMicrotask(() => {
+        if (!disposed && !editingGlobal() && editGlobalButtonRef?.isConnected) {
+          editGlobalButtonRef.focus({ preventScroll: true })
+        }
+      })
+    }
   }
 
   function cancelEditGlobal() {
@@ -271,7 +306,10 @@ export function GlobalPreferencesSection(props: {
     try {
       const response = await addGlobalUserMemoryNote(content, { authority })
       if (!owns()) return
-      if (globalNoteDraft().trim() === content) setGlobalNoteDraft("")
+      if (globalNoteDraft().trim() === content) {
+        setGlobalNoteDraft("")
+        setRetainedGlobalNote(undefined)
+      }
       publishGlobal(response.document)
     } catch (cause) {
       if (owns()) setGlobalNoteError(cause)
@@ -423,7 +461,7 @@ export function GlobalPreferencesSection(props: {
                   editGlobalFormRef = element
                 }}
                 class="memory-global-editor"
-                onKeyDown={(event) => handleInlineFormEscape(event, cancelEditGlobal, savingGlobalEdit())}
+                onKeyDown={(event) => handleInlineFormEscape(event, collapseEditGlobal, savingGlobalEdit())}
                 onSubmit={(event) => void handleSaveGlobalEdit(event)}
               >
                 <TextField.Root>
@@ -530,6 +568,7 @@ export function GlobalPreferencesSection(props: {
                           event,
                           () => {
                             setGlobalNoteDraft("")
+                            setRetainedGlobalNote(undefined)
                             setGlobalNoteError(undefined)
                           },
                           addingGlobalNote(),
@@ -537,7 +576,13 @@ export function GlobalPreferencesSection(props: {
                       }
                     }}
                     onInput={(event) => {
-                      setGlobalNoteDraft(event.currentTarget.value)
+                      const nextNote = event.currentTarget.value
+                      setGlobalNoteDraft(nextNote)
+                      setRetainedGlobalNote(
+                        nextNote
+                          ? { authorityRevision: captureApiAuthority().revision, draft: nextNote }
+                          : undefined,
+                      )
                       if (globalNoteError() !== undefined) setGlobalNoteError(undefined)
                     }}
                   />
