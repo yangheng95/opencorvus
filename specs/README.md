@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [OpenCorvus 第十四轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 77–81）](records/2026-12/2026-12-26-round14-systemic-coherence-audit-and-consolidation.md)
 - [折叠态工具行移除外挂来源串与 `SourceParts` 排版清理方案](records/2026-12/2026-12-26-hide-collapsed-tool-sources-and-clean-source-rows.md)
 - [Artifact Space（产物空间）跨会话聚合展示多阶段交付方案](records/2026-12/2026-12-26-artifact-space-phased-delivery.md)
 - [方向 A 配色层级重构与消息流工具状态降噪方案（黑白建筑基调 + 信号蓝活跃态）](records/2026-12/2026-12-26-color-hierarchy-and-tool-status-redesign.md)
