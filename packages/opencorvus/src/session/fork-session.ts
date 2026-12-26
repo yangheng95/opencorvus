@@ -31,8 +31,15 @@ import { HostProcessingFaultError } from "@/llm/host-fault"
 import { type CopiedToolFacts } from "./tool-part-facts"
 import { copiedToolResultBindings } from "./tool-outcome-facts"
 import { ToolContextPruning } from "./tool-context-pruning"
+import path from "node:path"
+import { Global } from "@/global"
+import { CROSS_PROCESS_LOCK_RETRY, withProcessLock } from "@/util/process-lock"
 import { rollbackCreatedWorktree } from "@/worktree/rollback"
-import { assertSessionDeletionAdmissionInTransaction } from "./deletion-cleanup"
+import {
+  assertSessionDeletionAdmissionInTransaction,
+  ProjectConversationCreationUnavailableError,
+} from "./deletion-cleanup"
+import { sessionDeletionEventIDInTransaction } from "./retention-read"
 import { sideChatIdentity, SideChatSourceError } from "@/chat/side-chat-identity"
 import { rightSidebarConversationExperience, rightSidebarConversationSelectedTaskID } from "@/chat/identity"
 import { EffectiveConfig } from "@/config/effective"
@@ -83,6 +90,7 @@ export function createSessionFork({
   return fn(
     z.object({
       sessionID: Identifier.schema("session"),
+      requestID: z.string().trim().min(1).optional(),
       messageID: Identifier.schema("message").optional(),
       throughMessageID: Identifier.schema("message").optional(),
       purpose: SessionForkPurpose.optional(),
@@ -99,6 +107,33 @@ export function createSessionFork({
         throw new Error("Session.fork accepts either messageID (exclusive) or throughMessageID (inclusive), not both")
       }
       const original = await getInProject({ sessionID: input.sessionID, projectID: Instance.project.id })
+      const deterministicID = input.requestID
+        ? Identifier.deterministic("session", JSON.stringify(["fork", original.projectID, original.id, input.requestID]))
+        : undefined
+      const existingFork = (db: Database.TxOrDb) => {
+        if (!deterministicID) return undefined
+        try {
+          return readLiveInTransaction(db, { sessionID: deterministicID, projectID: original.projectID })
+        } catch (error) {
+          if (!(error instanceof NotFoundError)) throw error
+        }
+      }
+      const runFork = async () => {
+      if (deterministicID) {
+        const prior = Database.use((db) => {
+          const live = existingFork(db)
+          if (live) return { status: "live" as const, session: live }
+          if (sessionDeletionEventIDInTransaction(db, deterministicID)) return { status: "deleted" as const }
+          return { status: "absent" as const }
+        })
+        if (prior.status === "live") return prior.session
+        if (prior.status === "deleted") {
+          throw new ProjectConversationCreationUnavailableError({
+            message: "The forked session was deleted.",
+            sessionID: deterministicID,
+          })
+        }
+      }
       const purpose = input.purpose ?? "fork"
       const side = purpose === "side-chat"
       const subagent = purpose === "subagent"
@@ -306,6 +341,7 @@ export function createSessionFork({
         // cascade deletion; only delegated child subagent forks (`purpose: "subagent"`)
         // carry the execution `parentID` edge. All commit in ONE transaction.
         const prepared = await prepareNext({
+          ...(deterministicID ? { id: deterministicID } : {}),
           directory: side ? original.directory : targetDirectory,
           parentID: subagent ? input.sessionID : undefined,
           kind: side ? "assistant" : original.kind,
@@ -480,6 +516,7 @@ export function createSessionFork({
               boundaryMode,
               inheritedMessageCount: clones.length,
               isolation: effectiveIsolation,
+              ...(input.requestID ? { requestID: input.requestID } : {}),
               ...(createdWorktree
                 ? {
                     worktreeBaseDirectory: original.directory,
@@ -678,9 +715,19 @@ export function createSessionFork({
         }
         return forkedSession
       } catch (error) {
-        if (!createdWorktree) throw error
+        const committed = Database.use(existingFork)
+        if (committed) return committed
+        const deleted =
+          deterministicID && Database.use((db) => Boolean(sessionDeletionEventIDInTransaction(db, deterministicID)))
+        const mapped = deleted
+          ? new ProjectConversationCreationUnavailableError({
+              message: "The forked session was deleted.",
+              sessionID: deterministicID,
+            })
+          : error
+        if (!createdWorktree) throw mapped
         const { directory, occurrenceID } = createdWorktree
-        return rollbackCreatedWorktree(directory, error, async () => {
+        return rollbackCreatedWorktree(directory, mapped, async () => {
           const { Worktree } = await import("@/worktree")
           await Instance.provide({
             directory: original.directory,
@@ -688,6 +735,13 @@ export function createSessionFork({
           })
         })
       }
+      }
+      if (!deterministicID) return runFork()
+      return withProcessLock(
+        path.join(Global.Path.state, deterministicID),
+        { realpath: false, retries: CROSS_PROCESS_LOCK_RETRY },
+        runFork,
+      )
     },
   )
 }

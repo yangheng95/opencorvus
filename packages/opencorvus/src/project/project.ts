@@ -673,10 +673,12 @@ export namespace Project {
     })
   }
 
+  export const NameSchema = z.string().trim().min(1)
+
   export const update = fn(
     z.object({
       projectID: z.string(),
-      name: z.string().optional(),
+      name: NameSchema.optional(),
       icon: Info.shape.icon.optional(),
       commands: Info.shape.commands.optional(),
     }),

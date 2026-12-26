@@ -3,6 +3,8 @@ import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
 import z from "zod"
 import { Skill } from "@/skill/skill"
+import { Discovery as SkillDiscovery } from "@/skill/discovery"
+import { ImportError as SkillImportError } from "@/skill/manager-bundles"
 import { SkillManager } from "@/skill/manager"
 import { PackageUpdateClient } from "@/package-update/client"
 import { SkillMount } from "@/skill/mounts"
@@ -14,6 +16,29 @@ async function assertInputSessionInActiveProject(input: object): Promise<void> {
     await assertActiveProjectSession(input.sessionID)
   }
 }
+
+const SkillInvalidErrorSchema = z
+  .object({
+    name: z.literal("SkillInvalidError"),
+    data: z.object({
+      path: z.string(),
+      message: z.string().optional(),
+      issues: z.array(z.record(z.string(), z.unknown())).optional(),
+    }),
+  })
+  .meta({ ref: "SkillInvalidError" })
+
+const ProjectSkillInstallInput = SkillManager.InstallInput.superRefine((input, ctx) => {
+  if (input.kind !== "url") return
+  const checked = SkillDiscovery.validateRemoteSourceUrl(input.value)
+  if (!checked.ok) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["value"],
+      message: checked.message,
+    })
+  }
+})
 
 export function SkillRoutes() {
   return new Hono()
@@ -291,16 +316,16 @@ export function SkillRoutes() {
             },
           },
           400: {
-            description: "Invalid local Skill source",
+            description: "Invalid Skill source",
             content: {
               "application/json": {
-                schema: resolver(z.union([BAD_REQUEST_SCHEMA, SkillManager.LocalSourceError.Schema])),
+                schema: resolver(z.union([BAD_REQUEST_SCHEMA, SkillManager.LocalSourceError.Schema, SkillInvalidErrorSchema])),
               },
             },
           },
         },
       }),
-      validator("json", SkillManager.InstallInput),
+      validator("json", ProjectSkillInstallInput),
       async (c) => {
         return c.json(await SkillManager.install(c.req.valid("json")))
       },
@@ -329,7 +354,14 @@ export function SkillRoutes() {
               },
             },
           },
-          ...errors(400),
+          400: {
+            description: "Invalid dropped Skill source or archive",
+            content: {
+              "application/json": {
+                schema: resolver(z.union([BAD_REQUEST_SCHEMA, SkillImportError.Schema, SkillInvalidErrorSchema])),
+              },
+            },
+          },
         },
       }),
       validator("json", SkillManager.ImportFileInput),
@@ -372,7 +404,21 @@ export function SkillRoutes() {
             description: "Updated Skill",
             content: { "application/json": { schema: resolver(SkillManager.UpdateResult) } },
           },
-          ...errors(400),
+          400: {
+            description: "Skill cannot be updated or package update source is unavailable",
+            content: {
+              "application/json": {
+                schema: resolver(
+                  z.union([
+                    BAD_REQUEST_SCHEMA,
+                    SkillManager.SelectionError.Schema,
+                    PackageUpdateClient.NotConfiguredError.Schema,
+                    PackageUpdateClient.FetchError.Schema,
+                  ]),
+                ),
+              },
+            },
+          },
         },
       }),
       validator("json", SkillManager.UpdateInput),

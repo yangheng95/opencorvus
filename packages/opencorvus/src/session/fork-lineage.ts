@@ -30,6 +30,7 @@ export const SessionForkLineage = z
     worktreeBaseDirectory: z.string().min(1).optional(),
     worktreeBranch: z.string().min(1).optional(),
     worktreeName: z.string().min(1).optional(),
+    requestID: z.string().trim().min(1).optional(),
   })
   .strict()
 
@@ -56,6 +57,7 @@ export function buildSessionForkLineage(input: {
   worktreeBaseDirectory?: string
   worktreeBranch?: string
   worktreeName?: string
+  requestID?: string
 }): SessionForkLineage {
   const prior = sessionForkLineage(input.sourceMetadata)
   const rootSessionID = prior?.rootSessionID ?? input.sourceSessionID
@@ -86,6 +88,7 @@ export function buildSessionForkLineage(input: {
     ...(input.worktreeBaseDirectory ? { worktreeBaseDirectory: input.worktreeBaseDirectory } : {}),
     ...(input.worktreeBranch ? { worktreeBranch: input.worktreeBranch } : {}),
     ...(input.worktreeName ? { worktreeName: input.worktreeName } : {}),
+    ...(input.requestID ? { requestID: input.requestID } : {}),
   })
 }
 

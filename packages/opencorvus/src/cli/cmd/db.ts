@@ -13,6 +13,117 @@ const jsonOption = {
   describe: local("Print the report as JSON", "以 JSON 格式输出报告"),
 } as const
 
+const MAX_SAFE_BIGINT = BigInt(Number.MAX_SAFE_INTEGER)
+const MIN_SAFE_BIGINT = BigInt(Number.MIN_SAFE_INTEGER)
+
+/** Reject trailing statements beyond one read-only SQL statement while honoring SQL lexical literals and comments. */
+export function assertSingleSqlStatement(sqlText: string): void {
+  let index = 0
+  const length = sqlText.length
+  let sawTerminator = false
+  let sawStatementToken = false
+
+  while (index < length) {
+    const ch = sqlText[index]!
+    const next = sqlText[index + 1]
+    if (/\s/.test(ch)) {
+      index++
+      continue
+    }
+    if (ch === "-" && next === "-") {
+      index += 2
+      while (index < length && sqlText[index] !== "\n") index++
+      continue
+    }
+    if (ch === "/" && next === "*") {
+      index += 2
+      while (index < length && !(sqlText[index] === "*" && sqlText[index + 1] === "/")) index++
+      index = Math.min(length, index + 2)
+      continue
+    }
+    if (sawTerminator) {
+      throw new Error("db query accepts only a single read-only SQL statement; remove trailing statements after ';'")
+    }
+    if (ch === ";") {
+      if (sawStatementToken) sawTerminator = true
+      index++
+      continue
+    }
+    sawStatementToken = true
+    if (ch === "'" || ch === '"' || ch === "`") {
+      const quote = ch
+      index++
+      while (index < length) {
+        if (sqlText[index] === quote) {
+          if (sqlText[index + 1] === quote) {
+            index += 2
+            continue
+          }
+          index++
+          break
+        }
+        index++
+      }
+      continue
+    }
+    if (ch === "[") {
+      index++
+      while (index < length && sqlText[index] !== "]") index++
+      if (index < length) index++
+      continue
+    }
+    index++
+  }
+}
+
+export function encodeDbJsonCell(value: unknown): unknown {
+  if (typeof value === "bigint") {
+    return value >= MIN_SAFE_BIGINT && value <= MAX_SAFE_BIGINT ? Number(value) : value.toString(10)
+  }
+  return value
+}
+
+/** Escape backslash, tab, CR, and LF so every TSV record retains exact row and column structure. */
+export function escapeDbTsvCell(value: unknown): string {
+  if (value === null || value === undefined) return ""
+  const text = typeof value === "bigint" ? value.toString(10) : String(value)
+  return text.replace(/\\/g, "\\\\").replace(/\t/g, "\\t").replace(/\r/g, "\\r").replace(/\n/g, "\\n")
+}
+
+export function formatDbQueryOutput(
+  columns: readonly string[],
+  rows: readonly (readonly unknown[])[],
+  format: "json" | "tsv",
+): string {
+  if (format === "json") {
+    const seen = new Set<string>()
+    const duplicates = new Set<string>()
+    for (const column of columns) {
+      if (seen.has(column)) duplicates.add(column)
+      else seen.add(column)
+    }
+    if (duplicates.size > 0) {
+      throw new Error(
+        `JSON output cannot represent duplicate column names (${[...duplicates].join(", ")}); alias columns uniquely or use --format tsv`,
+      )
+    }
+    const objects = rows.map((row) => {
+      const entry: Record<string, unknown> = {}
+      for (let i = 0; i < columns.length; i++) {
+        entry[columns[i]!] = encodeDbJsonCell(row[i])
+      }
+      return entry
+    })
+    return JSON.stringify(objects, null, 2)
+  }
+  if (rows.length === 0) return ""
+  const lines = [columns.map(escapeDbTsvCell).join("\t")]
+  for (const row of rows) {
+    lines.push(columns.map((_, index) => escapeDbTsvCell(row[index])).join("\t"))
+  }
+  return lines.join("\n")
+}
+
 const QueryCommand = cmd({
   command: "$0 <query>",
   describe: local(
@@ -36,17 +147,20 @@ const QueryCommand = cmd({
   handler: async (args: { query?: string; format: string; json: boolean }) => {
     const { Database } = await import("../../storage/db")
     if (!args.query) throw new Error("db query requires a nonempty SQL query")
+    assertSingleSqlStatement(args.query)
     const { Database: BunDatabase } = await import("bun:sqlite")
     const { acquireDatabaseGuard } = await import("../../storage/db-lifecycle")
     using guard = acquireDatabaseGuard(Database.Path(), false)
-    const db = new BunDatabase(Database.Path(), { readonly: true })
-    let result: Record<string, unknown>[] = []
+    const db = new BunDatabase(Database.Path(), { readonly: true, safeIntegers: true })
+    let columns: string[] = []
+    let rows: unknown[][] = []
     let failure: unknown
     let failed = false
     let statement: ReturnType<BunDatabase["query"]> | undefined
     try {
       statement = db.query(args.query)
-      result = statement.all() as Record<string, unknown>[]
+      columns = [...statement.columnNames]
+      rows = statement.values() as unknown[][]
     } catch (error) {
       failed = true
       failure = error
@@ -75,15 +189,8 @@ const QueryCommand = cmd({
     }
     if (failed) throw failure
 
-    if (args.json || args.format === "json") {
-      console.log(JSON.stringify(result, null, 2))
-    } else if (result.length > 0) {
-      const keys = Object.keys(result[0])
-      console.log(keys.join("\t"))
-      for (const row of result) {
-        console.log(keys.map((key) => row[key]).join("\t"))
-      }
-    }
+    const output = formatDbQueryOutput(columns, rows, args.json || args.format === "json" ? "json" : "tsv")
+    if (output) console.log(output)
   },
 })
 

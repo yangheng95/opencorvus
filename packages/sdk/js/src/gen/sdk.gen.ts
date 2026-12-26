@@ -470,6 +470,7 @@ import type {
   GlobalUsageResponses,
   GlobalUserMemoryAddNoteErrors,
   GlobalUserMemoryAddNoteResponses,
+  GlobalUserMemoryDeleteNoteErrors,
   GlobalUserMemoryDeleteNoteResponses,
   GlobalUserMemoryGetResponses,
   GlobalUserMemoryOrganizeResponses,
@@ -10699,7 +10700,11 @@ export class UserMemory extends HeyApiClient {
     options?: Options<never, ThrowOnError>,
   ) {
     const params = buildClientParams([parameters], [{ args: [{ in: "path", key: "noteID" }] }])
-    return (options?.client ?? this.client).delete<GlobalUserMemoryDeleteNoteResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).delete<
+      GlobalUserMemoryDeleteNoteResponses,
+      GlobalUserMemoryDeleteNoteErrors,
+      ThrowOnError
+    >({
       url: "/global/user-memory/notes/{noteID}",
       ...options,
       ...params,
@@ -17377,6 +17382,7 @@ export class Session4 extends HeyApiClient {
       isolation?: "shared" | "worktree"
       messageID?: string
       purpose?: "fork" | "side-chat"
+      requestID?: string
       settledOnly?: boolean
       throughMessageID?: string
       title?: string
@@ -17393,6 +17399,7 @@ export class Session4 extends HeyApiClient {
             { in: "body", key: "isolation" },
             { in: "body", key: "messageID" },
             { in: "body", key: "purpose" },
+            { in: "body", key: "requestID" },
             { in: "body", key: "settledOnly" },
             { in: "body", key: "throughMessageID" },
             { in: "body", key: "title" },

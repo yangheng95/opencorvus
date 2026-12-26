@@ -6,6 +6,7 @@ import z from "zod"
 import { Log } from "../util/log"
 import { Global } from "../global"
 import { Filesystem } from "../util/filesystem"
+import { InvalidError as SkillInvalidError } from "./skill-materialization"
 
 export type DiscoveryIssue = {
   sourceKind: "remote"
@@ -67,12 +68,28 @@ export namespace Discovery {
     return createHash("sha256").update(bytes).digest("hex")
   }
 
-  export function normalizeSource(value: string) {
-    const parsed = new URL(value)
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-      throw new Error(`Unsupported remote Skill discovery URL scheme: ${parsed.protocol}`)
+  export function validateRemoteSourceUrl(
+    value: string,
+  ): { ok: true; normalized: string } | { ok: false; message: string } {
+    const trimmed = value.trim()
+    let parsed: URL
+    try {
+      parsed = new URL(trimmed)
+    } catch {
+      return { ok: false, message: `Invalid remote Skill discovery URL: ${value}` }
     }
-    return parsed.toString().replace(/\/+$/, "") + "/"
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return { ok: false, message: `Unsupported remote Skill discovery URL scheme: ${parsed.protocol}` }
+    }
+    return { ok: true, normalized: parsed.toString().replace(/\/+$/, "") + "/" }
+  }
+
+  export function normalizeSource(value: string) {
+    const checked = validateRemoteSourceUrl(value)
+    if (!checked.ok) {
+      throw new SkillInvalidError({ path: value, message: checked.message })
+    }
+    return checked.normalized
   }
 
   function sourceKey(source: string) {

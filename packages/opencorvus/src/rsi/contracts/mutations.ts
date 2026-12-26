@@ -100,6 +100,21 @@ export const RsiPromoteRequestSchema = RsiMutationSchema.extend({
   candidateCommit: z.string().regex(/^[a-f0-9]{40}$/),
 })
 const limit = z.number().min(0).max(100000)
+const POLICY_UPDATE_FIELDS = [
+  "allowedModules",
+  "minEvidence",
+  "autoEvolveEnabled",
+  "projectAutoActivation",
+  "allowBuiltinToolEvolution",
+  "minTriggerOccurrences",
+  "minTriggerSignals",
+  "cooldownHours",
+  "dailyBudgetUsd",
+  "operationLimitUsd",
+  "planLimitUsd",
+  "gatewayDailyLimitUsd",
+] as const
+
 export const RsiPolicyUpdateRequestSchema = RsiMutationSchema.extend({
   allowedModules: z.array(RsiAssetKindSchema).nonempty().optional(),
   minEvidence: z.number().int().positive().optional(),
@@ -113,6 +128,14 @@ export const RsiPolicyUpdateRequestSchema = RsiMutationSchema.extend({
   operationLimitUsd: limit.nullable().optional(),
   planLimitUsd: limit.nullable().optional(),
   gatewayDailyLimitUsd: limit.nullable().optional(),
+}).superRefine((value, ctx) => {
+  if (!POLICY_UPDATE_FIELDS.some((field) => value[field] !== undefined)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: [],
+      message: "Policy update requires at least one policy field",
+    })
+  }
 })
 export const RsiAssetEditRequestSchema = RsiMutationSchema.extend({
   microToolSource: z.string().min(1).nullable().optional(),

@@ -486,8 +486,26 @@ function workLedgerChatFromSession(
   })
 }
 
+function canonicalDirectoryFilterValues(db: Database.TxOrDb, rawDirectory: string | undefined): string[] | undefined {
+  const trimmed = rawDirectory?.trim()
+  if (!trimmed) return undefined
+  const candidates = new Set<string>()
+  for (const row of db
+    .select({ worktree: ProjectTable.worktree, sandboxes: ProjectTable.sandboxes })
+    .from(ProjectTable)
+    .where(registeredProject)
+    .all()) {
+    candidates.add(row.worktree)
+    for (const sandbox of row.sandboxes ?? []) candidates.add(sandbox)
+  }
+  for (const row of db.selectDistinct({ directory: SessionTable.directory }).from(SessionTable).all()) {
+    candidates.add(row.directory)
+  }
+  const matched = [...candidates].filter((candidate) => Project.samePath(candidate, trimmed))
+  return matched.length > 0 ? matched : [trimmed]
+}
+
 function topRowCandidates(input: Required<Pick<WorkLedgerListInput, "limit">> & WorkLedgerListInput) {
-  const directory = input.directory?.trim()
   const search = searchPattern(input.search)
   const forkSearch = canonicalForkSearchPattern(input.search)
   const limit = input.limit + 1
@@ -522,8 +540,14 @@ function topRowCandidates(input: Required<Pick<WorkLedgerListInput, "limit">> & 
             AND mission_root.kind = 'mission'
             AND json_extract(mission_root.metadata, '$.mission.id') = json_extract(${EngineTaskTable.metadata}, '$.mission.id')
         )`
-  return Database.use((db) =>
-    db.all<WorkLedgerTopRowCandidate>(sql`
+  return Database.use((db) => {
+    const directories = canonicalDirectoryFilterValues(db, input.directory)
+    const directoryJson = directories ? JSON.stringify(directories) : null
+    const matchesDirectory = (column: ReturnType<typeof sql> | typeof ProjectTable.worktree | typeof SessionTable.directory) =>
+      directoryJson === null
+        ? sql`1 = 1`
+        : sql`${column} IN (SELECT value FROM json_each(${directoryJson}))`
+    return db.all<WorkLedgerTopRowCandidate>(sql`
       WITH top_rows AS (
         SELECT
           'project' AS kind,
@@ -536,7 +560,7 @@ function topRowCandidates(input: Required<Pick<WorkLedgerListInput, "limit">> & 
           ,CASE WHEN ${ProjectTable.time_pinned} IS NULL THEN 0 ELSE 1 END AS pinned
         FROM ${ProjectTable}
         WHERE ${registeredProject} AND ${archivedOnly ? 0 : 1} = 1
-          AND (${directory ?? null} IS NULL OR ${ProjectTable.worktree} = ${directory ?? null})
+          AND ${matchesDirectory(ProjectTable.worktree)}
           AND (
             ${search ?? null} IS NULL
             OR ${ProjectTable.name} GLOB ${search ?? null}
@@ -558,13 +582,12 @@ function topRowCandidates(input: Required<Pick<WorkLedgerListInput, "limit">> & 
           AND ${sessionArchiveCondition}
           AND json_extract(${SessionTable.metadata}, '$.mission.id') IS NOT NULL
           AND (
-            ${directory ?? null} IS NULL
-            OR ${SessionTable.directory} = ${directory ?? null}
+            ${matchesDirectory(SessionTable.directory)}
             OR EXISTS (
               SELECT 1
               FROM ${ProjectTable} AS owning_project
               WHERE owning_project.id = ${SessionTable.project_id}
-                AND owning_project.worktree = ${directory ?? null}
+                AND ${matchesDirectory(sql`owning_project.worktree`)}
             )
           )
           AND (
@@ -617,13 +640,12 @@ function topRowCandidates(input: Required<Pick<WorkLedgerListInput, "limit">> & 
           AND json_extract(${SessionTable.metadata}, '$.conversation.surface') = 'right-sidebar'
           AND json_extract(${SessionTable.metadata}, '$.conversation.experience') IN ('chat', 'work')
           AND (
-            ${directory ?? null} IS NULL
-            OR ${SessionTable.directory} = ${directory ?? null}
+            ${matchesDirectory(SessionTable.directory)}
             OR EXISTS (
               SELECT 1
               FROM ${ProjectTable} AS owning_project
               WHERE owning_project.id = ${SessionTable.project_id}
-                AND owning_project.worktree = ${directory ?? null}
+                AND ${matchesDirectory(sql`owning_project.worktree`)}
             )
           )
           AND (
@@ -650,7 +672,7 @@ function topRowCandidates(input: Required<Pick<WorkLedgerListInput, "limit">> & 
         LEFT JOIN ${SessionTable} AS task_session ON ${EngineTaskTable.session_id} = task_session.id
         LEFT JOIN ${ProjectTable} ON ${EngineTaskTable.project_id} = ${ProjectTable.id}
         WHERE ${registeredProject} AND (${taskArchiveCondition})
-          AND (${directory ?? null} IS NULL OR COALESCE(task_session.directory, ${ProjectTable.worktree}, '') = ${directory ?? null})
+          AND ${matchesDirectory(sql`COALESCE(task_session.directory, ${ProjectTable.worktree}, '')`)}
           AND (
             ${search ?? null} IS NULL
             OR 'task' GLOB ${search ?? null}
@@ -679,8 +701,8 @@ function topRowCandidates(input: Required<Pick<WorkLedgerListInput, "limit">> & 
       )
       ORDER BY pinned DESC, updated DESC, rowKey DESC
       LIMIT ${limit}
-    `),
-  )
+    `)
+  })
 }
 
 function listWorkLedgerProjection(input: WorkLedgerListInput) {

@@ -1,3 +1,5 @@
+import { truncateUnicode } from "@opencorvus-ai/channel-config"
+
 const CHANNEL_DEBUG_TOOL_INPUT_ENV = "OPENCORVUS_CHANNEL_DEBUG_TOOL_INPUT"
 
 type Env = Record<string, string | undefined>
@@ -40,7 +42,7 @@ export function formatToolStatus(tool: string, input: unknown, env: Env = {}): s
     case "bash": {
       if (!debug) return "`$ bash`"
       const cmd = data.command ?? ""
-      const short = cmd.length > 80 ? cmd.slice(0, 80) + "..." : cmd
+      const short = truncateUnicode(cmd, 80, "...")
       return `\`$ ${short}\``
     }
     case "edit":

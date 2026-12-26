@@ -45,7 +45,11 @@ import { HostProcessingFaultError } from "@/llm/host-fault"
 import { ArtifactSpace } from "@/artifact-space"
 import { EngineTaskTable } from "@/engine/engine.sql"
 import { rollbackCreatedWorktree } from "@/worktree/rollback"
-import { assertSessionDeletionAdmissionInTransaction } from "./deletion-cleanup"
+import {
+  assertSessionDeletionAdmissionInTransaction,
+  ProjectConversationCreationUnavailableError,
+} from "./deletion-cleanup"
+import { sessionDeletionEventIDInTransaction } from "./retention-read"
 import { TREE_QUERY_PAGE_SIZE } from "./tree-sql"
 import { SessionForkLineage, resolveSessionCacheAffinityKey, sessionForkLineage } from "./fork-lineage"
 import * as model from "./session-model"
@@ -107,7 +111,10 @@ export namespace Session {
 
   export const Event = config.Event
 
+  export const TitleSchema = z.string().trim().min(1).max(200)
+
   export async function provisionWorktree({ requestID, title }: { requestID: string; title?: string }) {
+    const normalizedTitle = title === undefined ? undefined : TitleSchema.parse(title)
     const projectID = Instance.project.id
     const id = Identifier.deterministic("session", JSON.stringify(["worktree", projectID, requestID]))
     const existing = (db: Database.TxOrDb) => {
@@ -122,21 +129,39 @@ export namespace Session {
     return withProcessLock(path.join(Global.Path.state, id), {
       realpath: false, retries: CROSS_PROCESS_LOCK_RETRY,
     }, async () => {
-      const prior = Database.use(existing)
-      if (prior) return prior
+      const prior = Database.use((db) => {
+        const live = existing(db)
+        if (live) return { status: "live" as const, session: live }
+        if (sessionDeletionEventIDInTransaction(db, id)) return { status: "deleted" as const }
+        return { status: "absent" as const }
+      })
+      if (prior.status === "live") return prior.session
+      if (prior.status === "deleted") {
+        throw new ProjectConversationCreationUnavailableError({
+          message: "The provisioned session was deleted.",
+          sessionID: id,
+        })
+      }
       const { Worktree } = await import("@/worktree")
       const tree = await Worktree.create({ name: id, reuseIfValid: true })
       Worktree.assertReady(tree)
       const { directory, occurrenceID } = tree
       try {
         return await createNext({
-          id, directory, title, kind: "assistant",
+          id, directory, title: normalizedTitle, kind: "assistant",
           metadata: { provision: { requestID, occurrenceID } },
         }, existing)
       } catch (error) {
         const committed = Database.use(existing)
         if (committed) return committed
-        return rollbackCreatedWorktree(directory, error, () => Worktree.remove({ directory, occurrenceID }))
+        const deleted = Database.use((db) => Boolean(sessionDeletionEventIDInTransaction(db, id)))
+        const mapped = deleted
+          ? new ProjectConversationCreationUnavailableError({
+              message: "The provisioned session was deleted.",
+              sessionID: id,
+            })
+          : error
+        return rollbackCreatedWorktree(directory, mapped, () => Worktree.remove({ directory, occurrenceID }))
       }
     })
   }
@@ -145,7 +170,7 @@ export namespace Session {
     z.object({
       kind: Info.shape.kind,
       parentID: Identifier.schema("session").optional(),
-      title: z.string().optional(),
+      title: TitleSchema.optional(),
       permission: Info.shape.permission,
       metadata: Info.shape.metadata,
     }),

@@ -46,6 +46,10 @@ import { ToolContextPruning } from "./tool-context-pruning"
 import { lazy } from "@opencorvus-ai/util/lazy"
 
 export namespace SessionCompaction {
+  export const EmptySessionCompactionError = NamedError.create(
+    "EmptySessionCompactionError",
+    z.object({ sessionID: z.string(), message: z.string() }),
+  )
   export type DispatchAnchorReference = transcriptParts.DispatchAnchorReference
   export import projectToolInputForCompaction = transcriptParts.projectToolInputForCompaction
   export interface DeterministicExecutionLedger extends ledger.DeterministicExecutionLedger {}
@@ -380,10 +384,10 @@ export namespace SessionCompaction {
         sessionID: input.sessionID,
         parentID: input.parentID,
       })
-      const error = new Error(
-        `Session ${input.sessionID} has no compactable material or reusable summary for source ${input.parentID}`,
-      )
-      error.name = "SessionCompactionMaterialUnavailableError"
+      const error = new EmptySessionCompactionError({
+        sessionID: input.sessionID,
+        message: `Session ${input.sessionID} has no compactable material or reusable summary for source ${input.parentID}`,
+      })
       return { status: "failed", error } satisfies ProcessFailure
     }
 

@@ -303,7 +303,10 @@ export function preparedUserMessageFromPreflight(input: {
   return prepared
 }
 
-export async function prepareUserMessage(input: PromptInput): Promise<PreparedUserMessage> {
+export async function prepareUserMessage(
+  input: PromptInput,
+  options?: { requireAvailableModel?: boolean },
+): Promise<PreparedUserMessage> {
   Database.immediateTransaction((db) => assertSessionDeletionAdmissionInTransaction(db, input.sessionID))
   const layers = await EffectiveConfig.layers({ sessionID: input.sessionID })
   const config = await layers.effective()
@@ -318,6 +321,7 @@ export async function prepareUserMessage(input: PromptInput): Promise<PreparedUs
     config,
     identity,
     layers,
+    requireAvailableModel: options?.requireAvailableModel,
   })
   return preparedUserMessageFromPreflight({ prompt: input, config, session, identity, modelPreflight })
 }

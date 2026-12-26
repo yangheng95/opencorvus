@@ -12,4 +12,4 @@ export {
 } from "./channel-contracts"
 export { ChannelCatalog } from "./catalog"
 export * from "./resolve"
-export { channelTextLimit, polishText, splitText } from "./delivery"
+export { channelTextLimit, polishText, splitText, truncateUnicode } from "./delivery"

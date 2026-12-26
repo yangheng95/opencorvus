@@ -5341,6 +5341,9 @@
             "$ref": "#/components/schemas/Event.todo.updated"
           },
           {
+            "$ref": "#/components/schemas/Event.usage.recorded"
+          },
+          {
             "$ref": "#/components/schemas/Event.vcs.branch.updated"
           },
           {
@@ -10074,6 +10077,38 @@
           },
           "type": {
             "const": "todo.updated",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "properties"
+        ],
+        "type": "object"
+      },
+      "Event.usage.recorded": {
+        "properties": {
+          "properties": {
+            "additionalProperties": false,
+            "properties": {
+              "purpose": {
+                "type": "string"
+              },
+              "sessionID": {
+                "type": "string"
+              },
+              "usageID": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "usageID",
+              "purpose"
+            ],
+            "type": "object"
+          },
+          "type": {
+            "const": "usage.recorded",
             "type": "string"
           }
         },
@@ -19580,6 +19615,54 @@
         ],
         "type": "object"
       },
+      "PackageUpdateFetchError": {
+        "properties": {
+          "data": {
+            "properties": {
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "message"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "const": "PackageUpdateFetchError",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "data"
+        ],
+        "type": "object"
+      },
+      "PackageUpdateServerNotConfiguredError": {
+        "properties": {
+          "data": {
+            "properties": {
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "message"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "const": "PackageUpdateServerNotConfiguredError",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "data"
+        ],
+        "type": "object"
+      },
       "Part": {
         "oneOf": [
           {
@@ -20217,6 +20300,44 @@
           },
           "name": {
             "const": "ProjectDirectoryAdmissionClosedError",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "data"
+        ],
+        "type": "object"
+      },
+      "ProjectDirectoryIntegrityError": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "additionalProperties": false,
+            "properties": {
+              "directory": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "reason": {
+                "enum": [
+                  "missing",
+                  "not-directory"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "directory",
+              "reason",
+              "message"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "const": "ProjectDirectoryIntegrityError",
             "type": "string"
           }
         },
@@ -21989,6 +22110,54 @@
           "cwd",
           "status",
           "pid"
+        ],
+        "type": "object"
+      },
+      "PublicSessionKindAuthorityError": {
+        "properties": {
+          "data": {
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "operation": {
+                "enum": [
+                  "session.create",
+                  "session.fork",
+                  "session.prompt",
+                  "session.prompt_async",
+                  "session.init",
+                  "session.summarize",
+                  "session.command",
+                  "session.shell",
+                  "session.abort",
+                  "session.delete",
+                  "session.archive",
+                  "task_queue.prompt",
+                  "task_queue.compaction"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "message",
+              "operation",
+              "kind"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "const": "PublicSessionKindAuthorityError",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "data"
         ],
         "type": "object"
       },
@@ -27987,6 +28156,78 @@
         ],
         "type": "object"
       },
+      "SkillImportError": {
+        "properties": {
+          "data": {
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "reason": {
+                "enum": [
+                  "invalid_zip",
+                  "invalid_archive",
+                  "missing_skill_md",
+                  "duplicate_identity",
+                  "invalid_name"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "reason",
+              "message"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "const": "SkillImportError",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "data"
+        ],
+        "type": "object"
+      },
+      "SkillInvalidError": {
+        "properties": {
+          "data": {
+            "properties": {
+              "issues": {
+                "items": {
+                  "additionalProperties": {},
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "message": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "const": "SkillInvalidError",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "data"
+        ],
+        "type": "object"
+      },
       "SkillLocalSourceError": {
         "properties": {
           "data": {
@@ -28073,6 +28314,43 @@
           },
           "name": {
             "const": "SkillMarketUpstreamError",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "data"
+        ],
+        "type": "object"
+      },
+      "SkillSelectionError": {
+        "properties": {
+          "data": {
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "reason": {
+                "enum": [
+                  "not_installed",
+                  "builtin_update_unavailable",
+                  "not_writable"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "reason",
+              "message"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "const": "SkillSelectionError",
             "type": "string"
           }
         },
@@ -32958,7 +33236,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DirectoryRequiredError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    }
+                  ]
                 }
               }
             },
@@ -33020,6 +33305,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -33119,7 +33407,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DirectoryRequiredError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    }
+                  ]
                 }
               }
             },
@@ -33249,7 +33544,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DirectoryRequiredError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    }
+                  ]
                 }
               }
             },
@@ -33482,6 +33784,16 @@
               }
             },
             "description": "Verified original attachment reference"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
           },
           "404": {
             "description": "Not found"
@@ -33793,6 +34105,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -34016,6 +34331,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -34138,6 +34456,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -34420,6 +34741,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -34547,6 +34871,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -34722,6 +35049,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -35145,6 +35475,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -35406,6 +35739,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -35521,6 +35857,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -35676,6 +36015,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -35846,6 +36188,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -36043,6 +36388,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -36227,6 +36575,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -36418,6 +36769,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -36668,6 +37022,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -36847,6 +37204,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -36962,6 +37322,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -37142,6 +37505,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -37309,7 +37675,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DirectoryRequiredError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    }
+                  ]
                 }
               }
             },
@@ -37415,6 +37788,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -37866,6 +38242,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -38211,6 +38590,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -38540,6 +38922,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -38614,7 +38999,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DirectoryRequiredError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    }
+                  ]
                 }
               }
             },
@@ -38660,7 +39052,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DirectoryRequiredError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    }
+                  ]
                 }
               }
             },
@@ -38753,7 +39152,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DirectoryRequiredError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    }
+                  ]
                 }
               }
             },
@@ -38823,6 +39229,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -38958,6 +39367,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -39059,6 +39471,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -39228,6 +39643,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -39339,6 +39757,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -39459,6 +39880,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -39601,6 +40025,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -39746,6 +40173,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -39898,6 +40328,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -39980,6 +40413,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -40033,6 +40469,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -40158,6 +40597,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -40259,6 +40701,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -40428,6 +40873,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -40539,6 +40987,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -40659,6 +41110,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -40801,6 +41255,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -40946,6 +41403,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -41098,6 +41558,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -41214,6 +41677,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -41320,6 +41786,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -41481,6 +41950,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -41642,6 +42114,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -41803,6 +42278,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -41860,7 +42338,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DirectoryRequiredError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    }
+                  ]
                 }
               }
             },
@@ -41961,6 +42446,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -42101,7 +42589,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DirectoryRequiredError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    }
+                  ]
                 }
               }
             },
@@ -42178,7 +42673,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DirectoryRequiredError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    }
+                  ]
                 }
               }
             },
@@ -42250,6 +42752,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -42456,6 +42961,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -42745,6 +43253,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -43014,6 +43525,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -43088,7 +43602,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DirectoryRequiredError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    }
+                  ]
                 }
               }
             },
@@ -43227,6 +43748,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -43344,6 +43868,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -43437,6 +43964,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -43558,6 +44088,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -43762,6 +44295,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -43841,6 +44377,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -43896,7 +44435,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DirectoryRequiredError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    }
+                  ]
                 }
               }
             },
@@ -44078,6 +44624,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -44145,11 +44694,21 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DirectoryRequiredError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Bad request or missing project directory"
+            "description": "Bad request"
           }
         },
         "summary": "Delete a session rollout summary and schedule surgical forgetting",
@@ -44348,6 +44907,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -44428,7 +44990,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DirectoryRequiredError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    }
+                  ]
                 }
               }
             },
@@ -44544,6 +45113,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -44624,6 +45196,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -44677,6 +45252,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -44727,7 +45305,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DirectoryRequiredError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    }
+                  ]
                 }
               }
             },
@@ -44789,6 +45374,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -44969,6 +45557,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -45180,6 +45771,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -45376,7 +45970,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DirectoryRequiredError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    }
+                  ]
                 }
               }
             },
@@ -45435,6 +46036,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -45569,6 +46173,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -46056,6 +46663,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -46275,6 +46885,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -46466,6 +47079,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -46540,6 +47156,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -46701,6 +47320,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -47241,6 +47863,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -47784,6 +48409,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -48323,6 +48951,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -48453,6 +49084,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -49008,6 +49642,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -49088,6 +49725,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -49308,6 +49948,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -49533,6 +50176,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -50173,6 +50819,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -50373,6 +51022,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -50567,6 +51219,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -51499,6 +52154,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -52047,6 +52705,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -52153,6 +52814,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -52258,6 +52922,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -52458,6 +53125,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -53006,6 +53676,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -53479,6 +54152,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -53550,6 +54226,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -53644,6 +54323,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -53740,6 +54422,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -53846,6 +54531,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -53952,6 +54640,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -54066,6 +54757,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -54202,6 +54896,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -54322,6 +55019,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -54446,6 +55146,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -54545,6 +55248,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -54639,6 +55345,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -54741,6 +55450,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -54801,7 +55513,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DirectoryRequiredError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    }
+                  ]
                 }
               }
             },
@@ -54942,6 +55661,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -55156,6 +55878,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -55271,6 +55996,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -55331,7 +56059,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DirectoryRequiredError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    }
+                  ]
                 }
               }
             },
@@ -55544,7 +56279,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DirectoryRequiredError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    }
+                  ]
                 }
               }
             },
@@ -55892,6 +56634,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -60120,6 +60865,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -60412,6 +61160,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -61252,7 +62003,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RsiDomainError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/RsiDomainError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    }
+                  ]
                 }
               }
             },
@@ -61377,7 +62135,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RsiDomainError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/RsiDomainError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    }
+                  ]
                 }
               }
             },
@@ -63357,7 +64122,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RsiDomainError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/RsiDomainError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    }
+                  ]
                 }
               }
             },
@@ -63526,7 +64298,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RsiDomainError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/RsiDomainError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    }
+                  ]
                 }
               }
             },
@@ -66465,7 +67244,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DirectoryRequiredError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    }
+                  ]
                 }
               }
             },
@@ -70957,6 +71743,16 @@
             },
             "description": "Provider account usage lookup result"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -72970,7 +73766,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RsiDomainError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/RsiDomainError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    }
+                  ]
                 }
               }
             },
@@ -73095,7 +73898,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RsiDomainError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/RsiDomainError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    }
+                  ]
                 }
               }
             },
@@ -75075,7 +75885,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RsiDomainError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/RsiDomainError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    }
+                  ]
                 }
               }
             },
@@ -75244,7 +76061,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RsiDomainError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/RsiDomainError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    }
+                  ]
                 }
               }
             },
@@ -78084,11 +78908,52 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BadRequestError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "properties": {
+                            "issues": {
+                              "items": {
+                                "additionalProperties": {},
+                                "propertyNames": {
+                                  "type": "string"
+                                },
+                                "type": "object"
+                              },
+                              "type": "array"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "path": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "path"
+                          ],
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "SkillInvalidError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Bad request"
+            "description": "Invalid global Skill source"
           }
         },
         "summary": "Install a global Skill market source",
@@ -81118,6 +81983,16 @@
               }
             },
             "description": "Deletion receipt and updated Global USER_MEMORY.MD"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
           }
         },
         "summary": "Delete an explicit cross-project user preference note and reconcile Global USER_MEMORY.MD",
@@ -82033,6 +82908,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -82195,6 +83073,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -82279,7 +83160,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DirectoryRequiredError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    }
+                  ]
                 }
               }
             },
@@ -82499,6 +83387,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -82779,6 +83670,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -82857,6 +83751,16 @@
               }
             },
             "description": "Lifecycle occurrence state"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
           },
           "404": {
             "content": {
@@ -83382,6 +84286,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -83502,6 +84409,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -83644,6 +84554,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -83732,6 +84645,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -84623,6 +85539,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -84711,7 +85630,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DirectoryRequiredError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    }
+                  ]
                 }
               }
             },
@@ -84804,6 +85730,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -84886,6 +85815,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -85003,6 +85935,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -85140,6 +86075,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -85307,6 +86245,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -85434,6 +86375,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -85577,6 +86521,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -85677,6 +86624,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -85740,6 +86690,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -85823,6 +86776,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -85876,7 +86832,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DirectoryRequiredError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    }
+                  ]
                 }
               }
             },
@@ -85942,7 +86905,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DirectoryRequiredError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    }
+                  ]
                 }
               }
             },
@@ -86443,6 +87413,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -86573,6 +87546,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -86775,6 +87751,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -87186,6 +88165,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -87451,6 +88433,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -87692,6 +88677,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -87872,6 +88860,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -88091,11 +89082,21 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DirectoryRequiredError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Bad request or missing project directory"
+            "description": "Bad request"
           },
           "404": {
             "content": {
@@ -88511,6 +89512,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -88714,6 +89718,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -89204,6 +90211,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -89316,11 +90326,21 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DirectoryRequiredError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Bad request or missing project directory"
+            "description": "Bad request"
           },
           "404": {
             "content": {
@@ -90202,11 +91222,21 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DirectoryRequiredError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Bad request or missing project directory"
+            "description": "Bad request"
           },
           "404": {
             "content": {
@@ -90585,6 +91615,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -90872,6 +91905,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -90964,7 +92000,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DirectoryRequiredError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    }
+                  ]
                 }
               }
             },
@@ -91101,6 +92144,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -91163,11 +92209,21 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DirectoryRequiredError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Bad request or missing project directory"
+            "description": "Bad request"
           },
           "404": {
             "content": {
@@ -91296,11 +92352,21 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DirectoryRequiredError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Bad request or missing project directory"
+            "description": "Bad request"
           },
           "404": {
             "content": {
@@ -91625,6 +92691,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -92003,6 +93072,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -92104,7 +93176,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DirectoryRequiredError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    }
+                  ]
                 }
               }
             },
@@ -92152,7 +93231,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DirectoryRequiredError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    }
+                  ]
                 }
               }
             },
@@ -92410,7 +93496,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DirectoryRequiredError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    }
+                  ]
                 }
               }
             },
@@ -92469,6 +93562,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -92755,7 +93851,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DirectoryRequiredError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    }
+                  ]
                 }
               }
             },
@@ -92887,6 +93990,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -92988,7 +94094,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DirectoryRequiredError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    }
+                  ]
                 }
               }
             },
@@ -93075,6 +94188,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -93174,7 +94290,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DirectoryRequiredError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    }
+                  ]
                 }
               }
             },
@@ -93270,6 +94393,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -93450,6 +94576,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -93540,6 +94669,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -93674,6 +94806,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -93828,6 +94963,9 @@
                         "data"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -94022,6 +95160,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -94179,6 +95320,7 @@
                     "type": "object"
                   },
                   "name": {
+                    "minLength": 1,
                     "type": "string"
                   }
                 },
@@ -94208,6 +95350,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -94347,7 +95492,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DirectoryRequiredError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    }
+                  ]
                 }
               }
             },
@@ -94402,7 +95554,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DirectoryRequiredError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    }
+                  ]
                 }
               }
             },
@@ -94500,6 +95659,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -94574,6 +95736,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -94681,6 +95846,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -94781,6 +95949,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -94899,7 +96070,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DirectoryRequiredError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    }
+                  ]
                 }
               }
             },
@@ -95001,7 +96179,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DirectoryRequiredError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    }
+                  ]
                 }
               }
             },
@@ -95062,6 +96247,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -95128,11 +96316,21 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DirectoryRequiredError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Bad request or missing project directory"
+            "description": "Bad request"
           },
           "503": {
             "content": {
@@ -95271,6 +96469,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -95375,6 +96576,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -95526,6 +96730,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -95704,6 +96911,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -95892,6 +97102,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -96032,6 +97245,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -96092,7 +97308,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DirectoryRequiredError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    }
+                  ]
                 }
               }
             },
@@ -96189,6 +97412,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -96244,11 +97470,21 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DirectoryRequiredError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Bad request or missing project directory"
+            "description": "Bad request"
           },
           "404": {
             "content": {
@@ -96323,11 +97559,21 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DirectoryRequiredError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Bad request or missing project directory"
+            "description": "Bad request"
           },
           "404": {
             "content": {
@@ -96444,6 +97690,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -96551,6 +97800,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -96744,6 +97996,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -96848,7 +98103,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DirectoryRequiredError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    }
+                  ]
                 }
               }
             },
@@ -96908,6 +98170,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -97021,6 +98286,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -97260,6 +98528,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -97356,6 +98627,8 @@
                     "type": "array"
                   },
                   "title": {
+                    "maxLength": 200,
+                    "minLength": 1,
                     "type": "string"
                   }
                 },
@@ -97388,13 +98661,46 @@
                       "$ref": "#/components/schemas/BadRequestError"
                     },
                     {
+                      "$ref": "#/components/schemas/PublicSessionKindAuthorityError"
+                    },
+                    {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
               }
             },
-            "description": "Bad request"
+            "description": "Invalid session creation payload or disallowed managed session kind"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "NotFoundError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Not found"
           },
           "409": {
             "content": {
@@ -97592,6 +98898,8 @@
                     "type": "string"
                   },
                   "title": {
+                    "maxLength": 200,
+                    "minLength": 1,
                     "type": "string"
                   }
                 },
@@ -97625,6 +98933,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -97632,7 +98943,17 @@
             },
             "description": "Bad request"
           },
-          "409": {
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectConversationCreationUnavailableError"
+                }
+              }
+            },
+            "description": "Provisioned session was deleted"
+          },
+          "412": {
             "content": {
               "application/json": {
                 "schema": {
@@ -97711,6 +99032,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -97785,6 +99109,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -98014,6 +99341,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -98128,6 +99458,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -98272,6 +99605,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -98415,6 +99751,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -98968,6 +100307,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -99293,6 +100635,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -99432,6 +100777,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -100408,6 +101756,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -101412,6 +102763,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -104011,6 +105365,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -106325,6 +107682,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -106426,6 +107786,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -106665,6 +108028,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -106785,6 +108151,10 @@
                     ],
                     "type": "string"
                   },
+                  "requestID": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
                   "settledOnly": {
                     "type": "boolean"
                   },
@@ -106828,6 +108198,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -106881,6 +108254,16 @@
               }
             },
             "description": "The target reply is unfinished or the source is owned by a Task or Mission"
+          },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectConversationCreationUnavailableError"
+                }
+              }
+            },
+            "description": "Previously forked session for this request ID was deleted"
           },
           "412": {
             "content": {
@@ -106967,6 +108350,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -107090,6 +108476,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -107228,6 +108617,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -107315,6 +108707,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -107500,6 +108895,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -107687,6 +109085,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -107809,6 +109210,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -108029,6 +109433,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -108310,6 +109717,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -108604,6 +110014,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -108702,6 +110115,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -108827,6 +110243,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -108993,6 +110412,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -109199,6 +110621,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -109780,6 +111205,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -110028,6 +111456,8 @@
             "name": "messageID",
             "required": true,
             "schema": {
+              "format": "starts_with",
+              "pattern": "^msg.*",
               "type": "string"
             }
           }
@@ -110053,6 +111483,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -110124,6 +111557,8 @@
             "name": "messageID",
             "required": true,
             "schema": {
+              "format": "starts_with",
+              "pattern": "^msg.*",
               "type": "string"
             }
           }
@@ -110149,6 +111584,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -110222,6 +111660,8 @@
             "name": "messageID",
             "required": true,
             "schema": {
+              "format": "starts_with",
+              "pattern": "^msg.*",
               "type": "string"
             }
           },
@@ -110231,6 +111671,8 @@
             "name": "partID",
             "required": true,
             "schema": {
+              "format": "starts_with",
+              "pattern": "^prt.*",
               "type": "string"
             }
           }
@@ -110256,6 +111698,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -110326,6 +111771,8 @@
             "name": "messageID",
             "required": true,
             "schema": {
+              "format": "starts_with",
+              "pattern": "^msg.*",
               "type": "string"
             }
           },
@@ -110335,6 +111782,8 @@
             "name": "partID",
             "required": true,
             "schema": {
+              "format": "starts_with",
+              "pattern": "^prt.*",
               "type": "string"
             }
           }
@@ -110360,6 +111809,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -110431,6 +111883,8 @@
             "name": "messageID",
             "required": true,
             "schema": {
+              "format": "starts_with",
+              "pattern": "^msg.*",
               "type": "string"
             }
           },
@@ -110440,6 +111894,8 @@
             "name": "partID",
             "required": true,
             "schema": {
+              "format": "starts_with",
+              "pattern": "^prt.*",
               "type": "string"
             }
           }
@@ -110475,6 +111931,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -110574,6 +112033,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -110774,6 +112236,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -111025,6 +112490,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -111228,11 +112696,21 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DirectoryRequiredError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Bad request or missing project directory"
+            "description": "Bad request"
           },
           "404": {
             "content": {
@@ -111317,6 +112795,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -111434,13 +112915,88 @@
                       "$ref": "#/components/schemas/BadRequestError"
                     },
                     {
+                      "properties": {
+                        "data": {
+                          "properties": {
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "message"
+                          ],
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "EmptySessionCompactionError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "properties": {
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "message"
+                          ],
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ProviderModelNotFoundError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "properties": {
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "message"
+                          ],
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "MissingModelConfigError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
               }
             },
-            "description": "Bad request"
+            "description": "Invalid compaction request, empty session, or unavailable model"
           },
           "404": {
             "content": {
@@ -111473,28 +113029,52 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "data": {
-                      "additionalProperties": {},
-                      "propertyNames": {
-                        "type": "string"
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "MissionSessionAuthorityError",
+                          "type": "string"
+                        }
                       },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
                       "type": "object"
                     },
-                    "name": {
-                      "const": "MissionSessionAuthorityError",
-                      "type": "string"
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "RootSessionExecutionAuthorityError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
                     }
-                  },
-                  "required": [
-                    "name",
-                    "data"
-                  ],
-                  "type": "object"
+                  ]
                 }
               }
             },
-            "description": "Mission execution and lifecycle are owned by the canonical Mission API"
+            "description": "Mission or root session execution authority conflict"
           }
         },
         "summary": "Summarize session",
@@ -111554,6 +113134,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -111700,6 +113283,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -111855,11 +113441,21 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DirectoryRequiredError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Bad request or missing project directory"
+            "description": "Bad request"
           },
           "404": {
             "content": {
@@ -111943,6 +113539,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -112284,7 +113883,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DirectoryRequiredError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    }
+                  ]
                 }
               }
             },
@@ -112346,7 +113952,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DirectoryRequiredError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    }
+                  ]
                 }
               }
             },
@@ -112479,13 +114092,22 @@
                       "$ref": "#/components/schemas/BadRequestError"
                     },
                     {
+                      "$ref": "#/components/schemas/SkillImportError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SkillInvalidError"
+                    },
+                    {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
               }
             },
-            "description": "Bad request"
+            "description": "Invalid dropped Skill source or archive"
           }
         },
         "summary": "Import a dropped skill source",
@@ -112590,13 +114212,19 @@
                       "$ref": "#/components/schemas/SkillLocalSourceError"
                     },
                     {
+                      "$ref": "#/components/schemas/SkillInvalidError"
+                    },
+                    {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
               }
             },
-            "description": "Invalid local Skill source"
+            "description": "Invalid Skill source"
           }
         },
         "summary": "Install or import a skill source",
@@ -112927,7 +114555,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DirectoryRequiredError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    }
+                  ]
                 }
               }
             },
@@ -113045,7 +114680,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DirectoryRequiredError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    }
+                  ]
                 }
               }
             },
@@ -113148,7 +114790,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DirectoryRequiredError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    }
+                  ]
                 }
               }
             },
@@ -113344,6 +114993,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -113491,6 +115143,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -113671,6 +115326,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -114446,6 +116104,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -115121,6 +116782,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -115803,7 +117467,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DirectoryRequiredError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    }
+                  ]
                 }
               }
             },
@@ -115883,6 +117554,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -115967,6 +117641,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -116074,13 +117751,25 @@
                       "$ref": "#/components/schemas/BadRequestError"
                     },
                     {
+                      "$ref": "#/components/schemas/SkillSelectionError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PackageUpdateServerNotConfiguredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PackageUpdateFetchError"
+                    },
+                    {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
               }
             },
-            "description": "Bad request"
+            "description": "Skill cannot be updated or package update source is unavailable"
           }
         },
         "summary": "Update an installed skill",
@@ -117823,6 +119512,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -118936,6 +120628,9 @@
                         "data"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -119279,6 +120974,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -119934,6 +121632,16 @@
             },
             "description": "Task"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -120084,6 +121792,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -120441,6 +122152,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -123867,6 +125581,16 @@
           "304": {
             "description": "Current task board is unchanged; ETag identifies the complete JSON projection"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -123965,6 +125689,16 @@
               }
             },
             "description": "Task brief"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
           },
           "404": {
             "content": {
@@ -124191,6 +125925,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -124651,6 +126388,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -125726,6 +127466,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -125934,6 +127677,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -126074,6 +127820,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -126194,11 +127943,21 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DirectoryRequiredError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Bad request or missing project directory"
+            "description": "Bad request"
           },
           "404": {
             "content": {
@@ -126517,6 +128276,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -126665,6 +128427,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -126815,6 +128580,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -127248,6 +129016,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -140561,11 +142332,21 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DirectoryRequiredError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Bad request or missing project directory"
+            "description": "Bad request"
           },
           "404": {
             "content": {
@@ -140879,6 +142660,16 @@
             },
             "description": "Task interactions"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -141175,6 +142966,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -142729,6 +144523,16 @@
             },
             "description": "Task progress"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -142815,11 +144619,21 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DirectoryRequiredError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Bad request or missing project directory"
+            "description": "Bad request"
           },
           "404": {
             "content": {
@@ -143025,6 +144839,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -143117,11 +144934,21 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DirectoryRequiredError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Bad request or missing project directory"
+            "description": "Bad request"
           },
           "404": {
             "content": {
@@ -143242,6 +145069,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -143465,6 +145295,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -144301,6 +146134,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -144457,6 +146293,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -144730,11 +146569,21 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DirectoryRequiredError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Bad request or missing project directory"
+            "description": "Bad request"
           },
           "404": {
             "content": {
@@ -145895,6 +147744,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -146381,6 +148233,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -146457,6 +148312,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -146510,6 +148368,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -146557,24 +148418,31 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "data": {
-                      "additionalProperties": {},
-                      "propertyNames": {
-                        "type": "string"
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "DirectoryRequiredError",
+                          "type": "string"
+                        }
                       },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
                       "type": "object"
                     },
-                    "name": {
-                      "const": "DirectoryRequiredError",
-                      "type": "string"
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
-                  },
-                  "required": [
-                    "name",
-                    "data"
-                  ],
-                  "type": "object"
+                  ]
                 }
               }
             },
@@ -146656,6 +148524,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -146769,6 +148640,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -146856,24 +148730,31 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "data": {
-                      "additionalProperties": {},
-                      "propertyNames": {
-                        "type": "string"
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "DirectoryRequiredError",
+                          "type": "string"
+                        }
                       },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
                       "type": "object"
                     },
-                    "name": {
-                      "const": "DirectoryRequiredError",
-                      "type": "string"
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
-                  },
-                  "required": [
-                    "name",
-                    "data"
-                  ],
-                  "type": "object"
+                  ]
                 }
               }
             },
@@ -146998,6 +148879,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -147170,6 +149054,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -147301,6 +149188,9 @@
                         "data"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -147436,6 +149326,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -147545,6 +149438,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -147662,6 +149558,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -147810,6 +149709,9 @@
                         "data"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -147941,6 +149843,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -148033,6 +149938,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -148139,6 +150047,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -148256,6 +150167,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -148380,6 +150294,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -148482,6 +150399,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -148613,6 +150533,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -150476,6 +152399,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -151161,6 +153087,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }
@@ -151235,7 +153164,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DirectoryRequiredError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
+                    }
+                  ]
                 }
               }
             },
@@ -151305,6 +153241,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/DirectoryRequiredError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectDirectoryIntegrityError"
                     }
                   ]
                 }

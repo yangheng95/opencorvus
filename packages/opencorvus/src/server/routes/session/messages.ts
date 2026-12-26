@@ -9,11 +9,12 @@ import { SessionSummary } from "@/session/summary"
 import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
 import { Snapshot } from "@/snapshot"
-import { badRequestBody, errors, namedErrorResponse, SessionRewindConflict } from "@/server/error"
+import { badRequestBody, BAD_REQUEST_SCHEMA, errors, namedErrorResponse, SessionRewindConflict } from "@/server/error"
 import { assertActiveProjectSession, getActiveProjectSession } from "@/server/active-project-session"
 import { PersistedProjectContext } from "@/server/persisted-project-context"
 import { assertPublicSessionOperationAuthority } from "@/mission/public-session-authority"
 import { HttpQueryLimit } from "@/server/query-schema"
+import { Identifier } from "@/id/id"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { SessionContext } from "@/session/context"
 import { SessionRewind } from "@/session/rewind"
@@ -101,8 +102,27 @@ export function SessionMessageRoutes() {
             description: "Summarized session",
             content: { "application/json": { schema: resolver(z.boolean()) } },
           },
-          ...errors(400, 404),
-          409: MissionSessionAuthorityConflict,
+          400: {
+            description: "Invalid compaction request, empty session, or unavailable model",
+            content: {
+              "application/json": {
+                schema: resolver(
+                  z.union([
+                    BAD_REQUEST_SCHEMA,
+                    NamedError.Unknown.Schema.extend({ name: z.literal("EmptySessionCompactionError") }),
+                    NamedError.Unknown.Schema.extend({ name: z.literal("ProviderModelNotFoundError") }),
+                    NamedError.Unknown.Schema.extend({ name: z.literal("MissingModelConfigError") }),
+                  ]),
+                ),
+              },
+            },
+          },
+          ...errors(404),
+          409: namedErrorResponse(
+            "Mission or root session execution authority conflict",
+            "MissionSessionAuthorityError",
+            "RootSessionExecutionAuthorityError",
+          ),
         },
       }),
       validator(
@@ -227,7 +247,7 @@ export function SessionMessageRoutes() {
         "param",
         z.object({
           sessionID: z.string().meta({ description: "Session ID" }),
-          messageID: z.string().meta({ description: "Message ID" }),
+          messageID: Identifier.schema("message").meta({ description: "Message ID" }),
         }),
       ),
       async (c) => {
@@ -258,8 +278,8 @@ export function SessionMessageRoutes() {
         "param",
         z.object({
           sessionID: z.string().meta({ description: "Session ID" }),
-          messageID: z.string().meta({ description: "Message ID" }),
-          partID: z.string().meta({ description: "Part ID" }),
+          messageID: Identifier.schema("message").meta({ description: "Message ID" }),
+          partID: Identifier.schema("part").meta({ description: "Part ID" }),
         }),
       ),
       async (c) => {
@@ -287,7 +307,7 @@ export function SessionMessageRoutes() {
         "param",
         z.object({
           sessionID: z.string().meta({ description: "Session ID" }),
-          messageID: z.string().meta({ description: "Message ID" }),
+          messageID: Identifier.schema("message").meta({ description: "Message ID" }),
         }),
       ),
       async (c) => {
@@ -316,8 +336,8 @@ export function SessionMessageRoutes() {
         "param",
         z.object({
           sessionID: z.string().meta({ description: "Session ID" }),
-          messageID: z.string().meta({ description: "Message ID" }),
-          partID: z.string().meta({ description: "Part ID" }),
+          messageID: Identifier.schema("message").meta({ description: "Message ID" }),
+          partID: Identifier.schema("part").meta({ description: "Part ID" }),
         }),
       ),
       async (c) => {
@@ -343,8 +363,8 @@ export function SessionMessageRoutes() {
         "param",
         z.object({
           sessionID: z.string().meta({ description: "Session ID" }),
-          messageID: z.string().meta({ description: "Message ID" }),
-          partID: z.string().meta({ description: "Part ID" }),
+          messageID: Identifier.schema("message").meta({ description: "Message ID" }),
+          partID: Identifier.schema("part").meta({ description: "Part ID" }),
         }),
       ),
       validator("json", Message.Part),

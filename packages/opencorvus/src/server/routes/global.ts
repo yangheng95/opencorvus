@@ -38,6 +38,7 @@ import {
   WelcomeSuggestions,
   WelcomeSuggestionsResponseSchema,
 } from "@/memory/welcome-suggestions"
+import { Discovery as SkillDiscovery } from "@/skill/discovery"
 import { SkillManager } from "@/skill/manager"
 import { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
 import { ExpertSquadCatalogPageSchema, ExpertSquadCatalogSearchQuerySchema } from "@/expert-squad/catalog"
@@ -429,13 +430,42 @@ const globalRoutes = lazy(() =>
               },
             },
           },
-          ...errors(400),
+          400: {
+            description: "Invalid global Skill source",
+            content: {
+              "application/json": {
+                schema: resolver(
+                  z.union([
+                    BAD_REQUEST_SCHEMA,
+                    z.object({
+                      name: z.literal("SkillInvalidError"),
+                      data: z.object({
+                        path: z.string(),
+                        message: z.string().optional(),
+                        issues: z.array(z.record(z.string(), z.unknown())).optional(),
+                      }),
+                    }),
+                  ]),
+                ),
+              },
+            },
+          },
         },
       }),
       validator(
         "json",
         SkillManager.InstallInput.extend({
           kind: z.enum(["url", "git"]),
+        }).superRefine((input, ctx) => {
+          if (input.kind !== "url") return
+          const checked = SkillDiscovery.validateRemoteSourceUrl(input.value)
+          if (!checked.ok) {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              path: ["value"],
+              message: checked.message,
+            })
+          }
         }),
       ),
       async (c) => c.json(await SkillManager.install(c.req.valid("json"))),

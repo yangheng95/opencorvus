@@ -12,7 +12,13 @@ import { createHash } from "node:crypto"
 import { isUtf8 } from "node:buffer"
 import type { Dirent } from "fs"
 import { lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "fs/promises"
-import { parse as parseJsonc, type ParseError, printParseErrorCode } from "jsonc-parser"
+import {
+  getNodeValue,
+  parseTree as parseJsoncTree,
+  type Node as JsoncNode,
+  type ParseError,
+  printParseErrorCode,
+} from "jsonc-parser"
 import path from "path"
 import {
   type EmbeddedPackageSource,
@@ -92,14 +98,45 @@ export interface ParsedPackageMetadata extends PackageLocation {
   manifest: Manifest
 }
 
+function assertNoDuplicateJsoncProperties(node: JsoncNode | undefined, source: string): void {
+  if (!node) return
+  if (node.type === "object" && node.children) {
+    const seen = new Map<string, number>()
+    for (const property of node.children) {
+      if (property.type !== "property" || !property.children || property.children.length < 2) continue
+      const keyNode = property.children[0]!
+      const valueNode = property.children[1]!
+      const key = String(keyNode.value)
+      const priorOffset = seen.get(key)
+      if (priorOffset !== undefined) {
+        throw new Error(
+          `${source}: duplicate JSONC property "${key}" at offsets ${priorOffset} and ${keyNode.offset}`,
+        )
+      }
+      seen.set(key, keyNode.offset)
+      assertNoDuplicateJsoncProperties(valueNode, source)
+    }
+    return
+  }
+  if (node.type === "array" && node.children) {
+    for (const item of node.children) {
+      assertNoDuplicateJsoncProperties(item, source)
+    }
+  }
+}
+
 export function parseJsoncText(text: string, source: string): unknown {
   const errors: ParseError[] = []
-  const parsed = parseJsonc(text, errors, { allowTrailingComma: true })
+  const tree = parseJsoncTree(text, errors, { allowTrailingComma: true })
   if (errors.length) {
     const details = errors.map((error) => `${printParseErrorCode(error.error)} at offset ${error.offset}`).join("; ")
     throw new Error(`${source}: invalid JSONC: ${details}`)
   }
-  return parsed
+  if (!tree) {
+    throw new Error(`${source}: invalid JSONC: empty document`)
+  }
+  assertNoDuplicateJsoncProperties(tree, source)
+  return getNodeValue(tree)
 }
 
 export async function readJsoncFile(file: string): Promise<unknown> {

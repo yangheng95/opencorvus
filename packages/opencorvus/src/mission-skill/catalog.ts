@@ -154,10 +154,19 @@ export namespace MissionSkillCatalog {
       }
     }
 
-    const addSkill = async (match: string, source: MissionSkillRoots.Source) => {
+    const addSkill = async (match: string, source: MissionSkillRoots.Source, containmentRoot?: string) => {
       let markdown: Awaited<ReturnType<typeof ConfigMarkdown.parse>>
       let definition: Skill.Definition
       try {
+        if (containmentRoot) {
+          const [realRoot, realMatch] = await Promise.all([
+            Filesystem.realpath(containmentRoot),
+            Filesystem.realpath(match),
+          ])
+          if (!Filesystem.contains(realRoot, realMatch)) {
+            throw new Error(`Mission Skill path escapes its allowed root (${realRoot}) via symlink to ${realMatch}`)
+          }
+        }
         markdown = await ConfigMarkdown.parse(match)
         definition = Skill.parseDefinition(markdown.data, match)
       } catch (error) {
@@ -239,7 +248,7 @@ export namespace MissionSkillCatalog {
         })
         return
       }
-      for (const match of matches.sort(compareCanonicalStrings)) await addSkill(match, source)
+      for (const match of matches.sort(compareCanonicalStrings)) await addSkill(match, source, root)
     }
 
     const globalRoot = path.resolve(MissionSkillRoots.global())

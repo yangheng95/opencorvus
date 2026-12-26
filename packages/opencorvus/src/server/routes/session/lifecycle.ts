@@ -24,7 +24,9 @@ import { PersistedProjectContext } from "@/server/persisted-project-context"
 import {
   assertPublicSessionCreateAuthority,
   assertPublicSessionOperationAuthority,
+  PublicSessionKindAuthorityError,
 } from "@/mission/public-session-authority"
+import { ProjectConversationCreationUnavailableError } from "@/session/deletion-cleanup"
 import { HttpQueryBoolean } from "@/server/query-schema"
 import { Identifier } from "@/id/id"
 import { SessionControl } from "@/session/control"
@@ -170,10 +172,14 @@ export function SessionLifecycleRoutes() {
         responses: {
           200: { description: "Provisioned session", content: { "application/json": { schema: resolver(Session.Info) } } },
           ...errors(400),
-          409: WorktreeNotGitResponse,
+          410: {
+            description: "Provisioned session was deleted",
+            content: { "application/json": { schema: resolver(ProjectConversationCreationUnavailableError.Schema) } },
+          },
+          412: WorktreeNotGitResponse,
         },
       }),
-      validator("json", z.object({ requestID: z.string().trim().min(1), title: z.string().optional() }).strict()),
+      validator("json", z.object({ requestID: z.string().trim().min(1), title: Session.TitleSchema.optional() }).strict()),
       async (c) => {
         const { requestID, title } = c.req.valid("json")
         return c.json(await Session.provisionWorktree({ requestID, title }))
@@ -187,7 +193,15 @@ export function SessionLifecycleRoutes() {
         description: "Create a new OpenCorvus session for interacting with AI assistants and managing conversations.",
         operationId: "session.create",
         responses: {
-          ...errors(400),
+          400: {
+            description: "Invalid session creation payload or disallowed managed session kind",
+            content: {
+              "application/json": {
+                schema: resolver(z.union([BAD_REQUEST_SCHEMA, PublicSessionKindAuthorityError.Schema])),
+              },
+            },
+          },
+          ...errors(404),
           409: MissionSessionAuthorityConflict,
           200: {
             description: "Successfully created session",
@@ -351,6 +365,10 @@ export function SessionLifecycleRoutes() {
           400: SessionCopyBadRequest,
           ...errors(404),
           409: SessionForkConflict,
+          410: {
+            description: "Previously forked session for this request ID was deleted",
+            content: { "application/json": { schema: resolver(ProjectConversationCreationUnavailableError.Schema) } },
+          },
           412: WorktreeNotGitResponse,
         },
       }),
@@ -364,12 +382,13 @@ export function SessionLifecycleRoutes() {
         "json",
         z
           .object({
+            requestID: z.string().trim().min(1).optional(),
             messageID: Session.fork.schema.shape.messageID,
             throughMessageID: Session.fork.schema.shape.throughMessageID,
             purpose: z.enum(["fork", "side-chat"]).optional(),
             isolation: Session.fork.schema.shape.isolation,
             settledOnly: Session.fork.schema.shape.settledOnly,
-            title: z.string().trim().min(1).max(200).optional(),
+            title: Session.TitleSchema.optional(),
           })
           .strict(),
       ),
@@ -390,6 +409,7 @@ export function SessionLifecycleRoutes() {
         const receipt = await port.submit({
           type: "fork",
           submissionID: resolveRequestID(c),
+          ...(body.requestID ? { requestID: body.requestID } : {}),
           ...(body.messageID ? { messageID: body.messageID } : {}),
           ...(body.throughMessageID ? { throughMessageID: body.throughMessageID } : {}),
           ...(body.purpose ? { purpose: body.purpose } : {}),

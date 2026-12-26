@@ -15,16 +15,6 @@ import { errorDiagnostic } from "./util/error-diagnostics"
 
 installProcessErrorLogging()
 
-const [{ DbCommand }, { McpCommand }, { DefaultServeCommand, ServeCommand }] = await Promise.all([
-  import("./cli/cmd/db"),
-  import("./cli/cmd/mcp"),
-  import("./cli/cmd/serve"),
-])
-const WorkArtifactAcceptanceDebugCommand =
-  process.argv[2] === "debug"
-    ? (await import("./cli/cmd/debug/work-artifact")).WorkArtifactAcceptanceDebugCommand
-    : undefined
-
 const rawArgs = hideBin(process.argv)
 const VALUE_TAKING_OPTIONS = new Set(["--log-level", "--port", "--hostname", "--cors"])
 function firstTopLevelCommand(args: readonly string[]): string | undefined {
@@ -40,6 +30,15 @@ function firstTopLevelCommand(args: readonly string[]): string | undefined {
   return undefined
 }
 const firstPositional = firstTopLevelCommand(rawArgs)
+const [{ DbCommand }, { McpCommand }, { DefaultServeCommand, ServeCommand }] = await Promise.all([
+  import("./cli/cmd/db"),
+  import("./cli/cmd/mcp"),
+  import("./cli/cmd/serve"),
+])
+const WorkArtifactAcceptanceDebugCommand =
+  firstPositional === "debug"
+    ? (await import("./cli/cmd/debug/work-artifact")).WorkArtifactAcceptanceDebugCommand
+    : undefined
 const knownTopLevelCommands = new Set([
   "serve",
   "mcp",
@@ -81,15 +80,11 @@ if (WorkArtifactAcceptanceDebugCommand) cli.command(WorkArtifactAcceptanceDebugC
 
 cli
   .fail((msg, err) => {
-    if (
-      msg?.startsWith("Unknown argument") ||
-      msg?.startsWith("Not enough non-option arguments") ||
-      msg?.startsWith("Invalid values:")
-    ) {
-      if (err) throw err
-      cli.showHelp("log")
-    }
     if (err) throw err
+    if (msg) {
+      process.stderr.write(`${msg}${EOL}`)
+      cli.showHelp("error")
+    }
     process.exit(1)
   })
   .strict()

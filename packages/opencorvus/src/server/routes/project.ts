@@ -64,7 +64,7 @@ const CleanupCandidates = z.object({
 })
 
 const CurrentProjectUpdateInput = z.object({
-  name: z.string().trim().min(1),
+  name: Project.NameSchema,
 })
 
 export const ProjectRoutes = lazy(() =>

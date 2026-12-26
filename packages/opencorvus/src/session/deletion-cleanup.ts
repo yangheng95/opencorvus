@@ -2,6 +2,7 @@ import { assertSubagentWorktreePath, ownedSubagentWorktree, removeSubagentWorktr
 import { FileCheckpoints } from "@/snapshot/checkpoint"
 import fs from "node:fs/promises"
 import path from "node:path"
+import { NamedError } from "@opencorvus-ai/util/error"
 import z from "zod"
 import { Identifier } from "@/id/id"
 import { Global } from "@/global"
@@ -82,6 +83,11 @@ export class SessionDeletionFenceError extends Error {
 export class SessionDeletionRuntimeNotSettledError extends Error {
   override readonly name = "SessionDeletionRuntimeNotSettledError"
 }
+
+export const ProjectConversationCreationUnavailableError = NamedError.create(
+  "ProjectConversationCreationUnavailableError",
+  z.object({ message: z.string(), sessionID: z.string() }),
+)
 
 export function assertSessionDeletionAdmissionInTransaction(
   db: Database.TxOrDb,

@@ -1612,6 +1612,7 @@ export type Event =
   | EventTaskTeamMessage
   | EventTaskUpdated
   | EventTodoUpdated
+  | EventUsageRecorded
   | EventVcsBranchUpdated
   | EventWorkspaceFailed
   | EventWorkspaceReady
@@ -2838,6 +2839,15 @@ export type EventTodoUpdated = {
     updatedAt: number
   }
   type: "todo.updated"
+}
+
+export type EventUsageRecorded = {
+  properties: {
+    purpose: string
+    sessionID?: string
+    usageID: string
+  }
+  type: "usage.recorded"
 }
 
 export type EventVcsBranchUpdated = {
@@ -5403,6 +5413,20 @@ export type OwnedPromptControllersError = {
   name: "OwnedPromptControllersError"
 }
 
+export type PackageUpdateFetchError = {
+  data: {
+    message: string
+  }
+  name: "PackageUpdateFetchError"
+}
+
+export type PackageUpdateServerNotConfiguredError = {
+  data: {
+    message: string
+  }
+  name: "PackageUpdateServerNotConfiguredError"
+}
+
 export type Part =
   | TextPart
   | PartErrorPart
@@ -5593,6 +5617,15 @@ export type ProjectDirectoryAdmissionClosedError = {
     operationID: string
   }
   name: "ProjectDirectoryAdmissionClosedError"
+}
+
+export type ProjectDirectoryIntegrityError = {
+  data: {
+    directory: string
+    message: string
+    reason: "missing" | "not-directory"
+  }
+  name: "ProjectDirectoryIntegrityError"
 }
 
 export type ProjectDiscovery = {
@@ -6083,6 +6116,28 @@ export type Pty = {
   pid: number
   status: "running" | "exited"
   title: string
+}
+
+export type PublicSessionKindAuthorityError = {
+  data: {
+    kind: string
+    message: string
+    operation:
+      | "session.create"
+      | "session.fork"
+      | "session.prompt"
+      | "session.prompt_async"
+      | "session.init"
+      | "session.summarize"
+      | "session.command"
+      | "session.shell"
+      | "session.abort"
+      | "session.delete"
+      | "session.archive"
+      | "task_queue.prompt"
+      | "task_queue.compaction"
+  }
+  name: "PublicSessionKindAuthorityError"
 }
 
 export type QqBotChannelConfig = {
@@ -7685,6 +7740,25 @@ export type SkillBatchMountInput = {
   override: boolean | null
 }
 
+export type SkillImportError = {
+  data: {
+    message: string
+    reason: "invalid_zip" | "invalid_archive" | "missing_skill_md" | "duplicate_identity" | "invalid_name"
+  }
+  name: "SkillImportError"
+}
+
+export type SkillInvalidError = {
+  data: {
+    issues?: Array<{
+      [key: string]: unknown
+    }>
+    message?: string
+    path: string
+  }
+  name: "SkillInvalidError"
+}
+
 export type SkillLocalSourceError = {
   data: {
     message: string
@@ -7709,6 +7783,15 @@ export type SkillMarketUpstreamError = {
     [key: string]: unknown
   }
   name: "SkillMarketUpstreamError"
+}
+
+export type SkillSelectionError = {
+  data: {
+    message: string
+    name: string
+    reason: "not_installed" | "builtin_update_unavailable" | "not_writable"
+  }
+  name: "SkillSelectionError"
 }
 
 export type SlackChannelConfig = {
@@ -9179,7 +9262,7 @@ export type AppAgentsErrors = {
   /**
    * Bad request or missing project directory
    */
-  400: DirectoryRequiredError
+  400: DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type AppAgentsError = AppAgentsErrors[keyof AppAgentsErrors]
@@ -9209,7 +9292,7 @@ export type QuicknoteCreateErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type QuicknoteCreateError = QuicknoteCreateErrors[keyof QuicknoteCreateErrors]
@@ -9240,7 +9323,7 @@ export type AttachmentCreateErrors = {
   /**
    * Invalid filename, MIME type, or body
    */
-  400: DirectoryRequiredError
+  400: DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * The canonical original is already published with another media type
    */
@@ -9290,7 +9373,7 @@ export type AttachmentCreateDirectoryReferenceErrors = {
   /**
    * Invalid or non-directory path
    */
-  400: DirectoryRequiredError
+  400: DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * The canonical original is already published with another media type
    */
@@ -9383,10 +9466,16 @@ export type AttachmentReferenceData = {
 
 export type AttachmentReferenceErrors = {
   /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
    * Not found
    */
   404: unknown
 }
+
+export type AttachmentReferenceError = AttachmentReferenceErrors[keyof AttachmentReferenceErrors]
 
 export type AttachmentReferenceResponses = {
   /**
@@ -9503,7 +9592,7 @@ export type BrowserSessionsErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Internal server error
    */
@@ -9558,7 +9647,7 @@ export type BrowserOpenErrors = {
   /**
    * Invalid request or browser operation failure
    */
-  400: BadRequestError | BrowserOperationError | DirectoryRequiredError
+  400: BadRequestError | BrowserOperationError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -9621,7 +9710,7 @@ export type BrowserCloseErrors = {
   /**
    * Invalid request or browser operation failure
    */
-  400: BadRequestError | BrowserOperationError | DirectoryRequiredError
+  400: BadRequestError | BrowserOperationError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Internal server error
    */
@@ -9662,7 +9751,7 @@ export type BrowserDevtoolsErrors = {
   /**
    * Invalid request or browser operation failure
    */
-  400: BadRequestError | BrowserOperationError | DirectoryRequiredError
+  400: BadRequestError | BrowserOperationError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Internal server error
    */
@@ -9743,7 +9832,7 @@ export type BrowserDevtoolsClearErrors = {
   /**
    * Invalid request or browser operation failure
    */
-  400: BadRequestError | BrowserOperationError | DirectoryRequiredError
+  400: BadRequestError | BrowserOperationError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Internal server error
    */
@@ -9787,7 +9876,7 @@ export type BrowserEvalErrors = {
   /**
    * Invalid request or browser operation failure
    */
-  400: BadRequestError | BrowserOperationError | DirectoryRequiredError
+  400: BadRequestError | BrowserOperationError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Internal server error
    */
@@ -9902,7 +9991,7 @@ export type BrowserInputErrors = {
   /**
    * Invalid request or browser operation failure
    */
-  400: BadRequestError | BrowserOperationError | DirectoryRequiredError
+  400: BadRequestError | BrowserOperationError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Internal server error
    */
@@ -9952,7 +10041,7 @@ export type BrowserInspectErrors = {
   /**
    * Invalid request or browser operation failure
    */
-  400: BadRequestError | BrowserOperationError | DirectoryRequiredError
+  400: BadRequestError | BrowserOperationError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Internal server error
    */
@@ -10030,7 +10119,7 @@ export type BrowserReturnErrors = {
   /**
    * Invalid request or browser operation failure
    */
-  400: BadRequestError | BrowserOperationError | DirectoryRequiredError
+  400: BadRequestError | BrowserOperationError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Internal server error
    */
@@ -10078,7 +10167,7 @@ export type BrowserScreenshotErrors = {
   /**
    * Invalid request or browser operation failure
    */
-  400: BadRequestError | BrowserOperationError | DirectoryRequiredError
+  400: BadRequestError | BrowserOperationError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Internal server error
    */
@@ -10130,7 +10219,7 @@ export type BrowserStreamErrors = {
   /**
    * Invalid request or browser operation failure
    */
-  400: BadRequestError | BrowserOperationError | DirectoryRequiredError
+  400: BadRequestError | BrowserOperationError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * No acceptable gzip or identity encoding for Server-Sent Events
    */
@@ -10196,7 +10285,7 @@ export type BrowserTabsErrors = {
   /**
    * Invalid request or browser operation failure
    */
-  400: BadRequestError | BrowserOperationError | DirectoryRequiredError
+  400: BadRequestError | BrowserOperationError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Internal server error
    */
@@ -10252,7 +10341,7 @@ export type BrowserNewTabErrors = {
   /**
    * Invalid request or browser operation failure
    */
-  400: BadRequestError | BrowserOperationError | DirectoryRequiredError
+  400: BadRequestError | BrowserOperationError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Internal server error
    */
@@ -10308,7 +10397,7 @@ export type BrowserAttachTabErrors = {
   /**
    * Invalid request or browser operation failure
    */
-  400: BadRequestError | BrowserOperationError | DirectoryRequiredError
+  400: BadRequestError | BrowserOperationError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Internal server error
    */
@@ -10363,7 +10452,7 @@ export type BrowserCloseTabErrors = {
   /**
    * Invalid request or browser operation failure
    */
-  400: BadRequestError | BrowserOperationError | DirectoryRequiredError
+  400: BadRequestError | BrowserOperationError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Internal server error
    */
@@ -10433,7 +10522,7 @@ export type BrowserSelectTabErrors = {
   /**
    * Invalid request or browser operation failure
    */
-  400: BadRequestError | BrowserOperationError | DirectoryRequiredError
+  400: BadRequestError | BrowserOperationError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Internal server error
    */
@@ -10490,7 +10579,7 @@ export type BrowserTakeoverErrors = {
   /**
    * Invalid request or browser operation failure
    */
-  400: BadRequestError | BrowserOperationError | DirectoryRequiredError
+  400: BadRequestError | BrowserOperationError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Internal server error
    */
@@ -10544,7 +10633,7 @@ export type BrowserViewportErrors = {
   /**
    * Invalid request or browser operation failure
    */
-  400: BadRequestError | BrowserOperationError | DirectoryRequiredError
+  400: BadRequestError | BrowserOperationError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Internal server error
    */
@@ -10588,7 +10677,7 @@ export type ChannelListErrors = {
   /**
    * Bad request or missing project directory
    */
-  400: DirectoryRequiredError
+  400: DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type ChannelListError = ChannelListErrors[keyof ChannelListErrors]
@@ -10643,7 +10732,7 @@ export type ChannelAttachmentCreateErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type ChannelAttachmentCreateError = ChannelAttachmentCreateErrors[keyof ChannelAttachmentCreateErrors]
@@ -10786,7 +10875,7 @@ export type ChannelDeliveryErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type ChannelDeliveryError = ChannelDeliveryErrors[keyof ChannelDeliveryErrors]
@@ -10887,7 +10976,7 @@ export type ChannelMessageErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * The original outcome is unknown, still processing, has a different payload, or belongs to a conflicting project occurrence.
    */
@@ -10996,7 +11085,7 @@ export type ChannelMessageInspectErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -11067,7 +11156,7 @@ export type ChannelRuntimeErrors = {
   /**
    * Bad request or missing project directory
    */
-  400: DirectoryRequiredError
+  400: DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type ChannelRuntimeError = ChannelRuntimeErrors[keyof ChannelRuntimeErrors]
@@ -11097,7 +11186,7 @@ export type ChannelRuntimeRestartErrors = {
   /**
    * Bad request or missing project directory
    */
-  400: DirectoryRequiredError
+  400: DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Channel runtime failed to reconcile against the committed project configuration
    */
@@ -11139,7 +11228,7 @@ export type ChatCapabilityGetErrors = {
   /**
    * Bad request or missing project directory
    */
-  400: DirectoryRequiredError
+  400: DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Internal server error
    */
@@ -11173,7 +11262,7 @@ export type ChatCapabilityUpdateErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Internal server error
    */
@@ -11226,6 +11315,7 @@ export type CodingChatSessionCreateErrors = {
         name: "ConfigCandidateValidationError"
       }
     | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
   /**
    * Creation input conflicts with the accepted identity or the accepted session is being deleted
    */
@@ -11272,7 +11362,7 @@ export type CodingChatSessionDeleteErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -11336,7 +11426,7 @@ export type CodingChatSessionGetErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -11381,7 +11471,7 @@ export type CodingChatSessionUpdateErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -11428,7 +11518,7 @@ export type CodingChatSessionAbortErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -11480,7 +11570,7 @@ export type CodingChatSessionSetArchivedErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -11536,7 +11626,7 @@ export type CodingChatSessionSelectionUpdateErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -11596,7 +11686,7 @@ export type CodingChatSessionsListErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type CodingChatSessionsListError = CodingChatSessionsListErrors[keyof CodingChatSessionsListErrors]
@@ -11636,7 +11726,7 @@ export type CodingCliOpenErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type CodingCliOpenError = CodingCliOpenErrors[keyof CodingCliOpenErrors]
@@ -11666,7 +11756,7 @@ export type CodingCliProfilesErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type CodingCliProfilesError = CodingCliProfilesErrors[keyof CodingCliProfilesErrors]
@@ -11715,6 +11805,7 @@ export type CodingWorkSessionCreateErrors = {
         name: "ConfigCandidateValidationError"
       }
     | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
   /**
    * Creation input conflicts with the accepted identity or the accepted session is being deleted
    */
@@ -11761,7 +11852,7 @@ export type CodingWorkSessionDeleteErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -11825,7 +11916,7 @@ export type CodingWorkSessionGetErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -11870,7 +11961,7 @@ export type CodingWorkSessionUpdateErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -11917,7 +12008,7 @@ export type CodingWorkSessionAbortErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -11969,7 +12060,7 @@ export type CodingWorkSessionSetArchivedErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -12025,7 +12116,7 @@ export type CodingWorkSessionSelectionUpdateErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -12085,7 +12176,7 @@ export type CodingWorkSessionsListErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type CodingWorkSessionsListError = CodingWorkSessionsListErrors[keyof CodingWorkSessionsListErrors]
@@ -12125,7 +12216,7 @@ export type CommandListErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Command changed while its template was being read
    */
@@ -12184,7 +12275,7 @@ export type ComputerHealthErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Internal server error
    */
@@ -12222,7 +12313,7 @@ export type ComputerReturnErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Internal server error
    */
@@ -12278,7 +12369,7 @@ export type ComputerStatusErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Internal server error
    */
@@ -12334,7 +12425,7 @@ export type ComputerTakeoverErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Internal server error
    */
@@ -12386,7 +12477,7 @@ export type ConfigGetErrors = {
   /**
    * Bad request or missing project directory
    */
-  400: DirectoryRequiredError
+  400: DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Non-canonical configuration file
    */
@@ -12434,7 +12525,7 @@ export type ConfigUpdateErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Configuration location, environment baseline or post-write reconciliation conflict
    */
@@ -12492,7 +12583,7 @@ export type ConfigPromptErrors = {
   /**
    * Bad request or missing project directory
    */
-  400: DirectoryRequiredError
+  400: DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Saved Provider credentials could not be observed safely
    */
@@ -12526,7 +12617,7 @@ export type ConfigProvidersErrors = {
   /**
    * Bad request or missing project directory
    */
-  400: DirectoryRequiredError
+  400: DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Saved Provider credentials could not be observed safely
    */
@@ -12565,7 +12656,7 @@ export type ConfigProxyTestErrors = {
   /**
    * Proxy test result for an invalid proxy draft
    */
-  400: NetworkProxyTestResponse | DirectoryRequiredError
+  400: NetworkProxyTestResponse | DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type ConfigProxyTestError = ConfigProxyTestErrors[keyof ConfigProxyTestErrors]
@@ -12598,7 +12689,7 @@ export type ContinuousGoalGetErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Goal owner or revision conflict.
    */
@@ -12676,7 +12767,7 @@ export type ContinuousGoalUpdateErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Goal owner, state or revision conflict.
    */
@@ -12751,7 +12842,7 @@ export type ContinuousGoalCreateErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Goal owner or request conflict.
    */
@@ -12818,7 +12909,7 @@ export type EventSubscribeErrors = {
   /**
    * Bad request or missing project directory
    */
-  400: DirectoryRequiredError
+  400: DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * No acceptable gzip or identity encoding for Server-Sent Events
    */
@@ -12854,7 +12945,7 @@ export type ExperimentalEventscheduleListErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type ExperimentalEventscheduleListError =
@@ -12909,7 +13000,7 @@ export type ExperimentalEventscheduleCreateErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -12953,7 +13044,7 @@ export type ExperimentalEventscheduleDeleteErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -12997,7 +13088,7 @@ export type ExperimentalMemoryGetErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -13043,7 +13134,7 @@ export type ExperimentalProjectMemoryGetErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type ExperimentalProjectMemoryGetError =
@@ -13101,7 +13192,7 @@ export type ExperimentalProjectMemoryAcknowledgeNoticeErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type ExperimentalProjectMemoryAcknowledgeNoticeError =
@@ -13135,7 +13226,7 @@ export type ExperimentalProjectMemoryOrganizeErrors = {
   /**
    * Bad request or missing project directory
    */
-  400: DirectoryRequiredError
+  400: DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type ExperimentalProjectMemoryOrganizeError =
@@ -13173,7 +13264,7 @@ export type ExperimentalProjectMemoryRolloutListErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type ExperimentalProjectMemoryRolloutListError =
@@ -13228,9 +13319,9 @@ export type ExperimentalProjectMemoryRolloutDeleteData = {
 
 export type ExperimentalProjectMemoryRolloutDeleteErrors = {
   /**
-   * Bad request or missing project directory
+   * Bad request
    */
-  400: DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type ExperimentalProjectMemoryRolloutDeleteError =
@@ -13269,7 +13360,7 @@ export type ExperimentalProjectMemoryRolloutGetErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -13333,7 +13424,7 @@ export type ExperimentalResourceListErrors = {
   /**
    * Bad request or missing project directory
    */
-  400: DirectoryRequiredError
+  400: DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * MCP resources failed
    */
@@ -13376,7 +13467,7 @@ export type ExperimentalTaskplanListErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -13422,7 +13513,7 @@ export type ToolListErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type ToolListError = ToolListErrors[keyof ToolListErrors]
@@ -13452,7 +13543,7 @@ export type ToolIdsErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type ToolIdsError = ToolIdsErrors[keyof ToolIdsErrors]
@@ -13482,7 +13573,7 @@ export type ExperimentalWorkspaceListErrors = {
   /**
    * Bad request or missing project directory
    */
-  400: DirectoryRequiredError
+  400: DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type ExperimentalWorkspaceListError = ExperimentalWorkspaceListErrors[keyof ExperimentalWorkspaceListErrors]
@@ -13515,7 +13606,7 @@ export type ExperimentalWorkspaceRemoveErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -13586,7 +13677,7 @@ export type ExperimentalWorkspaceCreateErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Workspace identity or lifecycle conflict
    */
@@ -13644,7 +13735,7 @@ export type WorktreeRemoveErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -13735,7 +13826,7 @@ export type WorktreeListErrors = {
   /**
    * Bad request or missing project directory
    */
-  400: DirectoryRequiredError
+  400: DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type WorktreeListError = WorktreeListErrors[keyof WorktreeListErrors]
@@ -13765,7 +13856,7 @@ export type WorktreeCreateErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Workspace identity or lifecycle conflict
    */
@@ -13817,7 +13908,7 @@ export type WorktreeResetErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -13864,7 +13955,7 @@ export type ExpertSquadCatalogErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Expert Squad not found
    */
@@ -14000,6 +14091,7 @@ export type ExpertSquadConfigurationGetErrors = {
         name: "ExpertSquadPackageError"
       }
     | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
 }
 
 export type ExpertSquadConfigurationGetError =
@@ -14060,6 +14152,7 @@ export type ExpertSquadConfigurationUpdateErrors = {
         name: "ExpertSquadPackageError"
       }
     | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
 }
 
 export type ExpertSquadConfigurationUpdateError =
@@ -14107,7 +14200,7 @@ export type ExpertSquadDiagnosticsErrors = {
   /**
    * Invalid Expert Squad catalog request or cursor
    */
-  400: BadRequestError | ExpertSquadCatalogCursorInvalidError | DirectoryRequiredError
+  400: BadRequestError | ExpertSquadCatalogCursorInvalidError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * The Expert Squad catalog changed; request the first page again
    */
@@ -14157,6 +14250,7 @@ export type ExpertSquadExportErrors = {
         name: "ExpertSquadPackageError"
       }
     | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
 }
 
 export type ExpertSquadExportError = ExpertSquadExportErrors[keyof ExpertSquadExportErrors]
@@ -14213,6 +14307,7 @@ export type ExpertSquadImportExactFileErrors = {
         name: "ExpertSquadPackageError"
       }
     | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
   /**
    * Expert squad package changed
    */
@@ -14384,6 +14479,7 @@ export type ExpertSquadImportFileErrors = {
         name: "ExpertSquadPackageError"
       }
     | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
   /**
    * Expert squad package changed
    */
@@ -14553,6 +14649,7 @@ export type ExpertSquadImportFolderErrors = {
         name: "ExpertSquadPackageError"
       }
     | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
   /**
    * Expert squad package changed
    */
@@ -14711,7 +14808,7 @@ export type ExpertSquadInspectErrors = {
   /**
    * Invalid Expert Squad catalog request or cursor
    */
-  400: BadRequestError | ExpertSquadCatalogCursorInvalidError | DirectoryRequiredError
+  400: BadRequestError | ExpertSquadCatalogCursorInvalidError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Expert Squad not found
    */
@@ -14770,6 +14867,7 @@ export type ExpertSquadInstallPayloadErrors = {
         name: "ExpertSquadPackageError"
       }
     | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
   /**
    * Expert squad package changed
    */
@@ -14927,7 +15025,7 @@ export type ExpertSquadInventoryStatusErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Internal server error
    */
@@ -14967,7 +15065,12 @@ export type ExpertSquadMarketErrors = {
   /**
    * Invalid Expert Squad market request, cursor, or package
    */
-  400: BadRequestError | ExpertSquadCatalogCursorInvalidError | ExpertSquadPackageError | DirectoryRequiredError
+  400:
+    | BadRequestError
+    | ExpertSquadCatalogCursorInvalidError
+    | ExpertSquadPackageError
+    | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
   /**
    * The Expert Squad catalog changed; request the first page again
    */
@@ -15025,6 +15128,7 @@ export type ExpertSquadMarketDetailErrors = {
         name: "ExpertSquadPackageError"
       }
     | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
   /**
    * Expert Squad not found
    */
@@ -15146,6 +15250,7 @@ export type ExpertSquadMulticaPreviewErrors = {
         name: "ExpertSquadPackageError"
       }
     | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
 }
 
 export type ExpertSquadMulticaPreviewError = ExpertSquadMulticaPreviewErrors[keyof ExpertSquadMulticaPreviewErrors]
@@ -15242,6 +15347,7 @@ export type ExpertSquadMulticaSquadsErrors = {
         name: "ExpertSquadPackageError"
       }
     | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
 }
 
 export type ExpertSquadMulticaSquadsError = ExpertSquadMulticaSquadsErrors[keyof ExpertSquadMulticaSquadsErrors]
@@ -15300,7 +15406,7 @@ export type ExpertSquadMutationRecoveryErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -15368,6 +15474,7 @@ export type ExpertSquadReleasePayloadErrors = {
         name: "ExpertSquadPackageError"
       }
     | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
   /**
    * Expert squad package changed
    */
@@ -15657,6 +15764,7 @@ export type ExpertSquadRepairBundledErrors = {
         name: "ExpertSquadPackageError"
       }
     | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
 }
 
 export type ExpertSquadRepairBundledError = ExpertSquadRepairBundledErrors[keyof ExpertSquadRepairBundledErrors]
@@ -15818,7 +15926,7 @@ export type ExpertSquadSearchErrors = {
   /**
    * Invalid Expert Squad catalog request or cursor
    */
-  400: BadRequestError | ExpertSquadCatalogCursorInvalidError | DirectoryRequiredError
+  400: BadRequestError | ExpertSquadCatalogCursorInvalidError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * The Expert Squad catalog changed; request the first page again
    */
@@ -15856,7 +15964,7 @@ export type ExpertSquadSettingsDetailErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Expert Squad not found
    */
@@ -15913,6 +16021,7 @@ export type ExpertSquadUninstallErrors = {
         name: "ExpertSquadPackageError"
       }
     | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
   /**
    * Saved Provider credentials could not be observed safely
    */
@@ -15971,6 +16080,7 @@ export type ExpertSquadUpdateErrors = {
         name: "ExpertSquadPackageError"
       }
     | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
   /**
    * Expert squad package changed
    */
@@ -16141,6 +16251,7 @@ export type ExpertSquadValidateFolderErrors = {
         name: "ExpertSquadPackageError"
       }
     | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
 }
 
 export type ExpertSquadValidateFolderError = ExpertSquadValidateFolderErrors[keyof ExpertSquadValidateFolderErrors]
@@ -16242,7 +16353,7 @@ export type ExportSessionErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -16285,7 +16396,7 @@ export type FileListErrors = {
   /**
    * Invalid file request
    */
-  400: BadRequestError | FileInvalidPathError | DirectoryRequiredError
+  400: BadRequestError | FileInvalidPathError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * File entry not found
    */
@@ -16328,7 +16439,7 @@ export type FileReadErrors = {
   /**
    * Invalid file request
    */
-  400: BadRequestError | FileInvalidPathError | DirectoryRequiredError
+  400: BadRequestError | FileInvalidPathError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * File entry not found
    */
@@ -16374,7 +16485,7 @@ export type FileWriteErrors = {
   /**
    * Invalid file request
    */
-  400: BadRequestError | FileInvalidPathError | DirectoryRequiredError
+  400: BadRequestError | FileInvalidPathError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * File entry not found
    */
@@ -16418,7 +16529,7 @@ export type FileDownloadErrors = {
   /**
    * Invalid file request
    */
-  400: BadRequestError | FileInvalidPathError | DirectoryRequiredError
+  400: BadRequestError | FileInvalidPathError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * File entry not found
    */
@@ -16459,7 +16570,7 @@ export type FileDeleteErrors = {
   /**
    * Invalid file request
    */
-  400: BadRequestError | FileInvalidPathError | DirectoryRequiredError
+  400: BadRequestError | FileInvalidPathError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * File entry not found
    */
@@ -16508,7 +16619,7 @@ export type FileMoveErrors = {
   /**
    * Invalid file request
    */
-  400: BadRequestError | FileInvalidPathError | DirectoryRequiredError
+  400: BadRequestError | FileInvalidPathError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * File entry not found
    */
@@ -16558,7 +16669,7 @@ export type FileCreateErrors = {
   /**
    * Invalid file request
    */
-  400: BadRequestError | FileInvalidPathError | DirectoryRequiredError
+  400: BadRequestError | FileInvalidPathError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * File entry not found
    */
@@ -16603,7 +16714,7 @@ export type FileCopyErrors = {
   /**
    * Invalid file request
    */
-  400: BadRequestError | FileInvalidPathError | DirectoryRequiredError
+  400: BadRequestError | FileInvalidPathError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * File entry not found
    */
@@ -16649,7 +16760,12 @@ export type FileReplacePlanErrors = {
   /**
    * Invalid search query or path
    */
-  400: BadRequestError | RipgrepInvalidQueryError | FileInvalidPathError | DirectoryRequiredError
+  400:
+    | BadRequestError
+    | RipgrepInvalidQueryError
+    | FileInvalidPathError
+    | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
   /**
    * File entry not found
    */
@@ -16692,7 +16808,7 @@ export type FileReadSourceErrors = {
   /**
    * Invalid file request
    */
-  400: BadRequestError | FileInvalidPathError | DirectoryRequiredError
+  400: BadRequestError | FileInvalidPathError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * File entry not found
    */
@@ -16732,7 +16848,7 @@ export type FileStatErrors = {
   /**
    * Invalid file request
    */
-  400: BadRequestError | FileInvalidPathError | DirectoryRequiredError
+  400: BadRequestError | FileInvalidPathError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * File operation failed
    */
@@ -16766,7 +16882,7 @@ export type FileStatusErrors = {
   /**
    * Bad request or missing project directory
    */
-  400: DirectoryRequiredError
+  400: DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * File status failed
    */
@@ -16813,6 +16929,7 @@ export type FileUploadErrors = {
     | FileUploadInvalidNameError
     | FileUploadInvalidContentError
     | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
   /**
    * Upload destination already exists
    */
@@ -16861,7 +16978,12 @@ export type FindTextErrors = {
   /**
    * Invalid search query or path
    */
-  400: BadRequestError | RipgrepInvalidQueryError | FileInvalidPathError | DirectoryRequiredError
+  400:
+    | BadRequestError
+    | RipgrepInvalidQueryError
+    | FileInvalidPathError
+    | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
   /**
    * Search folder path not found
    */
@@ -16919,7 +17041,7 @@ export type FindFilesErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * File operation failed
    */
@@ -16953,7 +17075,7 @@ export type FormatterStatusErrors = {
   /**
    * Bad request or missing project directory
    */
-  400: DirectoryRequiredError
+  400: DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type FormatterStatusError = FormatterStatusErrors[keyof FormatterStatusErrors]
@@ -16983,7 +17105,7 @@ export type GatewayCapabilitiesErrors = {
   /**
    * Bad request or missing project directory
    */
-  400: DirectoryRequiredError
+  400: DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type GatewayCapabilitiesError = GatewayCapabilitiesErrors[keyof GatewayCapabilitiesErrors]
@@ -17165,7 +17287,7 @@ export type GatewayChannelMessageErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type GatewayChannelMessageError = GatewayChannelMessageErrors[keyof GatewayChannelMessageErrors]
@@ -18474,7 +18596,7 @@ export type GatewayControlActionErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * The target reply is unfinished or the source is owned by a Task or Mission
    */
@@ -18531,7 +18653,7 @@ export type GatewayControlMessageErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type GatewayControlMessageError = GatewayControlMessageErrors[keyof GatewayControlMessageErrors]
@@ -18863,7 +18985,7 @@ export type GatewayRsiConversationErrors = {
   /**
    * RSI domain error
    */
-  400: RsiDomainError
+  400: RsiDomainError | BadRequestError
   /**
    * RSI domain error
    */
@@ -18922,7 +19044,7 @@ export type GatewayRsiConversationStreamErrors = {
   /**
    * RSI domain error
    */
-  400: RsiDomainError
+  400: RsiDomainError | BadRequestError
   /**
    * RSI domain error
    */
@@ -19489,7 +19611,7 @@ export type GatewayRsiOperationErrors = {
   /**
    * RSI domain error
    */
-  400: RsiDomainError
+  400: RsiDomainError | BadRequestError
   /**
    * RSI domain error
    */
@@ -19553,7 +19675,7 @@ export type GatewayRsiCancelOperationErrors = {
   /**
    * RSI domain error
    */
-  400: RsiDomainError
+  400: RsiDomainError | BadRequestError
   /**
    * RSI domain error
    */
@@ -20333,7 +20455,7 @@ export type GatewayStatsErrors = {
   /**
    * Bad request or missing project directory
    */
-  400: DirectoryRequiredError
+  400: DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Project not found
    */
@@ -22036,6 +22158,10 @@ export type GlobalProvidersAccountUsageData = {
 
 export type GlobalProvidersAccountUsageErrors = {
   /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
    * Saved Provider credentials could not be observed safely
    */
   503: AuthReadError
@@ -22757,7 +22883,7 @@ export type GlobalRsiConversationErrors = {
   /**
    * RSI domain error
    */
-  400: RsiDomainError
+  400: RsiDomainError | BadRequestError
   /**
    * RSI domain error
    */
@@ -22816,7 +22942,7 @@ export type GlobalRsiConversationStreamErrors = {
   /**
    * RSI domain error
    */
-  400: RsiDomainError
+  400: RsiDomainError | BadRequestError
   /**
    * RSI domain error
    */
@@ -23382,7 +23508,7 @@ export type GlobalRsiOperationErrors = {
   /**
    * RSI domain error
    */
-  400: RsiDomainError
+  400: RsiDomainError | BadRequestError
   /**
    * RSI domain error
    */
@@ -23446,7 +23572,7 @@ export type GlobalRsiCancelOperationErrors = {
   /**
    * RSI domain error
    */
-  400: RsiDomainError
+  400: RsiDomainError | BadRequestError
   /**
    * RSI domain error
    */
@@ -24225,9 +24351,20 @@ export type GlobalSkillInstallData = {
 
 export type GlobalSkillInstallErrors = {
   /**
-   * Bad request
+   * Invalid global Skill source
    */
-  400: BadRequestError
+  400:
+    | BadRequestError
+    | {
+        data: {
+          issues?: Array<{
+            [key: string]: unknown
+          }>
+          message?: string
+          path: string
+        }
+        name: "SkillInvalidError"
+      }
 }
 
 export type GlobalSkillInstallError = GlobalSkillInstallErrors[keyof GlobalSkillInstallErrors]
@@ -25112,6 +25249,15 @@ export type GlobalUserMemoryDeleteNoteData = {
   url: "/global/user-memory/notes/{noteID}"
 }
 
+export type GlobalUserMemoryDeleteNoteErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+}
+
+export type GlobalUserMemoryDeleteNoteError = GlobalUserMemoryDeleteNoteErrors[keyof GlobalUserMemoryDeleteNoteErrors]
+
 export type GlobalUserMemoryDeleteNoteResponses = {
   /**
    * Deletion receipt and updated Global USER_MEMORY.MD
@@ -25439,7 +25585,7 @@ export type GoalDeleteErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -25495,7 +25641,7 @@ export type GoalUpdateTitleErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -25547,7 +25693,7 @@ export type InstanceDisposeErrors = {
   /**
    * Bad request or missing project directory
    */
-  400: DirectoryRequiredError
+  400: DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Owned prompt controllers prevent this operation
    */
@@ -25599,6 +25745,7 @@ export type InteractionRejectErrors = {
         name: "PermissionDecisionIneligibleError"
       }
     | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -25690,6 +25837,7 @@ export type InteractionReplyErrors = {
         name: "PermissionDecisionIneligibleError"
       }
     | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -25748,6 +25896,10 @@ export type ServerLifecycleData = {
 }
 
 export type ServerLifecycleErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
   /**
    * Unknown lifecycle occurrence
    */
@@ -25958,7 +26110,7 @@ export type LspDefinitionErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Internal server error
    */
@@ -26003,7 +26155,7 @@ export type LspDiagnosticsErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Internal server error
    */
@@ -26048,7 +26200,7 @@ export type LspHoverErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Internal server error
    */
@@ -26094,7 +26246,7 @@ export type LspProblemsErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Internal server error
    */
@@ -26384,7 +26536,7 @@ export type McpRemoveErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -26427,7 +26579,7 @@ export type McpStatusErrors = {
   /**
    * Bad request or missing project directory
    */
-  400: DirectoryRequiredError
+  400: DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type McpStatusError = McpStatusErrors[keyof McpStatusErrors]
@@ -26466,7 +26618,7 @@ export type McpAddErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type McpAddError = McpAddErrors[keyof McpAddErrors]
@@ -26503,7 +26655,7 @@ export type McpAuthRemoveErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -26553,7 +26705,7 @@ export type McpAuthStartErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -26615,7 +26767,7 @@ export type McpAuthAuthenticateErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -26689,6 +26841,7 @@ export type McpAuthCallbackErrors = {
         name: "MCPOAuthStateError"
       }
     | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -26741,7 +26894,7 @@ export type McpConnectErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -26798,7 +26951,7 @@ export type McpDisconnectErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -26842,7 +26995,7 @@ export type McpDiscoveryScanErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type McpDiscoveryScanError = McpDiscoveryScanErrors[keyof McpDiscoveryScanErrors]
@@ -26872,7 +27025,7 @@ export type McpDiscoveryDismissErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type McpDiscoveryDismissError = McpDiscoveryDismissErrors[keyof McpDiscoveryDismissErrors]
@@ -26911,6 +27064,7 @@ export type McpDiscoveryImportErrors = {
         name: "McpDiscoveryTargetNotFoundError"
       }
     | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
 }
 
 export type McpDiscoveryImportError = McpDiscoveryImportErrors[keyof McpDiscoveryImportErrors]
@@ -26940,7 +27094,7 @@ export type McpProjectStatusErrors = {
   /**
    * Bad request or missing project directory
    */
-  400: DirectoryRequiredError
+  400: DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type McpProjectStatusError = McpProjectStatusErrors[keyof McpProjectStatusErrors]
@@ -26972,7 +27126,7 @@ export type McpToolsErrors = {
   /**
    * Bad request or missing project directory
    */
-  400: DirectoryRequiredError
+  400: DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type McpToolsError = McpToolsErrors[keyof McpToolsErrors]
@@ -27119,7 +27273,7 @@ export type MissionSkillCatalogErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -27180,7 +27334,7 @@ export type MissionSkillDirectoryErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -27229,7 +27383,7 @@ export type MissionSkillSettingsErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -27296,7 +27450,7 @@ export type MissionCreateDraftErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * The draft request is already bound or its Mission is being deleted
    */
@@ -27431,6 +27585,7 @@ export type MissionWakeErrors = {
         name: "MissionExpertSquadSnapshotMismatchError"
       }
     | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -27520,7 +27675,7 @@ export type MissionDeleteErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -27588,7 +27743,7 @@ export type MissionAbortErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -27643,9 +27798,9 @@ export type MissionActivityCursorData = {
 
 export type MissionActivityCursorErrors = {
   /**
-   * Bad request or missing project directory
+   * Bad request
    */
-  400: DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -27714,7 +27869,7 @@ export type MissionSetArchivedErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -27834,7 +27989,7 @@ export type MissionDispatchErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -27915,7 +28070,7 @@ export type MissionEditDraftErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -28021,9 +28176,9 @@ export type MissionProjectArchiveData = {
 
 export type MissionProjectArchiveErrors = {
   /**
-   * Bad request or missing project directory
+   * Bad request
    */
-  400: DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -28068,9 +28223,9 @@ export type MissionStatusData = {
 
 export type MissionStatusErrors = {
   /**
-   * Bad request or missing project directory
+   * Bad request
    */
-  400: DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -28299,7 +28454,7 @@ export type MissionRenameErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -28427,7 +28582,7 @@ export type PanelCapabilitiesErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type PanelCapabilitiesError = PanelCapabilitiesErrors[keyof PanelCapabilitiesErrors]
@@ -28563,7 +28718,7 @@ export type PanelKnowledgeMemoryListErrors = {
   /**
    * Bad request or missing project directory
    */
-  400: DirectoryRequiredError
+  400: DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type PanelKnowledgeMemoryListError = PanelKnowledgeMemoryListErrors[keyof PanelKnowledgeMemoryListErrors]
@@ -28612,7 +28767,7 @@ export type PanelKnowledgeMemorySearchErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type PanelKnowledgeMemorySearchError = PanelKnowledgeMemorySearchErrors[keyof PanelKnowledgeMemorySearchErrors]
@@ -28659,9 +28814,9 @@ export type PanelKnowledgeMemoryDeleteData = {
 
 export type PanelKnowledgeMemoryDeleteErrors = {
   /**
-   * Bad request or missing project directory
+   * Bad request
    */
-  400: DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -28703,9 +28858,9 @@ export type PanelKnowledgeMemoryGetData = {
 
 export type PanelKnowledgeMemoryGetErrors = {
   /**
-   * Bad request or missing project directory
+   * Bad request
    */
-  400: DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -28804,7 +28959,7 @@ export type PanelMessageErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Mission execution is owned by the canonical Mission API
    */
@@ -28921,7 +29076,7 @@ export type PanelMessageStreamErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * No acceptable gzip or identity encoding for Server-Sent Events
    */
@@ -29012,7 +29167,7 @@ export type PathGetErrors = {
   /**
    * Bad request or missing project directory
    */
-  400: DirectoryRequiredError
+  400: DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type PathGetError = PathGetErrors[keyof PathGetErrors]
@@ -29042,7 +29197,7 @@ export type PermissionListErrors = {
   /**
    * Bad request or missing project directory
    */
-  400: DirectoryRequiredError
+  400: DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type PermissionListError = PermissionListErrors[keyof PermissionListErrors]
@@ -29072,7 +29227,7 @@ export type PermissionGrantsErrors = {
   /**
    * Bad request or missing project directory
    */
-  400: DirectoryRequiredError
+  400: DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type PermissionGrantsError = PermissionGrantsErrors[keyof PermissionGrantsErrors]
@@ -29135,7 +29290,7 @@ export type PermissionRevokeErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -29174,7 +29329,7 @@ export type PermissionHistoryErrors = {
   /**
    * Bad request or missing project directory
    */
-  400: DirectoryRequiredError
+  400: DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type PermissionHistoryError = PermissionHistoryErrors[keyof PermissionHistoryErrors]
@@ -29250,6 +29405,7 @@ export type PermissionReplyErrors = {
         name: "PermissionDecisionIneligibleError"
       }
     | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
   /**
    * Permission request or harness service not found
    */
@@ -29301,7 +29457,7 @@ export type ProjectListErrors = {
   /**
    * Bad request or missing project directory
    */
-  400: DirectoryRequiredError
+  400: DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type ProjectListError = ProjectListErrors[keyof ProjectListErrors]
@@ -29341,7 +29497,7 @@ export type ProjectCurrentDeleteErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -29389,7 +29545,7 @@ export type ProjectCurrentErrors = {
   /**
    * Bad request or missing project directory
    */
-  400: DirectoryRequiredError
+  400: DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -29430,7 +29586,7 @@ export type ProjectCurrentUpdateErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -29469,7 +29625,7 @@ export type ProjectCurrentCleanupCandidatesErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -29538,7 +29694,7 @@ export type ProjectCurrentInitGitErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -29589,7 +29745,7 @@ export type ProjectCurrentPromoteAnonymousErrors = {
   /**
    * Invalid anonymous project conversion request
    */
-  400: BadRequestError | AnonymousProjectPromotionError | DirectoryRequiredError
+  400: BadRequestError | AnonymousProjectPromotionError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -29651,6 +29807,7 @@ export type ProjectCurrentWorktreesErrors = {
         }
         name: "WorktreeRemoveFailedError"
       }
+    | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -29702,7 +29859,7 @@ export type ProjectWorktreeRemoveErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -29790,7 +29947,7 @@ export type ProjectUpdateErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -29829,7 +29986,7 @@ export type ProviderListErrors = {
   /**
    * Bad request or missing project directory
    */
-  400: DirectoryRequiredError
+  400: DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type ProviderListError = ProviderListErrors[keyof ProviderListErrors]
@@ -29873,7 +30030,7 @@ export type ProviderAuthErrors = {
   /**
    * Bad request or missing project directory
    */
-  400: DirectoryRequiredError
+  400: DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type ProviderAuthError2 = ProviderAuthErrors[keyof ProviderAuthErrors]
@@ -29932,7 +30089,7 @@ export type ProviderDiscoverModelsErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Saved Provider credentials could not be observed safely
    */
@@ -29967,7 +30124,7 @@ export type ProviderDiscoveryScanErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Saved Provider credentials could not be observed safely
    */
@@ -30013,6 +30170,7 @@ export type ProviderDiscoveryActivateErrors = {
         name: "ProviderDiscoveryTargetNotFoundError"
       }
     | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
   /**
    * Inspected provider candidate changed
    */
@@ -30054,7 +30212,7 @@ export type ProviderDiscoveryDismissErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type ProviderDiscoveryDismissError = ProviderDiscoveryDismissErrors[keyof ProviderDiscoveryDismissErrors]
@@ -30085,7 +30243,7 @@ export type ProviderModelsRefreshErrors = {
   /**
    * Bad request or missing project directory
    */
-  400: DirectoryRequiredError
+  400: DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Saved Provider credentials could not be observed safely
    */
@@ -30135,7 +30293,7 @@ export type ProviderRefreshErrors = {
   /**
    * Bad request or missing project directory
    */
-  400: DirectoryRequiredError
+  400: DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type ProviderRefreshError = ProviderRefreshErrors[keyof ProviderRefreshErrors]
@@ -30178,7 +30336,7 @@ export type ProviderRemoveErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Saved Provider credentials could not be observed safely
    */
@@ -30212,9 +30370,9 @@ export type ProviderAccountUsageData = {
 
 export type ProviderAccountUsageErrors = {
   /**
-   * Bad request or missing project directory
+   * Bad request
    */
-  400: DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Saved Provider credentials could not be observed safely
    */
@@ -30264,7 +30422,7 @@ export type ProviderAuthExecuteErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Saved Provider credentials could not be observed safely
    */
@@ -30323,7 +30481,7 @@ export type ProviderAuthPromptsErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type ProviderAuthPromptsError = ProviderAuthPromptsErrors[keyof ProviderAuthPromptsErrors]
@@ -30390,6 +30548,7 @@ export type ProviderOauthAuthorizeErrors = {
         name: "ProviderAuthMethodAuthorizationTypeMismatch"
       }
     | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
   /**
    * Provider OAuth exchange is already active
    */
@@ -30452,7 +30611,7 @@ export type ProviderOauthCallbackErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Provider OAuth callback occurrence conflicts with the current credential or settlement
    */
@@ -30529,7 +30688,7 @@ export type ProviderOauthCancelErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Provider OAuth exchange is already active
    */
@@ -30592,7 +30751,7 @@ export type ProviderTestErrors = {
   /**
    * Invalid request or Provider test precondition
    */
-  400: BadRequestError | ProviderConnectionTestResult | DirectoryRequiredError
+  400: BadRequestError | ProviderConnectionTestResult | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Saved Provider credentials could not be observed safely
    */
@@ -30626,7 +30785,7 @@ export type PtyListErrors = {
   /**
    * Bad request or missing project directory
    */
-  400: DirectoryRequiredError
+  400: DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type PtyListError = PtyListErrors[keyof PtyListErrors]
@@ -30664,7 +30823,7 @@ export type PtyCreateErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type PtyCreateError = PtyCreateErrors[keyof PtyCreateErrors]
@@ -30694,9 +30853,9 @@ export type PtyRemoveData = {
 
 export type PtyRemoveErrors = {
   /**
-   * Bad request or missing project directory
+   * Bad request
    */
-  400: DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -30735,9 +30894,9 @@ export type PtyGetData = {
 
 export type PtyGetErrors = {
   /**
-   * Bad request or missing project directory
+   * Bad request
    */
-  400: DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -30784,7 +30943,7 @@ export type PtyUpdateErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -30827,7 +30986,7 @@ export type PtyInputErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -30869,7 +31028,7 @@ export type PtyOutputErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -30936,7 +31095,7 @@ export type QuestionListErrors = {
   /**
    * Bad request or missing project directory
    */
-  400: DirectoryRequiredError
+  400: DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type QuestionListError = QuestionListErrors[keyof QuestionListErrors]
@@ -30968,7 +31127,7 @@ export type QuestionRejectErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -31014,7 +31173,7 @@ export type QuestionReplyErrors = {
   /**
    * Invalid request or answer for the numbered question
    */
-  400: BadRequestError | QuestionAnswerValidationError | DirectoryRequiredError
+  400: BadRequestError | QuestionAnswerValidationError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -31121,7 +31280,7 @@ export type SessionListErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type SessionListError = SessionListErrors[keyof SessionListErrors]
@@ -31179,9 +31338,18 @@ export type SessionCreateData = {
 
 export type SessionCreateErrors = {
   /**
-   * Bad request
+   * Invalid session creation payload or disallowed managed session kind
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | PublicSessionKindAuthorityError | DirectoryRequiredError | ProjectDirectoryIntegrityError
+  /**
+   * Not found
+   */
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * Mission execution and lifecycle are owned by the canonical Mission API
    */
@@ -31281,11 +31449,15 @@ export type SessionProvisionErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
+  /**
+   * Provisioned session was deleted
+   */
+  410: ProjectConversationCreationUnavailableError
   /**
    * Worktrees require a Git project
    */
-  409: {
+  412: {
     data: {
       [key: string]: unknown
     }
@@ -31320,7 +31492,7 @@ export type SessionStatusErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type SessionStatusError = SessionStatusErrors[keyof SessionStatusErrors]
@@ -31358,7 +31530,7 @@ export type SessionDeleteErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -31443,7 +31615,7 @@ export type SessionGetErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -31489,7 +31661,7 @@ export type SessionUpdateErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -31544,7 +31716,7 @@ export type SessionAbortErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -31601,7 +31773,7 @@ export type SessionChildrenErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -31680,6 +31852,7 @@ export type SessionCommandErrors = {
         name: "MissingModelConfigError"
       }
     | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
   /**
    * A declarative hook blocked the requested operation
    */
@@ -31874,7 +32047,7 @@ export type SessionComposerPredictionErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -31938,6 +32111,7 @@ export type SessionConfigGetErrors = {
     | ConfigCandidateValidationError
     | ConversationCapabilityInvalidAssignmentError
     | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -32111,6 +32285,7 @@ export type SessionConfigUpdateErrors = {
     | ConfigCandidateValidationError
     | ConversationCapabilityInvalidAssignmentError
     | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -32180,7 +32355,7 @@ export type SessionContextErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -32375,7 +32550,7 @@ export type SessionConversationErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -32989,7 +33164,7 @@ export type SessionConversationHistoryErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -33504,7 +33679,7 @@ export type SessionDiffErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Session or message not found
    */
@@ -33552,7 +33727,7 @@ export type SessionEventsErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -33619,6 +33794,7 @@ export type SessionForkData = {
     isolation?: "shared" | "worktree"
     messageID?: string
     purpose?: "fork" | "side-chat"
+    requestID?: string
     settledOnly?: boolean
     throughMessageID?: string
     title?: string
@@ -33639,7 +33815,7 @@ export type SessionForkErrors = {
   /**
    * Invalid copy request or archived/nested side conversation source
    */
-  400: BadRequestError | SideChatSourceError | DirectoryRequiredError
+  400: BadRequestError | SideChatSourceError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -33653,6 +33829,10 @@ export type SessionForkErrors = {
    * The target reply is unfinished or the source is owned by a Task or Mission
    */
   409: MissionSessionAuthorityError | TaskBoundSessionForkError | IncompleteSessionForkError
+  /**
+   * Previously forked session for this request ID was deleted
+   */
+  410: ProjectConversationCreationUnavailableError
   /**
    * Worktrees require a Git project
    */
@@ -33693,7 +33873,7 @@ export type SessionForksErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -33740,7 +33920,7 @@ export type SessionHarnessStreamErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -33790,7 +33970,7 @@ export type SessionInboxClearErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -33835,7 +34015,7 @@ export type SessionInboxGetErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -33887,7 +34067,7 @@ export type SessionInboxEnqueueErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -33960,7 +34140,7 @@ export type SessionInboxResumeErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -34010,7 +34190,7 @@ export type SessionInboxRemoveErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -34080,7 +34260,7 @@ export type SessionInboxUpdateErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -34185,6 +34365,7 @@ export type SessionInitErrors = {
         name: "MissingModelConfigError"
       }
     | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
   /**
    * A declarative hook blocked the requested operation
    */
@@ -34287,7 +34468,7 @@ export type SessionInstructionsErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -34329,7 +34510,7 @@ export type InteractiveArtifactReadSessionArtifactErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -34382,7 +34563,7 @@ export type InteractiveArtifactEventsMcpAppErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -34444,7 +34625,7 @@ export type InteractiveArtifactRequestMcpAppErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * MCP App request is outside the bound authority
    */
@@ -34527,7 +34708,7 @@ export type SessionMessagesErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -34607,6 +34788,7 @@ export type SessionPromptErrors = {
         name: "MissingModelConfigError"
       }
     | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
   /**
    * A declarative hook blocked the requested operation
    */
@@ -34801,7 +34983,7 @@ export type SessionDeleteMessageErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -34849,7 +35031,7 @@ export type SessionMessageErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -34901,7 +35083,7 @@ export type PartDeleteErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -34953,7 +35135,7 @@ export type SessionMessagePartErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -35005,7 +35187,7 @@ export type PartUpdateErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -35046,7 +35228,7 @@ export type SessionNativeControlEventsErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -35108,7 +35290,7 @@ export type SessionRewindErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -35203,6 +35385,7 @@ export type SessionShellErrors = {
         name: "MissingModelConfigError"
       }
     | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
   /**
    * A declarative hook blocked the requested operation
    */
@@ -35281,9 +35464,9 @@ export type SessionSideChatsData = {
 
 export type SessionSideChatsErrors = {
   /**
-   * Bad request or missing project directory
+   * Bad request
    */
-  400: DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -35324,7 +35507,7 @@ export type SessionCreateSideChatErrors = {
   /**
    * Invalid copy request or archived/nested side conversation source
    */
-  400: BadRequestError | SideChatSourceError | DirectoryRequiredError
+  400: BadRequestError | SideChatSourceError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -35371,9 +35554,30 @@ export type SessionSummarizeData = {
 
 export type SessionSummarizeErrors = {
   /**
-   * Bad request
+   * Invalid compaction request, empty session, or unavailable model
    */
-  400: BadRequestError | DirectoryRequiredError
+  400:
+    | BadRequestError
+    | {
+        data: {
+          message: string
+        }
+        name: "EmptySessionCompactionError"
+      }
+    | {
+        data: {
+          message: string
+        }
+        name: "ProviderModelNotFoundError"
+      }
+    | {
+        data: {
+          message: string
+        }
+        name: "MissingModelConfigError"
+      }
+    | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -35384,14 +35588,21 @@ export type SessionSummarizeErrors = {
     name: "NotFoundError"
   }
   /**
-   * Mission execution and lifecycle are owned by the canonical Mission API
+   * Mission or root session execution authority conflict
    */
-  409: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "MissionSessionAuthorityError"
-  }
+  409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "MissionSessionAuthorityError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "RootSessionExecutionAuthorityError"
+      }
 }
 
 export type SessionSummarizeError = SessionSummarizeErrors[keyof SessionSummarizeErrors]
@@ -35426,7 +35637,7 @@ export type SessionTodoErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -35467,7 +35678,7 @@ export type SessionTraceErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -35529,9 +35740,9 @@ export type SessionTurnArtifactsData = {
 
 export type SessionTurnArtifactsErrors = {
   /**
-   * Bad request or missing project directory
+   * Bad request
    */
-  400: DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -35583,7 +35794,7 @@ export type SessionUsageErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -35659,7 +35870,7 @@ export type AppSkillsErrors = {
   /**
    * Bad request or missing project directory
    */
-  400: DirectoryRequiredError
+  400: DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type AppSkillsError = AppSkillsErrors[keyof AppSkillsErrors]
@@ -35744,7 +35955,7 @@ export type SkillDirectoriesErrors = {
   /**
    * Bad request or missing project directory
    */
-  400: DirectoryRequiredError
+  400: DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type SkillDirectoriesError = SkillDirectoriesErrors[keyof SkillDirectoriesErrors]
@@ -35787,9 +35998,9 @@ export type SkillImportFileData = {
 
 export type SkillImportFileErrors = {
   /**
-   * Bad request
+   * Invalid dropped Skill source or archive
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | SkillImportError | SkillInvalidError | DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type SkillImportFileError = SkillImportFileErrors[keyof SkillImportFileErrors]
@@ -35827,9 +36038,14 @@ export type SkillInstallData = {
 
 export type SkillInstallErrors = {
   /**
-   * Invalid local Skill source
+   * Invalid Skill source
    */
-  400: BadRequestError | SkillLocalSourceError | DirectoryRequiredError
+  400:
+    | BadRequestError
+    | SkillLocalSourceError
+    | SkillInvalidError
+    | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
 }
 
 export type SkillInstallError = SkillInstallErrors[keyof SkillInstallErrors]
@@ -35863,7 +36079,7 @@ export type SkillInstalledErrors = {
   /**
    * Bad request or missing project directory
    */
-  400: DirectoryRequiredError
+  400: DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type SkillInstalledError = SkillInstalledErrors[keyof SkillInstalledErrors]
@@ -35973,7 +36189,7 @@ export type SkillIssuesErrors = {
   /**
    * Bad request or missing project directory
    */
-  400: DirectoryRequiredError
+  400: DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type SkillIssuesError = SkillIssuesErrors[keyof SkillIssuesErrors]
@@ -36023,7 +36239,7 @@ export type SkillMarketErrors = {
   /**
    * Bad request or missing project directory
    */
-  400: DirectoryRequiredError
+  400: DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type SkillMarketError = SkillMarketErrors[keyof SkillMarketErrors]
@@ -36065,7 +36281,7 @@ export type SkillMarketDetailErrors = {
   /**
    * Invalid Skill Market input or unavailable source
    */
-  400: BadRequestError | SkillMarketSourceUnavailableError | DirectoryRequiredError
+  400: BadRequestError | SkillMarketSourceUnavailableError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Upstream service failure
    */
@@ -36127,7 +36343,7 @@ export type SkillMarketInstallErrors = {
   /**
    * Invalid Skill Market input or unavailable source
    */
-  400: BadRequestError | SkillMarketSourceUnavailableError | DirectoryRequiredError
+  400: BadRequestError | SkillMarketSourceUnavailableError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Upstream service failure
    */
@@ -36171,7 +36387,7 @@ export type SkillMarketSearchErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Upstream service failure
    */
@@ -36242,7 +36458,7 @@ export type SkillSetMountOverrideErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type SkillSetMountOverrideError = SkillSetMountOverrideErrors[keyof SkillSetMountOverrideErrors]
@@ -36411,7 +36627,7 @@ export type SkillBatchMountOverrideErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type SkillBatchMountOverrideError = SkillBatchMountOverrideErrors[keyof SkillBatchMountOverrideErrors]
@@ -36583,7 +36799,7 @@ export type SkillMountsErrors = {
   /**
    * Bad request or missing project directory
    */
-  400: DirectoryRequiredError
+  400: DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type SkillMountsError = SkillMountsErrors[keyof SkillMountsErrors]
@@ -36755,7 +36971,7 @@ export type SkillPolicyErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type SkillPolicyError = SkillPolicyErrors[keyof SkillPolicyErrors]
@@ -36788,7 +37004,7 @@ export type SkillRemoveErrors = {
   /**
    * Invalid Skill Market input or unavailable source
    */
-  400: BadRequestError | SkillMarketSourceUnavailableError | DirectoryRequiredError
+  400: BadRequestError | SkillMarketSourceUnavailableError | DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type SkillRemoveError = SkillRemoveErrors[keyof SkillRemoveErrors]
@@ -36819,9 +37035,15 @@ export type SkillUpdateData = {
 
 export type SkillUpdateErrors = {
   /**
-   * Bad request
+   * Skill cannot be updated or package update source is unavailable
    */
-  400: BadRequestError | DirectoryRequiredError
+  400:
+    | BadRequestError
+    | SkillSelectionError
+    | PackageUpdateServerNotConfiguredError
+    | PackageUpdateFetchError
+    | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
 }
 
 export type SkillUpdateError = SkillUpdateErrors[keyof SkillUpdateErrors]
@@ -37219,7 +37441,7 @@ export type SpaceSetArtifactPinErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -37539,6 +37761,7 @@ export type TaskCreateErrors = {
         }
         name: "ConfigCandidateValidationError"
       }
+    | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -37659,7 +37882,7 @@ export type TaskDeleteErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -37725,6 +37948,10 @@ export type TaskGetData = {
 }
 
 export type TaskGetErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
   /**
    * Not found
    */
@@ -37954,7 +38181,7 @@ export type TaskSetArchivedErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -38057,7 +38284,7 @@ export type TaskReadConversationArtifactErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -38151,6 +38378,10 @@ export type TaskBoardData = {
 }
 
 export type TaskBoardErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
   /**
    * Not found
    */
@@ -39049,6 +39280,10 @@ export type TaskBriefData = {
 
 export type TaskBriefErrors = {
   /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
    * Not found
    */
   404: {
@@ -39098,7 +39333,7 @@ export type BrowserPreviewTaskTargetErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -39186,7 +39421,7 @@ export type BrowserPreviewCaptureTaskTargetErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -39358,7 +39593,7 @@ export type BrowserPreviewCompareTaskTargetRegionsErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -39555,7 +39790,7 @@ export type BrowserPreviewReadTaskEvidenceErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -39625,7 +39860,7 @@ export type BrowserPreviewReadTaskEvidenceArtifactErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -39676,9 +39911,9 @@ export type BrowserPreviewReadTaskEvidenceCaptureData = {
 
 export type BrowserPreviewReadTaskEvidenceCaptureErrors = {
   /**
-   * Bad request or missing project directory
+   * Bad request
    */
-  400: DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -39742,7 +39977,7 @@ export type BrowserPreviewSelectTaskTargetErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -39825,7 +40060,7 @@ export type TaskUpdateBudgetErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -39875,7 +40110,7 @@ export type TaskBuildObservationContentErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -39941,7 +40176,7 @@ export type TaskCancelErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -43333,9 +43568,9 @@ export type TaskDebugTaskRootIngressesData = {
 
 export type TaskDebugTaskRootIngressesErrors = {
   /**
-   * Bad request or missing project directory
+   * Bad request
    */
-  400: DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -43510,6 +43745,10 @@ export type TaskInteractionsData = {
 
 export type TaskInteractionsErrors = {
   /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
    * Not found
    */
   404: {
@@ -43620,6 +43859,7 @@ export type TaskMessageErrors = {
         name: "ConfigCandidateValidationError"
       }
     | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -43744,6 +43984,10 @@ export type TaskProgressData = {
 }
 
 export type TaskProgressErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
   /**
    * Not found
    */
@@ -44169,9 +44413,9 @@ export type TaskProjectArchiveData = {
 
 export type TaskProjectArchiveErrors = {
   /**
-   * Bad request or missing project directory
+   * Bad request
    */
-  400: DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -44236,7 +44480,7 @@ export type TaskRewindErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -44284,9 +44528,9 @@ export type TaskClearRewindCursorData = {
 
 export type TaskClearRewindCursorErrors = {
   /**
-   * Bad request or missing project directory
+   * Bad request
    */
-  400: DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -44332,7 +44576,7 @@ export type TaskSessionCancelErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -44415,6 +44659,7 @@ export type TaskSessionOperatorSteerErrors = {
         name: "OperatorSteerTargetError"
       }
     | DirectoryRequiredError
+    | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -44665,7 +44910,7 @@ export type TaskUpdateTitleErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -44710,7 +44955,7 @@ export type TaskTraceErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -44814,9 +45059,9 @@ export type TaskTurnArtifactsData = {
 
 export type TaskTurnArtifactsErrors = {
   /**
-   * Bad request or missing project directory
+   * Bad request
    */
-  400: DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -44874,7 +45119,7 @@ export type TaskTurnArtifactDetailsErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -45119,7 +45364,7 @@ export type TaskListErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type TaskListError = TaskListErrors[keyof TaskListErrors]
@@ -45227,7 +45472,7 @@ export type TerminalOpenErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type TerminalOpenError = TerminalOpenErrors[keyof TerminalOpenErrors]
@@ -45257,7 +45502,7 @@ export type TerminalProfilesErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
 }
 
 export type TerminalProfilesError = TerminalProfilesErrors[keyof TerminalProfilesErrors]
@@ -45287,12 +45532,14 @@ export type VcsGetErrors = {
   /**
    * Project directory required
    */
-  400: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "DirectoryRequiredError"
-  }
+  400:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "DirectoryRequiredError"
+      }
+    | ProjectDirectoryIntegrityError
   /**
    * Internal server error
    */
@@ -45328,7 +45575,7 @@ export type VcsSwitchBranchErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * VCS branch prerequisite is not satisfied
    */
@@ -45374,7 +45621,7 @@ export type VcsCreateBranchErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Git prerequisite is not satisfied
    */
@@ -45417,12 +45664,14 @@ export type VcsBranchesErrors = {
   /**
    * Project directory required
    */
-  400: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "DirectoryRequiredError"
-  }
+  400:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "DirectoryRequiredError"
+      }
+    | ProjectDirectoryIntegrityError
   /**
    * VCS branch prerequisite is not satisfied
    */
@@ -45469,7 +45718,7 @@ export type VcsCommitErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * VCS commit prerequisite is not satisfied
    */
@@ -45515,7 +45764,7 @@ export type VcsCommitMessageStreamErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * No acceptable gzip or identity encoding for Server-Sent Events
    */
@@ -45578,6 +45827,7 @@ export type VcsDiffErrors = {
         }
         name: "DirectoryRequiredError"
       }
+    | ProjectDirectoryIntegrityError
   /**
    * VCS diff prerequisite is not satisfied
    */
@@ -45627,7 +45877,7 @@ export type VcsDiscardErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Reviewed Git object changed
    */
@@ -45672,7 +45922,7 @@ export type VcsLogErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Git prerequisite is not satisfied
    */
@@ -45717,7 +45967,7 @@ export type VcsPushErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * VCS push prerequisite is not satisfied
    */
@@ -45767,6 +46017,7 @@ export type VcsReviewErrors = {
         }
         name: "DirectoryRequiredError"
       }
+    | ProjectDirectoryIntegrityError
   /**
    * Cannot resolve the comparison
    */
@@ -45821,7 +46072,7 @@ export type VcsStageErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Git prerequisite is not satisfied
    */
@@ -45864,7 +46115,7 @@ export type VcsStashesErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Git prerequisite is not satisfied
    */
@@ -45910,7 +46161,7 @@ export type VcsStashPushErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Git prerequisite is not satisfied
    */
@@ -45957,7 +46208,7 @@ export type VcsStashApplyErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Reviewed Git object changed
    */
@@ -46007,7 +46258,7 @@ export type VcsStashDropErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Reviewed Git object changed
    */
@@ -46054,7 +46305,7 @@ export type VcsStatusErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Git prerequisite is not satisfied
    */
@@ -46103,7 +46354,7 @@ export type VcsUnstageErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Git prerequisite is not satisfied
    */
@@ -46558,7 +46809,7 @@ export type WorkLedgerSetItemPinnedErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -46642,7 +46893,7 @@ export type WorkLedgerSelectionErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Not found
    */
@@ -46779,7 +47030,7 @@ export type WorkCapabilityGetErrors = {
   /**
    * Bad request or missing project directory
    */
-  400: DirectoryRequiredError
+  400: DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Internal server error
    */
@@ -46813,7 +47064,7 @@ export type WorkCapabilityUpdateErrors = {
   /**
    * Bad request
    */
-  400: BadRequestError | DirectoryRequiredError
+  400: BadRequestError | DirectoryRequiredError | ProjectDirectoryIntegrityError
   /**
    * Internal server error
    */

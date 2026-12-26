@@ -5,7 +5,10 @@ import z from "zod"
 import { Instance } from "@/project/instance"
 import { Identifier } from "@/id/id"
 import { Session as SessionApi } from "@/session"
-import { activeSessionDeletionFenceInTransaction } from "@/session/deletion-cleanup"
+import {
+  activeSessionDeletionFenceInTransaction,
+  ProjectConversationCreationUnavailableError,
+} from "@/session/deletion-cleanup"
 import { SessionTable } from "@/session/session.sql"
 import { Database, NotFoundError, and, desc, eq, isNull, like, or, sql, type SQL } from "@/storage/db"
 import {
@@ -79,10 +82,7 @@ export const ProjectConversationCreationConflictError = NamedError.create(
   z.object({ message: z.string(), sessionID: z.string(), reason: z.enum(["identity", "deletion_in_progress"]) }),
 )
 
-export const ProjectConversationCreationUnavailableError = NamedError.create(
-  "ProjectConversationCreationUnavailableError",
-  z.object({ message: z.string(), sessionID: z.string() }),
-)
+export { ProjectConversationCreationUnavailableError }
 
 /** The project, directory and experience own one durable Session per explicit author intent. */
 export async function createProjectConversationSession(input: {

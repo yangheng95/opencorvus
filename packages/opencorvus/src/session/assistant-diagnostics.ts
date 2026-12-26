@@ -47,13 +47,14 @@ export namespace AssistantDiagnostics {
 
   /** Rebind local owner references only. Diagnostic body/Tool locators stay historical. */
   export function rebind(info: Message.Assistant, owner: ReturnType<typeof identity>): Message.Assistant {
+    const { orderKey: _orderKey, ...rest } = info
     const occurrence = info.failureOccurrence && {
       ...info.failureOccurrence,
       session_id: owner.sessionID,
       assistant_message_id: owner.messageID,
     }
     return {
-      ...info,
+      ...rest,
       id: owner.messageID,
       sessionID: owner.sessionID,
       parentID: owner.parentID,

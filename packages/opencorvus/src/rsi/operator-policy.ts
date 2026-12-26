@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util"
 import { Decimal } from "decimal.js"
 import { type Database, eq, sql } from "@/storage/db"
 import { RsiGenomePointerTable as Pointer } from "./rsi.sql"
@@ -171,28 +172,37 @@ export function pointer(db: Database.TxOrDb, key: string) {
 export function updatePolicy(db: Database.TxOrDb, input: RsiPolicyUpdateRequest) {
   const key = input.expected.scopeKey
   const row = pointer(db, key)
-  const policy = { ...row.policy, revision: row.policy.revision + 1 }
-  if (input.allowedModules) policy.allowedModules = input.allowedModules
-  if (input.minEvidence) policy.minEvidence = input.minEvidence
+  const beforeTrigger = resolveTriggerPolicy(row.policy)
+  const beforeNormalized: OperatorPolicy = {
+    ...row.policy,
+    minTriggerOccurrences: beforeTrigger.minOccurrences,
+    minTriggerSignals: beforeTrigger.minSignals,
+    cooldownHours: beforeTrigger.cooldownHours,
+  }
+  const candidate: OperatorPolicy = { ...beforeNormalized }
+  if (input.allowedModules) candidate.allowedModules = input.allowedModules
+  if (input.minEvidence !== undefined) candidate.minEvidence = input.minEvidence
+  if (input.autoEvolveEnabled !== undefined) {
+    candidate.autoEvolveEnabled = input.autoEvolveEnabled
+  }
   if (input.projectAutoActivation !== undefined) {
     if (input.scope !== "project") throw new RsiDomainError("operator_policy_denied")
-    if (input.projectAutoActivation) policy.projectAutoActivation = true
-    else delete policy.projectAutoActivation
+    if (input.projectAutoActivation) candidate.projectAutoActivation = true
+    else delete candidate.projectAutoActivation
+  } else if (input.autoEvolveEnabled === false) {
+    delete candidate.projectAutoActivation
+  }
+  if (candidate.projectAutoActivation && !candidate.autoEvolveEnabled) {
+    throw new RsiDomainError("operator_policy_denied")
   }
   if (input.allowBuiltinToolEvolution !== undefined) {
-    if (input.allowBuiltinToolEvolution) policy.allowBuiltinToolEvolution = true
-    else delete policy.allowBuiltinToolEvolution
+    if (input.allowBuiltinToolEvolution) candidate.allowBuiltinToolEvolution = true
+    else delete candidate.allowBuiltinToolEvolution
   }
-  const normalizedTrigger = resolveTriggerPolicy(row.policy)
-  policy.minTriggerOccurrences = input.minTriggerOccurrences ?? normalizedTrigger.minOccurrences
-  policy.minTriggerSignals = input.minTriggerSignals ?? normalizedTrigger.minSignals
-  policy.cooldownHours = input.cooldownHours ?? normalizedTrigger.cooldownHours
-  assertValidTriggerPolicy(policy)
-  if (input.autoEvolveEnabled !== undefined) {
-    policy.autoEvolveEnabled = input.autoEvolveEnabled
-    if (!input.autoEvolveEnabled) delete policy.projectAutoActivation
-  }
-  if (policy.projectAutoActivation && !policy.autoEvolveEnabled) throw new RsiDomainError("operator_policy_denied")
+  candidate.minTriggerOccurrences = input.minTriggerOccurrences ?? beforeTrigger.minOccurrences
+  candidate.minTriggerSignals = input.minTriggerSignals ?? beforeTrigger.minSignals
+  candidate.cooldownHours = input.cooldownHours ?? beforeTrigger.cooldownHours
+  assertValidTriggerPolicy(candidate)
   if (input.gatewayDailyLimitUsd !== undefined && input.scope !== "global")
     throw new RsiDomainError("operator_policy_denied")
   for (const [field, value] of [
@@ -200,9 +210,15 @@ export function updatePolicy(db: Database.TxOrDb, input: RsiPolicyUpdateRequest)
     ["planLimitMicro", input.planLimitUsd],
     ["gatewayDailyLimitMicro", input.gatewayDailyLimitUsd],
   ] as const) {
-    if (value !== undefined) policy[field] = value === null ? null : toMicroUsd(value)
+    if (value !== undefined) candidate[field] = value === null ? null : toMicroUsd(value)
   }
   const daily_micro = input.dailyBudgetUsd === undefined ? row.daily_micro : toMicroUsd(input.dailyBudgetUsd)
+  const { revision: _beforeRev, ...beforeComparable } = beforeNormalized
+  const { revision: _afterRev, ...afterComparable } = candidate
+  if (daily_micro === row.daily_micro && isDeepStrictEqual(beforeComparable, afterComparable)) {
+    return { before: { ...row.policy, dailyMicro: row.daily_micro }, after: { ...row.policy, dailyMicro: row.daily_micro } }
+  }
+  const policy = { ...candidate, revision: row.policy.revision + 1 }
   db.update(Pointer)
     .set({ policy, daily_micro, rev: row.rev + 1 })
     .where(eq(Pointer.scope_key, key))

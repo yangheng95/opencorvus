@@ -686,7 +686,14 @@ export namespace MessageStore {
   })
 
   export function infoFromRow(row: typeof MessageTable.$inferSelect): Message.Info {
-    return { ...row.data, id: row.id, sessionID: row.session_id } as Message.Info
+    const { orderKey: _storedOrderKey, ...data } = row.data as typeof row.data & { orderKey?: string }
+    const info = { ...data, id: row.id, sessionID: row.session_id } as Message.Info
+    return {
+      ...info,
+      orderKey: timelineMessageOrderKey({
+        info: { id: row.id, time: { created: row.time_created } },
+      }),
+    } as Message.Info
   }
 
   function readRow(db: Database.TxOrDb, input: z.infer<typeof messageIdentity>) {

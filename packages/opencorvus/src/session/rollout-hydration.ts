@@ -359,7 +359,8 @@ function prepareRolloutMessages(
     return copiedMessage(id)
   }
   function rebindUser(source: Message.User, id: string): Message.User {
-    const user = { ...source, id, sessionID: targetSessionID }
+    const { orderKey: _orderKey, ...rest } = source
+    const user = { ...rest, id, sessionID: targetSessionID }
     if (source.copySources) return user
     const extra = source.extra
     const enforcement = extra?.structured_output_enforcement
@@ -406,7 +407,7 @@ function prepareRolloutMessages(
     const checkpoint = info.role === "assistant" && info.time.completed !== undefined &&
       CompactionHandoff.isValidSummaryMessage(info) && msg.parts.some(part => part.data.type === "compaction")
     const parts = msg.parts.map((part) => {
-      const data = { ...part.data }
+      const { orderKey: _partOrderKey, ...data } = part.data as typeof part.data & { orderKey?: string }
       if (checkpoint && data.type === "text") bindImportedAttachmentLocators(data, partIdMap)
       if (data.type === "text" && data.metadata) data.metadata = copiedMcpAppMetadata(data.metadata, artifacts)
       if (data.type === "interactive-artifact") data.artifactID = artifacts.get(data.artifactID)!
@@ -486,7 +487,7 @@ function prepareRolloutMessages(
 
 export function insertRolloutMessages(db: Database.TxOrDb, prepared: ReturnType<typeof prepareRolloutMessages>) {
   for (const { msg, info, parts, requests, artifacts } of prepared.ordered) {
-    const { id, sessionID, ...data } = info
+    const { id, sessionID, orderKey: _orderKey, ...data } = info
     let initial: typeof MessageTable.$inferInsert["data"] = data
     if (data.role === "assistant" && data.time.completed !== undefined) {
       const {

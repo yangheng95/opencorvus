@@ -42,6 +42,7 @@ import { conversationExecutionPrompt } from "@/chat/identity"
 import { currentRuntimeProcessOccurrence, observeRuntimeProcessOccurrence } from "@/runtime/process-occurrence"
 import { currentControlLease } from "@/engine/control-lease"
 import { resolveSessionMessageIdentity } from "@/session/message-identity"
+import { prepareUserMessage } from "@/session/prompt/parts"
 import { assertActiveProjectSession, getActiveProjectSession } from "@/server/active-project-session"
 import {
   assertPublicSessionOperationAuthority,
@@ -449,7 +450,9 @@ async function executePublicSessionPrompt(
     messageID,
     fingerprint: expectedIdentity.fingerprint,
     execute: async () => {
-      if (prompt.variant && prompt.agent) {
+      if (prompt.noReply !== true) {
+        await prepareUserMessage(prompt, { requireAvailableModel: true })
+      } else if (prompt.variant && prompt.agent) {
         const model = await resolveAgentModel(prompt.agent, { sessionID, explicitModel: prompt.model })
         resolveModelVariant(model, prompt.variant, "prompt")
       }

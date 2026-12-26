@@ -131,6 +131,7 @@ export const HarnessOpSchema = z
       .object({
         type: z.literal("fork"),
         submissionID: z.string().min(1).optional(),
+        requestID: z.string().trim().min(1).optional(),
         messageID: z.string().min(1).optional(),
         throughMessageID: z.string().min(1).optional(),
         purpose: z.enum(["fork", "side-chat", "subagent"]).optional(),

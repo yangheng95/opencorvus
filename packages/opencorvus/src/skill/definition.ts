@@ -3,6 +3,29 @@ import { SkillNameSchema } from "./name"
 import { SkillPlatform } from "./platform"
 import { SkillRequiredTools } from "./required-tools"
 
+const ISO_CALENDAR_DATE_PREFIX = /^(\d{4})-(\d{2})-(\d{2})(?:$|[T\s])/
+
+export function parseStrictExpirationTimestamp(value: string): number {
+  const trimmed = value.trim()
+  if (!trimmed) return Number.NaN
+  const isoMatch = ISO_CALENDAR_DATE_PREFIX.exec(trimmed)
+  if (isoMatch) {
+    const year = Number(isoMatch[1])
+    const month = Number(isoMatch[2])
+    const day = Number(isoMatch[3])
+    if (month < 1 || month > 12 || day < 1 || day > 31) return Number.NaN
+    const check = new Date(Date.UTC(year, month - 1, day))
+    if (
+      check.getUTCFullYear() !== year ||
+      check.getUTCMonth() + 1 !== month ||
+      check.getUTCDate() !== day
+    ) {
+      return Number.NaN
+    }
+  }
+  return Date.parse(trimmed)
+}
+
 const ExpirationTimestamp = z
   .preprocess(
     (value) => {
@@ -14,7 +37,9 @@ const ExpirationTimestamp = z
       if (typeof value === "string") return value.trim()
       return value
     },
-    z.string().refine((value) => !Number.isNaN(Date.parse(value)), "expires_at must be a valid timestamp"),
+    z
+      .string()
+      .refine((value) => !Number.isNaN(parseStrictExpirationTimestamp(value)), "expires_at must be a valid timestamp"),
   )
   .optional()
 

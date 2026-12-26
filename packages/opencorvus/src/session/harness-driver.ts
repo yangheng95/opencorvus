@@ -49,10 +49,7 @@ import { SessionWakeHub } from "./wake-hub"
 
 const log = Log.create({ service: "session.harness-driver" })
 const REPLAY_PAGE_SIZE = 128
-const EmptySessionCompactionError = NamedError.create(
-  "EmptySessionCompactionError",
-  z.object({ sessionID: z.string(), message: z.string() }),
-)
+const EmptySessionCompactionError = SessionCompaction.EmptySessionCompactionError
 
 /**
  * Transport-agnostic bidirectional Harness Session Driver implementing
@@ -370,6 +367,7 @@ export namespace SessionHarnessDriver {
             const forked = await Session.fork({
               sessionID,
               signal: options?.signal,
+              ...(op.requestID ? { requestID: op.requestID } : {}),
               ...(op.messageID ? { messageID: op.messageID } : {}),
               ...(op.throughMessageID ? { throughMessageID: op.throughMessageID } : {}),
               ...(op.purpose ? { purpose: op.purpose } : {}),

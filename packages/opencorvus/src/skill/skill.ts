@@ -15,6 +15,7 @@ import { Context } from "@/util/context"
 import { Filesystem } from "@/util/filesystem"
 import { Flag } from "@/flag/flag"
 import { Discovery } from "./discovery"
+import { parseStrictExpirationTimestamp } from "./definition"
 import { Glob } from "../util/glob"
 import { builtinSkillSources } from "./builtin-payload"
 import { GenomeTreeCache } from "@/rsi/tree-cache"
@@ -118,8 +119,8 @@ export namespace Skill {
     return {
       expired(info: Pick<Info, "expires_at">) {
         if (info.expires_at === undefined) return false
-        const deadline = Date.parse(info.expires_at)
-        if (deadline <= now) return true
+        const deadline = parseStrictExpirationTimestamp(info.expires_at)
+        if (Number.isNaN(deadline) || deadline <= now) return true
         expiresAt = Math.min(expiresAt, deadline)
         return false
       },

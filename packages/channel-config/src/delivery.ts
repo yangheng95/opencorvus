@@ -13,6 +13,14 @@ export function channelTextLimit(platform: string) {
   }
 }
 
+export function truncateUnicode(text: string, maxUnits: number, suffix = "..."): string {
+  if (!Number.isSafeInteger(maxUnits) || maxUnits < 1) throw new RangeError("Invalid truncation limit")
+  if (text.length <= maxUnits) return text
+  let cut = maxUnits
+  if (cut > 0 && /[\uD800-\uDBFF]/.test(text[cut - 1]!)) cut--
+  return text.slice(0, cut) + suffix
+}
+
 export function splitText(text: string, limit = standardTextLimit): string[] {
   if (!Number.isSafeInteger(limit) || limit < 2) throw new RangeError("Invalid channel text limit")
   const parts: string[] = []

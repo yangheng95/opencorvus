@@ -13,6 +13,9 @@ import { patchEngineArtifact, insertEngineArtifact } from "@/engine/artifact"
 import { EngineProtocol } from "@/engine/protocol"
 import { Event } from "@/engine/model"
 import { Identifier } from "@/id/id"
+import { Log } from "@/util/log"
+
+const log = Log.create({ service: "browser-preview.targets" })
 
 const PersistedBrowserPreviewTargetPayload = z
   .object({
@@ -152,7 +155,25 @@ export function findRecentBrowserPreviewTargets(taskID: string, limit = 12): Per
       .limit(limit)
       .all(),
   )
-  return rows.map(({ artifact }) => projectTarget(artifact))
+  const projected: PersistedBrowserPreviewTarget[] = []
+  for (let index = 0; index < rows.length; index++) {
+    const row = rows[index]!.artifact
+    if (index === 0) {
+      projected.push(projectTarget(row))
+      continue
+    }
+    try {
+      projected.push(projectTarget(row))
+    } catch (error) {
+      if (!BrowserPreviewTargetCorruptionError.isInstance(error)) throw error
+      log.warn("skipping corrupt historical browser preview target candidate", {
+        taskID,
+        targetID: row.id,
+        reason: error.data.reason,
+      })
+    }
+  }
+  return projected
 }
 
 function writtenTarget(db: Database.TxOrDb, id: string) {
