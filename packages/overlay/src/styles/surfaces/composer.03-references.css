@@ -520,6 +520,7 @@ div:has(> .composer-model-selector-popover) {
 
 .model-selector-popover-body {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   flex: 1 1 auto;
   min-height: 0;
   gap: var(--ui-gap-md);
@@ -550,6 +551,7 @@ div:has(> .composer-model-selector-popover) {
 .model-selector-popover-group {
   display: flex;
   flex-direction: column;
+  min-width: 0;
   gap: var(--ui-gap-xs);
 }
 
@@ -621,12 +623,16 @@ div:has(> .composer-model-selector-popover) {
 .model-selector-listbox {
   display: flex;
   flex-direction: column;
+  min-width: 0;
   gap: var(--ui-gap-3xs);
 }
 
 .model-selector-option {
   display: flex;
   align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
   gap: var(--ui-gap-md);
   min-height: calc(34px * var(--ui-scale));
   padding-block: var(--ui-gap-xs);

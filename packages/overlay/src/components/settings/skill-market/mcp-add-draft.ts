@@ -91,6 +91,13 @@ export function createMcpAddDraft(scope: Pick<ResourceScope, "selectedDirectory"
     )
   }
 
+  function collapseMcpAddForm() {
+    const draft = currentDraft()
+    if (!draft || !draft.open || loading()) return
+    if (refs.mcpAddTrigger?.isConnected) refs.mcpAddTrigger.focus()
+    update(draft.form, false)
+  }
+
   function dismissMcpAddForm() {
     const draft = currentDraft()
     if (!draft || loading()) return
@@ -119,6 +126,6 @@ export function createMcpAddDraft(scope: Pick<ResourceScope, "selectedDirectory"
 
   return {
     currentDraft, discard, mcpForm, setMcpForm, mcpDraftError, setMcpDraftError,
-    mcpDuplicateNameError, mcpArgsError, mcpDraftValid, dismissMcpAddForm, toggleMcpAddForm,
+    mcpDuplicateNameError, mcpArgsError, mcpDraftValid, collapseMcpAddForm, dismissMcpAddForm, toggleMcpAddForm,
   }
 }

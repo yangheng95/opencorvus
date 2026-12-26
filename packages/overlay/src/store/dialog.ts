@@ -104,7 +104,7 @@ export const CONFIG_SECTIONS: readonly ConfigSection[] = [
   },
   {
     id: "code",
-    labelKey: "settings.section.code",
+    labelKey: "chat.composer_mode_code",
     searchTerms: ["coding", "chat", "harness", "model", "tools", "skills", "MCP", "编码", "对话", "模型", "能力"],
   },
   {

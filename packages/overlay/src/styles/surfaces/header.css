@@ -45,6 +45,7 @@
 .chat-title-group {
   display: flex;
   align-items: center;
+  flex: 0 1 auto;
   min-width: 0;
   gap: var(--ui-gap-xs);
 }
@@ -164,8 +165,9 @@
 .session-fork-lineage {
   display: inline-flex;
   align-items: center;
-  min-width: min-content;
-  flex: 0 1 auto;
+  min-width: 0;
+  flex: 0 8 auto;
+  overflow: hidden;
   gap: var(--ui-gap-xs);
 }
 

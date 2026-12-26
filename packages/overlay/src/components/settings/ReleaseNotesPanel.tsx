@@ -1,7 +1,8 @@
 import { For, Show, createMemo, createSignal, createUniqueId, onCleanup } from "solid-js"
 import { parseChangelog, releasePreviewNotes, requireReleaseNotes, standaloneReleaseNotes, type ChangelogEntry } from "@opencorvus-ai/util/changelog"
 import changelog from "../../../../../CHANGELOG.md?raw"
-import { matchesSearchParts, matchesSearchTerms, splitSearchTerms } from "../../services/text-search"
+import { matchesSearchParts, splitSearchTerms } from "../../services/text-search"
+import { filterAndRankReleaseNotes } from "../../utils/release-notes-search"
 import { appStore } from "../../store/app"
 import { t, tc } from "../../utils/i18n"
 import { inlineMarkdown, renderMarkdown } from "../../utils/markdown"
@@ -28,13 +29,7 @@ export default function ReleaseNotesPanel() {
   const [query, setQuery] = createSignal("")
   const queryTerms = createMemo(() => splitSearchTerms(query()))
   const metadata = (entry: ChangelogEntry) => [entry.displayVersion, entry.version, entry.date, date(entry)]
-  const filteredHistory = createMemo(() => {
-    const term = query().trim()
-    if (!term) return history
-    return history.filter((entry) =>
-      matchesSearchTerms(term, [...metadata(entry), markdown(entry)]),
-    )
-  })
+  const filteredHistory = createMemo(() => filterAndRankReleaseNotes(history, query(), metadata, markdown))
   let panel: HTMLDivElement | undefined
   let versionHeading: HTMLHeadingElement | undefined
   let historySearchInput: HTMLInputElement | undefined

@@ -81,12 +81,15 @@ describe("browser-viewport", () => {
     expect(readRecentBrowserUrls(storage)).toEqual(["http://localhost:4321", "http://127.0.0.1:8787/docs"])
   })
 
-  test("merges recent URLs ahead of default local dev entries without duplicates", () => {
-    const merged = mergeBrowserQuickUrls(["http://localhost:5173", "http://127.0.0.1:9000/app"], "http://127.0.0.1:4100")
+  test("merges recent URLs ahead of default local dev entries while excluding the OpenCorvus server origin", () => {
+    const merged = mergeBrowserQuickUrls(
+      ["http://localhost:5173", "http://127.0.0.1:4100/ui", "http://127.0.0.1:9000/app"],
+      "http://127.0.0.1:4100",
+    )
     expect(merged.slice(0, 3)).toEqual([
       { url: "http://localhost:5173", recent: true },
       { url: "http://127.0.0.1:9000/app", recent: true },
-      { url: "http://127.0.0.1:4100/ui", recent: false },
+      { url: "http://localhost:3000", recent: false },
     ])
     expect(merged.filter((item) => item.url === "http://localhost:5173")).toHaveLength(1)
   })

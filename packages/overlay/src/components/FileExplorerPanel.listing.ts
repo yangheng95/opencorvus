@@ -296,16 +296,25 @@ export function createExplorerListing(props: FileExplorerPanelProps, events: Lis
       !visiblePaths.includes(path) || !childrenByPath().has(path),
     )
     const results: (ExplorerDirectoryReadState | undefined)[] = []
-    const queue = visiblePaths.values()
-    const worker = async () => {
-      for (const path of queue) {
-        if (!active() || !ownsExplorerOperation(scope)) return
-        if (!target && (document.hidden || (path && !expandedPaths().has(path)))) continue
-        results.push(await loadDirectory(path, { force: true, scope }))
-      }
-    }
+    const { depths, byDepth } = groupPathsByDepth(visiblePaths)
     void loadGitStatus(scope)
-    await Promise.all(Array.from({ length: Math.min(DIRECTORY_REFRESH_CONCURRENCY, visiblePaths.length) }, worker))
+    for (const depth of depths) {
+      const levelPaths = (byDepth.get(depth) ?? []).filter((dirPath) => {
+        if (!dirPath) return true
+        if (!expandedPaths().has(dirPath)) return false
+        return directoryPresentInParent(dirPath)
+      })
+      if (levelPaths.length === 0) continue
+      const queue = levelPaths.values()
+      const worker = async () => {
+        for (const path of queue) {
+          if (!active() || !ownsExplorerOperation(scope)) return
+          if (!target && (document.hidden || (path && !expandedPaths().has(path)))) continue
+          results.push(await loadDirectory(path, { force: true, scope }))
+        }
+      }
+      await Promise.all(Array.from({ length: Math.min(DIRECTORY_REFRESH_CONCURRENCY, levelPaths.length) }, worker))
+    }
     const membershipChanged = results.some((result) => result?.status === "loaded" && result.membershipChanged)
     const needsSearch = target === "project" || membershipChanged || hasUnobservedParent ||
       (changedParents && results.some((result) => result?.status !== "loaded"))
@@ -457,13 +466,52 @@ export function createExplorerListing(props: FileExplorerPanelProps, events: Lis
     })
   }
 
+  function groupPathsByDepth(paths: readonly string[]): { depths: number[]; byDepth: Map<number, string[]> } {
+    const byDepth = new Map<number, string[]>()
+    for (const dirPath of paths) {
+      const depth = dirPath === "" ? 0 : dirPath.split("/").length
+      const bucket = byDepth.get(depth) ?? []
+      bucket.push(dirPath)
+      byDepth.set(depth, bucket)
+    }
+    return { depths: [...byDepth.keys()].sort((a, b) => a - b), byDepth }
+  }
+
+  function directoryPresentInParent(dirPath: string): boolean {
+    if (!dirPath) return true
+    const slash = dirPath.lastIndexOf("/")
+    const parent = slash > 0 ? dirPath.slice(0, slash) : ""
+    const siblings = childrenByPath().get(parent)
+    if (!siblings) return true
+    return siblings.some((entry) => entry.type === "directory" && entry.path === dirPath)
+  }
+
   async function refreshFileViews(paths: string[], scope: ExplorerOperationScope): Promise<FileRefreshReceipt[]> {
-    const reads: { target: FileRefreshTarget; result: Promise<FileRefreshState> }[] = uniquePaths(paths).map(
-      (path) => ({
-        target: { kind: "directory", path },
-        result: loadDirectory(path, { required: true, scope }),
-      }),
-    )
+    const normalized = uniquePaths(paths)
+    const refreshedPaths = new Set<string>()
+    const skippedPaths = new Set<string>()
+    const reads: { target: FileRefreshTarget; result: Promise<FileRefreshState> }[] = []
+    const { depths, byDepth } = groupPathsByDepth(normalized)
+    for (const depth of depths) {
+      const levelPaths = (byDepth.get(depth) ?? []).filter((dirPath) => {
+        if (!dirPath) return true
+        const slash = dirPath.lastIndexOf("/")
+        const parent = slash > 0 ? dirPath.slice(0, slash) : ""
+        if (skippedPaths.has(parent) || (refreshedPaths.has(parent) && !directoryPresentInParent(dirPath))) {
+          skippedPaths.add(dirPath)
+          return false
+        }
+        return true
+      })
+      if (levelPaths.length === 0) continue
+      const levelReads = levelPaths.map((path) => {
+        const result = loadDirectory(path, { required: true, scope })
+        return { target: { kind: "directory" as const, path }, result }
+      })
+      reads.push(...levelReads)
+      await Promise.all(levelReads.map((item) => item.result))
+      for (const path of levelPaths) refreshedPaths.add(path)
+    }
     const source = searchSource()
     if (source?.query)
       reads.push({

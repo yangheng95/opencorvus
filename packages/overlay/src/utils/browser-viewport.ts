@@ -175,23 +175,29 @@ export interface BrowserQuickUrlEntry {
   recent: boolean
 }
 
+export function isSameOriginBrowserUrl(rawUrl: string, origin?: string): boolean {
+  if (!origin) return false
+  try {
+    return new URL(rawUrl).origin.toLowerCase() === new URL(origin).origin.toLowerCase()
+  } catch {
+    return false
+  }
+}
+
 export function mergeBrowserQuickUrls(
   recentUrls: readonly string[],
-  currentOrigin?: string,
+  excludedOrigin?: string,
 ): BrowserQuickUrlEntry[] {
   const entries: BrowserQuickUrlEntry[] = []
   const seen = new Set<string>()
   const push = (raw: string, recent: boolean) => {
     const normalized = normalizeRecentBrowserUrl(raw)
-    if (!normalized || seen.has(normalized)) return
+    if (!normalized || seen.has(normalized) || isSameOriginBrowserUrl(normalized, excludedOrigin)) return
     seen.add(normalized)
     entries.push({ url: normalized, recent })
   }
 
   for (const recent of recentUrls) push(recent, true)
-  if (currentOrigin && /^https?:\/\//i.test(currentOrigin)) {
-    push(`${currentOrigin.replace(/\/$/, "")}/ui`, false)
-  }
   for (const preset of DEFAULT_LOCAL_DEV_URLS) push(preset, false)
   return entries
 }

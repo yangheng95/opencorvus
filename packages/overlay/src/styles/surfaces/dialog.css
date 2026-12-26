@@ -155,6 +155,13 @@
   flex-shrink: 0;
 }
 
+.dialog:not(.dialog-fullscreen) > .dialog-form > .dialog-header {
+  position: sticky;
+  top: calc(-1 * var(--dialog-form-padding-block));
+  z-index: var(--ui-z-sticky);
+  background: var(--dialog-bg);
+}
+
 .dialog-header {
   display: flex;
   align-items: center;
@@ -184,6 +191,15 @@
   padding: var(--ui-gap-md) max(var(--dialog-form-padding-inline), var(--ui-gap-lg)) var(--ui-gap-lg);
   border-top: 0;
   background: transparent;
+  flex-shrink: 0;
+}
+
+.dialog:not(.dialog-fullscreen) > .dialog-form > .dialog-actions:not(.compact) {
+  position: sticky;
+  bottom: calc(-1 * var(--dialog-form-padding-block));
+  z-index: var(--ui-z-sticky);
+  background: var(--dialog-bg);
+  border-top: var(--oc-border-width) solid var(--divider-soft);
 }
 
 .dialog-actions.compact {
