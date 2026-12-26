@@ -18,7 +18,7 @@ export interface PersistedRightDockProjectState {
   updatedAt: number
 }
 
-export type PersistedRightDockRecords = Record<string, PersistedRightDockProjectState>
+type PersistedRightDockRecords = Record<string, PersistedRightDockProjectState>
 
 const DB_NAME = "opencorvus-right-dock"
 const STORE_NAME = "state"

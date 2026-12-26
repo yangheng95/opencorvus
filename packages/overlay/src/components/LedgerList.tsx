@@ -19,7 +19,7 @@ export interface LedgerListProps<T> {
   children: (item: T) => JSX.Element
 }
 
-export function LedgerLoadingStatus(props: { label: string; class?: string; dataUi?: string }) {
+function LedgerLoadingStatus(props: { label: string; class?: string; dataUi?: string }) {
   const className = () => (props.class ? `ledger-skeleton ${props.class}` : "ledger-skeleton")
   return (
     <div

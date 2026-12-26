@@ -16,11 +16,10 @@ import {
 
 export {
   downloadExpertSquadInstallArchive,
-  parseExpertSquadInstallHandoff,
   type ExpertSquadInstallHandoff,
 } from "./expert-squad-install-handoff-contract"
 
-export const EXPERT_SQUAD_INSTALL_HANDOFF_EVENT = "opencorvus:expert-squad-install"
+const EXPERT_SQUAD_INSTALL_HANDOFF_EVENT = "opencorvus:expert-squad-install"
 
 export async function importExactExpertSquadHandoff(input: {
   handoff: ExpertSquadInstallHandoff

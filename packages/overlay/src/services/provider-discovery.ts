@@ -30,9 +30,9 @@ import { feedbackText, t, type LocalizedFeedback } from "../utils/i18n"
 import { AppLog } from "../utils/log"
 import { nativeConfirm, nativeOpen, nativePrompt, nativeSelect } from "../utils/native"
 
-export type ProviderDiscoveryStatus = "ready" | "activatable" | "auth_required" | "installed_inactive"
+type ProviderDiscoveryStatus = "ready" | "activatable" | "auth_required" | "installed_inactive"
 
-export type ProviderDiscoverySourceKind =
+type ProviderDiscoverySourceKind =
   | "process_env"
   | "saved_auth"
   | "shell_env"
@@ -40,7 +40,7 @@ export type ProviderDiscoverySourceKind =
   | "external_cli"
   | "local_runtime"
 
-export type ProviderDiscoveryAction =
+type ProviderDiscoveryAction =
   | {
       kind: "use_model"
       defaultModelID: string

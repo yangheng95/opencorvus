@@ -37,7 +37,7 @@ export function switchConfigTab(tabName: string): void {
   setDialogStore("config", "activeTab", normalizeConfigTab(tabName))
 }
 
-export function focusConfigSection(name: string): void {
+function focusConfigSection(name: string): void {
   if (!name) return
   const target = CONFIG_SECTION_TARGETS[name]
   switchConfigTab(target?.tab ?? name)

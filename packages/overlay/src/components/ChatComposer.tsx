@@ -33,8 +33,8 @@ import { ComposerAttachmentLoaders } from "./ChatComposer.loaders"
 import { type ChatComposerProps } from "./ChatComposer.contract"
 
 export type {
-  ChatAttachment, ComposerSkillOption, ComposerSubmitDirectives, ComposerSubmissionCallbacks, ComposerStopAction,
-  ChatComposerProps, ExpertSquadOption,
+  ComposerStopAction,
+  ChatComposerProps,
 } from "./ChatComposer.contract"
 
 export function ChatComposer(props: ChatComposerProps) {

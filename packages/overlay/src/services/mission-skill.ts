@@ -29,15 +29,15 @@ function missionSkillPath(scope: ExpertSquadCatalogScope, endpoint: "catalog" | 
   return `mission-skill/${endpoint}?${params.toString()}`
 }
 
-export function missionSkillCatalogPath(scope: ExpertSquadCatalogScope): string {
+function missionSkillCatalogPath(scope: ExpertSquadCatalogScope): string {
   return missionSkillPath(scope, "catalog")
 }
 
-export function missionSkillSettingsPath(scope: ExpertSquadCatalogScope): string {
+function missionSkillSettingsPath(scope: ExpertSquadCatalogScope): string {
   return missionSkillPath(scope, "settings")
 }
 
-export function missionSkillDirectoryPath(scope: ExpertSquadCatalogScope): string {
+function missionSkillDirectoryPath(scope: ExpertSquadCatalogScope): string {
   return missionSkillPath(scope, "directory")
 }
 

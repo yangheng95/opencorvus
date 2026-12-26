@@ -29,15 +29,13 @@ export {
   isAgentDispatchTool,
   toolInputCommand,
   relativePathFrom,
-  shortPath,
   shortRelativePath,
   type ToolDisplayStatus,
   normalizeToolStatus,
   TODO_TOOLS,
-  toolStatusLabel,
 } from "./tool.values"
 export { toolFailurePresentation } from "./tool.failure"
-export { displayToolIconName, displayToolLabel } from "./tool.catalog"
+export { displayToolIconName } from "./tool.catalog"
 export { normalizeToolPartRecord, toolInputProgress } from "./tool.normalize"
 export {
   type ToolDisplayModel,

@@ -53,7 +53,7 @@ export { changeStatusLabel, ChangeLineStats } from "./DiffView.stats"
 
 const ComparisonCodeEditor = lazy(async () => ({ default: (await import("./ui/CodeEditor")).CodeEditor }))
 
-export type { FileChange, FileChangeReceipt, FileChangeIncompleteReason } from "../utils/file-change"
+export type { FileChange, FileChangeReceipt } from "../utils/file-change"
 
 // ── DiffView component ──
 

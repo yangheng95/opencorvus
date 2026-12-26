@@ -10,14 +10,14 @@ import type {
 } from "../../services/rsi-genome"
 import type { RsiProactiveOpportunity, RsiDockSubTab } from "../../store/rsi-dock"
 
-export type RsiMainSection = "insights" | "capabilities" | "history"
-export type RsiDevToolSection = "assets" | "operations" | "logs"
+type RsiMainSection = "insights" | "capabilities" | "history"
+type RsiDevToolSection = "assets" | "operations" | "logs"
 
 export type RsiDockRoute =
   | { view: "main"; section?: RsiMainSection }
   | { view: "settings"; devTool: RsiDevToolSection }
 
-export type RsiReadinessState =
+type RsiReadinessState =
   | "staged"
   | "running"
   | "locked"
@@ -25,7 +25,7 @@ export type RsiReadinessState =
   | "cooling"
   | "collecting"
 
-export type RsiPrimaryAction = "approve" | "evolve" | "open_conversation" | "check" | "none"
+type RsiPrimaryAction = "approve" | "evolve" | "open_conversation" | "check" | "none"
 
 export type RsiSkillPrimaryAction = "promote_global" | "archive"
 

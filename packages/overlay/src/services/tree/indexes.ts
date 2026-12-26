@@ -72,7 +72,8 @@ export function flushCardStats(): void {
 
 // Text deltas alter display aggregates, never message membership, tool
 // receipts or usage facts. Publish their dependencies only at fact boundaries.
-export const [conversationFactsVersion, publishConversationFacts] = createSignal(0)
+const [conversationFactsVersion, publishConversationFacts] = createSignal(0)
+export { conversationFactsVersion }
 
 export function markCardTreeVisibleChanged(): void {
   if (projection.projectionDeferralDepth > 0) {

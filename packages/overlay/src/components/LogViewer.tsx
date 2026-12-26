@@ -21,7 +21,7 @@ import { copyText } from "../services/clipboard"
 import { formatErrorDetails, formatErrorSummary } from "../utils/error-details"
 
 // ── Re-export types so callers can use them without importing store/app ──
-export type { LogEntry, LogLevel, LogSource }
+export type { LogEntry }
 
 const LOG_LEVEL_OPTIONS: LogLevel[] = ["debug", "info", "warn", "error"]
 const LOG_TAIL_TOLERANCE = 8

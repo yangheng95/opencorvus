@@ -14,7 +14,7 @@ function closeWorkspaceOnFocusOut(event: FocusEvent): void {
 }
 
 /** Selector covering mounted dialog and expanded modal menu/select overlays. */
-export const BLOCKING_MODAL_LAYER_SELECTOR =
+const BLOCKING_MODAL_LAYER_SELECTOR =
   '.dialog, [role="alertdialog"], .oc-menu[role="menu"][data-expanded], .oc-select-content[data-expanded]'
 
 /** Single source of truth for whether a modal dialog or Kobalte modal menu/select currently owns focus/pointer events. */

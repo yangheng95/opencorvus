@@ -1,9 +1,9 @@
 import z from "zod"
 
-export const BuiltinRuntimeProfileIDSchema = z.enum(["cli-minimal", "studio-full"])
-export type BuiltinRuntimeProfileID = z.infer<typeof BuiltinRuntimeProfileIDSchema>
-export const RuntimeProfileIDSchema = z.string().trim().min(1)
-export type RuntimeProfileID = BuiltinRuntimeProfileID | (string & {})
+const BuiltinRuntimeProfileIDSchema = z.enum(["cli-minimal", "studio-full"])
+type BuiltinRuntimeProfileID = z.infer<typeof BuiltinRuntimeProfileIDSchema>
+const RuntimeProfileIDSchema = z.string().trim().min(1)
+type RuntimeProfileID = BuiltinRuntimeProfileID | (string & {})
 
 export interface RuntimeProfileFeatures {
   readonly agentLoop: boolean
@@ -29,7 +29,7 @@ export interface RuntimeProfileFeatures {
   readonly memoryOrganizer: boolean
 }
 
-export type RuntimeToolSurfaceMode = "role-default" | "core-minimal" | "allowlist"
+type RuntimeToolSurfaceMode = "role-default" | "core-minimal" | "allowlist"
 
 export interface RuntimeProfileToolSurface {
   readonly mode: RuntimeToolSurfaceMode
@@ -206,7 +206,7 @@ export function resolveRuntimeProfile(raw?: string): RuntimeProfile {
   throw new UnknownRuntimeProfileError(candidate)
 }
 
-export type ExtensionKind =
+type ExtensionKind =
   | "auth-plugin"
   | "js-plugin"
   | "declarative-hooks"
@@ -215,7 +215,7 @@ export type ExtensionKind =
   | "tool-group"
   | "subsystem"
 
-export type ExtensionDisposer = () => void | Promise<void>
+type ExtensionDisposer = () => void | Promise<void>
 
 export type ExtensionHookHandler = (
   eventName: string,
@@ -223,7 +223,7 @@ export type ExtensionHookHandler = (
   output: unknown,
 ) => void | Promise<void>
 
-export interface ExtensionToolProviderDescriptor<ToolDef = unknown> {
+interface ExtensionToolProviderDescriptor<ToolDef = unknown> {
   readonly id: string
   readonly listToolIDs?: () => readonly string[]
   readonly resolveTools?: () => readonly ToolDef[] | Promise<readonly ToolDef[]>
@@ -240,7 +240,7 @@ export function isExtensionToolProviderWithDynamicTools<ToolDef = unknown>(
   )
 }
 
-export interface ExtensionContext {
+interface ExtensionContext {
   readonly extensionID: string
   readonly profile: RuntimeProfile
   onDispose(disposer: ExtensionDisposer): void
@@ -259,7 +259,7 @@ export interface ExtensionDescriptor {
   register(ctx: ExtensionContext): ExtensionDisposer | void | Promise<ExtensionDisposer | void>
 }
 
-export interface ExtensionRegistrationSummary {
+interface ExtensionRegistrationSummary {
   readonly id: string
   readonly kind: ExtensionKind
   readonly status: "registered" | "skipped"

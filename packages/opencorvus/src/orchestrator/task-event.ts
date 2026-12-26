@@ -42,7 +42,7 @@ interface ConversationAgentSessionLedgerStatus {
   summary?: string
 }
 
-export interface AgentInvocationNode {
+interface AgentInvocationNode {
   sessionID: string
   orderKey: string
   agent: string
@@ -56,7 +56,7 @@ export interface AgentInvocationNode {
   }
 }
 
-export interface AgentExecutionLifecycleEvent {
+interface AgentExecutionLifecycleEvent {
   eventID: string
   sequence: number
   status: ConversationAgentSessionLedgerStatus
@@ -73,7 +73,7 @@ export interface AgentExecutionOccurrence {
   latest?: AgentExecutionLifecycleEvent
 }
 
-export interface TaskStopBoundary {
+interface TaskStopBoundary {
   eventID: string
   settledAt: number
 }
@@ -84,7 +84,7 @@ export interface TaskExecutionProjection {
   stopBoundaries: TaskStopBoundary[]
 }
 
-export interface AgentInvocationEdge {
+interface AgentInvocationEdge {
   fromSessionID: string
   toSessionID: string
   relation: "agent_call"

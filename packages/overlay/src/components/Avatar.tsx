@@ -3,7 +3,7 @@ import { normalizeAgentRole, type AgentRole } from "../utils/message"
 
 const UNIFIED_AGENT_ICON: IconName = "config-agent-models"
 
-export const AVATAR_ICON_BY_ROLE: Record<AgentRole, IconName> = {
+const AVATAR_ICON_BY_ROLE: Record<AgentRole, IconName> = {
   user: "avatar-user",
   assistant: UNIFIED_AGENT_ICON,
   system: "avatar-system",
@@ -26,11 +26,11 @@ export const AVATAR_ICON_BY_ROLE: Record<AgentRole, IconName> = {
   "fact-check": UNIFIED_AGENT_ICON,
 }
 
-export function avatarRole(role: string): AgentRole {
+function avatarRole(role: string): AgentRole {
   return normalizeAgentRole(role)
 }
 
-export function avatarIconName(role: string): IconName {
+function avatarIconName(role: string): IconName {
   return AVATAR_ICON_BY_ROLE[avatarRole(role)]
 }
 

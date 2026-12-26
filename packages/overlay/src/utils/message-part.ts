@@ -43,7 +43,7 @@ export function countPendingUserInputs(messages: Iterable<{ role?: unknown; pend
   return count
 }
 
-export function messagePartType(part: unknown): string {
+function messagePartType(part: unknown): string {
   return isRecord(part) && typeof part.type === "string" ? part.type : ""
 }
 
@@ -136,7 +136,7 @@ export function structuredResponseDisplayKey(messageID: string): string {
   return JSON.stringify(["structured-response", messageID])
 }
 
-export function hasHabitGuardReview(info: unknown): boolean {
+function hasHabitGuardReview(info: unknown): boolean {
   return !!info && typeof info === "object" &&
     Boolean(extractAssistantHabitGuardReview(info) || extractUserHabitGuardReview(info))
 }
@@ -158,7 +158,7 @@ export function isCollapsedExecutionMessagePart(part: unknown): boolean {
 }
 
 /** Visible message content that forms a narrative section outside execution details. */
-export function messagePartHasNarrativeContent(part: unknown): boolean {
+function messagePartHasNarrativeContent(part: unknown): boolean {
   if (messagePartType(part) === "patch") return false
   return messagePartHasDisplayContent(part) && !isCollapsedExecutionMessagePart(part)
 }
@@ -231,7 +231,7 @@ export function partitionMessagePartRenderRuns(parts: CardPart[], collapseWorkDe
 
 /** A flattened boundary has collapsed body meaning only when its message
  * segment contains visible non-execution content. */
-export function boundaryMessageHasNarrativeContent(parts: CardPart[], boundaryIndex: number): boolean {
+function boundaryMessageHasNarrativeContent(parts: CardPart[], boundaryIndex: number): boolean {
   const source = Array.isArray(parts) ? parts : []
   if (!isBoundaryMessagePart(source[boundaryIndex])) return false
   for (let index = boundaryIndex + 1; index < source.length; index += 1) {

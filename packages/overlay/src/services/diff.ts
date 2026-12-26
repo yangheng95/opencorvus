@@ -294,7 +294,7 @@ export function hasDiffBody(change: FileChange | null | undefined): boolean {
 export function isKnownTextDiff(change: FileChange | null | undefined): boolean {
   return change?.evidence.kind === "complete" && change.isText === true
 }
-export class DiffSelectionError extends Error {
+class DiffSelectionError extends Error {
   constructor(readonly reason: "ambiguous_group" | "ambiguous_path") {
     super(`Observed diff selection is ambiguous: ${reason}`)
     this.name = "DiffSelectionError"

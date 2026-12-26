@@ -30,8 +30,8 @@ export type AutomationStatus = AutomationView["status"]
 export type AutomationExecutionMode = AutomationView["executionMode"]
 export type AutomationRunView = GlobalAutomationsRunResponses[200][number]
 export type AutomationRunSession = NonNullable<AutomationRunView["session"]>
-export type AutomationInput = GlobalAutomationsCreateData["body"]
-export type AutomationUpdate = GlobalAutomationsUpdateData["body"]
+type AutomationInput = GlobalAutomationsCreateData["body"]
+type AutomationUpdate = GlobalAutomationsUpdateData["body"]
 
 const jsonHeaders = { "Content-Type": "application/json" }
 

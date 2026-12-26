@@ -80,7 +80,8 @@ export type RsiOverviewState =
 
 export const [rsiOverviewState, setRsiOverviewState] = createSignal<RsiOverviewState>({ status: "retired" })
 export const [rsiDockScope, setRsiDockScope] = createSignal<RsiScope>("global")
-export const [rsiOverviewRevision, setRsiOverviewRevision] = createSignal(0)
+const [rsiOverviewRevision, setRsiOverviewRevision] = createSignal(0)
+export { rsiOverviewRevision }
 export function refreshRsiOverview() {
   setRsiOverviewRevision(n => n + 1)
 }

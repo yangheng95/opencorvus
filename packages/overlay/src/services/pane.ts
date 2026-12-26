@@ -121,7 +121,7 @@ function clampNumber(value: number, min: number, max: number): number {
 /**
  * Return the rendered width of a pane resize handle element.
  */
-export function paneHandleWidth(node: Element | null | undefined): number {
+function paneHandleWidth(node: Element | null | undefined): number {
   if (!node) return 0
   const style = getComputedStyle(node as HTMLElement)
   if (style.display === "none" || style.visibility === "hidden") return 0
@@ -149,7 +149,7 @@ function renderedControlWidthSum(ids: readonly string[]): number {
 /**
  * Compute the default rail width from the shared layout token contract.
  */
-export function defaultRailWidth(
+function defaultRailWidth(
   config: PaneConfig,
   layoutTokens: LayoutTokenResolver = createLayoutTokenResolver(),
 ): number {
@@ -157,7 +157,7 @@ export function defaultRailWidth(
   return layoutTokens.tokenPx("--ui-rail-width")
 }
 
-export function defaultPanelRemainingMinWidth(layoutTokens: LayoutTokenResolver = createLayoutTokenResolver()): number {
+function defaultPanelRemainingMinWidth(layoutTokens: LayoutTokenResolver = createLayoutTokenResolver()): number {
   return layoutTokens.tokenPx("--ui-chat-min-width")
 }
 
@@ -211,7 +211,7 @@ function resolveSidebarWidthFromGeometry(state: PaneState, geometry: PaneGeometr
 /**
  * Compute the final sidebar width after overflow clamping.
  */
-export function resolvedPaneWidths(
+function resolvedPaneWidths(
   state: PaneState,
   config: PaneConfig,
 ): {

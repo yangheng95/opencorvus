@@ -9,7 +9,7 @@ import { createSignal } from "solid-js"
 
 export type BrowserPreviewTarget = BrowserPreviewTaskTargetResponses[200]
 export type BrowserPreviewEvidence = BrowserPreviewReadTaskEvidenceResponses[200]
-export type BrowserPreviewViewport = BrowserPreviewTarget["viewports"][number]
+type BrowserPreviewViewport = BrowserPreviewTarget["viewports"][number]
 export type BrowserPreviewViewportID = BrowserPreviewViewport["id"]
 export type WebEmbedProbeResult = GlobalWebEmbedProbeResponses[200]
 

@@ -18,7 +18,7 @@ export type ProjectMemoryDocument = Omit<ExperimentalProjectMemoryGetResponse, "
   notice?: ProjectMemoryNotice
 }
 
-export interface ProjectMemoryProjection {
+interface ProjectMemoryProjection {
   directory: string
   directoryEpoch: number
   authorityRevision: number
@@ -70,7 +70,7 @@ export interface ConfigLoadIssue {
   cause: unknown
 }
 
-export interface ChannelCatalogRead {
+interface ChannelCatalogRead {
   directory: string
   authorityRevision: number
   entries: unknown[] | null

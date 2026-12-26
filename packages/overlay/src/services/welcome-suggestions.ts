@@ -10,7 +10,7 @@ import {
 } from "./api"
 
 export type WelcomeSuggestionLaunchMode = "work" | "code" | "mission"
-export type WelcomeSuggestionCategory = "continue" | "personalized" | "starter"
+type WelcomeSuggestionCategory = "continue" | "personalized" | "starter"
 
 export interface WelcomeSuggestionItem {
   id: string
@@ -31,7 +31,7 @@ export interface WelcomeSuggestionsPayload {
   items: WelcomeSuggestionItem[]
 }
 
-export async function fetchWelcomeSuggestions(options: {
+async function fetchWelcomeSuggestions(options: {
   directory?: string
   locale: string
   launchMode?: WelcomeSuggestionLaunchMode

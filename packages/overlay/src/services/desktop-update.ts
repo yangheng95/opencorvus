@@ -13,10 +13,6 @@ import { getHostTransport } from "./host-transport-runtime"
 import { createVisibilityInterval, type VisibilityInterval } from "../utils/visibility-interval"
 import { formatNumber, t } from "../utils/i18n"
 
-export type { DesktopUpdateInfo } from "@opencorvus-ai/transport-protocol"
-
-export type { DesktopUpdateProgress } from "@opencorvus-ai/transport-protocol"
-
 type UpdateCheck =
   | { status: "idle" | "checking"; checkedAt?: never; info?: never }
   | { status: "failed"; checkedAt: number; error: unknown; info?: never }

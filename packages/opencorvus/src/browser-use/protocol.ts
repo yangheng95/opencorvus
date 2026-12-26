@@ -92,7 +92,7 @@ export class BrowserUseError extends NamedError.create("BrowserUseError", z.obje
   }
 }
 
-export const BrowserViewportSchema = z
+const BrowserViewportSchema = z
   .object({
     width: z.number().int().min(320).max(3840),
     height: z.number().int().min(240).max(2160),
@@ -203,7 +203,7 @@ export const BrowserOperatorViewport = z.union([
 export const BrowserOperatorScreenshot = z.strictObject({ tabId: operatorTab, fullPage: z.boolean().optional() })
 
 export const BrowserDevToolsInput = z.strictObject({ tabId: operatorTab })
-export const BrowserDevToolsScope = z.enum(["console", "network", "all"])
+const BrowserDevToolsScope = z.enum(["console", "network", "all"])
 export const BrowserDevToolsClearInput = BrowserDevToolsInput.extend({ scope: BrowserDevToolsScope.optional() })
 export const BROWSER_EXPRESSION_LIMIT = 16_000
 export const BrowserOperatorEvalInput = BrowserDevToolsInput.extend({
@@ -216,14 +216,14 @@ export const BrowserInspectElementInput = BrowserDevToolsInput.extend({
   : x === undefined && y === undefined, "Provide either x and y or a CSS selector.")
 
 const entryIdentity = { id: z.string(), timestamp: z.number() }
-export const BrowserConsoleEntrySchema = z.strictObject({
+const BrowserConsoleEntrySchema = z.strictObject({
   ...entryIdentity, level: z.enum(["log", "info", "debug", "warning", "error"]), text: z.string(),
   url: z.string().optional(), lineNumber: z.number().optional(), columnNumber: z.number().optional(),
 })
-export const BrowserPageErrorEntrySchema = z.strictObject({
+const BrowserPageErrorEntrySchema = z.strictObject({
   ...entryIdentity, message: z.string(), stack: z.string().optional(),
 })
-export const BrowserNetworkEntrySchema = z.strictObject({
+const BrowserNetworkEntrySchema = z.strictObject({
   ...entryIdentity, method: z.string(), url: z.string(), resourceType: z.string(),
   status: z.number().optional(), statusText: z.string().optional(), ok: z.boolean().optional(),
   durationMs: z.number().optional(), sizeBytes: z.number().optional(), failureReason: z.string().optional(),
@@ -232,11 +232,11 @@ export type BrowserConsoleEntry = z.infer<typeof BrowserConsoleEntrySchema>
 export type BrowserPageErrorEntry = z.infer<typeof BrowserPageErrorEntrySchema>
 export type BrowserNetworkEntry = z.infer<typeof BrowserNetworkEntrySchema>
 
-export const BrowserPerfMetricsSchema = z.strictObject({
+const BrowserPerfMetricsSchema = z.strictObject({
   ttfbMs: z.number().nullable(), domContentLoadedMs: z.number().nullable(), loadMs: z.number().nullable(),
   resourceCount: z.number(), transferBytes: z.number().nullable(), jsHeapUsedBytes: z.number().nullable(),
 })
-export const BrowserInspectedElementSchema = z.strictObject({
+const BrowserInspectedElementSchema = z.strictObject({
   tag: z.string(), id: z.string().optional(), classes: z.array(z.string()), selector: z.string(),
   role: z.string().optional(), accessibleName: z.string().optional(), textPreview: z.string().max(240).optional(),
   attributes: z.record(z.string(), z.string()),
@@ -267,7 +267,7 @@ export const BrowserOperatorEvalResult = z.discriminatedUnion("ok", [
   evaluation.extend({ ok: z.literal(false), error: z.string() }),
 ])
 
-export const BrowserActionSchema = z.discriminatedUnion("kind", [
+const BrowserActionSchema = z.discriminatedUnion("kind", [
   z
     .object({
       kind: z.literal("navigate"),
@@ -443,7 +443,7 @@ export interface BrowserScreencastFrameEvent {
   payload: z.infer<typeof BrowserScreencastFrame>
 }
 
-export interface BrowserSessionClosedEvent {
+interface BrowserSessionClosedEvent {
   type: "event"
   event: "session.closed"
   payload: {

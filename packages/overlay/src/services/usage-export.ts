@@ -1,7 +1,7 @@
 import type { UsageStatistics } from "@opencorvus-ai/sdk"
 import { artifactCSV } from "./artifact-export"
 
-export const USAGE_MODEL_CSV_COLUMNS = [
+const USAGE_MODEL_CSV_COLUMNS = [
   "period", "timeZone", "start", "end", "provider", "model", "calls", "input", "output",
   "reasoning", "cacheRead", "cacheWrite", "total", "costUSD", "priced", "unpriced", "unknown",
 ] as const

@@ -49,7 +49,7 @@ const startupKeys = {
   ready: "startup.ready",
 }
 
-export type StartupCopy = Record<keyof typeof startupKeys, string>
+type StartupCopy = Record<keyof typeof startupKeys, string>
 
 export interface StartupLifecycle {
   readonly ready: Promise<number>

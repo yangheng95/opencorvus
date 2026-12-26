@@ -1,5 +1,4 @@
 import { dispatchMembers, currentWorkerDispatch, type DynamicDispatchMemberInfo } from "./dispatch-members"
-export type { DynamicDispatchMemberInfo } from "./dispatch-members"
 import { reduceBoardEvents, TeamBoardReplayConflictError } from "./team-board-reducer"
 import { isDeepStrictEqual } from "node:util"
 import { type EvidenceLocator } from "@opencorvus-ai/plugin/artifact-catalog"
@@ -32,32 +31,17 @@ import {
 } from "./team-collaboration-event"
 
 export {
-  TEAM_BOARD_EVENT_TYPE,
-  TEAM_MESSAGE_EVENT_TYPE,
-  TaskTeamSnapshotSchema,
-  TeamBoardEventPayload,
-  TeamBoardItemDefinition,
-  TeamBoardItemNoteSchema,
   TeamBoardItemPriority,
-  TeamBoardItemSchema,
   TeamBoardItemStatus,
-  TeamBoardSnapshotSchema,
-  TeamMemberStatusSchema,
-  TeamMessageItemSchema,
   TeamMessageKind,
-  TeamMessagePayload,
   TeamMessageRecipientType,
-  TeamRosterMemberSchema,
   type TaskTeamSnapshot,
   type TeamBoardItem,
-  type TeamBoardItemNote,
   type TeamBoardSnapshot,
-  type TeamMemberStatus,
   type TeamMessageItem,
-  type TeamRosterMember,
 } from "./team-collaboration-event"
 
-export class TeamBoardItemNotFoundError extends Error {
+class TeamBoardItemNotFoundError extends Error {
   override readonly name = "TeamBoardItemNotFoundError"
   readonly code = "TEAM_BOARD_ITEM_NOT_FOUND"
   constructor(readonly taskID: string, readonly itemID: string) {
@@ -97,7 +81,7 @@ export class TeamBoardOwnershipError extends Error {
   }
 }
 
-export class TeamBoardInvalidTransitionError extends Error {
+class TeamBoardInvalidTransitionError extends Error {
   override readonly name = "TeamBoardInvalidTransitionError"
   readonly code = "TEAM_BOARD_INVALID_TRANSITION"
   constructor(readonly itemID: string, readonly status: TeamBoardItemStatus) {
@@ -212,7 +196,7 @@ export function resolveTaskDispatchMembers(taskID: string, db?: Database.TxOrDb)
   return Database.use((tx) => resolveTaskDispatchMembersInTx(tx, taskID))
 }
 
-export function resolveTaskTeamRoster(taskID: string, db?: Database.TxOrDb): TeamRosterMember[] {
+function resolveTaskTeamRoster(taskID: string, db?: Database.TxOrDb): TeamRosterMember[] {
   return resolveTaskDispatchMembers(taskID, db).roster
 }
 

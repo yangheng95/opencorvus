@@ -42,7 +42,7 @@ import { randomUUID } from "../utils/random-id"
 // Mission wake — single endpoint that starts or resumes the Mission agent
 // session for one mission. The generated SDK body is the request contract;
 // the Overlay adds only transport ownership fields.
-export type MissionWakeBody = MissionWakeData["body"]
+type MissionWakeBody = MissionWakeData["body"]
 export type MissionWakeInput = MissionWakeBody & {
   authority?: ApiAuthority
   /** Project directory that owns the Mission session and wake request. */
@@ -54,7 +54,7 @@ export type MissionWakeInput = MissionWakeBody & {
 }
 
 export type MissionWakeResult = MissionWakeResponse
-export type MissionDraftBody = MissionCreateDraftData["body"]
+type MissionDraftBody = MissionCreateDraftData["body"]
 export type MissionDraftInput = MissionDraftBody & {
   authority?: ApiAuthority
   directory: string

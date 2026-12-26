@@ -9,7 +9,7 @@ export type BusyEnterBehavior = "queue" | "steer"
 
 export type { SessionInboxEntry }
 
-export interface SessionInboxCapabilities {
+interface SessionInboxCapabilities {
   enqueue: boolean
   edit: boolean
   remove: boolean
@@ -64,19 +64,20 @@ export interface InboxEdit {
   text: string
 }
 
-export interface SessionInboxStoreState {
+interface SessionInboxStoreState {
   views: Record<string, SessionInboxView>
   pendingSubmissions: Record<string, PendingInboxSubmission[]>
   edits: Record<string, InboxEdit[]>
   busyEnterBehavior: BusyEnterBehavior
 }
 
-export const [sessionInboxStore, setSessionInboxStore] = createStore<SessionInboxStoreState>({
+const [sessionInboxStore, setSessionInboxStore] = createStore<SessionInboxStoreState>({
   views: {},
   pendingSubmissions: {},
   edits: {},
   busyEnterBehavior: loadBusyEnterBehavior(),
 })
+export { sessionInboxStore }
 
 onAuthChange(() => clearSessionInboxState())
 

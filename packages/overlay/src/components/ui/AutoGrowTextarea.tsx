@@ -16,11 +16,6 @@ import { createEffect, onCleanup, onMount, splitProps, type JSX } from "solid-js
 import { autoGrowHeight, DEFAULT_MAX_VISIBLE_LINES } from "./AutoGrowTextareaMetrics"
 import { TextField } from "./TextField"
 
-// Cap auto-grow at 10 visible lines by default; beyond that the textarea's
-// own overflow-y:auto takes over. Single source for the line cap so every
-// surface that adopts the primitive grows to the same ceiling.
-export { autoGrowHeight, DEFAULT_MAX_VISIBLE_LINES } from "./AutoGrowTextareaMetrics"
-
 export interface AutoGrowTextareaProps extends Omit<JSX.TextareaHTMLAttributes<HTMLTextAreaElement>, "value" | "ref"> {
   /** Authoritative value. Must be reactive for external writes and auto-grow. */
   value: string

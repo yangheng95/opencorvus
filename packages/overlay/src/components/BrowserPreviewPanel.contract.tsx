@@ -4,7 +4,7 @@ import type { BrowserPreviewNativePage } from "../services/host-transport"
 import { t } from "../utils/i18n"
 import { type ApiAuthority } from "../services/api"
 
-export type BrowserPreviewEvidenceImage = {
+type BrowserPreviewEvidenceImage = {
   directory: string
   taskID: string
   evidenceID: string

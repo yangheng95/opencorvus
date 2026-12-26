@@ -1,4 +1,4 @@
-export type DocumentSymbolKind = "heading" | "class" | "interface" | "type" | "function" | "const" | "section"
+type DocumentSymbolKind = "heading" | "class" | "interface" | "type" | "function" | "const" | "section"
 
 export interface DocumentSymbol {
   name: string

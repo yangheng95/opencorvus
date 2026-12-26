@@ -6,9 +6,9 @@ import { validateMicroToolSpec } from "./micro-tool"
 
 export type VerifierSpec = z.infer<typeof VerifierSpecSchema>
 export type VerifierKind = VerifierSpec["kind"]
-export type VerifierDomain = z.infer<typeof RsiDomainSchema>
+type VerifierDomain = z.infer<typeof RsiDomainSchema>
 
-export interface VerifierDescriptor<K extends VerifierKind = VerifierKind> {
+interface VerifierDescriptor<K extends VerifierKind = VerifierKind> {
   readonly kind: K
   readonly revision: string
   readonly defaultDomain: VerifierDomain
@@ -16,15 +16,13 @@ export interface VerifierDescriptor<K extends VerifierKind = VerifierKind> {
   goalKey(spec: Extract<VerifierSpec, { kind: K }>, context: { projectID: string }): readonly string[]
 }
 
-export function validateWorkspaceSpec(spec: Extract<VerifierSpec, { kind: "workspace" }>) {
+function validateWorkspaceSpec(spec: Extract<VerifierSpec, { kind: "workspace" }>) {
   if (!workspaceArtifacts(spec).length || !spec.failureRef || !spec.successRef || spec.failureRef === spec.successRef) {
     throw new RsiDomainError("invalid_oracle")
   }
 }
 
-export { validateMicroToolSpec }
-
-export function validateRubricSpec(spec: Extract<VerifierSpec, { kind: "multi_turn_rubric" }>) {
+function validateRubricSpec(spec: Extract<VerifierSpec, { kind: "multi_turn_rubric" }>) {
   const valid =
     Boolean(spec.rubricID) &&
     spec.requiredEvidence.length > 0 &&

@@ -379,18 +379,18 @@ export function toolPayloadTexts(tools: Record<string, AITool>): Array<{ name: s
   }))
 }
 
-export interface PromptCompositionUsageSample {
+interface PromptCompositionUsageSample {
   readonly inputTokens: number
   readonly cacheReadTokens: number
   readonly cacheWriteTokens: number
 }
 
-export interface PromptCompositionSeriesSample {
+interface PromptCompositionSeriesSample {
   readonly fingerprint: PromptCompositionFingerprint
   readonly usage?: PromptCompositionUsageSample
 }
 
-export interface PromptCompositionTransition {
+interface PromptCompositionTransition {
   readonly index: number
   readonly firstDivergentLabel: string | null
   readonly firstDivergentKind: PromptBlockFingerprint["kind"] | null
@@ -402,7 +402,7 @@ export interface PromptCompositionTransition {
   readonly observedCacheLossTokens: number | null
 }
 
-export interface PromptCompositionSeriesReport {
+interface PromptCompositionSeriesReport {
   readonly comparableTransitions: number
   readonly appendOnlyTransitions: number
   readonly toolTableDivergences: number

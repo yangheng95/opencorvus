@@ -16,13 +16,7 @@ import {
 } from "./model-image-pixel-summary"
 
 export {
-  MAX_MODEL_IMAGE_INPUT_DIMENSION,
   MODEL_IMAGE_INPUT_PIXEL_BUDGET,
-  MODEL_IMAGE_INPUT_COMPRESSION_WARNING_RATIO,
-  modelImageInputTargetDimensions,
-  modelImagePixelSummary,
-  modelImagePixelSummarySchema,
-  type ModelImagePixelSummary,
 } from "./model-image-pixel-summary"
 
 type SharpFactory = typeof import("sharp", { with: { "resolution-mode": "require" } })

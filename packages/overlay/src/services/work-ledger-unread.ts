@@ -165,7 +165,7 @@ function writeStore(next: StoredUnreadState): void {
   setUnreadRevision((revision) => revision + 1)
 }
 
-export function workLedgerUnreadKey(row: Pick<WorkLedgerItemRow, "kind" | "id">): string {
+function workLedgerUnreadKey(row: Pick<WorkLedgerItemRow, "kind" | "id">): string {
   return `${row.kind}:${row.id}`
 }
 

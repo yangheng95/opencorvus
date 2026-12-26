@@ -35,10 +35,10 @@ import { imagePreviewTriggerHtmlAttributes } from "./image-preview-trigger"
 import { localeTag, t } from "./i18n"
 import { decodeMarkdownFilePath } from "./server-path"
 
-export const MARKDOWN_RENDER_CHAR_LIMIT = 120_000
-export const CODE_BLOCK_RENDER_CHAR_LIMIT = 120_000
-export const CODE_BLOCK_RENDER_LINE_LIMIT = 2_000
-export const MARKDOWN_DATA_IMAGE_CHAR_LIMIT = 120_000
+const MARKDOWN_RENDER_CHAR_LIMIT = 120_000
+const CODE_BLOCK_RENDER_CHAR_LIMIT = 120_000
+const CODE_BLOCK_RENDER_LINE_LIMIT = 2_000
+const MARKDOWN_DATA_IMAGE_CHAR_LIMIT = 120_000
 const MARKDOWN_RENDER_CACHE_LIMIT = 512
 function renderClipNotice(): string {
   return `\n\n[${t("markdown.display_clipped")}]`
@@ -481,7 +481,7 @@ function extractFileReference(text: string): { display: string; reference: FileR
 
 // ── Core rendering functions ──
 
-export function escapeHtml(str: string): string {
+function escapeHtml(str: string): string {
   if (!str) return ""
   return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
 }

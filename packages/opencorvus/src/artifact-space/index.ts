@@ -29,6 +29,3 @@ export const ArtifactSpace = {
   notifyRemovedForMessageInTransaction,
   notifySessionArchiveChangedInTransaction,
 } as const
-
-export type { ArtifactSpaceListQuery } from "./query"
-export type { ToolAttachmentInput } from "./indexer"

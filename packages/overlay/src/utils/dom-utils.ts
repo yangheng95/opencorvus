@@ -64,7 +64,7 @@ export function transcriptReadingOffset(scroll: HTMLElement, target: HTMLElement
   return Math.max(start, Math.min(rect.top - viewport.top, viewport.height - end - rect.height))
 }
 
-export type AutoScrollRestorePosition = {
+type AutoScrollRestorePosition = {
   kind: "position"
   top: number
   layoutRoot: HTMLElement

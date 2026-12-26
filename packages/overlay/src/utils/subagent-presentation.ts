@@ -17,7 +17,7 @@ export interface SubagentProgressGridItem {
   sessionIDs: string[]
 }
 
-export interface ConversationCardItem {
+interface ConversationCardItem {
   id: string
   kind: "card"
   cardID: string
@@ -97,7 +97,7 @@ export function subagentDisplayRole(record: Pick<AgentActivityRecord, "stage" | 
  * Recovery may observe an older input later; its canonical timeline key still
  * precedes the reusable Session's subsequent input occurrences.
  */
-export function subagentSessionRecords(records: readonly AgentActivityRecord[]): AgentActivityRecord[] {
+function subagentSessionRecords(records: readonly AgentActivityRecord[]): AgentActivityRecord[] {
   const bySession = new Map<string, AgentActivityRecord>()
   for (const record of records) {
     if (!isSubagentActivityRecord(record)) continue
@@ -297,7 +297,7 @@ export function subagentProgressEvents(input: {
   return events.slice(-CONVERSATION_AGENT_ACTIVITY_LIMIT)
 }
 
-export interface SubagentStatusLine {
+interface SubagentStatusLine {
   text: string
   tone: "neutral" | "error"
   mono?: boolean
@@ -414,7 +414,7 @@ export function subagentTaskHeadline(
   return picked ? compactProgressText(picked, limit) : ""
 }
 
-export function subagentLatestStatusLine(
+function subagentLatestStatusLine(
   events: readonly SubagentProgressEvent[],
   status: AgentActivityStatus,
   formatEditedFiles: (files: string) => string,

@@ -35,7 +35,7 @@ export const WorkloadBriefSchema = z
 
 export type WorkloadBrief = z.infer<typeof WorkloadBriefSchema>
 
-export const GoalWorkloadSelectedSubjectSchema = z
+const GoalWorkloadSelectedSubjectSchema = z
   .object({
     delivery_slice_id: Identifier.schema("goal"),
     delivery_slice_revision_id: Identifier.schema("goal"),
@@ -43,7 +43,7 @@ export const GoalWorkloadSelectedSubjectSchema = z
   })
   .strict()
 
-export const GoalWorkloadCoverageIssueSchema = z.enum([
+const GoalWorkloadCoverageIssueSchema = z.enum([
   "selected_revision_set_empty",
   "selected_revision_missing",
   "unselected_revision_submitted",
@@ -55,7 +55,7 @@ export type GoalWorkloadCoverageIssue = z.infer<typeof GoalWorkloadCoverageIssue
 
 const GoalIDArraySchema = z.array(Identifier.schema("goal"))
 
-export const GoalWorkloadCoverageReceiptSchema = z
+const GoalWorkloadCoverageReceiptSchema = z
   .object({
     status: z.enum(["complete", "incomplete", "conflict"]),
     selected_revision_ids: GoalIDArraySchema,

@@ -7,29 +7,29 @@ import { OAUTH_AUTHORIZATION_TIMEOUT_MS } from "@/plugin/oauth-lifecycle"
 import { OauthCallbackPage } from "./oauth-page"
 import { parsePastedOAuthRedirect } from "./oauth-redirect"
 
-export interface PkcePair {
+interface PkcePair {
   verifier: string
   challenge: string
 }
 
-export interface LoopbackCallbackReceived {
+interface LoopbackCallbackReceived {
   code: string
   params: URLSearchParams
   response?: ServerResponse
 }
 
-export function randomBase64Url(bytes = 32): string {
+function randomBase64Url(bytes = 32): string {
   return Buffer.from(crypto.getRandomValues(new Uint8Array(bytes))).toString("base64url")
 }
 
-export async function generatePkce(): Promise<PkcePair> {
+async function generatePkce(): Promise<PkcePair> {
   const verifier = randomBase64Url(32)
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))
   const challenge = Buffer.from(digest).toString("base64url")
   return { verifier, challenge }
 }
 
-export function answerLoopbackResponse(
+function answerLoopbackResponse(
   response: ServerResponse | undefined,
   provider: string,
   error?: string,
@@ -44,7 +44,7 @@ export function answerLoopbackResponse(
   response.end(OauthCallbackPage.success({ provider }))
 }
 
-export async function listenLoopbackServer(input: {
+async function listenLoopbackServer(input: {
   host?: string
   port?: number
   handler: (request: IncomingMessage, response: ServerResponse) => void
@@ -72,7 +72,7 @@ export async function listenLoopbackServer(input: {
   return { server, port: address.port }
 }
 
-export async function closeLoopbackServer(server: Server): Promise<void> {
+async function closeLoopbackServer(server: Server): Promise<void> {
   if (!server.listening) return
   await new Promise<void>((resolve) => {
     server.closeAllConnections?.()
@@ -80,7 +80,7 @@ export async function closeLoopbackServer(server: Server): Promise<void> {
   })
 }
 
-export interface LoopbackCodeFlowOptions {
+interface LoopbackCodeFlowOptions {
   provider: string
   host?: string
   port?: number
@@ -92,7 +92,7 @@ export interface LoopbackCodeFlowOptions {
   cancelled?: (params: URLSearchParams, state: string) => boolean
 }
 
-export interface LoopbackCodeFlow {
+interface LoopbackCodeFlow {
   port: number
   redirect: string
   state: string

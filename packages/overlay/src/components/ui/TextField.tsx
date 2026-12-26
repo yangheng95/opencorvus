@@ -10,13 +10,13 @@ import {
   type Setter,
 } from "solid-js"
 
-export const TEXT_FIELD_SIZES = ["sm", "md"] as const
-export const TEXT_FIELD_VARIANTS = ["default", "search", "multiline", "group"] as const
+const TEXT_FIELD_SIZES = ["sm", "md"] as const
+const TEXT_FIELD_VARIANTS = ["default", "search", "multiline", "group"] as const
 
 export type TextFieldSize = (typeof TEXT_FIELD_SIZES)[number]
-export type TextFieldVariant = (typeof TEXT_FIELD_VARIANTS)[number]
+type TextFieldVariant = (typeof TEXT_FIELD_VARIANTS)[number]
 
-export interface TextFieldRootProps extends JSX.HTMLAttributes<HTMLElement> {
+interface TextFieldRootProps extends JSX.HTMLAttributes<HTMLElement> {
   as?: "div" | "label"
   size?: TextFieldSize
   variant?: TextFieldVariant
@@ -24,9 +24,9 @@ export interface TextFieldRootProps extends JSX.HTMLAttributes<HTMLElement> {
   invalid?: boolean
 }
 
-export type TextFieldLabelProps = JSX.HTMLAttributes<HTMLSpanElement>
-export type TextFieldInputProps = JSX.InputHTMLAttributes<HTMLInputElement>
-export interface TextFieldTextAreaProps extends JSX.TextareaHTMLAttributes<HTMLTextAreaElement> {
+type TextFieldLabelProps = JSX.HTMLAttributes<HTMLSpanElement>
+type TextFieldInputProps = JSX.InputHTMLAttributes<HTMLInputElement>
+interface TextFieldTextAreaProps extends JSX.TextareaHTMLAttributes<HTMLTextAreaElement> {
   surface?: "default" | "composer"
 }
 

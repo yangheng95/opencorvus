@@ -8,7 +8,7 @@ import type { SessionRuntimeContract } from "@/session/runtime-contract"
 import { sessionLifecycleOrderKey } from "@/session/status"
 import { NamedError } from "@opencorvus-ai/util/error"
 
-export function workerTurnDescriptorPayloadForRuntimeContract(
+function workerTurnDescriptorPayloadForRuntimeContract(
   contract: SessionRuntimeContract | undefined,
   sessionID: string,
 ): WorkerTurnDescriptor.Payload | undefined {
@@ -17,7 +17,7 @@ export function workerTurnDescriptorPayloadForRuntimeContract(
   return WorkerTurnDescriptor.get({ id: descriptorID, sessionID })?.payload
 }
 
-export function toolSwitchesFromWorkerTurnDescriptor(
+function toolSwitchesFromWorkerTurnDescriptor(
   descriptor: WorkerTurnDescriptor.Payload | undefined,
 ): Record<string, boolean> | undefined {
   if (!descriptor) return undefined

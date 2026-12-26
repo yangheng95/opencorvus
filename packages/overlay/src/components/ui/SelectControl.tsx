@@ -7,7 +7,7 @@ import { guardModifiedMenuTriggerKey, containDismissableLayerEscape, isImeKeyboa
 import { topLayerPortalMount } from "../../utils/top-layer"
 
 type SelectDataAttributes = Record<string, string | undefined>
-export type SelectControlVariant = "control" | "composer"
+type SelectControlVariant = "control" | "composer"
 
 export interface SelectControlProps<T extends object> {
   options: T[]

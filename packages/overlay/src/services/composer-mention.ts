@@ -112,7 +112,7 @@ export function resolveComposerReferenceEmptyState(input: {
   return "error_only"
 }
 
-export function composerMentionSyntax(kind: ComposerMentionKind): string {
+function composerMentionSyntax(kind: ComposerMentionKind): string {
   return COMPOSER_MENTION_SYNTAX[kind]
 }
 

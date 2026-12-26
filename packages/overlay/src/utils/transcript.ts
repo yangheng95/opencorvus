@@ -61,7 +61,7 @@ function questionAnswerHistory(questions: InteractionQuestion[], answers: unknow
 }
 
 /** Build retained answer lines from the original option labels and custom text. */
-export function interactionAnswerLines(interaction: InteractionData): string[] {
+function interactionAnswerLines(interaction: InteractionData): string[] {
   const response = record(interaction?.response) ? interaction.response : null
   const payload = record(interaction?.payload) ? interaction.payload : null
   const questions: InteractionQuestion[] = Array.isArray(payload?.questions) ? payload.questions : []
@@ -88,7 +88,7 @@ export function interactionAnswerLines(interaction: InteractionData): string[] {
 }
 
 /** Check whether the canonical response identifies an automatic reply. */
-export function isAutoReplied(interaction: InteractionData): boolean {
+function isAutoReplied(interaction: InteractionData): boolean {
   const response = record(interaction?.response) ? interaction.response : null
   return response?.auto_reply === true
 }

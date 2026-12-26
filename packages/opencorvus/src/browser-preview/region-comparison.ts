@@ -43,15 +43,6 @@ class BrowserPreviewRegionGeometryError extends Error {
   }
 }
 
-export {
-  BrowserPreviewRegionBinding,
-  BrowserPreviewRegionBox,
-  BrowserPreviewCropIntent,
-  BrowserPreviewRegionLocator,
-  BrowserPreviewSourceImageArtifactRef,
-  browserPreviewRegionIdentityKey,
-} from "./region-schema"
-
 const BrowserPreviewImageSize = z
   .object({
     width: z.number().finite().positive(),

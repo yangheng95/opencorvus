@@ -80,7 +80,7 @@ export interface SettingsDetailSectionProps extends Omit<JSX.HTMLAttributes<HTML
   class?: string
 }
 
-export function SettingsSectionHeader(props: {
+function SettingsSectionHeader(props: {
   title?: JSX.Element
   description?: JSX.Element
   actions?: JSX.Element

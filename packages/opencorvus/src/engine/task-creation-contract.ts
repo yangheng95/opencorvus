@@ -31,14 +31,11 @@ import { canonicalJSONValue } from "@/util/canonical-digest"
 
 export {
   canonicalTaskCreationContract,
-  assertCurrentTaskCreationContract,
-  assertCurrentTaskCreationRequest,
   canonicalInlineUploadAttachment,
   globalTaskRequestContract,
   panelTaskCreationCallerInput,
   taskCreationCallerRequest,
   taskCreationContractFingerprint,
-  type CanonicalJSON,
   type TaskCreationCallerInput,
 } from "./task-creation-request"
 

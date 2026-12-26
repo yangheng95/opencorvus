@@ -8,7 +8,7 @@ export interface CardDisplayGroup {
   execution: boolean
 }
 
-export interface CardDisplayProjectionInput {
+interface CardDisplayProjectionInput {
   parts: CardPart[]
   collapsedContextMessageIDs?: string[]
   turnArtifacts?: CardNode["turnArtifacts"]
@@ -38,7 +38,7 @@ export interface TurnProcessFoldResult {
 
 /** Partition a card's visible parts into chronological display groups while preserving
  * narrative, delegated-context, interaction, artifact, and failure boundaries. */
-export function buildCardDisplayGroups(input: CardDisplayProjectionInput): CardDisplayGroup[] {
+function buildCardDisplayGroups(input: CardDisplayProjectionInput): CardDisplayGroup[] {
   const displayParts = input.parts || []
   const projectedMessageIDs = [
     ...(input.turnArtifacts || []),

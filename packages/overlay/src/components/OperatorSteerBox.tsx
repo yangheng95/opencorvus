@@ -141,7 +141,7 @@ export function createOperatorSteerController(
   }
 }
 
-export function OperatorSteerTrigger(props: { controller: OperatorSteerController }) {
+function OperatorSteerTrigger(props: { controller: OperatorSteerController }) {
   return (
     <Button
       type="button"

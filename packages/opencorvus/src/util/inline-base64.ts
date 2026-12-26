@@ -52,7 +52,7 @@ export function findNextInlineBase64DataUrl(text: string, fromIndex = 0): Inline
   }
 }
 
-export function inlineDataUrlMatch(text: string): RegExpExecArray | null {
+function inlineDataUrlMatch(text: string): RegExpExecArray | null {
   return INLINE_DATA_URL_RE.exec(text)
 }
 
@@ -61,13 +61,13 @@ export function inlineBase64DataUrlSnippet(span: InlineBase64DataUrlSpan): strin
   return `inline_binary_omitted(kind=data_url offset=${span.start} media=${span.mime || "implicit"} payload_chars=${length})`
 }
 
-export type InlineRawBase64PayloadMatch = {
+type InlineRawBase64PayloadMatch = {
   token: string
   index: number
   reason: "binary_magic" | "non_text_binary"
 }
 
-export function inlineRawBase64PayloadMatch(text: string): InlineRawBase64PayloadMatch | undefined {
+function inlineRawBase64PayloadMatch(text: string): InlineRawBase64PayloadMatch | undefined {
   RAW_BASE64_TOKEN_RE.lastIndex = 0
   for (;;) {
     const match = RAW_BASE64_TOKEN_RE.exec(text)
@@ -83,7 +83,7 @@ export function inlineRawBase64PayloadMatch(text: string): InlineRawBase64Payloa
   }
 }
 
-export function inlineRawBase64PayloadSnippet(text: string, match: InlineRawBase64PayloadMatch): string {
+function inlineRawBase64PayloadSnippet(text: string, match: InlineRawBase64PayloadMatch): string {
   return `inline_binary_omitted(kind=raw_base64 offset=${match.index} reason=${match.reason} payload_chars=${match.token.length})`
 }
 

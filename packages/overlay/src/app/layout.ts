@@ -26,7 +26,8 @@ const LUCIDE_ICON_NAME_SET = new Set<string>(LUCIDE_ICON_NAMES)
 
 let pendingPaneLayoutState: PaneState | null = null
 
-export const [panelInlineSize, setPanelInlineSize] = createSignal(0, { equals: false })
+const [panelInlineSize, setPanelInlineSize] = createSignal(0, { equals: false })
+export { panelInlineSize }
 
 export const workspacePaneConfig: PaneConfig = {
   ...PANEL_PANE_CONFIG,

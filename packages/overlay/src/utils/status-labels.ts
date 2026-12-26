@@ -1,11 +1,11 @@
 import { t } from "./i18n"
 
-export const TASK_ACTIVITY_STATUSES = ["running", "inactive"] as const
+const TASK_ACTIVITY_STATUSES = ["running", "inactive"] as const
 export type TaskActivityStatus = (typeof TASK_ACTIVITY_STATUSES)[number]
 
 const taskActivityStatusSet = new Set<string>(TASK_ACTIVITY_STATUSES)
 
-export class UnsupportedStatusLabelError extends Error {
+class UnsupportedStatusLabelError extends Error {
   constructor(
     readonly domain: "task activity",
     readonly status: string,
@@ -15,7 +15,7 @@ export class UnsupportedStatusLabelError extends Error {
   }
 }
 
-export function isTaskActivityStatus(status: string): status is TaskActivityStatus {
+function isTaskActivityStatus(status: string): status is TaskActivityStatus {
   return taskActivityStatusSet.has(status)
 }
 
@@ -27,7 +27,7 @@ export function taskActivityStatusLabel(status: TaskActivityStatus): string {
   return t(`task.status.${status}`)
 }
 
-export function taskActivityStatusLabelFromString(status: string): string {
+function taskActivityStatusLabelFromString(status: string): string {
   const normalized = normalizedStatus(status)
   if (normalized === "active") return t("task.status.running")
   if (normalized === "idle") return t("task.status.inactive")

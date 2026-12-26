@@ -153,7 +153,7 @@ export function isTreeWriterPassThroughEventType(type: string): boolean {
   return TREE_WRITER_PASS_THROUGH_EXACT_TYPES.has(type) || hasPrefix(type, TREE_WRITER_PASS_THROUGH_PREFIXES)
 }
 
-export function isTreeWriterKnownEventType(type: string): boolean {
+function isTreeWriterKnownEventType(type: string): boolean {
   return (
     TREE_WRITER_PROJECTED_EXACT_TYPES.has(type) ||
     isTreeWriterNoopEventType(type) ||

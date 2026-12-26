@@ -1,7 +1,7 @@
 import type { Terminal } from "@xterm/xterm"
 import { createSignal, type Accessor } from "solid-js"
 
-export const TERMINAL_FONT_SIZE_STORAGE_KEY = "opencorvus.terminal.fontSize"
+const TERMINAL_FONT_SIZE_STORAGE_KEY = "opencorvus.terminal.fontSize"
 export const DEFAULT_TERMINAL_FONT_SIZE = 12.5
 export const MIN_TERMINAL_FONT_SIZE = 10
 export const MAX_TERMINAL_FONT_SIZE = 20
@@ -12,12 +12,12 @@ export const TERMINAL_QUICK_COMMANDS: readonly { id: string; labelKey: string; c
   { id: "git-log", labelKey: "terminal.quick.git_log", command: "git log -n 10 --oneline" },
 ]
 
-export function clampTerminalFontSize(size: number): number {
+function clampTerminalFontSize(size: number): number {
   if (!Number.isFinite(size)) return DEFAULT_TERMINAL_FONT_SIZE
   return Math.min(MAX_TERMINAL_FONT_SIZE, Math.max(MIN_TERMINAL_FONT_SIZE, Math.round(size * 2) / 2))
 }
 
-export function readStoredTerminalFontSize(): number {
+function readStoredTerminalFontSize(): number {
   try {
     const raw = typeof localStorage !== "undefined" ? localStorage.getItem(TERMINAL_FONT_SIZE_STORAGE_KEY) : null
     if (!raw) return DEFAULT_TERMINAL_FONT_SIZE
@@ -27,8 +27,9 @@ export function readStoredTerminalFontSize(): number {
   }
 }
 
-export const [sharedTerminalFontSize, setSharedTerminalFontSizeSignal] =
+const [sharedTerminalFontSize, setSharedTerminalFontSizeSignal] =
   createSignal<number>(readStoredTerminalFontSize())
+export { sharedTerminalFontSize }
 
 export function setSharedTerminalFontSize(size: number): void {
   const clamped = clampTerminalFontSize(size)
@@ -47,7 +48,7 @@ export interface ProjectPackageScript {
   command: string
 }
 
-export const PRIORITY_SCRIPT_ORDER = ["dev", "start", "test", "build", "typecheck", "lint", "check", "format"]
+const PRIORITY_SCRIPT_ORDER = ["dev", "start", "test", "build", "typecheck", "lint", "check", "format"]
 
 export function parsePackageScripts(rawJson: string): {
   runner: "bun" | "pnpm" | "yarn" | "npm"

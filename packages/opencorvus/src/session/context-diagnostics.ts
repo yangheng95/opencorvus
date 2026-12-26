@@ -41,19 +41,6 @@ import {
   nonEmptyTrimmed,
   buildContextComposition,
 } from "./context-composition"
-export {
-  ContextCategoryKeySchema,
-  type ContextCategoryBreakdown,
-  type LoadedSkillContextBreakdown,
-  type ActiveToolContextBreakdown,
-  type SubagentContextStatus,
-  type SubagentContextBreakdown,
-  type SessionContextComposition,
-  type SubagentContextSeed,
-  type ContextCompositionAnalysisInput,
-  classifyContextToolKind,
-  apportionIntegerTokens,
-} from "./context-composition"
 
 const ToolOutputBreakdownSchema = z.object({
   tool: z.string(),
@@ -132,7 +119,7 @@ const SessionContextDiagnosticsReportSchema = z.object({
 })
 
 type ToolOutputBreakdown = z.infer<typeof ToolOutputBreakdownSchema>
-export type SessionContextDiagnosticsReport = z.infer<typeof SessionContextDiagnosticsReportSchema>
+type SessionContextDiagnosticsReport = z.infer<typeof SessionContextDiagnosticsReportSchema>
 
 const SQL_IN_CHUNK_SIZE = 200
 
@@ -774,7 +761,7 @@ async function resolveModelLimitsForSession(input: {
   }
 }
 
-export async function inspect(sessionID: string): Promise<SessionContextDiagnosticsReport> {
+async function inspect(sessionID: string): Promise<SessionContextDiagnosticsReport> {
   const allMessages = await Session.messages({ sessionID })
   const activeMessages = await Message.filterCompacted(allMessages.toReversed())
 
@@ -806,7 +793,7 @@ export async function inspect(sessionID: string): Promise<SessionContextDiagnost
   })
 }
 
-export function formatReport(report: SessionContextDiagnosticsReport): string {
+function formatReport(report: SessionContextDiagnosticsReport): string {
   const hitRate = (usage: { totalPromptTokens: number; cacheHitRatePct: number }) =>
     usage.totalPromptTokens > 0 ? `${usage.cacheHitRatePct}%` : "unavailable"
   const comp = report.composition

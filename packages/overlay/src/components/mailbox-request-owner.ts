@@ -1,12 +1,12 @@
 import type { ApiAuthority } from "../services/api"
 
-export type MailboxRequestScope = {
+type MailboxRequestScope = {
   authority: ApiAuthority
   view: string
   search: string
 }
 
-export type OwnedMailboxRequest = {
+type OwnedMailboxRequest = {
   signal: AbortSignal
   owns(scope: MailboxRequestScope): boolean
   commit(scope: MailboxRequestScope, callback: () => void): boolean

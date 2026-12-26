@@ -15,7 +15,7 @@ import {
 export const CONVERSATION_BUNDLE_LIMITS = Object.freeze({ attachments: 128, bytes: 256 * 1024 * 1024 })
 export type ConversationBundleOptions = Omit<ConversationExportOptions, "format" | "attachmentDestination">
 
-export class ConversationBundleError extends Error {
+class ConversationBundleError extends Error {
   override readonly name = "ConversationBundleError"
   constructor(
     readonly code: "ATTACHMENT_COUNT_LIMIT" | "ATTACHMENT_BYTES_LIMIT" | "ATTACHMENT_REFERENCE_INVALID" | "ATTACHMENT_SIZE_MISMATCH",

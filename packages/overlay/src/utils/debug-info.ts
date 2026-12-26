@@ -48,7 +48,7 @@ function aiAnalysisRequest(scope: "Task" | "Chat"): string[] {
 }
 
 /** Format a millisecond timestamp for copyable debug blobs. */
-export function formatDebugTime(ms: unknown): string {
+function formatDebugTime(ms: unknown): string {
   const n = typeof ms === "number" ? ms : Number(ms)
   if (!Number.isFinite(n) || n <= 0) return "-"
   return new Date(n)

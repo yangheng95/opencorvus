@@ -65,7 +65,7 @@ export type CardKind =
  * retains its record without claiming a queued or running execution. */
 export type CardStatus = ConversationAgentActivityStatus
 
-export type SessionTerminalStatus = Extract<SessionStatus, { type: "terminal" }>
+type SessionTerminalStatus = Extract<SessionStatus, { type: "terminal" }>
 export type SessionTerminalReason = SessionTerminalStatus["reason"] | "coordinated"
 /** Card terminal semantics intentionally collapse missing durable artifacts
  *  into the existing error presentation instead of adding a parallel User

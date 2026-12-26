@@ -5,7 +5,7 @@ import { Match, Switch, splitProps, type JSX } from "solid-js"
 import { isImeKeyboardEvent } from "../../utils/keyboard"
 import { keyedListboxCollectionNodes } from "./listbox-collection"
 
-export type ListboxDensity = "default" | "rich"
+type ListboxDensity = "default" | "rich"
 
 type RootProps<Option, OptGroup> = PolymorphicProps<"ul", KobalteListbox.ListboxRootProps<Option, OptGroup, "ul">> & {
   density: ListboxDensity

@@ -98,7 +98,7 @@ function connectionOwnership(input: Partial<OverlaySettings>): boolean {
   return input.autoServer ?? (input.serverUrl === undefined && DEFAULT_SETTINGS.autoServer)
 }
 
-export function sanitizeProjectEditor(value: unknown): ProjectEditorID {
+function sanitizeProjectEditor(value: unknown): ProjectEditorID {
   const text = String(value || "").trim()
   if (!text) return DEFAULT_SETTINGS.projectEditor
   const editor = PROJECT_EDITOR_IDS.find((id) => id === text)
@@ -116,7 +116,7 @@ const DEFAULT_LOCALE = runtimeLocale()
 // index.html applies that theme to documentElement before Solid mounts; if the
 // store defaulted to a fixed id instead, the first applySettings would
 // immediately overwrite it and the requested theme would never survive boot.
-export const DEFAULT_THEME = runtimeStartupTheme()
+const DEFAULT_THEME = runtimeStartupTheme()
 
 export const DEFAULT_SETTINGS: OverlaySettings = {
   serverUrl: DEFAULT_SERVER,
@@ -161,7 +161,7 @@ export interface SettingsSaveAction {
   onFailure?: (input: { error: unknown; confirmed: Readonly<PersistedOverlaySettings> }) => void
 }
 
-export interface SettingsSavePreparation {
+interface SettingsSavePreparation {
   overrides?: Partial<OverlaySettings>
   assertCurrent?: () => void
   onConfirmed?: (confirmed: Readonly<PersistedOverlaySettings>) => undefined
@@ -330,13 +330,9 @@ export function bumpWorkspaceEpoch(): void {
   setSettingsStore("workspaceEpoch", (n) => n + 1)
 }
 
-export function bumpDirectoryEpoch(): void {
-  setSettingsStore("directoryEpoch", (n) => n + 1)
-}
-
 // ── Directory helpers ──
 
-export function savedDirectoryValue(directory: unknown): string {
+function savedDirectoryValue(directory: unknown): string {
   const next = typeof directory === "string" ? directory.trim() : ""
   return next
 }

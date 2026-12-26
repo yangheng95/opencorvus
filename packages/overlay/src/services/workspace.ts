@@ -30,22 +30,22 @@ import {
 } from "./workspace/selection"
 
 export {
-  type WorkspaceMode, type EnterEmptyWorkspaceOptions, workspaceMode, clearWorkspaceRuntime,
-  clearProjectScopeData, enterEmptyWorkspace, activeDirectory, syncActiveDirectoryApiContext,
+  workspaceMode,
+  clearProjectScopeData, activeDirectory, syncActiveDirectoryApiContext,
   ownsWorkspaceSelection,
 } from "./workspace/scope"
 
 export {
   type ApplyDirectoryOptions, beginWorkspaceSelection, supersedePendingWorkspaceSelection,
-  createWorkspaceDepartureIntent, type WorkspaceAdmission, isWorkspaceSelectionReady,
+  createWorkspaceDepartureIntent, isWorkspaceSelectionReady,
   requestWorkspaceSelection, applyDirectory,
 } from "./workspace/selection"
 
 export {
-  type GlobalComposerProjectRequest, type GlobalComposerProjectResolution, type ComposerProjectOperation,
-  resolveGlobalComposerProject, type GlobalComposerSubmissionContext,
-  resolveGlobalComposerSubmissionContext, type ProjectDeleteResult, type ProjectDeleteOutcome,
-  type ProjectRenameResult, type AnonymousProjectPromotionResult, promoteAnonymousProject,
+  type ComposerProjectOperation,
+  resolveGlobalComposerProject,
+  resolveGlobalComposerSubmissionContext,
+  promoteAnonymousProject,
   renameProjectRecord, deleteProjectState,
 } from "./workspace/projects"
 

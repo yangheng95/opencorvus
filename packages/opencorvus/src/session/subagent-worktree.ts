@@ -65,14 +65,14 @@ export interface SessionLocalDelegationMetadata {
   appliedAt?: unknown
 }
 
-export const SubagentWorktreeCommitSchema = z
+const SubagentWorktreeCommitSchema = z
   .object({
     sha: z.string().min(1),
     subject: z.string(),
   })
   .strict()
 
-export type SubagentWorktreeCommit = z.infer<typeof SubagentWorktreeCommitSchema>
+type SubagentWorktreeCommit = z.infer<typeof SubagentWorktreeCommitSchema>
 
 export const SubagentWorktreeSummarySchema = z
   .object({
@@ -117,7 +117,7 @@ export interface SubagentDiscardReceipt {
   readonly snapshot: ManagedSubagentRunSnapshot
 }
 
-export interface SubagentApplyConflict {
+interface SubagentApplyConflict {
   readonly path: string
   readonly reason: string
 }
@@ -874,7 +874,7 @@ const worktreeDeletionCleanupState = createInstanceState(
   "session-subagent-worktree-cleanup",
 )
 
-export function ensureWorktreeDeletionCleanupListener(): void {
+function ensureWorktreeDeletionCleanupListener(): void {
   try {
     worktreeDeletionCleanupState()
   } catch {

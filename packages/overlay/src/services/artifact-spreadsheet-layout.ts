@@ -2,7 +2,7 @@ export const SPREADSHEET_DEFAULT_COLUMN_WIDTH = 88
 export const SPREADSHEET_MAX_AUTO_COLUMN_WIDTH = 320
 export const SPREADSHEET_BANNER_COLUMN_CAP = 180
 
-export type SpreadsheetLayoutCell = {
+type SpreadsheetLayoutCell = {
   address: string
   value?: string | number | boolean | null
   formula?: string

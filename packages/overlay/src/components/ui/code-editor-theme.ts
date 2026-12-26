@@ -125,7 +125,7 @@ export function revealLinesEffect(band: { fromLine: number; toLine: number } | n
  * every theme; anything unmapped inherits `--text`, which keeps punctuation and
  * operators legible instead of pushing them into a token colour.
  */
-export const overlayHighlightStyle = HighlightStyle.define([
+const overlayHighlightStyle = HighlightStyle.define([
   { tag: [tags.keyword, tags.modifier, tags.operatorKeyword, tags.controlKeyword, tags.definitionKeyword], color: "var(--oc-syntax-keyword)" },
   { tag: [tags.moduleKeyword, tags.self, tags.null], color: "var(--oc-syntax-keyword)" },
   { tag: [tags.string, tags.special(tags.string), tags.regexp, tags.escape], color: "var(--oc-syntax-string)" },

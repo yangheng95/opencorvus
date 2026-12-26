@@ -83,7 +83,7 @@ interface GoalGroupProps {
 
 // ── Main GoalGroup ──
 
-export function GoalGroup(props: GoalGroupProps) {
+function GoalGroup(props: GoalGroupProps) {
   // Cards with exactly associated active Sessions default open; an explicit operator choice remains authoritative.
   // Key is namespaced with "gwg:" so it never collides with conversation-panel keys.
   const cardKey = () => `gwg:${props.goal.deliverySliceID}`

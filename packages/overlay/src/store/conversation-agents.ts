@@ -1,14 +1,10 @@
 export {
-  type ConversationAgentSessionView,
-  type ConversationAgentMessageView,
   type ConversationAgentView,
-  type ConversationAgentStore,
   conversationAgentSourceKey,
 } from "./conversation-agents/model"
 export { validateConversationAgentView } from "./conversation-agents/projection"
 export {
   conversationAgentStore,
-  setConversationAgentStore,
   conversationAgentRecordsForSource,
   conversationAgentRecordForSourceSession,
   flushLiveConversationAgentPartDeltas,
@@ -17,7 +13,6 @@ export {
   clearConversationAgentRenderedTargets,
   hydrateConversationAgentView,
   mergeConversationAgentHistory,
-  attachConversationAgentViewTargets,
   applyLiveConversationAgentMessageUpdated,
   advanceLiveConversationAgentTranscriptSequence,
   applyLiveConversationAgentPartUpdated,

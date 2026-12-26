@@ -179,7 +179,7 @@ export async function localServerInfo(
   }
 }
 
-export interface SyncLocalServerUrlOptions {
+interface SyncLocalServerUrlOptions {
   authority?: ApiAuthority
   onFailure?: (cause: unknown) => void
   onBound?: (authority: ApiAuthority) => void

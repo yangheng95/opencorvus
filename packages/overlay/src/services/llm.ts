@@ -15,7 +15,6 @@ import {
   authText,
 } from "./llm-catalog"
 export {
-  type ProviderEntry,
   type AuthMethodItem,
   type ProviderStatusInfo,
   providerEntry,
@@ -28,9 +27,7 @@ export {
   providerAuthMethods,
   providerPreferredOauthMethod,
   providerState,
-  type SortedProvider,
   type ConnectedModelOption,
-  sortedProviders,
   modelsForProvider,
   connectedModelOptions,
 } from "./llm-catalog"

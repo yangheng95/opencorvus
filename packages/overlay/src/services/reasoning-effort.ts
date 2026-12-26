@@ -1,7 +1,7 @@
 import { appStore } from "../store/app"
 import { t } from "../utils/i18n"
 
-export const CANONICAL_REASONING_EFFORT_ORDER = ["none", "minimal", "low", "medium", "high", "xhigh", "max"] as const
+const CANONICAL_REASONING_EFFORT_ORDER = ["none", "minimal", "low", "medium", "high", "xhigh", "max"] as const
 const ranks = new Map<string, number>(CANONICAL_REASONING_EFFORT_ORDER.map((level, index) => [level, index]))
 
 export function sortReasoningVariants(variants: Iterable<string>): string[] {

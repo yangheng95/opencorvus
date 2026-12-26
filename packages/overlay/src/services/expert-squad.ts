@@ -87,7 +87,7 @@ export interface ExpertSquadExportResult {
 
 export type ExpertSquadInstallationScope = "project" | "global"
 /** Canonical identifier for the built-in Base expert squad. */
-export const BASE_EXPERT_SQUAD_ID = "base" as const
+const BASE_EXPERT_SQUAD_ID = "base" as const
 
 export interface ExpertSquadUninstallResult {
   namespace: string

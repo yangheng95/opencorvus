@@ -22,7 +22,7 @@ export type ExternalMcpDiscoveryStatus =
   | "native_equivalent"
   | "unsupported"
 
-export interface ExternalMcpNativeEquivalent {
+interface ExternalMcpNativeEquivalent {
   kind: "tool" | "skill"
   id: string
   title: string

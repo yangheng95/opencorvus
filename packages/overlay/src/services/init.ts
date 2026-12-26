@@ -357,7 +357,7 @@ export async function initApp(options: InitOptions = {}): Promise<void> {
   }
 }
 
-export function createInitialDirectoryResolver(
+function createInitialDirectoryResolver(
   resolve: () => Promise<boolean> = ensureDefaultDirectory,
 ): () => Promise<boolean> {
   let resolution: { promise: Promise<boolean>; authority: ApiAuthority } | undefined

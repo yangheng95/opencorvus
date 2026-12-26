@@ -19,8 +19,6 @@ export const SCREENSHOT_BROWSER_ITEM_LIMIT = 120
 
 export type { ScreenshotBrowserItem } from "../store/card-tree"
 
-export { SCREENSHOT_BROWSER_THUMBNAIL_VARIANT }
-
 export interface ScreenshotBrowserGroup {
   key: string
   ownerID: string
@@ -193,7 +191,7 @@ function ownerFields(owner: ScreenshotBrowserOwner) {
   }
 }
 
-export function screenshotBrowserThumbnailUrl(url: string): string {
+function screenshotBrowserThumbnailUrl(url: string): string {
   if (!isStoredAttachmentUrl(url)) {
     throw new Error(`Screenshot thumbnail source must be a stored attachment URL: ${url}`)
   }
@@ -443,7 +441,7 @@ function collectScreenshotBrowserMessage(collector: ScreenshotBrowserCollector, 
   }
 }
 
-export function collectScreenshotBrowserItems(messages: readonly ScreenshotMessage[]): ScreenshotBrowserItem[] {
+function collectScreenshotBrowserItems(messages: readonly ScreenshotMessage[]): ScreenshotBrowserItem[] {
   const collector = createScreenshotBrowserCollector()
   for (const message of messages) collectScreenshotBrowserMessage(collector, message)
   return collector.items

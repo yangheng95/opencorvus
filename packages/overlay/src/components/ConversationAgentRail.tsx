@@ -94,7 +94,7 @@ function isAbortError(error: unknown): boolean {
   return error instanceof Error && error.name === "AbortError"
 }
 
-export function agentRailLocateCompletionIsCurrent(
+function agentRailLocateCompletionIsCurrent(
   generation: number,
   currentGeneration: number,
   sourceIdentity: string,
@@ -103,7 +103,7 @@ export function agentRailLocateCompletionIsCurrent(
   return generation === currentGeneration && sourceIdentity === currentSourceIdentity
 }
 
-export function agentRailLocateErrorShouldReport(error: unknown, ownerCurrent: boolean): boolean {
+function agentRailLocateErrorShouldReport(error: unknown, ownerCurrent: boolean): boolean {
   return ownerCurrent && !isAbortError(error)
 }
 

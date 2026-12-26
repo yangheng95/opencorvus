@@ -16,9 +16,9 @@ const systemReasons = new Set([
   "budget_updated_and_resumed",
 ])
 
-export type ContinuousGoalHudTone = "neutral" | "accent" | "warn" | "good"
+type ContinuousGoalHudTone = "neutral" | "accent" | "warn" | "good"
 
-export type ContinuousGoalBudgetProgress =
+type ContinuousGoalBudgetProgress =
   | { kind: "turns"; used: number; limit: number }
   | { kind: "tokens"; used: number; limit: number }
 
@@ -49,7 +49,7 @@ function visualUnits(char: string): number {
   return 1
 }
 
-export function continuousGoalHudTone(status: ContinuousGoal["status"]): ContinuousGoalHudTone {
+function continuousGoalHudTone(status: ContinuousGoal["status"]): ContinuousGoalHudTone {
   switch (status) {
     case "active":
       return "accent"
@@ -63,7 +63,7 @@ export function continuousGoalHudTone(status: ContinuousGoal["status"]): Continu
   }
 }
 
-export function compactGoalObjectivePreview(objective: string, maxUnits = HUD_OBJECTIVE_MAX_UNITS): string {
+function compactGoalObjectivePreview(objective: string, maxUnits = HUD_OBJECTIVE_MAX_UNITS): string {
   const normalized = objective.replace(/\s+/g, " ").trim()
   if (!normalized) return ""
   const chars = Array.from(normalized)

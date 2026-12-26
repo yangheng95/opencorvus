@@ -302,7 +302,7 @@ export function formatLogText(entries: readonly LogEntry[]): string {
 // ── fmtElapsed ──
 // Format a millisecond duration as a short human-readable string.
 
-export function fmtElapsed(ms: number): string {
+function fmtElapsed(ms: number): string {
   const s = ms / 1000
   if (s < 60) return s.toFixed(1) + "s"
   const m = Math.floor(s / 60)

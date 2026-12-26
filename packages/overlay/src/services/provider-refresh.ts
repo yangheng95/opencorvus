@@ -1,7 +1,7 @@
 import { apiJson, captureApiAuthority, isApiAuthorityCurrent, assertApiAuthorityCurrent, type ApiAuthority } from "./api"
 import { AppLog } from "../utils/log"
 
-export interface ProviderRefreshIssue {
+interface ProviderRefreshIssue {
   phase?: string
   providerID?: string
   message: string

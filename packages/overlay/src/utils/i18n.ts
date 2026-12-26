@@ -67,7 +67,7 @@ function localeValue(key: string, locale: SupportedLocale = currentLocale): unkn
     .reduce<unknown>((acc, part: string) => (record(acc) ? acc[part] : undefined), source)
 }
 
-export class MissingI18nKeyError extends Error {
+class MissingI18nKeyError extends Error {
   constructor(
     readonly locale: string,
     readonly key: string,

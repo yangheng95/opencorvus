@@ -25,7 +25,7 @@ export function artifactSourceAnchor(
   return { sessionID: item.sessionID ?? undefined, messageID: item.messageID ?? undefined }
 }
 
-export interface ConversationCardScrollEventDetail extends ConversationCardScrollRequest {
+interface ConversationCardScrollEventDetail extends ConversationCardScrollRequest {
   handle: (result: boolean | Promise<boolean>) => void
 }
 

@@ -24,29 +24,16 @@ import {
 } from "./turn-budget"
 
 export {
-  compileStructuredOutputPayloadValidator,
   compactionMaterial,
   completedCompactionForSource,
   createStructuredOutputTool,
-  estimateTurnRequestBudget,
   formatStructuredOutputEnforcementPrompt,
-  isAtOrAfterCompactionCheckpoint,
-  isPostCompactionAssistantStep,
   lastRequestTokenUsage,
-  latestActiveCompactionCheckpoint,
   missingStructuredOutputError,
   parseToolSchemaBudgetRatio,
   predictiveCompactionDecision,
-  providerToolResultToModelOutput,
-  STRUCTURED_OUTPUT_DESCRIPTION,
   structuredOutputReservation,
-  structuredOutputToolChoice,
   summarizeModelMessagePayloads,
-  validateStructuredOutputPayload,
-  type PredictiveCompactionDecision,
-  type ReservedStructuredOutputTool,
-  type StructuredOutputPayloadValidator,
-  type TurnRequestBudgetEstimate,
 } from "./turn-budget"
 
 /**
@@ -230,7 +217,7 @@ export function maintenanceSummaryFailureMessage(message: Message.WithParts) {
 }
 
 export type TurnStepOutcome = "continue" | "stop" | "restart"
-export type AgentLoopStepDisposition = TurnStepOutcome | "compact"
+type AgentLoopStepDisposition = TurnStepOutcome | "compact"
 
 export type TurnStepConfig = {
   agentID: string
@@ -244,14 +231,14 @@ export type TurnStepConfig = {
   toolSchemaBudgetRatio?: number
 }
 
-export type TurnStepPrompt = {
+type TurnStepPrompt = {
   system: string[]
   systemLabels: string[]
   modelMessages: ModelMessage[]
   capabilitySurface?: LLM.StreamInput["capabilitySurface"]
 }
 
-export type TurnStepExecutionResult = {
+type TurnStepExecutionResult = {
   disposition: AgentLoopStepDisposition | "deferred"
   structuredOutput?: unknown
   assistantError?: Message.Assistant["error"]
@@ -283,7 +270,7 @@ export type PreparedTurnStep = {
   cleanup?: () => void
 }
 
-export type ExecuteTurnStepInput = {
+type ExecuteTurnStepInput = {
   step: number
   sessionID: string
   msgs: Message.WithParts[]
@@ -294,7 +281,7 @@ export type ExecuteTurnStepInput = {
   abort: AbortSignal
 }
 
-export type BeforeTurnStepDecision<TResult = void> =
+type BeforeTurnStepDecision<TResult = void> =
   | ({ kind: "execute"; consumedSteps?: number } & Omit<ExecuteTurnStepInput, "step" | "sessionID" | "abort">)
   | { kind: "continue"; resetStep?: boolean }
   | { kind: "break"; result?: TResult }
@@ -312,7 +299,7 @@ export interface TurnStepAdapter {
   }): Promise<PreparedTurnStep>
 }
 
-export type AfterTurnStepDecision<TResult = void> =
+type AfterTurnStepDecision<TResult = void> =
   | { kind: "continue"; resetStep?: boolean }
   | { kind: "stop"; result?: TResult }
 

@@ -48,7 +48,7 @@ export function agentRenderedTargetFromProjection(target: {
   }
 }
 
-export function renderedTargetForMessage(message: ConversationAgentMessageView): AgentRenderedTarget | null {
+function renderedTargetForMessage(message: ConversationAgentMessageView): AgentRenderedTarget | null {
   const messageID = String(message?.messageID || "")
   if (!messageID) return null
   const orderKey = requireTimelineOrderKeyDomain(
@@ -64,7 +64,7 @@ export function renderedTargetForMessage(message: ConversationAgentMessageView):
   return agentRenderedTargetFromProjection(target)
 }
 
-export function sessionDisplayMessageID(session: ConversationAgentSessionView): string {
+function sessionDisplayMessageID(session: ConversationAgentSessionView): string {
   const explicit = String(session?.lastDisplayMessageID || "")
   if (explicit) return explicit
   const messageIDs = Array.isArray(session?.messageIDs) ? session.messageIDs : []
@@ -72,7 +72,7 @@ export function sessionDisplayMessageID(session: ConversationAgentSessionView): 
   return typeof lastMessageID === "string" ? lastMessageID : ""
 }
 
-export function renderedTargetForSession(
+function renderedTargetForSession(
   session: ConversationAgentSessionView,
   stage: string,
 ): AgentRenderedTarget | null {
@@ -175,7 +175,7 @@ export function projectedTargetForRecord(record: {
   return null
 }
 
-export function requireProjectedTargetForRecord(
+function requireProjectedTargetForRecord(
   record: {
     sessionID: string
     targetMessageID?: string
@@ -200,7 +200,7 @@ export function clearRecordRenderedProjection(record: AgentActivityRecord): Agen
   return { ...rest }
 }
 
-export function canonicalTargetObservedAt(
+function canonicalTargetObservedAt(
   record: Pick<AgentActivityRecord, "targetMessageID" | "targetObservedAt" | "lastObservedAt">,
 ): number {
   if (!String(record.targetMessageID || "")) return 0
@@ -385,7 +385,7 @@ export function agentTargetRecordsFromMessages(
   return [...byOccurrence.values()]
 }
 
-export function targetRecordFromCurrentRecord(record: AgentActivityRecord): ConversationAgentTargetRecord | null {
+function targetRecordFromCurrentRecord(record: AgentActivityRecord): ConversationAgentTargetRecord | null {
   const projected = projectedTargetForRecord(record)
   if (!projected) return null
   return {

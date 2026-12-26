@@ -13,7 +13,7 @@ import { markdownBacktickFence } from "../utils/markdown-fence"
 export { ConversationExportError } from "./conversation-snapshot"
 
 export type ConversationExportFormat = "markdown" | "json"
-export type ConversationAttachmentDestination =
+type ConversationAttachmentDestination =
   | { kind: "server"; url: string }
   | { kind: "bundle"; paths: ReadonlyMap<string, string> }
 export type ConversationExportOptions = {

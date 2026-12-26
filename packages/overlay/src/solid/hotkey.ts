@@ -48,7 +48,7 @@ export type HotkeySpec = {
   run: (e: KeyboardEvent) => void
 }
 
-export type HotkeyEventLike = Pick<
+type HotkeyEventLike = Pick<
   KeyboardEvent,
   "key" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey"
 > & Partial<Pick<KeyboardEvent, "isComposing" | "keyCode">>

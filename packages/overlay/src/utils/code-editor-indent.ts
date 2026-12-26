@@ -3,7 +3,7 @@ export interface CodeEditorIndentConfig {
   readonly size: 2 | 4
 }
 
-export const DEFAULT_CODE_EDITOR_INDENT: CodeEditorIndentConfig = {
+const DEFAULT_CODE_EDITOR_INDENT: CodeEditorIndentConfig = {
   kind: "spaces",
   size: 2,
 }

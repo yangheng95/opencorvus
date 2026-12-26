@@ -1,11 +1,11 @@
 import { splitProps } from "solid-js"
 import type { JSX } from "solid-js"
 
-export const BADGE_TONES = ["neutral", "accent", "ok", "warn", "bad", "muted"] as const
-export const BADGE_SIZES = ["sm", "md"] as const
+const BADGE_TONES = ["neutral", "accent", "ok", "warn", "bad", "muted"] as const
+const BADGE_SIZES = ["sm", "md"] as const
 
 export type BadgeTone = (typeof BADGE_TONES)[number]
-export type BadgeSize = (typeof BADGE_SIZES)[number]
+type BadgeSize = (typeof BADGE_SIZES)[number]
 
 export interface BadgeProps extends JSX.HTMLAttributes<HTMLSpanElement> {
   tone?: BadgeTone

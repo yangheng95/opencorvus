@@ -71,7 +71,7 @@ export function TextPart(props: { text: string; streaming?: boolean; trailing?: 
   )
 }
 
-export function StreamingMarkdownPart(props: {
+function StreamingMarkdownPart(props: {
   document?: boolean
   model?: ReturnType<typeof createStreamingTextPartModel>
   onTask?: (task: TaskMarker, source: string) => boolean

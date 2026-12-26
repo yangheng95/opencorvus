@@ -218,7 +218,7 @@ export const CONFIG_SECTIONS: readonly ConfigSection[] = [
   },
 ]
 
-export interface AppDialogState extends AppDialogOptions {
+interface AppDialogState extends AppDialogOptions {
   open: boolean
   epoch: number
   submitting: boolean
@@ -228,7 +228,7 @@ export interface AppDialogState extends AppDialogOptions {
   submitErrorDetails: string
 }
 
-export interface ConfigDialogState {
+interface ConfigDialogState {
   open: boolean
   search: string
   activeTab: ConfigDialogTab

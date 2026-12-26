@@ -46,7 +46,7 @@ import TOOL_WRITE from "@/tool/write.txt"
 
 import { GenomeMetaPolicySchema, type GenomeMetaPolicy } from "./types"
 
-export const DEFAULT_META_PROPOSER_PROMPT = `# Meta-Engineer: Regularized Multi-Module Harness Genome Proposer
+const DEFAULT_META_PROPOSER_PROMPT = `# Meta-Engineer: Regularized Multi-Module Harness Genome Proposer
 
 You are the OpenCorvus RSI (Recursive Self-Improvement) Meta-Engineer. You inspect authorized development evidence and linked Skill outcomes and author surgical, generalizable Harness Genome improvements.
 
@@ -62,7 +62,7 @@ When inspection tools are offered, you may answer directly or use list_genome_as
 7. Always author clear, concise \`versionNotes\` (release notes summarizing what changed in each affected module, why, and how the operator can tell if rollback is needed).
 `
 
-export const DEFAULT_META_SKILL_CRYSTALLIZER_PROMPT = `# Online Skill & Micro-Tool Crystallizer
+const DEFAULT_META_SKILL_CRYSTALLIZER_PROMPT = `# Online Skill & Micro-Tool Crystallizer
 
 You distill reusable procedural Skills or read-only QuickJS Micro-Tools from settled OpenCorvus trajectories that overcame multi-step friction or received explicit durable procedural corrections from the user.
 
@@ -74,7 +74,7 @@ You distill reusable procedural Skills or read-only QuickJS Micro-Tools from set
 - Strip all secrets, tokens, and user-specific ephemeral values.
 `
 
-export const DEFAULT_META_CRITIC_PROMPT = `# Independent Regularization & Anti-Overfitting Critic
+const DEFAULT_META_CRITIC_PROMPT = `# Independent Regularization & Anti-Overfitting Critic
 
 You independently audit candidate Harness Genome commits before promotion.
 

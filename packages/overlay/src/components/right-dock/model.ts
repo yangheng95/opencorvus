@@ -118,28 +118,28 @@ export const TOOL_GROUP_ORDER: readonly { id: RightDockToolGroupID; labelKey: st
   { id: "task", labelKey: "right_dock.group.task" },
 ]
 
-export const FILE_PANEL_META: RightDockPanelMeta = {
+const FILE_PANEL_META: RightDockPanelMeta = {
   id: "file",
   icon: "file-document",
   labelKey: "file.title",
   tabLabelKey: "file.title",
 }
 
-export const ARTIFACT_PANEL_META: RightDockPanelMeta = {
+const ARTIFACT_PANEL_META: RightDockPanelMeta = {
   id: "artifact",
   icon: "file-document",
   labelKey: "deliveries.title",
   tabLabelKey: "deliveries.title",
 }
 
-export const SUBAGENT_PANEL_META: RightDockPanelMeta = {
+const SUBAGENT_PANEL_META: RightDockPanelMeta = {
   id: "subagent",
   icon: "config-agent-models",
   labelKey: "right_dock.tool.subagent",
   tabLabelKey: "right_dock.tool.subagent",
 }
 
-export const SIDE_CHAT_PANEL_META: RightDockPanelMeta = {
+const SIDE_CHAT_PANEL_META: RightDockPanelMeta = {
   id: "side-chat",
   icon: "side-chat",
   labelKey: "side_chat.title",
@@ -164,7 +164,7 @@ export const FIXED_RIGHT_DOCK_TABS = new Map<RightDockPanel, RightDockTab>(
   ALL_RIGHT_DOCK_PANELS.map((panel) => [panel, { id: panel, panel }]),
 )
 
-export const META_BY_ID = Object.fromEntries(
+const META_BY_ID = Object.fromEntries(
   [...RIGHT_DOCK_CATALOG, SUBAGENT_PANEL_META, SIDE_CHAT_PANEL_META, FILE_PANEL_META, ARTIFACT_PANEL_META].map(
     (meta) => [meta.id, meta],
   ),

@@ -2,9 +2,9 @@ import { Show, children, splitProps } from "solid-js"
 import type { JSX } from "solid-js"
 import { hasResolvedSlot, ResolvedSlot } from "./ResolvedSlot"
 
-export const SURFACE_HEADER_VARIANTS = ["panel", "settings-group"] as const
+const SURFACE_HEADER_VARIANTS = ["panel", "settings-group"] as const
 
-export type SurfaceHeaderVariant = (typeof SURFACE_HEADER_VARIANTS)[number]
+type SurfaceHeaderVariant = (typeof SURFACE_HEADER_VARIANTS)[number]
 
 export interface SurfaceHeaderProps extends Omit<JSX.HTMLAttributes<HTMLElement>, "class" | "classList" | "title"> {
   variant: SurfaceHeaderVariant

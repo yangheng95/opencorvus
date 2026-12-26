@@ -1,10 +1,10 @@
 import { ARTIFACT_SPACE_CATEGORIES, type ArtifactSpaceCategory } from "@opencorvus-ai/transport-protocol"
 
-export type SessionWorkspaceLocation =
+type SessionWorkspaceLocation =
   | { kind: "conversation"; sessionID: string; directory: string; experience: "chat" | "work" }
   | { kind: "mission"; sessionID: string; directory: string }
 
-export type SpaceWorkspaceLocation = {
+type SpaceWorkspaceLocation = {
   kind: "space"
   directory?: string
   category?: ArtifactSpaceCategory

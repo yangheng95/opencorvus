@@ -2,13 +2,13 @@ import { Tabs as KobalteTabs } from "@kobalte/core/tabs"
 import { splitProps } from "solid-js"
 import type { JSX } from "solid-js"
 
-export const TABS_SIZES = ["sm", "md"] as const
-export const TABS_TONES = ["neutral"] as const
-export const TABS_LAYOUTS = ["strip", "rail"] as const
+const TABS_SIZES = ["sm", "md"] as const
+const TABS_TONES = ["neutral"] as const
+const TABS_LAYOUTS = ["strip", "rail"] as const
 
-export type TabsSize = (typeof TABS_SIZES)[number]
-export type TabsTone = (typeof TABS_TONES)[number]
-export type TabsLayout = (typeof TABS_LAYOUTS)[number]
+type TabsSize = (typeof TABS_SIZES)[number]
+type TabsTone = (typeof TABS_TONES)[number]
+type TabsLayout = (typeof TABS_LAYOUTS)[number]
 
 export interface TabsProps extends Omit<JSX.HTMLAttributes<HTMLDivElement>, "classList" | "role" | "onChange"> {
   value: string

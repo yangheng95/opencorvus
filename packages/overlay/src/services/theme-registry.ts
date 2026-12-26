@@ -9,7 +9,7 @@ export type OverlayThemeOption = {
   i18nSlug: "dark" | "light" | "system"
 }
 
-export const DEFAULT_THEME_ID: OverlayThemeID = "light"
+const DEFAULT_THEME_ID: OverlayThemeID = "light"
 
 const DESKTOP_THEME_OPTIONS: OverlayThemeOption[] = [
   { id: "light", i18nSlug: "light" },
@@ -17,7 +17,7 @@ const DESKTOP_THEME_OPTIONS: OverlayThemeOption[] = [
   { id: "system", i18nSlug: "system" },
 ]
 
-export function themeOptionsForHost(host: HostKind): OverlayThemeOption[] {
+function themeOptionsForHost(host: HostKind): OverlayThemeOption[] {
   void host
   return DESKTOP_THEME_OPTIONS
 }
@@ -26,11 +26,11 @@ export function themeOptionsForCurrentHost(): OverlayThemeOption[] {
   return themeOptionsForHost(getHostTransport().kind)
 }
 
-export function isThemeID(value: unknown): value is OverlayThemeID {
+function isThemeID(value: unknown): value is OverlayThemeID {
   return (OVERLAY_THEME_IDS as readonly unknown[]).includes(value)
 }
 
-export function isThemeAllowedForHost(value: unknown, host: HostKind): value is OverlayThemeID {
+function isThemeAllowedForHost(value: unknown, host: HostKind): value is OverlayThemeID {
   return isThemeID(value) && themeOptionsForHost(host).some((theme) => theme.id === value)
 }
 

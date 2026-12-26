@@ -1,7 +1,7 @@
 import { apiJson, type ApiAuthority } from "./api"
 import { directoryScopedPath } from "./task-path"
 
-export interface SessionToolOutputBreakdown {
+interface SessionToolOutputBreakdown {
   tool: string
   calls: number
   errors: number
@@ -26,7 +26,7 @@ export interface ContextCategoryBreakdown {
   itemCount: number
 }
 
-export interface LoadedSkillContextBreakdown {
+interface LoadedSkillContextBreakdown {
   name: string
   calls: number
   filesLoaded: number
@@ -35,7 +35,7 @@ export interface LoadedSkillContextBreakdown {
   sharePct: number
 }
 
-export interface ActiveToolContextBreakdown {
+interface ActiveToolContextBreakdown {
   tool: string
   calls: number
   errors: number
@@ -116,9 +116,9 @@ export interface SessionContextComposition {
   }
 }
 
-export type StepThroughputBasis = "decode" | "step"
+type StepThroughputBasis = "decode" | "step"
 
-export interface LatestStepThroughput {
+interface LatestStepThroughput {
   messageID: string
   providerID: string
   modelID: string

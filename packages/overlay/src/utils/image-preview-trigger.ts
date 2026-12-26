@@ -1,11 +1,11 @@
 import { imagePreviewTriggerLabel } from "./image-preview-label"
 
-export const IMAGE_PREVIEW_TRIGGER_CLASS = "msg-image-trigger"
+const IMAGE_PREVIEW_TRIGGER_CLASS = "msg-image-trigger"
 export const IMAGE_PREVIEW_TRIGGER_DATA_UI = "image-preview-trigger"
-export const IMAGE_PREVIEW_TRIGGER_DATA_FLAG = "true"
-export const IMAGE_PREVIEW_TRIGGER_VARIANT = "ghost"
-export const IMAGE_PREVIEW_TRIGGER_SIZE = "md"
-export const IMAGE_PREVIEW_TRIGGER_TONE = "neutral"
+const IMAGE_PREVIEW_TRIGGER_DATA_FLAG = "true"
+const IMAGE_PREVIEW_TRIGGER_VARIANT = "ghost"
+const IMAGE_PREVIEW_TRIGGER_SIZE = "md"
+const IMAGE_PREVIEW_TRIGGER_TONE = "neutral"
 
 export interface ImagePreviewTriggerInput {
   src: string

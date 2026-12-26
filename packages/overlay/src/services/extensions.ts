@@ -152,7 +152,7 @@ function requestSkillMatrix(
  * Returns the removal kind for a skill, used when calling removeSkillSource.
  * Mirrors skillRemoveKind.
  */
-export function skillRemoveKind(item: SkillDescriptor): string {
+function skillRemoveKind(item: SkillDescriptor): string {
   if (item?.source_type === "managed_market") return "market"
   if (item?.source_type === "managed_git") return "git"
   if (item?.source_type === "config_url") return "url"
@@ -165,7 +165,7 @@ export function skillRemoveKind(item: SkillDescriptor): string {
  * known removal kind).
  * Mirrors skillRemovable.
  */
-export function skillRemovable(item: SkillDescriptor): boolean {
+function skillRemovable(item: SkillDescriptor): boolean {
   return !item?.builtin && !!item?.source && !!skillRemoveKind(item)
 }
 
@@ -298,7 +298,7 @@ export async function loadProjectMcpStatus(options: DirectoryOwnedRequestOptions
  * Removes a skill source via the API.
  * Mirrors removeSkillSource.
  */
-export async function removeSkillSource(
+async function removeSkillSource(
   source: string,
   kind: string,
   options: DirectoryOwnedRequestOptions = {},

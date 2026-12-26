@@ -37,7 +37,7 @@ export type ConversationRecoveryDiagnosticsRecord =
   | (ConversationRecoveryAbortedInput & { event: typeof RECOVERY_ABORTED_EVENT })
   | (ConversationRecoverySucceededInput & { event: typeof RECOVERY_SUCCEEDED_EVENT })
 
-export type ConversationRecoveryDiagnosticsSink = (
+type ConversationRecoveryDiagnosticsSink = (
   prefix: typeof RECOVERY_DIAGNOSTICS_PREFIX,
   record: ConversationRecoveryDiagnosticsRecord,
 ) => void

@@ -42,7 +42,7 @@ export function parseAppDenylist(raw: string): string[] {
     .filter(Boolean)
 }
 
-export function parseBrowserConfig(config: ConfigGetResponse | null | undefined) {
+function parseBrowserConfig(config: ConfigGetResponse | null | undefined) {
   const browser = config?.browser && typeof config.browser === "object" ? config.browser : {}
   const mode: BrowserMode =
     browser.mode === "extension" ||
@@ -60,7 +60,7 @@ export function parseBrowserConfig(config: ConfigGetResponse | null | undefined)
   }
 }
 
-export function parseComputerConfig(config: ConfigGetResponse | null | undefined) {
+function parseComputerConfig(config: ConfigGetResponse | null | undefined) {
   const computer = config?.computer && typeof config.computer === "object" ? config.computer : {}
   const rawScope: unknown = computer.default_capture_scope
   const scope: ComputerCaptureScope = rawScope === "window" || rawScope === "desktop" ? rawScope : "auto"

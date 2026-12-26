@@ -21,7 +21,7 @@ export function isImplicitProjectDirectory(directory: string): boolean {
   return /^\d{4}$/.test(year) && /^\d{2}$/.test(month) && /^\d{2}$/.test(day) && UUID_V4_SEGMENT.test(id)
 }
 
-export function implicitProjectSuffix(directory: string): string {
+function implicitProjectSuffix(directory: string): string {
   if (!isImplicitProjectDirectory(directory)) return ""
   const id = pathWithForwardSeparators(directory, directory).split("/").filter(Boolean).at(-1)
   return id?.slice(-6) ?? ""

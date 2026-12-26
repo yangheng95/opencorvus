@@ -34,7 +34,7 @@ export function waitForNativeMenuSurfaceReady<T>(signal: Promise<T>, timeoutMs: 
   })
 }
 
-export interface NativeMenuSurfaceItem {
+interface NativeMenuSurfaceItem {
   id: string
   label: string
   description?: string

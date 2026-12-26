@@ -5,7 +5,7 @@ export function requireTimelineOrderKey(value: unknown, label: string): string {
   return key
 }
 
-export function timelineOrderKeyDomain(value: unknown, label: string): string {
+function timelineOrderKeyDomain(value: unknown, label: string): string {
   const key = requireTimelineOrderKey(value, label)
   const domain = key.split(":", 6)[4] || ""
   if (!domain) throw new Error(`${label} missing orderKey domain: ${key}`)

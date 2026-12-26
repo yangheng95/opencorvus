@@ -20,10 +20,3 @@ export {
   EngineInteractionOutcomeTable,
   EngineChannelBindingTable,
 } from "./engine.sql"
-export type {
-  EngineBudget,
-  EngineMetadata,
-  EngineTaskPriority,
-  EngineInteractionStatus,
-  EngineArtifactKind,
-} from "./engine.sql"

@@ -18,10 +18,10 @@ export const WindowIdSchema = z.string().regex(/^(?:0|[1-9][0-9]{0,19})$/)
   .describe("Exact decimal window_id string from computer_discover")
 export type WindowId = z.infer<typeof WindowIdSchema>
 
-export const ComputerCaptureScopeSchema = z.enum(["auto", "window"])
+const ComputerCaptureScopeSchema = z.enum(["auto", "window"])
 export type ComputerCaptureScope = z.infer<typeof ComputerCaptureScopeSchema>
 
-export const DEFAULT_SENSITIVE_APP_DENYLIST = Object.freeze([
+const DEFAULT_SENSITIVE_APP_DENYLIST = Object.freeze([
   "1password",
   "bitwarden",
   "keepass",
@@ -61,7 +61,7 @@ export const DEFAULT_COMPUTER_USE_CONFIG: Readonly<ComputerUseConfig> = Object.f
   app_denylist: [...DEFAULT_SENSITIVE_APP_DENYLIST],
 })
 
-export const ComputerErrorCodeSchema = z.enum([
+const ComputerErrorCodeSchema = z.enum([
   "COMPUTER_DISABLED",
   "COMPUTER_SESSION_NOT_FOUND",
   "COMPUTER_SESSION_IDENTITY_MISMATCH",
@@ -114,14 +114,13 @@ export function normalizeComputerError(error: unknown): ComputerUseError {
   )
 }
 
-export const EscalateDesktopReasonSchema = z.enum([
+const EscalateDesktopReasonSchema = z.enum([
   "ax_tree_pixel_mismatch",
   "background_delivery_failed",
   "foreground_ineffective",
   "no_window_target",
   "other",
 ])
-export type EscalateDesktopReason = z.infer<typeof EscalateDesktopReasonSchema>
 
 export const ComputerSessionParamsSchema = z
   .object({

@@ -38,7 +38,7 @@ export function resolveWebEmbedViewportSize(
     : { widthPx: preset.widthPx, heightPx: preset.heightPx }
 }
 
-export const RECENT_BROWSER_URLS_STORAGE_KEY = "opencorvus.browser.recentUrls"
+const RECENT_BROWSER_URLS_STORAGE_KEY = "opencorvus.browser.recentUrls"
 const MAX_RECENT_BROWSER_URLS = 6
 
 const DEFAULT_LOCAL_DEV_URLS: readonly string[] = [
@@ -63,10 +63,10 @@ export function normalizeRecentBrowserUrl(raw: string): string | null {
   }
 }
 
-export const BROWSER_CUSTOM_VIEWPORT_MIN_WIDTH = 320
-export const BROWSER_CUSTOM_VIEWPORT_MAX_WIDTH = 3840
-export const BROWSER_CUSTOM_VIEWPORT_MIN_HEIGHT = 240
-export const BROWSER_CUSTOM_VIEWPORT_MAX_HEIGHT = 2160
+const BROWSER_CUSTOM_VIEWPORT_MIN_WIDTH = 320
+const BROWSER_CUSTOM_VIEWPORT_MAX_WIDTH = 3840
+const BROWSER_CUSTOM_VIEWPORT_MIN_HEIGHT = 240
+const BROWSER_CUSTOM_VIEWPORT_MAX_HEIGHT = 2160
 
 export function clampCustomBrowserViewport(width: number, height: number) {
   const clamp = (value: number, min: number, max: number) =>

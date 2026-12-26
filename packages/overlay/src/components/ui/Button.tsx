@@ -1,9 +1,9 @@
 import { splitProps } from "solid-js"
 import type { JSX } from "solid-js"
 
-export const BUTTON_VARIANTS = ["solid", "outline", "ghost"] as const
-export const BUTTON_SIZES = ["mini", "sm", "md", "control", "icon"] as const
-export const BUTTON_TONES = ["neutral", "accent", "danger"] as const
+const BUTTON_VARIANTS = ["solid", "outline", "ghost"] as const
+const BUTTON_SIZES = ["mini", "sm", "md", "control", "icon"] as const
+const BUTTON_TONES = ["neutral", "accent", "danger"] as const
 
 export type ButtonVariant = (typeof BUTTON_VARIANTS)[number]
 export type ButtonSize = (typeof BUTTON_SIZES)[number]

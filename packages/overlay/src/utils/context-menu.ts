@@ -9,7 +9,7 @@ function hasAppContextMenuTrigger(event: Event): boolean {
   return typeof target?.closest === "function" && Boolean(target.closest('[data-app-context-menu-trigger="true"]'))
 }
 
-export function suppressNativeContextMenu(event: Event): void {
+function suppressNativeContextMenu(event: Event): void {
   if (hasAppContextMenuTrigger(event)) return
   event.preventDefault()
 }

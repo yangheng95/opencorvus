@@ -18,7 +18,7 @@ import {
 } from "./mailbox-event"
 import z from "zod"
 
-export { MailboxAction, MailboxAgentMessagePayload, MailboxCategory, MailboxProgress } from "./mailbox-event"
+export { MailboxAction } from "./mailbox-event"
 
 export const MailboxView = z.enum(["active", "archived"])
 export type MailboxView = z.infer<typeof MailboxView>
@@ -26,7 +26,7 @@ export type MailboxView = z.infer<typeof MailboxView>
 export const MailboxUpdateAction = MailboxAction.exclude(["delete"])
 export type MailboxUpdateAction = z.infer<typeof MailboxUpdateAction>
 
-export const MailboxItem = z.object({
+const MailboxItem = z.object({
   id: z.string().min(1),
   eventType: z.string().min(1),
   category: MailboxCategory,

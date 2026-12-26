@@ -30,7 +30,7 @@ export type FileChangeIncompleteReason =
   | "conflicting_receipt"
   | "unknown_resource"
 
-export type FileChangeEvidence =
+type FileChangeEvidence =
   | { kind: "complete"; receipts: readonly FileChangeReceipt[] }
   | { kind: "incomplete"; reason: FileChangeIncompleteReason; receipts: readonly FileChangeReceipt[] }
 

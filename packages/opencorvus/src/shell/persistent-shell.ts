@@ -14,7 +14,6 @@ import {
 } from "./persistent-frame"
 import { buildPersistentPosixWorkerScript, buildPersistentPowerShellWorkerScript } from "./persistent-worker"
 export {
-  buildPersistentPosixWorkerScript,
   buildPersistentPowerShellWorkerScript,
   POWERSHELL_UTF8,
   WINDOWS_POSIX_UTF8,
@@ -59,9 +58,7 @@ export interface PersistentShellSnapshot {
 
 export {
   type PersistentShellBackgroundSettledEvent,
-  type PersistentShellExecuteResult,
   type PersistentShellSpawnInput,
-  type PersistentShellFlavor,
   detectPersistentShellFlavor,
   isPersistentShellSupported,
 } from "./persistent-frame"

@@ -2,7 +2,7 @@ import * as KobaltePopover from "@kobalte/core/popover"
 import { splitProps, type ComponentProps, type JSX } from "solid-js"
 import { containDismissableLayerEscape, isPlainEscapeKey } from "../../utils/keyboard"
 
-export type PopoverContentProps = ComponentProps<typeof KobaltePopover.Content>
+type PopoverContentProps = ComponentProps<typeof KobaltePopover.Content>
 
 function PopoverContent(props: PopoverContentProps): JSX.Element {
   const [local, rest] = splitProps(props, ["class", "onEscapeKeyDown", "onKeyDown"])

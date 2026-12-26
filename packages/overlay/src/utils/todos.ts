@@ -39,7 +39,7 @@ function priorityKey(raw: unknown): string {
   return ""
 }
 
-export function normalizeTodos(list: unknown): TodoItem[] | null {
+function normalizeTodos(list: unknown): TodoItem[] | null {
   if (!Array.isArray(list)) return null
   return list
     .filter(record)

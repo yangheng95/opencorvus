@@ -13,7 +13,6 @@ import {
   messageStore,
   setChatRequest,
   abortChatRequest,
-  setChatAttachments,
   type ChatAbortTarget,
   type AcceptedSessionInput,
   type ChatRequestState,
@@ -50,7 +49,7 @@ type PanelMetadata = Record<string, unknown> & {
 
 // ── Helpers ──
 
-export function classifyPanelMessageTarget(input: {
+function classifyPanelMessageTarget(input: {
   selectedTaskID?: string
   boardTaskID?: string
   tasks?: TaskRow[]
@@ -448,7 +447,3 @@ export async function panelMessage(
     }
   }
 }
-
-// ── Re-export store accessors used by consumers ──
-
-export { setChatRequest, abortChatRequest, setChatAttachments }

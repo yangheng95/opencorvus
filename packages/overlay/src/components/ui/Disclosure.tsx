@@ -1,13 +1,13 @@
 import { splitProps, type JSX } from "solid-js"
 import { Icon } from "./Icon"
 
-export const DISCLOSURE_VARIANTS = ["plain", "surface"] as const
-export const DISCLOSURE_SIZES = ["sm", "md"] as const
+const DISCLOSURE_VARIANTS = ["plain", "surface"] as const
+const DISCLOSURE_SIZES = ["sm", "md"] as const
 
-export type DisclosureVariant = (typeof DISCLOSURE_VARIANTS)[number]
-export type DisclosureSize = (typeof DISCLOSURE_SIZES)[number]
+type DisclosureVariant = (typeof DISCLOSURE_VARIANTS)[number]
+type DisclosureSize = (typeof DISCLOSURE_SIZES)[number]
 
-export interface DisclosureRootProps extends Omit<JSX.DetailsHtmlAttributes<HTMLDetailsElement>, "onToggle" | "open"> {
+interface DisclosureRootProps extends Omit<JSX.DetailsHtmlAttributes<HTMLDetailsElement>, "onToggle" | "open"> {
   open?: boolean
   defaultOpen?: boolean
   onOpenChange?: (open: boolean) => void
@@ -17,11 +17,11 @@ export interface DisclosureRootProps extends Omit<JSX.DetailsHtmlAttributes<HTML
   size?: DisclosureSize
 }
 
-export interface DisclosureTriggerProps extends JSX.HTMLAttributes<HTMLElement> {
+interface DisclosureTriggerProps extends JSX.HTMLAttributes<HTMLElement> {
   indicatorPosition?: "start" | "end"
 }
 
-export type DisclosureContentProps = JSX.HTMLAttributes<HTMLDivElement>
+type DisclosureContentProps = JSX.HTMLAttributes<HTMLDivElement>
 
 function Root(props: DisclosureRootProps): JSX.Element {
   const [local, rest] = splitProps(props, [

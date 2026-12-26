@@ -19,14 +19,10 @@ import {
 } from "./identity"
 export {
   ConversationExperience,
-  RIGHT_SIDEBAR_CHAT_DEFAULT_TITLE,
   RIGHT_SIDEBAR_CONVERSATION_SOURCE,
-  RIGHT_SIDEBAR_WORK_DEFAULT_TITLE,
   applyRightSidebarConversationPromptOverlay,
   isRightSidebarConversationSession,
-  rightSidebarConversationAgentID,
   rightSidebarConversationExperience,
-  rightSidebarConversationMetadata,
   rightSidebarConversationSelectedTaskID,
 } from "./identity"
 

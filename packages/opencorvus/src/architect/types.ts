@@ -59,9 +59,3 @@ export interface ArchitectArtifact {
   /** Cross-goal interface contracts returned with temporary goal ids; orchestrator remaps before persistence. */
   contractGraph: ArchitectContractGraph
 }
-
-// ---------------------------------------------------------------------------
-// Re-export primitives the Architect receives from Requirements as input.
-// ---------------------------------------------------------------------------
-
-export type { ParsedRequirement, RequirementsDecision } from "@/requirements/types"

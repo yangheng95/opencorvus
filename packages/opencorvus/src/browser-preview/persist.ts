@@ -5,8 +5,6 @@ export { BROWSER_PREVIEW_EVIDENCE_ARTIFACT_TYPE }
 export {
   BROWSER_PREVIEW_EVIDENCE_KIND,
   resolvePreviewResourceRoles,
-  BrowserPreviewEvidenceCorruptionError,
-  BrowserPreviewTargetCorruptionError,
   PersistedBrowserPreviewTarget,
   PersistedBrowserPreviewEvidence,
   PublicBrowserPreviewEvidence,
@@ -18,7 +16,6 @@ export {
   findBrowserPreviewTargetByID,
 } from "./persist.targets"
 export {
-  type ReadableBrowserPreviewEvidence,
   readBrowserPreviewEvidenceByRow,
   readBrowserPreviewEvidenceByID,
   readBrowserPreviewEvidenceCapture,

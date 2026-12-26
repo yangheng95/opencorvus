@@ -98,5 +98,5 @@ export function Icon(props: IconProps): JSX.Element {
 }
 
 export const LUCIDE_ICON_NAMES = Object.keys(LUCIDE_ICON_MAP) as LucideIconName[]
-export const CUSTOM_ICON_NAMES = Object.keys(CUSTOM_ICON_PATHS) as CustomIconName[]
+const CUSTOM_ICON_NAMES = Object.keys(CUSTOM_ICON_PATHS) as CustomIconName[]
 export const REGISTERED_ICONS: readonly IconName[] = [...LUCIDE_ICON_NAMES, ...CUSTOM_ICON_NAMES]

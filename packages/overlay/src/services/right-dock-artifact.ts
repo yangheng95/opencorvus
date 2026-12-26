@@ -9,12 +9,12 @@ import type { IconName } from "../components/ui/Icon"
 import { projectDirectoryKey } from "../utils/project-directory"
 import { randomUUID } from "../utils/random-id"
 
-export type RightDockArtifactScope = {
+type RightDockArtifactScope = {
   directory: string
   authority: ApiAuthority
 }
 
-export type RightDockTaskArtifactEntry = {
+type RightDockTaskArtifactEntry = {
   kind: "task-resource"
   key: string
   tabID: string
@@ -25,7 +25,7 @@ export type RightDockTaskArtifactEntry = {
   iconName: IconName
 }
 
-export type RightDockInteractiveArtifactEntry = {
+type RightDockInteractiveArtifactEntry = {
   kind: "interactive"
   key: string
   tabID: string
@@ -57,11 +57,11 @@ export function registerRightDockArtifactPresenter(next: RightDockArtifactPresen
   }
 }
 
-export function taskArtifactRightDockKey(taskID: string, locator: ArtifactReadLocator): string {
+function taskArtifactRightDockKey(taskID: string, locator: ArtifactReadLocator): string {
   return `task:${taskID}:${artifactReadLocatorKey(locator as CanonicalArtifactReadLocator)}`
 }
 
-export function interactiveArtifactRightDockKey(sessionID: string, artifactID: string): string {
+function interactiveArtifactRightDockKey(sessionID: string, artifactID: string): string {
   return `interactive:${sessionID}:${artifactID}`
 }
 

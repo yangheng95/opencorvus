@@ -180,7 +180,7 @@ export async function recoverSelectedTaskConversation(
   }
 }
 
-export async function recoverSelectedTaskAfterRewindClear(
+async function recoverSelectedTaskAfterRewindClear(
   reason: string,
   requestedTaskID: string,
   restartStream: RestartSelectedTaskStream,

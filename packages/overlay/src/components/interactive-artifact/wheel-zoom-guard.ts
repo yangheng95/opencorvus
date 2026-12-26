@@ -1,12 +1,12 @@
 import { isPlainEscapeKey } from "../../utils/keyboard"
 
-export type ArtifactWheelModifierEvent = {
+type ArtifactWheelModifierEvent = {
   ctrlKey?: boolean
   metaKey?: boolean
 }
 
-export type ArtifactWheelBehavior = "scroll-container" | "zoom-artifact"
-export type EmbeddedSurfaceWheelBehavior = "scroll-container" | "scroll-surface"
+type ArtifactWheelBehavior = "scroll-container" | "zoom-artifact"
+type EmbeddedSurfaceWheelBehavior = "scroll-container" | "scroll-surface"
 
 export type ArtifactWheelGuardHost = {
   addEventListener: (

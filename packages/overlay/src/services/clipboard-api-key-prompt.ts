@@ -23,16 +23,16 @@ const JSON_WEB_TOKEN = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/
 const OPAQUE_TOKEN_CHARACTERS = /^[A-Za-z0-9._~+/=-]+$/
 const LLM_PROVIDER_KEY_PREFIX = /^(?:sk-(?:ant-|proj-|live-|or-v1-)?|xai-|gsk_|pplx-|hf_|nvapi-|AIzaSy|rk-)/
 
-export type ClipboardApiKeyEvidence = "credential-assignment" | "provider-prefix" | "opaque-token"
+type ClipboardApiKeyEvidence = "credential-assignment" | "provider-prefix" | "opaque-token"
 
-export type ClipboardApiKeyClassification =
+type ClipboardApiKeyClassification =
   | { kind: "candidate"; evidence: ClipboardApiKeyEvidence }
   | {
       kind: "not-candidate"
       reason: "empty" | "oversized" | "multiline" | "structured-text" | "identifier" | "insufficient-structure"
     }
 
-export type ClipboardApiKeyPromptCheck =
+type ClipboardApiKeyPromptCheck =
   | { status: "unsupported" }
   | { status: "deferred" }
   | { status: "not-candidate"; reason: Extract<ClipboardApiKeyClassification, { kind: "not-candidate" }>["reason"] }

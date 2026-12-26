@@ -159,7 +159,7 @@ export async function handlePluginAuth(
  * already present in models.dev, respecting enabled/disabled provider lists.
  * Pure function with no side effects; safe to test without mocking.
  */
-export function resolvePluginProviders(input: {
+function resolvePluginProviders(input: {
   hooks: Hooks[]
   existingProviders: Record<string, unknown>
   disabled: Set<string>
@@ -200,7 +200,7 @@ export const AuthCommand = cmd({
   async handler() {},
 })
 
-export const AuthListCommand = cmd({
+const AuthListCommand = cmd({
   command: "list",
   aliases: ["ls"],
   describe: local("list providers", "列出服务商"),
@@ -260,7 +260,7 @@ export const AuthListCommand = cmd({
   },
 })
 
-export const AuthLoginCommand = cmd({
+const AuthLoginCommand = cmd({
   command: "login [target]",
   describe: local("log in to a provider or well-known auth URL", "登录服务商或已知认证地址"),
   builder: (yargs) =>
@@ -505,7 +505,7 @@ export const AuthLogoutCommand = cmd({
   },
 })
 
-export const AuthExportCommand = cmd({
+const AuthExportCommand = cmd({
   command: "export [provider]",
   describe: local("export stored credentials as JSON", "以 JSON 导出已保存的凭据"),
   builder: (yargs) =>
@@ -527,7 +527,7 @@ export const AuthExportCommand = cmd({
   },
 })
 
-export const AuthImportCommand = cmd({
+const AuthImportCommand = cmd({
   command: "import [file]",
   describe: local("import stored credentials from a JSON file or stdin", "从 JSON 文件或标准输入导入凭据"),
   builder: (yargs) =>
@@ -551,7 +551,7 @@ export const AuthImportCommand = cmd({
   },
 })
 
-export const AuthScanCommand = cmd({
+const AuthScanCommand = cmd({
   command: "scan",
   aliases: ["discover"],
   describe: local(

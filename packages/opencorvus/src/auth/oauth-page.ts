@@ -3,14 +3,14 @@
 
 import { escapeHtml } from "@/util/html"
 
-export interface CallbackPageOptions {
+interface CallbackPageOptions {
   /** Friendly provider name shown in the subtitle, e.g. "ChatGPT", "Google", "xAI". */
   provider?: string
   /** Attempt to close the browser window shortly after success. Defaults to true. */
   autoClose?: boolean
 }
 
-export function success(options?: CallbackPageOptions): string {
+function success(options?: CallbackPageOptions): string {
   const provider = options?.provider
   return renderDocument({
     title: "Authorization successful",
@@ -24,7 +24,7 @@ export function success(options?: CallbackPageOptions): string {
   })
 }
 
-export function error(detail: string, options?: CallbackPageOptions): string {
+function error(detail: string, options?: CallbackPageOptions): string {
   const provider = options?.provider
   return renderDocument({
     title: "Authorization failed",
@@ -40,7 +40,7 @@ export function error(detail: string, options?: CallbackPageOptions): string {
   })
 }
 
-export function cancelled(options?: CallbackPageOptions): string {
+function cancelled(options?: CallbackPageOptions): string {
   const provider = options?.provider
   return renderDocument({
     title: "Authorization cancelled",
@@ -53,13 +53,13 @@ export function cancelled(options?: CallbackPageOptions): string {
   })
 }
 
-export interface BootstrapOptions {
+interface BootstrapOptions {
   /** Same-origin path the in-browser script POSTs the parsed callback to. */
   tokenPath: string
   provider?: string
 }
 
-export function bootstrap(options: BootstrapOptions): string {
+function bootstrap(options: BootstrapOptions): string {
   return renderDocument({
     title: "Finishing sign-in",
     body: renderCard({

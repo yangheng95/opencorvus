@@ -10,7 +10,7 @@ import { numericInput } from "@opencorvus-ai/util/fn"
  * `scheduler/*`, `protocol/*`, `agent/*`, or `session/*`.
  */
 
-export const HarnessModelRefSchema = z
+const HarnessModelRefSchema = z
   .object({
     providerID: z.string().min(1),
     modelID: z.string().min(1),
@@ -18,7 +18,7 @@ export const HarnessModelRefSchema = z
   .strict()
 
 
-export const HarnessUserInputSchema = z
+const HarnessUserInputSchema = z
   .object({
     surface: z.string().min(1),
     text: z.string().min(1),
@@ -178,7 +178,7 @@ export const HarnessOpSchema = z
 
 export type HarnessOp = z.infer<typeof HarnessOpSchema>
 
-export const HarnessEventKindSchema = z.enum([
+const HarnessEventKindSchema = z.enum([
   "user_input",
   "assistant_turn",
   "tool_call",
@@ -188,9 +188,9 @@ export const HarnessEventKindSchema = z.enum([
   "session_control",
 ])
 
-export type HarnessEventKind = z.infer<typeof HarnessEventKindSchema>
+type HarnessEventKind = z.infer<typeof HarnessEventKindSchema>
 
-export const HarnessEventSchema = z
+const HarnessEventSchema = z
   .object({
     version: z.literal(1),
     sessionID: z.string().min(1),
@@ -204,7 +204,7 @@ export const HarnessEventSchema = z
 
 export type HarnessEvent = z.infer<typeof HarnessEventSchema>
 
-export const HarnessLiveEventTypeSchema = z.enum([
+const HarnessLiveEventTypeSchema = z.enum([
   "event",
   "text_delta",
   "reasoning_delta",
@@ -217,9 +217,9 @@ export const HarnessLiveEventTypeSchema = z.enum([
   "error",
 ])
 
-export type HarnessLiveEventType = z.infer<typeof HarnessLiveEventTypeSchema>
+type HarnessLiveEventType = z.infer<typeof HarnessLiveEventTypeSchema>
 
-export const HarnessLiveStatusSchema = z.discriminatedUnion("type", [
+const HarnessLiveStatusSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("idle") }).strict(),
   z.object({ type: z.literal("streaming") }).strict(),
   z
@@ -414,7 +414,7 @@ export interface HarnessPort {
   snapshot(): Promise<HarnessSessionSnapshot>
 }
 
-export function projectHarnessEvent(raw: RawDurableSessionEvent): HarnessEvent {
+function projectHarnessEvent(raw: RawDurableSessionEvent): HarnessEvent {
   return {
     version: 1,
     sessionID: raw.session_id,

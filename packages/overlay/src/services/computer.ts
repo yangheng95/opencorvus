@@ -7,7 +7,7 @@ export type ComputerIdentity = {
   displayID?: string
 }
 
-export type ComputerActiveTarget = {
+type ComputerActiveTarget = {
   pid: number
   windowId: string
   appName: string
@@ -28,7 +28,7 @@ export type ComputerOwnership = {
   freshObservationRequired?: true
 }
 
-export type ComputerHealthCheck = {
+type ComputerHealthCheck = {
   name: string
   status: string
   message: string

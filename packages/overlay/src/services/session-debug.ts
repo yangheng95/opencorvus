@@ -22,7 +22,7 @@ const VISIBLE_DEBUG_PART_TYPES = new Set([
   "compaction",
 ])
 
-export type PersistedChatDebugStats = {
+type PersistedChatDebugStats = {
   messages: {
     total: number
     user: number
@@ -35,7 +35,7 @@ export type PersistedChatDebugStats = {
   tools: { total: number; pending: number; running: number; completed: number; error: number; other: number }
 }
 
-export type PersistedChatMessageFact = {
+type PersistedChatMessageFact = {
   sessionID: string
   messageID: string
   role: string
@@ -48,7 +48,7 @@ export type PersistedChatMessageFact = {
   toolCount: number
 }
 
-export type PersistedChatToolFact = {
+type PersistedChatToolFact = {
   sessionID: string
   messageID: string
   messageCreated: number | null

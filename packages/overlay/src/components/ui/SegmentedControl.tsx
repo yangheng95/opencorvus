@@ -8,8 +8,8 @@ import { For } from "solid-js"
 import type { JSX } from "solid-js"
 import { isImeKeyboardEvent } from "../../utils/keyboard"
 
-export type SegmentedControlTone = "ok" | "warn" | "bad" | "accent" | "muted" | "neutral"
-export type SegmentedControlSize = "sm" | "md"
+type SegmentedControlTone = "ok" | "warn" | "bad" | "accent" | "muted" | "neutral"
+type SegmentedControlSize = "sm" | "md"
 
 export interface SegmentedControlOption<T extends string> {
   value: T

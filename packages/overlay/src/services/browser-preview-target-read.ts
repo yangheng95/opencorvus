@@ -2,7 +2,7 @@ import { createEffect, createMemo, createResource, onCleanup, type Accessor } fr
 import type { ApiAuthority } from "./api"
 import { browserPreviewRevision, loadTaskBrowserPreviewTarget, type BrowserPreviewTarget } from "./browser-preview"
 
-export type ScopedBrowserPreviewTarget = BrowserPreviewTarget & { directory: string; authority: ApiAuthority }
+type ScopedBrowserPreviewTarget = BrowserPreviewTarget & { directory: string; authority: ApiAuthority }
 
 interface TaskPreviewScope {
   taskID: string

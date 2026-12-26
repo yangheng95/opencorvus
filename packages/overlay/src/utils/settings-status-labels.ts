@@ -3,10 +3,10 @@ import { t } from "./i18n"
 
 export type SettingsStatusTone = "ok" | "warn" | "bad" | "accent" | "muted" | "neutral"
 
-export const CHANNEL_CONFIGURATION_STATUSES = ["disabled", "configured", "partial", "missing"] as const
-export type ChannelConfigurationStatus = (typeof CHANNEL_CONFIGURATION_STATUSES)[number]
+const CHANNEL_CONFIGURATION_STATUSES = ["disabled", "configured", "partial", "missing"] as const
+type ChannelConfigurationStatus = (typeof CHANNEL_CONFIGURATION_STATUSES)[number]
 
-export const MCP_CONNECTION_STATUSES = [
+const MCP_CONNECTION_STATUSES = [
   "connected",
   "disabled",
   "disconnected",
@@ -20,7 +20,7 @@ export type McpConnectionStatus = (typeof MCP_CONNECTION_STATUSES)[number]
 const channelConfigurationStatusSet = new Set<string>(CHANNEL_CONFIGURATION_STATUSES)
 const mcpConnectionStatusSet = new Set<string>(MCP_CONNECTION_STATUSES)
 
-export class UnsupportedSettingsStatusLabelError extends Error {
+class UnsupportedSettingsStatusLabelError extends Error {
   constructor(
     readonly domain: "channel configuration" | "mcp connection",
     readonly status: string,
@@ -34,7 +34,7 @@ function normalizedStatus(status: string): string {
   return String(status).trim()
 }
 
-export function isChannelConfigurationStatus(status: string): status is ChannelConfigurationStatus {
+function isChannelConfigurationStatus(status: string): status is ChannelConfigurationStatus {
   return channelConfigurationStatusSet.has(status)
 }
 
@@ -64,7 +64,7 @@ function mcpConnectionStatusOrDisabled(status: string | null | undefined): McpCo
   return mcpConnectionStatusFromString(normalized)
 }
 
-export function channelConfigurationStatusLabel(status: ChannelConfigurationStatus): string {
+function channelConfigurationStatusLabel(status: ChannelConfigurationStatus): string {
   return t(`channel.status.${status}`)
 }
 
@@ -72,7 +72,7 @@ export function channelConfigurationStatusLabelFromString(status: string): strin
   return channelConfigurationStatusLabel(channelConfigurationStatusFromString(status))
 }
 
-export function channelConfigurationStatusTone(status: ChannelConfigurationStatus): SettingsStatusTone {
+function channelConfigurationStatusTone(status: ChannelConfigurationStatus): SettingsStatusTone {
   if (status === "configured") return "ok"
   if (status === "partial") return "warn"
   if (status === "missing") return "neutral"
@@ -95,7 +95,7 @@ export function mcpConnectionStatusOrDisabledLabel(
   return mcpConnectionStatusLabel(mcpConnectionStatusOrDisabled(status), state)
 }
 
-export function mcpConnectionStatusTone(status: McpConnectionStatus): SettingsStatusTone {
+function mcpConnectionStatusTone(status: McpConnectionStatus): SettingsStatusTone {
   if (status === "connected") return "ok"
   if (status === "failed") return "bad"
   if (status === "disabled") return "muted"

@@ -3,8 +3,8 @@ import { createEffect, createSignal, splitProps, type ComponentProps, type JSX }
 import { ResolvedSlot } from "./ResolvedSlot"
 
 export type TooltipRootProps = ComponentProps<typeof KobalteTooltip.Root>
-export type TooltipContentProps = ComponentProps<typeof KobalteTooltip.Content>
-export type TooltipExplainerContentProps = Omit<TooltipContentProps, "children"> & {
+type TooltipContentProps = ComponentProps<typeof KobalteTooltip.Content>
+type TooltipExplainerContentProps = Omit<TooltipContentProps, "children"> & {
   heading: JSX.Element
   description: JSX.Element
   /** Optional feature detail rendered below the description, inside the shared explainer rhythm. */

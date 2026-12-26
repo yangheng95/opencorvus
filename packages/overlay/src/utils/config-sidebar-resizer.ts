@@ -1,6 +1,6 @@
-export const CONFIG_SIDEBAR_MIN_WIDTH = 140
-export const CONFIG_SIDEBAR_MAX_WIDTH = 444
-export const CONFIG_SIDEBAR_KEYBOARD_STEP = 16
+const CONFIG_SIDEBAR_MIN_WIDTH = 140
+const CONFIG_SIDEBAR_MAX_WIDTH = 444
+const CONFIG_SIDEBAR_KEYBOARD_STEP = 16
 
 export type ConfigSidebarResizeBounds = {
   min: number
