@@ -224,7 +224,7 @@ PASSIVE的busy/部分进度在下次周期继续；非暂态回写错误进入�
 命令行、服务及子执行进程经 `Database.Client` 在业务访问和恢复前进入同一个迁移器。
 生产开库以 `skipRegistryReplay` 跳过历史重放，仍检查注册表连续性、基线、准备步骤和实库结构。
 进程内只缓存一份当前建库语句解析出的目标对象和结构。检查器 `check:database-migrations`
-在内存中从第 1 版逐步重放至当前版本（第 27 版），逐版检查外键，核对终点权威结构及协调后的完整结构。
+在内存中从第 1 版逐步重放至 `storage/migrations/index.ts` 注册的最新版本（第 30 版），逐版检查外键，核对终点权威结构及协调后的完整结构。
 另从第 20 版移除全部可协调对象，再走生产升级路径，验证结构收敛和 SQLite 完整性。
 
 `OCV2` 文件升级和旧纪元文件重建共用锁保护。将 `busy_timeout` 临时提高到至少 15 秒，
@@ -352,12 +352,12 @@ Channel accepted新增原generation及实际选择的effect引用，并移除Pro
 `DATA_INTEGRITY_ERROR`。错误保留原数据供修复，不以抹库作为基线之后的升级方式。显式
 管理员 reset 仍是独立破坏性维护能力。未登记历史库的首次基线处置必须有用户明确授权。
 
-版本8将安装 mutation 的成功事实从 Task 报告生命周期分离。唯一不可变
-`expert_squad_mutation_receipt` 保留原完整 Manager envelope、source Task identity 与创建时刻，
-无 Task/Artifact 外键；原 Task 报告和消息继续按原删除合同处理。唯一 Artifact writer 在同一
-SAVEPOINT 内写原报告字节、长期事实、catalog revision 与真实 Protocol 事件；payload 更新
-保持原 receipt 字节身份，label 等元数据可正常更新。跨 Task 导入是报告，不生成本地安装权威。
-迁移仅从实际正 receipt 复制原 envelope 字节和时刻；Manager/Evolution 仅读长期事实裁成功。
+历史安装回执的存续期独立于 Task 报告。`expert_squad_mutation_receipt` 以产物标识为主键，
+保存来源 Task 标识、完整 Manager envelope 和创建时间，无 Task 或 Artifact 外键。
+`engine/artifact.ts` 在同一个保存点写入原报告、符合条件的回执、目录修订和协议事件。
+`expert-squad/mutation-receipt-validation.ts` 校验历史回执的原始包管理器身份、授权 Task 与消息、
+安装目标和变更前后摘要。跨 Task 导入的副本只保留报告。与已有回执身份或原始字节冲突时，
+`engine/expert-squad-mutation-receipt.ts` 抛出 `EvolutionMutationReceiptIdentityConflictError`。
 历史缺 receipt 的 cold journal 保全原 current、before backup、staging 与 journal 全部证据，
 公开 `commit_receipt_unavailable`；保全 terminal 仅说明当前保全完成。原包可用时继续可用；
 target 原本 absent 时保留该实际状态，可从归档通过新的显式操作恢复版本，不猜历史成功。
@@ -505,14 +505,8 @@ terminal reason 与正式 receipt pointer 继续在同一事务持久化，不�
 复用同一消息与部件，写入时保留最新草稿。消息、正文和回执的时间统一使用调用方会话
 在该事务内分配的下一条消息创建时间，保证同一毫秒连续写入和系统时钟回拨后仍可重放。
 
-Build terminal observation 与 Evolution mutation receipt 使用同一 `Identifier.deterministic` Artifact
-生成器，业务 ID 最长 24 字符。Build 使用 Task/dispatch occurrence，Evolution 使用完整授权、目标修订与证据
-摘要作为 domain-separated 输入；完整 SHA-256 继续保存在事实和精确 locator 中。Evolution 重放按完整
-receipt identity 验证后才执行 Manager reconcile；不同语义占用同一短 ID 返回
-`EvolutionMutationReceiptIdentityConflictError`，不增加 alias store 或双读。
-
-反馈修订 candidate 使用 Task 与完整 envelope 派生 compact Artifact ID，完整 package/payload digest
-保留；同 ID 的 Task、kind 或 envelope 冲突返回 `FeedbackRevisionIdentityConflictError`。
+Build 终态观测由 `build/terminal-fact-publication.ts` 的 `buildTerminalFactObservationID`
+以 Task 和 dispatch 标识调用 `Identifier.deterministic`，生成最长 24 字符的 Artifact 标识。
 Goal Workload publication 使用 Task/dispatch 派生 compact Artifact ID，publisher、store 与启动关系
 完整性校验复用同一生成器；损坏的 Workload 由 `goalWorkloadCoverage` 启动校验返回
 `DATA_INTEGRITY_ERROR`，不增设第二套检查。
@@ -525,7 +519,7 @@ Goal Workload publication 使用 Task/dispatch 派生 compact Artifact ID，publ
 
 | 表            | 关键字段 / 状态                                                                                                                        |
 | ------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `engine_task` | priority ∈ {critical, high, normal, low}；生命周期从时间、错误与取消事实派生；`session_id` 指向 root session；无 runtime selector 字段 |
+| `engine_task` | `priority` 取 `critical`、`high`、`normal` 或 `low`，`session_id` 指向根会话，表中没有运行时选择器字段。`engine/task-observation.ts` 根据未结工作、停止波次和活动会话投影 `activity_status`，任一仍在进行时为 `running`，其余为 `inactive`。 |
 
 ### 计划与 Delivery Slice
 
@@ -544,20 +538,24 @@ Goal Workload publication 使用 Task/dispatch 派生 compact Artifact ID，publ
 
 | 表                           | 关键字段 / 状态                                                                 |
 | ---------------------------- | ------------------------------------------------------------------------------- |
-| `engine_interaction_request` | type ∈ {permission, question}; status ∈ {pending, …}                            |
+| `engine_interaction_request` | 保存内联的 `permission` 或 `question` 请求，或以 `source_kind` 和 `source_id` 指向 `permission_request` 或 `bus_question` 来源。 |
+| `engine_interaction_outcome` | 每个请求至多一条结算记录，保存内联结果或以 `source_occurrence_id` 指向问题的终态发布。 |
 | `engine_channel_binding`     | 外部 channel（platform/channel/thread） ↔ task 绑定；`ChannelIngress` 查询入口 |
 
 > 实际 `sqliteTable` 注册以 `packages/opencorvus/src/engine/engine.sql.ts` 的 `export const Engine*Table = sqliteTable(...)` 为唯一真源；本文档只描述表职责，不复制完整注册清单或数量。
 
 **唯一写入者**：`engine_artifact` 的唯一直接表写入文件是
-`engine/artifact.ts`。所有 workflow selection、dispatch lineage、execution、证据、
-preview、review 与 Task completion artifact row 必须通过这个 writer 进入；生产源码中其他文件禁止直接
+`engine/artifact.ts`。派发来源与结算、执行证据、预览、审查和专家产物等
+记录都通过这个写入者进入。生产源码中其他文件禁止直接
 `insert` / `update` / `delete` `EngineArtifactTable`。`engine_progress_snapshot`
 表上的不可变触发器与只读投影（`engine/store.ts`、`storage/attachment-store.ts`、`workbench/board.ts`）保持保留，但原 `engine/progress.ts` 写入入口已退役，当前无生产路径写入该表。
-`engine_interaction_request` 的唯一直接表写入文件是
-`engine/interaction-request.ts`；permission/question bridge 与 operator protocol
-interaction request 和 operator protocol interaction resolution 都只能通过这个
-writer 创建或解析 interaction row。`engine_channel_binding` 的唯一直接表写入文件
+
+`engine/interaction-request.ts` 是请求表和结算表的唯一直接写入者。`engine/interaction-reader.ts` 依据
+`interaction.requested` 事件核对 Task 归属，从权限账本决策、问题终态发布或内联结果投影
+`status`、`response` 和 `time_resolved`。未结算时状态为 `pending`，结算后为 `answered`、
+`rejected` 或 `expired`。已有权限决策时再出现独立结算行会触发重复结算错误。
+
+`engine_channel_binding` 的唯一直接表写入文件
 是 `engine/channel-binding.ts`；task creation 和 task cancellation / removal 只能通过
 这个 writer 创建或删除 channel binding row。RequirementSet 与 ContractGraph 作为
 `engine_artifact` 的不可变领域产物写入；ContractGraph 只包含
@@ -580,19 +578,20 @@ Mission 及其 Task 的持久活动游标共用会话树事实。会话创建、
 
 会话与任务共用的消息桥在分配实时事件序号前核对工具请求所属消息及其结算。请求已有持久结果时，迟到的运行中快照已被该结果取代，不能覆盖实时展示或任务回放中的终态。其他请求仍独立投递，历史进度照常保留。
 
-专家团 Task 不再拥有 `completed` / `failed` / `cancelled` / `execution_epoch` 终态状态机，
-也不再写入 `task_completion_decision` 或 `task-completion-closure-v1` 租约。
-Task 仅通过实时运行活动态 `activity_status`（`running` / `inactive`）与瞬态波次停止围栏
-（`task.stop.requested` → `task.stop.settled`）表达执行状态。
-Orchestrator 的自然回复或调度决策结算当前 `task_root_ingress` 后，若当前无未结清
-ingress、dispatch、wait、interaction 或 stop 围栏，则在同事务中发出 `task.settled`
-协议事件，将 Task 恢复为 `inactive` 空闲态并可直接受理后续多轮对话。
+`taskWorkInTransaction` 在停止请求尚未结清时返回 `stopping`。有未处置的入口、待处理的派发义务，
+或停止边界之后仍未结清的等待时返回 `unsettled`，其余为 `settled`。
+`TaskObservationAnchor` 记录 `taskID`、`latestIngressID`、`latestArtifactRevision`、
+`latestOrchestratorMessageID` 和 `settled`。编排器消息取最近已完成的非摘要助手消息。
+只有工作已结清且任务会话树中没有活动会话时，锚点的 `settled` 才为真。
+
+`engine/task-idle-settlement.ts` 在任务仍存在、工作已结清且没有待处理交互时发布 `task.settled`。
+事件标明本次入口和处置，后续输入仍可使用同一 Task。
 并发扫描命中同一入口时，处置写入方在同一事务内区分新建与经过完整证据校验的重放。
 只有新建处置的事务可以为这个入口发布空闲事件、释放工作区归属和通知上级 Mission。
 后续独立入口保留各自的结算身份。
-历史数据库经版本化迁移 `0020-stateless-squad-task` 升级时，保留全部历史消息与产物，
-并为历史终态之前尚未落盘的旧 ingress 补记不可变 `task_root_ingress_disposition`，
-使旧任务静默恢复为空闲可读且可直接续聊。
+停止波次由 `task.stop.requested` 和 `task.stop.settled` 界定。`engine/task-stop-fence.ts`
+按 `(execution_epoch, sequence)` 比较入口位置。停止和追问沿用已有的 `execution_epoch`，
+新入口递增 `sequence`。
 
 Expert output publication 在同一个 Artifact 写事务中校验 Task 未删除且未处于当前停止波次；停止波次结清后，新的执行波次可继续发布不可变 Artifact。
 identity 完全相同的 idempotent replay，拒绝新的不同产物。
@@ -601,22 +600,25 @@ idempotent expert output 的业务 ID 由 canonical publication material 经统�
 canonical material 占用，writer 返回 typed identity-collision error，不得 alias。包含旧
 `art_idempotent_<64hex>` 身份的 pre-release Database 属于不兼容持久化 epoch，bootstrap 在业务读取前
 返回 `DATA_MIGRATION_REQUIRED`；不得同时发行旧、新两套确定性身份或猜测重写 immutable provenance。
-Mission 创建下游 Task 时只提交一个
-discriminated `artifact_sources` 权威集合：completed source 只携带 source Task ID，由 Host 读取当前
-`TaskCompletionDecision` 并原子展开其完整 `deliverable_artifact_locators`；模型不再复制任何 completed
-source locator。failed/cancelled source 没有 CompletionDecision，继续由当前 typed terminal lifecycle
-event 加调用者提供的精确 immutable locator 构成恢复权威。两种分支共用同一个 exact import writer，
-不存在旧 `artifact_imports` 输入、latest-wins selector 或 fuzzy recovery。prepare 阶段冻结 source epoch/decision，target Task 与
-imported Artifact 的同一事务再次进行 compare-and-swap（CAS，比较并交换）复核；source 已 reopen
-或换 epoch 时整个 target commit 失败，准备期 TaskArtifact 由既有创建失败清理路径删除。
-同Task验收恢复的`resume_task`可显式追加同一`artifact_sources`平面集合。现有精确source/locator映射复用，
-缺失资源经同一snapshot owner准备；在Task-root ingress owner内，source权威复核、新增import目录、
-可见Mission修复Message、新epoch、ledger、ingress与resume receipt同事务提交，释放owner后dispatch。
-receipt保存原始sources及实际`artifact_imports`映射，same-Tool-call replay先核对请求身份并返回原收据，
-不根据后来改变的source重新解释历史交付。读取时对照不可变import目录核验实际映射；损坏import经typed
-receipt完整性边界投影为`host_fault/evidence_violation`。未引用的准备资源由既有bootstrap recovery回收。
-版本10提升此存储格式的自动迁移栅栏，表布局保持；当前唯一schema允许成对缺省的sources/mappings表示
-无补交的历史receipt，逐字保留其payload，不回填或改写。新receipt记录真实数组，旧二进制拒绝新版本数据库。
+
+Mission 通过 `create_task` 或 `resume_task` 的 `artifact_sources` 逐项指定跨 Task 导入。
+`packages/plugin/src/artifact/provenance.ts` 将每项限定为
+`{ authority: "task_artifact", source_task_id, locator }`，同一来源的精确定位符必须唯一。
+`engine/cross-task-artifact-import.ts` 核对来源与调用方属于同一项目、Mission 和 Mission Session，
+要求来源 Task 的 `activity_status` 为 `inactive`，并绑定当时 `settled: true` 的 `TaskObservationAnchor`。
+导入范围仅覆盖显式列出的定位符。
+
+准备阶段按定位符读取产物，将所需资源发布为目标 Task 的快照。写入时再次核对来源存在、
+工作仍已结清且锚点各字段完全一致。锚点变化会使提交失败。`engine/pipeline.ts` 将新 Task、
+根会话和导入的 `expert_output` 放在同一事务中提交。
+
+同一 Task 的 `resume_task` 复用已有的精确映射，只准备缺失的导入。`task-api/mission.ts` 在写入事务内
+复核目标 Task 的受审观察和各来源锚点，一并提交新增导入、可见的 Mission 修复消息、验收账本修订、
+入口和恢复回执，随后派发。回执记录 `prior_task_observation`、`artifact_sources` 和实际
+`artifact_imports` 映射。相同工具调用重放时核对请求身份并复用原回执。历史回执允许来源与映射
+同时缺省。读取时将映射与导入目录逐项核对，入口恢复将回执完整性错误归为
+`host_fault/evidence_violation`。启动恢复回收未引用的准备资源。
+
 显式交付按用户/后继Task用途定义，业务结构化Artifact即使resources为空也可作为deliverable；仅验收用途的记录仍属evidence，
 同一产物可同时具备两种明确用途。请求实际文件时仍须真实资源；不把全部evidence自动展开为交付，也不以resource数量分类交付意图。
 Reviewer artifact 的 producer Session、completed assistant message、Slice revision、
@@ -714,188 +716,34 @@ expected/actual publisher 错误，不能换另一个 Tool 绕过 typed codec。
 JSON/身份/来源合同；历史包没有的声明不会从当前安装版本回填，历史产物也不会因此变成 typed。
 此关系只约束来源和类型权威，不代替包的 payload/前驱算法或 Agent 的语义审查。
 
-Evolution Lab 的 typed Artifact publisher 在写入前验证直接语义前驱，而不是把先前的
-`artifact_select` 当成隐式 publication provenance。`failure-attribution` 必须直接绑定且完整读取
-唯一的 `opportunity` Engine Artifact，验证其 Evolution observer producer，并让 payload
-`owner_evidence` 引用同一 exact locator；缺失、额外、错误类型、错误 producer 或 payload 不一致
-都返回 typed integrity error，不能持久化为可供 Campaign 消费的成功 Artifact。
-当 completed source Task 同时把已关联的 opportunity 与 failure-attribution 导入下游 Task 时，
-import writer 保留两者的 immutable source locator 与 source provenance，但不伪造新的 direct source。
-Campaign publisher 只在两份 import lineage 属于同一 source Task、opportunity 的 source locator 同时匹配
-attribution 的唯一 source provenance 与 payload owner evidence 时，把两份当前 Task locator 认定为同一
-canonical predecessor pair；Campaign 自身仍只持久化当前 Task locator。错配 pair 返回同一 typed
-integrity error，不允许模型引用 source-Task locator、改写 imported payload 或重发 attribution。
+跨 Task 导入保留原有来源链。目标 `expert_output` 的生产者是本次执行导入的 Mission，
+其 `observed_artifact_locators` 和 `source_artifact_locators` 初始为空。`import_lineage`
+记录直接来源的 Task、精确定位符、种类、生产者和 `source_provenance`。再次导入时，
+`engineArtifactSourceChain` 按由近到远的顺序将已有链传入 `prior_imports`。
+源 envelope 的业务载荷保持原样，链中仅包含已记录的来源。
 
-重复导入时，当前`import_lineage`仍描述即时来源Task/locator/producer；其`prior_imports`
-以近到远顺序保留源envelope已经携带的逐跳事实，使用同一非递归source schema。共享import
-writer只复制实际已有事实，不把Mission importer改称原作者，也不通过未授权Task补查历史。
-唯一`engineArtifactSourceChain`读取当前Task envelope中的完整已运输链，Lab作者检查与
-attribution/opportunity相关性使用最早已知事实。缺失`prior_imports`不证明历史完整；若已知
-链末仍是Mission，就不能满足原worker作者合同。旧丢失记录保持原样、不回填；payload与资源
-原bytes保持，目标资源snapshot的Mission producer仍只说明本次复制动作。该运输能力本身
-不把原payload内的locator改写成当前Task locator。`createEvolutionArtifactReferences`在调用者
-当前Task/冻结目录已读集合中，以exact current locator及已运输Engine source chain建立原件
-身份索引；`evolutionArtifactProvenance`投影已知最早作者和直接来源。索引没有I/O、没有新账本，
-不以值/名称/时间或普通source引用合并身份；同一exact原件若出现矛盾type/schema/payload会
-报conflicting_identity，当前集合缺少所需前驱报missing_source。所有物理Artifact及原payload保留。
+当前演进引擎为 `src/rsi/evolution-engine.ts` 中的 `RsiEvolutionEngine`。
+提案、评审和发布契约见 [递归自我改进（Recursive Self-Improvement，RSI）与 Gateway Genome](rsi-genome.md)。
 
-Comparison发现/比较、Review显式取代、新鲜性检查、history和Lab晋升前驱验证共用该规则。
-相同原件的运输副本可通过任意已保存一跳关联；两个独立native Review即使内容相同仍是两份
-审查事实。明确supersedes多个同源副本会取代同一原件的全部已读副本，不伪造新的Review；
-重复列同一exact locator仍是duplicate_parent。当前新Review仍需自己的直接来源，导入Review
-的finding与父声明按原source provenance校验，不让复制动作变成原审查作者。
-history纳入可验证Lab导入事实，按所属Task分别建索引，保持当前Task locator/原payload和
-冻结历史上界；不同Task不得混成授权域。安装检查仍在原receipt immediate事务，Lab原作者可由
-已运输链证明，Core反馈/恢复权限不扩大；缺源不等于没有后发Review，已提交receipt仍先重放。
+**运行证据与评分**
 
-`run-evidence-bundle` 的模型面输入只有 Evaluator 选择的 Campaign 槽位（`case_id`、`arm`、`repetition`），
-publication 以唯一一份 campaign-spec 为 source、以 collector 的唯一 JSON 资源为 resource set。publisher
-要求该资源等于对同一 Trial 的新鲜采集，再盖章 Task、终态时间、outcome、活动时长、workspace 与五项
-package revision；从该 Trial 的 `provider_usage_event` 盖章已记录 token、cost（null 表示未知）与唯一
-服务模型；从所引 Campaign 盖章 environment。账本记录的模型不是恰好一个、或 revision 事实不一致时，
-返回写出实际值的 typed integrity error，该槽位没有可发布的运行证据。比较与度量工具的冻结模型检查
-因此比较的是实际服务模型；Evaluator 不复述任何宿主事实。
+`tool/task-run-evidence-host.ts` 在同一数据库事务中采集 Task 活动、会话树、消息和已入账用量。
+第 2 版证据包的 `usage` 保存账本事件标识、词元总量、成本和实际服务模型集合。
+空账本或存在未定价事件时，成本为 `null`。采集后入账的事件只会体现在后续采集中。
 
-collector JSON当前为schema_version 2，其usage把原ledger event IDs、token/cost/model与
-Task lifecycle、Session树放在同一SQLite采集事务及同一canonical资源中。publisher只从已验真
-bundle盖章，独立taskRuns.usage入口已删除。后入账会使旧采集与fresh collection不一致，必须
-生成新资源，旧资源不改。完成工具可先于本次请求的用量回调，因此终态时间不等于费用封口。
-旧v1采集资源保留历史字节；当前发布/metric执行只接受v2，不补字段、重算历史或fallback。
+`tool/metric-evaluation-host.ts` 从 `subject` 指定的资源读取规范化运行证据包，验证其字节和内容摘要。
+评分归属执行评分的 Task，受测 Task 和工作区身份随第 2 版评分尝试保存。
+Shell 评分使用证据包指定的 Git 提交和树，在受管目录还原根仓库的普通文件及可执行位，执行关闭时清理。
+实时观察、嵌套仓库、符号链接、不可移植路径或缺失的 Git 对象使工作区不可用，返回 `input_unavailable`。
+工作目录须省略或为受测目录内的规范相对路径，非法配置返回 `configuration_invalid`。
+流式评审使用显式选取的证据。
 
-Evolution Opportunity建议预算与Campaign预算的`max_cost`使用同一显式合同：非负数字或null。null表示用户/Mission未声明费用上限，0保留零上限原义；缺字段仍是输入错误，不默认或回填。Campaign输入、持久化与history context共用预算schema，页面明确显示未声明状态。该字段不是实际费用、未知计价或新增花费授权；原usage事实、全矩阵max_runs校验和金额执行策略不变。
-
-Metric请求显式以Run所携带的collector资源作为subject；评分owner仍是Evaluator Task。
-Host精确读取canonical bundle，shell按其terminal Git commit/tree在本次调用的受管目录物化
-根仓库regular文件，保留Git执行位，执行后随TaskArtifact execution关闭回收。相对cwd限定在
-该副本内；绝对/越界配置是configuration_invalid。live_observation、嵌套仓库、symlink/gitlink、
-不可移植路径和本仓库缺失对象是input_unavailable，不借用Trial现场或Evaluator目录。
-独立Git对象库导入仅传collector字节不保证对象可达；忽略的构建输出不属于冻结commit主体。
-每次attempt的schema_version 2记录subject资源、原Trial及commit/tree或live observation身份，
-旧attempt字节保留。judge消费同一bundle及采集时选择的Message正文；原消息和provenance不
-隐藏，这不保证盲审或证据业务充分性。query/aggregator继续归属Evaluator评分流水。
-冻结spec读取经唯一MetricSpec schema解析，数据库更新时间不是评分定义；同定义可复用，
-真实定义变化仍按原冻结契约拒绝。
-
-Evaluation receipt JSON是测量结果的运输形式，其不可变身份不单独证明测量来源。
-Lab评分Tool完成全部scorer后以原catalog TaskArtifact发布该receipt，使同Task可在Evaluation
-发布前公开发现并读取，恢复时可继续发布原测量。历史receipt种类保持原样；不放开通用
-engine_resource目录，也不据可见性宣称所有原生评分已进入Comparison。
-`metrics.recorded`按当前评分owner Task和确切attempt资源，在原`engine_metric_result`读取
-已记录结果，核对原MetricSpec与attempt的Task、iteration、status/value，返回原Trial subject及
-measured/unavailable事实及原metric_result_id。未落账的独立JSON或另一Task的结果不能作为当前Task的新测量。
-该投影的tool_request通过原manifest producer的Session/Message/call，在同一Task内读取不可变
-tool_part_request，含原Part ID、Tool名称与完整input；running或failed outcome不改变原请求或
-已落账评分。Core producer无Tool发生时为null；有Tool身份却缺少精确同Task请求则是完整性错误，
-不得从当前调用者、后来receipt、同名Tool或时间重建。请求本身不定义同一Tool内部多次SDK评分的批次。
-Evolution执行与发布共用原Campaign/Run上下文和同一recorded结果投影；publisher要求receipt的
-slot、Trial、subject、完整冻结scorer集合/revision及声明结果与原生事实一致，再发布Evaluation。
-unavailable先按其真实状态运输，不把raw_value=null解释为measured或0。已有跨Task Evaluation
-导入保持原件，新Task重新评分仍归其自身账本。此约束不证明全部Trial已公开，也不解决从多次
-真实metric执行选择观察的完整性；没有重写旧回执或新增测量ledger。
-
-recorded observation同时投影评分attempt原snapshot manifest的完整producer；不从后来发布的
-receipt推断评分调用。单份Evaluation的全部scorer必须有相同Task、原Tool producer和iteration。
-当前Lab公开评分Tool内只有一次evaluate，故该规则阻止不同Tool调用的真实结果拼接；它不
-定义任意SDK在同一Tool内多次evaluate的更细批次。不同snapshot可以属于同一调用，iteration
-自身也不能唯一识别调用；不要求外层Tool成功来丢弃已经完整落账的测量。完整回执重新发布
-保留原来源。TaskArtifact幂等复核沿原manifest实际snapshot_kind计算身份，catalog与
-engine_resource分别可复用和恢复其相同字节，二者的身份保持区分。
-
-`comparison-recommendation` 的模型面 payload 是空对象；Recommendation Owner 选择并完整读取
-确切Campaign与Candidate（可附带Run/Evaluation，但它们必须属于该对）；测量与Review都不由它选择子集。
-publisher在一次冻结Task catalog分页内，经`evolutionComparisonMembers`发现所有以自身盖章事实
-绑定该对的已发布Evaluation（baseline臂candidate为null，candidate臂为该Candidate）及其确切Run，
-补齐发布别名并完整读取全部相关Review，再经唯一比较器生成并持久化全部统计、可用性、置信度与
-推荐字段，不要求模型重抄派生结果。Owner 完整读回所发布的比较后
-再渲染文档与图表；测量槽位和统计公式保持原定义，计算输入与当前晋升身份按下述契约核对。目录不完整或provider错误不能
-等同没有Review。这保证该目录快照中绑定该对的已发布测量及其Review集合，不保证未来证据新鲜性或业务判断正确。
-
-Comparison的`calculation_inputs`由唯一比较器盖章exact Campaign/Candidate及实际消费的全部
-Run/Evaluation/Review身份（含等值别名与已取代Review）；它与保留的同Turn宽来源图不同。
-共享reader校验原直接来源和原件类型，重放、history与晋升使用同一当前Task引用索引。
-History新鲜性解析保留同一Task在原Project及Catalog上界内的完整冻结Artifact上下文，包含全部合法导入别名与历史revision，
-不能从显示的Campaign/Candidate重建精简引用图；差异仍只对照该冻结边界内最新的Run/Evaluation/Review目录。
-实时晋升准入与提交新鲜性校验共用同一当前Task上下文reader，包含当前目录、调用者确切历史版本及原生Comparison直接来源；
-不从其他Task补读源库，也不以三个显示定位符代替完整已授权别名闭包。
-历史缺字段表示没有记录计算输入，保留原结果并公开COMPARISON_INPUTS_UNAVAILABLE、
-promotion_intent=null，不能从宽来源猜值或改写历史。新比较的授权Campaign/Candidate必须匹配
-实际计算身份；额外背景来源不扩大权限。Review新鲜性对照实际已消费Review，而非宽来源成员。
-已发布且绑定该对的不同测量全部被消费；本契约不能证明执行了却未发布的测量或未公开Trial完整性，
-未被任何成员Evaluation引用的Run也不从宽来源猜归属。
-
-`integrity-review.revision`是可选的显式改判声明，包含`supersedes`确切父Review及`reason`；
-未声明时是初始/独立审查，不取代任何记录。publisher校验同一Evaluation/slot、生产者和直接来源，
-唯一`resolveEvolutionIntegrityReviews`校验完整父集合及无环并投影current/superseded原记录。
-普通引用和时间先后不表示取代，不要求新增证据或自由文本finding同名。并列current分支的typed
-findings全部进入比较，后续完整Review可显式取代多个分支；原件永久保留。history的review_history
-逐项暴露真实状态，单项review投影只在唯一current时存在，不合成合并Review或写第二ledger。
-
-晋升授权与尚未提交的执行（`requireCurrentEvolutionEvidence`）先核对该对的当前成员测量：
-绑定该Campaign/Candidate的已发布测量不在Comparison实际输入（同一测量的发布别名除外）时，返回
-`EvolutionComparisonMeasurementChangedError`及确切缺失locators；再核对确切Evaluation所关联的
-当前完整Review身份，后发独立或显式改判Review未进入时返回`EvolutionComparisonReviewChangedError`。
-不按结论好坏决定是否忽略。history在自身冻结目录上用同一差异公开`MEASUREMENT_SNAPSHOT_CHANGED`
-与`REVIEW_SNAPSHOT_CHANGED`，保留原推荐，不提供该快照已知过期的promotion_intent。安装前检查仅为预检，最终检查与durable receipt写入
-在同一个SQLite immediate事务中串行化：相关新测量或Review先提交则原manager按journal回滚未提交安装；
-receipt先提交则后发证据不倒改历史。重试先识别已有receipt，按原journal清理并返回；
-同进程确定失败按原journal回滚；cold中断缺长期receipt先按上文保全unknown，新的显式执行
-再复核当前版本与新证据。恢复/feedback授权保持原契约。
-
-Run/Evaluation的发布身份与测量身份分开：Evaluation publisher从已核验原生结果盖章
-measurement_identity（owner_task_id及每个scorer的metric_result_id），不从回执包装猜评分发生。
-唯一`createEvolutionMeasurementKey`供分组与别名闭包使用：Run仍以完整typed payload为事实；
-有原生身份的Evaluation保留Trial/slot/scorer revision、值、状态、attempt及原结果ID，只将回执
-运输身份排除，并按已证明的Campaign/Candidate原件及完整等值Run事实归一引用。scorer集合顺序
-不创造新观察；不同原结果ID即使同分、同Tool或同iteration仍保持不同观察。历史缺少原生身份
-表示未记录，只有完整原payload相等才是已证发布别名，不猜发生、不回填、不以值或时间择优。
-`groupEvolutionMeasurements`按slot与同一key分组，统计只计一次，原locators全部保留。
-不同Trial、结果、usage或terminal事实保持不同观察；仅运输receipt不同不证明另一次评分。
-Review可引用同一测量组内任一确切Evaluation别名；原Review的显式取代scope不改变。
-同槽多个不同观察由唯一`deriveEvolutionSlotObservations`派生，比较器与history共用：全部观察
-都被消费，不按时间或数值择一。多于一个Trial Task、或同一Trial多于一个终态发生，为required
-`trial_conflict:<slot>`；槽位有终态观察时，只由终态观察及测量它的Evaluation提供结果、资源与
-scorer值，同一Trial的inactive/awaiting观察及其Review仍被消费但不供值。参与观察一致的事实被
-采用：measured值多于一个为required `scorer_conflict:<scorer>:<slot>`，typed unavailable不提供值
-也不与已测值冲突；终态outcome不一致为required `run_outcome_conflict:<slot>`；token/cost/activity
-不一致只使对应资源差值不可用（`run_resource_conflict:<slot>`）。槽内全部成员Evaluation的当前
-Review均生效。history只在上述Trial/outcome/scorer不一致时公开MEASUREMENT_OBSERVATION_CONFLICT，
-多个一致观察的单项run/evaluation为null而scorer投影为一致值。
-Comparison直接引用的Run/Evaluation通过该图可达，不要求baseline Run另抄Candidate来源。
-此引用可达性规则本身不证明测量全集；成员发现的范围由上文目录合同界定，不能证明未公开Trial的完整执行历史。
-
-在一次Comparison的实际计算集合内，Run.task_id与Evaluation.trial_task_id必须各自只归属一个
-case/arm/repetition槽位；同一Trial的发布别名、晚到费用或继续/恢复不能变成第二个独立槽位。
-`evolutionTrialSlotConflicts`是唯一纯身份计算：比较器把它写成required
-`trial_slot_collision:<trial_task_id>`并发布inconclusive（已发布测量全部被消费，拒绝发布只会让
-Owner无法披露），当前安装证据复核对已消费输入仍抛出携带确切Task/slots/原locators的错误。
-history保留原推荐与原测量，公开TRIAL_SLOT_COLLISION并不给当前安装intent；
-已提交receipt仍先重放。规则不跨Campaign禁止复用baseline，不选择同slot的不同观察，不按相同
-资源字节合并不同Task，也不能证明统计独立或全部Trial已经公开。
-
-同一测量的发布身份闭包由`expandEvolutionMeasurementAliases`唯一计算：在当前Task目录中，
-以已选及成员Run/Evaluation的同一测量key补齐全部已证发布别名，再关联每个Evaluation别名上的Review。
-publisher一次分页同时读取三类Artifact，固定同一upper/membership，完整read/select后发布比较；
-不以Owner只传一个别名为由遗漏另一别名的审查。mutation在原receipt immediate事务中读同一当前
-DB快照并使用相同闭包；history用自己的冻结上界。新的别名与Review在安装期间出现时也进入复核，
-同证据显式Review更正仍按各自exact Evaluation scope执行，旧回执幂等重放保持。
-
-多观察归约仍按真正测量组要求独立审查：任一组没有current Review或有unavailable审查，
-该slot的integrity_review保持required unavailable；同一原测量的运输别名可以共用审查。
-`evolutionMeasurementReviewCoverage`供比较与history完整性计数共同消费，不以一个slot内第一份
-Review替代其余独立测量的审查，不要求固定finding类别。原审查仍逐件保留。
-Run的terminal_event_id由原collector.lifecycle.terminalEventID盖章，非终态为null，旧记录缺失即
-未记录。多份终态Run仅凭相同时间不能证明同一次发生；已知不同ID或同ID矛盾时间为发生冲突，
-多份观察缺少原生发生身份为required trial_occurrence，不从时间/摘要回填。单份历史原件仍可读。
-
-Metrics 域沿用 `engine_*` 表名承载评分流水，但写入边界归属 metrics store：
-Package Tool经native/Capsule共同的异步Host RPC调用能力；`metrics.assertRecordedSnapshot`返回Promise<void>且发布器必须await，让完整性错误作为正常Tool失败返回。原生集合的底层同步读取与receipt immediate事务不因此变异步。
-
-Evolution Comparison的`calculation_inputs.native_measurements`记录当前评分Task已验证的原生结果ID全集，以及相关但尚未被本次Evaluation覆盖的原结果/attempt/Run身份。`metrics.recordedSnapshot`共用原recorded权威验证每个结果，并核对异步资源读取前后原生ID集合不变。相关性来自实际Trial、collector完整字节身份和冻结scorer revision；原持久请求只补入exact Campaign/Run，不将Campaign当排他归属或同Tool/iteration当批次。未发布结果给required unpublished_measurement，原complete receipt可继续发布，部分发生不伪造Evaluation或拼批次。
-
-安装与history共用原生ID集合差异。原receipt immediate事务同步查既有metric表，不异步读manifest、不建第二ledger；rename后新增行使提交回滚，已commit receipt仍先重放。Engine catalog上界与native写入不是同一序列：历史原推荐/输入保持，native差异明确为current_task_live，当前promotion intent不可用；不声称旧catalog cursor冻结了native账本。导入Comparison仅核对目标Task，源Task未运输事实保持未知；历史未记录native快照且当前有原生行也需重新比较，当前空集由原表直接证明。
-
-指标定义与结果分别存入 `engine_metric_spec` 和 `engine_metric_result`。迭代编号随结果保存。唯一直接写入者
-是 `metrics/store.ts`。任务、代理、引擎与界面通过该模块写入。
+`metrics/store.ts` 负责写入 `engine_metric_spec` 与 `engine_metric_result`。同一 Task 再次冻结评分定义时，
+评分项集合和定义必须与原记录一致。结果保留迭代号和证据引用。`metrics.recorded` 以当前评分 Task
+和精确证据引用定位唯一结果，核对评分定义、尝试身份、迭代、状态和值，返回原结果标识、
+快照生产者、对应工具请求和 `measured` 或 `unavailable` 结果。核心生产者的工具请求为 `null`。
+`metrics.recordedSnapshot` 在异步读取后复核本 Task 的结果标识集合。
+`metrics.assertRecordedSnapshot` 异步校验 Task 归属和结果集合，调用方须等待校验完成。
 
 ## session 域
 
@@ -1064,10 +912,9 @@ payload；已冻结的 Task-root causal fact 仍由数据库不可变约束拒�
 Session 通过 immutable dispatch lineage 关联真实 Task 派发及其可选参考来源和 logical
 `workflow_occurrence_id`；lineage 可以列出
 一个或多个 `delivery_slice_revision_id` 作为证据主题，但这些引用不表示 Session 归
-Goal 所有。Overlay 从真实 live/terminal Session、node evidence、Artifact Catalog、
-reviewer artifact 与 Task Completion Decision 分别投影 current revision、独立
-activity/evidence/review association 和显式 acceptance。各 facet 互不合成为 Goal
-进度或 lifecycle；该 projection 只读，不回写 Slice，不参与调度或 Task 完成判断。
+Goal 所有。`workbench/board.ts` 按修订投影关联会话、活动会话、派发和审查产物及审查结论。
+`deriveDeliverySliceFacts` 将这些关联与验收分开，当前看板调用得到的 `acceptance.accepted` 为
+`false`。这些只读事实不合成为 Goal 进度或生命周期。
 
 Session message 表按 Session writer 分层写入：`part` 的唯一直接表写入文件是
 `session/index.ts`。Build、tool、server route、compaction 和 shell execution 只能通过

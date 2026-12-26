@@ -812,17 +812,30 @@ A Host fault is local to the ingress that observed it. It executes nothing — t
 
 ### Well-founded retry
 
-Each ingress has its own activation budget. Because an infrastructure failure
-can create another ingress, automatic infrastructure retries share a separate
-limit (`TASK_EPOCH_INFRASTRUCTURE_INGRESS_BUDGET`) keyed by Task ID and the
-retained ingress epoch. The admission transaction reads the current epoch
-and counts prior infrastructure-failure ingresses before accepting another.
-Stopping, ordinary follow-up and Mission acceptance resume preserve that key.
-They do not replenish this budget. Once exhausted, failures remain visible
-and the durable suppression receipt prevents automatic redispatch. A restart
-reuses the same evidence and the same limit.
+Each ingress has its own activation limit. Automatic retries after dispatch
+infrastructure failures also share a budget of five ingresses per Task request
+round (`TASK_INFRASTRUCTURE_INGRESS_BUDGET`). In the admission transaction,
+`infrastructureRoundInTransaction` selects the latest qualifying ingress by
+`(execution_epoch, sequence)` for that Task. A round starts with Task creation,
+a root Message whose `extra.task_root_message.kind` is `operator` or `mission`,
+or an `agent_coordination_request` with origin `operator_steer`. Operator and
+Mission follow-ups, including Mission acceptance resume, therefore replenish
+the budget. Stopping, automatic continuation, retry and recovery leave the
+round unchanged.
 
-The budget binds every path back in, not just the original wake. A settlement recorded before its wake was suppressed is later observed by the settled-undelivered recovery sweep, and an infrastructure settlement re-entering there is routed through the same infrastructure-failure gate — never as a generic recovery wake, which would continue the exact loop the budget terminates at one wake per crash cycle under a different event name. A suppressed re-entry closes the dispatch: the budget's own surfaced gate is its durable trace, and the sweep stops re-checking it.
+`countInfrastructureFailureIngressesInTransaction` counts only later ingresses
+sourced from a `task-infrastructure-error` Artifact with non-null
+`context.dispatchID`, `operation` and `reason`. Without a qualifying boundary,
+the count covers the Task's full ingress history. At the limit the host records
+`infrastructure-failure-budget-exhausted` for the round and suppresses the
+automatic wake. For a committed dispatch it also records a durable suppression
+disposition. A restart derives the same count from persisted facts.
+
+When recovery finds an undelivered infrastructure failure, it uses the
+original infrastructure Artifact as the wake source and applies the same
+admission budget. A `budget_suppressed` dispatch delivery disposition links
+the dispatch, the failure and the exhaustion record. Recovery excludes
+dispatches with that disposition from further delivery attempts.
 
 An unmatched `task.stop.requested` event fences execution. On each pass the
 scan invokes the available stop reconciler and reads the pending wave again.

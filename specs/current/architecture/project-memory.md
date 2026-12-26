@@ -37,8 +37,10 @@ Project memory has five explicitly scoped authorities:
    It adds no stored turn and carries no tool arguments or output.
 
    A long-lived assistant can continue appending Parts after a checkpoint.
-   Its checkpoint `covered_parts` binds the exact captured Part payloads and
-   assistant diagnostics, carrying coverage through subsequent checkpoints.
+   `session/compaction-coverage.ts` carries forward earlier `covered_parts`
+   and captures unfinished or previously covered assistant Messages. Each
+   entry binds Part identities and payloads, plus the assistant diagnostics.
+   A later tool-context pruning choice leaves the covered payload unchanged.
    Reconstruction replaces matching captured material and projects changed or
    appended material after the summary under the original Message identity.
    A running Tool's later outcome and a text Part's later streaming update are
@@ -46,8 +48,8 @@ Project memory has five explicitly scoped authorities:
    `CompactionCoverageIntegrityError`. The original records remain canonical;
    these bindings carry no copied payload or independent execution authority.
    Recompaction detection and Tool pruning use this same coverage. Unchanged
-   covered diagnostics are replaced by the summary in model input, while new
-   diagnostics remain readable and the evidence reader retains the full source.
+   covered diagnostics are replaced by the summary in model input. Changed
+   diagnostics remain visible on the original assistant Message.
    Task-root execution reads its deterministic assistant occurrence directly
    from persistence, preserving cumulative usage and semantic-step facts even
    when the model sees only a suffix. Copies remap coverage and Tool references
@@ -81,192 +83,83 @@ Project memory has five explicitly scoped authorities:
    these mechanisms; it does not establish model quality or operating-system
    power-loss recovery.
 
-   Every compaction request renders the helper registry's configured Provider-step
-   limit together with completed and remaining steps. The initial projection has
-   zero completed steps; each streamed SDK prepareStep supplies its actual
-   steps.length through the same transcript renderer. Working-note replacement
-   changes the request view without resetting this progress. The existing stop
-   condition uses that same configured limit. Tools, ordinary-summary validation,
-   source authority and control settlement retain their current contracts; the
-   displayed allowance is neither a business budget nor action authorization.
+   **Selecting user inputs.** `SessionCompaction.process` in
+   `src/session/compaction.ts` reads the Session's projected history, finds
+   the source user Message and selects the interval to replace. The host
+   keeps the first pending input and all following inputs in the retained
+   tail, including on overflow and repeated folds. It captures
+   `CompactionCoverage.snapshot` for the selected head before summarization.
 
-   Ordinary model replay and the compaction transcript use the same attributed
-   assistant diagnostics from canonical Message fields: Message/Session/parent
-   identity, accepted input batch, timestamps, finish/summary state, main error,
-   failure occurrence, convergence and observation evidence. The existing
-   Provider redactor removes credential values from this read projection.
-   Failed attempts retain their authored content and settled Tool call/result
-   pairs; an error-only Message still contributes its actual diagnostics.
-   These are metadata on the existing assistant, not a synthetic recovery
-   Message. A failed summary remains ineligible as a MEMORY.MD checkpoint.
-   Message diagnostics omitted from the request carry an optional preview plus an exact
-   `message_id` / `field=diagnostics` reference in the same evidence reader.
-   Pagination reconstructs the complete credential-redacted projection, with
-   the same Unicode offset contract as Part fields. Message and Part locators
-   are mutually exclusive; a missing, mismatched or out-of-scope locator
-   returns `COMPACTION_EVIDENCE_INVALID`.
+   In `session/compaction-retained-users.ts`, the deterministic selector
+   `CompactionRetainedUsers.select` scans durable user Messages after the
+   anchor through the source input, newest first, skipping inputs already
+   included in full. Its first pass reserves up to 12 Messages, with an
+   initial allowance of 2,000 characters each and 12,000 characters overall.
+   Short text Parts keep their place beside the files they describe. Long
+   text uses a surrogate-safe window in UTF-16 (16-bit Unicode Transformation
+   Format) code units, normally splitting the space left after an omission
+   marker between a 60% head and a 40% tail. If individual excerpts cannot
+   fit, one window spans the text Parts of the Message.
 
-   The compaction transcript includes original authors and exact text/Tool Part
-   and call identities. Text, Tool fields and redacted Message diagnostics use
-   one request-budget-aware projection. A compiled minimum catalog records the
-   selected history with original roles, Message/Part/call identities and exact
-   omitted-field references. Catalog leaves reuse rendered Part fragments,
-   Message diagnostics, or an identity fragment for a Message with no rendered
-   Part. Each leaf marks its partial `catalog-record` Message scope. Only a
-   chronological prefix of complete Messages is inline within the request window;
-   complete fields in that prefix expand in stable ascending additional estimated size,
-   then optional bounded previews consume remaining space. System instructions,
-   prepared Tool schemas and the final summarizer prompt share that same budget.
-   Original chronology and identities remain unchanged. Incremental script counts
-   include JSON escaping and use the shared Token estimator; final request checks
-   still apply, including on later evidence-read steps. Required context that
-   cannot fit produces a durable ContextOverflowError rather than a checkpoint.
-   Token estimates do not guarantee fit under every model's exact tokenizer.
-   When any selected Message is omitted inline, the helper prompt carries
-   `compaction_catalog_reference` with its real helper
-   Message identity and one exact root-node offset/limit/end. A complete inline
-   Message inventory uses its existing source/field locators directly; its final
-   helper prompt contains only the continuation instructions. Packing first checks
-   whether that complete minimum inventory fits, then considers prefixes requiring
-   a directory. The complete final prompt Message shares the same token accounting.
-   The single catalog
-   is a post-order JSON array of source leaves and binary directory nodes. Child
-   references describe half-open source-record ranges in selected transcript
-   order and additive original user/assistant, Tool/error and diagnostic counts.
-   These counts describe types, not semantic relevance or authorization. Nodes
-   address rendered fragments, so a Message with many Parts is also navigable.
-   `ReadCompactionEvidence(message_id=helper, field=catalog)` reads the same bound
-   catalog through existing window fitting. Child spans are computed when their
-   exact JSON is appended, before their parents, and use UTF-16 units. A node may
-   need several fitted pages; its stated end finishes that node even when the
-   outer field has a later nextOffset. Readers preserve unfinished fragments and
-   exact child/source references across notes. Catalog read-receipt gaps describe
-   character-range delivery, not obligations to scan unrelated directory ranges.
-   Catalog ownership is assistant/compaction; the indexed original source role
-   and author remain distinct. Catalog pages are projection data, not user
-   authority. The ordinary Part readers recover the complete original fields.
-   Catalogs are compiled once per attempt, not a new persistent content store;
-   actual read and note Tool Parts retain their normal durable evidence. Host
-   memory and serialized directory size remain linear in the source record count;
-   hierarchy improves navigation rather than guaranteeing model comprehension.
-   Each helper step rebuilds its view from the bound source renderer and the
-   Software Development Kit (SDK)'s accumulated `responseMessages`. The previous
-   prepared message view is not a reliable positional boundary: its inline
-   source prefix can grow or shrink between reads and notes. Only genuine
-   assistant/Tool responses enter the disposable working history; source
-   projections and earlier helper prompts are rendered through the one source
-   path. Successful notes and user selections retain their actual call/result
-   frames, while original response traces remain durable.
-   Paging bounds request size, not total work: existing helper step limits can
-   still end a large scan with `CompactionContinuationMissingError`. Original
-   history remains authoritative after such a failed attempt.
-   The existing `agent.compaction.steps` override controls this resource budget
-   through the native-agent configuration surface (default 20). It is independent
-   of `compaction.max_context_tokens`, which bounds each request. Increasing a
-   configured work allowance permits more reads but does not prove semantic
-   retention, make the loop unlimited or change the production default.
-   Initial packing runs after the shared LLM entry has composed request language,
-   plugin transformations, parameters and actual Tool declarations. This final
-   envelope supplies the same input ceiling used by the ordinary request checks.
-   Discretionary compactor space reserves a model-response allowance and a read
-   exchange before expanding source fields. Each read is fitted to the remaining
-   shared window, including parallel results and JSON projection overhead. The
-   same renderer prices the minimum field detail for the source inventory that
-   fits the initial source allowance. That numeric request-budget floor remains
-   reserved as read responses accumulate, preserving the original inline source
-   identities and field locators. Optional field detail can shrink; large source
-   inventories still use a bounded chronological prefix and the same directory.
-   The floor is attempt-local budget state, not another source store or a semantic
-   relevance rule. Page fitting uses the complete projected request and retains
-   the existing response reserve and explicit exhausted-window error. The
-   reader derives original contents and identities itself; fitting selects only
-   a valid Unicode endpoint. Exhausted windows return
-   `COMPACTION_EVIDENCE_WINDOW_FULL`; invalid endpoints return
-   `COMPACTION_EVIDENCE_INVALID_WINDOW`.
+   Runtime context stays on its own Parts. A second pass spends unused
+   space on intact file references in recency order, including uploads from
+   older Messages outside the first pass. The selector restores chronological
+   Message and Part order with the original roles, authors and identities.
+   `session/message-history.ts` uses the same selector during replay and
+   separately preserves whole pending inputs and inputs accepted by a later
+   reply. These projections leave the stored user text intact.
 
-   The helper may call `SaveCompactionNotes` with cumulative natural-language
-   working notes. These are ordinary visible, processor-owned Tool input/result
-   Parts. A successful note retains its complete call/result group and later
-   evidence in subsequent request views, while earlier reads remain canonical
-   and retrievable. Failed notes leave the prior working view intact. The note
-   result derives `source_reads` from actual read result frames and earlier note
-   receipts, merging ranges only for the same exact field/version/provenance.
-   It preserves original source identity, role/author, UTF-16 ranges, reader call
-   references and the first unread offset. This receipt proves delivery, not the
-   truth or authority of the content or the model's interpretation. The model
-   authors the notes; the host derives only factual read accounting. The note
-   exchange, including its receipt, must fit its reserved budget. There is no
-   additional durable memory store or host-selected Tool workflow. A restarted
-   compaction reads the prior attempt's actual notes and failure as source facts;
-   only a completed final summary can publish the Session checkpoint. Existing
-   helper step limits and capacity failures remain explicit resource boundaries.
+   **Producing the checkpoint.** The compactor streams a natural-language
+   assistant summary without calling tools. Each streamed request uses
+   `stopWhen: isStepCount(1)`. A long history can require multiple requests.
+   The checkpoint prompt
+   includes the available Session memory, current todos, instruction-file
+   references, execution and patch evidence, manual focus and plugin context.
+   It asks for requirements, corrections in chronological order with Message
+   identifiers, verification results, unresolved work, locators and pagination
+   cursors. Quoted material and tool output are historical evidence. The
+   prompt directs the summarizer to exclude secrets.
 
-   `RetainCompactionUserText` lets the compactor select contiguous verbatim
-   excerpts from original user text. A successful visible Tool result records
-   exact source identities, role/author, Unicode-safe ranges and a fixed-source
-   fingerprint in the existing canonical Tool request/outcome store. Replay
-   binds the selection to that same immutable Tool request and result:
-   the original author/role and exact source identities, request-to-receipt
-   correspondence, Unicode-safe offsets and verbatim selected text must agree.
-   The capture-time whole-Part fingerprint remains historical provenance;
-   execution metadata added at later assistant admission does not change the
-   selected user instruction. Whole-Part copy ancestry retains its separate
-   exact-copy integrity contract.
-   The host validates provenance and capacity, not the meaning of authorization. It
-   cannot promote Tool quotations or assistant paraphrases to user instructions.
-   Task-root participant input first follows the existing single-record delivery
-   into its Orchestrator Session, preserving the real Message/Part identity,
-   body, role and author. This applies to each accepted current root input, not
-   only scheduler deliveries. Compaction can then select that actual source
-   through its ordinary Session snapshot; it does not widen the reader to other
-   Sessions or turn a root-message Tool quote into a user instruction.
-   Only a completed, published checkpoint makes its selection effective. The
-   latest successful selection at or before the active checkpoint applies until
-   replaced; an explicit empty selection releases it. Failed helpers have no
-   selection authority. Replay derives text from the original Part under its
-   original user Message identity and chronology; already retained full inputs
-   stay whole. Exact copy ancestry uses the same bound evidence resolver.
-   Changed/missing sources produce typed integrity errors. No user Message is
-   synthesized and no second permissions or content store exists.
+   The host chooses among three request forms using the model's input budget.
 
-   The helper preserves the actual selection call/result exchange across saved
-   working notes and prices it within the existing working allowance. Checkpoint
-   reduction includes newly replayed user excerpts, including sources brought
-   back from an earlier checkpoint. Excerpt ranges are annotated only in the
-   disposable compactor transcript; provider metadata and persistent Message
-   formats remain unchanged. MEMORY.MD remains the literal completed assistant
-   summary; retained user text is original-source replay, not assistant memory
-   with elevated authority. Exact provenance does not prove the model selected
-   enough quotation context or retained every instruction; real action tests
-   measure that semantic boundary separately.
+   - **`same-prefix`** can reuse the active system prefix and model messages
+     outside overflow when the provider and model match, the permission and
+     Project memory checks pass, and the full request fits. Reused tool
+     declarations count toward the estimate and require `toolChoice: "none"`.
+     For an inherited prefix, the host also compares the candidate with a
+     compact transcript that fits the transcript budget.
+   - **`xml-single-pass`** renders the selected history as an attributed
+     transcript with an empty tool set. `session/compaction-transcript.ts`
+     prices the compact rows, system instructions and summary prompt together,
+     then expands fields by priority and estimated size as space permits.
+     Rows identify the Message, role, author, agent and assistant parent.
+     Text and tool records identify their Parts, and tool records carry the
+     call identity and status. Uncovered assistant diagnostics use the
+     credential-redacted `AssistantDiagnostics.project` view. The host checks
+     referenced tool output files before summarizing. A truncated result can
+     carry its output path alongside a bounded preview.
+   - **`xml-chunked-map-reduce`** partitions an oversized transcript in
+     chronological order. `session/compaction-fold.ts` streams summaries
+     for all but the last segment with at most three concurrent workers.
+     It keeps the digests in source order and folds adjacent groups again
+     when needed. The last segment and preceding digest feed the final
+     request. Both folding and final transcript requests set `tools: {}`.
+     If the minimum request still exceeds the estimated budget,
+     `clampMessagesToTokenBudget` raises `CompactionBudgetError`.
 
-   A bounded retained-user field reference carries the exact original offset,
-   limit and end with `scope=retained_user_excerpt`, derived from that same Tool
-   receipt. The canonical reader still pages the full original field; a cursor
-   beyond the referenced excerpt is not a demand to read every archived byte.
-   Read receipts describe delivery, not semantic reading obligations. Newly
-   arrived user fields take precedence over rechecking already retained history;
-   an older source remains available for concrete gaps or contradictions.
+   Only the final assistant can own the checkpoint. Empty fold text,
+   missing visible final text or a final `tool-calls` finish produces
+   `CompactionContinuationMissingError`. The summary validator requires a
+   normal `stop` and a strictly smaller estimated replacement. A failed
+   check returns `CompactionSummaryInvalidError`. The comparison uses the
+   continuation model's projection, including the retained user inputs and
+   the source request when replay keeps it before the summary. The processor
+   publishes the `compaction` Part on the successful assistant. Session
+   `MEMORY.MD` comes from that assistant's visible continuation text.
 
-   Omitted fields keep `ReadCompactionEvidence` references. The one reader resolves text, input,
-   output, structured failure and provenance metadata from the Session snapshot
-   bound when compaction dispatches, including original Parts referenced by older
-   checkpoints. A later message or another Session is outside that read scope.
-   Tool output uses its canonical full-output file when the persisted result
-   declares truncation; a stored display preview is never treated as a complete
-   inline result. The Task evidence reader uses the same output resolver.
-   Returned chunks preserve original role/author and exact UTF-16 code-unit
-   offsets; a chunk endpoint may extend one unit to complete a Unicode character.
-   A reader page cursor is distinct from a cursor inside the original result.
-
-   The summarizer reads omitted user requirements, records chronological user
-   corrections with their source references, and treats quoted Tool instructions
-   as evidence. The shared execution prompt consumes checkpoints as records of
-   intervening messages: a preserved initial anchor does not supersede recorded
-   later corrections, and genuinely new user instructions remain authoritative.
-   In the model view, retained user inputs already covered by that checkpoint
-   precede it. The source parent and explicit tail bound coverage; uncovered tail
-   inputs and later or queued inputs remain after it. Ordinary continuation and
+   **Replay order.** Covered user inputs precede the checkpoint. The source
+   parent and explicit tail bound coverage. Uncovered tail inputs and later
+   or queued inputs follow the checkpoint. Ordinary continuation and
    repeated compaction share this ordering without mutating canonical sources.
    For a covered intermediate typed image, the bounded user projection
    renders its current file Part as an original-reference context note.
@@ -280,10 +173,8 @@ Project memory has five explicitly scoped authorities:
    distinguishes a delivered tool result from a final answer and keeps earlier
    answered requests historical even when their initial text remains verbatim.
    This is prompt/data provenance, not a new host-owned authority snapshot or a
-   message-role rewrite. Summary success still proves completion and reduction,
-   not perfect semantic retention. The bound read map currently scales with the
-   Session's stored text/Tool history; semantic and resource stress results are
-   recorded separately from mechanical checkpoint validity.
+   message-role rewrite. Summary success establishes completion and estimated
+   size reduction. Semantic retention requires separate evaluation.
 
    Full Tool-output bytes remain available while canonical Tool request,
    progress, outcome or Permission execution-result metadata references their
@@ -332,33 +223,22 @@ Project memory has five explicitly scoped authorities:
    completion. Checkpoint coverage is copied unchanged in meaning; later
    owner Parts remain the original uncovered suffix.
 
-   Copied Messages expose `copySources` as exact Part ancestry and Message
-   diagnostics ancestry, including earlier copy generations. Each copied user
-   file carries its own Part ancestry even when multiple uploads share a name
-   or stored bytes. Earlier copies without file ancestry keep their recorded
-   evidence. A name or content address alone cannot identify an occurrence.
-   Message diagnostics ancestry stores
-   original Message/Session/parent/accepted-input identities and a fixed binding
-   to the canonical diagnostic fields, without copying their payload. Local
-   Message and failure-occurrence owner references are rebound together, so a
-   copied failed Message still satisfies its public schema. Diagnostic body,
-   Tool trace and convergence Part references retain their historical meaning.
-   The current diagnostic projection identifies `copiedFrom`; original-ID reads
-   restore the exact source owner/parent/input identities and return the current
-   copy identity separately. A copy is evidence, not a newly executed failure.
-   The reader indexes those explicit historical identities
-   against the copied Messages and Parts in its bound snapshot; it never queries the source
-   Session or grants access to uncopied or later source material. A historical
-   read reports both its requested source identity and the current copied Part.
-   The existing canonical digest primitive binds each origin to its copy-time
-   JSON payload and role/author. An edited/deleted copy returns
-   `COMPACTION_EVIDENCE_STALE` for that origin, while its current ID reads current
-   content; conflicting identities return `COMPACTION_EVIDENCE_INVALID`.
-   The digest validates fixed evidence identity, not functional quality, and
-   binds full-output metadata rather than externally mutable file contents.
-   No second payload store or inferred mapping for older copies is maintained.
-   Copies created before diagnostics ancestry was recorded can read their
-   current Message IDs; unsupported historical aliases remain explicit errors.
+   `MessageCopyEvidence.copy` records `copySources` for text, tool and user
+   file Parts, preserving earlier generations. Each entry binds the source
+   Session, Message and Part to the copy-time payload, role and author.
+   Separate uploads retain separate identities even if names or bytes match.
+   Assistant diagnostics carry their own source and parent identities,
+   accepted inputs and digest. Local owner and failure references are rebound
+   together. `AssistantDiagnostics.project` exposes diagnostic ancestry as
+   `copiedFrom`.
+
+   For copied or imported checkpoints, `projectCheckpointLocators` rebinds
+   an embedded upload or tool locator only when the preceding history in
+   the same Session identifies one matching local Part of the right kind.
+   Missing or ambiguous matches leave the locator unchanged. Ancestry
+   grants no access to the source Session. `CompactionCoverage.copy`
+   rebinds matching covered payloads to the copy and retains the old binding
+   for changed payloads, keeping those changes visible on replay.
 
    Deleting a source tree with a same-Project independent side-history reference
    uses the existing tombstone contract, retaining the original source files.

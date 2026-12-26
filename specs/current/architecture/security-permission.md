@@ -135,10 +135,30 @@ Destructive, credential-release, and general external-effect operations cannot r
 
 `permission_policy` records the immutable initial Session policy fact captured at its first permission-bearing invocation. `permission_ledger` is the append-only single source of truth for requests (each retaining the immutable live mode and policy revision active when requested), decisions, grant creation/use/revocation, Full-access / static-rule inline admission, execution starts, terminal outcomes, and unknown outcomes. Unique decision, execution-start, and outcome slots enforce compare-and-set settlement and at-most-once execution admission. Every winning decision settlement (both slow-path decision-slot commits and fast-path inline admits/denies) atomically appends a matching `permission_decision` event into `session_event` within the same immediate transaction whenever the owning Session row is still active (not deleted), keeping `SessionEventLog` and `HarnessPort` event streams aligned with `permission_ledger`.
 
-Invocation execution follows a strict **fast/slow dual path**:
+For permission-bearing calls, the execution path depends on the decision, protocol and prior request facts
+in `permission/authority-execution.ts`.
 
-- **Non-blocking fast path** (`full_access` mode without a matching `deny` rule, `workspace_auto` mode for admitted non-destructive workspace operations without a matching `deny`/`ask` rule, or static `permission_rules` `allow`/`deny`, for non-MCP invocations outside `exactContinuation` recovery when no prior ledger row exists for that `request_id`): commits the immutable audit facts in **one single `Database.immediateTransaction`** (`[requested, denied]` + `Replied` outbox on static deny; `[requested, allowed_once, stale]` with factual reason `"admitted without blocking continuation"` + `actor_id: "full-access-policy" | "workspace-auto-policy" | "permission-rule-policy"` + optional `Replied` outbox on static allow) and executes directly without acquiring `control_leases`, spawning lease-renewal timers, writing `execution_started`/`execution_succeeded`, or serializing full tool outputs into `permission_execution_result`. Because the request carries both its decision slot and slotless `stale` retirement immediately, startup continuation scans skip it in O(1) while `permission_ledger` retains the complete immutable audit record.
-- **Blocking / protocol-task slow path** (`ask` mode requiring human confirmation or reusable saved grants, `exactContinuation` cross-process recovery, external MCP/MCP-App tools that may emit protocol tasks via `requireMcpExecutionContext`/`recordMcpTask`, or replays of pre-existing ledger requests): retains the complete durable request, `Event.Asked` pause, `control_leases` physical liveness fencing, `execution_started`, `permission_execution_result` at-most-once replay, and `execution_succeeded`/`execution_failed`/`outcome_unknown` crash recovery. Projected external MCP tools retain the same protocol-task execution context from their exact MCP binding.
+- **Inline fast path.** An automatic decision is eligible outside
+  `exactContinuation` when the resource protocol differs from `COMPUTER_PROTOCOL`,
+  the provider kind is neither `mcp` nor `mcp_app`, and the invocation does
+  not require an MCP execution context. For a fresh request, one
+  `Database.immediateTransaction` records `requested`, the decision and any
+  automatic reply publication. A denial ends the invocation. An
+  `allowed_once` decision also receives a `stale` retirement linked to that
+  decision before the tool runs directly. This path skips the effect lease,
+  execution-start and outcome rows, and durable result storage.
+- **Repeatable local observation.** An existing request may run inline again
+  only for `read_local` with a current automatic `allowed_once` decision,
+  recorded `allow_once` authority, no execution start and a retirement whose
+  `source_event_id` matches that authority's identifier.
+- **Durable slow path.** Other existing requests, exact continuations, computer
+  protocol calls, MCP and MCP App calls, invocations requiring an MCP execution
+  context, and calls requiring approval or a saved grant go through `authorize`.
+  A fresh authorized execution acquires an `engine_control_activation_lease`
+  with target `effect` and appends `execution_started` in the same transaction.
+  A caller joining an existing start can replay a successful result from
+  `permission_execution_result`. Recovery distinguishes `execution_succeeded`,
+  `execution_failed` and `outcome_unknown`.
 
 Both paths use the same decision order. A matching deny rule wins in every mode. An escalation requiring approval stays on the approval path. Full access already authorizes the call, so a matching allow rule does not issue a second approval receipt. In the remaining modes an applicable allow rule can supply the decision, followed by the workspace policy for eligible operations without a matching rule.
 
@@ -267,15 +287,14 @@ does not replace an earlier approval or produce termination metadata for it.
 The projection applies to retained history without rewriting ledger facts or
 changing response order, resolution time, execution authority or storage schema.
 
-Task cancellation settles pending Permission decisions for the exact owned Session tree
-after physical Prompt and root-ingress settlement and before its terminal Task event.
-The canonical cancelled decision and Terminated outbox remain the sole authority;
-completed effects and prior operator approvals keep their original audit facts.
-Host startup also discovers cancelled Tasks through current pending ledger requests,
-using Project identity without Provider initialization to reconcile older residual waits.
-Project recovery and cancellation replay share that writer. Historical reconciliation
-captures the exact request identities in the transaction that confirms current cancellation,
-so a concurrent explicit reopen keeps its next occurrence's requests actionable.
+A Task stop waits for physical prompts, root ingress and Task activations
+to settle. It then cancels pending questions and Permission requests for
+the owned Sessions before emitting `task.stop.settled` for that stop wave.
+`PermissionAuthority.cancelPendingForSessions` selects requests with an open
+decision slot. A winning `cancelled` decision and its `Terminated` publication
+commit together. An approval that wins the race retains execution authority.
+Project recovery finds pending stop requests and resumes the same operation
+by request event identity.
 Process interruption retains undecided requests for recovery while their Message is unfinished;
 a graceful cancellation that commits Message and Tool termination settles them as described above.
 

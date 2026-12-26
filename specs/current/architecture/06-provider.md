@@ -67,7 +67,7 @@ catalogs continue to report that issue beside readable healthy models.
 | **B. 代理网关**                | LiteLLM / OpenRouter   | ✓ 零代码 · 100+ provider · ✗ 额外跳转 · 参数丢失 · 第三方依赖        |
 | **C. 抽象基类**                | LangChain / LlamaIndex | ✓ 清晰分层 · OOP · ✗ 抽象泄漏 · TypeScript 生态弱                    |
 
-**本项目采用方案 A 深度定制**，围绕 OpenCorvus runtime 维护 provider 装载、认证与消息适配，当前注册 24 个 bundled provider package（见 `provider/bundled.ts`），六层适配。
+**本项目采用方案 A 深度定制**，围绕 OpenCorvus runtime 维护 provider 装载、认证与消息适配。`provider/bundled.ts` 注册 23 个内置 Provider 映射项，包含包的子路径入口。
 
 ## 六层适配架构
 
@@ -80,7 +80,7 @@ catalogs continue to report that issue beside readable healthy models.
 └─────────────────────────────────────────────────────────────┘
                            ↓
 ┌─ Layer 2 · SDK Router ─────────────────────────────────────┐
-│  BUNDLED_PROVIDERS (24 package) + 动态 npm install         │
+│  BUNDLED_PROVIDERS (23 entries) + 动态 npm install         │
 │  + canonical SHA-256 索引与 exact-source equality 缓存      │
 └─────────────────────────────────────────────────────────────┘
                            ↓
@@ -478,10 +478,10 @@ purpose、Token 分量、total、成本和价格覆盖。共享 stream wrapper �
 消息和工具请求分别按自己的创建时间计数，排除有 `copySources` 的副本，包括空来源数组。
 分叉、旁聊仍可回看原文；无会话归属的调用和已删除会话的账本记录由全局用量统计。
 
-Evolution Lab 的 Trial 用量同样只读这张账本：`TaskRunEvidenceHost.usage` 按 Task 的 durable
-Session 树求和已记录 token，所有已记录 step 均为 `priced` 时才给出 USD 估计（否则为 null，
-表示未知而非免费），并返回实际服务过这些 step 的 `provider/model` 集合。未完成的 upstream
-step 不入账，所以它是已记录用量而不是账单；Session 树之外的 preflight 与协调 Mission 不计入 Trial。
+任务运行证据通过 `TaskRunEvidenceHost.collect` 采集。`tool/task-run-evidence-host.ts` 在同一事务中读取
+Task 的会话树和对应的 `provider_usage_event`，将事件标识、词元总量和去重后的 `provider/model` 列表
+写入证据包的 `usage`。只有事件非空且全部为 `priced` 时才汇总美元成本，其余情况为 `null`。
+采集结果只反映该次读取时已入账的用量，后续入账的请求会改变再次采集的结果。
 
 `GET /global/usage` 是 Overlay 的唯一自然周期聚合 API：按严格 IANA 时区计算
 day/week/month/year 半开区间和上一周期，补齐真实 DST（Daylight Saving Time，夏令时）
@@ -560,8 +560,8 @@ Project `MEMORY.MD` Organizer 是固定身份中的显式例外：配置 schema 
 | `provider/discovery.ts` | 本地供应商发现、候选配置及导入 |
 | `provider/auth.ts`                                  | Auth 管理 — API Key / OAuth / IAM                                                  |
 | `provider/error.ts`                                 | Error Normalization + Overflow 检测                                                |
-| `provider/bundled.ts`                               | 24 个打包 Provider package 映射                                                     |
-| `session/index.ts`                                  | AI SDK usage 归一化、一次计费与覆盖状态                                             |
+| `provider/bundled.ts`                               | `BUNDLED_PROVIDERS` 的 23 个内置映射项                                             |
+| `session/usage-cost.ts`                             | `getUsage` 归一化模型用量、计算成本和计费覆盖状态，由 `session/index.ts` 公开为 `Session.getUsage` |
 | `usage/usage.sql.ts`                                | `provider_usage_event` 本地请求账本 schema                                          |
 | `usage/index.ts`                                    | 严格 IANA 自然周期、本地账本聚合与唯一 HTTP response contract                       |
 | `usage/official.ts`                                 | 官方组织用量/成本/额度 source inventory、分页、部分成功与对账                       |

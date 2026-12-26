@@ -560,7 +560,12 @@ Base 的原始请求、真实修订、权限与适用来源定义交付义务。
   scope 安装为明文 package 后，才通过 package discovery / registry / resolver 进入 catalog；
 - 默认内置 `base` 的 `execution-verification` 由 Task 根负责者生产，唯一 worker node 是 `base-tester`，生产工具由包的 scheduler capability_refs 显式授予，普通文件/命令执行复用 Registry。`source-planned-execution-verification` 和 `planner-parallel-delivery` 只用于真实需要的专业来源调查或独立并行分工，保留其已声明依赖；不再因为动作不可逆就自动加一个 Planner。Researcher 从原请求和实际分工独立调查并在可见 final 交付发现与来源；只有已规划分区或真实下游合同需要时才读取 implementation plan，只有用户或下游合同要求持久报告时才发布 research report。Tester 从原请求和原始证据独立比较；当前可变状态或新矛盾需要新的有效观察，未变化事实可在原假设成立时复用。通用 shell/browser 工具不构成机械只读沙箱，不能以角色名称声称具备该保证。
 - Base与AutomationBench共享不可逆destination contract选择边界：写入前比较候选接口的description、authenticated context、exact path/query/body字段与response/readback，使actor和目标owner绑定一致；authenticated-user接口只有在请求owner就是该principal或contract明确授权其代表目标时成立，ID/ack响应在request/auth context和defined readback能证明owner时合法。若mutation错误引入未公布actor/owner字段或与公开绑定冲突，不用该字段重试写入，而以destination read contract观察到的owner identity-field noun做一次精确只读目录查询；成功wrong-owner mutation不得继续create，可针对existing record做一次有界只读correction/rollback发现，仅在authority与contract均允许时执行，否则保留差异并失败。endpoint目录查询只使用API-native service/resource/action/identity-field nouns，AutomationBench多能力查询取允许的top-20；通用Base仅在loaded client支持时使用其最大有界limit和structured batch，否则采用client原生独立调用。业务值、受众、内容和抽象policy词不进入目录query；
-- Mission完整读取completed Task的Completion Decision及原请求/stage acceptance明确要求的Artifact；随后把该decision的精确Orchestrator identity和全部`session_message` locators按Session/Message去重，仅当唯一集合超过8条时拆成连续`panel_read_task_message.messages`批次；Host每轮原子校验1至8个唯一identity，并在aggregate 30000 UTF-8 text bytes与64个Parts内返回真实agent及可见text Part窗口。初始identity可省略`byte_offset`或显式使用0；正数offset必须与Host返回的精确`text_part_id`成对。短final一次完成，长或多Part消息只沿返回的精确`next_messages`续读至`complete=true`，不保留旧inventory/chunk协议。Mission按真实agent先判断Orchestrator与该workflow存在的Tester，只有它们遗漏原始决定性义务或暴露具体矛盾时才消费同批其他participant文本或另读相关plan Artifact；无Tester的direct流程仍可按同一具体缺口判断。Task Orchestrator在初始wake直接使用可见原始request，不把wake Artifact ID交给`read_task_message`；在source-planned专业工作流中，Planner visible final是协调边界，`base/implementation-plan`由真实下游Developer与Tester完整消费；普通直接生产不创建该plan。每个external mutation attempt的rejected/committed-intended/committed-unintended/corrected/rolled-back/residual receipt都保留在实际生产者的原始Tool记录、必要final和Tester独立判断中，后来正确mutation不擦除先前未回滚副作用。`read_agent_message.evidence_reads`公开单次aggregate 30000字符预算并要求复制Host返回的Message/Part身份；每项省略limit时计入8000字符，即使字段实际更短。4至8项读取须显式分配预算（8项各3750可用满30000），超限typed error包含requested_total/default_limit/max_total；
+- Mission 通过 `panel_query_task` 获取子 Task 当前的空闲观察，按原请求和阶段验收要求查询并完整读取所需产物，保留每个分块的 `artifact_read_ref`。
+  查看参与者正文时，`panel_read_task_message.messages` 每批接受 1 至 8 对唯一的 `sessionID` 和 `messageID`。
+  Host 在读取前后核对任务观察，返回实际参与者身份和可见文本，每批最多 30,000 个 UTF-8 字节和 64 个分片。
+  起始 `byte_offset` 可省略或为零，正偏移须搭配准确的 `text_part_id`。未读完时原样传回 `next_messages`，直至 `complete=true`。
+  核查工作代理的最终消息和相关工具证据时，使用 `dispatch_settlement` 中的 `outcome.final_message_id` 调用 `panel_read_task_dispatch_evidence`。
+- Task Orchestrator在初始wake直接使用可见原始request，不把wake Artifact ID交给`read_task_message`；在source-planned专业工作流中，Planner visible final是协调边界，`base/implementation-plan`由真实下游Developer与Tester完整消费；普通直接生产不创建该plan。每个external mutation attempt的rejected/committed-intended/committed-unintended/corrected/rolled-back/residual receipt都保留在实际生产者的原始Tool记录、必要final和Tester独立判断中，后来正确mutation不擦除先前未回滚副作用。`read_agent_message.evidence_reads`公开单次aggregate 30000字符预算并要求复制Host返回的Message/Part身份；每项省略limit时计入8000字符，即使字段实际更短。4至8项读取须显式分配预算（8项各3750可用满30000），超限typed error包含requested_total/default_limit/max_total；
 - 内置 `advanced` 的 manifest v2 投影完整的十四 Agent 软件开发团队，包括 package-owned 的 Build `implementation-engineer` 与 Delegated Worker `test-engineer`。每张交付图保留 Requirements → Architect 依赖并按真实 typed capability grant 分配 repository read、web research、executable discovery/mutation、independent readback 与 Artifact review；`researched-planned-delivery` 在外部 web 事实会改变需求时让 `research-investigator` 先于 Requirements，普通 `planned-delivery` 则把动态 client source 交给 implementation/testing owner。RequirementSet 与 Slice acceptance specs 保留 candidate-source closure 和 action-matrix contract；外部状态的直接验收由具备执行/读回能力的 Tester 从 raw authorities 独立重建矩阵后完成。无 shell/client 的 `system-integrity-reviewer` 依赖已结算的 Test evidence，再独立审计 requirement coverage、authority closure、action-matrix mapping、freshness 与 contradiction。Agent 身份、职责、依赖图和协作提示全部由 package 拥有，不进入 host Core prompt、Delivery Slice 控制工具或 runtime template；
 - 内置 `research-studio` 投影 Planner、Deep Researcher、Evidence Analyst、Fact Checker 与 Report Writer 五个精确身份，分别以 direct-writing、evidence-synthesis 与 full-research 三种可选协作参考 交付可引用研究报告。其共享 `analysis-report-quality` package Skill 连同固定报告模板和 Draft 2020-12 JavaScript Object Notation (JSON) Schema 完整内化在 package 闭包内，并只投影给 Analyst、Fact Checker 与 Writer；Analyst 先生成可复现计算证据，Fact Checker 独立复算，再由 Writer 从同一结构化模型派生 Markdown 与集成 Hypertext Markup Language (HTML)。浏览器可见报告必须由 Writer 和 Orchestrator 分别读取真实 `browser_preview_capture` 图像完成两次人工视觉复核；它不进入 payload、Market 或项目 provisioning；
 - `universal-build` 是平台唯一通用实现/修复身份：明确的有限改动与已规划交付均按 Task workflow node 调度，并可携带精确 Slice revision refs；它由 Resolver 只投影到 scheduler dispatch inventory，不属于 Advanced 或任何外置 package；同一个 `build` runtime template 只提供 typed adapter Application Binary Interface (ABI) 种子，不构成运行身份；
@@ -614,7 +619,7 @@ Base 的原始请求、真实修订、权限与适用来源定义交付义务。
 - 未手动选择或显式配置专家团的新 Task 使用内嵌 `dynamic` 默认包，自动产生任务内专家名称、职责、能力来源和交付边界，并映射到真实 capability envelope/独立 Session/dispatch。手动选择保持所选包，既有 Task 保持固定 revision；默认路径不写入或安装新的专家团包。
 - 普通执行、Mission、Task scheduler 和 projected worker 的每次流式请求都经 `LLM.composeSystem` 附加唯一 `verification-discipline` prompt fragment，包括自定义和 complete-system prompt；原生 tool-free helper 保留独立提示。该共享契约禁止无有效证明对象的哈希验收，即使输入、附件、包或旧清单要求了它；真实协议和不可变资源完整性保持。重复失败或相互冲突的结论须读取实际 Tool 输入/输出并比较目录、版本、checker 和结果，更新因果修复动作；不新增 Host 重试计数器、调度 gate、影子状态或合成消息。修改验收时明确区分删除无效检查与检查通过，保留真实未完成要求。
 - 同一共享验证契约按用户承诺选择检查，区分开发样例、合法输入合同与最终交付入口；可复用能力须覆盖合理合法变化并从独立依据核对真实结果。最终打包/提交入口、运行依赖和输出须由实际消费者执行；完成声明明确已验证范围、未知与矛盾。直接执行、委托、独立复核和最终接受沿用同一原则；公开 `manage_task` 及其完成摘要 schema 引用此契约，工具交易仍只记录模型的接受决定，不充当业务正确性门禁。提示投影测试只证明传递，跨格式真实程序验收另保原 trace 和独立消费结果。
-- 用户界面的 Goal 是 versioned Delivery Slice contract，只提供目标、验收、owned paths、priority、kind 和精确需求/契约引用；它没有 execution、status、retry、workspace、`depends_on` 或 readiness ancestry。Task 是唯一 business lifecycle；Session/dispatch 是 physical execution；panel 分别读取 current revision、独立 activity/evidence/review association 与 Task Completion Decision acceptance，禁止合成为 Goal progress 或 lifecycle。ContractGraph 只保存 producer/consumer interface contracts，不能推导调度顺序；未发布项目只有这一种严格结构，不声明协议代际。
+- 用户界面的 Goal 是 versioned Delivery Slice contract，只提供目标、验收、owned paths、priority、kind 和精确需求/契约引用；它没有 execution、status、retry、workspace、`depends_on` 或 readiness ancestry。`workbench/board.ts` 按修订关联派发会话、活动会话、证据和审查结论。这些事实分别投影，审查通过本身不代表该修订已获验收。ContractGraph 只保存 producer/consumer interface contracts，不能推导调度顺序；未发布项目只有这一种严格结构，不声明协议代际。
 
 专家团开发复用现有 `@opencorvus-ai/sdk`，不建立第二套 manifest schema、package loader 或
 archive 实现。`squad-sdk` 是与其他 canonical embedded 团同级的 embedded system
@@ -1865,17 +1870,16 @@ Host 只解析一次并把结构化 `payload` 交给与 Plugin ToolHost `engineA
 
 普通 locator/read 引用的未解析错误必须明确当前 physical Turn 的事实范围；
 同 Session 历史中存在引用不代表本次输入可使用。后续用户或编排 wake 输入需本 Turn 的引用。
-这一范围不改变 Mission completion 按同一当前 Task 终态 occurrence 解析较早完整读取的合同。
 
-Core `evolve_expert_squad_from_feedback` 复用同一组完整读取事实：本次修订显式提交 `source_read_refs`，
-Host 按实际调用的 Session、Message、Tool Part 解析，只有同 Turn 已完整覆盖的来源进入 candidate 的
-`provenance` 与 envelope `source_artifact_locators`；`observed_artifact_locators` 保留已完整读取的观察。
-不依赖 Artifact 的偏好修订可以提交空数组，不能据此宣称证据验收。长 JSON 或 Tool 记录通过既有 snapshot
-和按字节分页读取传递，普通文件阅读器的行截断结果不证明证据完整。读取回执也不证明模型理解了内容。
-修订输入只有精确 `edits`（path、old_text、new_text、reason）：非空 old_text 必须在当前文本中唯一匹配，
-空 old_text 只创建尚不存在的文件，多个编辑顺序应用；其余字节保留。Host 派生版本并复用 package integrity，
-只证明编辑实际作用于所述原文，不判断语义冲突已解决或效果已提升。已移除整文件覆盖与全局冲突声明启发式，
-没有旧输入兼容路径。生成候选不等于测量或推广，安装仍走现有授权与撤回契约。
+Mission 完成时，`complete_mission` 逐项提交当前全部子 Task 的 `evidence_read_refs`。
+Host 仅解析同一 Mission Session 中早于本次完成调用的指定读取记录，允许使用较早 Turn 的记录。
+每个分块都要匹配所属 Task 当前已结清的 `TaskObservationAnchor`，所提交的分块须覆盖对应产物的全部字节。
+`mission/completion.ts` 定义的验收回执为每个子 Task 保存 `evidence_locators` 和 `task_observation`。
+观察锚点变化后，先前的读取不能用于新的验收。
+
+专家团演进由 `src/rsi/evolution-engine.ts` 的 `RsiEvolutionEngine` 处理提案与独立评审。
+演进范围和发布契约见 [递归自我改进（Recursive Self-Improvement，RSI）与 Gateway Genome](rsi-genome.md)。
+
 workflow dependency 只表达 evidence
 topology。生成包 README 记录 source 与
 mapping digest；导入的 Agent instruction、完整 Skill directory 和 MCP 声明是不可变快照，不是后台同步源。

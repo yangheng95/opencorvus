@@ -272,10 +272,15 @@ or execution outcomes.
 ## Standalone restart
 
 Standalone restart first observes the exact current launch boundary. The public
-route returns an admitted lifecycle occurrence or a named503 refusal; managed
-parents, PID1 and inherited non-independent containment retain their launcher's
-restart owner. Windows observes the canonical detached helper's actual inherited
-Job containment through one strict protocol3 capability operation, then repeats
+restart route returns HTTP 200 with `ok: true` and the admitted `occurrenceID`.
+If a live lifecycle occurrence already owns the process, HTTP 409 returns
+`ok: false` and that owner's `occurrenceID`. When standalone restart is
+unavailable, HTTP 503 returns `ServerRestartUnavailableError` with a reason and
+message. Managed parents, PID1 and inherited non-independent containment
+retain their launcher's restart owner.
+
+Windows observes the canonical detached helper's actual inherited Job
+containment through one strict protocol3 capability operation, then repeats
 that physical check in the real helper. The host's own silent-breakaway child
 management Job is not an external lifecycle owner. Job flags are never relaxed.
 
