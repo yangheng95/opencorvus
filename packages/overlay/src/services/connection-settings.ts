@@ -74,7 +74,9 @@ export async function saveConnectionSettings(input: ConnectionSettingsInput): Pr
   const endpointChanged = serverUrl !== applied
   const requested = { ...input, serverUrl, username, autoServer: !endpointChanged && settingsStore.autoServer }
   const prepareDeparture = endpointChanged ? createWorkspaceDepartureIntent() : undefined
-  const draftKey = workspaceComposerDraftKey(activeTaskID(), activeSessionID(), activeDirectory())
+  const commitDraft = endpointChanged
+    ? prepareComposerDraftDeparture(workspaceComposerDraftKey(activeTaskID(), activeSessionID(), activeDirectory()))
+    : undefined
   let receipt: ConnectionSettingsSaveReceipt | undefined
   await saveSettings({
     overrides: requested,
@@ -84,59 +86,50 @@ export async function saveConnectionSettings(input: ConnectionSettingsInput): Pr
     prepare: async () => {
       assertApiAuthorityCurrent(authority)
       const close = await prepareDeparture?.()
-      try {
-        const commitDraft = endpointChanged ? prepareComposerDraftDeparture(draftKey) : undefined
-        return {
-          overrides: endpointChanged
-            ? {
-                directory: "",
-                savedDirectory: "",
-                workspaceTaskID: "",
-                workspaceDirectory: "",
-                lastSelectedModel: "",
-                lastSelectedVariant: "",
-              }
-            : undefined,
-          assertCurrent: () => {
-            assertApiAuthorityCurrent(authority)
-            if (close && !close.isCurrent()) throw new FileEditorAdmissionError("superseded")
-          },
-          onConfirmed: ({ serverUrl, autoServer, username, password }) => {
-            batch(() => {
-              let retiredReferences = false
-              if (close) {
-                retiredReferences = commitDraft?.commit() ?? false
-                retireComposerModel(true)
-                setChatAttachments([])
-                setAppStore("enginePaths", null)
-                closeImagePreview()
-                close.commit()
-              } else if (
-                username !== settingsStore.username ||
-                password !== settingsStore.password
-              ) {
-                retireConnectionProjections(false)
-                retireComposerModel(false)
-              }
-              setSettingsStore({ serverUrl, autoServer, username, password })
-              if (!autoServer) setAppStore("serverPid", undefined)
-              configure({ serverUrl, username, password, directory: activeDirectory() })
-              receipt = { authority: captureApiAuthority(), retiredReferences, serverUrl }
-              if (endpointChanged || !isApiAuthorityCurrent(authority)) setConnectionStatus("connecting")
-            })
-            return undefined
-          },
-          release: () => {
-            try {
-              commitDraft?.release()
-            } finally {
-              close?.release()
+      return {
+        overrides: endpointChanged
+          ? {
+              directory: "",
+              savedDirectory: "",
+              workspaceTaskID: "",
+              workspaceDirectory: "",
+              lastSelectedModel: "",
+              lastSelectedVariant: "",
             }
-          },
-        }
-      } catch (error) {
-        close?.release()
-        throw error
+          : undefined,
+        assertCurrent: () => {
+          assertApiAuthorityCurrent(authority)
+          if (close && !close.isCurrent()) throw new FileEditorAdmissionError("superseded")
+        },
+        onConfirmed: ({ serverUrl, autoServer, username, password }) => {
+          batch(() => {
+            let retiredReferences = false
+            if (close) {
+              retiredReferences = commitDraft?.commit() ?? false
+              retireComposerModel(true)
+              setChatAttachments([])
+              setAppStore("enginePaths", null)
+              closeImagePreview()
+              close.commit()
+            } else if (
+              username !== settingsStore.username ||
+              password !== settingsStore.password
+            ) {
+              retireConnectionProjections(false)
+              retireComposerModel(false)
+            }
+            setSettingsStore({ serverUrl, autoServer, username, password })
+            if (!autoServer) setAppStore("serverPid", undefined)
+            configure({ serverUrl, username, password, directory: activeDirectory() })
+            receipt = { authority: captureApiAuthority(), retiredReferences, serverUrl }
+            if (endpointChanged || !isApiAuthorityCurrent(authority)) setConnectionStatus("connecting")
+          })
+          return undefined
+        },
+        release: () => {
+          commitDraft?.release()
+          close?.release()
+        },
       }
     },
   })

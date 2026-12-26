@@ -31,7 +31,7 @@ export declare function currentRuntimeProcessOccurrence(): RuntimeProcessOccurre
 export declare function observedProcessOccurrence(pid: number): RuntimeProcessOccurrenceInfo | undefined;
 export declare function observeRuntimeProcessOccurrence(owner: RuntimeProcessOccurrenceInfo): RuntimeProcessOccurrenceObservation;
 export declare function cachedRuntimeProcessOccurrenceObserver(observe?: RuntimeProcessOccurrenceObserver): RuntimeProcessOccurrenceObserver;
-export type ProcessOccurrenceEvidenceErrorReason = "path_not_absolute" | "outside_managed_occurrence_directory" | "physical_path_escape" | "not_regular_file" | "unreadable_or_invalid_envelope" | "identity_mismatch";
+type ProcessOccurrenceEvidenceErrorReason = "path_not_absolute" | "outside_managed_occurrence_directory" | "physical_path_escape" | "not_regular_file" | "unreadable_or_invalid_envelope" | "identity_mismatch";
 export declare class ProcessOccurrenceEvidenceError extends Error {
     readonly reason: ProcessOccurrenceEvidenceErrorReason;
     readonly name = "ProcessOccurrenceEvidenceError";

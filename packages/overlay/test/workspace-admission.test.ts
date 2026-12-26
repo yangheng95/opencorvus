@@ -193,7 +193,7 @@ test("ready Task, Chat and Mission identities include their directory and matchi
   setBoardStore({
     selectedSource: { ...task },
     board: taskBoard(task.id, { directory: task.directory }),
-    taskSelectionError: { taskID: task.id, directory: "/repo", title: "Retry", details: "Read failed" },
+    taskSelectionError: { selectionEpoch: boardStore.selectEpoch, taskID: task.id, directory: "/repo", title: "Retry", details: "Read failed" },
   })
   expect(isWorkspaceSelectionReady(task)).toBe(false)
 })

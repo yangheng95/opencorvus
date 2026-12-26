@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto"
 import { statSync } from "node:fs"
 import { Database } from "bun:sqlite"
-import { revisionProjection } from "./website-registry-revisions"
+import { assertRevisionProjection, revisionProjection } from "./website-registry-revisions"
 import {
   registryDigest,
   websiteRegistryFacts,
@@ -9,7 +9,7 @@ import {
   WebsiteRegistryStorageError,
 } from "./website-registry-contract"
 
-export const SCHEMA_VERSION = 2
+export const SCHEMA_VERSION = 3
 export const LEGACY_SCHEMA_CHECKSUM = "d9e63ae0d83599605266918d3a2a12c76bfc9d0e941f66b62437eecefdf176f8"
 const LEGACY_SCHEMA_FINGERPRINT = "35f48b3d0a60b66d16389e8e202c1153067c6cbc8edc377271b4dc7ca259cc79"
 
@@ -258,7 +258,34 @@ ALTER TABLE squad_revision DROP COLUMN projected_skills;
 ALTER TABLE squad_revision DROP COLUMN projected_tools;
 ALTER TABLE squad_revision DROP COLUMN projected_mcp;
 `
-export const DDL = V1_DDL + PREPARE_V2 + MIGRATE_V2
+export const V2_DDL = V1_DDL + PREPARE_V2 + MIGRATE_V2
+const V2_CHECKSUM = sha256(V2_DDL)
+const MIGRATE_V3 = `
+CREATE TABLE membership (
+  publication_id INTEGER NOT NULL REFERENCES publication(id) ON DELETE CASCADE,
+  revision_id INTEGER NOT NULL REFERENCES squad_revision(id),
+  ordinal INTEGER NOT NULL CHECK (ordinal >= 0),
+  projection_sha256 TEXT NOT NULL CHECK (length(projection_sha256) = 64 AND projection_sha256 NOT GLOB '*[^0-9a-f]*'),
+  projected_skills INTEGER NOT NULL CHECK (projected_skills >= 0),
+  projected_tools INTEGER NOT NULL CHECK (projected_tools >= 0),
+  projected_mcp INTEGER NOT NULL CHECK (projected_mcp >= 0),
+  archive_sha256 TEXT NOT NULL REFERENCES archive(sha256),
+  archive_path TEXT NOT NULL CHECK (archive_path LIKE '/expert-squads/archives/%'),
+  disposition TEXT NOT NULL CHECK (disposition IN ('embedded_already_available', 'bundled_market_importable')),
+  PRIMARY KEY (publication_id, revision_id),
+  UNIQUE (publication_id, ordinal)
+);
+INSERT INTO membership
+  SELECT pr.*, r.archive_sha256, r.archive_path, r.disposition
+  FROM publication_revision pr JOIN squad_revision r ON r.id = pr.revision_id;
+DROP TABLE publication_revision;
+ALTER TABLE membership RENAME TO publication_revision;
+CREATE INDEX publication_revision_revision ON publication_revision(revision_id);
+ALTER TABLE squad_revision DROP COLUMN archive_sha256;
+ALTER TABLE squad_revision DROP COLUMN archive_path;
+ALTER TABLE squad_revision DROP COLUMN disposition;
+`
+export const DDL = V2_DDL + MIGRATE_V3
 export const SCHEMA_CHECKSUM = sha256(DDL)
 
 function fingerprint(source: Database) {
@@ -292,9 +319,13 @@ function schemaState(database: Database) {
       verifyObjects(database, DDL)
       return "current"
     }
+    if (schema.version === 2 && schema.checksum === V2_CHECKSUM) {
+      verifyObjects(database, V2_DDL)
+      return "v2"
+    }
     if (schema.version === 1 && schema.checksum === V1_CHECKSUM) {
       verifyObjects(database, V1_DDL)
-      return "upgrade"
+      return "v1"
     }
     if (
       schema.version === 1 &&
@@ -351,39 +382,46 @@ export function sha256(value: string | Uint8Array) {
   return createHash("sha256").update(value).digest("hex")
 }
 
-function migrateV1(database: Database) {
+function migrateSchema(database: Database, from: "v1" | "v2") {
   if (
     database.query("PRAGMA foreign_key_check").get() ||
     database.query("SELECT id FROM squad_revision WHERE id NOT IN (SELECT revision_id FROM publication_revision)").get()
   ) {
-    throw new WebsiteRegistryIntegrityError("Invalid Website Registry v1 revision references")
+    throw new WebsiteRegistryIntegrityError(`Invalid Website Registry ${from} revision references`)
   }
-  database.run(PREPARE_V2)
-  for (const publication of database
-    .query<{ id: number; resource_total: number }, []>("SELECT id, resource_total FROM publication")
-    .all()) {
-    const hashes = database
-      .query<{ facts_sha256: string }, [number]>(
-        `SELECT r.facts_sha256 FROM publication_revision pr JOIN squad_revision r ON r.id = pr.revision_id
-       WHERE pr.publication_id = ? ORDER BY pr.ordinal`,
-      )
-      .all(publication.id)
-    if (hashes.length !== publication.resource_total)
-      throw new WebsiteRegistryIntegrityError(`Invalid v1 membership for publication ${publication.id}`)
-    database.run("INSERT INTO publication_key VALUES (?, ?)", [
-      publication.id,
-      registryDigest(hashes.map((row) => row.facts_sha256)),
-    ])
+  if (from === "v1") {
+    database.run(PREPARE_V2)
+    for (const publication of database
+      .query<{ id: number; resource_total: number }, []>("SELECT id, resource_total FROM publication")
+      .all()) {
+      const hashes = database
+        .query<{ facts_sha256: string }, [number]>(
+          `SELECT r.facts_sha256 FROM publication_revision pr JOIN squad_revision r ON r.id = pr.revision_id
+         WHERE pr.publication_id = ? ORDER BY pr.ordinal`,
+        )
+        .all(publication.id)
+      if (hashes.length !== publication.resource_total)
+        throw new WebsiteRegistryIntegrityError(`Invalid v1 membership for publication ${publication.id}`)
+      database.run("INSERT INTO publication_key VALUES (?, ?)", [
+        publication.id,
+        registryDigest(hashes.map((row) => row.facts_sha256)),
+      ])
+    }
+    database.run(MIGRATE_V2)
   }
-  database.run(MIGRATE_V2)
-  // Verify every original full digest before replacing it with the intrinsic
-  // digest. A corrupt v1 row must roll back the entire schema change.
+  database.run(MIGRATE_V3)
+  // Reconstruct every historical publication before accepting the migration.
+  // Only v1 needs its full projection digest converted to an intrinsic digest.
   for (const row of database
     .query<
       { publication_id: number; revision_id: number },
       []
     >("SELECT publication_id, revision_id FROM publication_revision")
     .all()) {
+    if (from === "v2") {
+      assertRevisionProjection({ sqlite: database }, row.revision_id, undefined, row.publication_id)
+      continue
+    }
     const { projection } = revisionProjection({ sqlite: database }, row.revision_id, row.publication_id)
     database.run("UPDATE squad_revision SET facts_sha256 = ? WHERE id = ?", [
       registryDigest(websiteRegistryFacts(projection)),
@@ -391,8 +429,8 @@ function migrateV1(database: Database) {
     ])
   }
   if (database.query("PRAGMA foreign_key_check").get())
-    throw new WebsiteRegistryIntegrityError("Invalid Website Registry v2 revision references")
-  database.run("UPDATE registry_schema SET version = ?, checksum = ?, applied_at = ? WHERE version = 1", [
+    throw new WebsiteRegistryIntegrityError("Invalid Website Registry v3 revision references")
+  database.run("UPDATE registry_schema SET version = ?, checksum = ?, applied_at = ?", [
     SCHEMA_VERSION,
     SCHEMA_CHECKSUM,
     new Date().toISOString(),
@@ -403,14 +441,16 @@ function migrateV1(database: Database) {
 export function assertSchema(database: Database) {
   const state = schemaState(database)
   if (state === "current") return
-  if (state !== "upgrade") throw new WebsiteRegistryIntegrityError("Unexpected legacy Website Registry")
+  if (state === "legacy") throw new WebsiteRegistryIntegrityError("Unexpected legacy Website Registry")
   // Rebuilding the parent tables requires disabling cascades on this
   // connection only. Recheck under the write lock in case another opener won.
   database.run("PRAGMA foreign_keys = OFF")
   try {
     database
       .transaction(() => {
-        if (schemaState(database) === "upgrade") migrateV1(database)
+        const locked = schemaState(database)
+        if (locked === "legacy") throw new WebsiteRegistryIntegrityError("Unexpected legacy Website Registry")
+        if (locked !== "current") migrateSchema(database, locked)
       })
       .immediate()
   } finally {

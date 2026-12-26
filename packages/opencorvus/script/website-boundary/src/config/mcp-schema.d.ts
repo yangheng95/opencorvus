@@ -84,4 +84,9 @@ export declare namespace McpConfigSchema {
         timeout: z.ZodOptional<z.ZodNumber>;
     }, z.core.$strict>], "type">;
     type Mcp = z.infer<typeof Mcp>;
+    interface McpDefinitionIssue {
+        path: string[];
+        message: string;
+    }
+    function validateMcpDefinitionIssues(name: string, config: Mcp): McpDefinitionIssue[];
 }

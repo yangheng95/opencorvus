@@ -84,11 +84,11 @@ export async function importValidatedPublication(ctx: RegistryConnection, valida
       const inserted =
         ctx.sqlite.run(
           `INSERT INTO squad_revision(
-             namespace, squad_id, version, package_digest, facts_sha256, archive_sha256, archive_path, disposition,
+             namespace, squad_id, version, package_digest, facts_sha256,
              name, label, canonical_description, canonical_selector_summary,
              package_skills, package_tools, package_mcp,
              configuration_fields, configuration_required, created_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(namespace, squad_id, version) DO NOTHING`,
           [
             entry.identity.namespace,
@@ -96,9 +96,6 @@ export async function importValidatedPublication(ctx: RegistryConnection, valida
             entry.identity.version,
             entry.identity.digest,
             entry.factsSha256,
-            entry.archive.sha256,
-            entry.archive.path,
-            entry.disposition,
             entry.name,
             entry.label,
             entry.description,
@@ -113,15 +110,14 @@ export async function importValidatedPublication(ctx: RegistryConnection, valida
         ).changes === 1
       const revision = ctx.sqlite
         .query<
-          { id: number; package_digest: string; facts_sha256: string; archive_sha256: string },
+          { id: number; package_digest: string; facts_sha256: string },
           [string, string, string]
-        >("SELECT id, package_digest, facts_sha256, archive_sha256 FROM squad_revision WHERE namespace = ? AND squad_id = ? AND version = ?")
+        >("SELECT id, package_digest, facts_sha256 FROM squad_revision WHERE namespace = ? AND squad_id = ? AND version = ?")
         .get(entry.identity.namespace, entry.identity.id, entry.identity.version)
       if (
         !revision ||
         revision.package_digest !== entry.identity.digest ||
-        revision.facts_sha256 !== entry.factsSha256 ||
-        revision.archive_sha256 !== entry.archive.sha256
+        revision.facts_sha256 !== entry.factsSha256
       ) {
         throw new WebsiteRegistryConflictError(
           `Immutable revision conflict for ${entry.identity.namespace}/${entry.identity.id}@${entry.identity.version}`,
@@ -176,8 +172,9 @@ export async function importValidatedPublication(ctx: RegistryConnection, valida
         )
       if (newPublication) {
         ctx.sqlite.run(
-          `INSERT INTO publication_revision(publication_id, revision_id, ordinal, projection_sha256, projected_skills, projected_tools, projected_mcp)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO publication_revision(publication_id, revision_id, ordinal, projection_sha256,
+              projected_skills, projected_tools, projected_mcp, archive_sha256, archive_path, disposition)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             publication.id,
             revision.id,
@@ -186,6 +183,9 @@ export async function importValidatedPublication(ctx: RegistryConnection, valida
             entry.projectedCapabilities.skills,
             entry.projectedCapabilities.tools,
             entry.projectedCapabilities.mcp,
+            entry.archive.sha256,
+            entry.archive.path,
+            entry.disposition,
           ],
         )
         for (const locale of entry.locales) {

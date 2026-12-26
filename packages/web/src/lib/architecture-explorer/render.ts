@@ -2,7 +2,7 @@ import { currentEngineArtifactKinds } from "../../content/platform-facts.generat
 import { publicNumbers } from "../numbers"
 import { architectureCopy, architectureDomains, architectureViews, highlightedArtifactKinds } from "./data"
 import {
-  componentByID,
+  preferredViewForDomain,
   componentSearchText,
   domainByID,
   itemSearchText,
@@ -38,13 +38,25 @@ export function architectureFacts(locale: ArchLocale) {
   ].map((value) => count(value))
 }
 
-export function architectureSections(locale: ArchLocale, state: ArchitectureSelection = initialSelection) {
+export function resolveArchitectureSelection(locale: ArchLocale, state: ArchitectureSelection, nextView?: string) {
+  const search = nextView ? "" : state.search.trim().toLowerCase()
+  const domains = architectureDomains.filter((domain) => itemSearchText(domain, locale).includes(search))
+  const requested = viewByID(nextView ?? state.view)
+  const activeID = nextView && !requested.sequence.includes(state.domain) ? requested.sequence[0] : state.domain
+  const selected = domains.find((domain) => domain.id === activeID) ?? domains[0]
+  const view = selected ? viewByID(preferredViewForDomain(selected.id, requested.id)) : requested
+  const component = selected?.components.find((item) =>
+    item.id === state.component && componentSearchText(item, locale).includes(search))
+  return {
+    domains, selected, component, view,
+    state: { search, view: view.id, domain: selected?.id ?? "", component: component?.id ?? "" },
+  }
+}
+
+export function architectureSections(locale: ArchLocale, selection = resolveArchitectureSelection(locale, initialSelection)) {
   const copy = architectureCopy[locale]
-  const view = viewByID(state.view)
-  const selected = domainByID(state.domain)
-  const component = state.component ? componentByID(state.component).component : undefined
+  const { domains, selected, component, view, state } = selection
   const text = (value: LocalizedText | string) => escape(localize(value, locale))
-  const domains = architectureDomains.filter((d) => itemSearchText(d, locale).includes(state.search))
   const empty = '<div class="oc-arch-empty">' + text(copy.noSearch) + "</div>"
   const color = (d: ArchDomain) => 'style="--domain-color:' + escape(d.color) + '"'
   const domainAttrs = (d: ArchDomain) => `data-domain-id="${escape(d.id)}" ${color(d)}`
@@ -65,7 +77,7 @@ export function architectureSections(locale: ArchLocale, state: ArchitectureSele
         button(
           "domain-button",
           d.id,
-          d.id === selected.id,
+          d.id === selected?.id,
           `<div class="oc-arch-domain-line">${index(d)}<span class="oc-arch-domain-name">${text(d.title)}</span></div><span class="oc-arch-domain-sub">${text(d.summary)}</span>`,
           domainAttrs(d) + ' data-match="true"',
         ),
@@ -77,7 +89,7 @@ export function architectureSections(locale: ArchLocale, state: ArchitectureSele
       button(
         "flow-card",
         d.id,
-        d.id === selected.id,
+        d.id === selected?.id,
         `${layer(d)}<b>${text(d.index)} ${text(d.title)}</b><small>${text(d.summary)}</small>`,
         domainAttrs(d),
       ),
@@ -87,7 +99,7 @@ export function architectureSections(locale: ArchLocale, state: ArchitectureSele
   const grid =
     domains
       .map((d) => {
-        const active = d.id === selected.id
+        const active = d.id === selected?.id
         const header = `<div class="oc-arch-domain-card-header">${index(d)}<div>${layer(d)}<h3>${text(d.title)}</h3></div></div><p>${text(d.summary)}</p>`
         const chips = d.components
           .filter((c) => componentSearchText(c, locale).includes(state.search))
@@ -110,6 +122,18 @@ export function architectureSections(locale: ArchLocale, state: ArchitectureSele
         `<div class="oc-arch-contract-row" ${color(domainByID(from))}><div class="oc-arch-contract-node">${text(domainByID(from).title)}</div><p>${text(label)}</p><div class="oc-arch-contract-node">${text(domainByID(to).title)}</div></div>`,
     )
     .join("")
+  const sections = {
+    "view-tabs": tabs,
+    stats,
+    "domain-count": facts[0]!,
+    "domain-list": list,
+    "view-title": text(view.title),
+    "view-summary": text(view.summary),
+    flow,
+    "domain-grid": grid,
+    contracts,
+  }
+  if (!selected) return { ...sections, inspector: empty, evidence: empty }
   const translate = (v: LocalizedText) => localize(v, locale)
   const related = view.contracts
     .filter(([a, b]) => a === selected.id || b === selected.id)
@@ -127,37 +151,21 @@ export function architectureSections(locale: ArchLocale, state: ArchitectureSele
   }
   const durable = block(copy.durableRecords, records, true)
   const anchors = block(copy.sourcePaths, sources, true)
-  const inspector = domains.length
-    ? `<div class="oc-arch-inspector-inner" ${color(selected)}>
+  const inspector = `<div class="oc-arch-inspector-inner" ${color(selected)}>
  <div class="oc-arch-inspector-kicker">${text(component ? copy.selectedComponent : copy.selectedDomain)}</div>
  <h3>${text(component?.title ?? selected.title)}</h3><p>${text(component?.responsibility ?? selected.summary)}</p>
  ${block(copy.selectionPath, [path])}
  ${component ? anchors + durable : durable + anchors + block(copy.responsibilities, selected.responsibilities.map(translate))}
  ${block(copy.boundaries, selected.boundaries.map(translate))}${block(copy.relatedContracts, related)}</div>`
-    : empty
   const evidenceItems = (label: string, values: string[]) =>
     values
       .map((v) => `<div class="oc-arch-evidence-item"><strong>${text(label)}</strong><span>${text(v)}</span></div>`)
       .join("")
-  const evidence = domains.length
-    ? evidenceItems(copy.selectionPath, [path]) +
+  const evidence = evidenceItems(copy.selectionPath, [path]) +
       (component
         ? evidenceItems(copy.responsibilities, [translate(component.responsibility)]) +
           evidenceItems(copy.sourcePaths, sources) +
           evidenceItems(copy.durableRecords, records)
         : evidenceItems(copy.durableRecords, records) + evidenceItems(copy.sourcePaths, sources))
-    : empty
-  return {
-    "view-tabs": tabs,
-    stats,
-    "domain-count": facts[0]!,
-    "domain-list": list,
-    "view-title": text(view.title),
-    "view-summary": text(view.summary),
-    flow,
-    "domain-grid": grid,
-    contracts,
-    inspector,
-    evidence,
-  }
+  return { ...sections, inspector, evidence }
 }

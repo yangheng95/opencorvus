@@ -70,8 +70,8 @@ export declare const Info: z.ZodObject<{
 }, z.core.$strip>;
 export type Info = z.infer<typeof Info>;
 export declare const Summary: z.ZodObject<{
-    name: z.ZodString;
     description: z.ZodString;
+    name: z.ZodString;
 }, z.core.$strict>;
 export type Summary = z.infer<typeof Summary>;
 export declare const Definition: z.ZodPreprocess<z.ZodObject<{

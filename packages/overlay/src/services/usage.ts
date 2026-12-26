@@ -1,7 +1,7 @@
 import { createSignal, untrack } from "solid-js"
 import type { UsagePeriod, UsageStatistics } from "@opencorvus-ai/sdk"
 
-import { ApiError, apiJson, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "./api"
+import { ApiError, apiJson, assertApiAuthorityCurrent, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "./api"
 import { directoryScopedPath } from "./task-path"
 
 export type { UsagePeriod, UsageStatistics }
@@ -10,27 +10,26 @@ export type SessionUsageSummary = UsageStatistics["current"]["summary"]
 export interface SharedDailyUsageReading {
   authorityRevision: number
   timeZone: string
+  invalidationVersion: number
   loadedAt: number
   stats: UsageStatistics
 }
 
 const [sharedDailyUsage, setSharedDailyUsage] = createSignal<SharedDailyUsageReading>()
 const [dailyUsageInvalidation, setDailyUsageInvalidation] = createSignal(0)
+let dailyGeneration = 0
 let activeDailyRefresh:
   | { key: string; version: number; promise: Promise<UsageStatistics | undefined>; controller: AbortController }
   | undefined
-let lastSettledInvalidationVersion = 0
 
-export function currentDailyUsageReading(): SharedDailyUsageReading | undefined {
-  return sharedDailyUsage()
+export function currentDailyUsageReading(timeZone = userTimeZone()): SharedDailyUsageReading | undefined {
+  const reading = sharedDailyUsage()
+  return reading?.authorityRevision === captureApiAuthority().revision && reading.timeZone === timeZone
+    ? reading : undefined
 }
 
 export function dailyUsageInvalidationVersion(): number {
   return dailyUsageInvalidation()
-}
-
-export function publishDailyUsageReading(reading: SharedDailyUsageReading): void {
-  setSharedDailyUsage(reading)
 }
 
 export function invalidateDailyUsageReading(): void {
@@ -62,14 +61,14 @@ export async function refreshSharedDailyUsage(options?: {
   const cached = untrack(sharedDailyUsage)
   const cacheMatches = cached && cached.authorityRevision === authority.revision && cached.timeZone === timeZone
 
-  if (options?.invalidationVersion !== undefined && options.invalidationVersion <= lastSettledInvalidationVersion) {
-    if (cacheMatches) return cached.stats
+  const key = `${authority.revision}:${timeZone}`
+  if (cacheMatches && options?.invalidationVersion !== undefined && version <= cached.invalidationVersion) {
+    return cached.stats
   }
   if (!options?.force && cacheMatches && Date.now() - cached.loadedAt < softDebounceMs) {
     return cached.stats
   }
 
-  const key = `${authority.revision}:${timeZone}`
   if (activeDailyRefresh && activeDailyRefresh.key === key && activeDailyRefresh.version >= version) {
     return activeDailyRefresh.promise
   }
@@ -78,16 +77,7 @@ export async function refreshSharedDailyUsage(options?: {
   const controller = new AbortController()
   const promise = (async () => {
     try {
-      const stats = await loadUsageStatistics({
-        period: "day",
-        timeZone,
-        signal: controller.signal,
-        authority,
-      })
-      if (!controller.signal.aborted && isApiAuthorityCurrent(authority)) {
-        lastSettledInvalidationVersion = Math.max(lastSettledInvalidationVersion, version)
-      }
-      return stats
+      return await loadDailyUsage({ timeZone, signal: controller.signal, authority }, version)
     } catch {
       return undefined
     } finally {
@@ -144,12 +134,36 @@ export class UsageTimeZoneMismatchError extends Error {
   }
 }
 
-export async function loadUsageStatistics(input: {
+interface UsageRequest {
   period: UsagePeriod
   timeZone?: string
   signal?: AbortSignal
   authority?: ApiAuthority
-}): Promise<UsageStatistics> {
+}
+
+/** All daily callers acquire publication ownership before dispatch. */
+async function loadDailyUsage(
+  input: Omit<UsageRequest, "period">,
+  version = untrack(dailyUsageInvalidation),
+): Promise<UsageStatistics> {
+  const authority = input.authority ?? captureApiAuthority()
+  const timeZone = (input.timeZone ?? userTimeZone()).trim()
+  assertApiAuthorityCurrent(authority)
+  input.signal?.throwIfAborted()
+  const generation = ++dailyGeneration
+  const stats = await requestUsageStatistics({ ...input, period: "day", authority, timeZone })
+  input.signal?.throwIfAborted()
+  if (generation === dailyGeneration && isApiAuthorityCurrent(authority)) {
+    setSharedDailyUsage({ authorityRevision: authority.revision, timeZone, invalidationVersion: version, loadedAt: Date.now(), stats })
+  }
+  return stats
+}
+
+export function loadUsageStatistics(input: UsageRequest): Promise<UsageStatistics> {
+  return input.period === "day" ? loadDailyUsage(input) : requestUsageStatistics(input)
+}
+
+async function requestUsageStatistics(input: UsageRequest): Promise<UsageStatistics> {
   const timeZone = (input.timeZone ?? userTimeZone()).trim()
   const query = new URLSearchParams({
     period: input.period,
@@ -159,10 +173,6 @@ export async function loadUsageStatistics(input: {
     const result = await apiJson<UsageStatistics>(`/global/usage?${query}`, { signal: input.signal, authority: input.authority })
     if (result?.period !== input.period) throw new UsagePeriodMismatchError(input.period, result?.period)
     if (result.timeZone !== timeZone) throw new UsageTimeZoneMismatchError(timeZone, result.timeZone)
-    if (input.period === "day") {
-      const authorityRevision = (input.authority ?? captureApiAuthority()).revision
-      publishDailyUsageReading({ authorityRevision, timeZone, loadedAt: Date.now(), stats: result })
-    }
     return result
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) {

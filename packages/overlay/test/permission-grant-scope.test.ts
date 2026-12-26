@@ -45,7 +45,7 @@ describe("permission-grant-scope (R4-01)", () => {
       { kind: "browser_session_interact", session_id: "brw_1" },
       { kind: "computer_window_session", session_id: "win_1" },
       { kind: "provider_tool", provider_kind: "mcp", provider_id: "docs-server", tool_name: "search_docs" },
-    ]
+    ] satisfies Array<{ kind: ReturnType<typeof describePermissionGrantScope>["kind"] } & Record<string, unknown>>
     const grants = patterns.map((grant_pattern) => describePermissionGrantScope({ grant_pattern }))
     expect(grants.map(({ kind, broad }) => ({ kind, broad }))).toEqual(patterns.map(({ kind }) => ({ kind, broad: true })))
     expect(grants.map(({ vars }) => vars)).toEqual([

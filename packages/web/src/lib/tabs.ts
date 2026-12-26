@@ -1,6 +1,10 @@
-export function bindTabs(list: HTMLElement, onSelect?: (active: HTMLButtonElement) => void) {
+export function bindTabs(list: HTMLElement, onSelect?: (active: HTMLButtonElement, previous?: HTMLButtonElement) => void) {
   const tabs = [...list.querySelectorAll<HTMLButtonElement>(':scope > [role="tab"]')]
+  let current: HTMLButtonElement | undefined
   function select(active: HTMLButtonElement) {
+    if (current === active) return
+    const previous = current
+    current = active
     for (const tab of tabs) {
       const selected = tab === active
       tab.setAttribute("aria-selected", String(selected))
@@ -9,7 +13,7 @@ export function bindTabs(list: HTMLElement, onSelect?: (active: HTMLButtonElemen
       panel.hidden = !selected
       panel.dataset.active = String(selected)
     }
-    onSelect?.(active)
+    onSelect?.(active, previous)
   }
   tabs.forEach((tab, index) => {
     tab.addEventListener("click", () => select(tab))

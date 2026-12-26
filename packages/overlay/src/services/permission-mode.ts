@@ -8,7 +8,8 @@ import { formatErrorSummary } from "../utils/error-details"
 // EffectiveConfig on the server reads and enforces permission_mode from the
 // owning project's primary worktree; resolve and target that same owner here.
 
-import { appStore } from "../store/app"
+import { appStore, type ConfigLoadIssue } from "../store/app"
+import { loadConfigInfo, readConfigSnapshot } from "./config-load"
 import { boardStore } from "../store/board"
 import { apiJson, captureApiAuthority, assertApiAuthorityCurrent, isApiAuthorityCurrent, type ApiAuthority } from "./api"
 import { t } from "../utils/i18n"
@@ -26,33 +27,25 @@ function parsePermissionMode(value: unknown): PermissionMode | undefined {
 interface LinkedWorktreePermissionOwner {
   activeKey: string
   authorityRevision: number
+  selectionEpoch: number
+  issue?: ConfigLoadIssue
   ownerDirectory: string
   mode: PermissionMode | undefined
   ready: boolean
 }
 
 const [linkedOwner, setLinkedOwner] = createSignal<LinkedWorktreePermissionOwner | undefined>()
-const ownerDirectoryCache = new Map<string, string>()
 let ownerResolveSequence = 0
 
 async function resolveProjectOwnerDirectory(directory: string, authority: ApiAuthority): Promise<string> {
   const trimmed = directory.trim()
   if (!trimmed) return ""
-  const cacheKey = `${authority.revision}\u0000${projectDirectoryKey(trimmed)}`
-  const cached = ownerDirectoryCache.get(cacheKey)
-  if (cached) return cached
-  try {
-    const project = await apiJson<{ worktree?: unknown }>(
-      `project/current?directory=${encodeURIComponent(trimmed)}`,
-      { authority },
-    )
-    const worktree = typeof project?.worktree === "string" ? project.worktree.trim() : ""
-    const owner = worktree && worktree !== "/" ? worktree : trimmed
-    ownerDirectoryCache.set(cacheKey, owner)
-    return owner
-  } catch {
-    return trimmed
-  }
+  const project = await apiJson<{ worktree?: unknown }>(
+    `project/current?directory=${encodeURIComponent(trimmed)}`,
+    { authority },
+  )
+  const worktree = typeof project.worktree === "string" ? project.worktree.trim() : ""
+  return worktree && worktree !== "/" ? worktree : trimmed
 }
 
 export function isManagedWorktreePath(directory: string): boolean {
@@ -62,102 +55,78 @@ export function isManagedWorktreePath(directory: string): boolean {
 
 createRoot(() => {
   createEffect(() => {
-    const connected = appStore.connected
-    const activeDir = activeProjectDirectory().trim()
-    // Re-sync when session or project config commits advance.
-    const _refreshToken = sessionConfigRefreshToken()
-    const _config = appStore.config
-    void _refreshToken
-    void _config
-    if (!connected || !activeDir) {
-      setLinkedOwner(undefined)
-      return
-    }
-    const authority = captureApiAuthority()
-    const activeKey = projectDirectoryKey(activeDir)
-    const seq = ++ownerResolveSequence
-    const currentLinked = untrack(linkedOwner)
-    if (isManagedWorktreePath(activeDir) && (!currentLinked || currentLinked.activeKey !== activeKey || currentLinked.authorityRevision !== authority.revision)) {
-      // Avoid flashing the fork worktree's default permission_mode before the owning project responds.
-      setLinkedOwner({
-        activeKey,
-        authorityRevision: authority.revision,
-        ownerDirectory: activeDir,
-        mode: undefined,
-        ready: false,
-      })
-    }
-    void (async () => {
-      const ownerDirectory = await resolveProjectOwnerDirectory(activeDir, authority)
-      if (seq !== ownerResolveSequence || !isApiAuthorityCurrent(authority) || projectDirectoryKey(activeProjectDirectory().trim()) !== activeKey) {
-        return
-      }
-      if (projectDirectoryKey(ownerDirectory) === activeKey) {
-        setLinkedOwner(undefined)
-        return
-      }
-      try {
-        const ownerConfig = await apiJson<{ permission_mode?: unknown }>(
-          `config?directory=${encodeURIComponent(ownerDirectory)}`,
-          { authority },
-        )
-        if (seq !== ownerResolveSequence || !isApiAuthorityCurrent(authority) || projectDirectoryKey(activeProjectDirectory().trim()) !== activeKey) {
-          return
-        }
-        setLinkedOwner({
-          activeKey,
-          authorityRevision: authority.revision,
-          ownerDirectory,
-          mode: parsePermissionMode(ownerConfig?.permission_mode),
-          ready: true,
-        })
-      } catch {
-        if (seq !== ownerResolveSequence || !isApiAuthorityCurrent(authority) || projectDirectoryKey(activeProjectDirectory().trim()) !== activeKey) {
-          return
-        }
-        setLinkedOwner({
-          activeKey,
-          authorityRevision: authority.revision,
-          ownerDirectory,
-          mode: undefined,
-          ready: true,
-        })
-      }
-    })()
+    sessionConfigRefreshToken()
+    void appStore.config
+    void refreshPermissionMode()
   })
 })
 
-/** Canonical project directory that owns permission_mode for the active session/worktree. */
-export function permissionOwnerDirectory(): string {
-  const activeDir = activeProjectDirectory().trim()
-  if (!activeDir) return ""
+function currentOwner() {
   const owner = linkedOwner()
-  const authority = captureApiAuthority()
-  if (
-    owner &&
-    owner.authorityRevision === authority.revision &&
-    owner.activeKey === projectDirectoryKey(activeDir)
-  ) {
-    return owner.ownerDirectory
-  }
-  return activeDir
+  if (owner && owner.selectionEpoch === boardStore.selectEpoch &&
+    owner.authorityRevision === captureApiAuthority().revision &&
+    owner.activeKey === projectDirectoryKey(activeProjectDirectory())) return owner
 }
 
-/** Only an accepted configuration can identify the current authorization mode. */
-export function currentPermissionMode(): PermissionMode | undefined {
-  const activeDir = activeProjectDirectory().trim()
-  if (activeDir) {
-    const owner = linkedOwner()
-    const authority = captureApiAuthority()
-    if (
-      owner &&
-      owner.authorityRevision === authority.revision &&
-      owner.activeKey === projectDirectoryKey(activeDir)
-    ) {
-      return owner.ready ? owner.mode : undefined
-    }
+export async function refreshPermissionMode({ reload = false } = {}): Promise<void> {
+  const sequence = ++ownerResolveSequence
+  const authority = captureApiAuthority()
+  const selectionEpoch = boardStore.selectEpoch
+  const active = activeProjectDirectory().trim()
+  const activeKey = projectDirectoryKey(active)
+  const owns = () => sequence === ownerResolveSequence && appStore.connected &&
+    isApiAuthorityCurrent(authority) && boardStore.selectEpoch === selectionEpoch &&
+    projectDirectoryKey(activeProjectDirectory()) === activeKey
+  if (!appStore.connected || !active) {
+    setLinkedOwner(undefined)
+    if (appStore.connected && reload) await loadConfigInfo(undefined, { authority, directory: active })
+    return
   }
-  return parsePermissionMode((appStore.config as { permission_mode?: unknown } | null)?.permission_mode)
+  const scope = { activeKey, authorityRevision: authority.revision, selectionEpoch }
+  const previous = untrack(currentOwner)
+  if (!previous && isManagedWorktreePath(active)) {
+    setLinkedOwner({ ...scope, ownerDirectory: active, mode: undefined, ready: false })
+  }
+  let ownerDirectory: string
+  try {
+    ownerDirectory = await resolveProjectOwnerDirectory(active, authority)
+  } catch (cause) {
+    if (owns()) setLinkedOwner({
+      ...scope, ownerDirectory: previous?.ownerDirectory ?? active, mode: undefined, ready: false,
+      issue: { resource: "config", message: formatErrorSummary(cause), cause },
+    })
+    return
+  }
+  if (!owns()) return
+  if (projectDirectoryKey(ownerDirectory) === activeKey) {
+    setLinkedOwner(undefined)
+    if (reload) await loadConfigInfo(undefined, { authority, directory: active })
+    return
+  }
+  if (previous?.ownerDirectory !== ownerDirectory) {
+    setLinkedOwner({ ...scope, ownerDirectory, mode: undefined, ready: false })
+  }
+  const result = await readConfigSnapshot(`config?directory=${encodeURIComponent(ownerDirectory)}`, authority)
+  if (!owns() || currentOwner()?.ownerDirectory !== ownerDirectory) return
+  setLinkedOwner({
+    ...scope, ownerDirectory, issue: result.issue,
+    mode: parsePermissionMode(result.value?.permission_mode), ready: !!result.value,
+  })
+}
+
+export function permissionOwnerDirectory(): string {
+  return currentOwner()?.ownerDirectory ?? activeProjectDirectory().trim()
+}
+
+export function permissionModeIssue() {
+  const owner = currentOwner()
+  return owner ? owner.issue : appStore.configLoadIssues.find(issue => issue.resource === "config")
+}
+
+export function currentPermissionMode(): PermissionMode | undefined {
+  const owner = currentOwner()
+  if (owner) return owner.ready ? owner.mode : undefined
+  return parsePermissionMode(appStore.config?.permission_mode)
 }
 
 let permissionWriteTail = Promise.resolve()
@@ -191,7 +160,9 @@ export function setPermissionMode(mode: PermissionMode): void {
             },
           )
           if (!ownsResponse()) return
+          ++ownerResolveSequence
           setLinkedOwner({
+            selectionEpoch,
             activeKey: projectDirectoryKey(activeDir),
             authorityRevision: authority.revision,
             ownerDirectory: ownerDir,

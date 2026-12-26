@@ -5,7 +5,7 @@ export declare const VISION_TOOLKIT_TOOL_ID_SET: Set<string>;
 export declare const MAX_VISION_IMAGE_DIMENSION = 16384;
 export declare const MAX_VISION_IMAGE_PIXELS = 67108864;
 export declare const MAX_VISION_COLORS = 16;
-export declare const VisionErrorCodeSchema: z.ZodEnum<{
+declare const VisionErrorCodeSchema: z.ZodEnum<{
     VISION_INVALID_ARGUMENT: "VISION_INVALID_ARGUMENT";
     VISION_COMPARE_PATH_REQUIRED: "VISION_COMPARE_PATH_REQUIRED";
     VISION_UNSUPPORTED_MEDIA: "VISION_UNSUPPORTED_MEDIA";
@@ -272,11 +272,6 @@ export declare class VisionToolkitError extends VisionToolkitError_base {
     constructor(code: VisionErrorCode, message: string, options?: ErrorOptions);
     get code(): "VISION_INVALID_ARGUMENT" | "VISION_COMPARE_PATH_REQUIRED" | "VISION_UNSUPPORTED_MEDIA" | "VISION_IMAGE_TOO_LARGE" | "VISION_DECODE_FAILED";
 }
-export declare const VisionInspectActionSchema: z.ZodEnum<{
-    inspect: "inspect";
-    diff: "diff";
-    grid: "grid";
-}>;
 export declare const VisionInspectParamsSchema: z.ZodObject<{
     action: z.ZodEnum<{
         inspect: "inspect";

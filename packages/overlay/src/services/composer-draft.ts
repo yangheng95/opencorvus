@@ -108,61 +108,39 @@ function connectionIndependentText(text: string): string {
   return result
 }
 
-function connectionIndependentRecords(records: ComposerDraftRecords): ComposerDraftRecords {
-  return Object.fromEntries(
-    Object.entries(records).map(([key, entry]) => [
-      key,
-      {
-        text: connectionIndependentText(entry.text),
-        updated: entry.updated,
-      },
-    ]),
-  )
-}
-
-let preparedDeparture: { records: ComposerDraftRecords } | undefined
-
-function departComposerDrafts(
-  currentKey: string,
-  records: ComposerDraftRecords,
-  detached: ComposerDraftRecords,
-  updated: number,
-) {
-  const retiredReferences = Object.entries(records).some(
-    ([key, entry]) => !!entry.quotation || !!entry.submission || entry.text !== detached[key]?.text,
-  )
-  const next = { ...detached }
-  const currentText = next[currentKey]?.text
-  if (currentText) {
-    const launcher = workspaceComposerDraftKey("", "", "")
-    const previous = next[launcher]?.text ?? ""
-    next[launcher] = {
-      text: previous && currentKey !== launcher ? `${previous}\n\n${currentText}` : currentText,
-      updated,
+/** Capture once, before a workspace or connection save can yield to a different author. */
+export function prepareComposerDraftDeparture(key: string) {
+  const source = captureComposerDraftRevision(key)
+  const launcher = workspaceComposerDraftKey("", "", "")
+  const entry = source?.entry
+  const text = entry ? connectionIndependentText(entry.text) : ""
+  const bound = Boolean(entry && (entry.attachments?.length || entry.quotation || entry.submission || text !== entry.text))
+  const updated = Date.now()
+  const depart = (records: ComposerDraftRecords) => {
+    const current = records[key]
+    if (!source || !current || !sameComposerDraftRevision(source, { key, entry: current })) return { records, value: false }
+    // Leave connection-bound drafts under their author. The new launcher gets
+    // portable prose only, and an independently authored launcher always wins.
+    if (key !== launcher && (records[launcher] || !text || (bound && Object.keys(records).length >= MAX_COMPOSER_DRAFTS))) {
+      return { records, value: bound }
     }
-    if (currentKey !== launcher) delete next[currentKey]
+    if (key === launcher && !bound) return { records, value: false }
+    const next = { ...records }
+    if (!bound || key === launcher) delete next[key]
+    if (text) next[launcher] = { text, updated }
+    return { records: next, value: bound }
   }
-  return { records: pruneComposerDraftRecords(next), value: retiredReferences }
-}
-
-/** A temporary preparation of the existing store; confirmed commit performs no parsing. */
-export function prepareComposerDraftDeparture(currentKey: string): { commit: () => boolean; release: () => void } {
-  if (preparedDeparture) throw new DOMException("Composer departure preparation is busy", "AbortError")
-  const prepared = { records: connectionIndependentRecords(composerDraftStore.drafts) }
-  preparedDeparture = prepared
-  const release = () => {
-    if (preparedDeparture === prepared) preparedDeparture = undefined
-  }
+  let pending = true
+  const release = () => { pending = false }
   return {
     release,
     commit: () => {
-      const updated = Date.now()
-      const preview = departComposerDrafts(currentKey, composerDraftStore.drafts, prepared.records, updated)
+      if (!pending) return false
       release()
-      void mutateComposerDrafts(currentKey,
-        (records) => departComposerDrafts(currentKey, records, connectionIndependentRecords(records), updated),
-        preview,
-      ).catch(reportDraftFailure)
+      const preview = depart(composerDraftStore.drafts)
+      if (preview.records !== composerDraftStore.drafts) {
+        void mutateComposerDrafts(key, depart, preview).catch(reportDraftFailure)
+      }
       return preview.value
     },
   }
@@ -297,7 +275,6 @@ let editSequence = 0
 const pendingDraftPreviews = new Map<number, DraftMutation<unknown>>()
 
 function publishDrafts(records: ComposerDraftRecords): void {
-  if (preparedDeparture) preparedDeparture.records = connectionIndependentRecords(records)
   setComposerDraftStore("drafts", reconcile(records))
 }
 

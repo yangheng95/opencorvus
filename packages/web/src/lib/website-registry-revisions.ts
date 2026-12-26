@@ -58,10 +58,10 @@ export function selectRevisions(
   const select = `SELECT pr.publication_id, pr.projection_sha256, pr.projected_skills, pr.projected_tools, pr.projected_mcp,
       r.id AS revision_id, r.namespace, r.squad_id, r.version, r.package_digest, r.facts_sha256,
       r.name, r.label, r.canonical_description, r.canonical_selector_summary, r.package_skills, r.package_tools,
-      r.package_mcp, r.configuration_fields, r.configuration_required, r.disposition, r.archive_path, r.archive_sha256,
+      r.package_mcp, r.configuration_fields, r.configuration_required, pr.disposition, pr.archive_path, pr.archive_sha256,
       a.bytes AS archive_bytes, a.file_count AS archive_files
       FROM squad_revision r JOIN publication_revision pr ON pr.revision_id=r.id
-      JOIN archive a ON a.sha256 = r.archive_sha256 WHERE pr.publication_id=?`
+      JOIN archive a ON a.sha256 = pr.archive_sha256 WHERE pr.publication_id=?`
   if (identity && "revisionID" in identity)
     return ctx.sqlite.query<BaseRow, [number, number]>(select + " AND r.id=?").all(publicationID, identity.revisionID)
   if (identity)

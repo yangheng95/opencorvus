@@ -6,6 +6,7 @@ const root = path.resolve(import.meta.dir, "..")
 const out = path.join(import.meta.dir, "website-boundary")
 const entries = [
   "src/expert-squad/archive",
+  "src/expert-squad/capability-grants",
   "src/expert-squad/registry",
   "src/expert-squad/manager",
   "src/expert-squad/builtin/index",

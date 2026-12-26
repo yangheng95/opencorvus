@@ -11,6 +11,7 @@ import {
   UsageServerVersionError,
   UsageTimeZoneMismatchError,
   invalidateDailyUsageReading,
+  currentDailyUsageReading,
   loadUsageStatistics,
   userTimeZone,
 } from "../../services/usage"
@@ -73,7 +74,7 @@ export default function UsagePanel() {
     const result = read()
     if (result?.period === period() && result.timeZone === timeZone && isApiAuthorityCurrent(result.authority)) return result
   })
-  const data = () => currentRead()?.data
+  const data = () => period() === "day" ? currentDailyUsageReading(timeZone)?.stats : currentRead()?.data
   const loading = () => {
     const result = currentRead()
     return !result || !!result.controller
@@ -111,9 +112,8 @@ export default function UsagePanel() {
           refreshButton.focus({ preventScroll: true })
         }
         retryTrigger = undefined
-        setRead({ ...scope, data: result })
-        // Keep the floating HUD's daily indicator synchronized whenever Settings
-        // fetches a fresh multi-day usage period (day updates directly in loadUsageStatistics).
+        setRead({ ...scope, data: scope.period === "day" ? undefined : result })
+        // A multi-day report invalidates the separately owned daily reading.
         if (scope.period !== "day") invalidateDailyUsageReading()
       })
       .catch((cause) => {

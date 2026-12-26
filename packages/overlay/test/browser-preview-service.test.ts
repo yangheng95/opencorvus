@@ -1,4 +1,5 @@
 import { HOST_CAPABILITIES } from "../src/services/host-transport"
+import { fixtureRequest } from "./fixtures/host"
 import { afterEach, beforeEach, expect, test } from "bun:test"
 import { ApiAuthorityChangedError, captureApiAuthority, configure, type ApiAuthority } from "../src/services/api"
 import {
@@ -9,7 +10,7 @@ import {
   type BrowserPreviewTarget,
 } from "../src/services/browser-preview"
 import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
-import type { HostTransport, TransportRequest, TransportResponse } from "../src/services/host-transport"
+import type { HostTransport, TransportRequest } from "../src/services/host-transport"
 
 const SAVED_DIRECTORY = "D:/workspace/app"
 const TASK_ID = "tsk_browserpreviewservice0001"
@@ -56,14 +57,14 @@ test.each([
     failure = error
   }
   expect(failure).toBeInstanceOf(ApiAuthorityChangedError)
-  expect((failure as ApiAuthorityChangedError).outcome).toEqual({ phase: "before_dispatch" })
+  expect(failure).toMatchObject({ outcome: { phase: "before_dispatch" } })
 })
 
 function fakePreviewTransport(capture: (req: TransportRequest) => void): HostTransport {
   return {
     kind: "tauri",
     capabilities: HOST_CAPABILITIES.tauri,
-    async request<T>(req: TransportRequest): Promise<TransportResponse<T>> {
+    request: fixtureRequest((req) => {
       capture(req)
       return {
         status: 200,
@@ -92,9 +93,9 @@ function fakePreviewTransport(capture: (req: TransportRequest) => void): HostTra
             },
           ],
           source: "engine-artifact",
-        } satisfies BrowserPreviewTarget as T,
+        } satisfies BrowserPreviewTarget,
       }
-    },
+    }),
     openStream() {
       throw new Error("openStream not used")
     },
@@ -134,7 +135,7 @@ test("browser preview service loads persisted evidence through the task-scoped a
     ...fakePreviewTransport((req) => {
       captured = req
     }),
-    async request<T>(req: TransportRequest): Promise<TransportResponse<T>> {
+    request: fixtureRequest((req) => {
       captured = req
       return {
         status: 200,
@@ -146,15 +147,16 @@ test("browser preview service loads persisted evidence through the task-scoped a
           targetID: "art_previewtarget000000000001",
           viewportID: "desktop",
           operationKind: "preview-capture",
+          verificationLevel: "verification",
           status: "passed",
           captureAvailable: true,
           summary: "all runtime capture layers passed",
           diagnostics: ["all runtime capture layers passed"],
           timeCompleted: 100,
           timeCreated: 90,
-        } satisfies BrowserPreviewEvidence as T,
+        } satisfies BrowserPreviewEvidence,
       }
-    },
+    }),
   })
 
   const evidence = await loadTaskBrowserPreviewEvidence({
@@ -163,6 +165,7 @@ test("browser preview service loads persisted evidence through the task-scoped a
     evidenceID: "art_previewevidence00000001",
   })
 
+  expect(evidence.verificationLevel).toBe("verification")
   expect(evidence.status).toBe("passed")
   expect(evidence.operationKind).toBe("preview-capture")
   expect(evidence.captureAvailable).toBe(true)
@@ -176,15 +179,15 @@ test("browser preview service loads persisted evidence screenshot bytes through 
     ...fakePreviewTransport((req) => {
       captured = req
     }),
-    async request<T>(req: TransportRequest): Promise<TransportResponse<T>> {
+    request: fixtureRequest((req) => {
       captured = req
       return {
         status: 200,
         ok: true,
         headers: { "content-type": "image/png" },
-        body: EVIDENCE_CAPTURE_BYTES as T,
+        body: EVIDENCE_CAPTURE_BYTES,
       }
-    },
+    }),
   })
 
   const authority = captureApiAuthority()
@@ -211,16 +214,16 @@ test("browser preview service loads persisted evidence screenshot bytes through 
 test("browser preview service decodes JSON error bodies from evidence capture binary responses", async () => {
   __setHostTransportForTest({
     ...fakePreviewTransport(() => {}),
-    async request<T>(): Promise<TransportResponse<T>> {
+    request: fixtureRequest(() => {
       return {
         status: 404,
         ok: false,
         headers: { "content-type": "application/json; charset=utf-8" },
         body: new TextEncoder().encode(
           JSON.stringify({ message: "Browser preview evidence capture not found: art_previewevidence_missing" }),
-        ) as T,
+        ),
       }
-    },
+    }),
   })
 
   await expect(

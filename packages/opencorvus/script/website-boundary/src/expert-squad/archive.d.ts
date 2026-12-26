@@ -17,6 +17,7 @@ export declare namespace ExpertSquadArchive {
         fileCount: number;
     }
     function compareUTF8(left: string, right: string): 0 | 1 | -1;
+    function canonicalEntryPath(value: string, seen: Set<string>): string;
     function createDeterministicZip(entries: readonly Entry[]): Promise<Uint8Array<ArrayBuffer>>;
     function create(input: {
         namespace: string;

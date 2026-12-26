@@ -35,6 +35,7 @@ import {
 } from "../store/board"
 import { settingsStore, setSettingsStore, saveSettings, workspaceRestoreDirectory } from "../store/settings"
 import { taskScopedPath } from "./task-path"
+import { projectDirectoryKey } from "../utils/project-directory"
 import { taskOwningDirectory } from "./task-directory"
 import { downloadProjectArchive } from "./project-archive"
 import {
@@ -169,14 +170,7 @@ export async function selectTask(taskID: string, options: SelectTaskOptions): Pr
   }
 
   const taskItem = nextTaskID ? taskByID(nextTaskID) : null
-  const taskDirectory =
-    nextTaskID ? explicitDirectory || taskOwningDirectory(nextTaskID) : ""
-  if (nextTaskID && explicitDirectory && (
-    taskItem || boardStore.board?.task?.id === nextTaskID ||
-    (boardStore.selectedSource?.kind === "task" && boardStore.selectedSource.id === nextTaskID)
-  ) && taskOwningDirectory(nextTaskID) !== explicitDirectory) {
-    throw new Error(`task ${nextTaskID} has inconsistent project directories`)
-  }
+  const taskDirectory = nextTaskID ? taskOwningDirectory(nextTaskID, explicitDirectory) : ""
   const ledgerTask = nextTaskID ? workLedgerTaskExecution(nextTaskID) : null
   const taskTitle = String(
     taskItem?.task?.title || ledgerTask?.title || nextTaskID,
@@ -228,7 +222,7 @@ export async function selectTask(taskID: string, options: SelectTaskOptions): Pr
       // Cross-project switch: apply the new directory so every project-scoped
       // Project-scoped API traffic targets the correct
       // backend Instance before we load the new task's board.
-      const needsProjectSwitch = taskDirectory && taskDirectory !== settingsStore.directory
+      const needsProjectSwitch = taskDirectory && projectDirectoryKey(taskDirectory) !== projectDirectoryKey(settingsStore.directory)
       if (needsProjectSwitch) {
         const applied = await applyDirectory(taskDirectory, {
           authority,

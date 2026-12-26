@@ -1,34 +1,30 @@
 import { createMemo, Show, untrack } from "solid-js"
 import { appStore } from "../store/app"
 import { formatErrorDetails } from "../services/diagnostics"
-import { localeTag, t } from "../utils/i18n"
-import { guardNativeFormEnter, isFormSubmitShortcut } from "../utils/keyboard"
+import { t } from "../utils/i18n"
 import { summarizeContinuousGoalHud } from "../utils/continuous-goal-presentation"
-import { AutoGrowTextarea } from "./ui/AutoGrowTextarea"
 import { Badge } from "./ui/Badge"
 import { Button } from "./ui/Button"
 import { Dialog } from "./ui/Dialog"
 import { Feedback } from "./ui/Feedback"
 import { Icon } from "./ui/Icon"
 import { Popover } from "./ui/Popover"
-import { TextField } from "./ui/TextField"
 import {
-  OBJECTIVE_MAX_LENGTH, CREATE_ACTION_LABEL_KEY, tones, needsBudgetIncrease, errorSummary, GoalIntroduction,
+  CREATE_ACTION_LABEL_KEY, tones, needsBudgetIncrease, errorSummary,
   goalNumber, goalHudBudgetText,
 } from "./ContinuousGoalControl.model"
-import { createGoalValidity, CurrentGoalLimits, renderGoalBudgets } from "./ContinuousGoalControl.budgets"
+import { createGoalValidity } from "./ContinuousGoalControl.budgets"
 import { createGoalEditor, type ContinuousGoalControlProps } from "./goal-editor"
-import { goalBudgetEditingTarget } from "../utils/continuous-goal-submit"
+import { createFormRenderer } from "./ContinuousGoalControl.form"
 
 /** One HTTP projection and one form lifetime for the exact selected owner. */
 export function ContinuousGoalControl(props: ContinuousGoalControlProps) {
+  const editor = createGoalEditor(props)
   const {
-    refs, reviewCurrentRevision, retryProjection, isHud, formID, source, projection, goal, liveGoal, mode, setMode, guideReturn,
-    setGuideReturn, editing, objective, tokens, turns, budgetOptionsOpen, setObjective, setTokens, setTurns,
-    setBudgetOptionsOpen, reason, setReason, resume, setResume, busy, validation, setValidation, objectiveError,
-    completionInvalid, notice, currentReason, initialLoading, editorConflict, staticDisabled, disabled, staticSubmitDisabled, submitDisabled, pendingComposerContext,
-    hasForm, open, changeStatus, save, error, saveFailed, canReviewCurrentRevision, clearFailure,
-  } = createGoalEditor(props)
+    refs, retryProjection, isHud, formID, source, projection, goal, liveGoal, mode, setMode, guideReturn,
+    setGuideReturn, editing, objective, resume, busy, notice, currentReason, initialLoading, staticDisabled,
+    disabled, staticSubmitDisabled, hasForm, open, changeStatus, error, saveFailed, clearFailure,
+  } = editor
 
   const hudSummary = createMemo(() => {
     const current = goal()
@@ -68,180 +64,7 @@ export function ContinuousGoalControl(props: ContinuousGoalControlProps) {
     }
   }
 
-  function renderFormContent() {
-    return (
-      <Show
-        when={hasForm()}
-        fallback={<GoalIntroduction readOnly={props.readOnly} />}
-      >
-        <form
-          id={formID}
-          class="continuous-goal__form"
-          noValidate
-          onKeyDown={(event) => {
-            guardNativeFormEnter(event)
-          }}
-          onSubmit={(event) => {
-            event.preventDefault()
-            save()
-          }}
-        >
-          <Show when={props.owner}>
-            <p class="continuous-goal__scope">
-              {t(props.owner ? `continuous_goal.scope.${props.owner.kind}` : "continuous_goal.scope.new_chat")}
-              <Show when={props.owner && props.ownerLabel}>
-                <strong class="continuous-goal__scope-owner">{props.ownerLabel}</strong>
-              </Show>
-            </p>
-          </Show>
-          <Show
-            when={mode() === "create"}
-            fallback={
-              <div class="continuous-goal__definition">
-                <Show when={!isHud()}>
-                  <Badge tone={tones[liveGoal()?.status ?? "paused"]}>
-                    {t(`continuous_goal.status.${liveGoal()?.status ?? "paused"}`)}
-                  </Badge>
-                </Show>
-                <p ref={(element) => { refs.detailsObjective = element }} tabIndex={0} aria-label={t("continuous_goal.objective")}>
-                  {objective()}
-                </p>
-                <Show when={currentReason()}>
-                  <p class="continuous-goal__evidence">{currentReason()}</p>
-                </Show>
-                <Show when={liveGoal()?.updatedAt}>
-                  <small>
-                    {t("continuous_goal.updated", {
-                      time: new Intl.DateTimeFormat(localeTag(), { dateStyle: "medium", timeStyle: "short" }).format(
-                        liveGoal()!.updatedAt,
-                      ),
-                    })}
-                  </small>
-                </Show>
-              </div>
-            }
-          >
-            <p class="continuous-goal__create-intro">{t("continuous_goal.create_intro")}</p>
-            <Show when={pendingComposerContext()}>
-              <p class="continuous-goal__hint">{t("continuous_goal.pending_context_hint")}</p>
-            </Show>
-            <TextField.Root as="label" variant="multiline" invalid={!!objectiveError()}>
-              <TextField.Label>{t("continuous_goal.objective")}</TextField.Label>
-              <AutoGrowTextarea
-                ref={(element) => { refs.objectiveField = element }}
-                data-ui="continuous-goal-objective"
-                value={objective()}
-                onInvalid={(e) => objectiveValidity(e.currentTarget, "continuous_goal.validation.objective")}
-                onInput={(e) => {
-                  objectiveValidity(e.currentTarget)
-                  setValidation("")
-                  setObjective(e.currentTarget.value)
-                }}
-                onKeyDown={(event) => {
-                  if (isFormSubmitShortcut(event, true) && !submitDisabled()) {
-                    event.preventDefault()
-                    save()
-                  }
-                }}
-                required
-                maxLength={OBJECTIVE_MAX_LENGTH}
-                rows={3}
-                placeholder={t("continuous_goal.objective_placeholder")}
-                readOnly={props.readOnly || busy()}
-                aria-busy={busy() || undefined}
-              />
-              <Show when={objectiveError()}>
-                {(key) => (
-                  <TextField.ErrorMessage role="alert">
-                    {t(key(), { limit: goalNumber(OBJECTIVE_MAX_LENGTH) })}
-                  </TextField.ErrorMessage>
-                )}
-              </Show>
-            </TextField.Root>
-          </Show>
-          <Show
-            when={mode() === "complete"}
-            fallback={renderGoalBudgets({
-              editing: () => goalBudgetEditingTarget(mode(), liveGoal()),
-              isHud, staticDisabled, disabled, busy, notice, budgetOptionsOpen, setBudgetOptionsOpen,
-              tokens, setTokens, turns, setTurns, resume, setResume, setValidation, changeStatus,
-              readOnly: () => props.readOnly,
-              creating: () => mode() === "create",
-              openCompletion: () => open("complete"),
-            })}
-          >
-            <TextField.Root as="label" variant="multiline" invalid={completionInvalid()}>
-              <TextField.Label>{t("continuous_goal.evidence")}</TextField.Label>
-              <AutoGrowTextarea
-                ref={(element) => { refs.completionField = element }}
-                data-ui="continuous-goal-completion-reason"
-                value={reason()}
-                onInvalid={(e) => reasonValidity(e.currentTarget, "continuous_goal.validation.reason")}
-                onInput={(e) => {
-                  reasonValidity(e.currentTarget)
-                  setValidation("")
-                  setReason(e.currentTarget.value)
-                }}
-                onKeyDown={(event) => {
-                  if (isFormSubmitShortcut(event, true) && !submitDisabled()) {
-                    event.preventDefault()
-                    save()
-                  }
-                }}
-                required
-                maxLength={4000}
-                rows={4}
-                readOnly={busy()}
-                aria-busy={busy() || undefined}
-                placeholder={t("continuous_goal.evidence_placeholder")}
-              />
-              <Show when={completionInvalid()}>
-                <TextField.ErrorMessage role="alert">{t("continuous_goal.validation.reason")}</TextField.ErrorMessage>
-              </Show>
-              <TextField.Description>{t("continuous_goal.complete_hint")}</TextField.Description>
-            </TextField.Root>
-          </Show>
-          <Show when={validation() && !objectiveError() && !completionInvalid()}>
-            <Feedback ref={(element) => { refs.validationFeedback = element }} tabIndex={-1}
-              tone="error" title={t("continuous_goal.validation.title")}>
-              {t(validation(), { max: goalNumber(Number.MAX_SAFE_INTEGER) })}
-            </Feedback>
-          </Show>
-          <Show when={editorConflict() || error()}>
-            <Feedback
-              tone={editorConflict() ? "warning" : "error"}
-              title={editorConflict()
-                ? t(editorConflict()?.kind === "replaced" ? "continuous_goal.replaced" : "continuous_goal.revised")
-                : errorSummary(error())}
-              details={editorConflict() ? undefined : formatErrorDetails(error())}
-              actions={
-                <Show when={(editorConflict() || canReviewCurrentRevision()) && goal()}>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    tone="neutral"
-                    aria-disabled={(busy() || projection.loading) || undefined}
-                    aria-busy={(busy() || projection.loading) || undefined}
-                    onClick={() => {
-                      if (!busy() && !projection.loading) reviewCurrentRevision()
-                    }}
-                  >
-                    {t("continuous_goal.review_current")}
-                  </Button>
-                </Show>
-              }
-            >
-              {t("continuous_goal.error.review")}
-              <Show when={(editorConflict() || canReviewCurrentRevision()) && goal()}>
-                {(current) => <CurrentGoalLimits current={current} />}
-              </Show>
-            </Feedback>
-          </Show>
-        </form>
-      </Show>
-    )
-  }
+  const renderFormContent = createFormRenderer(props, editor, objectiveValidity, reasonValidity)
 
   return (
     <Show

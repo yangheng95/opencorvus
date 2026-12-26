@@ -18,6 +18,7 @@ import { activeProjectDirectory, restoreWorkspaceDirectory } from "./project-dir
 import { boardStore, loadTasks, clearTasksForMissingDirectory } from "../store/board"
 import { createSignal } from "solid-js"
 import { AppLog } from "../utils/log"
+import { parseAppDenylist, type BrowserComputerDraft } from "../components/settings/browser-computer-draft"
 
 // ── Config Update ──
 
@@ -125,9 +126,28 @@ export async function patchConfig(diff: NonNullable<ConfigUpdateData["body"]>, o
   return await writeConfigPatch(captureConfigWriter(options, "project"), diff)
 }
 
-/** Project settings commit as one patch. The relay card also sets the global default. */
+export function browserComputerDraftPatch(before: BrowserComputerDraft, after: BrowserComputerDraft) {
+  const snapshot = (draft: BrowserComputerDraft) => ({
+    browser: {
+      mode: draft.browserMode,
+      enabled: draft.browserEnabled,
+      cdp_endpoint: draft.cdpEndpoint.trim() || null,
+      allow_private_network: draft.allowPrivateNetwork,
+      headless: draft.browserHeadless,
+    },
+    computer: {
+      enabled: draft.computerEnabled,
+      default_capture_scope: draft.captureScope,
+      agent_cursor: draft.agentCursor,
+      app_denylist: parseAppDenylist(draft.appDenylist),
+    },
+  })
+  return configDraftMergePatch(snapshot(before), snapshot(after))
+}
+
+/** An omitted mode leaves the current project mode untouched. */
 export async function saveBrowserMode(
-  mode: NonNullable<NonNullable<ConfigSnapshot["browser"]>["mode"]>,
+  mode: NonNullable<NonNullable<ConfigSnapshot["browser"]>["mode"]> | undefined,
   target:
     | { scope: "project"; owner: ConfigRequestOptions; patch: NonNullable<ConfigUpdateData["body"]> }
     | { scope: "default"; authority: ApiAuthority; current: () => boolean },
@@ -146,13 +166,14 @@ export async function saveBrowserMode(
   const previous = appStore.config?.browser?.mode
   const reconcile = directory && previous && previous !== mode
   if (!project) {
+    if (!mode) throw new Error("A default browser mode is required")
     await patchGlobalConfig({ browser: { mode } }, { authority, ownsResponse: current })
     check()
   }
   if (project || reconcile) {
     const patch = project ? target.patch : {}
-    const browser = { ...(isRecord(patch.browser) ? patch.browser : {}), mode }
-    await patchConfig({ ...patch, browser }, { directory, authority, ownsResponse: current })
+    const diff = mode ? { ...patch, browser: { ...(isRecord(patch.browser) ? patch.browser : {}), mode } } : patch
+    await patchConfig(diff, { directory, authority, ownsResponse: current })
     check()
   }
   return current

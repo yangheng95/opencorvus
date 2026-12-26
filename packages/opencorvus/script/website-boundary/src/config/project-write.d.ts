@@ -347,8 +347,8 @@ export declare function writeProjectPatch(patch: ProjectMergePatch | ((currentPr
                 } | undefined;
             } | undefined;
             memory?: {
-                description?: string | undefined;
                 prompt?: string | undefined;
+                description?: string | undefined;
                 permission?: "allow" | "deny" | {
                     [x: string]: "allow" | "deny" | {
                         [x: string]: "allow" | "deny";
@@ -1347,8 +1347,8 @@ export declare function writeProjectPatch(patch: ProjectMergePatch | ((currentPr
                 }) | undefined;
             } | undefined;
             memory?: {
-                description?: string | undefined;
                 prompt?: string | undefined;
+                description?: string | undefined;
                 permission?: "allow" | "deny" | (Record<string, "allow" | "deny" | Record<string, "allow" | "deny">> & {
                     [x: string]: unknown;
                     todo?: "allow" | "deny" | undefined;
@@ -2381,8 +2381,8 @@ export declare function updateProjectPatch(patch: ProjectMergePatch, validate?: 
             }) | undefined;
         } | undefined;
         memory?: {
-            description?: string | undefined;
             prompt?: string | undefined;
+            description?: string | undefined;
             permission?: "allow" | "deny" | (Record<string, "allow" | "deny" | Record<string, "allow" | "deny">> & {
                 [x: string]: unknown;
                 todo?: "allow" | "deny" | undefined;
@@ -3210,8 +3210,8 @@ export declare function updateProjectPatchAtomic(resolve: (currentProject: Sourc
                 } | undefined;
             } | undefined;
             memory?: {
-                description?: string | undefined;
                 prompt?: string | undefined;
+                description?: string | undefined;
                 permission?: "allow" | "deny" | {
                     [x: string]: "allow" | "deny" | {
                         [x: string]: "allow" | "deny";
@@ -4210,8 +4210,8 @@ export declare function updateProjectPatchAtomic(resolve: (currentProject: Sourc
                 }) | undefined;
             } | undefined;
             memory?: {
-                description?: string | undefined;
                 prompt?: string | undefined;
+                description?: string | undefined;
                 permission?: "allow" | "deny" | (Record<string, "allow" | "deny" | Record<string, "allow" | "deny">> & {
                     [x: string]: unknown;
                     todo?: "allow" | "deny" | undefined;
@@ -5007,8 +5007,8 @@ export declare function update(config: Info): Promise<{
             }) | undefined;
         } | undefined;
         memory?: {
-            description?: string | undefined;
             prompt?: string | undefined;
+            description?: string | undefined;
             permission?: "allow" | "deny" | (Record<string, "allow" | "deny" | Record<string, "allow" | "deny">> & {
                 [x: string]: unknown;
                 todo?: "allow" | "deny" | undefined;

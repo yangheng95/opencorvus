@@ -4,16 +4,8 @@ import { payloadPackageSources } from "../../opencorvus/script/website-boundary/
 import { builtInPackageSources } from "../../opencorvus/script/website-boundary/src/expert-squad/builtin/index.js"
 import { ExpertSquadPackageManager } from "../../opencorvus/script/website-boundary/src/expert-squad/manager.js"
 import { ExpertSquadRegistry } from "../../opencorvus/script/website-boundary/src/expert-squad/registry.js"
+import { materializeExpertSquadCapabilities } from "../../opencorvus/script/website-boundary/src/expert-squad/capability-grants.js"
 import { projectExpertSquadFacts } from "../src/lib/expert-squad-facts"
-
-const { materializeExpertSquadCapabilities }: {
-  materializeExpertSquadCapabilities(input: {
-    manifest: ExpertSquadRegistry.Manifest
-    projection: ExpertSquadRegistry.Projection
-    runtime: { kind: "scheduler" } | { kind: "worker"; baseRole: ExpertSquadRegistry.AgentProjectionEntry["baseRole"] }
-    context: string
-  }): { expandedRefs: readonly CapabilityRef[] }
-} = require("../../opencorvus/src/expert-squad/capability-grants")
 
 test("website capability counts agree with the producer for each installable squad", async () => {
   const market = await ExpertSquadPackageManager.payloadMarket({ projectDirectory: process.cwd() })

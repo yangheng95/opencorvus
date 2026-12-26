@@ -310,8 +310,8 @@ declare function loadStateOnce(options?: LoadStateOptions): Promise<{
                 }) | undefined;
             } | undefined;
             memory?: {
-                description?: string | undefined;
                 prompt?: string | undefined;
+                description?: string | undefined;
                 permission?: "allow" | "deny" | (Record<string, "allow" | "deny" | Record<string, "allow" | "deny">> & {
                     [x: string]: unknown;
                     todo?: "allow" | "deny" | undefined;
@@ -1136,8 +1136,8 @@ declare function loadStateOnce(options?: LoadStateOptions): Promise<{
                 } | undefined;
             } | undefined;
             memory?: {
-                description?: string | undefined;
                 prompt?: string | undefined;
+                description?: string | undefined;
                 permission?: "allow" | "deny" | {
                     [x: string]: "allow" | "deny" | {
                         [x: string]: "allow" | "deny";
@@ -2165,8 +2165,8 @@ export declare const stateSource: import("../project/state").State.Accessor<Prom
                 }) | undefined;
             } | undefined;
             memory?: {
-                description?: string | undefined;
                 prompt?: string | undefined;
+                description?: string | undefined;
                 permission?: "allow" | "deny" | (Record<string, "allow" | "deny" | Record<string, "allow" | "deny">> & {
                     [x: string]: unknown;
                     todo?: "allow" | "deny" | undefined;
@@ -2991,8 +2991,8 @@ export declare const stateSource: import("../project/state").State.Accessor<Prom
                 } | undefined;
             } | undefined;
             memory?: {
-                description?: string | undefined;
                 prompt?: string | undefined;
+                description?: string | undefined;
                 permission?: "allow" | "deny" | {
                     [x: string]: "allow" | "deny" | {
                         [x: string]: "allow" | "deny";

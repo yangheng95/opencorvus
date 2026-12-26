@@ -72,8 +72,8 @@ export declare namespace Skill {
     }, z.core.$strip>;
     type Info = materialization.Info;
     const Summary: z.ZodObject<{
-        name: z.ZodString;
         description: z.ZodString;
+        name: z.ZodString;
     }, z.core.$strict>;
     type Summary = materialization.Summary;
     const Definition: z.ZodPreprocess<z.ZodObject<{
@@ -397,8 +397,8 @@ export declare namespace Skill {
         locations: z.ZodOptional<z.ZodArray<z.ZodString>>;
         authoritative: z.ZodOptional<z.ZodString>;
         authoritativeScope: z.ZodOptional<z.ZodEnum<{
-            builtin: "builtin";
             project: "project";
+            builtin: "builtin";
             canonical: "canonical";
         }>>;
         scanScope: z.ZodOptional<z.ZodEnum<{
@@ -502,7 +502,7 @@ export declare namespace Skill {
             skillName?: string | undefined;
             locations?: string[] | undefined;
             authoritative?: string | undefined;
-            authoritativeScope?: "builtin" | "project" | "canonical" | undefined;
+            authoritativeScope?: "project" | "builtin" | "canonical" | undefined;
             scanScope?: "project" | "global" | "remote" | undefined;
             sourceKind?: "remote" | "external" | "configured" | "opencorvus" | "configured_not_dir" | undefined;
             detail?: string | undefined;
@@ -624,7 +624,7 @@ export declare namespace Skill {
             skillName?: string | undefined;
             locations?: string[] | undefined;
             authoritative?: string | undefined;
-            authoritativeScope?: "builtin" | "project" | "canonical" | undefined;
+            authoritativeScope?: "project" | "builtin" | "canonical" | undefined;
             scanScope?: "project" | "global" | "remote" | undefined;
             sourceKind?: "remote" | "external" | "configured" | "opencorvus" | "configured_not_dir" | undefined;
             detail?: string | undefined;
@@ -641,7 +641,7 @@ export declare namespace Skill {
         skillName?: string | undefined;
         locations?: string[] | undefined;
         authoritative?: string | undefined;
-        authoritativeScope?: "builtin" | "project" | "canonical" | undefined;
+        authoritativeScope?: "project" | "builtin" | "canonical" | undefined;
         scanScope?: "project" | "global" | "remote" | undefined;
         sourceKind?: "remote" | "external" | "configured" | "opencorvus" | "configured_not_dir" | undefined;
         detail?: string | undefined;

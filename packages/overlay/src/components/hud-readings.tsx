@@ -17,7 +17,6 @@ import {
   dailyUsageInvalidationVersion,
   loadSessionUsage,
   refreshSharedDailyUsage,
-  userTimeZone,
   type SessionUsageSummary,
 } from "../services/usage"
 import { activeDirectory } from "../services/workspace"
@@ -51,12 +50,7 @@ function activeConversationSessionTarget(): { sessionID: string; directory: stri
 export function createHudReadings(variant: () => HudSurfaceVariant = () => "composer") {
   const [openPill, setOpenPill] = createSignal<OpenPill>(null)
   const [preferredScope, setPreferredScope] = createSignal<TelemetryScope | "auto">("auto")
-  const globalToday = () => {
-    const reading = currentDailyUsageReading()
-    return reading?.authorityRevision === captureApiAuthority().revision && reading.timeZone === userTimeZone()
-      ? reading
-      : undefined
-  }
+  const globalToday = () => currentDailyUsageReading()
   const [sessionContext, setSessionContext] = createSignal<SessionContextDiagnosticsReport | null>(null)
   const [sessionUsage, setSessionUsage] = createSignal<{ sessionID: string; summary: SessionUsageSummary } | null>(null)
   const [sessionContextFetchedAt, setSessionContextFetchedAt] = createSignal(0)

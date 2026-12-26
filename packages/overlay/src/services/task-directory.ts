@@ -1,6 +1,7 @@
 import { boardStore, taskByID } from "../store/board"
+import { agreedTaskDirectory } from "../store/board.selection"
 
-export function taskOwningDirectory(taskID: string): string {
+export function taskOwningDirectory(taskID: string, requested = ""): string {
   const id = String(taskID || "").trim()
   if (!id) throw new Error("taskOwningDirectory requires a taskID")
   const rowDirectory = taskByID(id)?.task?.directory
@@ -13,12 +14,5 @@ export function taskOwningDirectory(taskID: string): string {
       ? selectedSource.directory.trim()
       : ""
   const row = typeof rowDirectory === "string" ? rowDirectory.trim() : ""
-  const directories = [row, boardDirectory, sourceDirectory].filter(Boolean)
-  if (new Set(directories).size > 1) {
-    throw new Error(`task ${id} has inconsistent project directories`)
-  }
-  if (row) return row
-  if (boardDirectory) return boardDirectory
-  if (sourceDirectory) return sourceDirectory
-  throw new Error(`task ${id} has no owning project directory`)
+  return agreedTaskDirectory(id, requested, row, boardDirectory, sourceDirectory)
 }

@@ -181,7 +181,7 @@ export declare const Event: {
                     prompt: z.ZodOptional<z.ZodString>;
                     prompt_append: z.ZodOptional<z.ZodString>;
                     description: z.ZodOptional<z.ZodString>;
-                    options: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodAny>>;
+                    options: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnknown>>;
                     color: z.ZodOptional<z.ZodUnion<readonly [z.ZodString, z.ZodEnum<{
                         success: "success";
                         error: "error";
@@ -236,7 +236,7 @@ export declare const Event: {
                     prompt: z.ZodOptional<z.ZodString>;
                     prompt_append: z.ZodOptional<z.ZodString>;
                     description: z.ZodOptional<z.ZodString>;
-                    options: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodAny>>;
+                    options: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnknown>>;
                     color: z.ZodOptional<z.ZodUnion<readonly [z.ZodString, z.ZodEnum<{
                         success: "success";
                         error: "error";
@@ -328,7 +328,7 @@ export declare const Event: {
                     prompt: z.ZodOptional<z.ZodString>;
                     prompt_append: z.ZodOptional<z.ZodString>;
                     description: z.ZodOptional<z.ZodString>;
-                    options: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodAny>>;
+                    options: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnknown>>;
                     color: z.ZodOptional<z.ZodUnion<readonly [z.ZodString, z.ZodEnum<{
                         success: "success";
                         error: "error";
@@ -383,7 +383,7 @@ export declare const Event: {
                     prompt: z.ZodOptional<z.ZodString>;
                     prompt_append: z.ZodOptional<z.ZodString>;
                     description: z.ZodOptional<z.ZodString>;
-                    options: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodAny>>;
+                    options: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnknown>>;
                     color: z.ZodOptional<z.ZodUnion<readonly [z.ZodString, z.ZodEnum<{
                         success: "success";
                         error: "error";
@@ -438,7 +438,7 @@ export declare const Event: {
                     prompt: z.ZodOptional<z.ZodString>;
                     prompt_append: z.ZodOptional<z.ZodString>;
                     description: z.ZodOptional<z.ZodString>;
-                    options: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodAny>>;
+                    options: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnknown>>;
                     color: z.ZodOptional<z.ZodUnion<readonly [z.ZodString, z.ZodEnum<{
                         success: "success";
                         error: "error";
@@ -493,7 +493,7 @@ export declare const Event: {
                     prompt: z.ZodOptional<z.ZodString>;
                     prompt_append: z.ZodOptional<z.ZodString>;
                     description: z.ZodOptional<z.ZodString>;
-                    options: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodAny>>;
+                    options: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnknown>>;
                     color: z.ZodOptional<z.ZodUnion<readonly [z.ZodString, z.ZodEnum<{
                         success: "success";
                         error: "error";
@@ -548,7 +548,7 @@ export declare const Event: {
                     prompt: z.ZodOptional<z.ZodString>;
                     prompt_append: z.ZodOptional<z.ZodString>;
                     description: z.ZodOptional<z.ZodString>;
-                    options: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodAny>>;
+                    options: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnknown>>;
                     color: z.ZodOptional<z.ZodUnion<readonly [z.ZodString, z.ZodEnum<{
                         success: "success";
                         error: "error";
@@ -596,8 +596,8 @@ export declare const Event: {
                     }>]>>;
                 }, z.core.$strict>>;
                 memory: z.ZodOptional<z.ZodObject<{
-                    description: z.ZodOptional<z.ZodString>;
                     prompt: z.ZodOptional<z.ZodString>;
+                    description: z.ZodOptional<z.ZodString>;
                     permission: z.ZodOptional<z.ZodUnion<readonly [z.ZodIntersection<z.ZodRecord<z.ZodString, z.ZodUnion<readonly [z.ZodEnum<{
                         allow: "allow";
                         deny: "deny";
@@ -634,7 +634,7 @@ export declare const Event: {
                         deny: "deny";
                     }>]>>;
                     variant: z.ZodOptional<z.ZodString>;
-                    options: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodAny>>;
+                    options: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnknown>>;
                     color: z.ZodOptional<z.ZodUnion<readonly [z.ZodString, z.ZodEnum<{
                         success: "success";
                         error: "error";
@@ -657,7 +657,7 @@ export declare const Event: {
                     prompt: z.ZodOptional<z.ZodString>;
                     prompt_append: z.ZodOptional<z.ZodString>;
                     description: z.ZodOptional<z.ZodString>;
-                    options: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodAny>>;
+                    options: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnknown>>;
                     color: z.ZodOptional<z.ZodUnion<readonly [z.ZodString, z.ZodEnum<{
                         success: "success";
                         error: "error";
@@ -1468,7 +1468,7 @@ export declare const Event: {
                     prompt: z.ZodOptional<z.ZodString>;
                     prompt_append: z.ZodOptional<z.ZodString>;
                     description: z.ZodOptional<z.ZodString>;
-                    options: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodAny>>;
+                    options: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnknown>>;
                     color: z.ZodOptional<z.ZodUnion<readonly [z.ZodString, z.ZodEnum<{
                         success: "success";
                         error: "error";
@@ -1523,7 +1523,7 @@ export declare const Event: {
                     prompt: z.ZodOptional<z.ZodString>;
                     prompt_append: z.ZodOptional<z.ZodString>;
                     description: z.ZodOptional<z.ZodString>;
-                    options: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodAny>>;
+                    options: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnknown>>;
                     color: z.ZodOptional<z.ZodUnion<readonly [z.ZodString, z.ZodEnum<{
                         success: "success";
                         error: "error";
@@ -1615,7 +1615,7 @@ export declare const Event: {
                     prompt: z.ZodOptional<z.ZodString>;
                     prompt_append: z.ZodOptional<z.ZodString>;
                     description: z.ZodOptional<z.ZodString>;
-                    options: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodAny>>;
+                    options: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnknown>>;
                     color: z.ZodOptional<z.ZodUnion<readonly [z.ZodString, z.ZodEnum<{
                         success: "success";
                         error: "error";
@@ -1670,7 +1670,7 @@ export declare const Event: {
                     prompt: z.ZodOptional<z.ZodString>;
                     prompt_append: z.ZodOptional<z.ZodString>;
                     description: z.ZodOptional<z.ZodString>;
-                    options: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodAny>>;
+                    options: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnknown>>;
                     color: z.ZodOptional<z.ZodUnion<readonly [z.ZodString, z.ZodEnum<{
                         success: "success";
                         error: "error";
@@ -1725,7 +1725,7 @@ export declare const Event: {
                     prompt: z.ZodOptional<z.ZodString>;
                     prompt_append: z.ZodOptional<z.ZodString>;
                     description: z.ZodOptional<z.ZodString>;
-                    options: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodAny>>;
+                    options: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnknown>>;
                     color: z.ZodOptional<z.ZodUnion<readonly [z.ZodString, z.ZodEnum<{
                         success: "success";
                         error: "error";
@@ -1780,7 +1780,7 @@ export declare const Event: {
                     prompt: z.ZodOptional<z.ZodString>;
                     prompt_append: z.ZodOptional<z.ZodString>;
                     description: z.ZodOptional<z.ZodString>;
-                    options: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodAny>>;
+                    options: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnknown>>;
                     color: z.ZodOptional<z.ZodUnion<readonly [z.ZodString, z.ZodEnum<{
                         success: "success";
                         error: "error";
@@ -1835,7 +1835,7 @@ export declare const Event: {
                     prompt: z.ZodOptional<z.ZodString>;
                     prompt_append: z.ZodOptional<z.ZodString>;
                     description: z.ZodOptional<z.ZodString>;
-                    options: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodAny>>;
+                    options: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnknown>>;
                     color: z.ZodOptional<z.ZodUnion<readonly [z.ZodString, z.ZodEnum<{
                         success: "success";
                         error: "error";
@@ -1883,8 +1883,8 @@ export declare const Event: {
                     }>]>>;
                 }, z.core.$strict>>;
                 memory: z.ZodOptional<z.ZodObject<{
-                    description: z.ZodOptional<z.ZodString>;
                     prompt: z.ZodOptional<z.ZodString>;
+                    description: z.ZodOptional<z.ZodString>;
                     permission: z.ZodOptional<z.ZodUnion<readonly [z.ZodIntersection<z.ZodRecord<z.ZodString, z.ZodUnion<readonly [z.ZodEnum<{
                         allow: "allow";
                         deny: "deny";
@@ -1921,7 +1921,7 @@ export declare const Event: {
                         deny: "deny";
                     }>]>>;
                     variant: z.ZodOptional<z.ZodString>;
-                    options: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodAny>>;
+                    options: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnknown>>;
                     color: z.ZodOptional<z.ZodUnion<readonly [z.ZodString, z.ZodEnum<{
                         success: "success";
                         error: "error";
@@ -1944,7 +1944,7 @@ export declare const Event: {
                     prompt: z.ZodOptional<z.ZodString>;
                     prompt_append: z.ZodOptional<z.ZodString>;
                     description: z.ZodOptional<z.ZodString>;
-                    options: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodAny>>;
+                    options: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnknown>>;
                     color: z.ZodOptional<z.ZodUnion<readonly [z.ZodString, z.ZodEnum<{
                         success: "success";
                         error: "error";
@@ -2885,8 +2885,8 @@ export declare const Event: {
                     }) | undefined;
                 } | undefined;
                 memory?: {
-                    description?: string | undefined;
                     prompt?: string | undefined;
+                    description?: string | undefined;
                     permission?: "allow" | "deny" | (Record<string, "allow" | "deny" | Record<string, "allow" | "deny">> & {
                         [x: string]: unknown;
                         todo?: "allow" | "deny" | undefined;
@@ -3715,8 +3715,8 @@ export declare function parseStoredLayer(value: unknown, source: string, base?: 
             } | undefined;
         } | undefined;
         memory?: {
-            description?: string | undefined;
             prompt?: string | undefined;
+            description?: string | undefined;
             permission?: "allow" | "deny" | {
                 [x: string]: "allow" | "deny" | {
                     [x: string]: "allow" | "deny";
@@ -4745,8 +4745,8 @@ export declare function load(text: string, options: ConfigPaths.ParseSource, loa
             } | undefined;
         } | undefined;
         memory?: {
-            description?: string | undefined;
             prompt?: string | undefined;
+            description?: string | undefined;
             permission?: "allow" | "deny" | {
                 [x: string]: "allow" | "deny" | {
                     [x: string]: "allow" | "deny";
@@ -5775,8 +5775,8 @@ export declare function loadParsed(data: unknown, origin: ConfigPaths.ParseSourc
             } | undefined;
         } | undefined;
         memory?: {
-            description?: string | undefined;
             prompt?: string | undefined;
+            description?: string | undefined;
             permission?: "allow" | "deny" | {
                 [x: string]: "allow" | "deny" | {
                     [x: string]: "allow" | "deny";

@@ -152,6 +152,15 @@ async function readConfigResource<T>(
   }
 }
 
+/** Read a configuration without publishing it to the active worktree's projection. */
+export function readConfigSnapshot(
+  path: string,
+  authority: ApiAuthority,
+  timeoutMilliseconds = CONFIG_INFO_LOAD_TIMEOUT_MILLISECONDS,
+) {
+  return readConfigResource("config", path, authority, timeoutMilliseconds, requireObjectResponse)
+}
+
 export function beginConfigSnapshotRead(
   path: string,
   authority: ApiAuthority,
@@ -161,7 +170,7 @@ export function beginConfigSnapshotRead(
   const sequence = ++configSnapshotReadSequence
   const commitRevision = currentConfigCommitRevision()
   const owns = () => sequence === configSnapshotReadSequence && currentConfigCommitRevision() === commitRevision && ownsScope()
-  const result = readConfigResource("config", path, authority, timeoutMilliseconds, requireObjectResponse).then((result) => {
+  const result = readConfigSnapshot(path, authority, timeoutMilliseconds).then((result) => {
     if (owns()) {
       batch(() => {
         if (result.value) setConfigSnapshot(result.value)

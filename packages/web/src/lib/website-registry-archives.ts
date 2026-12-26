@@ -55,7 +55,7 @@ export function archive(
     .query<
       { revision_id: number; sha256: string; bytes: number; relative_path: string },
       [string, string, string, string]
-    >(`SELECT r.id AS revision_id, a.sha256, a.bytes, a.relative_path FROM registry_state state JOIN publication_revision pr ON pr.publication_id = state.active_publication_id JOIN squad_revision r ON r.id = pr.revision_id JOIN archive a ON a.sha256 = r.archive_sha256 WHERE state.singleton = 1 AND r.namespace = ? AND r.squad_id = ? AND r.version = ? AND r.package_digest = ?`)
+    >(`SELECT r.id AS revision_id, a.sha256, a.bytes, a.relative_path FROM registry_state state JOIN publication_revision pr ON pr.publication_id = state.active_publication_id JOIN squad_revision r ON r.id = pr.revision_id JOIN archive a ON a.sha256 = pr.archive_sha256 WHERE state.singleton = 1 AND r.namespace = ? AND r.squad_id = ? AND r.version = ? AND r.package_digest = ?`)
     .get(namespace, id, version, packageDigest)
   return row
     ? {

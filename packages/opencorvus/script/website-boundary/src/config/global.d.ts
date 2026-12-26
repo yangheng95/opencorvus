@@ -314,8 +314,8 @@ export declare const global: (() => Promise<{
             }) | undefined;
         } | undefined;
         memory?: {
-            description?: string | undefined;
             prompt?: string | undefined;
+            description?: string | undefined;
             permission?: "allow" | "deny" | (Record<string, "allow" | "deny" | Record<string, "allow" | "deny">> & {
                 [x: string]: unknown;
                 todo?: "allow" | "deny" | undefined;

@@ -356,8 +356,8 @@ export declare const managedSecurity: WeakMap<{
             }) | undefined;
         } | undefined;
         memory?: {
-            description?: string | undefined;
             prompt?: string | undefined;
+            description?: string | undefined;
             permission?: "allow" | "deny" | (Record<string, "allow" | "deny" | Record<string, "allow" | "deny">> & {
                 [x: string]: unknown;
                 todo?: "allow" | "deny" | undefined;
@@ -1181,8 +1181,8 @@ export declare const managedSecurity: WeakMap<{
             } | undefined;
         } | undefined;
         memory?: {
-            description?: string | undefined;
             prompt?: string | undefined;
+            description?: string | undefined;
             permission?: "allow" | "deny" | {
                 [x: string]: "allow" | "deny" | {
                     [x: string]: "allow" | "deny";
@@ -1881,6 +1881,7 @@ export declare function resolveSecurityPreset(preset: SecurityPreset): Readonly<
     }>;
 }>;
 export declare function applySecurityPresetOverlay(target: Record<string, unknown>, source: Record<string, unknown>): Record<string, unknown>;
+export declare function mergeLayerValues(target: Record<string, unknown>, source: Record<string, unknown>): Record<string, unknown>;
 export declare function mergeConfigConcatArrays(target: Info, source: Source): Info;
 export declare const ConfigDirectoryTypoError: {
     new (data: {
@@ -2453,8 +2454,8 @@ export declare function committedMutationReceipt(error: GlobalConfigCommittedRec
                     }) | undefined;
                 } | undefined;
                 memory?: {
-                    description?: string | undefined;
                     prompt?: string | undefined;
+                    description?: string | undefined;
                     permission?: "allow" | "deny" | (Record<string, "allow" | "deny" | Record<string, "allow" | "deny">> & {
                         [x: string]: unknown;
                         todo?: "allow" | "deny" | undefined;

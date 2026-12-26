@@ -2,6 +2,7 @@ import { sha256 } from "./website-registry-schema"
 import { readFile } from "node:fs/promises"
 import path from "node:path"
 import { Uint8ArrayReader, Uint8ArrayWriter, ZipReader } from "@zip.js/zip.js"
+import { ExpertSquadArchive } from "../../../opencorvus/script/website-boundary/src/expert-squad/archive.js"
 import { loadEmbeddedPackageDeclaration } from "../../../opencorvus/script/website-boundary/src/expert-squad/registry/embedded.js"
 import type { EmbeddedPackageSource } from "../../../opencorvus/script/website-boundary/src/expert-squad/registry/contract.js"
 import { projectExpertSquadFacts } from "./expert-squad-facts"
@@ -27,31 +28,29 @@ async function factsFromArchive(entry: WebsiteRegistrySeedPackage, bytes: Uint8A
   const reader = new ZipReader(new Uint8ArrayReader(bytes))
   try {
     const entries = await reader.getEntries()
-    const files: EmbeddedPackageSource["files"] = {}
     const prefix = `${entry.identity.namespace}/${entry.identity.id}/`
-    for (const archiveEntry of entries) {
-      if (archiveEntry.directory || !archiveEntry.filename.startsWith(prefix)) {
-        throw new WebsiteRegistryIntegrityError(
-          `Archive ${entry.identity.namespace}/${entry.identity.id} contains a non-package entry: ${archiveEntry.filename}`,
-        )
+    const seen = new Set<string>()
+    const members = entries.map((member) => {
+      if (member.directory || !member.filename.startsWith(prefix)) {
+        throw new WebsiteRegistryIntegrityError(`Archive ${prefix} contains a non-package entry: ${member.filename}`)
       }
-      const relativePath = archiveEntry.filename.slice(prefix.length)
-      if (
-        !relativePath ||
-        relativePath.includes("\\") ||
-        relativePath.split("/").some((part) => !part || part === "." || part === "..")
-      ) {
-        throw new WebsiteRegistryIntegrityError(`Archive contains an unsafe package path: ${archiveEntry.filename}`)
+      try {
+        const name = ExpertSquadArchive.canonicalEntryPath(member.filename.slice(prefix.length), seen)
+        return { member, name }
+      } catch (cause) {
+        throw new WebsiteRegistryIntegrityError(`Invalid archive entry ${member.filename}: ${String(cause)}`, { cause })
       }
-      const writer = new Uint8ArrayWriter()
-      const content = await archiveEntry.getData?.(writer)
-      if (!content) throw new WebsiteRegistryIntegrityError(`Archive entry could not be read: ${archiveEntry.filename}`)
-      files[relativePath] = { content: Buffer.from(content).toString("base64"), encoding: "base64" }
-    }
-    if (Object.keys(files).length !== entry.archive.files) {
+    })
+    if (members.length !== entry.archive.files) {
       throw new WebsiteRegistryIntegrityError(
-        `Archive file count mismatch for ${entry.identity.namespace}/${entry.identity.id}: expected ${entry.archive.files}, received ${Object.keys(files).length}`,
+        `Archive file count mismatch for ${prefix}: expected ${entry.archive.files}, received ${members.length}`,
       )
+    }
+    const files: EmbeddedPackageSource["files"] = Object.create(null)
+    for (const { member, name } of members) {
+      if (!member.getData) throw new WebsiteRegistryIntegrityError(`Archive entry could not be read: ${member.filename}`)
+      const content = await member.getData(new Uint8ArrayWriter())
+      files[name] = { content: Buffer.from(content).toString("base64"), encoding: "base64" }
     }
     const declaration = loadEmbeddedPackageDeclaration({
       namespace: entry.identity.namespace,

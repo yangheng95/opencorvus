@@ -363,8 +363,8 @@ export declare function loadSourceSnapshot({ text, revision }: SourceSnapshot, o
                 } | undefined;
             } | undefined;
             memory?: {
-                description?: string | undefined;
                 prompt?: string | undefined;
+                description?: string | undefined;
                 permission?: "allow" | "deny" | {
                     [x: string]: "allow" | "deny" | {
                         [x: string]: "allow" | "deny";

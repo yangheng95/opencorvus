@@ -1,7 +1,7 @@
 import { batch, createEffect, createMemo, createResource, createSignal, on, onCleanup, Show, untrack } from "solid-js"
 import { boardStore } from "../../store/board"
 import { appStore } from "../../store/app"
-import { currentProjectConfigRequestOptions, saveBrowserMode, projectConfigWriteEvidence } from "../../services/config"
+import { currentProjectConfigRequestOptions, browserComputerDraftPatch, saveBrowserMode, projectConfigWriteEvidence } from "../../services/config"
 import { captureApiAuthority, isApiAuthorityCurrent, onAuthChange } from "../../services/api"
 import { getComputerHealth, summarizeComputerHealth } from "../../services/computer"
 import { activeProjectDirectory } from "../../services/project-directory"
@@ -23,7 +23,6 @@ import { createSettingsProjectFolderPicker, SettingsProjectFolderButton } from "
 import {
   DEFAULT_SENSITIVE_APPS,
   isBrowserComputerDraftDirty,
-  parseAppDenylist,
   parseBrowserComputerDraft,
   validateBrowserComputerCdpEndpoint,
   type BrowserMode,
@@ -35,7 +34,10 @@ import {
 type EphemeralBrowserComputerDraft = ReturnType<typeof parseBrowserComputerDraft>
 
 // Keep unsaved Browser & Desktop drafts in memory only across Settings tab switches.
-const ephemeralBrowserComputerDrafts = new Map<string, EphemeralBrowserComputerDraft>()
+const ephemeralBrowserComputerDrafts = new Map<string, {
+  baseline: EphemeralBrowserComputerDraft
+  snapshot: EphemeralBrowserComputerDraft
+}>
 onAuthChange(() => ephemeralBrowserComputerDrafts.clear())
 
 export default function BrowserComputerPanel() {
@@ -49,9 +51,8 @@ export default function BrowserComputerPanel() {
   const [browserEnabled, setBrowserEnabled] = createSignal(true)
   const extension = createBrowserExtensionMonitor()
   const savedDraft = createMemo(() => parseBrowserComputerDraft(appStore.config))
-  const savedMode = () => savedDraft().browserMode
-  const [modeDraft, setModeDraft] = createSignal<BrowserMode>()
-  const browserMode = () => modeDraft() ?? savedMode()
+  const [baseline, setBaseline] = createSignal(savedDraft())
+  const [browserMode, setBrowserMode] = createSignal<BrowserMode>(baseline().browserMode)
   const [cdpEndpoint, setCdpEndpoint] = createSignal("")
   const [allowPrivateNetwork, setAllowPrivateNetwork] = createSignal(false)
   const [browserHeadless, setBrowserHeadless] = createSignal(false)
@@ -105,9 +106,12 @@ export default function BrowserComputerPanel() {
     const key = draftScopeKey()
     if (!key) return
     const snapshot = currentDraftSnapshot()
-    if (isBrowserComputerDraftDirty(snapshot, savedDraft())) {
-      ephemeralBrowserComputerDrafts.set(key, snapshot)
+    if (isBrowserComputerDraftDirty(snapshot, baseline())) {
+      ephemeralBrowserComputerDrafts.set(key, { baseline: baseline(), snapshot })
     } else {
+      hasLocalEdits = false
+      draftOwner = undefined
+      applySavedDraft()
       ephemeralBrowserComputerDrafts.delete(key)
     }
   }
@@ -129,7 +133,9 @@ export default function BrowserComputerPanel() {
     })
     persistEphemeralDraft()
   }
-  function applySavedDraft(saved = savedDraft()) {
+  function applySavedDraft(saved = savedDraft(), original = saved) {
+    setBaseline(original)
+    setBrowserMode(saved.browserMode)
     setBrowserEnabled(saved.browserEnabled)
     setCdpEndpoint(saved.cdpEndpoint)
     setAllowPrivateNetwork(saved.allowPrivateNetwork)
@@ -146,24 +152,17 @@ export default function BrowserComputerPanel() {
     setSaveError(null)
     setCdpEndpointError(null)
     setSaveNotice("")
-    if (cached && currentScope && (!appStore.config || isBrowserComputerDraftDirty(cached, savedDraft()))) {
+    if (cached && currentScope) {
       hasLocalEdits = true
       draftOwner = currentScope
-      setModeDraft(cached.browserMode)
-      applySavedDraft(cached)
+      applySavedDraft(cached.snapshot, cached.baseline)
     } else {
       hasLocalEdits = false
       draftOwner = undefined
-      setModeDraft(undefined)
       clearEphemeralDraft(key)
     }
   }))
-  const dirty = createMemo(() =>
-    isBrowserComputerDraftDirty(
-      currentDraftSnapshot(),
-      savedDraft(),
-    ),
-  )
+  const dirty = createMemo(() => isBrowserComputerDraftDirty(currentDraftSnapshot(), baseline()))
 
   const computerEnabledSaved = createMemo(() => savedDraft().computerEnabled)
   const healthSource = createMemo(() =>
@@ -211,7 +210,6 @@ export default function BrowserComputerPanel() {
     if (hasLocalEdits && (!appStore.config || untrack(dirty))) return
     hasLocalEdits = false
     draftOwner = undefined
-    setModeDraft(undefined)
     applySavedDraft(saved)
   })
 
@@ -278,7 +276,6 @@ export default function BrowserComputerPanel() {
       if (!current() || revision !== editRevision || (cached && cached !== token)) return false
       hasLocalEdits = false
       draftOwner = undefined
-      setModeDraft(undefined)
       applySavedDraft()
       return true
     }
@@ -296,26 +293,10 @@ export default function BrowserComputerPanel() {
       return
     }
 
-    const parsedDenylist = parseAppDenylist(appDenylist())
-
     try {
-      await saveBrowserMode(browserMode(), {
-        scope: "project", owner,
-        patch: {
-          browser: {
-            enabled: browserEnabled(),
-            cdp_endpoint: trimmedEndpoint || null,
-            allow_private_network: allowPrivateNetwork(),
-            headless: browserHeadless(),
-          },
-          computer: {
-            enabled: computerEnabled(),
-            default_capture_scope: captureScope(),
-            agent_cursor: agentCursor(),
-            app_denylist: parsedDenylist,
-          },
-        },
-      })
+      const patch = browserComputerDraftPatch(baseline(), currentDraftSnapshot())
+      if (!patch) return
+      await saveBrowserMode(patch.browser?.mode, { scope: "project", owner, patch })
       const savedCurrent = accepted()
       if (current()) setSaveNotice(savedCurrent ? "automation.saved" : "settings.earlier_saved")
     } catch (error) {
@@ -337,7 +318,6 @@ export default function BrowserComputerPanel() {
     hasLocalEdits = false
     draftOwner = undefined
     editRevision++
-    setModeDraft(undefined)
     applySavedDraft()
     clearEphemeralDraft()
     setSaveError(null)
@@ -405,14 +385,17 @@ export default function BrowserComputerPanel() {
             value={browserMode()}
             ariaLabel={t("automation.browser.mode.label")}
             size="sm"
-            onChange={(next) => applyEdit(() => setModeDraft(next === savedMode() ? undefined : next))}
+            onChange={(next) => applyEdit(() => setBrowserMode(next))}
           />
         </SettingsRow>
 
         <SettingsRow>
           <BrowserExtensionCard variant="settings" monitor={extension} disabled={saving()}
             onModeChanged={() => {
-              setModeDraft(undefined)
+              const mode = savedDraft().browserMode
+              setBaseline(previous => ({ ...previous, browserMode: mode }))
+              setBrowserMode(mode)
+              persistEphemeralDraft()
               setSaveNotice("")
               setSaveError(null)
               setCdpEndpointError(null)

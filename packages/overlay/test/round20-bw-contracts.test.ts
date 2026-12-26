@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { parse, type DefaultTreeAdapterMap } from "parse5"
+import { mcpAppContentSecurityPolicy } from "../src/services/mcp-app-payload"
 import { releasePreviewNotes } from "@opencorvus-ai/util/changelog"
 import { unicodeCaseInsensitiveGlob } from "@opencorvus-ai/util/unicode-search"
 import { canonicalForkSearchPattern } from "../../opencorvus/src/work-ledger/projection"
@@ -10,9 +10,7 @@ import {
 } from "../src/services/file-workbench"
 import { normalizeWorkLedgerSearch } from "../src/services/work-ledger"
 import { resolveClearableSearchEscape } from "../src/utils/keyboard"
-import {
-  HTML_PREVIEW_THEME_MESSAGE, prepareHtmlPreviewDocument, prepareThemedHtmlSrcdoc, previewThemeScheme,
-} from "../src/utils/html-preview-theme"
+import { HTML_PREVIEW_THEME_MESSAGE, previewThemeScheme } from "../src/utils/html-preview-theme"
 import { liveRawStageFromMessageInfo, livePartHasDisplay } from "../src/store/conversation-agents/live-identity"
 
 // Type-only checks keep the seven module boundaries callable without loading a renderer.
@@ -66,39 +64,22 @@ test("BW-01 dirty owners and preview disk checks use the same project scope", as
   }
 })
 
-function previewHead(source: string) {
-  type Element = DefaultTreeAdapterMap["element"]
-  const root = parse(prepareHtmlPreviewDocument(source, "dark")).childNodes
-    .find((node): node is Element => "tagName" in node && node.tagName === "html")!
-  return root.childNodes.find((node): node is Element => "tagName" in node && node.tagName === "head")!
-    .childNodes.filter((node): node is Element => "tagName" in node)
-}
-
-test("BW-02 local preview policy precedes scripts in explicit and implied document heads", () => {
-  for (const source of ["<!doctype html><!-- <head> --><html><head><script>0</script></head>", "<script>0</script>"]) {
-    const head = previewHead(source)
-    const [policy] = head
-    expect(head.map(node => node.tagName)).toEqual(["meta", "script"])
-    const attributes = Object.fromEntries(policy!.attrs.map(attr => [attr.name, attr.value]))
-    expect(attributes["http-equiv"]).toBe("Content-Security-Policy")
-    expect(attributes.content!.split("; ")).toEqual(expect.arrayContaining([
-      "default-src 'none'", "script-src 'unsafe-inline' blob: data:", "style-src 'unsafe-inline' blob: data:",
-      "connect-src 'none'", "form-action 'none'", "base-uri 'none'", "frame-src 'none'", "object-src 'none'",
-    ]))
-  }
+test("BW-02 isolated app policy limits scripts and resources to local sources", () => {
+  expect(mcpAppContentSecurityPolicy(undefined).split("; ")).toEqual(expect.arrayContaining([
+    "default-src 'none'", "script-src 'unsafe-inline' blob:", "style-src 'unsafe-inline'",
+    "img-src data: blob:", "worker-src blob:", "connect-src 'none'", "frame-src 'none'",
+    "form-action 'none'", "base-uri 'none'", "object-src 'none'",
+  ]))
 })
 
-test("BW-02 adaptive metadata and declarations are parsed separately from examples", () => {
-  for (const html of [
-    '<META content="LIGHT   dark" name=color-scheme>',
-    '<style>body { color-scheme: dark /* and */ light !important }</style>',
-    '<body style="color-scheme:light dark">',
-  ]) {
-    expect(previewHead(html).slice(0, 3).map(tag => tag.tagName)).toEqual(["meta", "style", "script"])
-  }
-  const fixed = '<!-- <meta name=color-scheme content="light dark"> --><style>/*color-scheme:light dark*/</style>' +
-    '<script>const example = "color-scheme:light dark"</script><pre><code>color-scheme: dark light</code></pre>'
-  expect(prepareThemedHtmlSrcdoc(fixed, "dark")).toBe(fixed)
+test("BW-02 declared connection and frame origins remain scoped to their policy directives", () => {
+  const policy = mcpAppContentSecurityPolicy({
+    connectDomains: ["https://api.example.org"], frameDomains: ["https://frame.example.org"],
+  })
+  expect(policy.split("; ")).toEqual(expect.arrayContaining([
+    "connect-src https://api.example.org", "frame-src https://frame.example.org",
+    "script-src 'unsafe-inline' blob:", "object-src 'none'", "form-action 'none'", "base-uri 'none'",
+  ]))
 })
 
 test("BW-02 only the owning parent supplies validated preview schemes", () => {

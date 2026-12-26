@@ -37,6 +37,10 @@ function visibleMentionBoundaryAllows(text: string, index: number): boolean {
   return !/[A-Za-z0-9_]/.test(text[index - 1] ?? "")
 }
 
+export function visibleMentionIdentity(value: unknown): string | undefined {
+  return typeof value === "string" ? value.trim() || undefined : undefined
+}
+
 export function visibleMentionDirectiveRanges(text: string): VisibleMentionDirectiveRange[] {
   const directives: VisibleMentionDirectiveRange[] = []
   const pattern = /@([a-z-]+)\((["“])((?:\\.|[^"“”\\])*)(["”])\)/g
@@ -54,10 +58,11 @@ export function visibleMentionDirectiveRanges(text: string): VisibleMentionDirec
       if (error instanceof SyntaxError) continue
       throw error
     }
-    if (typeof value !== "string") continue
+    const identity = visibleMentionIdentity(value)
+    if (!identity) continue
     directives.push({
       kind,
-      value,
+      value: identity,
       start: index,
       end: index + match[0].length,
     })
@@ -73,8 +78,7 @@ export function visibleComposerReferences(text: string): VisibleComposerReferenc
   const missionSkills = new Set<string>()
   const expertSquads = new Set<string>()
   for (const directive of visibleMentionDirectiveRanges(text)) {
-    const value = directive.value.trim()
-    if (!value) continue
+    const { value } = directive
     if (directive.kind === "skill") {
       if (skills.has(value)) continue
       skills.add(value)

@@ -309,8 +309,8 @@ export declare function writeGlobalMutation(patch: unknown | ((existing: Source)
             }) | undefined;
         } | undefined;
         memory?: {
-            description?: string | undefined;
             prompt?: string | undefined;
+            description?: string | undefined;
             permission?: "allow" | "deny" | (Record<string, "allow" | "deny" | Record<string, "allow" | "deny">> & {
                 [x: string]: unknown;
                 todo?: "allow" | "deny" | undefined;
@@ -1106,8 +1106,8 @@ export declare function writeGlobal(config: Info): Promise<{
             }) | undefined;
         } | undefined;
         memory?: {
-            description?: string | undefined;
             prompt?: string | undefined;
+            description?: string | undefined;
             permission?: "allow" | "deny" | (Record<string, "allow" | "deny" | Record<string, "allow" | "deny">> & {
                 [x: string]: unknown;
                 todo?: "allow" | "deny" | undefined;
@@ -1902,8 +1902,8 @@ export declare function updateGlobalPatch(patch: ProjectMergePatch): Promise<{
             }) | undefined;
         } | undefined;
         memory?: {
-            description?: string | undefined;
             prompt?: string | undefined;
+            description?: string | undefined;
             permission?: "allow" | "deny" | (Record<string, "allow" | "deny" | Record<string, "allow" | "deny">> & {
                 [x: string]: unknown;
                 todo?: "allow" | "deny" | undefined;
@@ -2698,8 +2698,8 @@ export declare function updateGlobalPatchAtomic(resolve: (currentGlobal: Info, c
             }) | undefined;
         } | undefined;
         memory?: {
-            description?: string | undefined;
             prompt?: string | undefined;
+            description?: string | undefined;
             permission?: "allow" | "deny" | (Record<string, "allow" | "deny" | Record<string, "allow" | "deny">> & {
                 [x: string]: unknown;
                 todo?: "allow" | "deny" | undefined;

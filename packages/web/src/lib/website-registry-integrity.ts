@@ -27,7 +27,7 @@ export async function readiness(ctx: RegistryConnection) {
         counter_present: number
       },
       [number]
-    >(`SELECT r.id AS revision_id, a.sha256, a.bytes, a.relative_path, r.squad_id, r.version, r.disposition, CASE WHEN c.revision_id IS NULL THEN 0 ELSE 1 END AS counter_present FROM registry_state state JOIN publication_revision pr ON pr.publication_id = state.active_publication_id JOIN squad_revision r ON r.id = pr.revision_id JOIN archive a ON a.sha256 = r.archive_sha256 LEFT JOIN revision_download_counter c ON c.revision_id = r.id WHERE state.singleton = 1 AND pr.publication_id = ?`)
+    >(`SELECT r.id AS revision_id, a.sha256, a.bytes, a.relative_path, r.squad_id, r.version, pr.disposition, CASE WHEN c.revision_id IS NULL THEN 0 ELSE 1 END AS counter_present FROM registry_state state JOIN publication_revision pr ON pr.publication_id = state.active_publication_id JOIN squad_revision r ON r.id = pr.revision_id JOIN archive a ON a.sha256 = pr.archive_sha256 LEFT JOIN revision_download_counter c ON c.revision_id = r.id WHERE state.singleton = 1 AND pr.publication_id = ?`)
     .all(publication.id)
   if (rows.length !== publication.total)
     throw new WebsiteRegistryIntegrityError("Active publication count does not match its declared total")
@@ -39,7 +39,7 @@ export async function readiness(ctx: RegistryConnection) {
   for (const row of rows) {
     if (row.counter_present !== 1)
       throw new WebsiteRegistryIntegrityError(`Revision ${row.revision_id} is missing its archive response counter`)
-    assertRevisionProjection(ctx, row.revision_id)
+    assertRevisionProjection(ctx, row.revision_id, undefined, publication.id)
     await verifiedArchive(ctx, {
       revisionID: row.revision_id,
       sha256: row.sha256,

@@ -42,18 +42,22 @@ export namespace ExpertSquadArchive {
     return segments.join("/")
   }
 
+  /** Producer and importer must admit the same physical archive members. */
+  export function canonicalEntryPath(value: string, seen: Set<string>): string {
+    const path = normalizeEntryPath(value)
+    const key = path.normalize("NFC").toLowerCase()
+    if (seen.has(key)) throw new Error(`Duplicate Expert Squad archive entry after normalization: ${path}`)
+    seen.add(key)
+    return path
+  }
+
   export async function createDeterministicZip(entries: readonly Entry[]) {
-    const normalized = entries
-      .map((entry) => ({ path: normalizeEntryPath(entry.path), bytes: Uint8Array.from(entry.bytes) }))
-      .sort((left, right) => compareUTF8(left.path, right.path))
     const seen = new Set<string>()
+    const normalized = entries
+      .map((entry) => ({ path: canonicalEntryPath(entry.path, seen), bytes: Uint8Array.from(entry.bytes) }))
+      .sort((left, right) => compareUTF8(left.path, right.path))
     const zip = new ZipWriter(new BlobWriter("application/zip"))
     for (const entry of normalized) {
-      const collisionKey = entry.path.toLowerCase()
-      if (seen.has(collisionKey)) {
-        throw new Error(`Duplicate Expert Squad archive entry after normalization: ${entry.path}`)
-      }
-      seen.add(collisionKey)
       await zip.add(entry.path, new Uint8ArrayReader(entry.bytes), { lastModDate: CANONICAL_DATE })
     }
     const blob = await zip.close()

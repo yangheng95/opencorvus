@@ -1,4 +1,5 @@
 import { ExpertSquadRegistry } from "../../../opencorvus/script/website-boundary/src/expert-squad/registry.js"
+import { materializeExpertSquadCapabilities } from "../../../opencorvus/script/website-boundary/src/expert-squad/capability-grants.js"
 import { CapabilityRefCodec, type CapabilityRef } from "@opencorvus-ai/util/capability-ref"
 
 type FactSource = Pick<
@@ -13,18 +14,6 @@ type FactSource = Pick<
   | "selector"
   | "manifest"
 >
-
-// The website boundary exposes typed projection entries. The market's aggregate
-// counts cover installable packages only, so run its producer on each manifest
-// (including embedded packages and revisions reconstructed from an archive).
-const { materializeExpertSquadCapabilities }: {
-  materializeExpertSquadCapabilities(input: {
-    manifest: ExpertSquadRegistry.Manifest
-    projection: ExpertSquadRegistry.Projection
-    runtime: { kind: "scheduler" } | { kind: "worker"; baseRole: ExpertSquadRegistry.AgentProjectionEntry["baseRole"] }
-    context: string
-  }): { expandedRefs: readonly CapabilityRef[] }
-} = require("../../../opencorvus/src/expert-squad/capability-grants")
 
 export function projectExpertSquadFacts(loaded: FactSource) {
   const skills = new Set<string>()

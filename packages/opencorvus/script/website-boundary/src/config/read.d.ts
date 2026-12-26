@@ -308,8 +308,8 @@ export declare function get(): Promise<{
             }) | undefined;
         } | undefined;
         memory?: {
-            description?: string | undefined;
             prompt?: string | undefined;
+            description?: string | undefined;
             permission?: "allow" | "deny" | (Record<string, "allow" | "deny" | Record<string, "allow" | "deny">> & {
                 [x: string]: unknown;
                 todo?: "allow" | "deny" | undefined;
@@ -1104,8 +1104,8 @@ export declare function snapshotForProject(directory: string, globalConfigOverri
             }) | undefined;
         } | undefined;
         memory?: {
-            description?: string | undefined;
             prompt?: string | undefined;
+            description?: string | undefined;
             permission?: "allow" | "deny" | (Record<string, "allow" | "deny" | Record<string, "allow" | "deny">> & {
                 [x: string]: unknown;
                 todo?: "allow" | "deny" | undefined;
@@ -1901,8 +1901,8 @@ export declare function readOnlyProjectSnapshot(directory: string, worktree: str
                 }) | undefined;
             } | undefined;
             memory?: {
-                description?: string | undefined;
                 prompt?: string | undefined;
+                description?: string | undefined;
                 permission?: "allow" | "deny" | (Record<string, "allow" | "deny" | Record<string, "allow" | "deny">> & {
                     [x: string]: unknown;
                     todo?: "allow" | "deny" | undefined;
@@ -2727,8 +2727,8 @@ export declare function readOnlyProjectSnapshot(directory: string, worktree: str
                 } | undefined;
             } | undefined;
             memory?: {
-                description?: string | undefined;
                 prompt?: string | undefined;
+                description?: string | undefined;
                 permission?: "allow" | "deny" | {
                     [x: string]: "allow" | "deny" | {
                         [x: string]: "allow" | "deny";
@@ -3783,8 +3783,8 @@ export declare function getProject(): Promise<{
             } | undefined;
         } | undefined;
         memory?: {
-            description?: string | undefined;
             prompt?: string | undefined;
+            description?: string | undefined;
             permission?: "allow" | "deny" | {
                 [x: string]: "allow" | "deny" | {
                     [x: string]: "allow" | "deny";
@@ -4783,8 +4783,8 @@ export declare function resolveProjectCandidate(projectConfig: Source): Promise<
             }) | undefined;
         } | undefined;
         memory?: {
-            description?: string | undefined;
             prompt?: string | undefined;
+            description?: string | undefined;
             permission?: "allow" | "deny" | (Record<string, "allow" | "deny" | Record<string, "allow" | "deny">> & {
                 [x: string]: unknown;
                 todo?: "allow" | "deny" | undefined;
@@ -5579,8 +5579,8 @@ export declare function resolveGlobalCandidate(globalConfig: Source): Promise<{
             }) | undefined;
         } | undefined;
         memory?: {
-            description?: string | undefined;
             prompt?: string | undefined;
+            description?: string | undefined;
             permission?: "allow" | "deny" | (Record<string, "allow" | "deny" | Record<string, "allow" | "deny">> & {
                 [x: string]: unknown;
                 todo?: "allow" | "deny" | undefined;

@@ -179,14 +179,13 @@ test("publishes translated copy under the same catalog while retaining the revis
     expect(
       db.sqlite
         .query(
-          "SELECT id, package_digest, archive_sha256, facts_sha256, response_count FROM squad_revision r JOIN revision_download_counter c ON c.revision_id = r.id",
+          "SELECT id, package_digest, facts_sha256, response_count FROM squad_revision r JOIN revision_download_counter c ON c.revision_id = r.id",
         )
         .all(),
     ).toEqual([
       {
         id: descriptor.revisionID,
         package_digest: digest,
-        archive_sha256: original.archive.sha256,
         facts_sha256: original.factsSha256,
         response_count: 1,
       },
@@ -202,7 +201,7 @@ test("publishes translated copy under the same catalog while retaining the revis
   }
 }, 30_000)
 
-test("rejects changed package bytes, repacked archives and changed intrinsic facts for one version", async () => {
+test("accepts publication-owned repacks and rejects changed intrinsic facts for one version", async () => {
   const sourceRoot = path.join(root, "conflicts")
   const db = await WebsiteRegistry.provision(path.join(root, "conflicts.sqlite3"), path.join(root, "conflicts-data"))
   try {
@@ -243,9 +242,12 @@ test("rejects changed package bytes, repacked archives and changed intrinsic fac
       path: `/expert-squads/catalogs/${sha256(rebound)}.json`,
     }
     await Bun.write(path.join(sourceRoot, repack.catalog.path), rebound)
-    expect(await rejected(importWebsiteRegistryPublication(db, repack, sourceRoot))).toBeInstanceOf(
-      WebsiteRegistryConflictError,
-    )
+    const repacked = await importWebsiteRegistryPublication(db, repack, sourceRoot)
+    expect(await db.readiness()).toMatchObject({ publication: { id: repacked } })
+    const { namespace, id, version, digest } = first.packages[0]!.identity
+    expect(db.archive(namespace, id, version, digest)?.sha256).toBe(archive.sha256)
+    expect(await importWebsiteRegistryPublication(db, first, sourceRoot)).toBe(active)
+    expect(db.archive(namespace, id, version, digest)?.sha256).toBe(first.packages[0]!.archive.sha256)
 
     const validated = await validateWebsiteRegistrySeed(first, sourceRoot)
     const entry = validated.seed.packages[0]!
@@ -294,7 +296,7 @@ test("upgrades v1 in place, verifies its original projection and preserves downl
       INSERT INTO registry_state SELECT * FROM src.registry_state;
       INSERT INTO archive SELECT * FROM src.archive;
       INSERT INTO squad_revision SELECT r.id, r.namespace, r.squad_id, r.version, r.package_digest,
-        pr.projection_sha256, r.archive_sha256, r.archive_path, r.disposition, r.name, r.label,
+        pr.projection_sha256, pr.archive_sha256, pr.archive_path, pr.disposition, r.name, r.label,
         r.canonical_description, r.canonical_selector_summary, pr.projected_skills, pr.projected_tools, pr.projected_mcp,
         r.package_skills, r.package_tools, r.package_mcp, r.configuration_fields, r.configuration_required, r.created_at
         FROM src.squad_revision r JOIN src.publication_revision pr ON r.id = pr.revision_id;
@@ -329,7 +331,7 @@ test("upgrades v1 in place, verifies its original projection and preserves downl
   }
   const upgraded = await WebsiteRegistry.open(file, data)
   try {
-    expect(await upgraded.readiness()).toMatchObject({ schemaVersion: 2, publication: { id: 1 } })
+    expect(await upgraded.readiness()).toMatchObject({ schemaVersion: 3, publication: { id: 1 } })
     expect(upgraded.viewSummary(january)).toEqual({ month: "2026-01", monthViews: 1, totalViews: 1 })
     expect(await importWebsiteRegistryPublication(upgraded, seed, sourceRoot)).toBe(1)
     const translated = structuredClone(seed)
@@ -573,7 +575,7 @@ test(
   120_000,
 )
 
-test("keeps schema version 2 while counting page views by month and all time", async () => {
+test("keeps schema version 3 while counting page views by month and all time", async () => {
   const viewRoot = await mkdtemp(path.join(os.tmpdir(), "opencorvus-site-views-"))
   const viewRegistry = await WebsiteRegistry.provision(
     path.join(viewRoot, "registry.sqlite3"),
@@ -583,7 +585,7 @@ test("keeps schema version 2 while counting page views by month and all time", a
     const seed = await singlePackagePublication(frontendSource, viewRoot)
     await importWebsiteRegistryPublication(viewRegistry, seed, viewRoot)
     expect(viewRegistry.sqlite.query<{ version: number; checksum: string }, []>("SELECT version, checksum FROM registry_schema").get()).toEqual({
-      version: 2,
+      version: 3,
       checksum: SCHEMA_CHECKSUM,
     })
     const january = Date.UTC(2026, 0, 4) / 1000
@@ -593,7 +595,7 @@ test("keeps schema version 2 while counting page views by month and all time", a
     expect(viewRegistry.recordView(january + 60)).toEqual({ month: "2026-01", monthViews: 2, totalViews: 2 })
     expect(viewRegistry.recordView(february)).toEqual({ month: "2026-02", monthViews: 1, totalViews: 3 })
     expect(viewRegistry.viewSummary(january)).toEqual({ month: "2026-01", monthViews: 2, totalViews: 3 })
-    expect(await viewRegistry.readiness()).toMatchObject({ status: "ready", schemaVersion: 2 })
+    expect(await viewRegistry.readiness()).toMatchObject({ status: "ready", schemaVersion: 3 })
 
     // The monthly buckets are the ledger; a total that disagrees with them is corruption.
     viewRegistry.sqlite.run("UPDATE site_view_summary SET total_views = 9 WHERE singleton = 1")
@@ -660,7 +662,7 @@ CREATE INDEX site_visitor_expiry ON site_visitor(expires_at);`)
   expect(inspectWebsiteRegistrySchema(activatedPath)).toBe("current")
   const reset = await WebsiteRegistry.open(activatedPath, dataRoot)
   try {
-    expect(await reset.readiness()).toMatchObject({ status: "ready", schemaVersion: 2 })
+    expect(await reset.readiness()).toMatchObject({ status: "ready", schemaVersion: 3 })
     expect(reset.viewSummary()).toMatchObject({ monthViews: 0, totalViews: 0 })
     expect(reset.sqlite.query<{ total: number }, []>("SELECT COALESCE(SUM(response_count), 0) AS total FROM revision_download_counter").get()?.total).toBe(0)
   } finally {

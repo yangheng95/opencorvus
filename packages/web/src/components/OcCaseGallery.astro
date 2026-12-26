@@ -523,7 +523,8 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, "")
       }
     }
 
-    if (tablist) bindTabs(tablist, () => {
+    if (tablist) bindTabs(tablist, (_active, previous) => {
+      if (!previous) return
       retireSeek()
       pauseAllExcept()
     })

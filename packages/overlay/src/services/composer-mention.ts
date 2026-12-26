@@ -1,4 +1,4 @@
-import { visibleMentionDirectiveRanges, type VisibleMentionDirectiveRange } from "@opencorvus-ai/transport-protocol"
+import { visibleMentionDirectiveRanges, visibleMentionIdentity, type VisibleMentionDirectiveRange } from "@opencorvus-ai/transport-protocol"
 import type { ComposerExpertSquadSearch } from "./composer-expert-squad-catalog"
 import { normalizeSearchText } from "./text-search"
 
@@ -258,7 +258,7 @@ export function setComposerMentionDirectiveSelected(
   id: string,
   selected: boolean,
 ): string {
-  const value = id.trim()
+  const value = visibleMentionIdentity(id)
   if (!value) throw new Error("Composer mention directive ID must be non-empty")
   const matching = composerMentionDirectiveRanges(text).filter(
     (directive) => directive.kind === kind && directive.value === value,

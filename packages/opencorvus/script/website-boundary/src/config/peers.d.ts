@@ -316,8 +316,8 @@ export declare const state: typeof currentProjectState & {
                         }) | undefined;
                     } | undefined;
                     memory?: {
-                        description?: string | undefined;
                         prompt?: string | undefined;
+                        description?: string | undefined;
                         permission?: "allow" | "deny" | (Record<string, "allow" | "deny" | Record<string, "allow" | "deny">> & {
                             [x: string]: unknown;
                             todo?: "allow" | "deny" | undefined;
@@ -1142,8 +1142,8 @@ export declare const state: typeof currentProjectState & {
                         } | undefined;
                     } | undefined;
                     memory?: {
-                        description?: string | undefined;
                         prompt?: string | undefined;
+                        description?: string | undefined;
                         permission?: "allow" | "deny" | {
                             [x: string]: "allow" | "deny" | {
                                 [x: string]: "allow" | "deny";
@@ -2024,8 +2024,8 @@ export declare function runtimeIdentity(config: Info): {
             }) | undefined;
         } | undefined;
         memory?: {
-            description?: string | undefined;
             prompt?: string | undefined;
+            description?: string | undefined;
             permission?: "allow" | "deny" | (Record<string, "allow" | "deny" | Record<string, "allow" | "deny">> & {
                 [x: string]: unknown;
                 todo?: "allow" | "deny" | undefined;
@@ -3002,8 +3002,8 @@ export declare function getGlobal(): Promise<{
             }) | undefined;
         } | undefined;
         memory?: {
-            description?: string | undefined;
             prompt?: string | undefined;
+            description?: string | undefined;
             permission?: "allow" | "deny" | (Record<string, "allow" | "deny" | Record<string, "allow" | "deny">> & {
                 [x: string]: unknown;
                 todo?: "allow" | "deny" | undefined;

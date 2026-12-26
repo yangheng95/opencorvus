@@ -1,15 +1,17 @@
-import { architectureDomains } from "./data"
-import { componentByID, componentSearchText, itemSearchText, preferredViewForDomain, viewByID } from "./lookup"
-import { architectureSections, initialSelection } from "./render"
+import { componentByID } from "./lookup"
+import { architectureSections, initialSelection, resolveArchitectureSelection } from "./render"
 
 function initArchitectureExplorer(root: HTMLElement) {
   const locale = root.dataset.locale
   if (locale !== "en" && locale !== "zh") throw new Error("Invalid architecture locale")
-  const state = { ...initialSelection }
+  let state = initialSelection
   const search = root.querySelector<HTMLInputElement>("[data-arch-search]")!
-  const render = () => {
+  const render = (nextView?: string) => {
+    const selection = resolveArchitectureSelection(locale, state, nextView)
+    state = selection.state
+    if (nextView) search.value = ""
     const focused = root.querySelector<HTMLButtonElement>("button:focus")?.dataset.archControl
-    for (const [name, html] of Object.entries(architectureSections(locale, state))) {
+    for (const [name, html] of Object.entries(architectureSections(locale, selection))) {
       const section = root.querySelector<HTMLElement>(`[data-arch-${name}]`)!
       section.innerHTML = html
     }
@@ -18,23 +20,8 @@ function initArchitectureExplorer(root: HTMLElement) {
         .querySelector<HTMLButtonElement>(`[data-arch-control="${CSS.escape(focused)}"]`)
         ?.focus({ preventScroll: true })
   }
-  function selectDomain(id: string, component = "") {
-    state.view = preferredViewForDomain(id, state.view)
-    state.domain = id
-    state.component = component
-  }
   search.addEventListener("input", () => {
-    state.search = search.value.trim().toLowerCase()
-    if (state.search) {
-      const domain = architectureDomains.find((d) => itemSearchText(d, locale).includes(state.search))
-      if (domain)
-        selectDomain(
-          domain.id,
-          domain.components.find(
-            (c) => c.id === state.component && componentSearchText(c, locale).includes(state.search),
-          )?.id,
-        )
-    }
+    state = { ...state, search: search.value }
     render()
   })
   root.addEventListener("click", (event) => {
@@ -42,12 +29,10 @@ function initArchitectureExplorer(root: HTMLElement) {
     const [group, id] =
       event.target.closest<HTMLButtonElement>("[data-arch-control]")?.dataset.archControl?.split(":") ?? []
     if (!id) return
-    if (group === "view-tab") {
-      const view = viewByID(id)
-      state.view = view.id
-      if (!view.sequence.includes(state.domain)) selectDomain(view.sequence[0]!)
-    } else if (group === "component-chip") selectDomain(componentByID(id).domain.id, id)
-    else selectDomain(id)
+    if (group === "view-tab") return render(id)
+    const domain = group === "component-chip" ? componentByID(id).domain.id : id
+    if (group === "flow-card") search.value = ""
+    state = { ...state, domain, component: group === "component-chip" ? id : "", search: search.value }
     render()
   })
   search.disabled = false

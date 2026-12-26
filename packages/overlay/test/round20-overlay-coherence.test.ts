@@ -21,6 +21,7 @@ describe("Round 20 overlay data contracts", () => {
       sourceKey: "mailbox.source.permission",
       summary: { key: "interaction.icon.permission" },
       body: item.body,
+      detail: item.body,
     })
     expect(mailboxPresentation({ ...item, sourceAgentID: "task-scheduler", eventType: "task.settled" })).toMatchObject({
       kind: "system",
@@ -56,7 +57,7 @@ describe("Round 20 overlay data contracts", () => {
 
   test("C08: committed fork refresh survives supersession during admission or after selection", () => {
     const origin = { selectEpoch: 3, workspaceEpoch: 10, admissionSequence: 20 }
-    const change = { sessionID: "ses_fork", conversationExperience: "work" }
+    const change: ReturnType<typeof forkCompletion>["change"] = { sessionID: "ses_fork", conversationExperience: "work" }
     for (const advance of [{ selectEpoch: 4 }, { workspaceEpoch: 11 }, { admissionSequence: 21 }]) {
       expect(forkCompletion("ses_fork", "work", origin, { ...origin, ...advance })).toEqual({
         change,
