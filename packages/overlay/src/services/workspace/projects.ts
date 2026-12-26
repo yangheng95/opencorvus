@@ -206,12 +206,15 @@ export async function promoteAnonymousProject(
   if (!source || !parent || !projectName)
     throw new Error("Anonymous project conversion requires source, parent, and name")
   const query = new URLSearchParams({ directory: source })
-  const result: unknown = await apiJson(`project/current/promote-anonymous?${query.toString()}`, {
-    authority,
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ destinationParent: parent, name: projectName }),
-  })
+  const result: unknown = await apiJson(
+    `project/current/promote-anonymous?${query.toString()}`,
+    serverSettledRequest({
+      authority,
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ destinationParent: parent, name: projectName }),
+    }),
+  )
   if (
     !result ||
     typeof result !== "object" ||

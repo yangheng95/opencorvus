@@ -17,6 +17,7 @@ import {
   dailyUsageInvalidationVersion,
   loadSessionUsage,
   refreshSharedDailyUsage,
+  sessionUsageInvalidationVersion,
   type SessionUsageSummary,
 } from "../services/usage"
 import { activeDirectory } from "../services/workspace"
@@ -113,8 +114,9 @@ export function createHudReadings(variant: () => HudSurfaceVariant = () => "comp
       const target = sessionTarget()
       const targetKey = appStore.connected && target ? JSON.stringify([captureApiAuthority().revision, target.sessionID, target.directory]) : ""
       const settledPartID = target ? (targetThroughputState().latestSettled?.partID ?? "") : ""
+      const sessionUsageRev = target ? sessionUsageInvalidationVersion(target.sessionID) : 0
       const usageRev = targetKey
-        ? `${cardTreeStore.usageAggregate.tokens}:${cardTreeStore.usageAggregate.latestPrompt?.orderKey ?? ""}:${settledPartID}`
+        ? `${cardTreeStore.usageAggregate.tokens}:${cardTreeStore.usageAggregate.latestPrompt?.orderKey ?? ""}:${settledPartID}:${sessionUsageRev}`
         : ""
       const agentRev = targetKey ? agentInfo().signature : ""
       return {

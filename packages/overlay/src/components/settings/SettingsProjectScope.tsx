@@ -1,6 +1,7 @@
 import { createMemo, Show } from "solid-js"
 import { t } from "../../utils/i18n"
 import { projectDirectoryLabel, projectLedgerDisplayName } from "../../utils/project-directory"
+import { workLedgerProject } from "../../services/work-ledger"
 import { Disclosure } from "../ui/Disclosure"
 
 interface ProjectScopeProps {
@@ -13,7 +14,7 @@ export function SettingsProjectScopeLabel(props: ProjectScopeProps) {
   const label = createMemo(() => {
     const input = {
       directory: props.directory,
-      customName: props.customName,
+      customName: props.customName ?? workLedgerProject(props.directory)?.title,
       unknownName: t("task.project.unknown"),
       implicitProjectName: t("work_ledger.implicit_project"),
     }

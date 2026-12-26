@@ -1,10 +1,11 @@
 import { bindInbox, closeInbox, wakeInbox } from "./rsi-event-inbox"
 import { assertApiAuthorityCurrent, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "./api"
+import { invalidateDailyUsageReading, invalidateSessionUsageReading } from "./usage"
 import type { StreamHandle } from "./host-transport"
 import { getHostTransport } from "./host-transport-runtime"
 let globalEventStream: { handle: StreamHandle; authority: ApiAuthority } | null = null
 let globalEventRetryTimer: ReturnType<typeof setTimeout> | null = null
-function dispatchGlobalEventFrame(rawData: string): void {
+export function dispatchGlobalEventFrame(rawData: string): void {
   let envelope: unknown
   try {
     envelope = JSON.parse(rawData)
@@ -15,8 +16,17 @@ function dispatchGlobalEventFrame(rawData: string): void {
   const payload = (envelope as { payload?: { type?: unknown; properties?: unknown } }).payload
   if (!payload || typeof payload !== "object") return
 
-  if (payload.type === "rsi.changed" || payload.type === "server.connected")
+  if (payload.type === "rsi.changed" || payload.type === "server.connected") {
     wakeInbox()
+    return
+  }
+  if (payload.type === "usage.recorded") {
+    invalidateDailyUsageReading()
+    const props = payload.properties
+    if (props && typeof props === "object" && typeof (props as { sessionID?: unknown }).sessionID === "string") {
+      invalidateSessionUsageReading((props as { sessionID: string }).sessionID)
+    }
+  }
 }
 
 export function startRsiInbox(authority = captureApiAuthority()): void {

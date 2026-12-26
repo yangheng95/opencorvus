@@ -1,6 +1,7 @@
 import { For, Show } from "solid-js"
 import { displayMcpName } from "@opencorvus-ai/util/mcp-name"
 import { localeTag, t } from "../../utils/i18n"
+import { permissionEffectLabel } from "../../utils/permission-effect-label"
 import { describePermissionGrantScope, permissionGrantScopeSummary } from "../../utils/permission-grant-scope"
 import { apiJson, type ApiAuthority } from "../../services/api"
 import type { PermissionMode } from "../../services/permission-mode"
@@ -67,15 +68,6 @@ const eventLabels: Record<string, string> = {
   outcome_unknown: "permissions.event.outcome_unknown",
   execution_reconciled: "permissions.event.execution_reconciled",
 }
-const effectLabels: Record<string, string> = {
-  read_local: "permissions.effect.read_local",
-  write_local: "permissions.effect.write_local",
-  process: "permissions.effect.process",
-  network_read: "permissions.effect.network_read",
-  external_effect: "permissions.effect.external_effect",
-  credential_release: "permissions.effect.credential_release",
-  destructive: "permissions.effect.destructive",
-}
 export function eventLabel(event: PermissionLedgerEvent): string {
   if (event.event_type === "allowed_once" && event.actor_id === "full-access-policy")
     return t("permissions.auto_allowed")
@@ -86,7 +78,7 @@ export function eventLabel(event: PermissionLedgerEvent): string {
   return eventLabels[event.event_type] ? t(eventLabels[event.event_type]) : event.event_type
 }
 export function effectLabel(effect: string | null | undefined): string {
-  return effect && effectLabels[effect] ? t(effectLabels[effect]) : (effect ?? "")
+  return permissionEffectLabel(effect)
 }
 export function scopeLabel(scope: string | null): string {
   if (scope === "task") return t("permissions.scope.task")

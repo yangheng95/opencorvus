@@ -227,12 +227,45 @@ export function composerMentionOptions(
               : catalog.squads,
         )
 
-  return candidates
+  const scoredSkills = candidates
     .map((option, index) => ({ option, index, score: rankedOptionScore(option, query.query) }))
     .filter((entry): entry is typeof entry & { score: number } => entry.score !== null)
-    .sort((left, right) => left.score - right.score || left.index - right.index)
+  if (query.stage !== "category") {
+    return scoredSkills
+      .sort((left, right) => left.score - right.score || left.index - right.index)
+      .map((entry) => entry.option)
+  }
+  // Score server-matched squads on the same relevance scale so an exact squad
+  // name outranks a weaker description-only skill match while preserving
+  // server-only fuzzy hits (fallback rank 4).
+  const scoredSquads = squadOptions.map((option, index) => ({
+    option,
+    index: candidates.length + index,
+    score: rankedOptionScore(option, query.query) ?? 4,
+  }))
+  const combined = [...scoredSkills, ...scoredSquads]
+  const kindOrder: Record<ComposerMentionKind, number> = {
+    skill: 0,
+    "mission-skill": 1,
+    squad: 2,
+  }
+  const bestKindScore = new Map<ComposerMentionKind, number>()
+  for (const entry of combined) {
+    const prior = bestKindScore.get(entry.option.kind)
+    if (prior === undefined || entry.score < prior) bestKindScore.set(entry.option.kind, entry.score)
+  }
+  return combined
+    .sort((left, right) => {
+      const leftKindBest = bestKindScore.get(left.option.kind) ?? 4
+      const rightKindBest = bestKindScore.get(right.option.kind) ?? 4
+      return (
+        leftKindBest - rightKindBest ||
+        kindOrder[left.option.kind] - kindOrder[right.option.kind] ||
+        left.score - right.score ||
+        left.index - right.index
+      )
+    })
     .map((entry) => entry.option)
-    .concat(squadOptions)
 }
 
 export function applyComposerMentionOption(

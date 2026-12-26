@@ -395,3 +395,18 @@ export function describeToolRequestConflict(stored: ToolRequestPartData, incomin
 export function equivalentToolOutcome(left: ToolOutcomePartData, right: ToolOutcomePartData): boolean {
   return isDeepStrictEqual(left, right)
 }
+
+/**
+ * Canonical timeline creation timestamp for a Tool Part shared by live
+ * pending-draft publication and durable ToolPartRequestTable insertion.
+ * Keeping both paths on this single formula guarantees identical `orderKey`
+ * identity when a streamed pending draft is promoted to running/completed.
+ */
+export function canonicalToolPartTimeCreated(
+  messageTimeCreated: number,
+  toolStartTime: number,
+  fallbackTime?: number,
+): number {
+  const start = Number.isFinite(toolStartTime) ? toolStartTime : (fallbackTime ?? messageTimeCreated)
+  return Math.max(messageTimeCreated, start)
+}

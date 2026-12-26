@@ -53,21 +53,29 @@ export function ComposerMentionMenu(props: ComposerMentionMenuProps) {
   let menuElement!: HTMLDivElement
   let listboxElement: HTMLUListElement | undefined
   let revealSelectedFrame: number | undefined
-  const groups = createMemo<ComposerMentionGroup[]>(() =>
-    props.categories.flatMap((category) => {
-      const options = props.options.filter((option) => option.kind === category.kind)
-      return options.length > 0
-        ? [
-            {
-              kind: category.kind,
-              label: category.label,
-              description: category.description,
-              options,
-            },
-          ]
-        : []
-    }),
-  )
+  const groups = createMemo<ComposerMentionGroup[]>(() => {
+    const firstAppearance = new Map<ComposerMentionKind, number>()
+    props.options.forEach((option, index) => {
+      if (!firstAppearance.has(option.kind)) firstAppearance.set(option.kind, index)
+    })
+    return props.categories
+      .map((category, index) => ({
+        category,
+        index,
+        firstIndex: firstAppearance.get(category.kind),
+        options: props.options.filter((option) => option.kind === category.kind),
+      }))
+      .filter((entry): entry is typeof entry & { firstIndex: number } =>
+        entry.options.length > 0 && entry.firstIndex !== undefined,
+      )
+      .sort((left, right) => left.firstIndex - right.firstIndex || left.index - right.index)
+      .map(({ category, options }) => ({
+        kind: category.kind,
+        label: category.label,
+        description: category.description,
+        options,
+      }))
+  })
 
   createEffect(() => {
     if (!props.selectedKey) return

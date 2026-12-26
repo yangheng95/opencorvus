@@ -35,6 +35,7 @@ import { ArtifactSpace } from "@/artifact-space"
 import { HostProcessingFaultError } from "@/llm/host-fault"
 import {
   type CopiedToolFacts,
+  canonicalToolPartTimeCreated,
   equivalentToolOutcome,
   insertCopiedProgress,
   reconcileToolRequestFact,
@@ -448,6 +449,8 @@ export function updatePartRow(
         return
       }
       const request = options.copiedTool?.request ?? toolRequestData(part)
+      const toolRequestCreated =
+        importedTime ?? canonicalToolPartTimeCreated(message.timeCreated, request.time.start, requestedTime)
       const parent = message.data as { role?: string; time?: { completed?: number } }
       if (!existingToolRequest && parent.role === "assistant" && parent.time?.completed !== undefined) {
         throw new ImmutableContentError(`Tool request Part ${id} cannot be appended after assistant completion`)
@@ -471,7 +474,7 @@ export function updatePartRow(
         db.insert(ToolPartRequestTable).values({
           id,
           message_id: messageID,
-          time_created: time,
+          time_created: toolRequestCreated,
           data: request,
         }).run()
         if (options.copiedTool) insertCopiedProgress(db, id, options.copiedTool.progress)
@@ -589,7 +592,10 @@ export function updatePartRow(
           wrotePart = true
         }
       }
-      const canonicalOrderKey = timelinePartOrderKey({ id, timeCreated: existingToolRequest?.time_created ?? time })
+      const canonicalOrderKey = timelinePartOrderKey({
+        id,
+        timeCreated: existingToolRequest?.time_created ?? toolRequestCreated,
+      })
       assertProvidedPartOrderKey(canonicalOrderKey)
       outputPart = projectToolPartInTransaction(
         db,

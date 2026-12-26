@@ -23,6 +23,7 @@ import { type CanonicalToolResult } from "./tool-result-normalization"
 import { recoverCompletedToolResult } from "./tool-result-recovery"
 import { canonicalJSONValue } from "@/util/canonical-digest"
 import { timelineMessageOrderKey, timelinePartOrderKey } from "@/timeline/order"
+import { canonicalToolPartTimeCreated } from "./tool-part-facts"
 import type { SessionProcessor } from "./processor"
 import { ProcessorConvergenceError, log } from "./processor-parts"
 
@@ -89,7 +90,7 @@ export function createProcessorToolState(input: Parameters<typeof SessionProcess
           ...part,
           orderKey: timelinePartOrderKey({
             id: part.id,
-            timeCreated: Math.max(input.assistantMessage.time.created, part.state.time.start),
+            timeCreated: canonicalToolPartTimeCreated(input.assistantMessage.time.created, part.state.time.start),
           }),
         },
       },

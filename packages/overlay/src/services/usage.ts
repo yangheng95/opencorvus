@@ -17,6 +17,8 @@ export interface SharedDailyUsageReading {
 
 const [sharedDailyUsage, setSharedDailyUsage] = createSignal<SharedDailyUsageReading>()
 const [dailyUsageInvalidation, setDailyUsageInvalidation] = createSignal(0)
+const MAX_TRACKED_SESSION_USAGE_INVALIDATIONS = 128
+const [sessionUsageInvalidations, setSessionUsageInvalidations] = createSignal<ReadonlyMap<string, number>>(new Map())
 let dailyGeneration = 0
 let activeDailyRefresh:
   | { key: string; version: number; promise: Promise<UsageStatistics | undefined>; controller: AbortController }
@@ -34,6 +36,29 @@ export function dailyUsageInvalidationVersion(): number {
 
 export function invalidateDailyUsageReading(): void {
   setDailyUsageInvalidation((version) => version + 1)
+}
+
+export function sessionUsageInvalidationVersion(sessionID: string): number {
+  const id = sessionID.trim()
+  if (!id) return 0
+  return sessionUsageInvalidations().get(id) ?? 0
+}
+
+export function invalidateSessionUsageReading(sessionID: string): void {
+  const id = sessionID.trim()
+  if (!id) return
+  setSessionUsageInvalidations((previous) => {
+    const next = new Map(previous)
+    const version = (next.get(id) ?? 0) + 1
+    next.delete(id)
+    next.set(id, version)
+    while (next.size > MAX_TRACKED_SESSION_USAGE_INVALIDATIONS) {
+      const oldest = next.keys().next().value
+      if (oldest === undefined) break
+      next.delete(oldest)
+    }
+    return next
+  })
 }
 
 export function cancelSharedDailyUsageRefresh(): void {

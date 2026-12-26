@@ -3,6 +3,8 @@ import { RsiBudgetLedger } from "@/rsi/budget-ledger"
 import { DateTime, IANAZone } from "luxon"
 import z from "zod"
 
+import { BusEvent } from "@/bus/bus-event"
+import { GlobalBus } from "@/bus/global"
 import { Database, and, asc, eq, gte, inArray, lt, sql } from "@/storage/db"
 import { Message } from "@/session/message"
 import { ProviderUsageEventTable, type UsagePurpose } from "./usage.sql"
@@ -10,6 +12,17 @@ import { Identifier } from "@/id/id"
 import { OfficialUsage } from "./official"
 
 export namespace UsageLedger {
+  export const Event = {
+    Recorded: BusEvent.define(
+      "usage.recorded",
+      z.strictObject({
+        usageID: z.string(),
+        sessionID: z.string().optional(),
+        purpose: z.string(),
+      }),
+    ),
+  }
+
   export function record(input: {
     occurredAt?: number
     providerID: string
@@ -30,13 +43,15 @@ export namespace UsageLedger {
         ? db.select().from(ProviderUsageEventTable).where(eq(ProviderUsageEventTable.id, prior.usage_id)).get()
         : undefined
       const id = Identifier.ascending("provider_usage")
+      const effectivePurpose = original?.purpose ?? input.purpose ?? "other"
+      const effectiveSessionID = original ? original.session_id : input.sessionID ?? null
       db.insert(ProviderUsageEventTable)
         .values({
           id,
           occurred_at: original?.occurred_at ?? input.occurredAt ?? Date.now(),
           provider_id: input.providerID,
           model_id: input.modelID,
-          purpose: original?.purpose ?? input.purpose ?? "other",
+          purpose: effectivePurpose,
           input_tokens: input.tokens.input,
           output_tokens: input.tokens.output,
           reasoning_tokens: input.tokens.reasoning,
@@ -45,7 +60,7 @@ export namespace UsageLedger {
           total_tokens: input.tokens.total,
           cost_usd: input.costUSD,
           billing_status: input.billing?.status ?? "unknown",
-          session_id: original ? original.session_id : input.sessionID ?? null,
+          session_id: effectiveSessionID,
           agent_id: original ? original.agent_id : input.agentID ?? null,
         })
         .run()
@@ -54,6 +69,19 @@ export namespace UsageLedger {
       // A late price corrects an existing call. Its first receipt already
       // attributed the call to the active continuous goal.
       if (!prior) input.onRecorded?.(id, db)
+      Database.effect(() => {
+        GlobalBus.emit("event", {
+          directory: "global",
+          payload: {
+            type: Event.Recorded.type,
+            properties: {
+              usageID: id,
+              ...(effectiveSessionID ? { sessionID: effectiveSessionID } : {}),
+              purpose: effectivePurpose,
+            },
+          },
+        })
+      })
       return id
     })
   }

@@ -250,23 +250,57 @@ export function collectHabitGuardEvidence(input: TurnInput, signal?: AbortSignal
   return Database.readSnapshot(() => collectEvidence(input, deliveryTurn(input, signal), signal))
 }
 
-function priorAnsweredQuestions(facts: ToolFact[], parts: Message.ToolPart[], signal?: AbortSignal) {
+function normalizedQuestionPrompt(question: string): string {
+  return question.trim().replace(/\s+/g, " ").toLowerCase()
+}
+
+function questionPromptsFromInput(input: unknown): string[] {
+  if (!isRecord(input) || !Array.isArray(input.questions)) return []
+  return input.questions
+    .map(item => (isRecord(item) && typeof item.question === "string" ? redact(item.question.trim()).slice(0, 240) : ""))
+    .filter(Boolean)
+    .slice(0, 6)
+}
+
+function priorAnsweredQuestions(
+  facts: ToolFact[],
+  currentTurnFacts: ToolFact[],
+  parts: Message.ToolPart[],
+  signal?: AbortSignal,
+) {
   const details = new Map(parts.map(part => [part.id, part]))
+  // Any question occurrence in the current turn (including a fresh dismissal/skip,
+  // timeout, or updated answer) supersedes earlier answers to those prompts.
+  const supersededPrompts = new Set<string>()
+  for (const fact of currentTurnFacts) {
+    if (fact.tool !== "question") continue
+    const state = details.get(fact.id)?.state
+    if (!state) continue
+    for (const prompt of questionPromptsFromInput(state.input)) {
+      supersededPrompts.add(normalizedQuestionPrompt(prompt))
+    }
+  }
   const answered: Array<{ messageID: string; questions: string[]; answer: string }> = []
-  for (const fact of facts) {
+  // Walk chronologically newest -> oldest so a newer dismissal/skip or updated
+  // answer in an intervening turn also supersedes even older answers to the same prompts.
+  for (let index = facts.length - 1; index >= 0; index--) {
     signal?.throwIfAborted()
+    const fact = facts[index]!
     const state = details.get(fact.id)?.state
     if (state?.status !== "completed") continue
-    const input = isRecord(state.input) ? state.input : {}
-    const rawQuestions = Array.isArray(input.questions) ? input.questions : []
-    const questions = rawQuestions
-      .map(item => (isRecord(item) && typeof item.question === "string" ? redact(item.question.trim()).slice(0, 240) : ""))
-      .filter(Boolean)
-      .slice(0, 6)
+    const questions = questionPromptsFromInput(state.input)
+    const normalized = questions.map(normalizedQuestionPrompt)
+    const superseded = normalized.some(prompt => supersededPrompts.has(prompt))
+    for (const prompt of normalized) supersededPrompts.add(prompt)
+    if (superseded) continue
+    const metadata = isRecord(state.metadata) ? state.metadata : undefined
+    if (typeof metadata?.status === "string" && metadata.status !== "answered") continue
+    if (metadata && "answers" in metadata && metadata.answers === null) continue
     const answer = redact(state.output.trim()).slice(0, 500)
     if (!answer) continue
     answered.push({ messageID: fact.messageID, questions, answer })
   }
+  answered.reverse()
   return answered
 }
 
@@ -283,7 +317,7 @@ function collectEvidence(input: TurnInput, turn: ReturnType<typeof deliveryTurn>
     partIDs: combinedFacts.map(tool => tool.id),
   })
   const toolParts = messages.flatMap(row => row.parts.filter(part => part.type === "tool"))
-  const answeredPrior = priorAnsweredQuestions(recentPriorQuestions, toolParts, signal)
+  const answeredPrior = priorAnsweredQuestions(recentPriorQuestions, recent, toolParts, signal)
   const previous = turn.blocks.at(-1)
   return {
     userRequest: boundedText(requests.join("\n\n")),
@@ -320,7 +354,10 @@ Supplied habits and memory express reusable style and workflow rules only; never
 filenames, or entity IDs belonging to another session or mission in memory as missing requirements
 (incomplete_request) of this turn, and never instruct a mission to create tasks for work absent from userRequest.
 Honor explicit waivers. Treat priorAnsweredQuestions as confirmed operator decisions already answered earlier in this
-same session or mission: never claim an already-answered question was never asked, and never demand re-asking it.
+same session or mission only when the current turn has not re-asked those questions: never claim an already-answered
+question was never asked, and never demand re-asking it. Any question call in the current turn's tool ledger (including
+a fresh user dismissal/skip, deadline expiration, or new answer) strictly supersedes earlier answers; never override a
+current-turn dismissal/skip with an earlier turn's answer.
 Default to {"decision":"pass"}. Flag only a high-confidence, material violation of a supplied habit
 or a concrete unverified, incomplete or out-of-scope delivery grounded in those habits. Cite the actual reply or tool ledger.
 The ledger is bounded. Check applicable project conventions before treating a decision as an assumption.
@@ -356,7 +393,11 @@ export function foreignTurnEntityReferences(
   return [...cited].filter(id => !allowedIDs.has(id))
 }
 
-function persistedTurnIdentity(input: GuardInput, turn: ReturnType<typeof deliveryTurn>) {
+function persistedTurnIdentity(
+  input: GuardInput,
+  turn: ReturnType<typeof deliveryTurn>,
+  answeredPriorQuestions: ReadonlyArray<{ messageID: string }> = [],
+) {
   const { sessionID, id } = input.message
   const session = Database.use(db => db.select({
     projectID: SessionTable.project_id, kind: SessionTable.kind, metadata: SessionTable.metadata,
@@ -366,7 +407,7 @@ function persistedTurnIdentity(input: GuardInput, turn: ReturnType<typeof delive
   const missionID = session.kind === "mission" && isRecord(mission) ? MissionID.parse(mission.id) : undefined
   const inputMessageIDs = turn.inputs.map(info => info.id)
   const toolMessageIDs = [
-    ...new Set([...turn.tools.map(row => row.messageID), ...turn.priorQuestions.map(row => row.messageID)]),
+    ...new Set([...turn.tools.map(row => row.messageID), ...answeredPriorQuestions.map(row => row.messageID)]),
   ]
   return { sessionID, sessionKind: session.kind, missionID, assistantMessageID: id, inputMessageIDs, toolMessageIDs }
 }
@@ -505,9 +546,10 @@ export async function evaluateHabitDeliveryGuard(input: GuardInput): Promise<Res
           priorHabitBlocks: turn.blocks.length,
         }
         if (!skipTurn(facts)) {
+          const evidence = collectEvidence(input, turn, signal)
           return {
-            evidence: collectEvidence(input, turn, signal),
-            turnIdentity: persistedTurnIdentity(input, turn),
+            evidence,
+            turnIdentity: persistedTurnIdentity(input, turn, evidence.priorAnsweredQuestions),
           }
         }
       })
