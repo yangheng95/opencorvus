@@ -13,6 +13,7 @@ import {
 } from "../services/workspace"
 import { resetCenterWorkbenchToPrimaryPanel } from "./dock"
 import { refreshWorkLedgerViews, setPrimaryWorkspaceSurface } from "./composer-runtime"
+import { replaceWorkspaceLocation } from "../services/workspace-location"
 import {
   wakeMission,
   type MissionRecord,
@@ -57,6 +58,7 @@ export function openMissionBoard(): void {
     setRightDockVisible(false)
     setPrimaryWorkspaceSurface("mission-board")
   })
+  replaceWorkspaceLocation({ kind: "mission-board" })
   queueMicrotask(() => document.getElementById("missionBoardTitle")?.focus())
 }
 

@@ -14,6 +14,7 @@ export type SpaceWorkspaceLocation = {
 export type ClientWorkspaceLocation =
   | SessionWorkspaceLocation
   | SpaceWorkspaceLocation
+  | { kind: "mission-board" }
   | {
       kind: "launcher"
       productPillar: "code" | "work"
@@ -64,6 +65,12 @@ export function workspaceLocationFromSearch(search: string): WorkspaceLocation |
   const category = canonicalValue(params, "category")
   const entryID = canonicalValue(params, "entryID")
   if (surface || category || entryID) {
+    if (surface === "mission-board") {
+      if (taskID || sessionID || sessionKind || directory || experience || launcher || productPillar || category || entryID) {
+        throw new WorkspaceLocationError("Mission board location cannot be combined with other workspace parameters")
+      }
+      return { kind: "mission-board" }
+    }
     if (surface !== "space") {
       throw new WorkspaceLocationError("Unsupported workspace surface location parameter")
     }
@@ -111,7 +118,9 @@ export function replaceWorkspaceLocation(location: WorkspaceLocation | null): vo
   const url = new URL(window.location.href)
   for (const name of [...LOCATION_PARAMS, ...UNSUPPORTED_TASK_PARAMS]) url.searchParams.delete(name)
   if (location?.kind === "task") url.searchParams.set("taskID", location.taskID)
-  else if (location?.kind === "space") {
+  else if (location?.kind === "mission-board") {
+    url.searchParams.set("surface", "mission-board")
+  } else if (location?.kind === "space") {
     url.searchParams.set("surface", "space")
     if (location.directory) url.searchParams.set("directory", location.directory)
     if (location.category) url.searchParams.set("category", location.category)

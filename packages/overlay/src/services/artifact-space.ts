@@ -7,6 +7,7 @@ import {
   type ArtifactSpaceSubtitleMetric,
   type ArtifactSpaceCategory,
   type ArtifactSpaceCursor,
+  type ArtifactSpaceFacets,
   type ArtifactSpaceItem,
   type ArtifactSpaceOwnerKind,
   type ArtifactSpacePage,
@@ -14,12 +15,13 @@ import {
   type ArtifactSpaceSort,
   type ArtifactSpaceSourceKind,
 } from "@opencorvus-ai/transport-protocol"
-import { tc } from "../utils/i18n"
+import { localeTag, t, tc } from "../utils/i18n"
 import { apiJson, onAuthChange, assertApiAuthorityCurrent, captureApiAuthority, fetchResourceAsBlob, type ApiAuthority } from "./api"
 import { loadConversationArtifactContent } from "./conversation-artifact"
 import { downloadBlob } from "./file-download"
 import { directoryScopedPath } from "./task-path"
 import { isStoredAttachmentUrl } from "../utils/attachment-resource"
+import { projectDirectoryKey, projectDirectoryLabel } from "../utils/project-directory"
 import type { IconName } from "../components/ui/Icon"
 
 export type {
@@ -56,17 +58,114 @@ export interface ArtifactSpaceNavigationIntent {
   resetFilters?: boolean
 }
 
+export interface ArtifactSpaceRemovalHint {
+  entryID?: string
+  sessionID?: string
+  taskID?: string
+  projectID?: string
+  directory?: string
+}
+
+export function matchesArtifactSpaceRemoval(item: ArtifactSpaceItem, hint: ArtifactSpaceRemovalHint): boolean {
+  if (hint.entryID) return item.id === hint.entryID
+  if (hint.sessionID && (item.sessionID === hint.sessionID || (item.ownerKind !== "task" && item.ownerID === hint.sessionID))) {
+    return true
+  }
+  if (hint.taskID && (item.taskID === hint.taskID || (item.ownerKind === "task" && item.ownerID === hint.taskID))) {
+    return true
+  }
+  if (hint.projectID && item.projectID === hint.projectID && !hint.sessionID && !hint.taskID) return true
+  return false
+}
+
+export function sameSpaceDirectory(a: string | undefined, b: string | undefined): boolean {
+  const left = a?.trim() ?? ""
+  const right = b?.trim() ?? ""
+  if (!left || !right) return left === right
+  return projectDirectoryKey(left) === projectDirectoryKey(right)
+}
+
+export const EMPTY_ARTIFACT_SPACE_FACETS: ArtifactSpaceFacets = {
+  total: 0,
+  pinned: 0,
+  screenshots: 0,
+  byCategory: {
+    document: 0,
+    presentation: 0,
+    spreadsheet: 0,
+    chart_dashboard: 0,
+    code_diff: 0,
+    interactive_app: 0,
+    media: 0,
+    file: 0,
+    screenshot: 0,
+  },
+  projects: [],
+}
+
+export interface ArtifactSpaceProjectOption {
+  value: string
+  label: string
+}
+
+export function buildArtifactSpaceProjectOptions(input: {
+  facetProjects: ArtifactSpaceFacets["projects"]
+  projectDirectories: readonly string[]
+  activeDirectory: string
+}): ArtifactSpaceProjectOption[] {
+  const activeDir = input.activeDirectory.trim()
+  const activeKey = activeDir ? projectDirectoryKey(activeDir) : ""
+  const byKey = new Map<string, { directory: string; label: string; count?: number; current: boolean }>()
+  for (const facet of input.facetProjects) {
+    const key = projectDirectoryKey(facet.directory)
+    byKey.set(key, { directory: facet.directory, label: facet.name, count: facet.count, current: key === activeKey })
+  }
+  for (const dir of [activeDir, ...input.projectDirectories]) {
+    const trimmed = dir.trim()
+    if (!trimmed) continue
+    const key = projectDirectoryKey(trimmed)
+    if (byKey.has(key)) continue
+    byKey.set(key, {
+      directory: trimmed,
+      label: projectDirectoryLabel(trimmed, trimmed).name,
+      current: key === activeKey,
+    })
+  }
+  const list = [...byKey.values()].sort(
+    (a, b) => Number(b.current) - Number(a.current) || (b.count ?? 0) - (a.count ?? 0) || a.label.localeCompare(b.label),
+  )
+  return [
+    { value: "", label: t("space.filter.all_projects") },
+    ...list.map((entry) => {
+      const base = entry.current ? t("space.filter.current_project", { name: entry.label }) : entry.label
+      return {
+        value: entry.directory,
+        label: entry.count !== undefined ? `${base} (${entry.count.toLocaleString(localeTag())})` : base,
+      }
+    }),
+  ]
+}
+
 const [artifactSpaceRefreshToken, setArtifactSpaceRefreshToken] = createSignal(0)
+const [artifactSpaceRemovalHint, setArtifactSpaceRemovalHint] = createSignal<{
+  seq: number
+  hint: ArtifactSpaceRemovalHint
+} | null>(null)
 const [pendingArtifactSpaceIntent, setPendingArtifactSpaceIntent] = createSignal<ArtifactSpaceNavigationIntent | null>(
   null,
 )
 
-onAuthChange(() => setPendingArtifactSpaceIntent(null))
+onAuthChange(() => {
+  setPendingArtifactSpaceIntent(null)
+  setArtifactSpaceRemovalHint(null)
+})
 
-export { artifactSpaceRefreshToken, pendingArtifactSpaceIntent, setPendingArtifactSpaceIntent }
+export { artifactSpaceRefreshToken, artifactSpaceRemovalHint, pendingArtifactSpaceIntent, setPendingArtifactSpaceIntent }
 
-export function bumpArtifactSpaceRefresh(): void {
-  setArtifactSpaceRefreshToken((value) => value + 1)
+export function bumpArtifactSpaceRefresh(removal?: ArtifactSpaceRemovalHint): void {
+  const next = artifactSpaceRefreshToken() + 1
+  if (removal) setArtifactSpaceRemovalHint({ seq: next, hint: removal })
+  setArtifactSpaceRefreshToken(next)
 }
 
 /** Notifications share the first deadline. A slow window or page read owns

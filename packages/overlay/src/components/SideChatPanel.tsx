@@ -9,6 +9,7 @@ import {
 } from "../services/composer-draft"
 import { isFormSubmitShortcut } from "../utils/keyboard"
 import { formatErrorDetails } from "../services/diagnostics"
+import { reasoningEffortHint, reasoningEffortLabel } from "../services/reasoning-effort"
 import { pauseAutoScrollForReading } from "../utils/dom-utils"
 import { feedbackText, localeTag, t } from "../utils/i18n"
 import { QuotationSelection } from "./QuotationSelection"
@@ -29,12 +30,20 @@ export type { SideChatRequest } from "./SideChatPanel.session"
 export function SideChatPanel(props: Parameters<typeof createSideChatSession>[0]) {
   const sessionState = createSideChatSession(props)
   const {
-    sessions, selected, setSelected, goalOpenRequest, setGoalOpenRequest, connected, creating, sessionListState,
+    sessions, selected, setSelected, goalOpenRequest, setGoalOpenRequest, connected, creating, deleting, variantState,
+    variantBusy, selectVariant, remove, sessionListState,
     listRefreshError, sending, interactions, stopping, error, setError, errorCancelled, tracking, historyKey,
     historyExpanded, session, key, goalCommand, inherited, displayedMessages, history, messages, messageIDs,
     messageByID, sessionLabel, running, submittedDraftAccepted, preparing, sourceRequired, rememberReadingPosition,
     requestListRefresh, loadSessions, create, quote, scrollToLatest, send, stop,
   } = sessionState
+
+  const selectedVariant = () => (variantState().explicit ? variantState().effectiveVariant : "")
+  const reasoningLevel = () => reasoningEffortLabel(variantState().effectiveVariant)
+  const reasoningHint = (value: string) =>
+    !value && variantState().inheritedDefault
+      ? t("reasoning.hint.default_inherited", { level: reasoningEffortLabel(variantState().inheritedDefault) })
+      : reasoningEffortHint(value)
 
   return (
     <section class="side-chat-panel" aria-label={t("side_chat.title")}>
@@ -67,7 +76,7 @@ export function SideChatPanel(props: Parameters<typeof createSideChatSession>[0]
           tone="neutral"
           data-ui="side-chat-new"
           disabled={fileEditorReserved() || !props.source || sessionListState() === "error"}
-          aria-disabled={(creating() || sessionListState() === "loading") || undefined}
+          aria-disabled={(creating() || deleting() || sessionListState() === "loading") || undefined}
           aria-busy={(creating() || sessionListState() === "loading") || undefined}
           onClick={() => void create()}
           title={t("side_chat.new")}
@@ -75,6 +84,23 @@ export function SideChatPanel(props: Parameters<typeof createSideChatSession>[0]
         >
           <Icon name={creating() ? "loading" : "plus"} />
         </Button>
+        <Show when={selected()}>
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            tone="neutral"
+            data-ui="side-chat-delete"
+            disabled={fileEditorReserved() || !props.source || creating()}
+            aria-disabled={deleting() || undefined}
+            aria-busy={deleting() || undefined}
+            onClick={() => void remove()}
+            title={t("side_chat.delete")}
+            aria-label={t("side_chat.delete")}
+          >
+            <Icon name={deleting() ? "loading" : "delete"} />
+          </Button>
+        </Show>
       </div>
       <p class="side-chat-panel__hint">{t("side_chat.description")}</p>
       <Show when={listRefreshError()}>{(issue) => (
@@ -286,35 +312,92 @@ export function SideChatPanel(props: Parameters<typeof createSideChatSession>[0]
             />
           </Show>
           <div class="side-chat-composer__actions">
-            <DropdownMenu.Root placement="top-start" gutter={6} fitViewport>
-              <DropdownMenu.Trigger
-                as={Button}
-                type="button"
-                variant="ghost"
-                size="icon"
-                tone="neutral"
-                disabled={fileEditorReserved() || !connected()}
-                aria-disabled={creating() || undefined}
-                aria-label={t("chat.composer_more")}
-                title={t("chat.composer_more")}
-              >
-                <Icon name="plus" />
-              </DropdownMenu.Trigger>
-              <DropdownMenu.Portal>
-                <DropdownMenu.Content class="composer-attachment-menu">
-                  <DropdownMenu.Item
-                    as="button"
-                    type="button"
-                    class="composer-attachment-menu-item composer-attachment-menu-item--command"
-                    onSelect={() => setGoalOpenRequest((value) => value + 1)}
-                  >
-                    <Icon name="goals" size="medium" />
-                    <span>{t("continuous_goal.title")}</span>
-                    <span class="composer-attachment-menu-command">/goal</span>
-                  </DropdownMenu.Item>
-                </DropdownMenu.Content>
-              </DropdownMenu.Portal>
-            </DropdownMenu.Root>
+            <div class="side-chat-composer__controls">
+              <DropdownMenu.Root placement="top-start" gutter={6} fitViewport>
+                <DropdownMenu.Trigger
+                  as={Button}
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  tone="neutral"
+                  disabled={fileEditorReserved() || !connected()}
+                  aria-disabled={creating() || deleting() || undefined}
+                  aria-label={t("chat.composer_more")}
+                  title={t("chat.composer_more")}
+                >
+                  <Icon name="plus" />
+                </DropdownMenu.Trigger>
+                <DropdownMenu.Portal>
+                  <DropdownMenu.Content class="composer-attachment-menu">
+                    <DropdownMenu.Item
+                      as="button"
+                      type="button"
+                      class="composer-attachment-menu-item composer-attachment-menu-item--command"
+                      onSelect={() => setGoalOpenRequest((value) => value + 1)}
+                    >
+                      <Icon name="goals" size="medium" />
+                      <span>{t("continuous_goal.title")}</span>
+                      <span class="composer-attachment-menu-command">/goal</span>
+                    </DropdownMenu.Item>
+                  </DropdownMenu.Content>
+                </DropdownMenu.Portal>
+              </DropdownMenu.Root>
+              <Show when={variantState().availableVariants.length > 0}>
+                <div class="composer-reasoning-selector side-chat-reasoning-selector" data-ui="side-chat-reasoning-selector">
+                  <DropdownMenu.Root placement="top-start" gutter={6} fitViewport>
+                    <DropdownMenu.Trigger
+                      as={Button}
+                      variant="outline"
+                      size="sm"
+                      tone="neutral"
+                      type="button"
+                      class="composer-reasoning-trigger"
+                      data-ui="side-chat-reasoning-trigger"
+                      data-active={variantState().explicit ? "true" : "false"}
+                      data-reasoning-variant={variantState().effectiveVariant || "default"}
+                      disabled={fileEditorReserved() || creating() || deleting() || variantBusy()}
+                      aria-busy={variantBusy() || undefined}
+                      title={t("reasoning.title", { level: reasoningLevel() })}
+                      aria-label={t("reasoning.aria_label", { level: reasoningLevel() })}
+                    >
+                      <Icon name={variantBusy() ? "loading" : "gauge"} size="compact" aria-hidden="true" />
+                      <span class="composer-reasoning-label">{reasoningLevel()}</span>
+                    </DropdownMenu.Trigger>
+                    <DropdownMenu.Portal>
+                      <DropdownMenu.Content class="composer-attachment-menu composer-launch-mode-menu">
+                        <DropdownMenu.RadioGroup
+                          value={selectedVariant()}
+                          onChange={(value) => void selectVariant(value)}
+                          aria-label={t("reasoning.label")}
+                        >
+                          <For each={["", ...variantState().availableVariants]}>
+                            {(value) => (
+                              <DropdownMenu.RadioItem
+                                as="button"
+                                type="button"
+                                class="composer-attachment-menu-item composer-runtime-menu-item composer-permission-menu-item composer-launch-mode-menu-item"
+                                data-ui={`side-chat-reasoning-option-${value || "default"}`}
+                                value={value}
+                                textValue={reasoningEffortLabel(value)}
+                              >
+                                <Icon class="composer-runtime-menu-icon" name="gauge" size="medium" aria-hidden="true" />
+                                <span class="composer-launch-mode-menu-copy">
+                                  <span class="composer-launch-mode-menu-title">{reasoningEffortLabel(value)}</span>
+                                  <span class="composer-launch-mode-menu-desc">{reasoningHint(value)}</span>
+                                </span>
+                                <Show when={selectedVariant() === value}>
+                                  <Icon class="composer-permission-check" name="check" size="compact" aria-hidden="true" />
+                                </Show>
+                              </DropdownMenu.RadioItem>
+                            )}
+                          </For>
+                        </DropdownMenu.RadioGroup>
+                      </DropdownMenu.Content>
+                    </DropdownMenu.Portal>
+                  </DropdownMenu.Root>
+                </div>
+              </Show>
+            </div>
             <span role="status" class="side-chat-status" data-connected={!creating() && connected()} data-running={running()}>
               <span class="side-chat-status__dot" />
               {creating() ? t("side_chat.creating") : !connected() ? t("side_chat.connecting") : running() ? t("side_chat.running") : t("side_chat.private")}

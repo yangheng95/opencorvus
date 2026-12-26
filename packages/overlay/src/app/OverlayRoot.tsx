@@ -1,4 +1,5 @@
 import { currentOpenCorvusVariant } from "../services/task"
+import { formatLocalizedSessionTitle } from "../utils/session-title"
 import { createOverlayState } from "./overlay-state"
 import { App } from "../components/App"
 import {
@@ -273,8 +274,9 @@ export function OverlayRoot() {
             ? composerIntent().productPillar === "work"
               ? t("work.launcher.title")
               : t("coding_assistant.launcher.title")
-            : activeItem?.title ||
-              (primaryCenterPanel() === "mission"
+            : activeItem?.title
+              ? formatLocalizedSessionTitle(activeItem.title)
+              : (primaryCenterPanel() === "mission"
                 ? t("mission.title")
                 : primaryCenterPanel() === "chat" || isConversationSource()
                   ? conversationSourceExperience() === "work" || composerIntent().productPillar === "work"

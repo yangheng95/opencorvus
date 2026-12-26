@@ -178,6 +178,7 @@ export function TableArtifact(props: TableArtifactProps) {
           disabled={editing()}
           value={filter()}
           placeholder={t("artifact.table.search")}
+          ariaLabel={t("artifact.table.search_hint")}
           size="sm"
           onValueChange={setFilter}
         />

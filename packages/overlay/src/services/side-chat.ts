@@ -3,6 +3,7 @@ import {
   captureApiAuthority,
   isApiAuthorityCurrent,
   assertApiAuthorityCurrent,
+  serverSettledRequest,
   type ApiAuthority,
 } from "./api"
 import { getHostTransport } from "./host-transport-runtime"
@@ -45,6 +46,12 @@ export function listSideChats(source: SideChatSource, signal: AbortSignal): Prom
 }
 export function createSideChat(source: SideChatSource, signal?: AbortSignal): Promise<SideChatSession> {
   return apiJson(sideChatPath(source, "/side-chat"), { method: "POST", authority: source.authority, signal })
+}
+export async function deleteSideChat(target: SideChatSource, signal?: AbortSignal): Promise<void> {
+  await apiJson(
+    sideChatPath(target, ""),
+    serverSettledRequest({ method: "DELETE", authority: target.authority, signal }),
+  )
 }
 
 /** Owns only this Session's stream. Its ordered connection snapshot repairs reconnect gaps. */

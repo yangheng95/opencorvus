@@ -1,5 +1,6 @@
 import { batch, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack } from "solid-js"
 import { apiJson, captureApiAuthority, getServerUrl, isApiAuthorityCurrent, type ApiAuthority } from "../services/api"
+import { appStore } from "../store/app"
 import { boardStore } from "../store/board"
 import {
   conversationDisclosureExpanded, sideChatReadingPosition, setSideChatReadingPosition,
@@ -7,8 +8,12 @@ import {
 } from "../store/conversation-ui"
 import { fileEditorReserved } from "../services/file-workbench"
 import {
-  createSideChat, listSideChats, connectSideChat, sideChatPath, type SideChatSession, type SideChatSource,
+  createSideChat, deleteSideChat, listSideChats, connectSideChat, sideChatPath, type SideChatSession, type SideChatSource,
 } from "../services/side-chat"
+import { getSessionConfig, patchSessionConfig, sessionConfigRefreshToken } from "../services/config"
+import { resolveComposerVariantState } from "../services/composer-model"
+import { variantsForModel } from "../services/reasoning-effort"
+import { showAppDialog } from "../services/app-dialog"
 import {
   composerDraftStore, composerDraftKey, composerDraftText, composerQuotation, setComposerDraft, setComposerQuotation,
   captureComposerDraftRevision, clearComposerDraftRevision, composerSubmission, sameComposerDraftRevision,
@@ -96,6 +101,11 @@ export function createSideChatSession(props: {
   const [transcript, setTranscript] = createSignal<SubagentConversationTranscript>()
   const [connected, setConnected] = createSignal(false)
   const [creating, setCreating] = createSignal(false)
+  const [deleting, setDeleting] = createSignal(false)
+  const [childModel, setChildModel] = createSignal("")
+  const [childVariant, setChildVariant] = createSignal("")
+  const [inheritedVariant, setInheritedVariant] = createSignal("")
+  const [variantBusy, setVariantBusy] = createSignal(false)
   const [sessionListState, setSessionListState] = createSignal<"idle" | "loading" | "ready" | "error">("idle")
   const [listRefreshError, setListRefreshError] = createSignal<unknown>()
   const [sending, setSending] = createSignal(false)
@@ -152,6 +162,20 @@ export function createSideChatSession(props: {
   const sessionLabel = (item: SideChatSession) =>
     t("side_chat.numbered", { number: sessions().length - sessions().findIndex((entry) => entry.id === item.id) })
   const running = createMemo(() => sending() || active())
+  const effectiveModel = createMemo(
+    () => childModel() || appStore.composerModel.trim() || appStore.config?.model?.trim() || "",
+  )
+  const variantState = createMemo(() =>
+    resolveComposerVariantState({
+      selectedSource: true,
+      effectiveModel: effectiveModel(),
+      composerVariant: childVariant(),
+      inheritedVariant: inheritedVariant(),
+      config: appStore.config,
+      availableVariants: variantsForModel(effectiveModel()),
+      catalogLoaded: appStore.providerCatalog !== null,
+    }),
+  )
   const submittedDraftAccepted = createMemo(() => {
     if (!running() || !connected() || error()) return false
     const draftKey = key()
@@ -418,6 +442,44 @@ export function createSideChatSession(props: {
       },
     ),
   )
+  createEffect(
+    on([occurrence, sessionConfigRefreshToken], () => {
+      const source = props.source
+      const sessionID = selected()
+      if (!source || !sessionID) {
+        batch(() => {
+          setChildModel("")
+          setChildVariant("")
+          setInheritedVariant("")
+          setVariantBusy(false)
+        })
+        return
+      }
+      const authority = captureApiAuthority()
+      const current = occurrence()
+      const controller = new AbortController()
+      onCleanup(() => controller.abort())
+      const owns = () =>
+        !disposed &&
+        !controller.signal.aborted &&
+        current === occurrence() &&
+        selected() === sessionID &&
+        isApiAuthorityCurrent(authority)
+      void getSessionConfig({ sessionID, directory: source.directory, authority }, controller.signal)
+        .then((saved) => {
+          if (!owns()) return
+          const model = typeof saved.config.model === "string" ? saved.config.model.trim() : ""
+          const variant = typeof saved.config.variant === "string" ? saved.config.variant.trim() : ""
+          const isProjectDefault = saved.origin?.variant === "project"
+          batch(() => {
+            setChildModel(model)
+            setChildVariant(isProjectDefault ? "" : variant)
+            setInheritedVariant(isProjectDefault ? variant : "")
+          })
+        })
+        .catch(() => undefined)
+    }),
+  )
   createEffect(() => {
     transcript()
     interactions()
@@ -439,8 +501,83 @@ export function createSideChatSession(props: {
     owner.controller.scrollToBottom()
     rememberReadingPosition()
   }
+  async function selectVariant(value: string) {
+    if (fileEditorReserved() || creating() || deleting() || variantBusy()) return
+    const source = props.source
+    const sessionID = selected()
+    if (!source || !sessionID) return
+    const normalized = value.trim()
+    const currentExplicit = variantState().explicit ? variantState().effectiveVariant : ""
+    if (normalized === currentExplicit) return
+    const authority = captureApiAuthority()
+    const current = occurrence()
+    const owns = () => !disposed && current === occurrence() && selected() === sessionID && isApiAuthorityCurrent(authority)
+    setVariantBusy(true)
+    setError("")
+    try {
+      const saved = await patchSessionConfig({
+        sessionID,
+        directory: source.directory,
+        authority,
+        diff: { variant: normalized || null },
+      })
+      if (!owns()) return
+      const model = typeof saved.config.model === "string" ? saved.config.model.trim() : ""
+      const variant = typeof saved.config.variant === "string" ? saved.config.variant.trim() : ""
+      const isProjectDefault = saved.origin?.variant === "project"
+      batch(() => {
+        setChildModel(model)
+        setChildVariant(isProjectDefault ? "" : variant)
+        setInheritedVariant(isProjectDefault ? variant : "")
+      })
+    } catch (error) {
+      if (owns()) report(error)
+    } finally {
+      if (owns()) setVariantBusy(false)
+    }
+  }
+  async function remove() {
+    if (fileEditorReserved() || creating() || deleting()) return
+    const source = props.source
+    const currentSession = session()
+    if (!source || !currentSession) return
+    const authority = captureApiAuthority()
+    const current = occurrence()
+    const sessionID = currentSession.id
+    const draftKey = key()
+    const label = sessionLabel(currentSession)
+    const owns = () => !disposed && current === occurrence() && selected() === sessionID && isApiAuthorityCurrent(authority)
+    const confirmation = await showAppDialog({
+      title: t("side_chat.delete_title"),
+      message: t("side_chat.delete_confirm", { label }),
+      kind: "warning",
+      cancel: true,
+      okLabel: t("common.delete"),
+      okTone: "danger",
+      openingGuard: owns,
+    })
+    if (!confirmation.confirmed || !owns()) return
+    setDeleting(true)
+    setError("")
+    try {
+      await deleteSideChat({ ...source, sessionID, authority })
+      if (!isApiAuthorityCurrent(authority) || disposed) return
+      setComposerDraft(draftKey, "")
+      setComposerQuotation(draftKey, undefined)
+      const remaining = sessions().filter((item) => item.id !== sessionID)
+      batch(() => {
+        setSessions(remaining)
+        if (selected() === sessionID) setSelected(remaining[0]?.id ?? "")
+      })
+      requestListRefresh()
+    } catch (error) {
+      if (owns()) report(error)
+    } finally {
+      if (!disposed && isApiAuthorityCurrent(authority)) setDeleting(false)
+    }
+  }
   async function send() {
-    if (fileEditorReserved() || creating()) return
+    if (fileEditorReserved() || creating() || deleting()) return
     const source = props.source
     const text = composerDraftText(key()).trim()
     if (!source || !selected() || !text || running() || !connected()) return
@@ -457,6 +594,7 @@ export function createSideChatSession(props: {
     const owns = () => !disposed && current === occurrence() && selected() === target.sessionID && isApiAuthorityCurrent(authority)
     const draftKey = key()
     const quoted = composerQuotation(draftKey)
+    const explicitVariant = variantState().explicit ? variantState().effectiveVariant : undefined
     setSending(true)
     setError("")
     try {
@@ -472,6 +610,7 @@ export function createSideChatSession(props: {
         body: JSON.stringify({
           messageID: submission.messageID,
           agent: "chat",
+          ...(explicitVariant ? { variant: explicitVariant } : {}),
           parts: [{ type: "text", text: submission.text }],
         }),
       })
@@ -510,7 +649,8 @@ export function createSideChatSession(props: {
   }
 
   return {
-    sessions, selected, setSelected, goalOpenRequest, setGoalOpenRequest, connected, creating, sessionListState,
+    sessions, selected, setSelected, goalOpenRequest, setGoalOpenRequest, connected, creating, deleting, variantState,
+    variantBusy, selectVariant, remove, sessionListState,
     listRefreshError, sending, interactions, stopping, error, setError, errorCancelled, tracking, historyKey,
     historyExpanded, session, key, goalCommand, inherited, displayedMessages, history, messages, messageIDs,
     messageByID, sessionLabel, running, submittedDraftAccepted, preparing, sourceRequired, rememberReadingPosition,

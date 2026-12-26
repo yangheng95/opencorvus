@@ -140,8 +140,12 @@ export async function quoteArtifactSpaceItemInChat(item: ArtifactSpaceItem): Pro
   const path = item.locator.kind === "task_resource" ? item.locator.path
     : item.sourceDownload?.kind === "attachment" && item.sourceDownload.filename ? item.sourceDownload.filename
     : item.title
-  const reference = JSON.stringify({ projectID: item.projectID, entryID: item.id, locator: item.locator })
-  const formatted = formatFileContextForChat({ path }) + "\n" + reference
+  const formatted =
+    item.locator.kind === "interactive"
+      ? `${formatFileContextForChat({ path: item.title })} [${item.locator.artifactID}]`
+      : item.title && item.title !== path
+        ? `${formatFileContextForChat({ path })} (${item.title})`
+        : formatFileContextForChat({ path })
   let attempts = 0
   const retry = () => {
     if (!receipt.owns() || sendContextToChat(formatted, receipt.target)) return

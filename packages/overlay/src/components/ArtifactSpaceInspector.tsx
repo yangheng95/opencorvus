@@ -12,6 +12,7 @@ import { captureApiAuthority, fetchResourceAsBlob, fetchResourceAsObjectUrl } fr
 import { attachmentNameFromUrl } from "@opencorvus-ai/transport-protocol"
 import { officeFormat } from "../utils/office-file"
 import { fullStampWithRelative } from "../utils/time"
+import { formatLocalizedSessionTitle } from "../utils/session-title"
 import { t } from "../utils/i18n"
 import { artifactByteCount, ConversationArtifactInspector } from "./ConversationArtifactInspector"
 import { InteractiveArtifactPart } from "./InteractiveArtifactPart"
@@ -183,7 +184,7 @@ export function ArtifactSpaceInspector(props: ArtifactSpaceInspectorProps) {
       artifactSpaceSubtitle(props.item),
       props.item.projectName,
       t(artifactSpaceOwnerKindLabelKey(props.item.ownerKind)),
-      props.item.ownerTitle,
+      formatLocalizedSessionTitle(props.item.ownerTitle),
       props.item.byteSize !== null ? artifactByteCount(props.item.byteSize) : "",
     ]
     return parts.filter(Boolean).join(" · ")
@@ -234,6 +235,11 @@ export function ArtifactSpaceInspector(props: ArtifactSpaceInspectorProps) {
         <div class="artifact-space-inspector__meta" title={metaSummary()}>
           <span class="artifact-space-badge">{t(artifactSpaceCategoryLabelKey(props.item.category))}</span>
           <span class="artifact-space-badge artifact-space-badge--muted">{artifactSpaceFormatBadge(props.item)}</span>
+          <Show when={props.item.archived !== null}>
+            <span class="artifact-space-badge artifact-space-badge--archived" data-ui="space-inspector-archived-badge">
+              {t("space.badge.archived")}
+            </span>
+          </Show>
           <span class="artifact-space-inspector__meta-text">{metaSummary()}</span>
           <time datetime={new Date(props.item.timeCreated).toISOString()}>
             {fullStampWithRelative(props.item.timeCreated)}
@@ -251,7 +257,23 @@ export function ArtifactSpaceInspector(props: ArtifactSpaceInspectorProps) {
             <Icon name="arrow-up-right" size="compact" />
             <span>{t("space.action.jump_to_source")}</span>
           </Button>
-          <Show when={props.item.archived === null}>
+          <Show
+            when={props.item.archived === null}
+            fallback={
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                tone="neutral"
+                disabled
+                data-ui="space-inspector-quote-archived"
+                title={t("space.action.quote_archived_hint")}
+              >
+                <Icon name="quotation" size="compact" />
+                <span>{t("space.action.quote_in_chat")}</span>
+              </Button>
+            }
+          >
             <Button
               type="button"
               variant="ghost"

@@ -16,6 +16,7 @@ import {
 import { apiJson, ApiError, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "./api"
 import { ArchiveStateUnconfirmedError } from "./archive-state"
 import { createSignal } from "solid-js"
+import { formatLocalizedSessionTitle } from "../utils/session-title"
 import { localeTag, t } from "../utils/i18n"
 import { directoryScopedPath } from "./task-path"
 import { projectDirectoryKey } from "../utils/project-directory"
@@ -62,7 +63,7 @@ export function workLedgerConversationTitle(
   row: Pick<WorkLedgerChatRow, "title" | "id">,
   ordinal?: number,
 ): string {
-  const title = row.title || row.id
+  const title = row.title ? formatLocalizedSessionTitle(row.title) : row.id
   return ordinal === undefined ? title : t("work_ledger.conversation_duplicate_title", {
     index: new Intl.NumberFormat(localeTag()).format(ordinal),
     title,

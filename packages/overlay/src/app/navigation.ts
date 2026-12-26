@@ -32,7 +32,7 @@ import { type AutomationRunSession } from "../services/automations"
 import { composerDraftText, setComposerDraft } from "../services/composer-draft"
 import { runMainAsync } from "./diagnostics"
 import { rememberProjectComposerIntent } from "../services/project-composer-preferences"
-import { replaceWorkspaceLocation, type ClientWorkspaceLocation } from "../services/workspace-location"
+import { replaceWorkspaceLocation, type ClientWorkspaceLocation, type WorkspaceLocation } from "../services/workspace-location"
 import { stopSSE, startSSE } from "../services/sse"
 import { retireChatRequestProjection, setChatAttachments } from "../store/messages"
 import { clearComposerModelProjection, projectComposerModelFromSession } from "../services/composer-model"
@@ -53,6 +53,7 @@ export type WorkspaceSettingsDismissal = (selectionEpoch: number) => Promise<voi
 async function revealCurrentConversationFromBoard(
   authority: ApiAuthority,
   selectionEpoch: number,
+  location: WorkspaceLocation,
   dismissSettings: WorkspaceSettingsDismissal = closeConfigDialog,
 ): Promise<void> {
   assertUserNavigationCurrent(selectionEpoch)
@@ -60,6 +61,7 @@ async function revealCurrentConversationFromBoard(
   assertApiAuthorityCurrent(authority)
   assertUserNavigationCurrent(selectionEpoch)
   if (primaryWorkspaceSurface() !== "conversation") setPrimaryWorkspaceSurface("conversation")
+  replaceWorkspaceLocation(location)
 }
 
 export async function selectTaskWithUILifecycle(
@@ -72,7 +74,7 @@ export async function selectTaskWithUILifecycle(
   const admission = await requestWorkspaceSelection({ kind: "task", id: taskID, directory })
   assertApiAuthorityCurrent(authority)
   if (admission.kind === "unchanged") {
-    await revealCurrentConversationFromBoard(authority, openingEpoch, dismissSettings)
+    await revealCurrentConversationFromBoard(authority, openingEpoch, { kind: "task", taskID }, dismissSettings)
     return
   }
   await dismissSettings(admission.epoch)
@@ -105,7 +107,12 @@ export async function selectConversationWithUILifecycle(
   })
   assertApiAuthorityCurrent(authority)
   if (admission.kind === "unchanged") {
-    await revealCurrentConversationFromBoard(authority, openingEpoch, dismissSettings)
+    await revealCurrentConversationFromBoard(
+      authority,
+      openingEpoch,
+      { kind: "conversation", sessionID, directory, experience },
+      dismissSettings,
+    )
     return
   }
   await dismissSettings(admission.epoch)
@@ -217,7 +224,12 @@ export async function openMissionWithUILifecycle(
   })
   assertApiAuthorityCurrent(authority)
   if (admission.kind === "unchanged") {
-    await revealCurrentConversationFromBoard(authority, openingEpoch, dismissSettings)
+    await revealCurrentConversationFromBoard(
+      authority,
+      openingEpoch,
+      { kind: "mission", sessionID: result.sessionID, directory },
+      dismissSettings,
+    )
     return
   }
   await dismissSettings(admission.epoch)
@@ -317,6 +329,16 @@ export function focusInitialRestoredTaskWorkspace(): void {
 
 export async function restoreClientLocation(location: ClientWorkspaceLocation, authority: ApiAuthority): Promise<void> {
   assertApiAuthorityCurrent(authority)
+  if (location.kind === "mission-board") {
+    await closeConfigDialog()
+    assertApiAuthorityCurrent(authority)
+    batch(() => {
+      setRightDockVisible(false)
+      setPrimaryWorkspaceSurface("mission-board")
+    })
+    replaceWorkspaceLocation({ kind: "mission-board" })
+    return
+  }
   if (location.kind === "space") {
     await closeConfigDialog()
     assertApiAuthorityCurrent(authority)

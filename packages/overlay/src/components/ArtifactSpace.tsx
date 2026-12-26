@@ -6,26 +6,34 @@ import {
   type ArtifactSpaceCursor,
   type ArtifactSpaceFacets,
   type ArtifactSpaceItem,
+  type ArtifactSpaceOwnerKind,
   type ArtifactSpaceSort,
 } from "@opencorvus-ai/transport-protocol"
 import {
   artifactSpaceCategoryIcon,
   artifactSpaceCategoryLabelKey,
+  artifactSpaceOwnerKindLabelKey,
   artifactSpaceRefreshToken,
+  artifactSpaceRemovalHint,
+  buildArtifactSpaceProjectOptions,
   createArtifactSpaceRefresh,
   downloadArtifactSpaceItem,
+  EMPTY_ARTIFACT_SPACE_FACETS,
   getArtifactSpaceEntry,
   listArtifactSpace,
+  matchesArtifactSpaceRemoval,
   readArtifactSpaceWindow,
   mergeArtifactSpaceItems,
   pendingArtifactSpaceIntent,
+  sameSpaceDirectory,
   setArtifactSpacePin,
   setPendingArtifactSpaceIntent,
+  type ArtifactSpaceProjectOption,
 } from "../services/artifact-space"
 import { ApiError, captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
 import { formatErrorDetails, reportError } from "../services/diagnostics"
 import { replaceWorkspaceLocation } from "../services/workspace-location"
-import { projectDirectoryLabel } from "../utils/project-directory"
+import { activeDirectory } from "../services/workspace"
 import { localeTag, t } from "../utils/i18n"
 import { isImeKeyboardEvent, isPlainEscapeKey } from "../utils/keyboard"
 import { ArtifactSpaceCard } from "./ArtifactSpaceCard"
@@ -48,24 +56,6 @@ const DELIVERABLE_CATEGORIES: readonly ArtifactSpaceCategory[] = ARTIFACT_SPACE_
   (category) => category !== "screenshot",
 )
 
-const EMPTY_FACETS: ArtifactSpaceFacets = {
-  total: 0,
-  pinned: 0,
-  screenshots: 0,
-  byCategory: {
-    document: 0,
-    presentation: 0,
-    spreadsheet: 0,
-    chart_dashboard: 0,
-    code_diff: 0,
-    interactive_app: 0,
-    media: 0,
-    file: 0,
-    screenshot: 0,
-  },
-  projects: [],
-}
-
 export function ArtifactSpace(props: ArtifactSpaceProps) {
   return (
     <Show when={captureApiAuthority()} keyed>
@@ -77,9 +67,11 @@ export function ArtifactSpace(props: ArtifactSpaceProps) {
 function SpaceGallery(props: ArtifactSpaceProps & { authority: ReturnType<typeof captureApiAuthority> }) {
   const authority = props.authority
   let canvas: HTMLDivElement | undefined
+  let categoriesNav: HTMLElement | undefined
   let opener: HTMLElement | undefined
   let queryOwner = new AbortController()
   let consumedIntent: { id: string } | undefined
+  let consumedRemovalSeq = 0
   const [incoming, setIncoming] = createSignal<{ id: string }>()
   const owns = (owner: AbortController) => !disposed && props.active() && owner === queryOwner &&
     !owner.signal.aborted && isApiAuthorityCurrent(authority)
@@ -87,6 +79,7 @@ function SpaceGallery(props: ArtifactSpaceProps & { authority: ReturnType<typeof
   const [debouncedSearch, setDebouncedSearch] = createSignal("")
   const [directory, setDirectory] = createSignal("")
   const [category, setCategory] = createSignal<ArtifactSpaceCategory | "all">("all")
+  const [ownerKind, setOwnerKind] = createSignal<ArtifactSpaceOwnerKind | "all">("all")
   const [pinnedOnly, setPinnedOnly] = createSignal(false)
   const [includeArchived, setIncludeArchived] = createSignal(false)
   const [includeForkCopies, setIncludeForkCopies] = createSignal(false)
@@ -94,7 +87,7 @@ function SpaceGallery(props: ArtifactSpaceProps & { authority: ReturnType<typeof
   const [layout, setLayout] = createSignal<"grid" | "list">("grid")
 
   const [items, setItems] = createSignal<ArtifactSpaceItem[]>([])
-  const [facets, setFacets] = createSignal<ArtifactSpaceFacets>(EMPTY_FACETS)
+  const [facets, setFacets] = createSignal<ArtifactSpaceFacets>(EMPTY_ARTIFACT_SPACE_FACETS)
   const [nextCursor, setNextCursor] = createSignal<ArtifactSpaceCursor | null>(null)
   const [loading, setLoading] = createSignal(false)
   const [loadingMore, setLoadingMore] = createSignal(false)
@@ -145,6 +138,7 @@ function SpaceGallery(props: ArtifactSpaceProps & { authority: ReturnType<typeof
       setIncludeArchived(false)
       setIncludeForkCopies(false)
       setCategory("all")
+      setOwnerKind("all")
       if (!intent.entryID) {
         setSelectedID(null)
         setDirectSelectedItem(null)
@@ -172,9 +166,11 @@ function SpaceGallery(props: ArtifactSpaceProps & { authority: ReturnType<typeof
 
   const queryParams = createMemo(() => {
     const currentCategory = category()
+    const currentOwnerKind = ownerKind()
     return {
       directory: directory().trim() || undefined,
       category: currentCategory === "all" ? undefined : currentCategory,
+      ownerKind: currentOwnerKind === "all" ? undefined : currentOwnerKind,
       pinnedOnly: pinnedOnly() || undefined,
       includeArchived: includeArchived() || undefined,
       includeForkCopies: includeForkCopies() || undefined,
@@ -267,7 +263,7 @@ function SpaceGallery(props: ArtifactSpaceProps & { authority: ReturnType<typeof
     setError(null)
     setItems([])
     setNextCursor(null)
-    setFacets(EMPTY_FACETS)
+    setFacets(EMPTY_ARTIFACT_SPACE_FACETS)
     setDirectSelectedItem(null)
     setInspectorExpanded(false)
     opener = undefined
@@ -300,8 +296,30 @@ function SpaceGallery(props: ArtifactSpaceProps & { authority: ReturnType<typeof
   }))
 
   createEffect(on(artifactSpaceRefreshToken, () => {
-    if (props.active()) background.invalidate()
+    if (!props.active()) return
+    const removal = artifactSpaceRemovalHint()
+    if (removal && removal.seq > consumedRemovalSeq) {
+      consumedRemovalSeq = removal.seq
+      const current = selectedItem()
+      if (current && matchesArtifactSpaceRemoval(current, removal.hint)) {
+        handleCloseInspector()
+      }
+    }
+    background.invalidate()
   }, { defer: true }))
+
+  createEffect(() => {
+    if (!props.active()) return
+    category()
+    facets()
+    queueMicrotask(() => {
+      if (disposed || !props.active()) return
+      categoriesNav?.querySelector<HTMLElement>('.artifact-space-chip[data-active="true"]')?.scrollIntoView({
+        block: "nearest",
+        inline: "nearest",
+      })
+    })
+  })
 
   const selectedItem = createMemo<ArtifactSpaceItem | null>(() => {
     const id = selectedID()
@@ -309,33 +327,28 @@ function SpaceGallery(props: ArtifactSpaceProps & { authority: ReturnType<typeof
     return items().find((item) => item.id === id) ?? (directSelectedItem()?.id === id ? directSelectedItem() : null)
   })
 
-  type ProjectFilterOption = { value: string; label: string }
+  type OwnerFilterOption = { value: ArtifactSpaceOwnerKind | "all"; label: string }
   type SortFilterOption = { value: ArtifactSpaceSort; label: string }
 
-  const projectOptions = createMemo<ProjectFilterOption[]>(() => {
-    const byDir = new Map<string, { directory: string; label: string; count?: number }>()
-    for (const facet of facets().projects) {
-      byDir.set(facet.directory, { directory: facet.directory, label: facet.name, count: facet.count })
-    }
-    for (const dir of props.projectDirectories) {
-      const trimmed = dir.trim()
-      if (!trimmed || byDir.has(trimmed)) continue
-      byDir.set(trimmed, { directory: trimmed, label: projectDirectoryLabel(trimmed, trimmed).name })
-    }
-    const list = [...byDir.values()].sort((a, b) => (b.count ?? 0) - (a.count ?? 0) || a.label.localeCompare(b.label))
-    return [
-      { value: "", label: t("space.filter.all_projects") },
-      ...list.map((entry) => ({
-        value: entry.directory,
-        label:
-          entry.count !== undefined
-            ? `${entry.label} (${entry.count.toLocaleString(localeTag())})`
-            : entry.label,
-      })),
-    ]
-  })
-  const selectedProjectOption = createMemo<ProjectFilterOption>(
-    () => projectOptions().find((option) => option.value === directory()) ?? projectOptions()[0]!,
+  const projectOptions = createMemo<ArtifactSpaceProjectOption[]>(() =>
+    buildArtifactSpaceProjectOptions({
+      facetProjects: facets().projects,
+      projectDirectories: props.projectDirectories,
+      activeDirectory: activeDirectory(),
+    }),
+  )
+  const selectedProjectOption = createMemo<ArtifactSpaceProjectOption>(
+    () => projectOptions().find((option) => sameSpaceDirectory(option.value, directory())) ?? projectOptions()[0]!,
+  )
+  const ownerOptions = createMemo<OwnerFilterOption[]>(() => [
+    { value: "all", label: t("space.filter.all_sources") },
+    ...(["chat", "work", "mission", "task"] as const).map((kind) => ({
+      value: kind,
+      label: t(artifactSpaceOwnerKindLabelKey(kind)),
+    })),
+  ])
+  const selectedOwnerOption = createMemo<OwnerFilterOption>(
+    () => ownerOptions().find((option) => option.value === ownerKind()) ?? ownerOptions()[0]!,
   )
   const sortOptions = createMemo<SortFilterOption[]>(() => [
     { value: "newest", label: t("space.sort.newest") },
@@ -350,6 +363,7 @@ function SpaceGallery(props: ArtifactSpaceProps & { authority: ReturnType<typeof
     Boolean(debouncedSearch()) ||
     Boolean(directory().trim()) ||
     category() !== "all" ||
+    ownerKind() !== "all" ||
     pinnedOnly() ||
     includeArchived() ||
     includeForkCopies()
@@ -359,6 +373,7 @@ function SpaceGallery(props: ArtifactSpaceProps & { authority: ReturnType<typeof
     setDebouncedSearch("")
     setDirectory("")
     setCategory("all")
+    setOwnerKind("all")
     setPinnedOnly(false)
     setIncludeArchived(false)
     setIncludeForkCopies(false)
@@ -521,7 +536,7 @@ function SpaceGallery(props: ArtifactSpaceProps & { authority: ReturnType<typeof
           onValueChange={setSearchInput}
         />
         <div class="artifact-space__project-filter">
-          <SelectControl<ProjectFilterOption>
+          <SelectControl<ArtifactSpaceProjectOption>
             value={selectedProjectOption()}
             options={projectOptions()}
             optionValue="value"
@@ -533,6 +548,23 @@ function SpaceGallery(props: ArtifactSpaceProps & { authority: ReturnType<typeof
             disallowEmptySelection
             sameWidth={false}
             onChange={(next) => setDirectory(next?.value ?? "")}
+          />
+        </div>
+        <div class="artifact-space__owner-filter">
+          <SelectControl<OwnerFilterOption>
+            value={selectedOwnerOption()}
+            options={ownerOptions()}
+            optionValue="value"
+            optionTextValue="label"
+            renderValue={(selected) => selected?.label ?? t("space.filter.all_sources")}
+            renderOptionLabel={(option) => option.label}
+            triggerDataUI="space-source-filter"
+            ariaLabel={t("space.filter.source")}
+            disallowEmptySelection
+            sameWidth={false}
+            onChange={(next) => {
+              if (next) setOwnerKind(next.value)
+            }}
           />
         </div>
         <div class="artifact-space__sort">
@@ -596,7 +628,7 @@ function SpaceGallery(props: ArtifactSpaceProps & { authority: ReturnType<typeof
         </div>
       </div>
 
-      <nav class="artifact-space__categories" aria-label={t("space.filter.category")} data-ui="artifact-space-categories">
+      <nav ref={categoriesNav} class="artifact-space__categories" aria-label={t("space.filter.category")} data-ui="artifact-space-categories">
         <button
           type="button"
           class="artifact-space-chip"

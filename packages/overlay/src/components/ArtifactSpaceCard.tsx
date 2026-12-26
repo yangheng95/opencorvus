@@ -18,6 +18,7 @@ import { artifactByteCount } from "./ConversationArtifactInspector"
 import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
 import { fullStampWithRelative, shortStamp } from "../utils/time"
+import { formatLocalizedSessionTitle } from "../utils/session-title"
 import { t } from "../utils/i18n"
 
 function SpaceCardCover(props: { item: ArtifactSpaceItem; compact?: boolean }) {
@@ -143,8 +144,10 @@ export function ArtifactSpaceCard(props: ArtifactSpaceCardProps) {
   const canDownload = () =>
     Boolean(props.item.sourceDownload || props.item.locator.kind === "session_file" || props.item.locator.kind === "task_resource")
 
+  const ownerTitle = () => formatLocalizedSessionTitle(props.item.ownerTitle)
+
   const metaLine = () => {
-    const parts = [props.item.projectName, props.item.ownerTitle, artifactSpaceSubtitle(props.item)]
+    const parts = [props.item.projectName, ownerTitle(), artifactSpaceSubtitle(props.item)]
     if (props.item.byteSize !== null && props.item.byteSize > 0) {
       parts.push(artifactByteCount(props.item.byteSize))
     }
@@ -197,7 +200,7 @@ export function ArtifactSpaceCard(props: ArtifactSpaceCardProps) {
               <div class="artifact-space-card__meta-row" title={metaLine()}>
                 <span class="artifact-space-card__project">{props.item.projectName}</span>
                 <span aria-hidden="true">·</span>
-                <span class="artifact-space-card__owner">{props.item.ownerTitle}</span>
+                <span class="artifact-space-card__owner">{ownerTitle()}</span>
               </div>
               <div class="artifact-space-card__footer">
                 <span class="artifact-space-badge">{t(artifactSpaceCategoryLabelKey(props.item.category))}</span>
@@ -295,7 +298,7 @@ export function ArtifactSpaceCard(props: ArtifactSpaceCardProps) {
             size="icon"
             tone="neutral"
             title={t("space.action.jump_to_source")}
-            aria-label={`${t("space.action.jump_to_source")}: ${props.item.ownerTitle}`}
+            aria-label={`${t("space.action.jump_to_source")}: ${ownerTitle()}`}
             onClick={() => props.onJumpToSource(props.item)}
           >
             <Icon name="arrow-up-right" size="compact" />

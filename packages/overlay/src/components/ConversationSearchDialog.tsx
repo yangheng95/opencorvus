@@ -44,6 +44,8 @@ export function ConversationSearchDialog(props: {
   let input: HTMLInputElement | undefined
   let controller: AbortController | undefined
   let ownsSnapshot: (() => boolean) | undefined
+  let snapshotToken = 0
+  let acceptedToken = 0
   let disposed = false
   const snapshot = createMemo(() => {
     const current = read()
@@ -100,19 +102,27 @@ export function ConversationSearchDialog(props: {
     controller?.abort()
     const request = new AbortController()
     controller = request
+    const token = ++snapshotToken
     const authority = captureApiAuthority(), epoch = boardStore.selectEpoch
-    const owns = () => !disposed && props.open && controller === request && !request.signal.aborted &&
+    const ownsTarget = () => !disposed && props.open &&
       isApiAuthorityCurrent(authority) && boardStore.selectEpoch === epoch &&
       props.target()?.kind === target.kind && props.target()?.id === target.id && props.target()?.directory === target.directory
-    ownsSnapshot = owns
+    const ownsFetch = () => ownsTarget() && controller === request && !request.signal.aborted
+    const ownsAccepted = () => ownsTarget() && acceptedToken === token
     setRead({ kind: "loading", previousFailure: readFailureDetails(current), retainedSnapshot })
     setLocateError(undefined)
     try {
       setPages(path)
       const snapshot = await loadConversationSearchSnapshot(target, { authority, signal: request.signal }, path.at(-1))
-      if (owns()) setRead({ kind: "ready", snapshot })
+      if (ownsFetch()) {
+        acceptedToken = token
+        ownsSnapshot = ownsAccepted
+        setRead({ kind: "ready", snapshot })
+      }
     } catch (cause) {
-      if (owns()) {
+      if (ownsFetch()) {
+        acceptedToken = 0
+        ownsSnapshot = undefined
         const details = formatErrorDetails(cause)
         setRead({ kind: "failed", details })
         reportError({ title: t("chat.search_failed"), details })
@@ -127,6 +137,8 @@ export function ConversationSearchDialog(props: {
   createEffect(on(() => props.open, (open) => {
     if (open) void load()
     else {
+      snapshotToken++
+      acceptedToken = 0
       controller?.abort()
       controller = undefined
       ownsSnapshot = undefined
@@ -139,6 +151,8 @@ export function ConversationSearchDialog(props: {
   }))
   onCleanup(() => {
     disposed = true
+    snapshotToken++
+    acceptedToken = 0
     controller?.abort()
     controller = undefined
     ownsSnapshot = undefined

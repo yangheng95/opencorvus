@@ -37,7 +37,15 @@ function refreshWorkspaceConfiguration(directory: string): void {
 
 export function handleWorkLedgerStreamEvent(event: WorkLedgerStreamEvent): void {
   if (event.type === "space.artifact-changed") {
-    bumpArtifactSpaceRefresh()
+    bumpArtifactSpaceRefresh(
+      event.action === "removed"
+        ? {
+            ...(event.entryID ? { entryID: event.entryID } : {}),
+            ...(event.projectID ? { projectID: event.projectID } : {}),
+            ...(event.directory ? { directory: event.directory } : {}),
+          }
+        : undefined,
+    )
     return
   }
   if (event.type === "work-ledger.side-chat-changed") return
@@ -83,7 +91,15 @@ export function handleWorkLedgerStreamEvent(event: WorkLedgerStreamEvent): void 
       event.sourceType === "task.restored" ||
       event.sourceType === "project.updated")
   ) {
-    bumpArtifactSpaceRefresh()
+    bumpArtifactSpaceRefresh(
+      event.sourceType === "session.deleted" || event.sourceType === "task.deleted"
+        ? {
+            ...(event.sessionID ? { sessionID: event.sessionID } : {}),
+            ...(event.taskID ? { taskID: event.taskID } : {}),
+            ...(event.directory ? { directory: event.directory } : {}),
+          }
+        : undefined,
+    )
   }
   const authority = captureApiAuthority()
   const selectedSource = boardStore.selectedSource
