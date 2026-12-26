@@ -16,6 +16,10 @@ import { durablePendingPermissionsForSession } from "@/permission/pending-projec
 import { log } from "./agent-usage"
 import { toToolKind, toLocations, attachmentSourceUri, toolImageAttachmentContent, committedEditDiffs } from "./agent-content"
 
+export function editorToolCallID(messageID: string, callID: string): string {
+  return JSON.stringify([messageID, callID])
+}
+
 export class AcpEvents {
   protected connection: AgentSideConnection
   protected config: ACPConfig
@@ -195,7 +199,7 @@ export class AcpEvents {
           sessionId: rootID,
           _meta: { requestID: current.id },
           toolCall: {
-            toolCallId: current.toolCallID,
+            toolCallId: editorToolCallID(current.messageID, current.toolCallID),
             status: "pending",
             title: current.summary,
             rawInput: current.scope,
@@ -427,16 +431,17 @@ export class AcpEvents {
 
   protected async projectTool(part: ToolPart, directory: string, replay = false) {
     const sessionId = part.sessionID
+    const toolCallId = editorToolCallID(part.messageID, part.callID)
     const kind = toToolKind(part.tool)
     // Provider call IDs are scoped to a message. The request part is stable across every progress update.
-    if (replay || !this.toolProgress.has(part.id)) {
-      this.toolProgress.set(part.id, undefined)
+    if (replay || !this.toolProgress.has(toolCallId)) {
+      this.toolProgress.set(toolCallId, undefined)
       await this.connection
         .sessionUpdate({
           sessionId,
           update: {
             sessionUpdate: "tool_call",
-            toolCallId: part.callID,
+            toolCallId,
             title: part.tool,
             kind,
             status: "pending",
@@ -453,8 +458,8 @@ export class AcpEvents {
     if (part.state.status === "running") {
       const output = part.state.metadata?.output
       const content: ToolCallContent[] = []
-      if (kind === "execute" && typeof output === "string" && output && output !== this.toolProgress.get(part.id)) {
-        this.toolProgress.set(part.id, output)
+      if (kind === "execute" && typeof output === "string" && output && output !== this.toolProgress.get(toolCallId)) {
+        this.toolProgress.set(toolCallId, output)
         content.push({ type: "content", content: { type: "text", text: output } })
       }
       await this.connection
@@ -462,7 +467,7 @@ export class AcpEvents {
           sessionId,
           update: {
             sessionUpdate: "tool_call_update",
-            toolCallId: part.callID,
+            toolCallId,
             status: "in_progress",
             kind,
             title: part.tool,
@@ -477,7 +482,7 @@ export class AcpEvents {
       return
     }
 
-    this.toolProgress.delete(part.id)
+    this.toolProgress.delete(toolCallId)
     switch (part.state.status) {
       case "completed": {
         const content: ToolCallContent[] = [
@@ -533,7 +538,7 @@ export class AcpEvents {
           sessionId,
           update: {
             sessionUpdate: "tool_call_update",
-            toolCallId: part.callID,
+            toolCallId,
             status: "completed",
             kind,
             content,
@@ -554,7 +559,7 @@ export class AcpEvents {
             sessionId,
             update: {
               sessionUpdate: "tool_call_update",
-              toolCallId: part.callID,
+              toolCallId,
               status: "failed",
               kind,
               title: part.tool,

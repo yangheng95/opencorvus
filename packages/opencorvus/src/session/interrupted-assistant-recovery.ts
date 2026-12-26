@@ -88,10 +88,15 @@ export async function terminalizeRecoveredIncompleteAssistant(
   sessionID: string,
   signal?: AbortSignal,
   exactMessages?: readonly { messageID: string; completedAt: number }[],
-  recoveryGeneration?: string,
+  assertOwner?: (db: Database.TxOrDb) => void,
 ): Promise<boolean> {
   signal?.throwIfAborted()
-  if (recoveryGeneration && !exactMessages) throw new Error("Standalone recovery requires an exact message frontier")
+  if (assertOwner && !exactMessages) throw new Error("Owned recovery requires an exact message frontier")
+  const writeOutcome = (part: Message.ToolPart) => Database.immediateTransaction(db => {
+    signal?.throwIfAborted()
+    assertOwner?.(db)
+    Session.writePartInTransaction(db, part)
+  })
   const candidates: Array<{ message: Message.WithParts; completedAt?: number }> = []
   const exactByID = exactMessages && new Map(exactMessages.map(({ messageID, completedAt }) => [messageID, completedAt]))
   const ids = exactByID?.keys() ?? SessionPromptOwner.unfinishedAssistantMessageIDs(sessionID)
@@ -114,7 +119,6 @@ export async function terminalizeRecoveredIncompleteAssistant(
   for (const { message: recoveredCandidate, completedAt } of candidates) {
     signal?.throwIfAborted()
     let candidate = recoveredCandidate
-    let recoveredCoordinationPart = false
     if (candidate.info.role !== "assistant") continue
     const now = completedAt ?? defaultCompletedAt
     const interruption = new Error(
@@ -162,7 +166,6 @@ export async function terminalizeRecoveredIncompleteAssistant(
         })
       } catch (error) {
         if (!AgentCoordinationActionSupersededError.isInstance(error)) throw error
-        recoveredCoordinationPart = true
         const recoveryCompletedAt = Date.now()
         const failure = toolFailureCauseFromUnknown({
           error,
@@ -181,7 +184,7 @@ export async function terminalizeRecoveredIncompleteAssistant(
             currentTaskStatus: error.data.currentTaskStatus,
           },
         })
-        await Session.updatePart({
+        writeOutcome({
           ...part,
           state: {
             status: "error",
@@ -193,9 +196,8 @@ export async function terminalizeRecoveredIncompleteAssistant(
         continue
       }
       if (recoveredCoordination) {
-        recoveredCoordinationPart = true
         const recoveryCompletedAt = Date.now()
-        await Session.updatePart({
+        writeOutcome({
           ...part,
           state: {
             status: "completed",
@@ -219,7 +221,7 @@ export async function terminalizeRecoveredIncompleteAssistant(
         part,
       })
       if (recoveredPanelCreation) {
-        await Session.updatePart({
+        writeOutcome({
           ...part,
           state: {
             status: "completed",
@@ -234,7 +236,7 @@ export async function terminalizeRecoveredIncompleteAssistant(
       }
       const recoveredScheduledEffect = await recoverScheduledToolPart(part, signal)
       if (recoveredScheduledEffect) {
-        await Session.updatePart({
+        writeOutcome({
           ...part,
           state: {
             status: "completed",
@@ -257,7 +259,7 @@ export async function terminalizeRecoveredIncompleteAssistant(
           messageID: candidate.info.id,
         },
       })
-      await Session.updatePart({
+      writeOutcome({
         ...part,
         state: {
           status: "error",
@@ -275,8 +277,8 @@ export async function terminalizeRecoveredIncompleteAssistant(
       signal?.throwIfAborted()
     }
     Session.completeInterruptedAssistant(
-      { sessionID, messageID: candidate.info.id, recoveryGeneration },
-      { completedAt: now, interruption, recoveredCoordinationPart },
+      { sessionID, messageID: candidate.info.id, assertOwner },
+      { completedAt: now, interruption },
     )
     signal?.throwIfAborted()
   }

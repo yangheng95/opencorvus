@@ -38,8 +38,8 @@ describe("Round 41: canonicalMetricJSON cycle, sparse array, and plain object co
     cyclicArr.push(cyclicArr)
     expect(() => canonicalMetricJSON(cyclicArr)).toThrow("Metric evidence contains a non-canonical circular value")
 
-    // eslint-disable-next-line no-sparse-arrays
-    const sparse = [1, , 3]
+    const sparse = [1]
+    sparse[2] = 3
     expect(() => canonicalMetricJSON(sparse)).toThrow("Metric evidence contains a sparse array hole")
 
     for (const nonPlain of [new Date("2026-12-11T00:00:00.000Z"), new Map(), new Set(), /pattern/]) {

@@ -324,18 +324,36 @@ export namespace ChannelAttachment {
   }
 }
 
+function validatePublicBaseUrl(raw: string): string {
+  const value = trim(raw)
+  let parsed: URL
+  try {
+    parsed = new URL(value)
+  } catch {
+    throw new ChannelAttachment.ConfigError({
+      message: "Configured public URL must be an absolute http:// or https:// URL.",
+    })
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new ChannelAttachment.ConfigError({
+      message: `Configured public URL must use http:// or https:// (got ${parsed.protocol}).`,
+    })
+  }
+  return value
+}
+
 async function publicUrl() {
   const direct = text(process.env.OPENCORVUS_PUBLIC_URL)
-  if (direct) return trim(direct)
+  if (direct) return validatePublicBaseUrl(direct)
   const config = await Config.get()
   const configured = text(config.server?.publicUrl)
-  if (configured) return trim(configured)
+  if (configured) return validatePublicBaseUrl(configured)
   const current = text(process.env.OPENCORVUS_SERVER_URL)
   if (!current) return
   try {
     const url = new URL(current)
     if (isLoopbackHost(url.hostname)) return
-    return trim(url.origin)
+    return validatePublicBaseUrl(url.origin)
   } catch {
     return
   }

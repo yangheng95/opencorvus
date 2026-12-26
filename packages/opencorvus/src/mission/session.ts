@@ -489,6 +489,7 @@ function* readMissionSessionList(input?: MissionSessionListInput, projectID?: st
 }
 
 type GlobalMissionProcessRecoveryCandidate = {
+  projectID: string
   sessionID: string
   directory: string
 }
@@ -510,7 +511,7 @@ export function listGlobalMissionProcessRecoveryCandidates(input: {
   }
   const rows = Database.use((db) =>
     db
-      .select({ sessionID: SessionTable.id, directory: SessionTable.directory })
+      .select({ projectID: SessionTable.project_id, sessionID: SessionTable.id, directory: SessionTable.directory })
       .from(SessionTable)
       .where(
         and(

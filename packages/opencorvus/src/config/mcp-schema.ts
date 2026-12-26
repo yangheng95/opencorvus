@@ -109,4 +109,71 @@ export namespace McpConfigSchema {
     }
   })
   export type Mcp = z.infer<typeof Mcp>
+
+  const HTTP_HEADER_NAME_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/
+  const HEADER_VALUE_FORBIDDEN_RE = /[\r\n\0]/
+
+  export interface McpDefinitionIssue {
+    path: string[]
+    message: string
+  }
+
+  /** Single-source structural invariant check shared by POST /mcp and PATCH /config. */
+  export function validateMcpDefinitionIssues(name: string, config: Mcp): McpDefinitionIssue[] {
+    const issues: McpDefinitionIssue[] = []
+    if (!/\S/.test(name)) {
+      issues.push({
+        path: ["name"],
+        message: "MCP server name must contain a non-whitespace character.",
+      })
+    } else if (name.trim() !== name) {
+      issues.push({
+        path: ["name"],
+        message: "MCP server name must not contain leading or trailing whitespace.",
+      })
+    }
+
+    if (config.type === "local") {
+      const executable = config.command[0]
+      if (!executable || executable.trim().length === 0) {
+        issues.push({
+          path: ["command"],
+          message: "Local MCP server requires a non-empty command executable.",
+        })
+      }
+      return issues
+    }
+
+    const rawUrl = config.url.trim()
+    let parsed: URL | undefined
+    try {
+      parsed = new URL(rawUrl)
+    } catch {
+      issues.push({
+        path: ["url"],
+        message: "Remote MCP server URL must be an absolute http:// or https:// URL.",
+      })
+    }
+    if (parsed && parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      issues.push({
+        path: ["url"],
+        message: `Remote MCP server URL must use http:// or https:// (got ${parsed.protocol}).`,
+      })
+    }
+    for (const [headerName, headerValue] of Object.entries(config.headers ?? {})) {
+      if (!HTTP_HEADER_NAME_RE.test(headerName)) {
+        issues.push({
+          path: ["headers", headerName],
+          message: `Invalid header name: ${JSON.stringify(headerName)}.`,
+        })
+      }
+      if (HEADER_VALUE_FORBIDDEN_RE.test(headerValue)) {
+        issues.push({
+          path: ["headers", headerName],
+          message: `Header value for ${JSON.stringify(headerName)} must not contain line breaks or NUL bytes.`,
+        })
+      }
+    }
+    return issues
+  }
 }

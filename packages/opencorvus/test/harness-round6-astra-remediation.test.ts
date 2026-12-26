@@ -3,6 +3,7 @@ import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import { BlobReader, BlobWriter, Uint8ArrayReader, ZipReader, ZipWriter } from "@zip.js/zip.js"
+import { createHarnessGrantSet } from "@/capability/harness-projection"
 import { MissionSkillRuntime } from "@/mission-skill/runtime"
 import { AgentToolPool } from "@/agent/tool-pool-contract"
 import { CapabilityRefCodec, capabilityRef } from "@opencorvus-ai/util/capability-ref"
@@ -34,6 +35,7 @@ describe("Round 6 Astra backend remediation positive contracts", () => {
       location: "/tmp/astra-denied/SKILL.md",
       content: "# Denied",
       source: "project" as const,
+      priority: 0,
       builtin: false,
       aliases: [],
       required_tools: [],
@@ -45,6 +47,7 @@ describe("Round 6 Astra backend remediation positive contracts", () => {
       location: "/tmp/astra-allowed/SKILL.md",
       content: "# Allowed",
       source: "project" as const,
+      priority: 0,
       builtin: false,
       aliases: [],
       required_tools: [],
@@ -71,7 +74,7 @@ describe("Round 6 Astra backend remediation positive contracts", () => {
     expect(allowedRow?.enabled).toBe(true)
 
     const baseGrants = MissionSkillRuntime.bindEligibility(
-      {
+      createHarnessGrantSet({
         context: { kind: "mission" },
         owner_revision: "rev",
         grants: [
@@ -94,7 +97,7 @@ describe("Round 6 Astra backend remediation positive contracts", () => {
             access: "discover_execute",
           },
         ],
-      },
+      }),
       surface,
     )
     const accessByRef = new Map(baseGrants.grants.map((grant) => [CapabilityRefCodec.encode(grant.ref), grant.access]))

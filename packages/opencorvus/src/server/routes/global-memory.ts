@@ -159,7 +159,13 @@ export function GlobalMemoryRoutes() {
       async (c) => {
         const { content } = c.req.valid("json")
         const note = GlobalUserMemory.addNote({ content })
-        const organize = await GlobalUserMemory.organize()
+        let organize: { status: string; revision: number }
+        try {
+          organize = await GlobalUserMemory.organize()
+        } catch {
+          const settled = GlobalUserMemory.read()
+          organize = { status: settled.status, revision: settled.revision }
+        }
         return c.json({
           note,
           organize,
@@ -195,9 +201,18 @@ export function GlobalMemoryRoutes() {
       async (c) => {
         const { noteID } = c.req.valid("param")
         const deleted = GlobalUserMemory.removeNote(noteID)
-        const organize = deleted
-          ? await GlobalUserMemory.organize()
-          : { status: GlobalUserMemory.read().status, revision: GlobalUserMemory.read().revision }
+        let organize: { status: string; revision: number }
+        if (deleted) {
+          try {
+            organize = await GlobalUserMemory.organize()
+          } catch {
+            const settled = GlobalUserMemory.read()
+            organize = { status: settled.status, revision: settled.revision }
+          }
+        } else {
+          const current = GlobalUserMemory.read()
+          organize = { status: current.status, revision: current.revision }
+        }
         return c.json({
           deleted,
           organize,

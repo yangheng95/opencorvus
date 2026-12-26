@@ -392,6 +392,7 @@ async function visualQaToolResultAcceptanceIssues(
       await assertVisualQaEvidence({
         taskID: context.taskID,
         type: row.type,
+        viewport: row.viewport,
         locator: row.ref,
         requirePassed: report.accepted === true,
       })
@@ -706,6 +707,7 @@ export function createVisualQaOutputTools(
           await assertVisualQaEvidence({
             taskID: context.taskID,
             type: row.type,
+            viewport: row.viewport,
             locator: row.ref,
             requirePassed: false,
           })

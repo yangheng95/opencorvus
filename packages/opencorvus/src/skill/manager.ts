@@ -1,13 +1,11 @@
+import * as Bundles from "./manager-bundles"
 import { type ParsedSkillRoot, replaceSkillDirectories, replaceSkillDirectory } from "./manager-replacement"
-import { archiveBudget, normalizeArchiveEntry, validateArchiveInventory } from "@/util/bounded-zip"
-import { EXPERT_SQUAD_ARCHIVE_IMPORT_LIMITS } from "@opencorvus-ai/sdk/expert-squad-package-contract"
 import { rm } from "fs/promises"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { isDeepStrictEqual } from "node:util"
 import path from "path"
 import z from "zod"
 import { Config } from "@/config/config"
-import { parseSkillDocument } from "./external"
 import { Global } from "@/global"
 import { CapabilityRules } from "@/capability/rules"
 import { Instance } from "@/project/instance"
@@ -16,7 +14,6 @@ import { Filesystem } from "@/util/filesystem"
 import { Discovery } from "./discovery"
 import { SkillNameSchema } from "./name"
 import { Skill } from "./skill"
-import { Uint8ArrayReader, ZipReader } from "@zip.js/zip.js"
 import { PackageUpdateClient } from "@/package-update/client"
 import { withSkillCatalogMutation, withSkillSourceMutation, withSkillSourceMutations } from "./reference-lock"
 import { SkillMarket } from "./market"
@@ -66,15 +63,19 @@ export namespace SkillManager {
     }
   }
 
-  export const Policy = CapabilityRules.Action
-  export const Trust = z.enum(["builtin", "official", "curated", "community", "local", "external", "unknown"])
-  export const Risk = z.object({
-    level: z.enum(["low", "medium", "high"]),
-    has_scripts: z.boolean(),
-    has_agents: z.boolean(),
-    has_references: z.boolean(),
-    has_templates: z.boolean(),
-  })
+  export const Policy = Bundles.Policy
+  export const Trust = Bundles.Trust
+  export const Risk = Bundles.Risk
+  export const MarketProvider = Bundles.MarketProvider
+  export const MarketSearchInput = Bundles.MarketSearchInput
+  export const MarketEntry = Bundles.MarketEntry
+  export const MarketDetail = Bundles.MarketDetail
+  export const MarketInstallInput = Bundles.MarketInstallInput
+  export const MarketInspectInput = Bundles.MarketInspectInput
+  export const MarketInstallResult = Bundles.MarketInstallResult
+  export const ImportBundleFile = Bundles.ImportBundleFile
+  export const ImportFileInput = Bundles.ImportFileInput
+  export const ImportError = Bundles.ImportError
 
   export const Installed = Skill.Info.extend({
     dir: z.string().optional(),
@@ -103,55 +104,6 @@ export namespace SkillManager {
   })
   export type Installed = z.infer<typeof Installed>
 
-  export const MarketProvider = SkillMarket.Provider
-  export const MarketSearchInput = SkillMarket.SearchInput
-
-  export const MarketEntry = z.discriminatedUnion("source_type", [
-    SkillMarket.Candidate.options[0].extend({ installed: z.boolean() }),
-    SkillMarket.Candidate.options[1].extend({ installed: z.boolean() }),
-  ])
-
-  export const MarketDetail = z
-    .object({
-      id: z.string(),
-      skill_id: z.string(),
-      name: SkillNameSchema,
-      description: z.string(),
-      source: z.string(),
-      homepage: z.string().url(),
-      repository: z.string().url(),
-      hash: z.string().regex(/^[a-f0-9]{64}$/),
-      upstream_hash: z.string().optional(),
-      files: z.object({ path: z.string(), size: z.number().int().nonnegative() }).array(),
-      trust: Trust,
-      risk: Risk,
-      recommended_policy: Policy,
-      installed: z.boolean(),
-    })
-    .strict()
-
-  export const MarketInstallInput = z
-    .object({
-      id: SkillMarket.CatalogIdentity,
-      expected_hash: z.string().regex(/^[a-f0-9]{64}$/),
-      policy: Policy.optional(),
-    })
-    .strict()
-
-  export const MarketInspectInput = z.object({ id: SkillMarket.CatalogIdentity }).strict()
-
-  export const MarketInstallResult = z
-    .object({
-      id: z.string(),
-      name: SkillNameSchema,
-      source: z.string(),
-      path: z.string(),
-      hash: z.string().regex(/^[a-f0-9]{64}$/),
-      policy: Policy,
-      available: z.literal("next_turn"),
-    })
-    .strict()
-
   export const Directories = z.object({
     global_config: z.string(),
     managed_skills: z.string(),
@@ -172,29 +124,6 @@ export namespace SkillManager {
       message: z.string(),
     }),
   )
-
-  export const ImportBundleFile = z
-    .object({
-      path: z.string().min(1),
-      content: z.string().optional(),
-      contentBase64: z.string().optional(),
-    })
-    .refine((item) => item.content !== undefined || item.contentBase64 !== undefined, {
-      message: "Import file requires content or contentBase64",
-    })
-
-  export const ImportFileInput = z
-    .object({
-      filename: z.string().min(1).optional(),
-      content: z.string().optional(),
-      sourceName: z.string().min(1).optional(),
-      files: ImportBundleFile.array().optional(),
-      archiveBase64: z.string().optional(),
-      policy: Policy.optional(),
-    })
-    .refine((input) => input.content !== undefined || input.files?.length || input.archiveBase64, {
-      message: "Import requires a SKILL.md file, a directory file list, or a zip archive",
-    })
 
   export const RemoveInput = z.object({
     source: z.string().min(1),
@@ -246,7 +175,7 @@ export namespace SkillManager {
 
   export async function inspectMarket(raw: z.input<typeof MarketInspectInput>) {
     const input = MarketInspectInput.parse(raw)
-    const inspected = await inspectMarketBundle(input.id)
+    const inspected = await Bundles.inspectMarketBundle(input.id, trustForSource, recommendedPolicy)
     const installedIDs = await installedMarketIDs()
     return MarketDetail.parse({ ...inspected.detail, installed: installedIDs.has(inspected.detail.id) })
   }
@@ -257,7 +186,7 @@ export namespace SkillManager {
     const target = managedMarketTarget(identity.id)
     return withSkillCatalogMutation(() =>
       withSkillSourceMutation(`market:${identity.id}`, async () => {
-        const inspected = await inspectMarketBundle(identity.id)
+        const inspected = await Bundles.inspectMarketBundle(identity.id, trustForSource, recommendedPolicy)
         if (inspected.detail.hash !== input.expected_hash) {
           throw new Error(
             `Skill Market bundle changed after inspection: expected ${input.expected_hash}, received ${inspected.detail.hash}`,
@@ -366,6 +295,21 @@ export namespace SkillManager {
           return { source, path: target, kind }
         }
         const definitions = await installDefinitions(kind, source, target)
+        if (policy) {
+          // Name-based policy changes must belong to the same installation.
+          const catalog = Instance.current() ? await Skill.all() : undefined
+          for (const { name } of definitions) {
+            const owner = catalog?.find(skill => skill.name === name)
+            const existing = owner?.location ?? await configuredGlobalSkillDefinition(name, target)
+            if (!existing) continue
+            const sameSource = path.isAbsolute(existing) && (kind === "url"
+              ? await Discovery.publishedSnapshotSource(path.dirname(existing)) === source
+              : Filesystem.contains(target, existing))
+            if (!sameSource) throw new Skill.InvalidError({
+              path: target, message: `Skill name ${JSON.stringify(name)} is already defined by ${existing}.`,
+            })
+          }
+        }
         await patchGlobal((next) => {
           const skills = (next.skills ??= {})
           if (kind === "url") {
@@ -407,18 +351,29 @@ export namespace SkillManager {
   export async function importFile(raw: z.input<typeof ImportFileInput>) {
     const input = ImportFileInput.parse(raw)
     const projectConfigDir = Config.projectConfigDirectory()
-    const skillRoots = await readImportSkillRoots(input)
+    const skillRoots = await Bundles.readImportSkillRoots(input)
     const targets = skillRoots.map((root) => {
       const dirName = slug(root.info.name)
-      if (!dirName) throw new Error(`Invalid skill name: ${root.info.name}`)
+      if (!dirName) {
+        throw new ImportError({
+          reason: "invalid_name",
+          message: `Invalid skill name: ${root.info.name}`,
+        })
+      }
       const targetDir = path.join(projectConfigDir, "skill", dirName)
       if (!Filesystem.contains(projectConfigDir, targetDir)) {
-        throw new Error(`Refusing to write skill outside project config directory: ${root.info.name}`)
+        throw new ImportError({
+          reason: "invalid_name",
+          message: `Refusing to write skill outside project config directory: ${root.info.name}`,
+        })
       }
       return { targetDir, root }
     })
     if (new Set(targets.map((item) => item.targetDir)).size !== targets.length) {
-      throw new Error("Skill import contains duplicate identities")
+      throw new ImportError({
+        reason: "duplicate_identity",
+        message: "Skill import contains duplicate identities",
+      })
     }
 
     return withSkillCatalogMutation(() =>
@@ -549,7 +504,7 @@ export namespace SkillManager {
     })
   }
 
-  async function pruneRemovedSkillReferencesAcrossProjects(input: {
+  async function planRemovedSkillReferences(input: {
     source: string
     projectOnly: boolean
     deleteDirectory: boolean
@@ -595,8 +550,8 @@ export namespace SkillManager {
         if (removed.size) plans.set(directory, removed)
       })
     }
-    for (const [directory, names] of plans) {
-      await inProject(directory, () => pruneRemovedSkillMounts(names))
+    return async () => {
+      for (const [directory, names] of plans) await inProject(directory, () => pruneRemovedSkillMounts(names))
     }
   }
 
@@ -644,7 +599,7 @@ export namespace SkillManager {
           globalBefore.skills?.paths?.some(matchesPath) || globalBefore.skills?.urls?.some(matchesUrl)
         if (!matchedInGlobal && !exists) return false
 
-        await pruneRemovedSkillReferencesAcrossProjects({
+        const pruneGrants = await planRemovedSkillReferences({
           source, remote, projectOnly: Boolean(projectImportDir), deleteDirectory: exists, matchesPath, matchesUrl,
         })
 
@@ -673,6 +628,7 @@ export namespace SkillManager {
           await rm(source, { recursive: true, force: false })
         }
         if (!removedFromGlobal && !exists) return false
+        await pruneGrants()
         await Config.state.resetAll()
         await resetInstalledDiscoveryState()
         return true
@@ -735,7 +691,7 @@ export namespace SkillManager {
     const itemDir = item.dir
     return withSkillSourceMutation(itemDir, async () => {
       const archive = await PackageUpdateClient.fetchArchive({ kind: "skill", identity: input.name })
-      const roots = await readImportSkillRoots({
+      const roots = await Bundles.readImportSkillRoots({
         filename: `${input.name}.zip`,
         archiveBase64: Buffer.from(archive.bytes).toString("base64"),
       })
@@ -790,171 +746,7 @@ function configuredUrl(value: string) {
   }
 }
 
-async function inspectMarketBundle(rawID: string) {
-  const identity = SkillMarket.repositoryIdentity(rawID)
-  const bundle = await SkillMarket.download(identity.id)
-  try {
-    const roots = await readImportSkillRoots({
-      sourceName: identity.id,
-      files: bundle.files.map((file) => ({ path: file.path, content: file.content })),
-    })
-    if (roots.length !== 1) throw new Error(`Skill Market bundle must define exactly one Skill: ${identity.id}`)
-    const root = roots[0]!
-    const repository = `https://github.com/${identity.source}`
-    const trust = trustForSource(repository)
-    const risk = riskForMarketFiles(root.files, trust)
-    return {
-      root,
-      detail: {
-        id: identity.id,
-        skill_id: identity.skillID,
-        name: root.info.name,
-        description: root.info.description,
-        source: identity.source,
-        homepage: `${SkillMarket.ORIGIN}/${identity.id}`,
-        repository,
-        hash: bundle.hash,
-        upstream_hash: bundle.upstream_hash,
-        files: bundle.files.map((file) => ({ path: file.path, size: Buffer.byteLength(file.content, "utf8") })),
-        trust,
-        risk,
-        recommended_policy: recommendedPolicy(trust, risk),
-      },
-    }
-  } catch (error) {
-    throw SkillMarket.invalidBundleError(identity.id, error)
-  }
-}
-
-function riskForMarketFiles(
-  files: readonly ParsedSkillRoot["files"][number][],
-  trust: z.infer<typeof SkillManager.Trust>,
-) {
-  const paths = files.map((file) => file.relativePath.toLowerCase())
-  const inDirectory = (names: readonly string[]) =>
-    paths.some((file) => names.some((name) => file === name || file.startsWith(`${name}/`)))
-  const hasScripts = inDirectory(["script", "scripts"])
-  const hasAgents = inDirectory(["agent", "agents"])
-  const hasReferences = inDirectory(["reference", "references"])
-  const hasTemplates = inDirectory(["template", "templates", "asset", "assets"])
-  const level = hasScripts
-    ? "high"
-    : trust === "community" || trust === "unknown" || trust === "external"
-      ? "medium"
-      : hasAgents || hasReferences
-        ? "medium"
-        : "low"
-  return {
-    level,
-    has_scripts: hasScripts,
-    has_agents: hasAgents,
-    has_references: hasReferences,
-    has_templates: hasTemplates,
-  } as const
-}
-
 export function managedGitRepository(value: string) {
   const source = normalizeGit(value)
   return { source, target: managedGitTarget(source) }
-}
-
-type SkillImportFileInput = z.infer<typeof SkillManager.ImportBundleFile>
-type NormalizedSkillFile = {
-  path: string
-  bytes: Uint8Array
-}
-async function readImportSkillRoots(input: z.infer<typeof SkillManager.ImportFileInput>): Promise<ParsedSkillRoot[]> {
-  const files = input.archiveBase64
-    ? await readZipSkillFiles(input.filename ?? input.sourceName ?? "skill.zip", input.archiveBase64)
-    : input.files?.length
-      ? input.files
-      : [
-          {
-            path: input.filename ?? "SKILL.md",
-            content: input.content ?? "",
-          },
-        ]
-  return parseSkillRoots(normalizeBundleFiles(files))
-}
-
-async function readZipSkillFiles(filename: string, archiveBase64: string): Promise<SkillImportFileInput[]> {
-  const limits = EXPERT_SQUAD_ARCHIVE_IMPORT_LIMITS
-  if (archiveBase64.length > limits.base64Characters) throw new Error("Skill archive base64 payload exceeds limit")
-  const archive = Uint8Array.from(Buffer.from(archiveBase64, "base64"))
-  if (archive.byteLength > limits.archiveBytes) throw new Error("Skill archive exceeds compressed byte limit")
-  const readEntry = archiveBudget("Skill archive", limits)
-  const reader = new ZipReader(new Uint8ArrayReader(archive))
-  try {
-    const entries = await reader.getEntries()
-    if (entries.length > limits.entries) throw new Error("Skill archive entry count exceeds limit")
-    const files: SkillImportFileInput[] = []
-    for (const entry of entries) {
-      if (entry.directory) continue
-      const data = await readEntry(entry, entry.filename)
-      files.push({
-        path: entry.filename,
-        contentBase64: data.toString("base64"),
-      })
-    }
-    if (files.length === 0) throw new Error(`No files found in ${filename}`)
-    return files
-  } finally {
-    await reader.close()
-  }
-}
-
-function normalizeBundleFiles(files: SkillImportFileInput[]): NormalizedSkillFile[] {
-  return validateArchiveInventory(
-    files.map((file) => {
-      const relativePath = normalizeArchiveEntry(file.path, "skill import")
-      return {
-        path: relativePath,
-        bytes:
-          file.contentBase64 !== undefined
-            ? Uint8Array.from(Buffer.from(file.contentBase64, "base64"))
-            : new TextEncoder().encode(file.content ?? ""),
-      }
-    }),
-    "skill import",
-  )
-}
-
-function parseSkillRoots(files: NormalizedSkillFile[]): ParsedSkillRoot[] {
-  const skillFiles = files.filter((file) => path.posix.basename(file.path).toLowerCase() === "skill.md")
-  if (skillFiles.length === 0) {
-    throw new Error("No SKILL.md files found in dropped skill source")
-  }
-
-  return skillFiles.map((skillFile) => {
-    const rootPath = path.posix.dirname(skillFile.path)
-    const root = rootPath === "." ? "" : rootPath
-    const siblingSkillRoots = skillFiles
-      .filter((file) => file.path !== skillFile.path)
-      .map((file) => {
-        const dir = path.posix.dirname(file.path)
-        return dir === "." ? "" : dir
-      })
-      .filter(Boolean)
-    const parsed = parseSkillDocument(skillFile.bytes, skillFile.path)
-    const definition = Skill.parseDefinition(parsed.data, skillFile.path)
-    const info = {
-      name: definition.name,
-      description: definition.description,
-      platforms: definition.platforms,
-      required_tools: definition.required_tools,
-    }
-    const rootFiles = files
-      .filter((file) => {
-        if (root) return file.path === root || file.path.startsWith(`${root}/`)
-        if (skillFiles.length === 1) return true
-        return !siblingSkillRoots.some((siblingRoot) => file.path.startsWith(`${siblingRoot}/`))
-      })
-      .map((file) => ({
-        sourcePath: file.path,
-        relativePath: file === skillFile ? "SKILL.md" : root ? file.path.slice(root.length + 1) : file.path,
-        bytes: file.bytes,
-      }))
-      .filter((file) => file.relativePath)
-    return { info, files: rootFiles }
-  })
 }

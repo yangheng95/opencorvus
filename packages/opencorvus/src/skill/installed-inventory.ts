@@ -67,6 +67,7 @@ function installationSource(
   if (manifest?.kind === "market") return { source_type: "managed_market", source: manifest.market_id ?? source }
   if (manifest?.kind === "git") return { source_type: "managed_git", source }
   if (manifest?.kind === "url" && source) return { source_type: "config_url", source }
+  if (manifest?.kind === "path" && source) return { source_type: "config_path", source }
   if (Filesystem.contains(managedRoot(), dir)) return { source_type: "managed_git", source }
   const configured = configuredPaths.find((item) => Filesystem.contains(item, dir))
   if (configured) return { source_type: "config_path", source: configured }
@@ -244,6 +245,7 @@ export const installedInventoryState = createInstanceState(
       const { catalog, paths } = inventoryInput.use()
       const configuredPaths = paths.map(resolveSource)
       const root = managedRoot()
+      const projectSkillRoot = path.join(Config.projectConfigDirectory(), "skill")
 
       const entries = await SkillReadDiagnostics.phase("inventory.projection", () =>
         Promise.all(
@@ -255,9 +257,14 @@ export const installedInventoryState = createInstanceState(
                 )
               : undefined
             const manifest = dir && !remoteSource
-              ? await SkillReadDiagnostics.aggregate("inventory.manifest", () => readManifest(dir, root))
+              ? await SkillReadDiagnostics.aggregate("inventory.manifest", async () =>
+                  (await readManifest(dir, root)) ?? (await readManifest(dir, projectSkillRoot)),
+                )
               : undefined
-            const trust = trustFor(skill, remoteSource ?? manifest?.source)
+            const trust =
+              manifest?.kind === "path"
+                ? ("local" as const)
+                : trustFor(skill, remoteSource ?? manifest?.source)
             const risk = dir
               ? await riskFor(dir, trust)
               : skill.bundle

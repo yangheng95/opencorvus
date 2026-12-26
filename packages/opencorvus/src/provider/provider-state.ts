@@ -597,7 +597,7 @@ async function loadState(
     const credentialIssue = issues.some(
       (issue) =>
         issue.providerID === providerID &&
-        ["provider.credential", "provider.loader", "plugin.auth"].includes(issue.phase),
+        credentialFailurePhases.has(issue.phase),
     )
     const opaqueKey = auth?.type !== "oauth" && auth?.type !== "external" && nonemptyKey(configured?.options.apiKey)
     const unknown =
@@ -683,6 +683,9 @@ async function buildProjection(config: Config.Info, options: BuildOptions, input
   return { state, names, environmentDigest: environmentDigest(names, inputs.env), expiresAt }
 }
 
+const credentialFailurePhases = new Set(["provider.credential", "plugin.auth", "provider.loader"])
+const transientFailurePhases = new Set(["auth.read", "catalog.read", "plugin.catalog", "plugin.models", ...credentialFailurePhases])
+
 async function cachedState(
   caches: readonly StateCache[],
   snapshot: Config.Info,
@@ -711,9 +714,7 @@ async function cachedState(
   states.set(source, next)
   try {
     const entry = await next
-    if (entry.state.issues.some((issue) =>
-      ["auth.read", "catalog.read", "plugin.catalog", "plugin.models", "provider.credential"].includes(issue.phase),
-    )) states.delete(source, next)
+    if (entry.state.issues.some(issue => transientFailurePhases.has(issue.phase))) states.delete(source, next)
     if (entry.expiresAt <= Date.now()) {
       states.delete(source, next)
       return projectState(snapshot, options, inputs)

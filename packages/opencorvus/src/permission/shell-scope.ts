@@ -1,3 +1,4 @@
+import path from "node:path"
 import { AsyncLruCache } from "@/util/lru-cache"
 import { BashArity } from "@/permission/arity"
 import { parsePowerShellCommandAst } from "@/permission/powershell-ast"
@@ -448,6 +449,46 @@ function analyze(command: string, shell: string) {
   return analyses.load(`${flavor}:${command}`, parse)
 }
 
+type PathInvocation = {
+  executable: string
+  arguments: readonly string[]
+  directoryTargets?: readonly string[]
+}
+
+const directoryCommands = new Set(["cd", "chdir", "set-location", "sl"])
+
+export function directoryChangeTargets(invocation: PathInvocation): readonly string[] {
+  if (invocation.directoryTargets) return invocation.directoryTargets
+  if (!directoryCommands.has(invocation.executable.toLowerCase())) return []
+  return invocation.arguments.map(arg => arg.replace(/^-(?:literal)?path:/i, "")).filter(arg => !arg.startsWith("-"))
+}
+
+// Keep paths relative to the launch directory so cached syntax never captures
+// an instance. Redirects are opened before the command changes directory.
+function pathSequence() {
+  let directory: string | undefined = ""
+  const resolve = (value: string) => {
+    if (/[*?[\]{}$`~]/.test(value)) return
+    const target = Filesystem.windowsPath(value)
+    if (path.isAbsolute(target)) return target
+    if (directory !== undefined) return directory ? path.join(directory, target) : value
+  }
+  return {
+    redirect(value: string) {
+      return resolve(value) ?? (directory !== undefined ? value : undefined)
+    },
+    advance<T extends PathInvocation>(invocation: T, uncertain: boolean): T & PathInvocation {
+      const command = invocation.executable.toLowerCase()
+      if (["pushd", "popd", "push-location", "pop-location"].includes(command)) directory = undefined
+      if (!directoryCommands.has(command)) return invocation
+      const targets = directoryChangeTargets(invocation)
+      const target = targets.length === 1 && targets[0] ? resolve(targets[0]) : undefined
+      directory = uncertain ? undefined : target
+      return { ...invocation, directoryTargets: target ? [target] : [] }
+    },
+  }
+}
+
 export async function shellCommandAnalysis(command: string, options?: { shell?: string }) {
   const result = await analyze(command, options?.shell ?? Shell.acceptable())
   if ("error" in result) throw new Error(result.error)
@@ -482,10 +523,24 @@ async function parseCommand(command: string, flavor: ReturnType<typeof detectPer
     const ps = parsePowerShellCommandAst(command)
     if (!ps.ok)
       return { error: `Permission PowerShell scope requires a syntactically valid static command: ${ps.reason}` }
-    const fileWriteRedirectTargets = ps.redirects
-      .filter((r) => r.isFileWrite)
-      .map((r) => stripQuotes(r.target).trim())
-      .filter(Boolean)
+    const sequence = pathSequence()
+    const fileWriteRedirectTargets: string[] = []
+    // Use statement boundaries only when the parser confirms the exact same
+    // invocation and redirect inventory, including quoted separators.
+    const statements = command.split(/(?:;|\r?\n|&&|\|\|)/).filter(value => value.trim()).map(value => parsePowerShellCommandAst(value))
+    const ordered = statements.every(item => item.ok) &&
+      JSON.stringify(statements.flatMap(item => item.ok ? item.invocations : [])) === JSON.stringify(ps.invocations) &&
+      JSON.stringify(statements.flatMap(item => item.ok ? item.redirects : [])) === JSON.stringify(ps.redirects)
+    const invocations = (ordered ? statements : [ps]).flatMap(item => {
+      if (!item.ok) return []
+      for (const redirect of item.redirects) {
+        if (!redirect.isFileWrite) continue
+        const target = sequence.redirect(stripQuotes(redirect.target).trim())
+        if (target) fileWriteRedirectTargets.push(target)
+      }
+      return item.invocations.map(invocation =>
+        sequence.advance(invocation, !ordered || item.hasDynamicSyntax || item.pipelineCount > 0))
+    })
     const commands = ps.invocations.map((inv) => {
       const semantic = [inv.executable, ...inv.arguments]
       const { subcommand, remainingArguments } = extractSubcommandAndArguments(semantic)
@@ -510,7 +565,7 @@ async function parseCommand(command: string, flavor: ReturnType<typeof detectPer
     })
     return {
       analysis: {
-        invocations: ps.invocations,
+        invocations,
         hasFileWriteRedirect: ps.hasFileWriteRedirect,
         fileWriteRedirectTargets,
         safetyTier,
@@ -535,14 +590,21 @@ async function parseCommand(command: string, flavor: ReturnType<typeof detectPer
       return { error: "Permission shell scope requires a syntactically valid command" }
     }
     let wrapped = false
-    const rawInvocations: Array<{ executable: string; arguments: string[] }> = []
+    const sequence = pathSequence()
+    const steps: Array<{ end: number; apply: () => void }> = []
+    const rawInvocations: Array<{ executable: string; arguments: string[]; directoryTargets?: readonly string[] }> = []
     const commands = syntax.rootNode.descendantsOfType("command").flatMap((node) => {
       if (!node) return []
       const tokens = commandTokens(node)
       if (tokens.length === 0) return []
       const unwrapped = unwrapCommandWrappers(tokens)
       if (tokens[0] !== unwrapped.executable) wrapped = true
-      rawInvocations.push(unwrapped)
+      const statement = node.parent?.type === "redirected_statement" ? node.parent : node
+      const uncertain = !["program", "list"].includes(statement.parent?.type ?? "") ||
+        statement.parent?.children.some(child => child?.type === "||") === true
+      steps.push({ end: statement.endIndex, apply: () => {
+        rawInvocations.push(sequence.advance(unwrapped, uncertain))
+      } })
       const semantic = [unwrapped.executable, ...unwrapped.arguments]
       const { subcommand, remainingArguments } = extractSubcommandAndArguments(semantic)
       return [{ executable: unwrapped.executable, subcommand, argument_sha256: digest(remainingArguments) }]
@@ -567,7 +629,10 @@ async function parseCommand(command: string, flavor: ReturnType<typeof detectPer
           const isWindowsNullDevice =
             process.platform === "win32" && Boolean(targetPath && /^(?:\\\\\.\\|\/\/\.\/)?nul$/i.test(targetPath))
           if (targetPath && targetPath !== "/dev/null" && !isWindowsNullDevice && !targetPath.startsWith("&")) {
-            fileWriteRedirectTargets.push(targetPath)
+            steps.push({ end: node.startIndex, apply: () => {
+              const target = sequence.redirect(targetPath)
+              if (target) fileWriteRedirectTargets.push(target)
+            } })
           }
         }
         return [
@@ -577,6 +642,7 @@ async function parseCommand(command: string, flavor: ReturnType<typeof detectPer
           },
         ]
       })
+    for (const step of steps.sort((a, b) => a.end - b.end)) step.apply()
     const endpoints = syntax.rootNode
       .descendantsOfType(["word", "string", "raw_string"])
       .flatMap((node) =>

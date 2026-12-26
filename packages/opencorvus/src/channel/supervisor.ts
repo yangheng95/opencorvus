@@ -24,6 +24,7 @@ type State = {
   lifecycleTail: Promise<void>
   status: RuntimeStatus
   detail: string
+  failedChannels: Array<{ channel: string; error: string }>
   plan?: RuntimePlan
   logs: string[]
 }
@@ -44,6 +45,7 @@ export namespace ChannelSupervisor {
       lifecycleTail: Promise.resolve(),
       status: "disabled",
       detail: "No managed channel runtime active.",
+      failedChannels: [],
       logs: [],
     }),
     async (current) => {
@@ -142,7 +144,10 @@ export namespace ChannelSupervisor {
     const view = snapshot(current)
     const failure = current.runtime?.health.failedChannels.find((item) => item.channel === id)
     if (failure) return { runtime_status: "error", runtime_detail: failureDetail(failure.detail, current.plan?.env, failure.channel) }
-    if (view.channels.includes(id) || (view.status !== "running" && current.plan?.channels.includes(id))) {
+    if (view.channels.includes(id)) {
+      return { runtime_status: view.status, runtime_detail: `Managed runtime active for ${id}.` }
+    }
+    if (view.status !== "running" && current.plan?.channels.includes(id)) {
       return { runtime_status: view.status, runtime_detail: view.detail }
     }
     return {
@@ -250,6 +255,7 @@ function desired(config?: Record<string, unknown>) {
 async function syncRuntime(current: State, next: RuntimePlan, force = false) {
   await stop(current)
   current.plan = next
+  current.failedChannels = []
   if (!next.env) {
     current.status = next.status
     current.detail = next.detail
@@ -341,6 +347,10 @@ async function startInProcess(env: Record<string, string>, current: State): Prom
     }
     throw startupError
   }
+  current.failedChannels = receipt.failedChannels.map((item) => ({
+    channel: item.channel,
+    error: failureDetail(item.detail, env, item.channel),
+  }))
   log.info("channel runtime started", {
     channels: receipt.channels,
     failedChannels: receipt.failedChannels.map((item) => item.channel),
@@ -361,8 +371,12 @@ function snapshot(current: State) {
   const running = channels.length > 0
   const pending = current.cleanupPending.size > 0 || health?.cleanupPending
   const status: RuntimeStatus = current.status === "running" && !running ? "error" : current.status
+  const failedSummary =
+    current.failedChannels.length > 0
+      ? ` Failed: ${current.failedChannels.map((item) => `${item.channel} (${item.error})`).join("; ")}.`
+      : ""
   const detail = running
-    ? "Managed runtime active for " + channels.join(", ") + "."
+    ? `Managed runtime active for ${channels.join(", ")}.${failedSummary}`
     : pending
       ? "Channel runtime cleanup pending. " + current.detail
       : health?.terminal

@@ -89,11 +89,7 @@ export async function replacePackageReferences(input: {
   projectDirectory: string
 }): Promise<{ global: number; projects: number; sessions: number }> {
   const replaced = { global: 0, projects: 0, sessions: 0 }
-  const installed = await ExpertSquadRegistry.discoverInstalledPackageIdentities(input.projectDirectory)
-  if (input.installationScope === "project") {
-    const globalReplacement = installed.some((identity) => identity.id === input.id && identity.location === "global")
-    if (globalReplacement) return replaced
-  } else {
+  if (input.installationScope === "global") {
     const global = await Config.getGlobal()
     if (PromptProfileConfigSchema.parse(global.prompt_profile).active === input.id) {
       await updateGlobalConfigPatchAtomic((current) => {

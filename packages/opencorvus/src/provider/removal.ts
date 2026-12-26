@@ -12,7 +12,8 @@ import { Filesystem } from "@/util/filesystem"
 import { withKeyedLock } from "@/util/lock"
 import { Instance } from "@/project/instance"
 import { Database, eq } from "@/storage/db"
-import { ProjectTable, registeredProject } from "@/project/project.sql"
+import { registeredDirectories } from "@/project/project-registry"
+import { samePath } from "@/project/project-identity"
 import { SessionTable } from "@/session/session.sql"
 
 const removalLocks = new Map<string, Promise<unknown>>()
@@ -48,46 +49,41 @@ function sourceOwnsProvider(current: Config.Source, providerID: string, dependen
   )
 }
 
-async function anotherScopeStillUsesProvider(providerID: string, excludedProjectID?: string): Promise<boolean> {
+async function anotherScopeStillUsesProvider(providerID: string, excludedDirectory?: string): Promise<"shared" | "unresolved" | "unused"> {
   function usesProvider(config: Config.Source) {
     return Boolean(config.provider && Object.hasOwn(config.provider, providerID)) ||
       activeModelReferences(config).some((ref) => ref.providerID === providerID)
   }
   // The credential is shared. Only a complete inventory can authorize destruction.
   try {
-    if (usesProvider(await Config.getGlobal())) return true
-    const projects = Database.use((db) => db
-      .select({ id: ProjectTable.id, worktree: ProjectTable.worktree })
-      .from(ProjectTable)
-      .where(registeredProject)
-      .all())
-    for (const project of projects) {
-      if (project.id === excludedProjectID) continue
-      if (!project.worktree || usesProvider(await Config.snapshotForProject(project.worktree))) return true
-      const referenced = Database.use((db) => db
-        .select({ metadata: SessionTable.metadata })
-        .from(SessionTable)
-        .where(eq(SessionTable.project_id, project.id))
-        .all()
-        .some(({ metadata }) => providerOverlayPaths(metadata?.configOverlay, providerID).length > 0))
-      if (referenced) return true
+    if (usesProvider(await Config.getGlobal())) return "shared"
+    for (const directory of registeredDirectories()) {
+      if (!directory) return "unresolved"
+      if (excludedDirectory && samePath(directory, excludedDirectory)) continue
+      if (usesProvider(await Config.snapshotForProject(directory))) return "shared"
     }
-    return false
+    const referenced = Database.use((db) => db
+      .select({ metadata: SessionTable.metadata })
+      .from(SessionTable)
+      .all()
+      .some(({ metadata }) => providerOverlayPaths(metadata?.configOverlay, providerID).length > 0))
+    return referenced ? "shared" : "unused"
   } catch {
-    return true
+    return "unresolved"
   }
 }
 
-function clearRemovedProviderSessionOverlays(projectID: string, providerID: string): string[][] {
+function clearRemovedProviderSessionOverlays(projectID: string, directory: string, providerID: string): string[][] {
   const detached: string[][] = []
   Database.immediateTransaction((db) => {
     const rows = db
-      .select({ id: SessionTable.id, metadata: SessionTable.metadata })
+      .select({ id: SessionTable.id, directory: SessionTable.directory, metadata: SessionTable.metadata })
       .from(SessionTable)
       .where(eq(SessionTable.project_id, projectID))
       .all()
     const now = Date.now()
     for (const row of rows) {
+      if (!samePath(directory, row.directory)) continue
       const metadata = row.metadata
       if (!metadata || !isRecord(metadata.configOverlay)) continue
       // Drizzle decoded this row inside the write transaction.
@@ -145,21 +141,27 @@ export async function removeProvider(input: {
 
       const currentProjectID = input.scope === "project" ? Instance.current()?.project.id : undefined
       if (currentProjectID) {
-        removedReferences.push(...clearRemovedProviderSessionOverlays(currentProjectID, input.providerID))
+        removedReferences.push(...clearRemovedProviderSessionOverlays(currentProjectID, Instance.directory, input.providerID))
       }
       const canDisconnect = input.scope === "global" || Boolean(currentProjectID && (ownedInScope || removedReferences.length))
-      const shouldDisconnectCredential = canDisconnect &&
-        !(await anotherScopeStillUsesProvider(input.providerID, currentProjectID))
-
-      if (!shouldDisconnectCredential) {
+      const dependency = await anotherScopeStillUsesProvider(input.providerID, currentProjectID ? Instance.directory : undefined)
+      if (!canDisconnect || dependency !== "unused") {
+        // Keep the wire enum for clients. The receipt explains intentional retention
+        // separately from an incomplete inventory requiring another inspection.
+        const unresolved = dependency === "unresolved"
         return ProviderRemovalReceipt.parse({
           providerID: input.providerID,
           scope: input.scope,
-          status: "committed",
+          status: unresolved ? "committed_with_residue" : "committed",
           config: "committed",
           removedReferences,
-          credential: "absent",
-          residue: [],
+          credential: unresolved ? "residue" : "absent",
+          residue: dependency === "unused" ? [] : [{
+            owner: "credential",
+            message: unresolved
+              ? "Credential retained because dependency inspection could not be completed"
+              : "Credential retained because another scope shares this provider",
+          }],
         })
       }
 

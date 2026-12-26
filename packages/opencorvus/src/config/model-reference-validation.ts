@@ -1,6 +1,15 @@
+import {
+  ChannelCatalog,
+  channelState,
+  feishuVerificationError,
+  webhookDefaults,
+  type ChannelField,
+  type ChannelName,
+} from "@opencorvus-ai/channel-config"
 import { Provider } from "@/provider/provider"
 import type { Config } from "./config"
 import { ConfigCandidateValidationError } from "./candidate-error"
+import { McpConfigSchema } from "./mcp-schema"
 import { activeModelReferences } from "./model-references"
 
 function assertHttpEndpointUrl(raw: unknown, fieldPath: string): void {
@@ -41,7 +50,47 @@ function assertPositiveIntegerLimit(value: unknown, fieldPath: string): number |
   return value
 }
 
+const CHANNEL_FIELD_INDEX = new Map<string, ReadonlyMap<string, ChannelField>>(
+  ChannelCatalog.map((item) => [item.id, new Map(item.fields.map((field) => [field.key, field]))]),
+)
+
+const CHANNEL_WEBHOOK_HOST_WILDCARDS = new Set(["", "0.0.0.0", "::", "[::]"])
+
+function isChannelHttpEndpointField(fieldKey: string, field?: ChannelField): boolean {
+  const lower = fieldKey.toLowerCase()
+  if (
+    lower === "homeserver" ||
+    lower === "url" ||
+    lower === "baseurl" ||
+    lower === "incomingurl" ||
+    lower === "defaultwebhook" ||
+    lower === "webhookurl" ||
+    (lower.includes("webhook") && lower.includes("url"))
+  ) {
+    return true
+  }
+  if (field?.type === "text" && field.placeholder?.kind === "example") {
+    return /^https?:\/\//i.test(field.placeholder.value.trim())
+  }
+  return false
+}
+
+function normalizeWebhookBindHost(raw: string | undefined, fallback: string): string {
+  const value = (raw?.trim() || fallback.trim() || "0.0.0.0").toLowerCase()
+  if (value === "localhost") return "127.0.0.1"
+  return value
+}
+
+function webhookBindHostsOverlap(left: string, right: string): boolean {
+  if (left === right) return true
+  return CHANNEL_WEBHOOK_HOST_WILDCARDS.has(left) || CHANNEL_WEBHOOK_HOST_WILDCARDS.has(right)
+}
+
 function validateProviderAndChannelDeclarations(input: Config.Info, root: string): void {
+  if (typeof input.server?.publicUrl === "string" && input.server.publicUrl.trim().length > 0) {
+    assertHttpEndpointUrl(input.server.publicUrl, `${root}.server.publicUrl`)
+  }
+
   for (const [providerID, providerConfig] of Object.entries(input.provider ?? {})) {
     if (!providerID.trim() || providerID.trim() !== providerID) {
       throw new ConfigCandidateValidationError({
@@ -97,26 +146,74 @@ function validateProviderAndChannelDeclarations(input: Config.Info, root: string
     }
   }
 
+  const claimedWebhookListeners: Array<{ channelID: string; host: string; port: number }> = []
+
   for (const [channelID, channelConfig] of Object.entries(input.channel ?? {})) {
     if (!channelConfig || typeof channelConfig !== "object") continue
-    for (const [fieldKey, fieldValue] of Object.entries(channelConfig as Record<string, unknown>)) {
+    const raw = channelConfig as Record<string, unknown>
+    const catalogFields = CHANNEL_FIELD_INDEX.get(channelID)
+    for (const [fieldKey, fieldValue] of Object.entries(raw)) {
       if (typeof fieldValue !== "string") continue
+      const trimmed = fieldValue.trim()
+      if (!trimmed) continue
       const lower = fieldKey.toLowerCase()
       const isWebhookUrlField =
         lower === "defaultwebhook" ||
         lower === "webhookurl" ||
         (lower.includes("webhook") && lower.includes("url"))
-      if (!isWebhookUrlField) continue
-      const trimmed = fieldValue.trim()
-      if (!trimmed) continue
+      if (!isWebhookUrlField && !isChannelHttpEndpointField(fieldKey, catalogFields?.get(fieldKey))) continue
       const fieldPath = `${root}.channel.${channelID}.${fieldKey}`
       assertHttpEndpointUrl(trimmed, fieldPath)
-      const parsed = new URL(trimmed)
-      if (isLinkLocalMetadataHost(parsed.hostname)) {
-        throw new ConfigCandidateValidationError({
-          message: `${fieldPath}: Webhook URL host ${parsed.hostname} is not allowed.`,
-        })
+      if (isWebhookUrlField) {
+        const parsed = new URL(trimmed)
+        if (isLinkLocalMetadataHost(parsed.hostname)) {
+          throw new ConfigCandidateValidationError({
+            message: `${fieldPath}: Webhook URL host ${parsed.hostname} is not allowed.`,
+          })
+        }
       }
+    }
+
+    const catalogEntry = ChannelCatalog.find((entry) => entry.id === channelID)
+    if (!catalogEntry) continue
+    const resolved = channelState(catalogEntry.id as ChannelName, raw, {})
+    if (resolved.diagnostic && resolved.diagnostic.message !== feishuVerificationError) {
+      throw new ConfigCandidateValidationError({
+        message: `${root}.channel.${channelID}: ${resolved.diagnostic.message}`,
+      })
+    }
+    if (
+      catalogEntry.implementation.kind !== "planned" &&
+      resolved.enabled &&
+      resolved.status === "configured" &&
+      catalogEntry.id in webhookDefaults
+    ) {
+      const defaults = webhookDefaults[catalogEntry.id as keyof typeof webhookDefaults]
+      const port = resolved.port ?? Number(defaults.port)
+      const host = normalizeWebhookBindHost(resolved.values.webhookHost, defaults.host)
+      if (port > 0) {
+        const collision = claimedWebhookListeners.find(
+          (existing) => existing.port === port && webhookBindHostsOverlap(existing.host, host),
+        )
+        if (collision) {
+          throw new ConfigCandidateValidationError({
+            message: `${root}.channel.${channelID}: webhook listener ${host}:${port} conflicts with enabled channel "${collision.channelID}" (${collision.host}:${collision.port}). Configure distinct webhookPort values.`,
+          })
+        }
+        claimedWebhookListeners.push({ channelID, host, port })
+      }
+    }
+  }
+
+  for (const [mcpName, mcpConfig] of Object.entries(input.mcp ?? {})) {
+    if (!mcpConfig || typeof mcpConfig !== "object" || !("type" in mcpConfig)) continue
+    const issues = McpConfigSchema.validateMcpDefinitionIssues(mcpName, mcpConfig)
+    if (issues.length > 0) {
+      const first = issues[0]!
+      const suffix = first.path[0] === "name" ? "" : `.${first.path.join(".")}`
+      throw new ConfigCandidateValidationError({
+        message: `${root}.mcp.${mcpName}${suffix}: ${first.message}`,
+      })
     }
   }
 }

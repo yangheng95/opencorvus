@@ -399,11 +399,23 @@ export async function recoverMissionProcessSession(
               })
             }
 
+            const assertRecoveryOwner = (db: Database.TxOrDb) => {
+              deadline.signal.throwIfAborted()
+              missionAdmission.ownerPreflight(db)
+              assertControlLeaseInTransaction(db, {
+                target: "lifecycle",
+                targetID,
+                leaseID: acquired.lease.id,
+                ownerOccurrenceID,
+                now: Date.now(),
+              })
+            }
             if (exactIncompleteFrontier.length > 0) {
               await SessionLoop.terminalizeRecoveredIncompleteAssistant(
                 sessionID,
                 deadline.signal,
                 exactIncompleteFrontier.map((messageID) => ({ messageID, completedAt })),
+                assertRecoveryOwner,
               )
             }
             if (readIncompleteMissionAssistantMessageIDs(sessionID, exactIncompleteFrontier).length > 0) {
@@ -414,16 +426,7 @@ export async function recoverMissionProcessSession(
             const ownerPreflight = SessionPromptOwner.recoveryFencePreflight({
               sessionID,
               messageID: identity.wakeMessageID,
-              preflight: (db) => {
-                missionAdmission.ownerPreflight(db)
-                assertControlLeaseInTransaction(db, {
-                  target: "lifecycle",
-                  targetID,
-                  leaseID: acquired.lease.id,
-                  ownerOccurrenceID,
-                  now: Date.now(),
-                })
-              },
+              preflight: assertRecoveryOwner,
             })
             return {
               sessionID,

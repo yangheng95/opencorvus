@@ -12,6 +12,7 @@ export async function validateConfigCandidate(input: {
   config: Config.Info
   previousConfig?: Config.Info
   allowExternallyRemovedSkills?: boolean
+  allowBrokenActiveProfile?: boolean
   root: string
   projectDirectory?: string
   projectOwnedCapabilities?: boolean
@@ -22,17 +23,29 @@ export async function validateConfigCandidate(input: {
     validateConfigModelReferences(input.config, input.root, input.providerScope, input.explicitVariant === true),
   )
   try {
-    await SkillReadDiagnostics.phase("config.validate.profile", () =>
-      PromptProfileResolver.assertKnownProfileID({
-        ...(input.providerScope === "global"
-          ? { scope: "global" as const }
-          : { projectDirectory: input.projectDirectory! }),
-        profileID: PromptProfile.activeID(input.config),
-        config: input.config,
-      }),
-    )
+    const activeProfileID = PromptProfile.activeID(input.config)
+    const unchangedPersistedProfile =
+      input.previousConfig !== undefined && PromptProfile.activeID(input.previousConfig) === activeProfileID
+    let activeProfileBroken = false
+    try {
+      await SkillReadDiagnostics.phase("config.validate.profile", () =>
+        PromptProfileResolver.assertKnownProfileID({
+          ...(input.providerScope === "global"
+            ? { scope: "global" as const }
+            : { projectDirectory: input.projectDirectory! }),
+          profileID: activeProfileID,
+          config: input.config,
+        }),
+      )
+    } catch (profileError) {
+      if (input.allowBrokenActiveProfile || unchangedPersistedProfile) {
+        activeProfileBroken = true
+      } else {
+        throw profileError
+      }
+    }
     if (!input.projectOwnedCapabilities) return
-    if (input.config.skill_mounts) {
+    if (input.config.skill_mounts && !activeProfileBroken) {
       await SkillReadDiagnostics.phase("config.validate.mounts", () =>
         PromptProfileResolver.assertSkillMountConfig({
           projectDirectory: input.projectDirectory!,

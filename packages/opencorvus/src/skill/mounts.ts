@@ -461,7 +461,11 @@ export namespace SkillMount {
     refresh?: boolean
     expertSquadID?: string
   }): Promise<Matrix> {
-    if (input?.refresh) await SkillManager.refreshDiscoveryState()
+    if (input?.refresh) {
+      await SkillManager.refreshDiscoveryState()
+      const { ExpertSquadRegistry } = await import("@/expert-squad/registry")
+      await ExpertSquadRegistry.clearInventoryProjections()
+    }
     const catalog = await SkillReadDiagnostics.phase("matrix.config", () => EffectiveConfig.catalog(input?.sessionID))
     return projectMatrix(catalog, input)
   }

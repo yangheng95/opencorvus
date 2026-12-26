@@ -68,6 +68,7 @@ export async function assertVisualQaArtifactReadable(input: {
  * readability but do not pretend to be Browser Preview visual proof.
  */
 export async function assertVisualQaEvidence(input: {
+  viewport?: { width: number; height: number; device_scale_factor?: number }
   taskID?: string
   type: VisualQaEvidenceType
   locator: ArtifactReadLocator
@@ -127,6 +128,24 @@ export async function assertVisualQaEvidence(input: {
       `visual QA ${input.type} evidence status=${evidence.status}; accepted visual proof requires status=passed`,
     )
   }
+  if (input.viewport) {
+    const claim = input.viewport
+    if (evidence.operationKind === "preview-capture") assertCaptureViewport(evidence.capture, claim)
+    else if (evidence.operationKind === "reference-comparison") {
+      const region = z.object({
+        viewport_id: z.literal(evidence.viewportID), implementation_viewport: dimensions,
+      }).parse(evidence.capture.region)
+      assertDimensions(region.implementation_viewport, claim)
+    } else if (evidence.operationKind === "scroll-slice-comparison") {
+      const manifest = loaded.bytesByRole.get("manifest")
+      if (!manifest) throw new Error("Missing verified scroll comparison manifest")
+      const result = z.object({
+        operation: z.literal("scroll-slice-comparison"), viewportID: z.literal(evidence.viewportID),
+        implementation: z.object({ viewport: dimensions }),
+      }).parse(JSON.parse(manifest.toString("utf8")))
+      assertDimensions(result.implementation.viewport, claim)
+    }
+  }
   // The Browser Preview reader validates the complete role inventory before loading bytes.
   for (const role of RequiredImageRoles[evidence.operationKind]) {
     const resource = evidence.resourceRefs[role]
@@ -142,4 +161,26 @@ export async function assertVisualQaEvidence(input: {
     stateID: evidence.stateID,
     viewportID: evidence.viewportID,
   }
+}
+
+const dimensions = z.object({ width: z.number().int().positive(), height: z.number().int().positive() })
+type Dimensions = z.infer<typeof dimensions>
+
+function assertDimensions(actual: Dimensions, claim: Dimensions & { device_scale_factor?: number }) {
+  if ((claim.device_scale_factor ?? 1) !== 1 || actual.width !== claim.width || actual.height !== claim.height) {
+    throw new Error("Visual QA viewport does not match the verified Browser Preview capture dimensions")
+  }
+  return { width: actual.width, height: actual.height, device_scale_factor: 1 }
+}
+
+/** Preview captures use a fixed device scale of one. Reviewer dimensions
+ * must describe both the requested and the actual uncapped viewport. */
+export function assertCaptureViewport(
+  capture: { requested_viewport?: Dimensions; viewport?: Dimensions & { capped: boolean } },
+  claim: Dimensions & { device_scale_factor?: number },
+) {
+  const { requested_viewport: requested, viewport: actual } = capture
+  if (!requested || !actual || actual.capped) throw new Error("Visual QA requires an uncapped verified viewport")
+  assertDimensions(requested, claim)
+  return assertDimensions(actual, claim)
 }

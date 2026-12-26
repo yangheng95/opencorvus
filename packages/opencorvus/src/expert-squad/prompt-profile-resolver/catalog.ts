@@ -115,7 +115,10 @@ async function catalogInventory(projectDirectory?: string): Promise<CatalogInven
   return ExpertSquadRegistry.stableInventory(async (generation) => {
     const key = `${projectDirectory ? path.resolve(projectDirectory) : "<global>"}:${ExpertSquadRegistry.genomeCacheIdentity(projectDirectory)}`
     const active = catalogInventoryCache.get(key)
-    if (active?.generation === generation) return active.inventory
+    if (active?.generation === generation) {
+      const existing = await active.inventory
+      if (existing.issues.length === 0) return existing
+    }
     const inventory = buildCatalogInventory(projectDirectory)
     catalogInventoryCache.delete(key)
     catalogInventoryCache.set(key, { generation, inventory })
@@ -466,12 +469,18 @@ export async function settingsDetail(input: {
     if (declaration?.builtIn) selected = catalogSummaryFromPackage(declaration)
   } else {
     if (!input.namespace) throw new Error("Installed expert squad settings detail requires namespace.")
-    const loaded = await ExpertSquadRegistry.loadInstalledCatalogPackage({
-      projectDirectory: input.projectDirectory,
-      installationScope: input.installationScope,
-      namespace: input.namespace,
-      id: input.id,
-    })
+    let loaded: ExpertSquadRegistry.CatalogPackage | undefined
+    try {
+      loaded = await ExpertSquadRegistry.loadInstalledCatalogPackage({
+        projectDirectory: input.projectDirectory,
+        installationScope: input.installationScope,
+        namespace: input.namespace,
+        id: input.id,
+      })
+    } catch {
+      await ExpertSquadRegistry.clearInventoryProjections()
+      return undefined
+    }
     if (loaded) {
       if (
         !declaration ||

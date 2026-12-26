@@ -3,6 +3,8 @@
  * 提供标题提取和内容长度校验功能
  */
 
+import z from "zod"
+
 /** 标题最大长度（Unicode 码点字符数） */
 const TITLE_LENGTH = 15
 
@@ -10,7 +12,7 @@ const TITLE_LENGTH = 15
 export const MAX_CONTENT_LENGTH = 2000
 
 /**
- * 统计字符串中的 Unicode 码点数量，与 Zod v4 string.max() 保持单一事实来源一致
+ * 统计字符串中的 Unicode 码点数量
  */
 export function codePointLength(content: string): number {
   let count = 0
@@ -42,3 +44,7 @@ export function extractTitle(content: string): string {
 export function validateContent(content: string): boolean {
   return content.trim().length > 0 && codePointLength(content) <= MAX_CONTENT_LENGTH
 }
+
+export const QuickNoteContent = z.string().min(1).refine(validateContent, {
+  message: `Content must contain non-whitespace text and at most ${MAX_CONTENT_LENGTH} Unicode code points`,
+}).meta({ maxLength: MAX_CONTENT_LENGTH })

@@ -25,7 +25,7 @@ export const updateMessage = fn(Message.Info, async (msg) => {
 })
 
 type RecoveryTarget = { sessionID: string; messageID: string }
-type InterruptedTurn = { completedAt: number; interruption: Error; recoveredCoordinationPart: boolean }
+type InterruptedTurn = { completedAt: number; interruption: Error }
 
 /** Close a recovered assistant from its current complete invocation facts.
  * The caller holds the existing physical Prompt owner through model handoff. */
@@ -40,11 +40,15 @@ export function completeRecoveredToolMessage(input: RecoveryTarget & { owner: Se
 }
 
 /** The previous physical owner has exited and all recoverable tool requests have been settled. */
-export function completeInterruptedAssistant(input: RecoveryTarget & { recoveryGeneration?: string }, turn: InterruptedTurn) {
+export function completeInterruptedAssistant<T extends InterruptedTurn>(
+  input: RecoveryTarget & { recoveryGeneration?: string; assertOwner?: (db: Database.TxOrDb) => void },
+  turn: T,
+) {
   Database.immediateTransaction((db) => {
     if (input.recoveryGeneration) {
       SessionPromptOwner.requireGenerationInTransaction(db, input.sessionID, input.recoveryGeneration)
     }
+    input.assertOwner?.(db)
     const result = settleRecoveredAssistant(db, input, turn)
     if (result.status === "waiting") throw new HostProcessingFaultError(`Assistant ${input.messageID} still owns unfinished tools`)
   })
@@ -61,7 +65,7 @@ function settleRecoveredAssistant(
   if (!row) throw new NotFoundError({ message: `Message not found: ${input.messageID}` })
   const info = Message.Assistant.parse({ ...row.data, id: row.id, sessionID: row.session_id })
   if (info.time.completed !== undefined) return { status: "settled", info, disposition: "continue" }
-  const tools = db.select({ outcome: ToolPartOutcomeTable.data }).from(ToolPartRequestTable)
+  const tools = db.select({ request: ToolPartRequestTable.data, outcome: ToolPartOutcomeTable.data }).from(ToolPartRequestTable)
     .leftJoin(ToolPartOutcomeTable, eq(ToolPartOutcomeTable.request_part_id, ToolPartRequestTable.id))
     .where(eq(ToolPartRequestTable.message_id, info.id)).all()
   if (tools.some((tool) => !tool.outcome)) return { status: "waiting", info, disposition: "continue" }
@@ -98,7 +102,12 @@ function settleRecoveredAssistant(
     error.name = providerFailure.data.error?.name ?? "ProcessExecutionInterruptedError"
     info.error = Message.fromError(error, { providerID: info.providerID })
   }
-  if (!info.error && turn && !turn.recoveredCoordinationPart && disposition === "continue") {
+  const coordinationSettled = tools.some(({ request, outcome }) =>
+    request.tool === "respond_agent_coordination" &&
+    (outcome?.outcome === "completed" ||
+      (outcome?.outcome === "failed" && outcome.failure.kind === "agent-coordination-action-superseded")),
+  )
+  if (!info.error && turn && !coordinationSettled && disposition === "continue") {
     info.error = Message.fromError(turn.interruption, { providerID: info.providerID })
   }
   info.finish = info.error ? "error" : "tool-calls"

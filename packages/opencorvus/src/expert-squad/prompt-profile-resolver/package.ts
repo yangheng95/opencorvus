@@ -1,3 +1,5 @@
+import z from "zod"
+import { NamedError } from "@opencorvus-ai/util/error"
 import { PromptProfile, PromptProfileIDSchema } from "@/agent/prompt-profile"
 import { RuntimeTemplateRegistry } from "@/agent/runtime-template-registry"
 import { UNIVERSAL_BUILD_AGENT_ID, UNIVERSAL_BUILD_DESCRIPTION, UNIVERSAL_BUILD_LABEL } from "@/agent/universal-build"
@@ -90,6 +92,16 @@ export async function discoverAvailableExternalPackages(projectDirectory?: strin
   return { items, installations, issues, warnings: project?.warnings ?? [] }
 }
 
+export const PromptProfilePackageCorruptError = NamedError.create(
+  "PromptProfilePackageCorruptError",
+  z.object({
+    message: z.string(),
+    profileID: z.string(),
+    scope: z.enum(["project", "global"]),
+    location: z.string().optional(),
+  }),
+)
+
 /** Resolve a live selection once. A pinned Task uses its recorded snapshot instead. */
 export async function requireProfile(input: SchedulerCapabilityInput, profileID: string) {
   PromptProfileIDSchema.parse(profileID)
@@ -101,7 +113,11 @@ export async function requireProfile(input: SchedulerCapabilityInput, profileID:
   const builtIn = builtInPackage(profileID)
   if (builtIn) {
     if (discovered?.issues.some((issue) => issue.id === profileID)) {
-      throw new Error(builtInCollisionMessage(profileID))
+      throw new PromptProfilePackageCorruptError({
+        message: builtInCollisionMessage(profileID),
+        profileID,
+        scope: input.scope ?? "project",
+      })
     }
     return { builtIn: true as const, pkg: builtIn }
   }
@@ -109,19 +125,51 @@ export async function requireProfile(input: SchedulerCapabilityInput, profileID:
   const entry = discovered?.items.find((candidate) => candidate.id === profileID)
   if (!entry) {
     const issue = discovered?.issues.find((candidate) => candidate.id === profileID)
-    if (issue) throw new Error(issue.message)
+    if (issue) {
+      throw new PromptProfilePackageCorruptError({
+        message: issue.message,
+        profileID,
+        scope: input.scope ?? "project",
+        location: issue.location,
+      })
+    }
     throw new PromptProfileNotFoundError({
       message: `Unknown prompt profile ${JSON.stringify(profileID)}`,
       profileID,
       scope: input.scope ?? "project",
     })
   }
-  const loaded = await ExpertSquadRegistry.loadPackage(entry.root)
-  if (loaded.id !== profileID) {
-    const scope = input.scope === "global" ? "global " : ""
-    throw new Error(
-      `Discovered ${scope}expert squad ${JSON.stringify(profileID)} loaded mismatched manifest id ${JSON.stringify(loaded.id)}.`,
+  let loaded: ExpertSquadRegistry.LoadedPackage
+  try {
+    loaded = await ExpertSquadRegistry.loadPackage(entry.root)
+  } catch (error) {
+    // Disk contents disagreed with cached discovery; invalidate so inventory-status
+    // and diagnostics immediately project the current issue instead of stale zero counts.
+    await ExpertSquadRegistry.clearInventoryProjections()
+    const refreshed =
+      directory || input.scope === "global"
+        ? await discoverAvailableExternalPackages(directory, false).catch(() => undefined)
+        : undefined
+    const refreshedIssue = refreshed?.issues.find((candidate) => candidate.id === profileID)
+    throw new PromptProfilePackageCorruptError(
+      {
+        message: refreshedIssue?.message ?? (error instanceof Error ? error.message : String(error)),
+        profileID,
+        scope: input.scope ?? "project",
+        location: refreshedIssue?.location ?? entry.root,
+      },
+      { cause: error },
     )
+  }
+  if (loaded.id !== profileID) {
+    await ExpertSquadRegistry.clearInventoryProjections()
+    const scope = input.scope === "global" ? "global " : ""
+    throw new PromptProfilePackageCorruptError({
+      message: `Discovered ${scope}expert squad ${JSON.stringify(profileID)} loaded mismatched manifest id ${JSON.stringify(loaded.id)}.`,
+      profileID,
+      scope: input.scope ?? "project",
+      location: entry.root,
+    })
   }
   return { builtIn: false as const, pkg: { ...loaded, installationScope: entry.installationScope } }
 }

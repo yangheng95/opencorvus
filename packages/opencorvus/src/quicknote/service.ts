@@ -7,7 +7,7 @@ import { Database, eq } from "@/storage/db"
 import { Identifier } from "@/id/id"
 import { ProjectInstanceContext } from "@/project/instance-context"
 import { QuickNoteTable } from "./quicknote.sql"
-import { extractTitle, validateContent } from "./text-processor"
+import { extractTitle, QuickNoteContent, MAX_CONTENT_LENGTH } from "./text-processor"
 
 interface CreateNoteResult {
   note_id: string
@@ -19,8 +19,8 @@ export function createNote(input: { content: string; projectID?: string }): Crea
   if (!content.trim()) {
     throw new Error("内容不能为空白字符")
   }
-  if (!validateContent(content)) {
-    throw new Error(`内容长度不能超过 2000 字符`)
+  if (!QuickNoteContent.safeParse(content).success) {
+    throw new Error(`内容长度不能超过 ${MAX_CONTENT_LENGTH} 字符`)
   }
 
   const noteId = Identifier.ascending("note")

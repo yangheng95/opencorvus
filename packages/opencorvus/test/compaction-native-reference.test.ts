@@ -239,7 +239,7 @@ async function exercise(
         const session = await Session.create({ kind: "assistant", title: "Native reference" })
         const authored = await CompactionPolicyCase.history({ target, project: project.path })
         const user = await authored.user(session.id, "Preserve TRACE-NATIVE-731 and the current draft authorization.")
-        const input: Omit<LLM.StreamInput, "tools"> = {
+        const input = {
           user,
           sessionID: session.id,
           model,
@@ -248,7 +248,7 @@ async function exercise(
           system: [],
           messages: [{ role: "user", content: "Preserve TRACE-NATIVE-731 and the current draft authorization." }],
           abort: AbortSignal.timeout(30_000),
-        }
+        } satisfies Omit<LLM.StreamInput, "tools">
         const compact = CompactionNativeReference.compact({
           stream: input,
           artifactPath: path.join(project.path, "native-output.json"),

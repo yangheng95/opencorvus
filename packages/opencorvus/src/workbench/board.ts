@@ -1,3 +1,4 @@
+import { sliceUtf16 } from "@/util/utf8"
 import { reviewJudgment } from "./review-judgment"
 import { Log } from "@/util/log"
 import { canonicalWireSha256 } from "@/util/canonical-digest"
@@ -479,14 +480,15 @@ function taskProcessIncidents(
   ).slice(-BOARD_HISTORY_LIMIT)
 }
 
-function clipBoard(input: string) {
+export function clipBoard(input: string) {
   if (input.length <= BOARD_SUMMARY_LIMIT) return input
-  return `${input.slice(0, BOARD_SUMMARY_LIMIT)}\n...[truncated]`
+  return `${sliceUtf16(input, 0, BOARD_SUMMARY_LIMIT)}\n...[truncated]`
 }
 
-function clipArtifactString(input: string) {
+export function clipArtifactString(input: string) {
   if (input.length <= BOARD_ARTIFACT_STRING_LIMIT) return input
-  return `${input.slice(0, BOARD_ARTIFACT_STRING_LIMIT)}\n...[truncated ${input.length - BOARD_ARTIFACT_STRING_LIMIT} chars]`
+  const retained = sliceUtf16(input, 0, BOARD_ARTIFACT_STRING_LIMIT)
+  return `${retained}\n...[truncated ${input.length - retained.length} chars]`
 }
 
 function compactArtifactValue(input: unknown, depth = 0): unknown {

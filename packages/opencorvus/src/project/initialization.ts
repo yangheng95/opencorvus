@@ -22,6 +22,7 @@ async function validateInstanceConversationCapabilities() {
       projectDirectory: Instance.project.worktree,
       projectOwnedCapabilities: true,
       allowExternallyRemovedSkills: true,
+      allowBrokenActiveProfile: true,
     })
   })
 }

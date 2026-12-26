@@ -43,7 +43,8 @@ describe("ChannelSupervisor physical runtime receipt", () => {
           }).toEqual({
             running: {
               status: "running",
-              detail: "Managed runtime active for matrix.",
+              detail:
+                "Managed runtime active for matrix. Failed: wecom (WeCom agentId must be a positive integer); signal (Channel polling failed: 503).",
               channels: ["matrix"],
               logs: ["Registered: matrix", "Registered: signal", "Channel runtime active: matrix"],
               running: true,

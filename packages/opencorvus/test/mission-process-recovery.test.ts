@@ -243,8 +243,8 @@ describe("canonical Mission close and process reconciliation", () => {
       first: listGlobalMissionProcessRecoveryCandidates({ scopeProjectID: first!.projectID, limit: 4 }),
       second: listGlobalMissionProcessRecoveryCandidates({ scopeProjectID: second!.projectID, limit: 4 }),
     }).toEqual({
-      first: [{ sessionID: first!.sessionID, directory: first!.directory }],
-      second: [{ sessionID: second!.sessionID, directory: second!.directory }],
+      first: [{ sessionID: first!.sessionID, projectID: first!.projectID, directory: first!.directory }],
+      second: [{ sessionID: second!.sessionID, projectID: second!.projectID, directory: second!.directory }],
     })
 
     for (const item of [first!, second!]) {
@@ -255,7 +255,7 @@ describe("canonical Mission close and process reconciliation", () => {
       expect(deleted()).toBe(true)
       if (item === first) {
         expect(listGlobalMissionProcessRecoveryCandidates({ scopeProjectID: second!.projectID, limit: 4 })).toEqual([
-          { sessionID: second!.sessionID, directory: second!.directory },
+          { sessionID: second!.sessionID, projectID: second!.projectID, directory: second!.directory },
         ])
       }
     }
@@ -429,7 +429,7 @@ describe("canonical Mission close and process reconciliation", () => {
             }],
           })
           expect(listGlobalMissionProcessRecoveryCandidates({ sessionID, limit: 1 })).toEqual([
-            { sessionID, directory: mission.directory },
+            { sessionID, projectID: mission.projectID, directory: mission.directory },
           ])
           expect(readActionableMissionProcessRecoveryWake({
             sessionID, missionID: mission.missionID, openedEventID: opened.eventID,

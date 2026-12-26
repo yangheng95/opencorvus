@@ -2,16 +2,14 @@ import { FrictionCollector } from "@/rsi/friction-collector"
 import { Database as RewindDatabase, and, eq, sql } from "@/storage/db"
 import { RsiFrictionEventTable } from "@/rsi/rsi.sql"
 import fs from "node:fs"
-import { readFile } from "node:fs/promises"
 import path from "node:path"
 import z from "zod"
 import { NotFoundError } from "@/storage/db"
-import { FileTime } from "@/file/time"
 import { ProjectInstanceContext } from "@/project/instance-context"
 import { Project } from "@/project/project"
 import { Snapshot } from "@/snapshot"
 import { sha256 } from "@/snapshot/rewind-target"
-import { FileCheckpoints, type FileCheckpointRecord, type RewindFile } from "@/snapshot/checkpoint"
+import { FileCheckpoints, type FileCheckpointRecord, type RewindFile, type RewindReceipt } from "@/snapshot/checkpoint"
 import { requireTimelineEntityOrderKey } from "@/timeline/order"
 import { Filesystem } from "@/util/filesystem"
 import { Session } from "./index"
@@ -87,6 +85,7 @@ async function preview(sessionID: string, targetMessageID: string): Promise<Sess
   const after = messages.slice(targetIndex + 1)
   // Copied transcripts retain evidence, not the source's file ownership.
   const local = after.filter(msg => msg.info.copySources === undefined)
+  await FileCheckpoints.recoverRewind(sessionID, publishRewind)
   const { records, eviction } = await FileCheckpoints.coverage(sessionID)
   const relevant = new Set(local.map(msg => msg.info.id))
   const matched = records.filter(record => relevant.has(record.messageID))
@@ -197,17 +196,11 @@ function normalizedPathKeys(file: string, baseDir: string): [string] | [string, 
   }
 }
 
-async function refreshRevertedFileTimes(sessionID: string, filePaths: readonly string[]): Promise<void> {
-  for (const filePath of filePaths) {
-    try {
-      const bytes = await readFile(filePath)
-      FileTime.read(sessionID, filePath, bytes)
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException)?.code === "ENOENT") {
-        FileTime.forget(sessionID, filePath)
-      }
-    }
-  }
+function publishRewind(receipt: RewindReceipt) {
+  const { projectID, sessionID, targetMessageID, operationID, files, forkedSessionID } = receipt
+  RewindDatabase.immediateTransaction(db => FrictionCollector.append(db, {
+    projectID, sessionID, occurrenceID: JSON.stringify(["rewind", sessionID, targetMessageID, operationID]),
+  }, "user_rewind", targetMessageID, { targetMessageID, operationID, files, forkedSessionID }))
 }
 
 function verifyPreview(plan: SessionRewindPlan, expected?: string) {
@@ -221,7 +214,6 @@ function verifyPreview(plan: SessionRewindPlan, expected?: string) {
 
 async function applyRewindPlan(plan: SessionRewindPlan, fork?: () => Promise<Session.Info>, expected?: string) {
   const { worktree } = ProjectInstanceContext.use()
-  const patches: Snapshot.StepPatch[] = []
   const files: RewindFile[] = []
   const boundaries = new Map(plan.priorBoundaries)
   for (const [index, step] of plan.steps.entries()) {
@@ -236,45 +228,30 @@ async function applyRewindPlan(plan: SessionRewindPlan, fork?: () => Promise<Ses
       continue
     }
     const patch = { ...step, resumeBefore: step.files.filter(resumeBefore) }
-    if (!plan.mixed.size) {
-      patches.push(patch)
-      continue
-    }
-    const standalone: string[] = []
-    const mixed: string[] = []
-    for (const file of step.files) {
-      const key = Filesystem.normalizeForCompare(path.resolve(worktree, file))
-      if (plan.mixed.has(key)) mixed.push(file)
-      else standalone.push(file)
-    }
-    if (standalone.length) patches.push({ ...patch, files: standalone })
-    if (mixed.length) files.push(...await Snapshot.checkpointFiles({ ...patch, files: mixed }))
+    // Resolve Git tree entries through the existing mixed-path reader. Every
+    // eligible file now shares one lock, before-image check and receipt writer.
+    files.push(...await Snapshot.checkpointFiles(patch))
   }
-  const paths = [...new Set(patches.flatMap(patch => patch.files.map(file => path.resolve(worktree, file))))]
-  const restore = paths.length ? await Snapshot.prepareRevert(patches, "if-unchanged") : undefined
   let forkedSession: Session.Info | undefined
   try {
     const { revertedFiles, skippedFiles } = await FileCheckpoints.revertFiles(plan.sessionID, files, {
-      paths,
+      paths: [],
+      rewind: {
+        targetMessageID: plan.targetMessageID,
+        publish: publishRewind,
+        get forkedSessionID() { return forkedSession?.id },
+        async verify() {
+          // Staging and file-lock acquisition can span further conversation writes.
+          if (expected !== undefined) verifyPreview(await preview(plan.sessionID, plan.targetMessageID), expected)
+        },
+      },
       async apply() {
-        // Staging and file-lock acquisition can span further conversation writes.
-        if (expected !== undefined) verifyPreview(await preview(plan.sessionID, plan.targetMessageID), expected)
         // The Git trees and checkpoint bytes are verified. Only the real copy
         // transaction can admit this boundary and its current execution owner.
         forkedSession = await fork?.()
-        if (!restore) return
-        const result = await restore()
-        await refreshRevertedFileTimes(plan.sessionID, result.revertedFiles.map(file => path.resolve(worktree, file)))
-        return result
+        return undefined
       },
     })
-    if (revertedFiles.length) {
-      RewindDatabase.immediateTransaction(db => FrictionCollector.append(db, {
-        projectID: ProjectInstanceContext.use().project.id,
-        sessionID: plan.sessionID,
-        occurrenceID: JSON.stringify(["rewind", plan.sessionID, plan.targetMessageID, forkedSession?.id]),
-      }, "user_rewind", plan.targetMessageID, { files: revertedFiles }))
-    }
     const skipped = skippedFiles.map((file) =>
       path.isAbsolute(file)
         ? plan.mixed.get(Filesystem.normalizeForCompare(file)) ?? formatRewindDisplayPath(file, worktree)

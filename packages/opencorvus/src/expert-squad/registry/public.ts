@@ -51,6 +51,7 @@ export {
   stableInventory,
   discoverAvailable,
   invalidateAvailable,
+  clearInventoryProjections,
   discoverGlobalAvailable,
   discoverInstalledPackageIdentities,
 } from "./inventory"

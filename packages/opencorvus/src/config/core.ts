@@ -154,14 +154,6 @@ function redactConfigValue(value: unknown, container?: string, secretKeys?: Read
   }))
 }
 
-const REDACTED_CREDENTIAL_KEY_PATTERN =
-  /(?:^|[-_ ])(?:key|token|secret|password|passwd|credentials?|bearer|authorization|cookie)$/i
-
-function isRedactedSecretKey(key: string): boolean {
-  const words = key.replace(/([a-z0-9])([A-Z])/g, "$1_$2")
-  return REDACTED_CREDENTIAL_KEY_PATTERN.test(words)
-}
-
 function collectRedactedSecretPatchPaths(
   value: unknown,
   prefix: string,
@@ -182,7 +174,7 @@ function collectRedactedSecretPatchPaths(
       collectRedactedSecretPatchPaths(entry, fieldPath, found, undefined, SECRET_CHANNEL_FIELDS.get(key))
       continue
     }
-    if (container === "headers" || secretKeys?.has(key) || isRedactedSecretKey(key)) {
+    if (container === "headers" || secretKeys?.has(key) || ProviderError.isCredentialKey(key)) {
       if (typeof entry === "string" && entry.trim() === REDACTED_CONFIG_SENTINEL) {
         found.push(fieldPath)
         continue

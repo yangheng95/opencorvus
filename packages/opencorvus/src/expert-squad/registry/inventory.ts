@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util"
 import { reconcilePendingGlobalPackageMutations, reconcilePendingPackageMutations } from "../package-journal"
 import { Filesystem } from "@/util/filesystem"
 import { ExpertSquadPackageLocations } from "@/expert-squad/locations"
@@ -31,7 +32,7 @@ import {
 } from "./tree"
 import { readPackageDeclaration } from "./embedded"
 import { parseInstalledIdentity, availableInventories, stableInventory, clearInventoryProjections } from "./inventory-cache"
-export { catalogInventoryGeneration, stableInventory, invalidateAvailable } from "./inventory-cache"
+export { catalogInventoryGeneration, stableInventory, invalidateAvailable, clearInventoryProjections } from "./inventory-cache"
 
 type AvailableInstalledPackageIdentity = AvailableIdentity & { source: "disk" | "genome" }
 
@@ -456,7 +457,15 @@ export async function discoverAvailable(
   return stableInventory(async (generation) => {
     const key = JSON.stringify([Filesystem.normalizePath(projectDirectory), generation])
     const active = availableInventories.get(key) as Promise<EffectiveDiscoveryResult<CatalogDeclaration>> | undefined
-    if (active) return active
+    if (active) {
+      const existing = await active
+      if (existing.issues.length === 0) return existing
+      const rechecked = await discoverAvailableUncached(projectDirectory)
+      if (!isDeepStrictEqual(rechecked.issues, existing.issues) || rechecked.items.length !== existing.items.length) {
+        await clearInventoryProjections()
+      }
+      return rechecked
+    }
     const inventory = discoverAvailableUncached(projectDirectory)
     availableInventories.delete(key)
     availableInventories.set(key, inventory)

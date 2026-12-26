@@ -1,3 +1,4 @@
+import { verifiedPreviewListener } from "@/browser-preview/live-origins"
 import { sleepAbortable } from "@/util/abort"
 import z from "zod"
 import { persistBrowserPreviewTarget } from "@/browser-preview/persist"
@@ -156,6 +157,7 @@ export const BrowserPreviewTool = Tool.define(BrowserPreviewToolID, async (initC
             process_id: processID,
             background,
             lifetime,
+            listener: undefined,
             targetStatus: "failed" as const,
             targetID: undefined,
             targetUrl: undefined,
@@ -258,6 +260,10 @@ export const BrowserPreviewTool = Tool.define(BrowserPreviewToolID, async (initC
               diagnostics: [noStartupTargetDiagnostic],
             })
       if (!isRunning()) return failedStartup()
+      const listener = target.status === "ready" && target.url && pid && startupTargets.some(item =>
+        item.id === target.id && new URL(item.url).origin === new URL(target.url!).origin)
+        ? verifiedPreviewListener(pid, target.url)
+        : undefined
       const payload = {
         kind: "browser_preview_service",
         taskID,
@@ -291,6 +297,7 @@ export const BrowserPreviewTool = Tool.define(BrowserPreviewToolID, async (initC
           command: params.command,
           output: startup.metadata.output,
           pid: payload.pid,
+          listener,
           background: payload.background,
           process_id: payload.process_id,
           lifetime: payload.lifetime,

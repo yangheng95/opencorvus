@@ -1,23 +1,20 @@
+import { createSubmission, SubmissionState } from "./submission"
 import { setTimeout as delay } from "node:timers/promises"
-import type { AssistantMessage, FilePartInput, Session } from "@opencorvus-ai/sdk"
+import type { Session } from "@opencorvus-ai/sdk"
 import { ExitCode } from "../exit"
-import { Identifier } from "../../id/id"
 import { VERSION } from "../../installation/version"
-import { parseModelReference } from "../../provider/model-ref"
 import { runRequest } from "../cmd/run-client"
-import { enqueue, interrupt, interruptionMessage, validateSubmission } from "../execution/actions"
+import { interrupt, interruptionMessage, validateSubmission } from "../execution/actions"
 import { resolveRunAgent } from "../execution/agent"
-import { attachments, droppedFile, prepareInput, uploadBufferAttachments } from "../execution/attachments"
-import { randomUUID } from "node:crypto"
-import { inboxLines, inboxSequence, laneName } from "../execution/inbox"
+import { attachments, droppedFile } from "../execution/attachments"
+import { inboxLines, inboxSequence } from "../execution/inbox"
 import { Activity, reconcile, sessionOf, subscribe } from "../execution/events"
 import { interactions } from "../execution/interactions"
 import type { Options } from "../execution/run"
 import { resolveReview, reviewSummary } from "../execution/review"
 import { sessionAgent, sessionTitle, selectSession, type Selection } from "../execution/session"
 import { withTarget, type Target } from "../execution/target"
-import { turn } from "../execution/turn"
-import { finalResult, outputSchema, saveResult } from "../output/result"
+import { outputSchema } from "../output/result"
 import { runErrorObject } from "../run-error"
 import { Input, normalize, type Key } from "../terminal/input"
 import { lifecycle } from "../terminal/lifecycle"
@@ -29,9 +26,9 @@ import { acceptCompletion, commands, complete, token, type Popup } from "./compl
 import { Dialogs, menu } from "./dialogs"
 import { editDraft, readClipboardImage } from "./editor"
 import { History } from "./history"
-import { local, slashHelp, t } from "./i18n"
-import { connectProvider, ensureProviderModel, sessionSettings } from "./onboarding"
-import { identity, nextPreset, slash, type Workspace } from "./slash"
+import { slashHelp, t } from "./i18n"
+import { ensureProviderModel, sessionSettings } from "./onboarding"
+import { identity, nextPreset, type Workspace } from "./slash"
 import { paint } from "../terminal/theme"
 import { checklist, statusBar } from "./status"
 import { Transcript } from "./transcript"
@@ -154,17 +151,13 @@ async function runSession(target: Target, session: Session, args: Options, root:
     transcript.remember,
   )
   const ready = Promise.withResolvers<void>()
-  let sidePreview = ""
-  let sideTurn: AbortController | undefined
-  let active: AbortController | undefined
+  const state = new SubmissionState()
   const owned = new Set<Promise<unknown>>()
   const sequence = inboxSequence()
   const activity = new Activity()
   let reconnecting = false,
-    editing = false,
     initialized = false
-  let dirty = true,
-    exiting = false
+  let dirty = true
   let importing: Promise<void> | undefined
   let popup: Popup | undefined
   let searching = false
@@ -174,9 +167,8 @@ async function runSession(target: Target, session: Session, args: Options, root:
   let workingSince: number | undefined
   let completion: AbortController | undefined
   let lastInterrupt = 0
-  let lastReply: AssistantMessage | undefined
   let metrics = 0
-  const busy = () => !!active || activity.busy
+  const busy = () => !!state.active || activity.busy
   const queued = () => w.inbox.nextStep.length + w.inbox.nextTurn.length
   function fail(error: unknown) {
     if (!signal.aborted && runErrorObject(error).name !== "UICancelledError") {
@@ -192,12 +184,12 @@ async function runSession(target: Target, session: Session, args: Options, root:
     })
   }
   function exit(next?: Switch) {
-    if (exiting) return
-    exiting = true
+    if (state.exiting) return
+    state.exiting = true
     lifetime.abort()
     dismiss()
-    active?.abort()
-    sideTurn?.abort()
+    state.active?.abort()
+    state.sideTurn?.abort()
     completeSession.resolve(next)
     ready.resolve()
   }
@@ -214,14 +206,14 @@ async function runSession(target: Target, session: Session, args: Options, root:
       !initialized ||
       busy() ||
       queued() ||
-      !lastReply ||
+      !state.lastReply ||
       dialogs.current ||
       !draft.empty ||
       !w.config.composer_predictions?.enabled
     )
       return
     void draft
-      .predict(sdk, lastReply, trigger)
+      .predict(sdk, state.lastReply, trigger)
       .then(draw)
       .catch(() => {})
   }
@@ -242,7 +234,7 @@ async function runSession(target: Target, session: Session, args: Options, root:
     if (activity.busy) {
       transcript.begin(activity.inputMessageID ?? null)
       draft.cancel()
-    } else if (initialized && !active) {
+    } else if (initialized && !state.active) {
       void refresh()
         .then(() => predict("live"))
         .catch(fail)
@@ -252,7 +244,7 @@ async function runSession(target: Target, session: Session, args: Options, root:
     dirty = true
   }
   function render() {
-    if (editing || !terminal.active || (!dirty && !busy() && !dialogs.current)) return
+    if (state.editing || !terminal.active || (!dirty && !busy() && !dialogs.current)) return
     dirty = false
     const format = screen.terminal
     const { width } = format
@@ -266,7 +258,7 @@ async function runSession(target: Target, session: Session, args: Options, root:
     }
     terminal.status(card?.request ? "attention" : working ? "busy" : "idle")
     const live = transcript.rows()
-    if (sidePreview) live.push("/btw · " + sanitize(sidePreview))
+    if (state.sidePreview) live.push("/btw · " + sanitize(state.sidePreview))
     const connection = reconnecting ? "reconnecting" : !initialized ? "starting" : "connected"
     const stats = statusBar(w, format, connection, working ? transcript.telemetry?.summary(now) : undefined)
     const hint = (working ? t("busy") : t("idle")) + (format.columns >= 140 ? "  ·  " + t("wideKeys") : "")
@@ -359,7 +351,7 @@ async function runSession(target: Target, session: Session, args: Options, root:
     return work
   }
   async function edit(action: "editor" | "expand" | "paste" = "editor", args?: string) {
-    if (editing) return
+    if (state.editing) return
     dismiss()
     if (args !== undefined) {
       if (draft.empty && args) draft.set(args)
@@ -374,273 +366,19 @@ async function runSession(target: Target, session: Session, args: Options, root:
         }),
       )
     }
-    editing = true
+    state.editing = true
     input.close()
     await screen.flush()
     try {
       const text = await editDraft(draft.materialize(), terminal, undefined, signal)
       draft.replace(0, draft.text.length, normalize(text))
     } finally {
-      editing = false
+      state.editing = false
       draw()
     }
-  }
-  type Delivery = { files: typeof draft.attachments; accepted: () => void }
-  async function parts(text: string, extra: FilePartInput[], delivery: Delivery | undefined, signal: AbortSignal) {
-    const result = (await prepareInput(target, text, extra)).files
-    for (const file of delivery?.files ?? []) {
-      const added =
-        file.kind === "image"
-          ? await uploadBufferAttachments(target, [file], signal)
-          : await attachments(target, [file.path], [], signal)
-      result.push(...added)
-    }
-    return result
-  }
-  function queue(text: string, lane: "next_step" | "next_turn", extra: FilePartInput[] = [], delivery?: Delivery) {
-    const requestID = randomUUID()
-    const { agent, modelOverride, variant } = w
-    return sequence(async () => {
-      const files = await parts(text, extra, delivery, signal)
-      const result = await enqueue(
-        sdk,
-        {
-          sessionID,
-          lane,
-          requestID,
-          agent,
-          variant,
-          model: modelOverride ? parseModelReference(modelOverride) : undefined,
-          parts: [...files, ...(text ? [{ type: "text" as const, text }] : [])],
-        },
-        root,
-      )
-      delivery?.accepted()
-      if (result.view.revision >= w.inbox.revision) w.inbox = result.view
-      transcript.print(
-        t("receipt", {
-          lane: laneName(result.item.lane),
-          position: result.position + 1,
-          revision: result.view.revision,
-        }) +
-          " · " +
-          text,
-      )
-      draw()
-    })
-  }
-  async function send(text: string, command?: string, extra: FilePartInput[] = [], shell = false, delivery?: Delivery) {
-    if (busy()) throw new Error(t("wait"))
-    validateSubmission(command, schema)
-    const controller = (active = new AbortController())
-    const messageID = Identifier.ascending("message")
-    transcript.begin(messageID)
-    let reported: unknown
-    const receipt = (row: Parameters<Transcript["snapshot"]>[0]) => {
-      transcript.snapshot(row)
-      if (row.info.role === "assistant") reported = row.info.error
-    }
-    const { agent, modelOverride: model, variant } = w
-    lastReply = undefined
-    dismiss()
-    try {
-      const files = shell ? [] : await parts(text, extra, delivery, controller.signal)
-      controller.signal.throwIfAborted()
-      transcript.user(
-        messageID,
-        shell ? t("shell") + " · !" + text : command ? "/" + command + " " + text : text,
-        shell,
-      )
-      if (shell) {
-        let stopping: ReturnType<typeof interrupt> | undefined
-        const cancel = () => {
-          stopping = interrupt(sdk, sessionID, messageID)
-        }
-        controller.signal.addEventListener("abort", cancel, { once: true })
-        try {
-          const result = await runRequest(
-            "session.shell",
-            sdk.session.shell(
-              {
-                sessionID,
-                messageID,
-                agent,
-                model: model ? parseModelReference(model) : undefined,
-                command: text,
-              },
-              { signal: controller.signal },
-            ),
-          )
-          delivery?.accepted()
-          receipt(result)
-          if (result.info.error) throw result.info.error
-        } finally {
-          controller.signal.removeEventListener("abort", cancel)
-          if (stopping) {
-            const stopped = await stopping
-            transcript.print(interruptionMessage(stopped))
-          }
-        }
-      } else {
-        const reply = await turn(
-          sdk,
-          { sessionID, messageID, agent, model, variant, command, text, files, format: schema?.format },
-          {},
-          transcript.emit,
-          controller.signal,
-          { waiting: pending.waiting, receipt },
-          delivery?.accepted,
-        )
-        lastReply = reply.info
-        const result = finalResult(reply, schema)
-        if (args.outputLastMessage)
-          await saveResult(args.outputLastMessage, schema ? JSON.stringify(result) : String(result))
-        if (schema) transcript.print(JSON.stringify(result))
-      }
-    } catch (error) {
-      if (!controller.signal.aborted) {
-        terminal.status("error")
-        if (reported && error === reported) return
-        throw error
-      }
-      if (!shell) transcript.print(String(runErrorObject(error).data.message))
-      if (delivery && !exiting) throw error
-    } finally {
-      active = undefined
-      draw()
-      void refresh()
-        .then(() => predict("live"))
-        .catch(fail)
-    }
-  }
-  async function control(name: string, args: string, files?: FilePartInput[], delivery?: Delivery) {
-    await slash(w, name, args, {
-      pick: dialogs.pick,
-      terminal: screen.terminal,
-      busy: busy() || !!sideTurn,
-      sideBusy: !!sideTurn,
-      print: transcript.print,
-      applyTheme: (theme) => {
-        screen.theme = theme
-      },
-      reveal: transcript.reveal,
-      inspect: transcript.inspect,
-      rename: (session) => terminal.setTitle(target.directory + " · " + session.title),
-      login: async () => {
-        editing = true
-        input.close()
-        try {
-          await screen.flush()
-          terminal.suspend()
-          await connectProvider(target, signal)
-        } finally {
-          terminal.resume()
-          editing = false
-          draw()
-        }
-        await refreshSettings()
-        await refreshCatalog()
-      },
-      sideChat: async (side, text) => {
-        const controller = new AbortController()
-        const isolated = AbortSignal.any([signal, controller.signal])
-        if (sideTurn || exiting) throw new Error(t("wait"))
-        sideTurn = controller
-        try {
-          transcript.print(local("Side chat · ", "旁支会话 · ") + side.id)
-          const requests = new Set<string>()
-          let preview = ""
-          await turn(
-            sdk,
-            {
-              sessionID: side.id,
-              messageID: Identifier.ascending("message"),
-              text,
-              files: [],
-              agent: w.agent,
-              model: w.modelOverride,
-              variant: w.variant,
-            },
-            {},
-            (event) => {
-              if (event.type === "text_delta") {
-                preview = event.value
-                draw()
-              }
-              if (event.type === "text" && event.part.type === "text") {
-                preview = ""
-                transcript.print("/btw · " + event.part.text)
-              }
-              sidePreview = preview
-            },
-            isolated,
-            (pending) => {
-              requests.add(pending.id)
-              dialogs.present(pending)
-            },
-          ).finally(() => {
-            for (const id of requests) dialogs.remove(id)
-          })
-        } finally {
-          sidePreview = ""
-          if (sideTurn === controller) sideTurn = undefined
-          draw()
-        }
-      },
-      clear: () => screen.clear(),
-      exit: () => exit(),
-      edit,
-      open,
-      signal,
-      mutationSignal: root,
-      steer: (msg) => queue(msg, "next_step", [], delivery),
-      command: () => send(args, name, files, false, delivery),
-    })
-    draw()
-  }
-  async function submit(text: string, tab = false, initial?: FilePartInput[], delivery?: Delivery) {
-    dismiss()
-    const action = instruction(text)
-    if (delivery?.files.length) {
-      if (action.kind === "shell") throw new Error(t("attachmentPrompt"))
-      if (
-        action.kind === "slash" &&
-        !["review", "init", "steer"].includes(action.name) &&
-        slashHelp().some((c) => c.value === action.name)
-      )
-        throw new Error(t("attachmentPrompt"))
-    }
-    if (initial && args.command) return send(text, args.command, initial)
-    if (action.kind === "slash") {
-      const run = () => control(action.name, action.args, initial, delivery)
-      return action.name === "queue" ? sequence(run) : run()
-    }
-    if (action.kind === "shell") return send(action.command, undefined, [], true, delivery)
-    if (busy()) return queue(text, tab ? "next_turn" : "next_step", initial, delivery)
-    return send(text, undefined, initial, false, delivery)
-  }
-  function launch(tab: boolean) {
-    dismiss()
-    history.reset()
-    const action = instruction(draft.text)
-    if (action.kind === "slash" && ["editor", "paste", "expand"].includes(action.name))
-      return control(action.name, action.args)
-    return draft
-      .submit((text, files, accept) => {
-        const accepted = () => {
-          accept()
-          if (action.kind === "prompt") void history.add(text).catch(fail)
-        }
-        return submit(text, tab, undefined, { files, accepted })
-      })
-      .catch((error) => {
-        // Restoring a failed draft can move the token being completed.
-        dismiss()
-        throw error
-      })
   }
   async function key(key: Key) {
-    if (editing || exiting) return
+    if (state.editing || state.exiting) return
     const help = key.name === "text" && key.text === "?"
     const priorEscape = lastEscape
     lastEscape = 0
@@ -652,9 +390,9 @@ async function runSession(target: Target, session: Session, args: Options, root:
     if (key.name === "interrupt" || key.name === "escape") {
       if (key.name === "escape" && dialogs.current) return dialogs.key(key)
       if (key.name === "escape" && (popup || searching || (busy() && draft.ghost))) return dismiss()
-      if (sideTurn) return sideTurn.abort()
+      if (state.sideTurn) return state.sideTurn.abort()
       if (busy()) {
-        if (active) active.abort()
+        if (state.active) state.active.abort()
         else if (activity.inputMessageID) {
           const stopped = await interrupt(sdk, sessionID, activity.inputMessageID)
           transcript.print(interruptionMessage(stopped))
@@ -753,17 +491,21 @@ async function runSession(target: Target, session: Session, args: Options, root:
   }
 
   function dispatch(k: Key): void {
-    if (exiting) return
+    if (state.exiting) return
     if (importing) return own(importing.then(() => dispatch(k)))
     own(key(k))
   }
   const input = new Input(dispatch)
   const data = (chunk: Buffer) => {
-    if (!editing) input.feed(chunk)
+    if (!state.editing) input.feed(chunk)
   }
   const end = () => exit()
   signal.throwIfAborted()
   const terminal = lifecycle(end)
+  const { launch, submit, control } = createSubmission({
+    w, state, root, signal, args, schema, transcript, draft, history, sequence, terminal, screen, input,
+    pending, dialogs, busy, dismiss, draw, refresh, refreshSettings, refreshCatalog, predict, exit, edit, open, fail,
+  })
   let timer: ReturnType<typeof setInterval> | undefined
   let stream: Promise<void> | undefined
   try {
@@ -806,7 +548,7 @@ async function runSession(target: Target, session: Session, args: Options, root:
             )
           transcript.reconcile(messages, todos)
           const tail = messages.at(-1)?.info
-          if (tail?.role === "assistant") lastReply = tail
+          if (tail?.role === "assistant") state.lastReply = tail
           activityChanged()
           initialized = true
           ready.resolve()
@@ -823,8 +565,8 @@ async function runSession(target: Target, session: Session, args: Options, root:
         if (sessionOf(event) !== sessionID) return
         transcript.observe(event)
         if (event.type === "message.updated" && event.properties.info.role === "assistant") {
-          lastReply = event.properties.info
-          if (!lastReply.time.completed) draft.cancel()
+          state.lastReply = event.properties.info
+          if (!state.lastReply.time.completed) draft.cancel()
         }
         if (event.type === "agent.execution.lifecycle" && activity.observe(event.properties)) {
           const status = event.properties.status
@@ -852,7 +594,7 @@ async function runSession(target: Target, session: Session, args: Options, root:
       }
     })
     await ready.promise
-    if (!exiting) {
+    if (!state.exiting) {
       const text =
         args.command && !args.review
           ? (await import("../../command")).Command.formatArguments(args.words)

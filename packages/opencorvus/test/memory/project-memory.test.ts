@@ -1746,6 +1746,7 @@ describe("Project MEMORY.MD pending input and organizer document", () => {
         const called: string[] = []
         const streamSpy = mockPreparedStream(async (input) => {
           const index = called.length
+          if (!input.sessionID) throw new Error("Expected a session-bound organizer request")
           called.push(input.sessionID)
           return textOnlyLLMStream(JSON.stringify({
             baseRevision: index,

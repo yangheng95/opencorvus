@@ -2,18 +2,14 @@ import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
 import { createNote } from "./service"
-import { MAX_CONTENT_LENGTH } from "./text-processor"
+import { QuickNoteContent } from "./text-processor"
 import { lazy } from "@opencorvus-ai/util/lazy"
 import z from "zod"
 import { errors } from "@/server/error"
 
 const CreateQuickNoteRequest = z
   .object({
-    content: z
-      .string()
-      .min(1)
-      .max(MAX_CONTENT_LENGTH)
-      .refine((value) => value.trim().length > 0, "Content must contain non-whitespace text"),
+    content: QuickNoteContent,
   })
   .meta({ ref: "CreateQuickNoteRequest" })
 

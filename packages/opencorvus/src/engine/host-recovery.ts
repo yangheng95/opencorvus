@@ -366,7 +366,7 @@ export async function recoverStartedTaskExecutions(input?: {
     if (page.length === 0) break
     for (const candidate of page) {
       if (
-        (!input?.scopeProjectWorktree || Project.samePath(candidate.directory, input.scopeProjectWorktree)) &&
+        projectInRecoveryScope(candidate.projectID, input?.scopeProjectWorktree) &&
         !directories.some((directory) => Project.samePath(directory, candidate.directory))
       ) {
         directories.push(candidate.directory)
@@ -431,7 +431,7 @@ async function settleInterruptedExecutionStops(input?: { scopeProjectWorktree?: 
     const page = listGlobalMissionProcessRecoveryCandidates({ afterSessionID, limit: MISSION_RECOVERY_DISCOVERY_PAGE_SIZE })
     if (page.length === 0) break
     for (const candidate of page) {
-      if (input?.scopeProjectWorktree && !Project.samePath(candidate.directory, input.scopeProjectWorktree)) continue
+      if (!projectInRecoveryScope(candidate.projectID, input?.scopeProjectWorktree)) continue
       if (!directories.some(directory => Project.samePath(directory, candidate.directory))) directories.push(candidate.directory)
     }
     afterSessionID = page.at(-1)!.sessionID
@@ -483,6 +483,11 @@ type InterruptedSession = {
   questions: Question.Request[]
 }
 
+function projectInRecoveryScope(projectID: string, worktree?: string) {
+  const project = Project.get(projectID)
+  return Boolean(project && (!worktree || Project.samePath(project.worktree, worktree)))
+}
+
 /** Freeze the frontier before initializing projects or starting competing wakes. */
 function discoverInterruptedStandaloneSessions(scopeProjectWorktree?: string) {
   return Database.readSnapshot(db => {
@@ -490,8 +495,7 @@ function discoverInterruptedStandaloneSessions(scopeProjectWorktree?: string) {
     function include(row: Pick<InterruptedSession, "projectID" | "sessionID" | "directory">) {
       const existing = sessions.get(row.sessionID)
       if (existing) return existing
-      const project = Project.get(row.projectID)
-      if (!project || (scopeProjectWorktree && !Project.samePath(project.worktree, scopeProjectWorktree))) return
+      if (!projectInRecoveryScope(row.projectID, scopeProjectWorktree)) return
       if (taskIDForSession(row.sessionID)) return
       const session: InterruptedSession = { ...row, messages: [], questions: [] }
       sessions.set(row.sessionID, session)
@@ -541,7 +545,9 @@ async function reconcileInterruptedStandaloneSessions(sessions: InterruptedSessi
             owner.throwIfAborted()
             await Question.abandon({ request, error: new Error("Question tool failed before restart") })
           }
-          await terminalizeRecoveredIncompleteAssistant(sessionID, owner, messages, recoveryGeneration)
+          await terminalizeRecoveredIncompleteAssistant(sessionID, owner, messages, db => {
+            SessionPromptOwner.requireGenerationInTransaction(db, sessionID, recoveryGeneration)
+          })
         })
       } finally {
         await SessionPromptState.finish(sessionID, owner, directory)

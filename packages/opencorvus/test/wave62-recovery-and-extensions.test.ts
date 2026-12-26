@@ -86,7 +86,6 @@ test("same-name manifests select by service and a config commit replaces the mou
     }))
     await writeFile(path.join(root, "entry.ts"), `export default async () => ({
       "tool.definition": async (input, output) => {
-        if (input.hold) await input.hold()
         output.description += ${JSON.stringify(folder)}
       },
       service: async () => ({ id: ${JSON.stringify(serviceID)}, app: { fetch: () => new Response(${JSON.stringify(folder)}) } })
@@ -104,8 +103,17 @@ test("same-name manifests select by service and a config commit replaces the mou
     const before = await Plugin.revision()
     const entered = Promise.withResolvers<void>()
     const release = Promise.withResolvers<void>()
+    await host.register({
+      id: "test:hold-definition", kind: "js-plugin",
+      register(extension) {
+        extension.registerHook("tool.definition", async () => {
+          entered.resolve()
+          await release.promise
+        })
+      },
+    })
     const active = Plugin.trigger("tool.definition", {
-      toolID: "probe", hold: () => { entered.resolve(); return release.promise },
+      toolID: "probe",
     }, { description: "", parameters: z.object({}) })
     await entered.promise
     const change = Config.updateProjectPatch({ plugin: [other, next] })

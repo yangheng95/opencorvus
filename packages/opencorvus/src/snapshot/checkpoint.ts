@@ -303,6 +303,52 @@ async function observeTarget(filePath: string, executableAfter?: boolean, afterM
   if (bytes !== null) return { directory, hash: bytes && sha256(bytes) }
 }
 
+// The same session lock protects staging, publication and restart reconciliation.
+// Only the in-flight file can have changed since the last durable acknowledgement.
+const rewindJournal = z.strictObject({
+  version: z.literal(1),
+  operationID: z.string().uuid(),
+  sessionID: z.string().min(1),
+  projectID: z.string().min(1),
+  directory: z.string().min(1),
+  targetMessageID: z.string().min(1),
+  forkedSessionID: z.string().optional(),
+  files: z.array(z.string()),
+  pending: checkpointEntry.optional(),
+})
+export type RewindReceipt = z.infer<typeof rewindJournal>
+type PublishRewind = (receipt: RewindReceipt) => void
+
+function journalPath(sessionID: string) {
+  return path.join(sessionCheckpointRoot(sessionID), "rewind.json")
+}
+
+async function recoverRewind(sessionID: string, publish: PublishRewind) {
+  await withSessionWriteLock(sessionID, async () => {
+    const file = journalPath(sessionID)
+    const raw = await Filesystem.readJson<unknown>(file).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "ENOENT") throw error
+    })
+    if (raw === undefined) return
+    const receipt = rewindJournal.parse(raw)
+    const { directory, project } = ProjectInstanceContext.use()
+    if (receipt.sessionID !== sessionID || receipt.projectID !== project.id ||
+        Filesystem.normalizeForCompare(receipt.directory) !== Filesystem.normalizeForCompare(directory)) {
+      throw new FileCheckpointIntegrityError("Rewind intent belongs to another session or directory")
+    }
+    const pending = receipt.pending
+    if (pending) {
+      const current = await observeTarget(pending.filePath, undefined, pending.beforeMode)
+      if (current && current.hash === pending.beforeHash && pending.existedBefore === Boolean(current.hash)) {
+        receipt.files.push(pending.filePath)
+      }
+      delete receipt.pending
+    }
+    if (receipt.files.length) publish(receipt)
+    await unlink(file)
+  })
+}
+
 type PreparedChange = {
   filePath: string
   executableAfter?: boolean
@@ -327,7 +373,16 @@ async function revertCheckpoints(sessionID: string, records: readonly FileCheckp
 async function revertFiles(
   sessionID: string,
   files: readonly RewindFile[],
-  operation?: { paths: string[]; apply: () => Promise<RevertResult | undefined> },
+  operation?: {
+    paths: string[]
+    apply: () => Promise<RevertResult | undefined>
+    rewind?: {
+      targetMessageID: string
+      verify: () => Promise<void>
+      readonly forkedSessionID?: string
+      publish: PublishRewind
+    }
+  },
 ): Promise<RevertResult> {
   sessionCheckpointRoot(sessionID)
   const changes = new Map<string, { first: RewindFile; resumed?: RewindFile; after?: string; continuous: boolean; executableAfter?: boolean; afterMode?: number }>()
@@ -357,6 +412,7 @@ async function revertFiles(
     prior.after = file.afterHash
   }
 
+  const rewind = operation?.rewind
   const hasInstance = Boolean(ProjectInstanceContext.tryUse())
   const revert = async () => {
     const skippedFiles: string[] = []
@@ -396,20 +452,45 @@ async function revertFiles(
             change.replace = { temp, key, revision: contentRevision(key, bytes) }
             await handle.writeFile(bytes)
             if (first.beforeMode !== undefined && process.platform !== "win32") await handle.chmod(first.beforeMode)
+            if (rewind) await handle.sync()
           } finally {
             await handle.close()
           }
         }
       }
+      if (rewind) await recoverRewind(sessionID, rewind.publish)
+      const revertedFiles: string[] = []
+      const receipt: RewindReceipt | undefined = rewind && {
+        version: 1,
+        operationID: randomUUID(),
+        sessionID,
+        projectID: ProjectInstanceContext.use().project.id,
+        directory: ProjectInstanceContext.use().directory,
+        targetMessageID: rewind.targetMessageID,
+        files: revertedFiles,
+      }
+      const save = async () => {
+        if (receipt) await Filesystem.writeDurableAtomic(journalPath(sessionID), JSON.stringify(receipt), 0o600)
+      }
+      await rewind?.verify()
+      if (prepared.length) await save()
       const result = await operation?.apply()
-      const revertedFiles = result?.revertedFiles ?? []
-      if (result) skippedFiles.push(...result.skippedFiles)
+      if (result) {
+        revertedFiles.push(...result.revertedFiles)
+        skippedFiles.push(...result.skippedFiles)
+      }
+      if (receipt) receipt.forkedSessionID = rewind?.forkedSessionID
       for (const change of prepared) {
         const { filePath, after, replace, executableAfter, afterMode } = change
         const current = await observeTarget(filePath, executableAfter, afterMode)
         if (!current || current.hash !== after) {
           skippedFiles.push(filePath)
           continue
+        }
+        if (receipt) {
+          const { first } = changes.get(Filesystem.normalizeForCompare(filePath))!
+          receipt.pending = { filePath, existedBefore: first.existedBefore, beforeHash: first.beforeHash, beforeMode: first.beforeMode }
+          await save()
         }
         if (replace) {
           const dir = path.dirname(filePath)
@@ -421,7 +502,16 @@ async function revertFiles(
           await unlink(filePath)
           if (hasInstance) FileTime.forget(sessionID, filePath)
         }
+        if (receipt) await Filesystem.syncDirectoryMetadata(path.dirname(filePath))
         revertedFiles.push(filePath)
+        if (receipt) {
+          delete receipt.pending
+          await save()
+        }
+      }
+      if (receipt && rewind && prepared.length) {
+        if (receipt.files.length) rewind.publish(receipt)
+        await unlink(journalPath(sessionID))
       }
       return { revertedFiles: revertedFiles.sort(), skippedFiles: skippedFiles.sort() }
     } finally {
@@ -432,7 +522,7 @@ async function revertFiles(
   }
 
   // All writers take file locks before registering the session checkpoint.
-  const apply = () => changes.size ? withSessionWriteLock(sessionID, revert) : revert()
+  const apply = () => changes.size || operation ? withSessionWriteLock(sessionID, revert) : revert()
   const targets = [...changes.keys(), ...(operation?.paths ?? [])]
   return hasInstance ? FileTime.withLocks(targets, apply) : apply()
 }
@@ -456,6 +546,7 @@ export const FileCheckpoints = {
   forMessages: checkpointsForMessages,
   revert: revertCheckpoints,
   revertFiles,
+  recoverRewind,
   clearSession: clearSessionCheckpoints,
   async clearDeletedSessions(sessionIDs: readonly string[]) {
     const residue: { path: string; message: string }[] = []

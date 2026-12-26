@@ -1044,7 +1044,7 @@ describe("Declarative Lifecycle Hooks (B2)", () => {
       const filePath = path.join(folder, "value")
       const deliver = async (callID: string) => finalizeStandardToolResult({
         projectID: Instance.project.id, sessionID: ctx.sessionID, messageID: ctx.messageID, callID,
-        tool: "read", args: { filePath }, rawResult: await InstructionPrompt.deliver(ctx, [filePath], "Value"),
+        tool: "read", args: { filePath }, rawResult: { title: path.basename(filePath), ...await InstructionPrompt.deliver(ctx, [filePath], "Value") },
       })
       await expect(deliver("first")).rejects.toBe(refusal)
       expect(await deliver("retry")).toMatchObject({

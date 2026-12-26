@@ -129,13 +129,17 @@ export async function startSandboxNetworkProxy(options: SandboxNetworkProxyOptio
       const results = await dnsLookup(hostname, { all: true })
       return results.map((entry) => ({ address: entry.address, family: entry.family === 6 ? 6 : 4 }))
     })
+  const lifetime = new AbortController()
   const activeSockets = new Set<net.Socket>()
+  const requests = new Map<http.ClientRequest, Promise<void>>()
   let allowedRequests = 0
   let blockedRequests = 0
   const blockedHosts = new Set<string>()
   let closing: Promise<void> | undefined
 
   const trackSocket = (socket: net.Socket) => {
+    if (lifetime.signal.aborted) return void socket.destroy()
+    if (activeSockets.has(socket)) return
     activeSockets.add(socket)
     socket.once("close", () => activeSockets.delete(socket))
   }
@@ -209,7 +213,7 @@ export async function startSandboxNetworkProxy(options: SandboxNetworkProxyOptio
     }
     clientReq.pause()
     void resolvePinnedTarget(target.hostname, clientReq.socket).then((resolution) => {
-      if (clientRes.destroyed || clientReq.destroyed) return
+      if (lifetime.signal.aborted || clientRes.destroyed || clientReq.socket.destroyed) return
       if (!resolution.ok) {
         clientRes.writeHead(resolution.status, { "content-type": "text/plain" })
         clientRes.end(resolution.message)
@@ -227,17 +231,31 @@ export async function startSandboxNetworkProxy(options: SandboxNetworkProxyOptio
           method: clientReq.method,
           headers,
           timeout: connectTimeoutMs,
+          agent: false,
+          signal: lifetime.signal,
           ...(resolution.pinned ? { lookup: createPinnedLookup(resolution.pinned) } : {}),
         },
         (upstreamRes) => {
+          if (clientRes.destroyed || lifetime.signal.aborted) return void upstreamRes.destroy()
+          upstreamRes.once("error", error => clientRes.destroy(error))
           clientRes.writeHead(upstreamRes.statusCode ?? 502, upstreamRes.headers)
           upstreamRes.pipe(clientRes)
         },
       )
+      const disconnect = () => { upstream.destroy() }
+      clientRes.once("close", disconnect)
+      requests.set(upstream, new Promise<void>(resolve => {
+        upstream.once("close", () => {
+          clientRes.removeListener("close", disconnect)
+          requests.delete(upstream)
+          resolve()
+        })
+      }))
       upstream.on("timeout", () => {
         upstream.destroy(new Error("Upstream request timed out"))
       })
       upstream.on("error", (err) => {
+        if (clientRes.destroyed || lifetime.signal.aborted) return
         if (!clientRes.headersSent) {
           clientRes.writeHead(502, { "content-type": "text/plain" })
           clientRes.end(`Sandbox proxy upstream error: ${err.message}`)
@@ -265,7 +283,7 @@ export async function startSandboxNetworkProxy(options: SandboxNetworkProxyOptio
       return
     }
     void resolvePinnedTarget(authority.host, req.socket).then((resolution) => {
-      if (clientSocket.destroyed) return
+      if (lifetime.signal.aborted || clientSocket.destroyed) return
       if (!resolution.ok) {
         const statusLine = resolution.status === 403 ? "403 Forbidden" : "502 Bad Gateway"
         clientSocket.write(`HTTP/1.1 ${statusLine}\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\n${resolution.message}\r\n`)
@@ -286,6 +304,7 @@ export async function startSandboxNetworkProxy(options: SandboxNetworkProxyOptio
             },
       )
       trackSocket(upstream)
+      clientSocket.once("close", () => upstream.destroy())
       upstream.setTimeout(connectTimeoutMs)
       upstream.once("connect", () => {
         upstream.setTimeout(0)
@@ -322,11 +341,14 @@ export async function startSandboxNetworkProxy(options: SandboxNetworkProxyOptio
   const url = `http://127.0.0.1:${port}`
 
   const close = () => closing ??= Promise.resolve().then(async () => {
+    const settled = [...requests.values()]
+    lifetime.abort()
+    for (const request of requests.keys()) request.destroy()
     for (const socket of activeSockets) {
+      settled.push(new Promise<void>(resolve => socket.once("close", () => resolve())))
       socket.destroy()
     }
-    activeSockets.clear()
-    await new Promise<void>((resolve) => server.close(() => resolve()))
+    await Promise.all([...settled, new Promise<void>(resolve => server.close(() => resolve()))])
   })
 
   return {

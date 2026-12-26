@@ -216,6 +216,7 @@ describe("Harness Round 16: Safe Tool Repair, Provider Tool Bindings, Dispatcher
           args: {},
           runAfterHook: false,
           rawResult: {
+            title: "Sample screenshot",
             output: "ok",
             metadata: {},
             attachments: [{ type: "file", mime: "image/png", url: pngA, filename: "shot.png" }],

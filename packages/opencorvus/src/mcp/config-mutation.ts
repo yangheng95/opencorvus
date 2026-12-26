@@ -1,6 +1,7 @@
 import type { ProjectConfigReconciliation } from "../config/mcp-reconciliation"
 import z from "zod/v4"
 import { Config } from "../config/config"
+import { McpConfigSchema } from "../config/mcp-schema"
 import { advanceServerGeneration, closeHostSessionServer, state, stateSource } from "./instance-state"
 import { withRuntimeControl, ensureConfiguredConnections } from "./project-connections"
 import { McpAuth } from "./auth"
@@ -30,35 +31,13 @@ export const RemoveConfiguredInput = z
 
 const nonblankConfigureName = /\S/
 
-function validateMcpStructure(config: Config.Mcp, context: z.RefinementCtx) {
-  if (config.type === "local") {
-    const executable = config.command[0]
-    if (!executable || executable.trim().length === 0) {
-      context.addIssue({
-        code: "custom",
-        path: ["config", "command"],
-        message: "Local MCP server requires a non-empty command executable.",
-      })
-    }
-    return
-  }
-  const rawUrl = config.url.trim()
-  let parsed: URL
-  try {
-    parsed = new URL(rawUrl)
-  } catch {
+function validateMcpStructure(name: string, config: Config.Mcp, context: z.RefinementCtx) {
+  for (const issue of McpConfigSchema.validateMcpDefinitionIssues(name, config)) {
+    if (issue.path[0] === "name") continue
     context.addIssue({
       code: "custom",
-      path: ["config", "url"],
-      message: "Remote MCP server URL must be an absolute http:// or https:// URL.",
-    })
-    return
-  }
-  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-    context.addIssue({
-      code: "custom",
-      path: ["config", "url"],
-      message: `Remote MCP server URL must use http:// or https:// (got ${parsed.protocol}).`,
+      path: ["config", ...issue.path],
+      message: issue.message,
     })
   }
 }
@@ -89,7 +68,7 @@ export const ConfigureRequest = z
   .strict()
 
 export const ConfigureInput = ConfigureRequest.superRefine((input, context) => {
-  validateMcpStructure(input.config, context)
+  validateMcpStructure(input.name, input.config, context)
   const hasStaticCredential = input.config.type === "remote" && !!input.config.credential
   if (hasStaticCredential === !!input.credentialSecret) return
   context.addIssue({
