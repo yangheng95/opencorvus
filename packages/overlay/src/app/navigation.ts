@@ -69,12 +69,14 @@ export async function selectTaskWithUILifecycle(
   directory: string,
   dismissSettings: WorkspaceSettingsDismissal = closeConfigDialog,
 ): Promise<void> {
+  const focusOrigin = document.activeElement
   const authority = captureApiAuthority()
   const openingEpoch = boardStore.selectEpoch
   const admission = await requestWorkspaceSelection({ kind: "task", id: taskID, directory })
   assertApiAuthorityCurrent(authority)
   if (admission.kind === "unchanged") {
     await revealCurrentConversationFromBoard(authority, openingEpoch, { kind: "task", taskID }, dismissSettings)
+    focusReadyComposerForSelection(openingEpoch, authority, focusOrigin)
     return
   }
   await dismissSettings(admission.epoch)
@@ -88,6 +90,7 @@ export async function selectTaskWithUILifecycle(
   await selectTask(taskID, { directory, selectionEpoch: admission.epoch, authority })
   if (!isApiAuthorityCurrent(authority)) return
   assertUserNavigationCurrent(admission.epoch)
+  focusReadyComposerForSelection(admission.epoch, authority, focusOrigin)
 }
 
 export async function selectConversationWithUILifecycle(
@@ -96,6 +99,7 @@ export async function selectConversationWithUILifecycle(
   experience: "chat" | "work",
   dismissSettings: WorkspaceSettingsDismissal = closeConfigDialog,
 ): Promise<void> {
+  const focusOrigin = document.activeElement
   const authority = captureApiAuthority()
   const openingEpoch = boardStore.selectEpoch
   const admission = await requestWorkspaceSelection({
@@ -113,6 +117,7 @@ export async function selectConversationWithUILifecycle(
       { kind: "conversation", sessionID, directory, experience },
       dismissSettings,
     )
+    focusReadyComposerForSelection(openingEpoch, authority, focusOrigin)
     return
   }
   await dismissSettings(admission.epoch)
@@ -129,6 +134,7 @@ export async function selectConversationWithUILifecycle(
   }
   if (!isApiAuthorityCurrent(authority)) return
   assertUserNavigationCurrent(admission.epoch)
+  focusReadyComposerForSelection(admission.epoch, authority, focusOrigin)
 }
 
 export async function openAutomationSession(session: AutomationRunSession): Promise<void> {
@@ -138,6 +144,35 @@ export async function openAutomationSession(session: AutomationRunSession): Prom
     return
   }
   await selectConversationWithUILifecycle(session.id, session.directory, session.experience ?? "chat")
+}
+
+function tryFocusLiveComposer(origin: Element | null): boolean {
+  const active = document.activeElement
+  if (active && active !== origin && active !== document.body && active.isConnected) return true
+  const target = document.querySelector<HTMLTextAreaElement>("#solidChatComposer textarea")
+  if (
+    target?.isConnected &&
+    !target.disabled &&
+    target.getClientRects().length > 0 &&
+    !target.closest('[inert], [hidden], [aria-hidden="true"]')
+  ) {
+    target.focus({ preventScroll: true })
+    return true
+  }
+  return false
+}
+
+function focusReadyComposerForSelection(
+  selectionEpoch: number,
+  authority: ApiAuthority,
+  origin: Element | null,
+): void {
+  const attempt = (remainingFrames: number) => {
+    if (!isApiAuthorityCurrent(authority) || !ownsWorkspaceSelection(selectionEpoch)) return
+    if (tryFocusLiveComposer(origin) || remainingFrames <= 0) return
+    requestAnimationFrame(() => attempt(remainingFrames - 1))
+  }
+  queueMicrotask(() => attempt(4))
 }
 
 export function focusComposerInput(origin: Element | null): void {
@@ -214,6 +249,7 @@ export async function openMissionWithUILifecycle(
   directory: string,
   dismissSettings: WorkspaceSettingsDismissal = closeConfigDialog,
 ): Promise<void> {
+  const focusOrigin = document.activeElement
   const authority = captureApiAuthority()
   const openingEpoch = boardStore.selectEpoch
   const admission = await requestWorkspaceSelection({
@@ -230,6 +266,7 @@ export async function openMissionWithUILifecycle(
       { kind: "mission", sessionID: result.sessionID, directory },
       dismissSettings,
     )
+    focusReadyComposerForSelection(openingEpoch, authority, focusOrigin)
     return
   }
   await dismissSettings(admission.epoch)
@@ -239,6 +276,7 @@ export async function openMissionWithUILifecycle(
   await openMissionSession(result, directory, admission.epoch, authority)
   if (!isApiAuthorityCurrent(authority)) return
   assertUserNavigationCurrent(admission.epoch)
+  focusReadyComposerForSelection(admission.epoch, authority, focusOrigin)
 }
 
 export async function openMissionSession(

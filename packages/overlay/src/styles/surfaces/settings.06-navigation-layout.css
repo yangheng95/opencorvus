@@ -206,6 +206,7 @@
 /* Content and heading use one inset and bounded column. */
 .config-content {
   --settings-content-inset: var(--ui-gap-3xl);
+  --settings-content-top-inset: var(--settings-content-inset);
   --settings-detail-toolbar-padding-block: var(--ui-gap-sm);
   position: relative;
   flex: 1;
@@ -213,7 +214,7 @@
   min-height: 0;
   overflow-y: auto;
   margin: 0 var(--ui-gap-md) var(--ui-gap-md) 0;
-  padding: var(--settings-content-inset);
+  padding: var(--settings-content-top-inset) var(--settings-content-inset) var(--settings-content-inset);
   border: 0;
   border-radius: var(--oc-radius-xl);
   background: var(--chat-canvas);
@@ -222,10 +223,14 @@
   container-type: inline-size;
 }
 
+body:has(.conn-banner) .config-content {
+  --settings-content-top-inset: calc(var(--settings-content-inset) + var(--ui-conn-banner-clearance) + var(--ui-gap-md));
+}
+
 .settings-detail-toolbar {
   position: sticky;
   /* Cover the scrolling text in the Settings top inset once the toolbar sticks. */
-  inset-block-start: calc(-1 * var(--settings-content-inset));
+  inset-block-start: calc(-1 * var(--settings-content-top-inset));
   z-index: var(--ui-z-sticky);
   padding-block: var(--settings-detail-toolbar-padding-block);
   border-block-end: 0;

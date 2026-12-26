@@ -81,6 +81,44 @@ function rowMatches(row: WorkLedgerMissionRow | WorkLedgerTaskRow, query: string
   ].some((part) => unicodeCaseInsensitiveIncludes(part ?? "", term))
 }
 
+function isFocusableVisibleElement(element: HTMLElement | null): element is HTMLElement {
+  return Boolean(
+    element &&
+      element.isConnected &&
+      element.getClientRects().length > 0 &&
+      !element.matches(':disabled, [aria-disabled="true"]') &&
+      !element.closest('[hidden], [inert], [aria-hidden="true"]'),
+  )
+}
+
+function findPersistentPopoverTrigger(active: HTMLElement | null): HTMLElement | null {
+  if (!active || active === document.body) return null
+  let current: HTMLElement | null = active
+  while (current && current !== document.body) {
+    const explicitTriggerID = current.getAttribute("data-focus-return-id")
+    if (explicitTriggerID) {
+      const explicitTrigger = document.getElementById(explicitTriggerID)
+      if (explicitTrigger && explicitTrigger !== active && !current.contains(explicitTrigger)) return explicitTrigger
+    }
+    if (current.id) {
+      const controller = document.querySelector<HTMLElement>(`[aria-controls="${CSS.escape(current.id)}"]`)
+      if (controller && controller !== active && !current.contains(controller)) return controller
+    }
+    current = current.parentElement
+  }
+  return null
+}
+
+function focusPaletteReturnTarget(primary: HTMLElement | null, fallback: HTMLElement | null): void {
+  if (isFocusableVisibleElement(primary)) {
+    primary.focus({ preventScroll: true })
+    return
+  }
+  if (isFocusableVisibleElement(fallback)) {
+    fallback.focus({ preventScroll: true })
+  }
+}
+
 export function CommandPalette(props: CommandPaletteProps) {
   const palette = useDisclosure()
   const [ledgerRows, setLedgerRows] = createSignal<PaletteLedgerRow[]>([])
@@ -98,8 +136,15 @@ export function CommandPalette(props: CommandPaletteProps) {
   // close so keyboard users land back where they triggered Cmd+K from
   // (textarea, button, etc.) instead of leaking to <body>.
   let priorFocus: HTMLElement | null = null
+  let priorFallbackFocus: HTMLElement | null = null
   let runAfterClose: (() => void) | undefined
   const visibleCommands = createPaletteCommands(props, ledgerRows, query)
+
+  function capturePriorFocus(): void {
+    const active = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    priorFocus = active
+    priorFallbackFocus = findPersistentPopoverTrigger(active)
+  }
 
   function ownsSearch(search: LedgerSearch): boolean {
     return !disposed && ledgerSearch === search && palette.open() && query() === search.query &&
@@ -195,6 +240,7 @@ export function CommandPalette(props: CommandPaletteProps) {
     ledgerSearch?.controller.abort()
     runAfterClose = undefined
     priorFocus = null
+    priorFallbackFocus = null
   })
   onCleanup(subscribeWorkLedgerChanges((event) => {
     if (disposed) return
@@ -210,7 +256,7 @@ export function CommandPalette(props: CommandPaletteProps) {
   onMount(() => {
     const openFromChrome = () => {
       if (palette.open() || hasBlockingModalLayer()) return
-      priorFocus = (document.activeElement as HTMLElement | null) ?? null
+      capturePriorFocus()
       palette.openIt()
     }
     window.addEventListener("oc:open-command-palette", openFromChrome)
@@ -270,7 +316,7 @@ export function CommandPalette(props: CommandPaletteProps) {
         close()
         return
       }
-      priorFocus = (document.activeElement as HTMLElement | null) ?? null
+      capturePriorFocus()
       palette.openIt()
     },
   })
@@ -319,11 +365,13 @@ export function CommandPalette(props: CommandPaletteProps) {
         runAfterClose = undefined
         if (palette.open()) return
         const target = priorFocus
+        const fallback = priorFallbackFocus
         priorFocus = null
+        priorFallbackFocus = null
         // Combobox selection focuses its input after onChange. Restore only
         // once that focus scope has retired, preserving a command's new focus.
-        if (restore && target?.isConnected && target.getClientRects().length > 0) {
-          target.focus({ preventScroll: true })
+        if (!command && restore) {
+          focusPaletteReturnTarget(target, fallback)
         }
         command?.()
       }}

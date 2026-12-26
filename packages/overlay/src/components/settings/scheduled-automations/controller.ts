@@ -35,8 +35,8 @@ export function createScheduledAutomationsController(
     projectRefreshRequested, setProjectRefreshRequested, projectsByID, list, projectReadIssue, refs,
     calendarFieldsComplete, snapshot, resetForm, applySuggestion, fields, selected, selectedRunState,
     initialLoadError, feedbackRetryPending, statusNeedsCheck, deletionNeedsRetry, listActionDisabled, clearFilters,
-    rememberListFocus, focusAfterRender, showFormError, focusListReturn, timeZoneOptions, showForm, editDirty,
-    setProviderError, displayedError, sessionTargetID, sessionTargetTitle, missingOpenedSession, load,
+    rememberListFocus, focusAfterRender, showFormError, focusListReturn, timeZoneOptions, showForm, editDirty, formDirty,
+    setProviderError, providerRefreshRequested, setProviderRefreshRequested, displayedError, sessionTargetID, sessionTargetTitle, missingOpenedSession, load,
     invalidateListNavigation, retireRunHistory, loadRuns,
   } = reads
 
@@ -108,16 +108,59 @@ export function createScheduledAutomationsController(
     focusAfterRender(() => refs.formNameInput)
   }
 
-  function cancelForm(): void {
-    if (busyAction()) return
+  function applyFormDismiss(destination: "cancel" | "list"): void {
     invalidateListNavigation()
-    if (editing() && selectedID()) {
+    if (destination === "cancel" && editing() && selectedID()) {
       setEditOwner(null)
       setError(null)
       focusAfterRender(() => (reads.detailReturnFocusElement?.isConnected ? reads.detailReturnFocusElement : refs.detailBackButton))
       return
     }
     returnToList()
+  }
+
+  function cancelForm(destination: "cancel" | "list" = "cancel"): void {
+    if (busyAction() || reads.discardConfirmOpen) return
+    if (!formDirty()) {
+      applyFormDismiss(destination)
+      return
+    }
+    const surface = activeSurface()
+    if (!surface) return
+    const { authority } = surface
+    const edit = editOwner()
+    const creatingAtPrompt = creating()
+    const selectedAtPrompt = selectedID()
+    const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
+    const ownsForm = () =>
+      !reads.disposed &&
+      activeSurface() === surface &&
+      isApiAuthorityCurrent(authority) &&
+      !busyAction() &&
+      editOwner() === edit &&
+      creating() === creatingAtPrompt &&
+      selectedID() === selectedAtPrompt
+    reads.discardConfirmOpen = true
+    void (async () => {
+      let confirmed = false
+      try {
+        const decision = await showAppDialog({
+          title: t("mission_board.unsaved.title"),
+          message: t("mission_board.unsaved.message"),
+          kind: "warning",
+          cancel: true,
+          cancelLabel: t("mission_board.unsaved.keep"),
+          okLabel: t("mission_board.unsaved.discard"),
+          okTone: "danger",
+          openingGuard: ownsForm,
+          returnFocusTarget: () => (!confirmed && trigger?.isConnected ? trigger : null),
+        })
+        confirmed = decision.confirmed && ownsForm()
+      } finally {
+        reads.discardConfirmOpen = false
+      }
+      if (confirmed && ownsForm()) applyFormDismiss(destination)
+    })()
   }
 
   async function submitForm(event: SubmitEvent): Promise<void> {
@@ -484,9 +527,11 @@ export function createScheduledAutomationsController(
     }
   }
 
-  async function initializeProviders(): Promise<void> {
+  async function initializeProviders(options: { returnFocusFromRetry?: boolean } = {}): Promise<void> {
+    setProviderRefreshRequested(false)
     const generation = ++reads.providerGeneration
     const authority = captureApiAuthority()
+    const hadRetryFocus = Boolean(options.returnFocusFromRetry && document.activeElement === refs.errorRetryButton)
     const details = await loadProviderInfo().then(
       (issues) => issues.map((issue) => issue.message),
       (cause) => [formatErrorDetails(cause)],
@@ -495,8 +540,15 @@ export function createScheduledAutomationsController(
     setProviderError(details.length ? {
       messageKey: "automations.error.provider_setup_failed",
       details: details.join("\n\n"),
-      retry: () => void initializeProviders(),
+      retry: () => void initializeProviders({ returnFocusFromRetry: true }),
     } : null)
+    if (!details.length && hadRetryFocus) {
+      focusAfterRender(() => {
+        if (document.activeElement !== document.body) return
+        if (showForm()) return refs.formNameInput
+        return selected() ? refs.detailBackButton : refs.listSearchInput
+      })
+    }
   }
 
   async function openRunSession(session: AutomationRunSession): Promise<void> {
@@ -542,6 +594,7 @@ export function createScheduledAutomationsController(
     if (event.type === "work-ledger.connected") {
       invalidate({ kind: "reconnect" })
       setProjectRefreshRequested(true)
+      setProviderRefreshRequested(true)
       return
     }
     if (event.type !== "work-ledger.changed") return
@@ -574,17 +627,24 @@ export function createScheduledAutomationsController(
   })
 
   createEffect(() => {
+    if (!props.active || !providerRefreshRequested()) return
+    untrack(() => void initializeProviders())
+  })
+
+  createEffect(() => {
     captureApiAuthority()
     onCleanup(() => {
       reads.projectRequest?.abort()
       reads.projectLoadSequence++
     })
-    untrack(() => void loadProjectChoices())
+    untrack(() => {
+      void loadProjectChoices()
+      void initializeProviders()
+    })
   })
 
   onMount(() => {
     void load()
-    void initializeProviders()
   })
   onCleanup(() => {
     reads.disposed = true

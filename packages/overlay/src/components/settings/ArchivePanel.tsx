@@ -412,6 +412,18 @@ export default function ArchivePanel(props: { onOpenItem: (row: WorkLedgerItemRo
         })
       },
     }
+    const rowKey = archiveRowKey(row)
+    const resolveCancelFocusTarget = (): HTMLElement | null => {
+      if (!ownsRequest(generation, authority) || busyID() || loading() || deletionUnconfirmed(row)) {
+        return searchInput?.isConnected ? searchInput : null
+      }
+      if (trigger.isConnected && !trigger.disabled) return trigger
+      const rowElement = Array.from(panelElement?.querySelectorAll<HTMLElement>("[data-archive-row-key]") ?? [])
+        .find((element) => element.dataset.archiveRowKey === rowKey)
+      const currentDelete = rowElement?.querySelector<HTMLButtonElement>('[data-archive-action="delete"]:not(:disabled)')
+      if (currentDelete?.isConnected) return currentDelete
+      return searchInput?.isConnected ? searchInput : null
+    }
     const message = [
       t("archive.delete_confirm", { title: archiveDisplayTitle(row) }),
       "",
@@ -430,7 +442,7 @@ export default function ArchivePanel(props: { onOpenItem: (row: WorkLedgerItemRo
         signal: lifetime.signal,
         cancelWhileSubmitting: true,
         openingGuard: ownsConfirmation,
-        returnFocusTarget: () => ownsConfirmation() ? trigger : searchInput ?? null,
+        returnFocusTarget: resolveCancelFocusTarget,
         onConfirm: (_value, signal) => verify(signal ? mergeAbortSignals(lifetime.signal, signal) : lifetime.signal),
         confirmErrorSummary: () => t("archive.delete_confirmation_check_failed"),
       })

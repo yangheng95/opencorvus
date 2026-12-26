@@ -130,7 +130,7 @@ export interface ScheduledAutomationsController {
   beginSuggestion: (suggestion: AutomationSuggestion) => void
   returnToList: (returnFocusID?: string) => void
   beginEdit: () => void
-  cancelForm: () => void
+  cancelForm: (destination?: "cancel" | "list") => void
   submitForm: (event: SubmitEvent) => Promise<void>
   stopWaiting: () => void
   performRun: (id: string) => Promise<void>

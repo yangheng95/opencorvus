@@ -248,13 +248,13 @@ function ScheduledClockPicker(props: {
       }
       setOpen(nextOpen)
     }}>
-      <Popover.Trigger as={Button} type="button" variant="ghost" size="icon" tone="neutral"
+      <Popover.Trigger as={Button} id={`${id}-clock-trigger`} type="button" variant="ghost" size="icon" tone="neutral"
         disabled={props.disabled} aria-disabled={props.readOnly || undefined}
         aria-label={t("automations.clock.open")} title={t("automations.clock.open")}>
         <Icon name="scheduled" size="compact" />
       </Popover.Trigger>
       <Popover.Portal>
-        <Popover.Content class="automation-clock-popover" aria-labelledby={`${id}-title`}>
+        <Popover.Content class="automation-clock-popover" data-focus-return-id={`${id}-clock-trigger`} aria-labelledby={`${id}-title`}>
           <strong id={`${id}-title`}>{t("automations.clock.label")}</strong>
           <div class="automation-clock-choices">
             <div class="automation-clock-column">
@@ -372,6 +372,26 @@ function ScheduledCalendarPicker(props: {
     },
   }))
   const picker = createMemo(() => datePicker.connect(machine, normalizeProps))
+  let yearSelectRef: HTMLSelectElement | undefined
+  const yearOptions = createMemo(() => {
+    const base = picker().getYears()
+    const visibleYear = picker().visibleRange.start.year
+    if (base.some((item) => item.value === visibleYear)) return base
+    const minYear = base.length > 0 ? Math.min(base[0]!.value, visibleYear) : visibleYear
+    const maxYear = base.length > 0 ? Math.max(base[base.length - 1]!.value, visibleYear) : visibleYear
+    return Array.from({ length: maxYear - minYear + 1 }, (_, index) => {
+      const value = minYear + index
+      return { value, label: String(value), disabled: false }
+    })
+  })
+
+  createEffect(() => {
+    const visibleYear = String(picker().visibleRange.start.year)
+    yearOptions()
+    if (yearSelectRef && yearSelectRef.value !== visibleYear) {
+      yearSelectRef.value = visibleYear
+    }
+  })
 
   createEffect(() => {
     if (props.readOnly && picker().open) picker().setOpen(false)
@@ -416,8 +436,13 @@ function ScheduledCalendarPicker(props: {
                   )}
                 </Index>
               </select>
-              <select {...picker().getYearSelectProps()}>
-                <Index each={picker().getYears()}>
+              <select
+                {...picker().getYearSelectProps()}
+                ref={(element) => {
+                  yearSelectRef = element
+                }}
+              >
+                <Index each={yearOptions()}>
                   {(year) => (
                     <option value={year().value} disabled={year().disabled}
                       selected={year().value === picker().visibleRange.start.year}>{year().label}</option>

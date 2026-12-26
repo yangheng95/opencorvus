@@ -308,6 +308,7 @@ export function createPaletteCommands(
         pendingMissionRequest: row.kind === "mission" ? row.pendingPromptText : undefined,
         group: t("cmdk.group.work"),
         icon: rowCommandIcon(row),
+        runAfterClose: true,
         run: async () => {
           if (row.kind === "project") {
             await props.onSelectProject(row.directory)
@@ -335,6 +336,7 @@ export function createPaletteCommands(
       keywords: "new chat quick chat create 新建对话 新对话 聊天",
       icon: "edit",
       visibleWhenEmpty: true,
+      runAfterClose: true,
       run: props.onNewChat,
     })
 

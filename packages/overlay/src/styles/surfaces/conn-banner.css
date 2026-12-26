@@ -8,6 +8,10 @@
    Component: src/components/ConnectionBanner.tsx (or similar).
    ───────────────────────────────────────────────────────────── */
 
+:root {
+  --ui-conn-banner-clearance: calc(44px * var(--ui-scale));
+}
+
 .conn-banner {
   position: fixed;
   top: calc(var(--ui-titlebar-height) + var(--ui-gap-md));

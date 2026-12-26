@@ -79,8 +79,31 @@ export function ConnectionBanner() {
     }, OFFLINE_GRACE_MS)
   })
 
+  createEffect(() => {
+    const root = document.documentElement
+    if (!banner.open()) {
+      root.style.removeProperty("--ui-conn-banner-clearance")
+      return
+    }
+    const syncClearance = () => {
+      if (!notice?.isConnected) return
+      const height = Math.ceil(notice.getBoundingClientRect().height)
+      if (height > 0) root.style.setProperty("--ui-conn-banner-clearance", `${height}px`)
+    }
+    syncClearance()
+    const observer = typeof ResizeObserver === "function" && notice
+      ? new ResizeObserver(syncClearance)
+      : undefined
+    if (observer && notice) observer.observe(notice)
+    onCleanup(() => {
+      observer?.disconnect()
+      root.style.removeProperty("--ui-conn-banner-clearance")
+    })
+  })
+
   onCleanup(() => {
     if (timer) clearTimeout(timer)
+    document.documentElement.style.removeProperty("--ui-conn-banner-clearance")
   })
 
   const retry = () => {

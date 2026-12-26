@@ -70,7 +70,7 @@ export function AutomationEditor(props: { controller: ScheduledAutomationsContro
       aria-disabled={busy() || undefined}
       aria-busy={saving() || undefined}
       onClick={() => {
-        if (!busy()) returnToList()
+        if (!busy()) cancelForm("list")
       }}
     >
       <Icon name="nav-back" />

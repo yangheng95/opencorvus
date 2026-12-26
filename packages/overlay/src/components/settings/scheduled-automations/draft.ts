@@ -68,6 +68,37 @@ function isAutomationRecurrenceDirty(existing: string, draft: AutomationRecurren
   }
 }
 
+export function isAutomationDraftDirty(
+  baseline: AutomationEditDraftSnapshot,
+  draft: AutomationEditDraftSnapshot,
+): boolean {
+  if (draft.name.trim() !== baseline.name.trim()) return true
+  if (draft.prompt.trim() !== baseline.prompt.trim()) return true
+  if (draft.scope !== baseline.scope) return true
+  if (draft.scope === "session" && draft.sessionID.trim() !== baseline.sessionID.trim()) return true
+  if (draft.scope === "project") {
+    const baselineKeys = new Set(baseline.projectTargets.map(projectTargetKey))
+    if (baselineKeys.size !== draft.projectTargets.length) return true
+    if (!draft.projectTargets.every((target) => baselineKeys.has(projectTargetKey(target)))) return true
+  }
+  const effectiveDraftMode: AutomationExecutionMode = draft.scope === "session" ? "local" : draft.executionMode
+  const effectiveBaseMode: AutomationExecutionMode = baseline.scope === "session" ? "local" : baseline.executionMode
+  if (effectiveDraftMode !== effectiveBaseMode) return true
+  if ((draft.model?.providerID.trim() ?? "") !== (baseline.model?.providerID.trim() ?? "")) return true
+  if ((draft.model?.modelID.trim() ?? "") !== (baseline.model?.modelID.trim() ?? "")) return true
+  if (draft.reasoningEffort.trim() !== baseline.reasoningEffort.trim()) return true
+  if (draft.recurrence.preset !== baseline.recurrence.preset) return true
+  if (draft.recurrence.preset === "custom") {
+    return (draft.recurrence.customRule?.trim() ?? "") !== (baseline.recurrence.customRule?.trim() ?? "")
+  }
+  return (
+    draft.recurrence.startDate !== baseline.recurrence.startDate ||
+    draft.recurrence.time !== baseline.recurrence.time ||
+    draft.recurrence.timeZone !== baseline.recurrence.timeZone ||
+    (draft.recurrence.preset === "weekly" && draft.recurrence.weekday !== baseline.recurrence.weekday)
+  )
+}
+
 export function isAutomationEditDirty(
   definition: Pick<
     AutomationView,
@@ -168,6 +199,7 @@ export function createAutomationDraft(options: {
   const [modelID, setModelID] = createSignal("")
   const [reasoningEffort, setReasoningEffort] = createSignal("")
   const [timeZoneOpen, setTimeZoneOpen] = createSignal(false)
+  const [createBaseline, setCreateBaseline] = createSignal<AutomationEditDraftSnapshot | null>(null)
 
   const modelOptions = createMemo<AutomationModelOption[]>(() => {
     const available = connectedModelOptions()
@@ -232,6 +264,7 @@ export function createAutomationDraft(options: {
     setProviderID(automation?.model?.providerID ?? "")
     setModelID(automation?.model?.modelID ?? "")
     setReasoningEffort(automation?.reasoningEffort ?? "")
+    setCreateBaseline(automation ? null : snapshot(""))
     setError(null)
   }
 
@@ -291,6 +324,13 @@ export function createAutomationDraft(options: {
     setPreset(suggestion.preset)
     if (suggestion.weekday) setWeekday(suggestion.weekday)
     setTime(suggestion.time)
+    setCreateBaseline(snapshot(""))
+  }
+
+  function isCreateDraftDirty(sessionID: string): boolean {
+    const baseline = createBaseline()
+    if (!baseline) return false
+    return isAutomationDraftDirty(baseline, snapshot(sessionID))
   }
 
   function snapshot(sessionID: string) {
@@ -324,7 +364,7 @@ export function createAutomationDraft(options: {
   }
 
   return {
-    draftSessionID, snapshot, resetForm, applySuggestion,
+    draftSessionID, snapshot, resetForm, applySuggestion, isCreateDraftDirty,
     fields: {
       scope, selectScope, projectSearch, setProjectSearch, projectChoices, selectedProjectTargets,
       visibleProjects, applyProjectSelection, name, prompt, executionMode, preset, selectRecurrencePreset,

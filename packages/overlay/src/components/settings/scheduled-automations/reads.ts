@@ -102,12 +102,13 @@ export function createAutomationReads(
   let detailReturnFocusElement: HTMLElement | undefined
   const refs: ScheduledAutomationsController["refs"] = {}
   const calendarFieldsComplete = () => refs.isStartDateComplete?.() && refs.isTimeComplete?.()
-  const { draftSessionID, snapshot, resetForm, applySuggestion, fields } = createAutomationDraft({
+  const { draftSessionID, snapshot, resetForm, applySuggestion, isCreateDraftDirty, fields } = createAutomationDraft({
     projects, calendarFieldsComplete, setError,
   })
   let projectLoadSequence = 0
   let disposed = false
   let deleteConfirmOpen = false
+  let discardConfirmOpen = false
   let openingSession = false
   const selected = createMemo(() => automationsByID().get(selectedID()) ?? null)
   const selectedRunState = createMemo(() => {
@@ -167,7 +168,12 @@ export function createAutomationReads(
     const current = editOwner()?.definition
     return current ? isAutomationEditDirty(current, snapshot(sessionTargetID())) : true
   })
+  const formDirty = createMemo(() => {
+    if (editOwner()) return editDirty()
+    return creating() ? isCreateDraftDirty(sessionTargetID()) : false
+  })
   const [providerError, setProviderError] = createSignal<AutomationError | null>(null)
+  const [providerRefreshRequested, setProviderRefreshRequested] = createSignal(false)
   let providerGeneration = 0
   const displayedError = createMemo((): AutomationError | null => {
     const reported = error()
@@ -323,8 +329,8 @@ export function createAutomationReads(
     projectRefreshRequested, setProjectRefreshRequested, projectsByID, list, projectReadIssue, refs,
     calendarFieldsComplete, snapshot, resetForm, applySuggestion, fields, selected, selectedRunState,
     initialLoadError, feedbackRetryPending, statusNeedsCheck, deletionNeedsRetry, listActionDisabled, clearFilters,
-    rememberListFocus, focusAfterRender, showFormError, focusListReturn, timeZoneOptions, showForm, editDirty,
-    setProviderError, displayedError, sessionTargetID, sessionTargetTitle, missingOpenedSession, load,
+    rememberListFocus, focusAfterRender, showFormError, focusListReturn, timeZoneOptions, showForm, editDirty, formDirty,
+    setProviderError, providerRefreshRequested, setProviderRefreshRequested, displayedError, sessionTargetID, sessionTargetTitle, missingOpenedSession, load,
     invalidateListNavigation, retireRunHistory, loadRuns,
     get listRequest() { return listRequest },
     get runRequest() { return runRequest },
@@ -340,6 +346,8 @@ export function createAutomationReads(
     set disposed(value: typeof disposed) { disposed = value },
     get deleteConfirmOpen() { return deleteConfirmOpen },
     set deleteConfirmOpen(value: typeof deleteConfirmOpen) { deleteConfirmOpen = value },
+    get discardConfirmOpen() { return discardConfirmOpen },
+    set discardConfirmOpen(value: typeof discardConfirmOpen) { discardConfirmOpen = value },
     get openingSession() { return openingSession },
     set openingSession(value: typeof openingSession) { openingSession = value },
     get providerGeneration() { return providerGeneration },

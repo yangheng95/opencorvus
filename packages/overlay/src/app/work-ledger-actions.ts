@@ -185,6 +185,57 @@ export async function selectWorkLedgerProject(directory: string): Promise<void> 
   focusComposerInput(focusOrigin)
 }
 
+function isFocusableProjectRemovalTarget(element: HTMLElement | null): element is HTMLElement {
+  return Boolean(
+    element &&
+      element.isConnected &&
+      element.getClientRects().length > 0 &&
+      !element.matches(':disabled, [aria-disabled="true"]') &&
+      !element.closest('[inert], [hidden], [aria-hidden="true"]'),
+  )
+}
+
+function focusAfterProjectRemoval(options: {
+  authority: ReturnType<typeof captureApiAuthority>
+  selectionEpoch: number
+  wasActiveProject: boolean
+  departingButton: HTMLElement | null
+  departingSection: HTMLElement | null
+  adjacentButton: HTMLElement | null
+}): void {
+  const tryFocus = (remainingFrames: number) => {
+    if (!isApiAuthorityCurrent(options.authority) || !ownsWorkspaceSelection(options.selectionEpoch)) return
+    const active = document.activeElement
+    const shouldMoveFocus =
+      !active ||
+      active === document.body ||
+      !active.isConnected ||
+      active === options.departingButton ||
+      Boolean(options.departingSection?.contains(active))
+    if (!shouldMoveFocus) return
+    const composer = document.querySelector<HTMLTextAreaElement>("#solidChatComposer textarea")
+    const survivingProject = Array.from(
+      document.querySelectorAll<HTMLButtonElement>('[data-ui="project-group-select"]'),
+    ).find(
+      (candidate) =>
+        candidate !== options.departingButton &&
+        !options.departingSection?.contains(candidate) &&
+        isFocusableProjectRemovalTarget(candidate),
+    ) ?? null
+    const candidates: Array<HTMLElement | null> = options.wasActiveProject
+      ? [composer, options.adjacentButton, survivingProject]
+      : [options.adjacentButton, survivingProject, composer]
+    for (const candidate of candidates) {
+      if (isFocusableProjectRemovalTarget(candidate)) {
+        candidate.focus({ preventScroll: true })
+        return
+      }
+    }
+    if (remainingFrames > 0) requestAnimationFrame(() => tryFocus(remainingFrames - 1))
+  }
+  queueMicrotask(() => tryFocus(12))
+}
+
 export async function deleteWorkLedgerProject(
   directory: string,
   presentation: ProjectActionPresentation,
@@ -192,6 +243,15 @@ export async function deleteWorkLedgerProject(
   const authority = captureApiAuthority()
   const projectDirectory = directory.trim()
   if (!projectDirectory) throw new Error(t("project.delete_missing_directory"))
+  const wasActiveProject = projectDirectoryKey(activeDirectory()) === projectDirectoryKey(projectDirectory)
+  const departingButton = presentation.returnFocusTarget?.() ?? null
+  const departingSection = departingButton?.closest<HTMLElement>("section[data-project-directory]") ?? null
+  const projectButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-ui="project-group-select"]'))
+  const departingIndex = departingButton ? projectButtons.indexOf(departingButton as HTMLButtonElement) : -1
+  const adjacentButton =
+    departingIndex >= 0
+      ? (projectButtons[departingIndex + 1] ?? projectButtons[departingIndex - 1] ?? null)
+      : null
   const dialog = await showAppDialog({
     ...presentation,
     title: t("project.delete_title"),
@@ -216,14 +276,25 @@ export async function deleteWorkLedgerProject(
       ? `project:delete:${outcome.result.projectID}`
       : `project:delete:already-absent:${projectDirectory}`
   runPostCommitUiEffect({ id: `${diagnosticID}:close`, title: t("committed.project") }, () => {
-    void leaveUnavailableProject(projectDirectory).catch((error) => {
-      reportError({
-        id: `${diagnosticID}:directory-free-workspace`,
-        title: t("committed.workspace"),
-        message: formatErrorSummary(error),
-        details: formatErrorDetails(error),
+    void leaveUnavailableProject(projectDirectory)
+      .then(() => {
+        focusAfterProjectRemoval({
+          authority,
+          selectionEpoch: boardStore.selectEpoch,
+          wasActiveProject,
+          departingButton,
+          departingSection,
+          adjacentButton,
+        })
       })
-    })
+      .catch((error) => {
+        reportError({
+          id: `${diagnosticID}:directory-free-workspace`,
+          title: t("committed.workspace"),
+          message: formatErrorSummary(error),
+          details: formatErrorDetails(error),
+        })
+      })
   })
   runPostCommitUiEffect({ id: `${diagnosticID}:refresh`, title: t("committed.project") }, () => {
     refreshWorkLedgerViews()

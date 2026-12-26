@@ -54,7 +54,7 @@ function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps) {
             title={triggerTitle()}
             aria-label={triggerTitle()}
             aria-haspopup="dialog"
-            aria-controls="projectRuntimeStatusPanel"
+            aria-controls={runtimePanelOpen() ? "projectRuntimeStatusPanel" : undefined}
             aria-expanded={runtimePanelOpen()}
             onPointerEnter={warmRuntimeProjections}
             onFocus={warmRuntimeProjections}
