@@ -7,9 +7,19 @@ import { isWindowsPath } from "../utils/server-path"
 import { composerMentionDirectiveRanges, setComposerMentionDirectiveSelected } from "./composer-mention"
 import { openBrowserRecord, type BrowserRecord, type BrowserRecordMutation } from "./browser-record-storage"
 
+export interface ComposerDraftAttachment {
+  url: string
+  mime: string
+  filename: string
+  kind: "file" | "folder"
+  size?: number
+  directory?: string
+}
+
 export interface ComposerDraftEntry {
   text: string
   quotation?: Quotation
+  attachments?: ComposerDraftAttachment[]
   submission?: { messageID: string; text: string }
   updated: number
 }
@@ -158,6 +168,35 @@ export function prepareComposerDraftDeparture(currentKey: string): { commit: () 
   }
 }
 
+function parseDraftAttachments(raw: unknown): ComposerDraftAttachment[] | undefined {
+  if (!Array.isArray(raw)) return undefined
+  const parsed: ComposerDraftAttachment[] = []
+  for (const item of raw) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue
+    const candidate = item as Record<string, unknown>
+    if (
+      typeof candidate.url !== "string" ||
+      !candidate.url.trim() ||
+      typeof candidate.mime !== "string" ||
+      typeof candidate.filename !== "string" ||
+      (candidate.kind !== "file" && candidate.kind !== "folder")
+    ) {
+      continue
+    }
+    parsed.push({
+      url: candidate.url,
+      mime: candidate.mime,
+      filename: candidate.filename,
+      kind: candidate.kind,
+      ...(typeof candidate.size === "number" && Number.isFinite(candidate.size) ? { size: candidate.size } : {}),
+      ...(typeof candidate.directory === "string" && candidate.directory.trim()
+        ? { directory: candidate.directory }
+        : {}),
+    })
+  }
+  return parsed.length > 0 ? parsed : undefined
+}
+
 export function parseComposerDraftRecords(raw: string | null | undefined): ComposerDraftRecords {
   if (!raw) return {}
   let parsed: unknown
@@ -175,6 +214,7 @@ export function parseComposerDraftRecords(raw: string | null | undefined): Compo
     if (typeof text !== "string") continue
     if (typeof updated !== "number" || !Number.isFinite(updated) || updated <= 0) continue
     const quotation = parseQuotation((value as { quotation?: unknown }).quotation)
+    const attachments = parseDraftAttachments((value as { attachments?: unknown }).attachments)
     const submitted = (value as { submission?: ComposerDraftEntry["submission"] }).submission
     const submission =
       submitted &&
@@ -183,7 +223,13 @@ export function parseComposerDraftRecords(raw: string | null | undefined): Compo
       typeof submitted.text === "string"
         ? { messageID: submitted.messageID, text: submitted.text }
         : undefined
-    records[key] = { text, updated, ...(quotation ? { quotation } : {}), ...(submission ? { submission } : {}) }
+    records[key] = {
+      text,
+      updated,
+      ...(quotation ? { quotation } : {}),
+      ...(attachments ? { attachments } : {}),
+      ...(submission ? { submission } : {}),
+    }
   }
   return records
 }
@@ -193,7 +239,10 @@ export function pruneComposerDraftRecords(
   maxEntries = MAX_COMPOSER_DRAFTS,
 ): ComposerDraftRecords {
   const entries = Object.entries(records)
-    .filter(([, entry]) => entry.text.length > 0 || entry.quotation || entry.submission)
+    .filter(
+      ([, entry]) =>
+        entry.text.length > 0 || entry.quotation || entry.submission || (entry.attachments?.length ?? 0) > 0,
+    )
     .sort((left, right) => right[1].updated - left[1].updated)
     .slice(0, Math.max(0, maxEntries))
   return Object.fromEntries(entries)
@@ -209,10 +258,11 @@ export function nextComposerDraftRecords(input: {
   const key = normalizeComposerDraftKey(input.key)
   if (!key) return input.records
   const next: ComposerDraftRecords = { ...input.records }
-  if (input.text.length === 0 && !next[key]?.quotation) {
+  const existing = next[key]
+  if (input.text.length === 0 && !existing?.quotation && !existing?.submission && !(existing?.attachments?.length)) {
     delete next[key]
   } else {
-    next[key] = { ...next[key], text: input.text, updated: input.updated }
+    next[key] = { ...existing, text: input.text, updated: input.updated }
   }
   return pruneComposerDraftRecords(next, input.maxEntries ?? MAX_COMPOSER_DRAFTS)
 }
@@ -369,6 +419,56 @@ export function composerDraftText(key: string | null | undefined): string {
   return normalized ? (composerDraftStore.drafts[normalized]?.text ?? "") : ""
 }
 
+export function composerDraftAttachments(key: string | null | undefined): ComposerDraftAttachment[] {
+  const normalized = normalizeComposerDraftKey(key)
+  const list = normalized ? composerDraftStore.drafts[normalized]?.attachments : undefined
+  return list ? list.map((item) => ({ ...item })) : []
+}
+
+export function setComposerDraftAttachments(
+  key: string | null | undefined,
+  attachments: readonly ComposerDraftAttachment[],
+): void {
+  const normalized = normalizeComposerDraftKey(key)
+  if (!normalized) return
+  const updated = Date.now()
+  const cloned = attachments.map((item) => ({
+    url: item.url,
+    mime: item.mime,
+    filename: item.filename,
+    kind: item.kind,
+    ...(typeof item.size === "number" && Number.isFinite(item.size) ? { size: item.size } : {}),
+    ...(item.directory ? { directory: item.directory } : {}),
+  }))
+  void mutateComposerDrafts(
+    normalized,
+    (records) => {
+      const next: ComposerDraftRecords = { ...records }
+      const existing = next[normalized]
+      if (cloned.length === 0) {
+        if (!existing) return { records, value: undefined }
+        if (!existing.text && !existing.quotation && !existing.submission) {
+          delete next[normalized]
+        } else {
+          const rest = { ...existing, updated }
+          delete rest.attachments
+          next[normalized] = rest
+        }
+      } else {
+        next[normalized] = {
+          text: existing?.text ?? "",
+          ...(existing?.quotation ? { quotation: existing.quotation } : {}),
+          ...(existing?.submission ? { submission: existing.submission } : {}),
+          attachments: cloned,
+          updated,
+        }
+      }
+      return { records: pruneComposerDraftRecords(next), value: undefined }
+    },
+    true,
+  ).catch(reportDraftFailure)
+}
+
 /** Accept into a still-empty draft under the same transaction that observes other tabs' writes. */
 export function acceptComposerPrediction(key: string, text: string, current: () => boolean): Promise<boolean> {
   const normalized = normalizeComposerDraftKey(key)
@@ -398,8 +498,17 @@ export function moveComposerDraft(sourceKey: string, targetKey: string): void {
   void mutateComposerDrafts(source, (records) => {
     const entry = records[source]
     const destination = records[target]
-    if (!entry || destination?.text || destination?.quotation) return { records, value: undefined }
-    const next = { ...records, [target]: { text: entry.text, quotation: entry.quotation, updated } }
+    if (!entry || destination?.text || destination?.quotation || destination?.attachments?.length)
+      return { records, value: undefined }
+    const next = {
+      ...records,
+      [target]: {
+        text: entry.text,
+        ...(entry.quotation ? { quotation: entry.quotation } : {}),
+        ...(entry.attachments?.length ? { attachments: entry.attachments.map((item) => ({ ...item })) } : {}),
+        updated,
+      },
+    }
     delete next[source]
     return { records: pruneComposerDraftRecords(next), value: undefined }
   }, true).catch(reportDraftFailure)
@@ -419,9 +528,31 @@ export function captureComposerDraftRevision(key: string | null | undefined): Co
     entry: {
       ...entry,
       ...(entry.quotation ? { quotation: { ...entry.quotation } } : {}),
+      ...(entry.attachments ? { attachments: entry.attachments.map((item) => ({ ...item })) } : {}),
       ...(entry.submission ? { submission: { ...entry.submission } } : {}),
     },
   } : undefined
+}
+
+function sameDraftAttachments(
+  a: readonly ComposerDraftAttachment[] | undefined,
+  b: readonly ComposerDraftAttachment[] | undefined,
+): boolean {
+  const left = a ?? []
+  const right = b ?? []
+  if (left.length !== right.length) return false
+  return left.every((item, index) => {
+    const other = right[index]
+    return Boolean(
+      other &&
+        item.url === other.url &&
+        item.mime === other.mime &&
+        item.filename === other.filename &&
+        item.kind === other.kind &&
+        item.size === other.size &&
+        item.directory === other.directory,
+    )
+  })
 }
 
 /** Match complete author revisions, including their scope and retained request identity. */
@@ -430,6 +561,7 @@ export function sameComposerDraftRevision(a: ComposerDraftRevision, b: ComposerD
     a.entry.quotation?.text === b.entry.quotation?.text &&
     a.entry.quotation?.sessionID === b.entry.quotation?.sessionID &&
     a.entry.quotation?.messageID === b.entry.quotation?.messageID &&
+    sameDraftAttachments(a.entry.attachments, b.entry.attachments) &&
     a.entry.submission?.messageID === b.entry.submission?.messageID &&
     a.entry.submission?.text === b.entry.submission?.text
 }
@@ -513,11 +645,21 @@ export function setComposerQuotation(key: string | null | undefined, quotation: 
   if (!normalized) return
   const updated = Date.now()
   const source = quotation ? { ...quotation } : undefined
-  void mutateComposerDrafts(normalized, (records) => ({
-    records: pruneComposerDraftRecords({
-      ...records,
-      [normalized]: { text: records[normalized]?.text ?? "", updated, ...(source ? { quotation: source } : {}) },
-    }),
-    value: undefined,
-  }), true).catch(reportDraftFailure)
+  void mutateComposerDrafts(normalized, (records) => {
+    const existing = records[normalized]
+    const nextEntry: ComposerDraftEntry = {
+      text: existing?.text ?? "",
+      updated,
+      ...(source ? { quotation: source } : {}),
+      ...(existing?.attachments?.length ? { attachments: existing.attachments } : {}),
+      ...(existing?.submission ? { submission: existing.submission } : {}),
+    }
+    return {
+      records: pruneComposerDraftRecords({
+        ...records,
+        [normalized]: nextEntry,
+      }),
+      value: undefined,
+    }
+  }, true).catch(reportDraftFailure)
 }

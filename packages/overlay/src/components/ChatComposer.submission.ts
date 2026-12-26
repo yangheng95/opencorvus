@@ -35,7 +35,7 @@ import {
   type ActiveComposerSubmission, type ComposerSubmissionCallbacks, type ComposerSubmissionError,
   COMPOSER_STOP_COPY, type ChatComposerProps,
 } from "./ChatComposer.contract"
-import { utf8ByteLength, REQUEST_PERFORMANCE_WARNING_BYTES } from "./ChatComposer.shared"
+import { showComposerMessage, utf8ByteLength, REQUEST_PERFORMANCE_WARNING_BYTES } from "./ChatComposer.shared"
 import type { createComposerCatalog } from "./ChatComposer.catalog"
 import type { createComposerAttachments } from "./ChatComposer.attachments"
 
@@ -126,6 +126,14 @@ export function createComposerSubmission(
         connectedModelIDs: loadedConnectedModelIDs(),
       }).available,
   )
+  const blockedLocalCommand = createMemo(() => {
+    const command = parseComposerCommand(text())
+    const hasExtraContext = Boolean(composerQuotation(props.draftKey)) || attachments().length > 0
+    if (!hasExtraContext) return undefined
+    if (command.kind === "side" && props.onSideChat) return command
+    if (command.kind === "fork" && props.onForkConversation) return command
+    return undefined
+  })
   const localCommand = createMemo(() => {
     const command = parseComposerCommand(text())
     if (command.kind === "goal" && props.onGoal) return command
@@ -202,10 +210,22 @@ export function createComposerSubmission(
     if (submitting()) return
     if (uploadingCount() > 0) return
     if (!composerEnabled()) return
-    if (parkedEditPending() && !localCommand()) return
-    if (!modelAvailable() && !localCommand()) return
-    if (uninstalledSquadIDs().length > 0 && !localCommand()) return
+    if (parkedEditPending() && !localCommand() && !blockedLocalCommand()) return
+    if (!modelAvailable() && !localCommand() && !blockedLocalCommand()) return
+    if (uninstalledSquadIDs().length > 0 && !localCommand() && !blockedLocalCommand()) return
     if (!hasDraft()) return
+    const blockedCommand = blockedLocalCommand()
+    if (blockedCommand) {
+      showComposerMessage(
+        "local-command-incompatible-context",
+        t("chat.local_command_remove_context", { command: `/${blockedCommand.kind}` }),
+        {
+          title: `/${blockedCommand.kind}`,
+          kind: "warning",
+        },
+      )
+      return
+    }
     const authoredText = text()
     const trimmed = authoredText.trim()
     const sentAttachments = attachments().map((attachment) => ({ ...attachment }))
@@ -351,9 +371,9 @@ export function createComposerSubmission(
         return
       }
       const confirmOption = selectedMentionOption()
-      if (unmodified && (e.key === "Enter" || e.key === "Tab") && confirmOption) {
+      if (unmodified && (e.key === "Enter" || e.key === "Tab")) {
         e.preventDefault()
-        selectMentionOption(confirmOption)
+        if (confirmOption) selectMentionOption(confirmOption)
         return
       }
       if (isPlainEscapeKey(e)) {
@@ -432,9 +452,9 @@ export function createComposerSubmission(
     if (submitting() || props.availability === "submitting") return "submitting"
     if (uploadingCount() > 0) return "uploading"
     if (!composerEnabled()) return "unavailable"
-    if (parkedEditPending() && !localCommand()) return "queue-edit"
-    if (!modelAvailable() && !localCommand()) return "model-required"
-    if (uninstalledSquadIDs().length > 0 && !localCommand()) return "uninstalled-squad"
+    if (parkedEditPending() && !localCommand() && !blockedLocalCommand()) return "queue-edit"
+    if (!modelAvailable() && !localCommand() && !blockedLocalCommand()) return "model-required"
+    if (uninstalledSquadIDs().length > 0 && !localCommand() && !blockedLocalCommand()) return "uninstalled-squad"
     if (!hasDraft()) return "empty"
     return undefined
   })

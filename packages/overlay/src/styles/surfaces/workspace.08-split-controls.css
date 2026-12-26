@@ -372,7 +372,7 @@
   height: min(68vh, calc(760px * var(--ui-scale)));
   border: 0;
   border-radius: 0 0 var(--oc-radius-medium) var(--oc-radius-medium);
-  color-scheme: light;
+  color-scheme: inherit;
   background: canvas;
 }
 

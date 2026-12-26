@@ -126,20 +126,19 @@ export function TitlebarMenubar(props: { onNewChat: () => Promise<void> }) {
     findMenuTrigger(id)?.focus()
   }
 
-  function focusInitialMenuItem(id: MenuID) {
+  function focusInitialMenuItem(id: MenuID, edge: "first" | "last" = "first") {
     queueMicrotask(() => {
       if (disposed || openMenu() !== id) return
       const menu = document.getElementById(`titlebar-menu-${id}`)
       if (!menu?.isConnected) return
-      const checkedRadio = menu.querySelector<HTMLElement>(
-        '[role="menuitemradio"][aria-checked="true"]:not([aria-disabled="true"])',
-      )
-      const firstItem =
-        checkedRadio ??
-        menu.querySelector<HTMLElement>(
-          '[role="menuitemradio"]:not([aria-disabled="true"]), [role="menuitem"]:not([aria-disabled="true"])',
-        )
-      if (firstItem?.isConnected) firstItem.focus()
+      const selector = '[role="menuitemradio"]:not([aria-disabled="true"]), [role="menuitem"]:not([aria-disabled="true"])'
+      const items = [...menu.querySelectorAll<HTMLElement>(selector)]
+      const checkedRadio =
+        edge === "first"
+          ? menu.querySelector<HTMLElement>('[role="menuitemradio"][aria-checked="true"]:not([aria-disabled="true"])')
+          : null
+      const targetItem = checkedRadio ?? (edge === "last" ? items.at(-1) : items[0])
+      if (targetItem?.isConnected) targetItem.focus()
     })
   }
 
@@ -453,6 +452,10 @@ export function TitlebarMenubar(props: { onNewChat: () => Promise<void> }) {
                   }
                   if (event.key === "Enter" || event.key === " " || event.key === "ArrowDown" || event.key === "ArrowUp") {
                     markExplicitActivation()
+                    if (openMenu() === menu.id && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+                      event.preventDefault()
+                      focusInitialMenuItem(menu.id, event.key === "ArrowUp" ? "last" : "first")
+                    }
                   }
                 }}
                 onMouseOver={markPointerDrift}

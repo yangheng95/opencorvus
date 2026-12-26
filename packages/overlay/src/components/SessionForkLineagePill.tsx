@@ -2,6 +2,7 @@ import { For, Show, createEffect, createMemo, createSignal, on, onCleanup } from
 import { captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
 import { listConversationForks, type ForkedSessionResponse } from "../services/session-fork"
 import type { WorkLedgerChatRow, WorkLedgerItemRow } from "../services/work-ledger"
+import { formatLocalizedSessionTitle } from "../utils/session-title"
 import { localeTag, t, tc } from "../utils/i18n"
 import { formatErrorSummary } from "../utils/error-details"
 import { relativeTime } from "../utils/time"
@@ -121,8 +122,13 @@ export function SessionForkLineagePill(props: {
       <div class="session-fork-lineage" data-ui="session-fork-lineage">
         <Show when={forkInfo()}>
           {(fork) => {
-            const sourceLabel = () => fork().sourceTitle?.trim() || fork().sourceSessionID.slice(0, 12)
             const canNavigateParent = () => fork().sourceAvailable !== false
+            const sourceLabel = () => {
+              const title = fork().sourceTitle?.trim()
+              if (title) return formatLocalizedSessionTitle(title)
+              if (!canNavigateParent()) return t("fork.lineage.deleted_source_short")
+              return fork().sourceSessionID.slice(0, 12)
+            }
             return (
               <>
                 <Tooltip.Root openDelay={200} closeDelay={60} placement="bottom-start" gutter={6} fitViewport>
@@ -275,7 +281,9 @@ export function SessionForkLineagePill(props: {
                         }}
                       >
                         <Icon name={isWorktreeFork(child) ? "git-branch" : "git-fork"} size="compact" />
-                        <span class="session-fork-children-menu__title">{child.title || child.id}</span>
+                        <span class="session-fork-children-menu__title">
+                          {child.title ? formatLocalizedSessionTitle(child.title) : child.id}
+                        </span>
                         <span class="session-fork-children-menu__time">{relativeTime(child.time.updated)}</span>
                       </DropdownMenu.Item>
                     )}

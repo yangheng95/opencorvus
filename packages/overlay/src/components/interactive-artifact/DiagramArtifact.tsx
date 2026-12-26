@@ -22,6 +22,14 @@ export function DiagramArtifact(props: { payload: DiagramPayload; stateKey: stri
   let renderGeneration = 0
   let viewportFrame: number | undefined
   let restoreObserver: ResizeObserver | undefined
+  let activeRenderHost: HTMLDivElement | undefined
+
+  const cleanupRenderHost = (host?: HTMLDivElement) => {
+    const target = host ?? activeRenderHost
+    if (!target) return
+    if (activeRenderHost === target) activeRenderHost = undefined
+    target.remove()
+  }
   const owner = { id: props.stateKey, authority: captureApiAuthority() }
   let position = artifactDiagramPosition(owner.id, owner.authority)
   const [error, setError] = createSignal("")
@@ -109,9 +117,16 @@ export function DiagramArtifact(props: { payload: DiagramPayload; stateKey: stri
       fontFamily: artifactVisualTheme(viewport).font,
       flowchart: { useMaxWidth: true },
     })
+    cleanupRenderHost()
+    const renderHost = document.createElement("div")
+    renderHost.setAttribute("aria-hidden", "true")
+    renderHost.style.cssText =
+      "position:fixed;left:-10000px;top:0;width:1000px;visibility:hidden;pointer-events:none;overflow:hidden;"
+    document.body.appendChild(renderHost)
+    activeRenderHost = renderHost
     const id = `artifact-diagram-${randomUUID().replaceAll("-", "")}`
     void mermaid
-      .render(id, props.payload.source)
+      .render(id, props.payload.source, renderHost)
       .then(({ svg, bindFunctions }) => {
         if (!canvas || generation !== renderGeneration) return
         canvas.innerHTML = svg
@@ -123,6 +138,9 @@ export function DiagramArtifact(props: { payload: DiagramPayload; stateKey: stri
         if (generation !== renderGeneration) return
         setRenderedSVG(undefined)
         setError(reason instanceof Error ? reason.message : String(reason))
+      })
+      .finally(() => {
+        cleanupRenderHost(renderHost)
       })
   }
 
@@ -141,6 +159,7 @@ export function DiagramArtifact(props: { payload: DiagramPayload; stateKey: stri
       }, owner.authority)
     }
     renderGeneration += 1
+    cleanupRenderHost()
     if (viewportFrame !== undefined) cancelAnimationFrame(viewportFrame)
     stopThemeObserver?.()
     restoreObserver?.disconnect()

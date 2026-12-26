@@ -554,24 +554,43 @@ export function ChangesPanel(props: ChangesPanelProps) {
                           fallback={<div class="changes-branch-menu__status">{t("diff.branch.none")}</div>}
                         >
                           <For each={branches()}>
-                            {(entry) => (
-                              <DropdownMenu.Item
-                                as="button"
-                                type="button"
-                                class="right-dock-menu-item"
-                                data-ui="changes-branch-option"
-                                data-branch={entry.name}
-                                data-checked={entry.current ? "" : undefined}
-                                disabled={entry.current || busy()}
-                                onSelect={() => void handleSwitchBranch(entry.name)}
-                              >
-                                <Icon name="git-branch" size="compact" />
-                                <span class="right-dock-overflow-item__label">{entry.name}</span>
-                                <Show when={entry.current}>
-                                  <Icon name="check" size="compact" />
-                                </Show>
-                              </DropdownMenu.Item>
-                            )}
+                            {(entry) => {
+                              const occupiedDir = () => entry.worktreeDirectory
+                              const occupiedName = () => {
+                                const dir = occupiedDir()
+                                if (!dir) return ""
+                                const parts = dir.replace(/[\\/]+$/, "").split(/[\\/]/)
+                                return parts[parts.length - 1] || dir
+                              }
+                              return (
+                                <DropdownMenu.Item
+                                  as="button"
+                                  type="button"
+                                  class="right-dock-menu-item"
+                                  data-ui="changes-branch-option"
+                                  data-branch={entry.name}
+                                  data-checked={entry.current ? "" : undefined}
+                                  data-occupied-worktree={occupiedDir() || undefined}
+                                  disabled={entry.current || busy() || Boolean(occupiedDir())}
+                                  title={
+                                    occupiedDir()
+                                      ? t("diff.branch.occupied_by_worktree", { worktree: occupiedName() })
+                                      : undefined
+                                  }
+                                  onSelect={() => {
+                                    if (!occupiedDir()) void handleSwitchBranch(entry.name)
+                                  }}
+                                >
+                                  <Icon name="git-branch" size="compact" />
+                                  <span class="right-dock-overflow-item__label">
+                                    {occupiedDir() ? `${entry.name} (${occupiedName()})` : entry.name}
+                                  </span>
+                                  <Show when={entry.current}>
+                                    <Icon name="check" size="compact" />
+                                  </Show>
+                                </DropdownMenu.Item>
+                              )
+                            }}
                           </For>
                         </Show>
                       </Show>

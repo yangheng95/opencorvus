@@ -13,6 +13,7 @@ import {
 import { type ArtifactReadLocator, type ConversationArtifactContent } from "../services/conversation-artifact"
 import { localeTag, t, tc } from "../utils/i18n"
 import { ArtifactFrame } from "./interactive-artifact/ArtifactFrame"
+import { HtmlPreviewFrame } from "./interactive-artifact/HtmlPreviewFrame"
 import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
 import { fileIconName } from "../utils/file-icon"
@@ -295,12 +296,9 @@ function ArtifactContentRenderer(props: ArtifactContentViewProps) {
               when={!snapshotHtmlSource() || !snapshotHtmlDocument.loading}
               fallback={<div class="conversation-artifact-inspector__status" role="status">{t("common.loading")}</div>}
             >
-              <iframe
-                class="conversation-artifact-inspector__html-frame"
+              <HtmlPreviewFrame
                 title={props.title}
-                sandbox="allow-scripts allow-forms"
-                referrerPolicy="no-referrer"
-                srcdoc={snapshotHtmlSource() ? (snapshotHtmlDocument()?.html ?? props.content.text!) : props.content.text!}
+                html={snapshotHtmlSource() ? (snapshotHtmlDocument()?.html ?? props.content.text!) : props.content.text!}
               />
             </Show>
           </ArtifactFrame>

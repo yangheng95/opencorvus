@@ -128,7 +128,9 @@ export function ComposerMentionMenu(props: ComposerMentionMenuProps) {
       <div class="oc-menu composer-mention-panel">
         <div class="composer-mention-menu-header oc-section-heading">
           <span>{t("chat.mention.title")}</span>
-          <span class="composer-mention-menu-hint">{t("chat.mention.keyboard_hint")}</span>
+          <Show when={groups().length > 0}>
+            <span class="composer-mention-menu-hint">{t("chat.mention.keyboard_hint")}</span>
+          </Show>
         </div>
         <ComposerReferenceFeedback error={props.error} loading={props.loading} onRetry={props.onRetry} />
         <Show when={props.loading && groups().length > 0}>
@@ -191,6 +193,7 @@ export function ComposerMentionMenu(props: ComposerMentionMenuProps) {
               return (
                 <ListboxItem
                   item={node}
+                  id={`composerMentionOption-${encodeURIComponent(option.key)}`}
                   class="composer-mention-option"
                   data-ui="composer-mention-option"
                   data-mention-kind={option.kind}

@@ -294,6 +294,7 @@ export function ConfigDialogHost(props: ConfigDialogHostProps) {
   const settingsSearch = () => dialogStore.config.search
   const setSettingsSearch = (value: string) => setDialogStore("config", "search", value)
   let settingsSearchInput: HTMLInputElement | undefined
+  let contentPane: HTMLDivElement | undefined
   const normalizedSettingsSearch = createMemo(() => normalizeSearchText(settingsSearch()))
   const matchedConfigTabIDs = createMemo(() => {
     const query = normalizedSettingsSearch()
@@ -500,6 +501,12 @@ export function ConfigDialogHost(props: ConfigDialogHostProps) {
     )
   }
 
+  createEffect(() => {
+    if (!dialogStore.config.open) return
+    activeConfigTab()
+    if (contentPane) contentPane.scrollTop = 0
+  })
+
   return (
     <Show when={dialogStore.config.open || retainedScheduledAuthor()}>
       <section
@@ -577,7 +584,7 @@ export function ConfigDialogHost(props: ConfigDialogHostProps) {
             onPointerDown={startResize}
             onKeyDown={handleResizeKeyDown}
           />
-          <div class="config-content" id="configContent">
+          <div ref={contentPane} class="config-content" id="configContent">
             <h1 ref={pageTitle} tabIndex={-1} class="config-page-title">{activeConfigTitle()}</h1>
             <Show when={scheduledMount()} keyed>
               {(_revision) => (

@@ -6,6 +6,7 @@ import { PdfPreview } from "../PdfPreview"
 import { createResourceTextRead, ResourceTextPreview } from "../ResourceTextPreview"
 import { SegmentedControl } from "../ui/SegmentedControl"
 import { ArtifactFrame } from "./ArtifactFrame"
+import { HtmlPreviewFrame } from "./HtmlPreviewFrame"
 
 type PublishedFile = Extract<InteractiveArtifactPayload, { renderer: "file-preview@1" }>
 
@@ -77,13 +78,7 @@ export function FilePreviewArtifact(props: {
           <DocumentSelectionActions controller={selection} />
         </Match>
         <Match when={htmlDocument() !== undefined && htmlViewMode() === "preview"}>
-          <iframe
-            class="conversation-artifact-inspector__html-frame"
-            title={props.payload.title}
-            sandbox="allow-scripts allow-forms"
-            referrerPolicy="no-referrer"
-            srcdoc={htmlDocument()!}
-          />
+          <HtmlPreviewFrame title={props.payload.title} html={htmlDocument()!} />
         </Match>
         <Match when={props.payload.kind === "text"}>
           <ResourceTextPreview

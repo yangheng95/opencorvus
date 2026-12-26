@@ -332,7 +332,7 @@ export function createPaletteCommands(
       hint: "",
       shortcut: "Ctrl+N",
       group: t("cmdk.group.suggested"),
-      keywords: "new chat quick chat create",
+      keywords: "new chat quick chat create 新建对话 新对话 聊天",
       icon: "edit",
       visibleWhenEmpty: true,
       run: props.onNewChat,
@@ -344,7 +344,7 @@ export function createPaletteCommands(
       label: t(nativePickDir ? "cmdk.suggested.open_folder" : "cwd.path_label"),
       ...(nativePickDir ? { shortcut: "Ctrl+O" } : {}),
       group: t("cmdk.group.suggested"),
-      keywords: "open folder project workspace directory path",
+      keywords: "open folder project workspace directory path 打开文件夹 打开项目 目录 工作区",
       icon: "folder-open",
       visibleWhenEmpty: true,
       run: browseDirectory,
@@ -355,7 +355,7 @@ export function createPaletteCommands(
         id: "workspace:close-project",
         label: t("titlebar.file.close"),
         group: t("cmdk.group.commands"),
-        keywords: "close project folder workspace leave",
+        keywords: "close project folder workspace leave 关闭项目 离开",
         icon: "folder",
         run: closeProject,
       })
@@ -380,7 +380,7 @@ export function createPaletteCommands(
 
     for (const section of CONFIG_SECTIONS) {
       const general = section.id === "general"
-      const settingKeywords = general ? "settings config preferences" : "settings config"
+      const settingKeywords = general ? "settings config preferences 设置 配置 偏好 通用" : "settings config 设置 配置"
       cmds.push({
         id: `settings:${section.id}`,
         label: t(section.labelKey),

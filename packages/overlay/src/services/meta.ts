@@ -294,11 +294,17 @@ async function readBranches(
       typeof item.name !== "string" ||
       !item.name ||
       item.name.trim() !== item.name ||
-      typeof item.current !== "boolean"
+      typeof item.current !== "boolean" ||
+      (item.worktreeDirectory !== undefined && typeof item.worktreeDirectory !== "string")
     ) {
       throw new Error(`vcs/branches returned an invalid branch at index ${index}`)
     }
-    return { name: item.name, current: item.current }
+    const worktreeDirectory = typeof item.worktreeDirectory === "string" && item.worktreeDirectory.trim()
+      ? item.worktreeDirectory
+      : undefined
+    return worktreeDirectory
+      ? { name: item.name, current: item.current, worktreeDirectory }
+      : { name: item.name, current: item.current }
   })
 }
 

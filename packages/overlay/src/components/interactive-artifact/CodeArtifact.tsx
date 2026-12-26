@@ -4,6 +4,7 @@ import { CodeEditor, type CodeEditorNavigation } from "../ui/CodeEditor"
 import { Button } from "../ui/Button"
 import { SegmentedControl } from "../ui/SegmentedControl"
 import { ArtifactFrame } from "./ArtifactFrame"
+import { HtmlPreviewFrame } from "./HtmlPreviewFrame"
 import { t } from "../../utils/i18n"
 import { CODE_EXTENSIONS, type ArtifactExport } from "../../services/artifact-export"
 import type { SourceFileRange } from "@opencorvus-ai/sdk"
@@ -110,13 +111,7 @@ export function CodeArtifact(props: {
           </>
         }
       >
-        <iframe
-          class="conversation-artifact-inspector__html-frame"
-          title={props.payload.title}
-          sandbox="allow-scripts allow-forms"
-          referrerPolicy="no-referrer"
-          srcdoc={source()}
-        />
+        <HtmlPreviewFrame title={props.payload.title} html={source()} />
       </Show>
     </ArtifactFrame>
   )

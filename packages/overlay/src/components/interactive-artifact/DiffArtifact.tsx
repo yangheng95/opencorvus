@@ -74,8 +74,13 @@ export function DiffArtifact(props: { stateKey: string; payload: DiffPayload }) 
   }
   const find = (side: "original" | "modified") => {
     takeOver()
-    const editor = side === "original" ? merge?.a : merge?.b
-    if (editor) openSearchPanel(editor)
+    const current = merge
+    const editor = side === "original" ? current?.a : current?.b
+    if (!current || !editor) return
+    openSearchPanel(editor)
+    if (current.dom.scrollWidth > current.dom.clientWidth) {
+      current.dom.scrollLeft = side === "modified" ? current.dom.scrollWidth - current.dom.clientWidth : 0
+    }
   }
   const language = () => editorLanguage(artifactCodeFilename(props.payload.language))
   const [languageFailed, setLanguageFailed] = createSignal(false)

@@ -126,7 +126,10 @@ export function WorkLedgerRowView(props: {
   const tooltipForkSourceLabel = () => {
     const fork = chatForkInfo()
     if (!fork) return ""
-    return fork.sourceTitle?.trim() || fork.sourceSessionID.slice(0, 12)
+    const title = fork.sourceTitle?.trim()
+    if (title) return title
+    if (fork.sourceAvailable === false) return t("fork.lineage.deleted_source_short")
+    return fork.sourceSessionID.slice(0, 12)
   }
   const tooltipTime = createMemo(() => {
     const current = row()

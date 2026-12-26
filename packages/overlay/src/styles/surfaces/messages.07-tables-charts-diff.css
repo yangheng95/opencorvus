@@ -262,6 +262,25 @@
   overflow: clip;
 }
 
+.msg-artifact-diff .cm-panels,
+.msg-artifact-diff .cm-panel.cm-search {
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.msg-artifact-diff .cm-panel.cm-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-gap-xs);
+}
+
+.msg-artifact-diff .cm-panel.cm-search input.cm-textfield {
+  min-width: 0;
+  flex: 1 1 calc(110px * var(--ui-scale));
+  max-width: 100%;
+}
+
 .resource-text-preview__toolbar {
   display: flex;
   flex-wrap: wrap;

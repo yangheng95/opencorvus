@@ -455,7 +455,12 @@ export function ChatComposer(props: ChatComposerProps) {
               data-ui={props.textareaDataUI}
               aria-autocomplete={prediction.text() ? "inline" : "list"}
               aria-describedby={prediction.text() ? "composer-prediction" : undefined}
-              aria-controls={mentionMenuOpen() ? "composerMentionListbox" : undefined}
+              aria-controls={mentionMenuOpen() && activeMentionOptions().length > 0 ? "composerMentionListbox" : undefined}
+              aria-activedescendant={
+                mentionMenuOpen() && selectedMentionOption()
+                  ? `composerMentionOption-${encodeURIComponent(selectedMentionOption()!.key)}`
+                  : undefined
+              }
               aria-expanded={mentionMenuOpen() ? "true" : "false"}
               onCompositionStart={() => {
                 prediction.dismiss()

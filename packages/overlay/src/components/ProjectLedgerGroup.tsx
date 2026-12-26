@@ -407,7 +407,7 @@ export function ProjectLedgerGroup(props: ProjectLedgerGroupProps) {
                       }}
                     >
                       <Icon name="delete" size="medium" />
-                      <span>{t("project.delete_menu_label")}</span>
+                      <span>{t("project.delete_title")}</span>
                     </DropdownMenu.Item>
                   </Show>
                 </DropdownMenu.Content>

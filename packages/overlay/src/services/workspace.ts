@@ -1,12 +1,14 @@
 import { batch } from "solid-js"
+import { appStore } from "../store/app"
 import { saveSettings, settingsStore, setSettingsStore } from "../store/settings"
 import { openFileReference, type FileDocumentOrigin } from "./file-workbench"
 import { fileReferenceReveal, type FileReference, type FileReferenceLocation } from "../utils/file-reference"
 import { projectDirectoryKey } from "../utils/project-directory"
 import {
+  isMissingProjectDirectoryError,
   readWorkspaceDirectoryFailure,
 } from "../utils/project-directory-error"
-export { isMissingProjectDirectoryError } from "../utils/project-directory-error"
+export { isMissingProjectDirectoryError }
 import {
   isAbsoluteServerPath, normalizeWorkspaceDirectoryInput, pathWithForwardSeparators,
 } from "../utils/server-path"
@@ -504,7 +506,23 @@ export async function setDirectory(
   assertApiAuthorityCurrent(authority)
   const next = typeof value === "string" ? value.trim() : ""
   if (!next) throw new Error(t("cwd.path_required"))
-  const admission = await requestWorkspaceSelection()
+  // Admit and register the target project directory with the backend before
+  // switching active directory state so project-scoped observers (such as RSI
+  // overview) never race ahead of SQLite project identity registration.
+  const admission = await requestWorkspaceSelection(undefined, async () => {
+    if (!appStore.connected) return
+    try {
+      await apiJson(`project/current?${new URLSearchParams({ directory: next })}`, {
+        authority,
+        signal: options.signal,
+      })
+    } catch (error) {
+      if (isMissingProjectDirectoryError(error, next)) {
+        throw new Error(`${t("cwd.path_missing")}: ${next}`, { cause: error })
+      }
+      throw error
+    }
+  })
   if (admission.kind === "unchanged") return
   const applied = await applyDirectory(next, { ...options, authority, save: true, selectionEpoch: admission.epoch })
   if (!applied) throw new DOMException("Project navigation superseded", "AbortError")

@@ -14,7 +14,12 @@ import {
 import { captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
 import { fileEditorReserved } from "../services/file-workbench"
 import { duplicateAttachmentLabel } from "./FilePart"
-import { composerDraftText, normalizeComposerDraftKey, setComposerDraft } from "../services/composer-draft"
+import {
+  composerDraftAttachments,
+  composerDraftsReady,
+  normalizeComposerDraftKey,
+  setComposerDraftAttachments,
+} from "../services/composer-draft"
 import { activeProjectDirectory } from "../services/project-directory"
 import { composerAttachmentCapacity, composerAttachmentCounts } from "../services/composer-attachment-capacity"
 import {
@@ -41,14 +46,27 @@ export function createComposerAttachments(props: ChatComposerProps, catalog: Ret
     const nextValue =
       typeof next === "function" ? (next as (prev: ChatAttachment[]) => ChatAttachment[])(attachments()) : next
     if (!sameAttachmentReferences(nextValue, attachments())) {
-      const draft = composerDraftText(props.draftKey)
-      if (draft) setComposerDraft(props.draftKey, draft)
+      setComposerDraftAttachments(props.draftKey, nextValue)
     }
     setChatAttachments(nextValue)
   }
   // Clears already-accepted attachments without bumping the persisted text draft revision.
-  const clearAcceptedAttachments = () => setChatAttachments([])
+  const clearAcceptedAttachments = () => {
+    setComposerDraftAttachments(props.draftKey, [])
+    setChatAttachments([])
+  }
   const [dragover, setDragover] = createSignal(false)
+
+  // Hydrate persisted draft attachments whenever the active draft scope or storage readiness updates.
+  createEffect(() => {
+    const key = normalizeComposerDraftKey(props.draftKey)
+    composerDraftsReady()
+    if (!key) return
+    const persisted = composerDraftAttachments(key) as ChatAttachment[]
+    if (!sameAttachmentReferences(persisted, attachments())) {
+      setChatAttachments(persisted)
+    }
+  })
 
   const uploads = createComposerUploadLifetime()
   const uploadingCount = uploads.count

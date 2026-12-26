@@ -10,17 +10,27 @@ export function createTerminalInput(options: {
   const { activeSession, disposed, running } = options
   let pendingInputBuffer = ""
   let pendingInputScheduled = false
+  let inputGeneration = 0
   let inputWriteTail = Promise.resolve()
 
   function flushInputQueue() {
     pendingInputScheduled = false
     const chunk = pendingInputBuffer
     pendingInputBuffer = ""
+    const generation = inputGeneration
     const target = activeSession()
-    if (!chunk || !target || disposed() || !isApiAuthorityCurrent(target.authority)) return
+    if (!chunk || !target || disposed() || !running() || !isApiAuthorityCurrent(target.authority)) return
     inputWriteTail = inputWriteTail
       .then(async () => {
-        if (disposed() || activeSession() !== target || !isApiAuthorityCurrent(target.authority)) return
+        if (
+          disposed() ||
+          !running() ||
+          generation !== inputGeneration ||
+          activeSession() !== target ||
+          !isApiAuthorityCurrent(target.authority)
+        ) {
+          return
+        }
         await writePtyInput({
           directory: target.directory,
           ptyID: target.ptyID,
@@ -31,9 +41,10 @@ export function createTerminalInput(options: {
       .catch((error) => {
         if (
           disposed() ||
+          !running() ||
+          generation !== inputGeneration ||
           activeSession() !== target ||
           !isApiAuthorityCurrent(target.authority) ||
-          !running() ||
           error instanceof ApiAuthorityChangedError
         ) {
           return
@@ -52,6 +63,7 @@ export function createTerminalInput(options: {
   }
 
   function resetInput() {
+    inputGeneration += 1
     pendingInputBuffer = ""
   }
 
