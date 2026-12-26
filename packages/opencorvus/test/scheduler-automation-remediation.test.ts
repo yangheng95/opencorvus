@@ -585,7 +585,7 @@ test.each(["active", "paused"] as const)(
         const retry = AutomationService.listFireHistory(automation.id).find((entry) => entry.origin === "manual_api")!
         expect(retry).toMatchObject({ state: "retry_wait", attemptCount: 1 })
         expect(AutomationService.list().find((entry) => entry.id === automation.id)).toMatchObject({
-          status, pendingState: "retry_wait", nextRun: retry.retryAt,
+          status, pendingState: "retry_wait", nextRun: status === "paused" ? null : retry.retryAt,
         })
         using _wake = completedWake()
         using _clock = spyOn(Date, "now").mockImplementation(() => retry.retryAt!)
@@ -608,7 +608,7 @@ test.each(["active", "paused"] as const)(
         )
         if (prior) expect(frontiers).toEqual([prior])
         expect(AutomationService.list().find((entry) => entry.id === automation.id)).toMatchObject({
-          status, pendingState: null, nextRun: automation.nextRun,
+          status, pendingState: null, nextRun: status === "paused" ? null : automation.nextRun,
         })
       },
     })

@@ -11,7 +11,7 @@ import {
   taskStatusDetailFromBoard,
 } from "@/status/task-status-snapshot"
 import { readTaskStatusFacts } from "@/workbench/board"
-import { SessionStatus } from "@/session"
+import { resolveSessionActivityStatus } from "@/session/lifecycle"
 import { MissionID, MissionPendingPrompt, ProductPillarSchema } from "./schema"
 import { missionPendingPrompt, type MissionSession } from "./session"
 import { Database, and, eq, inArray, isNull, sql } from "@/storage/db"
@@ -133,7 +133,7 @@ function pendingMissionSessionInteractionCount(session: Pick<MissionSession, "id
 
 export function missionRecord(session: MissionSession): MissionRecordValue {
   const tasks = projectMissionTasks(session)
-  const interruptible = SessionStatus.isActive(session.id)
+  const interruptible = resolveSessionActivityStatus(session.id) === "active"
   const pendingByTask = pendingInteractionCounts(tasks.map((task) => task.id))
   const pendingInteractions =
     pendingMissionSessionInteractionCount(session) +
@@ -176,7 +176,7 @@ export function missionStatusRecord(session: MissionSession): z.infer<typeof Mis
       title: session.title,
       directory: session.directory,
       productPillar: session.productPillar,
-      missionActivity: SessionStatus.isActive(session.id) ? "running" : "inactive",
+      missionActivity: resolveSessionActivityStatus(session.id) === "active" ? "running" : "inactive",
       outcome: currentMissionOutcome(session),
       tasks,
     })

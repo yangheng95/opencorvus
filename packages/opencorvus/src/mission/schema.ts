@@ -1,4 +1,5 @@
 import z from "zod"
+import { hasAuthoredInput } from "@/control/message-schema"
 import { ExpertSquadIDSchema } from "@/expert-squad/id"
 export { ProductPillarSchema, type ProductPillar } from "@opencorvus-ai/sdk/expert-squad-manifest-v2"
 
@@ -30,7 +31,7 @@ export type MissionVisibleExpertSquadIDs = z.infer<typeof MissionVisibleExpertSq
 
 export const MissionPendingPrompt = z
   .object({
-    text: z.string().trim().min(1).max(32_000),
+    text: z.string().trim().max(32_000).refine(text => hasAuthoredInput(text), "Mission prompt requires text"),
   })
   .strict()
 

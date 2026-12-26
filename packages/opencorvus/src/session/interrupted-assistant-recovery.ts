@@ -20,6 +20,8 @@ import { normalizeToolResult } from "@/session/tool-result-normalization"
 import { recoverCompletedToolResult } from "@/session/tool-result-recovery"
 import { requireControlPlaneToolLoaders } from "@/tool/control-plane-tool-provider"
 import { Question } from "@/question"
+import { failedToolQuestions } from "@/question/publication"
+import { Database } from "@/storage/db"
 
 /**
  * Resume the exact durable coordination Tool occurrence abandoned by a dead
@@ -86,8 +88,10 @@ export async function terminalizeRecoveredIncompleteAssistant(
   sessionID: string,
   signal?: AbortSignal,
   exactMessages?: readonly { messageID: string; completedAt: number }[],
+  recoveryGeneration?: string,
 ): Promise<boolean> {
   signal?.throwIfAborted()
+  if (recoveryGeneration && !exactMessages) throw new Error("Standalone recovery requires an exact message frontier")
   const candidates: Array<{ message: Message.WithParts; completedAt?: number }> = []
   const exactByID = exactMessages && new Map(exactMessages.map(({ messageID, completedAt }) => [messageID, completedAt]))
   const ids = exactByID?.keys() ?? SessionPromptOwner.unfinishedAssistantMessageIDs(sessionID)
@@ -263,16 +267,15 @@ export async function terminalizeRecoveredIncompleteAssistant(
         },
       })
       if (!taskID && part.tool === "question") {
-        await Question.cancelPendingForSessions({
-          projectID: Instance.project.id,
-          sessionIDs: [sessionID],
-          reason: interruption.message,
-        })
+        const failed = Database.readSnapshot(db => failedToolQuestions(db, candidate.info.id))
+        for (const { request } of failed) {
+          if (request.tool?.callID === part.callID) await Question.abandon({ request, error: interruption })
+        }
       }
       signal?.throwIfAborted()
     }
     Session.completeInterruptedAssistant(
-      { sessionID, messageID: candidate.info.id },
+      { sessionID, messageID: candidate.info.id, recoveryGeneration },
       { completedAt: now, interruption, recoveredCoordinationPart },
     )
     signal?.throwIfAborted()

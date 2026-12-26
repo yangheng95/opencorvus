@@ -26,6 +26,7 @@ import { createExecutionCancellationOrigin } from "@/session/prompt/cancellation
 import { Log } from "@/util/log"
 import { canonicalDigestSource, canonicalJSONValue } from "@/util/canonical-digest"
 import { Session } from "@/session"
+import { assertSessionArchiveTarget } from "@/session/archive-target"
 import { consumeMissionPendingPromptInTransaction } from "./session"
 import { MessageStore } from "@/session/message-store"
 import type { Message } from "@/session/message"
@@ -513,11 +514,13 @@ export async function closeMissionExecutionOperation(input: {
   missionID: string
   sessionID: string
   source: "mission.abort" | "mission.delete" | "mission.archive"
+  expectedArchivedAt?: number
   requestID: string
   provenance: z.input<typeof MissionExecutionCloseProvenance>
   signal?: AbortSignal
 }): Promise<MissionExecutionClosure> {
   const { closing, projectOwner } = Database.immediateTransaction((db) => {
+    assertSessionArchiveTarget(db, input.sessionID, input.expectedArchivedAt)
     const current = currentMissionExecutionClosureInTransaction(db, input.sessionID)
     if (current && current.missionID !== input.missionID) {
       throw new Error(
@@ -549,7 +552,7 @@ export async function closeMissionExecutionOperation(input: {
       if (Instance.project.id !== projectOwner.projectID || !Project.samePath(Instance.directory, projectOwner.directory)) {
         throw new NotFoundError({ message: `Mission Session not found in its Project: ${closing.sessionID}` })
       }
-      return settleMissionClosing(closing, input.signal)
+      return settleMissionClosing(closing, input.signal, input.expectedArchivedAt)
     },
   })
 }
@@ -557,6 +560,7 @@ export async function closeMissionExecutionOperation(input: {
 async function settleMissionClosing(
   closing: Extract<MissionExecutionClosure, { state: "closing" }>,
   signal?: AbortSignal,
+  expectedArchivedAt?: number,
 ): Promise<MissionExecutionClosure> {
   const ownerOccurrenceID = Identifier.ascending("call")
   const targetID = `mission:${closing.sessionID}`
@@ -710,7 +714,7 @@ async function settleMissionClosing(
         missionID: closing.missionID, closureOperationID: closing.operationID, terminal:"cancelled",
       })
       pauseGoal?.({ sessionID: current.sessionID })
-      commitMissionRetentionGateInTransaction(db, { closure: current, settledAt })
+      commitMissionRetentionGateInTransaction(db, { closure: current, settledAt, expectedArchivedAt })
       // The closure fact is terminal, so this owner is finished. Contenders
       // receive the typed durable `closing` projection and never busy-poll.
       releaseControlLeaseInTransaction(db, {

@@ -1,5 +1,5 @@
 import { Identifier } from "../id/id"
-import { Database, eq, and, asc, gte, isNull, desc, like, inArray, or, sql } from "../storage/db"
+import { Database, eq, and, asc, gte, isNull, desc, inArray, or, sql } from "../storage/db"
 import type { SQL } from "../storage/db"
 import { SessionTable } from "./session.sql"
 import { ProjectTable, belongsToRegisteredProject } from "../project/project.sql"
@@ -50,10 +50,10 @@ export function* rootSessionsByID() {
   }
 }
 
-function literalTitleSearchCondition(search: string): SQL {
+export function literalSessionSearchCondition(search: string, field: SQL = sql`${SessionTable.title}`): SQL {
   if (search.includes("\0")) return sql`0 = 1`
   const escaped = search.replace(/[\\%_]/g, "\\$&")
-  return sql`${SessionTable.title} LIKE ${`%${escaped}%`} ESCAPE '\\'`
+  return sql`${field} LIKE ${`%${escaped}%`} ESCAPE '\\'`
 }
 
 export function* list(input?: {
@@ -73,7 +73,7 @@ export function* list(input?: {
     conditions.push(gte(SessionTable.time_updated, input.start))
   }
   if (input?.search) {
-    conditions.push(literalTitleSearchCondition(input.search))
+    conditions.push(literalSessionSearchCondition(input.search))
   }
 
   const limit = input?.limit ?? 100
@@ -127,7 +127,7 @@ export function* listGlobal(input?: {
     )
   }
   if (input?.search) {
-    conditions.push(literalTitleSearchCondition(input.search))
+    conditions.push(literalSessionSearchCondition(input.search))
   }
   if (!input?.archived) {
     conditions.push(isNull(SessionTable.time_archived))

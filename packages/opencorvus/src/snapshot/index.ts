@@ -177,12 +177,13 @@ export namespace Snapshot {
     await revert([p])
   }
 
-  export type StepPatch = Patch & { after?: string }
+  export type StepPatch = Patch & { after?: string; resumeBefore?: string[] }
   type Change = {
     file: string
     hash: string
     before?: TreeEntry
     after?: TreeEntry
+    resumed?: { entry?: TreeEntry }
     continuous: boolean
   }
 
@@ -197,13 +198,15 @@ export namespace Snapshot {
 
   async function resolvePatch(git: string, patch: StepPatch, compare: boolean) {
     const item = normalizePatchEvidence(patch)
+    const resume = new Set(patch.resumeBefore?.map(toWorktreeRelative))
     const before = await treeObjects(git, item.hash, item.files)
     const after = compare && item.after ? await treeObjects(git, item.after, item.files) : undefined
     return Array.from(new Set(item.files), file => {
       const first = before.get(file)
       const last = after?.get(file)
       const continuous = !!after && (!first || first.mode.startsWith("100")) && (!last || last.mode.startsWith("100"))
-      return { file, hash: item.hash, before: first, after: last, continuous }
+      const resumed = resume.has(file) ? { entry: first } : undefined
+      return { file, hash: item.hash, before: first, after: last, continuous, resumed }
     })
   }
 
@@ -232,12 +235,13 @@ export namespace Snapshot {
         const body = blobs.get(entry.id)?.body
         return body && (entry.mode === "100644" || entry.mode === "100755") ? sha256(body) : null
       }
-      for (const { file, before, after, continuous } of batch) {
+      for (const { file, before, after, continuous, resumed } of batch) {
         const first = digest(before)
         const last = digest(after)
         files.push({
           filePath: path.resolve(cwd, file), existedBefore: Boolean(before),
           beforeHash: first ?? undefined, afterHash: last ?? undefined,
+          resumeBefore: !!resumed,
           beforeMode: before && process.platform !== "win32" ? (before.mode === "100755" ? 0o755 : 0o644) : undefined,
           snapshot: {
             known: continuous && first !== null && last !== null,
@@ -261,6 +265,7 @@ export namespace Snapshot {
         const prior = changes.get(key)
         if (prior) {
           prior.continuous &&= step.continuous && sameEntry(prior.after, step.before)
+          if (step.resumed) prior.resumed = step.resumed
           prior.after = step.after
         } else {
           changes.set(key, step)
@@ -276,11 +281,11 @@ export namespace Snapshot {
     const skippedFiles: string[] = []
     for (const batch of gitPathBatches(changes.values(), change => change.file, MAX_SNAPSHOT_PATHS)) {
       const live = mode === "if-unchanged" ? await worktreeEntries(git, batch) : undefined
-      const eligible = batch.filter(({ file, before, after, continuous }) => {
+      const eligible = batch.filter(({ file, before, after, continuous, resumed }) => {
         if (live) {
           const current = live.get(file)
           if (current !== null && sameEntry(current, before)) return false
-          if (!continuous || current === null || !sameEntry(current, after)) {
+          if (!continuous || current === null || !sameEntry(current, resumed ? resumed.entry : after)) {
             skippedFiles.push(file)
             return false
           }

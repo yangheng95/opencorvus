@@ -6,6 +6,7 @@ import { activeSchedulerMissionOpenedEventIDSql, schedulerSessionWakeHasNoSettle
 import { Database, and, desc, eq, gt, lt, sql } from "@/storage/db"
 import { Identifier } from "@/id/id"
 import { NamedError } from "@opencorvus-ai/util/error"
+import { assertSessionArchiveTarget } from "@/session/archive-target"
 import { SessionTable } from "@/session/session.sql"
 import { sessionDeletedInTransaction } from "@/session/retention-read"
 import { canonicalDigestSource } from "@/util/canonical-digest"
@@ -173,6 +174,7 @@ export function commitMissionRetentionGateInTransaction(
   input: {
     closure: Extract<MissionExecutionClosure, { state: "closing" }>
     settledAt: number
+    expectedArchivedAt?: number
   },
 ): void {
   Database.requireActiveTransaction("commitMissionRetentionGateInTransaction")
@@ -188,6 +190,7 @@ export function commitMissionRetentionGateInTransaction(
     return
   }
   if (input.closure.source === "mission.delete") {
+    assertSessionArchiveTarget(db, input.closure.sessionID, input.expectedArchivedAt)
     ensureMissionDeleteRetentionIntentInTransaction(db, {
       missionID: input.closure.missionID,
       sessionID: input.closure.sessionID,

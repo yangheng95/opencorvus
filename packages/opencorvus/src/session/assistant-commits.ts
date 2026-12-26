@@ -40,8 +40,11 @@ export function completeRecoveredToolMessage(input: RecoveryTarget & { owner: Se
 }
 
 /** The previous physical owner has exited and all recoverable tool requests have been settled. */
-export function completeInterruptedAssistant(input: RecoveryTarget, turn: InterruptedTurn) {
+export function completeInterruptedAssistant(input: RecoveryTarget & { recoveryGeneration?: string }, turn: InterruptedTurn) {
   Database.immediateTransaction((db) => {
+    if (input.recoveryGeneration) {
+      SessionPromptOwner.requireGenerationInTransaction(db, input.sessionID, input.recoveryGeneration)
+    }
     const result = settleRecoveredAssistant(db, input, turn)
     if (result.status === "waiting") throw new HostProcessingFaultError(`Assistant ${input.messageID} still owns unfinished tools`)
   })

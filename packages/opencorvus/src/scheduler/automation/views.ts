@@ -14,6 +14,7 @@ import {
   latestAutomationDefinitionInTransaction,
   projectAutomationFiresInTransaction,
   projectAutomationFrontierInTransaction,
+  projectAutomationInTransaction,
   projectAutomationRunsInTransaction,
   type AutomationFireProjection,
   type AutomationRow,
@@ -31,7 +32,6 @@ import { ProjectTable } from "@/project/project.sql"
 import { rightSidebarConversationExperience } from "@/chat/identity"
 import { missionProductPillar } from "@/mission/session"
 import { Session } from "@/session"
-import { Recurrence } from "../recurrence"
 
 export function list(): AutomationView[] {
   return Database.use((db) =>
@@ -363,7 +363,6 @@ export function targetForRevision(
 export function definitionReceiptInTransaction(
   db: Database.TxOrDb,
   row: typeof AutomationTable.$inferSelect,
-  firstEligibleAt?: number | null,
 ): AutomationDefinitionReceipt {
   if (row.kind !== "recurring" || !row.recurrence) {
     throw new Error(`Automation revision ${row.id} is not a public recurring definition`)
@@ -381,7 +380,7 @@ export function definitionReceiptInTransaction(
     reasoningEffort: row.reasoning_effort ?? null,
     prompt: row.prompt,
     status: row.status,
-    firstEligibleAt: firstEligibleAt === undefined ? Recurrence.nextRun(row.recurrence, row.time_created) : firstEligibleAt,
+    firstEligibleAt: projectAutomationInTransaction(db, row, "accepted").next_run,
   }
 }
 

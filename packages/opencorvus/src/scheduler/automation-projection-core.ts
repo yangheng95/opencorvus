@@ -10,7 +10,6 @@ import {
   AutomationRunTable,
   AutomationTable,
 } from "./automation.sql"
-import { Recurrence } from "./recurrence"
 import { ProjectTable } from "@/project/project.sql"
 import { SessionTable } from "@/session/session.sql"
 import { sessionNotDeletedSql } from "@/session/retention-read"
@@ -576,11 +575,9 @@ export function reduceAutomationDefinition(
     last_error: latest?.error ?? null,
     lease_until: lease?.expires_at ?? 0,
     lease_owner: lease?.owner_occurrence_id ?? null,
-    next_run: pending
-      ? (pending.retryAt ?? pending.scheduledDueAt)
-      : !eligible ? null : row.kind === "delay"
-        ? (row.due_at ?? row.time_created)
-        : (scheduledDueAt ?? Recurrence.nextRun(row.recurrence!, Math.max(row.time_created, latest?.completedAt ?? 0))),
+    next_run: row.status === "paused" ? null
+      : pending ? (pending.retryAt ?? pending.scheduledDueAt)
+      : eligible ? (scheduledDueAt ?? null) : null,
     pending_fire_id: pending?.id ?? null,
     pending_state: pendingState(pending),
     scheduled_due_at: pending?.scheduledDueAt ?? (eligible ? scheduledDueAt : null) ?? null,
@@ -602,7 +599,9 @@ function projectDefinition(
     .orderBy(desc(AutomationFireAttemptTable.ordinal))
     .limit(1).get()
   return reduceAutomationDefinition(
-    row, latest, pending, scheduledDueAt, currentControlLeaseInTransaction(db, "automation", row.definition_id),
+    row, latest, pending, scheduledDueAt,
+    latestAutomationDefinitionInTransaction(db, row.definition_id)?.id === row.id
+      ? currentControlLeaseInTransaction(db, "automation", row.definition_id) : undefined,
     attempt?.id, (fire) => projectedFailureCount(db, fire), eligibleRecurringRevisions(db, [row]).has(row.id),
   )
 }
@@ -610,11 +609,21 @@ function projectDefinition(
 export function projectAutomationInTransaction(
   db: Database.TxOrDb,
   row: typeof AutomationTable.$inferSelect,
+  projection: "history" | "accepted" = "history",
 ): AutomationRow {
+  if (projection === "accepted") {
+    // The immutable revision receipt precedes all attempts. Its only due
+    // instant is the first scheduled Fire actually admitted for this revision.
+    const first = db.select({ due: AutomationFireTable.scheduled_due_at }).from(AutomationFireTable)
+      .where(and(eq(AutomationFireTable.automation_revision_id, row.id), eq(AutomationFireTable.origin, "scheduled")))
+      .orderBy(AutomationFireTable.scheduled_due_at, AutomationFireTable.id)
+      .limit(1).get()
+    return reduceAutomationDefinition(row, undefined, undefined, first?.due, undefined, undefined, () => 0, !!first)
+  }
   const revisionIDs = db
     .select({ id: AutomationTable.id })
     .from(AutomationTable)
-    .where(eq(AutomationTable.definition_id, row.definition_id))
+    .where(and(eq(AutomationTable.definition_id, row.definition_id), sql`${AutomationTable.revision} <= ${row.revision}`))
     .all()
     .map((entry) => entry.id)
   const fireRows =
@@ -641,8 +650,9 @@ export function projectAutomationInTransaction(
   const currentScheduledFire = fires
     .filter((fire) => fire.origin === "scheduled" && fire.automationRevisionID === row.id && fire.state === "scheduled")
     .at(-1)
-  const pendingFires = fires.filter((fire) => fire.state === "running" || fire.state === "retry_wait" ||
-    (fire.origin === "manual_tool" && fire.state === "scheduled"))
+  const pendingFires = fires.filter((fire) => fire.automationRevisionID === row.id && (
+    fire.state === "running" || fire.state === "retry_wait" || (fire.origin === "manual_tool" && fire.state === "scheduled")
+  ))
   if (pendingFires.length > 1) {
     throw new Error(`Automation ${row.definition_id} has multiple unsettled logical fires`)
   }
@@ -665,6 +675,7 @@ export function projectAutomationFrontierInTransaction(
     .where(
       and(
         eq(AutomationTable.definition_id, row.definition_id),
+        sql`${AutomationTable.revision} <= ${row.revision}`,
         sql`(
         EXISTS (SELECT 1 FROM automation_fire_attempt AS attempt WHERE attempt.fire_id=${AutomationFireTable.id})
         OR EXISTS (SELECT 1 FROM automation_run AS run WHERE run.fire_id=${AutomationFireTable.id})

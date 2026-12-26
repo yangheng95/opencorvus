@@ -1,5 +1,6 @@
 import { FrictionCollector } from "@/rsi/friction-collector"
-import { Database as RewindDatabase } from "@/storage/db"
+import { Database as RewindDatabase, and, eq, sql } from "@/storage/db"
+import { RsiFrictionEventTable } from "@/rsi/rsi.sql"
 import fs from "node:fs"
 import { readFile } from "node:fs/promises"
 import path from "node:path"
@@ -41,6 +42,32 @@ interface SessionRewindPlan {
   affectedFiles: string[]
   steps: (Snapshot.StepPatch | FileCheckpointRecord)[]
   mixed: Map<string, string>
+  priorBoundaries: Map<string, number>
+}
+
+/** Only files actually applied by an earlier rewind may start at that
+ * boundary. Matching arbitrary intermediate content would erase manual edits. */
+function priorRewindBoundaries(sessionID: string, worktree: string, offsets: Map<string, number>) {
+  const event = RsiFrictionEventTable
+  const rows = RewindDatabase.use(db => db.select({
+    target: sql<string>`json_extract(${event.occurrence_id}, '$[2]')`,
+    evidence: event.evidence,
+  }).from(event).where(and(
+    eq(event.session_id, sessionID), eq(event.kind, "user_rewind"),
+    eq(event.project_id, ProjectInstanceContext.use().project.id),
+  )).orderBy(sql`rowid`).all())
+  const boundaries = new Map<string, number>()
+  for (const { target, evidence } of rows) {
+    if (!Array.isArray(evidence.files)) continue
+    const offset = offsets.get(target)
+    for (const file of evidence.files) {
+      if (typeof file !== "string") continue
+      const key = Filesystem.normalizeForCompare(path.resolve(worktree, file))
+      if (offset === undefined) boundaries.delete(key)
+      else boundaries.set(key, offset)
+    }
+  }
+  return boundaries
 }
 
 async function preview(sessionID: string, targetMessageID: string): Promise<SessionRewindPlan> {
@@ -71,6 +98,7 @@ async function preview(sessionID: string, targetMessageID: string): Promise<Sess
   const steps: SessionRewindPlan["steps"] = []
   const affectedFiles = new Set<string>()
   const gitPaths = new Map<string, string>()
+  const offsets = new Map<string, number>()
   let patchCount = 0
   for (const msg of local) {
     const records = byMessage.get(msg.info.id) ?? []
@@ -111,6 +139,7 @@ async function preview(sessionID: string, targetMessageID: string): Promise<Sess
       }
     }
     collect(Infinity)
+    offsets.set(msg.info.id, steps.length)
   }
 
   const mixed = new Map<string, string>()
@@ -126,9 +155,10 @@ async function preview(sessionID: string, targetMessageID: string): Promise<Sess
 
   // Bind the inclusive fork boundary and every later message (including
   // copied messages), even when a new turn has no file changes.
+  const priorBoundaries = priorRewindBoundaries(sessionID, worktree, offsets)
   const previewToken = sha256(Buffer.from(JSON.stringify([
     sessionID, targetMessageID, messages.map(m => [m.info.id, m.parts.map(p => p.id)]),
-    matched.map(record => record.id), steps, eviction,
+    matched.map(record => record.id), steps, eviction, [...priorBoundaries],
   ])))
   return {
     previewToken,
@@ -142,6 +172,7 @@ async function preview(sessionID: string, targetMessageID: string): Promise<Sess
     affectedFiles: [...affectedFiles].sort(),
     steps,
     mixed,
+    priorBoundaries,
   }
 }
 
@@ -192,13 +223,21 @@ async function applyRewindPlan(plan: SessionRewindPlan, fork?: () => Promise<Ses
   const { worktree } = ProjectInstanceContext.use()
   const patches: Snapshot.StepPatch[] = []
   const files: RewindFile[] = []
-  for (const step of plan.steps) {
+  const boundaries = new Map(plan.priorBoundaries)
+  for (const [index, step] of plan.steps.entries()) {
+    // The first change to each path after the earlier target owns its before image.
+    const resumeBefore = (file: string) => {
+      const key = Filesystem.normalizeForCompare(path.resolve(worktree, file))
+      const offset = boundaries.get(key)
+      return offset !== undefined && index >= offset && boundaries.delete(key)
+    }
     if ("messageID" in step) {
-      files.push(...step.files)
+      for (const file of step.files) files.push(resumeBefore(file.filePath) ? { ...file, resumeBefore: true } : file)
       continue
     }
+    const patch = { ...step, resumeBefore: step.files.filter(resumeBefore) }
     if (!plan.mixed.size) {
-      patches.push(step)
+      patches.push(patch)
       continue
     }
     const standalone: string[] = []
@@ -208,8 +247,8 @@ async function applyRewindPlan(plan: SessionRewindPlan, fork?: () => Promise<Ses
       if (plan.mixed.has(key)) mixed.push(file)
       else standalone.push(file)
     }
-    if (standalone.length) patches.push({ ...step, files: standalone })
-    if (mixed.length) files.push(...await Snapshot.checkpointFiles({ ...step, files: mixed }))
+    if (standalone.length) patches.push({ ...patch, files: standalone })
+    if (mixed.length) files.push(...await Snapshot.checkpointFiles({ ...patch, files: mixed }))
   }
   const paths = [...new Set(patches.flatMap(patch => patch.files.map(file => path.resolve(worktree, file))))]
   const restore = paths.length ? await Snapshot.prepareRevert(patches, "if-unchanged") : undefined

@@ -1,3 +1,4 @@
+import { hasAuthoredInput } from "@/control/message-schema"
 import { UserUploadList, TaskAttachment } from "./upload-schema"
 import z from "zod"
 import { InteractionUserInput } from "@/memory/interaction-user-input"
@@ -26,7 +27,7 @@ const ChannelBinding = z.object({
   platform: z.string(),
   channel: z.string(),
   thread: z.string(),
-  payload: z.record(z.string(), z.any()).optional(),
+  payload: z.record(z.string(), z.unknown()).optional(),
 })
 
 
@@ -73,14 +74,14 @@ export const CreateTaskInputShape = z
     budget: Budget.optional(),
     checks: CheckConfig.optional(),
     channelBinding: ChannelBinding.optional(),
-    metadata: z.record(z.string(), z.any()).optional(),
+    metadata: z.record(z.string(), z.unknown()).optional(),
   })
   .strict()
 
 export function withNonEmptyTaskRequest<T extends z.ZodType<{ request: string; attachments?: readonly unknown[] }>>(
   schema: T,
 ) {
-  return schema.refine((input) => input.request.trim().length > 0 || (input.attachments?.length ?? 0) > 0, {
+  return schema.refine((input) => hasAuthoredInput(input.request, input.attachments), {
     path: ["request"],
     message: "Task request must be non-empty unless attachments are provided",
   })
@@ -108,7 +109,7 @@ export const Task = z.object({
   packageRevisionBinding: ExpertSquadPackageRevisionBindingSchema,
   blockingReason: z.string().optional(),
   budget: Budget.optional(),
-  metadata: z.record(z.string(), z.any()).optional(),
+  metadata: z.record(z.string(), z.unknown()).optional(),
   /** Persisted attachment references carried from task creation. */
   attachments: TaskAttachment.array().optional(),
   time: z.object({
@@ -166,8 +167,8 @@ export const Interaction = z.object({
   status: z.enum(["pending", "answered", "rejected", "expired"]),
   title: z.string(),
   body: z.string(),
-  payload: z.record(z.string(), z.any()).optional(),
-  response: z.record(z.string(), z.any()).optional(),
+  payload: z.record(z.string(), z.unknown()).optional(),
+  response: z.record(z.string(), z.unknown()).optional(),
   time: z.object({
     created: z.number(),
     updated: z.number(),
@@ -181,7 +182,7 @@ export const Artifact = z.object({
   locator: EngineArtifactLocatorSchema,
   kind: z.enum(ENGINE_ARTIFACT_KINDS),
   label: z.string(),
-  payload: z.record(z.string(), z.any()).optional(),
+  payload: z.record(z.string(), z.unknown()).optional(),
   time: z.object({
     created: z.number(),
     updated: z.number(),
@@ -192,7 +193,7 @@ const ProgressSnapshot = z.object({
   id: Identifier.schema("progress"),
   taskID: Identifier.schema("task"),
   summary: z.string(),
-  payload: z.record(z.string(), z.any()).optional(),
+  payload: z.record(z.string(), z.unknown()).optional(),
   time: z.object({
     created: z.number(),
     updated: z.number(),
@@ -283,6 +284,10 @@ export const TaskMessageInput = z
     channel: z.string().optional(),
   })
   .strict()
+  .refine(input => hasAuthoredInput(input.text, input.attachments), {
+    path: ["text"],
+    message: "Task message requires text or an attachment",
+  })
 
 const TaskMessageUserInfo = z.lazy(() =>
   Message.User.extend({
@@ -350,7 +355,7 @@ const TaskChannelBinding = z.object({
   platform: z.string(),
   channel: z.string(),
   thread: z.string(),
-  payload: z.record(z.string(), z.any()).optional(),
+  payload: z.record(z.string(), z.unknown()).optional(),
   time: z.object({
     created: z.number(),
     updated: z.number(),
@@ -703,6 +708,6 @@ export const TaskEvent = z.object({
   live_sequence: z.number().int().positive().optional(),
   live_epoch: z.number().int().positive().optional(),
   summary: z.string(),
-  payload: z.record(z.string(), z.any()),
+  payload: z.record(z.string(), z.unknown()),
   notify: BusEvent.NotifyDescriptorSchema.optional(),
 })

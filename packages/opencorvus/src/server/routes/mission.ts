@@ -1,4 +1,5 @@
 import { dispatchMissionDraft, missionWakePatch } from "@/mission/dispatch"
+import { hasAuthoredInput } from "@/control/message-schema"
 import { MissionSessionAuthorityError } from "@/mission/public-session-authority"
 import { Hono, type Context } from "hono"
 import { HTTPException } from "hono/http-exception"
@@ -83,7 +84,7 @@ const MissionWakeInput = z
     requestID: z.string().trim().min(1).max(200).optional(),
     missionID: MissionID.optional(),
     productPillar: ProductPillarSchema,
-    text: z.string().min(1).max(32_000),
+    text: z.string().max(32_000),
     attachments: UserUploadList.optional(),
     variant: z.string().trim().min(1).nullable().optional(),
     model: z
@@ -95,6 +96,10 @@ const MissionWakeInput = z
     expertSquadIDs: MissionRequestedExpertSquadIDs.optional(),
   })
   .strict()
+  .refine(input => hasAuthoredInput(input.text, input.attachments), {
+    path: ["text"],
+    message: "Mission wake requires text or an attachment",
+  })
 
 const MissionWakeResult = z.object({
   missionID: MissionID,
@@ -182,8 +187,10 @@ async function closeMissionExecution(
   requestID: string,
   provenance: TaskCancellationRequestBodyValue,
   signal?: AbortSignal,
+  expectedArchivedAt?: number,
 ) {
   return closeMissionExecutionOperation({
+    expectedArchivedAt,
     missionID: session.missionID,
     sessionID: session.id,
     source: handle,
@@ -567,7 +574,7 @@ export function MissionRoutes() {
         assertArchiveTarget(expectedArchivedAt, session.time.archived)
         const requestID = resolveRequestID(c)
         while (true) {
-          const closure = await closeMissionExecution(session, "mission.delete", requestID, body, c.req.raw.signal)
+          const closure = await closeMissionExecution(session, "mission.delete", requestID, body, c.req.raw.signal, expectedArchivedAt)
           if (closure.state !== "closed") throw new Error(`Mission ${missionID} delete close did not settle`)
           const requested = await requestMissionDeleteRetention({
             expectedArchivedAt,

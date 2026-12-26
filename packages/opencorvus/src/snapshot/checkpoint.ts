@@ -314,6 +314,7 @@ type PreparedChange = {
 type RevertResult = { revertedFiles: string[]; skippedFiles: string[] }
 
 export type RewindFile = FileCheckpointEntry & {
+  resumeBefore?: boolean
   snapshot?: { known: boolean; executableAfter?: boolean; readBefore: () => Promise<Buffer | undefined> }
 }
 
@@ -329,7 +330,7 @@ async function revertFiles(
   operation?: { paths: string[]; apply: () => Promise<RevertResult | undefined> },
 ): Promise<RevertResult> {
   sessionCheckpointRoot(sessionID)
-  const changes = new Map<string, { first: RewindFile; after?: string; continuous: boolean; executableAfter?: boolean; afterMode?: number }>()
+  const changes = new Map<string, { first: RewindFile; resumed?: RewindFile; after?: string; continuous: boolean; executableAfter?: boolean; afterMode?: number }>()
   for (const file of files) {
     const key = Filesystem.normalizeForCompare(file.filePath)
     const prior = changes.get(key)
@@ -344,6 +345,7 @@ async function revertFiles(
       })
       continue
     }
+    if (file.resumeBefore) prior.resumed = file
     prior.continuous &&= continuous && prior.after === file.beforeHash && file.existedBefore === Boolean(prior.after)
     if (prior.afterMode !== undefined && file.beforeMode !== undefined) {
       prior.continuous &&= (file.beforeMode & 0o777) === (prior.afterMode & 0o777)
@@ -361,7 +363,11 @@ async function revertFiles(
     const prepared: PreparedChange[] = []
     try {
       // Stage verified bytes one file at a time before changing any Git or checkpoint target.
-      for (const { first, after, continuous, executableAfter, afterMode } of changes.values()) {
+      for (const chain of changes.values()) {
+        const { first, resumed, continuous } = chain
+        const after = resumed ? resumed.beforeHash : chain.after
+        const afterMode = resumed ? resumed.beforeMode : chain.afterMode
+        const executableAfter = resumed ? undefined : chain.executableAfter
         const filePath = path.resolve(first.filePath)
         if (!continuous || (first.existedBefore && !first.beforeHash)) {
           skippedFiles.push(filePath)

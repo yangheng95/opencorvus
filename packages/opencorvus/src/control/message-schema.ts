@@ -27,8 +27,8 @@ export const ControlLocalAction = z.discriminatedUnion("type", [
 ])
 
 export const ControlAttachment = z.object({
-  mime: z.string(),
-  url: z.string(),
+  mime: z.string().regex(/\S/),
+  url: z.string().regex(/\S/),
   filename: z.string().optional(),
 })
 
@@ -68,7 +68,12 @@ export const ControlMessageResult = z
 export const PanelMessageStreamEvent = panelMessageStreamEventSchema(ControlMessageResult)
 export type PanelMessageStreamEvent = z.infer<typeof PanelMessageStreamEvent>
 
-export const ControlMessageInput = z
+/** Callers validate each attachment with their own transport schema first. */
+export function hasAuthoredInput(text: string, attachments?: readonly unknown[]) {
+  return text.trim().length > 0 || (attachments?.length ?? 0) > 0
+}
+
+const controlFields = z
   .object({
     surface: ChannelSurface,
     text: z.string(),
@@ -89,3 +94,18 @@ export const ControlMessageInput = z
     attachments: ControlAttachment.array().optional(),
   })
   .strict()
+
+function authoredControl<T extends z.ZodType<{ text: string; attachments?: readonly unknown[] }>>(schema: T) {
+  return schema.refine(input => hasAuthoredInput(input.text, input.attachments), {
+    path: ["text"],
+    message: "Control message requires text or an attachment",
+  })
+}
+
+// The gateway supplies its own surface. Project the fields before applying
+// the cross-field check so the gateway and the panel validate the same body.
+export const ControlMessageInput = Object.assign(authoredControl(controlFields), {
+  omit(mask: { surface: true }) {
+    return authoredControl(controlFields.omit(mask))
+  },
+})

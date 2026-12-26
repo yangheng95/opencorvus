@@ -27,6 +27,10 @@ import { Database, and, asc, desc, eq, gt, ne } from "@/storage/db"
 import { MessageTable, SessionTable, unfinishedLocalAssistantSql } from "@/session/session.sql"
 import { sessionNotDeletedSql } from "@/session/retention-read"
 import { SessionPromptOwner } from "@/session/prompt/owner"
+import { SessionPromptState } from "@/session/prompt/state"
+import { Session } from "@/session"
+import { Question } from "@/question"
+import { failedToolQuestions } from "@/question/publication"
 import { terminalizeRecoveredIncompleteAssistant } from "@/session/interrupted-assistant-recovery"
 import { taskIDForSession } from "./task-session-lineage"
 
@@ -370,22 +374,9 @@ export async function recoverStartedTaskExecutions(input?: {
     }
     missionDiscoveryCursor = page.at(-1)!.sessionID
   }
-  const standaloneProjectIDs = Database.readSnapshot((db) =>
-    db
-      .selectDistinct({ projectID: SessionTable.project_id })
-      .from(MessageTable)
-      .innerJoin(SessionTable, eq(SessionTable.id, MessageTable.session_id))
-      .where(and(unfinishedLocalAssistantSql(), sessionNotDeletedSql(SessionTable.id), ne(SessionTable.kind, "mission")))
-      .all()
-      .map((row) => row.projectID),
-  )
-  for (const projectID of standaloneProjectIDs) {
-    const project = Project.get(projectID)
-    if (!project) continue
-    if (input?.scopeProjectWorktree && !Project.samePath(project.worktree, input.scopeProjectWorktree)) continue
-    if (!directories.some((directory) => Project.samePath(directory, project.worktree))) {
-      directories.push(project.worktree)
-    }
+  const standalone = discoverInterruptedStandaloneSessions(input?.scopeProjectWorktree)
+  for (const session of standalone) {
+    if (!directories.some(directory => Project.samePath(directory, session.directory))) directories.push(session.directory)
   }
   directories.sort((left, right) => left.localeCompare(right))
   let missionWoken = 0
@@ -406,7 +397,9 @@ export async function recoverStartedTaskExecutions(input?: {
               missionWoken += mission.woken
               missionCompleted += mission.completed
             }),
-            reconcileInterruptedStandaloneSessions({ projectID, directory, failures: missionFailures }),
+            reconcileInterruptedStandaloneSessions(standalone.filter(session =>
+              session.projectID === projectID && Project.samePath(session.directory, directory),
+            ), missionFailures),
             drainSchedulerMessagesForProject(),
           ])
         },
@@ -482,36 +475,81 @@ async function settleInterruptedExecutionStops(input?: { scopeProjectWorktree?: 
   return result
 }
 
-async function reconcileInterruptedStandaloneSessions(input: {
+type InterruptedSession = {
   projectID: string
+  sessionID: string
   directory: string
-  failures: StartedTaskProjectRecoveryFailure[]
-}): Promise<void> {
-  const sessionIDs = Database.readSnapshot((db) =>
-    db
-      .selectDistinct({ sessionID: SessionTable.id })
-      .from(MessageTable)
+  messages: { messageID: string; completedAt: number }[]
+  questions: Question.Request[]
+}
+
+/** Freeze the frontier before initializing projects or starting competing wakes. */
+function discoverInterruptedStandaloneSessions(scopeProjectWorktree?: string) {
+  return Database.readSnapshot(db => {
+    const sessions = new Map<string, InterruptedSession>()
+    function include(row: Pick<InterruptedSession, "projectID" | "sessionID" | "directory">) {
+      const existing = sessions.get(row.sessionID)
+      if (existing) return existing
+      const project = Project.get(row.projectID)
+      if (!project || (scopeProjectWorktree && !Project.samePath(project.worktree, scopeProjectWorktree))) return
+      if (taskIDForSession(row.sessionID)) return
+      const session: InterruptedSession = { ...row, messages: [], questions: [] }
+      sessions.set(row.sessionID, session)
+      return session
+    }
+    const completedAt = Date.now()
+    const unfinished = db.select({
+      projectID: SessionTable.project_id, sessionID: SessionTable.id, directory: SessionTable.directory,
+      messageID: MessageTable.id,
+    }).from(MessageTable)
       .innerJoin(SessionTable, eq(SessionTable.id, MessageTable.session_id))
-      .where(
-        and(
-          eq(SessionTable.project_id, input.projectID),
-          unfinishedLocalAssistantSql(),
-          sessionNotDeletedSql(SessionTable.id),
-          ne(SessionTable.kind, "mission"),
-        ),
-      )
-      .all()
-      .map((row) => row.sessionID),
-  )
-  for (const sessionID of sessionIDs) {
-    if (taskIDForSession(sessionID)) continue
-    const observed = SessionPromptOwner.observeCurrent(sessionID)
-    if (observed && observed.observation !== "dead_or_reused") continue
+      .where(and(unfinishedLocalAssistantSql(), sessionNotDeletedSql(SessionTable.id), ne(SessionTable.kind, "mission")))
+      .orderBy(desc(MessageTable.time_created), desc(MessageTable.id)).all()
+    for (const { messageID, ...row } of unfinished) include(row)?.messages.push({ messageID, completedAt })
+    for (const { request, kind, ...row } of failedToolQuestions(db)) {
+      if (kind !== "mission") include(row)?.questions.push(request)
+    }
+    return [...sessions.values()]
+  })
+}
+
+async function reconcileInterruptedStandaloneSessions(sessions: InterruptedSession[], failures: StartedTaskProjectRecoveryFailure[]) {
+  for (const { sessionID, directory, messages, questions } of sessions) {
+    const changed = new Error(`Session ${sessionID} recovery frontier changed`)
     try {
-      await terminalizeRecoveredIncompleteAssistant(sessionID)
+      const observed = SessionPromptOwner.observeCurrent(sessionID)
+      if (observed && observed.observation !== "dead_or_reused") continue
+      // start() acquires SessionPromptOwner in an immediate transaction. Its
+      // preflight runs before takeover and the local owner protects tool writes.
+      let generation: string | undefined
+      const owner = SessionPromptState.withPromptOwnerCapture(sessionID,
+        (_owner, _started, id) => { generation = id },
+        () => SessionPromptState.start(sessionID, directory),
+        db => {
+          const prior = SessionPromptOwner.currentInTransaction(db, sessionID)
+          const ids = SessionPromptOwner.unfinishedAssistantMessageIDs(sessionID)
+          if (!SessionPromptOwner.sameAuthority(prior, observed?.authority) || taskIDForSession(sessionID) ||
+            ids.length !== messages.length || ids.some((id, index) => messages[index]?.messageID !== id)) throw changed
+        },
+      )
+      if (!owner) continue
+      try {
+        if (!generation) throw new SessionPromptOwner.GenerationLostError(sessionID)
+        const recoveryGeneration = generation
+        await Session.processorWrites(sessionID, owner)(async () => {
+          for (const request of questions) {
+            owner.throwIfAborted()
+            await Question.abandon({ request, error: new Error("Question tool failed before restart") })
+          }
+          await terminalizeRecoveredIncompleteAssistant(sessionID, owner, messages, recoveryGeneration)
+        })
+      } finally {
+        await SessionPromptState.finish(sessionID, owner, directory)
+      }
     } catch (error) {
-      input.failures.push({
-        directory: input.directory,
+      if (error === changed) continue
+      failures.push({
+        directory,
         error: `Standalone Session ${sessionID}: ${error instanceof Error ? error.message : String(error)}`,
       })
     }

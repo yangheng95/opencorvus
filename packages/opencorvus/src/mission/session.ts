@@ -1,13 +1,14 @@
 import { belongsToRegisteredProject } from "@/project/project.sql"
 import { actionableMissionProcessRecoveryWakeSql } from "./process-recovery-facts"
 import { assistantOwnedByActiveSchedulerSessionWakeSql } from "@/protocol/session-wake-state"
-import { Database, NotFoundError, and, desc, eq, isNull, like, or, sql } from "../storage/db"
+import { Database, NotFoundError, and, desc, eq, isNull, or, sql } from "../storage/db"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { Instance } from "@/project/instance"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import { Project } from "@/project/project"
 import { Session } from "@/session"
+import { literalSessionSearchCondition } from "@/session/session-queries"
 import { sessionDirectoryFilterCondition } from "@/session/directory-filter"
 import { activeSessionDeletionFenceInTransaction, assertSessionDeletionAdmissionInTransaction } from "@/session/deletion-cleanup"
 import { MessageTable, SessionTable, unfinishedLocalAssistantSql } from "@/session/session.sql"
@@ -410,12 +411,11 @@ function missionSessionConditions(input?: MissionSessionListInput, projectID?: s
     conditions.push(eq(SessionTable.project_id, projectID))
   } else conditions.push(belongsToRegisteredProject(SessionTable.project_id))
   if (input?.search) {
-    const term = `%${input.search}%`
     conditions.push(
       or(
-        like(SessionTable.title, term),
-        sql`json_extract(${SessionTable.metadata}, '$.mission.id') LIKE ${term}`,
-        like(SessionTable.directory, term),
+        literalSessionSearchCondition(input.search),
+        literalSessionSearchCondition(input.search, sql`json_extract(${SessionTable.metadata}, '$.mission.id')`),
+        literalSessionSearchCondition(input.search, sql`${SessionTable.directory}`),
       )!,
     )
   }

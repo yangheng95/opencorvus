@@ -187,12 +187,12 @@ export async function requestMissionDeleteRetention(input: {
       }
       return { status: "committed" as const, value: existing }
     }
+    assertSessionArchiveTarget(db, input.sessionID, input.expectedArchivedAt)
     const closure = currentMissionExecutionClosureInTransaction(db, input.sessionID)
     assertMissionIdentity(closure, input)
     if (closure.state !== "closed" || closure.eventID !== input.expectedClosureEventID) {
       return { status: "occurrence_changed" as const }
     }
-    assertSessionArchiveTarget(db, input.sessionID, input.expectedArchivedAt)
     const value = ensureMissionDeleteRetentionIntentInTransaction(db, input)
     return { status: "committed" as const, value }
   })

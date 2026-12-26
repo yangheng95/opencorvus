@@ -1,7 +1,10 @@
 import { BusEvent } from "@/bus/bus-event"
 import { BusPublicationOutboxTable } from "@/bus/bus.sql"
 import { Database, and, eq, sql } from "@/storage/db"
-import { inArray } from "drizzle-orm"
+import { inArray, notExists } from "drizzle-orm"
+import { alias } from "drizzle-orm/sqlite-core"
+import { MessageTable, SessionTable, ToolPartOutcomeTable, ToolPartRequestTable, localAssistantSql } from "@/session/session.sql"
+import { sessionNotDeletedSql } from "@/session/retention-read"
 import z from "zod"
 import { InteractionUserInput } from "@/memory/interaction-user-input"
 import { Request, Answer } from "./types"
@@ -63,6 +66,47 @@ export function publicationHistory(input: { projectID: string; sessionIDs: reado
 }
 
 const terminalTypes = [Event.Replied.type, Event.Rejected.type, Event.Expired.type, Event.Abandoned.type]
+
+/** A crash can leave an Asked slot open after both the tool and assistant
+ * have settled. Only the failed invocation's own unanswered requests qualify. */
+export function failedToolQuestions(db: Database.TxOrDb, messageID?: string) {
+  const asked = BusPublicationOutboxTable
+  const terminal = alias(asked, "question_terminal")
+  const tool = ToolPartRequestTable
+  const outcome = ToolPartOutcomeTable
+  return db.select({
+    projectID: SessionTable.project_id,
+    sessionID: SessionTable.id,
+    directory: SessionTable.directory,
+    kind: SessionTable.kind,
+    properties: asked.properties,
+  }).from(asked)
+    .innerJoin(MessageTable, eq(MessageTable.id, sql`json_extract(${asked.properties}, '$.tool.messageID')`))
+    .innerJoin(SessionTable, and(
+      eq(SessionTable.id, MessageTable.session_id),
+      eq(SessionTable.project_id, asked.project_id),
+      eq(SessionTable.id, sql`json_extract(${asked.properties}, '$.sessionID')`),
+    ))
+    .innerJoin(tool, and(
+      eq(tool.message_id, MessageTable.id),
+      sql`json_extract(${tool.data}, '$.callID') = json_extract(${asked.properties}, '$.tool.callID')`,
+      sql`json_extract(${tool.data}, '$.tool') = 'question'`,
+    ))
+    .innerJoin(outcome, eq(outcome.request_part_id, tool.id))
+    .where(and(
+      eq(asked.event_type, Event.Asked.type),
+      messageID === undefined ? undefined : eq(MessageTable.id, messageID),
+      localAssistantSql(),
+      sessionNotDeletedSql(SessionTable.id),
+      sql`json_extract(${outcome.data}, '$.outcome') = 'failed'`,
+      notExists(db.select({ id: terminal.occurrence_id }).from(terminal).where(and(
+        eq(terminal.project_id, asked.project_id),
+        inArray(terminal.event_type, terminalTypes),
+        sql`json_extract(${terminal.properties}, '$.sessionID') = ${SessionTable.id}`,
+        sql`json_extract(${terminal.properties}, '$.requestID') = json_extract(${asked.properties}, '$.id')`,
+      ))),
+    )).all().map(({ properties, ...owner }) => ({ ...owner, request: Request.parse(properties) }))
+}
 
 function parseTerminal(row: typeof BusPublicationOutboxTable.$inferSelect): TerminalPublication {
   const occurrenceID = row.occurrence_id

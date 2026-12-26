@@ -190,13 +190,13 @@ async function createAutomation(
     const inserted = tx.select().from(AutomationTable).where(eq(AutomationTable.id, id)).get()!
     ensureScheduledAutomationFireFrontierInTransaction(tx, inserted, firstEligibleAt, now)
     publishAutomationDefinitionChange({ automationID: id, change: "created" })
-    return definitionReceiptInTransaction(tx, inserted, firstEligibleAt)
+    return definitionReceiptInTransaction(tx, inserted)
   })
 }
 
 export async function update(input: UpdateAutomationInput, requestID: string = randomUUID()): Promise<AutomationView> {
   const row = await updateAutomation(input, { kind: "http", requestID })
-  return Database.use((db) => view(db, projectAutomationInTransaction(db, row)))
+  return Database.readSnapshot((db) => view(db, projectAutomationInTransaction(db, row, "accepted")))
 }
 
 export async function updateFromTool(
