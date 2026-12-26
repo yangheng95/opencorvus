@@ -241,7 +241,7 @@ export async function runBrowserPreviewVerification(
     return {
       status,
       projectRoot,
-      target: { ...input.target, latestEvidenceIDs: evidenceIDs },
+      target: { ...input.target, latestEvidenceIDs: { ...input.target.latestEvidenceIDs, ...evidenceIDs } },
       viewports,
       captures: stripRuntimePathRefs(responseCaptures) as Record<string, BrowserPreviewCaptureSummary>,
       evidenceIDs,

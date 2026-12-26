@@ -137,7 +137,7 @@ export async function readResolvedContent(file: string, full: string, identity?:
     content = decodeText(bytes, reference?.mime, { ignoreBOM: true })
   } catch (error) {
     if (!(error instanceof TextDecodingError)) throw error
-    return { type: "binary", content: "", sizeBytes: bytes.byteLength, ...label }
+    return { type: "binary", content: "", sizeBytes: bytes.byteLength, decodeFailureEncoding: error.encoding.toUpperCase(), ...label }
   }
   if (content.includes("\0")) return { type: "binary", content: "", sizeBytes: bytes.byteLength, ...label }
   const text = { type: "text" as const, content, ...label, ...(delimitedTextFormat(mimeType) && { mimeType }) }

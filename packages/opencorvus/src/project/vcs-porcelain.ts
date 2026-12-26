@@ -1,7 +1,11 @@
+import path from "node:path"
 import type { GitSourceLinkDiff } from "@/util/git-source-links"
 
-export function normalizeGitPath(file: string) {
-  return process.platform === "win32" ? file.replaceAll("\\", "/") : file
+export function toProjectWirePath(file: string) {
+  if (process.platform !== "win32" || path.isAbsolute(file)) return file
+  const normalized = path.normalize(file)
+  if (normalized === ".." || normalized.startsWith("..\\")) return file
+  return normalized.replaceAll("\\", "/")
 }
 
 export function zeroSeparatedRecords(text: string, label: string): string[] {
@@ -119,11 +123,12 @@ export async function parsePorcelainV2(
       const link = links.get(pathname)
       if (link && x !== "?" && y !== "R" && y !== "C") y = link.changed ? link.code : "."
     }
-    if (x !== "." && x !== "?") staged++
+    const isStaged = kind !== "u" && kind !== "?" && x !== "."
+    if (isStaged) staged++
     if (y !== "." && y !== "?") modified++
     if (x !== "." || y !== ".") entries.push({
-      record: line, path: normalizeGitPath(pathname), indexStatus: x, worktreeStatus: y,
-      staged: kind !== "u" && kind !== "?" && x !== ".", unstaged: kind === "u" || y !== ".",
+      record: line, path: toProjectWirePath(pathname), indexStatus: x, worktreeStatus: y,
+      staged: isStaged, unstaged: kind === "u" || y !== ".",
       untracked: kind === "?", conflicted: kind === "u",
     })
   }

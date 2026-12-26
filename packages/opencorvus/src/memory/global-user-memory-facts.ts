@@ -269,6 +269,17 @@ export interface GlobalNoteRecord {
   timeUpdated: number
 }
 
+function noteRecord(row: typeof GlobalUserMemoryNoteTable.$inferSelect): GlobalNoteRecord {
+  return {
+    id: row.id,
+    content: row.content,
+    sourceProjectID: row.source_project_id,
+    sourceSessionID: row.source_session_id,
+    timeCreated: row.time_created,
+    timeUpdated: row.time_updated,
+  }
+}
+
 export function readForPrompt(): { content: string; revision: number; tokenCount: number } {
   return Database.use((db) => {
     const envelope = readStoredEnvelope(db)
@@ -288,16 +299,7 @@ export function read(options?: { tokenLimit?: number }) {
     const active = collectActiveGlobalSources(db)
     const diff = diffGlobalSources(envelope.consolidatedSources, active)
     const notes = active.notes.slice(-100).reverse()
-      .map(
-        (row): GlobalNoteRecord => ({
-          id: row.id,
-          content: row.content,
-          sourceProjectID: row.source_project_id ?? null,
-          sourceSessionID: row.source_session_id ?? null,
-          timeCreated: row.time_created,
-          timeUpdated: row.time_updated,
-        }),
-      )
+      .map(noteRecord)
     return {
       filename,
       scope,
@@ -351,16 +353,7 @@ export function updateContent(input: {
     const notes = entries
       .slice(-100)
       .reverse()
-      .map(
-        (row): GlobalNoteRecord => ({
-          id: row.id,
-          content: row.content,
-          sourceProjectID: row.source_project_id ?? null,
-          sourceSessionID: row.source_session_id ?? null,
-          timeCreated: row.time_created,
-          timeUpdated: row.time_updated,
-        }),
-      )
+      .map(noteRecord)
     return {
       filename,
       scope,
@@ -378,6 +371,7 @@ export function updateContent(input: {
 }
 
 export const globalNoteContent = z.string().trim().min(1).max(4_000)
+  .refine((value) => value.isWellFormed(), "Content must be well-formed Unicode without unpaired surrogates")
 
 export function addNote(input: {
   content: string
@@ -390,7 +384,7 @@ export function addNote(input: {
   }
   const id = Identifier.ascending("memory")
   const now = Date.now()
-  Database.immediateTransaction((db) => {
+  return Database.immediateTransaction((db) => {
     const owner = input.sourceSessionID ? memorySession(db, input.sourceSessionID) : undefined
     if (input.sourceSessionID && (!owner || (input.sourceProjectID && owner.projectID !== input.sourceProjectID)))
       throw new Error("Global memory requires a live session in its registered project")
@@ -398,7 +392,7 @@ export function addNote(input: {
       .where(and(eq(ProjectTable.id, input.sourceProjectID), registeredProject)).get())
       throw new Error("Global memory requires a registered project")
     ensureEnvelopeInTransaction(db)
-    db.insert(GlobalUserMemoryNoteTable)
+    const row = db.insert(GlobalUserMemoryNoteTable)
       .values({
         id,
         content: cleaned,
@@ -407,16 +401,10 @@ export function addNote(input: {
         time_created: now,
         time_updated: now,
       })
-      .run()
+      .returning()
+      .get()
+    return noteRecord(row)
   })
-  return {
-    id,
-    content: cleaned,
-    sourceProjectID: input.sourceProjectID ?? null,
-    sourceSessionID: input.sourceSessionID ?? null,
-    timeCreated: now,
-    timeUpdated: now,
-  }
 }
 
 export function removeNote(noteID: string): boolean {

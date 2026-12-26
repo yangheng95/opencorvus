@@ -11,14 +11,21 @@ import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 afterAll(resetMemoryDatabase)
 
 const binaryInputs = [
-  { name: "unknown-extension", file: "payload.unknown", bytes: Buffer.from([0x61, 0xff]) },
-  { name: "no-extension", file: "payload", bytes: Buffer.from([0xc3, 0x28]) },
-  { name: "open-document", file: "document.odt", bytes: Buffer.from([0x50, 0x4b, 3, 4, 0, 0xff]) },
-  { name: "invalid-text-extension", file: "invalid.txt", bytes: Buffer.from([0xef, 0xbb, 0xbf, 0xc0, 0xaf]) },
+  { name: "unknown-extension", decodeFailureEncoding: "UTF-8", file: "payload.unknown", bytes: Buffer.from([0x61, 0xff]) },
+  { name: "no-extension", decodeFailureEncoding: "UTF-8", file: "payload", bytes: Buffer.from([0xc3, 0x28]) },
+  { name: "open-document", decodeFailureEncoding: "UTF-8", file: "document.odt", bytes: Buffer.from([0x50, 0x4b, 3, 4, 0, 0xff]) },
+  { name: "invalid-text-extension", decodeFailureEncoding: "UTF-8", file: "invalid.txt", bytes: Buffer.from([0xef, 0xbb, 0xbf, 0xc0, 0xaf]) },
   { name: "nul-text-extension", file: "nul.txt", bytes: Buffer.from("first\0second\n") },
-  { name: "invalid-after-4KiB", file: "late-invalid.txt", bytes: Buffer.concat([Buffer.alloc(5000, 0x61), Buffer.from([0xff])]) },
+  { name: "invalid-after-4KiB", decodeFailureEncoding: "UTF-8", file: "late-invalid.txt", bytes: Buffer.concat([Buffer.alloc(5000, 0x61), Buffer.from([0xff])]) },
   { name: "nul-after-4KiB", file: "late-nul.txt", bytes: Buffer.concat([Buffer.alloc(5000, 0x61), Buffer.from([0])]) },
 ]
+
+function binaryContent(input: typeof binaryInputs[number]) {
+  return {
+    type: "binary", content: "", sizeBytes: input.bytes.byteLength,
+    ...(input.decodeFailureEncoding && { decodeFailureEncoding: input.decodeFailureEncoding }),
+  }
+}
 
 const textInputs = [
   { file: "unicode.txt", content: "中文 café 😀\n", saved: "修订 naïve 🚀\n" },
@@ -46,8 +53,8 @@ for (const input of binaryInputs) {
       const projectContent = await File.read(input.file)
       const sourceContent = await File.readSource(absolute)
       expect({ project: projectContent, source: sourceContent }).toEqual({
-        project: { type: "binary", content: "", sizeBytes: input.bytes.byteLength },
-        source: { type: "binary", content: "", sizeBytes: input.bytes.byteLength },
+        project: binaryContent(input),
+        source: binaryContent(input),
       })
       expect(await fs.readFile(absolute)).toEqual(input.bytes)
     } })
@@ -143,8 +150,8 @@ test("real HTTP file routes expose binary reads, explicit save errors, and exact
         body: { name: "FileInvalidPathError", data: { path: input.file, message: `Cannot edit binary file: ${input.file}` } },
       })
       expect({ project: loaded, source }).toEqual({
-        project: { status: 200, body: { type: "binary", content: "", sizeBytes: input.bytes.byteLength } },
-        source: { status: 200, body: { type: "binary", content: "", sizeBytes: input.bytes.byteLength } },
+        project: { status: 200, body: binaryContent(input) },
+        source: { status: 200, body: binaryContent(input) },
       })
       expect(await fs.readFile(absolute)).toEqual(input.bytes)
     }

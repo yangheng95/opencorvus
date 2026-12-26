@@ -33,6 +33,7 @@ const MissionBoardProjection = z.object({
 
 export type MissionBoardProjectionInput = {
   interruptible: boolean
+  hasFailedTurn: boolean
   pendingInteractions: number
   taskActivityStates: Array<{
     activityStatus: "running" | "inactive"
@@ -59,6 +60,7 @@ function deriveMissionBoardLane(input: MissionBoardProjectionInput): z.infer<typ
           (task) => task.activityStatus === "running" || task.cancellationStatus === "cancelling",
         ),
     },
+    { lane: "attention", matches: input.hasFailedTurn },
     {
       lane: "review",
       matches:

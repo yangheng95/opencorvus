@@ -430,7 +430,9 @@ export async function probeWebEmbedUrl(input: {
       finalUrl: currentUrl.toString(),
       embeddable: false,
       blockReason: "unreachable",
-      detail: error instanceof Error ? error.message : String(error),
+      detail: (error instanceof Error ? error.message : String(error))
+        .replace(/\.?\s*For more information, pass `verbose: true` in the second argument to fetch\(\)\.?\s*$/, "")
+        .trimEnd(),
     }
   }
 

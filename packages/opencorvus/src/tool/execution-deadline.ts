@@ -6,6 +6,7 @@ export interface ToolExecutionDeadline extends Disposable {
   readonly settlementDeadlineAt: number
   readonly signal: AbortSignal
   readonly timeoutReason: DOMException
+  readonly timedOut: boolean
   /** Reconcile synchronous preparation with the deadline before starting more work. */
   refresh(): AbortSignal
 }
@@ -70,6 +71,7 @@ export function createToolExecutionDeadline(input: {
     deadlineAt,
     settlementDeadlineAt,
     timeoutReason,
+    get timedOut() { return signal.reason === timeoutReason },
     signal,
     refresh,
     [Symbol.dispose]() {

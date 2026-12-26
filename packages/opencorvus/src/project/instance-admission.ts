@@ -1,4 +1,5 @@
-import { rollbackError } from "./instance-rollback"
+import { assertDirectoryIntegrity } from "./project-identity"
+import { disposeEntry, rollbackError } from "./instance-rollback"
 import { hasCatalogOwner } from "@/skill/publication-owner"
 import { projectLifecycle } from "@/application/execution"
 import { Log } from "@/util/log"
@@ -18,6 +19,7 @@ import {
   type Lease,
   entryTurnContext,
   acquireEntryTurn,
+  runTeardownTurn,
   waitForLifecycleQuiet,
   lifecycleQuiet,
 } from "./instance-turns"
@@ -71,11 +73,43 @@ export function createInstanceAdmission(
     retryRollbackCleanup,
   } = prep
 
+  async function disposeInvalidDirectory(key: string, entry: CacheEntry) {
+    await runTeardownTurn(entry, undefined, async () => {
+      if (cache.get(key) !== entry) return
+      const ctx = await entry.context
+      const lease = createLease(key, entry, false)
+      try {
+        await leaseContext.provide(lease, () =>
+          provideLeaseContext(lease, ctx, () =>
+            runLeaseLifecycle(lease, "invalid project directory", () =>
+              entry.rollback ? retryRollbackCleanup(key, entry, lease) : disposeEntry(key, entry, ctx),
+            ),
+          { allowRollback: true }),
+        )
+      } finally {
+        await closeLease(lease)
+      }
+    })
+  }
+
   async function getOrCreateCacheEntry(directory: string, key: string, replayRunID?: string): Promise<CacheEntry> {
     const existing = cache.get(key)
     if (existing) {
       await existing.identityKnown
       assertReplayOwner(existing.occurrence?.replayRoot ?? directory, existing.occurrence?.replayRunID, replayRunID)
+      try {
+        await assertDirectoryIntegrity(directory)
+      } catch (error) {
+        if (Project.DirectoryIntegrityError.isInstance(error) && cache.get(key) === existing) {
+          // Park only this entry. disposeEntry evicts it after its serving leases drain,
+          // so a replacement cannot inherit state from the vanished directory.
+          const cleanup = disposeInvalidDirectory(key, existing).catch(cause => {
+            Log.Default.error("invalid project directory disposal failed", { directory, cause })
+          })
+          if (existing.activeLeases.size === 0) await cleanup
+        }
+        throw error
+      }
       retainProjectIdentity(key, existing)
       return existing
     }

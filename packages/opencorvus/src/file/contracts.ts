@@ -55,6 +55,7 @@ export const Content = z
     type: z.enum(["text", "binary"]),
     content: z.string(),
     sizeBytes: z.number().int().nonnegative().optional().describe("Size in bytes of a file classified as binary."),
+    decodeFailureEncoding: z.string().optional(),
     displayName: z.string().optional().describe("Canonical attachment display name for project-scoped file content."),
     revision: ContentRevision.optional(),
     resourceID: z.string().regex(/^[a-f0-9]{64}$/).optional()

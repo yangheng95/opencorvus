@@ -4,6 +4,7 @@ import { browserPreviewPortError, isBrowserPreviewTargetVisible } from "./livene
 import {
   latestBrowserPreviewEvidenceIDs,
   findRecentBrowserPreviewTargets,
+  findBrowserPreviewTargetByID,
   type PersistedBrowserPreviewTarget,
 } from "./persist"
 import { BrowserPreviewViewport, BrowserPreviewViewportID, normalizeBrowserPreviewViewports } from "./viewport"
@@ -51,40 +52,50 @@ export async function resolveBrowserPreviewTarget(input: {
   const taskID = input.taskID.trim()
   const persistedTargets = findRecentBrowserPreviewTargets(taskID)
   if (persistedTargets.length === 0) return missingBrowserPreviewTarget({ projectRoot, taskID })
-  const selected = persistedTargets[0]!
-  const portError = browserPreviewPortError(selected.url)
-  if (
-    portError ||
-    !(await isSelectedBrowserPreviewTargetVisible(selected, projectRoot, input.isVisible, input.signal))
-  ) {
-    return failedBrowserPreviewTarget({
-      projectRoot,
-      taskID,
-      id: selected.id,
-      url: selected.url,
-      viewports: selected.viewports,
-      source: selected.source,
-      diagnostics: [portError ?? `Saved browser preview target is unreachable: ${selected.url}`],
-      candidates: browserPreviewCandidates(persistedTargets, selected.id),
-    })
-  }
-  return taskBrowserPreviewTarget({
-    projectRoot,
-    taskID,
-    id: selected.id,
-    url: selected.url,
-    viewports: selected.viewports,
-    candidates: browserPreviewCandidates(persistedTargets, selected.id),
-    diagnostics: [`Using task browser preview target ${selected.id}.`],
-    latestEvidenceIDs: await latestBrowserPreviewEvidenceIDs({
-      projectRoot,
-      taskID,
-      targetID: selected.id,
-      targetLocator: selected.locator,
-      viewports: selected.viewports,
-      signal: input.signal,
-    }),
+  return resolvePersistedBrowserPreviewTarget(persistedTargets[0]!, persistedTargets, { ...input, projectRoot })
+}
+
+export async function resolvePersistedBrowserPreviewTargetByID(input: {
+  projectRoot: string
+  taskID: string
+  targetID: string
+  signal?: AbortSignal
+}) {
+  input.signal?.throwIfAborted()
+  const selected = findBrowserPreviewTargetByID(input)
+  if (!selected) return
+  const recent = findRecentBrowserPreviewTargets(input.taskID)
+  const candidates = recent.some(item => item.id === selected.id) ? recent : [selected, ...recent]
+  const target = await resolvePersistedBrowserPreviewTarget(selected, candidates, input)
+  return { target, targetLocator: selected.locator }
+}
+
+async function resolvePersistedBrowserPreviewTarget(
+  selected: PersistedBrowserPreviewTarget,
+  candidates: PersistedBrowserPreviewTarget[],
+  input: { projectRoot: string; signal?: AbortSignal; isVisible?: (url: string) => Promise<boolean> },
+): Promise<BrowserPreviewTarget> {
+  const { projectRoot, signal } = input
+  const { id, taskID, url, viewports } = selected
+  const latestEvidenceIDs = await latestBrowserPreviewEvidenceIDs({
+    projectRoot, taskID, targetID: id, targetLocator: selected.locator, viewports, signal,
   })
+  const common = {
+    projectRoot, taskID, id, url, viewports, latestEvidenceIDs,
+    candidates: browserPreviewCandidates(candidates, id),
+  }
+  const portError = browserPreviewPortError(url)
+  if (portError || !(await isSelectedBrowserPreviewTargetVisible(selected, projectRoot, input.isVisible, signal))) {
+    return {
+      ...common,
+      kind: "failed",
+      status: "failed",
+      source: selected.source,
+      viewports: normalizeBrowserPreviewViewports(viewports),
+      diagnostics: [portError ?? `Saved browser preview target is unreachable: ${url}`],
+    }
+  }
+  return taskBrowserPreviewTarget({ ...common, diagnostics: [`Using task browser preview target ${id}.`] })
 }
 
 export function taskBrowserPreviewTarget(input: {
@@ -126,30 +137,6 @@ export function missingBrowserPreviewTarget(input: {
     diagnostics: input.diagnostics ?? ["No browser preview target saved for this task."],
     candidates: [],
     source: "none",
-  }
-}
-
-function failedBrowserPreviewTarget(input: {
-  projectRoot: string
-  taskID: string
-  id?: string
-  url?: string
-  viewports?: BrowserPreviewViewport[]
-  source?: "engine-artifact"
-  candidates?: BrowserPreviewCandidate[]
-  diagnostics: string[]
-}): BrowserPreviewTarget {
-  return {
-    id: input.id,
-    kind: "failed",
-    status: "failed",
-    projectRoot: path.resolve(input.projectRoot),
-    taskID: input.taskID,
-    url: input.url,
-    viewports: input.viewports ? normalizeBrowserPreviewViewports(input.viewports) : [],
-    diagnostics: input.diagnostics,
-    candidates: input.candidates ?? [],
-    source: input.source ?? "none",
   }
 }
 

@@ -55,7 +55,7 @@ export const VcsCommitMessageStreamEvent = z.discriminatedUnion("type", [
   z
     .object({
       type: z.literal("error"),
-      code: z.enum(["model_not_configured", "generation_failed"]),
+      code: z.enum(["model_not_configured", "not_git", "nothing_to_commit", "generation_failed"]),
       message: z.string(),
     })
     .strict(),

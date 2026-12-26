@@ -87,11 +87,12 @@ test("nested path queries return original file identities and each Project's con
     await fs.mkdir(path.join(directory, "工作目录"), { recursive: true })
     await fs.writeFile(path.join(directory, relative), content)
     for (const query of [relative.split(path.sep).join("/"), relative]) {
+      const wire = relative.split(path.sep).join("/")
       for (const type of ["file", undefined] as const) {
         const params = new URLSearchParams({ query, limit: "10" })
         if (type) params.set("type", type)
         const result = await read(directory, `/find/file?${params}`)
-        expect(result).toEqual({ status: 200, body: [relative] })
+        expect(result).toEqual({ status: 200, body: [wire] })
         const opened = await read(directory, `/file/content?${new URLSearchParams({ path: result.body[0] })}`)
         expect(opened).toMatchObject({ status: 200, body: { type: "text", content, revision: expect.any(String) } })
       }
@@ -108,9 +109,10 @@ test("native and portable directory queries retain visible and hidden directory 
     await fs.writeFile(path.join(project.path, relative, "receipt.txt"), `Directory ${relative}\n`)
   }
   for (const relative of directories) {
-    for (const query of [relative.split(path.sep).join("/"), relative]) {
+    const wire = relative.split(path.sep).join("/")
+    for (const query of [wire, relative]) {
       const result = await read(project.path, `/find/file?${new URLSearchParams({ query, type: "directory", limit: "1" })}`)
-      expect(result).toEqual({ status: 200, body: [`${relative}/`] })
+      expect(result).toEqual({ status: 200, body: [`${wire}/`] })
     }
   }
 }, 30_000)
@@ -282,19 +284,22 @@ test("malformed Unicode and NUL file candidates retain complete binary responses
   await using project = await memoryProject("file-reader-invalid-unicode")
   await configure(project.path, "Strict original file classification\n")
   const inputs = [
-    Buffer.from([0xff, 0xfe, 0x41]),
-    Buffer.from([0xfe, 0xff, 0xd8, 0x00]),
-    Buffer.from([0xff, 0xfe, 0x00, 0xdc]),
-    Buffer.from([0xef, 0xbb, 0xbf, 0xe4, 0xb8]),
-    Buffer.from([0xff, 0xfe, 0x00, 0x00]),
-    Buffer.from([0xfe, 0xff, 0x00, 0x00]),
-    Buffer.from("ASCII without BOM", "utf16le"),
-  ]
-  for (const [index, bytes] of inputs.entries()) {
+    [Buffer.from([0xff, 0xfe, 0x41]), "UTF-16LE"],
+    [Buffer.from([0xfe, 0xff, 0xd8, 0x00]), "UTF-16BE"],
+    [Buffer.from([0xff, 0xfe, 0x00, 0xdc]), "UTF-16LE"],
+    [Buffer.from([0xef, 0xbb, 0xbf, 0xe4, 0xb8]), "UTF-8"],
+    [Buffer.from([0xff, 0xfe, 0x00, 0x00]), undefined],
+    [Buffer.from([0xfe, 0xff, 0x00, 0x00]), undefined],
+    [Buffer.from("ASCII without BOM", "utf16le"), undefined],
+  ] as const
+  for (const [index, [bytes, decodeFailureEncoding]] of inputs.entries()) {
     const name = `原字节 ${index}.txt`
     const absolute = path.join(project.path, name)
     await fs.writeFile(absolute, bytes)
-    const expected = { status: 200, body: { type: "binary", content: "", sizeBytes: bytes.length } }
+    const expected = {
+      status: 200,
+      body: { type: "binary", content: "", sizeBytes: bytes.length, ...(decodeFailureEncoding && { decodeFailureEncoding }) },
+    }
     expect(await read(project.path, "/file/content?" + new URLSearchParams({ path: name }))).toEqual(expected)
     expect(await read(project.path, "/file/source-content?" + new URLSearchParams({ path: absolute }))).toEqual(expected)
     expect(await fs.readFile(absolute)).toEqual(bytes)

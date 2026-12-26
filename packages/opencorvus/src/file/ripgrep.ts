@@ -10,6 +10,7 @@ import { PhysicalOperationScope } from "../util/physical-operation-scope"
 import { resolveRipgrepRuntime } from "@/runtime/ripgrep"
 import { ProcessSupervisor } from "@/shell/process-supervisor"
 import { activeExecutionCapsuleRuntimeFact } from "@/execution-capsule/runtime"
+import { toProjectWirePath } from "../project/vcs-porcelain"
 import { FileIgnore } from "./ignore"
 
 export const SEARCH_CODE_TIMEOUT_MS = 30_000
@@ -268,7 +269,7 @@ export namespace Ripgrep {
     if (ambient) for (const exclude of FileIgnore.INTERNAL_RUNTIME_RIPGREP_GLOBS) args.push(`--glob=${exclude}`)
 
     for await (const name of frames(input, args, "files")) {
-      if (!filter || filter.typeArgs || filter.match(name)) yield name
+      if (!filter || filter.typeArgs || filter.match(name)) yield toProjectWirePath(name)
     }
   }
 
@@ -404,7 +405,9 @@ export namespace Ripgrep {
   async function* search(input: FilesRequest, args: string[], source?: string) {
     for await (const line of frames(input, ["--json", "--line-number", ...args], "search", source)) {
       const record = parseSearchRecord(line)
-      if (record) yield record
+      if (!record) continue
+      record.data.path.text = toProjectWirePath(record.data.path.text)
+      yield record
     }
   }
 

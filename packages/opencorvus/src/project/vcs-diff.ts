@@ -1,4 +1,4 @@
-import { normalizeGitPath, zeroSeparatedRecords } from "./vcs-porcelain"
+import { toProjectWirePath, zeroSeparatedRecords } from "./vcs-porcelain"
 import z from "zod"
 import path from "path"
 import fs from "node:fs/promises"
@@ -94,7 +94,7 @@ function parseNameStatus(text: string): DiffItem[] {
     if (code.startsWith("R") || code.startsWith("C")) {
       throw new Error(`vcs diff name-status returned unexpected rename/copy status ${code}`)
     }
-    result.push({ file: normalizeGitPath(file), code, status: parseStatusCode(code) })
+    result.push({ file: toProjectWirePath(file), code, status: parseStatusCode(code) })
   }
   return result
 }
@@ -124,7 +124,7 @@ export function parseNumstat(text: string) {
     if (!binary && (!Number.isFinite(additions) || !Number.isFinite(deletions))) {
       throw new Error(`vcs diff numstat returned invalid counts for ${file}`)
     }
-    stats.set(normalizeGitPath(file), {
+    stats.set(toProjectWirePath(file), {
       additions: binary ? 0 : additions,
       deletions: binary ? 0 : deletions,
       binary,
@@ -164,7 +164,7 @@ export async function hasHead(cwd: string) {
   throw new Error(`vcs resolve HEAD failed${stderr ? `: ${stderr}` : ` with exit code ${result.exitCode}`}`)
 }
 
-async function untrackedEntryDiff(cwd: string, file: string, options?: DiffOptions) {
+async function untrackedEntryDiff(cwd: string, file: string) {
   const absolute = path.join(cwd, file)
   let entry
   try {
@@ -371,32 +371,31 @@ async function diffFiles(
     const loaded = await Promise.all(
       batch.map(async (item) => {
         const linkEntry = links.get(item.file)
-        const untrackedEntry = !linkEntry && item.code === "??" ? await untrackedEntryDiff(cwd, item.file, options) : undefined
-        if (untrackedEntry?.vanished) return undefined
-        const entry = linkEntry ?? untrackedEntry
-        const stat =
-          entry?.stat ?? stats.get(item.file) ?? (item.code === "??" ? await statUntracked(cwd, item.file) : undefined)
+        if (!linkEntry && item.code === "??") {
+          const entry = await untrackedEntryDiff(cwd, item.file)
+          if (entry?.vanished) return undefined
+          try {
+            const stat = entry?.stat ?? await statUntracked(cwd, item.file)
+            const rawPatch = stat.binary || aggregateCapped || options?.patch === false
+              ? undefined
+              : await patchUntracked(cwd, item.file, options)
+            return { item, stat, rawPatch }
+          } catch (error) {
+            // Either Git read can race a rename after the initial lstat.
+            if ((await untrackedEntryDiff(cwd, item.file))?.vanished) return undefined
+            throw error
+          }
+        }
+        const stat = linkEntry?.stat ?? stats.get(item.file)
         if (!stat) throw new Error(`vcs diff numstat omitted ${item.file}`)
         if (stat.binary || aggregateCapped || options?.patch === false) return { item, stat, rawPatch: undefined }
-        const rawPatch =
-          entry?.patch ??
-          (item.code === "??"
-            ? (entry?.patch ?? (await patchUntracked(cwd, item.file, options)))
-            : await gitText(
-                gitSourceEntryGit(
-                  [
-                    "diff",
-                    "--no-ext-diff",
-                    "--no-renames",
-                    `--unified=${patchContext(options)}`,
-                    ...base,
-                    "--",
-                    `:(literal)${item.file}`,
-                  ],
-                  { cwd, timeoutProfile: "default" },
-                ),
-                `vcs diff patch for ${item.file}`,
-              ))
+        const rawPatch = linkEntry?.patch ?? await gitText(
+          gitSourceEntryGit(
+            ["diff", "--no-ext-diff", "--no-renames", `--unified=${patchContext(options)}`, ...base, "--", `:(literal)${item.file}`],
+            { cwd, timeoutProfile: "default" },
+          ),
+          `vcs diff patch for ${item.file}`,
+        )
         return { item, stat, rawPatch }
       }),
     )

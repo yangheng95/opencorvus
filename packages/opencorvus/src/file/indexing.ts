@@ -10,6 +10,7 @@ import fuzzysort from "fuzzysort"
 import { Global } from "../global"
 import { filePathLabel } from "@opencorvus-ai/util/file-path-label"
 import { unicodeFuzzySearchKey } from "@opencorvus-ai/util/unicode-search"
+import { toProjectWirePath } from "../project/vcs-porcelain"
 import { Vcs } from "../project/vcs"
 import { FileWatcher } from "./watcher"
 import { Event, FILE_INDEX_CACHE_TTL_MS, Info, ListingNode, log } from "./contracts"
@@ -81,8 +82,8 @@ const state = createInstanceState(
 
       const result = await readProjectIndex(Instance.directory, signal)
       // Enumeration order must not decide equal-score search windows.
-      result.files.sort()
-      result.dirs.sort()
+      result.files = result.files.map(toProjectWirePath).sort()
+      result.dirs = result.dirs.map(toProjectWirePath).sort()
       return result
     }
 
@@ -136,7 +137,7 @@ export async function status() {
   if (!Project.isGitRepo(Instance.directory)) return []
   return (await Vcs.diff("git", { patch: false }))
     .map(({ file, status, additions, deletions }): Info => ({
-      path: path.normalize(file),
+      path: toProjectWirePath(file),
       status,
       added: additions,
       removed: deletions,
@@ -190,12 +191,11 @@ export async function list(dir?: string) {
 }
 
 export async function search(input: { query: string; limit?: number; dirs?: boolean; type?: "file" | "directory" }) {
-  const searchKey = (item: string) => item.split(path.sep).join("/")
   const text = input.query.trim()
   const pathText = text.length >= 2 && text.startsWith('"') && text.endsWith('"') ? text.slice(1, -1) : text
   const absolutePath = path.isAbsolute(pathText) ? pathText : undefined
   const directory = Instance.directory
-  const query = searchKey(text)
+  const query = text.split(path.sep).join("/")
   const limit = input.limit ?? 100
   const kind = input.type ?? (input.dirs === false ? "file" : "all")
   log.info("search", { query, kind })
@@ -203,7 +203,7 @@ export async function search(input: { query: string; limit?: number; dirs?: bool
   const result = await state().files()
 
   const hidden = (item: string) => {
-    const normalized = searchKey(item).replace(/\/+$/, "")
+    const normalized = item.replace(/\/+$/, "")
     return normalized.split("/").some((p) => p.startsWith(".") && p.length > 1)
   }
   const preferHidden = query.startsWith(".") || query.includes("/.")
@@ -227,10 +227,9 @@ export async function search(input: { query: string; limit?: number; dirs?: bool
     kind === "file" ? result.files : kind === "directory" ? result.dirs : [...result.files, ...result.dirs].sort()
 
   if (text.startsWith('"') && text.endsWith('"')) {
-    const labelledPath = items.find((item) => {
-      const candidate = searchKey(item)
-      return filePathLabel(candidate) === text || filePathLabel(candidate.replace(/\/$/, "")) === text
-    })
+    const labelledPath = items.find((item) =>
+      filePathLabel(item) === text || filePathLabel(item.replace(/\/$/, "")) === text,
+    )
     if (labelledPath !== undefined) return [labelledPath]
   }
 
@@ -242,7 +241,7 @@ export async function search(input: { query: string; limit?: number; dirs?: bool
 
   const fuzzyQuery = unicodeFuzzySearchKey(query)
   const match = (candidates: string[]) => Array.from(fuzzysort.go(fuzzyQuery, candidates, {
-    key: (item) => unicodeFuzzySearchKey(searchKey(item)),
+    key: (item) => unicodeFuzzySearchKey(item),
     limit,
   }))
     .sort((a, b) => b.score - a.score || (a.obj < b.obj ? -1 : a.obj > b.obj ? 1 : 0))

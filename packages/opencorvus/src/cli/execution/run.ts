@@ -2,6 +2,7 @@ import { awaitWithAbort } from "../../util/abort"
 import type { Readable } from "node:stream"
 import { text as readText } from "node:stream/consumers"
 import { Identifier } from "../../id/id"
+import { parseModelReference } from "../../provider/model-ref"
 import { resolveRunAgent } from "./agent"
 import { ExitCode } from "../exit"
 import { FormatError } from "../error"
@@ -53,6 +54,7 @@ export async function readInput(stream: Readable, signal: AbortSignal) {
 
 export function validateAutomation(args: Options) {
   validateSubmission(args.command, args.outputSchema)
+  if (args.model !== undefined) parseModelReference(args.model)
   for (const [name, value] of [
     ["timeout", args.timeout],
     ["max-turns", args.maxTurns],

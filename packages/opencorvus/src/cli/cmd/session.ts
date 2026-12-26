@@ -17,6 +17,7 @@ import type { SessionDeleteResult } from "@/task-api"
 import { randomUUID } from "node:crypto"
 import { targetOptions } from "../run-options"
 import { assertPublicSessionOperationAuthority } from "@/mission/public-session-authority"
+import { HttpQueryLimit } from "@/server/query-schema"
 
 function targetDirectory(dir?: string): string {
   return dir?.trim() ? path.resolve(dir.trim()) : process.cwd()
@@ -720,7 +721,13 @@ const SessionListCommand = cmd({
       .option("max-count", {
         alias: "n",
         describe: local("limit to N most recent sessions", "最近会话的最大数量"),
-        type: "number",
+        type: "string",
+        coerce(raw: unknown) {
+          const limit = HttpQueryLimit.safeParse(raw)
+          if (typeof raw !== "string" || !/^[1-9]\d*$/.test(raw) || !limit.success)
+            throw new TypeError(local("--max-count must be an integer from 1 to 200", "--max-count 必须是 1 到 200 之间的整数"))
+          return limit.data
+        },
       })
       .option("format", {
         describe: local("output format", "输出格式"),

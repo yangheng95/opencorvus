@@ -28,15 +28,15 @@ async function reviewedGitWrite<T extends Vcs.Info>(c: Context, operation: Promi
 
 const VcsBranchConfirmation = z.object({
   expectedBranch: Vcs.Branch.shape.name.min(1).nullable(),
-})
+}).strict()
 const VcsCommitInput = VcsBranchConfirmation.extend({
   stageAll: z.boolean().optional(),
   message: z.string().trim().min(1).max(2_000),
-})
+}).strict()
 const VcsCommitMessageInput = z.object({
   taskID: z.string().trim().min(1).optional(),
   sessionID: z.string().trim().min(1).optional(),
-})
+}).strict()
 
 export function VcsRoutes(log: Log.Logger) {
   return new Hono()
@@ -253,7 +253,7 @@ export function VcsRoutes(log: Log.Logger) {
         "json",
         z.object({
           branch: Vcs.Branch.shape.name.min(1),
-        }),
+        }).strict(),
       ),
       async (c) => {
         const body = c.req.valid("json")

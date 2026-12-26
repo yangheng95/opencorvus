@@ -182,9 +182,10 @@ export namespace SessionShell {
     part: Message.ToolPart
     ownership: ProcessOwnership
     error: unknown
+    timeout?: { reason: DOMException; metadata?: Record<string, unknown> }
   }): Promise<Message.WithParts> {
     const now = Date.now()
-    const error = Message.fromError(input.error, { providerID: input.message.providerID })
+    const error = Message.fromError(input.timeout?.reason ?? input.error, { providerID: input.message.providerID })
     const failureContext = {
       originSite: "SessionShell.shell",
       classification: "tool-execution" as const,
@@ -210,7 +211,12 @@ export namespace SessionShell {
                 error,
                 occurrence: failureOccurrenceAnchor({ sessionID: input.message.sessionID, assistantMessageID: input.message.id, error }),
               })
-            : toolFailureCauseFromUnknown({ ...failureContext, error: input.error, kind: "session-shell-execution-failed" }),
+            : toolFailureCauseFromUnknown({
+                ...failureContext,
+                error: input.timeout?.reason ?? input.error,
+                kind: input.timeout ? "session-shell-timeout" : "session-shell-execution-failed",
+              }),
+          ...(input.timeout?.metadata && { metadata: input.timeout.metadata }),
           time,
         },
       }
@@ -333,15 +339,15 @@ export namespace SessionShell {
     extra: z.record(z.string(), z.any()).optional(),
   })
   export type ShellInput = z.infer<typeof ShellInput>
-  export async function shell(input: ShellInput) {
+  export async function shell(input: ShellInput, timeoutMs = DEFAULT_BASH_TIMEOUT_MS) {
     const session = await Session.get(input.sessionID)
     return SessionContext.provide(session, () => provideInitializedProjectExecution({
       directory: session.directory,
-      fn: () => executeShell(input, session),
+      fn: () => executeShell(input, session, timeoutMs),
     }))
   }
 
-  async function executeShell(input: ShellInput, session: Session.Info) {
+  async function executeShell(input: ShellInput, session: Session.Info, timeoutMs: number) {
     const { resolveSessionMessageIdentity, resolveSessionMessageModel } = await import("./message-identity")
     const layers = await EffectiveConfig.layers({ sessionID: input.sessionID })
     const config = await layers.effective()
@@ -515,6 +521,8 @@ export namespace SessionShell {
     }, SHELL_LEASE_RENEWAL_MILLISECONDS)
     heartbeat.unref?.()
     const executionAbort = AbortSignal.any([abort, leaseAbort.signal])
+    let executionDeadline: ReturnType<typeof createToolExecutionDeadline> | undefined
+    let outputMetadata: Record<string, unknown> | undefined
     try {
       return await (async () => {
         SessionPromptState.beginExecutionOccurrence(input.sessionID, msg.parentID, abort)
@@ -561,9 +569,10 @@ export namespace SessionShell {
           )
           using deadline = createToolExecutionDeadline({
             signal: executionAbort,
-            timeoutMs: DEFAULT_BASH_TIMEOUT_MS,
+            timeoutMs,
             settlementMs: ProcessSupervisor.TERMINATION_CLEANUP_TIMEOUT_MS,
           })
+          executionDeadline = deadline
           const analysis = await shellCommandAnalysis(localEnvironment.command, { shell: shellBin }).catch(() => undefined)
           const launch = await prepareSandboxLaunch({
             policy: sandboxPolicy, shell: shellBin, cwd, command: supervisedCommand, childEnv, deadline,
@@ -579,7 +588,7 @@ export namespace SessionShell {
             env: childEnv,
             windowsSandboxProfile: launch.sandboxWrapped?.windowsSandboxProfile,
           }
-          executionAbort.throwIfAborted()
+          deadline.refresh().throwIfAborted()
           let processProgressMetadata: Record<string, unknown> = {}
           const progress = new ToolLiveMetadataSink<Record<string, unknown>>(async (metadata) => {
             await Session.appendToolProgress({
@@ -588,7 +597,7 @@ export namespace SessionShell {
             })
           })
           const admitChild = async (handle: ProcessSupervisor.Handle) => {
-            executionAbort.throwIfAborted()
+            deadline.refresh().throwIfAborted()
             const childProcess = observedProcessOccurrence(handle.pid)
             if (!childProcess) {
               throw new Error(`Session shell ${part.id} could not establish its exact gated child occurrence`)
@@ -616,17 +625,17 @@ export namespace SessionShell {
                 `Session shell ${part.id} could not publish its exact child before start admission`,
               )
             }
-            executionAbort.throwIfAborted()
+            deadline.refresh().throwIfAborted()
           }
           const supervisor =
             executionAuthority.kind === "task"
               ? await ProcessSupervisor.spawnTaskShellGated(
                   { taskID: executionAuthority.taskID, cwd },
-                  { ...processOptions, signal: executionAbort },
+                  { ...processOptions, signal: deadline.signal },
                   admitChild,
                 )
               : await ProcessSupervisor.spawnHostShellGated(
-                  { ...processOptions, cwd, signal: executionAbort },
+                  { ...processOptions, cwd, signal: deadline.signal },
                   admitChild,
                 )
 
@@ -642,17 +651,17 @@ export namespace SessionShell {
           let terminationPromise: Promise<number> | undefined
           const terminationRequested = Promise.withResolvers<number>()
           const abortHandler = () => {
-            const reason = leaseAbort.signal.aborted ? "lease loss" : "abort"
+            const reason = deadline.timedOut ? "timeout" : leaseAbort.signal.aborted ? "lease loss" : "abort"
             terminationPromise = ProcessSupervisor.terminateAndWaitForExit(supervisor, `session shell ${reason}`)
             terminationRequested.resolve(terminationPromise)
           }
 
-          executionAbort.addEventListener("abort", abortHandler, { once: true })
+          deadline.signal.addEventListener("abort", abortHandler, { once: true })
 
           let exitCode: number | null = null
           const failures: unknown[] = []
           try {
-            if (executionAbort.aborted) abortHandler()
+            if (deadline.signal.aborted) abortHandler()
             exitCode = await Promise.race([supervisor.exited, terminationRequested.promise])
             if (terminationPromise) {
               exitCode = await terminationPromise
@@ -660,14 +669,15 @@ export namespace SessionShell {
           } catch (error) {
             failures.push(error)
           } finally {
-            executionAbort.removeEventListener("abort", abortHandler)
+            deadline.signal.removeEventListener("abort", abortHandler)
             try {
               await ProcessSupervisor.disposeAndWaitForExit(supervisor, "session shell")
-              capturedOutput.end()
-              progress.update({ ...capturedOutput.metadata(""), exit: exitCode })
             } catch (error) {
               failures.push(error)
             }
+            capturedOutput.end()
+            outputMetadata = { ...capturedOutput.metadata(""), exit: exitCode }
+            progress.update(outputMetadata)
             await progress.closeDiagnostics(log, { sessionID: part.sessionID, callID: part.callID, tool: part.tool })
             if (leaseAbort.signal.aborted) failures.push(leaseAbort.signal.reason)
             if (failures.length > 0) {
@@ -675,13 +685,13 @@ export namespace SessionShell {
             }
           }
 
-          abort.throwIfAborted()
+          deadline.refresh().throwIfAborted()
           const { output, attachments } = await materializeToolResultInlineAttachments({
             projectID: session.projectID,
             owner: part,
             value: { output: shellResultOutput(capturedOutput.result, exitCode), attachments: [] as Message.FilePart[] },
           })
-          executionAbort.throwIfAborted()
+          deadline.refresh().throwIfAborted()
           const time = Message.completedToolTime(part.state.time.start)
           const completedPart: Message.ToolPart = {
             ...part,
@@ -718,7 +728,10 @@ export namespace SessionShell {
           return terminalizeInterruptedOccurrence({ sessionID: msg.sessionID, assistantMessageID: msg.id })
         }
         try {
-          return await settleCaughtExecutionFailure({ message: msg, part, ownership, error })
+          const timeout = executionDeadline?.timedOut
+            ? { reason: executionDeadline.timeoutReason, metadata: outputMetadata }
+            : undefined
+          return await settleCaughtExecutionFailure({ message: msg, part, ownership, error, timeout })
         } catch (settlementError) {
           if (settlementError instanceof ControlLeaseFenceLostError) {
             return terminalizeInterruptedOccurrence({ sessionID: msg.sessionID, assistantMessageID: msg.id })

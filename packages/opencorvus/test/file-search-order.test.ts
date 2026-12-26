@@ -24,7 +24,7 @@ async function populate(directory: string) {
     directories.push(`${name}/`)
     await fs.mkdir(path.join(directory, name))
     for (let entry = 7; entry >= 0; entry--) {
-      const file = path.join(name, `entry-${String(entry).padStart(2, "0")}.txt`)
+      const file = path.posix.join(name, `entry-${String(entry).padStart(2, "0")}.txt`)
       files.push(file)
       await fs.writeFile(path.join(directory, file), `${name}: ${entry}\n`)
     }
@@ -98,7 +98,7 @@ test("publishes the canonical complete file index and directory identities", asy
     const directories = await File.search({ query: "", type: "directory", limit: 200 })
     expect(directories.filter((directory) => directory.startsWith("group-"))).toEqual(created.directories)
     expect(await File.search({ query: "group-03/entry-05.txt", type: "file", limit: 10 }))
-      .toEqual([path.join("group-03", "entry-05.txt")])
+      .toEqual([path.posix.join("group-03", "entry-05.txt")])
   } })
 })
 
@@ -128,6 +128,7 @@ async function api(directory: string) {
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
+    idleTimeout: 30,
     fetch: async (request) => Instance.provide({ directory, fn: () => app.fetch(request) }),
   })
   return {
@@ -151,7 +152,7 @@ test("serves each project's exact original file paths through the public search 
   await fs.writeFile(path.join(right.path, "right", "entry.txt"), "right original\n")
   await using leftAPI = await api(left.path)
   await using rightAPI = await api(right.path)
-  const expected: [string[], string[]] = [[path.join("left", "entry.txt")], [path.join("right", "entry.txt")]]
+  const expected: [string[], string[]] = [[path.posix.join("left", "entry.txt")], [path.posix.join("right", "entry.txt")]]
   expect(await Promise.all([leftAPI.search("entry.txt"), rightAPI.search("entry.txt")])).toEqual(expected)
   expect(await Promise.all([leftAPI.search("left/entry.txt"), rightAPI.search("right/entry.txt")])).toEqual(expected)
 })
@@ -165,7 +166,7 @@ test("finds indexed files and directories by their complete paths in the current
 
   await using searchAPI = await api(project.path)
   const absolute = path.join(folder, "warehouse #86.txt")
-  const indexedPath = path.join("receiving records", "warehouse #86.txt")
+  const indexedPath = path.posix.join("receiving records", "warehouse #86.txt")
   expect(await searchAPI.search(absolute)).toEqual([indexedPath])
   expect(await searchAPI.search(`  "${absolute.split(path.sep).join("/")}"  `)).toEqual([indexedPath])
   expect(await searchAPI.search(folder, "directory")).toEqual(["receiving records/"])
@@ -177,7 +178,7 @@ test("finds physical empty directories and eligible files in their own projects"
   const directories = [
     "scope-empty",
     "scope-parent",
-    path.join("scope-parent", "scope-empty-child"),
+    path.posix.join("scope-parent", "scope-empty-child"),
     "scope-occupied",
     "scope-文件夹",
   ]
@@ -198,7 +199,7 @@ test("finds physical empty directories and eligible files in their own projects"
   ])
   expect(fromProject.sort()).toEqual(directories.map((directory) => directory + "/").sort())
   expect(fromSibling).toEqual(["scope-sibling-empty/"])
-  expect(await projectAPI.search("scope-note.txt")).toEqual([path.join("scope-occupied", "scope-note.txt")])
+  expect(await projectAPI.search("scope-note.txt")).toEqual([path.posix.join("scope-occupied", "scope-note.txt")])
 })
 
 test("ranks visible directory matches before hidden matches within every result window", async () => {
@@ -213,7 +214,7 @@ test("ranks visible directory matches before hidden matches within every result 
     await fs.mkdir(path.join(project.path, directory))
     await fs.writeFile(path.join(project.path, directory, "seed.txt"), "visible directory\n")
   }
-  const firstHidden = `${path.join(".hidden", "match-0")}/`
+  const firstHidden = `${path.posix.join(".hidden", "match-0")}/`
   await Instance.provide({ directory: project.path, fn: async () => {
     expect(await File.search({ query: "match", type: "directory", limit: 1 })).toEqual(visible.slice(0, 1))
     expect(await File.search({ query: "match", type: "directory", limit: 2 })).toEqual(visible)
@@ -228,7 +229,7 @@ test("ranks visible directory matches before hidden matches within every result 
 test("Unicode fuzzy queries return original file and directory identities while retaining code-name ranking", async () => {
   await using left = await memoryProject("unicode-file-search-left")
   await using right = await memoryProject("unicode-file-search-right")
-  const nested = path.join("定位-ΟΣ", "核对说明.txt")
+  const nested = path.posix.join("定位-ΟΣ", "核对说明.txt")
   await fs.mkdir(path.join(left.path, "定位-ΟΣ"))
   for (const name of ["交接-ΟΣ", nested, "UserInterfaceController.ts", "uniformincrementcoordinator.ts", "КЛИЕНТ", "𐐀"]) {
     await fs.writeFile(path.join(left.path, name), `Left original: ${name}\n`)

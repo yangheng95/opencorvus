@@ -1,7 +1,6 @@
 import z from "zod"
-import { findBrowserPreviewTargetByID } from "./persist"
 import { browserPreviewTaskEvidenceRoot } from "./task-evidence-root"
-import { taskBrowserPreviewTarget } from "./target"
+import { resolvePersistedBrowserPreviewTargetByID } from "./target"
 import {
   BrowserPreviewVerification,
   type BrowserPreviewVerificationInput,
@@ -40,24 +39,13 @@ export async function capturePersistedBrowserPreviewTarget(input: {
   verify?: BrowserPreviewVerifier
 }): Promise<BrowserPreviewVerification> {
   const projectRoot = browserPreviewTaskEvidenceRoot(input.taskID)
-  const persisted = findBrowserPreviewTargetByID({
-    taskID: input.taskID,
-    targetID: input.targetID,
+  const resolved = await resolvePersistedBrowserPreviewTargetByID({
+    projectRoot, taskID: input.taskID, targetID: input.targetID, signal: input.signal,
   })
-  if (!persisted) throw new BrowserPreviewTargetNotFoundError(input.targetID)
-
-  const target = taskBrowserPreviewTarget({
-    id: persisted.id,
-    taskID: input.taskID,
-    projectRoot,
-    url: persisted.url,
-    viewports: persisted.viewports,
-    diagnostics: [`Using task browser preview target ${persisted.id}.`],
-  })
+  if (!resolved) throw new BrowserPreviewTargetNotFoundError(input.targetID)
   return (input.verify ?? verifyBrowserPreview)({
     projectRoot,
-    target,
-    targetLocator: persisted.locator,
+    ...resolved,
     taskID: input.taskID,
     targetID: input.targetID,
     viewportIDs: input.viewportIDs,
