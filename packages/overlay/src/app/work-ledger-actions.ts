@@ -14,7 +14,7 @@ import { showAppDialog } from "../services/app-dialog"
 import {
   requestWorkspaceSelection, ownsWorkspaceSelection, applyDirectory, deleteProjectState, activeDirectory,
   leaveUnavailableProject, openDirectory, renameProjectRecord, chooseWorkspaceDirectory, promoteAnonymousProject,
-  beginWorkspaceSelection, resolveGlobalComposerProject,
+  beginWorkspaceSelection, resolveGlobalComposerProject, isMissingProjectDirectoryError,
 } from "../services/workspace"
 import { resetCenterWorkbenchToPrimaryPanel } from "./dock"
 import { hasBlockingModalLayer } from "../utils/top-layer"
@@ -144,6 +144,19 @@ export async function selectWorkLedgerProject(directory: string): Promise<void> 
   const authority = captureApiAuthority()
   const projectDirectory = directory.trim()
   if (!projectDirectory) throw new Error(t("project.new_chat_missing_directory"))
+  // F-08: Preflight missing-directory historical projects before clearing the
+  // active workspace or firing a 14-request reloadProjectScope 400 storm.
+  if (appStore.connected) {
+    try {
+      await apiJson(`path?${new URLSearchParams({ directory: projectDirectory })}`, { authority })
+    } catch (error) {
+      if (isMissingProjectDirectoryError(error, projectDirectory)) {
+        throw new Error(`${t("cwd.path_missing")}: ${projectDirectory}`, { cause: error })
+      }
+      throw error
+    }
+    assertApiAuthorityCurrent(authority)
+  }
   const admission = await requestWorkspaceSelection()
   if (admission.kind === "unchanged") return
   await closeConfigDialog()

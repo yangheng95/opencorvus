@@ -28,7 +28,7 @@ import { Button } from "./ui/Button"
 import { Feedback } from "./ui/Feedback"
 import { createSearchResultNavigation, SearchField } from "./ui/SearchField"
 import { matchesSearchTerms } from "../services/text-search"
-import { orderProviderModelGroups, resolveComposerModelState, selectComposerModel } from "../services/composer-model"
+import { loadedConnectedModelIDs, orderProviderModelGroups, resolveComposerModelState, selectComposerModel } from "../services/composer-model"
 
 interface ModelParts {
   provider: string
@@ -394,6 +394,7 @@ export function ComposerModelSelector(props: { disclosure: Disclosure; disabled?
       composerModel: selectedModel(),
       config: appStore.config,
       modelLoading: modelLoading(),
+      connectedModelIDs: loadedConnectedModelIDs(),
     }),
   )
   const effectiveModel = createMemo(() => modelState().effectiveModel)
@@ -408,7 +409,8 @@ export function ComposerModelSelector(props: { disclosure: Disclosure; disabled?
     const option = groups()
       .find((group) => group.providerID === provider)
       ?.models.find((option) => option.id === state.effectiveModel)
-    return option?.displayModelID ?? option?.label ?? state.effectiveModel
+    const display = option?.displayModelID ?? option?.label ?? state.effectiveModel
+    return state.unavailable ? t("model_selector.model_unavailable", { model: display }) : display
   })
   const accountUsage = createProviderAccountUsageState(effectiveModel, taskID)
   const catalogIssue = createMemo(() => appStore.providerLoadIssues.find((issue) => issue.resource === "catalog"))
@@ -578,6 +580,7 @@ export function ComposerModelSelector(props: { disclosure: Disclosure; disabled?
         data-ui="composer-model-selector"
         data-loading={modelLoading() ? "true" : undefined}
         data-requires-selection={modelState().requiresSelection ? "true" : undefined}
+        data-unavailable={modelState().unavailable ? "true" : undefined}
       >
         <Tooltip.Root disabled={Boolean(props.disabled) || disclosure.open() || !accountUsage.eligible()} openDelay={250} closeDelay={120} placement="top" gutter={7}>
           <Tooltip.Trigger as="div" class="composer-model-usage-trigger">
@@ -589,8 +592,16 @@ export function ComposerModelSelector(props: { disclosure: Disclosure; disabled?
               tone="neutral"
               disabled={props.disabled}
               data-ui="composer-model-selector-trigger"
-              title={t("model_selector.model_chip_title", { model: effectiveModel() || modelLabel() })}
-              aria-label={t("model_selector.model_chip_aria", { model: effectiveModel() || modelLabel() })}
+              title={
+                modelState().unavailable
+                  ? t("model_selector.model_unavailable_title", { model: effectiveModel() })
+                  : t("model_selector.model_chip_title", { model: effectiveModel() || modelLabel() })
+              }
+              aria-label={
+                modelState().unavailable
+                  ? t("model_selector.model_unavailable_title", { model: effectiveModel() })
+                  : t("model_selector.model_chip_aria", { model: effectiveModel() || modelLabel() })
+              }
             >
               <Icon class="composer-model-selector-icon" name="config-agent-models" size="compact" />
               <span class="composer-model-selector-copy">

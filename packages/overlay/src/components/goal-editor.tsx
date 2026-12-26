@@ -466,11 +466,13 @@ export function createGoalEditor(props: ContinuousGoalControlProps) {
     })
   }
 
+  const clearFailure = () => setFailure(undefined)
+
   return {
     refs, reviewCurrentRevision, retryProjection, isHud, formID, source, projection, goal, mode, setMode, guideReturn,
     setGuideReturn, editing, objective, tokens, turns, budgetOptionsOpen, setObjective, setTokens, setTurns,
     setBudgetOptionsOpen, reason, setReason, resume, setResume, busy, validation, setValidation, objectiveError,
     completionInvalid, notice, currentReason, initialLoading, editorConflict, staticDisabled, disabled, staticSubmitDisabled, submitDisabled, pendingComposerContext,
-    hasForm, open, changeStatus, save, error, saveFailed, canReviewCurrentRevision,
+    hasForm, open, changeStatus, save, error, saveFailed, canReviewCurrentRevision, clearFailure,
   }
 }

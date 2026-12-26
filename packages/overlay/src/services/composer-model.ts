@@ -28,6 +28,8 @@ export interface ComposerModelStateInput {
   composerModel: string
   config: { model?: unknown } | null
   modelLoading?: boolean
+  /** When the provider catalog loaded cleanly, the set of currently runnable `provider/model` IDs. */
+  connectedModelIDs?: ReadonlySet<string>
 }
 
 export interface ComposerModelState {
@@ -37,6 +39,31 @@ export interface ComposerModelState {
   available: boolean
   /** True when the operator must explicitly pick a model before sending. */
   requiresSelection: boolean
+  /** True when `effectiveModel` is saved/configured but missing from currently connected providers. */
+  unavailable?: boolean
+}
+
+/**
+ * Derive the set of runnable `provider/model` IDs from the loaded provider
+ * catalog, or `undefined` while the catalog is not loaded or has load issues.
+ */
+export function loadedConnectedModelIDs(): ReadonlySet<string> | undefined {
+  const catalog = appStore.providerCatalog
+  if (!catalog || appStore.providerLoadIssues.some((issue) => issue.resource === "catalog")) return undefined
+  const connected = new Set(Array.isArray(catalog.connected) ? catalog.connected : [])
+  const ids = new Set<string>()
+  for (const provider of catalog.all ?? []) {
+    if (!connected.has(provider.id)) continue
+    for (const [key, rawModel] of Object.entries(provider.models ?? {})) {
+      const modelID =
+        rawModel && typeof rawModel === "object" && "id" in rawModel && typeof rawModel.id === "string" && rawModel.id
+          ? rawModel.id
+          : key
+      ids.add(`${provider.id}/${modelID}`)
+      if (key !== modelID) ids.add(`${provider.id}/${key}`)
+    }
+  }
+  return ids
 }
 
 /**
@@ -48,6 +75,9 @@ export interface ComposerModelState {
 export function resolveComposerModelState(input: ComposerModelStateInput): ComposerModelState {
   const selected = normalizedModel(input.composerModel)
   if (selected) {
+    if (input.connectedModelIDs && !input.connectedModelIDs.has(selected)) {
+      return { effectiveModel: selected, available: false, requiresSelection: true, unavailable: true }
+    }
     return { effectiveModel: selected, available: true, requiresSelection: false }
   }
   if (input.selectedSource) {
@@ -59,6 +89,9 @@ export function resolveComposerModelState(input: ComposerModelStateInput): Compo
   }
   const configuredDefault = normalizedModel(input.config?.model)
   if (configuredDefault) {
+    if (input.connectedModelIDs && !input.connectedModelIDs.has(configuredDefault)) {
+      return { effectiveModel: configuredDefault, available: false, requiresSelection: true, unavailable: true }
+    }
     return { effectiveModel: configuredDefault, available: true, requiresSelection: false }
   }
   if (input.config !== null) {

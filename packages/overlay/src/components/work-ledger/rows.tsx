@@ -297,8 +297,10 @@ export function WorkLedgerRowView(props: {
                     <Icon class="work-row-local-draft-icon" name="edit" size="compact" />
                   </Badge>
                 </Show>
-                <WorkOutcomeBadge item={row()} compact />
-                <Show when={pendingInteractionCount(row()) > 0}>
+                <Show
+                  when={pendingInteractionCount(row()) > 0}
+                  fallback={<WorkOutcomeBadge item={row()} compact />}
+                >
                   <Badge
                     class="work-row-attention"
                     tone="warn"

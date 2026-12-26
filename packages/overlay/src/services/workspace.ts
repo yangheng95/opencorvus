@@ -4,6 +4,11 @@ import { openFileReference, type FileDocumentOrigin } from "./file-workbench"
 import { fileReferenceReveal, type FileReference, type FileReferenceLocation } from "../utils/file-reference"
 import { projectDirectoryKey } from "../utils/project-directory"
 import {
+  isMissingProjectDirectoryError,
+  readWorkspaceDirectoryFailure,
+} from "../utils/project-directory-error"
+export { isMissingProjectDirectoryError } from "../utils/project-directory-error"
+import {
   isAbsoluteServerPath, normalizeWorkspaceDirectoryInput, pathWithForwardSeparators,
 } from "../utils/server-path"
 import { AppLog } from "../utils/log"
@@ -96,38 +101,6 @@ export async function openGlobalChatLauncher(selectionEpoch: number): Promise<vo
   if (!ownsWorkspaceSelection(selectionEpoch)) throw new DOMException("Global launcher superseded", "AbortError")
   enterDirectoryFreeWorkspace(settingsStore.savedDirectory, selectionEpoch)
   refreshDirectoryFreeConfig(authority, selectionEpoch)
-}
-
-type WorkspaceDirectoryFailure =
-  | { kind: "missing" | "not-directory"; directory: string }
-  | { kind: "host-path" }
-
-function readWorkspaceDirectoryFailure(error: unknown): WorkspaceDirectoryFailure | undefined {
-  if (!(error instanceof ApiError) || error.status !== 400) return
-  const body = error.body
-  if (!body || typeof body !== "object" || Array.isArray(body)) return
-  const envelope = body as Record<string, unknown>
-  const data = envelope.data
-  if (!data || typeof data !== "object" || Array.isArray(data)) return
-  const detail = data as Record<string, unknown>
-  if (
-    envelope.name === "ProjectDirectoryIntegrityError" && typeof detail.directory === "string" &&
-    (detail.reason === "missing" || detail.reason === "not-directory")
-  ) {
-    return { kind: detail.reason, directory: detail.directory }
-  }
-  if (
-    envelope.name === "InvalidDirectoryError" && typeof detail.value === "string" &&
-    (detail.reason === "windows-path-on-posix" || detail.reason === "posix-path-on-windows")
-  ) {
-    return { kind: "host-path" }
-  }
-}
-
-export function isMissingProjectDirectoryError(error: unknown, directory: string): boolean {
-  if (error instanceof AggregateError) return error.errors.some((cause) => isMissingProjectDirectoryError(cause, directory))
-  const failure = readWorkspaceDirectoryFailure(error)
-  return failure?.kind === "missing" && projectDirectoryKey(failure.directory) === projectDirectoryKey(directory)
 }
 
 function workspaceDirectoryCheckSummary(error: unknown): string {

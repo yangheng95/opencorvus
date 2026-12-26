@@ -539,7 +539,11 @@ export function createBrowserCore(
       setAddressFeedback({ key: "use_external" })
       return
     }
-    if (addressNavigationAvailable()) requestAddressNavigation(raw)
+    if (addressNavigationAvailable()) {
+      requestAddressNavigation(raw)
+      return
+    }
+    setAddressFeedback({ key: "not_connected" })
   }
 
   function requestAddressNavigation(input: string): void {

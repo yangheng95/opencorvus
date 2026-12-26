@@ -26,7 +26,7 @@ export function ContinuousGoalControl(props: ContinuousGoalControlProps) {
     setGuideReturn, editing, objective, tokens, turns, budgetOptionsOpen, setObjective, setTokens, setTurns,
     setBudgetOptionsOpen, reason, setReason, resume, setResume, busy, validation, setValidation, objectiveError,
     completionInvalid, notice, currentReason, initialLoading, editorConflict, staticDisabled, disabled, staticSubmitDisabled, submitDisabled, pendingComposerContext,
-    hasForm, open, changeStatus, save, error, saveFailed, canReviewCurrentRevision,
+    hasForm, open, changeStatus, save, error, saveFailed, canReviewCurrentRevision, clearFailure,
   } = createGoalEditor(props)
 
   const hudSummary = createMemo(() => {
@@ -36,7 +36,7 @@ export function ContinuousGoalControl(props: ContinuousGoalControlProps) {
   const hudBudgetText = createMemo(() => goalHudBudgetText(hudSummary()?.budgetProgress))
   const objectiveValidity = createGoalValidity()
   const reasonValidity = createGoalValidity()
-  const hudHasError = () => Boolean(error()) && !mode()
+  const hudHasError = () => Boolean(projection.error) && !mode()
   const hudLoadError = () => isHud() && !!projection.error && !goal() && mode() === "details"
   const activeHeaderGoal = () => editing()
   const modalTitle = () =>
@@ -63,6 +63,7 @@ export function ContinuousGoalControl(props: ContinuousGoalControlProps) {
     if (!busy()) {
       setMode(null)
       setGuideReturn(undefined)
+      clearFailure()
     }
   }
 
@@ -250,7 +251,7 @@ export function ContinuousGoalControl(props: ContinuousGoalControlProps) {
           classList={{
             "continuous-goal--compact": props.compact,
             "continuous-goal--complete": goal()?.status === "complete",
-            "continuous-goal--idle": !goal() && (!error() || !!mode()),
+            "continuous-goal--idle": !goal() && (!projection.error || !!mode()),
           }}
           aria-label={t("continuous_goal.title")}
           data-ui="continuous-goal-control"

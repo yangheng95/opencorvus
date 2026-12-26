@@ -454,6 +454,36 @@ test("resolveComposerModelState reports exact readiness across new-draft and sel
     available: false,
     requiresSelection: true,
   })
+
+  // F-33: When the provider catalog loaded cleanly, a saved or configured model
+  // absent from connected providers must report unavailable and require selection.
+  const connected = new Set(["deepseek/deepseek-chat"])
+  expect(
+    resolveComposerModelState({
+      selectedSource: true,
+      composerModel: "openai/gpt-6.1-sol",
+      config: {},
+      connectedModelIDs: connected,
+    }),
+  ).toEqual({
+    effectiveModel: "openai/gpt-6.1-sol",
+    available: false,
+    requiresSelection: true,
+    unavailable: true,
+  })
+
+  expect(
+    resolveComposerModelState({
+      selectedSource: false,
+      composerModel: "",
+      config: { model: "deepseek/deepseek-chat" },
+      connectedModelIDs: connected,
+    }),
+  ).toEqual({
+    effectiveModel: "deepseek/deepseek-chat",
+    available: true,
+    requiresSelection: false,
+  })
 })
 
 test("orderProviderModelGroups pins the active model's provider first while sorting remaining providers alphabetically", () => {

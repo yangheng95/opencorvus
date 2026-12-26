@@ -20,7 +20,7 @@
 //     re-asserting itself for the same prompt.
 //     Moving focus outside this non-modal dialog keeps the pending prompt visible.
 
-import { createEffect, createMemo, createSignal, Show, untrack } from "solid-js"
+import { createEffect, createMemo, createSignal, onCleanup, Show, untrack } from "solid-js"
 import { cardTreeStore } from "../store/card-tree"
 import {
   collectDialogInteractions,
@@ -30,6 +30,13 @@ import {
 import { t } from "../utils/i18n"
 import { InteractionCard, type InteractionData } from "./InteractionCard"
 import { Dialog } from "./ui/Dialog"
+
+const [activeDialogID, setActiveDialogID] = createSignal<string | null>(null)
+
+/** Reactive ID of the pending interaction currently displayed in the overlay dialog. */
+export function activeDialogInteractionID(): string | null {
+  return activeDialogID()
+}
 
 export function InteractionDialogHost(props: { deferred: boolean }) {
   const [dismissed, setDismissed] = createSignal<ReadonlySet<string>>(new Set())
@@ -53,6 +60,12 @@ export function InteractionDialogHost(props: { deferred: boolean }) {
 
   // Keep the focus scope alive while the controlled open state changes.
   const visible = () => props.deferred ? null : current()
+  createEffect(() => {
+    setActiveDialogID(visible()?.id ?? null)
+  })
+  onCleanup(() => {
+    setActiveDialogID(null)
+  })
   return (
     <Dialog
       id="interactionDialog"

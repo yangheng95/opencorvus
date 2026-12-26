@@ -18,7 +18,7 @@ import { captureTranscriptActionFollow } from "../utils/dom-utils"
 import { formatErrorSummary } from "../utils/error-details"
 import { localeTag, t } from "../utils/i18n"
 import { isFormSubmitShortcut } from "../utils/keyboard"
-import { PermissionRequestContent } from "./PermissionRequestContent"
+import { PermissionRequestContent, shellPrefixGrantPatterns } from "./PermissionRequestContent"
 import { boardStore, loadBoard } from "../store/board"
 import { captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
 import {
@@ -85,6 +85,9 @@ export function InteractionCard(props: InteractionCardProps) {
         choice === "allow_once" || choice === "allow_task" || choice === "allow_project",
     )
   })
+  const isShellPrefixPermission = createMemo(
+    () => isPermission() && shellPrefixGrantPatterns(props.interaction?.payload?.scope).length > 0,
+  )
   const automatic = createMemo(() => {
     const value = props.interaction?.payload?.automatic
     const timeExpires = Number(value?.timeExpires)
@@ -493,7 +496,9 @@ export function InteractionCard(props: InteractionCardProps) {
                 aria-busy={busy() || undefined}
                 onClick={() => resolvePermission(decision)}
               >
-                {t(`interaction.${decision}`)}
+                {decision === "allow_project" && isShellPrefixPermission()
+                  ? t("interaction.allow_project_prefix")
+                  : t(`interaction.${decision}`)}
               </Button>
             )}
           </For>

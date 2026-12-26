@@ -26,7 +26,7 @@ import {
   useDiscoveredModel,
 } from "../../../services/provider-discovery"
 import {
-  providerStatusTone, type ProvidersController,
+  connectionResult, providerStatusTone, type ProvidersController,
   discoveryBadgeTone, discoveryStatusText, discoveryModelCountText,
 } from "./model"
 import { createProviderViewModel, RefreshTimestamp, ProviderMessages, ProviderMark, ConnectionFeedback } from "./provider-view-model"
@@ -445,7 +445,16 @@ export function ProvidersView(props: { controller: ProvidersController }) {
               <For each={[...providerEntries().keys()]}>
                 {(providerID) => (
                   <Show when={providerEntries().get(providerID)}>
-                    {(row) => (
+                    {(row) => {
+                      const probeFailed = () => {
+                        const obs = testResults().get(providerID)
+                        if (!obs || obs.targetModelID) return false
+                        const result = connectionResult(obs)
+                        return obs.kind === "error" || result?.ok === false
+                      }
+                      const effectiveTone = () => probeFailed() ? "bad" : providerStatusTone(row().status?.tone)
+                      const effectiveStatusText = () => probeFailed() ? t("provider.test.failed") : row().statusText
+                      return (
                       <SettingsRow
                         class="provider-settings-row provider-custom-row"
                         data-testid={`provider-custom-row-${providerID}`}
@@ -453,17 +462,15 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                         interactive
                       >
                         <div class="provider-row-main">
-                          <ProviderMark id={providerID} name={row().name} tone={providerStatusTone(row().status?.tone)} />
+                          <ProviderMark id={providerID} name={row().name} tone={effectiveTone()} />
                           <div class="provider-row-copy">
                             <div class="provider-row-title-line">
                               <strong class="provider-row-title">{row().name}</strong>
                               <span class="provider-row-id">{providerID}</span>
-                              <Show when={row().status}>
-                                {(s) => (
-                                  <Badge class="provider-auth-status" size="sm" tone={providerStatusTone(s().tone)}>
-                                    {row().statusText}
-                                  </Badge>
-                                )}
+                              <Show when={row().status || probeFailed()}>
+                                <Badge class="provider-auth-status" size="sm" tone={effectiveTone()}>
+                                  {effectiveStatusText()}
+                                </Badge>
                               </Show>
                             </div>
                             <div class="provider-row-meta">
@@ -575,7 +582,8 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                           )}
                         </Show>
                       </SettingsRow>
-                    )}
+                      )
+                    }}
                   </Show>
                 )}
               </For>

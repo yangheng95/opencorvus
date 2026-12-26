@@ -297,7 +297,7 @@
   border-radius: var(--oc-radius-sm);
   background: transparent;
   box-sizing: border-box;
-  color: var(--text-muted);
+  color: var(--text-soft);
 }
 
 .conversation-turn-control__actions,
@@ -329,7 +329,7 @@
   --oc-button-padding-x: 0;
   --oc-button-border: 0 solid transparent;
   --oc-button-bg: transparent;
-  --oc-button-color: var(--text-muted);
+  --oc-button-color: var(--text-soft);
   --oc-button-shadow: none;
 
   width: var(--oc-density-icon-button);
@@ -343,7 +343,7 @@
   .conversation-turn-control__actions
   .oc-button[data-variant="ghost"]:is(:hover, :focus-visible, [aria-expanded="true"]) {
   --oc-button-bg: var(--surface-hover);
-  --oc-button-color: var(--text-soft);
+  --oc-button-color: var(--text-strong);
 }
 
 .conversation-turn-control__usage-trigger.oc-button {
@@ -352,7 +352,7 @@
   --oc-button-gap: var(--ui-gap-xs);
   --oc-button-border: 0 solid transparent;
   --oc-button-bg: transparent;
-  --oc-button-color: var(--text-muted);
+  --oc-button-color: var(--text-soft);
   --oc-button-shadow: none;
 
   width: auto;
@@ -367,7 +367,7 @@
 
 .conversation-turn-control__usage-trigger.oc-button:is(:hover, :focus-visible, [aria-expanded="true"]) {
   --oc-button-bg: var(--surface-hover);
-  --oc-button-color: var(--text-soft);
+  --oc-button-color: var(--text-strong);
 }
 
 .conversation-turn-control__usage-trigger .oc-icon {
@@ -376,7 +376,7 @@
 
 .conversation-turn-control__time {
   padding-inline: 0;
-  color: var(--text-muted);
+  color: var(--text-soft);
   font-size: var(--ui-font-secondary);
   font-weight: var(--ui-font-weight-body);
   font-variant-numeric: tabular-nums;

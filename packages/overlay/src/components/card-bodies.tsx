@@ -12,6 +12,7 @@ import {
 import type { CardNode } from "../store/card-tree"
 import { TextPart } from "./TextPart"
 import { InteractionCard } from "./InteractionCard"
+import { activeDialogInteractionID } from "./InteractionDialogHost"
 import { PermissionRequestContent } from "./PermissionRequestContent"
 import { QuestionRequestContent } from "./QuestionRequestContent"
 import {
@@ -195,7 +196,16 @@ export function RenderableCardPart(props: {
           interaction().interaction
         }
       >
-        <InteractionCard interaction={interaction().interaction} />
+        <Show
+          when={activeDialogInteractionID() !== interaction().interaction.id}
+          fallback={
+            <div class="interaction-card__status" role="status" data-ui="interaction-active-in-dialog">
+              {t("interaction.open_in_dialog")}
+            </div>
+          }
+        >
+          <InteractionCard interaction={interaction().interaction} />
+        </Show>
       </Match>
     </Switch>
   )

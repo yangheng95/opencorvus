@@ -174,7 +174,11 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
               class="browser-preview-address-field"
               size="sm"
               disabled={!addressInputSupported()}
-              invalid={Boolean(addressFeedback() && addressFeedback()?.key !== "use_external")}
+              invalid={Boolean(
+                addressFeedback() &&
+                addressFeedback()?.key !== "use_external" &&
+                addressFeedback()?.key !== "not_connected",
+              )}
             >
               <TextField.Input
                 ref={refs.addressInput}
@@ -301,9 +305,9 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
           />
         </Show>
         <Switch>
-          <Match when={addressFeedback()?.key === "use_external"}>
+          <Match when={addressFeedback()?.key === "use_external" || addressFeedback()?.key === "not_connected"}>
             <div class="browser-preview-address-guidance" role="status">
-              {t("browser_preview.address.use_external")}
+              {t(`browser_preview.address.${addressFeedback()!.key}`)}
             </div>
           </Match>
           <Match when={addressFeedback()}>

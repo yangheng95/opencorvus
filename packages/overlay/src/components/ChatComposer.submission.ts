@@ -16,7 +16,7 @@ import {
   sessionInboxHasPending, sessionInboxView, type SessionInboxLane,
 } from "../store/session-inbox"
 import { appStore } from "../store/app"
-import { resolveComposerModelState } from "../services/composer-model"
+import { loadedConnectedModelIDs, resolveComposerModelState } from "../services/composer-model"
 import { composerPrimaryAction } from "../services/composer-primary-action"
 import { parseComposerCommand } from "../utils/composer-command"
 import { isPlainEscapeKey } from "../utils/keyboard"
@@ -119,6 +119,7 @@ export function createComposerSubmission(
         selectedSource: Boolean(boardStore.selectedSource),
         composerModel: appStore.composerModel,
         config: appStore.config,
+        connectedModelIDs: loadedConnectedModelIDs(),
       }).available,
   )
   const localCommand = createMemo(() => {

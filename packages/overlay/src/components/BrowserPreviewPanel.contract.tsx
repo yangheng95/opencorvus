@@ -43,7 +43,7 @@ export type BrowserPreviewNativeScope = {
 }
 
 export type BrowserPreviewAddressFeedback = {
-  key: "use_external" | "invalid" | "navigation_failed" | "external_open_failed"
+  key: "use_external" | "not_connected" | "invalid" | "navigation_failed" | "external_open_failed"
   diagnostic?: string
 }
 

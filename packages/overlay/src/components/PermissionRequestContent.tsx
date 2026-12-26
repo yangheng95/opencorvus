@@ -9,6 +9,16 @@ import { Disclosure } from "./ui/Disclosure"
 import { Icon } from "./ui/Icon"
 import { PermissionOperation } from "./PermissionOperation"
 
+/** Extract shell command prefixes authorized by persistent Task/Project approval. */
+export function shellPrefixGrantPatterns(scope: Record<string, unknown> | null | undefined): string[] {
+  if (!scope || typeof scope !== "object") return []
+  const pattern = scope.grant_pattern
+  if (!pattern || typeof pattern !== "object" || Array.isArray(pattern)) return []
+  const record = pattern as Record<string, unknown>
+  if (record.kind !== "shell_prefix" || !Array.isArray(record.prefixes)) return []
+  return record.prefixes.filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+}
+
 /** Read the original Tool input and structured scope on approval and history surfaces. */
 export function PermissionRequestContent(props: {
   interaction: InteractionData
@@ -48,6 +58,10 @@ export function PermissionRequestContent(props: {
     }
   })
   const [historyOpen, setHistoryOpen] = createSignal(false)
+  const shellPrefixes = createMemo(() => shellPrefixGrantPatterns(payload()?.scope))
+  const scopeLabel = createMemo(() =>
+    shellPrefixes().length > 0 ? t("permission.matching_scope") : t("permission.exact_scope"),
+  )
   const scope = createMemo(() => JSON.stringify(payload()?.scope, null, 2))
   const Operation = () => (
     <PermissionOperation source={{
@@ -76,7 +90,7 @@ export function PermissionRequestContent(props: {
         <p>{interactionResponseText(props.interaction)}</p>
         <Operation />
       </Show>
-      <pre tabIndex={0} aria-label={t("permission.exact_scope")}>
+      <pre tabIndex={0} aria-label={scopeLabel()}>
         {scope()}
       </pre>
     </Disclosure.Content>
@@ -95,6 +109,11 @@ export function PermissionRequestContent(props: {
               <Heading />
             </div>
             <p class="permission-request__hint">{t("permission.review_hint")}</p>
+            <Show when={shellPrefixes().length > 0}>
+              <p class="permission-request__hint" data-ui="permission-prefix-scope-hint">
+                {t("permission.shell_prefix_scope_hint", { prefixes: shellPrefixes().join(", ") })}
+              </p>
+            </Show>
             <Operation />
             <Disclosure.Root
               class="permission-request__details"
@@ -102,7 +121,7 @@ export function PermissionRequestContent(props: {
                 if (open) revealExpanded(detailsTrigger)
               }}
             >
-              <Disclosure.Trigger ref={detailsTrigger}>{t("permission.exact_scope")}</Disclosure.Trigger>
+              <Disclosure.Trigger ref={detailsTrigger}>{scopeLabel()}</Disclosure.Trigger>
               <DetailsContent />
             </Disclosure.Root>
           </>
@@ -117,7 +136,7 @@ export function PermissionRequestContent(props: {
           <Disclosure.Trigger
             ref={compactTrigger}
             class="permission-request__heading"
-            aria-label={[title(), label(), requestedMode(), t("permission.exact_scope")].filter(Boolean).join(" · ")}
+            aria-label={[title(), label(), requestedMode(), scopeLabel()].filter(Boolean).join(" · ")}
           >
             <Heading />
           </Disclosure.Trigger>

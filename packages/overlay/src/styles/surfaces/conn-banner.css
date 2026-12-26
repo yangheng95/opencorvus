@@ -10,7 +10,7 @@
 
 .conn-banner {
   position: fixed;
-  bottom: calc(20px * var(--ui-scale));
+  top: calc(var(--ui-titlebar-height) + var(--ui-gap-md));
   left: 50%;
   transform: translateX(-50%);
   z-index: var(--ui-z-titlebar);

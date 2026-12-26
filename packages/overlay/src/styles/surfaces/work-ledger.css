@@ -284,7 +284,7 @@
 }
 
 .work-row-title {
-  min-width: 0;
+  min-width: calc(48px * var(--ui-scale));
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -295,7 +295,7 @@
 }
 
 .work-row-title {
-  flex: 0 1 auto;
+  flex: 1 1 auto;
 }
 
 .work-row-pin-mark,
