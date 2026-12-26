@@ -9245,6 +9245,10 @@ export type AttachmentCreateErrors = {
    */
   409: AttachmentMediaTypeConflictError
   /**
+   * Uploaded attachment exceeds the maximum allowed byte size
+   */
+  413: unknown
+  /**
    * Uploaded image bytes are empty or unreadable
    */
   422: AttachmentInvalidImageError
@@ -9554,6 +9558,15 @@ export type BrowserOpenErrors = {
    * Invalid request or browser operation failure
    */
   400: BadRequestError | BrowserOperationError | DirectoryRequiredError
+  /**
+   * Not found
+   */
+  404: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "NotFoundError"
+  }
   /**
    * Internal server error
    */
@@ -27513,7 +27526,7 @@ export type MissionDeleteErrors = {
     name: "NotFoundError"
   }
   /**
-   * Mission cancellation or archive conflict
+   * Mission cancellation, closing, or archive conflict
    */
   409:
     | {
@@ -27521,6 +27534,12 @@ export type MissionDeleteErrors = {
           [key: string]: unknown
         }
         name: "TaskCancellationIncompleteError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "MissionExecutionClosingError"
       }
     | ArchiveTargetChangedError
 }
@@ -27575,14 +27594,21 @@ export type MissionAbortErrors = {
     name: "NotFoundError"
   }
   /**
-   * Execution cancellation did not complete
+   * Mission abort cancellation or closing conflict
    */
-  409: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "TaskCancellationIncompleteError"
-  }
+  409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "TaskCancellationIncompleteError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "MissionExecutionClosingError"
+      }
 }
 
 export type MissionAbortError = MissionAbortErrors[keyof MissionAbortErrors]
@@ -27694,14 +27720,22 @@ export type MissionSetArchivedErrors = {
     name: "NotFoundError"
   }
   /**
-   * Execution cancellation did not complete
+   * Mission archive cancellation or closing conflict
    */
-  409: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "TaskCancellationIncompleteError"
-  }
+  409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "TaskCancellationIncompleteError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "MissionExecutionClosingError"
+      }
+    | ArchiveTargetChangedError
 }
 
 export type MissionSetArchivedError = MissionSetArchivedErrors[keyof MissionSetArchivedErrors]

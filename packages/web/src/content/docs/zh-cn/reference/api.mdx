@@ -194,10 +194,10 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | GET | `/mission` | 列出使命 错误: `BadRequestError`. | `mission.list` |
 | POST | `/mission/draft` | 创建使命草稿 请求体: `expertSquadIDs`, `productPillar`, `request`, `requestID`, `title`; 错误: `BadRequestError`, `DirectoryRequiredError`, `MissionDraftCreationConflictError`, `MissionDraftCreationUnavailableError`. | `mission.createDraft` |
 | POST | `/mission/wake` | 唤醒使命助手 请求体: `attachments`, `expertSquadIDs`, `missionID`, `model`, `productPillar`, `requestID`, `text`, `variant`; 错误: `AttachmentMediaTypeConflictError`, `AuthReadError`, `BadRequestError`, `DirectoryRequiredError`, `MissionExecutionClosingError`, `MissionExecutionWakeClosedError`, `MissionExecutionWakeInputConflictError`, `MissionExpertSquadSnapshotMismatchError`, `NotFoundError`. | `mission.wake` |
-| DELETE | `/mission/{missionID}` | 删除使命 请求体: `expectedArchivedAt`, `reason`, `surface`; 错误: `ArchiveTargetChangedError`, `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `mission.delete` |
-| POST | `/mission/{missionID}/abort` | 中止使命 请求体: `reason`, `surface`; 错误: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `mission.abort` |
+| DELETE | `/mission/{missionID}` | 删除使命 请求体: `expectedArchivedAt`, `reason`, `surface`; 错误: `ArchiveTargetChangedError`, `BadRequestError`, `DirectoryRequiredError`, `MissionExecutionClosingError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `mission.delete` |
+| POST | `/mission/{missionID}/abort` | 中止使命 请求体: `reason`, `surface`; 错误: `BadRequestError`, `DirectoryRequiredError`, `MissionExecutionClosingError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `mission.abort` |
 | GET | `/mission/{missionID}/activity-cursor` | 读取使命持久化活动游标 错误: `DirectoryRequiredError`, `NotFoundError`. | `mission.activityCursor` |
-| PATCH | `/mission/{missionID}/archive` | 归档或恢复使命 请求体: `archived`, `reason`, `surface`; 错误: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `mission.setArchived` |
+| PATCH | `/mission/{missionID}/archive` | 归档或恢复使命 请求体: `archived`, `reason`, `surface`; 错误: `ArchiveTargetChangedError`, `BadRequestError`, `DirectoryRequiredError`, `MissionExecutionClosingError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `mission.setArchived` |
 | POST | `/mission/{missionID}/dispatch` | 派发使命草稿 请求体: `model`, `requestID`, `variant`; 错误: `AuthReadError`, `BadRequestError`, `DirectoryRequiredError`, `MissionDispatchDraftConflictError`, `MissionExecutionClosingError`, `MissionExecutionWakeClosedError`, `MissionExecutionWakeInputConflictError`, `NotFoundError`. | `mission.dispatch` |
 | PATCH | `/mission/{missionID}/draft` | 编辑使命草稿 请求体: `expectedRequest`, `request`; 错误: `BadRequestError`, `DirectoryRequiredError`, `MissionDraftEditConflictError`, `NotFoundError`. | `mission.editDraft` |
 | GET | `/mission/{missionID}/project-archive` | 下载使命项目归档 错误: `DirectoryRequiredError`, `NotFoundError`. | `mission.projectArchive` |
@@ -485,7 +485,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | 方法 | 路径 | 说明 | operationId |
 |---|---|---|---|
 | GET | `/browser/sessions` | 列出对话中活跃的原生浏览器会话 错误: `BadRequestError`, `DirectoryRequiredError`, `UnknownError`. | `browser.sessions` |
-| POST | `/browser/sessions/open` | 为对话打开浏览器会话 请求体: `browserTabId`, `headless`, `mode`, `ownership`, `sessionID`, `url`, `viewport`; 错误: `BadRequestError`, `BrowserOperationError`, `DirectoryRequiredError`, `UnknownError`. | `browser.open` |
+| POST | `/browser/sessions/open` | 为对话打开浏览器会话 请求体: `browserTabId`, `headless`, `mode`, `ownership`, `sessionID`, `url`, `viewport`; 错误: `BadRequestError`, `BrowserOperationError`, `DirectoryRequiredError`, `NotFoundError`, `UnknownError`. | `browser.open` |
 | POST | `/browser/{browserSessionID}/close` | 关闭浏览器会话及其受管标签页 错误: `BadRequestError`, `BrowserOperationError`, `DirectoryRequiredError`, `UnknownError`. | `browser.close` |
 | GET | `/browser/{browserSessionID}/devtools` | 在保留当前控制权的情况下读取标签页日志、请求和性能数据 错误: `BadRequestError`, `BrowserOperationError`, `DirectoryRequiredError`, `UnknownError`. | `browser.devtools` |
 | POST | `/browser/{browserSessionID}/devtools/clear` | 在保留当前控制权的情况下清除控制台、网络或全部遥测数据 请求体: `scope`, `tabId`; 错误: `BadRequestError`, `BrowserOperationError`, `DirectoryRequiredError`, `UnknownError`. | `browser.devtoolsClear` |
