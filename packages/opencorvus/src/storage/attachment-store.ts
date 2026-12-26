@@ -124,6 +124,61 @@ export namespace AttachmentStore {
     }),
   )
 
+  export const ProjectBoundaryError = NamedError.create(
+    "AttachmentProjectBoundaryError",
+    z.object({
+      url: z.string(),
+      actualProjectID: z.string(),
+      expectedProjectID: z.string(),
+      message: z.string(),
+    }),
+  )
+
+  export const InvalidImageError = NamedError.create(
+    "AttachmentInvalidImageError",
+    z.object({
+      mime: z.string(),
+      size: z.number().int().nonnegative(),
+      message: z.string(),
+    }),
+  )
+
+  const VALIDATED_RASTER_IMAGE_MIMES = new Set([
+    "image/png",
+    "image/jpeg",
+    "image/webp",
+    "image/gif",
+    "image/bmp",
+    "image/avif",
+  ])
+
+  export async function validateUploadImageBytes(bytes: Buffer, mime: string): Promise<void> {
+    const mediaType = mediaTypeOf(mime)
+    if (!VALIDATED_RASTER_IMAGE_MIMES.has(mediaType)) return
+    if (bytes.byteLength === 0) {
+      throw new InvalidImageError({
+        mime,
+        size: 0,
+        message: `Uploaded ${mediaType} attachment is empty (0 bytes).`,
+      })
+    }
+    try {
+      const metadata = await sharp(bytes, { failOn: "error" }).metadata()
+      if (!metadata.width || !metadata.height) {
+        throw new Error("Decoded image has no dimensions")
+      }
+    } catch (cause) {
+      throw new InvalidImageError(
+        {
+          mime,
+          size: bytes.byteLength,
+          message: `Uploaded ${mediaType} attachment is not a valid readable image.`,
+        },
+        { cause },
+      )
+    }
+  }
+
   export const TestHooks: {
     afterVerifiedBlobStat?: (input: { projectID: string; name: string; abs: string }) => void | Promise<void>
   } = {}
@@ -519,7 +574,12 @@ export namespace AttachmentStore {
     const located = nameFromUrl(input.url)
     if (!located) throw new Error(`attachment URL is not canonical: ${input.url}`)
     if (located.projectID !== input.projectID) {
-      throw new Error(`attachment belongs to project ${located.projectID}, expected ${input.projectID}: ${input.url}`)
+      throw new ProjectBoundaryError({
+        url: input.url,
+        actualProjectID: located.projectID,
+        expectedProjectID: input.projectID,
+        message: `attachment belongs to project ${located.projectID}, expected ${input.projectID}: ${input.url}`,
+      })
     }
     const abs = resolveAbsolute(located.projectID, located.name)
     if (!abs) throw new Error(`attachment ${located.projectID}/${located.name} is not resolvable`)

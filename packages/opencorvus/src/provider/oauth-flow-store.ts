@@ -256,6 +256,7 @@ export namespace ProviderOAuthFlowStore {
         }
       }
 
+      let mutated = false
       for (const existing of Object.values(data)) {
         if (!ownsProvider(existing, input.providerID)) continue
         if (existing.state === "pending" && ownerLeaseExpiresAt(existing) <= now) {
@@ -263,16 +264,27 @@ export namespace ProviderOAuthFlowStore {
           existing.timeSettled = now
           existing.error = "Provider OAuth executor owner expired before callback"
           clearExchangeOwner(existing)
+          mutated = true
         }
         if (existing.state === "exchanging" || existing.state === "credential_ready") {
+          const previousState = existing.state
+          const previousSettled = existing.timeSettled
+          const previousLease = existing.exchangeLeaseExpiresAt
           await settleExpired(existing, now)
+          if (
+            existing.state !== previousState ||
+            existing.timeSettled !== previousSettled ||
+            existing.exchangeLeaseExpiresAt !== previousLease
+          ) {
+            mutated = true
+          }
         }
         if (
           existing.operation === "refresh" &&
           existing.state === "exchange_uncertain" &&
           existing.inputsDigest === input.inputsDigest
         ) {
-          await write(data)
+          if (mutated) await write(data)
           return { type: "uncertain" as const, flow: existing }
         }
       }

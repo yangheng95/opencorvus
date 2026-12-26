@@ -15,7 +15,8 @@ import { errorDiagnostic } from "./util/error-diagnostics"
 
 installProcessErrorLogging()
 
-const [{ McpCommand }, { DefaultServeCommand, ServeCommand }] = await Promise.all([
+const [{ DbCommand }, { McpCommand }, { DefaultServeCommand, ServeCommand }] = await Promise.all([
+  import("./cli/cmd/db"),
   import("./cli/cmd/mcp"),
   import("./cli/cmd/serve"),
 ])
@@ -24,7 +25,17 @@ const WorkArtifactAcceptanceDebugCommand =
     ? (await import("./cli/cmd/debug/work-artifact")).WorkArtifactAcceptanceDebugCommand
     : undefined
 
-const cli = yargs(hideBin(process.argv))
+const rawArgs = hideBin(process.argv)
+const firstPositional = rawArgs.find((arg) => !arg.startsWith("-"))
+const knownTopLevelCommands = new Set([
+  "serve",
+  "mcp",
+  "db",
+  ...(WorkArtifactAcceptanceDebugCommand ? ["debug"] : []),
+])
+const hasHelpFlag = rawArgs.includes("--help") || rawArgs.includes("-h")
+
+const cli = yargs(rawArgs)
   .parserConfiguration({ "populate--": true })
   .scriptName("opencorvus")
   .help("help", "show help")
@@ -52,7 +63,7 @@ const cli = yargs(hideBin(process.argv))
       args: process.argv.slice(2),
     })
   })
-cli.command(DefaultServeCommand).command(ServeCommand).command(McpCommand)
+cli.command(DefaultServeCommand).command(ServeCommand).command(McpCommand).command(DbCommand)
 if (WorkArtifactAcceptanceDebugCommand) cli.command(WorkArtifactAcceptanceDebugCommand)
 
 cli
@@ -69,6 +80,12 @@ cli
     process.exit(1)
   })
   .strict()
+
+if (firstPositional && !knownTopLevelCommands.has(firstPositional) && hasHelpFlag) {
+  process.stderr.write(`Unknown command: ${firstPositional}${EOL}`)
+  cli.showHelp("error")
+  process.exit(1)
+}
 
 try {
   await cli.parseAsync()

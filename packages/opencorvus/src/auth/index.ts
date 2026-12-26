@@ -87,6 +87,22 @@ export namespace Auth {
   const Entry = z.object({ generation: z.string().uuid(), info: Info.optional() })
   type Entry = z.infer<typeof Entry>
   export type Observation = { generation: string; info?: Info }
+  export type InvalidEntryIssue = {
+    providerID: string
+    reason: "invalid_credential"
+    message: string
+  }
+
+  function isWellKnownAuthEntry(key: string, value: unknown): boolean {
+    if (/^https?:\/\//i.test(key)) return true
+    if (!value || typeof value !== "object" || Array.isArray(value)) return false
+    const record = value as { type?: unknown; info?: unknown }
+    if (record.type === "wellknown") return true
+    if (record.info && typeof record.info === "object" && !Array.isArray(record.info)) {
+      return (record.info as { type?: unknown }).type === "wellknown"
+    }
+    return false
+  }
 
   function authFilePath(): string {
     return path.join(Global.Path.data, "auth.json")
@@ -94,13 +110,19 @@ export namespace Auth {
   const mutationLocks = new Map<string, Promise<unknown>>()
   const UNSAFE_PROVIDER_KEYS = new Set(["__proto__", "constructor", "prototype"])
 
+  type ParsedAuthStore = {
+    readonly entries: Record<string, Entry>
+    readonly rawInvalid: Record<string, unknown>
+    readonly issues: readonly InvalidEntryIssue[]
+  }
+
   type AuthReadCache = {
     readonly filepath: string
     readonly ino: bigint
     readonly size: bigint
     readonly mtimeNs: bigint
     readonly ctimeNs: bigint
-    readonly entries: Record<string, Entry>
+    readonly store: ParsedAuthStore
   }
   let cachedEntries: AuthReadCache | undefined
 
@@ -120,7 +142,7 @@ export namespace Auth {
     return Object.hasOwn(entries, providerID) ? observation(entries[providerID]).info : undefined
   }
 
-  async function readEntries(options?: { bypassCache?: boolean }): Promise<Record<string, Entry>> {
+  async function readStore(options?: { bypassCache?: boolean }): Promise<ParsedAuthStore> {
     const fp = authFilePath()
     let preStat: BigIntStats | undefined
     if (!options?.bypassCache) {
@@ -134,12 +156,16 @@ export namespace Auth {
           cachedEntries.mtimeNs === preStat.mtimeNs &&
           cachedEntries.ctimeNs === preStat.ctimeNs
         ) {
-          return cachedEntries.entries
+          return cachedEntries.store
         }
       } catch (error) {
         if (isEnoent(error)) {
           cachedEntries = undefined
-          return Object.create(null) as Record<string, Entry>
+          return {
+            entries: Object.create(null) as Record<string, Entry>,
+            rawInvalid: Object.create(null) as Record<string, unknown>,
+            issues: [],
+          }
         }
       }
     }
@@ -175,18 +201,24 @@ export namespace Auth {
         { cause: file.error },
       )
     }
-    const parsed = Object.entries(file.data).reduce(
-      (acc, [key, value]) => {
-        if (UNSAFE_PROVIDER_KEYS.has(key)) {
-          cachedEntries = undefined
-          throw new ReadError({
-            operation: "read_saved_credentials",
-            reason: "invalid_credential",
-            message: "Saved Provider credentials do not satisfy the credential schema",
-          })
-        }
-        const entry = Entry.safeParse(value)
-        if (!entry.success) {
+    const parsed = Object.create(null) as Record<string, Entry>
+    const rawInvalid = Object.create(null) as Record<string, unknown>
+    const issues: InvalidEntryIssue[] = []
+    for (const [key, value] of Object.entries(file.data)) {
+      if (UNSAFE_PROVIDER_KEYS.has(key)) {
+        cachedEntries = undefined
+        throw new ReadError({
+          operation: "read_saved_credentials",
+          reason: "invalid_credential",
+          message: "Saved Provider credentials do not satisfy the credential schema",
+        })
+      }
+      const entry = Entry.safeParse(value)
+      if (!entry.success) {
+        // Remote well-known entries govern organization configuration and must fail closed.
+        // Individual LLM provider entries are isolated so one corrupt provider credential
+        // never cascades HTTP 503 onto unrelated providers or local project endpoints.
+        if (isWellKnownAuthEntry(key, value)) {
           cachedEntries = undefined
           throw new ReadError(
             {
@@ -197,11 +229,17 @@ export namespace Auth {
             { cause: entry.error },
           )
         }
-        acc[key] = entry.data
-        return acc
-      },
-      Object.create(null) as Record<string, Entry>,
-    )
+        rawInvalid[key] = value
+        issues.push({
+          providerID: key,
+          reason: "invalid_credential",
+          message: `Saved credential for provider "${key}" is incomplete or invalid; reconnect or remove it.`,
+        })
+        continue
+      }
+      parsed[key] = entry.data
+    }
+    const store: ParsedAuthStore = { entries: parsed, rawInvalid, issues }
     if (!options?.bypassCache && preStat) {
       const postStat = await fs.stat(fp, { bigint: true }).catch(() => undefined)
       if (
@@ -217,39 +255,63 @@ export namespace Auth {
           size: postStat.size,
           mtimeNs: postStat.mtimeNs,
           ctimeNs: postStat.ctimeNs,
-          entries: parsed,
+          store,
         }
       } else {
         cachedEntries = undefined
       }
     }
-    return parsed
+    return store
   }
 
-  async function writeEntries(entries: Record<string, Entry>): Promise<void> {
+  async function readEntries(options?: { bypassCache?: boolean }): Promise<Record<string, Entry>> {
+    return (await readStore(options)).entries
+  }
+
+  async function writeStore(entries: Record<string, Entry>, rawInvalid: Record<string, unknown>): Promise<void> {
     cachedEntries = undefined
     try {
-      await Filesystem.writeAtomic(authFilePath(), JSON.stringify(entries, null, 2), 0o600)
+      const merged: Record<string, unknown> = Object.create(null)
+      for (const [key, value] of Object.entries(rawInvalid)) {
+        if (!Object.hasOwn(entries, key)) merged[key] = value
+      }
+      for (const [key, value] of Object.entries(entries)) {
+        merged[key] = value
+      }
+      await Filesystem.writeAtomic(authFilePath(), JSON.stringify(merged, null, 2), 0o600)
     } finally {
       cachedEntries = undefined
     }
   }
 
   /** Cache identity for projections across all providers, including removed credentials. */
-  function generationFor(entries: Record<string, Entry>) {
+  function generationFor(entries: Record<string, Entry>, rawInvalid: Record<string, unknown> = {}) {
     return {
       file: authFilePath(),
-      generations: Object.fromEntries(Object.entries(entries).map(([id, entry]) => [id, entry.generation])),
+      generations: {
+        ...Object.fromEntries(Object.keys(rawInvalid).map((id) => [id, "invalid"])),
+        ...Object.fromEntries(Object.entries(entries).map(([id, entry]) => [id, entry.generation])),
+      },
     }
   }
 
   export async function generations() {
-    return generationFor(await readEntries())
+    const store = await readStore()
+    return generationFor(store.entries, store.rawInvalid)
   }
 
   export async function snapshot() {
-    const entries = await readEntries()
-    return { generation: generationFor(entries), credentials: credentialsFor(entries) }
+    const store = await readStore()
+    return { generation: generationFor(store.entries, store.rawInvalid), credentials: credentialsFor(store.entries) }
+  }
+
+  export async function snapshotWithIssues() {
+    const store = await readStore()
+    return {
+      generation: generationFor(store.entries, store.rawInvalid),
+      credentials: credentialsFor(store.entries),
+      issues: [...store.issues],
+    }
   }
 
   export async function all(): Promise<Record<string, Info>> {
@@ -279,9 +341,10 @@ export namespace Auth {
   async function setWithGeneration(key: string, info: Info, generation: string): Promise<void> {
     assertSafeProviderKey(key)
     await mutate(async () => {
-      const entries = await readEntries({ bypassCache: true })
-      entries[key] = Entry.parse({ generation, info })
-      await writeEntries(entries)
+      const store = await readStore({ bypassCache: true })
+      store.entries[key] = Entry.parse({ generation, info })
+      delete store.rawInvalid[key]
+      await writeStore(store.entries, store.rawInvalid)
     })
   }
 
@@ -293,13 +356,14 @@ export namespace Auth {
   export async function observe(key: string): Promise<Observation> {
     assertSafeProviderKey(key)
     return mutate(async () => {
-      const entries = await readEntries({ bypassCache: true })
-      let entry = Object.hasOwn(entries, key) ? entries[key] : undefined
+      const store = await readStore({ bypassCache: true })
+      let entry = Object.hasOwn(store.entries, key) ? store.entries[key] : undefined
       if (!entry) {
         entry = { generation: crypto.randomUUID() }
-        entries[key] = entry
+        store.entries[key] = entry
+        delete store.rawInvalid[key]
       }
-      if (!entry.info) await writeEntries(entries)
+      if (!entry.info) await writeStore(store.entries, store.rawInvalid)
       return observation(entry)
     })
   }
@@ -321,11 +385,12 @@ export namespace Auth {
   ): Promise<boolean> {
     assertSafeProviderKey(key)
     return mutate(async () => {
-      const entries = await readEntries({ bypassCache: true })
-      const current = Object.hasOwn(entries, key) ? entries[key] : undefined
+      const store = await readStore({ bypassCache: true })
+      const current = Object.hasOwn(store.entries, key) ? store.entries[key] : undefined
       if (current?.generation !== expectedGeneration) return false
-      entries[key] = Entry.parse({ generation, info })
-      await writeEntries(entries)
+      store.entries[key] = Entry.parse({ generation, info })
+      delete store.rawInvalid[key]
+      await writeStore(store.entries, store.rawInvalid)
       return true
     })
   }
@@ -349,10 +414,11 @@ export namespace Auth {
   export async function remove(key: string, expectedGeneration?: string) {
     assertSafeProviderKey(key)
     return mutate(async () => {
-      const entries = await readEntries({ bypassCache: true })
-      if (expectedGeneration !== undefined && entries[key]?.generation !== expectedGeneration) return false
-      entries[key] = { generation: crypto.randomUUID() }
-      await writeEntries(entries)
+      const store = await readStore({ bypassCache: true })
+      if (expectedGeneration !== undefined && store.entries[key]?.generation !== expectedGeneration) return false
+      store.entries[key] = { generation: crypto.randomUUID() }
+      delete store.rawInvalid[key]
+      await writeStore(store.entries, store.rawInvalid)
       return true
     })
   }

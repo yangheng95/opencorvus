@@ -13,7 +13,12 @@ import {
   startFrameOnEntry,
 } from "./persistent-frame"
 import { buildPersistentPosixWorkerScript, buildPersistentPowerShellWorkerScript } from "./persistent-worker"
-export { buildPersistentPosixWorkerScript, buildPersistentPowerShellWorkerScript, POWERSHELL_UTF8 } from "./persistent-worker"
+export {
+  buildPersistentPosixWorkerScript,
+  buildPersistentPowerShellWorkerScript,
+  POWERSHELL_UTF8,
+  WINDOWS_POSIX_UTF8,
+} from "./persistent-worker"
 import { joinPhysicalAndOutputSettlement } from "./process-supervisor/settlement"
 import { Buffer } from "node:buffer"
 import { randomUUID } from "node:crypto"

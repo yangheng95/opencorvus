@@ -5,6 +5,7 @@ import path from "path"
 import os from "os"
 import { Global } from "../global"
 import { ConfigCandidateValidationError } from "./candidate-error"
+import { ProjectInstanceContext } from "../project/instance-context"
 import { Filesystem } from "@/util/filesystem"
 import { Info, type Source } from "./schema"
 import { resolveGlobalCandidate, readOnlyProjectSnapshot } from "./read"
@@ -178,18 +179,34 @@ async function reconcileGlobalProjectTransitions(transitions: readonly GlobalPro
           },
         })
         if (transition.rewarm) {
-          await Instance.tryProvideActive({
-            directory: transition.directory,
-            fn: async () => {
-              const current = await currentProjectState()
-              if (runtimeConfigsEqual(current.config, transition.after)) return
+          const currentContext = ProjectInstanceContext.tryUse()
+          const sameAmbientDirectory =
+            currentContext !== undefined &&
+            Filesystem.normalizeForCompare(Filesystem.resolve(currentContext.directory)) ===
+              Filesystem.normalizeForCompare(Filesystem.resolve(transition.directory))
+          if (sameAmbientDirectory) {
+            const current = await currentProjectState()
+            if (!runtimeConfigsEqual(current.config, transition.after)) {
               await settleProjectRuntimeTransition({
                 directory: transition.directory,
                 before: transition.after,
                 after: current.config,
               })
-            },
-          })
+            }
+          } else {
+            await Instance.tryProvideActive({
+              directory: transition.directory,
+              fn: async () => {
+                const current = await currentProjectState()
+                if (runtimeConfigsEqual(current.config, transition.after)) return
+                await settleProjectRuntimeTransition({
+                  directory: transition.directory,
+                  before: transition.after,
+                  after: current.config,
+                })
+              },
+            })
+          }
         }
       })(),
     ),

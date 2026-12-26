@@ -1,5 +1,6 @@
 # 2026-12 Records
 
+- [OpenCorvus Harness 安装版两轮实机测试（93 项缺陷）源码根因整改与实机复验方案](2026-12-26-real-machine-audit-remediation.md)
 - [OpenCorvus 第十六轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 87–91）](2026-12-26-round16-systemic-coherence-audit-and-consolidation.md)
 - [OpenCorvus 第十五轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 82–86）](2026-12-26-round15-systemic-coherence-audit-and-consolidation.md)
 - [OpenCorvus 第十四轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 77–81）](2026-12-26-round14-systemic-coherence-audit-and-consolidation.md)

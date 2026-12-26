@@ -292,6 +292,45 @@ export async function getModelGlobal(providerID: string, modelID: string, config
 }
 
 const priority = ["gpt-5", "claude-sonnet-4", "gemini-3-pro"]
+
+const NON_CHAT_MODEL_ID_PATTERN =
+  /(?:^|[-_/.:])(?:whisper|tts|stt|transcribe|transcription|speech|audio|embed|embedding|embeddings|rerank|reranker|moderation|omni-moderation|guard|imagen|dall-e|flux|recraft|ideogram|sdxl|stable-diffusion|sora|veo|kling|t2v|i2v|t2i|i2i|video|image-preview|image-gen|gpt-image|grok-imagine|wan\d*(?:\.\d+)?-(?:t2v|i2v|image)|stepaudio)(?:$|[-_/.:\d])/i
+
+export function isEligibleDefaultChatModel(
+  model: Pick<Model, "id"> & Partial<Pick<Model, "capabilities">> & { status?: string },
+): boolean {
+  if (model.status === "deprecated") return false
+  if (NON_CHAT_MODEL_ID_PATTERN.test(model.id)) return false
+  const capabilities = model.capabilities
+  if (!capabilities) return true
+  if (!capabilities.input.text || !capabilities.output.text) return false
+  if (capabilities.output.image || capabilities.output.video) return false
+  if (capabilities.output.audio && !capabilities.toolcall) return false
+  return true
+}
+
+export function selectDefaultChatModel<
+  T extends Pick<Model, "id"> & Partial<Pick<Model, "capabilities">> & { status?: string },
+>(models: T[]): T | undefined {
+  const eligible = models.filter(isEligibleDefaultChatModel)
+  if (eligible.length === 0) return undefined
+  const ranked = sortBy(
+    eligible,
+    [(model) => (model.capabilities?.toolcall ? 0 : 1), "asc"],
+    [(model) => (model.capabilities?.output.audio ? 1 : 0), "asc"],
+    [
+      (model) =>
+        priority.findIndex(
+          (filter) => model.id === filter || model.id.startsWith(filter + "-") || model.id.startsWith(filter + "."),
+        ),
+      "desc",
+    ],
+    [(model) => (model.id.includes("latest") ? 0 : 1), "asc"],
+    [(model) => model.id, "desc"],
+  )
+  return ranked[0]
+}
+
 export function sort<T extends Pick<Model, "id">>(models: T[]) {
   return sortBy(
     models,

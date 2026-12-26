@@ -477,31 +477,103 @@ export namespace SkillManager {
     )
   }
 
+  function projectImportSkillDirectory(source: string): string | undefined {
+    const current = Instance.current()
+    if (!current) return undefined
+    const projectSkillRoot = path.join(current.directory, ".opencorvus", "skill")
+    const normalized = path.basename(source).toLowerCase() === "skill.md" ? path.dirname(source) : source
+    if (!Filesystem.contains(projectSkillRoot, normalized)) return undefined
+    const relative = path.relative(projectSkillRoot, normalized)
+    if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) return undefined
+    const topSegment = relative.split(/[\\/]/)[0]
+    if (!topSegment) return undefined
+    return path.join(projectSkillRoot, topSegment)
+  }
+
+  async function pruneRemovedSkillMounts(removedNames: ReadonlySet<string>): Promise<void> {
+    if (removedNames.size === 0 || !Instance.current()) return
+    const refsToRemove = new Set([...removedNames].map((name) => `default/skill/${name}`))
+    const current = await Config.get()
+    const mounts = current.skill_mounts
+    if (!mounts) return
+    let hasMatch = false
+    for (const squadMounts of Object.values(mounts)) {
+      for (const agentMounts of Object.values(squadMounts ?? {})) {
+        for (const ref of Object.keys(agentMounts ?? {})) {
+          if (refsToRemove.has(ref)) {
+            hasMatch = true
+            break
+          }
+        }
+      }
+    }
+    if (!hasMatch) return
+    await Config.updateProjectPatchAtomic((currentProject) => {
+      const existing = currentProject.skill_mounts
+      if (!existing) return {}
+      const patch: Record<string, Record<string, Record<string, null>>> = {}
+      for (const [squadID, squadMounts] of Object.entries(existing)) {
+        for (const [agentID, agentMounts] of Object.entries(squadMounts ?? {})) {
+          for (const ref of Object.keys(agentMounts ?? {})) {
+            if (!refsToRemove.has(ref)) continue
+            patch[squadID] ??= {}
+            patch[squadID][agentID] ??= {}
+            patch[squadID][agentID][ref] = null
+          }
+        }
+      }
+      return Object.keys(patch).length > 0 ? { skill_mounts: patch } : {}
+    })
+  }
+
   export async function remove(raw: z.input<typeof RemoveInput>) {
     const input = RemoveInput.parse(raw)
     const marketID = input.kind === "market" ? SkillMarket.identity(input.source).id : undefined
     const url = input.kind === "url" || !input.kind ? configuredUrl(input.source) : undefined
     const remote = input.kind === "url" || url !== undefined
-    const source = marketID
+    const rawSource = marketID
       ? managedMarketTarget(marketID)
       : input.kind === "git"
         ? managedGitTarget(normalizeGit(input.source))
         : remote
           ? url ?? input.source
           : resolveSource(input.source)
+    const projectImportDir = !remote && !marketID && input.kind !== "git" ? projectImportSkillDirectory(rawSource) : undefined
+    const source = projectImportDir ?? rawSource
 
     return withSkillCatalogMutation(() =>
       withSkillSourceMutation(source, async () => {
         if (marketID) await assertMarketTargetOwnership(source, marketID)
-        if (input.kind === "git" && await Filesystem.isDir(source)) await verifyGitRemote(source, normalizeGit(input.source))
+        if (input.kind === "git" && (await Filesystem.isDir(source))) await verifyGitRemote(source, normalizeGit(input.source))
         const resolvePath = input.kind === "market" || input.kind === "git" ? resolveGlobalConfiguredPath : resolveSource
-        const matchesPath = (value: string) => !remote && resolvePath(value) === source
+        const matchesPath = (value: string) =>
+          !remote && (resolvePath(value) === rawSource || resolvePath(value) === source)
         const matchesUrl = (value: string) =>
           (remote || !input.kind) && (value === input.source || (url !== undefined && configuredUrl(value) === url))
+
+        const beforeSkills = await Skill.all().catch(() => [] as Skill.Info[])
+        const removedSkillNames = new Set(
+          beforeSkills
+            .filter((item) => {
+              if (remote) return false
+              const loc = path.resolve(item.location)
+              return Filesystem.contains(source, loc) || loc === path.resolve(rawSource)
+            })
+            .map((item) => item.name),
+        )
+
+        let removedFromGlobal = false
         await patchGlobal((next) => {
           next.skills = next.skills || {}
-          next.skills.paths = (next.skills.paths ?? []).filter((item) => !matchesPath(item))
-          next.skills.urls = (next.skills.urls ?? []).filter((item) => !matchesUrl(item))
+          const beforePaths = next.skills.paths ?? []
+          const beforeUrls = next.skills.urls ?? []
+          const afterPaths = beforePaths.filter((item) => !matchesPath(item))
+          const afterUrls = beforeUrls.filter((item) => !matchesUrl(item))
+          if (afterPaths.length !== beforePaths.length || afterUrls.length !== beforeUrls.length) {
+            removedFromGlobal = true
+          }
+          next.skills.paths = afterPaths
+          next.skills.urls = afterUrls
         })
         const effective = await Config.getGlobal()
         const stillConfigured =
@@ -510,12 +582,31 @@ export namespace SkillManager {
           throw new Error(`Skill source is owned by a lower-priority global config file: ${input.source}`)
         }
 
+        let removedFromDisk = false
         if (!remote && Filesystem.contains(managedRoot(), source)) {
-          await rm(source, { recursive: true, force: true })
+          if (await Filesystem.exists(source)) {
+            await rm(source, { recursive: true, force: true })
+            removedFromDisk = true
+          }
+        } else if (projectImportDir && (await Filesystem.exists(projectImportDir))) {
+          await rm(projectImportDir, { recursive: true, force: true })
+          removedFromDisk = true
+        }
+
+        if (!removedFromGlobal && !removedFromDisk) {
+          return false
         }
 
         await Config.state.resetAll()
         await resetInstalledDiscoveryState()
+        const afterSkills = await Skill.all().catch(() => [] as Skill.Info[])
+        const remainingNames = new Set(afterSkills.map((item) => item.name))
+        const genuinelyRemoved = new Set([...removedSkillNames].filter((name) => !remainingNames.has(name)))
+        await pruneRemovedSkillMounts(genuinelyRemoved)
+        if (genuinelyRemoved.size > 0) {
+          await Config.state.resetAll()
+          await resetInstalledDiscoveryState()
+        }
 
         return true
       }),

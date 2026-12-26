@@ -260,8 +260,10 @@ export async function activate(input: {
       const config = await (scope === "global" ? Config.getGlobal() : Config.get())
       const loaded = scope === "global" ? await Provider.catalogGlobal(config) : await Provider.catalog({ config })
       const connectedProvider = loaded.providers[providerID]
-      const sortedModels = connectedProvider ? Provider.sort(Object.values(connectedProvider.models)) : []
-      const firstModel = sortedModels[0]
+      const allModels = connectedProvider ? Object.values(connectedProvider.models) : []
+      const chatModels = Provider.sort(allModels.filter(Provider.isEligibleDefaultChatModel))
+      const sortedModels = chatModels.length > 0 ? chatModels : Provider.sort(allModels)
+      const firstModel = Provider.selectDefaultChatModel(allModels) ?? sortedModels[0]
       const activated = Boolean(connectedProvider && sortedModels.length > 0)
 
       if (activated) {

@@ -45,12 +45,12 @@ export type MissionBoardProjectionValue = z.infer<typeof MissionBoardProjection>
 
 function deriveMissionBoardLane(input: MissionBoardProjectionInput): z.infer<typeof MissionBoardLane> {
   const rules: Array<{ lane: z.infer<typeof MissionBoardLane>; matches: boolean }> = [
-    { lane: "completed", matches: input.outcome?.kind === "accepted" },
-    { lane: "attention", matches: input.outcome?.kind === "blocked" },
     {
       lane: "attention",
       matches: input.pendingInteractions > 0,
     },
+    { lane: "completed", matches: input.outcome?.kind === "accepted" },
+    { lane: "attention", matches: input.outcome?.kind === "blocked" },
     {
       lane: "running",
       matches:

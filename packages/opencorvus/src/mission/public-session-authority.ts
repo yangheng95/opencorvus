@@ -40,6 +40,28 @@ export const MissionSessionAuthorityError = NamedError.create(
     .strict(),
 )
 
+export const RootSessionExecutionAuthorityError = NamedError.create(
+  "RootSessionExecutionAuthorityError",
+  z
+    .object({
+      message: z.string(),
+      operation: MissionPublicSessionOperation,
+      sessionID: z.string(),
+    })
+    .strict(),
+)
+
+const ROOT_SESSION_EXECUTION_OPERATIONS: ReadonlySet<MissionPublicSessionOperation> = new Set([
+  "session.prompt",
+  "session.prompt_async",
+  "session.init",
+  "session.summarize",
+  "session.command",
+  "session.shell",
+  "task_queue.prompt",
+  "task_queue.compaction",
+])
+
 const canonicalOperation: Record<MissionPublicSessionOperation, z.infer<typeof MissionCanonicalOperation>> = {
   "session.create": "mission.createDraft",
   "session.fork": "mission.wake",
@@ -86,6 +108,13 @@ export function assertPublicSessionOperationAuthority(
 ): void {
   const error = publicSessionOperationAuthorityError(session, operation)
   if (error) throw error
+  if (session.kind === "root" && ROOT_SESSION_EXECUTION_OPERATIONS.has(operation)) {
+    throw new RootSessionExecutionAuthorityError({
+      message: `${operation} cannot execute directly on a root container session; use an assistant session or the Task API.`,
+      operation,
+      sessionID: session.id,
+    })
+  }
 }
 
 function publicSessionOperationAuthorityError(

@@ -31,7 +31,7 @@ export async function publicProviderCatalog(scope: "project" | "global") {
     all: Object.values(providers).map(Provider.publicProvider),
     default: Object.fromEntries(
       Object.entries(providers).flatMap(([id, provider]) => {
-        const first = Provider.sort(Object.values(provider.models))[0]
+        const first = Provider.selectDefaultChatModel(Object.values(provider.models))
         return first ? [[id, first.id]] : []
       }),
     ),

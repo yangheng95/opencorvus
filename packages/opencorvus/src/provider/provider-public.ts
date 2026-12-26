@@ -36,6 +36,8 @@ export {
   getModelFromCatalog,
   getModel,
   getModelGlobal,
+  isEligibleDefaultChatModel,
+  selectDefaultChatModel,
   sort,
   parseModel,
 } from "./provider-catalog"

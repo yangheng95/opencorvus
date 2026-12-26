@@ -749,12 +749,15 @@ export namespace Vcs {
         hasRemote: false,
       }
     }
+    abort?.throwIfAborted()
     const ensureMonitoring = async () => {
-      if (Flag.OPENCORVUS_EXPERIMENTAL_DISABLE_FILEWATCHER) return
+      if (Flag.OPENCORVUS_EXPERIMENTAL_DISABLE_FILEWATCHER || abort?.aborted) return
       try {
         await init()
+        if (abort?.aborted) return
         await FileWatcher.init()
       } catch (error) {
+        if (abort?.aborted) return
         logger.warn("could not start worktree monitoring for Git status", {
           directory,
           error: error instanceof Error ? error.message : String(error),
@@ -765,7 +768,9 @@ export namespace Vcs {
     // upstream presence, and working-tree entries without spawning separate rev-parse
     // and symbolic-ref child processes. Link diffs are scoped strictly to the paths
     // reported by status, skipping all symlink blob reads on clean trees.
-    const [, text, source, configuredRemote] = await Promise.all([
+    // Settle monitoring before throwing any abort/git failure so the active
+    // Instance lease never closes while ensureMonitoring() is still in flight.
+    const [, textResult, sourceResult, configuredRemoteResult] = await Promise.allSettled([
       ensureMonitoring(),
       gitText(
         gitSourceEntryGit(["--no-optional-locks", "status", "--porcelain=v2", "-z", "--branch", "--untracked-files=no"], {
@@ -780,6 +785,12 @@ export namespace Vcs {
       ),
       hasConfiguredRemote(directory, abort),
     ])
+    if (textResult.status === "rejected") throw textResult.reason
+    if (sourceResult.status === "rejected") throw sourceResult.reason
+    if (configuredRemoteResult.status === "rejected") throw configuredRemoteResult.reason
+    const text = textResult.value
+    const source = sourceResult.value
+    const configuredRemote = configuredRemoteResult.value
     const changedPaths = porcelainV2ChangedPaths(text)
     const links = await gitSourceLinkDiffs({ cwd: directory, abort, timeoutProfile: "fast" }, "index", undefined, {
       source,

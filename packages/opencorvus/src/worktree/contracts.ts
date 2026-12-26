@@ -165,6 +165,17 @@ export const WorktreeOccurrenceChangedError = NamedError.create(
   z.object({ directory: z.string(), message: z.string() }),
 )
 
+export const WorktreeDirtyError = NamedError.create(
+  "WorktreeDirtyError",
+  z.object({
+    directory: z.string(),
+    message: z.string(),
+    dirtyDigest: z.string(),
+    dirtyPaths: z.array(z.string()),
+    truncated: z.boolean(),
+  }),
+)
+
 export function occurrenceChanged(directory: string) {
   return new WorktreeOccurrenceChangedError({ directory, message: "Worktree registration changed since selection" })
 }
@@ -202,6 +213,7 @@ export const RemoveInput = z
   .object({
     directory: z.string().min(1),
     occurrenceID: ProjectWorktreeInfo.shape.occurrenceID,
+    forceDirtyDigest: z.string().min(1).optional(),
   })
   .meta({
     ref: "WorktreeRemoveInput",

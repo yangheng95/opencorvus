@@ -78,12 +78,13 @@ test("project metadata preserves a NUL-free PDF byte-for-byte through autocrlf c
 
   await ensureGitProjectMetadata(directory)
 
-  const attributes = await fs.readFile(path.join(directory, ".gitattributes"), "utf8")
-  expect(attributes.startsWith("*.json text eol=lf\n")).toBe(true)
-  expect(attributes).toContain("*.pdf binary\n")
-  expect(attributes).toContain("*.docx binary\n")
-  expect(attributes).toContain("*.xlsx binary\n")
-  expect(attributes).toContain("*.pptx binary\n")
+  const userAttributes = await fs.readFile(path.join(directory, ".gitattributes"), "utf8")
+  expect(userAttributes).toBe("*.json text eol=lf\n")
+  const repoAttributes = await fs.readFile(path.join(directory, ".git", "info", "attributes"), "utf8")
+  expect(repoAttributes).toContain("*.pdf binary\n")
+  expect(repoAttributes).toContain("*.docx binary\n")
+  expect(repoAttributes).toContain("*.xlsx binary\n")
+  expect(repoAttributes).toContain("*.pptx binary\n")
 
   const expected = Buffer.from(
     [
@@ -107,7 +108,7 @@ test("project metadata preserves a NUL-free PDF byte-for-byte through autocrlf c
   const pdfPath = path.join(directory, "decision-brief.pdf")
   await fs.writeFile(pdfPath, expected)
 
-  await runGit(directory, ["add", ".gitattributes", ".gitignore", "decision-brief.pdf"])
+  await runGit(directory, ["add", ".gitattributes", "decision-brief.pdf"])
   await runGit(directory, ["commit", "-m", "checkpoint binary deliverable"])
   await fs.unlink(pdfPath)
   await runGit(directory, ["checkout", "--", "decision-brief.pdf"])
@@ -136,8 +137,7 @@ test("managed worktree merge materializes an exact parseable PDF in the primary 
     fn: async () => {
       await runGit(project.path, ["config", "core.autocrlf", "true"])
       await ensureGitProjectMetadata(project.path)
-      await runGit(project.path, ["add", ".gitattributes", ".gitignore"])
-      await runGit(project.path, ["commit", "-m", "freeze project metadata"])
+      expect((await runGit(project.path, ["status", "--porcelain"])).stdout.trim()).toBe("")
 
       const worktree = await Worktree.create({ name: `binary-publication-${crypto.randomUUID().slice(0, 8)}` })
       const expected = validNulFreePdf()
@@ -168,12 +168,13 @@ test("managed worktree merge materializes an exact parseable PDF in the primary 
   })
 }, 120_000)
 
-test("merge_back blocks publication when bootstrap leaves primary metadata untracked", async () => {
+test("merge_back succeeds cleanly after bootstrap because project metadata stays under .git/info", async () => {
   await using project = await memoryProject()
   await Instance.provide({
     directory: project.path,
     init: InstanceBootstrap,
     fn: async () => {
+      expect((await runGit(project.path, ["status", "--porcelain"])).stdout.trim()).toBe("")
       const worktree = await Worktree.create({ name: `clean-bootstrap-${crypto.randomUUID().slice(0, 8)}` })
       await Instance.provide({
         directory: worktree.directory,
@@ -190,11 +191,10 @@ test("merge_back blocks publication when bootstrap leaves primary metadata untra
 
       const merged = await Worktree.mergeSafely({ branch: worktree.branch, worktreeDir: worktree.directory })
       expect(merged).toMatchObject({
-        status: "blocked",
+        status: "merged",
         primaryBranch: await runGit(project.path, ["branch", "--show-current"]).then((result) => result.stdout.trim()),
-        dirtyPaths: expect.arrayContaining([".gitattributes", ".gitignore"]),
       })
-      expect((await fs.readFile(path.join(worktree.directory, "src", "feature.ts"), "utf8")).trim()).toBe(
+      expect((await fs.readFile(path.join(project.path, "src", "feature.ts"), "utf8")).trim()).toBe(
         "export const delivered = true",
       )
     },

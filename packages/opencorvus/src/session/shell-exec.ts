@@ -27,7 +27,8 @@ import { SessionContext } from "./context"
 import { EffectiveConfig } from "@/config/effective"
 import { SessionRuntimeContractStore } from "./runtime-contract"
 import { LocalEnvironment } from "@/config/local-environment"
-import { sanitizeShellEnvironment } from "@/shell/environment"
+import { sanitizeShellEnvironment, windowsShellInteropEnv } from "@/shell/environment"
+import { WINDOWS_POSIX_UTF8 } from "@/shell/persistent-worker"
 import { resolveSessionExecutionAuthority, runtimeExecutionOwner } from "@/engine/task-session-lineage"
 import { ProjectMemory } from "@/memory/project-memory"
 import {
@@ -505,6 +506,7 @@ export namespace SessionShell {
           bash: [
             "shopt -s expand_aliases",
             "[[ -f ~/.bashrc ]] && source ~/.bashrc >/dev/null 2>&1 || true",
+            ...(process.platform === "win32" ? [WINDOWS_POSIX_UTF8] : []),
           ],
         }
         const supervisedCommand = [...(startupLines[shellName] ?? []), localEnvironment.command].join("\n")
@@ -527,6 +529,7 @@ export namespace SessionShell {
             shellEnv.env,
             localEnvironment.variables,
             { TERM: "dumb" },
+            windowsShellInteropEnv(shellBin, commandEnvironment),
             gitCeilingEnvForWorktree(cwd, commandEnvironment),
             guardEnv,
           ),

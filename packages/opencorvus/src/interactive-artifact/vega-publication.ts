@@ -13,12 +13,22 @@ const validate = new Ajv({
 
 type Plot = Extract<InteractiveArtifactPayload, { renderer: "chart@1" | "dashboard@1" }>
 
+const VEGA_LITE_SCHEMA_URL_PATTERN = /^https?:\/\/vega\.github\.io\/schema\/vega-lite\/v\d+(?:\.\d+)*\.json$/
+
 export function validateVegaPublication(payload: Plot) {
   const views = payload.renderer === "chart@1" ? [payload] : payload.views
   for (const [index, view] of views.entries()) {
+    const root = payload.renderer === "chart@1" ? "spec" : `views[${index}].spec`
+    const declaredSchema = view.spec.$schema
+    if (declaredSchema !== undefined) {
+      if (typeof declaredSchema !== "string" || !VEGA_LITE_SCHEMA_URL_PATTERN.test(declaredSchema)) {
+        throw new Error(
+          `Invalid Vega-Lite ${root}/$schema: must match "https://vega.github.io/schema/vega-lite/v5.json" (ending with ".json") or be omitted`,
+        )
+      }
+    }
     // The native View supplies the rows separately from the authored spec.
     if (validate({ ...view.spec, data: { values: payload.data } })) continue
-    const root = payload.renderer === "chart@1" ? "spec" : `views[${index}].spec`
     // Union branches produce many root-level errors. Report the deepest
     // failing field and the distinct constraints at that location.
     const errors = validate.errors!

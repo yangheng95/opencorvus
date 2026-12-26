@@ -35,9 +35,14 @@ import { PidGuard } from "@/shell/pid-guard"
 import { gitCeilingEnvForWorktree } from "@/worktree/git-ceiling"
 import { writeScope } from "./external-directory"
 import { LocalEnvironment } from "@/config/local-environment"
-import { sanitizeShellEnvironment } from "@/shell/environment"
+import { sanitizeShellEnvironment, windowsShellInteropEnv } from "@/shell/environment"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
-import { detectPersistentShellFlavor, PersistentShellRegistry, POWERSHELL_UTF8 } from "@/shell/persistent-shell"
+import {
+  detectPersistentShellFlavor,
+  PersistentShellRegistry,
+  POWERSHELL_UTF8,
+  WINDOWS_POSIX_UTF8,
+} from "@/shell/persistent-shell"
 import { BackgroundWakeup } from "@/session/background-wakeup"
 import { executeBashPty } from "./bash-pty"
 import { randomUUID } from "node:crypto"
@@ -276,6 +281,7 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
         process.env,
         shellEnv.env,
         localEnvironment.variables,
+        windowsShellInteropEnv(shell, commandEnvironment),
         gitCeilingEnvForWorktree(cwd, commandEnvironment),
         guardEnv,
       )
@@ -339,10 +345,13 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
       deadline.refresh().throwIfAborted()
 
       if (!params.shell_id) await acquireResources()
+      const shellFlavor = detectPersistentShellFlavor(shell)
       const runnableCommand =
-        !params.shell_id && detectPersistentShellFlavor(shell) === "powershell"
+        !params.shell_id && shellFlavor === "powershell"
           ? `${POWERSHELL_UTF8}\n${localEnvironment.command}`
-          : localEnvironment.command
+          : !params.shell_id && process.platform === "win32" && shellFlavor === "posix"
+            ? `${WINDOWS_POSIX_UTF8}\n${localEnvironment.command}`
+            : localEnvironment.command
       let sandboxWrapped: ReturnType<typeof Sandbox.wrapShellCommand> | undefined
       if (!params.shell_id && sandboxPolicy.mode !== "full-access") {
         try {

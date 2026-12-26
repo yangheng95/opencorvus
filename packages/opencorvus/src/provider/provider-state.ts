@@ -72,7 +72,15 @@ export async function buildState(
   let savedAuth: Record<string, Auth.Info> = {}
   let authAvailable = true
   try {
-    savedAuth = await Auth.all()
+    const authSnapshot = await Auth.snapshotWithIssues()
+    savedAuth = authSnapshot.credentials
+    for (const invalid of authSnapshot.issues) {
+      issues.push({
+        phase: "auth.read",
+        providerID: invalid.providerID,
+        message: invalid.message,
+      })
+    }
   } catch (error) {
     authAvailable = false
     issues.push(loadIssue("auth.read", error))

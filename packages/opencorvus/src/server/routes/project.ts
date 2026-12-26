@@ -361,7 +361,7 @@ export const ProjectRoutes = lazy(() =>
             },
           },
           ...errors(400, 404, 503),
-          409: namedErrorResponse("Selected worktree changed", "WorktreeOccurrenceChangedError"),
+          409: namedErrorResponse("Selected worktree changed or contains uncommitted changes", "WorktreeOccurrenceChangedError", "WorktreeDirtyError"),
         },
       }),
       validator("json", Worktree.RemoveInput),

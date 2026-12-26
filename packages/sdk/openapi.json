@@ -32843,6 +32843,10 @@
             "minLength": 1,
             "type": "string"
           },
+          "forceDirtyDigest": {
+            "minLength": 1,
+            "type": "string"
+          },
           "occurrenceID": {
             "minLength": 1,
             "type": "string"
@@ -44572,6 +44576,26 @@
                           "type": "object"
                         },
                         "name": {
+                          "const": "WorktreeDirtyError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
                           "const": "WorkspaceLifecycleIdentityConflictError",
                           "type": "string"
                         }
@@ -44626,7 +44650,7 @@
                 }
               }
             },
-            "description": "Worktree or workspace changed"
+            "description": "Worktree or workspace changed or contains uncommitted changes"
           },
           "503": {
             "content": {
@@ -92262,28 +92286,52 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "data": {
-                      "additionalProperties": {},
-                      "propertyNames": {
-                        "type": "string"
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "WorktreeOccurrenceChangedError",
+                          "type": "string"
+                        }
                       },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
                       "type": "object"
                     },
-                    "name": {
-                      "const": "WorktreeOccurrenceChangedError",
-                      "type": "string"
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "WorktreeDirtyError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
                     }
-                  },
-                  "required": [
-                    "name",
-                    "data"
-                  ],
-                  "type": "object"
+                  ]
                 }
               }
             },
-            "description": "Selected worktree changed"
+            "description": "Selected worktree changed or contains uncommitted changes"
           },
           "503": {
             "content": {
@@ -128367,8 +128415,8 @@
                       "type": "integer"
                     },
                     "liveEpoch": {
+                      "exclusiveMinimum": 0,
                       "maximum": 9007199254740991,
-                      "minimum": 0,
                       "type": "integer"
                     },
                     "transcript": {
@@ -135665,8 +135713,8 @@
                       "type": "integer"
                     },
                     "liveEpoch": {
+                      "exclusiveMinimum": 0,
                       "maximum": 9007199254740991,
-                      "minimum": 0,
                       "type": "integer"
                     },
                     "nextEventSequence": {

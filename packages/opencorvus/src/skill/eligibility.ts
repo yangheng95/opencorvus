@@ -53,8 +53,16 @@ export function skillDisabledReason(input: {
   allowedToolIDs: ReadonlySet<string>
   toolAvailable: boolean
   availableToolNames?: ReadonlySet<string>
+  skillPolicy?: Record<string, CapabilityRules.Action>
 }): SkillDisabledReason | undefined {
   if (!input.toolAvailable) return "skill_tool_unavailable"
+  if (
+    input.skillPolicy &&
+    CapabilityRules.evaluate("skill", input.skill.name, CapabilityRules.fromConfig({ skill: input.skillPolicy }))
+      .action === "deny"
+  ) {
+    return "permission_denied"
+  }
   if (CapabilityRules.evaluate("skill", input.skill.name, input.runtime.permission).action === "deny") {
     return "permission_denied"
   }

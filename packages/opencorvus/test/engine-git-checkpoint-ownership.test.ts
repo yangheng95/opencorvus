@@ -50,7 +50,7 @@ test("baseline, acceptance and result retain exact snapshots with the user's sta
       await fs.writeFile(path.join(project.path, ".gitignore"), "declared.log\n")
       await ensureGitProjectMetadata(project.path)
       await fs.writeFile(path.join(project.path, "user.txt"), "original\n")
-      await git(project.path, ["add", ".gitattributes", ".gitignore", "user.txt"])
+      await git(project.path, ["add", ".gitignore", "user.txt"])
       await git(project.path, ["commit", "-m", "user predecessor"])
       await fs.writeFile(path.join(project.path, "user.txt"), "user staged\n")
       await git(project.path, ["add", "user.txt"])
@@ -123,7 +123,7 @@ test("parallel Tasks retain distinct checkpoint anchors within and across Projec
         fn: async () => {
           await ensureGitProjectMetadata(project.path)
           await fs.writeFile(path.join(project.path, "user.txt"), `project ${index} baseline\n`)
-          await git(project.path, ["add", ".gitattributes", ".gitignore", "user.txt"])
+          await git(project.path, ["add", "user.txt"])
           await git(project.path, ["commit", "-m", "project predecessor"])
           const tasks = await Promise.all(
             [0, 1].map((member) =>
@@ -166,7 +166,7 @@ test("capturing a workspace result checkpoint retains readable evidence and the 
     fn: async () => {
       await ensureGitProjectMetadata(project.path)
       await fs.writeFile(path.join(project.path, "user.txt"), "original\n")
-      await git(project.path, ["add", ".gitattributes", ".gitignore", "user.txt"])
+      await git(project.path, ["add", "user.txt"])
       await git(project.path, ["commit", "-m", "checkpoint predecessor"])
       await fs.writeFile(path.join(project.path, "user.txt"), "user staged\n")
       await git(project.path, ["add", "user.txt"])

@@ -9122,6 +9122,7 @@ export type WorktreeOwnershipObservationError = {
 
 export type WorktreeRemoveInput = {
   directory: string
+  forceDirtyDigest?: string
   occurrenceID: string
 }
 
@@ -13497,7 +13498,7 @@ export type WorktreeRemoveErrors = {
     name: "NotFoundError"
   }
   /**
-   * Worktree or workspace changed
+   * Worktree or workspace changed or contains uncommitted changes
    */
   409:
     | {
@@ -13505,6 +13506,12 @@ export type WorktreeRemoveErrors = {
           [key: string]: unknown
         }
         name: "WorktreeOccurrenceChangedError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "WorktreeDirtyError"
       }
     | {
         data: {
@@ -29240,14 +29247,21 @@ export type ProjectWorktreeRemoveErrors = {
     name: "NotFoundError"
   }
   /**
-   * Selected worktree changed
+   * Selected worktree changed or contains uncommitted changes
    */
-  409: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "WorktreeOccurrenceChangedError"
-  }
+  409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "WorktreeOccurrenceChangedError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "WorktreeDirtyError"
+      }
   /**
    * Required ownership authority could not be observed safely
    */

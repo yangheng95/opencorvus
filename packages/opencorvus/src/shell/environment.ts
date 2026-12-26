@@ -39,6 +39,19 @@ export function sanitizeShellEnvironment(base: NodeJS.ProcessEnv, ...overrides: 
   return environment
 }
 
+export function windowsShellInteropEnv(shell: string, currentEnv: NodeJS.ProcessEnv): Record<string, string> {
+  if (process.platform !== "win32") return {}
+  const base = shell.trim().replace(/^["']|["']$/g, "").split(/[\\/]/).pop()?.toLowerCase() ?? ""
+  if (base === "pwsh" || base === "pwsh.exe" || base === "powershell" || base === "powershell.exe" || base === "cmd" || base === "cmd.exe") {
+    return {}
+  }
+  const existingKeys = new Set(Object.keys(currentEnv).map((key) => key.toUpperCase()))
+  const defaults: Record<string, string> = {}
+  if (!existingKeys.has("MSYS_NO_PATHCONV")) defaults.MSYS_NO_PATHCONV = "1"
+  if (!existingKeys.has("MSYS2_ARG_CONV_EXCL")) defaults.MSYS2_ARG_CONV_EXCL = "*"
+  return defaults
+}
+
 export function forbiddenShellEnvironmentKeys() {
   return Array.from(FORBIDDEN_ENVIRONMENT_KEYS)
 }

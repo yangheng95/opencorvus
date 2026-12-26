@@ -16,10 +16,13 @@ export function powerShellSingleQuote(value: string): string {
  *   and stderr (FD 2) so both kernel pipes drain deterministically in FIFO order without
  *   merging stdout and stderr. A NUL terminates the path so embedded newlines survive.
  */
+export const WINDOWS_POSIX_UTF8 = "chcp.com 65001 >/dev/null 2>&1 || true"
+
 export function buildPersistentPosixWorkerScript(): string {
   return [
     `exec 3<&0 </dev/null`,
     `if [ -n "\${BASH_VERSION:-}" ]; then shopt -s expand_aliases 2>/dev/null || true; fi`,
+    `if [ -n "\${MSYSTEM:-}" ] || [ "\${OSTYPE:-}" = "msys" ] || [ "\${OSTYPE:-}" = "cygwin" ]; then ${WINDOWS_POSIX_UTF8}; fi`,
     `__oc_nl='`,
     `'`,
     `__oc_had_u=0`,

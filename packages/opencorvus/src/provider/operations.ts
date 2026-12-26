@@ -437,7 +437,8 @@ export async function testProviderConnection(
     }
   }
   const provider = result.provider
-  const selectedModelID = modelID ?? Provider.sort(Object.values(provider.models))[0]?.id
+  const selectedModelID =
+    modelID ?? Provider.selectDefaultChatModel(Object.values(provider.models))?.id ?? Provider.sort(Object.values(provider.models))[0]?.id
   if (!selectedModelID) {
     return {
       status: 400,

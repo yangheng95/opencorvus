@@ -418,6 +418,7 @@ export namespace ConversationCapability {
           allowedToolIDs,
           toolAvailable,
           availableToolNames,
+          skillPolicy: input.config.skill_policy,
         })
         return {
           name: skill.name,

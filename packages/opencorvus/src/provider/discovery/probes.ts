@@ -89,8 +89,10 @@ export async function collectInputs(input: { scope: Scope; probe?: ProbeContext 
   // 1. Already runnable (ready) providers in the active scope.
   for (const [providerID, provider] of Object.entries(connected)) {
     if (!isAllowed(providerID)) continue
-    const sortedModels = Provider.sort(Object.values(provider.models))
-    const firstModel = sortedModels[0]
+    const allModels = Object.values(provider.models)
+    const chatModels = Provider.sort(allModels.filter(Provider.isEligibleDefaultChatModel))
+    const sortedModels = chatModels.length > 0 ? chatModels : Provider.sort(allModels)
+    const firstModel = Provider.selectDefaultChatModel(allModels) ?? sortedModels[0]
     if (!firstModel) continue
 
     const credential = loaded.credentialSources[providerID]!
@@ -141,7 +143,9 @@ export async function collectInputs(input: { scope: Scope; probe?: ProbeContext 
     const rawSecret = processEnv[matchedVar]!.trim()
     if (canActivateWithSingleApiKey(providerID, declaration, matchedVar, processEnv)) {
       const targetID = `env:process:${providerID}:${matchedVar}`
-      const sortedModels = Provider.sort(Object.values(declaration.models))
+      const allModels = Object.values(declaration.models)
+      const chatModels = Provider.sort(allModels.filter(Provider.isEligibleDefaultChatModel))
+      const sortedModels = chatModels.length > 0 ? chatModels : Provider.sort(allModels)
       const sampleModels = sortedModels.slice(0, 3).map((m) => m.id)
       candidates.push({
         providerID,
@@ -237,7 +241,9 @@ export async function collectInputs(input: { scope: Scope; probe?: ProbeContext 
       if (canActivateWithSingleApiKey(providerID, declaration, matchedVar, { ...vars, ...processEnv })) {
         const sourceSlug = sourceLabel.replace(/[^a-zA-Z0-9._-]+/g, "_")
         const targetID = `env:${sourceKind}:${sourceSlug}:${providerID}:${matchedVar}`
-        const sortedModels = Provider.sort(Object.values(declaration.models))
+        const allModels = Object.values(declaration.models)
+        const chatModels = Provider.sort(allModels.filter(Provider.isEligibleDefaultChatModel))
+        const sortedModels = chatModels.length > 0 ? chatModels : Provider.sort(allModels)
         const sampleModels = sortedModels.slice(0, 3).map((m) => m.id)
         candidates.push({
           providerID,

@@ -19,6 +19,7 @@ import { type SourceRevision, readSourceSnapshot, loadSourceSnapshot, sourceRevi
 import { parseSourceLayer, load, parseEffectiveConfig } from "./parse"
 import { loadPackagedPlugins, loadPlugin, installDependencies, loadCommand, deduplicatePlugins } from "./plugins"
 import { assertGlobalConfigFile } from "./global"
+import { setupDefaultTerminalProfiles } from "@/system-terminal/default-profiles"
 
 export type LoadedState = Awaited<ReturnType<typeof loadStateOnce>>
 
@@ -198,6 +199,10 @@ async function loadStateOnce(options: LoadStateOptions = {}) {
   result = mergeConfigConcatArrays(result, managed)
 
   if (!result.username) result.username = os.userInfo().username
+  if (!result.terminal) {
+    const defaultTerminal = setupDefaultTerminalProfiles()
+    if (defaultTerminal) result.terminal = defaultTerminal
+  }
   // Apply flag overrides for compaction settings
   if (Flag.OPENCORVUS_DISABLE_AUTOCOMPACT) {
     result.compaction = { ...result.compaction, auto: false }

@@ -18,7 +18,7 @@ import {
   afterPhysicalDirectoryRemoval,
 } from "./lifecycle-hooks"
 import { Instance } from "../project/instance"
-import { occurrenceChanged, RemoveFailedError, NotGitError, RemoveInput } from "./contracts"
+import { occurrenceChanged, RemoveFailedError, NotGitError, RemoveInput, WorktreeDirtyError } from "./contracts"
 import { Ownership } from "@/engine/ownership"
 import { listRegisteredWorktrees, type RegisteredWorktreeEntry, readRegistry, findWorktreeEntry, worktreeOccurrenceID } from "./registry"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
@@ -325,6 +325,63 @@ export async function inspectManagedRemovalSettlement(planInput: ManagedRemovalP
   })
 }
 
+const MAX_REPORTED_DIRTY_PATHS = 50
+
+async function inspectDirtyWorktree(directory: string): Promise<
+  | {
+      dirty: false
+    }
+  | {
+      dirty: true
+      dirtyDigest: string
+      dirtyPaths: string[]
+      truncated: boolean
+    }
+> {
+  const result = await runGit(["--no-optional-locks", "status", "--porcelain=v1", "-z", "--untracked-files=all"], {
+    cwd: directory,
+    timeoutProfile: "fast",
+  })
+  if (result.exitCode !== 0) {
+    throw new RemoveFailedError({
+      message: errorText(result) || `Failed to inspect uncommitted worktree changes: ${directory}`,
+    })
+  }
+  const raw = outputText(result.stdout)
+  if (!raw) return { dirty: false }
+  const tokens = raw.split("\0")
+  const entries: string[] = []
+  const paths: string[] = []
+  for (let index = 0; index < tokens.length; index++) {
+    const token = tokens[index]
+    if (!token) continue
+    const status = token.slice(0, 2)
+    const filePath = token.slice(3)
+    if (!filePath) continue
+    if (status.includes("R") || status.includes("C")) {
+      const originalPath = tokens[index + 1]
+      if (originalPath) {
+        index += 1
+        entries.push(`${status} ${originalPath} -> ${filePath}`)
+        paths.push(filePath)
+        continue
+      }
+    }
+    entries.push(`${status} ${filePath}`)
+    paths.push(filePath)
+  }
+  if (entries.length === 0) return { dirty: false }
+  entries.sort()
+  const uniquePaths = [...new Set(paths)].sort()
+  const dirtyDigest = createHash("sha256").update(entries.join("\0")).digest("hex")
+  return {
+    dirty: true,
+    dirtyDigest,
+    dirtyPaths: uniquePaths.slice(0, MAX_REPORTED_DIRTY_PATHS),
+    truncated: uniquePaths.length > MAX_REPORTED_DIRTY_PATHS,
+  }
+}
+
 export async function removeManagedProjectWorktreeDirectory(input: {
   occurrenceID?: string
   projectID?: string
@@ -334,6 +391,8 @@ export async function removeManagedProjectWorktreeDirectory(input: {
   revalidate?: (lease: ProjectGitLock.Lease) => Promise<void>
   projectDeletionAdmission?: ProjectDeletionRegistryAdmission
   releaseSandboxOwnership?: boolean
+  checkDirty?: boolean
+  forceDirtyDigest?: string
   ownershipAcquisition?: WorktreeOwnershipCriticalSection.Acquisition
 }): Promise<{
   directory: string
@@ -537,6 +596,20 @@ export async function removeManagedProjectWorktreeDirectory(input: {
                 directory: input.directory,
                 branch: immutableRemoval.registration.branch,
               })
+              if (input.checkDirty && !projectDelete && directoryIdentity.status === "present") {
+                const dirty = await inspectDirtyWorktree(directoryIdentity.requested)
+                if (dirty.dirty && input.forceDirtyDigest !== dirty.dirtyDigest) {
+                  throw new WorktreeDirtyError({
+                    directory: input.directory,
+                    dirtyDigest: dirty.dirtyDigest,
+                    dirtyPaths: dirty.dirtyPaths,
+                    truncated: dirty.truncated,
+                    message:
+                      `Refusing to remove worktree with uncommitted or untracked changes (${dirty.dirtyPaths.length}${dirty.truncated ? "+" : ""} path(s)). ` +
+                      `Commit, stash, or confirm discard with forceDirtyDigest=${dirty.dirtyDigest}.`,
+                  })
+                }
+              }
               lease.assertOwned()
               effectStarted = true
             },
@@ -792,6 +865,8 @@ export async function removeWithAcquisition(
     directory: input.directory,
     occurrenceID: input.occurrenceID,
     releaseSandboxOwnership: true,
+    checkDirty: true,
+    forceDirtyDigest: input.forceDirtyDigest,
     ownershipAcquisition,
   })
   if (!result.removed) throw new RemoveFailedError({ message: `Worktree is actively owned: ${input.directory}` })

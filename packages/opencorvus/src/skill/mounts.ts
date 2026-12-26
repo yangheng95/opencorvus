@@ -247,6 +247,7 @@ export namespace SkillMount {
     availableToolNames?: Iterable<string>
     explicitSkillNames?: Iterable<string>
     activeSkillNames?: Iterable<string>
+    skillPolicy?: Config.Info["skill_policy"]
   }): Promise<ResolvedAgentSkillSurface> {
     if (input.identity.expertSquadID !== input.skillProjection.expertSquadID) {
       throw new Error(
@@ -297,6 +298,7 @@ export namespace SkillMount {
       : explicitSkillNames.size > 0
         ? explicitSkillNames
         : undefined
+    const skillPolicy = input.skillPolicy ?? (await Config.getGlobal()).skill_policy
     const skills = [...grants.values()]
       .filter((grant) => !activeSkillNames || activeSkillNames.has(grant.skill.name))
       .sort((left, right) => compareCanonicalStrings(left.ref, right.ref))
@@ -307,6 +309,7 @@ export namespace SkillMount {
           allowedToolIDs: projectedToolIDs,
           toolAvailable,
           availableToolNames,
+          skillPolicy,
         })
         return {
           ref: grant.ref,
@@ -433,6 +436,7 @@ export namespace SkillMount {
             allowedToolIDs: projectedToolIDs,
             toolAvailable,
             availableToolNames: input.availableToolNames,
+            skillPolicy: input.effectiveConfig.skill_policy,
           })
         : undefined
       return {

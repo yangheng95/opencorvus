@@ -6,6 +6,7 @@ import * as fs from "node:fs/promises"
 import path from "node:path"
 import z from "zod"
 import { Instance } from "@/project/instance"
+import { Project } from "@/project/project"
 import { AttachmentStore } from "@/storage/attachment-store"
 import { lazy } from "@opencorvus-ai/util/lazy"
 import { ATTACHMENT_IMAGE_DISPLAY_VARIANT, AttachmentDownloadFilenameSchema, DIRECTORY_REFERENCE_MIME, DirectoryReferenceManifestSchema } from "@opencorvus-ai/transport-protocol"
@@ -84,6 +85,31 @@ async function statFileOrMissing(abs: string) {
   } catch (error) {
     if (isMissingPathError(error)) return undefined
     throw error
+  }
+}
+
+async function assertExplicitAttachmentProjectBoundary(
+  c: { req: { query(name: string): string | undefined; header(name: string): string | undefined } },
+  projectID: string,
+  name: string,
+): Promise<void> {
+  const rawDirectory = c.req.query("directory") ?? c.req.header("x-opencorvus-directory")
+  if (!rawDirectory) return
+  let decoded = rawDirectory
+  try {
+    decoded = decodeURIComponent(rawDirectory)
+  } catch {
+    // Use raw value when not percent-encoded.
+  }
+  const active = Instance.current()
+  const expectedProjectID = active ? active.project.id : (await Project.fromDirectory(decoded)).project.id
+  if (projectID !== expectedProjectID) {
+    throw new AttachmentStore.ProjectBoundaryError({
+      url: `/attachment/${projectID}/${name}`,
+      actualProjectID: projectID,
+      expectedProjectID,
+      message: `attachment belongs to project ${projectID}, expected ${expectedProjectID}: /attachment/${projectID}/${name}`,
+    })
   }
 }
 
@@ -169,6 +195,7 @@ export const AttachmentRoutes = lazy(() =>
         const mime = c.req.header("content-type")?.trim() ?? ""
         if (!mime) return c.json({ message: "Attachment upload requires Content-Type" }, 400)
         const bytes = Buffer.from(await c.req.arrayBuffer())
+        await AttachmentStore.validateUploadImageBytes(bytes, mime)
         const reference = await AttachmentStore.write(Instance.project.id, bytes, mime, filename, c.req.raw.signal)
         return c.json(AttachmentReference.parse(reference))
       },
@@ -191,6 +218,7 @@ export const AttachmentRoutes = lazy(() =>
         const projectID = c.req.param("projectID")
         const name = c.req.param("name")
         if (!projectID || !name || name.includes("/") || name.includes("\\")) return c.text("Not found", 404)
+        await assertExplicitAttachmentProjectBoundary(c, projectID, name)
         const abs = AttachmentStore.resolveAbsolute(projectID, name)
         if (!abs || !(await statFileOrMissing(abs))) return c.text("Not found", 404)
         const snapshot = await AttachmentStore.readVerifiedReference({
@@ -249,6 +277,7 @@ export const AttachmentRoutes = lazy(() =>
         if (!projectID || !name || name.includes("/") || name.includes("\\")) {
           return c.text("Not found", 404)
         }
+        await assertExplicitAttachmentProjectBoundary(c, projectID, name)
         const { variant = "", download } = c.req.valid("query")
         if (download !== undefined && variant) return c.json({ message: "Named downloads require the original attachment, without an image variant" }, 400)
         if (

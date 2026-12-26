@@ -770,12 +770,17 @@ test("a foreign attachment reports its exact actual and expected projects", asyn
     })
     const actual = AttachmentStore.nameFromUrl(ref.url)!
     const response = await send(body([{ type: "file", mime: ref.mime, url: ref.url }]))
-    expect(response.status).toBe(500)
+    expect(response.status).toBe(403)
     expect(errors.at(-1)?.message).toBe(
-      `attachment belongs to project ${actual.projectID}, expected ${session.projectID}: ${ref.url}`,
+      `AttachmentProjectBoundaryError: attachment belongs to project ${actual.projectID}, expected ${session.projectID}: ${ref.url}`,
     )
     expect(await response.json()).toMatchObject({
-      data: { message: "Internal server error. See x-opencorvus-request-id for diagnostics." },
+      name: "AttachmentProjectBoundaryError",
+      data: {
+        url: ref.url,
+        actualProjectID: actual.projectID,
+        expectedProjectID: session.projectID,
+      },
     })
   })
 }, 60_000)

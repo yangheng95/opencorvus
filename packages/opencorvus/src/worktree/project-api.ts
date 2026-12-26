@@ -115,6 +115,8 @@ export const removeProjectWorktree = fn(RemoveInput, async (input) => {
     directory: target.info.directory,
     occurrenceID: input.occurrenceID,
     releaseSandboxOwnership: true,
+    checkDirty: true,
+    forceDirtyDigest: input.forceDirtyDigest,
   })
   if (!result.removed) {
     throw new RemoveFailedError({ message: `Worktree is actively owned: ${target.info.directory}` })
@@ -151,6 +153,7 @@ export {
   ProjectWorktreeInfo,
   CreatedInfo,
   WorktreeOccurrenceChangedError,
+  WorktreeDirtyError,
   CreateInput,
   RemoveInput,
   ResetInput,
