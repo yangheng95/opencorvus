@@ -19,7 +19,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 
 | Method | Path | Summary | operationId |
 |---|---|---|---|
-| GET | `/event` | Subscribe to events Errors: `UnknownError`. | `event.subscribe` |
+| GET | `/event` | Subscribe to events Errors: `DirectoryRequiredError`, `UnknownError`. | `event.subscribe` |
 | GET | `/global/agents` | List primary assistants for global configuration | `global.agents.list` |
 | GET | `/global/automations` | List scheduled automations Errors: `BadRequestError`. | `global.automations.list` |
 | POST | `/global/automations` | Create a scheduled automation Body: `executionMode`, `model`, `name`, `prompt`, `reasoningEffort`, `recurrence`, `requestID`, `target`; Errors: `AutomationCreationConflictError`, `AutomationCreationUnavailableError`, `BadRequestError`, `InvalidAutomationRecurrenceError`, `NotFoundError`, `ProviderModelNotFoundError`. | `global.automations.create` |
@@ -106,7 +106,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | GET | `/global/welcome-suggestions` | Read cached personalized quick-start suggestions for the Welcome Page Errors: `BadRequestError`. | `global.welcomeSuggestions.get` |
 | POST | `/global/welcome-suggestions/refresh` | Synthesize or refresh personalized quick-start suggestions for the Welcome Page Body: `directory`, `force`, `launchMode`, `locale`; Errors: `BadRequestError`. | `global.welcomeSuggestions.refresh` |
 | POST | `/global/work` | Create Work in a temporary project Body: `model`, `requestID`, `variant`; Errors: `BadRequestError`, `ConfigCandidateValidationError`, `GlobalCreationAcceptedTargetConflictError`, `GlobalCreationAcceptedTargetUnavailableError`, `GlobalCreationAllocatedProjectUnavailableError`, `GlobalCreationAllocationConflictError`, `ProviderModelNotFoundError`. | `global.work.create` |
-| POST | `/instance/dispose` | Dispose instance Errors: `OwnedPromptControllersError`. | `instance.dispose` |
+| POST | `/instance/dispose` | Dispose instance Errors: `DirectoryRequiredError`, `OwnedPromptControllersError`. | `instance.dispose` |
 | GET | `/lifecycle/{occurrenceID}` | Get a server lifecycle occurrence | `server.lifecycle` |
 | GET | `/log` | Read logs Errors: `BadRequestError`, `LogFileNotFoundError`. | `log.read` |
 | POST | `/log` | Write log batch Body: `entries`; Errors: `BadRequestError`, `NotFoundError`. | `app.log` |
@@ -127,237 +127,237 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 
 | Method | Path | Summary | operationId |
 |---|---|---|---|
-| GET | `/command` | List commands Errors: `BadRequestError`, `CommandProjectionChangedError`, `UnknownError`. | `command.list` |
-| GET | `/config` | Get configuration Errors: `AuthReadError`, `NonCanonicalConfigFileError`. | `config.get` |
-| PATCH | `/config` | Update configuration (JSON Merge Patch) Errors: `AuthReadError`, `BadRequestError`, `NonCanonicalConfigFileError`, `ProjectConfigCommittedReconcileError`, `ProjectEnvironmentConflictError`. | `config.update` |
-| GET | `/config/prompt` | List prompt catalog Errors: `AuthReadError`. | `config.prompt` |
-| GET | `/config/providers` | List config providers Errors: `AuthReadError`. | `config.providers` |
-| POST | `/config/proxy/test` | Test network proxy Body: `proxy`; Errors: `NetworkProxyTestResponse`. | `config.proxy.test` |
-| GET | `/formatter` | Get formatter status | `formatter.status` |
-| GET | `/path` | Get paths | `path.get` |
+| GET | `/command` | List commands Errors: `BadRequestError`, `CommandProjectionChangedError`, `DirectoryRequiredError`, `UnknownError`. | `command.list` |
+| GET | `/config` | Get configuration Errors: `AuthReadError`, `DirectoryRequiredError`, `NonCanonicalConfigFileError`. | `config.get` |
+| PATCH | `/config` | Update configuration (JSON Merge Patch) Errors: `AuthReadError`, `BadRequestError`, `DirectoryRequiredError`, `NonCanonicalConfigFileError`, `ProjectConfigCommittedReconcileError`, `ProjectEnvironmentConflictError`. | `config.update` |
+| GET | `/config/prompt` | List prompt catalog Errors: `AuthReadError`, `DirectoryRequiredError`. | `config.prompt` |
+| GET | `/config/providers` | List config providers Errors: `AuthReadError`, `DirectoryRequiredError`. | `config.providers` |
+| POST | `/config/proxy/test` | Test network proxy Body: `proxy`; Errors: `DirectoryRequiredError`, `NetworkProxyTestResponse`. | `config.proxy.test` |
+| GET | `/formatter` | Get formatter status Errors: `DirectoryRequiredError`. | `formatter.status` |
+| GET | `/path` | Get paths Errors: `DirectoryRequiredError`. | `path.get` |
 
 ### Project
 
 | Method | Path | Summary | operationId |
 |---|---|---|---|
-| GET | `/project` | List all projects | `project.list` |
-| DELETE | `/project/current` | Delete current project Body: `reason`, `surface`; Errors: `BadRequestError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `project.current.delete` |
-| GET | `/project/current` | Get current project Errors: `NotFoundError`. | `project.current` |
-| PATCH | `/project/current` | Update current project Body: `name`; Errors: `BadRequestError`, `NotFoundError`. | `project.current.update` |
-| GET | `/project/current/cleanup-candidates` | Inspect current project cleanup candidates Errors: `BadRequestError`, `NotFoundError`, `WorktreeOwnershipObservationError`. | `project.current.cleanupCandidates` |
-| POST | `/project/current/init-git` | Initialize git in current directory Errors: `BadRequestError`, `NotFoundError`, `OwnedPromptControllersError`. | `project.current.initGit` |
-| POST | `/project/current/promote-anonymous` | Convert current anonymous project to a named project Body: `destinationParent`, `name`; Errors: `AnonymousProjectPromotionError`, `BadRequestError`, `NotFoundError`, `OwnedPromptControllersError`, `ProjectDirectoryAdmissionClosedError`, `ProjectDurableAdmissionClosedError`, `ProjectRegisteredDirectoryConflictError`, `UnknownError`. | `project.current.promoteAnonymous` |
+| GET | `/project` | List all projects Errors: `DirectoryRequiredError`. | `project.list` |
+| DELETE | `/project/current` | Delete current project Body: `reason`, `surface`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `project.current.delete` |
+| GET | `/project/current` | Get current project Errors: `DirectoryRequiredError`, `NotFoundError`. | `project.current` |
+| PATCH | `/project/current` | Update current project Body: `name`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`. | `project.current.update` |
+| GET | `/project/current/cleanup-candidates` | Inspect current project cleanup candidates Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `WorktreeOwnershipObservationError`. | `project.current.cleanupCandidates` |
+| POST | `/project/current/init-git` | Initialize git in current directory Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `OwnedPromptControllersError`. | `project.current.initGit` |
+| POST | `/project/current/promote-anonymous` | Convert current anonymous project to a named project Body: `destinationParent`, `name`; Errors: `AnonymousProjectPromotionError`, `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `OwnedPromptControllersError`, `ProjectDirectoryAdmissionClosedError`, `ProjectDurableAdmissionClosedError`, `ProjectRegisteredDirectoryConflictError`, `UnknownError`. | `project.current.promoteAnonymous` |
 | GET | `/project/current/worktrees` | List current project worktrees Errors: `DirectoryRequiredError`, `NotFoundError`, `UnknownError`, `WorktreeNotGitError`, `WorktreeRemoveFailedError`. | `project.current.worktrees` |
-| POST | `/project/worktree/remove` | Remove a registered worktree by directory and occurrenceID and report preserved cleanup Body: `directory`, `forceDirtyDigest`, `occurrenceID`; Errors: `BadRequestError`, `NotFoundError`, `WorktreeDirtyError`, `WorktreeOccurrenceChangedError`, `WorktreeOwnershipObservationError`. | `project.worktree.remove` |
-| PATCH | `/project/{projectID}` | Update project Body: `commands`, `icon`, `name`; Errors: `BadRequestError`, `NotFoundError`. | `project.update` |
+| POST | `/project/worktree/remove` | Remove a registered worktree by directory and occurrenceID and report preserved cleanup Body: `directory`, `forceDirtyDigest`, `occurrenceID`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `WorktreeDirtyError`, `WorktreeOccurrenceChangedError`, `WorktreeOwnershipObservationError`. | `project.worktree.remove` |
+| PATCH | `/project/{projectID}` | Update project Body: `commands`, `icon`, `name`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`. | `project.update` |
 | GET | `/vcs` | Get VCS info Errors: `DirectoryRequiredError`, `UnknownError`. | `vcs.get` |
-| POST | `/vcs/branch` | Switch local VCS branch Body: `branch`; Errors: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.switchBranch` |
-| POST | `/vcs/branch/create` | Create and switch to a Git branch Body: `name`, `startPoint`; Errors: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.createBranch` |
+| POST | `/vcs/branch` | Switch local VCS branch Body: `branch`; Errors: `BadRequestError`, `DirectoryRequiredError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.switchBranch` |
+| POST | `/vcs/branch/create` | Create and switch to a Git branch Body: `name`, `startPoint`; Errors: `BadRequestError`, `DirectoryRequiredError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.createBranch` |
 | GET | `/vcs/branches` | List local VCS branches Errors: `DirectoryRequiredError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.branches` |
-| POST | `/vcs/commit` | Commit current VCS changes Body: `expectedBranch`, `message`, `stageAll`; Errors: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.commit` |
-| POST | `/vcs/commit-message/stream` | Generate a Git commit message with streaming AI Body: `sessionID`, `taskID`; Errors: `BadRequestError`, `UnknownError`. | `vcs.commitMessage.stream` |
+| POST | `/vcs/commit` | Commit current VCS changes Body: `expectedBranch`, `message`, `stageAll`; Errors: `BadRequestError`, `DirectoryRequiredError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.commit` |
+| POST | `/vcs/commit-message/stream` | Generate a Git commit message with streaming AI Body: `sessionID`, `taskID`; Errors: `BadRequestError`, `DirectoryRequiredError`, `UnknownError`. | `vcs.commitMessage.stream` |
 | GET | `/vcs/diff` | Get VCS diff Errors: `BadRequestError`, `DirectoryRequiredError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.diff` |
-| POST | `/vcs/discard` | Discard selected working tree changes Body: `entries`, `includeUntracked`; Errors: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`, `VcsReviewConflictError`. | `vcs.discard` |
-| GET | `/vcs/log` | List recent Git commits Errors: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.log` |
-| POST | `/vcs/push` | Push current VCS branch Body: `expectedBranch`; Errors: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.push` |
+| POST | `/vcs/discard` | Discard selected working tree changes Body: `entries`, `includeUntracked`; Errors: `BadRequestError`, `DirectoryRequiredError`, `UnknownError`, `VcsPrerequisiteError`, `VcsReviewConflictError`. | `vcs.discard` |
+| GET | `/vcs/log` | List recent Git commits Errors: `BadRequestError`, `DirectoryRequiredError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.log` |
+| POST | `/vcs/push` | Push current VCS branch Body: `expectedBranch`; Errors: `BadRequestError`, `DirectoryRequiredError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.push` |
 | GET | `/vcs/review` | Resolve a Git review comparison Required query parameters `kind`, `revision`; Errors: `BadRequestError`, `DirectoryRequiredError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.review` |
-| POST | `/vcs/stage` | Stage literal files or one unified patch Body: `patch`, `paths`; Errors: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.stage` |
-| GET | `/vcs/stash` | List Git stashes Errors: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.stashes` |
-| POST | `/vcs/stash` | Stash working tree changes Body: `includeUntracked`, `message`; Errors: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.stashPush` |
-| POST | `/vcs/stash/apply` | Apply or pop a Git stash Body: `expectedOid`, `pop`, `ref`; Errors: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`, `VcsReviewConflictError`. | `vcs.stashApply` |
-| POST | `/vcs/stash/drop` | Drop a Git stash Body: `expectedOid`, `ref`; Errors: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`, `VcsReviewConflictError`. | `vcs.stashDrop` |
-| GET | `/vcs/status` | List working tree and index status Errors: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.status` |
-| POST | `/vcs/unstage` | Unstage literal files or one unified patch Body: `patch`, `paths`; Errors: `BadRequestError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.unstage` |
+| POST | `/vcs/stage` | Stage literal files or one unified patch Body: `patch`, `paths`; Errors: `BadRequestError`, `DirectoryRequiredError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.stage` |
+| GET | `/vcs/stash` | List Git stashes Errors: `BadRequestError`, `DirectoryRequiredError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.stashes` |
+| POST | `/vcs/stash` | Stash working tree changes Body: `includeUntracked`, `message`; Errors: `BadRequestError`, `DirectoryRequiredError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.stashPush` |
+| POST | `/vcs/stash/apply` | Apply or pop a Git stash Body: `expectedOid`, `pop`, `ref`; Errors: `BadRequestError`, `DirectoryRequiredError`, `UnknownError`, `VcsPrerequisiteError`, `VcsReviewConflictError`. | `vcs.stashApply` |
+| POST | `/vcs/stash/drop` | Drop a Git stash Body: `expectedOid`, `ref`; Errors: `BadRequestError`, `DirectoryRequiredError`, `UnknownError`, `VcsPrerequisiteError`, `VcsReviewConflictError`. | `vcs.stashDrop` |
+| GET | `/vcs/status` | List working tree and index status Errors: `BadRequestError`, `DirectoryRequiredError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.status` |
+| POST | `/vcs/unstage` | Unstage literal files or one unified patch Body: `patch`, `paths`; Errors: `BadRequestError`, `DirectoryRequiredError`, `UnknownError`, `VcsPrerequisiteError`. | `vcs.unstage` |
 
 ### Language services
 
 | Method | Path | Summary | operationId |
 |---|---|---|---|
-| POST | `/lsp/definition` | Find workspace definitions at a one-based position Body: `character`, `content`, `line`, `path`; Errors: `BadRequestError`, `UnknownError`. | `lsp.definition` |
-| POST | `/lsp/diagnostics` | Check a file or unsaved editor buffer Body: `content`, `path`; Errors: `BadRequestError`, `UnknownError`. | `lsp.diagnostics` |
-| POST | `/lsp/hover` | Read type information and documentation at a one-based position Body: `character`, `content`, `line`, `path`; Errors: `BadRequestError`, `UnknownError`. | `lsp.hover` |
-| POST | `/lsp/problems` | Inspect up to 200 workspace files for errors and warnings Body: `limit`, `paths`; Errors: `BadRequestError`, `UnknownError`. | `lsp.problems` |
+| POST | `/lsp/definition` | Find workspace definitions at a one-based position Body: `character`, `content`, `line`, `path`; Errors: `BadRequestError`, `DirectoryRequiredError`, `UnknownError`. | `lsp.definition` |
+| POST | `/lsp/diagnostics` | Check a file or unsaved editor buffer Body: `content`, `path`; Errors: `BadRequestError`, `DirectoryRequiredError`, `UnknownError`. | `lsp.diagnostics` |
+| POST | `/lsp/hover` | Read type information and documentation at a one-based position Body: `character`, `content`, `line`, `path`; Errors: `BadRequestError`, `DirectoryRequiredError`, `UnknownError`. | `lsp.hover` |
+| POST | `/lsp/problems` | Inspect up to 200 workspace files for errors and warnings Body: `limit`, `paths`; Errors: `BadRequestError`, `DirectoryRequiredError`, `UnknownError`. | `lsp.problems` |
 
 ### Task / Orchestrator
 
 | Method | Path | Summary | operationId |
 |---|---|---|---|
-| DELETE | `/goal/{goalID}` | Delete goal Errors: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `goal.delete` |
-| PATCH | `/goal/{goalID}` | Update goal title Body: `title`; Errors: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `goal.updateTitle` |
-| POST | `/interaction/{interactionID}/reject` | Reject interaction Body: `message`; Errors: `BadRequestError`, `NotFoundError`, `PermissionDecisionIneligibleError`, `TaskGlobalProjectBindingError`. | `interaction.reject` |
-| POST | `/interaction/{interactionID}/reply` | Reply to interaction Body: `answers`, `decision`, `message`; Errors: `BadRequestError`, `ConfigCandidateValidationError`, `NotFoundError`, `PermissionDecisionIneligibleError`, `QuestionAnswerValidationError`, `TaskGlobalProjectBindingError`. | `interaction.reply` |
+| DELETE | `/goal/{goalID}` | Delete goal Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `goal.delete` |
+| PATCH | `/goal/{goalID}` | Update goal title Body: `title`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `goal.updateTitle` |
+| POST | `/interaction/{interactionID}/reject` | Reject interaction Body: `message`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `PermissionDecisionIneligibleError`, `TaskGlobalProjectBindingError`. | `interaction.reject` |
+| POST | `/interaction/{interactionID}/reply` | Reply to interaction Body: `answers`, `decision`, `message`; Errors: `BadRequestError`, `ConfigCandidateValidationError`, `DirectoryRequiredError`, `NotFoundError`, `PermissionDecisionIneligibleError`, `QuestionAnswerValidationError`, `TaskGlobalProjectBindingError`. | `interaction.reply` |
 | DELETE | `/mailbox` | Delete selected mailbox items Body: `messageIDs`; Errors: `BadRequestError`, `NotFoundError`. | `mailbox.deleteMany` |
 | GET | `/mailbox` | List the global mailbox Errors: `BadRequestError`. | `mailbox.list` |
 | PATCH | `/mailbox/read-all` | Mark all active mailbox items as read | `mailbox.readAll` |
 | DELETE | `/mailbox/{messageID}` | Delete a mailbox item Errors: `BadRequestError`, `NotFoundError`. | `mailbox.delete` |
 | PATCH | `/mailbox/{messageID}` | Update a mailbox item Body: `action`; Errors: `BadRequestError`, `NotFoundError`. | `mailbox.acknowledge` |
 | GET | `/mission` | List Missions Errors: `BadRequestError`. | `mission.list` |
-| POST | `/mission/draft` | Create a Mission draft Body: `expertSquadIDs`, `productPillar`, `request`, `requestID`, `title`; Errors: `BadRequestError`, `MissionDraftCreationConflictError`, `MissionDraftCreationUnavailableError`. | `mission.createDraft` |
-| POST | `/mission/wake` | Wake the Mission agent Body: `attachments`, `expertSquadIDs`, `missionID`, `model`, `productPillar`, `requestID`, `text`, `variant`; Errors: `AttachmentMediaTypeConflictError`, `AuthReadError`, `BadRequestError`, `MissionExecutionClosingError`, `MissionExecutionWakeClosedError`, `MissionExecutionWakeInputConflictError`, `MissionExpertSquadSnapshotMismatchError`, `NotFoundError`. | `mission.wake` |
-| DELETE | `/mission/{missionID}` | Delete a Mission Body: `expectedArchivedAt`, `reason`, `surface`; Errors: `ArchiveTargetChangedError`, `BadRequestError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `mission.delete` |
-| POST | `/mission/{missionID}/abort` | Abort a Mission Body: `reason`, `surface`; Errors: `BadRequestError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `mission.abort` |
-| GET | `/mission/{missionID}/activity-cursor` | Get Mission durable activity cursor Errors: `NotFoundError`. | `mission.activityCursor` |
-| PATCH | `/mission/{missionID}/archive` | Archive or restore a Mission Body: `archived`, `reason`, `surface`; Errors: `BadRequestError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `mission.setArchived` |
-| POST | `/mission/{missionID}/dispatch` | Dispatch a Mission draft Body: `model`, `requestID`, `variant`; Errors: `AuthReadError`, `BadRequestError`, `MissionDispatchDraftConflictError`, `MissionExecutionClosingError`, `MissionExecutionWakeClosedError`, `MissionExecutionWakeInputConflictError`, `NotFoundError`. | `mission.dispatch` |
-| PATCH | `/mission/{missionID}/draft` | Edit a Mission draft Body: `expectedRequest`, `request`; Errors: `BadRequestError`, `MissionDraftEditConflictError`, `NotFoundError`. | `mission.editDraft` |
-| GET | `/mission/{missionID}/project-archive` | Download Mission project archive Errors: `NotFoundError`. | `mission.projectArchive` |
-| GET | `/mission/{missionID}/status` | Get Mission status Errors: `NotFoundError`. | `mission.status` |
-| PATCH | `/mission/{missionID}/title` | Rename a Mission Body: `title`; Errors: `BadRequestError`, `NotFoundError`. | `mission.rename` |
+| POST | `/mission/draft` | Create a Mission draft Body: `expertSquadIDs`, `productPillar`, `request`, `requestID`, `title`; Errors: `BadRequestError`, `DirectoryRequiredError`, `MissionDraftCreationConflictError`, `MissionDraftCreationUnavailableError`. | `mission.createDraft` |
+| POST | `/mission/wake` | Wake the Mission agent Body: `attachments`, `expertSquadIDs`, `missionID`, `model`, `productPillar`, `requestID`, `text`, `variant`; Errors: `AttachmentMediaTypeConflictError`, `AuthReadError`, `BadRequestError`, `DirectoryRequiredError`, `MissionExecutionClosingError`, `MissionExecutionWakeClosedError`, `MissionExecutionWakeInputConflictError`, `MissionExpertSquadSnapshotMismatchError`, `NotFoundError`. | `mission.wake` |
+| DELETE | `/mission/{missionID}` | Delete a Mission Body: `expectedArchivedAt`, `reason`, `surface`; Errors: `ArchiveTargetChangedError`, `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `mission.delete` |
+| POST | `/mission/{missionID}/abort` | Abort a Mission Body: `reason`, `surface`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `mission.abort` |
+| GET | `/mission/{missionID}/activity-cursor` | Get Mission durable activity cursor Errors: `DirectoryRequiredError`, `NotFoundError`. | `mission.activityCursor` |
+| PATCH | `/mission/{missionID}/archive` | Archive or restore a Mission Body: `archived`, `reason`, `surface`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `mission.setArchived` |
+| POST | `/mission/{missionID}/dispatch` | Dispatch a Mission draft Body: `model`, `requestID`, `variant`; Errors: `AuthReadError`, `BadRequestError`, `DirectoryRequiredError`, `MissionDispatchDraftConflictError`, `MissionExecutionClosingError`, `MissionExecutionWakeClosedError`, `MissionExecutionWakeInputConflictError`, `NotFoundError`. | `mission.dispatch` |
+| PATCH | `/mission/{missionID}/draft` | Edit a Mission draft Body: `expectedRequest`, `request`; Errors: `BadRequestError`, `DirectoryRequiredError`, `MissionDraftEditConflictError`, `NotFoundError`. | `mission.editDraft` |
+| GET | `/mission/{missionID}/project-archive` | Download Mission project archive Errors: `DirectoryRequiredError`, `NotFoundError`. | `mission.projectArchive` |
+| GET | `/mission/{missionID}/status` | Get Mission status Errors: `DirectoryRequiredError`, `NotFoundError`. | `mission.status` |
+| PATCH | `/mission/{missionID}/title` | Rename a Mission Body: `title`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`. | `mission.rename` |
 | POST | `/task` | Create task Body: `artifactSources`, `attachments`, `budget`, `channelBinding`, `checks`, `directory`, `expectedPackageDigest`, `metadata`, `model`, `priority`, `productPillar`, `project`, `promptProfile`, `request`, `requestID`, `source`, `title`, `variant`; Errors: `AttachmentMediaTypeConflictError`, `BadRequestError`, `ConfigCandidateValidationError`, `DirectoryRequiredError`, `ExternalChildTaskLineageError`, `InvalidInitGitParameterError`, `NotFoundError`, `PromptProfileNotFoundError`, `ProviderModelNotFoundError`, `TaskChannelBindingProjectConflictError`, `TaskCreationAcceptedTargetUnavailableError`, `TaskCreationContractConflictError`, `TaskCreationIdentityConflictError`, `TaskCreatorAuthorityError`, `TaskCreatorSessionError`, `TaskExpectedPackageDigestConflictError`, `TaskGlobalProjectBindingError`, `TaskPackageRevisionBindingError`, `WorktreeNotGitError`. | `task.create` |
-| DELETE | `/task/{taskID}` | Delete task Body: `expectedArchivedAt`, `reason`, `surface`; Errors: `ArchiveTargetChangedError`, `BadRequestError`, `NotFoundError`, `TaskArtifactDeletionCommittedError`, `TaskCancellationIncompleteError`, `TaskGlobalProjectBindingError`, `UnknownError`. | `task.delete` |
+| DELETE | `/task/{taskID}` | Delete task Body: `expectedArchivedAt`, `reason`, `surface`; Errors: `ArchiveTargetChangedError`, `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `TaskArtifactDeletionCommittedError`, `TaskCancellationIncompleteError`, `TaskGlobalProjectBindingError`, `UnknownError`. | `task.delete` |
 | GET | `/task/{taskID}` | Get task Errors: `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.get` |
-| PATCH | `/task/{taskID}/archive` | Archive or restore task Body: `archived`, `reason`, `surface`; Errors: `BadRequestError`, `NotFoundError`, `TaskCancellationIncompleteError`, `TaskGlobalProjectBindingError`. | `task.setArchived` |
-| POST | `/task/{taskID}/artifact-read` | Read one exact Task deliverable Artifact chunk Body: `byte_offset`, `locator`, `max_bytes`; Errors: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`, `UnknownError`. | `task.readConversationArtifact` |
+| PATCH | `/task/{taskID}/archive` | Archive or restore task Body: `archived`, `reason`, `surface`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `TaskCancellationIncompleteError`, `TaskGlobalProjectBindingError`. | `task.setArchived` |
+| POST | `/task/{taskID}/artifact-read` | Read one exact Task deliverable Artifact chunk Body: `byte_offset`, `locator`, `max_bytes`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `TaskGlobalProjectBindingError`, `UnknownError`. | `task.readConversationArtifact` |
 | GET | `/task/{taskID}/bindings` | List channel bindings for a task Errors: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.bindings` |
 | GET | `/task/{taskID}/board` | Get task board Errors: `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.board` |
 | GET | `/task/{taskID}/brief` | Get task brief Errors: `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.brief` |
-| GET | `/task/{taskID}/browser-preview` | Resolve task browser preview target Errors: `BadRequestError`, `BrowserPreviewEvidenceCorruptionError`, `BrowserPreviewTargetCorruptionError`, `NotFoundError`. | `browserPreview.taskTarget` |
-| POST | `/task/{taskID}/browser-preview/capture` | Capture browser preview verification evidence Body: `targetID`, `viewportIDs`; Errors: `BadRequestError`, `BrowserPreviewTargetCorruptionError`, `NotFoundError`. | `browserPreview.captureTaskTarget` |
-| POST | `/task/{taskID}/browser-preview/compare` | Compare browser preview regions against source visual evidence Body: `inlineBindings`, `output`, `targetID`; Errors: `BadRequestError`, `BrowserPreviewTargetCorruptionError`, `NotFoundError`. | `browserPreview.compareTaskTargetRegions` |
-| GET | `/task/{taskID}/browser-preview/evidence/{evidenceID}` | Read browser preview verification evidence Errors: `BadRequestError`, `BrowserPreviewEvidenceCorruptionError`, `NotFoundError`. | `browserPreview.readTaskEvidence` |
-| GET | `/task/{taskID}/browser-preview/evidence/{evidenceID}/artifact/{artifactName}` | Read browser preview region comparison artifact Errors: `BadRequestError`, `BrowserPreviewEvidenceCorruptionError`, `NotFoundError`. | `browserPreview.readTaskEvidenceArtifact` |
-| GET | `/task/{taskID}/browser-preview/evidence/{evidenceID}/capture.png` | Read browser preview evidence screenshot Errors: `BrowserPreviewEvidenceCorruptionError`, `NotFoundError`. | `browserPreview.readTaskEvidenceCapture` |
-| PUT | `/task/{taskID}/browser-preview/target` | Set task browser preview target Body: `targetID`, `url`, `viewports`; Errors: `BadRequestError`, `BrowserPreviewTargetCorruptionError`, `NotFoundError`. | `browserPreview.selectTaskTarget` |
-| PATCH | `/task/{taskID}/budget` | Update task budget Body: `budget`; Errors: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.updateBudget` |
-| GET | `/task/{taskID}/build-observation/{artifactID}/content` | Read an exact Build observation content range Required query parameters `file`, `side`, `length`; Errors: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`, `UnknownError`. | `task.buildObservationContent` |
-| POST | `/task/{taskID}/cancel` | Cancel task Body: `reason`, `surface`; Errors: `BadRequestError`, `NotFoundError`, `TaskCancellationIncompleteError`, `TaskGlobalProjectBindingError`. | `task.cancel` |
+| GET | `/task/{taskID}/browser-preview` | Resolve task browser preview target Errors: `BadRequestError`, `BrowserPreviewEvidenceCorruptionError`, `BrowserPreviewTargetCorruptionError`, `DirectoryRequiredError`, `NotFoundError`. | `browserPreview.taskTarget` |
+| POST | `/task/{taskID}/browser-preview/capture` | Capture browser preview verification evidence Body: `targetID`, `viewportIDs`; Errors: `BadRequestError`, `BrowserPreviewTargetCorruptionError`, `DirectoryRequiredError`, `NotFoundError`. | `browserPreview.captureTaskTarget` |
+| POST | `/task/{taskID}/browser-preview/compare` | Compare browser preview regions against source visual evidence Body: `inlineBindings`, `output`, `targetID`; Errors: `BadRequestError`, `BrowserPreviewTargetCorruptionError`, `DirectoryRequiredError`, `NotFoundError`. | `browserPreview.compareTaskTargetRegions` |
+| GET | `/task/{taskID}/browser-preview/evidence/{evidenceID}` | Read browser preview verification evidence Errors: `BadRequestError`, `BrowserPreviewEvidenceCorruptionError`, `DirectoryRequiredError`, `NotFoundError`. | `browserPreview.readTaskEvidence` |
+| GET | `/task/{taskID}/browser-preview/evidence/{evidenceID}/artifact/{artifactName}` | Read browser preview region comparison artifact Errors: `BadRequestError`, `BrowserPreviewEvidenceCorruptionError`, `DirectoryRequiredError`, `NotFoundError`. | `browserPreview.readTaskEvidenceArtifact` |
+| GET | `/task/{taskID}/browser-preview/evidence/{evidenceID}/capture.png` | Read browser preview evidence screenshot Errors: `BrowserPreviewEvidenceCorruptionError`, `DirectoryRequiredError`, `NotFoundError`. | `browserPreview.readTaskEvidenceCapture` |
+| PUT | `/task/{taskID}/browser-preview/target` | Set task browser preview target Body: `targetID`, `url`, `viewports`; Errors: `BadRequestError`, `BrowserPreviewTargetCorruptionError`, `DirectoryRequiredError`, `NotFoundError`. | `browserPreview.selectTaskTarget` |
+| PATCH | `/task/{taskID}/budget` | Update task budget Body: `budget`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.updateBudget` |
+| GET | `/task/{taskID}/build-observation/{artifactID}/content` | Read an exact Build observation content range Required query parameters `file`, `side`, `length`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `TaskGlobalProjectBindingError`, `UnknownError`. | `task.buildObservationContent` |
+| POST | `/task/{taskID}/cancel` | Cancel task Body: `reason`, `surface`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `TaskCancellationIncompleteError`, `TaskGlobalProjectBindingError`. | `task.cancel` |
 | GET | `/task/{taskID}/conversation` | Hydrate task conversation state Errors: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.conversation` |
-| GET | `/task/{taskID}/conversation/board` | Refresh the conversation board and recent execution summaries Errors: `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.conversation.board` |
+| GET | `/task/{taskID}/conversation/board` | Refresh the conversation board and recent execution summaries Errors: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.conversation.board` |
 | GET | `/task/{taskID}/conversation/events` | Page task conversation replay events Errors: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.conversation.events` |
 | GET | `/task/{taskID}/conversation/history` | Page older task conversation transcript Errors: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.conversation.history` |
 | GET | `/task/{taskID}/conversation/session/{sessionID}` | Get one task conversation session transcript Errors: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.conversation.session` |
-| GET | `/task/{taskID}/debug/task-root-ingresses` | Get Task-root ingress debug projection Errors: `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.debug.taskRootIngresses` |
+| GET | `/task/{taskID}/debug/task-root-ingresses` | Get Task-root ingress debug projection Errors: `DirectoryRequiredError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.debug.taskRootIngresses` |
 | GET | `/task/{taskID}/events` | Subscribe to task events Errors: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`, `UnknownError`. | `task.events` |
 | GET | `/task/{taskID}/interactions` | List task interactions Errors: `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.interactions` |
-| POST | `/task/{taskID}/message` | Handle task message Body: `attachments`, `channel`, `metadata`, `model`, `requestID`, `resolvedRole`, `source`, `text`, `user_id`, `variant`; Errors: `AttachmentMediaTypeConflictError`, `BadRequestError`, `ConfigCandidateValidationError`, `NotFoundError`, `ProviderModelNotFoundError`, `TaskEmptyMessageError`, `TaskExecutionIneligibleError`, `TaskGlobalProjectBindingError`, `TaskOperatorMessageRequestConflictError`, `TaskPackageRevisionBindingError`. | `task.message` |
+| POST | `/task/{taskID}/message` | Handle task message Body: `attachments`, `channel`, `metadata`, `model`, `requestID`, `resolvedRole`, `source`, `text`, `user_id`, `variant`; Errors: `AttachmentMediaTypeConflictError`, `BadRequestError`, `ConfigCandidateValidationError`, `DirectoryRequiredError`, `NotFoundError`, `ProviderModelNotFoundError`, `TaskEmptyMessageError`, `TaskExecutionIneligibleError`, `TaskGlobalProjectBindingError`, `TaskOperatorMessageRequestConflictError`, `TaskPackageRevisionBindingError`. | `task.message` |
 | GET | `/task/{taskID}/operator-model-context` | Get task operator model context Errors: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.operatorModelContext` |
 | GET | `/task/{taskID}/progress` | Get task progress Errors: `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.progress` |
-| GET | `/task/{taskID}/project-archive` | Download task project archive Errors: `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.projectArchive` |
-| POST | `/task/{taskID}/rewind` | Rewind the visible Task conversation timeline Body: `anchor`, `reason`; Errors: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.rewind` |
-| POST | `/task/{taskID}/rewind/clear` | Clear the Task conversation visibility cursor Errors: `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.clearRewindCursor` |
-| POST | `/task/{taskID}/session/{sessionID}/cancel` | Cancel a task agent session Errors: `BadRequestError`, `NotFoundError`, `TaskCancellationIncompleteError`, `TaskGlobalProjectBindingError`. | `task.session.cancel` |
-| POST | `/task/{taskID}/session/{sessionID}/operator-steer` | Steer a task agent session through operator coordination Body: `message`, `request_id`; Errors: `BadRequestError`, `NotFoundError`, `OperatorSteerRequestConflictError`, `OperatorSteerTargetError`, `TaskGlobalProjectBindingError`. | `task.session.operatorSteer` |
+| GET | `/task/{taskID}/project-archive` | Download task project archive Errors: `DirectoryRequiredError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.projectArchive` |
+| POST | `/task/{taskID}/rewind` | Rewind the visible Task conversation timeline Body: `anchor`, `reason`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.rewind` |
+| POST | `/task/{taskID}/rewind/clear` | Clear the Task conversation visibility cursor Errors: `DirectoryRequiredError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.clearRewindCursor` |
+| POST | `/task/{taskID}/session/{sessionID}/cancel` | Cancel a task agent session Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `TaskCancellationIncompleteError`, `TaskGlobalProjectBindingError`. | `task.session.cancel` |
+| POST | `/task/{taskID}/session/{sessionID}/operator-steer` | Steer a task agent session through operator coordination Body: `message`, `request_id`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `OperatorSteerRequestConflictError`, `OperatorSteerTargetError`, `TaskGlobalProjectBindingError`. | `task.session.operatorSteer` |
 | GET | `/task/{taskID}/status` | Get task status Errors: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.status` |
-| PATCH | `/task/{taskID}/title` | Update task title Body: `title`; Errors: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.updateTitle` |
-| GET | `/task/{taskID}/trace` | Get task AgentTrace events (all sessions) Errors: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.trace` |
+| PATCH | `/task/{taskID}/title` | Update task title Body: `title`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.updateTitle` |
+| GET | `/task/{taskID}/trace` | Get task AgentTrace events (all sessions) Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.trace` |
 | GET | `/task/{taskID}/transcript` | Page task transcript, newest messages first by page Errors: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.transcript` |
-| GET | `/task/{taskID}/turn-artifacts` | Project terminal artifacts onto the owning Task turn Errors: `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.turnArtifacts` |
-| GET | `/task/{taskID}/turn-artifacts/detail` | Read verified delivery records by Task turn or as one Mission child catalog Required query parameters `scope`; Errors: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.turnArtifactDetails` |
-| GET | `/tasks` | List project tasks Errors: `BadRequestError`. | `task.list` |
+| GET | `/task/{taskID}/turn-artifacts` | Project terminal artifacts onto the owning Task turn Errors: `DirectoryRequiredError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.turnArtifacts` |
+| GET | `/task/{taskID}/turn-artifacts/detail` | Read verified delivery records by Task turn or as one Mission child catalog Required query parameters `scope`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.turnArtifactDetails` |
+| GET | `/tasks` | List project tasks Errors: `BadRequestError`, `DirectoryRequiredError`. | `task.list` |
 | GET | `/work-ledger` | List Work Ledger rows Errors: `BadRequestError`. | `workLedger.list` |
 | GET | `/work-ledger/archive` | List archived Work Ledger rows Errors: `BadRequestError`. | `workLedger.listArchived` |
 | GET | `/work-ledger/events` | Subscribe to Work Ledger change notifications Errors: `UnknownError`. | `workLedger.events` |
-| PATCH | `/work-ledger/item/{kind}/{itemID}/pin` | Pin or unpin a Work Ledger item Body: `pinned`; Errors: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `workLedger.setItemPinned` |
+| PATCH | `/work-ledger/item/{kind}/{itemID}/pin` | Pin or unpin a Work Ledger item Body: `pinned`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `workLedger.setItemPinned` |
 | PATCH | `/work-ledger/project/{projectID}/pin` | Pin or unpin a Work Ledger project Body: `pinned`; Errors: `BadRequestError`, `NotFoundError`. | `workLedger.setProjectPinned` |
-| GET | `/work-ledger/selection/{kind}/{id}` | Read the exact selected Work Ledger item Required query parameters `directory`; Errors: `BadRequestError`, `NotFoundError`. | `workLedger.selection` |
+| GET | `/work-ledger/selection/{kind}/{id}` | Read the exact selected Work Ledger item Required query parameters `directory`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`. | `workLedger.selection` |
 
 ### Session
 
 | Method | Path | Summary | operationId |
 |---|---|---|---|
-| GET | `/session` | List sessions Errors: `BadRequestError`. | `session.list` |
-| POST | `/session` | Create session Body: `kind`, `metadata`, `parentID`, `permission`, `title`; Errors: `BadRequestError`, `MissionSessionAuthorityError`. | `session.create` |
+| GET | `/session` | List sessions Errors: `BadRequestError`, `DirectoryRequiredError`. | `session.list` |
+| POST | `/session` | Create session Body: `kind`, `metadata`, `parentID`, `permission`, `title`; Errors: `BadRequestError`, `DirectoryRequiredError`, `MissionSessionAuthorityError`. | `session.create` |
 | GET | `/session/global` | List sessions across projects Errors: `BadRequestError`. | `session.listGlobal` |
-| POST | `/session/provision` | Provision a standalone assistant session in a fresh worktree Body: `requestID`, `title`; Errors: `BadRequestError`, `WorktreeNotGitError`. | `session.provision` |
-| GET | `/session/status` | Get session status Errors: `BadRequestError`. | `session.status` |
-| DELETE | `/session/{sessionID}` | Delete session Errors: `BadRequestError`, `MissionSessionAuthorityError`, `NotFoundError`, `SessionDeletionInProgressError`, `TaskArtifactDeletionCommittedError`, `TaskBoundSessionDeletionError`, `TaskCancellationIncompleteError`, `UnknownError`. | `session.delete` |
-| GET | `/session/{sessionID}` | Get session Errors: `BadRequestError`, `NotFoundError`. | `session.get` |
-| PATCH | `/session/{sessionID}` | Update session Body: `time`, `title`; Errors: `BadRequestError`, `MissionSessionAuthorityError`, `NotFoundError`. | `session.update` |
-| POST | `/session/{sessionID}/abort` | Abort session Body: `clearInbox`, `expectedControlID`, `expectedInputMessageID`, `stopBackground`; Errors: `BadRequestError`, `MissionSessionAuthorityError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `session.abort` |
-| GET | `/session/{sessionID}/children` | Get session children Errors: `BadRequestError`, `NotFoundError`. | `session.children` |
-| POST | `/session/{sessionID}/command` | Send command Body: `agent`, `appendSystemPrompt`, `arguments`, `command`, `maxSteps`, `messageID`, `model`, `parts`, `variant`; Errors: `AttachmentMediaTypeConflictError`, `BadRequestError`, `CommandArgumentsError`, `CommandProjectionChangedError`, `ConfigCandidateValidationError`, `DeclarativeHookBlockedError`, `FileNotFoundError`, `MissingModelConfigError`, `MissionSessionAuthorityError`, `NotFoundError`, `ProviderModelNotFoundError`, `PublicSessionExecutionBusyError`, `PublicSessionPromptIdentityConflictError`, `RootSessionExecutionAuthorityError`, `TaskGlobalProjectBindingError`. | `session.command` |
-| POST | `/session/{sessionID}/composer-prediction` | Predict an optional next message for a settled conversation Body: `assistantMessageID`, `inputMessageID`, `trigger`; Errors: `BadRequestError`, `NotFoundError`. | `session.composerPrediction` |
-| GET | `/session/{sessionID}/config` | Get session effective configuration Errors: `AuthReadError`, `BadRequestError`, `ChildSessionConfigError`, `ConfigCandidateValidationError`, `ConversationCapabilityInvalidAssignmentError`, `NotFoundError`, `ProviderModelNotFoundError`. | `session.config.get` |
-| PATCH | `/session/{sessionID}/config` | Update session configuration overlay Body: `agent`, `expert_squads`, `model`, `permission_mode`, `prompt`, `prompt_profile`, `runtime_templates`, `sandbox`, `security_preset`, `skill_mounts`, `variant`; Errors: `AuthReadError`, `BadRequestError`, `ChildSessionConfigError`, `ConfigCandidateValidationError`, `ConversationCapabilityInvalidAssignmentError`, `NotFoundError`, `ProviderModelNotFoundError`, `SessionSecurityTransitionConflict`, `TaskPackageRevisionBindingError`, `TaskPromptProfileImmutableError`. | `session.config.update` |
-| GET | `/session/{sessionID}/context` | Inspect session context diagnostics Errors: `BadRequestError`, `NotFoundError`. | `session.context` |
-| GET | `/session/{sessionID}/conversation` | Hydrate session conversation state Errors: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `session.conversation` |
-| GET | `/session/{sessionID}/conversation/history` | Page older session conversation transcript Errors: `BadRequestError`, `NotFoundError`. | `session.conversation.history` |
-| GET | `/session/{sessionID}/diff` | Get message diff Errors: `BadRequestError`, `NotFoundError`, `SnapshotIntegrityError`, `UnknownError`. | `session.diff` |
-| GET | `/session/{sessionID}/events` | Subscribe to session events Errors: `BadRequestError`, `NotFoundError`, `UnknownError`. | `session.events` |
-| POST | `/session/{sessionID}/fork` | Fork session Body: `isolation`, `messageID`, `purpose`, `settledOnly`, `throughMessageID`, `title`; Errors: `BadRequestError`, `IncompleteSessionForkError`, `MissionSessionAuthorityError`, `NotFoundError`, `SideChatSourceError`, `TaskBoundSessionForkError`, `WorktreeNotGitError`. | `session.fork` |
-| GET | `/session/{sessionID}/forks` | List session forks Errors: `BadRequestError`, `NotFoundError`. | `session.forks` |
-| GET | `/session/{sessionID}/harness/stream` | Stream live HarnessPort events Errors: `BadRequestError`, `NotFoundError`, `UnknownError`. | `session.harnessStream` |
-| DELETE | `/session/{sessionID}/inbox` | Clear pending session inbox Errors: `BadRequestError`, `NotFoundError`. | `session.inbox.clear` |
-| GET | `/session/{sessionID}/inbox` | Get session inbox queue Errors: `BadRequestError`, `NotFoundError`. | `session.inbox.get` |
-| POST | `/session/{sessionID}/inbox` | Enqueue session inbox message Body: `agent`, `lane`, `model`, `parts`, `requestID`, `variant`, `wakeup`; Errors: `BadRequestError`, `MissionSessionAuthorityError`, `NotFoundError`, `RuntimeExecutionAdmissionClosedError`, `SessionInboxRequestConflictError`, `TaskGlobalProjectBindingError`. | `session.inbox.enqueue` |
-| POST | `/session/{sessionID}/inbox/resume` | Resume parked session inbox Errors: `BadRequestError`, `NotFoundError`, `RuntimeExecutionAdmissionClosedError`. | `session.inbox.resume` |
-| DELETE | `/session/{sessionID}/inbox/{itemID}` | Remove pending session inbox item Errors: `BadRequestError`, `NotFoundError`, `SessionInboxItemNotPendingError`. | `session.inbox.remove` |
-| PATCH | `/session/{sessionID}/inbox/{itemID}` | Update pending session inbox item Body: `expectedNeighborID`, `expectedText`, `kind`, `text`, `toIndex`; Errors: `BadRequestError`, `NotFoundError`, `RuntimeExecutionAdmissionClosedError`, `SessionInboxEditConflictError`, `SessionInboxItemNotPendingError`, `SessionInboxMoveConflictError`, `SessionInboxSteerUnavailableError`. | `session.inbox.update` |
-| POST | `/session/{sessionID}/init` | Initialize session Body: `messageID`, `modelID`, `providerID`; Errors: `AttachmentMediaTypeConflictError`, `BadRequestError`, `CommandArgumentsError`, `CommandProjectionChangedError`, `ConfigCandidateValidationError`, `DeclarativeHookBlockedError`, `FileNotFoundError`, `MissingModelConfigError`, `MissionSessionAuthorityError`, `NotFoundError`, `ProviderModelNotFoundError`, `PublicSessionExecutionBusyError`, `PublicSessionPromptIdentityConflictError`, `RootSessionExecutionAuthorityError`, `TaskGlobalProjectBindingError`. | `session.init` |
-| GET | `/session/{sessionID}/instructions` | List session instruction sources Errors: `BadRequestError`, `NotFoundError`. | `session.instructions` |
-| GET | `/session/{sessionID}/interactive-artifact/{artifactID}` | Read session interactive artifact Errors: `BadRequestError`, `InteractiveArtifactCorruptionError`, `NotFoundError`. | `interactiveArtifact.readSessionArtifact` |
-| GET | `/session/{sessionID}/interactive-artifact/{artifactID}/mcp-app/events` | Subscribe to MCP App capability changes Errors: `BadRequestError`, `NotFoundError`, `UnknownError`. | `interactiveArtifact.eventsMcpApp` |
-| POST | `/session/{sessionID}/interactive-artifact/{artifactID}/mcp-app/request` | Forward an MCP App request Body: `method`, `params`; Errors: `BadRequestError`, `McpAppHostForbiddenError`, `NotFoundError`, `UnknownError`. | `interactiveArtifact.requestMcpApp` |
-| GET | `/session/{sessionID}/message` | Get session messages Errors: `BadRequestError`, `NotFoundError`. | `session.messages` |
-| POST | `/session/{sessionID}/message` | Send message Body: `agent`, `appendSystemPrompt`, `format`, `maxSteps`, `messageID`, `model`, `parts`, `variant`; Errors: `AttachmentMediaTypeConflictError`, `AuthReadError`, `BadRequestError`, `ConfigCandidateValidationError`, `DeclarativeHookBlockedError`, `MissingModelConfigError`, `MissionSessionAuthorityError`, `NotFoundError`, `ProviderModelNotFoundError`, `PublicSessionExecutionBusyError`, `PublicSessionPromptIdentityConflictError`, `RootSessionExecutionAuthorityError`, `RuntimeExecutionAdmissionClosedError`, `TaskGlobalProjectBindingError`. | `session.prompt` |
-| DELETE | `/session/{sessionID}/message/{messageID}` | Delete message Errors: `BadRequestError`, `NotFoundError`. | `session.deleteMessage` |
-| GET | `/session/{sessionID}/message/{messageID}` | Get message Errors: `BadRequestError`, `NotFoundError`. | `session.message` |
-| DELETE | `/session/{sessionID}/message/{messageID}/part/{partID}` | (no summary) Errors: `BadRequestError`, `NotFoundError`. | `part.delete` |
-| GET | `/session/{sessionID}/message/{messageID}/part/{partID}` | Get message part Errors: `BadRequestError`, `NotFoundError`. | `session.messagePart` |
-| PATCH | `/session/{sessionID}/message/{messageID}/part/{partID}` | (no summary) Body: `anchor_id`, `artifactID`, `attempt`, `author`, `auto`, `billing`, `callID`, `contextPruning`, `cost`, `covered_parts`, `error`, `filename`, `files`, `focus`, `hash`, `id`, `issues`, `kind`, `mediaType`, `message`, `messageID`, `metadata`, `mime`, `orderKey`, `origin`, `originalTool`, `originalType`, `overflow`, `path`, `presentation`, `provider`, `providerMetadata`, `publishedAt`, `range`, `reason`, `sessionID`, `snapshot`, `snippet`, `source`, `sourceId`, `state`, `symbol`, `tail_start_id`, `text`, `time`, `timing`, `title`, `tokens`, `tool`, `toolPartID`, `type`, `url`; Errors: `BadRequestError`, `NotFoundError`. | `part.update` |
-| GET | `/session/{sessionID}/native-control-events` | Subscribe to browser and desktop control changes for a session Errors: `BadRequestError`, `NotFoundError`, `UnknownError`. | `session.nativeControlEvents` |
-| POST | `/session/{sessionID}/rewind` | Preview or apply session file rewind and conversation fork Body: `applyFiles`, `expectedPreviewToken`, `forkConversation`, `targetMessageID`; Errors: `BadRequestError`, `IncompleteSessionForkError`, `MissionSessionAuthorityError`, `NotFoundError`, `RewindPreviewStaleError`, `SessionRewindApplyError`, `SnapshotIntegrityError`, `TaskBoundSessionForkError`, `UnknownError`. | `session.rewind` |
-| POST | `/session/{sessionID}/shell` | Run shell command Body: `agent`, `command`, `messageID`, `model`; Errors: `BadRequestError`, `ConfigCandidateValidationError`, `DeclarativeHookBlockedError`, `MissingModelConfigError`, `MissionSessionAuthorityError`, `NotFoundError`, `ProviderModelNotFoundError`, `PublicSessionExecutionBusyError`, `PublicSessionPromptIdentityConflictError`, `RootSessionExecutionAuthorityError`. | `session.shell` |
-| GET | `/session/{sessionID}/side-chat` | List side conversations Errors: `NotFoundError`. | `session.sideChats` |
-| POST | `/session/{sessionID}/side-chat` | Open side conversation Errors: `BadRequestError`, `NotFoundError`, `SideChatSourceError`. | `session.createSideChat` |
-| POST | `/session/{sessionID}/summarize` | Summarize session Body: `auto`, `focus`, `modelID`, `providerID`; Errors: `BadRequestError`, `MissionSessionAuthorityError`, `NotFoundError`. | `session.summarize` |
-| GET | `/session/{sessionID}/todo` | Get session todos Errors: `BadRequestError`, `NotFoundError`. | `session.todo` |
-| GET | `/session/{sessionID}/trace` | Get session AgentTrace events Errors: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `session.trace` |
-| GET | `/session/{sessionID}/turn-artifacts` | Project Mission child Task artifacts onto their owning turns Errors: `NotFoundError`. | `session.turnArtifacts` |
-| GET | `/session/{sessionID}/usage` | Read session usage Errors: `BadRequestError`, `NotFoundError`. | `session.usage` |
+| POST | `/session/provision` | Provision a standalone assistant session in a fresh worktree Body: `requestID`, `title`; Errors: `BadRequestError`, `DirectoryRequiredError`, `WorktreeNotGitError`. | `session.provision` |
+| GET | `/session/status` | Get session status Errors: `BadRequestError`, `DirectoryRequiredError`. | `session.status` |
+| DELETE | `/session/{sessionID}` | Delete session Errors: `BadRequestError`, `DirectoryRequiredError`, `MissionSessionAuthorityError`, `NotFoundError`, `SessionDeletionInProgressError`, `TaskArtifactDeletionCommittedError`, `TaskBoundSessionDeletionError`, `TaskCancellationIncompleteError`, `UnknownError`. | `session.delete` |
+| GET | `/session/{sessionID}` | Get session Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`. | `session.get` |
+| PATCH | `/session/{sessionID}` | Update session Body: `time`, `title`; Errors: `BadRequestError`, `DirectoryRequiredError`, `MissionSessionAuthorityError`, `NotFoundError`. | `session.update` |
+| POST | `/session/{sessionID}/abort` | Abort session Body: `clearInbox`, `expectedControlID`, `expectedInputMessageID`, `stopBackground`; Errors: `BadRequestError`, `DirectoryRequiredError`, `MissionSessionAuthorityError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `session.abort` |
+| GET | `/session/{sessionID}/children` | Get session children Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`. | `session.children` |
+| POST | `/session/{sessionID}/command` | Send command Body: `agent`, `appendSystemPrompt`, `arguments`, `command`, `maxSteps`, `messageID`, `model`, `parts`, `variant`; Errors: `AttachmentMediaTypeConflictError`, `BadRequestError`, `CommandArgumentsError`, `CommandProjectionChangedError`, `ConfigCandidateValidationError`, `DeclarativeHookBlockedError`, `DirectoryRequiredError`, `FileNotFoundError`, `MissingModelConfigError`, `MissionSessionAuthorityError`, `NotFoundError`, `ProviderModelNotFoundError`, `PublicSessionExecutionBusyError`, `PublicSessionPromptIdentityConflictError`, `RootSessionExecutionAuthorityError`, `TaskGlobalProjectBindingError`. | `session.command` |
+| POST | `/session/{sessionID}/composer-prediction` | Predict an optional next message for a settled conversation Body: `assistantMessageID`, `inputMessageID`, `trigger`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`. | `session.composerPrediction` |
+| GET | `/session/{sessionID}/config` | Get session effective configuration Errors: `AuthReadError`, `BadRequestError`, `ChildSessionConfigError`, `ConfigCandidateValidationError`, `ConversationCapabilityInvalidAssignmentError`, `DirectoryRequiredError`, `NotFoundError`, `ProviderModelNotFoundError`. | `session.config.get` |
+| PATCH | `/session/{sessionID}/config` | Update session configuration overlay Body: `agent`, `expert_squads`, `model`, `permission_mode`, `prompt`, `prompt_profile`, `runtime_templates`, `sandbox`, `security_preset`, `skill_mounts`, `variant`; Errors: `AuthReadError`, `BadRequestError`, `ChildSessionConfigError`, `ConfigCandidateValidationError`, `ConversationCapabilityInvalidAssignmentError`, `DirectoryRequiredError`, `NotFoundError`, `ProviderModelNotFoundError`, `SessionSecurityTransitionConflict`, `TaskPackageRevisionBindingError`, `TaskPromptProfileImmutableError`. | `session.config.update` |
+| GET | `/session/{sessionID}/context` | Inspect session context diagnostics Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`. | `session.context` |
+| GET | `/session/{sessionID}/conversation` | Hydrate session conversation state Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `session.conversation` |
+| GET | `/session/{sessionID}/conversation/history` | Page older session conversation transcript Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`. | `session.conversation.history` |
+| GET | `/session/{sessionID}/diff` | Get message diff Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `SnapshotIntegrityError`, `UnknownError`. | `session.diff` |
+| GET | `/session/{sessionID}/events` | Subscribe to session events Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `UnknownError`. | `session.events` |
+| POST | `/session/{sessionID}/fork` | Fork session Body: `isolation`, `messageID`, `purpose`, `settledOnly`, `throughMessageID`, `title`; Errors: `BadRequestError`, `DirectoryRequiredError`, `IncompleteSessionForkError`, `MissionSessionAuthorityError`, `NotFoundError`, `SideChatSourceError`, `TaskBoundSessionForkError`, `WorktreeNotGitError`. | `session.fork` |
+| GET | `/session/{sessionID}/forks` | List session forks Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`. | `session.forks` |
+| GET | `/session/{sessionID}/harness/stream` | Stream live HarnessPort events Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `UnknownError`. | `session.harnessStream` |
+| DELETE | `/session/{sessionID}/inbox` | Clear pending session inbox Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`. | `session.inbox.clear` |
+| GET | `/session/{sessionID}/inbox` | Get session inbox queue Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`. | `session.inbox.get` |
+| POST | `/session/{sessionID}/inbox` | Enqueue session inbox message Body: `agent`, `lane`, `model`, `parts`, `requestID`, `variant`, `wakeup`; Errors: `BadRequestError`, `DirectoryRequiredError`, `MissionSessionAuthorityError`, `NotFoundError`, `RuntimeExecutionAdmissionClosedError`, `SessionInboxRequestConflictError`, `TaskGlobalProjectBindingError`. | `session.inbox.enqueue` |
+| POST | `/session/{sessionID}/inbox/resume` | Resume parked session inbox Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `RuntimeExecutionAdmissionClosedError`. | `session.inbox.resume` |
+| DELETE | `/session/{sessionID}/inbox/{itemID}` | Remove pending session inbox item Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `SessionInboxItemNotPendingError`. | `session.inbox.remove` |
+| PATCH | `/session/{sessionID}/inbox/{itemID}` | Update pending session inbox item Body: `expectedNeighborID`, `expectedText`, `kind`, `text`, `toIndex`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `RuntimeExecutionAdmissionClosedError`, `SessionInboxEditConflictError`, `SessionInboxItemNotPendingError`, `SessionInboxMoveConflictError`, `SessionInboxSteerUnavailableError`. | `session.inbox.update` |
+| POST | `/session/{sessionID}/init` | Initialize session Body: `messageID`, `modelID`, `providerID`; Errors: `AttachmentMediaTypeConflictError`, `BadRequestError`, `CommandArgumentsError`, `CommandProjectionChangedError`, `ConfigCandidateValidationError`, `DeclarativeHookBlockedError`, `DirectoryRequiredError`, `FileNotFoundError`, `MissingModelConfigError`, `MissionSessionAuthorityError`, `NotFoundError`, `ProviderModelNotFoundError`, `PublicSessionExecutionBusyError`, `PublicSessionPromptIdentityConflictError`, `RootSessionExecutionAuthorityError`, `TaskGlobalProjectBindingError`. | `session.init` |
+| GET | `/session/{sessionID}/instructions` | List session instruction sources Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`. | `session.instructions` |
+| GET | `/session/{sessionID}/interactive-artifact/{artifactID}` | Read session interactive artifact Errors: `BadRequestError`, `DirectoryRequiredError`, `InteractiveArtifactCorruptionError`, `NotFoundError`. | `interactiveArtifact.readSessionArtifact` |
+| GET | `/session/{sessionID}/interactive-artifact/{artifactID}/mcp-app/events` | Subscribe to MCP App capability changes Errors: `BadRequestError`, `DirectoryRequiredError`, `InteractiveArtifactCorruptionError`, `NotFoundError`, `UnknownError`. | `interactiveArtifact.eventsMcpApp` |
+| POST | `/session/{sessionID}/interactive-artifact/{artifactID}/mcp-app/request` | Forward an MCP App request Body: `method`, `params`; Errors: `BadRequestError`, `DirectoryRequiredError`, `ImmutableContentError`, `InteractiveArtifactCorruptionError`, `McpAppHostForbiddenError`, `NotFoundError`, `UnknownError`. | `interactiveArtifact.requestMcpApp` |
+| GET | `/session/{sessionID}/message` | Get session messages Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`. | `session.messages` |
+| POST | `/session/{sessionID}/message` | Send message Body: `agent`, `appendSystemPrompt`, `format`, `maxSteps`, `messageID`, `model`, `parts`, `variant`; Errors: `AttachmentMediaTypeConflictError`, `AuthReadError`, `BadRequestError`, `ConfigCandidateValidationError`, `DeclarativeHookBlockedError`, `DirectoryRequiredError`, `MissingModelConfigError`, `MissionSessionAuthorityError`, `NotFoundError`, `ProviderModelNotFoundError`, `PublicSessionExecutionBusyError`, `PublicSessionPromptIdentityConflictError`, `RootSessionExecutionAuthorityError`, `RuntimeExecutionAdmissionClosedError`, `TaskGlobalProjectBindingError`. | `session.prompt` |
+| DELETE | `/session/{sessionID}/message/{messageID}` | Delete message Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`. | `session.deleteMessage` |
+| GET | `/session/{sessionID}/message/{messageID}` | Get message Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`. | `session.message` |
+| DELETE | `/session/{sessionID}/message/{messageID}/part/{partID}` | (no summary) Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`. | `part.delete` |
+| GET | `/session/{sessionID}/message/{messageID}/part/{partID}` | Get message part Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`. | `session.messagePart` |
+| PATCH | `/session/{sessionID}/message/{messageID}/part/{partID}` | (no summary) Body: `anchor_id`, `artifactID`, `attempt`, `author`, `auto`, `billing`, `callID`, `contextPruning`, `cost`, `covered_parts`, `error`, `filename`, `files`, `focus`, `hash`, `id`, `issues`, `kind`, `mediaType`, `message`, `messageID`, `metadata`, `mime`, `orderKey`, `origin`, `originalTool`, `originalType`, `overflow`, `path`, `presentation`, `provider`, `providerMetadata`, `publishedAt`, `range`, `reason`, `sessionID`, `snapshot`, `snippet`, `source`, `sourceId`, `state`, `symbol`, `tail_start_id`, `text`, `time`, `timing`, `title`, `tokens`, `tool`, `toolPartID`, `type`, `url`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`. | `part.update` |
+| GET | `/session/{sessionID}/native-control-events` | Subscribe to browser and desktop control changes for a session Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `UnknownError`. | `session.nativeControlEvents` |
+| POST | `/session/{sessionID}/rewind` | Preview or apply session file rewind and conversation fork Body: `applyFiles`, `expectedPreviewToken`, `forkConversation`, `targetMessageID`; Errors: `BadRequestError`, `DirectoryRequiredError`, `IncompleteSessionForkError`, `MissionSessionAuthorityError`, `NotFoundError`, `RewindPreviewStaleError`, `SessionRewindApplyError`, `SnapshotIntegrityError`, `TaskBoundSessionForkError`, `UnknownError`. | `session.rewind` |
+| POST | `/session/{sessionID}/shell` | Run shell command Body: `agent`, `command`, `messageID`, `model`; Errors: `BadRequestError`, `ConfigCandidateValidationError`, `DeclarativeHookBlockedError`, `DirectoryRequiredError`, `MissingModelConfigError`, `MissionSessionAuthorityError`, `NotFoundError`, `ProviderModelNotFoundError`, `PublicSessionExecutionBusyError`, `PublicSessionPromptIdentityConflictError`, `RootSessionExecutionAuthorityError`. | `session.shell` |
+| GET | `/session/{sessionID}/side-chat` | List side conversations Errors: `DirectoryRequiredError`, `NotFoundError`. | `session.sideChats` |
+| POST | `/session/{sessionID}/side-chat` | Open side conversation Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `SideChatSourceError`. | `session.createSideChat` |
+| POST | `/session/{sessionID}/summarize` | Summarize session Body: `auto`, `focus`, `modelID`, `providerID`; Errors: `BadRequestError`, `DirectoryRequiredError`, `MissionSessionAuthorityError`, `NotFoundError`. | `session.summarize` |
+| GET | `/session/{sessionID}/todo` | Get session todos Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`. | `session.todo` |
+| GET | `/session/{sessionID}/trace` | Get session AgentTrace events Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `session.trace` |
+| GET | `/session/{sessionID}/turn-artifacts` | Project Mission child Task artifacts onto their owning turns Errors: `DirectoryRequiredError`, `NotFoundError`. | `session.turnArtifacts` |
+| GET | `/session/{sessionID}/usage` | Read session usage Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`. | `session.usage` |
 
 ### Continuous goals
 
 | Method | Path | Summary | operationId |
 |---|---|---|---|
-| GET | `/continuous-goal/{kind}/{ownerID}` | Read continuous goal Errors: `BadRequestError`, `ContinuousGoalError`. | `continuousGoal.get` |
-| PATCH | `/continuous-goal/{kind}/{ownerID}` | Update continuous goal Body: `expectedRevision`, `goalID`, `reason`, `requestID`, `status`, `tokenBudget`, `turnBudget`; Errors: `BadRequestError`, `ContinuousGoalError`. | `continuousGoal.update` |
-| POST | `/continuous-goal/{kind}/{ownerID}` | Create continuous goal Body: `objective`, `requestID`, `tokenBudget`, `turnBudget`; Errors: `BadRequestError`, `ContinuousGoalError`. | `continuousGoal.create` |
+| GET | `/continuous-goal/{kind}/{ownerID}` | Read continuous goal Errors: `BadRequestError`, `ContinuousGoalError`, `DirectoryRequiredError`. | `continuousGoal.get` |
+| PATCH | `/continuous-goal/{kind}/{ownerID}` | Update continuous goal Body: `expectedRevision`, `goalID`, `reason`, `requestID`, `status`, `tokenBudget`, `turnBudget`; Errors: `BadRequestError`, `ContinuousGoalError`, `DirectoryRequiredError`. | `continuousGoal.update` |
+| POST | `/continuous-goal/{kind}/{ownerID}` | Create continuous goal Body: `objective`, `requestID`, `tokenBudget`, `turnBudget`; Errors: `BadRequestError`, `ContinuousGoalError`, `DirectoryRequiredError`. | `continuousGoal.create` |
 
 ### Coding
 
 | Method | Path | Summary | operationId |
 |---|---|---|---|
-| POST | `/coding/chat/session` | Create right sidebar Chat session Body: `model`, `requestID`, `variant`; Errors: `AuthReadError`, `BadRequestError`, `ConfigCandidateValidationError`, `ProjectConversationCreationConflictError`, `ProjectConversationCreationUnavailableError`, `ProviderModelNotFoundError`. | `coding.chat.session.create` |
-| DELETE | `/coding/chat/session/{sessionID}` | Delete right sidebar Chat session Errors: `ArchiveTargetChangedError`, `BadRequestError`, `NotFoundError`, `SessionDeletionInProgressError`, `TaskBoundSessionDeletionError`, `TaskCancellationIncompleteError`. | `coding.chat.session.delete` |
-| GET | `/coding/chat/session/{sessionID}` | Claim right sidebar Chat session Errors: `BadRequestError`, `NotFoundError`. | `coding.chat.session.get` |
-| PATCH | `/coding/chat/session/{sessionID}` | Update right sidebar Chat session Body: `title`; Errors: `BadRequestError`, `NotFoundError`. | `coding.chat.session.update` |
-| POST | `/coding/chat/session/{sessionID}/abort` | Abort right sidebar Chat session Body: `expectedInputMessageID`, `expectedUpdatedAt`, `stopKind`; Errors: `BadRequestError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `coding.chat.session.abort` |
-| PATCH | `/coding/chat/session/{sessionID}/archive` | Archive or restore right sidebar Chat session Body: `archived`; Errors: `BadRequestError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `coding.chat.session.setArchived` |
-| PATCH | `/coding/chat/session/{sessionID}/selection` | Update right sidebar Chat task selection Body: `taskID`; Errors: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `coding.chat.session.selection.update` |
-| GET | `/coding/chat/sessions` | List right sidebar Chat sessions Errors: `BadRequestError`. | `coding.chat.sessions.list` |
-| POST | `/coding/cli/open` | Open coding CLI Body: `cliID`, `cwd`, `terminalProfileID`; Errors: `BadRequestError`. | `coding.cli.open` |
-| GET | `/coding/cli/profiles` | List installed coding CLIs Errors: `BadRequestError`. | `coding.cli.profiles` |
-| POST | `/coding/work/session` | Create right sidebar Work session Body: `model`, `requestID`, `variant`; Errors: `AuthReadError`, `BadRequestError`, `ConfigCandidateValidationError`, `ProjectConversationCreationConflictError`, `ProjectConversationCreationUnavailableError`, `ProviderModelNotFoundError`. | `coding.work.session.create` |
-| DELETE | `/coding/work/session/{sessionID}` | Delete right sidebar Work session Errors: `ArchiveTargetChangedError`, `BadRequestError`, `NotFoundError`, `SessionDeletionInProgressError`, `TaskBoundSessionDeletionError`, `TaskCancellationIncompleteError`. | `coding.work.session.delete` |
-| GET | `/coding/work/session/{sessionID}` | Claim right sidebar Work session Errors: `BadRequestError`, `NotFoundError`. | `coding.work.session.get` |
-| PATCH | `/coding/work/session/{sessionID}` | Update right sidebar Work session Body: `title`; Errors: `BadRequestError`, `NotFoundError`. | `coding.work.session.update` |
-| POST | `/coding/work/session/{sessionID}/abort` | Abort right sidebar Work session Body: `expectedInputMessageID`, `expectedUpdatedAt`, `stopKind`; Errors: `BadRequestError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `coding.work.session.abort` |
-| PATCH | `/coding/work/session/{sessionID}/archive` | Archive or restore right sidebar Work session Body: `archived`; Errors: `BadRequestError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `coding.work.session.setArchived` |
-| PATCH | `/coding/work/session/{sessionID}/selection` | Update right sidebar Work task selection Body: `taskID`; Errors: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `coding.work.session.selection.update` |
-| GET | `/coding/work/sessions` | List right sidebar Work sessions Errors: `BadRequestError`. | `coding.work.sessions.list` |
+| POST | `/coding/chat/session` | Create right sidebar Chat session Body: `model`, `requestID`, `variant`; Errors: `AuthReadError`, `BadRequestError`, `ConfigCandidateValidationError`, `DirectoryRequiredError`, `ProjectConversationCreationConflictError`, `ProjectConversationCreationUnavailableError`, `ProviderModelNotFoundError`. | `coding.chat.session.create` |
+| DELETE | `/coding/chat/session/{sessionID}` | Delete right sidebar Chat session Errors: `ArchiveTargetChangedError`, `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `SessionDeletionInProgressError`, `TaskBoundSessionDeletionError`, `TaskCancellationIncompleteError`. | `coding.chat.session.delete` |
+| GET | `/coding/chat/session/{sessionID}` | Claim right sidebar Chat session Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`. | `coding.chat.session.get` |
+| PATCH | `/coding/chat/session/{sessionID}` | Update right sidebar Chat session Body: `title`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`. | `coding.chat.session.update` |
+| POST | `/coding/chat/session/{sessionID}/abort` | Abort right sidebar Chat session Body: `expectedInputMessageID`, `expectedUpdatedAt`, `stopKind`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `coding.chat.session.abort` |
+| PATCH | `/coding/chat/session/{sessionID}/archive` | Archive or restore right sidebar Chat session Body: `archived`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `coding.chat.session.setArchived` |
+| PATCH | `/coding/chat/session/{sessionID}/selection` | Update right sidebar Chat task selection Body: `taskID`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `coding.chat.session.selection.update` |
+| GET | `/coding/chat/sessions` | List right sidebar Chat sessions Errors: `BadRequestError`, `DirectoryRequiredError`. | `coding.chat.sessions.list` |
+| POST | `/coding/cli/open` | Open coding CLI Body: `cliID`, `cwd`, `terminalProfileID`; Errors: `BadRequestError`, `DirectoryRequiredError`. | `coding.cli.open` |
+| GET | `/coding/cli/profiles` | List installed coding CLIs Errors: `BadRequestError`, `DirectoryRequiredError`. | `coding.cli.profiles` |
+| POST | `/coding/work/session` | Create right sidebar Work session Body: `model`, `requestID`, `variant`; Errors: `AuthReadError`, `BadRequestError`, `ConfigCandidateValidationError`, `DirectoryRequiredError`, `ProjectConversationCreationConflictError`, `ProjectConversationCreationUnavailableError`, `ProviderModelNotFoundError`. | `coding.work.session.create` |
+| DELETE | `/coding/work/session/{sessionID}` | Delete right sidebar Work session Errors: `ArchiveTargetChangedError`, `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `SessionDeletionInProgressError`, `TaskBoundSessionDeletionError`, `TaskCancellationIncompleteError`. | `coding.work.session.delete` |
+| GET | `/coding/work/session/{sessionID}` | Claim right sidebar Work session Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`. | `coding.work.session.get` |
+| PATCH | `/coding/work/session/{sessionID}` | Update right sidebar Work session Body: `title`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`. | `coding.work.session.update` |
+| POST | `/coding/work/session/{sessionID}/abort` | Abort right sidebar Work session Body: `expectedInputMessageID`, `expectedUpdatedAt`, `stopKind`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `coding.work.session.abort` |
+| PATCH | `/coding/work/session/{sessionID}/archive` | Archive or restore right sidebar Work session Body: `archived`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `TaskCancellationIncompleteError`. | `coding.work.session.setArchived` |
+| PATCH | `/coding/work/session/{sessionID}/selection` | Update right sidebar Work task selection Body: `taskID`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `coding.work.session.selection.update` |
+| GET | `/coding/work/sessions` | List right sidebar Work sessions Errors: `BadRequestError`, `DirectoryRequiredError`. | `coding.work.sessions.list` |
 
 ### Channel
 
 | Method | Path | Summary | operationId |
 |---|---|---|---|
-| GET | `/channel` | List channels | `channel.list` |
-| POST | `/channel/attachment` | Create a temporary channel attachment URL Body: `data`, `filename`, `mime`; Errors: `BadRequestError`. | `channel.attachment.create` |
+| GET | `/channel` | List channels Errors: `DirectoryRequiredError`. | `channel.list` |
+| POST | `/channel/attachment` | Create a temporary channel attachment URL Body: `data`, `filename`, `mime`; Errors: `BadRequestError`, `DirectoryRequiredError`. | `channel.attachment.create` |
 | GET | `/channel/attachment/{id}` | Read a temporary channel attachment Errors: `BadRequestError`, `NotFoundError`. | `channel.attachment.get` |
-| POST | `/channel/delivery` | Reconcile channel delivery parts Body: `command`, `platform`; Errors: `BadRequestError`. | `channel.delivery` |
-| POST | `/channel/message` | Handle channel message Body: `allow_create`, `attachments`, `channel`, `model`, `platform`, `reply_to`, `request_id`, `source`, `task_id`, `text`, `thread`, `user_id`; Errors: `BadRequestError`, `ChannelIngressConflict`. | `channel.message` |
-| GET | `/channel/message/{platform}/{requestID}` | Read original channel ingress evidence Errors: `BadRequestError`, `NotFoundError`. | `channel.messageInspect` |
-| GET | `/channel/runtime` | Get managed channel runtime | `channel.runtime` |
-| POST | `/channel/runtime/restart` | Restart managed channel runtime Errors: `ProjectConfigCommittedReconcileError`. | `channel.runtime.restart` |
+| POST | `/channel/delivery` | Reconcile channel delivery parts Body: `command`, `platform`; Errors: `BadRequestError`, `DirectoryRequiredError`. | `channel.delivery` |
+| POST | `/channel/message` | Handle channel message Body: `allow_create`, `attachments`, `channel`, `model`, `platform`, `reply_to`, `request_id`, `source`, `task_id`, `text`, `thread`, `user_id`; Errors: `BadRequestError`, `ChannelIngressConflict`, `DirectoryRequiredError`. | `channel.message` |
+| GET | `/channel/message/{platform}/{requestID}` | Read original channel ingress evidence Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`. | `channel.messageInspect` |
+| GET | `/channel/runtime` | Get managed channel runtime Errors: `DirectoryRequiredError`. | `channel.runtime` |
+| POST | `/channel/runtime/restart` | Restart managed channel runtime Errors: `DirectoryRequiredError`, `ProjectConfigCommittedReconcileError`. | `channel.runtime.restart` |
 
 ### Gateway
 
 | Method | Path | Summary | operationId |
 |---|---|---|---|
-| GET | `/gateway/capabilities` | List gateway capabilities | `gateway.capabilities` |
-| POST | `/gateway/channel/{platform}/message` | Handle gateway channel message Body: `allow_create`, `attachments`, `channel`, `model`, `reply_to`, `request_id`, `source`, `task_id`, `text`, `thread`, `user_id`; Errors: `BadRequestError`. | `gateway.channel.message` |
-| POST | `/gateway/control/action` | Run gateway control action Body: `acceptance_gap`, `acceptance_specs`, `action`, `agentCursor`, `allow_create`, `artifact_sources`, `channel`, `checks`, `directory`, `evidence_reads`, `expectedPackageDigest`, `goalID`, `id`, `include`, `includeInteractions`, `interactionID`, `inventory_before`, `isolation`, `match`, `max_bytes`, `messageID`, `messages`, `metadata`, `mode`, `model`, `platform`, `productPillar`, `promptProfile`, `queries`, `reads`, `reason`, `request`, `request_id`, `response`, `sessionID`, `source`, `sources`, `summary`, `target`, `taskID`, `taskIDs`, `task_acceptances`, `task_reviews`, `text`, `thread`, `throughMessageID`, `title`, `unresolved_criteria`, `user_id`, `variant`, `workflowCursor`; Errors: `BadRequestError`, `IncompleteSessionForkError`, `MissionSessionAuthorityError`, `TaskBoundSessionForkError`. | `gateway.control.action` |
-| POST | `/gateway/control/message` | Handle gateway control message Body: `allow_create`, `attachments`, `channel`, `model`, `request_id`, `sessionID`, `source`, `surface`, `taskID`, `text`, `thread`, `user_id`; Errors: `BadRequestError`. | `gateway.control.message` |
+| GET | `/gateway/capabilities` | List gateway capabilities Errors: `DirectoryRequiredError`. | `gateway.capabilities` |
+| POST | `/gateway/channel/{platform}/message` | Handle gateway channel message Body: `allow_create`, `attachments`, `channel`, `model`, `reply_to`, `request_id`, `source`, `task_id`, `text`, `thread`, `user_id`; Errors: `BadRequestError`, `DirectoryRequiredError`. | `gateway.channel.message` |
+| POST | `/gateway/control/action` | Run gateway control action Body: `acceptance_gap`, `acceptance_specs`, `action`, `agentCursor`, `allow_create`, `artifact_sources`, `channel`, `checks`, `directory`, `evidence_reads`, `expectedPackageDigest`, `goalID`, `id`, `include`, `includeInteractions`, `interactionID`, `inventory_before`, `isolation`, `match`, `max_bytes`, `messageID`, `messages`, `metadata`, `mode`, `model`, `platform`, `productPillar`, `promptProfile`, `queries`, `reads`, `reason`, `request`, `request_id`, `response`, `sessionID`, `source`, `sources`, `summary`, `target`, `taskID`, `taskIDs`, `task_acceptances`, `task_reviews`, `text`, `thread`, `throughMessageID`, `title`, `unresolved_criteria`, `user_id`, `variant`, `workflowCursor`; Errors: `BadRequestError`, `DirectoryRequiredError`, `IncompleteSessionForkError`, `MissionSessionAuthorityError`, `TaskBoundSessionForkError`. | `gateway.control.action` |
+| POST | `/gateway/control/message` | Handle gateway control message Body: `allow_create`, `attachments`, `channel`, `model`, `request_id`, `sessionID`, `source`, `surface`, `taskID`, `text`, `thread`, `user_id`; Errors: `BadRequestError`, `DirectoryRequiredError`. | `gateway.control.message` |
 | GET | `/gateway/rsi/asset` | Read scope-bound Genome asset content Required query parameters `path`; Errors: `RsiDomainError`. | `gateway.rsi.asset` |
 | POST | `/gateway/rsi/assets/edit` | RSI editAsset Body: `content`, `expected`, `extraEdits`, `hypothesis`, `idempotencyKey`, `microToolSource`, `path`, `projectID`, `scope`, `title`; Errors: `RsiDomainError`. | `gateway.rsi.editAsset` |
 | POST | `/gateway/rsi/budget/resolve` | RSI resolveBudget Body: `action`, `callID`, `expected`, `idempotencyKey`, `projectID`, `reason`, `resolvedMicroUsd`, `scope`; Errors: `RsiDomainError`. | `gateway.rsi.resolveBudget` |
@@ -378,14 +378,14 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | POST | `/gateway/rsi/rollback` | RSI rollback Body: `expected`, `idempotencyKey`, `projectID`, `reason`, `scope`, `targetActivationID`; Errors: `RsiDomainError`. | `gateway.rsi.rollback` |
 | GET | `/gateway/rsi/skills` | List crystallized and evolved Genome skills with telemetry Errors: `RsiDomainError`. | `gateway.rsi.skills` |
 | POST | `/gateway/rsi/skills/action` | RSI skillAction Body: `action`, `expected`, `idempotencyKey`, `projectID`, `scope`, `skillName`, `source`; Errors: `RsiDomainError`. | `gateway.rsi.skillAction` |
-| GET | `/gateway/stats` | Get gateway stats Errors: `NotFoundError`. | `gateway.stats` |
+| GET | `/gateway/stats` | Get gateway stats Errors: `DirectoryRequiredError`, `NotFoundError`. | `gateway.stats` |
 
 ### Attachment
 
 | Method | Path | Summary | operationId |
 |---|---|---|---|
-| POST | `/attachment` | Upload a conversation attachment Required query parameters `filename`; Errors: `AttachmentInvalidImageError`, `AttachmentMediaTypeConflictError`. | `attachment.create` |
-| POST | `/attachment/directory-reference` | Reference a local directory Body: `path`; Errors: `AttachmentMediaTypeConflictError`. | `attachment.createDirectoryReference` |
+| POST | `/attachment` | Upload a conversation attachment Required query parameters `filename`; Errors: `AttachmentInvalidImageError`, `AttachmentMediaTypeConflictError`, `DirectoryRequiredError`. | `attachment.create` |
+| POST | `/attachment/directory-reference` | Reference a local directory Body: `path`; Errors: `AttachmentMediaTypeConflictError`, `DirectoryRequiredError`. | `attachment.createDirectoryReference` |
 | GET | `/attachment/{projectID}/{name}` | Fetch a task attachment Errors: `AttachmentImageRenditionError`, `BadRequestError`, `UnknownError`. | `attachment.get` |
 | GET | `/attachment/{projectID}/{name}/reference` | Read a verified attachment reference | `attachment.reference` |
 
@@ -393,182 +393,182 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 
 | Method | Path | Summary | operationId |
 |---|---|---|---|
-| GET | `/panel/capabilities` | List panel capabilities Errors: `BadRequestError`. | `panel.capabilities` |
-| GET | `/panel/knowledge/memory` | List memory files for current project | `panel.knowledge.memory.list` |
-| POST | `/panel/knowledge/memory/search` | Search memories Body: `limit`, `query`, `resultUnit`; Errors: `BadRequestError`. | `panel.knowledge.memory.search` |
-| DELETE | `/panel/knowledge/memory/{id}` | Delete memory file Errors: `NotFoundError`. | `panel.knowledge.memory.delete` |
-| GET | `/panel/knowledge/memory/{id}` | Get memory file content (all chunks) Errors: `NotFoundError`. | `panel.knowledge.memory.get` |
-| POST | `/panel/message` | Handle desktop panel message Body: `allow_create`, `attachments`, `channel`, `model`, `request_id`, `sessionID`, `source`, `surface`, `taskID`, `text`, `thread`, `user_id`; Errors: `BadRequestError`, `MissionSessionAuthorityError`. | `panel.message` |
-| POST | `/panel/message/stream` | Handle desktop panel message with streaming Body: `allow_create`, `attachments`, `channel`, `model`, `request_id`, `sessionID`, `source`, `surface`, `taskID`, `text`, `thread`, `user_id`; Errors: `BadRequestError`, `MissionSessionAuthorityError`, `UnknownError`. | `panel.message.stream` |
+| GET | `/panel/capabilities` | List panel capabilities Errors: `BadRequestError`, `DirectoryRequiredError`. | `panel.capabilities` |
+| GET | `/panel/knowledge/memory` | List memory files for current project Errors: `DirectoryRequiredError`. | `panel.knowledge.memory.list` |
+| POST | `/panel/knowledge/memory/search` | Search memories Body: `limit`, `query`, `resultUnit`; Errors: `BadRequestError`, `DirectoryRequiredError`. | `panel.knowledge.memory.search` |
+| DELETE | `/panel/knowledge/memory/{id}` | Delete memory file Errors: `DirectoryRequiredError`, `NotFoundError`. | `panel.knowledge.memory.delete` |
+| GET | `/panel/knowledge/memory/{id}` | Get memory file content (all chunks) Errors: `DirectoryRequiredError`, `NotFoundError`. | `panel.knowledge.memory.get` |
+| POST | `/panel/message` | Handle desktop panel message Body: `allow_create`, `attachments`, `channel`, `model`, `request_id`, `sessionID`, `source`, `surface`, `taskID`, `text`, `thread`, `user_id`; Errors: `BadRequestError`, `DirectoryRequiredError`, `MissionSessionAuthorityError`. | `panel.message` |
+| POST | `/panel/message/stream` | Handle desktop panel message with streaming Body: `allow_create`, `attachments`, `channel`, `model`, `request_id`, `sessionID`, `source`, `surface`, `taskID`, `text`, `thread`, `user_id`; Errors: `BadRequestError`, `DirectoryRequiredError`, `MissionSessionAuthorityError`, `UnknownError`. | `panel.message.stream` |
 
 ### Expert Squad
 
 | Method | Path | Summary | operationId |
 |---|---|---|---|
-| GET | `/expert-squad/catalog` | Resolve the active expert-squad capability projection Errors: `AuthReadError`, `BadRequestError`, `NotFoundError`, `UnknownError`. | `expertSquad.catalog` |
-| GET | `/expert-squad/configuration` | Get expert squad configuration Required query parameters `id`, `installationScope`; Errors: `BadRequestError`, `ExpertSquadPackageError`. | `expertSquad.configuration.get` |
-| PUT | `/expert-squad/configuration` | Update expert squad configuration Body: `id`, `installationScope`, `updates`; Errors: `BadRequestError`, `ExpertSquadPackageError`. | `expertSquad.configuration.update` |
-| GET | `/expert-squad/diagnostics` | Page Expert Squad discovery diagnostics Errors: `BadRequestError`, `ExpertSquadCatalogCursorInvalidError`, `ExpertSquadCatalogRevisionConflictError`, `UnknownError`. | `expertSquad.diagnostics` |
-| POST | `/expert-squad/export` | Export an expert squad ZIP archive Body: `id`, `installationScope`; Errors: `BadRequestError`, `ExpertSquadPackageError`. | `expertSquad.export` |
-| POST | `/expert-squad/import-exact-file` | Import an exact hosted expert squad ZIP revision Body: `archiveBase64`, `expectedCurrentPackageDigest`, `expectedID`, `expectedNamespace`, `expectedPackageDigest`, `expectedVersion`, `filename`, `installationScope`; Errors: `BadRequestError`, `ExpertSquadPackageError`, `ExpertSquadPackageMutationConflictError`. | `expertSquad.importExactFile` |
-| POST | `/expert-squad/import-file` | Import an expert squad ZIP archive Body: `archiveBase64`, `expectedCurrentPackageDigest`, `filename`, `installationScope`; Errors: `BadRequestError`, `ExpertSquadPackageError`, `ExpertSquadPackageMutationConflictError`. | `expertSquad.importFile` |
-| POST | `/expert-squad/import-folder` | Import an expert squad folder Body: `expectedCurrentPackageDigest`, `installationScope`, `sourceDirectory`; Errors: `BadRequestError`, `ExpertSquadPackageError`, `ExpertSquadPackageMutationConflictError`. | `expertSquad.importFolder` |
-| GET | `/expert-squad/inspect` | Inspect one expert-squad declaration Required query parameters `directory`, `id`; Errors: `BadRequestError`, `ExpertSquadCatalogCursorInvalidError`, `ExpertSquadCatalogRevisionConflictError`, `NotFoundError`, `UnknownError`. | `expertSquad.inspect` |
-| POST | `/expert-squad/install-payload` | Install one bundled expert squad Body: `id`, `installationScope`; Errors: `BadRequestError`, `ExpertSquadPackageError`, `ExpertSquadPackageMutationConflictError`. | `expertSquad.installPayload` |
-| GET | `/expert-squad/inventory-status` | Get expert-squad inventory status Errors: `BadRequestError`, `UnknownError`. | `expertSquad.inventoryStatus` |
-| GET | `/expert-squad/market` | Browse bundled expert squads Errors: `BadRequestError`, `ExpertSquadCatalogCursorInvalidError`, `ExpertSquadCatalogRevisionConflictError`, `ExpertSquadPackageError`. | `expertSquad.market` |
-| GET | `/expert-squad/market/detail` | Inspect one bundled expert squad Required query parameters `id`; Errors: `BadRequestError`, `ExpertSquadPackageError`, `NotFoundError`. | `expertSquad.marketDetail` |
-| POST | `/expert-squad/multica/preview` | Preview a Multica squad import Body: `mapping`, `squadID`; Errors: `BadRequestError`, `ExpertSquadPackageError`. | `expertSquad.multicaPreview` |
-| GET | `/expert-squad/multica/squads` | List Multica squads with expert-squad installation status Errors: `BadRequestError`, `ExpertSquadPackageError`. | `expertSquad.multicaSquads` |
-| GET | `/expert-squad/mutation-recovery` | Read preserved package mutation evidence Required query parameters `id`, `installationScope`; Errors: `BadRequestError`, `NotFoundError`. | `expertSquad.mutationRecovery` |
-| POST | `/expert-squad/release-payload` | Release bundled expert-squad packages Errors: `BadRequestError`, `ExpertSquadPackageError`, `ExpertSquadPackageMutationConflictError`. | `expertSquad.releasePayload` |
-| POST | `/expert-squad/repair-bundled` | Replace obsolete bundled Expert Squad installations Errors: `BadRequestError`, `ExpertSquadPackageError`. | `expertSquad.repairBundled` |
-| GET | `/expert-squad/search` | Search expert-squad declarations Errors: `BadRequestError`, `ExpertSquadCatalogCursorInvalidError`, `ExpertSquadCatalogRevisionConflictError`, `UnknownError`. | `expertSquad.search` |
-| GET | `/expert-squad/settings/detail` | Load one full expert-squad settings declaration Required query parameters `directory`, `id`, `installationScope`; Errors: `BadRequestError`, `NotFoundError`, `UnknownError`. | `expertSquad.settingsDetail` |
-| POST | `/expert-squad/uninstall` | Uninstall an expert squad package Body: `id`, `installationScope`, `replacementID`; Errors: `AuthReadError`, `BadRequestError`, `ExpertSquadPackageError`. | `expertSquad.uninstall` |
-| POST | `/expert-squad/update` | Update an installed expert squad Body: `expectedCurrentPackageDigest`, `id`, `installationScope`, `source`; Errors: `BadRequestError`, `ExpertSquadPackageError`, `ExpertSquadPackageMutationConflictError`. | `expertSquad.update` |
-| POST | `/expert-squad/validate-folder` | Validate an expert squad source folder Body: `sourceDirectory`; Errors: `BadRequestError`, `ExpertSquadPackageError`. | `expertSquad.validateFolder` |
+| GET | `/expert-squad/catalog` | Resolve the active expert-squad capability projection Errors: `AuthReadError`, `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `UnknownError`. | `expertSquad.catalog` |
+| GET | `/expert-squad/configuration` | Get expert squad configuration Required query parameters `id`, `installationScope`; Errors: `BadRequestError`, `DirectoryRequiredError`, `ExpertSquadPackageError`. | `expertSquad.configuration.get` |
+| PUT | `/expert-squad/configuration` | Update expert squad configuration Body: `id`, `installationScope`, `updates`; Errors: `BadRequestError`, `DirectoryRequiredError`, `ExpertSquadPackageError`. | `expertSquad.configuration.update` |
+| GET | `/expert-squad/diagnostics` | Page Expert Squad discovery diagnostics Errors: `BadRequestError`, `DirectoryRequiredError`, `ExpertSquadCatalogCursorInvalidError`, `ExpertSquadCatalogRevisionConflictError`, `UnknownError`. | `expertSquad.diagnostics` |
+| POST | `/expert-squad/export` | Export an expert squad ZIP archive Body: `id`, `installationScope`; Errors: `BadRequestError`, `DirectoryRequiredError`, `ExpertSquadPackageError`. | `expertSquad.export` |
+| POST | `/expert-squad/import-exact-file` | Import an exact hosted expert squad ZIP revision Body: `archiveBase64`, `expectedCurrentPackageDigest`, `expectedID`, `expectedNamespace`, `expectedPackageDigest`, `expectedVersion`, `filename`, `installationScope`; Errors: `BadRequestError`, `DirectoryRequiredError`, `ExpertSquadPackageError`, `ExpertSquadPackageMutationConflictError`. | `expertSquad.importExactFile` |
+| POST | `/expert-squad/import-file` | Import an expert squad ZIP archive Body: `archiveBase64`, `expectedCurrentPackageDigest`, `filename`, `installationScope`; Errors: `BadRequestError`, `DirectoryRequiredError`, `ExpertSquadPackageError`, `ExpertSquadPackageMutationConflictError`. | `expertSquad.importFile` |
+| POST | `/expert-squad/import-folder` | Import an expert squad folder Body: `expectedCurrentPackageDigest`, `installationScope`, `sourceDirectory`; Errors: `BadRequestError`, `DirectoryRequiredError`, `ExpertSquadPackageError`, `ExpertSquadPackageMutationConflictError`. | `expertSquad.importFolder` |
+| GET | `/expert-squad/inspect` | Inspect one expert-squad declaration Required query parameters `directory`, `id`; Errors: `BadRequestError`, `DirectoryRequiredError`, `ExpertSquadCatalogCursorInvalidError`, `ExpertSquadCatalogRevisionConflictError`, `NotFoundError`, `UnknownError`. | `expertSquad.inspect` |
+| POST | `/expert-squad/install-payload` | Install one bundled expert squad Body: `id`, `installationScope`; Errors: `BadRequestError`, `DirectoryRequiredError`, `ExpertSquadPackageError`, `ExpertSquadPackageMutationConflictError`. | `expertSquad.installPayload` |
+| GET | `/expert-squad/inventory-status` | Get expert-squad inventory status Errors: `BadRequestError`, `DirectoryRequiredError`, `UnknownError`. | `expertSquad.inventoryStatus` |
+| GET | `/expert-squad/market` | Browse bundled expert squads Errors: `BadRequestError`, `DirectoryRequiredError`, `ExpertSquadCatalogCursorInvalidError`, `ExpertSquadCatalogRevisionConflictError`, `ExpertSquadPackageError`. | `expertSquad.market` |
+| GET | `/expert-squad/market/detail` | Inspect one bundled expert squad Required query parameters `id`; Errors: `BadRequestError`, `DirectoryRequiredError`, `ExpertSquadPackageError`, `NotFoundError`. | `expertSquad.marketDetail` |
+| POST | `/expert-squad/multica/preview` | Preview a Multica squad import Body: `mapping`, `squadID`; Errors: `BadRequestError`, `DirectoryRequiredError`, `ExpertSquadPackageError`. | `expertSquad.multicaPreview` |
+| GET | `/expert-squad/multica/squads` | List Multica squads with expert-squad installation status Errors: `BadRequestError`, `DirectoryRequiredError`, `ExpertSquadPackageError`. | `expertSquad.multicaSquads` |
+| GET | `/expert-squad/mutation-recovery` | Read preserved package mutation evidence Required query parameters `id`, `installationScope`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`. | `expertSquad.mutationRecovery` |
+| POST | `/expert-squad/release-payload` | Release bundled expert-squad packages Errors: `BadRequestError`, `DirectoryRequiredError`, `ExpertSquadPackageError`, `ExpertSquadPackageMutationConflictError`. | `expertSquad.releasePayload` |
+| POST | `/expert-squad/repair-bundled` | Replace obsolete bundled Expert Squad installations Errors: `BadRequestError`, `DirectoryRequiredError`, `ExpertSquadPackageError`. | `expertSquad.repairBundled` |
+| GET | `/expert-squad/search` | Search expert-squad declarations Errors: `BadRequestError`, `DirectoryRequiredError`, `ExpertSquadCatalogCursorInvalidError`, `ExpertSquadCatalogRevisionConflictError`, `UnknownError`. | `expertSquad.search` |
+| GET | `/expert-squad/settings/detail` | Load one full expert-squad settings declaration Required query parameters `directory`, `id`, `installationScope`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `UnknownError`. | `expertSquad.settingsDetail` |
+| POST | `/expert-squad/uninstall` | Uninstall an expert squad package Body: `id`, `installationScope`, `replacementID`; Errors: `AuthReadError`, `BadRequestError`, `DirectoryRequiredError`, `ExpertSquadPackageError`. | `expertSquad.uninstall` |
+| POST | `/expert-squad/update` | Update an installed expert squad Body: `expectedCurrentPackageDigest`, `id`, `installationScope`, `source`; Errors: `BadRequestError`, `DirectoryRequiredError`, `ExpertSquadPackageError`, `ExpertSquadPackageMutationConflictError`. | `expertSquad.update` |
+| POST | `/expert-squad/validate-folder` | Validate an expert squad source folder Body: `sourceDirectory`; Errors: `BadRequestError`, `DirectoryRequiredError`, `ExpertSquadPackageError`. | `expertSquad.validateFolder` |
 
 ### Mission Skill
 
 | Method | Path | Summary | operationId |
 |---|---|---|---|
-| GET | `/mission-skill/catalog` | List Mission Skills Errors: `BadRequestError`, `NotFoundError`, `UnknownError`. | `missionSkill.catalog` |
-| POST | `/mission-skill/directory` | Prepare Mission Skill Directory Body: `source`; Errors: `BadRequestError`, `NotFoundError`, `UnknownError`. | `missionSkill.directory` |
-| GET | `/mission-skill/settings` | Inspect Mission Skill Settings Errors: `BadRequestError`, `NotFoundError`, `UnknownError`. | `missionSkill.settings` |
+| GET | `/mission-skill/catalog` | List Mission Skills Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `UnknownError`. | `missionSkill.catalog` |
+| POST | `/mission-skill/directory` | Prepare Mission Skill Directory Body: `source`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `UnknownError`. | `missionSkill.directory` |
+| GET | `/mission-skill/settings` | Inspect Mission Skill Settings Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `UnknownError`. | `missionSkill.settings` |
 
 ### Conversation Capabilities
 
 | Method | Path | Summary | operationId |
 |---|---|---|---|
-| GET | `/chat/capability` | Inspect native Chat capabilities Errors: `UnknownError`. | `chat.capability.get` |
-| PATCH | `/chat/capability` | Update native Chat capability assignments Body: `domain`, `kind`, `policy`, `ref`, `state`; Errors: `BadRequestError`, `UnknownError`. | `chat.capability.update` |
-| GET | `/work/capability` | Inspect native Work capabilities Errors: `UnknownError`. | `work.capability.get` |
-| PATCH | `/work/capability` | Update native Work capability assignments Body: `domain`, `kind`, `policy`, `ref`, `state`; Errors: `BadRequestError`, `UnknownError`. | `work.capability.update` |
+| GET | `/chat/capability` | Inspect native Chat capabilities Errors: `DirectoryRequiredError`, `UnknownError`. | `chat.capability.get` |
+| PATCH | `/chat/capability` | Update native Chat capability assignments Body: `domain`, `kind`, `policy`, `ref`, `state`; Errors: `BadRequestError`, `DirectoryRequiredError`, `UnknownError`. | `chat.capability.update` |
+| GET | `/work/capability` | Inspect native Work capabilities Errors: `DirectoryRequiredError`, `UnknownError`. | `work.capability.get` |
+| PATCH | `/work/capability` | Update native Work capability assignments Body: `domain`, `kind`, `policy`, `ref`, `state`; Errors: `BadRequestError`, `DirectoryRequiredError`, `UnknownError`. | `work.capability.update` |
 
 ### Skill
 
 | Method | Path | Summary | operationId |
 |---|---|---|---|
-| GET | `/agent` | List primary assistants | `app.agents` |
-| GET | `/skill` | List skills | `app.skills` |
-| GET | `/skill/directories` | Get skill directories | `skill.directories` |
-| POST | `/skill/import-file` | Import a dropped skill source Body: `archiveBase64`, `content`, `filename`, `files`, `policy`, `sourceName`; Errors: `BadRequestError`. | `skill.importFile` |
-| POST | `/skill/install` | Install or import a skill source Body: `kind`, `policy`, `value`; Errors: `BadRequestError`, `SkillLocalSourceError`. | `skill.install` |
-| GET | `/skill/installed` | List installed skills | `skill.installed` |
-| GET | `/skill/issues` | List Skill catalog issues | `skill.issues` |
-| GET | `/skill/market` | List skill markets | `skill.market` |
-| GET | `/skill/market/detail` | Inspect a Skill Market candidate Required query parameters `id`; Errors: `BadRequestError`, `SkillMarketSourceUnavailableError`, `SkillMarketUpstreamError`. | `skill.market.detail` |
-| POST | `/skill/market/install` | Install an inspected Skill Market candidate Body: `expected_hash`, `id`, `policy`; Errors: `BadRequestError`, `SkillMarketSourceUnavailableError`, `SkillMarketUpstreamError`. | `skill.market.install` |
-| GET | `/skill/market/search` | Search the Skill Market Required query parameters `query`; Errors: `BadRequestError`, `SkillMarketUpstreamError`. | `skill.market.search` |
-| PATCH | `/skill/mount` | Set a qualified skill mount override Body: `agentID`, `defaultSkillRef`, `expertSquadID`, `override`, `scope`, `sessionID`; Errors: `BadRequestError`. | `skill.setMountOverride` |
-| POST | `/skill/mount/batch` | Batch mount or unmount a default Skill across compatible Expert Squad agents Body: `defaultSkillRef`, `expertSquadID`, `override`; Errors: `BadRequestError`. | `skill.batchMountOverride` |
-| GET | `/skill/mounts` | List agent skill mounts | `skill.mounts` |
-| POST | `/skill/policy` | Set skill permission policy Body: `action`, `name`; Errors: `BadRequestError`. | `skill.policy` |
-| POST | `/skill/remove` | Remove a skill source Body: `kind`, `source`; Errors: `BadRequestError`, `SkillMarketSourceUnavailableError`. | `skill.remove` |
-| POST | `/skill/update` | Update an installed skill Body: `name`, `source`; Errors: `BadRequestError`. | `skill.update` |
+| GET | `/agent` | List primary assistants Errors: `DirectoryRequiredError`. | `app.agents` |
+| GET | `/skill` | List skills Errors: `DirectoryRequiredError`. | `app.skills` |
+| GET | `/skill/directories` | Get skill directories Errors: `DirectoryRequiredError`. | `skill.directories` |
+| POST | `/skill/import-file` | Import a dropped skill source Body: `archiveBase64`, `content`, `filename`, `files`, `policy`, `sourceName`; Errors: `BadRequestError`, `DirectoryRequiredError`. | `skill.importFile` |
+| POST | `/skill/install` | Install or import a skill source Body: `kind`, `policy`, `value`; Errors: `BadRequestError`, `DirectoryRequiredError`, `SkillLocalSourceError`. | `skill.install` |
+| GET | `/skill/installed` | List installed skills Errors: `DirectoryRequiredError`. | `skill.installed` |
+| GET | `/skill/issues` | List Skill catalog issues Errors: `DirectoryRequiredError`. | `skill.issues` |
+| GET | `/skill/market` | List skill markets Errors: `DirectoryRequiredError`. | `skill.market` |
+| GET | `/skill/market/detail` | Inspect a Skill Market candidate Required query parameters `id`; Errors: `BadRequestError`, `DirectoryRequiredError`, `SkillMarketSourceUnavailableError`, `SkillMarketUpstreamError`. | `skill.market.detail` |
+| POST | `/skill/market/install` | Install an inspected Skill Market candidate Body: `expected_hash`, `id`, `policy`; Errors: `BadRequestError`, `DirectoryRequiredError`, `SkillMarketSourceUnavailableError`, `SkillMarketUpstreamError`. | `skill.market.install` |
+| GET | `/skill/market/search` | Search the Skill Market Required query parameters `query`; Errors: `BadRequestError`, `DirectoryRequiredError`, `SkillMarketUpstreamError`. | `skill.market.search` |
+| PATCH | `/skill/mount` | Set a qualified skill mount override Body: `agentID`, `defaultSkillRef`, `expertSquadID`, `override`, `scope`, `sessionID`; Errors: `BadRequestError`, `DirectoryRequiredError`. | `skill.setMountOverride` |
+| POST | `/skill/mount/batch` | Batch mount or unmount a default Skill across compatible Expert Squad agents Body: `defaultSkillRef`, `expertSquadID`, `override`; Errors: `BadRequestError`, `DirectoryRequiredError`. | `skill.batchMountOverride` |
+| GET | `/skill/mounts` | List agent skill mounts Errors: `DirectoryRequiredError`. | `skill.mounts` |
+| POST | `/skill/policy` | Set skill permission policy Body: `action`, `name`; Errors: `BadRequestError`, `DirectoryRequiredError`. | `skill.policy` |
+| POST | `/skill/remove` | Remove a skill source Body: `kind`, `source`; Errors: `BadRequestError`, `DirectoryRequiredError`, `SkillMarketSourceUnavailableError`. | `skill.remove` |
+| POST | `/skill/update` | Update an installed skill Body: `name`, `source`; Errors: `BadRequestError`, `DirectoryRequiredError`. | `skill.update` |
 
 ### Export
 
 | Method | Path | Summary | operationId |
 |---|---|---|---|
-| GET | `/export/session/{sessionID}` | Export session messages Errors: `BadRequestError`, `NotFoundError`. | `export.session` |
+| GET | `/export/session/{sessionID}` | Export session messages Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`. | `export.session` |
 
 ### QuickNote
 
 | Method | Path | Summary | operationId |
 |---|---|---|---|
-| POST | `/api/v1/notes` | Create QuickNote Body: `content`; Errors: `BadRequestError`. | `quicknote.create` |
+| POST | `/api/v1/notes` | Create QuickNote Body: `content`; Errors: `BadRequestError`, `DirectoryRequiredError`. | `quicknote.create` |
 
 ### Browser
 
 | Method | Path | Summary | operationId |
 |---|---|---|---|
-| GET | `/browser/sessions` | List active native Browser Use sessions for a conversation Errors: `BadRequestError`, `UnknownError`. | `browser.sessions` |
-| POST | `/browser/sessions/open` | Open a browser session for a conversation Body: `browserTabId`, `headless`, `mode`, `ownership`, `sessionID`, `url`, `viewport`; Errors: `BadRequestError`, `BrowserOperationError`, `UnknownError`. | `browser.open` |
-| POST | `/browser/{browserSessionID}/close` | Close a browser session and its managed tabs Errors: `BadRequestError`, `BrowserOperationError`, `UnknownError`. | `browser.close` |
-| GET | `/browser/{browserSessionID}/devtools` | Read tab logs, requests and performance without taking control Errors: `BadRequestError`, `BrowserOperationError`, `UnknownError`. | `browser.devtools` |
-| POST | `/browser/{browserSessionID}/devtools/clear` | Clear tab console, network or all telemetry without taking control Body: `scope`, `tabId`; Errors: `BadRequestError`, `BrowserOperationError`, `UnknownError`. | `browser.devtoolsClear` |
-| POST | `/browser/{browserSessionID}/eval` | Take human control and evaluate a JavaScript expression in the tab Body: `expression`, `tabId`; Errors: `BadRequestError`, `BrowserOperationError`, `UnknownError`. | `browser.eval` |
-| POST | `/browser/{browserSessionID}/input` | Take control and send browser input or navigation Body: `action`, `tabId`; Errors: `BadRequestError`, `BrowserOperationError`, `UnknownError`. | `browser.input` |
-| POST | `/browser/{browserSessionID}/inspect` | Inspect an element by viewport coordinates or CSS selector without taking control Body: `selector`, `tabId`, `x`, `y`; Errors: `BadRequestError`, `BrowserOperationError`, `UnknownError`. | `browser.inspect` |
-| POST | `/browser/{browserSessionID}/return` | Return a Browser Use session to agent control Errors: `BadRequestError`, `BrowserOperationError`, `UnknownError`. | `browser.return` |
-| POST | `/browser/{browserSessionID}/screenshot` | Capture and store a PNG screenshot of a browser tab Body: `fullPage`, `tabId`; Errors: `BadRequestError`, `BrowserOperationError`, `UnknownError`. | `browser.screenshot` |
-| GET | `/browser/{browserSessionID}/stream` | Stream live CDP screencast frames for a Browser Use session over SSE Errors: `BadRequestError`, `BrowserOperationError`, `UnknownError`. | `browser.stream` |
-| GET | `/browser/{browserSessionID}/tabs` | List managed tabs, selection, viewport and navigation history Errors: `BadRequestError`, `BrowserOperationError`, `UnknownError`. | `browser.tabs` |
-| POST | `/browser/{browserSessionID}/tabs` | Open and select a new browser tab Body: `url`; Errors: `BadRequestError`, `BrowserOperationError`, `UnknownError`. | `browser.newTab` |
-| POST | `/browser/{browserSessionID}/tabs/attach` | Attach and select an existing real browser tab Body: `browserTabId`; Errors: `BadRequestError`, `BrowserOperationError`, `UnknownError`. | `browser.attachTab` |
-| DELETE | `/browser/{browserSessionID}/tabs/{tabId}` | Close a browser tab and report the surviving selection Errors: `BadRequestError`, `BrowserOperationError`, `UnknownError`. | `browser.closeTab` |
-| POST | `/browser/{browserSessionID}/tabs/{tabId}/select` | Select the active browser tab Errors: `BadRequestError`, `BrowserOperationError`, `UnknownError`. | `browser.selectTab` |
-| POST | `/browser/{browserSessionID}/takeover` | Take over a Browser Use session for human co-browsing Errors: `BadRequestError`, `BrowserOperationError`, `UnknownError`. | `browser.takeover` |
-| POST | `/browser/{browserSessionID}/viewport` | Resize the viewport in CSS pixels or restore the native browser viewport Body: `height`, `reset`, `tabId`, `width`; Errors: `BadRequestError`, `BrowserOperationError`, `UnknownError`. | `browser.viewport` |
+| GET | `/browser/sessions` | List active native Browser Use sessions for a conversation Errors: `BadRequestError`, `DirectoryRequiredError`, `UnknownError`. | `browser.sessions` |
+| POST | `/browser/sessions/open` | Open a browser session for a conversation Body: `browserTabId`, `headless`, `mode`, `ownership`, `sessionID`, `url`, `viewport`; Errors: `BadRequestError`, `BrowserOperationError`, `DirectoryRequiredError`, `UnknownError`. | `browser.open` |
+| POST | `/browser/{browserSessionID}/close` | Close a browser session and its managed tabs Errors: `BadRequestError`, `BrowserOperationError`, `DirectoryRequiredError`, `UnknownError`. | `browser.close` |
+| GET | `/browser/{browserSessionID}/devtools` | Read tab logs, requests and performance without taking control Errors: `BadRequestError`, `BrowserOperationError`, `DirectoryRequiredError`, `UnknownError`. | `browser.devtools` |
+| POST | `/browser/{browserSessionID}/devtools/clear` | Clear tab console, network or all telemetry without taking control Body: `scope`, `tabId`; Errors: `BadRequestError`, `BrowserOperationError`, `DirectoryRequiredError`, `UnknownError`. | `browser.devtoolsClear` |
+| POST | `/browser/{browserSessionID}/eval` | Take human control and evaluate a JavaScript expression in the tab Body: `expression`, `tabId`; Errors: `BadRequestError`, `BrowserOperationError`, `DirectoryRequiredError`, `UnknownError`. | `browser.eval` |
+| POST | `/browser/{browserSessionID}/input` | Take control and send browser input or navigation Body: `action`, `tabId`; Errors: `BadRequestError`, `BrowserOperationError`, `DirectoryRequiredError`, `UnknownError`. | `browser.input` |
+| POST | `/browser/{browserSessionID}/inspect` | Inspect an element by viewport coordinates or CSS selector without taking control Body: `selector`, `tabId`, `x`, `y`; Errors: `BadRequestError`, `BrowserOperationError`, `DirectoryRequiredError`, `UnknownError`. | `browser.inspect` |
+| POST | `/browser/{browserSessionID}/return` | Return a Browser Use session to agent control Errors: `BadRequestError`, `BrowserOperationError`, `DirectoryRequiredError`, `UnknownError`. | `browser.return` |
+| POST | `/browser/{browserSessionID}/screenshot` | Capture and store a PNG screenshot of a browser tab Body: `fullPage`, `tabId`; Errors: `BadRequestError`, `BrowserOperationError`, `DirectoryRequiredError`, `UnknownError`. | `browser.screenshot` |
+| GET | `/browser/{browserSessionID}/stream` | Stream live CDP screencast frames for a Browser Use session over SSE Errors: `BadRequestError`, `BrowserOperationError`, `DirectoryRequiredError`, `UnknownError`. | `browser.stream` |
+| GET | `/browser/{browserSessionID}/tabs` | List managed tabs, selection, viewport and navigation history Errors: `BadRequestError`, `BrowserOperationError`, `DirectoryRequiredError`, `UnknownError`. | `browser.tabs` |
+| POST | `/browser/{browserSessionID}/tabs` | Open and select a new browser tab Body: `url`; Errors: `BadRequestError`, `BrowserOperationError`, `DirectoryRequiredError`, `UnknownError`. | `browser.newTab` |
+| POST | `/browser/{browserSessionID}/tabs/attach` | Attach and select an existing real browser tab Body: `browserTabId`; Errors: `BadRequestError`, `BrowserOperationError`, `DirectoryRequiredError`, `UnknownError`. | `browser.attachTab` |
+| DELETE | `/browser/{browserSessionID}/tabs/{tabId}` | Close a browser tab and report the surviving selection Errors: `BadRequestError`, `BrowserOperationError`, `DirectoryRequiredError`, `UnknownError`. | `browser.closeTab` |
+| POST | `/browser/{browserSessionID}/tabs/{tabId}/select` | Select the active browser tab Errors: `BadRequestError`, `BrowserOperationError`, `DirectoryRequiredError`, `UnknownError`. | `browser.selectTab` |
+| POST | `/browser/{browserSessionID}/takeover` | Take over a Browser Use session for human co-browsing Errors: `BadRequestError`, `BrowserOperationError`, `DirectoryRequiredError`, `UnknownError`. | `browser.takeover` |
+| POST | `/browser/{browserSessionID}/viewport` | Resize the viewport in CSS pixels or restore the native browser viewport Body: `height`, `reset`, `tabId`, `width`; Errors: `BadRequestError`, `BrowserOperationError`, `DirectoryRequiredError`, `UnknownError`. | `browser.viewport` |
 
 ### Computer
 
 | Method | Path | Summary | operationId |
 |---|---|---|---|
-| GET | `/computer/health` | Inspect native Computer Use driver health and OS permissions Errors: `BadRequestError`, `UnknownError`. | `computer.health` |
-| POST | `/computer/return` | Return desktop control to Agent automation Body: `computerID`, `displayID`, `sessionID`; Errors: `BadRequestError`, `UnknownError`. | `computer.return` |
-| POST | `/computer/status` | Get Computer desktop ownership Body: `computerID`, `displayID`, `sessionID`; Errors: `BadRequestError`, `UnknownError`. | `computer.status` |
-| POST | `/computer/takeover` | Take over the current desktop Body: `computerID`, `displayID`, `sessionID`; Errors: `BadRequestError`, `UnknownError`. | `computer.takeover` |
+| GET | `/computer/health` | Inspect native Computer Use driver health and OS permissions Errors: `BadRequestError`, `DirectoryRequiredError`, `UnknownError`. | `computer.health` |
+| POST | `/computer/return` | Return desktop control to Agent automation Body: `computerID`, `displayID`, `sessionID`; Errors: `BadRequestError`, `DirectoryRequiredError`, `UnknownError`. | `computer.return` |
+| POST | `/computer/status` | Get Computer desktop ownership Body: `computerID`, `displayID`, `sessionID`; Errors: `BadRequestError`, `DirectoryRequiredError`, `UnknownError`. | `computer.status` |
+| POST | `/computer/takeover` | Take over the current desktop Body: `computerID`, `displayID`, `sessionID`; Errors: `BadRequestError`, `DirectoryRequiredError`, `UnknownError`. | `computer.takeover` |
 
 ### MCP
 
 | Method | Path | Summary | operationId |
 |---|---|---|---|
-| DELETE | `/mcp` | Remove project MCP servers Body: `names`; Errors: `BadRequestError`, `NotFoundError`, `UnknownError`. | `mcp.remove` |
-| GET | `/mcp` | Get MCP status | `mcp.status` |
-| POST | `/mcp` | Add MCP server Body: `config`, `credentialSecret`, `name`; Errors: `BadRequestError`. | `mcp.add` |
-| DELETE | `/mcp/auth` | Remove MCP OAuth Body: `name`; Errors: `BadRequestError`, `NotFoundError`, `UnknownError`. | `mcp.auth.remove` |
-| POST | `/mcp/auth` | Start MCP OAuth Body: `name`; Errors: `BadRequestError`, `MCPConnectionConfigurationChangedError`, `NotFoundError`, `UnknownError`. | `mcp.auth.start` |
-| POST | `/mcp/auth/authenticate` | Authenticate MCP OAuth Body: `name`; Errors: `BadRequestError`, `MCPConnectionConfigurationChangedError`, `NotFoundError`, `UnknownError`. | `mcp.auth.authenticate` |
-| POST | `/mcp/auth/callback` | Complete MCP OAuth Body: `code`, `name`, `state`; Errors: `BadRequestError`, `MCPOAuthStateError`, `NotFoundError`, `UnknownError`. | `mcp.auth.callback` |
-| POST | `/mcp/connect` | (no summary) Body: `name`; Errors: `BadRequestError`, `MCPAuthorizationRequiredError`, `MCPConnectionConfigurationChangedError`, `NotFoundError`, `UnknownError`. | `mcp.connect` |
-| POST | `/mcp/disconnect` | (no summary) Body: `name`; Errors: `BadRequestError`, `MCPConnectionConfigurationChangedError`, `NotFoundError`. | `mcp.disconnect` |
-| GET | `/mcp/discovery` | Scan external MCP server configurations Errors: `BadRequestError`. | `mcp.discovery.scan` |
-| POST | `/mcp/discovery/dismiss` | Dismiss external MCP discovery prompt fingerprints Body: `fingerprints`, `restore`; Errors: `BadRequestError`. | `mcp.discovery.dismiss` |
-| POST | `/mcp/discovery/import` | Import discovered external MCP servers Body: `items`, `targetScope`; Errors: `BadRequestError`, `McpDiscoveryTargetNotFoundError`. | `mcp.discovery.import` |
-| GET | `/mcp/project` | Get project-owned MCP status | `mcp.project.status` |
-| GET | `/mcp/tools` | Get discovered MCP tools for connected servers | `mcp.tools` |
+| DELETE | `/mcp` | Remove project MCP servers Body: `names`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `UnknownError`. | `mcp.remove` |
+| GET | `/mcp` | Get MCP status Errors: `DirectoryRequiredError`. | `mcp.status` |
+| POST | `/mcp` | Add MCP server Body: `config`, `credentialSecret`, `name`; Errors: `BadRequestError`, `DirectoryRequiredError`. | `mcp.add` |
+| DELETE | `/mcp/auth` | Remove MCP OAuth Body: `name`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `UnknownError`. | `mcp.auth.remove` |
+| POST | `/mcp/auth` | Start MCP OAuth Body: `name`; Errors: `BadRequestError`, `DirectoryRequiredError`, `MCPConnectionConfigurationChangedError`, `NotFoundError`, `UnknownError`. | `mcp.auth.start` |
+| POST | `/mcp/auth/authenticate` | Authenticate MCP OAuth Body: `name`; Errors: `BadRequestError`, `DirectoryRequiredError`, `MCPConnectionConfigurationChangedError`, `NotFoundError`, `UnknownError`. | `mcp.auth.authenticate` |
+| POST | `/mcp/auth/callback` | Complete MCP OAuth Body: `code`, `name`, `state`; Errors: `BadRequestError`, `DirectoryRequiredError`, `MCPOAuthStateError`, `NotFoundError`, `UnknownError`. | `mcp.auth.callback` |
+| POST | `/mcp/connect` | (no summary) Body: `name`; Errors: `BadRequestError`, `DirectoryRequiredError`, `MCPAuthorizationRequiredError`, `MCPConnectionConfigurationChangedError`, `NotFoundError`, `UnknownError`. | `mcp.connect` |
+| POST | `/mcp/disconnect` | (no summary) Body: `name`; Errors: `BadRequestError`, `DirectoryRequiredError`, `MCPConnectionConfigurationChangedError`, `NotFoundError`. | `mcp.disconnect` |
+| GET | `/mcp/discovery` | Scan external MCP server configurations Errors: `BadRequestError`, `DirectoryRequiredError`. | `mcp.discovery.scan` |
+| POST | `/mcp/discovery/dismiss` | Dismiss external MCP discovery prompt fingerprints Body: `fingerprints`, `restore`; Errors: `BadRequestError`, `DirectoryRequiredError`. | `mcp.discovery.dismiss` |
+| POST | `/mcp/discovery/import` | Import discovered external MCP servers Body: `items`, `targetScope`; Errors: `BadRequestError`, `DirectoryRequiredError`, `McpDiscoveryTargetNotFoundError`. | `mcp.discovery.import` |
+| GET | `/mcp/project` | Get project-owned MCP status Errors: `DirectoryRequiredError`. | `mcp.project.status` |
+| GET | `/mcp/tools` | Get discovered MCP tools for connected servers Errors: `DirectoryRequiredError`. | `mcp.tools` |
 
 ### Permission
 
 | Method | Path | Summary | operationId |
 |---|---|---|---|
-| GET | `/permission` | List durable pending permission requests | `permission.list` |
-| GET | `/permission/grants` | List active permission grants | `permission.grants` |
-| POST | `/permission/grants/{grantID}/revoke` | Revoke an active permission grant Errors: `BadRequestError`, `NotFoundError`. | `permission.revoke` |
-| GET | `/permission/history` | List permission ledger history | `permission.history` |
-| POST | `/permission/{requestID}/reply` | Decide a pending permission request Body: `actorID`, `decision`, `message`; Errors: `BadRequestError`, `NotFoundError`, `PermissionDecisionIneligibleError`, `PluginServiceNotFoundError`. | `permission.reply` |
+| GET | `/permission` | List durable pending permission requests Errors: `DirectoryRequiredError`. | `permission.list` |
+| GET | `/permission/grants` | List active permission grants Errors: `DirectoryRequiredError`. | `permission.grants` |
+| POST | `/permission/grants/{grantID}/revoke` | Revoke an active permission grant Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`. | `permission.revoke` |
+| GET | `/permission/history` | List permission ledger history Errors: `DirectoryRequiredError`. | `permission.history` |
+| POST | `/permission/{requestID}/reply` | Decide a pending permission request Body: `actorID`, `decision`, `message`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `PermissionDecisionIneligibleError`, `PluginServiceNotFoundError`. | `permission.reply` |
 
 ### Provider
 
 | Method | Path | Summary | operationId |
 |---|---|---|---|
-| GET | `/provider` | List providers | `provider.list` |
-| GET | `/provider/auth` | Get provider auth methods | `provider.auth` |
-| POST | `/provider/discover-models` | Discover OpenAI-compatible provider models Body: `api`, `apiKey`, `npm`, `protocol`, `providerID`; Errors: `AuthReadError`, `BadRequestError`. | `provider.discover.models` |
-| GET | `/provider/discovery` | Scan local Provider credentials, CLIs, and local model runtimes Errors: `AuthReadError`, `BadRequestError`. | `provider.discovery.scan` |
-| POST | `/provider/discovery/activate` | Activate a discovered local Provider credential or runtime Body: `expectedFingerprint`, `targetID`; Errors: `AuthReadError`, `BadRequestError`, `ProviderDiscoveryStaleSelectionError`, `ProviderDiscoveryTargetNotFoundError`. | `provider.discovery.activate` |
-| POST | `/provider/discovery/dismiss` | Dismiss discovered Provider prompt fingerprints Body: `fingerprints`, `restore`; Errors: `BadRequestError`. | `provider.discovery.dismiss` |
-| POST | `/provider/models/refresh` | Refresh configured provider model lists Errors: `AuthReadError`. | `provider.models.refresh` |
-| POST | `/provider/refresh` | Refresh the provider registry | `provider.refresh` |
-| DELETE | `/provider/{providerID}` | Delete a project provider Errors: `AuthReadError`, `BadRequestError`. | `provider.remove` |
-| GET | `/provider/{providerID}/account-usage` | Get Provider account usage Errors: `AuthReadError`. | `provider.account.usage` |
-| POST | `/provider/{providerID}/auth/execute` | Execute Provider credential auth method Body: `inputs`, `method`; Errors: `AuthReadError`, `BadRequestError`. | `provider.auth.execute` |
-| POST | `/provider/{providerID}/auth/prompts` | Get auth prompts Body: `inputs`, `method`; Errors: `BadRequestError`. | `provider.auth.prompts` |
-| POST | `/provider/{providerID}/oauth/authorize` | OAuth authorize Body: `inputs`, `method`; Errors: `AuthReadError`, `BadRequestError`, `ProviderAuthMethodAuthorizationTypeMismatch`, `ProviderAuthMethodNotFound`, `ProviderAuthOAuthExchangeActiveError`, `ProviderAuthProviderNotFound`. | `provider.oauth.authorize` |
-| POST | `/provider/{providerID}/oauth/callback` | OAuth callback Body: `code`, `flowID`, `method`; Errors: `AuthReadError`, `BadRequestError`, `ProviderAuthOAuthExchangeActiveError`, `ProviderAuthOAuthExchangeUncertainError`, `ProviderCredentialExchangeFailedError`, `ProviderCredentialExchangeReplacedError`. | `provider.oauth.callback` |
-| POST | `/provider/{providerID}/oauth/cancel` | Cancel pending Provider authorization Body: `flowID`, `method`; Errors: `AuthReadError`, `BadRequestError`, `ProviderAuthOAuthExchangeActiveError`. | `provider.oauth.cancel` |
-| POST | `/provider/{providerID}/test` | Test provider connection Body: `modelID`, `npm`, `protocol`; Errors: `AuthReadError`, `BadRequestError`, `ProviderConnectionTestResult`. | `provider.test` |
+| GET | `/provider` | List providers Errors: `DirectoryRequiredError`. | `provider.list` |
+| GET | `/provider/auth` | Get provider auth methods Errors: `DirectoryRequiredError`. | `provider.auth` |
+| POST | `/provider/discover-models` | Discover OpenAI-compatible provider models Body: `api`, `apiKey`, `npm`, `protocol`, `providerID`; Errors: `AuthReadError`, `BadRequestError`, `DirectoryRequiredError`. | `provider.discover.models` |
+| GET | `/provider/discovery` | Scan local Provider credentials, CLIs, and local model runtimes Errors: `AuthReadError`, `BadRequestError`, `DirectoryRequiredError`. | `provider.discovery.scan` |
+| POST | `/provider/discovery/activate` | Activate a discovered local Provider credential or runtime Body: `expectedFingerprint`, `targetID`; Errors: `AuthReadError`, `BadRequestError`, `DirectoryRequiredError`, `ProviderDiscoveryStaleSelectionError`, `ProviderDiscoveryTargetNotFoundError`. | `provider.discovery.activate` |
+| POST | `/provider/discovery/dismiss` | Dismiss discovered Provider prompt fingerprints Body: `fingerprints`, `restore`; Errors: `BadRequestError`, `DirectoryRequiredError`. | `provider.discovery.dismiss` |
+| POST | `/provider/models/refresh` | Refresh configured provider model lists Errors: `AuthReadError`, `DirectoryRequiredError`. | `provider.models.refresh` |
+| POST | `/provider/refresh` | Refresh the provider registry Errors: `DirectoryRequiredError`. | `provider.refresh` |
+| DELETE | `/provider/{providerID}` | Delete a project provider Errors: `AuthReadError`, `BadRequestError`, `DirectoryRequiredError`. | `provider.remove` |
+| GET | `/provider/{providerID}/account-usage` | Get Provider account usage Errors: `AuthReadError`, `DirectoryRequiredError`. | `provider.account.usage` |
+| POST | `/provider/{providerID}/auth/execute` | Execute Provider credential auth method Body: `inputs`, `method`; Errors: `AuthReadError`, `BadRequestError`, `DirectoryRequiredError`. | `provider.auth.execute` |
+| POST | `/provider/{providerID}/auth/prompts` | Get auth prompts Body: `inputs`, `method`; Errors: `BadRequestError`, `DirectoryRequiredError`. | `provider.auth.prompts` |
+| POST | `/provider/{providerID}/oauth/authorize` | OAuth authorize Body: `inputs`, `method`; Errors: `AuthReadError`, `BadRequestError`, `DirectoryRequiredError`, `ProviderAuthMethodAuthorizationTypeMismatch`, `ProviderAuthMethodNotFound`, `ProviderAuthOAuthExchangeActiveError`, `ProviderAuthProviderNotFound`. | `provider.oauth.authorize` |
+| POST | `/provider/{providerID}/oauth/callback` | OAuth callback Body: `code`, `flowID`, `method`; Errors: `AuthReadError`, `BadRequestError`, `DirectoryRequiredError`, `ProviderAuthOAuthExchangeActiveError`, `ProviderAuthOAuthExchangeUncertainError`, `ProviderCredentialExchangeFailedError`, `ProviderCredentialExchangeReplacedError`. | `provider.oauth.callback` |
+| POST | `/provider/{providerID}/oauth/cancel` | Cancel pending Provider authorization Body: `flowID`, `method`; Errors: `AuthReadError`, `BadRequestError`, `DirectoryRequiredError`, `ProviderAuthOAuthExchangeActiveError`. | `provider.oauth.cancel` |
+| POST | `/provider/{providerID}/test` | Test provider connection Body: `modelID`, `npm`, `protocol`; Errors: `AuthReadError`, `BadRequestError`, `DirectoryRequiredError`, `ProviderConnectionTestResult`. | `provider.test` |
 
 ### Question
 
 | Method | Path | Summary | operationId |
 |---|---|---|---|
-| GET | `/question` | List pending questions | `question.list` |
-| POST | `/question/{requestID}/reject` | Reject question request Errors: `BadRequestError`, `NotFoundError`. | `question.reject` |
-| POST | `/question/{requestID}/reply` | Reply to question request Body: `answers`; Errors: `BadRequestError`, `NotFoundError`, `QuestionAnswerValidationError`. | `question.reply` |
+| GET | `/question` | List pending questions Errors: `DirectoryRequiredError`. | `question.list` |
+| POST | `/question/{requestID}/reject` | Reject question request Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`. | `question.reject` |
+| POST | `/question/{requestID}/reply` | Reply to question request Body: `answers`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `QuestionAnswerValidationError`. | `question.reply` |
 
 ### Artifact Space
 
@@ -576,64 +576,64 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 |---|---|---|---|
 | GET | `/space/artifacts` | List aggregated Artifact Space entries Errors: `BadRequestError`. | `space.listArtifacts` |
 | GET | `/space/artifacts/{entryID}` | Read one Artifact Space entry metadata record Errors: `BadRequestError`, `NotFoundError`. | `space.getArtifact` |
-| PATCH | `/space/artifacts/{entryID}/pin` | Pin or unpin an Artifact Space entry Body: `pinned`; Errors: `BadRequestError`, `NotFoundError`. | `space.setArtifactPin` |
+| PATCH | `/space/artifacts/{entryID}/pin` | Pin or unpin an Artifact Space entry Body: `pinned`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`. | `space.setArtifactPin` |
 
 ### PTY
 
 | Method | Path | Summary | operationId |
 |---|---|---|---|
-| GET | `/pty` | List PTY sessions | `pty.list` |
-| POST | `/pty` | Create PTY session Body: `cwd`, `profileID`, `size`, `title`; Errors: `BadRequestError`. | `pty.create` |
-| DELETE | `/pty/{ptyID}` | Remove PTY session Errors: `NotFoundError`. | `pty.remove` |
-| GET | `/pty/{ptyID}` | Get PTY session Errors: `NotFoundError`. | `pty.get` |
-| PUT | `/pty/{ptyID}` | Update PTY session Body: `size`, `title`; Errors: `BadRequestError`, `NotFoundError`. | `pty.update` |
-| POST | `/pty/{ptyID}/input` | Write PTY input Body: `data`; Errors: `BadRequestError`, `NotFoundError`. | `pty.input` |
-| GET | `/pty/{ptyID}/output` | Stream PTY output Errors: `BadRequestError`, `NotFoundError`, `UnknownError`. | `pty.output` |
-| POST | `/terminal/open` | Open system terminal Body: `cwd`, `profileID`; Errors: `BadRequestError`. | `terminal.open` |
-| GET | `/terminal/profiles` | List system terminal profiles Errors: `BadRequestError`. | `terminal.profiles` |
+| GET | `/pty` | List PTY sessions Errors: `DirectoryRequiredError`. | `pty.list` |
+| POST | `/pty` | Create PTY session Body: `cwd`, `profileID`, `size`, `title`; Errors: `BadRequestError`, `DirectoryRequiredError`. | `pty.create` |
+| DELETE | `/pty/{ptyID}` | Remove PTY session Errors: `DirectoryRequiredError`, `NotFoundError`. | `pty.remove` |
+| GET | `/pty/{ptyID}` | Get PTY session Errors: `DirectoryRequiredError`, `NotFoundError`. | `pty.get` |
+| PUT | `/pty/{ptyID}` | Update PTY session Body: `size`, `title`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`. | `pty.update` |
+| POST | `/pty/{ptyID}/input` | Write PTY input Body: `data`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`. | `pty.input` |
+| GET | `/pty/{ptyID}/output` | Stream PTY output Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `UnknownError`. | `pty.output` |
+| POST | `/terminal/open` | Open system terminal Body: `cwd`, `profileID`; Errors: `BadRequestError`, `DirectoryRequiredError`. | `terminal.open` |
+| GET | `/terminal/profiles` | List system terminal profiles Errors: `BadRequestError`, `DirectoryRequiredError`. | `terminal.profiles` |
 
 ### File / Search
 
 | Method | Path | Summary | operationId |
 |---|---|---|---|
-| GET | `/file` | List files Required query parameters `path`; Errors: `BadRequestError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.list` |
-| GET | `/file/content` | Read file Required query parameters `path`; Errors: `BadRequestError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.read` |
-| PATCH | `/file/content` | Write file Body: `content`, `expectedEntryIdentity`, `expectedRevision`, `path`; Errors: `BadRequestError`, `FileInvalidPathError`, `FileNotFoundError`, `FileWriteConflictError`, `UnknownError`. | `file.write` |
-| GET | `/file/download` | Download an original file Required query parameters `path`; Errors: `BadRequestError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.download` |
-| DELETE | `/file/item` | Delete file item Required query parameters `path`, `expectedEntryIdentity`, `expectedEntryKind`; Errors: `BadRequestError`, `FileEntryChangedError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.delete` |
-| PATCH | `/file/item` | Move file item Body: `expectedEntryIdentity`, `expectedEntryKind`, `newPath`, `path`; Errors: `BadRequestError`, `FileConflictError`, `FileEntryChangedError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.move` |
-| POST | `/file/item` | Create file item Body: `content`, `path`, `type`; Errors: `BadRequestError`, `FileConflictError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.create` |
-| POST | `/file/item/copy` | Copy file item Body: `newPath`, `path`; Errors: `BadRequestError`, `FileConflictError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.copy` |
-| POST | `/file/replace-plan` | Plan line-local ripgrep replacements with byte ranges, counts, expectedRevision and expectedEntryIdentity Body: `caseSensitive`, `glob`, `path`, `pattern`, `preserveCase`, `regex`, `replacement`, `scope`, `targets`, `wholeWord`; Errors: `BadRequestError`, `FileInvalidPathError`, `FileNotFoundError`, `FileWriteConflictError`, `RipgrepInvalidQueryError`, `UnknownError`. | `file.replacePlan` |
-| GET | `/file/source-content` | Read an absolute source file Required query parameters `path`; Errors: `BadRequestError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.readSource` |
-| POST | `/file/stat` | Stat file entries Body: `paths`; Errors: `BadRequestError`, `FileInvalidPathError`, `UnknownError`. | `file.stat` |
-| GET | `/file/status` | Get file status Errors: `GitSourceEnumerationError`, `UnknownError`. | `file.status` |
-| POST | `/file/upload` | Upload files Body: `files`, `targetDir`; Errors: `BadRequestError`, `FileUploadConflictError`, `FileUploadInvalidContentError`, `FileUploadInvalidNameError`, `FileUploadInvalidTargetError`, `UnknownError`. | `file.upload` |
-| GET | `/find` | Find text Required query parameters `pattern`; Errors: `BadRequestError`, `FileInvalidPathError`, `FileNotFoundError`, `RipgrepInvalidQueryError`, `UnknownError`. | `find.text` |
-| GET | `/find/file` | Find files Required query parameters `query`; Errors: `BadRequestError`, `UnknownError`. | `find.files` |
+| GET | `/file` | List files Required query parameters `path`; Errors: `BadRequestError`, `DirectoryRequiredError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.list` |
+| GET | `/file/content` | Read file Required query parameters `path`; Errors: `BadRequestError`, `DirectoryRequiredError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.read` |
+| PATCH | `/file/content` | Write file Body: `content`, `expectedEntryIdentity`, `expectedRevision`, `path`; Errors: `BadRequestError`, `DirectoryRequiredError`, `FileInvalidPathError`, `FileNotFoundError`, `FileWriteConflictError`, `UnknownError`. | `file.write` |
+| GET | `/file/download` | Download an original file Required query parameters `path`; Errors: `BadRequestError`, `DirectoryRequiredError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.download` |
+| DELETE | `/file/item` | Delete file item Required query parameters `path`, `expectedEntryIdentity`, `expectedEntryKind`; Errors: `BadRequestError`, `DirectoryRequiredError`, `FileEntryChangedError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.delete` |
+| PATCH | `/file/item` | Move file item Body: `expectedEntryIdentity`, `expectedEntryKind`, `newPath`, `path`; Errors: `BadRequestError`, `DirectoryRequiredError`, `FileConflictError`, `FileEntryChangedError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.move` |
+| POST | `/file/item` | Create file item Body: `content`, `path`, `type`; Errors: `BadRequestError`, `DirectoryRequiredError`, `FileConflictError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.create` |
+| POST | `/file/item/copy` | Copy file item Body: `newPath`, `path`; Errors: `BadRequestError`, `DirectoryRequiredError`, `FileConflictError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.copy` |
+| POST | `/file/replace-plan` | Plan line-local ripgrep replacements with byte ranges, counts, expectedRevision and expectedEntryIdentity Body: `caseSensitive`, `glob`, `path`, `pattern`, `preserveCase`, `regex`, `replacement`, `scope`, `targets`, `wholeWord`; Errors: `BadRequestError`, `DirectoryRequiredError`, `FileInvalidPathError`, `FileNotFoundError`, `FileWriteConflictError`, `RipgrepInvalidQueryError`, `UnknownError`. | `file.replacePlan` |
+| GET | `/file/source-content` | Read an absolute source file Required query parameters `path`; Errors: `BadRequestError`, `DirectoryRequiredError`, `FileInvalidPathError`, `FileNotFoundError`, `UnknownError`. | `file.readSource` |
+| POST | `/file/stat` | Stat file entries Body: `paths`; Errors: `BadRequestError`, `DirectoryRequiredError`, `FileInvalidPathError`, `UnknownError`. | `file.stat` |
+| GET | `/file/status` | Get file status Errors: `DirectoryRequiredError`, `GitSourceEnumerationError`, `UnknownError`. | `file.status` |
+| POST | `/file/upload` | Upload files Body: `files`, `targetDir`; Errors: `BadRequestError`, `DirectoryRequiredError`, `FileUploadConflictError`, `FileUploadInvalidContentError`, `FileUploadInvalidNameError`, `FileUploadInvalidTargetError`, `UnknownError`. | `file.upload` |
+| GET | `/find` | Find text Required query parameters `pattern`; Errors: `BadRequestError`, `DirectoryRequiredError`, `FileInvalidPathError`, `FileNotFoundError`, `RipgrepInvalidQueryError`, `UnknownError`. | `find.text` |
+| GET | `/find/file` | Find files Required query parameters `query`; Errors: `BadRequestError`, `DirectoryRequiredError`, `UnknownError`. | `find.files` |
 
 ### Experimental
 
 | Method | Path | Summary | operationId |
 |---|---|---|---|
-| GET | `/experimental/event-schedule` | List event-triggered tasks Errors: `BadRequestError`. | `experimental.eventschedule.list` |
-| POST | `/experimental/event-schedule` | Create event-triggered task Body: `cooldownMs`, `eventType`, `match`, `name`, `oneShot`, `prompt`, `sessionId`; Errors: `BadRequestError`, `NotFoundError`. | `experimental.eventschedule.create` |
-| DELETE | `/experimental/event-schedule/{id}` | Cancel event-triggered task Errors: `BadRequestError`, `NotFoundError`. | `experimental.eventschedule.delete` |
-| GET | `/experimental/memory` | Get the Session MEMORY.MD document Required query parameters `sessionId`; Errors: `BadRequestError`, `NotFoundError`. | `experimental.memory.get` |
-| GET | `/experimental/project-memory` | Get the organized Project MEMORY.MD context Errors: `BadRequestError`. | `experimental.projectMemory.get` |
-| POST | `/experimental/project-memory/notice/acknowledge` | Acknowledge a Project MEMORY.MD notice Body: `generation`; Errors: `BadRequestError`. | `experimental.projectMemory.acknowledgeNotice` |
-| POST | `/experimental/project-memory/organize` | Extract settled session rollouts and organize Project MEMORY.MD | `experimental.projectMemory.organize` |
-| GET | `/experimental/project-memory/rollouts` | List or search session rollout handoff summaries for the active Project Errors: `BadRequestError`. | `experimental.projectMemory.rolloutList` |
-| DELETE | `/experimental/project-memory/rollouts/{sessionID}` | Delete a session rollout summary and schedule surgical forgetting | `experimental.projectMemory.rolloutDelete` |
-| GET | `/experimental/project-memory/rollouts/{sessionID}` | Read full Markdown content of a session rollout summary Errors: `BadRequestError`, `NotFoundError`. | `experimental.projectMemory.rolloutGet` |
-| GET | `/experimental/resource` | Get MCP resources Errors: `UnknownError`. | `experimental.resource.list` |
-| GET | `/experimental/task-plan` | List tasks for a session Required query parameters `sessionId`; Errors: `BadRequestError`, `NotFoundError`. | `experimental.taskplan.list` |
-| GET | `/experimental/tool` | List tools Errors: `BadRequestError`. | `tool.list` |
-| GET | `/experimental/tool/ids` | List tool IDs Errors: `BadRequestError`. | `tool.ids` |
-| GET | `/experimental/workspace` | List workspaces | `experimental.workspace.list` |
-| DELETE | `/experimental/workspace/{id}` | Remove workspace Errors: `BadRequestError`, `NotFoundError`, `WorkspaceLifecycleAdmissionConflictError`, `WorkspaceLifecycleIdentityConflictError`, `WorkspaceLifecyclePendingError`, `WorktreeOwnershipObservationError`. | `experimental.workspace.remove` |
-| POST | `/experimental/workspace/{id}` | Create workspace Errors: `BadRequestError`, `WorkspaceLifecycleAdmissionConflictError`, `WorkspaceLifecycleIdentityConflictError`, `WorkspaceLifecyclePendingError`, `WorktreeOwnershipObservationError`. | `experimental.workspace.create` |
-| DELETE | `/experimental/worktree` | Remove a worktree by directory and occurrenceID and report preserved cleanup Body: `directory`, `forceDirtyDigest`, `occurrenceID`; Errors: `BadRequestError`, `NotFoundError`, `WorkspaceLifecycleAdmissionConflictError`, `WorkspaceLifecycleIdentityConflictError`, `WorkspaceLifecyclePendingError`, `WorktreeDirtyError`, `WorktreeOccurrenceChangedError`, `WorktreeOwnershipObservationError`. | `worktree.remove` |
-| GET | `/experimental/worktree` | List worktrees | `worktree.list` |
-| POST | `/experimental/worktree` | Create worktree Body: `name`, `reuseIfValid`, `sessionID`, `startCommand`, `taskID`; Errors: `BadRequestError`, `WorkspaceLifecycleAdmissionConflictError`, `WorkspaceLifecycleIdentityConflictError`, `WorkspaceLifecyclePendingError`. | `worktree.create` |
-| POST | `/experimental/worktree/reset` | Reset worktree Body: `baseRef`, `directory`, `operationID`; Errors: `BadRequestError`, `NotFoundError`, `WorktreeStartupOutcomeUnknownError`. | `worktree.reset` |
+| GET | `/experimental/event-schedule` | List event-triggered tasks Errors: `BadRequestError`, `DirectoryRequiredError`. | `experimental.eventschedule.list` |
+| POST | `/experimental/event-schedule` | Create event-triggered task Body: `cooldownMs`, `eventType`, `match`, `name`, `oneShot`, `prompt`, `sessionId`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`. | `experimental.eventschedule.create` |
+| DELETE | `/experimental/event-schedule/{id}` | Cancel event-triggered task Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`. | `experimental.eventschedule.delete` |
+| GET | `/experimental/memory` | Get the Session MEMORY.MD document Required query parameters `sessionId`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`. | `experimental.memory.get` |
+| GET | `/experimental/project-memory` | Get the organized Project MEMORY.MD context Errors: `BadRequestError`, `DirectoryRequiredError`. | `experimental.projectMemory.get` |
+| POST | `/experimental/project-memory/notice/acknowledge` | Acknowledge a Project MEMORY.MD notice Body: `generation`; Errors: `BadRequestError`, `DirectoryRequiredError`. | `experimental.projectMemory.acknowledgeNotice` |
+| POST | `/experimental/project-memory/organize` | Extract settled session rollouts and organize Project MEMORY.MD Errors: `DirectoryRequiredError`. | `experimental.projectMemory.organize` |
+| GET | `/experimental/project-memory/rollouts` | List or search session rollout handoff summaries for the active Project Errors: `BadRequestError`, `DirectoryRequiredError`. | `experimental.projectMemory.rolloutList` |
+| DELETE | `/experimental/project-memory/rollouts/{sessionID}` | Delete a session rollout summary and schedule surgical forgetting Errors: `DirectoryRequiredError`. | `experimental.projectMemory.rolloutDelete` |
+| GET | `/experimental/project-memory/rollouts/{sessionID}` | Read full Markdown content of a session rollout summary Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`. | `experimental.projectMemory.rolloutGet` |
+| GET | `/experimental/resource` | Get MCP resources Errors: `DirectoryRequiredError`, `UnknownError`. | `experimental.resource.list` |
+| GET | `/experimental/task-plan` | List tasks for a session Required query parameters `sessionId`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`. | `experimental.taskplan.list` |
+| GET | `/experimental/tool` | List tools Errors: `BadRequestError`, `DirectoryRequiredError`. | `tool.list` |
+| GET | `/experimental/tool/ids` | List tool IDs Errors: `BadRequestError`, `DirectoryRequiredError`. | `tool.ids` |
+| GET | `/experimental/workspace` | List workspaces Errors: `DirectoryRequiredError`. | `experimental.workspace.list` |
+| DELETE | `/experimental/workspace/{id}` | Remove workspace Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `WorkspaceLifecycleAdmissionConflictError`, `WorkspaceLifecycleIdentityConflictError`, `WorkspaceLifecyclePendingError`, `WorktreeOwnershipObservationError`. | `experimental.workspace.remove` |
+| POST | `/experimental/workspace/{id}` | Create workspace Errors: `BadRequestError`, `DirectoryRequiredError`, `WorkspaceLifecycleAdmissionConflictError`, `WorkspaceLifecycleIdentityConflictError`, `WorkspaceLifecyclePendingError`, `WorktreeOwnershipObservationError`. | `experimental.workspace.create` |
+| DELETE | `/experimental/worktree` | Remove a worktree by directory and occurrenceID and report preserved cleanup Body: `directory`, `forceDirtyDigest`, `occurrenceID`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `WorkspaceLifecycleAdmissionConflictError`, `WorkspaceLifecycleIdentityConflictError`, `WorkspaceLifecyclePendingError`, `WorktreeDirtyError`, `WorktreeOccurrenceChangedError`, `WorktreeOwnershipObservationError`. | `worktree.remove` |
+| GET | `/experimental/worktree` | List worktrees Errors: `DirectoryRequiredError`. | `worktree.list` |
+| POST | `/experimental/worktree` | Create worktree Body: `name`, `reuseIfValid`, `sessionID`, `startCommand`, `taskID`; Errors: `BadRequestError`, `DirectoryRequiredError`, `WorkspaceLifecycleAdmissionConflictError`, `WorkspaceLifecycleIdentityConflictError`, `WorkspaceLifecyclePendingError`. | `worktree.create` |
+| POST | `/experimental/worktree/reset` | Reset worktree Body: `baseRef`, `directory`, `operationID`; Errors: `BadRequestError`, `DirectoryRequiredError`, `NotFoundError`, `WorktreeStartupOutcomeUnknownError`. | `worktree.reset` |
