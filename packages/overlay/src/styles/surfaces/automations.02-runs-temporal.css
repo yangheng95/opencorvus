@@ -7,14 +7,19 @@
 }
 
 .automation-run-row {
-  display: grid;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  grid-template-columns: auto minmax(calc(140px * var(--ui-scale)), auto) minmax(0, 1fr);
-  gap: var(--ui-gap-lg);
+  gap: var(--ui-gap-sm) var(--ui-gap-md);
   min-height: calc(42px * var(--ui-scale));
   padding: var(--ui-gap-md) var(--ui-gap-lg);
   border-bottom: var(--oc-border-width) solid var(--border);
   font-size: var(--ui-font-caption);
+}
+
+.automation-run-row__duration {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .automation-run-row:last-child {
@@ -22,7 +27,7 @@
 }
 
 .automation-run-row__error {
-  grid-column: 2 / -1;
+  flex: 1 0 100%;
   overflow: hidden;
   color: var(--bad);
   font-family: var(--mono);

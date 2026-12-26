@@ -21,7 +21,7 @@ export function catalogScopeIdentity(scope = expertSquadCatalogScope()): string 
 type WritableCatalogScope = Extract<ReturnType<typeof expertSquadCatalogScope>, { kind: "project" | "session" }>
 export type CapturedCatalogActionScope = { scope: WritableCatalogScope; identity: string; current: () => boolean }
 export type MarketInstallation = ExpertSquadMarketItem["installations"][number]
-type MarketDetailResult = PromiseSettledResult<ExpertSquadMarketItem>
+type MarketDetailResult = PromiseSettledResult<ExpertSquadMarketItem> | { status: "absent" }
 export type MarketSnapshot = {
   index: ExpertSquadMarketIndexItem[]
   details: Map<string, MarketDetailResult>
@@ -33,7 +33,15 @@ export async function readMarketDetails(ids: string[], scope: WritableCatalogSco
   const results = await Promise.allSettled(
     ids.map((id) => loadExpertSquadMarketDetail(scope.directory, id, scope.authority)),
   )
-  return new Map(ids.map((id, index) => [id, results[index]!] as const))
+  return new Map<string, MarketDetailResult>(
+    ids.map((id, index) => {
+      const entry = results[index]!
+      if (entry.status === "rejected" && entry.reason instanceof ApiError && entry.reason.status === 404) {
+        return [id, { status: "absent" }] as const
+      }
+      return [id, entry] as const
+    }),
+  )
 }
 
 export type BusyAction = {

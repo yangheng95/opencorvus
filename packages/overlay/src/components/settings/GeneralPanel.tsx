@@ -2,7 +2,11 @@ import { Feedback } from "../ui/Feedback"
 import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js"
 import { t } from "../../utils/i18n"
 import { settingsStore, setSettingsStore, saveSettings } from "../../store/settings"
-import { ensureDesktopNotificationPermission, type DesktopNotificationIssue } from "../../services/desktop-notifications"
+import {
+  ensureDesktopNotificationPermission,
+  readDesktopNotificationPermission,
+  type DesktopNotificationIssue,
+} from "../../services/desktop-notifications"
 import { logExportOutcome, startLogSupportBundleExport } from "../../services/log-export"
 import { appStore } from "../../store/app"
 import { currentProjectConfigRequestOptions, patchConfig, patchGlobalConfig } from "../../services/config"
@@ -81,6 +85,46 @@ export default function GeneralPanel() {
     panelMounted = false
     predictionGeneration += 1
     localGitInitGeneration += 1
+  })
+
+  createEffect(() => {
+    if (!settingsStore.desktopNotifications) {
+      if (desktopNotificationIssue()?.kind === "permission") setDesktopNotificationIssue(undefined)
+      return
+    }
+    let active = true
+    let permissionStatus: PermissionStatus | undefined
+    const syncPermission = async () => {
+      try {
+        const permission = await readDesktopNotificationPermission()
+        if (!active || !panelMounted || !settingsStore.desktopNotifications) return
+        if (permission === "denied" || permission === "unsupported") {
+          setDesktopNotificationIssue({ kind: "permission", permission })
+        } else if (permission === "granted" && desktopNotificationIssue()?.kind === "permission") {
+          setDesktopNotificationIssue(undefined)
+        }
+      } catch {
+        // Non-fatal read failure; toggling re-checks and surfaces explicit errors.
+      }
+    }
+    void syncPermission()
+    const handlePermissionChange = () => {
+      void syncPermission()
+    }
+    if (typeof navigator !== "undefined" && navigator.permissions?.query) {
+      void navigator.permissions
+        .query({ name: "notifications" })
+        .then((status) => {
+          if (!active) return
+          permissionStatus = status
+          status.addEventListener("change", handlePermissionChange)
+        })
+        .catch(() => undefined)
+    }
+    onCleanup(() => {
+      active = false
+      permissionStatus?.removeEventListener("change", handlePermissionChange)
+    })
   })
 
   async function changeReasoning(next: string) {

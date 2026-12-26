@@ -234,6 +234,33 @@ async function changeMcpConnection(name: string, action: "connect" | "disconnect
   if (result !== true) throw new InvalidMcpConnectionReceiptError(action, name)
 }
 
+export type McpDiscoveredTool = {
+  name: string
+  description?: string
+}
+
+export async function loadMcpDiscoveredTools(
+  options: McpRequestOptions,
+): Promise<Record<string, McpDiscoveredTool[]>> {
+  const response = await apiJson<unknown>(directoryOwnedPath("mcp/tools", options), {
+    authority: options.authority,
+  })
+  if (!isObjectRecord(response)) return {}
+  const result: Record<string, McpDiscoveredTool[]> = {}
+  for (const [server, rawTools] of Object.entries(response)) {
+    if (!Array.isArray(rawTools)) continue
+    result[server] = rawTools
+      .filter((entry): entry is Record<string, unknown> => isObjectRecord(entry) && typeof entry.name === "string")
+      .map((entry) => ({
+        name: entry.name as string,
+        ...(typeof entry.description === "string" && entry.description.trim()
+          ? { description: entry.description.trim() }
+          : {}),
+      }))
+  }
+  return result
+}
+
 /** Connects a configured MCP server by name. */
 export async function connectMcp(name: string, options: McpRequestOptions = {}): Promise<"connected" | "needs_auth"> {
   try {

@@ -28,6 +28,30 @@ import "./OfficePreview.css"
 
 type Viewer = Omit<DocxScrollViewer, "load"> | Omit<PptxViewer, "load"> | XlsxViewer
 
+function localizeXlsxNavButtons(container: HTMLElement | undefined) {
+  if (!container) return
+  for (const button of container.querySelectorAll<HTMLButtonElement>("button")) {
+    let role = button.dataset.ocXlsxNav
+    if (!role) {
+      const label = (button.getAttribute("aria-label") ?? "").trim().toLowerCase()
+      if (label === "scroll tabs left") {
+        role = "prev"
+        button.dataset.ocXlsxNav = role
+      } else if (label === "scroll tabs right") {
+        role = "next"
+        button.dataset.ocXlsxNav = role
+      }
+    }
+    if (role === "prev") {
+      button.setAttribute("aria-label", t("artifact.office.scroll_tabs_left"))
+      button.setAttribute("title", t("artifact.office.scroll_tabs_left_hint"))
+    } else if (role === "next") {
+      button.setAttribute("aria-label", t("artifact.office.scroll_tabs_right"))
+      button.setAttribute("title", t("artifact.office.scroll_tabs_right_hint"))
+    }
+  }
+}
+
 function action(icon: IconName, label: string, press: () => void, disabled = false) {
   return (
     <Button
@@ -309,6 +333,7 @@ export function OfficePreview(props: {
         })
         viewer = active
         await active.load(buffer)
+        localizeXlsxNavButtons(mount)
       }
       signal.throwIfAborted()
       const saved = officeReadingPosition(source.key, source.authority)

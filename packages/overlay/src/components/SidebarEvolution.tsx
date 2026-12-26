@@ -76,7 +76,7 @@ export function SidebarEvolution() {
         void toggleRsiDock(dir ? { scope: "project", projectDirectory: dir } : { scope: "global" })
       }}
     >
-      <Icon name="git-fork" size="medium" />
+      <Icon name="avatar-assistant" size="medium" />
       <span class="sidebar-codex-action-label">{t("rsi.nav_label")}</span>
       <span class="sidebar-evolution-state" data-status={statusAttr()}>
         {shortStatus()}

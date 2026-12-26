@@ -491,14 +491,6 @@ export function TitlebarMenubar(props: { onNewChat: () => Promise<void> }) {
                   >
                     {t("titlebar.file.new_chat")}
                   </MenuItem>
-                  <MenuItem
-                    onClick={startNewChat}
-                    meta={shortcut("quick-chat").display}
-                    ariaKeyShortcuts={shortcut("quick-chat").aria}
-                    testid="titlebar-file-quick-chat"
-                  >
-                    {t("titlebar.file.quick_chat")}
-                  </MenuItem>
                   <Show when={nativeCommands["workspace.pickDir"]}>
                     <MenuItem
                       onClick={openFolder}

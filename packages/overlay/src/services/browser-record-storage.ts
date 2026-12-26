@@ -53,19 +53,24 @@ export function openBrowserRecord<RecordValue>(options: {
       const database = request.result
       database.onversionchange = () => database.close()
       resolve({
-        read: () => readBrowserRecord(database, store, key),
-        write: (mutate) => writeBrowserRecord(database, store, key, mutate),
+        read: () => readBrowserRecord(database, store, key, initialValue),
+        write: (mutate) => writeBrowserRecord(database, store, key, mutate, initialValue),
         close: () => database.close(),
       })
     }
   })
 }
 
-function readBrowserRecord<RecordValue>(database: IDBDatabase, store: string, key: string): Promise<RecordValue> {
+function readBrowserRecord<RecordValue>(
+  database: IDBDatabase,
+  store: string,
+  key: string,
+  initialValue: () => RecordValue,
+): Promise<RecordValue> {
   return new Promise((resolve, reject) => {
     const request = database.transaction(store).objectStore(store).get(key)
     request.onerror = () => reject(request.error)
-    request.onsuccess = () => resolve(request.result)
+    request.onsuccess = () => resolve(request.result === undefined ? initialValue() : request.result)
   })
 }
 
@@ -74,6 +79,7 @@ function writeBrowserRecord<RecordValue, Result>(
   storeName: string,
   key: string,
   mutate: (records: RecordValue) => BrowserRecordMutation<RecordValue, Result>,
+  initialValue: () => RecordValue,
 ): Promise<BrowserRecordMutation<RecordValue, Result>> {
   return new Promise((resolve, reject) => {
     const transaction = database.transaction(storeName, "readwrite")
@@ -84,9 +90,9 @@ function writeBrowserRecord<RecordValue, Result>(
     transaction.oncomplete = () => resolve(outcome)
     request.onsuccess = () => {
       try {
-        const records: RecordValue = request.result
+        const records: RecordValue = request.result === undefined ? initialValue() : request.result
         outcome = mutate(records)
-        if (outcome.records !== records) store.put(outcome.records, key)
+        if (outcome.records !== records || request.result === undefined) store.put(outcome.records, key)
       } catch (error) {
         transaction.abort()
         reject(error)

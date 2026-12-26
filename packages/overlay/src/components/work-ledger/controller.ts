@@ -386,15 +386,26 @@ export function createWorkLedgerController(props: WorkLedgerProps): WorkLedgerCo
     }
     focusLedgerControl(target)
   })
-  const recentGroup = createMemo<WorkLedgerGroup>(() => ({
-    renderKey: "recent",
-    directory: "",
-    latest: 0,
-    items: groups
-      .flatMap((group) => group.items)
-      .sort((a, b) => b.updated - a.updated)
-      .slice(0, 8),
-  }))
+  const recentGroup = createMemo<WorkLedgerGroup>(() => {
+    const visibleInExpandedProjects = new Set<string>()
+    if (settingsStore.workLedgerOrganization === "by-project") {
+      for (const group of groups) {
+        if (!directoryCollapse.isCollapsed(group.directory)) {
+          for (const item of group.items) visibleInExpandedProjects.add(ledgerRowKey(item))
+        }
+      }
+    }
+    return {
+      renderKey: "recent",
+      directory: "",
+      latest: 0,
+      items: groups
+        .flatMap((group) => group.items)
+        .filter((item) => !visibleInExpandedProjects.has(ledgerRowKey(item)))
+        .sort((a, b) => b.updated - a.updated)
+        .slice(0, 8),
+    }
+  })
   const conversationOrdinals = createMemo(() => workLedgerConversationOrdinals(groups.flatMap((group) => group.items)))
 
   function selected(row: WorkLedgerItemRow): boolean {

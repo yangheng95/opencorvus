@@ -45,6 +45,9 @@ export function McpServers(input: { model: McpModel }) {
     mcpCredentialOptions,
     mcpStatusCurrent,
     mcpEntries,
+    mcpDiscoveredTools,
+    expandedMcpToolServers,
+    toggleMcpToolsExpanded,
     canBrowseMcpActions,
     mcpConnectionNavigation,
     mcpReadFailure,
@@ -576,45 +579,86 @@ export function McpServers(input: { model: McpModel }) {
                       const value = connection()
                       return value && "error" in value ? value.error : undefined
                     }
+                    const discoveredTools = () => (status() === "connected" ? (mcpDiscoveredTools()[name()] ?? []) : [])
+                    const toolsExpanded = () => status() === "connected" && expandedMcpToolServers().has(name())
                     return (
-                      <SettingsRow
-                        class="extension-settings-row"
-                        title={<span class="mcp-connection-name">{displayName()}</span>}
-                        desc={detail() || undefined}
-                        interactive
-                        actions={
-                          <>
-                            <Badge tone={mcpConnectionStatusOrDisabledTone(status())}>{label()}</Badge>
-                            <Show when={mcpConnectionAction(connection())}>
-                              {(action) => (
+                      <div class="mcp-connection-entry" data-ui="mcp-connection-entry" data-mcp-name={name()}>
+                        <SettingsRow
+                          class="extension-settings-row"
+                          title={<span class="mcp-connection-name">{displayName()}</span>}
+                          desc={detail() || undefined}
+                          interactive
+                          actions={
+                            <>
+                              <Show when={status() === "connected"}>
                                 <Button
                                   type="button"
-                                  variant="outline"
+                                  variant="ghost"
                                   size="sm"
                                   tone="neutral"
-                                  data-ui="mcp-connection-action"
-                                  aria-disabled={loading() || undefined}
-                                  aria-busy={loading() || undefined}
-                                  aria-label={t(mcpActionLabels[action()], { name: displayName() })}
-                                  aria-keyshortcuts={
-                                    canBrowseMcpActions() ? "ArrowUp ArrowDown PageUp PageDown" : undefined
-                                  }
-                                  onKeyDown={mcpConnectionNavigation.handleResultKeyDown}
-                                  onClick={(event) => {
-                                    if (action() === "mcp.authorize") {
-                                      void handleMcpAuthorization(name(), displayName(), event.currentTarget)
-                                    } else {
-                                      void handleMcpConnection(name(), action() === "mcp.disconnect")
-                                    }
-                                  }}
+                                  data-ui="mcp-tools-toggle"
+                                  aria-expanded={toolsExpanded()}
+                                  onClick={() => toggleMcpToolsExpanded(name())}
                                 >
-                                  {t(action())}
+                                  <Icon name={toolsExpanded() ? "chevron-down" : "chevron"} size="compact" />
+                                  {t("mcp.discovered_tools_count", {
+                                    count: marketNumber(discoveredTools().length),
+                                  })}
                                 </Button>
-                              )}
+                              </Show>
+                              <Badge tone={mcpConnectionStatusOrDisabledTone(status())}>{label()}</Badge>
+                              <Show when={mcpConnectionAction(connection())}>
+                                {(action) => (
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    tone="neutral"
+                                    data-ui="mcp-connection-action"
+                                    aria-disabled={loading() || undefined}
+                                    aria-busy={loading() || undefined}
+                                    aria-label={t(mcpActionLabels[action()], { name: displayName() })}
+                                    aria-keyshortcuts={
+                                      canBrowseMcpActions() ? "ArrowUp ArrowDown PageUp PageDown" : undefined
+                                    }
+                                    onKeyDown={mcpConnectionNavigation.handleResultKeyDown}
+                                    onClick={(event) => {
+                                      if (action() === "mcp.authorize") {
+                                        void handleMcpAuthorization(name(), displayName(), event.currentTarget)
+                                      } else {
+                                        void handleMcpConnection(name(), action() === "mcp.disconnect")
+                                      }
+                                    }}
+                                  >
+                                    {t(action())}
+                                  </Button>
+                                )}
+                              </Show>
+                            </>
+                          }
+                        />
+                        <Show when={toolsExpanded()}>
+                          <div class="mcp-discovered-tools" data-ui="mcp-discovered-tools-list">
+                            <Show
+                              when={discoveredTools().length > 0}
+                              fallback={<div class="empty-hint">{t("mcp.discovered_tools_empty")}</div>}
+                            >
+                              <ul class="mcp-discovered-tools__list">
+                                <For each={discoveredTools()}>
+                                  {(tool) => (
+                                    <li class="mcp-discovered-tools__item">
+                                      <code class="mcp-discovered-tools__name">{tool.name}</code>
+                                      <Show when={tool.description}>
+                                        {(desc) => <span class="mcp-discovered-tools__desc">{desc()}</span>}
+                                      </Show>
+                                    </li>
+                                  )}
+                                </For>
+                              </ul>
                             </Show>
-                          </>
-                        }
-                      />
+                          </div>
+                        </Show>
+                      </div>
                     )
                   }}
                 </Key>

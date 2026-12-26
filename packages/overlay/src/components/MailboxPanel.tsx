@@ -19,6 +19,23 @@ import {
 
 export { type MailboxPanelProps } from "./mailbox-model"
 
+const TASK_SETTLED_BODY_PATTERN = /^Task\s+(tsk_\S+)\s+settled\s+ingress\s+(art_\S+)$/
+
+function localizedMailboxSource(sourceAgentID: string): string {
+  if (sourceAgentID === "task-control") return t("mailbox.source.task_control")
+  if (sourceAgentID === "task-scheduler") return t("mailbox.source.task_scheduler")
+  return sourceAgentID
+}
+
+function localizedMailboxBody(body: string, taskTitle: string): { summary: string; hasTechnicalDetail: boolean } {
+  const match = TASK_SETTLED_BODY_PATTERN.exec(body.trim())
+  if (!match) return { summary: body, hasTechnicalDetail: false }
+  return {
+    summary: t("mailbox.task_settled_summary", { title: taskTitle.trim() || match[1]! }),
+    hasTechnicalDetail: true,
+  }
+}
+
 export function MailboxPanel(props: MailboxPanelProps) {
   const {
     refs, now, query, setQuery, searchOpen, items, cursor, counts, loading, loadingMore, markAllReadPending,
@@ -348,7 +365,9 @@ export function MailboxPanel(props: MailboxPanelProps) {
                                           size="compact"
                                         />
                                       </div>
-                                      <div class="mailbox-item__body">{item().body}</div>
+                                      <div class="mailbox-item__body">
+                                        {localizedMailboxBody(item().body, item().taskTitle).summary}
+                                      </div>
                                       <Show when={item().progress !== undefined}>
                                         <div class="mailbox-item__progress" aria-label={t("mailbox.progress_label")}>
                                           <span
@@ -363,7 +382,7 @@ export function MailboxPanel(props: MailboxPanelProps) {
                                           <Icon name={itemIcon(item())} size="compact" />
                                           {categoryLabel(item())}
                                         </Badge>
-                                        <span class="mailbox-item__agent">{item().sourceAgentID}</span>
+                                        <span class="mailbox-item__agent">{localizedMailboxSource(item().sourceAgentID)}</span>
                                         <span class="mailbox-item__task">{item().taskTitle}</span>
                                         <Show when={item().evidenceLocators.length > 0}>
                                           <span class="mailbox-item__evidence">
@@ -429,7 +448,14 @@ export function MailboxPanel(props: MailboxPanelProps) {
                                     </Button>
                                   </div>
                                   <Collapsible.Content class="mailbox-item__content" role="region" aria-labelledby={triggerID}>
-                                    <div class="mailbox-item__body mailbox-item__body--expanded">{item().body}</div>
+                                    <div class="mailbox-item__body mailbox-item__body--expanded">
+                                      {localizedMailboxBody(item().body, item().taskTitle).summary}
+                                    </div>
+                                    <Show when={localizedMailboxBody(item().body, item().taskTitle).hasTechnicalDetail}>
+                                      <div class="mailbox-item__meta">
+                                        <span>{item().body}</span>
+                                      </div>
+                                    </Show>
                                   </Collapsible.Content>
                                 </Collapsible.Root>
                               )

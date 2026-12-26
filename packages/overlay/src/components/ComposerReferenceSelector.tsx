@@ -46,6 +46,7 @@ interface ComposerReferenceOption {
   typeLabel: string
   systemRole?: "expert_squad_generator"
   outsideSearch?: boolean
+  uninstalled?: boolean
 }
 
 interface ComposerReferenceGroup {
@@ -180,11 +181,26 @@ export function ComposerReferenceSelector(props: ComposerReferenceSelectorProps)
     // Changing a selected value must not rebuild the listbox collection of matching options.
     equals: (previous, next) => previous.length === next.length && previous.every((id, index) => id === next[index]),
   })
-  const filteredSquadOptions = createMemo(() => {
+  const filteredSquadOptions = createMemo<ComposerReferenceOption[]>(() => {
     const options = squadOptions()
     const byID = new Map(options.map((option) => [option.id, option]))
     const retained = new Set(retainedSquadIDs())
+    const catalogLoaded = props.expertSquads.length > 0 && squadSearchReady()
+    const missingRetained: ComposerReferenceOption[] = catalogLoaded
+      ? retainedSquadIDs()
+          .filter((id) => !byID.has(id))
+          .map((id) => ({
+            key: `squad:${id}`,
+            kind: "squad" as const,
+            id,
+            label: id,
+            description: t("chat.references.uninstalled_description"),
+            typeLabel: t("chat.references.expert_squad"),
+            uninstalled: true,
+          }))
+      : []
     return [
+      ...missingRetained,
       ...matchingSquadIDs().flatMap((id) => {
         const option = byID.get(id)
         return option ? [option] : []
@@ -381,6 +397,9 @@ export function ComposerReferenceSelector(props: ComposerReferenceSelectorProps)
         <span class="composer-reference-option-copy">
           <span class="composer-reference-option-heading">
             <span class="composer-reference-option-name">{option.label}</span>
+            <Show when={option.uninstalled}>
+              <Badge tone="bad" size="sm">{t("chat.references.uninstalled")}</Badge>
+            </Show>
             <Show when={option.outsideSearch}>
               <Badge size="sm">{t("chat.references.selected_outside_search")}</Badge>
             </Show>

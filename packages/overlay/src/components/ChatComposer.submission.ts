@@ -22,7 +22,11 @@ import { parseComposerCommand } from "../utils/composer-command"
 import { isPlainEscapeKey } from "../utils/keyboard"
 import { isComposerImeKeyboardEvent } from "../services/composer-keyboard"
 import {
-  ComposerMentionDirectiveError, composerMentionQueryKey, resolveComposerMentionDirectives,
+  ComposerMentionDirectiveError,
+  composerMentionDirectiveRanges,
+  composerMentionQueryKey,
+  resolveComposerMentionDirectives,
+  setComposerMentionDirectiveSelected,
 } from "../services/composer-mention"
 import { quotedPrompt } from "../services/quotation"
 import {
@@ -172,6 +176,23 @@ export function createComposerSubmission(
     return (kind === "chat" || kind === "task") && attachments().length > 0
   })
   const showLargeRequestWarning = createMemo(() => utf8ByteLength(text()) > REQUEST_PERFORMANCE_WARNING_BYTES)
+  const uninstalledSquadIDs = createMemo(() => {
+    if (props.conversationActive) return []
+    if (props.expertSquadSearch.status !== "ready") return []
+    if (props.expertSquads.length === 0) return []
+    const installedIDs = new Set(props.expertSquads.map((squad) => squad.id))
+    const ids = composerMentionDirectiveRanges(text())
+      .filter((directive) => directive.kind === "squad")
+      .map((directive) => directive.value)
+    return [...new Set(ids.filter((id) => !installedIDs.has(id)))]
+  })
+  function removeUninstalledSquads() {
+    let next = text()
+    for (const id of uninstalledSquadIDs()) {
+      next = setComposerMentionDirectiveSelected(next, "squad", id, false)
+    }
+    if (next !== text()) writeDraftText(next)
+  }
 
   async function handleSubmit(e: SubmitEvent) {
     const requestedLane = pendingSubmitLane
@@ -183,6 +204,7 @@ export function createComposerSubmission(
     if (!composerEnabled()) return
     if (parkedEditPending() && !localCommand()) return
     if (!modelAvailable() && !localCommand()) return
+    if (uninstalledSquadIDs().length > 0 && !localCommand()) return
     if (!hasDraft()) return
     const authoredText = text()
     const trimmed = authoredText.trim()
@@ -412,6 +434,7 @@ export function createComposerSubmission(
     if (!composerEnabled()) return "unavailable"
     if (parkedEditPending() && !localCommand()) return "queue-edit"
     if (!modelAvailable() && !localCommand()) return "model-required"
+    if (uninstalledSquadIDs().length > 0 && !localCommand()) return "uninstalled-squad"
     if (!hasDraft()) return "empty"
     return undefined
   })
@@ -426,6 +449,9 @@ export function createComposerSubmission(
     if (reason === "unavailable") return props.unavailableReason ?? t("chat.disabled_unavailable")
     if (reason === "queue-edit") return t("queue.finish_edit")
     if (reason === "model-required") return t("chat.disabled_model_required")
+    if (reason === "uninstalled-squad") {
+      return t("chat.disabled_uninstalled_squad", { ids: uninstalledSquadIDs().join(", ") })
+    }
     if (reason === "empty") return t("chat.disabled_empty")
     if (localCommand()?.kind === "goal") return t("continuous_goal.open")
     if (busyQueueModeActive()) {
@@ -445,7 +471,8 @@ export function createComposerSubmission(
 
   return {
     composerContext, parkedEditPending, busyQueueModeActive, submissionError, setSubmissionError,
-    setComposing, prediction, showLargeRequestWarning, stopping, handleSubmit, handleKeyDown, primaryAction,
+    setComposing, prediction, showLargeRequestWarning, uninstalledSquadIDs, removeUninstalledSquads,
+    stopping, handleSubmit, handleKeyDown, primaryAction,
     stopMode, stopLabel, stopDescription, sendDisabled, sendTitle, sendAriaLabel, sendLabel,
   }
 }

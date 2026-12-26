@@ -17,6 +17,35 @@ import {
 import { createAutomationViewModel } from "./automation-view-model"
 import { AutomationEditor } from "./AutomationEditor"
 
+function formatRunDuration(startedAt: number, completedAt: number | null): string | undefined {
+  if (completedAt === null || !Number.isFinite(completedAt) || completedAt < startedAt) return undefined
+  const ms = Math.round(completedAt - startedAt)
+  if (ms < 1000) return t("automations.duration_ms", { ms: new Intl.NumberFormat(localeTag()).format(ms) })
+  const totalSeconds = ms / 1000
+  if (totalSeconds < 60) {
+    return t("automations.duration_sec", {
+      seconds: new Intl.NumberFormat(localeTag(), { maximumFractionDigits: 1 }).format(totalSeconds),
+    })
+  }
+  const minutes = Math.floor(totalSeconds / 60)
+  const seconds = Math.round(totalSeconds % 60)
+  return t("automations.duration_min_sec", {
+    minutes: new Intl.NumberFormat(localeTag()).format(minutes),
+    seconds: new Intl.NumberFormat(localeTag()).format(seconds),
+  })
+}
+
+function runOriginLabel(origin: string | undefined): string {
+  switch (origin) {
+    case "manual_api":
+      return t("automations.origin.manual_api")
+    case "manual_tool":
+      return t("automations.origin.manual_tool")
+    default:
+      return t("automations.origin.scheduled")
+  }
+}
+
 export function ScheduledAutomationsView(props: { controller: ScheduledAutomationsController }) {
   const controller = props.controller
   const view = createAutomationViewModel(controller)
@@ -513,7 +542,17 @@ export function ScheduledAutomationsView(props: { controller: ScheduledAutomatio
                                             ? t("automations.outcome.stopped")
                                             : t(`automations.outcome.${run().outcome}`)}
                                         </Badge>
+                                        <Badge tone="neutral" size="sm" data-ui="automation-run-origin">
+                                          {runOriginLabel("origin" in run() ? (run() as { origin?: string }).origin : undefined)}
+                                        </Badge>
                                         <span>{formatTimestamp(run().startedAt)}</span>
+                                        <Show when={formatRunDuration(run().startedAt, run().completedAt)}>
+                                          {(duration) => (
+                                            <span class="automation-run-row__duration" data-ui="automation-run-duration">
+                                              {duration()}
+                                            </span>
+                                          )}
+                                        </Show>
                                         <Show
                                           when={run().session}
                                           fallback={<span class="automation-run-row__project">{runProjectLabel(run()) ?? "—"}</span>}

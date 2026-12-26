@@ -156,18 +156,20 @@
   }
 
   .changes-review-content:has(.changes-list[data-virtualized="true"]) {
-    grid-template-rows: minmax(0, calc(180px * var(--ui-scale))) minmax(calc(340px * var(--ui-scale)), 1fr);
+    grid-template-rows: minmax(0, calc(120px * var(--ui-scale))) minmax(calc(340px * var(--ui-scale)), 1fr);
   }
 
   .changes-review-workspace > .changes-file-controls {
     grid-column: 1;
     border-left: 0;
+    padding-block: var(--ui-gap-xs);
+    gap: var(--ui-gap-xs);
   }
 
   .changes-file-pane {
     grid-column: 1;
     grid-row: 1;
-    max-height: calc(180px * var(--ui-scale));
+    max-height: calc(120px * var(--ui-scale));
     border-left: 0;
     border-bottom: var(--oc-border-width) solid var(--divider-soft);
   }
@@ -175,7 +177,7 @@
   .changes-diff-pane {
     grid-row: 2;
     min-height: calc(340px * var(--ui-scale));
-    max-height: min(calc(560px * var(--ui-scale)), 72vh);
+    max-height: min(calc(580px * var(--ui-scale)), 75vh);
   }
 
   .changes-review-workspace[data-file-list-visible="false"] {

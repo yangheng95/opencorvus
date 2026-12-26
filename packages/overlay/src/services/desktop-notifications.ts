@@ -68,6 +68,10 @@ async function sendHostNotification(item: MailboxItem): Promise<NotificationDeli
   }
 }
 
+export function readDesktopNotificationPermission(): Promise<HostPermission> {
+  return readHostPermission()
+}
+
 export function requestNotificationPermission(): Promise<HostPermission> {
   if (permissionRequestPending) return permissionRequestPending
   const request = requestHostPermission().finally(() => {

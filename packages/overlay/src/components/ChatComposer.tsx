@@ -57,7 +57,7 @@ export function ChatComposer(props: ChatComposerProps) {
       textareaResizeBounds, currentTextareaResizeHeight, handleResizePointerDown, handleResizePointerMove,
       handleResizePointerEnd, handleResizeKeyDown, primaryAction, stopMode, stopLabel, stopDescription, sendDisabled,
       sendTitle, sendAriaLabel, sendLabel, launchModeOptions, selectedLaunchMode, activeLaunchModeOption,
-      pickLaunchMode, toolbarContextLabel,
+      pickLaunchMode, toolbarContextLabel, uninstalledSquadIDs, removeUninstalledSquads,
     },
     refs,
   }: ChatComposerController = createChatComposerController(props)
@@ -329,6 +329,27 @@ export function ChatComposer(props: ChatComposerProps) {
             {t("chat.attachment_loader.uploading", { count: uploadingCount() })}
           </Show>
         </div>
+      </Show>
+
+      <Show when={uninstalledSquadIDs().length > 0}>
+        <Feedback
+          tone="warning"
+          data-ui="composer-uninstalled-squad-warning"
+          actions={
+            <Button
+              type="button"
+              variant="outline"
+              size="mini"
+              tone="neutral"
+              data-ui="composer-remove-uninstalled-squad"
+              onClick={removeUninstalledSquads}
+            >
+              {t("chat.references.remove_uninstalled")}
+            </Button>
+          }
+        >
+          {t("chat.references.uninstalled_draft_warning", { ids: uninstalledSquadIDs().join(", ") })}
+        </Feedback>
       </Show>
 
       <Show when={props.sessionInbox}>

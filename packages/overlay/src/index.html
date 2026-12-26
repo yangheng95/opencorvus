@@ -522,6 +522,17 @@
               data-variant="outline"
               data-size="md"
               data-tone="neutral"
+              id="oc-startup-reset-prefs"
+              type="button"
+              hidden
+            >
+              %OPENCORVUS_STARTUP_resetUiPreferences%
+            </button>
+            <button
+              class="oc-button"
+              data-variant="outline"
+              data-size="md"
+              data-tone="neutral"
               id="oc-startup-log"
               type="button"
             >
@@ -563,6 +574,7 @@
         const details = element("details")
         const actions = element("actions")
         const retry = element("retry")
+        const resetPrefs = element("reset-prefs")
         const log = element("log")
         const backups = element("backups")
         const archive = element("archive")
@@ -600,8 +612,11 @@
         }
 
         const pendingArchive = (value) => value.errorCode === "DATABASE_ARCHIVE_PENDING"
+        const prefsCorrupt = (value) =>
+          typeof value.message === "string" && value.message.includes("persisted overlay settings payload is invalid")
         const failureCopy = (value) => {
           if (pendingArchive(value)) return [copy.archivePendingTitle, copy.archivePendingDescription]
+          if (prefsCorrupt(value)) return [copy.resetUiPreferencesTitle, copy.resetUiPreferencesDescription]
           const kind = value.failureKind
           switch (kind) {
             case "databaseLocked": return [copy.failureLockedTitle, copy.failureLockedDescription]
@@ -647,6 +662,8 @@
           element("summary").textContent = copy.technicalDetails
           element("diagnostic").textContent = failed ? value.message || "" : ""
           retry.textContent = copy.retry
+          resetPrefs.textContent = copy.resetUiPreferences
+          resetPrefs.hidden = !failed || !prefsCorrupt(value)
           log.textContent = copy.viewLog
           log.hidden = !value.logPath
           backups.textContent = pending ? copy.openJournal : copy.openBackups
@@ -659,7 +676,7 @@
           element("archive-error").textContent = archiveError ? copy.archiveFailed + "\n" + archiveError : ""
           cancel.textContent = copy.archiveCancel
           confirm.textContent = archiving ? copy.archiving : pending ? copy.resumeArchive : copy.archiveConfirmAction
-          retry.disabled = archive.disabled = cancel.disabled = archiving
+          retry.disabled = resetPrefs.disabled = archive.disabled = cancel.disabled = archiving
           log.disabled = backups.disabled = confirm.disabled = archiving || !tauri
         }
         const renderProgress = () => {
@@ -741,6 +758,52 @@
           })
         }
         retry.addEventListener("click", restart)
+        const resetCorruptUiPreferences = () => {
+          openError = ""
+          resetPrefs.disabled = true
+          retry.disabled = true
+          const finish = () => location.reload()
+          const fail = (error) => {
+            openError = copy.resetUiPreferencesFailed + "\n" + String(error)
+            resetPrefs.disabled = false
+            retry.disabled = false
+            renderRecovery()
+          }
+          try {
+            const request = indexedDB.open("opencorvus-settings")
+            request.onerror = () => fail(request.error || "IndexedDB open failed")
+            request.onsuccess = () => {
+              const db = request.result
+              try {
+                if (!db.objectStoreNames.contains("settings")) {
+                  db.close()
+                  finish()
+                  return
+                }
+                const tx = db.transaction("settings", "readwrite")
+                tx.objectStore("settings").put(null, "overlay")
+                tx.oncomplete = () => {
+                  db.close()
+                  finish()
+                }
+                tx.onerror = () => {
+                  db.close()
+                  fail(tx.error || "IndexedDB reset failed")
+                }
+                tx.onabort = () => {
+                  db.close()
+                  fail(tx.error || "IndexedDB reset aborted")
+                }
+              } catch (error) {
+                db.close()
+                fail(error)
+              }
+            }
+          } catch (error) {
+            fail(error)
+          }
+        }
+        resetPrefs.addEventListener("click", resetCorruptUiPreferences)
         const openLocation = async (command, path) => {
           const source = currentProgress
           openError = ""

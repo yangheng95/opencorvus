@@ -6,6 +6,7 @@ import { MarkdownWritingToolbar } from "./MarkdownWritingToolbar"
 import { MarkdownPreviewFind } from "./MarkdownPreviewFind"
 import { boardStore } from "../store/board"
 import { localeTag, t } from "../utils/i18n"
+import { localizedSymbolKindLabel } from "../utils/symbol-kind"
 import { formatErrorDetails } from "../utils/error-details"
 import { isFormSubmitShortcut, isImeKeyboardEvent, isPlainEscapeKey, resolveClearableSearchEscape } from "../utils/keyboard"
 import { MarkdownOutline } from "./MarkdownOutline"
@@ -269,7 +270,7 @@ export function FileEditorPane(props: FileEditorPaneProps) {
                       onKeyDown={outlineNavigation.handleResultKeyDown}
                       onClick={() => jumpToDocumentSymbol(sym)}
                     >
-                      <span class="file-editor-outline__kind">{sym.detail || sym.kind}</span>
+                      <span class="file-editor-outline__kind">{localizedSymbolKindLabel(sym.kind, sym.detail)}</span>
                       <span class="file-editor-outline__name" title={sym.name}>
                         {sym.name}
                       </span>

@@ -35,7 +35,8 @@ export function createChatComposerController(props: ChatComposerProps) {
   } = files
   const {
     composerContext, parkedEditPending, busyQueueModeActive, submissionError, setSubmissionError,
-    setComposing, prediction, showLargeRequestWarning, stopping, handleSubmit, handleKeyDown, primaryAction,
+    setComposing, prediction, showLargeRequestWarning, uninstalledSquadIDs, removeUninstalledSquads,
+    stopping, handleSubmit, handleKeyDown, primaryAction,
     stopMode, stopLabel, stopDescription, sendDisabled, sendTitle, sendAriaLabel, sendLabel,
   } = submission
 
@@ -237,7 +238,7 @@ export function createChatComposerController(props: ChatComposerProps) {
       textareaResizeBounds, currentTextareaResizeHeight, handleResizePointerDown, handleResizePointerMove,
       handleResizePointerEnd, handleResizeKeyDown, primaryAction, stopMode, stopLabel, stopDescription, sendDisabled,
       sendTitle, sendAriaLabel, sendLabel, launchModeOptions, selectedLaunchMode, activeLaunchModeOption,
-      pickLaunchMode, toolbarContextLabel,
+      pickLaunchMode, toolbarContextLabel, uninstalledSquadIDs, removeUninstalledSquads,
     },
     refs: {
       get textareaRef() { return elements.textareaRef },

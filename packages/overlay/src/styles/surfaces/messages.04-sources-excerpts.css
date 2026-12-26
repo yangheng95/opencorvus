@@ -7,6 +7,25 @@
   margin-block: var(--ui-gap-3xs);
 }
 
+.source-file-inline-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-gap-xs);
+  max-width: 100%;
+  padding: var(--ui-gap-3xs) var(--ui-gap-sm);
+  border-radius: var(--oc-radius-soft);
+  background: var(--subtle-1);
+  color: var(--text-soft);
+  font-size: var(--ui-font-caption);
+  line-height: var(--ui-line-height-tight);
+  text-decoration: none;
+}
+
+a.source-file-inline-chip:is(:hover, :focus-visible) {
+  background: var(--subtle-2);
+  color: var(--text-strong);
+}
+
 .msg-sources__remaining,
 .msg-sources__remaining::details-content {
   min-width: 0;

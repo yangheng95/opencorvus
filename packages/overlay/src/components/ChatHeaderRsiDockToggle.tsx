@@ -44,7 +44,7 @@ export function ChatHeaderRsiDockToggle() {
         void toggleRsiDock(dir ? { scope: "project", projectDirectory: dir } : { scope: "global" })
       }}
     >
-      <Icon name="git-fork" size="medium" />
+      <Icon name="avatar-assistant" size="medium" />
       <Show when={indicatorTone()}>
         {(tone) => (
           <span

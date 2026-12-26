@@ -83,6 +83,7 @@ async function withZipReader<T>(blob: Blob, signal: AbortSignal, read: (reader: 
 async function readDirectory(reader: ArchiveReader<Blob>, signal: AbortSignal) {
   const result: ZipDirectory = { entries: [], files: 0, directories: 0, bytes: 0 }
   const original: Entry[] = []
+  const logicalDirectories = new Set<string>()
   for await (const entry of reader.getEntriesGenerator()) {
     signal.throwIfAborted()
     if (result.entries.length === ZIP_PREVIEW_LIMITS.entries) throw new ZipPreviewError("ENTRY_COUNT_LIMIT")
@@ -90,10 +91,15 @@ async function readDirectory(reader: ArchiveReader<Blob>, signal: AbortSignal) {
         !Number.isSafeInteger(result.bytes + entry.uncompressedSize)) throw new ZipPreviewError("INVALID_ARCHIVE")
     result.entries.push({ index: original.length, path: entry.filename, directory: entry.directory, encrypted: entry.encrypted, bytes: entry.uncompressedSize })
     original.push(entry)
-    if (entry.directory) result.directories++
-    else result.files++
+    const segments = entry.filename.replaceAll("\\", "/").split("/").filter(Boolean)
+    const dirDepth = entry.directory ? segments.length : Math.max(0, segments.length - 1)
+    for (let depth = 1; depth <= dirDepth; depth++) {
+      logicalDirectories.add(segments.slice(0, depth).join("/"))
+    }
+    if (!entry.directory) result.files++
     result.bytes += entry.uncompressedSize
   }
+  result.directories = logicalDirectories.size
   return { directory: result, original }
 }
 

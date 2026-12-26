@@ -4,8 +4,8 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--ui-gap-sm);
-  padding: var(--ui-gap-sm) var(--ui-gap-md);
+  gap: var(--ui-gap-xs);
+  padding: var(--ui-gap-xs) var(--ui-gap-sm);
   border-bottom: var(--oc-border-width) solid var(--divider-soft);
   background: var(--chat-canvas);
 }

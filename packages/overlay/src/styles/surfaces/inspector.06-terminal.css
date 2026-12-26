@@ -112,7 +112,8 @@
   }
 
   .terminal-panel__profile-select {
-    min-width: calc(76px * var(--ui-scale, 1));
+    min-width: calc(116px * var(--ui-scale, 1));
+    flex-shrink: 0;
   }
 
   .terminal-panel__actions {

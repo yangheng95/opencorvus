@@ -298,6 +298,8 @@
 
 .right-dock-tab-shell:has(.right-dock-tab[data-selected]) {
   z-index: var(--ui-z-decoration);
+  flex: 1.5 0 calc(136px * var(--ui-scale));
+  min-width: calc(136px * var(--ui-scale));
 }
 
 .right-dock-tab-shell[data-open="false"] {

@@ -513,3 +513,39 @@
   padding-inline-end: var(--ui-gap-xs);
 }
 
+.mcp-connection-entry {
+  display: flex;
+  flex-direction: column;
+}
+
+.mcp-discovered-tools {
+  padding: var(--ui-gap-sm) var(--ui-gap-lg) var(--ui-gap-md);
+  border-top: var(--oc-border-width) solid var(--divider-soft);
+  background: var(--subtle-1);
+}
+
+.mcp-discovered-tools__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: var(--ui-gap-xs);
+}
+
+.mcp-discovered-tools__item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--ui-gap-xs) var(--ui-gap-sm);
+  font-size: var(--ui-font-caption);
+}
+
+.mcp-discovered-tools__name {
+  font-family: var(--mono);
+  color: var(--text-strong);
+}
+
+.mcp-discovered-tools__desc {
+  color: var(--text-muted);
+}
+

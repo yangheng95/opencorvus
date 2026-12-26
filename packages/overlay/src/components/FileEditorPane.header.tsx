@@ -6,6 +6,7 @@ import { nativeOpen } from "../utils/native"
 import { fileEditorReserved } from "../services/file-workbench"
 import { openProjectPathInEditor } from "../services/workspace"
 import { t } from "../utils/i18n"
+import { localizedSymbolKindLabel } from "../utils/symbol-kind"
 import { closeArtifactWorkspace, openArtifactWorkspace, topLayerPortalMount } from "../utils/top-layer"
 import { Icon } from "./ui/Icon"
 import { Button } from "./ui/Button"
@@ -360,7 +361,7 @@ export function renderFileEditorHeader(controller: FileEditorPaneController) {
                         title={`${sym().name} · ${t("file_editor.outline")} (Ctrl/Cmd+Shift+O)`}
                         onClick={toggleDocumentOutline}
                       >
-                        <span class="file-editor-breadcrumb-symbol__kind">{sym().detail || sym().kind}</span>
+                        <span class="file-editor-breadcrumb-symbol__kind">{localizedSymbolKindLabel(sym().kind, sym().detail)}</span>
                         <span class="file-editor-breadcrumb-symbol__name">{sym().name}</span>
                       </button>
                     </span>

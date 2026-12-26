@@ -326,7 +326,17 @@ export function ProviderDiscoveryBanner() {
                                   : t("discovery.status.auth_required")}
                           </Badge>
                         </div>
-                        <span class="rail-notice-row__detail">
+                        <span
+                          class="rail-notice-row__detail rail-notice-row__detail--wrap"
+                          title={
+                            entry.entryKind === "just_activated"
+                              ? t("discovery.banner.just_activated_detail", {
+                                  count: tc("provider.models.count", entry.modelCount),
+                                  model: entry.defaultModelName,
+                                })
+                              : describeDiscoveredSource(entry.item)
+                          }
+                        >
                           {entry.entryKind === "just_activated"
                             ? t("discovery.banner.just_activated_detail", {
                                 count: tc("provider.models.count", entry.modelCount),

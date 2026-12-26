@@ -25,8 +25,10 @@ import {
   isMcpConfigurationProjectionError,
   isMcpConnectionConfigurationChanged,
   isValidRemoteMcpUrl,
+  loadMcpDiscoveredTools,
   startMcpAuthorization,
   McpArgumentQuoteError,
+  type McpDiscoveredTool,
   type RemoteMcpCredentialType,
   type RemoteMcpTransport,
 } from "../../../services/mcp"
@@ -74,6 +76,8 @@ export function createMcpController(scope: ResourceScope) {
     { value: "header", label: t("mcp.credential.header") },
   ]
   const [mcpStatusRead, setMcpStatusRead] = createSignal<McpStatusRead>()
+  const [mcpDiscoveredTools, setMcpDiscoveredTools] = createSignal<Record<string, McpDiscoveredTool[]>>({})
+  const [expandedMcpToolServers, setExpandedMcpToolServers] = createSignal<ReadonlySet<string>>(new Set())
   let mcpReadRequest: McpReadScope | undefined
   let mcpActionRequest: McpReadScope | undefined
   let disposed = false
@@ -128,13 +132,21 @@ export function createMcpController(scope: ResourceScope) {
     mcpReadRequest = owner
     const current = () => mcpReadRequest === owner && ownsMcpScope(owner)
     try {
-      const status = await loadProjectMcpStatus({
-        ...owner,
-        isCurrentDirectory: (candidate) => candidate === directory && current(),
-      })
+      const [status, discovered] = await Promise.all([
+        loadProjectMcpStatus({
+          ...owner,
+          isCurrentDirectory: (candidate) => candidate === directory && current(),
+        }),
+        loadMcpDiscoveredTools(owner).catch(() => undefined),
+      ])
       if (!current()) return
       if (mcpReadFailure() && refs.mcpReadFeedback?.contains(document.activeElement) && refs.mcpStatusHeading?.isConnected) {
         refs.mcpStatusHeading.focus({ preventScroll: true })
+      }
+      if (Object.values(status).some((entry) => entry.status === "connected")) {
+        if (discovered !== undefined) setMcpDiscoveredTools(discovered)
+      } else {
+        setMcpDiscoveredTools({})
       }
       setMcpStatusRead({ ...owner, status: "ready" })
       return status
@@ -622,6 +634,15 @@ export function createMcpController(scope: ResourceScope) {
     }
   }
 
+  function toggleMcpToolsExpanded(name: string) {
+    setExpandedMcpToolServers((previous) => {
+      const next = new Set(previous)
+      if (next.has(name)) next.delete(name)
+      else next.add(name)
+      return next
+    })
+  }
+
   return {
     ...scope,
     mcpTypeOptions,
@@ -629,6 +650,9 @@ export function createMcpController(scope: ResourceScope) {
     mcpCredentialOptions,
     mcpStatusCurrent,
     mcpEntries,
+    mcpDiscoveredTools,
+    expandedMcpToolServers,
+    toggleMcpToolsExpanded,
     canBrowseMcpActions,
     mcpConnectionNavigation,
     mcpReadFailure,

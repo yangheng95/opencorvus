@@ -3,13 +3,22 @@ import type { TaskMarker } from "../utils/markdown-source-map"
 import { ViewportContent } from "./ViewportContent"
 import { createEffect, createMemo, Index, onCleanup, Show, type JSX } from "solid-js"
 import { MARKDOWN_FILE_HREF_ATTRIBUTE } from "../utils/file-reference"
+import { Icon } from "./ui/Icon"
 import { t } from "../utils/i18n"
 import { markdownSectionIndex, markdownSections } from "../utils/markdown-section"
 import { createStreamingTextPartModel } from "./text-part-model"
 import { MarkdownBlock, type MarkdownImageReader } from "./MarkdownDocumentImages"
 
-function isStandaloneSourceFileMarkup(html: string): boolean {
-  return /^&lt;source-file\b[\s\S]*\/&gt;$/.test(html.trim())
+function parseStandaloneSourceFilePath(html: string): string | undefined {
+  const trimmed = html.trim().replace(/^<p>([\s\S]*)<\/p>$/i, "$1").trim()
+  const match = /^&lt;source-file\b[^>]*\bpath=(?:&quot;|"|&#34;|&#x22;)([^"&<]+)(?:&quot;|"|&#34;|&#x22;)[\s\S]*\/&gt;$/i.exec(trimmed)
+  return match?.[1]?.trim() || undefined
+}
+
+function sourceFileDisplayName(filePath: string): string {
+  const normalized = filePath.replaceAll("\\", "/").replace(/\/+$/, "")
+  const lastSlash = normalized.lastIndexOf("/")
+  return lastSlash >= 0 ? normalized.slice(lastSlash + 1) : normalized
 }
 
 function headingLabel(node: Node): string {
@@ -149,16 +158,52 @@ export function StreamingMarkdownPart(props: {
             const value = block()
             return typeof value !== "string" && "html" in value ? value.source : undefined
           }
+          const sourceFilePath = () => parseStandaloneSourceFilePath(html())
           const content = () => (
-            <MarkdownBlock
-              ordinal={props.ordinal ?? index}
-              source={source()}
-              taskSource={props.text}
-              onTask={!pending() && !error() ? props.onTask : undefined}
-              class={isStandaloneSourceFileMarkup(html()) ? "md-frozen-block md-frozen-block--source-file" : "md-frozen-block"}
-              html={html()}
-              images={props.images}
-            />
+            <Show
+              when={sourceFilePath()}
+              fallback={
+                <MarkdownBlock
+                  ordinal={props.ordinal ?? index}
+                  source={source()}
+                  taskSource={props.text}
+                  onTask={!pending() && !error() ? props.onTask : undefined}
+                  class="md-frozen-block"
+                  html={html()}
+                  images={props.images}
+                />
+              }
+            >
+              {(filePath) => (
+                <div class="md-frozen-block md-frozen-block--source-file" data-ui="source-file-inline-ref">
+                  <Show
+                    when={props.onFileLink}
+                    fallback={
+                      <span class="source-file-inline-chip" title={filePath()}>
+                        <Icon name="file-document" size="compact" />
+                        <span>{sourceFileDisplayName(filePath())}</span>
+                      </span>
+                    }
+                  >
+                    {(onFileLink) => (
+                      <a
+                        class="source-file-inline-chip"
+                        href={`#${encodeURIComponent(filePath())}`}
+                        {...{ [MARKDOWN_FILE_HREF_ATTRIBUTE]: filePath() }}
+                        title={filePath()}
+                        onClick={(event) => {
+                          event.preventDefault()
+                          onFileLink()(filePath(), event.currentTarget)
+                        }}
+                      >
+                        <Icon name="file-document" size="compact" />
+                        <span>{sourceFileDisplayName(filePath())}</span>
+                      </a>
+                    )}
+                  </Show>
+                </div>
+              )}
+            </Show>
           )
           const code = () => {
             const value = block()

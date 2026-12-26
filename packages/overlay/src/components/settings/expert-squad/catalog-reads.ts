@@ -226,8 +226,12 @@ export function createCatalogReads() {
     const issue = marketError()
     if (issue?.identity === currentScopeIdentity())
       return { key: "expert_squad.market_search_failed", details: formatErrorDetails(issue.error) }
+    const relevantIDs = new Set<string>([
+      ...squads().map((squad) => squad.id),
+      ...(marketSnapshot()?.index.map((item) => item.id) ?? []),
+    ])
     const failed = Array.from(marketSnapshot()?.details ?? []).flatMap(([id, result]) =>
-      result.status === "rejected" ? [`${id}: ${formatErrorDetails(result.reason)}`] : [],
+      result.status === "rejected" && relevantIDs.has(id) ? [`${id}: ${formatErrorDetails(result.reason)}`] : [],
     )
     if (failed.length) return { key: "expert_squad.market_preview_failed", details: failed.join("\n") }
   })
