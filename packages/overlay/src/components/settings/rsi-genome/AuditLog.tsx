@@ -12,6 +12,29 @@ import { SettingsEmpty } from "../layout"
 import { type GenomeModel } from "./controller"
 import { moduleLabel, auditActionLabel, auditActorLabel, auditStatusLabel, shortSha } from "./presentation"
 
+const RAW_OPERATION_ENUM_TITLES = new Set([
+  "policy",
+  "evolve",
+  "promote",
+  "rollback",
+  "revert",
+  "approve",
+  "cancel",
+  "edit_asset",
+  "skill_action",
+  "budget_resolve",
+  "observe",
+  "import",
+])
+
+function auditEntryHeading(entry: RsiAuditLogItem): string {
+  const trimmed = entry.title.trim()
+  if (!trimmed || RAW_OPERATION_ENUM_TITLES.has(trimmed.toLowerCase()) || trimmed === entry.action) {
+    return auditActionLabel(entry.action)
+  }
+  return trimmed
+}
+
 export function AuditLog(input: { model: GenomeModel }) {
   const {
     logsOpen,
@@ -77,7 +100,29 @@ export function AuditLog(input: { model: GenomeModel }) {
           when={filteredLogs().length > 0}
           fallback={
             <Show when={!logError()}>
-              <SettingsEmpty>{t("rsi.logs.empty")}</SettingsEmpty>
+              <Show
+                when={(() => {
+                  const active = logActionFilter()
+                  return active === "all" ? undefined : active
+                })()}
+                fallback={<SettingsEmpty>{t("rsi.logs.empty")}</SettingsEmpty>}
+              >
+                {(activeFilter) => (
+                  <SettingsEmpty data-ui="rsi-logs-filtered-empty">
+                    <span>{auditActionLabel(activeFilter())} · 0</span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      tone="neutral"
+                      data-ui="rsi-logs-filter-reset"
+                      onClick={() => setLogActionFilter("all")}
+                    >
+                      {t("rsi.logs.filter.all")}
+                    </Button>
+                  </SettingsEmpty>
+                )}
+              </Show>
             </Show>
           }
         >
@@ -85,17 +130,18 @@ export function AuditLog(input: { model: GenomeModel }) {
             <For each={filteredLogs()}>
               {(entry: RsiAuditLogItem) => {
                 const detailsOpen = () => Boolean(expandedLogIds()[entry.id])
+                const heading = () => auditEntryHeading(entry)
                 return (
                   <article class="rsi-clean-item" data-log-action={entry.action}>
                     <div class="rsi-genome-item-head">
                       <div class="rsi-genome-item-title">
-                        <strong>{entry.title}</strong>
+                        <strong>{heading()}</strong>
                       </div>
                       <div class="rsi-clean-item__meta">
                         <span class="rsi-genome-stat-meta">{formatTimestamp(entry.timeCreated)}</span>
                         <RsiInfoIcon
                           label={t("rsi.info.log_details")}
-                          heading={entry.title}
+                          heading={heading()}
                           entries={[
                             {
                               label: t("rsi.info.sequence"),

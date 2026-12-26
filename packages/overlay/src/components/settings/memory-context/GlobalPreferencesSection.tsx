@@ -1,6 +1,7 @@
 import { Feedback } from "../../ui/Feedback"
-import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js"
-import { captureApiAuthority, isApiAuthorityCurrent } from "../../../services/api"
+import { createEffect, createMemo, createSignal, For, onCleanup, Show, untrack } from "solid-js"
+import { estimateTokenCount } from "@opencorvus-ai/util/token-throughput"
+import { ApiError, captureApiAuthority, isApiAuthorityCurrent } from "../../../services/api"
 import {
   addGlobalUserMemoryNote, deleteGlobalUserMemoryNote, fetchGlobalUserMemory, isGlobalMemoryDraftDirty,
   latestGlobalMemory, organizeGlobalUserMemory, updateGlobalUserMemory, type GlobalUserMemoryDocument,
@@ -20,6 +21,35 @@ type GlobalDocumentState =
   | { status: "loading" }
   | { status: "error" | "retrying"; cause: unknown }
   | { status: "ready"; value: GlobalUserMemoryDocument }
+
+interface RetainedGlobalEditDraft {
+  authorityRevision: number
+  baseRevision: number
+  initial: string
+  draft: string
+}
+
+const [retainedGlobalEdit, setRetainedGlobalEdit] = createSignal<RetainedGlobalEditDraft>()
+
+function parseCapacityExceeded(cause: unknown): { used: number; limit: number } | undefined {
+  if (!(cause instanceof ApiError) || cause.status !== 400 || !cause.body || typeof cause.body !== "object") return
+  const record = cause.body as { error?: Array<{ code?: unknown; message?: unknown }>; data?: { message?: unknown } }
+  const issue = Array.isArray(record.error)
+    ? record.error.find((entry) => entry?.code === "global_user_memory_capacity_exceeded")
+    : undefined
+  const message =
+    typeof issue?.message === "string"
+      ? issue.message
+      : typeof record.data?.message === "string"
+        ? record.data.message
+        : undefined
+  if (!message) return
+  const match = /\((\d+)\s*>\s*(\d+)/.exec(message)
+  if (!match) return
+  const used = Number(match[1])
+  const limit = Number(match[2])
+  return Number.isFinite(used) && Number.isFinite(limit) ? { used, limit } : undefined
+}
 
 export function createGlobalMemoryDocument() {
   const [globalState, setGlobalState] = createSignal<GlobalDocumentState>({ status: "loading" })
@@ -47,6 +77,13 @@ export function GlobalPreferencesSection(props: {
   const [savingGlobalEdit, setSavingGlobalEdit] = createSignal(false)
   const [globalEditError, setGlobalEditError] = createSignal<unknown>()
   const globalEditDirty = createMemo(() => isGlobalMemoryDraftDirty(globalEditDraft(), globalEditInitial()))
+  const displayedTokenCount = createMemo(() =>
+    editingGlobal() ? estimateTokenCount(globalEditDraft()) : (globalValue()?.tokenCount ?? 0),
+  )
+  const draftOverBudget = createMemo(() => {
+    const limit = globalValue()?.tokenLimit
+    return Boolean(editingGlobal() && limit && displayedTokenCount() > limit)
+  })
   const [globalNoteDraft, setGlobalNoteDraft] = createSignal("")
   const [addingGlobalNote, setAddingGlobalNote] = createSignal(false)
   const [globalNoteError, setGlobalNoteError] = createSignal<unknown>()
@@ -65,13 +102,23 @@ export function GlobalPreferencesSection(props: {
   })
 
   createEffect(() => {
-    captureApiAuthority()
+    const authority = captureApiAuthority()
+    const retained = untrack(retainedGlobalEdit)
+    const restoreRetained = retained && retained.authorityRevision === authority.revision
     setGlobalState({ status: "loading" })
-    setGlobalEditInitial("")
-    setGlobalEditDraft("")
-    setGlobalEditBaseRevision(0)
+    if (restoreRetained) {
+      setGlobalEditInitial(retained.initial)
+      setGlobalEditDraft(retained.draft)
+      setGlobalEditBaseRevision(retained.baseRevision)
+      setEditingGlobal(true)
+    } else {
+      if (retained) setRetainedGlobalEdit(undefined)
+      setGlobalEditInitial("")
+      setGlobalEditDraft("")
+      setGlobalEditBaseRevision(0)
+      setEditingGlobal(false)
+    }
     setGlobalNoteDraft("")
-    setEditingGlobal(false)
     setSavingGlobalEdit(false)
     setAddingGlobalNote(false)
     setOrganizingGlobal(false)
@@ -140,6 +187,12 @@ export function GlobalPreferencesSection(props: {
     setGlobalEditDraft(doc.content)
     setGlobalEditBaseRevision(doc.revision)
     setEditingGlobal(true)
+    setRetainedGlobalEdit({
+      authorityRevision: authority.revision,
+      baseRevision: doc.revision,
+      initial: doc.content,
+      draft: doc.content,
+    })
     queueMicrotask(() => {
       if (disposed || !isApiAuthorityCurrent(authority) || !editingGlobal() || !editGlobalTextareaRef?.isConnected) return
       if (document.activeElement === document.body || !editGlobalFormRef?.contains(document.activeElement)) {
@@ -152,6 +205,7 @@ export function GlobalPreferencesSection(props: {
     if (disposed || savingGlobalEdit()) return
     const restoreFocus = Boolean(editGlobalFormRef?.contains(document.activeElement))
     setGlobalEditError(undefined)
+    setRetainedGlobalEdit(undefined)
     setEditingGlobal(false)
     if (restoreFocus) {
       queueMicrotask(() => {
@@ -174,6 +228,7 @@ export function GlobalPreferencesSection(props: {
       if (!owns()) return
       const restoreFocus = Boolean(editGlobalFormRef?.contains(document.activeElement))
       publishGlobal(response.document)
+      setRetainedGlobalEdit(undefined)
       setEditingGlobal(false)
       if (restoreFocus) {
         queueMicrotask(() => {
@@ -314,16 +369,20 @@ export function GlobalPreferencesSection(props: {
       <Show when={globalValue()}>
         {(value) => (
           <>
-            <Show when={value().content || value().revision > 0}>
+            <Show when={value().content || value().revision > 0 || editingGlobal()}>
               <div class="memory-project-meta">
                 <span>{t("memory.project_revision", { value: number(value().revision) })}</span>
-                <span>
+                <span
+                  data-ui="global-memory-token-budget"
+                  data-over-budget={draftOverBudget() ? "true" : undefined}
+                  style={draftOverBudget() ? { color: "var(--bad)", "font-weight": "600" } : undefined}
+                >
                   {value().tokenLimit
                     ? t("memory.global_tokens_budget", {
-                        used: number(value().tokenCount),
+                        used: number(displayedTokenCount()),
                         limit: number(value().tokenLimit!),
                       })
-                    : tc("memory.project_tokens", value().tokenCount, { value: number(value().tokenCount) })}
+                    : tc("memory.project_tokens", displayedTokenCount(), { value: number(displayedTokenCount()) })}
                 </span>
                 <Show when={value().timeUpdated > 0}>
                   <span>{t("memory.updated", { value: new Date(value().timeUpdated).toLocaleString(localeTag()) })}</span>
@@ -370,17 +429,32 @@ export function GlobalPreferencesSection(props: {
                       }
                     }}
                     onInput={(event) => {
-                      setGlobalEditDraft(event.currentTarget.value)
+                      const nextDraft = event.currentTarget.value
+                      setGlobalEditDraft(nextDraft)
+                      setRetainedGlobalEdit({
+                        authorityRevision: captureApiAuthority().revision,
+                        baseRevision: globalEditBaseRevision(),
+                        initial: globalEditInitial(),
+                        draft: nextDraft,
+                      })
                       if (globalEditError() !== undefined) setGlobalEditError(undefined)
                     }}
                   />
                 </TextField.Root>
                 <Show when={globalEditError()}>
-                  {(cause) => (
-                    <Feedback tone="error" details={formatErrorDetails(cause())}>
-                      {t("memory.global_edit_failed")}
-                    </Feedback>
-                  )}
+                  {(cause) => {
+                    const capacity = () => parseCapacityExceeded(cause())
+                    return (
+                      <Feedback tone="error" details={formatErrorDetails(cause())}>
+                        {capacity()
+                          ? `${t("memory.global_edit_failed")} (${t("memory.global_tokens_budget", {
+                              used: number(capacity()!.used),
+                              limit: number(capacity()!.limit),
+                            })})`
+                          : t("memory.global_edit_failed")}
+                      </Feedback>
+                    )
+                  }}
                 </Show>
                 <div class="memory-global-editor-actions">
                   <Button

@@ -46,6 +46,12 @@ function channelDocsSourceLabel(docsUrl: string): string {
   }
 }
 
+function configuredChannelBoolean(channelID: string, key: string): boolean | undefined {
+  const channels = appStore.config?.channel as Record<string, Record<string, unknown>> | undefined
+  const value = channels?.[channelID]?.[key]
+  return typeof value === "boolean" ? value : undefined
+}
+
 export default function ChannelsPanel(props: ChannelsPanelProps) {
   const controller = createChannelsPanel(props)
   const {
@@ -335,18 +341,28 @@ export default function ChannelsPanel(props: ChannelsPanelProps) {
                 </Show>
               </div>
 
+              <Show when={entry().runtime_status === "unavailable"}>
+                <Feedback tone="warning" data-ui="channel-runtime-unavailable-notice">
+                  {t("channel.runtime.unavailable")}
+                </Feedback>
+              </Show>
               <For each={entry().fields}>
                 {(field) => {
                   const name = `channel_${entry().id}_${field.key}`
                   const currentVal = () => fieldValues()[field.key]
+                  const runtimeUnavailable = () => entry().runtime_status === "unavailable"
 
                   if (field.type === "boolean") {
                     return (
                       <div class="channel-boolean-field">
                         <Switch
                           name={name}
-                          checked={currentVal() !== false}
-                          disabled={savePending("channel", entry().id)}
+                          checked={
+                            runtimeUnavailable()
+                              ? configuredChannelBoolean(entry().id, field.key) === true
+                              : currentVal() !== false
+                          }
+                          disabled={savePending("channel", entry().id) || runtimeUnavailable()}
                           onChange={(checked) => handleFieldChange(field.key, checked)}
                         >
                           {t(field.labelKey)}

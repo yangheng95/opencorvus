@@ -11,7 +11,12 @@ import {
   type ContextCategoryKey,
   type SessionContextDiagnosticsReport,
 } from "../services/session-context"
-import { loadUsageStatistics, type UsageStatistics } from "../services/usage"
+import {
+  currentDailyUsageReading,
+  dailyUsageInvalidationVersion,
+  loadUsageStatistics,
+  userTimeZone,
+} from "../services/usage"
 import { activeDirectory } from "../services/workspace"
 import {
   conversationFactsVersion,
@@ -43,14 +48,11 @@ function activeConversationSessionTarget(): { sessionID: string; directory: stri
 export function createHudReadings(variant: () => HudSurfaceVariant = () => "composer") {
   const [openPill, setOpenPill] = createSignal<OpenPill>(null)
   const [preferredScope, setPreferredScope] = createSignal<TelemetryScope | "auto">("auto")
-  const [usageReading, setUsageReading] = createSignal<{
-    authorityRevision: number
-    loadedAt: number
-    stats: UsageStatistics
-  }>()
   const globalToday = () => {
-    const reading = usageReading()
-    return reading?.authorityRevision === captureApiAuthority().revision ? reading : undefined
+    const reading = currentDailyUsageReading()
+    return reading?.authorityRevision === captureApiAuthority().revision && reading.timeZone === userTimeZone()
+      ? reading
+      : undefined
   }
   const [sessionContext, setSessionContext] = createSignal<SessionContextDiagnosticsReport | null>(null)
   const [sessionContextFetchedAt, setSessionContextFetchedAt] = createSignal(0)
@@ -187,13 +189,11 @@ export function createHudReadings(variant: () => HudSurfaceVariant = () => "comp
     globalController = controller
     const authority = captureApiAuthority()
     try {
-      const stats = await loadUsageStatistics({
+      await loadUsageStatistics({
         period: "day",
         signal: controller.signal,
         authority,
       })
-      if (controller.signal.aborted || !isApiAuthorityCurrent(authority)) return
-      setUsageReading({ authorityRevision: authority.revision, loadedAt: Date.now(), stats })
     } catch {
       // Keep previous reading quietly if unavailable.
     } finally {
@@ -254,6 +254,12 @@ export function createHudReadings(variant: () => HudSurfaceVariant = () => "comp
       return
     }
     void refreshGlobalToday(false)
+  })
+
+  createEffect(() => {
+    const version = dailyUsageInvalidationVersion()
+    if (!appStore.connected || version === 0) return
+    void refreshGlobalToday(true)
   })
 
   createEffect(() => {

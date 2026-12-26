@@ -1,8 +1,35 @@
+import { createSignal } from "solid-js"
 import type { UsagePeriod, UsageStatistics } from "@opencorvus-ai/sdk"
 
-import { ApiError, apiJson, type ApiAuthority } from "./api"
+import { ApiError, apiJson, captureApiAuthority, type ApiAuthority } from "./api"
 
 export type { UsagePeriod, UsageStatistics }
+
+export interface SharedDailyUsageReading {
+  authorityRevision: number
+  timeZone: string
+  loadedAt: number
+  stats: UsageStatistics
+}
+
+const [sharedDailyUsage, setSharedDailyUsage] = createSignal<SharedDailyUsageReading>()
+const [dailyUsageInvalidation, setDailyUsageInvalidation] = createSignal(0)
+
+export function currentDailyUsageReading(): SharedDailyUsageReading | undefined {
+  return sharedDailyUsage()
+}
+
+export function dailyUsageInvalidationVersion(): number {
+  return dailyUsageInvalidation()
+}
+
+export function publishDailyUsageReading(reading: SharedDailyUsageReading): void {
+  setSharedDailyUsage(reading)
+}
+
+export function invalidateDailyUsageReading(): void {
+  setDailyUsageInvalidation((version) => version + 1)
+}
 
 export const USAGE_PERIODS = ["day", "week", "month", "year"] as const satisfies readonly UsagePeriod[]
 
@@ -65,6 +92,10 @@ export async function loadUsageStatistics(input: {
     const result = await apiJson<UsageStatistics>(`/global/usage?${query}`, { signal: input.signal, authority: input.authority })
     if (result?.period !== input.period) throw new UsagePeriodMismatchError(input.period, result?.period)
     if (result.timeZone !== timeZone) throw new UsageTimeZoneMismatchError(timeZone, result.timeZone)
+    if (input.period === "day") {
+      const authorityRevision = (input.authority ?? captureApiAuthority()).revision
+      publishDailyUsageReading({ authorityRevision, timeZone, loadedAt: Date.now(), stats: result })
+    }
     return result
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) {

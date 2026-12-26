@@ -36,6 +36,7 @@ import {
   type RsiProactiveOpportunity,
 } from "../services/rsi-proactive-bubbles"
 import { appStore } from "../store/app"
+import { dialogStore } from "../store/dialog"
 import { messageStore } from "../store/messages"
 import { rsiDockExpanded, rsiDockOpen, rsiDockScope, setRsiOverviewState, rsiOverviewRevision, refreshRsiOverview } from "../store/rsi-dock"
 import { connectionPresentation } from "../utils/connection-presentation"
@@ -125,7 +126,10 @@ function ProactiveBubbleCard(props: { opportunity: RsiProactiveOpportunity }) {
       projectDirectory: opp.projectDirectory || undefined,
       subTab: proactiveScenarioSpec(opp.id).targetSubTab,
     })
-    if (!disposed) dismissProactiveOpportunity(opp)
+    // Opening the RSI dock hides and unmounts ProactiveBubbleCard before this
+    // promise resolves; acknowledge dismissal unconditionally so closing the
+    // dock does not immediately resurface the same suggestion.
+    dismissProactiveOpportunity(opp)
   }
 
   function openInDock() {
@@ -690,7 +694,9 @@ export function RsiEvolutionBubbleHost() {
 
   const critical = createMemo(() => rsiInbox().items.filter(pinned))
   const groups = createMemo(() => groupedEvents(rsiInbox().items).slice(0, 3))
-  const proactive = createMemo(activeProactiveOpportunity)
+  // Defer noncritical proactive suggestions while Settings is open so fixed
+  // bottom-right cards never obstruct settings controls or discard active drafts.
+  const proactive = createMemo(() => (dialogStore.config.open ? undefined : activeProactiveOpportunity()))
   // ConnectionBanner already surfaces global backend outages; only surface RSI
   // notification sync retries while the backend itself is online.
   const showSyncError = () => appStore.connectionStatus === "online" && rsiSyncError()

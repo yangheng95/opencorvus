@@ -276,16 +276,13 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
                     <dd>{formatTokenCountExact(snapshot().kv.cacheWriteTokens, locale())}</dd>
                   </Show>
                   <dt>{t("floating_hud.bucket.output")}</dt>
-                  <dd>
-                    {formatTokenCountExact(snapshot().kv.outputTokens, locale())}
-                    <Show when={snapshot().kv.reasoningTokens > 0}>
-                      <span class="oc-stat-dialog__reasoning">
-                        {t("floating_hud.bucket.reasoning_inline", {
-                          tokens: formatTokenCountExact(snapshot().kv.reasoningTokens, locale()),
-                        })}
-                      </span>
-                    </Show>
-                  </dd>
+                  <dd>{formatTokenCountExact(snapshot().kv.outputTokens, locale())}</dd>
+                  <Show when={snapshot().kv.reasoningTokens > 0}>
+                    <dt>{t("usage.token_reasoning")}</dt>
+                    <dd data-ui="floating-status-hud-reasoning-detail">
+                      {formatTokenCountExact(snapshot().kv.reasoningTokens, locale())}
+                    </dd>
+                  </Show>
                 </Show>
                 <Show when={speedPillText()}>
                   {(rateText) => (

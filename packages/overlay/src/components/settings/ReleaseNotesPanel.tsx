@@ -19,6 +19,29 @@ import { SettingsEmpty, SettingsPanel, SettingsRow, SettingsSurface } from "./la
 const history = parseChangelog(changelog)
 const installed = requireReleaseNotes(history, OVERLAY_VERSION)
 
+const UPGRADE_GUIDANCE_HEADING = /^(before\s+upgrading|upgrade\s+(notes?|guidance|instructions?)|升级前请读|升级说明|升级提示|更新说明)$/i
+
+function releasePreviewNotes(markdownText: string) {
+  const all = markdownListPreviewItems(markdownText)
+  if (all.length <= 1) return all
+  let inUpgradeGuidance = false
+  const specific: typeof all = []
+  for (const rawLine of markdownText.split(/\r?\n/)) {
+    const trimmed = rawLine.trim()
+    const heading = /^#{2,6}\s+(.+)$/.exec(trimmed)
+    if (heading) {
+      inUpgradeGuidance = UPGRADE_GUIDANCE_HEADING.test(heading[1]!.trim())
+      continue
+    }
+    if (inUpgradeGuidance) continue
+    const bullet = /^[-*+]\s+(.+)$/.exec(trimmed)
+    if (!bullet) continue
+    const match = markdownListPreviewItems(`- ${bullet[1]}`)[0]
+    if (match) specific.push(match)
+  }
+  return specific.length > 0 ? specific : all
+}
+
 export default function ReleaseNotesPanel() {
   const locale = () => appStore.locale as keyof ChangelogEntry["notes"]
   const markdown = (entry: ChangelogEntry) => standaloneReleaseNotes(entry, locale())
@@ -68,13 +91,17 @@ export default function ReleaseNotesPanel() {
       if (target?.isConnected) target.focus({ preventScroll: Boolean(entry) })
     })
   }
-  const summary = (entry: ChangelogEntry, notes: ReturnType<typeof markdownListPreviewItems>) => {
+  const summary = (
+    entry: ChangelogEntry,
+    notes: ReturnType<typeof markdownListPreviewItems>,
+    defaultNotes: ReturnType<typeof markdownListPreviewItems>,
+  ) => {
     const entryMetadata = metadata(entry)
     const bodyTerms = queryTerms().filter((term) => !matchesSearchParts(term, entryMetadata))
+    if (bodyTerms.length === 0) return defaultNotes[0]?.markdown ?? notes[0]?.markdown ?? ""
+
     let best = notes[0]
     let bestScore = 0
-    if (bodyTerms.length === 0) return best?.markdown ?? ""
-
     for (const note of notes) {
       const score = bodyTerms.filter((term) => matchesSearchParts(term, [note.text])).length
       if (score > bestScore) {
@@ -127,6 +154,7 @@ export default function ReleaseNotesPanel() {
               <For each={filteredHistory()} fallback={<SettingsEmpty>{t("releases.empty")}</SettingsEmpty>}>
                 {(entry) => {
                   const notes = createMemo(() => markdownListPreviewItems(markdown(entry)))
+                  const defaultNotes = createMemo(() => releasePreviewNotes(markdown(entry)))
                   return (
                     <SettingsRow
                       as="button"
@@ -149,7 +177,7 @@ export default function ReleaseNotesPanel() {
                         <span
                           class="release-notes-preview"
                           lang={locale()}
-                          innerHTML={inlineMarkdown(summary(entry, notes())).replace(/<\/?a(?:\s[^>]*)?>/g, "")}
+                          innerHTML={inlineMarkdown(summary(entry, notes(), defaultNotes())).replace(/<\/?a(?:\s[^>]*)?>/g, "")}
                         />
                       }
                       onKeyDown={historyNavigation.handleResultKeyDown}

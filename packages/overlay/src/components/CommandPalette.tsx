@@ -20,7 +20,7 @@
 import { batch, Show, createEffect, createSignal, on, onCleanup, onMount } from "solid-js"
 import { unicodeCaseInsensitiveIncludes } from "@opencorvus-ai/util/unicode-search"
 import { hasBlockingModalLayer } from "../utils/top-layer"
-import { isPlainEscapeKey } from "../utils/keyboard"
+import { isPlainEscapeKey, resolveClearableSearchEscape } from "../utils/keyboard"
 import {
   WORK_LEDGER_SEARCH_DELAY_MS, loadWorkLedger, normalizeWorkLedgerSearch, workLedgerProject,
   type WorkLedgerCursor, type WorkLedgerMissionRow, type WorkLedgerRow, type WorkLedgerTaskRow,
@@ -446,9 +446,9 @@ export function CommandPalette(props: CommandPaletteProps) {
           <kbd class="cmdk-hint-key">↵</kbd>
           <span>{t("cmdk.hint_open")}</span>
         </span>
-        <span class="cmdk-hint-item">
+        <span class="cmdk-hint-item" data-ui="cmdk-hint-escape">
           <kbd class="cmdk-hint-key">Esc</kbd>
-          <span>{t("cmdk.hint_close")}</span>
+          <span>{resolveClearableSearchEscape(query()) === "clear" ? t("common.clear") : t("cmdk.hint_close")}</span>
         </span>
       </div>
     </Dialog>

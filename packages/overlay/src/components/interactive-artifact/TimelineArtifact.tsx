@@ -102,9 +102,24 @@ export function TimelineArtifact(props: { payload: TimelinePayload; stateKey: st
     const id = timeline?.getSelection()[0]
     setSelectedID(id == null ? undefined : String(id))
   }
+  const revealItem = (id: string, preserveVisibleWindow: boolean) => {
+    if (!timeline) return
+    const item = navigableItems().find((candidate) => candidate.id === id)
+    if (preserveVisibleWindow && item) {
+      const windowRange = timeline.getWindow()
+      const startMs = Date.parse(item.start)
+      const endMs = timelineItemEnd(item) ? Date.parse(timelineItemEnd(item)!) : startMs
+      const winStart = windowRange.start.getTime()
+      const winEnd = windowRange.end.getTime()
+      if (Number.isFinite(startMs) && startMs >= winStart && endMs <= winEnd) return
+    }
+    // Always pan without zooming so point milestones (0 duration) never collapse
+    // a multi-month overview into vis-timeline's 60s zoomMin window.
+    timeline.focus(id, { animation: allowsMotion(), zoom: false })
+  }
   const locateSelected = () => {
     const item = selected()
-    if (item) timeline?.focus(item.id, { animation: allowsMotion() })
+    if (item) revealItem(item.id, false)
   }
   const navigate = (event: KeyboardEvent) => {
     if (
@@ -123,8 +138,9 @@ export function TimelineArtifact(props: { payload: TimelinePayload; stateKey: st
       default: return
     }
     event.preventDefault()
-    timeline.setSelection([items[next]!.id])
-    timeline.focus(items[next]!.id, { animation: allowsMotion() })
+    const targetID = items[next]!.id
+    timeline.setSelection([targetID])
+    revealItem(targetID, true)
     syncSelection()
   }
 

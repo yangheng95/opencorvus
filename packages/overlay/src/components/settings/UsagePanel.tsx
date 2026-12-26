@@ -10,6 +10,7 @@ import {
   UsagePeriodMismatchError,
   UsageServerVersionError,
   UsageTimeZoneMismatchError,
+  invalidateDailyUsageReading,
   loadUsageStatistics,
   userTimeZone,
 } from "../../services/usage"
@@ -111,6 +112,9 @@ export default function UsagePanel() {
         }
         retryTrigger = undefined
         setRead({ ...scope, data: result })
+        // Keep the floating HUD's daily indicator synchronized whenever Settings
+        // fetches a fresh multi-day usage period (day updates directly in loadUsageStatistics).
+        if (scope.period !== "day") invalidateDailyUsageReading()
       })
       .catch((cause) => {
         if (ownsRead()) setRead({ ...scope, data: previous?.data, failure: { cause } })
