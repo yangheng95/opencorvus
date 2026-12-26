@@ -14,11 +14,36 @@ interface VisionPipelineOptions {
   model?: string
 }
 
-export class IncompleteVisionAnalysisError extends Error {
+type VisionDiagnostic =
+  | { code: "provider_http"; status: number }
+  | { code: "aborted" | "stream_error" | "provider_failure" | "invalid_configuration" | "image_too_large" }
+  | { code: "incomplete_analysis"; reason: string }
+
+class VisionError extends Error {
+  constructor(
+    readonly diagnostic: VisionDiagnostic,
+    message = "Vision analysis failed.",
+  ) {
+    super(message)
+  }
+}
+
+export function visionDiagnostic(error: unknown): VisionDiagnostic {
+  return error instanceof VisionError ? error.diagnostic : { code: "provider_failure" }
+}
+
+export class IncompleteVisionAnalysisError extends VisionError {
   override readonly name = "IncompleteVisionAnalysisError"
   readonly code = "incomplete_analysis"
-  constructor(readonly reason: string) {
-    super("Vision analysis incomplete: " + reason)
+  readonly reason: string
+
+  constructor(value: unknown) {
+    const reason =
+      value === "length" || value === "content_filter" || value === "error" || value === "missing_finish_reason"
+        ? value
+        : "invalid_reason"
+    super({ code: "incomplete_analysis", reason }, "Vision analysis incomplete.")
+    this.reason = reason
   }
 }
 
@@ -34,12 +59,12 @@ export class VisionPipeline {
   }
 
   async analyze(imageBase64: string, prompt?: string, abort?: AbortSignal): Promise<VisionAnalysis> {
-    if (!this.baseURL) throw new Error("Vision API baseURL is required")
-    if (!this.model) throw new Error("Vision model is required")
+    if (!this.baseURL) throw new VisionError({ code: "invalid_configuration" }, "Vision API baseURL is required")
+    if (!this.model) throw new VisionError({ code: "invalid_configuration" }, "Vision model is required")
     // Guard: skip if base64 payload is too large for the vision API
     const base64MB = imageBase64.length / (1024 * 1024)
     if (base64MB > 10) {
-      throw new Error(`Vision skipped: base64 payload too large (${base64MB.toFixed(1)}MB)`)
+      throw new VisionError({ code: "image_too_large" }, "Vision skipped: base64 payload too large")
     }
 
     const userPrompt =
@@ -80,14 +105,14 @@ export class VisionPipeline {
         signal,
       }
 
-      const res = await fetch(url, fetchOpts)
+      const res = await fetch(url, fetchOpts).catch((error: unknown) => {
+        if (error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError")) throw error
+        throw new VisionError({ code: "provider_failure" })
+      })
 
       if (!res.ok) {
-        const text = await res.text().catch((e: unknown) => {
-          console.warn("[vision] failed to read error response body:", e)
-          return ""
-        })
-        throw new Error(`Vision API ${res.status}: ${text.slice(0, 200)}`)
+        await res.body?.cancel().catch(() => {})
+        throw new VisionError({ code: "provider_http", status: res.status })
       }
 
       const result: VisionAnalysis = { description: "", model: this.model, tokens: { prompt: 0, completion: 0 } }
@@ -103,10 +128,7 @@ export class VisionPipeline {
         if (!choice && isRecord(chunk.usage)) continue
         if (!isRecord(choice)) throw new Error("Vision API invalid stream delta")
         if (choice.finish_reason != null) {
-          if (choice.finish_reason !== "stop")
-            throw new IncompleteVisionAnalysisError(
-              typeof choice.finish_reason === "string" ? choice.finish_reason : "invalid_reason",
-            )
+          if (choice.finish_reason !== "stop") throw new IncompleteVisionAnalysisError(choice.finish_reason)
           complete = true
         }
         if (!isRecord(choice.delta)) throw new Error("Vision API invalid stream delta")
@@ -116,11 +138,13 @@ export class VisionPipeline {
       if (!complete) throw new IncompleteVisionAnalysisError("missing_finish_reason")
       return result
     } catch (err) {
-      // Re-throw with more context for diagnosis
+      if (err instanceof VisionError) throw err
       if (err instanceof Error && (err.name === "AbortError" || err.name === "TimeoutError")) {
-        throw new Error(`Vision API aborted (timeout or SSL handshake failure). URL: ${this.baseURL}.`)
+        throw new VisionError({ code: "aborted" }, "Vision API aborted.")
       }
-      throw err
+      if (err instanceof Error && err.message === "Vision API returned non-object JSON response")
+        throw new VisionError({ code: "stream_error" }, "Vision API returned non-object JSON response")
+      throw new VisionError({ code: "stream_error" }, "Vision API stream error")
     }
   }
 }

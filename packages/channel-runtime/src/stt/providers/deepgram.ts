@@ -1,6 +1,7 @@
 import { base, deadline } from "../../adapters/http"
 import { isRecord } from "@opencorvus-ai/util/is-record"
-import type { AudioBuffer, STTProvider, STTResult } from "../types"
+import { SttError, type AudioBuffer, type STTProvider, type STTResult } from "../types"
+import { SttTranscriptionError } from "../pipeline"
 
 export class DeepgramProvider implements STTProvider {
   readonly name = "deepgram"
@@ -37,10 +38,7 @@ export class DeepgramProvider implements STTProvider {
       signal: deadline(30_000, options?.signal),
     })
 
-    if (!res.ok) {
-      const body = await res.text().catch(() => "")
-      throw new Error(`Deepgram API ${res.status}: ${body.slice(0, 200)}`)
-    }
+    await SttError.checkResponse(res, this.name, SttTranscriptionError.http)
 
     const parsed: unknown = await res.json()
     const results = isRecord(parsed) && isRecord(parsed.results) ? parsed.results : undefined

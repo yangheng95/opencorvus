@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test"
 import { createOpenCorvusClient } from "../src/client"
+import { DEFAULT_SERVER_URL } from "../src/defaults"
 
 const health = { healthy: true, version: "owned", paths: { database: "/data/test.db", data: "/data", home: "/home" } }
 const directory = "C:\\owned project\\中文"
@@ -22,6 +23,21 @@ function environment(options: { retryEventOnce?: boolean } = {}) {
   })
   return { requests, origin: server.url.origin, [Symbol.dispose]() { server.stop(true) } }
 }
+
+test("parameterless client sends health and scoped requests to the default server", async () => {
+  const client = createOpenCorvusClient()
+  const urls: string[] = []
+  const transport = (async (request: Request) => {
+    urls.push(request.url)
+    return Response.json(health)
+  }) as typeof fetch
+  expect((await client.global.health({ fetch: transport })).data).toEqual(health)
+  await client.project.current({ directory }, { fetch: transport })
+  expect(urls).toEqual([
+    DEFAULT_SERVER_URL + "/global/health",
+    DEFAULT_SERVER_URL + "/project/current?directory=" + encodeURIComponent(directory),
+  ])
+})
 
 test("client sends the UTF-8 Basic credentials on the HTTP request", async () => {
   using env = environment()

@@ -205,12 +205,13 @@ export class SignalAdapter implements ChannelAdapter {
       if (!source || !text) continue
       const occurrence = envelope.dataMessage?.timestamp ?? envelope.timestamp
       if (occurrence === undefined || occurrence === null) continue
-      const thread = String(envelope.dataMessage?.quote?.id ?? occurrence)
+      const quoted = envelope.dataMessage?.quote?.id
       messages.push({
         id: `${source}:${occurrence}`,
         platform: this.platform,
         channel: source,
-        thread,
+        thread: String(quoted ?? occurrence),
+        ...(quoted != null ? { replyTo: String(quoted) } : {}),
         user: source,
         text,
       })

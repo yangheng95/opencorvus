@@ -1,15 +1,22 @@
 import { base, deadline } from "../../adapters/http"
 import { isRecord } from "@opencorvus-ai/util/is-record"
-import type { AudioBuffer, STTProvider, STTResult } from "../types"
+import { SttError, type AudioBuffer, type STTProvider, type STTResult } from "../types"
+import { SttTranscriptionError } from "../pipeline"
 
 export class OpenAICompatibleSTTProvider implements STTProvider {
-  readonly name: string
+  readonly name: "openai-whisper" | "groq"
   private readonly errorLabel: string
   private apiKey?: string
   private model: string
   private baseURL: string
 
-  constructor(opts: { name: string; errorLabel: string; apiKey?: string; model?: string; baseURL?: string }) {
+  constructor(opts: {
+    name: "openai-whisper" | "groq"
+    errorLabel: string
+    apiKey?: string
+    model?: string
+    baseURL?: string
+  }) {
     this.name = opts.name
     this.errorLabel = opts.errorLabel
     this.apiKey = opts.apiKey
@@ -40,10 +47,7 @@ export class OpenAICompatibleSTTProvider implements STTProvider {
       signal: deadline(30_000, options?.signal),
     })
 
-    if (!res.ok) {
-      const body = await res.text().catch(() => "")
-      throw new Error(`${this.errorLabel} API ${res.status}: ${body.slice(0, 200)}`)
-    }
+    await SttError.checkResponse(res, this.name, SttTranscriptionError.http)
 
     const parsed: unknown = await res.json()
     if (!isRecord(parsed) || typeof parsed.text !== "string") {

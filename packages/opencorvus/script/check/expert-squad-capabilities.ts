@@ -8,29 +8,25 @@ if (supervisor) process.env.OPENCORVUS_PROCESS_SUPERVISOR = supervisor
 const repository = path.resolve(import.meta.dir, "../../../..")
 const selected = new Set(process.argv.slice(2))
 try {
+  const { shippedPackageInventory } = await import("../expert-squad-shipped-inventory")
+  const inventory = shippedPackageInventory(repository)
+  const known = new Set(inventory.map(({ id }) => id))
+  const missing = [...selected].filter((id) => !known.has(id))
+  if (missing.length) throw new Error("Unknown Expert Squad IDs: " + missing.map((id) => JSON.stringify(id)).join(", "))
+  const packages = inventory.filter(({ id }) => !selected.size || selected.has(id))
+  if (!packages.length) throw new Error("No shipped Expert Squads found")
   const { ExpertSquadRegistry } = await import("../../src/expert-squad/registry")
   const { Instance } = await import("../../src/project/instance")
   const { declareNativeTaskProcessDeployment } = await import("../../src/runtime/task-process-deployment")
   const { Database } = await import("../../src/storage/db")
   declareNativeTaskProcessDeployment()
-  const manifests = [
-    ...new Bun.Glob("expert-squads/builtin/*/expert-squad.jsonc").scanSync({ cwd: repository, absolute: true }),
-    ...new Bun.Glob("packages/opencorvus/src/expert-squad/builtin/*/expert-squad.jsonc").scanSync({
-      cwd: repository,
-      absolute: true,
-    }),
-  ]
-    .filter((file) => selected.size === 0 || selected.has(path.basename(path.dirname(file))))
-    .sort()
-  if (manifests.length === 0) throw new Error("No exact Expert Squad IDs selected")
   const results: Array<Record<string, unknown>> = []
   await Instance.provide({
     directory: repository,
     fn: async () => {
-      for (const file of manifests) {
-        const id = path.basename(path.dirname(file))
+      for (const { id, root } of packages) {
         try {
-          const loaded = await ExpertSquadRegistry.loadSourcePackage(path.dirname(file))
+          const loaded = await ExpertSquadRegistry.loadSourcePackage(root)
           const result = {
             id,
             status: "validated",

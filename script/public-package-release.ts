@@ -5,6 +5,7 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { buildPublishPackageJson, stagePluginPackage } from "../packages/plugin/script/publish-package"
 import { NodeProcess } from "../packages/util/src/process-node"
+import { buildWindowsSupervisorHelper } from "../packages/opencorvus/script/build-process-supervisor"
 
 const workspaceRoot = path.resolve(fileURLToPath(new URL("..", import.meta.url)))
 const releaseOrder = [
@@ -105,14 +106,8 @@ async function stageBuiltPackage(input: {
     recursive: true,
   })
   if (process.platform === "win32" && sourceManifest.name === "@opencorvus-ai/util") {
-    const nativeManifest = path.join(workspaceRoot, "packages/opencorvus/native/process-supervisor/Cargo.toml")
-    await run("cargo", ["build", "--release", "--locked", "--manifest-path", nativeManifest])
-    const helper = path.join(
-      workspaceRoot,
-      "packages/opencorvus/native/process-supervisor/target/release/opencorvus-process-supervisor.exe",
-    )
-    await fs.access(helper)
-    await fs.copyFile(helper, path.join(input.stagingDirectory, "dist", "opencorvus-process-supervisor.exe"))
+    const helper = await buildWindowsSupervisorHelper()
+    await fs.copyFile(helper, path.join(input.stagingDirectory, "dist", path.basename(helper)))
   }
   await fs.writeFile(path.join(input.stagingDirectory, "package.json"), `${JSON.stringify(manifest, null, 2)}\n`)
   return manifest

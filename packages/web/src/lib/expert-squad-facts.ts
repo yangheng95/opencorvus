@@ -1,4 +1,4 @@
-import type { ExpertSquadRegistry } from "../../../opencorvus/script/website-boundary/src/expert-squad/registry.js"
+import { ExpertSquadRegistry } from "../../../opencorvus/script/website-boundary/src/expert-squad/registry.js"
 import { CapabilityRefCodec, type CapabilityRef } from "@opencorvus-ai/util/capability-ref"
 
 type FactSource = Pick<
@@ -14,11 +14,19 @@ type FactSource = Pick<
   | "manifest"
 >
 
+// The website boundary exposes typed projection entries. The market's aggregate
+// counts cover installable packages only, so run its producer on each manifest
+// (including embedded packages and revisions reconstructed from an archive).
+const { materializeExpertSquadCapabilities }: {
+  materializeExpertSquadCapabilities(input: {
+    manifest: ExpertSquadRegistry.Manifest
+    projection: ExpertSquadRegistry.Projection
+    runtime: { kind: "scheduler" } | { kind: "worker"; baseRole: ExpertSquadRegistry.AgentProjectionEntry["baseRole"] }
+    context: string
+  }): { expandedRefs: readonly CapabilityRef[] }
+} = require("../../../opencorvus/src/expert-squad/capability-grants")
+
 export function projectExpertSquadFacts(loaded: FactSource) {
-  const projections = [
-    loaded.manifest.capability_projection.scheduler,
-    ...Object.values(loaded.manifest.capability_projection.agents),
-  ]
   const skills = new Set<string>()
   const tools = new Set<string>()
   const mcp = new Set<string>()
@@ -42,18 +50,22 @@ export function projectExpertSquadFacts(loaded: FactSource) {
     if (ref.source === "package") packageMcp.add(ref.local_ref)
   }
 
-  for (const projection of projections) {
-    for (const encoded of projection.capability_refs) {
-      const ref = CapabilityRefCodec.decode(encoded)
-      if (ref.kind !== "capability_set") {
-        count(ref)
-        continue
-      }
-      if (ref.source !== "package") continue
-      const set = loaded.manifest.capability_sets[ref.local_ref]
-      if (!set) throw new Error(`Expert squad ${loaded.id} references missing capability set ${ref.local_ref}`)
-      for (const member of set.member_refs) count(CapabilityRefCodec.decode(member))
-    }
+  const manifest = loaded.manifest
+  const scheduler = materializeExpertSquadCapabilities({
+    manifest,
+    projection: manifest.capability_projection.scheduler,
+    runtime: { kind: "scheduler" },
+    context: `${loaded.id}.capability_projection.scheduler`,
+  })
+  for (const ref of scheduler.expandedRefs) count(ref)
+  for (const { agentID, projection, baseRole } of ExpertSquadRegistry.agentProjectionEntries(manifest)) {
+    const worker = materializeExpertSquadCapabilities({
+      manifest,
+      projection,
+      runtime: { kind: "worker", baseRole },
+      context: `${loaded.id}.capability_projection.agents.${agentID}`,
+    })
+    for (const ref of worker.expandedRefs) count(ref)
   }
 
   return {

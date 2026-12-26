@@ -9,6 +9,8 @@ on:
       - "deploy/racknerd/**"
       - "expert-squads/builtin/**"
       - "packages/opencorvus/generated/expert-squad-payload.ts"
+      - "packages/opencorvus/script/generate-website-boundary.ts"
+      - "packages/opencorvus/script/website-boundary/**"
       - "packages/opencorvus/src/expert-squad/**"
       - "packages/web/**"
       - "bun.lock"

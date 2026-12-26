@@ -99,6 +99,7 @@ jobs:
         if: needs.changes.outputs.scope == 'code'
         run: |
           bun ./script/sync-version.ts --check
+          bun packages/opencorvus/script/generate-website-boundary.ts --check
           bun ./script/generate.ts
           bun ./script/generated-artifacts.ts --check-clean-worktree
 
@@ -340,6 +341,15 @@ jobs:
       - name: Run SDK contracts
         run: bun run --cwd packages/sdk/js test
 
+      - name: Run plugin and channel webhook contracts
+        run: |
+          bun test --cwd packages/plugin ./test/
+          bun test --cwd packages/channel-config ./test/webhook-defaults.test.ts
+
+      - name: Verify website market capability counts
+        working-directory: packages/web
+        run: bun test ./test/round19-bt-facts.test.ts
+
       - name: Run desktop update and version contracts
         run: bun test ./script/desktop-update-manifest.test.ts ./script/settle-desktop-update-channel.test.ts ./packages/script/test/version.test.ts
 
@@ -361,7 +371,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: packages/overlay/src-tauri -> target
+          workspaces: |
+            packages/overlay/src-tauri -> target
+            packages/opencorvus/native/project-index -> target
+
+      - name: Test native project index
+        run: cargo test --locked --manifest-path packages/opencorvus/native/project-index/Cargo.toml
 
       - name: Build embedded runtime for native tests
         run: |

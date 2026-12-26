@@ -1,11 +1,12 @@
 import { modelStream } from "../../model-stream"
 import { base, deadline } from "../../adapters/http"
 import { isRecord } from "@opencorvus-ai/util/is-record"
-import type { AudioBuffer, STTProvider, STTResult } from "../types"
+import { SttError, type AudioBuffer, type STTProvider, type STTResult } from "../types"
+import { SttTranscriptionError } from "../pipeline"
 
 export class IncompleteTranscriptionError extends Error {
   override readonly name = "IncompleteTranscriptionError"
-  constructor(readonly reason?: string) {
+  constructor() {
     super("Gemini API incomplete transcription")
   }
 }
@@ -62,10 +63,7 @@ export class GoogleGeminiProvider implements STTProvider {
       signal,
     })
 
-    if (!res.ok) {
-      const body = await res.text().catch(() => "")
-      throw new Error(`Gemini API ${res.status}: ${body.slice(0, 200)}`)
-    }
+    await SttError.checkResponse(res, this.name, SttTranscriptionError.http)
 
     let complete = false
     let text = ""
@@ -74,7 +72,7 @@ export class GoogleGeminiProvider implements STTProvider {
       if (!candidate && isRecord(chunk.usageMetadata) && !chunk.promptFeedback) continue
       if (!isRecord(candidate)) throw new Error("Gemini API missing candidate")
       if (complete || (candidate.finishReason !== undefined && candidate.finishReason !== "STOP"))
-        throw new IncompleteTranscriptionError(String(candidate.finishReason))
+        throw new IncompleteTranscriptionError()
       complete = candidate.finishReason === "STOP"
       if (!candidate.content && candidate.finishReason === "STOP") continue
       if (!isRecord(candidate.content) || !Array.isArray(candidate.content.parts))

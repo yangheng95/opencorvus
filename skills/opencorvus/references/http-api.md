@@ -75,15 +75,14 @@ operator decision".
 
 One unified projection of Missions, Tasks, and Chat/Work sessions. Tasks with a Mission root nest
 inside that Mission; the rest are top-level rows. Prefer it over polling `/tasks` and `/mission`
-separately.
+separately. Both ledger readers are global. To filter by project, pass the exact directory as a
+URL-encoded `?directory=` query parameter. These routes bypass the project directory header.
 
 ```bash
-curl --user opencorvus \
-  -H "x-opencorvus-directory: $PROJECT_DIR" \
+curl --user opencorvus --get --data-urlencode "directory=$PROJECT_DIR" \
   "$OPENCORVUS_URL/work-ledger"
 
-curl --user opencorvus \
-  -H "x-opencorvus-directory: $PROJECT_DIR" \
+curl --user opencorvus --get --data-urlencode "directory=$PROJECT_DIR" \
   "$OPENCORVUS_URL/work-ledger/archive"
 ```
 
@@ -96,7 +95,8 @@ a truncated page as the whole ledger.
 ## Read delivery evidence
 
 ```bash
-curl --user opencorvus "$OPENCORVUS_URL/task/$TASK_ID/turn-artifacts"
+curl --user opencorvus --get --data-urlencode "directory=$PROJECT_DIR" \
+  "$OPENCORVUS_URL/task/$TASK_ID/turn-artifacts"
 curl --user opencorvus "$OPENCORVUS_URL/task/$TASK_ID/interactions"
 ```
 

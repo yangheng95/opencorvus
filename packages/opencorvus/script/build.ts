@@ -36,6 +36,7 @@ import { copyOfficeCliRuntime, copyProjectIndexRuntime, copyRipgrepRuntime, WORK
 import { normalizeArtifactExecutablePermissions } from "./runtime-executable-contract"
 import { writeWorkArtifactTargetPackageManifest } from "../src/work-artifact/runtime/package-manifest"
 import { cleanBuildDist } from "./build-clean"
+import { buildWindowsSupervisorHelper } from "./build-process-supervisor"
 import { writeOverlayPayloadStamp } from "./build-overlay-payload-stamp"
 import { generateOpencorvusGeneratedBuildArtifacts } from "./generate-build-artifacts"
 import { prepareEmbeddedOverlayUiPlugin } from "./embedded-overlay-ui-plugin"
@@ -207,27 +208,6 @@ type PackagedPluginManifest = {
 
 type PackagedPluginTargetOS = "win32" | "linux" | "darwin"
 
-async function buildWindowsSupervisorHelper() {
-  if (windowsSupervisorHelper) return windowsSupervisorHelper
-  if (process.platform !== "win32") {
-    throw new Error("Windows process supervisor helper must be built on Windows")
-  }
-  const manifest = path.join(dir, "native", "process-supervisor", "Cargo.toml")
-  await $`cargo build --manifest-path ${manifest} --release`
-  windowsSupervisorHelper = path.join(
-    dir,
-    "native",
-    "process-supervisor",
-    "target",
-    "release",
-    "opencorvus-process-supervisor.exe",
-  )
-  if (!fs.existsSync(windowsSupervisorHelper)) {
-    throw new Error(`Missing Windows process supervisor helper at ${windowsSupervisorHelper}`)
-  }
-  return windowsSupervisorHelper
-}
-
 async function buildBrowserNodeBundle(outdir: string) {
   await fs.promises.mkdir(outdir, { recursive: true })
   const result = await buildArtifactBrowserNodeBundle({
@@ -386,8 +366,8 @@ for (const item of targets) {
     })
 
     if (item.os === "win32") {
-      const helper = await buildWindowsSupervisorHelper()
-      await fs.promises.copyFile(helper, path.join(dir, "dist", name, "opencorvus-process-supervisor.exe"))
+      windowsSupervisorHelper ??= await buildWindowsSupervisorHelper()
+      await fs.promises.copyFile(windowsSupervisorHelper, path.join(dir, "dist", name, path.basename(windowsSupervisorHelper)))
     }
     await normalizeArtifactExecutablePermissions({ root: path.join(dir, "dist", name), os: item.os })
     await writeWorkArtifactTargetPackageManifest({

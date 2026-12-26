@@ -21,7 +21,7 @@ OpenCorvus 是一个面向 AI 编码代理的开发编排工具。它把用户�
 | `packages/` | 主要源码包。核心服务、Overlay UI、SDK、插件协议、渠道运行时、文档站都在这里。 |
 | `script/` | 根级工程脚本，负责打包矩阵、版本同步、发布资产校验、缓存清理和官网构建。 |
 | `docs/` | 仓库级工程文档。当前重点文档是 `docs/packaging.md`，描述 CLI、Overlay、Linux bundle、容器和发布 CI 的包形态。 |
-| `expert-squads/` | 可安装或内置的专家团包，如 frontend replica、research studio 和 review debug 等。 |
+| `expert-squads/` | 随包分发、可安装的专家团，如 `frontend-replica` 和 `review-debug`。 |
 | `github/` | GitHub Action 集成说明和相关入口。 |
 | `.github/` | GitHub CI/CD workflow。`build.yml` 是 canonical GUI release 流程。 |
 | `assets/` | README、站点或产品展示资产。 |
@@ -116,7 +116,7 @@ OpenCorvus 是一个面向 AI 编码代理的开发编排工具。它把用户�
 
 | 路径 | 功能 |
 | --- | --- |
-| `src/expert-squad/*` | 专家团注册、manifest、resolver、内置 general 专家团等。 |
+| `src/expert-squad/*` | 专家团注册、manifest、resolver 及 `builtin/` 下的五个内嵌专家团。 |
 | `src/mission/*`, `src/mission-skill/*` | Mission 和 Mission Skill 运行模型，用于多阶段/跨专家团任务组织。 |
 | `src/skill/*` | 内置技能、技能加载和技能投影。 |
 | `src/plugin/*` | 插件管理和运行时接入。 |
@@ -150,7 +150,7 @@ Overlay 是用户可见桌面端，前端为 Solid.js，原生容器为 Tauri 2�
 | `src/i18n/` | 国际化资源。 |
 | `src/styles/` | CSS 样式与设计 token。 |
 | `src-tauri/` | Tauri 原生壳。含 Rust 源码、Cargo 配置、Tauri 配置、图标、资源、build.rs。 |
-| `script/build-overlay.ts` | 开发者本地完整 Overlay 构建：i18n check、Vite build、SDK rebuild、overlay-server build、Tauri no-bundle。 |
+| `script/build-overlay.ts` | 完整构建先检查二进制文件占用，再由 Vite 构建前端，移除旧服务端产物，生成 OpenCorvus 构建资源并重建 SDK。随后构建 `overlay-server`，完成运行时打包并写入载荷标记，执行 `tauri build --no-bundle`，最后复制到 `dist/<platform>/`。`--skip-tauri` 只构建前端，`--skip-dist-copy` 保留原生构建目录中的安装包输入。 |
 | `script/build.ts` | Release Overlay 构建：构建 sidecar、Vite、清理资源并生成平台 installer/bundle。 |
 | `script/build-docker.ts` | Linux Overlay Docker 构建。 |
 
@@ -229,10 +229,9 @@ Overlay 是用户可见桌面端，前端为 Solid.js，原生容器为 Tauri 2�
 | --- | --- |
 | `expert-squads/builtin/frontend-replica` | 前端复刻专家团。 |
 | `expert-squads/builtin/frontend-innovate` | 前端创新/生成专家团。 |
-| `expert-squads/builtin/research-studio` | 研究写作与事实核查专家团。 |
 | `expert-squads/builtin/review-debug` | 审查与调试专家团。 |
 
-核心包内还带有 `packages/opencorvus/src/expert-squad/builtin/` 下的内嵌专家团。创建 Task 时由调用方明确指定 `promptProfile`。
+`packages/opencorvus/src/expert-squad/builtin/ids.ts` 声明了五个内嵌专家团，源码均在同级目录下，分别为 `dynamic`、`base`、`advanced`、`research-studio`（研究写作与事实核查）和 `squad-sdk`。创建 Task 时由调用方明确指定 `promptProfile`。
 
 ## 10. 构建、打包与发布脚本
 

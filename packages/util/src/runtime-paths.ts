@@ -45,16 +45,26 @@ function platformPath(platform: NodeJS.Platform) {
   return platform === "win32" ? path.win32 : path.posix
 }
 
+// A lone Windows root separator still depends on the process's current drive.
+function fullyQualifiedWindowsRoot(root: string) {
+  const value = root.replaceAll("/", "\\")
+  if (/^[a-z]:\\/i.test(value)) return true
+  if (value.startsWith("\\\\?\\")) {
+    return /^\\\\\?\\(?:[a-z]:\\|UNC\\[^\\]+\\[^\\]+)/i.test(value)
+  }
+  return /^\\\\(?!\.\\)[^\\]+\\[^\\]+/.test(value)
+}
+
 function explicitRoot(input: OpenCorvusRuntimePathInput) {
   const raw = input.root ?? input.env.OPENCORVUS_HOME
   if (raw === undefined) return
   const root = raw.trim()
   if (!root) throw new OpenCorvusRuntimeRootError("OPENCORVUS_HOME must not be blank")
   const paths = platformPath(input.platform)
-  if (!paths.isAbsolute(root)) {
+  if (input.platform === "win32" ? !fullyQualifiedWindowsRoot(root) : !paths.isAbsolute(root)) {
     throw new OpenCorvusRuntimeRootError(`OPENCORVUS_HOME must be an absolute path: ${root}`)
   }
-  return paths.normalize(root)
+  return paths.resolve(root)
 }
 
 function defaultRoot(input: OpenCorvusRuntimePathInput) {

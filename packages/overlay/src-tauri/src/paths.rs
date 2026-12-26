@@ -38,16 +38,44 @@ impl OverlayRuntimePaths {
     }
 
     fn from_root(root: PathBuf) -> Result<Self, String> {
-        if root.as_os_str().is_empty() || root.to_str().is_some_and(|value| value.trim().is_empty())
-        {
+        // Match JavaScript String.trim(), including the byte-order mark.
+        let root = match root.to_str() {
+            Some(value) => PathBuf::from(value.trim_matches(|ch: char| {
+                ch == '\u{feff}' || (ch != '\u{85}' && ch.is_whitespace())
+            })),
+            None => root,
+        };
+        if root.as_os_str().is_empty() {
             return Err("OPENCORVUS_HOME must not be blank".to_string());
         }
-        if !root.is_absolute() {
+        #[cfg(windows)]
+        let qualified = {
+            use std::path::{Component, Prefix};
+            root.is_absolute()
+                && matches!(root.components().next(), Some(Component::Prefix(prefix))
+                    if matches!(prefix.kind(), Prefix::Disk(_) | Prefix::UNC(_, _)
+                        | Prefix::VerbatimDisk(_) | Prefix::VerbatimUNC(_, _)))
+        };
+        #[cfg(not(windows))]
+        let qualified = root.is_absolute();
+        if !qualified {
             return Err(format!(
                 "OPENCORVUS_HOME must be an absolute path: {}",
                 root.to_string_lossy()
             ));
         }
+        // Normalize lexically, even when the runtime has not been created yet.
+        let mut normalized = PathBuf::new();
+        for component in root.components() {
+            match component {
+                std::path::Component::CurDir => {}
+                std::path::Component::ParentDir => {
+                    normalized.pop();
+                }
+                part => normalized.push(part.as_os_str()),
+            }
+        }
+        let root = normalized;
         let config_dir = root.join("config");
         let data_dir = root.join("data");
         let log_dir = root.join("log");
@@ -134,6 +162,34 @@ pub(crate) mod tests {
             paths.preview_webview_dir(),
             root.join("overlay").join("webview").join("preview")
         );
+    }
+
+    #[test]
+    fn explicit_root_trims_and_normalizes_before_deriving_subdirectories() {
+        let base = if cfg!(windows) { "C:/" } else { "/" };
+        let raw = format!("\u{feff} \t{base}work/../My Home/ \n");
+        let paths = OverlayRuntimePaths::from_root(raw.into()).unwrap();
+        assert_eq!(paths.root, Path::new(base).join("My Home"));
+        let error = OverlayRuntimePaths::from_root("\u{feff} \t\n".into()).unwrap_err();
+        assert_eq!(error, "OPENCORVUS_HOME must not be blank");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_root_requires_a_drive_or_complete_network_share() {
+        let paths = OverlayRuntimePaths::from_root(r"  \\server\share\app  ".into()).unwrap();
+        assert_eq!(
+            paths.embedded_dir,
+            Path::new(r"\\server\share\app\overlay\embedded")
+        );
+        let extended = OverlayRuntimePaths::from_root(r"\\?\C:\work\app".into()).unwrap();
+        assert_eq!(extended.root, Path::new(r"\\?\C:\work\app"));
+        for raw in [r"\app", "/app", "C:app", r"\\server", r"\\.\pipe\app"] {
+            assert_eq!(
+                OverlayRuntimePaths::from_root(raw.into()).unwrap_err(),
+                format!("OPENCORVUS_HOME must be an absolute path: {raw}")
+            );
+        }
     }
 
     #[test]

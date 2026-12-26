@@ -3,7 +3,9 @@ import { ChannelId, type ChannelName } from "@opencorvus-ai/channel-config"
 import type { ChannelMessageInspectResponse, OpenCorvusClient } from "@opencorvus-ai/sdk"
 import type { ChannelAdapter, IncomingMessage } from "./adapter"
 import type { Delivery } from "./delivery"
-import type { STTPipeline } from "./stt/pipeline"
+import { SttTranscriptionError, type STTPipeline } from "./stt/pipeline"
+import { SttError } from "./stt/types"
+import type { ChannelRuntimeOptions } from "./contracts"
 import { abortableSleep } from "./adapters/http"
 
 type Dependencies = {
@@ -12,6 +14,7 @@ type Dependencies = {
   delivery: Delivery
   reconcile: (adapter: ChannelAdapter) => Promise<void>
   stt?: STTPipeline
+  options?: Pick<ChannelRuntimeOptions, "onDiagnostic">
 }
 
 type ChannelInput = Parameters<OpenCorvusClient["channel"]["message"]>[0]
@@ -152,14 +155,18 @@ export async function handleInbound(
   let text = msg.text
   if (msg.audio) {
     if (!stt?.isAvailable) {
-      await notice("Voice messages are not supported (no STT provider configured).")
+      await notice(SttTranscriptionError.notice("provider_unavailable"))
     } else {
       try {
         const result = await stt.transcribe(msg.audio, signal)
         if (signal.aborted) return
         text = "[Voice message transcript]: " + result.text + (text ? "\n\n" + text : "")
       } catch (error) {
-        if (!signal.aborted) await notice("Failed to transcribe voice message: " + String(error))
+        if (signal.aborted) return
+        const failure = new SttError(SttTranscriptionError.from(error, "transcribe"), SttTranscriptionError.notice)
+        const report = deps.options?.onDiagnostic ?? console.warn
+        report(JSON.stringify({ source: "stt", code: failure.code, ...failure.diagnostic }))
+        await notice(failure.message)
         return
       }
     }

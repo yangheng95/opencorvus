@@ -134,7 +134,7 @@ impl Downloads {
     // WebView takes a path, not an open file. Coordinate pending transfers
     // within this process and skip all existing entries (even dangling links).
     // Another process can still claim the path before the WebView opens it.
-    // Direct saves instead acquire their destination with create_new.
+    // Direct saves publish the complete file with persist_noclobber.
     fn reserve_from(
         &mut self,
         url: &str,
@@ -244,7 +244,23 @@ pub(crate) async fn save_file<R: Runtime>(
 }
 
 fn save_new_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    fs::File::create_new(path)?.write_all(bytes)
+    publish_new_file(path, |file| file.write_all(bytes))
+}
+
+fn publish_new_file(
+    path: &Path,
+    write: impl FnOnce(&mut fs::File) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    let directory = path
+        .parent()
+        .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::InvalidInput))?;
+    let mut staged = tempfile::NamedTempFile::new_in(directory)?;
+    write(staged.as_file_mut())?;
+    staged.as_file().sync_all()?;
+    // Keep ownership of the temporary name until publication. Dropping the
+    // file (including the PersistError's file) removes it on every error.
+    staged.persist_noclobber(path).map_err(|err| err.error)?;
+    Ok(())
 }
 
 #[cfg(test)]

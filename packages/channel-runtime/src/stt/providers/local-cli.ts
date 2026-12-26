@@ -3,7 +3,8 @@ import { existsSync, readFileSync, rmSync } from "node:fs"
 import { writeFile } from "node:fs/promises"
 import { ProcessDeadlineExceededError } from "@opencorvus-ai/util/process"
 import { NodeProcess } from "@opencorvus-ai/util/process-node"
-import type { AudioBuffer, STTProvider, STTResult } from "../types"
+import { SttError, type AudioBuffer, type STTProvider, type STTResult } from "../types"
+import { SttTranscriptionError } from "../pipeline"
 import { createManagedTemporaryDirectory } from "@opencorvus-ai/util/runtime-directories"
 import { channelRuntimePaths } from "../../runtime-paths"
 
@@ -87,12 +88,18 @@ export class LocalCLIProvider implements STTProvider {
       }
       const result = await runCommand(parts, outputDir, this.timeoutMs, options?.signal).catch((error) => {
         if (error instanceof ProcessDeadlineExceededError) {
-          throw new Error(`CLI timed out after ${this.timeoutMs}ms without completing`, { cause: error })
+          throw SttError.annotate(
+            new SttTranscriptionError("timeout", `CLI timed out after ${this.timeoutMs}ms without completing`),
+            { provider: this.name, timeoutMs: this.timeoutMs },
+          )
         }
         throw error
       })
       if (result.exitCode !== 0) {
-        throw new Error(`CLI exited with code ${result.exitCode}: ${result.stderr.slice(0, 200)}`)
+        throw SttError.annotate(
+          new SttTranscriptionError("provider_failed", `CLI exited with code ${result.exitCode}`),
+          { provider: this.name, exitCode: result.exitCode },
+        )
       }
 
       const txtPath = join(outputDir, "input.txt")
@@ -125,7 +132,6 @@ export class LocalCLIProvider implements STTProvider {
 
 type CommandResult = {
   exitCode: number | null
-  stderr: string
 }
 
 /**
@@ -175,7 +181,7 @@ export function parseCommandTemplate(commandLine: string): string[] {
     started = true
   }
   if (quote !== undefined) {
-    throw new Error(`Configured command has an unterminated ${quote} quote: ${commandLine}`)
+    throw new Error(`Configured command has an unterminated ${quote} quote`)
   }
   if (started) argv.push(current)
   return argv
@@ -198,6 +204,5 @@ async function runCommand(
   })
   return {
     exitCode: result.receipt.exitCode,
-    stderr: new TextDecoder().decode(result.stderr),
   }
 }

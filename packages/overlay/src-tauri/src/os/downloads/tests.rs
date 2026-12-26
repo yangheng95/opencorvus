@@ -65,4 +65,21 @@ fn direct_save_claims_the_destination_exclusively() {
         std::io::ErrorKind::AlreadyExists
     );
     assert_eq!(fs::read(path).unwrap(), b"first");
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+}
+
+#[test]
+fn interrupted_direct_save_releases_staging_and_allows_a_complete_retry() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("report");
+    let failure = publish_new_file(&path, |file| {
+        file.write_all(b"partial")?;
+        let staged = fs::read_dir(dir.path())?.next().unwrap()?.path();
+        assert_eq!(fs::read(staged)?, b"partial");
+        Err(std::io::ErrorKind::WriteZero.into())
+    });
+    assert_eq!(failure.unwrap_err().kind(), std::io::ErrorKind::WriteZero);
+    save_new_file(&path, b"complete report").unwrap();
+    assert_eq!(fs::read(path).unwrap(), b"complete report");
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
 }

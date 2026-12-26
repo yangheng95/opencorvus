@@ -1,5 +1,11 @@
 import { expect, test } from "bun:test"
 import { createOpenCorvusClient } from "../src/client"
+import { DEFAULT_SERVER_URL } from "../src/defaults"
+
+test("parameterless client resolves attachment URLs against the default server", () => {
+  const resource = "/attachment/owned-project/report.pdf"
+  expect(createOpenCorvusClient().resourceUrl(resource)).toBe(DEFAULT_SERVER_URL + resource)
+})
 
 for (const baseUrl of ["https://owned.example", "https://owned.example/proxy/api/"]) {
   test(`resource URL shares the actual HTTP transport at ${baseUrl}`, async () => {
