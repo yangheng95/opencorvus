@@ -83,10 +83,15 @@
 
 | Wave | Commit | Scope | Outside-Sandbox Verification | Status |
 |---|---|---|---|---|
-| Plan | *(pending)* | Round 18 master spec | `git status --short` | In progress |
-| Wave 97A | *(pending)* | `BO-1` (90 backend test files `128 → 0` + Rule III / P1 flaky) | Pending | Pending |
-| Wave 97B | *(pending)* | `BO-2` (89 backend test files `128 → 0`) + `plugin/test` (`8 → 0`) + Rule III | Pending | Pending |
-| Wave 98 | *(pending)* | Overlay tests (`242 → 0` + CI `wave74` hang fix) + Website (`BK-16` `106 → 0`, `BN-13`, `BN-17`) + Rust (`BP-06/14/15/16/17/22`) + Scripts (`BP-17..20`, `BN-16`) | Pending | Pending |
-| Wave 99 | *(pending)* | Backend `BM-01` (P0), `BI-02/03/07`, `BM-02..18`, `BP-01..13`, `BM-S1..S8` (`< 850` LOC) | Pending | Pending |
-| Wave 100 | *(pending)* | Overlay `BN-01..15` (clean fence) + `BN-S1..S6` (`< 650` LOC) | Pending | Pending |
-| Wave 101 | *(pending)* | Final gates, 100% zero-diag test census, visible headed Chromium review, ledger & push | Pending | Pending |
+| Plan | `a552ff9f4` | Round 18 master spec (`Slices BM/BN/BO/BP` pinned to `f73b98426`) | `git status --short` clean fence | **Done** |
+| Wave 97A | `9f11ce19d` | `BO-1` (90 backend test files `128 → 0` + Rule III weak-hex/negative & P1 barrier/WSL `D:` fixes) | `run-tests.ts` 7/7 suites PASS (`92 pass / 0 fail / 1 skip`), `0` any, `0` suppressions | **Done** |
+| Wave 97B | `86cc92c23` | `BO-2` (89 backend test files `128 → 0` + 3 Rule III files) + `plugin/test` (3 files `8 → 0` + Rule III) | `plugin` 43/43 PASS; 9/9 backend suites PASS incl. Chromium Office `office-spreadsheet-date-system.test.ts` 2/2 | **Done** |
+| Wave 98 | `b69912fd3` | 222 files: Overlay tests (`242 → 0` + live CI `wave74` 120s hang → `3.67s` 7/7 PASS + `BN-18`), Website (`BK-16` `106 → 0`, AstroCheck `0/0/0`, `BN-13` `6.92:1`/`9.22:1`, `BN-17`), Rust (`process-supervisor` & `project-index` `0` Clippy warnings `-D warnings`, `23/23` tests, `src-tauri` `BP-06/14/15/16`), Scripts (`BP-17..20`, `BN-16`) | `EXITS: 0 0 0 0 0 0 0 0 0` (`wave74` 7/7, `scheduled-automations` 24/24, `automation-run-http-settlement` 2/2, `web tsc` 0, `web test` 49/49, Rust Clippy 0 / tests 23/23, `secret-scan` 27/27, `check-css-token-usage` PASS) | **Done** |
+| Wave 100 | `6afd0597a` | 34 Overlay files: `BN-01/03/06..11/14` + ALL 6 zero-cycle `< 650` LOC splits (`BN-S1..BN-S6`: max `614` LOC) + 15 new unit tests | `run-unit-tests.ts` 6/6 suites (`78/78` PASS, 341 assertions), `0/0/0` Overlay cycles, `build:vite` PASS | **Done** |
+| Wave 99 | `7d7f81612` | 76 Backend files: P0 `BM-01`, live CI cancellation/ripgrep/import fixes, deferred `BI-02/03/07`, `BM-02..15/17/18`, `BP-01/02/03/07/08/12/13`, ALL 8 zero-cycle `< 850` LOC splits (`BM-S1..BM-S8`: max `779` LOC) + 25 new tests | `run-tests.ts` 7/7 core suites (`123/123` PASS outside sandbox; 16/16 suites `350/350` PASS total), `module-topology` `0/0/0` cycles | **Done** |
+| Wave 101 | `55856eca5` + ledger | Final 9 TS diags cleared in concurrent Round 5/M-N test files (`100% 0-diag HEAD`), all 10 hard gates (`0 0 0 0 0 0 0 0 0 0`), `9/9` turbo typecheck, OCV2 v30 migrations, `packages/web` build (398 pages), visible headed Chromium (`headless: false`) 10 screenshots inspected (`0` errors, `0` failed requests), forensic `ls-tree` & push | All hard gates PASS + 10/10 screenshots visually inspected | **Done** |
+
+### Deferred / Explicitly Out-of-Scope Boundaries (Transparent Record)
+- `specs/README.md` and `specs/records/2026-12/README.md` remained concurrently modified by a peer task at Round 18 close and were left untouched per `AGENTS.md` Rule VI.
+- `BM-02` public route pass-through (`server/routes/session/lifecycle.ts`), `BM-16` OpenAPI 400 declarations (`packages/sdk/openapi.json`), `BN-02`/`BN-15` (`PermissionRequestContent.tsx`, `i18n/*.json`), `BN-04` (`ChatComposer.submission.ts`), `BN-12` (`services/theme.ts`), `BP-04` (`provider-declarations.ts`), and `BP-10` (`config/peers.ts`) were held off while concurrently edited by peer Round 5 / Slices M-N commits (internal harness `expectedInputMessageID` support was landed in Wave 99; several concurrent items including `BP-04` redaction were independently addressed in peer commit `01225ed84`).
+- Full `packages/overlay/src-tauri` Cargo test/Clippy requires a freshly built Windows sidecar payload stamp (`.opencorvus-overlay-payload.stamp`) and macOS WKWebView `data_store_identifier` isolation requires physical macOS host verification.
