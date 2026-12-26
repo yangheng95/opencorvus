@@ -3,9 +3,11 @@ import { createEffect, createMemo, createSignal, For, onCleanup, Show, untrack }
 import { estimateTokenCount } from "@opencorvus-ai/util/token-throughput"
 import { ApiError, captureApiAuthority, isApiAuthorityCurrent } from "../../../services/api"
 import {
-  addGlobalUserMemoryNote, deleteGlobalUserMemoryNote, fetchGlobalUserMemory, isGlobalMemoryDraftDirty,
-  latestGlobalMemory, organizeGlobalUserMemory, updateGlobalUserMemory, type GlobalUserMemoryDocument,
+  addGlobalUserMemoryNote, deleteGlobalUserMemoryNote, fetchGlobalUserMemory, isGlobalMemoryClearIntent,
+  isGlobalMemoryDraftDirty, latestGlobalMemory, normalizeGlobalMemoryContent, organizeGlobalUserMemory,
+  updateGlobalUserMemory, type GlobalUserMemoryDocument,
 } from "../../../services/project-memory"
+import { showAppDialog } from "../../../services/app-dialog"
 import { formatErrorDetails } from "../../../utils/error-details"
 import { localeTag, t, tc } from "../../../utils/i18n"
 import { guardNativeFormEnter, isFormSubmitShortcut } from "../../../utils/keyboard"
@@ -77,8 +79,9 @@ export function GlobalPreferencesSection(props: {
   const [savingGlobalEdit, setSavingGlobalEdit] = createSignal(false)
   const [globalEditError, setGlobalEditError] = createSignal<unknown>()
   const globalEditDirty = createMemo(() => isGlobalMemoryDraftDirty(globalEditDraft(), globalEditInitial()))
+  const clearingGlobalEdit = createMemo(() => isGlobalMemoryClearIntent(globalEditDraft(), globalEditInitial()))
   const displayedTokenCount = createMemo(() =>
-    editingGlobal() ? estimateTokenCount(globalEditDraft()) : (globalValue()?.tokenCount ?? 0),
+    editingGlobal() ? estimateTokenCount(normalizeGlobalMemoryContent(globalEditDraft())) : (globalValue()?.tokenCount ?? 0),
   )
   const draftOverBudget = createMemo(() => {
     const limit = globalValue()?.tokenLimit
@@ -221,10 +224,23 @@ export function GlobalPreferencesSection(props: {
     if (disposed || savingGlobalEdit() || !editingGlobal() || !globalEditDirty()) return
     const authority = captureApiAuthority()
     const owns = () => !disposed && isApiAuthorityCurrent(authority)
+    const normalized = normalizeGlobalMemoryContent(globalEditDraft())
+    if (clearingGlobalEdit()) {
+      const confirmed = await showAppDialog({
+        title: t("memory.global_clear_confirm_title"),
+        message: t("memory.global_clear_confirm_message"),
+        kind: "warning",
+        cancel: true,
+        okLabel: t("memory.global_clear_action"),
+        okTone: "danger",
+        openingGuard: owns,
+      })
+      if (!confirmed.confirmed || !owns() || !editingGlobal()) return
+    }
     setSavingGlobalEdit(true)
     setGlobalEditError(undefined)
     try {
-      const response = await updateGlobalUserMemory(globalEditDraft(), globalEditBaseRevision(), { authority })
+      const response = await updateGlobalUserMemory(normalized, globalEditBaseRevision(), { authority })
       if (!owns()) return
       const restoreFocus = Boolean(editGlobalFormRef?.contains(document.activeElement))
       publishGlobal(response.document)
@@ -456,6 +472,11 @@ export function GlobalPreferencesSection(props: {
                     )
                   }}
                 </Show>
+                <Show when={clearingGlobalEdit()}>
+                  <Feedback tone="warning" data-ui="global-memory-clear-warning">
+                    {t("memory.global_clear_hint")}
+                  </Feedback>
+                </Show>
                 <div class="memory-global-editor-actions">
                   <Button
                     type="button"
@@ -472,14 +493,20 @@ export function GlobalPreferencesSection(props: {
                     type="submit"
                     variant="solid"
                     size="sm"
-                    tone="accent"
+                    tone={clearingGlobalEdit() ? "danger" : "accent"}
                     data-ui="global-memory-edit-save"
                     disabled={!globalEditDirty()}
                     aria-disabled={savingGlobalEdit() || undefined}
                     aria-busy={savingGlobalEdit() || undefined}
                   >
-                    <Icon name="check" />
-                    {t(savingGlobalEdit() ? "memory.global_edit_saving" : "memory.global_edit_save")}
+                    <Icon name={clearingGlobalEdit() ? "delete" : "check"} />
+                    {t(
+                      savingGlobalEdit()
+                        ? "memory.global_edit_saving"
+                        : clearingGlobalEdit()
+                          ? "memory.global_clear_action"
+                          : "memory.global_edit_save",
+                    )}
                   </Button>
                 </div>
               </form>

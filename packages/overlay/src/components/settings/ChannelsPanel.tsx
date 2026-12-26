@@ -58,7 +58,8 @@ export default function ChannelsPanel(props: ChannelsPanelProps) {
     canOpenTutorialDocs, editingOwner, fieldValues, notice, noticeFormIdentity, tutorialOwner,
     catalog, channels, catalogFailure, configurationFailure, projectPicker, configurationReady,
     settingsRetryButton, publicUrl, setPublicUrlDraft, localPublicUrl, publicUrlDirty,
-    publicUrlInvalid, setPublicUrlInvalid, editingEntry, channelDraftDirty, openEdit, closeEdit,
+    publicUrlInvalid, setPublicUrlInvalid, editingEntry, channelDraftDirty, fieldValidationErrors,
+    hasChannelValidationError, isStoredSecretField, openEdit, requestCloseEdit,
     savePending, handleSaveChannel, validatePublicUrl, handleSavePublicUrl, clearNotice,
     openTutorial, handleFieldChange, noticeState,
   } = controller
@@ -272,7 +273,7 @@ export default function ChannelsPanel(props: ChannelsPanelProps) {
             )}
           </Show>
         }
-        onClose={closeEdit}
+        onClose={() => void requestCloseEdit()}
         returnFocusTarget={() => controller.returnToEditTrigger?.() ?? null}
         footer={
           <Show when={editingEntry()}>
@@ -283,7 +284,7 @@ export default function ChannelsPanel(props: ChannelsPanelProps) {
                   variant="outline"
                   size="md"
                   tone="neutral"
-                  onClick={closeEdit}
+                  onClick={() => void requestCloseEdit()}
                   disabled={savePending("channel", entry().id)}
                 >
                   {t("common.cancel")}
@@ -295,7 +296,7 @@ export default function ChannelsPanel(props: ChannelsPanelProps) {
                   tone="accent"
                   data-ui="channel-edit-save"
                   onClick={() => void handleSaveChannel()}
-                  disabled={!channelDraftDirty()}
+                  disabled={!channelDraftDirty() || hasChannelValidationError()}
                   aria-disabled={savePending("channel", entry().id) || undefined}
                   aria-busy={savePending("channel", entry().id) || undefined}
                 >
@@ -372,9 +373,12 @@ export default function ChannelsPanel(props: ChannelsPanelProps) {
                   }
 
                   const inputType = field.type === "secret" ? "password" : "text"
+                  const storedSecret = () => field.type === "secret" && isStoredSecretField(field.key)
+                  const fieldErrorKey = () => fieldValidationErrors()[field.key]
                   return (
                     <TextField.Root
                       as="label"
+                      invalid={Boolean(fieldErrorKey())}
                       class={field.type === "secret" ? "channel-credential-field" : undefined}
                     >
                       <TextField.Label>{t(field.labelKey)}</TextField.Label>
@@ -384,25 +388,40 @@ export default function ChannelsPanel(props: ChannelsPanelProps) {
                         name={name}
                         data-ui="channel-field-input"
                         data-field-key={field.key}
+                        data-stored-secret={storedSecret() ? "true" : undefined}
                         spellcheck={false}
                         autocomplete="off"
                         autocapitalize="off"
                         readOnly={savePending("channel", entry().id)}
                         value={String(currentVal() ?? "")}
                         placeholder={
-                          field.placeholder?.kind === "hint"
-                            ? t(field.placeholder.key)
-                            : (field.placeholder?.value ?? "")
+                          storedSecret()
+                            ? t("channel.secret_stored_placeholder")
+                            : field.placeholder?.kind === "hint"
+                              ? t(field.placeholder.key)
+                              : (field.placeholder?.value ?? "")
                         }
                         onInput={(e) => handleFieldChange(field.key, e.currentTarget.value)}
                         onKeyDown={(event) => {
                           if (!isFormSubmitShortcut(event, false)) return
                           event.preventDefault()
-                          if (channelDraftDirty() && !savePending("channel", entry().id)) {
+                          if (channelDraftDirty() && !hasChannelValidationError() && !savePending("channel", entry().id)) {
                             void handleSaveChannel()
                           }
                         }}
                       />
+                      <Show when={storedSecret()}>
+                        <TextField.Description data-ui="channel-secret-stored-hint">
+                          {t("channel.secret_stored_hint")}
+                        </TextField.Description>
+                      </Show>
+                      <Show when={fieldErrorKey()}>
+                        {(errKey) => (
+                          <TextField.ErrorMessage data-ui="channel-field-error">
+                            {t(errKey())}
+                          </TextField.ErrorMessage>
+                        )}
+                      </Show>
                     </TextField.Root>
                   )
                 }}

@@ -9,7 +9,7 @@ import { loadConfigInfo } from "../../services/config-load"
 import { formatErrorDetails, reportError } from "../../services/diagnostics"
 import { appStore } from "../../store/app"
 import { boardStore } from "../../store/board"
-import { currentPermissionMode, setPermissionMode, type PermissionMode } from "../../services/permission-mode"
+import { currentPermissionMode, permissionOwnerDirectory, setPermissionMode, type PermissionMode } from "../../services/permission-mode"
 import { directoryScopedPath } from "../../services/task-path"
 import { workLedgerProject } from "../../services/work-ledger"
 import { Badge, type BadgeTone } from "../ui/Badge"
@@ -210,7 +210,7 @@ function operationStatus(events: PermissionLedgerEvent[]): { label: string; tone
 
 export function PermissionsSettingsGroup() {
   const mode = createMemo(currentPermissionMode)
-  const directory = () => activeProjectDirectory().trim()
+  const directory = () => permissionOwnerDirectory() || activeProjectDirectory().trim()
   const modeScope = createMemo(() => appStore.connected
     ? { directory: directory(), authority: captureApiAuthority(), epoch: boardStore.selectEpoch }
     : undefined)

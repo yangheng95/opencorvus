@@ -254,16 +254,16 @@ export function ChangesPanel(props: ChangesPanelProps) {
     const owner = { directory, authority: captureApiAuthority(), selectionEpoch: boardStore.selectEpoch }
     if (!directory || busy()) return false
     const owns = () => !disposed && ownsCommitScope(owner, projectDirectory())
+    if (confirm) {
+      const result = await showAppDialog({
+        title: confirm.label, message: confirm.message, kind: "warning", cancel: true,
+        okLabel: confirm.label, openingGuard: owns,
+      })
+      if (!result.confirmed || !owns() || busy()) return false
+    }
     setWriting(true)
     setBranchFeedback(null)
     try {
-      if (confirm) {
-        const result = await showAppDialog({
-          title: confirm.label, message: confirm.message, kind: "warning", cancel: true,
-          okLabel: confirm.label, openingGuard: owns,
-        })
-        if (!result.confirmed || !owns()) return false
-      }
       git.stop()
       clearStaleCommitFeedback()
       await write(directory)
@@ -381,11 +381,32 @@ export function ChangesPanel(props: ChangesPanelProps) {
       setVcsRefreshToken((value) => value + 1)
     } catch (error) {
       if (!owns()) return
-      setBranchFeedback({
-        tone: "error",
-        message: { key: "diff.branch.switch_failed", vars: { branch } },
-        details: formatErrorDetails(error),
-      })
+      const prereq =
+        error instanceof ApiError && error.status === 412 && error.body && typeof error.body === "object"
+          ? (error.body as { name?: string; data?: { reason?: string; blockingPaths?: unknown } })
+          : undefined
+      const blockingPaths = Array.isArray(prereq?.data?.blockingPaths)
+        ? prereq.data.blockingPaths.filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+        : []
+      if (prereq?.name === "VcsPrerequisiteError" && prereq.data?.reason === "local_changes_conflict" && blockingPaths.length > 0) {
+        setBranchFeedback({
+          tone: "error",
+          message: {
+            key: "diff.branch.switch_local_conflict",
+            vars: {
+              branch,
+              files: blockingPaths.slice(0, 5).join(", "),
+            },
+          },
+          details: formatErrorDetails(error),
+        })
+      } else {
+        setBranchFeedback({
+          tone: "error",
+          message: { key: "diff.branch.switch_failed", vars: { branch } },
+          details: formatErrorDetails(error),
+        })
+      }
     } finally {
       if (owns()) setSwitchingBranch(false)
     }

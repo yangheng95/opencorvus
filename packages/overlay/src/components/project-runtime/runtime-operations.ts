@@ -555,9 +555,25 @@ export function createRuntimeOperations(props: ProjectRuntimeStatusPanelProps) {
     const targets = removableWorktrees()
     const projectDirectory = worktreeDirectory() || dir().trim()
     if (!gitMetadataFresh() || !targets.length || !projectDirectory || !canDeleteAll()) return
+    const lockedCount = worktrees().filter((item) => !item.removable).length
+    const isSingle = targets.length === 1
+    const title = isSingle ? t("worktree.delete") : t("worktree.delete_all")
+    const message = isSingle
+      ? lockedCount > 0
+        ? t("worktree.delete_confirm_with_locked", {
+            path: targets[0]!.directory,
+            lockedCount: lockedCount.toLocaleString(localeTag()),
+          })
+        : t("worktree.delete_confirm", { path: targets[0]!.directory })
+      : lockedCount > 0
+        ? t("worktree.delete_all_confirm_with_locked", {
+            count: targets.length.toLocaleString(localeTag()),
+            lockedCount: lockedCount.toLocaleString(localeTag()),
+          })
+        : t("worktree.delete_all_confirm", { count: targets.length.toLocaleString(localeTag()) })
     const confirmed = await showAppDialog({
-      title: t("worktree.delete_all"),
-      message: t("worktree.delete_all_confirm", { count: targets.length.toLocaleString(localeTag()) }),
+      title,
+      message,
       cancel: true,
       okLabel: t("common.delete"),
       okTone: "danger",

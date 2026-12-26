@@ -212,10 +212,16 @@ export async function organizeGlobalUserMemory(
   })
 }
 
+export function normalizeGlobalMemoryContent(value: string): string {
+  return value.trim()
+}
+
 export function isGlobalMemoryDraftDirty(draft: string, initial: string): boolean {
-  if (draft === initial) return false
-  if (!initial.trim() && !draft.trim()) return false
-  return true
+  return normalizeGlobalMemoryContent(draft) !== normalizeGlobalMemoryContent(initial)
+}
+
+export function isGlobalMemoryClearIntent(draft: string, initial: string): boolean {
+  return Boolean(normalizeGlobalMemoryContent(initial)) && !normalizeGlobalMemoryContent(draft)
 }
 
 export async function updateGlobalUserMemory(

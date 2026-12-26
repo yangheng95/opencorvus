@@ -8,7 +8,7 @@ import { boardStore } from "../../store/board"
 import { captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../../services/api"
 import {
   committedConfigFromError, currentProjectConfigRequestOptions, isChannelFieldsDraftDirty,
-  isPublicUrlDraftDirty, isValidPublicUrl, updateConfig,
+  isPublicUrlDraftDirty, isValidPublicUrl, updateConfig, validateChannelFieldValue,
 } from "../../services/config"
 import { loadConfigInfo } from "../../services/config-load"
 import { formatErrorDetails } from "../../utils/error-details"
@@ -16,6 +16,7 @@ import { getHostTransport } from "../../services/host-transport-runtime"
 import { nativeOpen } from "../../utils/native"
 import { Button } from "../ui/Button"
 import { createSettingsProjectFolderPicker } from "./SettingsProjectFolderButton"
+import { showAppDialog } from "../../services/app-dialog"
 
 export type ChannelEntry = ChannelListResponse[number]
 
@@ -65,6 +66,8 @@ export function createChannelsPanel(props: ChannelsPanelProps) {
   const [editingOwner, setEditingOwner] = createSignal<ReturnType<typeof currentProjectConfigRequestOptions> | null>(
     null,
   )
+  const [storedSecretKeys, setStoredSecretKeys] = createSignal<ReadonlySet<string>>(new Set())
+  let discardConfirmOpen = false
   const [initialFieldValues, setInitialFieldValues] = createSignal<ChannelFields>({})
   const [fieldValues, setFieldValues] = createSignal<ChannelFields>({})
   const [notice, setNotice] = createSignal<ChannelNotice | null>(null)
@@ -177,6 +180,19 @@ export function createChannelsPanel(props: ChannelsPanelProps) {
     const entry = editingEntry()
     return entry ? isChannelFieldsDraftDirty(entry.fields, fieldValues(), initialFieldValues()) : false
   })
+  const fieldValidationErrors = createMemo<Record<string, string>>(() => {
+    const entry = editingEntry()
+    if (!entry) return {}
+    const values = fieldValues()
+    const errors: Record<string, string> = {}
+    for (const field of entry.fields) {
+      const key = validateChannelFieldValue(field, values[field.key])
+      if (key) errors[field.key] = key
+    }
+    return errors
+  })
+  const hasChannelValidationError = createMemo(() => Object.keys(fieldValidationErrors()).length > 0)
+  const isStoredSecretField = (key: string) => storedSecretKeys().has(key)
   createEffect(() => {
     const identity = currentScopeIdentity()
     if (identity === scopeIdentity) return
@@ -214,16 +230,19 @@ export function createChannelsPanel(props: ChannelsPanelProps) {
     invalidateTutorialOwner()
     clearNotice()
     const initial: ChannelFields = {}
+    const redactedKeys = new Set<string>()
     for (const field of entry.fields) {
       const existing = configValueForChannel(entry.id, field.key)
       if (field.type === "boolean") {
         initial[field.key] = existing !== false
       } else if (field.type === "secret" && existing === "<redacted>") {
         initial[field.key] = ""
+        redactedKeys.add(field.key)
       } else {
         initial[field.key] = existing != null ? String(existing) : ""
       }
     }
+    setStoredSecretKeys(redactedKeys)
     setInitialFieldValues({ ...initial })
     setFieldValues(initial)
     setEditingOwner(currentProjectConfigRequestOptions())
@@ -238,9 +257,36 @@ export function createChannelsPanel(props: ChannelsPanelProps) {
     closeEditWithoutInvalidation()
   }
 
+  async function requestCloseEdit() {
+    const id = editingID()
+    if (!id || savePending("channel", id) || discardConfirmOpen) return
+    if (!channelDraftDirty()) {
+      closeEdit()
+      return
+    }
+    const scope = currentScopeIdentity()
+    discardConfirmOpen = true
+    try {
+      const result = await showAppDialog({
+        title: t("channel.discard_changes_title"),
+        message: t("channel.discard_changes_message"),
+        kind: "warning",
+        cancel: true,
+        okLabel: t("channel.discard_changes_confirm"),
+        okTone: "danger",
+        openingGuard: () => panelMounted && currentScopeIdentity() === scope && editingID() === id,
+      })
+      if (!result.confirmed || !panelMounted || currentScopeIdentity() !== scope || editingID() !== id) return
+      closeEdit()
+    } finally {
+      discardConfirmOpen = false
+    }
+  }
+
   function closeEditWithoutInvalidation() {
     setEditingID(null)
     setEditingOwner(null)
+    setStoredSecretKeys(new Set<string>())
     setInitialFieldValues({})
     setFieldValues({})
   }
@@ -298,7 +344,7 @@ export function createChannelsPanel(props: ChannelsPanelProps) {
       closeEdit()
       return
     }
-    if (savePending("channel", entry.id) || !channelDraftDirty()) return
+    if (savePending("channel", entry.id) || !channelDraftDirty() || hasChannelValidationError()) return
     const values: ChannelFields = {}
     const preservedSecretKeys = new Set<string>()
     const currentValues = fieldValues()
@@ -515,7 +561,8 @@ export function createChannelsPanel(props: ChannelsPanelProps) {
     canOpenTutorialDocs, editingOwner, fieldValues, notice, noticeFormIdentity, tutorialOwner,
     catalog, channels, catalogFailure, configurationFailure, projectPicker, configurationReady,
     settingsRetryButton, publicUrl, setPublicUrlDraft, localPublicUrl, publicUrlDirty,
-    publicUrlInvalid, setPublicUrlInvalid, editingEntry, channelDraftDirty, openEdit, closeEdit,
+    publicUrlInvalid, setPublicUrlInvalid, editingEntry, channelDraftDirty, fieldValidationErrors,
+    hasChannelValidationError, isStoredSecretField, openEdit, closeEdit, requestCloseEdit,
     savePending, handleSaveChannel, validatePublicUrl, handleSavePublicUrl, clearNotice,
     openTutorial, handleFieldChange, noticeState,
     get returnToEditTrigger() { return returnToEditTrigger },

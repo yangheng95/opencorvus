@@ -152,8 +152,60 @@ export function QuickOpenDialog() {
     setSelectedIndex((current) => (count === 0 ? 0 : Math.max(0, Math.min(current, count - 1))))
   })
 
+  let openingTarget = false
+  let editorFocusFrame: number | undefined
+
+  function cancelEditorFocusHandoff() {
+    if (editorFocusFrame !== undefined) {
+      cancelAnimationFrame(editorFocusFrame)
+      editorFocusFrame = undefined
+    }
+  }
+
+  function focusActiveFileEditor(): boolean {
+    const view = document.querySelector<HTMLElement>('.center-workbench-view[data-workbench-view="file"][data-active="true"]')
+    if (!view || !view.isConnected) return false
+    const target = view.querySelector<HTMLElement>(
+      '.cm-content[contenteditable="true"], textarea:not([disabled]), [tabindex="0"]',
+    )
+    if (!target || !target.isConnected || target.getClientRects().length === 0) return false
+    target.focus({ preventScroll: true })
+    return document.activeElement === target || target.contains(document.activeElement)
+  }
+
+  function scheduleEditorFocusHandoff(savedPrior: HTMLElement | null, openPromise: Promise<boolean>) {
+    cancelEditorFocusHandoff()
+    void openPromise.then((opened) => {
+      if (disposed) return
+      if (!opened) {
+        if (savedPrior?.isConnected && savedPrior.getClientRects().length > 0 && document.activeElement === document.body) {
+          savedPrior.focus({ preventScroll: true })
+        }
+        return
+      }
+      const deadline = performance.now() + 900
+      const attempt = () => {
+        editorFocusFrame = undefined
+        if (disposed || disclosure.open()) return
+        const current = document.activeElement
+        if (current && current !== document.body && current !== savedPrior && !current.closest("#quickOpenDialog")) {
+          return
+        }
+        if (focusActiveFileEditor()) return
+        if (performance.now() < deadline) {
+          editorFocusFrame = requestAnimationFrame(attempt)
+        }
+      }
+      editorFocusFrame = requestAnimationFrame(attempt)
+    })
+  }
+
+  onCleanup(cancelEditorFocusHandoff)
+
   function open() {
     if (!directory() || disclosure.open() || hasBlockingModalLayer()) return
+    cancelEditorFocusHandoff()
+    openingTarget = false
     priorFocus = (document.activeElement as HTMLElement | null) ?? null
     disclosure.openIt()
   }
@@ -166,23 +218,33 @@ export function QuickOpenDialog() {
     if (!candidate || candidate.scope !== projectScope() || !candidate.scope.directory) return
     const dir = candidate.scope.directory
     const { line, column } = parsedQuery()
+    const savedPrior = priorFocus
+    openingTarget = true
     close()
-    void openFileEditor(
-      candidate.path,
-      { directory: dir },
-      line ? { startLine: line, endLine: line, ...(column ? { startColumn: column } : {}) } : undefined,
-      openInSplit ? { split: true } : undefined,
+    scheduleEditorFocusHandoff(
+      savedPrior,
+      openFileEditor(
+        candidate.path,
+        { directory: dir },
+        line ? { startLine: line, endLine: line, ...(column ? { startColumn: column } : {}) } : undefined,
+        openInSplit ? { split: true } : undefined,
+      ),
     )
   }
 
   function jumpInActiveFile(line: number, column?: number) {
     const current = activeTextFile()
     if (!current) return
+    const savedPrior = priorFocus
+    openingTarget = true
     close()
-    void openFileEditor(
-      current.path,
-      { directory: current.directory },
-      { startLine: line, endLine: line, ...(column ? { startColumn: column } : {}) },
+    scheduleEditorFocusHandoff(
+      savedPrior,
+      openFileEditor(
+        current.path,
+        { directory: current.directory },
+        { startLine: line, endLine: line, ...(column ? { startColumn: column } : {}) },
+      ),
     )
   }
 
@@ -248,7 +310,10 @@ export function QuickOpenDialog() {
       onCloseAutoFocus={(event) => {
         event.preventDefault()
         const target = priorFocus
+        const skipRestore = openingTarget
         priorFocus = null
+        openingTarget = false
+        if (skipRestore) return
         if (target?.isConnected && target.getClientRects().length > 0) {
           target.focus({ preventScroll: true })
         }

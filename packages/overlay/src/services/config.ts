@@ -355,7 +355,24 @@ export function isValidPublicUrl(value: string): boolean {
 export type ChannelFieldDraftDescriptor = Readonly<{
   key: string
   type: "boolean" | "text" | "secret"
+  placeholder?: { kind: string; value?: string }
 }>
+
+export function isChannelUrlField(field: ChannelFieldDraftDescriptor): boolean {
+  if (field.type !== "text") return false
+  if (field.key === "homeserver" || field.key.toLowerCase().endsWith("url")) return true
+  return field.placeholder?.kind === "example" && /^https?:\/\//i.test(field.placeholder.value ?? "")
+}
+
+export function validateChannelFieldValue(
+  field: ChannelFieldDraftDescriptor,
+  rawValue: unknown,
+): string | undefined {
+  if (!isChannelUrlField(field)) return undefined
+  const trimmed = String(rawValue ?? "").trim()
+  if (!trimmed) return undefined
+  return isHttpUrl(trimmed) ? undefined : "channel.field_invalid_url"
+}
 
 export function isChannelFieldsDraftDirty(
   fields: readonly ChannelFieldDraftDescriptor[],
