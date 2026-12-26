@@ -69,7 +69,7 @@ afterEach(async () => {
 describe.serial("Round 5 Astra real-machine remediation contracts", () => {
   test("M-01 & N-02: config reconcile receipts and publicProvider redact nested provider & channel secrets", () => {
     const rawConfig: Config.Info = {
-      username: "round5-user",
+      ...Config.Info.parse({ username: "round5-user" }),
       provider: {
         acme: {
           options: {
@@ -153,7 +153,12 @@ describe.serial("Round 5 Astra real-machine remediation contracts", () => {
         "m-secret": {
           id: "m-secret",
           providerID: "acme",
-          api: { id: "m-secret", url: "https://api.acme.example/v1", npm: "@ai-sdk/openai-compatible" },
+          api: {
+            id: "m-secret",
+            url: "https://api.acme.example/v1",
+            npm: "@ai-sdk/openai-compatible",
+            protocol: "openai-chat",
+          },
           name: "Secret Model",
           capabilities: {
             temperature: true,
@@ -164,7 +169,7 @@ describe.serial("Round 5 Astra real-machine remediation contracts", () => {
             output: { text: true, audio: false, image: false, video: false, pdf: false },
             interleaved: false,
           },
-          cost: { input: 0, output: 0, cache: { read: 0, write: 0 } },
+          cost: { available: true, input: 0, output: 0, cache: { read: 0, write: 0 } },
           limit: { context: 8192, output: 2048 },
           status: "active",
           options: { apiKey: "sk-nested-model-secret", baseURL: "https://api.acme.example/v1" },
@@ -406,7 +411,6 @@ describe.serial("Round 5 Astra real-machine remediation contracts", () => {
           // M-14: Registered detached-HEAD managed worktree produces a valid removal plan and removes cleanly.
           const plan = await captureManagedRemovalPlan({
             projectID: Instance.project.id,
-            worktree: Instance.worktree,
             directory: detachedDir,
           })
           expect(plan.registration.branch).toBeUndefined()

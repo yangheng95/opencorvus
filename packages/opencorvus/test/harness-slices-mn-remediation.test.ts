@@ -93,7 +93,7 @@ describe("Harness Slices M–N Backend Remediation Contracts", () => {
             {
               question: "Pick a color",
               header: "Color",
-              options: [{ label: "red", description: "Red option" }],
+              options: [{ value: "red", label: "red", description: "Red option" }],
             },
           ],
         }).catch((err: unknown) => err),

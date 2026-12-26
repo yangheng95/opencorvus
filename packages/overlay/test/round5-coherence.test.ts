@@ -49,7 +49,6 @@ describe("Round 5 coherence contracts", () => {
     expect(
       validateConversationSelectionSession(standaloneAssistant, {
         sessionID: "ses_standalone_01",
-        directory: "C:/repo-m",
         experience: "chat",
       }),
     ).toEqual(standaloneAssistant)

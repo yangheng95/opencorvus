@@ -67,7 +67,6 @@ describe("Harness Slices K–L real-machine audit positive contract regressions"
           status: "ok",
           cost_usd: 0,
           time_created: now,
-          time_updated: now,
         })
         .run()
       RsiOperationStore.settleUnavailableScopes(db, projectID)
@@ -125,7 +124,7 @@ describe("Harness Slices K–L real-machine audit positive contract regressions"
       purpose: "global-memory",
       tokens: { input: 300, output: 120, reasoning: 0, cache: { read: 0, write: 0 }, total: 420 },
       costUSD: 0.0001,
-      billing: { status: "priced", costUSD: 0.0001 },
+      billing: { status: "priced" },
     })
     const afterRes = await app.request("/global/usage?period=day&timeZone=UTC")
     expect(afterRes.status).toBe(200)
@@ -229,7 +228,6 @@ describe("Harness Slices K–L real-machine audit positive contract regressions"
           status: "ok",
           cost_usd: 0,
           time_created: now,
-          time_updated: now,
         })
         .run()
       db.insert(RsiEventTable)
