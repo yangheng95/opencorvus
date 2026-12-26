@@ -434,6 +434,8 @@
 - `bun run check:dead-code`
 
 ### 4.3 实际执行与验证记录（Batch 1 交付账本）
+- **交付提交**：
+  - 核心代码、测试与索引改动（共 34 个文件：29 个 `packages/opencorvus/src/**` 文件、2 个测试文件、本方案文档及两份 `specs/**/README.md` 单行索引）已随共享工作区并发提交 **`dfe9fc780`** 一起落入 `main`（当时并行 Round 4 轨道在默认暂存区执行提交一并带入本任务已暂存的 34 个精确路径，未发生任何文件冲突或代码覆盖）；本交付台账由独立精确路径提交补充记录。
 - **实施状态**：Batch 1 全部 14 组零冲突根因整改包（覆盖 26 项审计发现中的全部干净核心根因）已完成实现与正向契约验证；Batch 2–4 延后项均已清晰建账，未修改任何共享工作区并行脏文件或 `packages/sdk/openapi.json`。
 - **聚焦正向契约测试与回归（140/140 全通过）**：
   - `test/file-source-content.test.ts` + `test/harness-v0312-audit-batch1.test.ts`：**14 pass / 0 fail**（62 expect）。
