@@ -1,3 +1,4 @@
+import { toolSchemaModel } from "./fixture/tool-schema-model"
 import { afterEach, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -129,7 +130,7 @@ test("script tools consume the active provider's root union arguments before cla
     })
     const scope = {
       ...ctx,
-      extra: { model: { id: "gpt-6.2-sol", api: { id: "gpt-6.2-sol", npm: "@ai-sdk/openai" } } },
+      extra: { model: toolSchemaModel("gpt-6.2-sol") },
       executionSurface: Tool.executionSurface(["run_script", "memory", "todo"], []),
     }
     const result = await tool.execute({
@@ -490,7 +491,7 @@ test("script snapshots keep original source order across Office, text and strict
         next: [office.metadata.nextPages, note.metadata.nextPages, batch.metadata.nextPages]}`,
     }, {
       ...ctx,
-      extra: { model: { id: "gpt-6.2-sol", api: { id: "gpt-6.2-sol", npm: "@ai-sdk/openai" } } },
+      extra: { model: toolSchemaModel("gpt-6.2-sol") },
     })
     expect(result.metadata.rpcCalls).toBe(3)
     expect(result.metadata.snapshots).toMatchObject([

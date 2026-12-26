@@ -601,7 +601,7 @@ test("Soft-deleted tasks/sessions, engine artifact patching, rename search, arch
   Database.immediateTransaction((db) => {
     db.insert(ProtocolEventTable)
       .values({
-        kind: "fact",
+        kind: "event",
         aggregate_type: "task",
         aggregate_id: taskID,
         project_id: turn.projectID,
@@ -709,7 +709,6 @@ test("DOCX work_artifact_deliver merges PDF preview + editable DOCX + cover and 
         parentID: turn.user.id,
         modelID: "test",
         providerID: "test",
-        mode: "work",
         agent: "work",
         path: { cwd: project.path, root: project.path },
         cost: 0,
@@ -768,6 +767,7 @@ test("DOCX work_artifact_deliver merges PDF preview + editable DOCX + cover and 
           },
         ],
       })
+      if (openAssistant.role !== "assistant") throw new Error("Expected the open assistant message")
       await Session.updateMessage({
         ...openAssistant,
         time: { created: openAssistant.time.created, completed: Date.now() },
@@ -852,7 +852,6 @@ test("Subagent and side-chat artifacts resolve canonical root owner, obey root l
         parentID: subUser.id,
         modelID: "test",
         providerID: "test",
-        mode: "subagent",
         agent: "subagent",
         path: { cwd: project.path, root: project.path },
         cost: 0,
@@ -897,7 +896,6 @@ test("Subagent and side-chat artifacts resolve canonical root owner, obey root l
         parentID: sideUser.id,
         modelID: "test",
         providerID: "test",
-        mode: "chat",
         agent: "chat",
         path: { cwd: project.path, root: project.path },
         cost: 0,
@@ -986,7 +984,7 @@ test("Subagent and side-chat artifacts resolve canonical root owner, obey root l
   Database.immediateTransaction((db) => {
     db.insert(ProtocolEventTable)
       .values({
-        kind: "fact",
+        kind: "event",
         aggregate_type: "session",
         aggregate_id: root.session.id,
         project_id: root.projectID,
@@ -1527,7 +1525,6 @@ test("Mission root and subagent lineage, removePart/removeMessage cleanup, and r
           parentID: missionUser.id,
           modelID: "test",
           providerID: "test",
-          mode: "mission",
           agent: "mission",
           path: { cwd: project.path, root: project.path },
           cost: 0,
@@ -1567,7 +1564,6 @@ test("Mission root and subagent lineage, removePart/removeMessage cleanup, and r
           parentID: subUser.id,
           modelID: "test",
           providerID: "test",
-          mode: "subagent",
           agent: "subagent",
           path: { cwd: project.path, root: project.path },
           cost: 0,
@@ -1678,7 +1674,7 @@ test("Mission root and subagent lineage, removePart/removeMessage cleanup, and r
       },
     })
     expect(() =>
-      Database.immediateTransaction((db) => {
+      Database.immediateTransaction<void>((db) => {
         insertInteractiveArtifactInTransaction(db, rollbackRecord)
         throw new Error("intentional rollback")
       }),
@@ -1768,7 +1764,7 @@ test("Space revisions survive clock ties, rollback and reopen, and doctor repair
   {
     using clock = spyOn(Date, "now").mockReturnValue(time)
     ArtifactSpace.setPin({ ...pin, pinned: true })
-    expect(() => Database.immediateTransaction(() => {
+    expect(() => Database.immediateTransaction<void>(() => {
       ArtifactSpace.setPin({ ...pin, pinned: false })
       throw new Error("rollback pin")
     })).toThrow("rollback pin")

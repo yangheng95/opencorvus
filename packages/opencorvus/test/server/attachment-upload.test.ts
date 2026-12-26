@@ -17,7 +17,7 @@ test("a public media conflict returns its named 409 while the published original
       const app = new Hono().onError(serverErrorResponse).route("/attachment", AttachmentRoutes())
       const server = Bun.serve({
         hostname: "127.0.0.1", port: 0,
-        fetch: (request) => Instance.provide({ directory: project.path, fn: () => app.fetch(request) }),
+        fetch: async (request) => Instance.provide({ directory: project.path, fn: () => app.fetch(request) }),
       })
       try {
         const sdk = createOpenCorvusClient({ baseUrl: server.url.toString(), directory: project.path })
@@ -27,10 +27,10 @@ test("a public media conflict returns its named 409 while the published original
           { headers: { "Content-Type": mime }, throwOnError: false },
         )
         const first = await upload("text/plain")
-        expect(first.response.status).toBe(200)
+        expect(first.response?.status).toBe(200)
         const original = first.data!
         const conflict = await upload("application/octet-stream")
-        expect(conflict.response.status).toBe(409)
+        expect(conflict.response?.status).toBe(409)
         expect(conflict.error).toEqual({
           name: "AttachmentMediaTypeConflictError",
           data: {
@@ -39,7 +39,7 @@ test("a public media conflict returns its named 409 while the published original
           },
         })
         const repeated = await upload("text/plain")
-        expect(repeated.response.status).toBe(200)
+        expect(repeated.response?.status).toBe(200)
         expect(repeated.data).toEqual(original)
         expect(await AttachmentStore.readVerifiedReference({
           projectID: Instance.project.id, url: original.url, mime: original.mime,
@@ -83,7 +83,7 @@ for (const input of inputs) {
         const server = Bun.serve({
           hostname: "127.0.0.1",
           port: 0,
-          fetch: (request) => Instance.provide({ directory: project.path, fn: () => app.fetch(request) }),
+          fetch: async (request) => Instance.provide({ directory: project.path, fn: () => app.fetch(request) }),
         })
         try {
           const sdk = createOpenCorvusClient({ baseUrl: server.url.toString(), directory: project.path })

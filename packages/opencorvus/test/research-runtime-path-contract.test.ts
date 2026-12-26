@@ -64,7 +64,9 @@ function researchTools() {
   return {
     ...kit,
     async run(name: string, input: unknown = {}) {
-      return kit.materializeExact(name)!.execute!(input as never, {} as never)
+      const receipt = await kit.materializeExact(name)!.execute!(input as never, {} as never)
+      if (typeof receipt !== "string") throw new Error(`Expected a string receipt from ${name}`)
+      return receipt
     },
   }
 }

@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test"
 import { Database as BunDatabase } from "bun:sqlite"
+import { PreparedQuery } from "drizzle-orm/bun-sqlite"
 import fs from "node:fs"
-import { ApplicationSchemaRegistryError, collectTables, SCHEMA_DDL, tableName } from "../../src/storage/ddl"
+import { collectTables, SCHEMA_DDL, tableName } from "../../src/storage/ddl"
 import { ApplicationSchema, ProjectTable } from "../../src/storage/schema"
 import {
   deriveEngineArtifactCatalogMetadata,
@@ -106,7 +107,7 @@ test("creates the complete current schema directly from the canonical DDL", () =
     ]
     expect(
       sqlite
-        .query<{ name: string }, [string]>(
+        .query<{ name: string }, string[]>(
           `SELECT name FROM sqlite_schema WHERE name IN (${requiredObjects.map(() => "?").join(",")}) ORDER BY name`,
         )
         .all(...requiredObjects)
@@ -302,14 +303,14 @@ test("uses one explicit application table registry for the canonical SQLite sche
 
 test("reports invalid and duplicate application schema declarations", () => {
   expect(() => collectTables({ BrokenTable: {} as never })).toThrow(
-    expect.objectContaining<ApplicationSchemaRegistryError>({
+    expect.objectContaining({
       name: "ApplicationSchemaRegistryError",
       kind: "invalid_table",
       registryKey: "BrokenTable",
     }),
   )
   expect(() => collectTables({ ProjectAliasTable: ProjectTable, ProjectTable })).toThrow(
-    expect.objectContaining<ApplicationSchemaRegistryError>({
+    expect.objectContaining({
       name: "ApplicationSchemaRegistryError",
       kind: "duplicate_table_name",
       registryKey: "ProjectTable",
@@ -319,12 +320,12 @@ test("reports invalid and duplicate application schema declarations", () => {
 })
 
 test("reports the required migration for a current-version database missing a canonical fact table", async () => {
-  const { Database, DatabaseUnavailableError } = await import("../../src/storage/db")
+  const { Database } = await import("../../src/storage/db")
   try {
     await createTestDatabase()
     editTestDatabase((sqlite) => sqlite.run('DROP TABLE "permission_execution_result"'))
     expect(() => Database.Client()).toThrow(
-      expect.objectContaining<InstanceType<typeof DatabaseUnavailableError>>({
+      expect.objectContaining({
         name: "DatabaseUnavailableError",
         data: expect.objectContaining({ code: "SCHEMA_MIGRATION_REQUIRED" }),
       }),
@@ -335,12 +336,12 @@ test("reports the required migration for a current-version database missing a ca
 })
 
 test("reports the required migration for a current-version database missing its Project fence", async () => {
-  const { Database, DatabaseUnavailableError } = await import("../../src/storage/db")
+  const { Database } = await import("../../src/storage/db")
   try {
     await createTestDatabase()
     editTestDatabase((sqlite) => sqlite.run('DROP TABLE "project_maintenance_fence"'))
     expect(() => Database.Client()).toThrow(
-      expect.objectContaining<InstanceType<typeof DatabaseUnavailableError>>({
+      expect.objectContaining({
         name: "DatabaseUnavailableError",
         data: expect.objectContaining({ code: "SCHEMA_MIGRATION_REQUIRED" }),
       }),
@@ -422,7 +423,7 @@ test.each([
 })
 
 test("reports the migration-required contract for an undeclared WAL-backed table", async () => {
-  const { Database, DatabaseUnavailableError } = await import("../../src/storage/db")
+  const { Database } = await import("../../src/storage/db")
   let writer: BunDatabase | undefined
   try {
     await createTestDatabase()
@@ -435,7 +436,7 @@ test("reports the migration-required contract for an undeclared WAL-backed table
     const walPath = `${Database.Path()}-wal`
     expect(fs.existsSync(walPath)).toBe(true)
     expect(() => Database.Client()).toThrow(
-      expect.objectContaining<InstanceType<typeof DatabaseUnavailableError>>({
+      expect.objectContaining({
         name: "DatabaseUnavailableError",
         data: expect.objectContaining({ code: "SCHEMA_MIGRATION_REQUIRED" }),
       }),
@@ -546,7 +547,7 @@ function rewriteProcessBindingPayload(input: {
         {
           id: string
           task_id: string
-          kind: string
+          kind: Parameters<typeof deriveEngineArtifactCatalogMetadata>[0]["kind"]
           label: string
           payload: string
           time_created: number
@@ -786,6 +787,8 @@ test("gracefully retires a settled connection with a retained completed prepared
     expect(Database.use((db) => db.select().from(ProjectTable).all())).toEqual(committed)
     Database.close()
   } finally {
+    // The generic select builder omits the Bun driver's native statement lifetime.
+    if (!(retainedQuery instanceof PreparedQuery)) throw new Error("Expected a Bun SQLite prepared query")
     retainedQuery.finalize()
     await createTestDatabase()
   }

@@ -39,7 +39,7 @@ function toolContext(sessionID: string, tools: string[]): Tool.Context {
     abort: new AbortController().signal,
     messages: [],
     metadata() {},
-    executionAuthority: { kind: "conversation", projectID: Instance.project.id, sessionID },
+    executionAuthority: { kind: "conversation", projectID: Instance.project.id, sessionID, directory: Instance.directory },
     executionSurface: Tool.executionSurface(tools, []),
   }
 }
@@ -124,6 +124,7 @@ describe("Harness Round 11: Streaming Read/FileTime, Bounded Edit Diff, Indexed/
         )
         expect(smallRes.metadata.filediff.additions).toBe(1)
         expect(smallRes.metadata.filediff.deletions).toBe(1)
+        if (!("before" in smallRes.metadata.filediff)) throw new Error("Expected a full inline diff")
         expect(smallRes.metadata.filediff.before).toBe("export const small = 1\n")
         expect(smallRes.metadata.filediff.after).toBe("export const small = 2\n")
       },
@@ -140,10 +141,13 @@ describe("Harness Round 11: Streaming Read/FileTime, Bounded Edit Diff, Indexed/
     await fs.writeFile(unmatched, "plain", "utf8")
 
     let probeCalls = 0
+    const entered = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
     const origExtensions = Formatter.prettier.extensions
     const enabledSpy = spyOn(Formatter.prettier, "enabled").mockImplementation(async () => {
       probeCalls += 1
-      await Bun.sleep(40)
+      entered.resolve()
+      await release.promise
       return false
     })
     Formatter.prettier.extensions = [...origExtensions, ".r11probe"]
@@ -155,18 +159,23 @@ describe("Harness Round 11: Streaming Read/FileTime, Bounded Edit Diff, Indexed/
           // Unmatched extension returns immediately without probing prettier.
           await Format.file(unmatched, authority)
           expect(probeCalls).toBe(0)
+          expect(await fs.readFile(unmatched, "utf8")).toBe("plain")
 
           // 4 concurrent edits on .r11probe share a single cold-start enabled probe.
-          await Promise.all([
+          const edits = Promise.all([
             Format.file(targetA, authority),
             Format.file(targetB, authority),
             Format.file(targetA, authority),
             Format.file(targetB, authority),
           ])
+          await Promise.race([entered.promise, edits])
+          release.resolve()
+          await edits
           expect(probeCalls).toBe(1)
         },
       })
     } finally {
+      release.resolve()
       Formatter.prettier.extensions = origExtensions
       enabledSpy.mockRestore()
     }

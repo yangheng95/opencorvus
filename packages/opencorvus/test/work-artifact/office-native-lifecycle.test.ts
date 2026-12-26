@@ -366,14 +366,18 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
               profile,
               source: { sha: result.source_sha, filename: "已有工作簿.xlsx" },
             })
+            const source = "source" in snapshot.metadata ? snapshot.metadata.source : undefined
+            if (!source || typeof source !== "object" || !("url" in source) || typeof source.url !== "string") {
+              throw new Error("Expected an office snapshot source URL")
+            }
             const inspected = await inspectOfficeArtifact({
-              raw: { profile, source_url: snapshot.metadata.source.url },
+              raw: { profile, source_url: source.url },
               executionAuthority,
               abort: new AbortController().signal,
               extra: { projectID: Instance.project.id },
               dependencies,
             })
-            expect(inspected.content).toEqual(result.content)
+            expect<unknown>(inspected.content).toEqual(result.content)
             const inspect = await createWorkArtifactTools(dependencies).inspect.init()
             const inline = await inspect.execute({ profile, source_url: literalSource.reference.url }, readContext)
             expect(JSON.parse(inline.output)).toMatchObject({
@@ -386,7 +390,7 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
             expect(inline.output.split("\n").some(line =>
               line.includes('"address": "D10"') && line.includes('"computedValue": "0.03298291721419185"'),
             )).toBe(true)
-            const inspectedTool = await inspect.execute({ profile, source_url: snapshot.metadata.source.url }, readContext)
+            const inspectedTool = await inspect.execute({ profile, source_url: source.url }, readContext)
             expect(inspectedTool.metadata.truncated).toBe(true)
             expect(typeof inspectedTool.metadata.outputPath).toBe("string")
             const recoveredLines: string[] = []
@@ -399,6 +403,7 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
               )
               const count = Number(page.metadata.lines)
               expect(Number.isSafeInteger(count) && count > 0).toBe(true)
+              if (!("offset" in page.metadata)) throw new Error("Expected paged text metadata")
               expect(page.metadata.offset).toBe(offset)
               const content = page.output.slice(
                 page.output.indexOf("<content>") + "<content>".length,

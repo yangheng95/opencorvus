@@ -16,11 +16,11 @@ const NOW = 1_000_000
 const FIXTURES: Record<TaskRootIngressProjection["state"], readonly TaskRootIngressProjection[]> = {
   resolved: [{ state: "resolved", decisionIDs: ["decision-1"] }],
   terminal_inapplicable: [
-    { state: "terminal_inapplicable", boundary: "cancelled" },
-    { state: "terminal_inapplicable", boundary: "closed" },
-    { state: "terminal_inapplicable", boundary: "reopened" },
+    { state: "terminal_inapplicable", boundary: "stopped" },
     { state: "terminal_inapplicable", boundary: "deleted" },
   ],
+  operator_abandoned: [{ state: "operator_abandoned", evidenceIDs: ["operator-decision"] }],
+  input_rejected: [{ state: "input_rejected", evidenceIDs: ["rejection-record"] }],
   leased: [{ state: "leased", activationID: "act-1", ownerOccurrenceID: "owner-1", expiresAt: NOW + 120_000 }],
   waiting: [
     { state: "waiting", interactionID: "int-1", resumeAt: NOW + 5_000 },
@@ -60,8 +60,8 @@ describe("Task-root ingress wake classification", () => {
       "resolved:absorbing",
       "terminal_inapplicable:absorbing",
       "terminal_inapplicable:absorbing",
-      "terminal_inapplicable:absorbing",
-      "terminal_inapplicable:absorbing",
+      "operator_abandoned:absorbing",
+      "input_rejected:absorbing",
       "leased:finite(+120000)",
       "waiting:finite(+5000)",
       "waiting:gated(interaction)",
@@ -103,8 +103,8 @@ describe("Task-root ingress wake classification", () => {
       "resolved:absorbing",
       "terminal_inapplicable:absorbing",
       "terminal_inapplicable:absorbing",
-      "terminal_inapplicable:absorbing",
-      "terminal_inapplicable:absorbing",
+      "operator_abandoned:absorbing",
+      "input_rejected:absorbing",
       // The deadline is earlier than the lease expiry, so it wins.
       "leased:1000",
       "waiting:1000",

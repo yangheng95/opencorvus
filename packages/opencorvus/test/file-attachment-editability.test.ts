@@ -16,7 +16,7 @@ test("canonical attachment text has the read-only content contract and an explic
     const located = AttachmentStore.nameFromUrl(reference.url)!
     const absolute = AttachmentStore.resolveAbsolute(located.projectID, located.name)!
     const relative = path.relative(project.path, absolute)
-    const expected = { type: "text", content: bytes.toString("utf8") }
+    const expected = { type: "text" as const, content: bytes.toString("utf8") }
     expect(await File.readSource(absolute)).toEqual(expected)
     const control = "editable.txt"
     await fs.writeFile(path.join(project.path, control), bytes)
@@ -73,7 +73,7 @@ test.each([
     const reference = await AttachmentStore.write(Instance.project.id, bytes, mime, displayName)
     const located = AttachmentStore.nameFromUrl(reference.url)!
     const absolute = AttachmentStore.resolveAbsolute(located.projectID, located.name)!
-    const expected = { type: "text", content }
+    const expected = { type: "text" as const, content }
     expect(await File.read(path.relative(project.path, absolute))).toEqual({ ...expected, displayName })
     expect(await File.readSource(absolute)).toEqual(expected)
   } })
@@ -88,7 +88,7 @@ test("oversized attachment previews return the published media type and exact le
     const reference = await AttachmentStore.write(Instance.project.id, bytes, "text/plain; charset=utf-8", displayName)
     const located = AttachmentStore.nameFromUrl(reference.url)!
     const absolute = AttachmentStore.resolveAbsolute(located.projectID, located.name)!
-    const expected = { type: "binary", content: "", sizeBytes, mimeType: "text/plain" }
+    const expected = { type: "binary" as const, content: "", sizeBytes, mimeType: "text/plain" }
     expect(await File.read(path.relative(project.path, absolute))).toEqual({ ...expected, displayName })
     expect(await File.readSource(absolute)).toEqual(expected)
   } })

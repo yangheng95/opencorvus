@@ -11,6 +11,17 @@ import { memoryDirectory, resetMemoryDatabase } from "./fixture/memory"
 
 afterEach(resetMemoryDatabase)
 
+function persistedBoundary(
+  row: Awaited<ReturnType<typeof MessageStore.pageAcrossSessions>>["messages"][number] | undefined,
+  hasMore: boolean,
+  limit: number,
+) {
+  if (!row) return conversationHistoryBoundary(undefined, hasMore, limit)
+  const { info } = row
+  if (!info.orderKey) throw new Error(`Missing persisted order key for ${info.id}`)
+  return conversationHistoryBoundary({ info, orderKey: info.orderKey }, hasMore, limit)
+}
+
 function message(index: number, time = 1000 + index) {
   const id = `msg_${String(index).padStart(3, "0")}`
   return {
@@ -89,7 +100,7 @@ describe("conversation history coverage", () => {
       })
       pages.push(messages.map((item) => item.info.id))
       for (const item of messages) loaded.add(item.info.id)
-      history = conversationHistoryBoundary(messages[0], hasMore, 10)
+      history = persistedBoundary(messages[0], hasMore, 10)
     }
     expect(pages.map((page) => [page[0], page.at(-1), page.length])).toEqual([
       ["msg_019", "msg_028", 10],
@@ -142,7 +153,7 @@ describe("conversation history coverage", () => {
     })
     expect(history.oldestMessageID).toBe("msg_004")
     expect(messages.map((item) => item.info.id)).toEqual(["msg_002", "msg_003"])
-    expect(conversationHistoryBoundary(messages[0], hasMore, 2)).toMatchObject({
+    expect(persistedBoundary(messages[0], hasMore, 2)).toMatchObject({
       oldestMessageID: "msg_002", oldestTimestamp: 2000, hasMore: true,
     })
   })
@@ -154,12 +165,12 @@ describe("conversation history coverage", () => {
     expect(tail.messages.map((item) => item.info.id)).toEqual(["msg_001", "msg_002"])
     expect(tail.hasMore).toBe(true)
     const exact = await MessageStore.pageAcrossSessions({ sessionIDs, limit: 3 })
-    expect(conversationHistoryBoundary(exact.messages[0], exact.hasMore, 3)).toMatchObject({
+    expect(persistedBoundary(exact.messages[0], exact.hasMore, 3)).toMatchObject({
       oldestMessageID: "msg_000", hasMore: false, limit: 3,
     })
     const empty = await MessageStore.pageAcrossSessions({ sessionIDs, limit: 8, beforeOrAt: 999 })
     expect(empty).toEqual({ messages: [], hasMore: false })
-    expect(conversationHistoryBoundary(empty.messages[0], empty.hasMore, 8)).toEqual({
+    expect(persistedBoundary(empty.messages[0], empty.hasMore, 8)).toEqual({
       oldestTimestamp: null, oldestOrderKey: null, oldestMessageID: null, hasMore: false, limit: 8,
     })
   })

@@ -521,12 +521,13 @@ describe("Mission acceptance baseline readiness", () => {
           agent: "base",
           model: { providerID: "firmware", modelID: "gpt-5" },
         })
+        if (source.role !== "user") throw new Error("Expected checkpoint user input")
         const common = {
           sessionID: session.id,
           taskID: "tsk_acceptance_checkpoint",
           ledgerRevisionArtifactID: "art_acceptance_ledger_checkpoint",
           gap: gap([openCriterion()]),
-          executionEpoch: 2,
+          ledgerRevision: 2,
           workflowNodeID: "builder",
         }
         const first = await createAcceptanceEpochCheckpoint({ ...common, source })

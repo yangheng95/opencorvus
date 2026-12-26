@@ -1,4 +1,6 @@
-import { afterEach, expect, test } from "bun:test"
+import { afterEach, expect, spyOn, test } from "bun:test"
+import { Config } from "@/config/config"
+import * as abort from "@/util/abort"
 import type { ComputerBackend } from "@/computer-use/backend"
 import { ComputerUseService } from "@/computer-use/service"
 import { nativeComputerActions, nativeComputerParams, validateDelivery } from "@/computer-use/protocol"
@@ -143,7 +145,7 @@ test("desktop screenshot starts the session observation, ordered input and abort
     directory: project.path,
     fn: async () => {
       const operations: string[] = []
-      const dispatch = Promise.withResolvers<void>()
+      const options = { config: Config.Info.parse({}) }
       const backend: ComputerBackend = {
         async startSession() {
           return { driverVersion: "0.84.1" }
@@ -179,21 +181,20 @@ test("desktop screenshot starts the session observation, ordered input and abort
         },
         async executeAction({ action }) {
           operations.push(action.kind)
-          if (action.kind === "type_text") dispatch.resolve()
           return { effect: "Confirmed" }
         },
         async dispose() {},
       }
       const service = new ComputerUseService(backend)
       const owner = "native"
-      await service.session(owner, { action: "attach" }, { config: {} })
-      await service.session(owner, { action: "escalate_desktop", reason: "no_window_target" }, { config: {} })
+      await service.session(owner, { action: "attach" }, options)
+      await service.session(owner, { action: "escalate_desktop", reason: "no_window_target" }, options)
       const act = async (actions: unknown[]) => {
         const call = await parseComputerCall(
           { ...metadata("test").computerBinding, target: service.nativeTarget(owner) },
           { actions, status: "completed", pendingSafetyChecks: [] },
         )
-        return service.act(owner, nativeComputerParams(call), { config: {} })
+        return service.act(owner, nativeComputerParams(call), options)
       }
       const capture = await act([{ type: "screenshot" }])
       expect(capture.metadata).toMatchObject({
@@ -212,16 +213,26 @@ test("desktop screenshot starts the session observation, ordered input and abort
       ])
       expect(result.metadata).toMatchObject({ ok: true, computer: { completedCount: 2 } })
       expect(operations).toEqual(["capture", "move", "double_click", "capture"])
-      const waiting = act([{ type: "type", text: "note" }, { type: "wait" }, { type: "screenshot" }])
-      await dispatch.promise
-      await Bun.sleep(30)
-      await service.takeover(owner)
-      expect(JSON.parse((await waiting).output)).toMatchObject({
-        ok: false,
-        completed_actions: [{ index: 0, kind: "type_text" }],
-        failed_action: { index: 1, kind: "wait", code: "COMPUTER_RUN_REVOKED" },
+      const entered = Promise.withResolvers<void>()
+      const sleep = abort.sleepAbortable
+      const wait = spyOn(abort, "sleepAbortable").mockImplementation((ms, signal, options) => {
+        const pending = sleep(ms, signal, options)
+        if (ms === 1_000 && signal) entered.resolve()
+        return pending
       })
-      await service.disposeAll()
+      try {
+        const waiting = act([{ type: "type", text: "note" }, { type: "wait" }, { type: "screenshot" }])
+        await Promise.race([entered.promise, waiting])
+        await service.takeover(owner)
+        expect(JSON.parse((await waiting).output)).toMatchObject({
+          ok: false,
+          completed_actions: [{ index: 0, kind: "type_text" }],
+          failed_action: { index: 1, kind: "wait", code: "COMPUTER_RUN_REVOKED" },
+        })
+      } finally {
+        wait.mockRestore()
+        await service.disposeAll()
+      }
     },
   })
 })

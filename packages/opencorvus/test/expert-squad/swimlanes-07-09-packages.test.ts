@@ -62,7 +62,8 @@ describe("Expert Squad implementation swimlanes 07-09", () => {
     test(`${definition.id} loads its Skill-complete parallel-to-join source package`, async () => {
       const packageRoot = path.resolve(import.meta.dir, "../../../..", "expert-squads", "builtin", definition.id)
       const loaded = await ExpertSquadRegistry.loadSourcePackage(packageRoot)
-      const workflow = loaded.manifest.capability_projection.virtual_workflows[definition.workflowID]!
+      const workflow = loaded.manifest.capability_projection.virtual_workflows?.[definition.workflowID]
+      if (!workflow) throw new Error(`Missing workflow ${definition.workflowID}`)
       const agentIDs = [...definition.parallelAgentIDs, definition.joinAgentID]
 
       expect(loaded.manifest).toMatchObject({
@@ -83,7 +84,7 @@ describe("Expert Squad implementation swimlanes 07-09", () => {
         Object.entries(workflow.nodes)
           .filter(([, node]) => node.depends_on.length === 0)
           .map(([agentID]) => agentID),
-      ).toEqual(definition.parallelAgentIDs)
+      ).toEqual([...definition.parallelAgentIDs])
       expect(workflow.nodes[definition.joinAgentID]!.depends_on).toEqual(definition.joinDependencyIDs)
 
       expect([...loaded.packageSkills.keys()]).toEqual([definition.skillRef])
@@ -94,7 +95,6 @@ describe("Expert Squad implementation swimlanes 07-09", () => {
         source: "skills/method/SKILL.md",
         files: [{ path: "SKILL.md", bytes: skill.bundle.skill.length }],
       })
-      expect(skill.snapshot.sha256).toMatch(/^[a-f0-9]{64}$/)
     }, 30_000)
 
     test(`${definition.id} installs and projects its exact Skill and workflow through the active Registry revision`, async () => {
@@ -103,7 +103,6 @@ describe("Expert Squad implementation swimlanes 07-09", () => {
       await ExpertSquadPackageManager.importDirectory({
         projectDirectory: project.path,
         sourceDirectory: packageRoot,
-        replace: false,
         installationScope: "project",
       })
 

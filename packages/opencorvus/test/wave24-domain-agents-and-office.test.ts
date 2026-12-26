@@ -77,7 +77,6 @@ test("five frontend-replica specialists send member-scoped streaming requests an
     await ExpertSquadPackageManager.importDirectory({
       projectDirectory: project.path,
       sourceDirectory: path.resolve(import.meta.dir, "../../../expert-squads/builtin/frontend-replica"),
-      replace: false,
       installationScope: "project",
     })
     await Instance.provide({
@@ -220,7 +219,9 @@ test("five frontend-replica specialists send member-scoped streaming requests an
             },
             teamCharter: { member, roster, joinMode: "all" as const, ownershipOverlaps: [] },
             onSessionCreated(id: string) {
-              steps = SessionRuntimeContractStore.get(id)?.runtime.steps
+              const contract = SessionRuntimeContractStore.get(id)
+              if (!contract || !("runtime" in contract)) throw new Error(`Expected worker runtime for ${id}`)
+              steps = contract.runtime.steps
             },
           }
           switch (member.name) {
@@ -330,7 +331,7 @@ test("unverified review claims enter both domain collectors and the structured r
     confidence: "low",
     source: "assumed",
     category: "library",
-  }
+  } as const
   await kit.materializeExact("register_visual_qa_fact_check_item")!.execute!(claim as never, {} as never)
   expect((await kit.snapshotReview()).review.fact_check_items).toEqual([claim])
   const integrity = await createSingleSessionIntegrityToolKit({
@@ -439,11 +440,28 @@ test("capture receipts, version-bound reviews and all evidence rows determine th
   const current = { ...review, screenshot_sha256: JSON.parse(second).evidence.screenshot_sha256 }
   const captureID = "capture_frontend_visual_evidence"
   const reviewID = "update_frontend_visual_evidence"
-  const payload = {
-    identity: { dispatchAdapterID: "frontend_design", dispatchAdapterABIVersion: 1, agentID: "designer" },
-    lifecycle: { taskID: options.taskID },
-    messageAuthority: { user_message_id: "initial" },
+  const inputID = Identifier.ascending("message")
+  const payload: WorkerTurnDescriptor.Payload = {
+    identity: {
+      dispatchAdapterID: "frontend_design", dispatchAdapterABIVersion: 1, agentID: "designer",
+      baseRole: "frontend-design", sessionKind: "frontend-design", runtimeTemplateABIVersion: 1,
+      projectionHash: "a".repeat(64),
+    },
+    expertSquadID: "frontend-innovate",
+    packageRevision: {
+      scope: "built_in", projectID: null, namespace: "builtin", id: "frontend-innovate",
+      version: "1.0.0", packageDigest: "b".repeat(64),
+    },
+    model: { selection: "explicit", providerID: "local-wave", modelID: "member" },
+    prompt: { systemMode: "complete", systemSha256: "c".repeat(64) },
+    output: { format: "text", resultMode: "reply" },
+    lifecycle: { taskID: options.taskID, workScope: { kind: "task" } },
+    messageAuthority: {
+      user_message_id: inputID,
+      control_text_parts: [{ part_id: Identifier.ascending("part"), text_sha256: taskRequestSHA256("Review capture") }],
+    },
     tools: {
+      enabled: [captureID, reviewID],
       stageOwned: [captureID, reviewID],
       stageMaterializers: {
         [captureID]: createStageToolMaterializerBinding({
@@ -452,7 +470,7 @@ test("capture receipts, version-bound reviews and all evidence rows determine th
         }),
       },
     },
-  } as WorkerTurnDescriptor.Payload
+  }
   const recovered = createRecoveredDispatchStageToolFactory({
     continuationRequestID: "review-capture",
     payload,
@@ -461,7 +479,7 @@ test("capture receipts, version-bound reviews and all evidence rows determine th
       {
         id: "capture",
         sessionID: "designer",
-        messageID: "initial",
+        messageID: inputID,
         callID: "first-capture",
         type: "tool",
         tool: captureID,

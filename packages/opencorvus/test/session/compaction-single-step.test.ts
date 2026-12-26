@@ -644,6 +644,7 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
           expect(outcome).toBe("continue")
           expect(requests).toHaveLength(withPrefix ? 2 : 1)
           const summary = requests.at(-1)
+          if (!summary) throw new Error("Expected the compaction summary request")
           expect(summary).toMatchObject({ stream: true, model: target.modelID })
           const uploadIndexes = urls.map((url, index) =>
             `[Attached file index ${index + 1}: receipt.png — image/png — read/write: attachment:${uploads[index]!.id}/file/0 — link: ${url}]`)
@@ -664,7 +665,7 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
               requests[0].messages[0],
               { role: "user", content: "Initial requirement: audit eu-central staging cluster." },
             ])
-            expect(messages.at(-2).content).toMatchObject([
+            expect(messages.at(-2)?.content).toMatchObject([
               { type: "text", text: "Proceed with the remaining audit checks." },
               { type: "image_url", image_url: { url: expect.stringMatching(/^data:image\/png;base64,/) } },
               { type: "text", text: `[model-image-input] Image "evidence.png"; read/write: attachment:${evidence.id}/file/0` },

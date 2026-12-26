@@ -51,9 +51,7 @@ async function taskFixture(directory: string): Promise<{ taskID: string; scope: 
             title: "Project Agent outputs",
             request: "Project exact Agent-declared outputs",
             priority: "normal",
-            time_started: now,
             time_created: now,
-            time_updated: now,
           })
           .run()
       })
@@ -78,7 +76,7 @@ async function taskFixture(directory: string): Promise<{ taskID: string; scope: 
             kind: "projected-worker",
             expertSquadID: "base",
             packageRevision: {
-              scope: "built_in",
+              scope: "built_in" as const,
               projectID: null,
               namespace: "builtin",
               id: "base",
@@ -87,6 +85,8 @@ async function taskFixture(directory: string): Promise<{ taskID: string; scope: 
             },
             agentID: "base-developer",
             projectionHash: "a".repeat(64),
+            workerTurnDescriptorID: Identifier.ascending("artifact"),
+            workerTurnDescriptorHash: "b".repeat(64),
           }),
         }),
       }
@@ -200,8 +200,8 @@ describe("Conversation Agent-declared output projection", () => {
           { source: "task_artifact_resource", ref: first },
         ] as const
         const outputs = projectDeclaredTurnOutputs({ catalog, locators })
-        expect(outputs.map((output) => output.declarationLocator)).toEqual(locators)
-        expect(outputs.map((output) => output.resources)).toEqual([[last], publication.artifacts, [first]])
+        expect(outputs.map((output) => output.declarationLocator)).toEqual([...locators])
+        expect(outputs.map((output) => output.resources)).toEqual([[last], [...publication.artifacts], [first]])
         expect(outputs.map((output) => output.producer)).toEqual(locators.map(() => publication.manifest.producer))
       },
     })

@@ -3,6 +3,7 @@ import fs from "node:fs/promises"
 import { isDecodableText } from "@opencorvus-ai/util/text-mime"
 import { describe, expect, test } from "bun:test"
 import { Provider } from "../src/provider/provider"
+import { Config } from "../src/config/config"
 import { streamText } from "../src/llm/api"
 import { ProviderTransform } from "../src/provider/transform"
 import { Message } from "../src/session/message"
@@ -1502,7 +1503,7 @@ describe("DeepSeek OpenAI-compatible multipart tool-result image transport", () 
           "",
         ].join("\n\n")
 
-        const config = {
+        const config = Config.Info.parse({
           provider: {
             deepseek: {
               api: "https://api.deepseek.com",
@@ -1531,7 +1532,7 @@ describe("DeepSeek OpenAI-compatible multipart tool-result image transport", () 
               },
             },
           },
-        }
+        })
 
         const model = await Provider.getModel("deepseek", "deepseek-flash", { config })
         expect(ProviderTransform.toolResultAttachmentTransport(model, "image/png")).toEqual({
@@ -1589,17 +1590,17 @@ describe("DeepSeek OpenAI-compatible multipart tool-result image transport", () 
           image_url: { url: `data:image/png;base64,${b64}` },
         })
 
-        const proxyConfig = {
+        const proxyConfig = Config.Info.parse({
           provider: {
             deepseek: {
-              ...config.provider.deepseek,
+              ...config.provider?.deepseek,
               options: {
                 apiKey: "test-deepseek-key",
                 baseURL: "https://proxy.example.invalid/v1",
               },
             },
           },
-        }
+        })
         const proxyModel = await Provider.getModel("deepseek", "deepseek-flash", { config: proxyConfig })
         expect(proxyModel.api.url).toBe("https://proxy.example.invalid/v1")
         expect(ProviderTransform.toolResultAttachmentTransport(proxyModel, "image/png")).toEqual({

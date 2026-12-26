@@ -107,7 +107,7 @@ test("the committed side chat list publishes its exact source on membership chan
     expect(created.status).toBe(200)
     const side = await created.json() as Session.Info
     const route = `/session/${side.id}?${new URLSearchParams({ directory: target.source.directory })}`
-    async function expectMembership(sourceType: string) {
+    async function expectMembership(sourceType: "session.created" | "session.updated" | "session.deleted") {
       expect(await next("work-ledger.side-chat-changed", sourceType)).toEqual({
         type: "work-ledger.side-chat-changed",
         sourceType,
@@ -372,7 +372,9 @@ test("Mission archive and restore invalidate the public archive query for the ex
       })
       const response = await Server.App().request(`/work-ledger/archive?${new URLSearchParams({ search })}`)
       expect(response.status).toBe(200)
-      const { rows } = WorkLedgerArchiveList.parse(await response.json())
+      const archive = WorkLedgerArchiveList.parse(await response.json())
+      const rows = archive.rows.filter((row) => row.kind === "mission")
+      expect(rows).toHaveLength(archive.rows.length)
       expect(rows.map((row) => row.sessionID).sort()).toEqual(expected.map((draft) => draft.sessionID).sort())
       for (const draft of expected) {
         expect(rows.find((row) => row.sessionID === draft.sessionID)).toMatchObject({
@@ -536,8 +538,8 @@ test("the ledger follows consecutive tool writes, move endpoints and independent
         { file: peer, event: "change" },
       ])
     } })
-    const edited = { type: "work-ledger.file-changed", directory: project.path, sourceType: "file.edited", sequence: 0 }
-    const watched = { ...edited, sourceType: "file.watcher.updated" }
+    const edited = { type: "work-ledger.file-changed", directory: project.path, sourceType: "file.edited", sequence: 0 } as const
+    const watched = { ...edited, sourceType: "file.watcher.updated" } as const
     const expected = [
       { ...edited, path: "tile.txt" },
       { ...edited, path: "tile.txt" },
@@ -548,7 +550,7 @@ test("the ledger follows consecutive tool writes, move endpoints and independent
       { ...watched, path: "tile.txt", membershipChanged: true },
       { ...watched, directory: other.path, path: "tile.txt" },
       { ...watched, directory: other.path, path: "tile.txt" },
-    ]
+    ] as const
     for (const event of expected) expect(await next("work-ledger.file-changed")).toEqual(event)
   } finally {
     await close()
@@ -702,7 +704,7 @@ test("watched additions and removals identify their nested directory and current
         headers: { "x-opencorvus-directory": project.path },
       })
       const paths = (await response.json() as string[]).map((entry) => entry.replaceAll("\\", "/")).sort()
-      expect({ status: response.status, paths }).toEqual({ status: 200, paths: expected })
+      expect({ status: response.status, paths }).toEqual({ status: 200, paths: [...expected] })
     }
   } finally {
     await close()
@@ -795,7 +797,8 @@ test("global ledger stream fans out durable Task events to every affected projec
         },
       })
       await Database.awaitEffectIdle(5_000)
-      affected.push({ project, taskID: event.taskID! })
+      if (!event.taskID) throw new Error(`Expected task identity for ${type}`)
+      affected.push({ project, taskID: event.taskID })
       if (type !== "task.stop.settled") {
         expect(await next("mailbox.changed", type, event.taskID)).toEqual({
           type: "mailbox.changed",

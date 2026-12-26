@@ -81,9 +81,11 @@ describe("Commercial Legal Expert Squad", () => {
         ]),
       ),
     ).toEqual(roles)
+    const workflow = source.manifest.capability_projection.virtual_workflows?.[workflowID]
+    if (!workflow) throw new Error(`Missing workflow ${workflowID}`)
     expect(
       Object.fromEntries(
-        Object.entries(source.manifest.capability_projection.virtual_workflows[workflowID]!.nodes).map(
+        Object.entries(workflow.nodes).map(
           ([nodeID, node]) => [nodeID, node.depends_on],
         ),
       ),
@@ -93,7 +95,6 @@ describe("Commercial Legal Expert Squad", () => {
     await ExpertSquadPackageManager.importDirectory({
       projectDirectory: project.path,
       sourceDirectory: packageRoot,
-      replace: false,
       installationScope: "project",
     })
     await Instance.provide({
@@ -141,7 +142,7 @@ describe("Commercial Legal Expert Squad", () => {
   test("parses one complete current value for every package Artifact codec", () => {
     expect(Object.keys(values).sort()).toEqual(Object.keys(CommercialLegalArtifactSchemas).sort())
     for (const [artifactType, payload] of Object.entries(values)) {
-      expect(parseCommercialLegalArtifact(artifactType as CommercialLegalArtifactType, payload)).toEqual(payload)
+      expect<unknown>(parseCommercialLegalArtifact(artifactType as CommercialLegalArtifactType, payload)).toEqual(payload)
     }
   })
 
@@ -240,7 +241,7 @@ describe("Commercial Legal Expert Squad", () => {
           messageID: `message-commercial-legal-${suffix}`,
           toolCallID: `call-commercial-legal-${suffix}`,
           toolPartID: toolPartIDs.get(suffix)!,
-          executionSurface: {},
+          executionSurface: { toolIDs: [publisherRef], permission: [] },
           owner: {
             kind: "projected-worker",
             expertSquadID: "commercial-legal",
@@ -264,7 +265,10 @@ describe("Commercial Legal Expert Squad", () => {
           const receipt = JSON.parse(
             await publishCommercialLegalArtifact.execute(
               {
-                artifact: { artifact_type: "commercial-legal/matter-charter", payload: charter },
+                artifact: {
+                  artifact_type: "commercial-legal/matter-charter",
+                  payload: CommercialLegalArtifactSchemas["commercial-legal/matter-charter"].parse(charter),
+                },
                 resource_set: null,
                 predecessor_artifact_locators: [],
               },
@@ -278,7 +282,10 @@ describe("Commercial Legal Expert Squad", () => {
           const receipt = JSON.parse(
             await publishCommercialLegalArtifact.execute(
               {
-                artifact: { artifact_type: "commercial-legal/authority-dossier", payload: dossier },
+                artifact: {
+                  artifact_type: "commercial-legal/authority-dossier",
+                  payload: CommercialLegalArtifactSchemas["commercial-legal/authority-dossier"].parse(dossier),
+                },
                 resource_set: null,
                 predecessor_artifact_locators: [charterLocator],
               },

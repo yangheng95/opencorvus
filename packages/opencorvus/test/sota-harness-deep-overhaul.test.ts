@@ -54,7 +54,7 @@ describe("SOTA Harness Deep Architecture Overhaul (UnifiedExec, Dynamic PTC v2, 
           abort: new AbortController().signal,
           messages: [],
           metadata() {},
-          executionAuthority: { kind: "conversation", projectID: Instance.project.id, sessionID: session.id },
+          executionAuthority: { kind: "conversation", projectID: Instance.project.id, sessionID: session.id, directory: Instance.directory },
           executionSurface: Tool.executionSurface(["bash"], []),
         })
 
@@ -164,7 +164,7 @@ describe("SOTA Harness Deep Architecture Overhaul (UnifiedExec, Dynamic PTC v2, 
           abort: new AbortController().signal,
           messages: [],
           metadata() {},
-          executionAuthority: { kind: "conversation", projectID: Instance.project.id, sessionID: session.id },
+          executionAuthority: { kind: "conversation", projectID: Instance.project.id, sessionID: session.id, directory: Instance.directory },
           executionSurface: Tool.executionSurface(["bash", "process"], []),
         })
 
@@ -314,7 +314,7 @@ describe("SOTA Harness Deep Architecture Overhaul (UnifiedExec, Dynamic PTC v2, 
               abort: new AbortController().signal,
               messages: [],
               metadata() {},
-              executionAuthority: { kind: "conversation", projectID: Instance.project.id, sessionID: session.id },
+              executionAuthority: { kind: "conversation", projectID: Instance.project.id, sessionID: session.id, directory: Instance.directory },
               executionSurface: surface,
             },
           )
@@ -431,6 +431,7 @@ describe("SOTA Harness Deep Architecture Overhaul (UnifiedExec, Dynamic PTC v2, 
         expect(ledger.filesMutated).toEqual(["src/alpha.ts"])
         const first = syntheticHead[0]!.parts.find(part => part.type === "tool" && part.tool === "read")
         if (first?.type !== "tool" || first.state.status !== "completed") throw new Error("Expected completed batch")
+        const completedTime = first.state.time
         const names = Array.from({ length: 41 }, (_, i) => `src/item-${i}.ts`)
         const pages = [names.slice(0, 16), names.slice(16, 32), names.slice(32), [{ filePath: names[0], offset: 2 }]]
         const recent = SessionCompaction.extractDeterministicExecutionLedger({
@@ -449,7 +450,7 @@ describe("SOTA Harness Deep Architecture Overhaul (UnifiedExec, Dynamic PTC v2, 
           return {
             ...first, id, callID: id, tool,
             state: error ? {
-              status: "error", input, time: first.state.time,
+              status: "error", input, time: completedTime,
               failure: {
                 kind: "tool_execution", name: "Error", message: error,
                 originSite: "session.processor.tool-error", classification: "tool-execution",

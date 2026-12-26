@@ -84,9 +84,11 @@ describe("Tax Compliance Expert Squad", () => {
         ]),
       ),
     ).toEqual(roles)
+    const workflow = source.manifest.capability_projection.virtual_workflows?.[workflowID]
+    if (!workflow) throw new Error(`Missing workflow ${workflowID}`)
     expect(
       Object.fromEntries(
-        Object.entries(source.manifest.capability_projection.virtual_workflows[workflowID]!.nodes).map(
+        Object.entries(workflow.nodes).map(
           ([nodeID, node]) => [nodeID, node.depends_on],
         ),
       ),
@@ -96,7 +98,6 @@ describe("Tax Compliance Expert Squad", () => {
     await ExpertSquadPackageManager.importDirectory({
       projectDirectory: project.path,
       sourceDirectory: packageRoot,
-      replace: false,
       installationScope: "project",
     })
     await Instance.provide({
@@ -144,7 +145,7 @@ describe("Tax Compliance Expert Squad", () => {
   test("parses one complete current value for every package Artifact codec", () => {
     expect(Object.keys(values).sort()).toEqual(Object.keys(TaxComplianceArtifactSchemas).sort())
     for (const [artifactType, payload] of Object.entries(values)) {
-      expect(parseTaxComplianceArtifact(artifactType as TaxComplianceArtifactType, payload)).toEqual(payload)
+      expect<unknown>(parseTaxComplianceArtifact(artifactType as TaxComplianceArtifactType, payload)).toEqual(payload)
     }
   })
 
@@ -242,7 +243,7 @@ describe("Tax Compliance Expert Squad", () => {
           messageID: `message-tax-compliance-${suffix}`,
           toolCallID: `call-tax-compliance-${suffix}`,
           toolPartID: toolPartIDs.get(suffix)!,
-          executionSurface: {},
+          executionSurface: { toolIDs: [publisherRef], permission: [] },
           owner: {
             kind: "projected-worker",
             expertSquadID: "tax-compliance",
@@ -266,7 +267,10 @@ describe("Tax Compliance Expert Squad", () => {
           const receipt = JSON.parse(
             await publishTaxComplianceArtifact.execute(
               {
-                artifact: { artifact_type: "tax-compliance/engagement-charter", payload: charter },
+                artifact: {
+                  artifact_type: "tax-compliance/engagement-charter",
+                  payload: TaxComplianceArtifactSchemas["tax-compliance/engagement-charter"].parse(charter),
+                },
                 resource_set: null,
                 predecessor_artifact_locators: [],
               },
@@ -280,7 +284,10 @@ describe("Tax Compliance Expert Squad", () => {
           const receipt = JSON.parse(
             await publishTaxComplianceArtifact.execute(
               {
-                artifact: { artifact_type: "tax-compliance/evidence-dossier", payload: dossier },
+                artifact: {
+                  artifact_type: "tax-compliance/evidence-dossier",
+                  payload: TaxComplianceArtifactSchemas["tax-compliance/evidence-dossier"].parse(dossier),
+                },
                 resource_set: null,
                 predecessor_artifact_locators: [charterLocator],
               },

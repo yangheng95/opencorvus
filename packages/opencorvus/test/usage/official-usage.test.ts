@@ -2,6 +2,10 @@ import { describe, expect, test } from "bun:test"
 
 import { OfficialUsage } from "../../src/usage/official"
 
+function usageFetch(request: (...args: Parameters<typeof fetch>) => ReturnType<typeof fetch>): typeof fetch {
+  return Object.assign(request, { preconnect: fetch.preconnect })
+}
+
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } })
 }
@@ -32,7 +36,7 @@ function openRouterKey(index: number) {
 describe("official Provider usage aggregation", () => {
   test("paginates verified official interfaces and reconciles without adding overlapping ledgers", async () => {
     const requests: string[] = []
-    const fetcher: typeof fetch = async (input) => {
+    const fetcher= usageFetch(async (input) => {
       const url = new URL(typeof input === "string" ? input : input instanceof URL ? input : input.url)
       requests.push(url.toString())
       if (url.hostname === "api.openai.com" && url.pathname.endsWith("/usage/completions")) {
@@ -97,7 +101,7 @@ describe("official Provider usage aggregation", () => {
         })
       }
       throw new Error(`Unexpected official request ${url}`)
-    }
+    })
 
     const result = await OfficialUsage.read(
       {
@@ -179,10 +183,10 @@ describe("official Provider usage aggregation", () => {
     const result = await OfficialUsage.read(
       { start: 0, end: 1, local: [] },
       {
-        fetch: async () => {
+        fetch: usageFetch(async () => {
           calls++
           return json({})
-        },
+        }),
         env: () => undefined,
         now: () => 1,
       },
@@ -205,7 +209,7 @@ describe("official Provider usage aggregation", () => {
       },
       {
         env: (name) => (name === "OPENAI_ADMIN_KEY" ? "secret" : undefined),
-        fetch: async (input) => {
+        fetch: usageFetch(async (input) => {
           const url = new URL(typeof input === "string" ? input : input instanceof URL ? input : input.url)
           if (url.pathname.endsWith("/organization/costs")) return json({ error: "temporarily unavailable" }, 503)
           return json({
@@ -215,7 +219,7 @@ describe("official Provider usage aggregation", () => {
             has_more: false,
             next_page: null,
           })
-        },
+        }),
       },
     )
     expect(result.sources.find((source) => source.id === "openai-organization")).toMatchObject({
@@ -235,7 +239,7 @@ describe("official Provider usage aggregation", () => {
       },
       {
         env: (name) => (name === "OPENAI_ADMIN_KEY" ? "secret" : undefined),
-        fetch: async (input) => {
+        fetch: usageFetch(async (input) => {
           const url = new URL(typeof input === "string" ? input : input instanceof URL ? input : input.url)
           if (url.pathname.endsWith("/organization/costs")) {
             return json({ data: [{ results: [{}] }], has_more: false, next_page: null })
@@ -247,7 +251,7 @@ describe("official Provider usage aggregation", () => {
             has_more: false,
             next_page: null,
           })
-        },
+        }),
       },
     )
     expect(result.sources.find((source) => source.id === "openai-organization")).toMatchObject({
@@ -263,11 +267,11 @@ describe("official Provider usage aggregation", () => {
       { start: 0, end: 1, local: [] },
       {
         env: (name) => (name === "OPENROUTER_MANAGEMENT_KEY" ? "secret" : undefined),
-        fetch: async (input) => {
+        fetch: usageFetch(async (input) => {
           const url = new URL(typeof input === "string" ? input : input instanceof URL ? input : input.url)
           if (url.pathname === "/api/v1/keys") return json({ error: "forbidden" }, 403)
           return json({ data: { total_credits: 1, total_usage: 0.7 } })
-        },
+        }),
       },
     )
     expect(result.sources.find((source) => source.id === "openrouter-account")).toMatchObject({

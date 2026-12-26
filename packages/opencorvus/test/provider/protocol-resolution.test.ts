@@ -29,7 +29,7 @@ test.each([
   ["@ai-sdk/google-vertex", "google-gemini"],
   ["@ai-sdk/google-vertex/anthropic", "anthropic-messages"],
   ["@gitlab/gitlab-ai-provider", "gitlab-agentic"],
-])("%s resolves its default endpoint", (npm, protocol) => {
+] satisfies [string, LanguageProtocol][])("%s resolves its default endpoint", (npm, protocol) => {
   expect(resolveProtocol({ providerID: "fixture", npm }).protocol).toBe(protocol)
 })
 
@@ -218,7 +218,7 @@ test("same-protocol replay retains private metadata, while switched and unmarked
             parentID: "msg_user",
             path: { cwd: ".", root: "." },
             cost: 0,
-            tokens: { input: 1, output: 1, reasoning: 0, cache: { read: 0, write: 0 } },
+            tokens: { total: 2, input: 1, output: 1, reasoning: 0, cache: { read: 0, write: 0 } },
           },
           parts: [
             {
@@ -255,7 +255,7 @@ test("local scans project saved GitLab and Copilot credentials independently of 
         processEnv: {},
         platform: "linux",
         which: () => undefined,
-        fetch: async () => new Response("", { status: 503 }),
+        fetch: Object.assign(async () => new Response("", { status: 503 }), { preconnect: fetch.preconnect }),
       },
     })
     for (const providerID of ids) {

@@ -173,6 +173,7 @@ async function createFixture(label: string, publish = false) {
     workflowNodeID: workloadNodeID,
     adapterInput: { goal_ids: [goalID], reason: "Verify exact workload coverage" },
   })
+  if (!origin.workflowOccurrenceID) throw new Error(`Missing workflow occurrence for dispatch ${dispatchID}`)
   recordTestDispatchLineage({ origin, childSessionID: child.id, now: now + 11 })
   const descriptor = WorkerTurnDescriptor.create({
     sessionID: child.id,
@@ -276,8 +277,20 @@ async function readFixture(): Promise<Fixture> {
 }
 
 async function awaitBarrier(label: string, release = releaseName ?? "go") {
+  const file = path.join(barrierDirectory, release)
+  // The parent allows 120 seconds for peer readiness, then releases ordered contenders in turn.
+  const deadline = Date.now() + 150_000
   await fs.writeFile(path.join(barrierDirectory, `${label}.ready`), "ready")
-  while (!(await fs.stat(path.join(barrierDirectory, release)).catch(() => undefined))) await Bun.sleep(5)
+  while (Date.now() < deadline) {
+    try {
+      await fs.stat(file)
+      return
+    } catch (error) {
+      if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error
+    }
+    await Bun.sleep(5)
+  }
+  throw new Error(`Worker ${label} (${mode}, pid ${process.pid}) timed out waiting for ${file} by ${deadline}`)
 }
 
 async function exactArtifactCount(artifactID: string) {
@@ -354,7 +367,7 @@ async function result() {
             return fixture
           }
           if (mode === "init-settlement") {
-            const fixtures = []
+            const fixtures: Fixture[] = []
             for (const label of ["race", "mapped-first", "partial-first"]) {
               fixtures.push(await createFixture(`Cross-process settlement ${label}`, true))
             }

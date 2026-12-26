@@ -25,7 +25,7 @@ import {
 } from "@/engine/engine.sql"
 import { insertEngineInteractionRequest, resolveEngineInteractionRequest } from "@/engine/interaction-request"
 import { findInteractionByExternal, requireTask, requireTaskOwnerBinding } from "@/engine/store"
-import { dispatchTaskLoop, persistProcessShutdownRecoveryHandoffs, persistTaskRootIngressInTransaction, shutdownFrontierInTransaction } from "@/engine/task-root-ingress-delivery"
+import { type DispatchTaskLoopAcceptedWake, dispatchTaskLoop, persistProcessShutdownRecoveryHandoffs, persistTaskRootIngressInTransaction, shutdownFrontierInTransaction } from "@/engine/task-root-ingress-delivery"
 import { persistBrowserPreviewTarget, promoteBrowserPreviewTarget } from "@/browser-preview/persist"
 import { recordEngineArtifact, updateEngineArtifact } from "@/engine/artifact"
 import { rewindTask, clearRewindCursor, taskRewindCursor } from "@/engine/rewind"
@@ -171,7 +171,7 @@ try {
         return
       }
       if (mode === "runtime-seed") {
-        const runtimeTasks = []
+        const runtimeTasks: Array<{ taskID: string; sessionID: string }> = []
         for (let index = 0; index < 4; index++) {
           const root = await Session.create({ kind: "root", title: `Completion writer ${index}` })
           const id = Identifier.ascending("task")
@@ -364,7 +364,8 @@ try {
         return
       }
       if (mode === "interaction-answer" || mode === "interaction-replay") {
-        const outcomes = []
+        type Outcome = typeof EngineInteractionOutcomeTable.$inferSelect
+        const outcomes: Array<(Pick<Outcome, "id" | "outcome" | "response"> & { interactionID: string }) | undefined> = []
         for (let index = 0; index < 25; index++) {
           const slot = Number(label) * 25 + index
           const row = findInteractionByExternal(`writer-interaction-${slot}`)
@@ -398,7 +399,7 @@ try {
       if (mode === "ingress") {
         const task = runtimeTasks?.[Number(label)]
         if (!task) throw new Error("Ingress writer requires its seeded Task")
-        const accepted = []
+        const accepted: DispatchTaskLoopAcceptedWake[] = []
         for (let replay = 0; replay < 2; replay++) {
           for (let index = 0; index < 25; index++) {
             const boundary = new Error("Accepted ingress boundary")
@@ -475,7 +476,7 @@ try {
       }
       if (fileModes.includes(mode)) {
         if (!files || files.length !== 100) throw new Error("File writers require seeded canonical files")
-        const references = []
+        const references: (TaskFileRef | undefined)[] = []
         for (let index = 0; index < 25; index++) {
           const slot = Number(label) * 25 + index
           const file = files[mode === "file-replace" ? (slot + 1) % files.length : slot]

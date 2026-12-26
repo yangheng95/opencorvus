@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import { inspectionSnapshot, inspectionTools } from "../../src/rsi/inspection-tools"
 import { RequestBudget } from "../../src/session/request-budget"
 
-const options = { toolCallId: "inspection", messages: [] }
+const options = { toolCallId: "inspection", messages: [], context: {} }
 const path = "skills/report/SKILL.md"
 function fixture(text = "Review findings") {
   const searchParent = new Map([

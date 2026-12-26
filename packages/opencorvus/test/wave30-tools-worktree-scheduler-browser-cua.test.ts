@@ -1,3 +1,4 @@
+import { Config } from "@/config/config"
 import { afterEach, expect, spyOn, test } from "bun:test"
 import path from "node:path"
 import fs from "node:fs/promises"
@@ -294,7 +295,7 @@ test("P1-08 metadata failure compensates startup, destroy retains a failed nativ
     backend.startSession({ sessionId: "partial", agentCursor: false }),
   ).rejects.toThrow("metadata unavailable")
   const service = new ComputerUseService(backend)
-  const options = { config: {} }
+  const options = { config: Config.Info.parse({}) }
   const attached = await service.session("owner", { action: "attach", agent_cursor: false }, options)
   const session_id = JSON.parse(attached.output).sessionId
   await expect(service.session("owner", { action: "destroy", session_id }, options)).rejects.toThrow("driver busy")
@@ -581,7 +582,7 @@ test("P2-11 a late open is closed on the original worker and owner", async () =>
     send(owner, method, params, signal, 10, late),
   )
   await expect(
-    service.session("conversation", { action: "open", mode: "isolated" }, { config: { browser: { enabled: true } } }),
+    service.session("conversation", { action: "open", mode: "isolated" }, { config: Config.Info.parse({ browser: { enabled: true } }) }),
   ).rejects.toThrow("timed out")
   const open = messages[0]!
   Reflect.get(host, "dispatchLine").call(

@@ -16,8 +16,10 @@ const advancedPackageRoot = path.resolve(import.meta.dir, "../../src/expert-squa
 const basePackageRoot = path.resolve(import.meta.dir, "../../src/expert-squad/builtin/base")
 
 function workflowNodes(loaded: Awaited<ReturnType<typeof ExpertSquadRegistry.loadSourcePackage>>, workflowID: string) {
+  const workflow = loaded.manifest.capability_projection.virtual_workflows?.[workflowID]
+  if (!workflow) throw new Error(`Missing workflow ${workflowID}`)
   return Object.fromEntries(
-    Object.entries(loaded.manifest.capability_projection.virtual_workflows[workflowID]!.nodes).map(([nodeID, node]) => [
+    Object.entries(workflow.nodes).map(([nodeID, node]) => [
       nodeID,
       node.depends_on,
     ]),
@@ -303,7 +305,7 @@ describe("built-in interface review workflow authority", () => {
     )
     expect(loaded.promptProfile.agents["base-tester"]).toContain("Maintain a monotonic verification frontier")
     expect(
-      loaded.manifest.capability_projection.virtual_workflows["source-planned-execution-verification"]?.nodes[
+      loaded.manifest.capability_projection.virtual_workflows?.["source-planned-execution-verification"]?.nodes[
         "base-planner"
       ]?.description,
     ).toContain("Separates execution-authority conditions, applicable constraints, and Developer-owned outcome semantics")
@@ -510,17 +512,17 @@ describe("built-in interface review workflow authority", () => {
         "Classifies and resolves only traceable pre-mutation execution authority and applicable source constraints, while leaving destination outcome semantics and contract-required execution dependencies to Developer, or allocates a justified parallel research and implementation partition.",
     })
     expect(
-      loaded.manifest.capability_projection.virtual_workflows["source-planned-execution-verification"]?.nodes[
+      loaded.manifest.capability_projection.virtual_workflows?.["source-planned-execution-verification"]?.nodes[
         "base-planner"
       ]?.description,
     ).toContain("Developer-owned outcome semantics")
     expect(
-      loaded.manifest.capability_projection.virtual_workflows["source-planned-execution-verification"]?.nodes[
+      loaded.manifest.capability_projection.virtual_workflows?.["source-planned-execution-verification"]?.nodes[
         "base-developer"
       ]?.description,
     ).toContain("Reconciles per-operation source classes with original authority")
     expect(
-      loaded.manifest.capability_projection.virtual_workflows["source-planned-execution-verification"]?.nodes[
+      loaded.manifest.capability_projection.virtual_workflows?.["source-planned-execution-verification"]?.nodes[
         "base-tester"
       ]?.description,
     ).toContain("Independently checks source classifications and coordinates against original authority")

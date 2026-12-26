@@ -41,7 +41,6 @@ async function publishInProject(directory: string, title: string, payload: Inter
         parentID: user.id,
         modelID: "test",
         providerID: "test",
-        mode: "test",
         agent: "test-agent",
         path: { cwd: directory, root: directory },
         cost: 0,
@@ -172,6 +171,36 @@ test("GET /space/artifacts, GET /space/artifacts/:entryID, and PATCH /space/arti
   expect(pinnedPage.items.map((item) => item.id)).toEqual([firstPublished.entryID])
 })
 
+function ledgerStream(reader: ReadableStreamDefaultReader<Uint8Array>, timeoutMs: number) {
+  const decoder = new TextDecoder()
+  let buffer = ""
+  const events: Array<{ type: string; entryID?: string; action?: string; sequence: number }> = []
+
+  async function readUntil(predicate: () => boolean) {
+    const deadline = Date.now() + timeoutMs
+    const timeout = new Error(`Timed out waiting for work ledger event by ${deadline}`)
+    const timer = setTimeout(() => void reader.cancel(timeout).catch(() => undefined), timeoutMs)
+    try {
+      while (!predicate()) {
+        if (Date.now() >= deadline) throw timeout
+        const next = await reader.read()
+        if (next.done) throw Date.now() >= deadline ? timeout : new Error("Work ledger stream closed early")
+        buffer += decoder.decode(next.value, { stream: true })
+        const chunks = buffer.split("\n\n")
+        buffer = chunks.pop() ?? ""
+        for (const chunk of chunks) {
+          const line = chunk.split("\n").find((row) => row.startsWith("data:"))
+          if (line) events.push(JSON.parse(line.slice(5).trim()))
+        }
+      }
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
+  return { events, readUntil }
+}
+
 test("GET /work-ledger/events emits space.artifact-changed when an artifact is published and pinned", async () => {
   await using project = await memoryProject("space-http-sse")
 
@@ -181,28 +210,7 @@ test("GET /work-ledger/events emits space.artifact-changed when an artifact is p
   )
   expect(sseResp.status).toBe(200)
   const reader = sseResp.body!.getReader()
-  const decoder = new TextDecoder()
-  let buffer = ""
-  const events: Array<{ type: string; entryID?: string; action?: string; sequence: number }> = []
-
-  const readUntil = async (predicate: () => boolean) => {
-    const deadline = Date.now() + 8_000
-    while (!predicate() && Date.now() < deadline) {
-      const next = await Promise.race([
-        reader.read(),
-        new Promise<{ done: true; value: undefined }>((resolve) => setTimeout(() => resolve({ done: true, value: undefined }), 1_000)),
-      ])
-      if (next.done || !next.value) continue
-      buffer += decoder.decode(next.value, { stream: true })
-      const chunks = buffer.split("\n\n")
-      buffer = chunks.pop() ?? ""
-      for (const chunk of chunks) {
-        const line = chunk.split("\n").find((row) => row.startsWith("data:"))
-        if (!line) continue
-        events.push(JSON.parse(line.slice(5).trim()))
-      }
-    }
-  }
+  const { events, readUntil } = ledgerStream(reader, 8_000)
 
   try {
     await readUntil(() => events.some((event) => event.type === "work-ledger.connected"))
@@ -311,17 +319,18 @@ test("Space task_resource locator round-trips real snapshot bytes via POST /task
   expect(item.title).toBe("q4-revenue.csv")
   expect(item.category).toBe("spreadsheet")
   expect(item.locator.kind).toBe("task_resource")
-  if (item.locator.kind !== "task_resource") return
+  const { locator } = item
+  if (locator.kind !== "task_resource") throw new Error("Expected task resource locator")
 
   const readResp = await runOutsideInstanceContext(() =>
-    Server.App().request(`/task/${encodeURIComponent(item.locator.taskID)}/artifact-read`, {
+    Server.App().request(`/task/${encodeURIComponent(locator.taskID)}/artifact-read`, {
       method: "POST",
       headers: {
         "content-type": "application/json",
         "x-opencorvus-directory": project.path,
       },
       body: JSON.stringify({
-        locator: item.locator.locator,
+        locator: locator.locator,
         byte_offset: 0,
         max_bytes: 65_536,
       }),
@@ -340,6 +349,9 @@ test("Physical DELETE /session/:sessionID emits space.artifact-changed removed S
     title: "Temporary Memo",
     markdown: "# Temporary",
   })
+  const sibling = await publishInProject(project.path, "Retained Chat Session", {
+    schemaVersion: "1", renderer: "document@1", title: "Retained Memo", markdown: "# Retained",
+  })
 
   const beforeGet = await runOutsideInstanceContext(() =>
     Server.App().request(`/space/artifacts/${encodeURIComponent(published.entryID)}`),
@@ -352,32 +364,7 @@ test("Physical DELETE /session/:sessionID emits space.artifact-changed removed S
   )
   expect(sseResp.status).toBe(200)
   const reader = sseResp.body!.getReader()
-  const decoder = new TextDecoder()
-  let buffer = ""
-  const events: Array<{ type: string; action?: string }> = []
-
-  const readUntil = async (predicate: () => boolean, timeoutMs = 4000) => {
-    const deadline = Date.now() + timeoutMs
-    while (!predicate() && Date.now() < deadline) {
-      const next = await Promise.race([
-        reader.read(),
-        new Promise<{ done: true; value: undefined }>((resolve) =>
-          setTimeout(() => resolve({ done: true, value: undefined }), 150),
-        ),
-      ])
-      if (next.done || !next.value) continue
-      buffer += decoder.decode(next.value, { stream: true })
-      const chunks = buffer.split("\n\n")
-      buffer = chunks.pop() ?? ""
-      for (const chunk of chunks) {
-        const line = chunk
-          .split("\n")
-          .find((entry) => entry.startsWith("data:"))
-        if (!line) continue
-        events.push(JSON.parse(line.slice(5).trim()))
-      }
-    }
-  }
+  const { events, readUntil } = ledgerStream(reader, 4_000)
 
   try {
     await readUntil(() => events.some((event) => event.type === "work-ledger.connected"))
@@ -406,7 +393,7 @@ test("Physical DELETE /session/:sessionID emits space.artifact-changed removed S
       Server.App().request(`/space/artifacts?directory=${encodeURIComponent(project.path)}`),
     )
     expect(afterList.status).toBe(200)
-    expect(ArtifactSpacePage.parse(await afterList.json()).items).toEqual([])
+    expect(ArtifactSpacePage.parse(await afterList.json()).items.map((item) => item.id)).toEqual([sibling.entryID])
   } finally {
     abort.abort()
     await reader.cancel().catch(() => undefined)

@@ -9,8 +9,15 @@ const identity = {
 function record(runID: string, source = identity, manifest = identity.case_set_manifest_sha256) {
   return {
     run_id: runID,
-    opencorvus: { profile: "base", model: "luna", launch_mode: "mission", source },
-    benchmark: { case_index: 1, repetition: 1, case_set_manifest_sha256: manifest },
+    source_run_status: "scored",
+    started_at: 100,
+    finished_at: 150,
+    duration_ms: 50,
+    evidence_directory: runID,
+    evidence_status: "valid",
+    opencorvus: { profile: "base" as const, model: "luna", launch_mode: "mission", source },
+    benchmark: { name: "AutomationBench", version: "1.0.6", task: "support.case-1",
+      case_index: 1, repetition: 1, case_set_manifest_sha256: manifest },
   }
 }
 

@@ -6,6 +6,7 @@ import { mkdir, writeFile } from "node:fs/promises"
 import path from "node:path"
 import {
   EngineArtifactEnvelopeSchema,
+  EngineArtifactLocatorSchema,
   TaskArtifactResourceSetLocatorSchema,
   type EngineArtifactLocator,
   type ArtifactReadLocator,
@@ -62,7 +63,8 @@ describe("Data Analysis expert squad package", () => {
     expect(Object.keys(loaded.manifest.capability_projection.agents)).toEqual(Object.keys(dependencies))
     expect([...loaded.packageSkills.keys()]).toEqual(skillRefs)
     expect([...loaded.packageToolBundles.keys()]).toEqual([publisherRef])
-    const workflow = loaded.manifest.capability_projection.virtual_workflows["operating-insight-report"]!
+    const workflow = loaded.manifest.capability_projection.virtual_workflows?.["operating-insight-report"]
+    if (!workflow) throw new Error("Expected operating insight workflow")
     expect(Object.fromEntries(Object.entries(workflow.nodes).map(([id, node]) => [id, node.depends_on]))).toEqual(
       dependencies,
     )
@@ -207,6 +209,7 @@ describe("Data Analysis expert squad package", () => {
             tool: publisherRef,
             state: { status: "running", input: {}, time: { start: created + 1 } },
           })
+          if (toolPart.type !== "tool") throw new Error("Expected publisher tool part")
           const scope: TaskToolExecutionScope = {
             packageToolRef: publisherRef,
             kind: "task",
@@ -218,7 +221,7 @@ describe("Data Analysis expert squad package", () => {
             messageID: assistantMessage.id,
             toolCallID: toolPart.callID,
             toolPartID: toolPart.id,
-            executionSurface: {},
+            executionSurface: { toolIDs: [publisherRef], permission: [] },
             owner: {
               kind: "projected-worker",
               expertSquadID: "data-analysis",
@@ -363,7 +366,7 @@ describe("Data Analysis expert squad package", () => {
         )
         expect(report.envelope.resources.map((resource) => resource.path)).toEqual(["artifacts/data-analysis/report.md"])
         expect(
-          [...report.envelope.source_artifact_locators].sort((left, right) =>
+          report.envelope.source_artifact_locators.map((locator) => EngineArtifactLocatorSchema.parse(locator)).sort((left, right) =>
             left.artifact_id.localeCompare(right.artifact_id),
           ),
         ).toEqual([...reportSources].sort((left, right) => left.artifact_id.localeCompare(right.artifact_id)))

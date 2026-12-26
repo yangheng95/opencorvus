@@ -33,7 +33,7 @@ function declaration(id: string, env: string[] = []): ModelsDev.Provider {
   return { id, name: id, env, npm: "@ai-sdk/openai-compatible", api, models: {} }
 }
 
-function readyModel(): ModelsDev.Model {
+function readyModel() {
   return {
     id: "presence-model",
     name: "Presence model",
@@ -42,17 +42,17 @@ function readyModel(): ModelsDev.Model {
     reasoning: false,
     temperature: true,
     tool_call: true,
-    modalities: { input: ["text"], output: ["text"] },
+    modalities: { input: ["text" as const], output: ["text" as const] },
     limit: { context: 10000, output: 1000 },
     options: {},
   }
 }
 
 function configuration(ids: string[], provider: Config.Info["provider"] = {}): Config.Info {
-  return {
+  return Config.Info.parse({
     enabled_providers: ids,
     provider: Object.fromEntries(ids.map((id) => [id, { api, models: {}, ...provider?.[id] }])),
-  }
+  })
 }
 
 async function resetReaders() {
@@ -100,7 +100,7 @@ beforeEach(async () => {
   await writeFile(ModelsDev.catalogPath(), JSON.stringify(testCatalog))
   await writeFile(projectConfigPath, "{}")
   await resetReaders()
-  await Config.writeGlobal({})
+  await Config.writeGlobal(Config.Info.parse({}))
 })
 
 afterEach(async () => {
@@ -343,7 +343,7 @@ describe.serial("Provider API-key configuration presence", () => {
   test("successful and failed observations of empty configuration have distinct reusable Provider cache identities", async () => {
     const inspect = async (global: boolean) => {
       const read = (available: boolean) =>
-        global ? Provider.catalogGlobal({}, available) : Provider.catalog({ config: {}, configAvailable: available })
+        global ? Provider.catalogGlobal(Config.Info.parse({}), available) : Provider.catalog({ config: Config.Info.parse({}), configAvailable: available })
       const first = await read(true)
       const failed = await read(false)
       const restored = await read(true)

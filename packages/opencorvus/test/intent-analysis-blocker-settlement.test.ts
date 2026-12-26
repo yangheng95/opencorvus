@@ -8,6 +8,7 @@ import { describeTask } from "@/engine/describe"
 import { persistEstablishedTask as persistTask } from "./fixture/engine-task"
 import { prepareTaskProcessBinding } from "@/engine/task-execution-capsule-binding"
 import { findArtifact, listInteractions, requireTask } from "@/engine/store"
+import { ProtocolStore } from "@/protocol/store"
 import { EngineArtifactTable } from "@/engine/engine.sql"
 import type { SelectedWorkflowBinding } from "@/engine/workflow-binding"
 import { taskRequestSHA256 } from "@/orchestrator/dispatch-turn-projection"
@@ -128,6 +129,7 @@ async function createFixture(title: string) {
     type: "text",
     text: "Analyze the exact implementation scope",
   })
+  if (controlPart.type !== "text") throw new Error("Expected intent control text")
   const workerFinal = await Session.updateMessage({
     id: Identifier.ascending("message"),
     sessionID: worker.id,
@@ -229,6 +231,9 @@ async function createFixture(title: string) {
       commitSession() {
         return { artifactID: Identifier.ascending("artifact") }
       },
+      settlePreparationFailure(outcome) {
+        return outcome
+      },
       releaseAdmission() {},
     },
     signal,
@@ -246,12 +251,11 @@ async function createFixture(title: string) {
   return { taskID, root, worker, workerFinal, context }
 }
 
-function analysisResult(fixture: Awaited<ReturnType<typeof createFixture>>, priority: "blocker" | "nice") {
+function analysisResult(fixture: Awaited<ReturnType<typeof createFixture>>, priority: "blocker" | "nice"): IntentAnalysisAgent.AnalyzeOutput {
   return {
     sessionID: fixture.worker.id,
     finalMessageID: fixture.workerFinal.id,
     facts: {
-      judgment: null,
       slots: [],
       missing: ["scope"],
       clarifications: [
@@ -266,7 +270,7 @@ function analysisResult(fixture: Awaited<ReturnType<typeof createFixture>>, prio
         },
       ],
     },
-  } as Awaited<ReturnType<typeof IntentAnalysisAgent.analyze>>
+  }
 }
 
 async function execute(
@@ -283,16 +287,34 @@ async function execute(
     persistIntentArtifact,
   }).analyze_intent
   if (!adapter.execute) throw new Error("analyze_intent is missing its production executor")
-  return adapter.execute({ reason: "Resolve scope" }, fixture.context as never)
+  const result = await adapter.execute({ reason: "Resolve scope" }, fixture.context as never)
+  if (!("kind" in result)) throw new Error("Expected a single intent analysis outcome")
+  return result
 }
 
-async function waitForInteraction(taskID: string) {
-  for (let attempt = 0; attempt < 80; attempt += 1) {
-    const [interaction] = listInteractions(taskID)
-    if (interaction) return interaction
-    await Bun.sleep(25)
+async function startBlocker(fixture: Awaited<ReturnType<typeof createFixture>>) {
+  const { taskID } = fixture
+  const published = Promise.withResolvers<string>()
+  const stop = ProtocolStore.subscribeEvents((event) => {
+    if (event.type === "interaction.requested" && event.interactionID) published.resolve(event.interactionID)
+  }, { aggregate: "task", taskID })
+  const deadline = Date.now() + 15_000
+  const timer = setTimeout(() => published.reject(new Error(`Task ${taskID} question not published by ${deadline}`)),
+    deadline - Date.now())
+  try {
+    const pending = execute(fixture, "blocker")
+    pending.then(
+      (result) => published.reject(new Error(`Intent settled before question publication: ${result.kind}`)),
+      published.reject,
+    )
+    const id = await published.promise
+    const interaction = listInteractions(taskID).find((row) => row.id === id)
+    if (!interaction) throw new Error(`Missing projected interaction ${id} for task ${taskID}`)
+    return { interaction, pending }
+  } finally {
+    clearTimeout(timer)
+    stop()
   }
-  throw new Error(`Task ${taskID} Question was not projected`)
 }
 
 describe("Intent blocker Question settlement", () => {
@@ -307,8 +329,7 @@ describe("Intent blocker Question settlement", () => {
           const previousTimeout = process.env.OPENCORVUS_QUESTION_TIMEOUT_MS
           if (status === "expired") process.env.OPENCORVUS_QUESTION_TIMEOUT_MS = "1000"
           try {
-            const pending = execute(fixture, "blocker")
-            const interaction = await waitForInteraction(fixture.taskID)
+            const { interaction, pending } = await startBlocker(fixture)
             if (status === "rejected") {
               await EngineService.rejectInteraction(interaction.id, { autoReply: false })
             }
@@ -365,8 +386,7 @@ describe("Intent blocker Question settlement", () => {
       fn: async () => {
         EngineService.init()
         const fixture = await createFixture("Answered Intent blocker")
-        const pending = execute(fixture, "blocker")
-        const interaction = await waitForInteraction(fixture.taskID)
+        const { interaction, pending } = await startBlocker(fixture)
         await EngineService.replyInteraction(interaction.id, { answers: [["bounded"]], autoReply: false })
         const outcome = await pending
         recordDispatchSettlement({

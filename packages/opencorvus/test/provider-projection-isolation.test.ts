@@ -53,7 +53,7 @@ const originalValues = {
   env: ["CATALOG_TOKEN"],
   headers: { "x-scope": "catalog" },
   options: { metadata: { tags: ["catalog"], tuning: { budget: 11 } } },
-  interleaved: { field: "reasoning_content" },
+  interleaved: { field: "reasoning_content" as const },
 }
 
 test("the serialized Provider projection preserves SDK model identity and declared API addresses", () => {
@@ -125,6 +125,7 @@ test("initial reasoning variants retain their source values and each projection 
     high: { thinking: { type: "enabled", budgetTokens: 1999 } },
     max: { thinking: { type: "enabled", budgetTokens: 3999 } },
   })
+  if (!model.variants || !second.models.reasoning.variants) throw new Error("Expected reasoning variants")
   model.variants.high.thinking.budgetTokens = 77
   expect({
     first: model.variants.high.thinking.budgetTokens,
@@ -149,7 +150,7 @@ test("frozen models retain readable defaults and sealed models retain their auth
   source.npm = "@ai-sdk/anthropic"
   source.models.reasoning.limit.output = 4000
   const frozen = Object.freeze(Provider.fromModelsDevProvider(source).models.reasoning)
-  expect(structuredClone(frozen).variants.high.thinking.budgetTokens).toBe(1999)
+  expect(structuredClone(frozen).variants?.high.thinking.budgetTokens).toBe(1999)
   const sealed = Object.seal(Provider.fromModelsDevProvider(source).models.reasoning)
   sealed.variants = { authored: { budget: 256 } }
   expect(sealed.variants).toEqual({ authored: { budget: 256 } })

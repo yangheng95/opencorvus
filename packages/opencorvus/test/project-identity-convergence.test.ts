@@ -443,9 +443,7 @@ describe("explicit Project identity convergence", () => {
           product_pillar: "code",
           title: "immutable process authority",
           request: "preserve binding",
-          time_started: now,
           time_created: now,
-          time_updated: now,
         })
         .run()
       insertTaskProcessBinding({
@@ -504,9 +502,7 @@ describe("explicit Project identity convergence", () => {
               source: "user-upload",
             },
           ],
-          time_started: now,
           time_created: now,
-          time_updated: now,
         })
         .run(),
     )
@@ -603,7 +599,6 @@ describe("explicit Project identity convergence", () => {
           event_type: "project.memory.updated",
           properties: { projectID: duplicateProjectID },
           time_created: Date.now(),
-          time_updated: Date.now(),
         })
         .run(),
     )
@@ -833,9 +828,9 @@ describe("explicit Project identity convergence", () => {
           scope_key: `project:${duplicateProjectID}`,
           scope: "project",
           project_id: duplicateProjectID,
-          action: "apply",
+          action: "asset_edit",
           actor: "user",
-          status: "succeeded",
+          status: "ok",
           modules: ["prompt"],
           title: "Test audit entry",
           summary: "Verify RSI audit preservation",

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import { auditMissionOutcome } from "../../script/benchmark/external-agent/contract"
 
 function completedTurn(suffix: string) {
-  const input = { summary: `Accepted ${suffix}`, task_acceptances: [] }
+  const input: { summary: string; task_acceptances: never[]; name?: string } = { summary: `Accepted ${suffix}`, task_acceptances: [] }
   const output = {
     ...input,
     kind: "mission_completed",
@@ -37,7 +37,7 @@ function completedTurn(suffix: string) {
       },
     ],
     completion: {
-      kind: "accepted",
+      kind: "accepted" as const,
       summary: input.summary,
       messageID: output.assistant_message_id,
       toolCallID: output.tool_call_id,

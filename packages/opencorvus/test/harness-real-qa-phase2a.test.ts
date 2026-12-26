@@ -16,6 +16,7 @@ import { normalizeVendorMessages } from "@/provider/vendor-messages"
 import { Server } from "@/server/server"
 import { Session } from "@/session"
 import { MessageTable, PartTable, SessionEventTable } from "@/session/session.sql"
+import type { Message } from "@/session/message"
 import { Database, and, eq } from "@/storage/db"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
@@ -39,13 +40,17 @@ function deepseekThinkingModel(): ProviderModel {
       input: { text: true, image: false, audio: false, video: false, pdf: false },
       output: { text: true, image: false, audio: false, video: false, pdf: false },
     },
-    cost: { input: 0, output: 0, cache: { read: 0, write: 0 } },
+    cost: { available: true, input: 0, output: 0, cache: { read: 0, write: 0 } },
     limit: { context: 128_000, output: 8_192 },
     headers: {},
     options: {},
     status: "active",
     release_date: "2026-01-01",
   }
+}
+
+function messageData<T extends Message.Info>(data: Omit<T, "id" | "sessionID">) {
+  return data
 }
 
 afterEach(async () => {
@@ -111,13 +116,13 @@ describe("Harness Real-Machine QA Phase 2A positive contract regressions", () =>
               session_id: session.id,
               time_created: now + 10,
               time_updated: now + 10,
-              data: {
+              data: messageData<Message.User>({
                 role: "user",
                 author: "goal-controller",
                 agent: "chat",
                 model: { providerID: "deepseek", modelID: "deepseek-flash" },
                 time: { created: now + 10 },
-              },
+              }),
             })
             .run()
           db.insert(MessageTable)
@@ -126,14 +131,13 @@ describe("Harness Real-Machine QA Phase 2A positive contract regressions", () =>
               session_id: session.id,
               time_created: now + 20,
               time_updated: now + 20,
-              data: {
+              data: messageData<Message.Assistant>({
                 role: "assistant",
                 author: "chat",
                 agent: "chat",
                 parentID: userMessageID,
                 providerID: "deepseek",
                 modelID: "deepseek-flash",
-                mode: "chat",
                 path: { cwd: project.path, root: project.path },
                 cost: 0,
                 tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
@@ -147,7 +151,7 @@ describe("Harness Real-Machine QA Phase 2A positive contract regressions", () =>
                   },
                 },
                 time: { created: now + 20, completed: now + 25 },
-              },
+              }),
             })
             .run()
           db.insert(SessionEventTable)
@@ -189,13 +193,10 @@ describe("Harness Real-Machine QA Phase 2A positive contract regressions", () =>
               session_id: root.id,
               title: "Fast cancel task",
               request: "Cancel immediately",
-              status: "running",
               priority: "normal",
               source: "user",
               product_pillar: "code",
               time_created: now,
-              time_updated: now,
-              time_started: now,
             })
             .run()
           const ingress = acceptTaskRootIngressInTransaction(db, {
@@ -284,6 +285,7 @@ describe("Harness Real-Machine QA Phase 2A positive contract regressions", () =>
         const now = Date.now()
         const messageID = Identifier.ascending("message")
         const partID = Identifier.ascending("part")
+        const siblingID = Identifier.ascending("part")
         Database.immediateTransaction((db) => {
           db.insert(MessageTable)
             .values({
@@ -291,24 +293,22 @@ describe("Harness Real-Machine QA Phase 2A positive contract regressions", () =>
               session_id: session.id,
               time_created: now,
               time_updated: now,
-              data: {
+              data: messageData<Message.User>({
                 role: "user",
                 author: "user",
                 agent: "chat",
                 model: { providerID: "deepseek", modelID: "deepseek-flash" },
                 time: { created: now },
-              },
+              }),
             })
             .run()
           db.insert(PartTable)
-            .values({
-              id: partID,
-              message_id: messageID,
-              session_id: session.id,
-              time_created: now,
-              time_updated: now,
-              data: { type: "text", text: "Removable part content" },
-            })
+            .values([
+              { id: partID, message_id: messageID, time_created: now, time_updated: now,
+                data: { type: "text", text: "Removable part content" } },
+              { id: siblingID, message_id: messageID, time_created: now, time_updated: now,
+                data: { type: "text", text: "Retained part content" } },
+            ])
             .run()
         })
 
@@ -319,9 +319,9 @@ describe("Harness Real-Machine QA Phase 2A positive contract regressions", () =>
         expect(deleteRes.status).toBe(200)
         expect(await deleteRes.json()).toBe(true)
         const remaining = Database.use((db) =>
-          db.select({ id: PartTable.id }).from(PartTable).where(eq(PartTable.id, partID)).get(),
+          db.select({ id: PartTable.id }).from(PartTable).where(eq(PartTable.message_id, messageID)).all(),
         )
-        expect(remaining).toBeUndefined()
+        expect(remaining).toEqual([{ id: siblingID }])
       },
     })
   }, 60_000)
@@ -331,6 +331,10 @@ describe("Harness Real-Machine QA Phase 2A positive contract regressions", () =>
     await Instance.provide({
       directory: project.path,
       fn: async () => {
+        const projectIDs = () => listProjectTasks(Instance.project.id).map((row) => row.id)
+        const globalIDs = () => listGlobalTasks().map((row) => row.task.id)
+        const initialProject = projectIDs()
+        const initialGlobal = globalIDs()
         const mission = await createMissionDraft({
           title: "Mission with child task",
           request: "Spawn child task then delete mission",
@@ -349,7 +353,6 @@ describe("Harness Real-Machine QA Phase 2A positive contract regressions", () =>
               session_id: root.id,
               title: "Mission child task",
               request: "Do subtask",
-              status: "completed",
               priority: "normal",
               source: "mission",
               product_pillar: "code",
@@ -358,14 +361,12 @@ describe("Harness Real-Machine QA Phase 2A positive contract regressions", () =>
                 mission: { id: mission.missionID, session_id: mission.id },
               },
               time_created: now,
-              time_updated: now,
-              time_started: now,
             })
             .run()
         })
 
-        expect(listProjectTasks(Instance.project.id).map((row) => row.id)).toContain(taskID)
-        expect(listGlobalTasks().map((row) => row.task.id)).toContain(taskID)
+        expect(projectIDs()).toContain(taskID)
+        expect(globalIDs()).toContain(taskID)
 
         const deleteRes = await Server.App().request(`/mission/${mission.missionID}`, {
           method: "DELETE",
@@ -377,9 +378,12 @@ describe("Harness Real-Machine QA Phase 2A positive contract regressions", () =>
         })
         expect(deleteRes.status).toBe(200)
 
-        expect(listProjectTasks(Instance.project.id).map((row) => row.id)).not.toContain(taskID)
-        expect(listGlobalTasks().map((row) => row.task.id)).not.toContain(taskID)
-        expect(listProjectTasks(Instance.project.id, { taskID }).map((row) => row.id)).toEqual([taskID])
+        expect(projectIDs()).toEqual(initialProject)
+        expect(globalIDs()).toEqual(initialGlobal)
+        const retained = Database.use((db) =>
+          db.select({ id: EngineTaskTable.id }).from(EngineTaskTable).where(eq(EngineTaskTable.id, taskID)).get(),
+        )
+        expect(retained).toEqual({ id: taskID })
       },
     })
   }, 60_000)

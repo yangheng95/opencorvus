@@ -65,7 +65,7 @@ test("publication rollback, cancellation, replay and conflict share one immutabl
           content: { renderer: "document@1" as const, markdown: "# Revision one" },
         },
       }
-      const ctx: Tool.Context = {
+      const ctx = {
         ...owner,
         callID: "publish",
         agent: "chat",
@@ -74,7 +74,7 @@ test("publication rollback, cancellation, replay and conflict share one immutabl
         extra: { toolPartID: id },
         metadata() {},
         executionSurface: Tool.executionSurface([PublishInteractiveArtifactTool.id], []),
-      }
+      } satisfies Tool.Context
       const tool = { ...owner, id, type: "tool" as const, callID: ctx.callID!, tool: PublishInteractiveArtifactTool.id }
       await Session.updatePart({ ...tool, state: { status: "running", input: args, time: { start: 3 } } })
       const state = () =>

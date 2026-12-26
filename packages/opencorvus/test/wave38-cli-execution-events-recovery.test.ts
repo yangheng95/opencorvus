@@ -316,18 +316,31 @@ test("task event replay drains text before the omitted reasoning marker and the 
   const replay = taskEventReplay(0, 0, async (data) => {
     rows.push(JSON.parse(data).payload.delta)
   })
-  function delta(text: string, liveSequence: number, partType = "text") {
+  function delta(text: string, liveSequence: number, partType = "text"): Parameters<typeof replay.buffer>[0] {
     return {
       id: "pev_" + text,
       taskID: "tsk_replay",
+      kind: "event",
+      aggregate: "task",
+      aggregateID: "tsk_replay",
+      sessionID: undefined,
+      interactionID: undefined,
+      streamID: undefined,
+      target: undefined,
+      correlationID: undefined,
+      causationID: undefined,
+      replyTo: undefined,
+      deadlineMs: undefined,
+      summary: "message.part.delta",
+      liveEpoch: undefined,
       type: "message.part.delta",
       source: "session",
       sequence: liveSequence ? 0 : 1,
       liveSequence,
-      time: { emitted: 1 },
+      time: { emitted: 1, created: 1, updated: 1 },
       orderKey: "event-" + text,
       payload: { partType, delta: text },
-    } as Parameters<typeof replay.buffer>[0]
+    }
   }
   replay.buffer(delta("first", 1), () => true)
   replay.buffer(delta("hidden", 2, "reasoning"), () => true)
@@ -357,7 +370,7 @@ test("only successful Fire receipts consume the next cooldown interval", async (
         messageID: fire.id + "-message",
       }))
       const base = Date.now()
-      const lastRuns = []
+      const lastRuns: (number | null | undefined)[] = []
       try {
         for (const offset of [0, 40000, 80000, 120000, 160000]) {
           setSystemTime(new Date(base + offset))

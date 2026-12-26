@@ -12,37 +12,41 @@ const inputMessageID = "message_user_input"
 const assistantMessageID = "message_architect_reply"
 const sessionID = "session_architect"
 
-const transcript = [
-  {
+const model = { providerID: "test", modelID: "architect-model" }
+
+function messageIdentity(id: string, created: number, text: string, sessionID: string) {
+  return {
+    identity: { id, sessionID, time: { created }, orderKey: timelineOrderKey({ domain: "message", time: created, id }) },
+    parts: [{ id: `part_${id}`, messageID: id, sessionID, type: "text" as const, text }],
+  }
+}
+
+function userInput(id: string, created: number, owner = sessionID) {
+  const { identity, parts } = messageIdentity(id, created, "Design the storage boundary", owner)
+  return {
     info: {
-      id: inputMessageID,
-      sessionID,
-      time: { created: 1_000 },
-      role: "user",
-      author: "user",
-      agentID: "user",
-      sessionAgentID: "user",
-      channel: "main",
-      originSource: "operator",
+      ...identity, role: "user" as const, author: "user", agent: "architect", model,
+      agentID: "user", sessionAgentID: "user", channel: "main" as const, originSource: "operator",
     },
-    parts: [{ type: "text", text: "Design the storage boundary" }],
-  },
-  {
+    parts,
+  }
+}
+
+function assistantReply(id: string, parentID: string, created: number, acceptedInputMessageIDs?: string[]) {
+  const { identity, parts } = messageIdentity(id, created, "Use one explicit registry.", sessionID)
+  return {
     info: {
-      id: assistantMessageID,
-      sessionID,
-      parentID: inputMessageID,
-      time: { created: 1_100 },
-      role: "assistant",
-      author: "architect",
-      agentID: "architect",
-      sessionAgentID: "architect",
-      channel: "architect",
-      originSource: "agent",
+      ...identity, ...model, parentID, acceptedInputMessageIDs,
+      role: "assistant" as const, author: "architect", agent: "architect",
+      agentID: "architect", sessionAgentID: "architect", channel: "architect" as const, originSource: "agent",
+      path: { cwd: "/project", root: "/project" }, cost: 0,
+      tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
     },
-    parts: [{ type: "text", text: "Use one explicit registry." }],
-  },
-]
+    parts,
+  }
+}
+
+const transcript = [userInput(inputMessageID, 1_000), assistantReply(assistantMessageID, inputMessageID, 1_100)] as const
 
 const ledgerSessions: ConversationAgentSessionLedgerEntry[] = [
   {
@@ -115,19 +119,8 @@ test("projects transcript ownership separately from execution lifecycle", () => 
 })
 
 test("conversation Agent occurrences preserve each durable input lifecycle", () => {
-  const secondInput = {
-    ...transcript[0]!,
-    info: { ...transcript[0]!.info, id: "message_second_input", time: { created: 2_000 } },
-  }
-  const secondAnswer = {
-    ...transcript[1]!,
-    info: {
-      ...transcript[1]!.info,
-      id: "message_second_answer",
-      parentID: "message_second_input",
-      time: { created: 2_100 },
-    },
-  }
+  const secondInput = userInput("message_second_input", 2_000)
+  const secondAnswer = assistantReply("message_second_answer", secondInput.info.id, 2_100)
   const lifecycle = (inputID: string, type: string, at: number) => ({
     type: "agent.execution.lifecycle",
     emittedAt: at,
@@ -164,20 +157,9 @@ const batchInputID = "message_batch_tail"
 const batchReplyID = "message_batch_reply"
 const batchTranscript = [
   transcript[0]!,
-  {
-    ...transcript[0]!,
-    info: { ...transcript[0]!.info, id: batchInputID, time: { created: 1_050 } },
-  },
-  {
-    ...transcript[1]!,
-    info: {
-      ...transcript[1]!.info,
-      id: batchReplyID,
-      parentID: batchInputID,
-      acceptedInputMessageIDs: [inputMessageID, batchInputID],
-    },
-  },
-]
+  userInput(batchInputID, 1_050),
+  assistantReply(batchReplyID, batchInputID, 1_100, [inputMessageID, batchInputID]),
+] as const
 const batchLifecycle = {
   type: "agent.execution.lifecycle",
   emittedAt: 1_200,
@@ -216,11 +198,8 @@ test("repeated reply steps retain batch identity alongside a later input observa
   const view = projectConversationAgentView(
     [
       ...batchTranscript,
-      {
-        ...batchTranscript[2]!,
-        info: { ...batchTranscript[2]!.info, id: repeatedReplyID, time: { created: 1_150 } },
-      },
-      { ...transcript[0]!, info: { ...transcript[0]!.info, id: laterInputID, time: { created: 1_300 } } },
+      assistantReply(repeatedReplyID, batchInputID, 1_150, [inputMessageID, batchInputID]),
+      userInput(laterInputID, 1_300),
     ],
     [batchLifecycle],
     ledgerSessions,
@@ -241,10 +220,7 @@ test("a real earlier lifecycle retains its occurrence when a later reply accepts
   const view = projectConversationAgentView(
     [
       batchTranscript[0]!,
-      {
-        ...transcript[1]!,
-        info: { ...transcript[1]!.info, time: { created: 1_030 } },
-      },
+      assistantReply(assistantMessageID, inputMessageID, 1_030),
       batchTranscript[1]!,
       batchTranscript[2]!,
     ],
@@ -273,10 +249,7 @@ test("prepared execution and another Session input preserve their distinct evide
   const view = projectConversationAgentView(
     [
       ...batchTranscript,
-      {
-        ...transcript[0]!,
-        info: { ...transcript[0]!.info, id: otherInputID, sessionID: otherSessionID, time: { created: 1_300 } },
-      },
+      userInput(otherInputID, 1_300, otherSessionID),
     ],
     [batchLifecycle],
     [
@@ -334,7 +307,7 @@ test("a ledger identity without execution facts is an unobserved record", () => 
 
 test("the public conversation schema carries the unobserved status", () => {
   const inputID = Identifier.ascending("message")
-  const input = { ...transcript[0]!, info: { ...transcript[0]!.info, id: inputID } }
+  const input = userInput(inputID, 1_000)
   const row = projectConversationAgentView([input], [], ledgerSessions).sessions[0]!
   expect(TaskConversationSessionView.parse(row)).toMatchObject({
     executionID: inputID,

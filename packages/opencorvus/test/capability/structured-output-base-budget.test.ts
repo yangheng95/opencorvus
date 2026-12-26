@@ -6,7 +6,7 @@ import { Instance } from "../../src/project/instance"
 import { Provider } from "../../src/provider/provider"
 import type { Provider as ProviderType } from "../../src/provider/provider"
 import { Session } from "../../src/session"
-import { LLM } from "../../src/session/llm"
+import { processorStream } from "../fixture/stream-event"
 import { SessionPrompt } from "../../src/session/prompt"
 import { MessageStore } from "../../src/session/message-store"
 import { Database } from "../../src/storage/db"
@@ -46,7 +46,7 @@ test("a real structured turn admits StructuredOutput into the immutable revision
       const session = await Session.create({ kind: "assistant", title: "Structured base budget" })
       const provider = spyOn(Provider, "getModel").mockResolvedValue(model)
       let observedBaseChars = 0
-      const stream = mockPreparedStream(async (input) => {
+      const stream = mockPreparedStream(processorStream(async (input) => {
         const names = Object.keys(input.tools).sort()
         if (!names.includes("StructuredOutput")) {
           return {
@@ -63,7 +63,7 @@ test("a real structured turn admits StructuredOutput into the immutable revision
                 totalUsage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
               }
             })(),
-          } as Awaited<ReturnType<typeof LLM.stream>>
+          }
         }
         expect(names).toEqual(expect.arrayContaining(["StructuredOutput", "capability_search", "read", "bash"]))
         expect(input.system.join("\n")).toContain("Use active tools directly with their declared inputs.")
@@ -88,8 +88,8 @@ test("a real structured turn admits StructuredOutput into the immutable revision
               totalUsage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
             }
           })(),
-        } as Awaited<ReturnType<typeof LLM.stream>>
-      })
+        }
+      }))
       try {
         const assistant = await SessionPrompt.prompt({
           sessionID: session.id,
@@ -111,6 +111,7 @@ test("a real structured turn admits StructuredOutput into the immutable revision
           parts: [{ type: "text", text: "Return a structured answer." }],
         })
         await SessionPrompt.waitForFinish(session.id, project.path)
+        if (assistant.info.role !== "assistant") throw new Error("Expected a structured assistant reply")
         expect(assistant.info.structured).toEqual({ answer: "ok" })
         expect(assistant.info.finish).toBe("stop")
         const persisted = await MessageStore.get({ sessionID: session.id, messageID: assistant.info.id })
@@ -150,7 +151,7 @@ test("a streamed Conversation reads its project file directly on the first model
       const session = await Session.create({ kind: "assistant", title: "Routine first step" })
       const provider = spyOn(Provider, "getModel").mockResolvedValue(model)
       let readIssued = false
-      const stream = mockPreparedStream(async (input) => {
+      const stream = mockPreparedStream(processorStream(async (input) => {
         const read = input.tools.read
         const executeRead = !readIssued && Boolean(read)
         if (executeRead) {
@@ -173,8 +174,8 @@ test("a streamed Conversation reads its project file directly on the first model
             yield { type: "finish-step", finishReason, usage }
             yield { type: "finish", finishReason, totalUsage: usage }
           })(),
-        } as Awaited<ReturnType<typeof LLM.stream>>
-      })
+        }
+      }))
       try {
         const reply = await SessionPrompt.prompt({
           sessionID: session.id,

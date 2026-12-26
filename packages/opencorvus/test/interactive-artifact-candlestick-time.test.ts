@@ -36,7 +36,7 @@ test("publishes and reads all interval values in their original arrival order", 
   await using project = await memoryProject()
   await Instance.provide({ directory: project.path, fn: async () => {
     const owner = await publicationOwner()
-    const payload = { schemaVersion: "1", renderer: "candlestick@1", title: "Original interval sequence", series: intervals }
+    const payload = { schemaVersion: "1" as const, renderer: "candlestick@1" as const, title: "Original interval sequence", series: intervals }
     const published = await publishInteractiveArtifact({ ...owner, payload })
     expect(findInteractiveArtifact({ sessionID: owner.sessionID, artifactID: published.id, projectID: Instance.project.id }))
       .toStrictEqual({ ...published, payload })
@@ -65,7 +65,7 @@ test("publishes and reads the inclusive date boundary in complete original order
   await using project = await memoryProject()
   await Instance.provide({ directory: project.path, fn: async () => {
     const owner = await publicationOwner()
-    const payload = { schemaVersion: "1", renderer: "candlestick@1", title: "Supported date boundary",
+    const payload = { schemaVersion: "1" as const, renderer: "candlestick@1" as const, title: "Supported date boundary",
       series: [{ ...intervals[0], time: 8_640_000_000_000 }, { ...intervals[1], time: 8_639_999_999_100 }] }
     const published = await publishInteractiveArtifact({ ...owner, payload })
     expect(findInteractiveArtifact({ sessionID: owner.sessionID, artifactID: published.id, projectID: Instance.project.id }))
@@ -91,7 +91,7 @@ test("publishing an unsupported date returns its exact original row and supporte
 })
 
 test("canonical historical parsing preserves a complete source beyond the publication date range", () => {
-  const payload = { schemaVersion: "1", renderer: "candlestick@1", title: "Original date record",
+  const payload = { schemaVersion: "1" as const, renderer: "candlestick@1" as const, title: "Original date record",
     series: [intervals[0], { ...intervals[1], time: 9_000_000_000_000 }] }
   expect(InteractiveArtifactPayload.parse(payload)).toStrictEqual(payload)
 })

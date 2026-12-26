@@ -31,9 +31,9 @@ function makeToolActivation(name: string) {
   const definition = {
     name,
     description: `Run ${name}.`,
-    input_schema: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },
+    input_schema: { type: "object" as const, properties: { path: { type: "string" as const } }, required: ["path"] },
     strict: false,
-  } as const
+  }
   return ActivatedCapability.parse({
     requested_ref: ref,
     executable_ref: ref,

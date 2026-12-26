@@ -68,7 +68,8 @@ describe("Harness Intuitiveness, Subtraction & Full-Loop Contracts", () => {
     await Instance.provide({
       directory: project.path,
       fn: async () => {
-        await Config.update({ permission_mode: "full_access" })
+        // Match the persistent-shell fixture's process policy. Permission mode alone only controls prompts.
+        await Config.update(Config.Info.parse({ permission_mode: "full_access", sandbox: { mode: "full-access" } }))
         const session = await Session.create({ kind: "assistant", title: "Unified Persistent Shell" })
         const bash = await BashTool.init()
         const proc = await ProcessTool.init()
@@ -84,7 +85,7 @@ describe("Harness Intuitiveness, Subtraction & Full-Loop Contracts", () => {
             },
             ctx,
           )
-          expect(seeded.metadata.exit).toBe(0)
+          expect(seeded.metadata.exit, seeded.output).toBe(0)
           expect(seeded.output).toContain('"stdout": "alive_42')
           expect(seeded.output).toContain("<bash_metadata>")
 
@@ -157,7 +158,7 @@ describe("Harness Intuitiveness, Subtraction & Full-Loop Contracts", () => {
     await Instance.provide({
       directory: project.path,
       fn: async () => {
-        await Config.update({ permission_mode: "full_access" })
+        await Config.update(Config.Info.parse({ permission_mode: "full_access" }))
         const session = await Session.create({ kind: "assistant", title: "Context-Anchored Edits" })
         const editTool = await EditTool.init()
         const writeTool = await WriteTool.init()
@@ -392,7 +393,7 @@ describe("Harness Intuitiveness, Subtraction & Full-Loop Contracts", () => {
         expect(projectedOut.output.type === "text" ? projectedOut.output.value : "").toContain(
           "<system-reminder>\nProject rule intact\n</system-reminder>",
         )
-        expect(p2).toBe(messages[1]!.parts[1])
+        expect(messages[1]!.parts[1]).toBe(p2)
         expect(p2.state).toMatchObject({ status: "completed", output: rawOut2 })
       },
     })
@@ -661,7 +662,7 @@ describe("Harness Intuitiveness, Subtraction & Full-Loop Contracts", () => {
     await Instance.provide({
       directory: project.path,
       fn: async () => {
-        await Config.update({ permission_mode: "full_access" })
+        await Config.update(Config.Info.parse({ permission_mode: "full_access" }))
         const session = await Session.create({ kind: "assistant", title: "PTC Full Power" })
         const runScript = await RunScriptTool.init()
 

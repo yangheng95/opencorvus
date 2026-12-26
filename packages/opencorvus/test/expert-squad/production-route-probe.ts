@@ -73,7 +73,6 @@ const result = await Instance.provide({
     }
 
     try {
-      const projections = []
 
       const readSkillProjection = async (input: {
         id: string
@@ -92,6 +91,7 @@ const result = await Instance.provide({
 
         if (
           selected.id !== input.id ||
+          typeof selected.package_digest !== "string" ||
           JSON.stringify(schedulerSkillRefs) !== JSON.stringify([input.expectedSkillRef])
         ) {
           throw new Error(`Settings did not project the repaired package Skill for ${input.id}`)
@@ -116,6 +116,8 @@ const result = await Instance.provide({
         }
       }
 
+      type Summary = Awaited<ReturnType<typeof readSkillProjection>>["summary"]
+      const projections: (Summary & { workflowNodeCount: number })[] = []
       for (const id of EXPERT_SQUAD_IDS) {
         const source = await ExpertSquadRegistry.loadSourcePackage(sourceRoot(id))
         const market = await requestJson(`market?query=${encodeURIComponent(id)}&limit=20`)
@@ -147,7 +149,7 @@ const result = await Instance.provide({
         const workflow = Object.values(workflows)[0]
         const nodes = (workflow?.nodes ?? {}) as Record<string, Record<string, unknown>>
         const expectedAgents = source.manifest.capability_projection.agents
-        const expectedWorkflow = Object.values(source.manifest.capability_projection.virtual_workflows)[0]
+        const expectedWorkflow = Object.values(source.manifest.capability_projection.virtual_workflows ?? {})[0]
         const expectedNodes = expectedWorkflow?.nodes ?? {}
 
         if (JSON.stringify(Object.keys(agents).sort()) !== JSON.stringify(Object.keys(expectedAgents).sort())) {
@@ -175,7 +177,7 @@ const result = await Instance.provide({
         })
       }
 
-      const repairedProjections = []
+      const repairedProjections: Summary[] = []
       for (const repaired of REPAIRED_SQUADS) {
         if (repaired.id === "frontend-innovate") {
           const detail = await requestJson(`market/detail?id=${encodeURIComponent(repaired.id)}`)

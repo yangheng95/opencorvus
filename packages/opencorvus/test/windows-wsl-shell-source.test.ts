@@ -192,7 +192,7 @@ windowsTest(
   "text-shell UTF-8 defaults and explicit WSL UTF-16 diagnostics retain the same original content",
   async () => {
     await using project = await memoryProject()
-    const results = []
+    const results: Awaited<ReturnType<typeof collect>>[] = []
     for (const env of [
     sanitizeShellEnvironment({ ...process.env, WSL_UTF8: undefined }),
       sanitizeShellEnvironment(process.env, { WSL_UTF8: "0" }),

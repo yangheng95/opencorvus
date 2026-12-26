@@ -162,6 +162,7 @@ describe("Artifact catalog cursor", () => {
               opencorvus: { sessionID: session.id },
             } as never,
           )
+          if (!("output" in response)) throw new Error("Expected a non-streaming catalog result")
           return JSON.parse(response.output) as { results: { value: { filtered_total: number } }[] }
         }
         const locks = spyOn(Lock, "read")
@@ -276,6 +277,7 @@ describe("Artifact catalog cursor", () => {
           abortSignal: new AbortController().signal,
           opencorvus: { sessionID: session.id },
         } as never)
+        if (!("output" in transported)) throw new Error("Expected a non-streaming catalog result")
         const batch = JSON.parse(transported.output)
         const transportedPage = batch.results[0].value
         expect(batch).toMatchObject({ complete: false, results: [{ request_index: 0, value: { filtered_total: 50 } }] })
@@ -292,6 +294,7 @@ describe("Artifact catalog cursor", () => {
           abortSignal: new AbortController().signal,
           opencorvus: { sessionID: session.id },
         } as never)
+        if (!("output" in transportedSecond)) throw new Error("Expected a non-streaming catalog result")
         const secondBatch = JSON.parse(transportedSecond.output)
         const second = secondBatch.results[0].value
         const frozenIDs = [...transportedPage.entries, ...second.entries].map((entry) => entry.locator)
@@ -374,6 +377,7 @@ describe("Artifact catalog cursor", () => {
           toolCallId: "artifact-search-requested-scope", messages: [], abortSignal: new AbortController().signal,
           opencorvus: { sessionID: session.id },
         } as never)
+        if (!("output" in transported)) throw new Error("Expected a non-streaming catalog result")
         const excluded = JSON.parse(transported.output).results[0].value
         expect({
           scope: excluded.resolution.scope,

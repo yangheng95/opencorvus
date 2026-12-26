@@ -63,6 +63,7 @@ async function record(sessionID: string, metadata: Record<string, unknown>[]) {
       },
     })
   }
+  if (message.role !== "assistant") throw new Error("Expected screenshot assistant")
   await Session.updateMessage({ ...message, time: { created: now, completed: now + 2 }, finish: "stop" })
 }
 
@@ -95,13 +96,14 @@ test("Browser Use metadata survives Session persistence, frontend research publi
       projectID, projectDirectory: project.path, taskID, sessionID: session.id, brief,
     })
     const { visualEvidence, publication, authority } = await publish()
+    if (!shot.sha) throw new Error("Expected screenshot digest")
     expect(visualEvidence).toEqual([{
       resource_index: 3, attachment_url: shot.attachmentUrl, evidence_ids: ["E1"],
       page_url: url, page_title: "Catalog",
       screenshot: { mime_type: "image/png", width: 1, height: 1, sha256: shot.sha },
     }])
     const ref = publication.artifacts[visualEvidence[0]!.resource_index]!
-    expect(Buffer.from(await readTaskArtifactRef({ ...authority, ref }))).toEqual(png)
+    expect(Buffer.from(await readTaskArtifactRef({ ...authority, ref }))).toEqual(Buffer.from(png))
     const build = await Session.create({ kind: "build", title: "Build retry" })
     await record(build.id, [result.metadata])
     const retry = { projectID, worktreeDir: project.path, ownsWorktree: true, retrySessionID: build.id, attachmentRefs: [shot.attachmentUrl] }

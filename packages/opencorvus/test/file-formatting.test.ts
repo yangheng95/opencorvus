@@ -19,6 +19,12 @@ import { EngineTaskTable } from "../src/engine/engine.sql"
 import { prepareTaskProcessBinding, insertTaskProcessBinding } from "../src/engine/task-execution-capsule-binding"
 import { Database } from "../src/storage/db"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import type { toolFileDiff } from "../src/tool/text-change"
+
+function fullDiff(diff: ReturnType<typeof toolFileDiff>["filediff"] | undefined) {
+  if (!diff || !("after" in diff)) throw new Error("Expected an inline text diff")
+  return diff
+}
 
 afterAll(resetMemoryDatabase)
 
@@ -156,8 +162,8 @@ test("text write reports the actual bytes after its configured native formatter 
     const filePath = path.join(directory, "written.js")
     const result = await (await WriteTool.init()).execute({ filePath, content: original }, ctx)
     const actual = await fs.readFile(filePath, "utf8")
-    console.log("FORMAT_WRITE_FACT", JSON.stringify({ actual, reportedAfter: result.metadata.filediff?.after }))
-    expect({ actual, after: result.metadata.filediff?.after, status: result.metadata.filediff?.status }).toEqual({
+    console.log("FORMAT_WRITE_FACT", JSON.stringify({ actual, reportedAfter: fullDiff(result.metadata.filediff).after }))
+    expect({ actual, after: fullDiff(result.metadata.filediff).after, status: result.metadata.filediff?.status }).toEqual({
       actual: formatted,
       after: formatted,
       status: "added",
@@ -243,7 +249,7 @@ test("edit publishes its actual post-formatter comparison body", async () => {
     const edit = await (
       await EditTool.init()
     ).execute({ filePath: editor, oldString: "const x = 0", newString: "const x={a:1}" }, ctx)
-    expect({ actual: await fs.readFile(editor, "utf8"), after: edit.metadata.filediff.after }).toEqual({
+    expect({ actual: await fs.readFile(editor, "utf8"), after: fullDiff(edit.metadata.filediff).after }).toEqual({
       actual: formatted,
       after: formatted,
     })
@@ -258,7 +264,7 @@ test("new edits and file creation observe their completed formatter", async () =
     ).execute({ filePath: path.join(directory, "new-edit.js"), oldString: "", newString: original }, ctx)
     expect({
       actual: await fs.readFile(path.join(directory, "new-edit.js"), "utf8"),
-      after: edited.metadata.filediff.after,
+      after: fullDiff(edited.metadata.filediff).after,
     }).toEqual({ actual: formatted, after: formatted })
     committedFromFeedback(edited.output, original, formatted)
     const created = await File.create({ path: "created.js", type: "file", content: original })
@@ -292,9 +298,7 @@ test("Task text writes finish the real native formatter within their recorded pr
           title: "Native formatter contract",
           request: "Write formatted text",
           priority: "normal",
-          time_started: now,
           time_created: now,
-          time_updated: now,
         })
         .run()
       insertTaskProcessBinding({ db, payload: binding })
@@ -311,7 +315,7 @@ test("Task text writes finish the real native formatter within their recorded pr
     ).execute({ filePath: path.join(directory, "task.js"), content: original }, ctx)
     expect({
       actual: await fs.readFile(path.join(directory, "task.js"), "utf8"),
-      after: result.metadata.filediff?.after,
+      after: fullDiff(result.metadata.filediff).after,
     }).toEqual({ actual: formatted, after: formatted })
     committedFromFeedback(result.output, original, formatted)
   })
@@ -331,7 +335,7 @@ test("the committed text in a write result supports consecutive contextual edits
       await EditTool.init()
     ).execute({ filePath, oldString: second.trimEnd(), newString: "const x={a:3}" }, ctx)
     const final = committedFromFeedback(edited.output, "const x={a:3}\n", "const x = { a: 3 }\n")
-    expect({ actual: await fs.readFile(filePath, "utf8"), after: edited.metadata.filediff.after }).toEqual({
+    expect({ actual: await fs.readFile(filePath, "utf8"), after: fullDiff(edited.metadata.filediff).after }).toEqual({
       actual: final,
       after: final,
     })
@@ -356,7 +360,7 @@ test.each(["\r\n", ""])("formatter feedback retains Unicode paths and submitted 
     const committed = 'const label = { text: "CAFÉ-Ω, 北门" }\n'
     const result = await (await WriteTool.init()).execute({ filePath, content: submitted }, ctx)
     const reported = committedFromFeedback(result.output, submitted, committed)
-    expect({ actual: await fs.readFile(filePath, "utf8"), after: result.metadata.filediff?.after }).toEqual({
+    expect({ actual: await fs.readFile(filePath, "utf8"), after: fullDiff(result.metadata.filediff).after }).toEqual({
       actual: reported,
       after: reported,
     })

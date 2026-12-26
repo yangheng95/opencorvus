@@ -49,17 +49,19 @@ test("termination interrupts a contended catalog admission before another lock a
     releaseDelay = resolve
   })
   let attempts = 0
+  const firstAttempt = Promise.withResolvers<void>()
   const acquisition = acquireBenchmarkResourceWithAdmission({
     admission,
     maxWaitMs: 90_000,
     acquire: async () => {
       attempts++
+      firstAttempt.resolve()
       throw Object.assign(new Error("held"), { code: "ELOCKED" })
     },
     isContended: (error) => (error as { code?: string }).code === "ELOCKED",
     delay: () => delayed,
   })
-  while (attempts === 0) await Bun.sleep(0)
+  await firstAttempt.promise
   admission.request("SIGTERM")
   releaseDelay()
   await expect(acquisition).rejects.toThrow("Batch coordinator received SIGTERM")
@@ -112,7 +114,8 @@ test("an unstarted coordinator slot returns the settlement coverage contract", (
 })
 
 function batchAudit(status: "completed" | "failed", invalidRepetition = 1, cohortPassed = true, invalidExitCode: unknown = 2) {
-  const receiptLaunched = launched.map((item) => item.case_index === 3 ? { ...item, exit_code: invalidExitCode } : item)
+  // Simulate malformed external receipts without coercing null or string exit codes.
+  const receiptLaunched = launched.map((item) => item.case_index === 3 ? { ...item, exit_code: invalidExitCode as number } : item)
   const planSHA256 = "a".repeat(64)
   const plan = {
     schema_version: 2,
@@ -121,7 +124,7 @@ function batchAudit(status: "completed" | "failed", invalidRepetition = 1, cohor
     repetition: 1,
     model: "openai/gpt-5.6-luna",
     launch_mode: "mission",
-    profiles: ["base"],
+    profiles: ["base" as const],
     trial_concurrency: 5,
     schedule_mode: "rolling_case_slots_v1",
     execution_identity: {
@@ -137,11 +140,17 @@ function batchAudit(status: "completed" | "failed", invalidRepetition = 1, cohor
     run_id: item.run_id,
     started_at: item.case_index * 10,
     finished_at: item.case_index * 10 + 5,
+    duration_ms: 5,
+    evidence_directory: item.run_id,
+    evidence_status: item.run_status === "scored" ? "valid" : "invalid",
     raw_leaderboard_eligible: item.run_status === "scored",
     leaderboard_eligible: false,
     source_run_status: item.run_status,
     cohort_identity_audit: { passed: cohortPassed, violations: cohortPassed ? [] : ["cohort_case_identity_mismatch"] },
     benchmark: {
+      name: "AutomationBench",
+      version: "1.0.6",
+      task: `support.case-${item.case_index}`,
       batch_run_id: plan.batch_run_id,
       batch_plan_sha256: planSHA256,
       wave_index: 1,
@@ -150,7 +159,7 @@ function batchAudit(status: "completed" | "failed", invalidRepetition = 1, cohor
       case_set_manifest_sha256: "manifest-1",
     },
     opencorvus: {
-      profile: "base",
+      profile: item.profile,
       model: plan.model,
       launch_mode: "mission",
       source: { commit: "commit-1", benchmark_bundle_sha256: "bundle-1" },
@@ -161,6 +170,7 @@ function batchAudit(status: "completed" | "failed", invalidRepetition = 1, cohor
     planSHA256,
     attempts,
     receipt: {
+      schema_version: 1,
       status,
       batch_run_id: plan.batch_run_id,
       batch_index: 1,
@@ -260,17 +270,23 @@ test("a nonterminal status and a foreign repetition return exact settlement erro
   expect(audit.reasons).toContain("launched_trial:base:3")
 })
 
+const failedRun = {
+  run: { status: "failed", started_at: 100, failed_at: 250 },
+  benchmark: { name: "AutomationBench", version: "1.0.6", task: "support.failed" },
+  opencorvus: { profile: "base" as const, model: "openai/gpt-5.6-luna", launch_mode: "mission" },
+}
+
 test("terminal cohort identity rejects a foreign task before final coverage", () => {
   expect(
     auditAutomationBenchTerminalCohortIdentity({
       benchmark: {
+        name: "AutomationBench",
         version: "1.0.6",
         package_tree_sha256: "p",
         case_index: 3,
         batch_index: 1,
         domain: "support",
         task: "support.foreign",
-        task_contract_sha256: null,
         case_set_manifest_sha256: "m",
         case_set_canonical_sha256: "c",
         dataset_index_sha256: "d",
@@ -330,7 +346,7 @@ test("a sealed failure snapshot contributes measured model, token, API, and dura
         directory,
         isResult: false,
         model: "openai/gpt-5.6-luna",
-        payload: { run: { started_at: 100, failed_at: 250 }, benchmark: {}, opencorvus: {} },
+        payload: failedRun,
       }),
     ).toMatchObject({
       passed: true,
@@ -373,7 +389,7 @@ test("a usage row without token fields is incomplete rather than measured as zer
         directory,
         isResult: false,
         model: "openai/gpt-5.6-luna",
-        payload: { run: { started_at: 100, failed_at: 250 }, benchmark: {}, opencorvus: {} },
+        payload: failedRun,
       }),
     ).toMatchObject({
       passed: false,
@@ -399,7 +415,7 @@ test("a null usage row is incomplete rather than crashing terminal evidence insp
         directory,
         isResult: false,
         model: "openai/gpt-5.6-luna",
-        payload: { run: { started_at: 100, failed_at: 250 }, benchmark: {}, opencorvus: {} },
+        payload: failedRun,
       }),
     ).toMatchObject({ passed: false, reason: "failure_cost_evidence_incomplete", tokens: null })
   } finally {

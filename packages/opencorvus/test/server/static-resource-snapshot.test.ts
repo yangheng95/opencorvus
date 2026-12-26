@@ -83,7 +83,7 @@ test("newly published resource names receive the original source's explicit miss
   const origin = listen(freezeOverlayUiDirectory({ directory }))
   await fs.writeFile(path.join(directory, "assets/new.bin"), new Uint8Array([42]))
   const result = await response(origin, "assets/new.bin")
-  expect({ status: result.status, bytes: result.bytes }).toEqual({ status: 404, bytes: new TextEncoder().encode("Not Found") })
+  expect({ status: result.status, bytes: result.bytes }).toEqual({ status: 404, bytes: new Uint8Array(new TextEncoder().encode("Not Found")) })
 })
 
 test("concurrent and subsequent responses each receive the complete captured resource", async () => {
@@ -111,7 +111,7 @@ test.each(["assets/%00.bin", "assets/..%5Coutside.bin", "assets/%"])("invalid re
   const { directory } = await resources()
   const origin = listen(freezeOverlayUiDirectory({ directory }))
   const result = await response(origin, relative)
-  expect({ status: result.status, bytes: result.bytes }).toEqual({ status: 403, bytes: new TextEncoder().encode("Forbidden") })
+  expect({ status: result.status, bytes: result.bytes }).toEqual({ status: 403, bytes: new Uint8Array(new TextEncoder().encode("Forbidden")) })
 })
 
 test("capture rejects a directory link to resources outside the published root", async () => {
@@ -156,7 +156,7 @@ test("duplicate slashes normalize static lookups and preserve 404 for missing as
   expect({ status: existing.status, bytes: existing.bytes }).toEqual({ status: 200, bytes: entries[0][1] })
   expect({ status: missing.status, bytes: missing.bytes }).toEqual({
     status: 404,
-    bytes: new TextEncoder().encode("Not Found"),
+    bytes: new Uint8Array(new TextEncoder().encode("Not Found")),
   })
 })
 

@@ -5,6 +5,7 @@ import { mkdir, writeFile } from "node:fs/promises"
 import path from "node:path"
 import {
   EngineArtifactEnvelopeSchema,
+  EngineArtifactLocatorSchema,
   TaskArtifactResourceSetLocatorSchema,
   type EngineArtifactLocator,
 } from "@opencorvus-ai/plugin"
@@ -57,7 +58,8 @@ describe("Sales Strategy expert squad package", () => {
     expect(Object.keys(loaded.manifest.capability_projection.agents)).toEqual(Object.keys(dependencies))
     expect([...loaded.packageSkills.keys()]).toEqual(skillRefs)
     expect([...loaded.packageToolBundles.keys()]).toEqual([publisherRef])
-    const workflow = loaded.manifest.capability_projection.virtual_workflows["sales-strategy-playbook"]!
+    const workflow = loaded.manifest.capability_projection.virtual_workflows?.["sales-strategy-playbook"]
+    if (!workflow) throw new Error("Missing workflow sales-strategy-playbook")
     expect(Object.fromEntries(Object.entries(workflow.nodes).map(([id, node]) => [id, node.depends_on]))).toEqual(
       dependencies,
     )
@@ -76,7 +78,6 @@ describe("Sales Strategy expert squad package", () => {
     await ExpertSquadPackageManager.importDirectory({
       projectDirectory: project.path,
       sourceDirectory: packageRoot,
-      replace: false,
       installationScope: "project",
     })
     await Instance.provide({
@@ -193,7 +194,7 @@ describe("Sales Strategy expert squad package", () => {
           messageID: assistantMessage.id,
           toolCallID: "call-sales-strategy-chain",
           toolPartID: toolPart.id,
-          executionSurface: {},
+          executionSurface: { toolIDs: [publisherRef], permission: [] },
           owner: {
             kind: "projected-worker",
             expertSquadID: "sales-strategy",
@@ -217,7 +218,7 @@ describe("Sales Strategy expert squad package", () => {
               {
                 artifact: {
                   artifact_type: "sales-strategy/research-charter",
-                  payload: samples["sales-strategy/research-charter"],
+                  payload: SalesStrategyArtifactSchemas["sales-strategy/research-charter"].parse(samples["sales-strategy/research-charter"]),
                 },
                 resource_set: null,
                 predecessor_artifact_locators: [],
@@ -231,7 +232,7 @@ describe("Sales Strategy expert squad package", () => {
               {
                 artifact: {
                   artifact_type: "sales-strategy/customer-dossier",
-                  payload: samples["sales-strategy/customer-dossier"],
+                  payload: SalesStrategyArtifactSchemas["sales-strategy/customer-dossier"].parse(samples["sales-strategy/customer-dossier"]),
                 },
                 resource_set: null,
                 predecessor_artifact_locators: [charterReceipt.locator],
@@ -249,7 +250,7 @@ describe("Sales Strategy expert squad package", () => {
           expect(dossierEnvelope).toMatchObject({
             artifact_type: "sales-strategy/customer-dossier",
             schema_version: 1,
-            payload: samples["sales-strategy/customer-dossier"],
+            payload: SalesStrategyArtifactSchemas["sales-strategy/customer-dossier"].parse(samples["sales-strategy/customer-dossier"]),
             source_artifact_locators: [charterReceipt.locator],
             producer: {
               owner_kind: "projected-worker",
@@ -326,7 +327,7 @@ describe("Sales Strategy expert squad package", () => {
           const playbookEnvelope = EngineArtifactEnvelopeSchema.parse(JSON.parse(playbookRead.chunk.text!))
           expect(playbookEnvelope.resources.map((resource) => resource.path)).toEqual(["artifacts/sales-strategy/playbook.md"])
           expect(
-            [...playbookEnvelope.source_artifact_locators].sort((left, right) =>
+            playbookEnvelope.source_artifact_locators.map((locator) => EngineArtifactLocatorSchema.parse(locator)).sort((left, right) =>
               left.artifact_id.localeCompare(right.artifact_id),
             ),
           ).toEqual([...playbookSources].sort((left, right) => left.artifact_id.localeCompare(right.artifact_id)))

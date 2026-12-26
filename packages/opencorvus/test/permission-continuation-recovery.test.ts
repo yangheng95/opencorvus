@@ -77,6 +77,7 @@ async function approvedInvocation(input: { directory: string; callID: string; re
       time: { start: now + 2 },
     },
   })
+  if (running.type !== "tool" || running.state.status !== "running") throw new Error("Expected running dispatch tool")
   const result = input.result ?? DISPATCH_ACCEPTED
   const stopAsked = Bus.subscribe(PermissionAuthority.Event.Asked, ({ properties }) =>
     PermissionAuthority.reply({
@@ -286,8 +287,9 @@ describe("Permission continuation recovery", () => {
         expect((await PermissionAuthority.history()).map(row => row.event_type)).toEqual([
           "stale", "execution_succeeded", "execution_started", "allowed_once", "requested",
         ])
-        expect((await MessageStore.get({ sessionID: local.session.id, messageID: local.assistant.id })).info.time.completed)
-          .toBeNumber()
+        const { info } = await MessageStore.get({ sessionID: local.session.id, messageID: local.assistant.id })
+        if (info.role !== "assistant") throw new Error("Expected local assistant")
+        expect(info.time.completed).toBeNumber()
         const originalProject = original.ledger.find(row => row.event_type === "requested")!.project_id!
         expect(await PermissionAuthority.history(originalProject)).toEqual(original.ledger)
       },
@@ -350,6 +352,7 @@ describe("Permission continuation recovery", () => {
           },
         })
         const owner = SessionPromptState.start(invocation.session.id, project.path)
+        if (!owner) throw new Error("Failed to acquire prompt ownership")
         try {
           SessionPromptState.bindMessageOwner(invocation.session.id, invocation.assistant.id, owner)
 
@@ -373,6 +376,7 @@ describe("Permission continuation recovery", () => {
           sessionID: invocation.session.id,
           messageID: invocation.assistant.id,
         })
+        if (settled.info.role !== "assistant") throw new Error("Expected settled assistant")
         expect(settled.info.time.completed).toBeDefined()
       },
     })

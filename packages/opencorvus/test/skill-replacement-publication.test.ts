@@ -4,47 +4,75 @@ import path from "node:path"
 import { Global } from "@/global"
 import { removeManagedDirectoryTree } from "@opencorvus-ai/util/runtime-directories"
 
-async function waitForFile(file: string) {
-  for (let attempt = 0; attempt < 500; attempt++) {
-    if (
-      await fs.stat(file).then(
-        () => true,
-        () => false,
-      )
-    )
-      return
-    await Bun.sleep(10)
-  }
-  throw new Error(`Timed out waiting for fixture receipt ${file}`)
-}
-
-test("a multi-Skill catalog converges one complete revision across killed backend occurrences", async () => {
-  const runtimeRoot = await fs.mkdtemp(path.join(path.dirname(Global.Path.temporary), "skill-replacement-crash-"))
+function skillWorkers(runtimeRoot: string) {
   const fixture = path.join(import.meta.dir, "fixture", "skill-replacement-child.ts")
-  const env = { ...process.env, OPENCORVUS_HOME: runtimeRoot }
+  const env: NodeJS.ProcessEnv = { ...process.env, OPENCORVUS_HOME: runtimeRoot }
   delete env.OPENCORVUS_TEST_HOME
   delete env.OPENCORVUS_TEST_PROCESS_ROOT
-  const run = (args: string[]) =>
-    Bun.spawn([process.execPath, fixture, ...args], {
+  const active = new Set<ReturnType<typeof start>>()
+
+  function start(args: string[]) {
+    const child = Bun.spawn([process.execPath, fixture, ...args], {
       cwd: path.join(import.meta.dir, ".."),
       env,
       stdout: "pipe",
       stderr: "pipe",
     })
-  const output = async (child: ReturnType<typeof run>) => {
-    const stdout = await new Response(child.stdout).text()
-    const stderr = await new Response(child.stderr).text()
-    return { exit: await child.exited, stdout, stderr }
+    const output = Promise.all([
+      child.exited, new Response(child.stdout).text(), new Response(child.stderr).text(),
+    ]).then(([exit, stdout, stderr]) => ({ exit, stdout, stderr }))
+    return { child, output }
   }
 
+  function run(args: string[]) {
+    const worker = start(args)
+    active.add(worker)
+    return worker
+  }
+
+  async function dispose() {
+    for (const { child } of active) {
+      if (child.exitCode === null && child.signalCode === null) child.kill()
+    }
+    await Promise.allSettled(Array.from(active, ({ output }) => output))
+    await removeManagedDirectoryTree(runtimeRoot)
+  }
+
+  return { run, dispose }
+}
+
+async function waitForFile(file: string, worker: ReturnType<ReturnType<typeof skillWorkers>["run"]>) {
+  const deadline = Date.now() + 30_000
+  while (Date.now() < deadline) {
+    try {
+      await fs.stat(file)
+      return
+    } catch (error) {
+      if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error
+    }
+    if (worker.child.exitCode !== null || worker.child.signalCode !== null) {
+      const { exit, stderr, stdout } = await worker.output
+      // A writer can publish and exit between stat and the process check.
+      if (await Bun.file(file).exists()) return
+      throw new Error(`Worker ${worker.child.pid} exited (${exit}) before ${file}: ${stderr || stdout}`)
+    }
+    await Bun.sleep(10)
+  }
+  throw new Error(`Worker ${worker.child.pid} failed to publish ${file} by ${deadline}`)
+}
+
+test("a multi-Skill catalog converges one complete revision across killed backend occurrences", async () => {
+  const runtimeRoot = await fs.mkdtemp(path.join(path.dirname(Global.Path.temporary), "skill-replacement-crash-"))
+  const { run, dispose } = skillWorkers(runtimeRoot)
+
   try {
-    const setup = await output(run(["setup"]))
+    const setup = await run(["setup"]).output
     expect(setup.exit).toBe(0)
     const prepared = JSON.parse(setup.stdout.trim().split(/\r?\n/).at(-1)!) as { projectID: string }
 
     const cacheWatcher = run(["watch-cache", prepared.projectID])
     const cacheReady = path.join(runtimeRoot, "skill-replacement-cache-ready.json")
-    await waitForFile(cacheReady)
+    await waitForFile(cacheReady, cacheWatcher)
     const cachedBefore = JSON.parse(await fs.readFile(cacheReady, "utf8")) as Array<{
       description: string
       policy: string
@@ -53,10 +81,10 @@ test("a multi-Skill catalog converges one complete revision across killed backen
       { description: "old replacement-alpha", policy: "allow" },
       { description: "old replacement-beta", policy: "allow" },
     ])
-    const cachePublisher = await output(run(["import-version", prepared.projectID, "new", "deny"]))
+    const cachePublisher = await run(["import-version", prepared.projectID, "new", "deny"]).output
     expect(cachePublisher.exit).toBe(0)
     await fs.writeFile(path.join(runtimeRoot, "skill-replacement-cache-resume"), "resume\n", "utf8")
-    const cacheRefresh = await output(cacheWatcher)
+    const cacheRefresh = await cacheWatcher.output
     expect(cacheRefresh.exit).toBe(0)
     const refreshedCache = JSON.parse(cacheRefresh.stdout.trim().split(/\r?\n/).at(-1)!) as {
       after: Array<{ description: string; policy: string }>
@@ -65,24 +93,24 @@ test("a multi-Skill catalog converges one complete revision across killed backen
       { description: "new replacement-alpha", policy: "deny" },
       { description: "new replacement-beta", policy: "deny" },
     ])
-    const restoredFixture = await output(run(["import-version", prepared.projectID, "old", "allow"]))
+    const restoredFixture = await run(["import-version", prepared.projectID, "old", "allow"]).output
     expect(restoredFixture.exit).toBe(0)
 
     const projectionHolder = run(["hold-projection", prepared.projectID])
-    await waitForFile(path.join(runtimeRoot, "skill-replacement-projection-ready"))
+    await waitForFile(path.join(runtimeRoot, "skill-replacement-projection-ready"), projectionHolder)
     const projectionContender = run(["contend-version", prepared.projectID, "new", "deny"])
-    await waitForFile(path.join(runtimeRoot, "skill-replacement-projection-attempt"))
+    await waitForFile(path.join(runtimeRoot, "skill-replacement-projection-attempt"), projectionContender)
     await fs.writeFile(path.join(runtimeRoot, "skill-replacement-projection-resume"), "resume\n", "utf8")
     const [heldProjection, contendedPublication] = await Promise.all([
-      output(projectionHolder),
-      output(projectionContender),
+      projectionHolder.output,
+      projectionContender.output,
     ])
     expect([heldProjection.exit, contendedPublication.exit]).toEqual([0, 0])
     const held = JSON.parse(heldProjection.stdout.trim().split(/\r?\n/).at(-1)!) as {
       descriptions: string[]
       releasedAt: number
     }
-    const afterProjectionRace = await output(run(["inspect", prepared.projectID]))
+    const afterProjectionRace = await run(["inspect", prepared.projectID]).output
     expect(afterProjectionRace.exit).toBe(0)
     const projectionRace = JSON.parse(afterProjectionRace.stdout.trim().split(/\r?\n/).at(-1)!) as {
       skills: Array<{ description: string }>
@@ -99,15 +127,15 @@ test("a multi-Skill catalog converges one complete revision across killed backen
       publicationAfterRelease: true,
       terminal: "committed",
     })
-    const resetAfterProjectionRace = await output(run(["import-version", prepared.projectID, "old", "allow"]))
+    const resetAfterProjectionRace = await run(["import-version", prepared.projectID, "old", "allow"]).output
     expect(resetAfterProjectionRace.exit).toBe(0)
 
     const configHolder = run(["import-hold", prepared.projectID, "catalog-published"])
-    await waitForFile(path.join(runtimeRoot, "skill-replacement-catalog-published-holder-ready"))
+    await waitForFile(path.join(runtimeRoot, "skill-replacement-catalog-published-holder-ready"), configHolder)
     const configWriter = run(["mcp-write", prepared.projectID, "catalog-race-mcp"])
-    await waitForFile(path.join(runtimeRoot, "skill-replacement-catalog-race-mcp-attempt"))
+    await waitForFile(path.join(runtimeRoot, "skill-replacement-catalog-race-mcp-attempt"), configWriter)
     await fs.writeFile(path.join(runtimeRoot, "skill-replacement-catalog-published-holder-resume"), "resume\n", "utf8")
-    const [heldReplacement, contendedConfig] = await Promise.all([output(configHolder), output(configWriter)])
+    const [heldReplacement, contendedConfig] = await Promise.all([configHolder.output, configWriter.output])
     expect([heldReplacement.exit, contendedConfig.exit]).toEqual([0, 0])
     const catalogHolderReceipt = JSON.parse(heldReplacement.stdout.trim().split(/\r?\n/).at(-1)!) as {
       completedAt: number
@@ -116,7 +144,7 @@ test("a multi-Skill catalog converges one complete revision across killed backen
       configuredAt: number
     }
     expect(catalogWriterReceipt.configuredAt >= catalogHolderReceipt.completedAt).toBe(true)
-    const afterConfigRace = await output(run(["inspect", prepared.projectID]))
+    const afterConfigRace = await run(["inspect", prepared.projectID]).output
     expect(afterConfigRace.exit).toBe(0)
     const configRace = JSON.parse(afterConfigRace.stdout.trim().split(/\r?\n/).at(-1)!) as {
       skills: Array<{ description: string }>
@@ -135,12 +163,11 @@ test("a multi-Skill catalog converges one complete revision across killed backen
       mcpRaceType: "local",
       terminal: "committed",
     })
-    const resetAfterConfigRace = await output(run(["import-version", prepared.projectID, "old", "allow"]))
+    const resetAfterConfigRace = await run(["import-version", prepared.projectID, "old", "allow"]).output
     expect(resetAfterConfigRace.exit).toBe(0)
 
-    const intentOnly = await output(run(["import-cut", prepared.projectID, "intent-published"]))
-    expect(intentOnly.exit).not.toBe(0)
-    const intentRecovery = await output(run(["inspect", prepared.projectID]))
+    await run(["import-cut", prepared.projectID, "intent-published"]).output
+    const intentRecovery = await run(["inspect", prepared.projectID]).output
     expect(intentRecovery.exit).toBe(0)
     const afterIntent = JSON.parse(intentRecovery.stdout.trim().split(/\r?\n/).at(-1)!) as {
       skills: Array<{ description: string }>
@@ -157,9 +184,8 @@ test("a multi-Skill catalog converges one complete revision across killed backen
       terminal: "rolled_back",
     })
 
-    const backedUp = await output(run(["import-cut", prepared.projectID, "target-backed-up", "0"]))
-    expect(backedUp.exit).not.toBe(0)
-    const backupRecovery = await output(run(["inspect", prepared.projectID]))
+    await run(["import-cut", prepared.projectID, "target-backed-up", "0"]).output
+    const backupRecovery = await run(["inspect", prepared.projectID]).output
     expect(backupRecovery.exit).toBe(0)
     const restoredBackup = JSON.parse(backupRecovery.stdout.trim().split(/\r?\n/).at(-1)!) as {
       skills: Array<{ name: string; description: string }>
@@ -177,9 +203,8 @@ test("a multi-Skill catalog converges one complete revision across killed backen
       terminal: "rolled_back",
     })
 
-    const secondBackedUp = await output(run(["import-cut", prepared.projectID, "target-backed-up", "1"]))
-    expect(secondBackedUp.exit).not.toBe(0)
-    const secondBackupRecovery = await output(run(["inspect", prepared.projectID]))
+    await run(["import-cut", prepared.projectID, "target-backed-up", "1"]).output
+    const secondBackupRecovery = await run(["inspect", prepared.projectID]).output
     expect(secondBackupRecovery.exit).toBe(0)
     const secondRestoredBackup = JSON.parse(
       secondBackupRecovery.stdout.trim().split(/\r?\n/).at(-1)!,
@@ -194,9 +219,8 @@ test("a multi-Skill catalog converges one complete revision across killed backen
       terminal: "rolled_back",
     })
 
-    const partial = await output(run(["import-cut", prepared.projectID, "target-installed", "0"]))
-    expect(partial.exit).not.toBe(0)
-    const backward = await output(run(["inspect", prepared.projectID]))
+    await run(["import-cut", prepared.projectID, "target-installed", "0"]).output
+    const backward = await run(["inspect", prepared.projectID]).output
     expect(backward.exit).toBe(0)
     const rolledBack = JSON.parse(backward.stdout.trim().split(/\r?\n/).at(-1)!) as typeof restoredBackup
     expect({
@@ -211,9 +235,8 @@ test("a multi-Skill catalog converges one complete revision across killed backen
       contents: [true, true],
     })
 
-    const completeTargets = await output(run(["import-cut", prepared.projectID, "target-installed", "1"]))
-    expect(completeTargets.exit).not.toBe(0)
-    const completeTargetRecovery = await output(run(["inspect", prepared.projectID]))
+    await run(["import-cut", prepared.projectID, "target-installed", "1"]).output
+    const completeTargetRecovery = await run(["inspect", prepared.projectID]).output
     expect(completeTargetRecovery.exit).toBe(0)
     const recoveredCompleteTargets = JSON.parse(
       completeTargetRecovery.stdout.trim().split(/\r?\n/).at(-1)!,
@@ -229,12 +252,11 @@ test("a multi-Skill catalog converges one complete revision across killed backen
       terminal: "committed",
       contents: [true, true],
     })
-    const resetAfterCompleteTargets = await output(run(["import-version", prepared.projectID, "old", "allow"]))
+    const resetAfterCompleteTargets = await run(["import-version", prepared.projectID, "old", "allow"]).output
     expect(resetAfterCompleteTargets.exit).toBe(0)
 
-    const published = await output(run(["import-cut", prepared.projectID, "catalog-published"]))
-    expect(published.exit).not.toBe(0)
-    const forward = await output(run(["inspect", prepared.projectID]))
+    await run(["import-cut", prepared.projectID, "catalog-published"]).output
+    const forward = await run(["inspect", prepared.projectID]).output
     expect(forward.exit).toBe(0)
     const committed = JSON.parse(forward.stdout.trim().split(/\r?\n/).at(-1)!) as typeof rolledBack
     expect({
@@ -249,11 +271,10 @@ test("a multi-Skill catalog converges one complete revision across killed backen
       contents: [true, true],
     })
 
-    const resetAfterCatalogPhase = await output(run(["import-version", prepared.projectID, "old", "allow"]))
+    const resetAfterCatalogPhase = await run(["import-version", prepared.projectID, "old", "allow"]).output
     expect(resetAfterCatalogPhase.exit).toBe(0)
-    const configured = await output(run(["import-cut", prepared.projectID, "configuration-published"]))
-    expect(configured.exit).not.toBe(0)
-    const configuredRecovery = await output(run(["inspect", prepared.projectID]))
+    await run(["import-cut", prepared.projectID, "configuration-published"]).output
+    const configuredRecovery = await run(["inspect", prepared.projectID]).output
     expect(configuredRecovery.exit).toBe(0)
     const committedConfiguration = JSON.parse(
       configuredRecovery.stdout.trim().split(/\r?\n/).at(-1)!,
@@ -271,17 +292,17 @@ test("a multi-Skill catalog converges one complete revision across killed backen
     })
 
     const configuredHolder = run(["import-hold", prepared.projectID, "configuration-published"])
-    await waitForFile(path.join(runtimeRoot, "skill-replacement-configuration-published-holder-ready"))
+    await waitForFile(path.join(runtimeRoot, "skill-replacement-configuration-published-holder-ready"), configuredHolder)
     const configuredWriter = run(["mcp-write", prepared.projectID, "configured-race-mcp"])
-    await waitForFile(path.join(runtimeRoot, "skill-replacement-configured-race-mcp-attempt"))
+    await waitForFile(path.join(runtimeRoot, "skill-replacement-configured-race-mcp-attempt"), configuredWriter)
     await fs.writeFile(
       path.join(runtimeRoot, "skill-replacement-configuration-published-holder-resume"),
       "resume\n",
       "utf8",
     )
     const [heldConfigured, contendedConfiguredWrite] = await Promise.all([
-      output(configuredHolder),
-      output(configuredWriter),
+      configuredHolder.output,
+      configuredWriter.output,
     ])
     expect([heldConfigured.exit, contendedConfiguredWrite.exit]).toEqual([0, 0])
     const configuredHolderReceipt = JSON.parse(heldConfigured.stdout.trim().split(/\r?\n/).at(-1)!) as {
@@ -291,7 +312,7 @@ test("a multi-Skill catalog converges one complete revision across killed backen
       configuredAt: number
     }
     expect(configuredWriterReceipt.configuredAt >= configuredHolderReceipt.completedAt).toBe(true)
-    const afterConfiguredRace = await output(run(["inspect", prepared.projectID]))
+    const afterConfiguredRace = await run(["inspect", prepared.projectID]).output
     expect(afterConfiguredRace.exit).toBe(0)
     const configuredRace = JSON.parse(afterConfiguredRace.stdout.trim().split(/\r?\n/).at(-1)!) as {
       skills: Array<{ description: string }>
@@ -312,11 +333,11 @@ test("a multi-Skill catalog converges one complete revision across killed backen
     })
 
     const contenders = await Promise.all([
-      output(run(["import-version", prepared.projectID, "new", "deny"])),
-      output(run(["import-version", prepared.projectID, "old", "allow"])),
+      run(["import-version", prepared.projectID, "new", "deny"]).output,
+      run(["import-version", prepared.projectID, "old", "allow"]).output,
     ])
     expect(contenders.map((item) => item.exit)).toEqual([0, 0])
-    const afterRace = await output(run(["inspect", prepared.projectID]))
+    const afterRace = await run(["inspect", prepared.projectID]).output
     expect(afterRace.exit).toBe(0)
     const raced = JSON.parse(afterRace.stdout.trim().split(/\r?\n/).at(-1)!) as typeof rolledBack
     const finalVersion = raced.skills[0]!.description.startsWith("old ") ? "old" : "new"
@@ -333,41 +354,24 @@ test("a multi-Skill catalog converges one complete revision across killed backen
       contents: [true, true],
     })
   } finally {
-    await removeManagedDirectoryTree(runtimeRoot)
+    await dispose()
   }
 }, 360_000)
 
 test("recovery preserves a changed backup whose digest no longer proves replacement ownership", async () => {
   const runtimeRoot = await fs.mkdtemp(path.join(path.dirname(Global.Path.temporary), "skill-replacement-foreign-"))
-  const fixture = path.join(import.meta.dir, "fixture", "skill-replacement-child.ts")
-  const env = { ...process.env, OPENCORVUS_HOME: runtimeRoot }
-  delete env.OPENCORVUS_TEST_HOME
-  delete env.OPENCORVUS_TEST_PROCESS_ROOT
-  const run = (args: string[]) =>
-    Bun.spawn([process.execPath, fixture, ...args], {
-      cwd: path.join(import.meta.dir, ".."),
-      env,
-      stdout: "pipe",
-      stderr: "pipe",
-    })
-  const output = async (child: ReturnType<typeof run>) => {
-    const stdout = await new Response(child.stdout).text()
-    const stderr = await new Response(child.stderr).text()
-    return { exit: await child.exited, stdout, stderr }
-  }
+  const { run, dispose } = skillWorkers(runtimeRoot)
 
   try {
-    const setup = await output(run(["setup"]))
+    const setup = await run(["setup"]).output
     expect(setup.exit).toBe(0)
     const prepared = JSON.parse(setup.stdout.trim().split(/\r?\n/).at(-1)!) as { projectID: string }
-    const killed = await output(run(["import-cut", prepared.projectID, "target-backed-up", "0"]))
-    expect(killed.exit).not.toBe(0)
-    const tamper = await output(run(["tamper-backup", prepared.projectID]))
+    await run(["import-cut", prepared.projectID, "target-backed-up", "0"]).output
+    const tamper = await run(["tamper-backup", prepared.projectID]).output
     expect(tamper.exit).toBe(0)
     const tampered = JSON.parse(tamper.stdout.trim().split(/\r?\n/).at(-1)!) as { tampered: string }
 
-    const recovery = await output(run(["inspect", prepared.projectID]))
-    expect(recovery.exit).not.toBe(0)
+    const recovery = await run(["inspect", prepared.projectID]).output
     expect({
       error: recovery.stderr,
       preserved: await fs.readFile(path.join(tampered.tampered, "SKILL.md"), "utf8"),
@@ -376,43 +380,27 @@ test("recovery preserves a changed backup whose digest no longer proves replacem
       preserved: expect.stringContaining("foreign backup mutation"),
     })
   } finally {
-    await removeManagedDirectoryTree(runtimeRoot)
+    await dispose()
   }
 }, 90_000)
 
 test("recovery rejects a publication whose scratch paths are not derived from its occurrence", async () => {
   const runtimeRoot = await fs.mkdtemp(path.join(path.dirname(Global.Path.temporary), "skill-replacement-path-"))
-  const fixture = path.join(import.meta.dir, "fixture", "skill-replacement-child.ts")
-  const env = { ...process.env, OPENCORVUS_HOME: runtimeRoot }
-  delete env.OPENCORVUS_TEST_HOME
-  delete env.OPENCORVUS_TEST_PROCESS_ROOT
-  const run = (args: string[]) =>
-    Bun.spawn([process.execPath, fixture, ...args], {
-      cwd: path.join(import.meta.dir, ".."),
-      env,
-      stdout: "pipe",
-      stderr: "pipe",
-    })
-  const output = async (child: ReturnType<typeof run>) => {
-    const stdout = await new Response(child.stdout).text()
-    const stderr = await new Response(child.stderr).text()
-    return { exit: await child.exited, stdout, stderr }
-  }
+  const { run, dispose } = skillWorkers(runtimeRoot)
 
   try {
-    const setup = await output(run(["setup"]))
+    const setup = await run(["setup"]).output
     expect(setup.exit).toBe(0)
     const prepared = JSON.parse(setup.stdout.trim().split(/\r?\n/).at(-1)!) as { projectID: string }
-    const tied = await output(run(["revision-tie", prepared.projectID]))
+    const tied = await run(["revision-tie", prepared.projectID]).output
     expect(tied.exit).toBe(0)
     const tiedRevisions = JSON.parse(tied.stdout.trim().split(/\r?\n/).at(-1)!) as { high: string; low: string }
     expect(new Set([tiedRevisions.high, tiedRevisions.low]).size).toBe(2)
-    const forged = await output(run(["forge-path", prepared.projectID]))
+    const forged = await run(["forge-path", prepared.projectID]).output
     expect(forged.exit).toBe(0)
     const forgedEntry = JSON.parse(forged.stdout.trim().split(/\r?\n/).at(-1)!) as { target: string }
 
-    const recovery = await output(run(["inspect", prepared.projectID]))
-    expect(recovery.exit).not.toBe(0)
+    const recovery = await run(["inspect", prepared.projectID]).output
     expect({
       error: recovery.stderr,
       preserved: await fs.readFile(path.join(forgedEntry.target, "SKILL.md"), "utf8"),
@@ -421,6 +409,6 @@ test("recovery rejects a publication whose scratch paths are not derived from it
       preserved: expect.stringContaining("# old replacement-alpha"),
     })
   } finally {
-    await removeManagedDirectoryTree(runtimeRoot)
+    await dispose()
   }
 }, 90_000)

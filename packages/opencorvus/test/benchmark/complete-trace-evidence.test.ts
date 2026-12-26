@@ -43,8 +43,8 @@ describe("complete benchmark Task trace evidence", () => {
     const receipt = completeTaskTraceReceipt([taskID], events)
 
     expect(events).toHaveLength(sourceEvents.length)
-    expect(events[0]?.payload.sequence).toBe(0)
-    expect(events.at(-1)?.payload.sequence).toBe(sourceEvents.length - 1)
+    expect(events[0]?.payload).toMatchObject({ sequence: 0 })
+    expect(events.at(-1)?.payload).toMatchObject({ sequence: sourceEvents.length - 1 })
     expect(receipt).toEqual({
       schema_version: 1,
       kind: "complete_post_quiescence_task_trace",
@@ -64,7 +64,7 @@ describe("complete benchmark Task trace evidence", () => {
       auditTaskTraceScopeSeal({
         taskIDs: [taskID],
         traceEvents: events,
-        tracedSessionIDs: [...new Set(events.map((event) => event.sessionID))].sort(),
+        tracedSessionIDs: [...new Set(events.map((event) => event.sessionID).filter((id) => id !== undefined))].sort(),
         declaredScope: {
           kind: "task_bound_agent_trace",
           mission_session_traced: false,

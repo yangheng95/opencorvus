@@ -5,6 +5,7 @@ import { mkdir, writeFile } from "node:fs/promises"
 import path from "node:path"
 import {
   EngineArtifactEnvelopeSchema,
+  EngineArtifactLocatorSchema,
   TaskArtifactResourceSetLocatorSchema,
   type EngineArtifactLocator,
 } from "@opencorvus-ai/plugin"
@@ -57,7 +58,8 @@ describe("Human Resources Operations expert squad package", () => {
     expect(Object.keys(loaded.manifest.capability_projection.agents)).toEqual(Object.keys(dependencies))
     expect([...loaded.packageSkills.keys()]).toEqual(skillRefs)
     expect([...loaded.packageToolBundles.keys()]).toEqual([publisherRef])
-    const workflow = loaded.manifest.capability_projection.virtual_workflows["people-operations-plan"]!
+    const workflow = loaded.manifest.capability_projection.virtual_workflows?.["people-operations-plan"]
+    if (!workflow) throw new Error("Missing workflow people-operations-plan")
     expect(Object.fromEntries(Object.entries(workflow.nodes).map(([id, node]) => [id, node.depends_on]))).toEqual(
       dependencies,
     )
@@ -76,7 +78,6 @@ describe("Human Resources Operations expert squad package", () => {
     await ExpertSquadPackageManager.importDirectory({
       projectDirectory: project.path,
       sourceDirectory: packageRoot,
-      replace: false,
       installationScope: "project",
     })
     await Instance.provide({
@@ -193,7 +194,7 @@ describe("Human Resources Operations expert squad package", () => {
           messageID: assistantMessage.id,
           toolCallID: "call-hr-operations-chain",
           toolPartID: toolPart.id,
-          executionSurface: {},
+          executionSurface: { toolIDs: [publisherRef], permission: [] },
           owner: {
             kind: "projected-worker",
             expertSquadID: "hr-operations",
@@ -217,7 +218,7 @@ describe("Human Resources Operations expert squad package", () => {
               {
                 artifact: {
                   artifact_type: "hr-operations/operating-charter",
-                  payload: samples["hr-operations/operating-charter"],
+                  payload: HrOperationsArtifactSchemas["hr-operations/operating-charter"].parse(samples["hr-operations/operating-charter"]),
                 },
                 resource_set: null,
                 predecessor_artifact_locators: [],
@@ -231,7 +232,7 @@ describe("Human Resources Operations expert squad package", () => {
               {
                 artifact: {
                   artifact_type: "hr-operations/evidence-dossier",
-                  payload: samples["hr-operations/evidence-dossier"],
+                  payload: HrOperationsArtifactSchemas["hr-operations/evidence-dossier"].parse(samples["hr-operations/evidence-dossier"]),
                 },
                 resource_set: null,
                 predecessor_artifact_locators: [charterReceipt.locator],
@@ -249,7 +250,7 @@ describe("Human Resources Operations expert squad package", () => {
           expect(dossierEnvelope).toMatchObject({
             artifact_type: "hr-operations/evidence-dossier",
             schema_version: 1,
-            payload: samples["hr-operations/evidence-dossier"],
+            payload: HrOperationsArtifactSchemas["hr-operations/evidence-dossier"].parse(samples["hr-operations/evidence-dossier"]),
             source_artifact_locators: [charterReceipt.locator],
             producer: {
               owner_kind: "projected-worker",
@@ -327,7 +328,7 @@ describe("Human Resources Operations expert squad package", () => {
           const operatingPlanEnvelope = EngineArtifactEnvelopeSchema.parse(JSON.parse(operatingPlanRead.chunk.text!))
           expect(operatingPlanEnvelope.resources.map((resource) => resource.path)).toEqual(["artifacts/hr-operations/operating-plan.md"])
           expect(
-            [...operatingPlanEnvelope.source_artifact_locators].sort((left, right) =>
+            operatingPlanEnvelope.source_artifact_locators.map((locator) => EngineArtifactLocatorSchema.parse(locator)).sort((left, right) =>
               left.artifact_id.localeCompare(right.artifact_id),
             ),
           ).toEqual([...operatingPlanSources].sort((left, right) => left.artifact_id.localeCompare(right.artifact_id)))

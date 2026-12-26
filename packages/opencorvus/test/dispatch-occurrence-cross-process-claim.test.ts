@@ -59,7 +59,7 @@ async function finishWorker(started: ReturnType<typeof startWorker>, mode: Worke
   return result as {
     fenceError?: string
     mode: WorkerMode
-    memberOutcome?: { kind?: string; session_id?: string; infrastructure_error?: { artifact_id?: string } }
+    memberOutcome?: { kind?: string; session_id?: string; dispatch_lineage_id?: string; infrastructure_error?: { artifact_id?: string } }
     outerOutput?: string
     outerStatus?: string
   }
@@ -130,10 +130,10 @@ async function runWorker(worker: string, mode: WorkerMode, projectPath: string, 
   return finishWorker(startWorker(worker, mode, projectPath, home, barrier), mode)
 }
 
-async function waitForFile(file: string, started?: ReturnType<typeof startWorker>): Promise<void> {
+async function waitForFile(file: string, started: ReturnType<typeof startWorker>): Promise<void> {
   const deadline = Date.now() + 30_000
   while (!fs.existsSync(file)) {
-    if (started?.child.exitCode !== null) {
+    if (started.child.exitCode !== null) {
       const [stdout, stderr] = await Promise.all([started.stdout, started.stderr])
       throw new Error(`Worker exited before ${file}: STDERR=${stderr}\nSTDOUT=${stdout}`)
     }

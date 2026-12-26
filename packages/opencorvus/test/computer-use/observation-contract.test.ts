@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test"
+import { Config } from "@/config/config"
 import { PNG } from "pngjs"
 import { Instance } from "@/project/instance"
 import { ComputerUseService } from "@/computer-use/service"
@@ -7,7 +8,7 @@ import type { ComputerBackend } from "@/computer-use/backend"
 import { tmpdir } from "../fixture/fixture"
 
 const owner = "conversation"
-const options = { config: {} }
+const options = { config: Config.Info.parse({}) }
 const target = { pid: 4127, window_id: "18446744073709551610" }
 const window = { ...target, app_name: "Editor", title: "Note", z_index: 1, minimized: false,
   is_on_screen: true, bounds: { x: 200, y: 60, width: 200, height: 100 } }
@@ -92,7 +93,10 @@ test("a crop binds a new snapshot and maps local points to the exact source wind
       ],
       observe: { mode: "desktop", screenshot: { geometry: { presentedWidth: 200 } } },
     })
-    expect(parsedDesktopAct.completed_actions[1].detail.captureId).toBeUndefined()
+    expect(parsedDesktopAct.completed_actions[1].detail).toEqual({
+      sessionId: session_id, displayId: "primary",
+      action: ComputerActionSchema.parse({ kind: "click", scope: "desktop", x: 5, y: 6 }),
+    })
     await service.disposeAll()
   } })
 })
