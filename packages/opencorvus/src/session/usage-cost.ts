@@ -4,6 +4,17 @@ import { type LanguageModelUsage, type ProviderMetadata } from "ai"
 import { fn } from "@opencorvus-ai/util/fn"
 import type { Provider } from "@/provider/provider"
 import { iife } from "@/util/iife"
+import type { Message } from "./message"
+
+// The assistant contract can only certify a uniform status. Mixed or
+// unmeasured steps have no single status. Step-finish rows retain the detail.
+export function aggregateBilling(
+  previous: Pick<Message.Assistant, "billing" | "tokens" | "finish">,
+  step: Message.StepFinishPart["billing"],
+): Message.Assistant["billing"] {
+  if (!previous.billing && !previous.finish && !previous.tokens.total) return step
+  return previous.billing?.status === step?.status ? step : undefined
+}
 
 export const getUsage = fn(
   z.object({

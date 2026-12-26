@@ -1,3 +1,5 @@
+import z from "zod"
+import { processorWithStep } from "../fixture/processor"
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { Hono } from "hono"
 import { createRightSidebarConversationSession } from "@/chat/session"
@@ -12,7 +14,7 @@ import {
 import { ensureMissionSession } from "@/mission/session"
 import { Instance } from "@/project/instance"
 import { provideInitializedProjectExecution } from "@/project/independent-project-owner"
-import { Provider, type Provider as ProviderType } from "@/provider/provider"
+import { Provider } from "@/provider/provider"
 import { ensureSessionProtocolBridge } from "@/protocol/session-mirror"
 import { ProtocolStore } from "@/protocol/store"
 import { RuntimeExecutionSettlement } from "@/runtime/execution-settlement"
@@ -35,10 +37,13 @@ import { withPreparedProcessorStep } from "../fixture/prepared-stream"
 import { configurePermissionProject, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
+const mutation = z.object({ accepted: z.literal(true), view: SessionInbox.View })
+const enqueue = mutation.extend({ item: SessionInbox.Entry, deduplicated: z.boolean(), position: z.number() })
+
 const testModel = { providerID: "test", modelID: "inbox-http-mock" }
 
-function mockProviderModel(): ProviderType.Model {
-  return {
+function mockProviderModel(): Provider.Model {
+  return Provider.Model.parse({
     id: testModel.modelID,
     providerID: testModel.providerID,
     name: "Inbox HTTP Test Model",
@@ -53,19 +58,18 @@ function mockProviderModel(): ProviderType.Model {
       input: { text: true, image: false, audio: false, video: false, pdf: false },
       output: { text: true, image: false, audio: false, video: false, pdf: false },
     },
-    api: { id: testModel.modelID, url: "https://inbox-http.test.invalid", npm: "@ai-sdk/anthropic" },
+    api: { id: testModel.modelID, url: "https://inbox-http.test.invalid", npm: "@ai-sdk/anthropic", protocol: "anthropic-messages" },
     options: {},
     headers: {},
     status: "active",
     release_date: "2026-12-11",
-  } as ProviderType.Model
+  })
 }
 
 function installInboxTurn(session: Session.Info) {
   const modelSpy = spyOn(Provider, "getModel").mockResolvedValue(mockProviderModel())
-  const processorSpy = spyOn(SessionProcessor, "create").mockImplementation(((createInput: any) => ({
-    message: createInput.assistantMessage,
-    process: withPreparedProcessorStep(async () => {
+  const processorSpy = spyOn(SessionProcessor, "create").mockImplementation(processorWithStep((createInput) =>
+    withPreparedProcessorStep(async () => {
       await Session.updatePart({
         id: Identifier.ascending("part"),
         sessionID: session.id,
@@ -78,7 +82,7 @@ function installInboxTurn(session: Session.Info) {
       await Session.updateMessage(createInput.assistantMessage)
       return "stop" as const
     }),
-  })) as any)
+  ))
   return { modelSpy, processorSpy }
 }
 
@@ -645,7 +649,7 @@ describe("Session inbox HTTP and SSE routes", () => {
         const stopMirror = ProtocolStore.subscribeEvents(
           (event) => {
             if (event.sessionID === session.id && event.type === "session.inbox.updated") {
-              mirrorEvents.push({ type: event.type, revision: (event.payload as any)?.view?.revision })
+              mirrorEvents.push({ type: event.type, revision: SessionInbox.Event.Updated.properties.parse(event.payload).view.revision })
             }
           },
           { aggregate: "session", types: ["session.inbox.updated"] },
@@ -677,7 +681,7 @@ describe("Session inbox HTTP and SSE routes", () => {
             }),
           })
           expect(enq1.status).toBe(200)
-          const body1 = (await enq1.json()) as any
+          const body1 = enqueue.parse(await enq1.json())
           expect(body1.accepted).toBe(true)
           expect(body1.deduplicated).toBe(false)
           expect(body1.view.parked).toBe(true)
@@ -695,7 +699,7 @@ describe("Session inbox HTTP and SSE routes", () => {
             }),
           })
           expect(enq1Replay.status).toBe(200)
-          expect(((await enq1Replay.json()) as any).deduplicated).toBe(true)
+          expect((enqueue.parse(await enq1Replay.json())).deduplicated).toBe(true)
 
           // Conflicting requestID returns 409 SessionInboxRequestConflictError
           const enq1Conflict = await app.request(`/session/${session.id}/inbox`, {
@@ -723,8 +727,8 @@ describe("Session inbox HTTP and SSE routes", () => {
             }),
           })
           expect(enq2.status).toBe(200)
-          const itemA = body1.item.id as string
-          const itemB = ((await enq2.json()) as any).item.id as string
+          const itemA = body1.item.id
+          const itemB = (enqueue.parse(await enq2.json())).item.id
 
           // 3. Edit item B and move it ahead of item A.
           const revisedText = "Queued item B\n(edited)"
@@ -751,8 +755,8 @@ describe("Session inbox HTTP and SSE routes", () => {
             body: JSON.stringify({ kind: "move", toIndex: 0 }),
           })
           expect(moveRes.status).toBe(200)
-          const movedBody = (await moveRes.json()) as any
-          expect(movedBody.view.nextTurn.map((i: any) => i.textPreview)).toEqual([
+          const movedBody = mutation.parse(await moveRes.json())
+          expect(movedBody.view.nextTurn.map((i) => i.textPreview)).toEqual([
             "Queued item B (edited)",
             "Queued item A",
           ])

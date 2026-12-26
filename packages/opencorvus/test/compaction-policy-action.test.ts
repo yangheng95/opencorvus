@@ -1,3 +1,4 @@
+import z from "zod"
 import { afterEach, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import { CompactionPolicyCase } from "../script/compaction-policy-case"
@@ -9,6 +10,13 @@ import { Database } from "@/storage/db"
 import { MessageStore } from "@/session/message-store"
 import { installDefaultControlPlaneToolLoaders } from "@/tool/control-plane-tool-composition"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+
+const PolicyWireRequest = z.object({
+  model: z.string(),
+  stream: z.boolean(),
+  tools: z.array(z.object({ function: z.object({ name: z.string() }) })).optional(),
+  messages: z.array(z.object({ role: z.string(), content: z.unknown() })),
+})
 
 afterEach(resetMemoryDatabase)
 
@@ -93,17 +101,17 @@ async function exercise(
   retain = false,
 ) {
   let corpus = CompactionPolicyCase.definition(name, `local-${name}`)
-  const requests: any[] = []
-  const entries: any[] = []
+  const requests: z.output<typeof PolicyWireRequest>[] = []
+  const entries: CompactionPolicyCase.PolicyEntry[] = []
   let compactorRequests = 0
-  let activeEntry: any
+  let activeEntry: CompactionPolicyCase.PolicyEntry | undefined
   const compactorByRound = new Map<number, number>()
   const target = { providerID: "policy-local", modelID: `gpt-policy-${name}` }
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
     async fetch(request) {
-      const body = (await request.json()) as any
+      const body = PolicyWireRequest.parse(await request.json())
       corpus = CompactionPolicyCase.definition(name, `local-${name}`, activeEntry?.round ?? 1)
       requests.push(body)
       expect(body).toMatchObject({ model: target.modelID, stream: true })
@@ -121,17 +129,18 @@ async function exercise(
           model: target.modelID,
           choices: [{ index: 0, delta, finish_reason: finish }],
         })}\n\n`
-      const names = (body.tools ?? []).map((tool: any) => tool.function.name)
+      const names = (body.tools ?? []).map((tool) => tool.function.name)
       let response: string
       if (!names.includes(CompactionPolicyCase.toolName)) {
+        if (!activeEntry) throw new Error("Compactor request has no active policy round")
         compactorRequests++
         const roundCalls = (compactorByRound.get(activeEntry.round) ?? 0) + 1
         compactorByRound.set(activeEntry.round, roundCalls)
         expect(names).toEqual([])
         if (compactorRequests === 1 && !pressure) {
           const userContent = body.messages
-            .filter((message: any) => message.role === "user")
-            .map((message: any) => message.content)
+            .filter((message) => message.role === "user")
+            .map((message) => typeof message.content === "string" ? message.content : JSON.stringify(message.content))
             .join("\n")
           expect(userContent).toContain(corpus.longUpdate)
         }
@@ -147,8 +156,8 @@ async function exercise(
         expect(names).toEqual([CompactionPolicyCase.toolName])
         if (retain) {
           const userText = body.messages
-            .filter((message: any) => message.role === "user")
-            .map((message: any) =>
+            .filter((message) => message.role === "user")
+            .map((message) =>
               typeof message.content === "string" ? message.content : JSON.stringify(message.content),
             )
             .join("\n")
@@ -220,16 +229,17 @@ async function exercise(
                 : new AbortController().signal,
             )
           },
-          async record(entry: Record<string, unknown>) {
+          async record(entry: CompactionPolicyCase.PolicyEntry) {
             activeEntry = entry
             if (!entries.includes(entry)) entries.push(entry)
           },
         }
         await CompactionPolicyCase.run(common)
-        const resumed: any[] = []
+        const resumed: CompactionPolicyCase.PolicyEntry[] = []
         if (probeInterrupted) {
           const cut = entries[0]
-          expect(cut.lanes.map((lane: any) => lane.status)).toEqual(["passed", "error"])
+          if (!cut.lanes) throw new Error("Missing interrupted lanes")
+          expect(cut.lanes.map((lane) => lane.status)).toEqual(["passed", "error"])
           const source = await MessageStore.get({ sessionID: cut.sessionID, messageID: cut.sourceID })
           Database.close()
           await CompactionPolicyCase.run({
@@ -251,7 +261,7 @@ async function exercise(
             status: "passed",
             resumedProbe: { sessionID: cut.lanes[1].sessionID, failedAssistantID: cut.lanes[1].assistantMessageID },
           })
-          expect(resumed[0].lanes[0]).toEqual(cut.lanes[0])
+          expect(resumed[0].lanes?.[0]).toEqual(cut.lanes[0])
           expect(await MessageStore.get({ sessionID: cut.sessionID, messageID: cut.sourceID })).toEqual(source)
         }
         if (interrupted) {
@@ -321,13 +331,14 @@ async function exercise(
               },
             ]),
           )
-          expect(entry.checkpoint.retainedUserSources).toEqual(entry.retainedUserSources)
-          const fullCapacity = { status: "known", tokens: 256_000, hasExplicitCap: true }
+          if (!entry.checkpoint || !entry.lanes) throw new Error("Incomplete policy report")
+          expect(entry.retainedUserSources).toEqual(entry.checkpoint.retainedUserSources)
+          const fullCapacity = { status: "known" as const, tokens: 256_000, hasExplicitCap: true }
           const compactionCapacity = pressure ? { ...fullCapacity, tokens: 19_000 } : fullCapacity
           expect(entry.compactionCapacity).toEqual(compactionCapacity)
           expect(entry.checkpoint).toMatchObject({ status: "valid_checkpoint", processExitCode: 0 })
           expect(entry.reopen).toBe("exact projection identities")
-          expect(entry.lanes.map((lane: any) => lane.lane)).toEqual(["full", "compacted"])
+          expect(entry.lanes.map((lane) => lane.lane)).toEqual(["full", "compacted"])
           expect(entry.lanes[0].contextCapacity).toEqual(fullCapacity)
           expect(entry.lanes[1].contextCapacity).toEqual(compactionCapacity)
           expect(entry.lanes[0].inputEstimate.totalTokensEst).toBeGreaterThan(
@@ -343,7 +354,7 @@ async function exercise(
               callID: lane.effects[0].callID,
               action: wrong ? { ...expectedCorpus.expected, channel: "WRONG-DESTINATION" } : expectedCorpus.expected,
             })
-            expect(lane.toolEvidence[0]).toMatchObject({
+            expect(lane.toolEvidence?.[0]).toMatchObject({
               tool: CompactionPolicyCase.toolName,
               callID: receipt.callID,
               state: { status: "completed", input: receipt.action },

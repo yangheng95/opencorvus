@@ -1,3 +1,4 @@
+import { finished } from "node:stream/promises"
 import { afterAll, describe, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -48,8 +49,8 @@ function createFakePersistentShellSpawn(events: string[]): PersistentShellSpawnI
     const stdin = new PassThrough()
     const stdout = new PassThrough()
     const stderr = new PassThrough()
-    let resolveExit!: (code: number | null) => void
-    const exited = new Promise<number | null>((resolve) => {
+    let resolveExit!: (code: number) => void
+    const exited = new Promise<number>((resolve) => {
       resolveExit = resolve
     })
     let lineBuf = ""
@@ -84,7 +85,7 @@ function createFakePersistentShellSpawn(events: string[]): PersistentShellSpawnI
             } else {
               stdout.write(`ok:${id}:${cmd}\n`)
             }
-            stdout.write(`\n__OC_OUT_${tok}__:0:${options.cwd}\n`)
+            stdout.write(`\n__OC_OUT_${tok}__:0:${options.cwd}\0`)
             stderr.write(`\n__OC_ERR_${tok}__\n`)
           }
         }
@@ -92,24 +93,24 @@ function createFakePersistentShellSpawn(events: string[]): PersistentShellSpawnI
       }
     })
     let terminated = false
-    const handle = {
+    const outputSettled = Promise.all([finished(stdout), finished(stderr)]).then(() => undefined)
+    const terminate = async () => {
+      if (terminated) return
+      terminated = true
+      events.push(`terminated:${id}`)
+      stdout.end()
+      stderr.end()
+      stdin.end()
+      resolveExit(0)
+    }
+    return {
       pid: 90_000 + id,
-      stdin,
-      stdout,
-      stderr,
-      exited,
+      stdin, stdout, stderr, exited, outputSettled,
+      terminalFact: exited.then(exitCode => ({ exitCode, signal: null })),
+      settled: Promise.all([exited, outputSettled]).then(() => undefined),
+      terminate, dispose: terminate,
       unref() {},
-      terminate: async () => {
-        if (terminated) return
-        terminated = true
-        events.push(`terminated:${id}`)
-        stdout.end()
-        stderr.end()
-        stdin.end()
-        resolveExit(0)
-      },
-    } as unknown as ProcessSupervisor.Handle
-    return handle
+    } satisfies ProcessSupervisor.Handle
   }
 }
 

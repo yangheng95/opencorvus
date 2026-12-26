@@ -466,9 +466,11 @@ export const SessionPromptOwnerTable = sqliteTable(
   (table) => [index("session_prompt_owner_project_idx").on(table.project_id)],
 )
 
-export type SessionInboxSourceKind = "user" | "mission" | "goal_controller" | "subagent" | "tool_context"
+export const sessionInboxSourceKinds = ["user", "mission", "goal_controller", "subagent", "tool_context"] as const
+export type SessionInboxSourceKind = (typeof sessionInboxSourceKinds)[number]
 
-export type SessionInboxLane = "next_turn" | "next_step"
+export const sessionInboxLanes = ["next_turn", "next_step"] as const
+export type SessionInboxLane = (typeof sessionInboxLanes)[number]
 
 export type SessionInboxEventKind =
   | "enqueued"
@@ -516,7 +518,7 @@ export const SessionInboxItemTable = sqliteTable(
     check(
       "session_inbox_item_shape",
       sql`
-      ${table.source_kind} IN ('user', 'mission', 'goal_controller', 'subagent', 'tool_context')
+      ${table.source_kind} IN (${sql.raw(sessionInboxSourceKinds.map(kind => "'" + kind + "'").join(", "))})
       AND length(trim(${table.author})) > 0
       AND length(trim(${table.agent})) > 0
       AND json_type(${table.parts}) = 'array'

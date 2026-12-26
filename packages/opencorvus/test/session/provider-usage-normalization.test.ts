@@ -1,3 +1,4 @@
+import { aggregateBilling } from "@/session/usage-cost"
 import { describe, expect, test } from "bun:test"
 import type { LanguageModelUsage } from "ai"
 
@@ -59,6 +60,24 @@ function usage(input?: Partial<LanguageModelUsage>): LanguageModelUsage {
 }
 
 describe("Provider-neutral usage normalization", () => {
+  test("only uniform steps certify a single assistant billing status in either order", () => {
+    const priced = Session.getUsage({ model: model({ available: true }), usage: usage() })
+    const unpriced = Session.getUsage({ model: model({ available: false }), usage: usage() })
+    const mixed = aggregateBilling(unpriced, priced.billing)
+    expect({
+      complete: aggregateBilling(priced, priced.billing),
+      none: aggregateBilling(unpriced, unpriced.billing),
+      mixed: mixed,
+      reversed: aggregateBilling(priced, unpriced.billing),
+      continued: aggregateBilling({ billing: mixed, tokens: unpriced.tokens }, priced.billing),
+      steps: [unpriced.billing, priced.billing],
+    }).toEqual({
+      complete: { status: "priced" }, none: { status: "unpriced" },
+      mixed: undefined, reversed: undefined, continued: undefined,
+      steps: [{ status: "unpriced" }, { status: "priced" }],
+    })
+  })
+
   test("projects AI SDK 7 token details and charges every output token exactly once", () => {
     expect(
       Session.getUsage({

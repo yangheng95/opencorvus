@@ -1,3 +1,6 @@
+import z from "zod"
+import { GlobalTaskBoard } from "@/engine/model-task"
+import { MissionRecord } from "@/mission/projection"
 import { afterEach, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -58,20 +61,21 @@ async function collect<T>(input: AsyncIterable<T>): Promise<T[]> {
 }
 
 function ids(items: readonly { id: string }[]) { return items.map((item) => item.id).sort() }
-async function get(route: string, directory?: string, extras: Record<string, string> = {}) {
+async function get<T>(schema: z.ZodType<T>, route: string, directory?: string, extras: Record<string, string> = {}) {
   const query = new URLSearchParams(extras)
   if (directory !== undefined) query.set("directory", directory)
   const started = performance.now()
   console.log(JSON.stringify({ checkerPhase: "directory.http.begin", route, directory }))
   const response = await Server.App().request(`${route}?${query.toString()}`)
-  const body = await response.json() as any
+  const body: unknown = await response.json()
+  const failure = z.object({ name: z.string().optional(), data: z.object({ reason: z.string().optional(), message: z.string().optional() }).optional() }).safeParse(body).data
   const requestID = response.headers.get("x-opencorvus-request-id")
   console.log(JSON.stringify({ checkerPhase: "directory.http.result", route, directory,
     durationMilliseconds: performance.now() - started, status: response.status,
     bodyKind: Array.isArray(body) ? "array" : typeof body,
     ids: Array.isArray(body) ? body.map((item) => item.id ?? item.sessionID) : undefined,
     keys: body && !Array.isArray(body) ? Object.keys(body) : undefined,
-    errorName: body?.name, reason: body?.data?.reason, message: body?.data?.message,
+    errorName: failure?.name, reason: failure?.data?.reason, message: failure?.data?.message,
     requestID,
   }))
   if (response.status >= 500) {
@@ -81,7 +85,7 @@ async function get(route: string, directory?: string, extras: Record<string, str
     }).filter(row => (requestID && row.data?.requestID === requestID) || row.service === "project.open")
     console.log(JSON.stringify({ checkerPhase: "directory.http.original-diagnostics", requestID, rows }))
   }
-  return { status: response.status, body }
+  return { status: response.status, body: schema.parse(body) }
 }
 
 test.skipIf(process.platform !== "win32")("Windows lexical filters preserve real Session/Mission/Task scope and pagination through stores and routes", async () => {
@@ -121,13 +125,13 @@ test.skipIf(process.platform !== "win32")("Windows lexical filters preserve real
     expect(ids([...Session.listGlobal({ directory })])).toEqual(aIDs)
     expect(ids(await collect(listGlobalMissionSessions({ directory })))).toEqual([a.mission.id])
     expect(listGlobalTasks({ directory }).map((item) => item.task.id).sort()).toEqual([...a.tasks].sort())
-    const scoped = await get("/session", directory), global = await get("/session/global", directory)
-    const missions = await get("/mission", directory), tasks = await get("/global/tasks", directory)
+    const scoped = await get(Session.Info.array(), "/session", directory), global = await get(Session.GlobalInfo.array(), "/session/global", directory)
+    const missions = await get(MissionRecord.array(), "/mission", directory), tasks = await get(GlobalTaskBoard, "/global/tasks", directory)
     expect({ scoped: scoped.status, global: global.status, mission: missions.status, task: tasks.status })
       .toEqual({ scoped: 200, global: 200, mission: 200, task: 200 })
     expect({ scopedStatus: scoped.status, scoped: ids(scoped.body), globalStatus: global.status, global: ids(global.body),
-      missionStatus: missions.status, missions: missions.body.map((item: any) => item.sessionID),
-      taskStatus: tasks.status, tasks: tasks.body.tasks.map((item: any) => item.task.id).sort() }).toEqual({
+      missionStatus: missions.status, missions: missions.body.map((item) => item.sessionID),
+      taskStatus: tasks.status, tasks: tasks.body.tasks.map((item) => item.task.id).sort() }).toEqual({
       scopedStatus: 200, scoped: aIDs, globalStatus: 200, global: aIDs,
       missionStatus: 200, missions: [a.mission.id], taskStatus: 200, tasks: [...a.tasks].sort(),
     })
@@ -172,15 +176,18 @@ test("global pages identify invalid limits and malformed cursor fields", async (
   ]
   const results: [number, string[], string][] = []
   for (const [route, query] of cases) {
-    const { status, body } = await get(route, group.directory, query)
+    const { status, body } = await get(z.object({
+      error: z.array(z.object({ path: z.array(z.string()) })).nonempty(),
+      data: z.object({ message: z.string() }),
+    }), route, group.directory, query)
     results.push([status, body.error?.[0]?.path, body.data?.message])
   }
   expect(results).toEqual(cases.map(([, , field]) => [400, [field], "Request validation failed"]))
-  const full = await get("/global/tasks", group.directory, { limit: "200" })
-  expect(full.body.tasks.map((item: any) => item.task.id).sort()).toEqual([...group.tasks].sort())
+  const full = await get(GlobalTaskBoard, "/global/tasks", group.directory, { limit: "200" })
+  expect(full.body.tasks.map((item) => item.task.id).sort()).toEqual([...group.tasks].sort())
   const cursor = { cursorSessionID: group.mission.id, cursorUpdated: String(group.mission.time.updated + 1) }
-  const missions = await get("/mission", group.directory, cursor)
-  expect(missions.body.map((entry: any) => entry.sessionID)).toEqual([group.mission.id])
+  const missions = await get(MissionRecord.array(), "/mission", group.directory, cursor)
+  expect(missions.body.map((entry) => entry.sessionID)).toEqual([group.mission.id])
 }, 60_000)
 
 test("Task pages use the same order as their cursor for mixed-case IDs updated together", async () => {
@@ -194,9 +201,9 @@ test("Task pages use the same order as their cursor for mixed-case IDs updated t
   const pages: string[][] = []
   let cursor: Record<string, string> = {}
   for (let index = 0; index < tasks.length; index++) {
-    const page = await get("/global/tasks", group.directory, { limit: "1", ...cursor })
+    const page = await get(GlobalTaskBoard, "/global/tasks", group.directory, { limit: "1", ...cursor })
     expect(page.status).toBe(200)
-    pages.push(page.body.tasks.map((item: any) => item.task.id))
+    pages.push(page.body.tasks.map((item) => item.task.id))
     const last = page.body.tasks.at(-1)
     if (!last) break
     expect(last.updated_at).toBe(updated)
@@ -206,10 +213,10 @@ test("Task pages use the same order as their cursor for mixed-case IDs updated t
   expect(listProjectTasks(group.projectID, { limit: Number.MAX_SAFE_INTEGER }).map(row => row.id))
     .toEqual(["tsk_Pagea", "tsk_PageZ", "tsk_PageA"])
   expect(listProjectTasks(group.projectID, { status: "running", limit: 1 }).map(row => row.id)).toEqual(["tsk_PageZ"])
-  const match = await get("/global/tasks", group.directory, { q: "PAGE-1", status: "running", limit: "1" })
-  expect(match.body.tasks.map((item: any) => item.task.id)).toEqual(["tsk_PageZ"])
-  const request = await get("/global/tasks", group.directory, { q: "owned directory", status: "inactive", limit: "1" })
-  expect(request.body.tasks.map((item: any) => item.task.id)).toEqual(["tsk_Pagea"])
+  const match = await get(GlobalTaskBoard, "/global/tasks", group.directory, { q: "PAGE-1", status: "running", limit: "1" })
+  expect(match.body.tasks.map((item) => item.task.id)).toEqual(["tsk_PageZ"])
+  const request = await get(GlobalTaskBoard, "/global/tasks", group.directory, { q: "owned directory", status: "inactive", limit: "1" })
+  expect(request.body.tasks.map((item) => item.task.id)).toEqual(["tsk_Pagea"])
 }, 60_000)
 
 test("exact global Task identity resolves its owning directory before pagination limits", async () => {
@@ -224,13 +231,13 @@ test("exact global Task identity resolves its owning directory before pagination
   expect(listGlobalTasks({ taskID: targetID, limit: 1 }).map(({ task, directory }) => ({
     id: task.id, directory, projectID: task.project_id,
   }))).toEqual([expected])
-  const result = await get("/global/tasks", undefined, { taskID: targetID, limit: "1" })
-  expect({ status: result.status, tasks: result.body.tasks.map(({ task, project }: any) => ({
-    id: task.id, directory: task.directory, projectID: project.id,
+  const result = await get(GlobalTaskBoard, "/global/tasks", undefined, { taskID: targetID, limit: "1" })
+  expect({ status: result.status, tasks: result.body.tasks.map(({ task, project }) => ({
+    id: task.id, directory: task.directory, projectID: project?.id,
   })) }).toEqual({ status: 200, tasks: [expected] })
-  const peerResult = await get("/global/tasks", undefined, { taskID: peer.tasks[0], limit: "1" })
-  expect({ status: peerResult.status, tasks: peerResult.body.tasks.map(({ task, project }: any) => ({
-    id: task.id, directory: task.directory, projectID: project.id,
+  const peerResult = await get(GlobalTaskBoard, "/global/tasks", undefined, { taskID: peer.tasks[0], limit: "1" })
+  expect({ status: peerResult.status, tasks: peerResult.body.tasks.map(({ task, project }) => ({
+    id: task.id, directory: task.directory, projectID: project?.id,
   })) }).toEqual({ status: 200, tasks: [{ id: peer.tasks[0], directory: peer.directory, projectID: peer.projectID }] })
 }, 90_000)
 
@@ -248,23 +255,23 @@ test("exact global Task identity retains archived ownership while the ordinary b
   expect(listGlobalTasks({ taskID: targetID, limit: 1 }).map(({ task, directory }) => ({
     id: task.id, directory, projectID: task.project_id, archived: task.time_archived,
   }))).toEqual([expected])
-  const exact = await get("/global/tasks", undefined, { taskID: targetID, limit: "1" })
-  expect({ status: exact.status, tasks: exact.body.tasks.map(({ task, project }: any) => ({
-    id: task.id, directory: task.directory, projectID: project.id, archived: task.time.archived,
+  const exact = await get(GlobalTaskBoard, "/global/tasks", undefined, { taskID: targetID, limit: "1" })
+  expect({ status: exact.status, tasks: exact.body.tasks.map(({ task, project }) => ({
+    id: task.id, directory: task.directory, projectID: project?.id, archived: task.time.archived,
   })) }).toEqual({ status: 200, tasks: [expected] })
-  const active = await get("/global/tasks")
-  expect({ status: active.status, ids: active.body.tasks.map(({ task }: any) => task.id) }).toEqual({
+  const active = await get(GlobalTaskBoard, "/global/tasks")
+  expect({ status: active.status, ids: active.body.tasks.map(({ task }) => task.id) }).toEqual({
     status: 200, ids: [peer.tasks[0], original.tasks[1]],
   })
-  const independentTask = await get("/global/tasks", undefined, { taskID: peer.tasks[0], limit: "1" })
-  expect({ status: independentTask.status, tasks: independentTask.body.tasks.map(({ task, project }: any) => ({
-    id: task.id, directory: task.directory, projectID: project.id,
+  const independentTask = await get(GlobalTaskBoard, "/global/tasks", undefined, { taskID: peer.tasks[0], limit: "1" })
+  expect({ status: independentTask.status, tasks: independentTask.body.tasks.map(({ task, project }) => ({
+    id: task.id, directory: task.directory, projectID: project?.id,
   })) }).toEqual({ status: 200, tasks: [{ id: peer.tasks[0], directory: peer.directory, projectID: peer.projectID }] })
   Database.transaction((db) => setEngineTaskArchived(db, {
     taskID: targetID, timeArchived: null, timeUpdated: Date.now(),
   }))
-  const restored = await get("/global/tasks")
-  expect({ status: restored.status, ids: restored.body.tasks.map(({ task }: any) => task.id) }).toEqual({
+  const restored = await get(GlobalTaskBoard, "/global/tasks")
+  expect({ status: restored.status, ids: restored.body.tasks.map(({ task }) => task.id) }).toEqual({
     status: 200, ids: [peer.tasks[0], original.tasks[1], targetID],
   })
 }, 90_000)
@@ -275,7 +282,7 @@ test("invalid cross-platform directory filters preserve the named error and actu
   expect(() => listGlobalTasks({ directory })).toThrow(Filesystem.InvalidDirectoryError)
   const missionError = await collect(listGlobalMissionSessions({ directory })).catch((error: unknown) => error)
   expect(missionError).toBeInstanceOf(Filesystem.InvalidDirectoryError)
-  const result = await get("/session/global", directory)
+  const result = await get(z.object({ name: z.string(), data: z.object({ reason: z.string() }) }), "/session/global", directory)
   expect({ status: result.status, name: result.body.name, reason: result.body.data.reason }).toEqual({
     status: 400, name: "InvalidDirectoryError", reason: process.platform === "win32" ? "posix-path-on-windows" : "windows-path-on-posix",
   })

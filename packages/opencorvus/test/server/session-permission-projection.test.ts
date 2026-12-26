@@ -1,3 +1,5 @@
+import type z from "zod"
+import { SessionConversationHydration, SessionStreamEvent, SessionConnectedEvent, SessionProtocolEvent } from "@/engine/model-conversation"
 import { afterEach, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -10,7 +12,7 @@ import { Instance } from "@/project/instance"
 import { ensureSessionProtocolBridge, pendingPermissionSessionEvent } from "@/protocol/session-mirror"
 import { Server } from "@/server/server"
 import { SessionEventStreamTestHooks } from "@/server/routes/session"
-import { Session } from "@/session"
+import { Message, Session } from "@/session"
 import { Database, eq } from "@/storage/db"
 import { timelineOrderKey } from "@/timeline/order"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
@@ -52,47 +54,53 @@ function events(response: Response) {
   const reader = response.body!.getReader(),
     decoder = new TextDecoder()
   let buffer = ""
-  const queued: any[] = []
+  const queued: z.output<typeof SessionStreamEvent>[] = []
   const receivedTypes: string[] = []
-  return {
-    receivedTypes,
-    async next(type: string) {
-      const until = Date.now() + 5000
-      for (;;) {
-        const frames = buffer.split("\n\n")
-        buffer = frames.pop()!
-        for (const frame of frames) {
-          const data = frame
-            .split("\n")
-            .filter((line) => line.startsWith("data:"))
-            .map((line) => line.slice(5).trimStart())
-            .join("\n")
-          if (data) {
-            const event = JSON.parse(data)
-            queued.push(event)
-            receivedTypes.push(event.type)
-          }
-        }
-        const index = queued.findIndex((event) => event.type === type)
-        if (index >= 0) return queued.splice(index, 1)[0]
-        let timer: ReturnType<typeof setTimeout> | undefined
-        try {
-          const chunk = await Promise.race([
-            reader.read(),
-            new Promise<never>((_, reject) => {
-              timer = setTimeout(
-                () => reject(new Error(`Waiting for ${type} exceeded 5000ms`)),
-                Math.max(1, until - Date.now()),
-              )
-            }),
-          ])
-          if (chunk.done) throw new Error(`Stream ended before ${type}`)
-          buffer += decoder.decode(chunk.value, { stream: true })
-        } finally {
-          clearTimeout(timer)
+  async function next(type: string) {
+    const until = Date.now() + 5000
+    for (;;) {
+      const frames = buffer.split("\n\n")
+      buffer = frames.pop()!
+      for (const frame of frames) {
+        const data = frame
+          .split("\n")
+          .filter((line) => line.startsWith("data:"))
+          .map((line) => line.slice(5).trimStart())
+          .join("\n")
+        if (data) {
+          const event = SessionStreamEvent.parse(JSON.parse(data))
+          queued.push(event)
+          receivedTypes.push(event.type)
         }
       }
+      const index = queued.findIndex((event) => event.type === type)
+      if (index >= 0) return queued.splice(index, 1)[0]
+      let timer: ReturnType<typeof setTimeout> | undefined
+      try {
+        const chunk = await Promise.race([
+          reader.read(),
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(
+              () => reject(new Error(`Waiting for ${type} exceeded 5000ms`)),
+              Math.max(1, until - Date.now()),
+            )
+          }),
+        ])
+        if (chunk.done) throw new Error(`Stream ended before ${type}`)
+        buffer += decoder.decode(chunk.value, { stream: true })
+      } finally {
+        clearTimeout(timer)
+      }
+    }
+  }
+  return {
+    receivedTypes,
+    connected: async () => SessionConnectedEvent.parse(await next("session.connected")),
+    asked: async () => {
+      const event = SessionProtocolEvent.parse(await next("permission.asked"))
+      return { ...event, payload: PermissionAuthority.Request.parse(event.payload) }
     },
+    terminated: () => next("permission.terminated"),
     close: () => reader.cancel(),
   }
 }
@@ -115,7 +123,7 @@ test("cold hydrate and connected expose the same ordered pending root and child 
       try {
         const response = await Server.App().request(`/session/${root.id}/conversation`, { headers })
         expect(response.status).toBe(200)
-        const hydration = (await response.json()) as any
+        const hydration = SessionConversationHydration.parse(await response.json())
         const expected = JSON.parse(
           JSON.stringify(
             [rootPending.request, childPending.request].map((request) => ({
@@ -130,7 +138,7 @@ test("cold hydrate and connected expose the same ordered pending root and child 
           signal: abort.signal,
         })
         stream = events(connectedResponse)
-        expect((await stream.next("session.connected")).payload.conversationSnapshot.pendingPermissions).toEqual(
+        expect((await stream.connected()).payload.conversationSnapshot.pendingPermissions).toEqual(
           expected,
         )
         expect(pendingPermissionSessionEvent(childPending.request).payload?.orderKey).toBe(expected[1]!.orderKey)
@@ -247,7 +255,7 @@ test("parallel Project streams and cold reads agree on each conversation's Permi
       const headers = { "x-opencorvus-directory": project.path }
       const response = await Server.App().request(`/session/${owner.session.id}/conversation`, { headers })
       expect(response.status).toBe(200)
-      const snapshot = (await response.json()) as { pendingPermissions: PermissionAuthority.Request[] }
+      const snapshot = SessionConversationHydration.parse(await response.json())
       expect(
         snapshot.pendingPermissions.map((request) => ({
           id: request.id,
@@ -257,7 +265,7 @@ test("parallel Project streams and cold reads agree on each conversation's Permi
       ).toEqual([{ id: owner.current.request.id, projectID: owner.session.projectID, sessionID: owner.session.id }])
       const stream = events(await Server.App().request(`/session/${owner.session.id}/events`, { headers, signal: abort.signal }))
       streams.push(stream)
-      const connected = await stream.next("session.connected")
+      const connected = await stream.connected()
       expect(connected.payload.conversationSnapshot.pendingPermissions).toEqual(snapshot.pendingPermissions)
     }))
   } finally {
@@ -291,11 +299,11 @@ test("live Asked and durable stale winner expose exact request ordering and term
       )
       let execution: Promise<unknown> | undefined
       try {
-        const connected = await stream.next("session.connected")
+        const connected = await stream.connected()
         expect(connected.payload.conversationSnapshot.pendingPermissions).toEqual([])
         const current = await pending(session.id)
         execution = current.execution
-        const asked = await stream.next("permission.asked")
+        const asked = await stream.asked()
         expect({ request: asked.payload.id, orderKey: asked.orderKey }).toEqual({
           request: current.request.id,
           orderKey: timelineOrderKey({
@@ -306,13 +314,13 @@ test("live Asked and durable stale winner expose exact request ordering and term
         })
         const coldResponse = await Server.App().request(`/session/${session.id}/conversation`, { headers })
         expect(coldResponse.status).toBe(200)
-        const cold = (await coldResponse.json()) as any
+        const cold = SessionConversationHydration.parse(await coldResponse.json())
         const snapshotAbort = new AbortController()
         const snapshotStream = events(
           await Server.App().request(`/session/${session.id}/events`, { headers, signal: snapshotAbort.signal }),
         )
         try {
-          const snapshot = (await snapshotStream.next("session.connected")).payload.conversationSnapshot
+          const snapshot = (await snapshotStream.connected()).payload.conversationSnapshot
           const canonicalRequest = JSON.parse(JSON.stringify(current.request))
           expect({
             warm: PermissionAuthority.Request.parse(asked.payload),
@@ -335,7 +343,7 @@ test("live Asked and durable stale winner expose exact request ordering and term
           await snapshotStream.close()
         }
         const terminal = await PermissionAuthority.settleStale(current.request.id, "public input changed")
-        const event = await stream.next("permission.terminated")
+        const event = await stream.terminated()
         expect(event.payload).toMatchObject({
           projectID: session.projectID,
           sessionID: session.id,
@@ -388,9 +396,9 @@ test("connection cutover includes an admitted new child and reconnect reads the 
       const abort = new AbortController()
       const stream = events(await Server.App().request(`/session/${root.id}/events`, { headers, signal: abort.signal }))
       try {
-        const connected = await stream.next("session.connected"),
-          asked = await stream.next("permission.asked")
-        expect(connected.payload.conversationSnapshot.pendingPermissions.map((item: any) => item.id)).toEqual([
+        const connected = await stream.connected(),
+          asked = await stream.asked()
+        expect(connected.payload.conversationSnapshot.pendingPermissions.map((item) => item.id)).toEqual([
           current!.request.id,
         ])
         expect({ id: asked.payload.id, sessionID: asked.session_id, orderKey: asked.orderKey }).toEqual({
@@ -416,7 +424,7 @@ test("connection cutover includes an admitted new child and reconnect reads the 
           await Server.App().request(`/session/${root.id}/events`, { headers, signal: reconnectAbort.signal }),
         )
         try {
-          expect((await reconnect.next("session.connected")).payload.conversationSnapshot.pendingPermissions).toEqual(
+          expect((await reconnect.connected()).payload.conversationSnapshot.pendingPermissions).toEqual(
             [],
           )
         } finally {
@@ -493,7 +501,7 @@ test("public TCP Session Prompt streams an actual read, accepts public approval 
       body: JSON.stringify({ kind: "assistant", title: "Public permission protocol" }),
     })
     expect(created.status).toBe(200)
-    const session = (await created.json()) as any
+    const session = Session.Info.parse(await created.json())
     sessionID = session.id
     prompt = fetch(new URL(`/session/${sessionID}/message`, server.url), {
       method: "POST",
@@ -507,12 +515,12 @@ test("public TCP Session Prompt streams an actual read, accepts public approval 
       }),
     })
     void prompt.catch(() => undefined)
-    let requested: any
+    let requested: z.output<typeof SessionConversationHydration>["pendingPermissions"][number] | undefined
     const deadline = Date.now() + 20_000
     while (!requested && Date.now() < deadline) {
       const response = await fetch(new URL(`/session/${sessionID}/conversation`, server.url), { headers })
-      const hydration = (await response.json()) as any
-      requested = hydration.pendingPermissions?.find((item: any) => item.sessionID === sessionID)
+      const hydration = SessionConversationHydration.parse(await response.json())
+      requested = hydration.pendingPermissions?.find((item) => item.sessionID === sessionID)
       if (!requested) await Bun.sleep(50)
     }
     if (!requested) throw new Error("Actual read did not expose pending Permission within 20000ms")
@@ -531,7 +539,7 @@ test("public TCP Session Prompt streams an actual read, accepts public approval 
       body: { request: { id: requested.id }, decision: "allow_once" },
     })
     const response = await prompt,
-      result = (await response.json()) as any
+      result = Message.VisibleWithParts.parse(await response.json())
     expect({ status: response.status, info: result.info, parts: result.parts }).toMatchObject({
       status: 200,
       info: { role: "assistant", finish: "stop", time: { completed: expect.any(Number) } },
@@ -540,14 +548,14 @@ test("public TCP Session Prompt streams an actual read, accepts public approval 
       ]),
     })
     const history = await fetch(new URL(`/session/${sessionID}/message`, server.url), { headers })
-    const messages = (await history.json()) as any[]
+    const messages = Message.VisibleWithParts.array().parse(await history.json())
     const read = messages.flatMap((item) => item.parts).find((part) => part.type === "tool" && part.tool === "read")
     expect(read).toMatchObject({ state: { status: "completed", output: expect.stringContaining("Maple,3") } })
     expect(provider.promptRequests().map((request) => request.body)).toEqual(
       expect.arrayContaining([expect.objectContaining({ model: model.modelID, stream: true })]),
     )
     const current = await fetch(new URL(`/session/${sessionID}/conversation`, server.url), { headers })
-    expect(((await current.json()) as any).pendingPermissions).toEqual([])
+    expect(SessionConversationHydration.parse(await current.json()).pendingPermissions).toEqual([])
   } finally {
     if (sessionID)
       await Instance.provide({

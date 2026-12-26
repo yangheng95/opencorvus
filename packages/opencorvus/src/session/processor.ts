@@ -94,6 +94,7 @@ import {
 } from "./repeated-tool-call"
 import * as continuation from "./processor-continuation"
 import * as parts from "./processor-parts"
+import { aggregateBilling } from "./usage-cost"
 import { createProcessorToolState } from "./processor-tool-state"
 
 const { ToolBatchTimeout, continuationRetention } = continuation
@@ -1326,10 +1327,10 @@ export namespace SessionProcessor {
                             })
                           }
                           stepFinishReason = missedOutput?.finishReason ?? value.finishReason
+                          input.assistantMessage.billing = aggregateBilling(input.assistantMessage, usage.billing)
                           input.assistantMessage.finish = stepFinishReason
                           missedOutput = undefined
                           input.assistantMessage.cost += usage.cost
-                          input.assistantMessage.billing = usage.billing
                           // Accumulate across steps so multi-step messages keep all
                           // tokens (overwrite-only would silently drop earlier steps;
                           // `cost +=` is already cumulative — match it).

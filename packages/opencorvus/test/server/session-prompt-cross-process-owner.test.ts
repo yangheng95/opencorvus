@@ -1,3 +1,4 @@
+import z from "zod"
 import { afterEach, describe, expect, test } from "bun:test"
 import { createManagedTemporaryDirectory, removeManagedDirectoryTree } from "@opencorvus-ai/util/runtime-directories"
 import fs from "node:fs/promises"
@@ -8,6 +9,38 @@ import { Instance } from "../../src/project/instance"
 import { observeRuntimeProcessOccurrence } from "../../src/runtime/process-occurrence"
 import { memoryDirectory, memoryProject, resetMemoryDatabase } from "../fixture/memory"
 import { startControlledStreamingProvider as startStreamingProvider } from "../fixture/controlled-streaming-provider"
+
+const initResult = z.object({ sessionID: z.string(), messageID: z.string().optional() })
+const inspectResult = z.object({
+  owner: z.object({
+    generation: z.string(), pid: z.number(), occurrenceID: z.string(), observation: z.string(),
+  }).optional(),
+  messages: z.array(z.object({
+    id: z.string(), role: z.enum(["user", "assistant"]), parentID: z.string().optional(),
+    accepted: z.array(z.string()).optional(), finish: z.string().optional(), summary: z.boolean().optional(),
+    error: z.object({ name: z.string() }).passthrough().optional(),
+  })),
+})
+const failedResult = z.object({
+  status: z.number(), error: z.string(), errorMessage: z.string().optional(), errorData: z.unknown().optional(),
+})
+const routeResult = z.union([failedResult, z.object({
+  status: z.number(), assistantID: z.string(), parentID: z.string(), accepted: z.array(z.string()).optional(),
+  finish: z.string().optional(),
+})])
+const summaryResult = z.union([failedResult, z.object({ status: z.number(), summarized: z.boolean() })])
+const amendment = z.object({ source_user_message_id: z.string(), result_summary_message_id: z.string() })
+
+async function read<T>(schema: z.ZodType<T>, child: {
+  exited: Promise<number>
+  stdout: ReadableStream<Uint8Array> | Promise<string>
+  stderr: ReadableStream<Uint8Array> | Promise<string>
+}) {
+  const output = (stream: typeof child.stdout) => stream instanceof Promise ? stream : new Response(stream).text()
+  const [exitCode, stdout, stderr] = await Promise.all([child.exited, output(child.stdout), output(child.stderr)])
+  expect(exitCode, stderr).toBe(0)
+  return schema.parse(JSON.parse(stdout.trim()))
+}
 
 function readPromptOwner(runtime: string, sessionID: string) {
   const sqlite = new BunDatabase(path.join(runtime, "data", "opencorvus.db"), { readonly: true })
@@ -110,6 +143,7 @@ describe("durable cross-process Session prompt ownership", () => {
       )
       const child = {
         process: subprocess,
+        exited: subprocess.exited,
         pid: subprocess.pid,
         label,
         stdout: new Response(subprocess.stdout).text(),
@@ -117,15 +151,6 @@ describe("durable cross-process Session prompt ownership", () => {
       }
       children.push(child)
       return child
-    }
-    const read = async (child: ReturnType<typeof spawn>) => {
-      const [exitCode, stdout, stderr] = await Promise.all([
-        child.process.exited,
-        child.stdout,
-        child.stderr,
-      ])
-      expect(exitCode, stderr).toBe(0)
-      return JSON.parse(stdout.trim()) as any
     }
     const waitFor = async (
       predicate: () => boolean | Promise<boolean>,
@@ -144,7 +169,7 @@ describe("durable cross-process Session prompt ownership", () => {
 
     let diagnosticSessionID: string | undefined
     try {
-      const initialized = await read(spawn("init"))
+      const initialized = await read(initResult, spawn("init"))
       const sessionID = String(initialized.sessionID)
       diagnosticSessionID = sessionID
       const firstMessageID = Identifier.ascending("message")
@@ -244,9 +269,9 @@ describe("durable cross-process Session prompt ownership", () => {
         "The standby durable owner did not observe the peer's next input",
       )
       await fs.writeFile(path.join(barrier, "queued.owner-observation-release"), "release")
-      const queuedAfterStandby = await read(spawn("inspect", sessionID, secondMessageID, "queued-after-standby"))
+      const queuedAfterStandby = await read(inspectResult, spawn("inspect", sessionID, secondMessageID, "queued-after-standby"))
       expect(
-        queuedAfterStandby.messages.filter((message: any) => message.role === "user").map((message: any) => message.id),
+        queuedAfterStandby.messages.filter((message) => message.role === "user").map((message) => message.id),
       ).toEqual([firstMessageID, secondMessageID])
       provider.promptRequests()[1]!.release()
       await provider.promptRequests()[1]!.responded
@@ -267,7 +292,7 @@ describe("durable cross-process Session prompt ownership", () => {
         await Promise.all(
           ["owner", "duplicate", "queued"].map(async (label) => [
             label,
-            JSON.parse(await fs.readFile(path.join(barrier, `${label}.response.json`), "utf8")),
+            routeResult.parse(JSON.parse(await fs.readFile(path.join(barrier, `${label}.response.json`), "utf8"))),
           ]),
         ),
       )
@@ -296,11 +321,12 @@ describe("durable cross-process Session prompt ownership", () => {
         ["owner", "duplicate", "queued"].map((label) => fs.writeFile(path.join(barrier, `${label}.exit`), "exit")),
       )
       const [ownerResult, duplicateResult, queuedResult] = await Promise.all([
-        read(owner),
-        read(duplicate),
-        read(queued),
+        read(routeResult, owner),
+        read(routeResult, duplicate),
+        read(routeResult, queued),
       ])
-      const inspected = await read(spawn("inspect", sessionID, firstMessageID, "inspect"))
+      if (!("assistantID" in ownerResult)) throw Error("Original request requires an assistant reply")
+      const inspected = await read(inspectResult, spawn("inspect", sessionID, firstMessageID, "inspect"))
 
       expect({
         providerRequests: provider.promptRequests().length,
@@ -308,7 +334,7 @@ describe("durable cross-process Session prompt ownership", () => {
         duplicateResult,
         queuedResult,
         ownerAfterProcessExit: observeRuntimeProcessOccurrence(exitingOwner),
-        assistants: inspected.messages.filter((message: any) => message.role === "assistant"),
+        assistants: inspected.messages.filter((message) => message.role === "assistant"),
       }).toEqual({
         providerRequests: 2,
         ownerResult: expect.objectContaining({ status: 200, parentID: firstMessageID, accepted: [firstMessageID] }),
@@ -421,15 +447,6 @@ describe("durable cross-process Session prompt ownership", () => {
       children.push(child)
       return child
     }
-    const read = async (child: ReturnType<typeof spawn>) => {
-      const [exitCode, stdout, stderr] = await Promise.all([
-        child.exited,
-        new Response(child.stdout).text(),
-        new Response(child.stderr).text(),
-      ])
-      expect(exitCode, stderr).toBe(0)
-      return JSON.parse(stdout.trim()) as any
-    }
     const waitFor = async (predicate: () => boolean | Promise<boolean>, message: string) => {
       const deadline = Date.now() + summaryStageTimeout
       while (!(await predicate())) {
@@ -439,7 +456,7 @@ describe("durable cross-process Session prompt ownership", () => {
     }
 
     try {
-      const initialized = await read(spawn("init-history"))
+      const initialized = await read(initResult, spawn("init-history"))
       const sessionID = String(initialized.sessionID)
       const messageID = Identifier.ascending("message")
       const owner = spawn("route", sessionID, messageID, "summary-owner", "input before summary", "hold")
@@ -508,7 +525,7 @@ describe("durable cross-process Session prompt ownership", () => {
         async () => Boolean(await fs.stat(path.join(barrier, "summary-peer.response.json")).catch(() => undefined)),
         "Summary peer did not settle from the exact durable summary",
       )
-      const summarized = await read(summarizer)
+      const summarized = await read(summaryResult, summarizer)
       await waitFor(
         () => readPromptOwner(runtime, sessionID) === undefined,
         "Manual summary did not release the exact durable prompt owner",
@@ -541,7 +558,7 @@ describe("durable cross-process Session prompt ownership", () => {
           sqlite.close()
         }
       })
-      const repeatedManual = await read(manualRepeat)
+      const repeatedManual = await read(summaryResult, manualRepeat)
       await waitFor(
         () => readPromptOwner(runtime, sessionID) === undefined,
         "Repeated manual summary did not release its exact durable prompt owner",
@@ -563,7 +580,7 @@ describe("durable cross-process Session prompt ownership", () => {
         for (const request of provider.promptRequests().slice(autoPromptStart)) request.release()
         return autoRepeat.exitCode !== null
       }, "Repeated automatic summary worker did not finish its continuation")
-      const repeatedAuto = await read(autoRepeat)
+      const repeatedAuto = await read(summaryResult, autoRepeat)
 
       const nextMessageID = Identifier.ascending("message")
       const nextInput = spawn("route", sessionID, nextMessageID, "summary-next-input", "new evidence after the checkpoint")
@@ -578,7 +595,7 @@ describe("durable cross-process Session prompt ownership", () => {
         "The next real input did not reach the Provider",
       )
       provider.promptRequests()[priorPromptCount]!.release()
-      const nextReply = await read(nextInput)
+      const nextReply = await read(routeResult, nextInput)
       expect(nextReply).toMatchObject({ status: 200, parentID: nextMessageID, accepted: [nextMessageID], finish: "stop" })
 
       const secondManual = spawn("summarize", sessionID, "-", "summary-second-manual", "summarize new material")
@@ -597,16 +614,16 @@ describe("durable cross-process Session prompt ownership", () => {
           Boolean(await fs.stat(path.join(barrier, "summary-second-manual.response.json")).catch(() => undefined)),
         "Second real compaction did not settle its exact new summary",
       )
-      const secondManualResult = await read(secondManual)
+      const secondManualResult = await read(summaryResult, secondManual)
       await waitFor(
         () => readPromptOwner(runtime, sessionID) === undefined,
         "Second manual summary did not release its exact durable prompt owner",
       )
-      const inspected = await read(spawn("inspect", sessionID, messageID, "summary-inspect"))
-      const summaries = inspected.messages.filter((message: any) => message.summary === true)
+      const inspected = await read(inspectResult, spawn("inspect", sessionID, messageID, "summary-inspect"))
+      const summaries = inspected.messages.filter((message) => message.summary === true)
       const sqlite = new BunDatabase(path.join(runtime, "data", "opencorvus.db"), { readonly: true })
       const summaryControlReceipts = sqlite
-        .query(
+        .query<{ id: string; kind: string; payload: string }, [string]>(
           `SELECT r.id, r.kind, e.payload
            FROM session_control_record r
            JOIN session_control_event e ON e.control_id = r.id AND e.kind = 'amended'
@@ -614,7 +631,7 @@ describe("durable cross-process Session prompt ownership", () => {
            ORDER BY r.time_created, r.id`,
         )
         .all(sessionID)
-        .map((row: any) => ({ id: row.id, kind: row.kind, ...JSON.parse(row.payload) }))
+        .map((row) => ({ id: row.id, kind: row.kind, ...amendment.parse(JSON.parse(row.payload)) }))
       sqlite.close()
       const firstSummaryID = String(summaryControlReceipts[0]?.result_summary_message_id)
       const retainedTailSummaryID = String(summaryControlReceipts[1]?.result_summary_message_id)
@@ -625,7 +642,7 @@ describe("durable cross-process Session prompt ownership", () => {
         repeatedAuto,
         repeatedManual,
         secondManualResult,
-        summaryIDs: summaries.map((message: any) => message.id).sort(),
+        summaryIDs: summaries.map((message) => message.id).sort(),
         summaryControlReceipts,
       }).toEqual({
         compactionProviderRequests: 3,
@@ -657,7 +674,7 @@ describe("durable cross-process Session prompt ownership", () => {
       ])
 
       await fs.writeFile(path.join(barrier, "summary-owner.exit"), "exit")
-      await read(owner)
+      await read(routeResult, owner)
     } finally {
       for (const request of provider.requests) request.release()
       provider.server.stop(true)
@@ -699,15 +716,6 @@ describe("durable cross-process Session prompt ownership", () => {
       children.push(child)
       return child
     }
-    const read = async (child: ReturnType<typeof spawn>) => {
-      const [exitCode, stdout, stderr] = await Promise.all([
-        child.exited,
-        new Response(child.stdout).text(),
-        new Response(child.stderr).text(),
-      ])
-      expect(exitCode, stderr).toBe(0)
-      return JSON.parse(stdout.trim()) as any
-    }
     const waitFor = async (predicate: () => boolean | Promise<boolean>, message: string) => {
       const deadline = Date.now() + 30_000
       while (!(await predicate())) {
@@ -717,7 +725,7 @@ describe("durable cross-process Session prompt ownership", () => {
     }
 
     try {
-      const initialized = await read(spawn("init-source-only"))
+      const initialized = await read(initResult, spawn("init-source-only"))
       const sessionID = String(initialized.sessionID)
       const sourceMessageID = String(initialized.messageID)
       const summarizer = spawn("summarize", sessionID, "-", "summary-empty")
@@ -730,11 +738,11 @@ describe("durable cross-process Session prompt ownership", () => {
         async () => Boolean(await fs.stat(path.join(barrier, "summary-empty.response.json")).catch(() => undefined)),
         "No-material summarizer did not settle its failed control",
       )
-      const failure = await read(summarizer)
+      const failure = await read(summaryResult, summarizer)
       const routeError = await fs.readFile(path.join(barrier, "summary-empty.route-error.txt"), "utf8")
       const sqlite = new BunDatabase(path.join(runtime, "data", "opencorvus.db"), { readonly: true })
       const failedControl = sqlite
-        .query(
+        .query<{ kind: string; request_payload: string; event_kind: string; event_payload: string }, [string]>(
           `SELECT r.kind, r.payload AS request_payload, e.kind AS event_kind, e.payload AS event_payload
            FROM session_control_record r
            JOIN session_control_event e ON e.control_id = r.id AND e.kind = 'failed'
@@ -742,8 +750,9 @@ describe("durable cross-process Session prompt ownership", () => {
            ORDER BY r.time_created DESC, r.id DESC
            LIMIT 1`,
         )
-        .get(sessionID) as { kind: string; request_payload: string; event_kind: string; event_payload: string }
+        .get(sessionID)
       sqlite.close()
+      if (!failedControl) throw Error("Missing failed summary control")
       expect({
         providerRequests: provider.promptRequests().length,
         failure,
@@ -817,15 +826,6 @@ describe("durable cross-process Session prompt ownership", () => {
       children.push(child)
       return child
     }
-    const read = async (child: ReturnType<typeof spawn>) => {
-      const [exitCode, stdout, stderr] = await Promise.all([
-        child.exited,
-        new Response(child.stdout).text(),
-        new Response(child.stderr).text(),
-      ])
-      expect(exitCode, stderr).toBe(0)
-      return JSON.parse(stdout.trim()) as any
-    }
     const waitFor = async (predicate: () => boolean | Promise<boolean>, message: string) => {
       const deadline = Date.now() + 30_000
       while (!(await predicate())) {
@@ -835,7 +835,7 @@ describe("durable cross-process Session prompt ownership", () => {
     }
 
     try {
-      const initialized = await read(spawn("init-history"))
+      const initialized = await read(initResult, spawn("init-history"))
       const sessionID = String(initialized.sessionID)
       const firstMessageID = Identifier.ascending("message")
       const owner = spawn("route", sessionID, firstMessageID, "failure-owner", "first failure setup", "hold")
@@ -872,15 +872,16 @@ describe("durable cross-process Session prompt ownership", () => {
         }
         await Bun.sleep(10)
       }
-      const failure = await read(summarizer)
+      const failure = await read(summaryResult, summarizer)
       const routeError = await fs.readFile(path.join(barrier, "failure-summary.route-error.txt"), "utf8")
       const sqlite = new BunDatabase(path.join(runtime, "data", "opencorvus.db"), { readonly: true })
       const failedControl = sqlite
-        .query(
+        .query<{ kind: string; payload: string }, [string]>(
           "SELECT e.kind, e.payload FROM session_control_event e JOIN session_control_record r ON r.id = e.control_id WHERE r.session_id = ? ORDER BY e.time_created DESC LIMIT 1",
         )
-        .get(sessionID) as { kind: string; payload: string }
+        .get(sessionID)
       sqlite.close()
+      if (!failedControl) throw Error("Missing failed provider control")
       expect({
         failure,
         failedControl: { ...failedControl, payload: JSON.parse(failedControl.payload) },
@@ -895,7 +896,7 @@ describe("durable cross-process Session prompt ownership", () => {
       })
 
       await fs.writeFile(path.join(barrier, "failure-owner.exit"), "exit")
-      await read(owner)
+      await read(routeResult, owner)
     } finally {
       for (const request of provider.requests) request.release()
       provider.server.stop(true)
@@ -939,15 +940,6 @@ describe("durable cross-process Session prompt ownership", () => {
       children.push(child)
       return child
     }
-    const read = async (child: ReturnType<typeof spawn>) => {
-      const [exitCode, stdout, stderr] = await Promise.all([
-        child.exited,
-        new Response(child.stdout).text(),
-        new Response(child.stderr).text(),
-      ])
-      expect(exitCode, stderr).toBe(0)
-      return JSON.parse(stdout.trim()) as any
-    }
     const waitFor = async (predicate: () => boolean | Promise<boolean>, message: string) => {
       const deadline = Date.now() + 30_000
       while (!(await predicate())) {
@@ -957,7 +949,7 @@ describe("durable cross-process Session prompt ownership", () => {
     }
 
     try {
-      const initialized = await read(spawn("init"))
+      const initialized = await read(initResult, spawn("init"))
       const sessionID = String(initialized.sessionID)
       const messageID = Identifier.ascending("message")
       const abandoned = spawn("route", sessionID, messageID, "abandoned")
@@ -997,9 +989,9 @@ describe("durable cross-process Session prompt ownership", () => {
       expect(new Set([before.generation, during.generation]).size).toBe(2)
       expect(during).toEqual(expect.objectContaining({ observation: "exact_live" }))
       await fs.writeFile(path.join(barrier, "recovery.exit"), "exit")
-      const recovered = await read(recovery)
-      const after = await read(spawn("inspect", sessionID, messageID, "after"))
-      const assistants = after.messages.filter((message: any) => message.role === "assistant")
+      const recovered = await read(routeResult, recovery)
+      const after = await read(inspectResult, spawn("inspect", sessionID, messageID, "after"))
+      const assistants = after.messages.filter((message) => message.role === "assistant")
 
       expect({
         providerRequests: provider.promptRequests().length,

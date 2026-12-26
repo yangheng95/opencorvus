@@ -14,7 +14,7 @@ export function powerShellSingleQuote(value: string): string {
  *   primitives with `\` so user aliases cannot shadow `read` or `printf`;
  * - Emits dual-stream completion sentinels on both stdout (FD 1, carrying `$?` and `$PWD`)
  *   and stderr (FD 2) so both kernel pipes drain deterministically in FIFO order without
- *   merging stdout and stderr.
+ *   merging stdout and stderr. A NUL terminates the path so embedded newlines survive.
  */
 export function buildPersistentPosixWorkerScript(): string {
   return [
@@ -44,7 +44,7 @@ export function buildPersistentPosixWorkerScript(): string {
     `  if [ -n "\${MSYSTEM:-}" ] || [ "\${OSTYPE:-}" = "msys" ] || [ "\${OSTYPE:-}" = "cygwin" ]; then`,
     `    __oc_win_pwd=$(builtin pwd -W 2>/dev/null) && [ -n "$__oc_win_pwd" ] && __oc_pwd="$__oc_win_pwd"`,
     `  fi`,
-    `  \\printf '\\n__OC_OUT_%s__:%d:%s\\n' "$__oc_tok" "$__oc_ec" "$__oc_pwd"`,
+    `  \\printf '\\n__OC_OUT_%s__:%d:%s\\000' "$__oc_tok" "$__oc_ec" "$__oc_pwd"`,
     `  \\printf '\\n__OC_ERR_%s__\\n' "$__oc_tok" >&2`,
     `done`,
   ].join("\n")
@@ -105,7 +105,7 @@ export function buildPersistentPowerShellWorkerScript(): string {
     `  $__oc_loc = Get-Location`,
     `  $__oc_pwd = if ($__oc_loc.ProviderPath) { $__oc_loc.ProviderPath } else { $__oc_loc.Path }`,
     `  [Console]::Out.Flush()`,
-    `  [Console]::Out.Write("` + "`n__OC_OUT_${__oc_tok}__:${__oc_ec}:${__oc_pwd}`n" + `")`,
+    `  [Console]::Out.Write("` + "`n__OC_OUT_${__oc_tok}__:${__oc_ec}:${__oc_pwd}$([char]0)" + `")`,
     `  [Console]::Out.Flush()`,
     `  [Console]::Error.Flush()`,
     `  [Console]::Error.Write("` + "`n__OC_ERR_${__oc_tok}__`n" + `")`,

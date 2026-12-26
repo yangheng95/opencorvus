@@ -1,4 +1,12 @@
-import { assertMessageOwner, upsertMessageRow, type TransactionPartWriteOptions, updatePartRow, taskRootMessageIsImmutable, assertTaskRootMessageMutable } from "./message-row-writers"
+import { assertSynchronousResult } from "@/storage/db-lifecycle"
+import * as toolWrites from "./tool-result-writes"
+import {
+  type SyncResult,
+  assertPartOwner,
+  assertMutationOwner,
+  withMutationTransaction,
+} from "./tool-result-writes"
+import { assertMessageOwner, upsertMessageRow, updatePartRow, taskRootMessageIsImmutable, assertTaskRootMessageMutable } from "./message-row-writers"
 import * as writers from "./message-row-writers"
 import { createSessionFork, type PrepareNextInput } from "./fork-session"
 import { getUsage as getUsageImpl } from "./usage-cost"
@@ -6,34 +14,16 @@ import { sessionExecution } from "@/application/execution"
 import { Global } from "@/global"
 import { CROSS_PROCESS_LOCK_RETRY, withProcessLock } from "@/util/process-lock"
 import { bindReplaySession, persistGenomePin } from "@/rsi/session-pin"
-import { SkillAttribution } from "@/rsi/skill-attribution"
 import { Slug } from "@opencorvus-ai/util/slug"
 import { Bus } from "@/bus"
-import { isDeepStrictEqual } from "node:util"
 import z from "zod"
 import { Identifier } from "../id/id"
 import { Installation } from "../installation"
 import { Database, NotFoundError, eq, and, desc, inArray, sql } from "../storage/db"
-import {
-  SessionTable,
-  MessageTable,
-  PartTable,
-  ProviderActivityRequestTable,
-  ProviderActivityOutcomeTable,
-  ToolPartRequestTable,
-  ToolPartProgressTable,
-  ToolPartOutcomeTable,
-  SessionEventTable,
-} from "./session.sql"
+import { SessionTable, MessageTable, PartTable, ProviderActivityRequestTable, ProviderActivityOutcomeTable, ToolPartRequestTable, ToolPartOutcomeTable, SessionEventTable } from "./session.sql"
 import { Project } from "../project/project"
 import { Log } from "../util/log"
 import { Message } from "./message"
-import { InteractiveArtifactRecord } from "@/interactive-artifact/schema"
-import {
-  insertInteractiveArtifactInTransaction,
-  interactivePublicationID,
-  settleMcpAppsInTransaction
-} from "@/interactive-artifact/persist"
 import { SessionEventLog } from "./event-log"
 import { SessionObservationMicroCompactor } from "./observation-micro-compaction"
 import { MessageStore } from "./message-store"
@@ -46,7 +36,7 @@ import path from "path"
 import { fn } from "@opencorvus-ai/util/fn"
 import { CapabilityRules } from "@/capability/rules"
 import * as SessionRolloutMemory from "@/memory/rollout-summary-facts"
-import { timelineMessageOrderKey, timelinePartOrderKey } from "@/timeline/order"
+import { timelineMessageOrderKey } from "@/timeline/order"
 import * as PartStorage from "./part-storage"
 import { SessionControl } from "./control"
 import { CompactionHandoff } from "./compaction-handoff"
@@ -59,15 +49,9 @@ import { ProjectMemory } from "@/memory/project-memory"
 // runner must not treat them as an unknown-but-transient provider condition
 // and retry an attempt whose tools have already executed.
 import { HostProcessingFaultError } from "@/llm/host-fault"
-import {
-  type CopiedToolFacts,
-  assembleToolPart,
-  safeToolProgress,
-  projectToolPartInTransaction,
-} from "./tool-part-facts"
+import type { CopiedToolFacts } from "./tool-part-facts"
 import { ArtifactSpace } from "@/artifact-space"
 import { EngineTaskTable } from "@/engine/engine.sql"
-import { completedToolExecutionResult } from "./tool-outcome-facts"
 import { toolResultControl, toolResultDisposition, type ToolResultDisposition } from "./tool-result-control"
 import { SessionPromptOwner } from "./prompt/owner"
 import { settleAbandonedProviderActivity } from "./provider-activity-facts"
@@ -83,7 +67,6 @@ import * as tree from "./session-tree"
 import * as mutations from "./message-mutations"
 import * as config from "./session-config"
 
-const { withMutationTransaction, assertMutationOwner } = mutations
 const { normalizeMetadataOverlay, MetadataPatchInput } = config
 
 export namespace Session {
@@ -702,9 +685,9 @@ export namespace Session {
    * Commit the prepared input context, assistant, accepted delivery batch
    * and synchronous owner callback together. No I/O in the callback.
    */
-  export async function beginAssistantReplyWithCommit(
+  export async function beginAssistantReplyWithCommit<Result>(
     raw: z.input<typeof Message.Assistant>,
-    commit: (db: Database.TxOrDb, inputs: readonly Message.User[]) => void,
+    commit: (db: Database.TxOrDb, inputs: readonly Message.User[]) => SyncResult<Result>,
     inputContext?: readonly Message.TextPart[],
   ) {
     const msg = Message.Assistant.parse(raw)
@@ -712,7 +695,9 @@ export namespace Session {
     if (!acceptedInputMessageIDs) {
       throw new Error(`New assistant Message ${msg.id} is missing its accepted input Message identities`)
     }
-    return upsertMessageRow(msg, { publishCreated: true, publishUpdated: true, inputContext }, commit)
+    return upsertMessageRow(msg, { publishCreated: true, publishUpdated: true, inputContext }, (db, inputs) =>
+      assertSynchronousResult(commit(db, inputs), "Session.beginAssistantReplyWithCommit"),
+    )
   }
 
   /** Persist one assistant Turn and consume its accepted delivery batch atomically. */
@@ -834,12 +819,6 @@ export namespace Session {
     return { ...assistant, time }
   }
 
-  function assertPartOwner(info: Message.Info, part: Message.Part) {
-    if (part.sessionID !== info.sessionID || part.messageID !== info.id) {
-      throw new HostProcessingFaultError(`Part ${part.id} does not belong to Message ${info.id}`)
-    }
-  }
-
   /**
    * A new bundle needs a parent row before its parts. An existing assistant
    * needs its last streamed values before completion freezes those parts.
@@ -869,7 +848,9 @@ export namespace Session {
     if (completing) for (const part of parts) if (streamFirst(part)) write(part)
 
     const initial = existing ? info : initialMessageForPartWrite(info)
-    if (existing) options.beforeVisibilityEffects?.(existing.createdAt)
+    if (existing) {
+      assertSynchronousResult(options.beforeVisibilityEffects?.(existing.createdAt), "Session.beforeVisibilityEffects")
+    }
     const stored = upsertMessageRow(initial, {
       publishCreated: false,
       publishUpdated: existing && options.publish ? "changed" : false,
@@ -878,7 +859,7 @@ export namespace Session {
     })
     const visible = initial === info ? stored : MessageStore.messageWithPersistedCreated(info, stored.time.created)
     if (!existing && options.publish) {
-      options.beforeVisibilityEffects?.(visible.time.created)
+      assertSynchronousResult(options.beforeVisibilityEffects?.(visible.time.created), "Session.beforeVisibilityEffects")
       Bus.publishOwnedInTransaction(Message.Event.Created, { info: visible })
     }
     const context = !existing && options.publish
@@ -913,7 +894,7 @@ export namespace Session {
     }
     // Let the caller report its exact admission boundary before the shared
     // deletion fence. Both guards run before the bundle is persisted.
-    preflightBundle?.()
+    assertSynchronousResult(preflightBundle?.(), "Session.preflightBundle")
     assertSessionDeletionAdmissionInTransaction(db, input.info.sessionID)
     writeMessageContent(db, input, { publish: true, beforeVisibilityEffects })
     for (const control of input.controls ?? []) SessionControl.createInTransaction(db, control)
@@ -945,10 +926,10 @@ export namespace Session {
    * one cross-process writer transaction. A losing peer can therefore always
    * join a complete durable execution graph; it never observes the claimed
    * input without the assistant/Tool owner that owes the effect. */
-  export async function persistClaimedMessagePair(input: {
+  export async function persistClaimedMessagePair<Result = void>(input: {
     claim: PersistMessageInput
     dependent: PersistMessageInput
-    commit?: () => void
+    commit?: () => SyncResult<Result>
   }) {
     const claim = PersistMessageInput.parse(input.claim)
     const dependent = PersistMessageInput.parse(input.dependent)
@@ -959,7 +940,7 @@ export namespace Session {
       assertMessageOccurrenceUnclaimed({ sessionID: claim.info.sessionID, messageID: claim.info.id })
       persistMessageBundleRows(db, claim)
       persistMessageBundleRows(db, dependent)
-      input.commit?.()
+      assertSynchronousResult(input.commit?.(), "Session.persistClaimedMessagePair")
     })
   }
 
@@ -972,26 +953,28 @@ export namespace Session {
    * may only register post-commit effects that must run before the Message
    * publication effects registered by this bundle.
    */
-  export async function persistMessageWithCommit(
+  export async function persistMessageWithCommit<Commit, Visibility = void, Preflight = void>(
     input: PersistMessageInput,
-    commit: () => void,
-    beforeVisibilityEffects?: (createdAt: number) => void,
-    preflightBundle?: () => void,
+    commit: () => SyncResult<Commit>,
+    beforeVisibilityEffects?: (createdAt: number) => SyncResult<Visibility>,
+    preflightBundle?: () => SyncResult<Preflight>,
   ) {
-    const persisted = persistMessageWithCommitInTransaction(input, commit, beforeVisibilityEffects, preflightBundle)
+    const persisted = persistMessageWithCommitInTransaction<Commit, Visibility, Preflight>(
+      input, commit, beforeVisibilityEffects, preflightBundle,
+    )
     return persisted.complete()
   }
 
-  export function persistMessageWithCommitInTransaction(
+  export function persistMessageWithCommitInTransaction<Commit, Visibility = void, Preflight = void>(
     input: PersistMessageInput,
-    commit: () => void,
-    beforeVisibilityEffects?: (createdAt: number) => void,
-    preflightBundle?: () => void,
+    commit: () => SyncResult<Commit>,
+    beforeVisibilityEffects?: (createdAt: number) => SyncResult<Visibility>,
+    preflightBundle?: () => SyncResult<Preflight>,
   ) {
     const parsed = PersistMessageInput.parse(input)
     withMutationTransaction(db => {
       persistMessageBundleRows(db, parsed, beforeVisibilityEffects, preflightBundle)
-      commit()
+      assertSynchronousResult(commit(), "Session.persistMessageWithCommitInTransaction")
     })
     const { sessionID, id: messageID } = parsed.info
     return {
@@ -1102,230 +1085,21 @@ export namespace Session {
   export const InlineBase64InPartError = PartStorage.InlineBase64InPartError
   export type InlineBase64InPartError = PartStorage.InlineBase64InPartError
 
-  const AppendToolProgressInput = z
-    .object({
-      sessionID: Identifier.schema("session"),
-      messageID: Identifier.schema("message"),
-      partID: Identifier.schema("part"),
-      title: z.string().optional(),
-      metadata: z.record(z.string(), z.unknown()).optional(),
-    })
-    .refine((value) => value.title !== undefined || value.metadata !== undefined, {
-      message: "Tool progress requires a title or metadata payload",
-    })
-
-  async function appendToolProgressBundle(
-    input: z.infer<typeof AppendToolProgressInput>,
-    beforeWrite?: (db: Database.TxOrDb) => void,
-  ) {
-    return withMutationTransaction((db) => {
-      assertMutationOwner(db, input.sessionID)
-      assertSessionDeletionAdmissionInTransaction(db, input.sessionID)
-      beforeWrite?.(db)
-      const request = db.select().from(ToolPartRequestTable).where(eq(ToolPartRequestTable.id, input.partID)).get()
-      if (!request || request.message_id !== input.messageID) {
-        throw new NotFoundError({ message: `Tool request Part not found: ${input.partID}` })
-      }
-      const message = db
-        .select({ sessionID: MessageTable.session_id, timeCreated: MessageTable.time_created })
-        .from(MessageTable)
-        .where(eq(MessageTable.id, input.messageID))
-        .get()
-      if (!message || message.sessionID !== input.sessionID) {
-        throw new NotFoundError({ message: `Tool request Part not found: ${input.partID}` })
-      }
-      const partOrder = timelinePartOrderKey({ id: request.id, timeCreated: request.time_created })
-      const outcome = db
-        .select({ id: ToolPartOutcomeTable.id })
-        .from(ToolPartOutcomeTable)
-        .where(eq(ToolPartOutcomeTable.request_part_id, input.partID))
-        .get()
-      if (outcome) {
-        const part = projectToolPartInTransaction(db, request, input.sessionID)
-        if (!part) throw new HostProcessingFaultError(`Tool request Part ${input.partID} cannot be projected`)
-        return { part: { ...part, orderKey: partOrder }, persisted: false }
-      }
-      const latest = db
-        .select()
-        .from(ToolPartProgressTable)
-        .where(eq(ToolPartProgressTable.request_part_id, input.partID))
-        .orderBy(desc(ToolPartProgressTable.time_created), desc(ToolPartProgressTable.id))
-        .get()
-      // Project the actual JSON columns, so omitted fields compare and replay
-      // identically and a running append never needs to re-scan its own history.
-      const snapshot = { title: input.title ?? null, metadata: input.metadata ?? null }
-      const progress = safeToolProgress(JSON.parse(JSON.stringify(snapshot)) as typeof snapshot)
-      const part = {
-        ...assembleToolPart({ row: request, request: request.data, sessionID: input.sessionID, progress }),
-        orderKey: partOrder,
-      }
-      if (latest && latest.title === progress.title && isDeepStrictEqual(latest.metadata, progress.metadata)) {
-        return { part, persisted: false }
-      }
-      const id = Identifier.ascending("part")
-      // Readers sort by (time_created, id). A different writer may have
-      // committed in the same millisecond, or the clock may have moved back.
-      const earliest = latest ? latest.time_created + (id > latest.id ? 0 : 1) : request.time_created
-      db.insert(ToolPartProgressTable)
-        .values({ id, request_part_id: input.partID, ...progress, time_created: Math.max(Date.now(), earliest) })
-        .run()
-      const orderKey = timelineMessageOrderKey({ info: { id: input.messageID, time: { created: message.timeCreated } } })
-      Bus.publishOwnedInTransaction(Message.Event.PartUpdated, { orderKey, part })
-      return { part, persisted: true }
-    })
-  }
-
-  /** Append a real, durable progress fact for one still-running Tool request. */
-  export const appendToolProgress = fn(AppendToolProgressInput, async (input) => {
-    return appendToolProgressBundle(input)
-  })
-
-  export async function appendToolProgressWithCommit(
-    input: z.infer<typeof AppendToolProgressInput>,
-    beforeWrite: (db: Database.TxOrDb) => void,
-  ) {
-    return appendToolProgressBundle(AppendToolProgressInput.parse(input), beforeWrite)
-  }
-
-  /**
-   * Synchronous Part writer for a caller-owned transaction. Composite fact
-   * commits use this instead of invoking the async public wrapper from a
-   * SQLite transaction callback. Validation, monotonicity, and publication
-   * remain owned by the same updatePartRow implementation.
-   */
-  export function writePartInTransaction(
-    db: Database.TxOrDb,
-    part: Message.Part,
-    options: TransactionPartWriteOptions = { publish: true },
-  ): { outputPart: Message.Part; wrotePart: boolean } {
-    Database.requireActiveTransaction("Session.writePartInTransaction")
-    return updatePartRow(part, options, db)
-  }
-
-  function writeMessageSourcesInTransaction(
-    db: Database.TxOrDb,
-    input: { sessionID: string; messageID: string; sources: readonly Message.SourcePayload[] },
-    settledToolPartID?: string,
-  ): Message.SourcePart[] {
-    const matching = MessageStore.sourcePartsInTransaction(db, input, input.sources.map(source => source.sourceId))
-    const existing = new Set(matching.map(part => `${part.type}\0${part.sourceId}`))
-    const created: Message.SourcePart[] = []
-    for (const source of input.sources) {
-      const key = `${source.type}\0${source.sourceId}`
-      if (existing.has(key)) continue
-      const { outputPart } = updatePartRow({
-        ...source, id: Identifier.ascending("part"), sessionID: input.sessionID, messageID: input.messageID,
-        ...(settledToolPartID !== undefined ? { toolPartID: settledToolPartID } : {}),
-      }, { publish: true, settledToolPartID }, db)
-      created.push(outputPart as Message.SourcePart)
-      existing.add(key)
-    }
-    return created
-  }
-
-  /** Provider citations share the same source identity writer as Tool results. */
-  export async function persistMessageSources(input: {
-    sessionID: string; messageID: string; sources: readonly unknown[]
-  }): Promise<Message.SourcePart[]> {
-    const sources = input.sources.map((source) => Message.SourcePayload.parse(source))
-    return withMutationTransaction((db) => writeMessageSourcesInTransaction(db, { ...input, sources }))
-  }
-
-  /** Settle the complete result of one accepted Tool invocation in one commit. */
-  export async function persistCompletedToolResult(input: {
-    tool: Message.ToolPart
-    mcpAppResult?: unknown
-    display?: readonly unknown[]
-    sources?: readonly unknown[]
-    publications?: unknown
-    signal?: AbortSignal
-    expectedResultAttemptID?: string
-  }): Promise<{ tool: Message.ToolPart; parts: Message.Part[] }> {
-    const tool = Message.ToolPart.parse(input.tool)
-    if (tool.state.status !== "completed") throw new HostProcessingFaultError("Completed Tool result required")
-    const publications =
-      input.publications === undefined ? [] : z.array(InteractiveArtifactRecord).parse(input.publications)
-    if (publications.length) input.signal?.throwIfAborted()
-    const display = (input.display ?? []).map((candidate, index) => {
-      const part = Message.InteractiveArtifactPart.parse(candidate)
-      const record = publications[index]
-      if (!record) return part
-      if (
-        record.sessionID !== tool.sessionID ||
-        record.messageID !== tool.messageID ||
-        record.mcpToolCallID !== undefined ||
-        record.id !== interactivePublicationID(tool.id, index) ||
-        part.artifactID !== record.id
-      )
-        throw new HostProcessingFaultError(`Interactive publication does not match Tool request ${tool.id}`)
-      return { ...part, id: Identifier.deterministic("part", `interactive-display\0${record.id}`) }
-    })
-    if (publications.length && publications.length !== display.length)
-      throw new HostProcessingFaultError(`Interactive publication count does not match Tool request ${tool.id}`)
-    const sources = (input.sources ?? []).map((source) => Message.SourcePayload.parse(source))
-    for (const part of display) {
-      if (part.sessionID !== tool.sessionID || part.messageID !== tool.messageID) {
-        throw new HostProcessingFaultError(`Tool result display Part ${part.id} belongs to a different Message or Session`)
-      }
-      if (part.toolPartID !== undefined && part.toolPartID !== tool.id) {
-        throw new HostProcessingFaultError(`Tool result display Part ${part.id} belongs to a different Tool invocation`)
-      }
-    }
-    return withMutationTransaction((db) => {
-      if (publications.length) input.signal?.throwIfAborted()
-      if (input.expectedResultAttemptID !== undefined) {
-        const receipt = completedToolExecutionResult(db, tool)
-        if (receipt?.attemptID !== input.expectedResultAttemptID) {
-          throw new HostProcessingFaultError(`Tool ${tool.id} recovered result identity changed before commit`)
-        }
-        const outcome = db.select({ data: ToolPartOutcomeTable.data }).from(ToolPartOutcomeTable)
-          .where(eq(ToolPartOutcomeTable.request_part_id, tool.id)).get()
-        if (outcome?.data.outcome === "completed" && outcome.data.resultAttemptID === receipt.attemptID) {
-          const request = db.select().from(ToolPartRequestTable).where(eq(ToolPartRequestTable.id, tool.id)).get()!
-          const completed = projectToolPartInTransaction(db, request)!
-          settleMcpAppsInTransaction(db, completed, { tool: completed, result: receipt.value })
-          return { tool: completed, parts: [] }
-        }
-      }
-      const toolAttachments =
-        tool.state.status === "completed" && Array.isArray(tool.state.attachments)
-          ? tool.state.attachments.map((att) => ({
-              url: att.url,
-              mime: att.mime,
-              ...(att.filename ? { filename: att.filename } : {}),
-            }))
-          : []
-      for (const record of publications) {
-        insertInteractiveArtifactInTransaction(db, record, {
-          toolName: tool.tool,
-          toolAttachments,
-        })
-      }
-      const completed = updatePartRow(tool, { publish: true, mcpAppResult: input.mcpAppResult }, db).outputPart as Message.ToolPart
-      const parts: Message.Part[] = []
-      for (const part of display) {
-        const written = updatePartRow({ ...part, toolPartID: tool.id }, { publish: true, settledToolPartID: tool.id }, db)
-        if (written.wrotePart) parts.push(written.outputPart)
-      }
-      if (sources.length) {
-        parts.push(...writeMessageSourcesInTransaction(db, {
-          sessionID: tool.sessionID, messageID: tool.messageID, sources,
-        }, tool.id))
-      }
-      SkillAttribution.record(db, completed)
-      return { tool: completed, parts }
-    })
-  }
+  export const appendToolProgress = toolWrites.appendToolProgress
+  export const appendToolProgressWithCommit = toolWrites.appendToolProgressWithCommit
+  export const writePartInTransaction = toolWrites.writePartInTransaction
+  export const persistMessageSources = toolWrites.persistMessageSources
+  export const persistCompletedToolResult = toolWrites.persistCompletedToolResult
 
   /** Atomically publish one Part update and its parent Message update while a
    * caller-owned durable fence is valid. `beforeWrite` validates the exact
    * owner inside the writer transaction; `afterWrite` may consume that owner
    * only after both Session facts have been accepted by their canonical
    * writers. */
-  export function updateMessageAndPartWithCommit(
+  export function updateMessageAndPartWithCommit<Before, After = void>(
     input: { info: Message.Info; part: Message.Part },
-    beforeWrite: (db: Database.TxOrDb) => void,
-    afterWrite?: (db: Database.TxOrDb) => void,
+    beforeWrite: (db: Database.TxOrDb) => SyncResult<Before>,
+    afterWrite?: (db: Database.TxOrDb) => SyncResult<After>,
   ): { info: Message.VisibleInfo; part: Message.Part } {
     const info = Message.Info.parse(input.info)
     const part = Message.Part.parse(input.part)
@@ -1333,10 +1107,10 @@ export namespace Session {
     let persistedInfo!: Message.VisibleInfo
     let persistedPart!: Message.Part
     withMutationTransaction((db) => {
-      beforeWrite(db)
+      assertSynchronousResult(beforeWrite(db), "Session.beforeWrite")
       persistedPart = writePartInTransaction(db, part, { publish: true }).outputPart
       persistedInfo = upsertMessageRow(info, { publishCreated: true, publishUpdated: true })
-      afterWrite?.(db)
+      assertSynchronousResult(afterWrite?.(db), "Session.afterWrite")
     })
     return { info: persistedInfo, part: persistedPart }
   }

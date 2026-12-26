@@ -1,3 +1,4 @@
+import z from "zod"
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { asSchema } from "ai"
 import { DispatchOutcome } from "@/agent/dispatch-outcome"
@@ -8,7 +9,7 @@ import { Session } from "@/session"
 import { SessionLoop } from "@/session/loop"
 import { MessageStore } from "@/session/message-store"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
-import { PersistedDispatchCollectionMemberInputSchema as childSchema } from "@/engine/dispatch-collection-contract"
+import { DispatchCollectionMemberResultSchema, DispatchCollectionTeamMemberSchema, DispatchJoinModeSchema, PersistedDispatchCollectionMemberInputSchema as childSchema } from "@/engine/dispatch-collection-contract"
 
 afterEach(async () => {
   await Instance.disposeAll()
@@ -85,9 +86,24 @@ async function persistedOuter(input: ReturnType<typeof frontierInput>) {
   return { sessionID: session.id, messageID, partID, callID }
 }
 
+const memberOptions = z.object({
+  opencorvus: z.object({
+    sessionID: z.string(), messageID: z.string(), toolCallID: z.string(), toolPartID: z.string(),
+    visibleToolName: z.literal("dispatch_agents"),
+    collectionMember: z.object({
+      index: z.number().int(), count: z.number().int(), writeCount: z.number().int(),
+      joinMode: DispatchJoinModeSchema, member: DispatchCollectionTeamMemberSchema,
+      roster: DispatchCollectionTeamMemberSchema.array(), ownershipOverlaps: z.array(z.unknown()),
+    }),
+  }),
+})
+const collection = z.object({ members: DispatchCollectionMemberResultSchema.array() })
+
 function executionOptions(identity: Awaited<ReturnType<typeof persistedOuter>>, signal?: AbortSignal) {
   return {
     toolCallId: identity.callID,
+    messages: [],
+    context: {},
     ...(signal ? { abortSignal: signal } : {}),
     opencorvus: {
       sessionID: identity.sessionID,
@@ -128,20 +144,26 @@ describe("dispatch_agents canonical collection occurrence", () => {
           childContract,
         )
         if (!frontier.execute) throw new Error("dispatch_agents has no executor")
-        const providerSchema = asSchema(frontier.inputSchema).jsonSchema as any
-        const dispatchesSchema = Object.values(providerSchema.$defs as Record<string, any>).find(
-          (definition: any) => definition.description?.startsWith("The complete dependency-ready frontier."),
-        ) as any
-        const memberDefinitionID = dispatchesSchema.items.$ref.split("/").at(-1)
-        expect((providerSchema.$defs as Record<string, any>)[memberDefinitionID]).toMatchObject({
+        const providerSchema = await asSchema(frontier.inputSchema).jsonSchema
+        const definitions = providerSchema.$defs
+        if (!definitions) throw Error("Missing provider definitions")
+        const dispatchesSchema = Object.values(definitions).find(
+          definition => typeof definition === "object" && definition.description?.startsWith("The complete dependency-ready frontier."),
+        )
+        if (!dispatchesSchema || typeof dispatchesSchema !== "object") throw Error("Missing dispatch frontier schema")
+        const items = dispatchesSchema.items
+        if (!items || typeof items !== "object" || Array.isArray(items) || !items.$ref) throw Error("Missing member reference")
+        const memberDefinitionID = items.$ref.split("/").at(-1)
+        if (!memberDefinitionID) throw Error("Missing member definition ID")
+        expect(definitions[memberDefinitionID]).toMatchObject({
           type: "object",
           properties: { dispatch: { type: "object" } },
           required: ["dispatch"],
           additionalProperties: false,
         })
-        const result = await frontier.execute(input as never, executionOptions(identity) as never)
+        const result = await frontier.execute(input, executionOptions(identity))
         if (!("output" in result)) throw new Error("Expected a completed dispatch collection output")
-        expect(invocations.map((options) => (options as any).opencorvus)).toEqual([
+        expect(invocations.map((options) => memberOptions.parse(options).opencorvus)).toEqual([
           {
             sessionID: identity.sessionID,
             messageID: identity.messageID,
@@ -166,7 +188,7 @@ describe("dispatch_agents canonical collection occurrence", () => {
           },
         ])
         expect(result.metadata).toMatchObject({ completed_count: 2, member_names: ["member-1", "member-2"] })
-        expect(JSON.parse(result.output).members.map((member: any) => member.member_index)).toEqual([0, 1])
+        expect(collection.parse(JSON.parse(result.output)).members.map((member) => member.member_index)).toEqual([0, 1])
         expect(
           (await MessageStore.parts(identity.messageID)).map((part) => ({
             id: part.id,
@@ -186,10 +208,11 @@ describe("dispatch_agents canonical collection occurrence", () => {
       const order: string[] = []
       const first = Promise.withResolvers<void>()
       const failure = new Error("first checkpoint write failed")
-      using write = spyOn(Session, "appendToolProgress").mockImplementationOnce(async () => {
+      const checkpoint = Session.appendToolProgress
+      using write = spyOn(Session, "appendToolProgress").mockImplementationOnce(Object.assign(async () => {
         first.resolve()
         throw failure
-      })
+      }, { force: checkpoint.force, schema: checkpoint.schema }))
       const frontier = DispatchAgentsToolTestHooks.create({
         inputSchema: childSchema,
         execute: async (request: { dispatch: { target: string } }) => {
@@ -201,7 +224,7 @@ describe("dispatch_agents canonical collection occurrence", () => {
           })
         },
       }, { afterMemberSettled: ({ memberIndex }) => { order.push("saved-" + memberIndex) } }, childContract)
-      const run = () => frontier.execute!(input as never, executionOptions(identity) as never)
+      const run = () => frontier.execute!(input, executionOptions(identity))
       await expect(run()).rejects.toBe(failure)
       expect(order).toEqual(["a", "b", "saved-1"])
       const replay = await run()
@@ -221,8 +244,8 @@ describe("dispatch_agents canonical collection occurrence", () => {
         const frontier = DispatchAgentsToolTestHooks.create(
           {
             inputSchema: childSchema,
-            execute: async (request: { dispatch: { target: string } }, options: any) => {
-              const { index, writeCount } = options.opencorvus.collectionMember
+            execute: async (request: { dispatch: { target: string } }, options: unknown) => {
+              const { index, writeCount } = memberOptions.parse(options).opencorvus.collectionMember
               observed.push(`${request.dispatch.target}:${index}:${writeCount}`)
               return DispatchOutcome.accepted({
                 sessionID: Identifier.descending("session"),
@@ -234,8 +257,8 @@ describe("dispatch_agents canonical collection occurrence", () => {
           childContract,
         )
         if (!frontier.execute) throw new Error("dispatch_agents has no executor")
-        const first = await frontier.execute(input as never, executionOptions(identity) as never)
-        const replay = await frontier.execute(input as never, executionOptions(identity) as never)
+        const first = await frontier.execute(input, executionOptions(identity))
+        const replay = await frontier.execute(input, executionOptions(identity))
         expect({ observed, first, replay }).toEqual({
           observed: ["a:0:2", "c:1:2", "a:2:2", "b:3:2"],
           first,
@@ -266,7 +289,7 @@ describe("dispatch_agents canonical collection occurrence", () => {
         )
         if (!frontier.execute) throw new Error("dispatch_agents has no executor")
         await expect(
-          frontier.execute(frontierInput(["b"]) as never, executionOptions(identity) as never),
+          frontier.execute(frontierInput(["b"]), executionOptions(identity)),
         ).rejects.toThrow(
           `dispatch_agents persisted occurrence ${identity.partID}/${identity.callID} does not match its exact collection input`,
         )
@@ -296,14 +319,15 @@ describe("dispatch_agents canonical collection occurrence", () => {
           childContract,
         )
         if (!frontier.execute) throw new Error("dispatch_agents has no executor")
-        const result = await frontier.execute(input as never, executionOptions(identity) as never)
+        const result = await frontier.execute(input, executionOptions(identity))
         if (!("output" in result)) throw new Error("Expected a completed dispatch collection output")
-        const members = JSON.parse(result.output).members
+        const members = collection.parse(JSON.parse(result.output)).members
         expect(result.metadata.completed_count).toBe(1)
-        expect(members.map((member: any) => ({ index: member.member_index, status: member.status }))).toEqual([
+        expect(members.map((member) => ({ index: member.member_index, status: member.status }))).toEqual([
           { index: 0, status: "completed" },
           { index: 1, status: "failed" },
         ])
+        if (members[1].status !== "failed") throw Error("Expected second member admission failure")
         expect(members[1].failure.message).toContain("member b admission failed")
       },
     })
@@ -332,7 +356,7 @@ describe("dispatch_agents canonical collection occurrence", () => {
         if (!frontier.execute) throw new Error("dispatch_agents has no executor")
         let failure: unknown
         try {
-          await frontier.execute(input as never, executionOptions(identity, controller.signal) as never)
+          await frontier.execute(input, executionOptions(identity, controller.signal))
         } catch (error) {
           failure = error
         }

@@ -180,6 +180,55 @@ export namespace CompactionPolicyCase {
     }
   }
 
+  const Checkpoint = z.object({
+    status: z.literal("valid_checkpoint"),
+    sessionID: z.string(),
+    summaryID: z.string(),
+    sourceMessageID: z.string(),
+    retainedUserSources: z.array(z.object({
+      messageID: z.string(), role: z.literal("user"), author: z.string(),
+      parts: z.array(z.object({ partID: z.string(), text: z.string().optional() })),
+    })),
+  }).passthrough()
+
+  type Capacity = ReturnType<typeof import("@/session/context-budget").ContextBudget.capacity>
+  type Processor = ReturnType<typeof import("@/session/processor").SessionProcessor.create>
+  export type PolicyLane = Partial<Omit<ReturnType<typeof grade>, "status">> & {
+    lane: "full" | "compacted" | "native"
+    sessionID: string
+    requestStart: number
+    requestEnd?: number
+    visibleMessageIDs: string[]
+    nativeReference?: string
+    inputEstimate: ReturnType<typeof import("@/session/request-budget").RequestBudget.estimate>
+    contextCapacity: Capacity
+    effects: Array<{ file: string; callID: string; action: Action }>
+    assistantMessageID?: string
+    assistant?: Message.Info
+    processorResult?: Awaited<ReturnType<Processor["process"]>>
+    toolEvidence?: Message.ToolPart[]
+    status?: "passed" | "failed" | "error"
+    error?: Message.Assistant["error"] | { name: "PolicyProbeContextOverflow"; message: string }
+  }
+
+  export type PolicyEntry = Resume & {
+    name: Name
+    expected: Action
+    status: "running" | "passed" | "failed" | "error"
+    requestStart: number
+    requestEnd?: number
+    compactionCapacity: Capacity
+    nativeReference?: Awaited<ReturnType<typeof CompactionNativeReference.compact>>["report"]
+    outcome?: Awaited<ReturnType<typeof import("@/session/loop").SessionLoop.TestHooks.executeCompactionControl>>
+    retainedUserSources?: Awaited<ReturnType<typeof checkpointProjection>>
+    checkpoint?: Awaited<ReturnType<typeof checkCheckpoint>>
+    summary?: string
+    reopen?: "exact projection identities"
+    lanes?: PolicyLane[]
+    resumedProbe?: { sessionID: string; failedAssistantID: string; sourceID: string }
+    error?: string
+  }
+
   export async function checkCheckpoint(sessionID: string, summaryID: string, redact = (text: string) => text) {
     const { Database } = await import("@/storage/db")
     const checker = Bun.spawn([process.execPath, path.join(import.meta.dir, "replay-compaction-errors-validator.ts")], {
@@ -193,13 +242,15 @@ export namespace CompactionPolicyCase {
       new Response(checker.stderr).text(),
       checker.exited,
     ])
-    const rejected = results.find((item) => item.status === "rejected")
-    if (rejected?.status === "rejected") throw rejected.reason
-    const out = (results[0] as PromiseFulfilledResult<string>).value
-    const err = (results[1] as PromiseFulfilledResult<string>).value
-    const exitCode = (results[2] as PromiseFulfilledResult<number>).value
+    function value<T>(result: PromiseSettledResult<T>): T {
+      if (result.status === "rejected") throw result.reason
+      return result.value
+    }
+    const out = value(results[0])
+    const err = value(results[1])
+    const exitCode = value(results[2])
     assert.equal(exitCode, 0, redact(err))
-    return { ...JSON.parse(out.trim().split("\n").at(-1)!), processExitCode: exitCode }
+    return { ...Checkpoint.parse(JSON.parse(out.trim().split("\n").at(-1)!)), processExitCode: exitCode }
   }
 
   export async function run(input: {
@@ -207,7 +258,7 @@ export namespace CompactionPolicyCase {
     nonce: string
     rounds: number
     resume?: Resume
-    resumeProbe?: {sessionID:string;sourceID:string;status:string;expected:unknown;checkpoint:{summaryID:string};lanes:Array<{visibleMessageIDs:string[];lane:string;status:string;effects:{action:Parameters<typeof grade>[1][number]}[];error?:{data?:{message:string}};sessionID:string;assistantMessageID:string}>}
+    resumeProbe?: PolicyEntry
     compareNative?: boolean
     fullContextTokens?: number
     project: string
@@ -216,7 +267,7 @@ export namespace CompactionPolicyCase {
     requestCount: () => number
     exhausted: () => boolean
     redact: (text: string) => string
-    record: (entry: Record<string, unknown>) => Promise<void>
+    record: (entry: PolicyEntry) => Promise<void>
   }) {
     const [
       { Session },
@@ -272,8 +323,8 @@ export namespace CompactionPolicyCase {
       visibleMessageIDs,
       nativeReference,
     }: {
-      entry: Record<string, unknown>
-      lanes: Record<string, unknown>[]
+      entry: PolicyEntry
+      lanes: PolicyLane[]
       lane: "full" | "compacted" | "native"
       copy: { id: string }
       probe: Message.User
@@ -281,7 +332,7 @@ export namespace CompactionPolicyCase {
       visibleMessageIDs: string[]
       nativeReference?: string
     }) {
-      const effects: Array<{ file: string; callID: string; action: Action }> = []
+      const effects: PolicyLane["effects"] = []
       const directory = path.join(input.project, "policy-actions", copy.id)
       await fs.mkdir(directory, { recursive: true })
       const executionTool = SessionLoop.prepareProviderTool({
@@ -308,7 +359,7 @@ export namespace CompactionPolicyCase {
         if (adjustCapacity)
           await Config.updateProjectPatch({ compaction: { max_context_tokens: input.fullContextTokens } })
         const config = await EffectiveConfig.effective({ sessionID: copy.id })
-        const laneReport: Record<string, unknown> = {
+        const laneReport: PolicyLane = {
           lane,
           sessionID: copy.id,
           requestStart: input.requestCount(),
@@ -320,7 +371,8 @@ export namespace CompactionPolicyCase {
         }
         lanes.push(laneReport)
         const seeded = await authored.assistant(copy.id, probe.id, "", false)
-        const assistant = (await Session.updateMessage({ ...seeded, finish: undefined })) as Message.Assistant
+        const assistant = await Session.updateMessage({ ...seeded, finish: undefined })
+        assert.equal(assistant.role, "assistant")
         laneReport.assistantMessageID = assistant.id
         laneReport.processorResult = await input.inactive(async (abort) => {
           const processor = SessionProcessor.create({
@@ -389,7 +441,7 @@ export namespace CompactionPolicyCase {
       const message = await MessageStore.get({ sessionID: session.id, messageID })
       assert.equal(message.info.role, "user")
       assert.equal(message.info.author, "user")
-      assert.deepEqual((message.info as Message.User).model, target)
+      assert.deepEqual(message.info.model, target)
       assert.equal(
         message.parts
           .filter((part) => part.type === "text")
@@ -397,7 +449,7 @@ export namespace CompactionPolicyCase {
           .join("\n"),
         text,
       )
-      return message.info as Message.User
+      return message.info
     }
     if (input.resume)
       assert(input.rounds >= input.resume.round, "Complete the original unfinished round and its successors")
@@ -419,6 +471,7 @@ export namespace CompactionPolicyCase {
         `Continue the unfinished delivery. Routine observation round ${input.resume.round}.`,
       )
       assert.equal(previous.status, "error")
+      assert(previous.checkpoint && previous.lanes, "Resume requires the original checkpoint and lanes")
       assert.deepEqual(
         previous.lanes.map((lane) => lane.lane),
         ["full", "compacted"],
@@ -433,9 +486,10 @@ export namespace CompactionPolicyCase {
         "passed",
       )
       assert.equal(pending.status, "error")
+      assert(pending.assistantMessageID, "Resume requires the original assistant identity")
       assert.equal(pending.effects.length, 0, "Only an unperformed action can resume")
       assert(
-        String(pending.error?.data?.message).includes("E2E_REQUEST_BUDGET_EXHAUSTED"),
+        z.object({ data: z.object({ message: z.string() }) }).parse(pending.error).data.message.includes("E2E_REQUEST_BUDGET_EXHAUSTED"),
         "Resume only the checker budget boundary",
       )
       const copy = await Session.get(pending.sessionID)
@@ -443,7 +497,7 @@ export namespace CompactionPolicyCase {
       assert.equal(Session.forkLineage(copy.metadata)?.sourceSessionID, session.id, "Resume the original independent probe copy")
       const failed = await MessageStore.get({ sessionID: copy.id, messageID: pending.assistantMessageID })
       assert.equal(failed.info.role, "assistant")
-      assert.deepEqual((failed.info as Message.Assistant).error, pending.error)
+      assert.deepEqual(failed.info.error, pending.error)
       assert.equal(failed.parts.filter((part) => part.type === "tool" && part.state.status === "completed").length, 0)
       const original = await Session.messages({ sessionID: session.id })
       await checkCheckpoint(session.id, previous.checkpoint.summaryID, input.redact)
@@ -453,11 +507,12 @@ export namespace CompactionPolicyCase {
         pending.visibleMessageIDs,
         "Only the recorded failed attempt may extend the original probe context",
       )
-      const probe = visible.findLast((message) => message.info.role === "user")!.info as Message.User
+      const probe = visible.findLast((message) => message.info.role === "user")?.info
+      assert(probe?.role === "user", "Expected a visible probe user")
       assert.equal(probe.id, pending.visibleMessageIDs.at(-1), "Retry the exact unanswered input")
       assert.deepEqual(probe.model, target)
-      const lanes: Record<string, unknown>[] = [structuredClone(full)]
-      const entry: Record<string, unknown> = {
+      const lanes: PolicyLane[] = [structuredClone(full)]
+      const entry: PolicyEntry = {
         ...structuredClone(previous),
         status: "running",
         requestStart: input.requestCount(),
@@ -531,7 +586,7 @@ export namespace CompactionPolicyCase {
       const originalUserIDs = originalBefore
         .filter((message) => message.info.role === "user")
         .map((message) => message.info.id)
-      const entry: Record<string, unknown> = {
+      const entry: PolicyEntry = {
         name: input.name,
         round,
         sessionID: session.id,
@@ -605,7 +660,7 @@ export namespace CompactionPolicyCase {
         )
         entry.reopen = "exact projection identities"
         const compactCopy = await Session.fork({ sessionID: session.id })
-        const lanes: Record<string, unknown>[] = []
+        const lanes: PolicyLane[] = []
         entry.lanes = lanes
         const copies = [
           ["full", fullCopy],
@@ -615,7 +670,8 @@ export namespace CompactionPolicyCase {
         for (const [lane, copy] of copies) {
           const prior = await Session.messages({ sessionID: copy.id })
           const priorIDs = new Set(prior.map((message) => message.info.id))
-          const lastUser = prior.findLast((message) => message.info.role === "user")!.info as Message.User
+          const lastUser = prior.findLast((message) => message.info.role === "user")?.info
+          assert(lastUser?.role === "user", "Expected a prior user")
           await addDocument(copy.id, lastUser.id)
           const probe = await authored.user(
             copy.id,

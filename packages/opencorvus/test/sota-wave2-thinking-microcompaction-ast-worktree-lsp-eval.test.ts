@@ -1,3 +1,6 @@
+import z from "zod"
+import { Tool } from "@/tool/tool"
+import { conversationAuthority } from "./fixture/conversation-authority"
 import { afterEach, describe, expect, test } from "bun:test"
 import fsSync from "node:fs"
 import { mkdir, writeFile } from "node:fs/promises"
@@ -30,7 +33,7 @@ function makeModel(overrides: {
   contextLimit?: number
   outputLimit?: number
 }): Provider.Model {
-  return {
+  return Provider.Model.parse({
     id: overrides.id,
     providerID: overrides.providerID,
     name: overrides.id,
@@ -49,7 +52,7 @@ function makeModel(overrides: {
       input: { text: true, image: true, audio: false, video: false, pdf: true },
       output: { text: true, image: false, audio: false, video: false, pdf: false },
     },
-    cost: { input: 0, output: 0, cache: { read: 0, write: 0 } },
+    cost: { available: true, input: 0, output: 0, cache: { read: 0, write: 0 } },
     limit: {
       context: overrides.contextLimit ?? 128_000,
       output: overrides.outputLimit ?? 16_000,
@@ -58,7 +61,7 @@ function makeModel(overrides: {
     headers: {},
     status: "active",
     release_date: "2026-12-13",
-  } as unknown as Provider.Model
+  })
 }
 
 afterEach(async () => {
@@ -235,20 +238,21 @@ describe("Wave-2 SOTA Harness Alignment (P0 Thinking & Sandbox Egress, P1 Micro-
           ...followUpPair,
         ]
         const dsNormalized = await ProviderTransform.message(plainAndToolHistory, deepseekModel)
-        // Plain text assistant turn has no bogus empty reasoning_content injected
-        expect((dsNormalized[1] as any).providerOptions?.openaiCompatible?.reasoning_content).toBeUndefined()
-        // Tool-calling assistant turn carries exact reasoning_content and strips reasoning part from content array
-        expect((dsNormalized[3] as any).providerOptions?.openaiCompatible?.reasoning_content).toBe(
-          "Let me inspect src/index.ts first.",
-        )
-        expect(Array.isArray(dsNormalized[3]?.content) && (dsNormalized[3]!.content as any[]).some((p) => p.type === "reasoning")).toBe(
-          false,
-        )
-
         const kimiNormalized = await ProviderTransform.message(plainAndToolHistory, kimiThinkingModel)
-        expect((kimiNormalized[3] as any).providerOptions?.openaiCompatible?.reasoning_content).toBe(
-          "Let me inspect src/index.ts first.",
-        )
+        for (const messages of [dsNormalized, kimiNormalized]) {
+          expect(messages[1]).toEqual({ role: "assistant", content: [{ type: "text", text: "Hello!" }] })
+          const turn = messages[3]
+          if (turn?.role !== "assistant" || !Array.isArray(turn.content)) throw Error("Expected a tool-calling assistant")
+          expect(turn.providerOptions?.openaiCompatible?.reasoning_content).toBe("Let me inspect src/index.ts first.")
+          expect(turn.content).toEqual([
+            { type: "text", text: "Reading src/index.ts." },
+            {
+              type: "tool-call", toolCallId: "call_step_1", toolName: "read",
+              input: { filePath: "src/index.ts" },
+              providerOptions: { google: { thoughtSignature: "gemini_thought_sig_1" } },
+            },
+          ])
+        }
       },
     })
   }, 30_000)
@@ -290,7 +294,8 @@ describe("Wave-2 SOTA Harness Alignment (P0 Thinking & Sandbox Egress, P1 Micro-
             "utf8",
           )
 
-          const makeCtx = (callID: string) =>
+          const executionAuthority = await conversationAuthority(session.id)
+          const makeCtx = (callID: string): Tool.Context =>
             ({
               sessionID: session.id,
               messageID: Identifier.ascending("message"),
@@ -298,16 +303,11 @@ describe("Wave-2 SOTA Harness Alignment (P0 Thinking & Sandbox Egress, P1 Micro-
               callID,
               abort: new AbortController().signal,
               messages: [],
-              executionAuthority: {
-                kind: "conversation",
-                sessionID: session.id,
-                projectID: Instance.project.id,
-                directory: project.path,
-              },
+              executionAuthority,
+              executionSurface: Tool.executionSurface([BashTool.id], []),
               extra: {},
               metadata: () => {},
-              ask: async () => {},
-            }) as any
+            })
 
           const bin = JSON.stringify(process.execPath)
           const scriptArg = JSON.stringify(probeScript)
@@ -322,13 +322,14 @@ describe("Wave-2 SOTA Harness Alignment (P0 Thinking & Sandbox Egress, P1 Micro-
             makeCtx("call_sandbox_default"),
           )
 
+          expect(restrictedRes.metadata.exit, restrictedRes.output).toBe(0)
           const parseBashStdoutJson = (toolOutput: string) => {
-            const shellEnvelope = JSON.parse(toolOutput.split("\n\n<bash_metadata>")[0]!) as { stdout: string }
-            return JSON.parse(shellEnvelope.stdout.trim()) as {
-              proxied: boolean
-              proxy?: string
-              statusCode?: number
-            }
+            const envelope = z.object({ stdout: z.string() }).parse(JSON.parse(toolOutput.split("\n\n<bash_metadata>")[0]!))
+            return z.object({
+              proxied: z.boolean(),
+              proxy: z.string().optional(),
+              statusCode: z.number().optional(),
+            }).parse(JSON.parse(envelope.stdout))
           }
 
           if (process.platform === "win32") {
@@ -573,6 +574,8 @@ describe("Wave-2 SOTA Harness Alignment (P0 Thinking & Sandbox Egress, P1 Micro-
             title: "Parent worktree coordinator",
             permission: [{ permission: "*", pattern: "*", action: "allow" }],
           })
+          const executionAuthority = await conversationAuthority(parentSession.id)
+          const executionSurface = Tool.executionSurface([DelegateAgentTool.id], [])
           const metadataSnapshots: Array<Record<string, unknown>> = []
           const model = await Provider.getModel("mock-wt", "wt-coder")
 
@@ -590,20 +593,15 @@ describe("Wave-2 SOTA Harness Alignment (P0 Thinking & Sandbox Egress, P1 Micro-
               callID: "call_delegate_wt_dirty",
               abort: new AbortController().signal,
               messages: [],
-              executionAuthority: {
-                kind: "conversation",
-                sessionID: parentSession.id,
-                projectID: Instance.project.id,
-                directory: project.path,
-              },
+              executionAuthority,
+              executionSurface,
               extra: {
                 model,
               },
               metadata: (payload: { metadata?: Record<string, unknown> }) => {
                 if (payload.metadata) metadataSnapshots.push(payload.metadata)
               },
-              ask: async () => {},
-            } as any,
+            },
           )
 
           const parsedDirty = JSON.parse(dirtyResult.output)
@@ -645,18 +643,13 @@ describe("Wave-2 SOTA Harness Alignment (P0 Thinking & Sandbox Egress, P1 Micro-
               callID: "call_delegate_wt_clean",
               abort: new AbortController().signal,
               messages: [],
-              executionAuthority: {
-                kind: "conversation",
-                sessionID: parentSession.id,
-                projectID: Instance.project.id,
-                directory: project.path,
-              },
+              executionAuthority,
+              executionSurface,
               extra: {
                 model,
               },
               metadata: () => {},
-              ask: async () => {},
-            } as any,
+            },
           )
           const parsedClean = JSON.parse(cleanResult.output)
           expect(parsedClean.worktree.state).toBe("active")
@@ -680,16 +673,11 @@ describe("Wave-2 SOTA Harness Alignment (P0 Thinking & Sandbox Egress, P1 Micro-
                   callID: "call_delegate_wt_discard_clean",
                   abort: new AbortController().signal,
                   messages: [],
-                  executionAuthority: {
-                    kind: "conversation",
-                    sessionID: parentSession.id,
-                    projectID: Instance.project.id,
-                    directory: project.path,
-                  },
+                  executionAuthority,
+                  executionSurface,
                   extra: { model },
                   metadata: () => {},
-                  ask: async () => {},
-                } as any,
+                },
               )
             ).output,
           )

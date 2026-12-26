@@ -1,10 +1,11 @@
+import { processorWithStep } from "../fixture/processor"
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { Bus } from "@/bus"
 import { Identifier } from "@/id/id"
 import { UserInputProvenance } from "@/memory/user-input-provenance"
 import { ensureMissionSession } from "@/mission/session"
 import { Instance } from "@/project/instance"
-import { Provider, type Provider as ProviderType } from "@/provider/provider"
+import { Provider } from "@/provider/provider"
 import { Session, SessionStatus } from "@/session"
 import { resolveSessionActivityStatus } from "@/session/lifecycle"
 import { SessionInbox } from "@/session/inbox"
@@ -24,8 +25,8 @@ import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 const testModel = { providerID: "test", modelID: "session-inbox-mock" }
 
-function mockProviderModel(): ProviderType.Model {
-  return {
+function mockProviderModel(): Provider.Model {
+  return Provider.Model.parse({
     id: testModel.modelID,
     providerID: testModel.providerID,
     name: "Session Inbox Test Model",
@@ -40,12 +41,12 @@ function mockProviderModel(): ProviderType.Model {
       input: { text: true, image: true, audio: false, video: false, pdf: false },
       output: { text: true, image: false, audio: false, video: false, pdf: false },
     },
-    api: { id: testModel.modelID, url: "https://session-inbox.test.invalid", npm: "@ai-sdk/anthropic" },
+    api: { id: testModel.modelID, url: "https://session-inbox.test.invalid", npm: "@ai-sdk/anthropic", protocol: "anthropic-messages" },
     options: {},
     headers: {},
     status: "active",
     release_date: "2026-12-11",
-  } as ProviderType.Model
+  })
 }
 
 afterEach(async () => {
@@ -249,9 +250,8 @@ describe("SessionLoop dual-lane execution, mid-turn steer, and Stop parking", ()
         const release = Promise.withResolvers<void>()
         const inputs: string[] = []
         const modelSpy = spyOn(Provider, "getModel").mockResolvedValue(mockProviderModel())
-        const processorSpy = spyOn(SessionProcessor, "create").mockImplementation(((input: any) => ({
-          message: input.assistantMessage,
-          process: withPreparedProcessorStep(async ({ abort }) => {
+        const processorSpy = spyOn(SessionProcessor, "create").mockImplementation(processorWithStep((input) =>
+          withPreparedProcessorStep(async ({ abort }) => {
             const messages = await Session.messages({ sessionID: session.id })
             const text = messages.findLast((m) => m.info.role === "user")!.parts.find((p) => p.type === "text")!.text
             inputs.push(text)
@@ -272,7 +272,7 @@ describe("SessionLoop dual-lane execution, mid-turn steer, and Stop parking", ()
             await Session.updateMessage(input.assistantMessage)
             return "stop" as const
           }),
-        })) as any)
+        ))
         try {
           const enqueue = (text: string) =>
             SessionInboxRunner.enqueueAndWake({ ...target, model: testModel, parts: [{ type: "text", text }] })
@@ -439,9 +439,8 @@ describe("SessionLoop dual-lane execution, mid-turn steer, and Stop parking", ()
           turn3Started = resolve
         })
 
-        const processorSpy = spyOn(SessionProcessor, "create").mockImplementation(((createInput: any) => ({
-          message: createInput.assistantMessage,
-          process: withPreparedProcessorStep(async (processInput) => {
+        const processorSpy = spyOn(SessionProcessor, "create").mockImplementation(processorWithStep((createInput) =>
+          withPreparedProcessorStep(async (processInput) => {
             callCount += 1
             const messages = await Session.messages({ sessionID: session.id })
             const lastUser = messages.findLast((m) => m.info.role === "user")!
@@ -488,7 +487,7 @@ describe("SessionLoop dual-lane execution, mid-turn steer, and Stop parking", ()
             await Session.updateMessage(createInput.assistantMessage)
             return "stop" as const
           }),
-        })) as any)
+        ))
 
         try {
           // 1. Enqueue Turn 1 into idle Session -> starts draining immediately.
@@ -624,9 +623,8 @@ describe("SessionLoop dual-lane execution, mid-turn steer, and Stop parking", ()
           })
         })
 
-        const processorSpy = spyOn(SessionProcessor, "create").mockImplementation(((createInput: any) => ({
-          message: createInput.assistantMessage,
-          process: withPreparedProcessorStep(async () => {
+        const processorSpy = spyOn(SessionProcessor, "create").mockImplementation(processorWithStep((createInput) =>
+          withPreparedProcessorStep(async () => {
             callCount += 1
             if (callCount === 1) {
               turn1Started()
@@ -645,7 +643,7 @@ describe("SessionLoop dual-lane execution, mid-turn steer, and Stop parking", ()
             await Session.updateMessage(createInput.assistantMessage)
             return "stop" as const
           }),
-        })) as any)
+        ))
 
         try {
           SessionInboxRunner.enqueueAndWake({
@@ -705,9 +703,8 @@ describe("SessionLoop dual-lane execution, mid-turn steer, and Stop parking", ()
         })
         const activityDuringAccept: string[] = []
 
-        const processorSpy = spyOn(SessionProcessor, "create").mockImplementation(((createInput: any) => ({
-          message: createInput.assistantMessage,
-          process: withPreparedProcessorStep(async () => {
+        const processorSpy = spyOn(SessionProcessor, "create").mockImplementation(processorWithStep((createInput) =>
+          withPreparedProcessorStep(async () => {
             callCount += 1
             activityDuringAccept.push(resolveSessionActivityStatus(session.id))
             if (callCount === 1) {
@@ -727,7 +724,7 @@ describe("SessionLoop dual-lane execution, mid-turn steer, and Stop parking", ()
             await Session.updateMessage(createInput.assistantMessage)
             return "stop" as const
           }),
-        })) as any)
+        ))
 
         try {
           const turn1Promise = SessionPrompt.prompt({
@@ -828,9 +825,8 @@ describe("SessionLoop dual-lane execution, mid-turn steer, and Stop parking", ()
         })
 
         // Match real SessionProcessor.process() which returns "continue" on normal finish="stop" turns.
-        const processorSpy = spyOn(SessionProcessor, "create").mockImplementation(((createInput: any) => ({
-          message: createInput.assistantMessage,
-          process: withPreparedProcessorStep(async () => {
+        const processorSpy = spyOn(SessionProcessor, "create").mockImplementation(processorWithStep((createInput) =>
+          withPreparedProcessorStep(async () => {
             callCount += 1
             if (callCount === 1) {
               turn1Started()
@@ -849,7 +845,7 @@ describe("SessionLoop dual-lane execution, mid-turn steer, and Stop parking", ()
             await Session.updateMessage(createInput.assistantMessage)
             return "continue" as const
           }),
-        })) as any)
+        ))
 
         try {
           const turn1Promise = SessionPrompt.prompt({

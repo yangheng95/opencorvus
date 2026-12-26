@@ -1,16 +1,23 @@
+import {
+  SchedulerMessageConflictError,
+  dispositionAfterOpening,
+  schedulerEnvelopeBoundary,
+  missionSchedulerOccurrenceDispositionForEnvelopeInTransaction,
+  type SchedulerDeliveryReceipt,
+  schedulerDeliveryIdentity,
+  encodeSchedulerEndpoint,
+  decodeSchedulerEndpoint,
+  endpointRecipient,
+  requireEndpointAuthority,
+  requireReplyAuthority,
+  schedulerSourceBodyInTransaction,
+} from "./delivery-authority"
 import { SCHEDULER_MESSAGE_EVENT_TYPE, schedulerDeliveryIsCurrentUnresolvedHead, schedulerDeliveryHeadIsDueAndUnleased } from "./scheduler-delivery-frontier"
 import { createHash } from "node:crypto"
-import { NamedError } from "@opencorvus-ai/util/error"
 import z from "zod"
-import { EngineTaskRootIngressTable, EngineTaskTable } from "@/engine/engine.sql"
+import { EngineTaskRootIngressTable } from "@/engine/engine.sql"
 import { Identifier } from "@/id/id"
-import {
-  MessageTable,
-  PartTable,
-  ToolPartRequestTable,
-  SessionControlRecordTable,
-  SessionTable,
-} from "@/session/session.sql"
+import { MessageTable, SessionTable } from "@/session/session.sql"
 import { settledRecoveryReplyExistsInTransaction } from "@/session/completed-reply"
 import {
   and,
@@ -20,20 +27,11 @@ import {
   inArray,
   sql,
 } from "@/storage/db"
-import { TaskCreatorMetadata } from "@/task-api/task-creator"
 import { ProtocolDeliveryReceiptTable, ProtocolEventTable, ProtocolInboxTable } from "./protocol.sql"
 import { projectProtocolDeliveryInTransaction, type ProtocolDeliveryRow } from "./delivery-projection"
 import { acquireControlLeaseInTransaction, activeControlLeaseInTransaction, releaseControlLeaseInTransaction } from "@/engine/control-lease"
-import {
-  ProtocolInboxDeliveryResult,
-  SchedulerEndpoint,
-  SchedulerMessageKind,
-  SchedulerMessagePayload,
-  type ProtocolAggregate,
-} from "./schema"
+import { ProtocolInboxDeliveryResult, SchedulerEndpoint, SchedulerMessageKind, SchedulerMessagePayload } from "./schema"
 import { ProtocolStore } from "./store"
-import { missionExecutionBoundaryInTransaction, type MissionExecutionClosure } from "@/mission/execution-closure-facts"
-import { assertTaskNotDeletedInTransaction, projectTaskRowInTransaction, type TaskRow } from "@/engine/store"
 import {
   activeSchedulerMissionOpenedEventIDSql,
   completedSchedulerWakeReplyExistsInTransaction,
@@ -42,601 +40,26 @@ import {
   schedulerWakeMessageMatchesInTransaction,
 } from "./session-wake-state"
 
-const ENDPOINT_PREFIX = "scheduler-endpoint:"
 const SCHEDULER_WAKE_RECOVERY_PAGE_LIMIT = 64
-function sourceBodyFromPartData(data: unknown): string | undefined {
-  if (!data || typeof data !== "object" || Array.isArray(data)) return undefined
-  const part = data as {
-    type?: unknown
-    tool?: unknown
-    input?: { message?: unknown }
-    state?: { input?: { message?: unknown } }
-    text?: unknown
-  }
-  if (
-    (part.type === "tool-request" || part.type === "tool") &&
-    part.tool === "scheduler_message" &&
-    typeof (part.input?.message ?? part.state?.input?.message) === "string"
-  ) {
-    return (part.input?.message ?? part.state?.input?.message) as string
-  }
-  return undefined
-}
 
-const SchedulerMessageAuthorityError = NamedError.create(
-  "SchedulerMessageAuthorityError",
-  z.object({ message: z.string().min(1) }),
-)
-
-export const SchedulerMessageConflictError = NamedError.create(
-  "SchedulerMessageConflictError",
-  z.object({ message: z.string().min(1), eventID: z.string().min(1).optional() }),
-)
-
-export const MissionSchedulerOccurrenceClosedError = NamedError.create(
-  "MissionSchedulerOccurrenceClosedError",
-  z.object({
-    message: z.string().min(1),
-    sessionID: Identifier.schema("session"),
-    openedEventID: Identifier.schema("protocol_event"),
-    closureEventID: Identifier.schema("protocol_event"),
-  }),
-)
-
-export type MissionSchedulerOccurrenceDisposition =
-  | { kind: "active"; openedEventID: string }
-  | { kind: "mission_closed"; openedEventID: string | null; closureEventID: string }
-
-function dispositionAfterOpening(
-  db: Database.TxOrDb,
-  opened: Extract<MissionExecutionClosure, { state: "opened" }>,
-  sequence: number,
-): MissionSchedulerOccurrenceDisposition {
-  const { sessionID, eventID: openedEventID } = opened
-  const next = missionExecutionBoundaryInTransaction(db, sessionID, { after: sequence })?.closure
-  if (!next) return { kind: "active", openedEventID }
-  if (next.state === "opened" || next.missionID !== opened.missionID) {
-    throw new Error(`Scheduler fact for Mission Session ${sessionID} cannot prove closure of opened event ${openedEventID}`)
-  }
-  return { kind: "mission_closed", openedEventID, closureEventID: next.eventID }
-}
-
-function schedulerEnvelopeBoundary(db: Database.TxOrDb, sessionID: string, envelopeID: string) {
-  const events = ProtocolEventTable
-  const envelope = db.select({ seq: events.seq }).from(events).where(and(
-    eq(events.id, envelopeID),
-    eq(events.type, SCHEDULER_MESSAGE_EVENT_TYPE),
-    eq(events.aggregate_type, "session"),
-    eq(events.aggregate_id, sessionID),
-  )).get()
-  if (!envelope) {
-    throw new SchedulerMessageConflictError({
-      message: `Scheduler inbox envelope ${envelopeID} is not an exact scheduler Message event.`,
-      eventID: envelopeID,
-    })
-  }
-  return missionExecutionBoundaryInTransaction(db, sessionID, { before: envelope.seq })
-}
-
-function missionSchedulerOccurrenceDispositionForEnvelopeInTransaction(
-  db: Database.TxOrDb,
-  sessionID: string,
-  envelopeID: string,
-): MissionSchedulerOccurrenceDisposition {
-  const prior = schedulerEnvelopeBoundary(db, sessionID, envelopeID)
-  if (!prior) throw new Error(`Scheduler Message ${envelopeID} for Mission Session ${sessionID} has no causal lifecycle boundary`)
-  if (prior.closure.state === "opened") return dispositionAfterOpening(db, prior.closure, prior.sequence)
-  return { kind: "mission_closed", openedEventID: null, closureEventID: prior.closure.eventID }
-}
-
-export function missionSchedulerOccurrenceDispositionForEnvelope(
-  sessionID: string,
-  envelopeID: string,
-): MissionSchedulerOccurrenceDisposition {
-  return Database.use((db) => missionSchedulerOccurrenceDispositionForEnvelopeInTransaction(db, sessionID, envelopeID))
-}
-
-export function missionSchedulerOccurrenceDisposition(input: {
-  sessionID: string
-  openedEventID: string | null
-}): MissionSchedulerOccurrenceDisposition {
-  const { sessionID, openedEventID } = input
-  if (!openedEventID) throw new Error(`Scheduler fact for Mission Session ${sessionID} has no exact opened occurrence binding`)
-  return Database.use((db) => {
-    const opened = missionExecutionBoundaryInTransaction(db, sessionID, { eventID: openedEventID })
-    if (opened?.closure.state !== "opened") {
-      throw new Error(`Scheduler fact for Mission Session ${sessionID} references invalid opened event ${openedEventID}`)
-    }
-    return dispositionAfterOpening(db, opened.closure, opened.sequence)
-  })
-}
-
-/** Reassert the scheduler fact's immutable Mission occurrence at the actual
- * wake admission boundary. A close/reopen between the earlier scheduler read
- * and this callback reduces to the old occurrence's closure instead of
- * admitting the wake into the new occurrence. */
-export function assertMissionSchedulerOccurrenceAdmission(input: {
-  sessionID: string
-  openedEventID: string
-  admissionOpenedEventID: string
-}): void {
-  const disposition = missionSchedulerOccurrenceDisposition({
-    sessionID: input.sessionID,
-    openedEventID: input.openedEventID,
-  })
-  if (disposition.kind === "mission_closed") {
-    throw new MissionSchedulerOccurrenceClosedError({
-      message: `Scheduler fact for Mission Session ${input.sessionID} is terminal under closure ${disposition.closureEventID}.`,
-      sessionID: input.sessionID,
-      openedEventID: input.openedEventID,
-      closureEventID: disposition.closureEventID,
-    })
-  }
-  if (disposition.openedEventID !== input.admissionOpenedEventID) {
-    throw new Error(
-      `Scheduler fact for Mission Session ${input.sessionID} was admitted against occurrence ${input.admissionOpenedEventID}, expected ${disposition.openedEventID}`,
-    )
-  }
-}
-
-export type SchedulerDeliveryReceipt = {
-  eventID: string
-  inboxID: string
-  threadID: string
-  status: "pending" | "leased" | "delivered" | "dead_letter"
-  replayed: boolean
-}
-
-function requireTaskTargetEndpoint(
-  db: Database.TxOrDb,
-  target: Extract<z.infer<typeof SchedulerEndpoint>, { kind: "task_scheduler" }>,
-) {
-  return requireTaskEndpoint(db, target)
-}
-
-export function schedulerDeliveryIdentity(input: {
-  invocationID: string
-  kind: z.input<typeof SchedulerMessageKind>
-  source: z.input<typeof SchedulerEndpoint>
-  target: z.input<typeof SchedulerEndpoint>
-}) {
-  const source = SchedulerEndpoint.parse(input.source)
-  const target = SchedulerEndpoint.parse(input.target)
-  const kind = SchedulerMessageKind.parse(input.kind)
-  const identityMaterial = JSON.stringify({ source, target, invocationID: input.invocationID, kind })
-  const eventID = Identifier.deterministic("protocol_event", `scheduler-delivery\0${identityMaterial}`)
-  return {
-    eventID,
-    inboxID: Identifier.deterministic("protocol_inbox", `scheduler-delivery\0${eventID}`),
-  }
-}
-
-export function schedulerTargetOccurrenceIdentity(inboxID: string) {
-  return {
-    messageID: Identifier.deterministic("message", `scheduler-delivery\0${inboxID}`),
-    textPartID: Identifier.deterministic("part", `scheduler-delivery\0${inboxID}`),
-    controlID: Identifier.deterministic("session_control", `scheduler-delivery\0${inboxID}`),
-  }
-}
-
-/** Fail closed before generic Session upserts can alias a different compact occurrence. */
-export function assertSchedulerTargetOccurrenceAvailableInTransaction(
-  db: Database.TxOrDb,
-  input: { inboxID: string; messageID: string; textPartID: string; controlID: string },
-) {
-  Database.requireActiveTransaction("assertSchedulerTargetOccurrenceAvailableInTransaction")
-  const message = db.select().from(MessageTable).where(eq(MessageTable.id, input.messageID)).get()
-  const part = db.select().from(PartTable).where(eq(PartTable.id, input.textPartID)).get()
-  const control = db
-    .select()
-    .from(SessionControlRecordTable)
-    .where(eq(SessionControlRecordTable.id, input.controlID))
-    .get()
-  if (message || part || control) {
-    throw new SchedulerMessageConflictError({
-      message: `Scheduler inbox ${input.inboxID} target occurrence identity is already occupied.`,
-    })
-  }
-}
-
-export function encodeSchedulerEndpoint(endpoint: z.input<typeof SchedulerEndpoint>): string {
-  return `${ENDPOINT_PREFIX}${JSON.stringify(SchedulerEndpoint.parse(endpoint))}`
-}
-
-export function decodeSchedulerEndpoint(value: string): z.infer<typeof SchedulerEndpoint> {
-  if (!value.startsWith(ENDPOINT_PREFIX)) {
-    throw new SchedulerMessageAuthorityError({ message: `Invalid scheduler endpoint encoding.` })
-  }
-  try {
-    return SchedulerEndpoint.parse(JSON.parse(value.slice(ENDPOINT_PREFIX.length)))
-  } catch (error) {
-    throw new SchedulerMessageAuthorityError({
-      message: `Invalid scheduler endpoint: ${error instanceof Error ? error.message : String(error)}`,
-    })
-  }
-}
-
-export function renderSchedulerParticipantMessage(input: {
-  eventID: string
-  kind: z.input<typeof SchedulerMessageKind>
-  source: z.input<typeof SchedulerEndpoint>
-  threadID: string
-  replyTo?: string
-  subject: string
-  message: string
-}): string {
-  const source = SchedulerEndpoint.parse(input.source)
-  const kind = SchedulerMessageKind.parse(input.kind)
-  if (kind === "reply" && !input.replyTo) {
-    throw new SchedulerMessageConflictError({ message: `Scheduler reply participant Message requires reply_to.` })
-  }
-  const sourceLabel =
-    source.kind === "task_scheduler" ? `Task scheduler ${source.task_id}` : `Mission scheduler ${source.mission_id}`
-  const subject = input.subject.replace(/[\\`*_[\]<>]/g, "\\$&")
-  return [
-    `**${subject}**`,
-    `Scheduler ${kind} · ${source.kind === "task_scheduler" ? "Task scheduler" : "Mission scheduler"}`,
-    input.message,
-    "---",
-    "#### Delivery references",
-    "```json\n" +
-      JSON.stringify(
-        {
-          source: sourceLabel,
-          event_id: input.eventID,
-          thread_id: input.threadID,
-          ...(input.replyTo ? { reply_to: input.replyTo } : {}),
-        },
-        null,
-        2,
-      ) +
-      "\n```",
-    ...(kind === "request"
-      ? [`Reply through scheduler_message with kind=reply and reply_to=${input.eventID}.`]
-      : kind === "reply"
-        ? [
-            `This correlated reply resolves request ${input.replyTo}; process it now and do not keep waiting for that request.`,
-          ]
-        : []),
-  ].join("\n\n")
-}
-
-export function taskSchedulerEndpoint(taskID: string): Extract<SchedulerEndpoint, { kind: "task_scheduler" }> {
-  const task = Database.use((db) => {
-    const row = db.select().from(EngineTaskTable).where(eq(EngineTaskTable.id, taskID)).get()
-    if (row) assertTaskNotDeletedInTransaction(db, taskID)
-    return row
-  })
-  if (!task?.session_id) throw new SchedulerMessageAuthorityError({ message: `Task ${taskID} has no root Session.` })
-  return SchedulerEndpoint.parse({
-    kind: "task_scheduler",
-    project_id: task.project_id,
-    task_id: task.id,
-    root_session_id: task.session_id,
-  }) as Extract<SchedulerEndpoint, { kind: "task_scheduler" }>
-}
-
-export function owningMissionSchedulerEndpoint(
-  taskID: string,
-): Extract<SchedulerEndpoint, { kind: "mission_scheduler" }> {
-  const task = Database.use((db) => {
-    const row = db.select().from(EngineTaskTable).where(eq(EngineTaskTable.id, taskID)).get()
-    if (row) assertTaskNotDeletedInTransaction(db, taskID)
-    return row
-  })
-  if (!task) throw new SchedulerMessageAuthorityError({ message: `Task ${taskID} does not exist.` })
-  const owner = missionOwner(task)
-  if (!owner) throw new SchedulerMessageAuthorityError({ message: `Task ${taskID} is not owned by a Mission.` })
-  return SchedulerEndpoint.parse({
-    kind: "mission_scheduler",
-    project_id: task.project_id,
-    mission_id: owner.missionID,
-    session_id: owner.sessionID,
-  }) as Extract<SchedulerEndpoint, { kind: "mission_scheduler" }>
-}
-
-function endpointRecipient(endpoint: z.infer<typeof SchedulerEndpoint>): {
-  actor: ProtocolAggregate
-  actorID: string
-  aggregate: ProtocolAggregate
-  aggregateID: string
-} {
-  if (endpoint.kind === "mission_scheduler") {
-    return { actor: "session", actorID: endpoint.session_id, aggregate: "session", aggregateID: endpoint.session_id }
-  }
-  return { actor: "task", actorID: endpoint.task_id, aggregate: "task", aggregateID: endpoint.task_id }
-}
-
-function requireMissionEndpoint(
-  db: Database.TxOrDb,
-  endpoint: Extract<z.infer<typeof SchedulerEndpoint>, { kind: "mission_scheduler" }>,
-) {
-  const session = db.select().from(SessionTable).where(eq(SessionTable.id, endpoint.session_id)).get()
-  const mission =
-    session?.metadata && typeof session.metadata === "object" && !Array.isArray(session.metadata)
-      ? (session.metadata as { mission?: { id?: unknown } }).mission
-      : undefined
-  if (
-    !session ||
-    session.project_id !== endpoint.project_id ||
-    session.kind !== "mission" ||
-    mission?.id !== endpoint.mission_id
-  ) {
-    throw new SchedulerMessageAuthorityError({
-      message: `Mission scheduler endpoint ${endpoint.mission_id}/${endpoint.session_id} is not a current Project Mission.`,
-    })
-  }
-  return session
-}
-
-function requireTaskEndpoint(
-  db: Database.TxOrDb,
-  endpoint: Extract<z.infer<typeof SchedulerEndpoint>, { kind: "task_scheduler" }>,
-) {
-  const task = db.select().from(EngineTaskTable).where(eq(EngineTaskTable.id, endpoint.task_id)).get()
-  if (!task || task.project_id !== endpoint.project_id || task.session_id !== endpoint.root_session_id) {
-    throw new SchedulerMessageAuthorityError({
-      message: `Task scheduler endpoint ${endpoint.task_id} is not bound to the declared Project/root Session.`,
-    })
-  }
-  return projectTaskRowInTransaction(db, task)
-}
-
-function missionOwner(task: Pick<TaskRow, "metadata">): { missionID: string; sessionID: string } | undefined {
-  const creator = TaskCreatorMetadata.parse(task.metadata)
-  return creator.actor === "mission"
-    ? { missionID: creator.mission.id, sessionID: creator.mission.session_id }
-    : undefined
-}
-
-function requireEndpointAuthority(
-  db: Database.TxOrDb,
-  source: z.infer<typeof SchedulerEndpoint>,
-  target: z.infer<typeof SchedulerEndpoint>,
-) {
-  if (source.project_id !== target.project_id) {
-    throw new SchedulerMessageAuthorityError({ message: `Scheduler messages cannot cross Projects.` })
-  }
-  if (source.kind === "mission_scheduler" && target.kind !== "mission_scheduler") {
-    requireMissionEndpoint(db, source)
-    const targetTask = requireTaskEndpoint(db, target)
-    const owner = missionOwner(targetTask)
-    if (owner?.missionID !== source.mission_id || owner.sessionID !== source.session_id) {
-      throw new SchedulerMessageAuthorityError({ message: `Mission does not own target Task ${targetTask.id}.` })
-    }
-    return
-  }
-  if (source.kind !== "mission_scheduler" && target.kind === "mission_scheduler") {
-    const sourceTask = requireTaskEndpoint(db, source)
-    requireMissionEndpoint(db, target)
-    const owner = missionOwner(sourceTask)
-    if (owner?.missionID !== target.mission_id || owner.sessionID !== target.session_id) {
-      throw new SchedulerMessageAuthorityError({ message: `Task ${sourceTask.id} is not owned by target Mission.` })
-    }
-    return
-  }
-  if (source.kind !== "mission_scheduler" && target.kind !== "mission_scheduler") {
-    const sourceTask = requireTaskEndpoint(db, source)
-    const targetTask = requireTaskEndpoint(db, target)
-    if (sourceTask.id === targetTask.id) {
-      throw new SchedulerMessageAuthorityError({
-        message: `Task scheduler ${sourceTask.id} cannot address itself; peer messages require a sibling Task.`,
-      })
-    }
-    const sourceOwner = missionOwner(sourceTask)
-    const targetOwner = missionOwner(targetTask)
-    if (
-      !sourceOwner ||
-      !targetOwner ||
-      sourceOwner.missionID !== targetOwner.missionID ||
-      sourceOwner.sessionID !== targetOwner.sessionID
-    ) {
-      throw new SchedulerMessageAuthorityError({ message: `Scheduler peer Tasks must share one exact owning Mission.` })
-    }
-    return
-  }
-  throw new SchedulerMessageAuthorityError({ message: `Mission-to-Mission scheduler messages are not authorized.` })
-}
-
-function sameEndpoint(left: z.infer<typeof SchedulerEndpoint>, right: z.infer<typeof SchedulerEndpoint>): boolean {
-  return encodeSchedulerEndpoint(left) === encodeSchedulerEndpoint(right)
-}
-
-function requireReplyAuthority(input: {
-  db: Database.TxOrDb
-  kind: z.infer<typeof SchedulerMessageKind>
-  source: z.infer<typeof SchedulerEndpoint>
-  target: z.infer<typeof SchedulerEndpoint>
-  replyTo?: string
-  correlationID: string
-  threadID: string
-}) {
-  if (input.kind !== "reply") {
-    if (input.replyTo) throw new SchedulerMessageConflictError({ message: `Only a reply may carry reply_to.` })
-    return
-  }
-  if (!input.replyTo) throw new SchedulerMessageConflictError({ message: `Scheduler reply requires reply_to.` })
-  const requestRow = input.db.select().from(ProtocolEventTable).where(eq(ProtocolEventTable.id, input.replyTo)).get()
-  if (!requestRow || requestRow.type !== SCHEDULER_MESSAGE_EVENT_TYPE || requestRow.kind !== "command") {
-    throw new SchedulerMessageConflictError({ message: `Scheduler reply target is not a pending request.` })
-  }
-  const requestPayload = SchedulerMessagePayload.parse(requestRow.payload)
-  if (requestPayload.message_kind !== "request") {
-    throw new SchedulerMessageConflictError({ message: `Scheduler reply target is not a request.` })
-  }
-  if (
-    !sameEndpoint(decodeSchedulerEndpoint(requestRow.source), input.target) ||
-    !requestRow.target ||
-    !sameEndpoint(decodeSchedulerEndpoint(requestRow.target), input.source) ||
-    requestRow.correlation_id !== input.correlationID ||
-    requestPayload.thread_id !== input.threadID
-  ) {
-    throw new SchedulerMessageConflictError({
-      message: `Scheduler reply endpoints, correlation, or thread do not reverse request ${requestRow.id}.`,
-      eventID: requestRow.id,
-    })
-  }
-  const existingReply = input.db
-    .select({ id: ProtocolEventTable.id })
-    .from(ProtocolEventTable)
-    .where(
-      and(
-        eq(ProtocolEventTable.type, SCHEDULER_MESSAGE_EVENT_TYPE),
-        eq(ProtocolEventTable.kind, "reply"),
-        eq(ProtocolEventTable.reply_to, requestRow.id),
-      ),
-    )
-    .get()
-  if (existingReply) {
-    throw new SchedulerMessageConflictError({
-      message: `Scheduler request ${requestRow.id} already has reply ${existingReply.id}.`,
-      eventID: existingReply.id,
-    })
-  }
-}
-
-function requireSourceOccurrence(
-  db: Database.TxOrDb,
-  input: {
-    source: SchedulerEndpoint
-    sourceMessageID?: string
-    sourcePartID?: string
-    sourceSettlementEventID?: string
-  },
-) {
-  const hasMessage = Boolean(input.sourceMessageID || input.sourcePartID)
-  const hasSettlement = Boolean(input.sourceSettlementEventID)
-  if (hasMessage === hasSettlement) {
-    throw new SchedulerMessageAuthorityError({
-      message: `Scheduler message requires exactly one source occurrence: Message/Part or Task settlement event.`,
-    })
-  }
-  if (hasMessage && (!input.sourceMessageID || !input.sourcePartID)) {
-    throw new SchedulerMessageAuthorityError({
-      message: `Scheduler Message source requires both source Message and exact Part identities.`,
-    })
-  }
-  if (input.sourceMessageID) {
-    const expectedSessionID =
-      input.source.kind === "mission_scheduler" ? input.source.session_id : input.source.root_session_id
-    const message = db
-      .select({ id: MessageTable.id, sessionID: MessageTable.session_id, data: MessageTable.data })
-      .from(MessageTable)
-      .where(eq(MessageTable.id, input.sourceMessageID))
-      .get()
-    const sourceSessionAuthorized = (() => {
-      if (!message) return false
-      if (input.source.kind !== "task_scheduler") return message.sessionID === expectedSessionID
-      let cursor: string | null | undefined = message.sessionID
-      const visited = new Set<string>()
-      while (cursor && !visited.has(cursor)) {
-        if (cursor === input.source.root_session_id) return true
-        visited.add(cursor)
-        cursor = db
-          .select({ parentID: SessionTable.parent_id })
-          .from(SessionTable)
-          .where(eq(SessionTable.id, cursor))
-          .get()?.parentID
-      }
-      return false
-    })()
-    if (!message || !sourceSessionAuthorized) {
-      throw new SchedulerMessageAuthorityError({
-        message: `Scheduler source Message ${input.sourceMessageID} does not belong to source endpoint Session lineage ${expectedSessionID}.`,
-      })
-    }
-    const sourceSession = db
-      .select({ kind: SessionTable.kind })
-      .from(SessionTable)
-      .where(eq(SessionTable.id, message.sessionID))
-      .get()
-    if (input.source.kind === "task_scheduler" && sourceSession?.kind !== "orchestrator") {
-      throw new SchedulerMessageAuthorityError({
-        message: `Task scheduler source Message ${input.sourceMessageID} must belong to its Orchestrator Session, not ${sourceSession?.kind ?? "a missing Session"}.`,
-      })
-    }
-    const messageData = message.data as { role?: unknown } | undefined
-    if (messageData?.role !== "assistant") {
-      throw new SchedulerMessageAuthorityError({
-        message: `Scheduler source Message ${input.sourceMessageID} must be the assistant tool-call Message.`,
-      })
-    }
-    if (input.sourcePartID) {
-      const part =
-        db
-          .select({ id: PartTable.id })
-          .from(PartTable)
-          .where(and(eq(PartTable.id, input.sourcePartID), eq(PartTable.message_id, input.sourceMessageID)))
-          .get() ??
-        db
-          .select({ id: ToolPartRequestTable.id })
-          .from(ToolPartRequestTable)
-          .where(
-            and(
-              eq(ToolPartRequestTable.id, input.sourcePartID),
-              eq(ToolPartRequestTable.message_id, input.sourceMessageID),
-            ),
-          )
-          .get()
-      if (!part) {
-        throw new SchedulerMessageAuthorityError({
-          message: `Scheduler source Part ${input.sourcePartID} does not belong to source Message ${input.sourceMessageID}.`,
-        })
-      }
-    }
-  }
-  if (input.sourceSettlementEventID) {
-    if (input.source.kind === "mission_scheduler") {
-      throw new SchedulerMessageAuthorityError({
-        message: `Mission scheduler cannot author a Task settlement occurrence.`,
-      })
-    }
-    const event = db
-      .select()
-      .from(ProtocolEventTable)
-      .where(eq(ProtocolEventTable.id, input.sourceSettlementEventID))
-      .get()
-    if (
-      !event ||
-      event.aggregate_type !== "task" ||
-      event.aggregate_id !== input.source.task_id ||
-      !["task.settled", "task.stop.settled"].includes(event.type)
-    ) {
-      throw new SchedulerMessageAuthorityError({
-        message: `Scheduler settlement source ${input.sourceSettlementEventID} does not belong to Task ${input.source.task_id}.`,
-      })
-    }
-  }
-}
-
-export function schedulerSourceBodyInTransaction(
-  db: Database.TxOrDb,
-  input: { source: SchedulerEndpoint; sourceMessageID?: string; sourcePartID?: string; sourceSettlementEventID?: string },
-): string {
-  requireSourceOccurrence(db, input)
-  if (input.sourceSettlementEventID) {
-    const event = db
-      .select()
-      .from(ProtocolEventTable)
-      .where(eq(ProtocolEventTable.id, input.sourceSettlementEventID))
-      .get()
-    if (!event) throw new SchedulerMessageAuthorityError({ message: `Scheduler settlement source is missing.` })
-    return JSON.stringify(event.payload ?? {})
-  }
-  const part =
-    db
-      .select({ data: ToolPartRequestTable.data })
-      .from(ToolPartRequestTable)
-      .where(eq(ToolPartRequestTable.id, input.sourcePartID!))
-      .get() ?? db.select({ data: PartTable.data }).from(PartTable).where(eq(PartTable.id, input.sourcePartID!)).get()
-  const body = sourceBodyFromPartData(part?.data)
-  if (!body?.trim()) {
-    throw new SchedulerMessageAuthorityError({
-      message: `Scheduler source Part ${input.sourcePartID} has no message body.`,
-    })
-  }
-  return body
-}
+export {
+  SchedulerMessageConflictError,
+  MissionSchedulerOccurrenceClosedError,
+  type MissionSchedulerOccurrenceDisposition,
+  missionSchedulerOccurrenceDispositionForEnvelope,
+  missionSchedulerOccurrenceDisposition,
+  assertMissionSchedulerOccurrenceAdmission,
+  type SchedulerDeliveryReceipt,
+  schedulerDeliveryIdentity,
+  schedulerTargetOccurrenceIdentity,
+  assertSchedulerTargetOccurrenceAvailableInTransaction,
+  encodeSchedulerEndpoint,
+  decodeSchedulerEndpoint,
+  renderSchedulerParticipantMessage,
+  taskSchedulerEndpoint,
+  owningMissionSchedulerEndpoint,
+  schedulerSourceBodyInTransaction,
+} from "./delivery-authority"
 
 function parseDeliveryRow(row: ProtocolDeliveryRow) {
   return {
@@ -774,12 +197,6 @@ export function enqueueSchedulerMessageInTransaction(
   // Session aggregates own their identity in aggregate_id; only Task envelopes carry a related root Session.
   const expectedSessionID = target.kind === "mission_scheduler" ? null : target.root_session_id
   const expectedCausationID = input.replyTo ?? input.sourceSettlementEventID ?? null
-  if (source.kind === "task_scheduler") {
-    requireTaskEndpoint(db, source)
-  }
-  if (target.kind === "task_scheduler") {
-    requireTaskTargetEndpoint(db, target)
-  }
   requireReplyAuthority({
     db,
     kind,

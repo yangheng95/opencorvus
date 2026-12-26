@@ -36,12 +36,16 @@ function openAIModel(): Provider.Model {
       attachment: false,
       reasoning: true,
       temperature: false,
-      input: { text: true, image: false, audio: false, video: false },
-      output: { text: true, image: false, audio: false, video: false },
+      interleaved: false,
+      input: { text: true, image: false, audio: false, video: false, pdf: false },
+      output: { text: true, image: false, audio: false, video: false, pdf: false },
     },
     api: { id: "openai", npm: "@ai-sdk/openai", protocol: "openai-responses" },
     options: {},
-  } as Provider.Model
+    headers: {},
+    status: "active",
+    release_date: "2026-12-01",
+  }
 }
 
 function preparedMissionPanelTool(action: PanelActionID = "resume_task") {
@@ -51,11 +55,15 @@ function preparedMissionPanelTool(action: PanelActionID = "resume_task") {
     model: openAIModel(),
     tool: tool({
       inputSchema: panelLeafActionSchemaForAgent(action, "mission"),
-      execute: async (input) => ({ action, ...(input as Record<string, unknown>) }),
+      execute: async (input) => ({ action, ...z.record(z.string(), z.unknown()).parse(input) }),
     }),
-  }) as {
-    execute: (input: unknown, options: ToolExecutionOptions) => Promise<unknown>
-  }
+  })
+}
+
+async function executePanel(action: PanelActionID, input: unknown, options: ToolExecutionOptions<Record<string, unknown>>) {
+  const prepared = preparedMissionPanelTool(action)
+  if (!prepared.execute) throw new Error("Missing panel executor")
+  return prepared.execute(input, options)
 }
 
 function azureModel(): Provider.Model {
@@ -63,12 +71,25 @@ function azureModel(): Provider.Model {
     ...openAIModel(),
     providerID: "azure",
     api: { id: "azure-openai", npm: "@ai-sdk/azure", protocol: "openai-responses" },
-  } as Provider.Model
+  }
 }
 
-function successfulResponsesFetch(capture: { body?: Record<string, any> }) {
+const ResponsesWireRequest = z.object({
+  stream: z.boolean(),
+  parallel_tool_calls: z.boolean(),
+  tools: z.array(z.object({ type: z.string(), name: z.string(), parameters: z.record(z.string(), z.json()) })),
+  input: z.array(z.object({ role: z.string(), content: z.unknown() })),
+})
+type ResponsesWireRequest = z.output<typeof ResponsesWireRequest>
+
+function schemaObject(definition: JSONSchema7 | boolean | JSONSchema7["items"]): JSONSchema7 {
+  if (!definition || typeof definition !== "object" || Array.isArray(definition)) throw Error("Expected a schema object")
+  return definition
+}
+
+function successfulResponsesFetch(capture: { body?: ResponsesWireRequest }) {
   return (async (_input: RequestInfo | URL, init?: RequestInit) => {
-    capture.body = JSON.parse(String(init?.body)) as Record<string, any>
+    capture.body = ResponsesWireRequest.parse(JSON.parse(String(init?.body)))
     const response = {
       id: "resp_serialized_tool_contract",
       created_at: 1,
@@ -118,7 +139,7 @@ const executionOptions = {
   messages: [],
   abortSignal: new AbortController().signal,
   context: {},
-} as ToolExecutionOptions
+} satisfies ToolExecutionOptions<Record<string, unknown>>
 
 function acceptanceGap(
   readReference = "ar_1234567890abcdef",
@@ -261,7 +282,14 @@ describe("SessionLoop provider Tool execution input", () => {
             }
           }
           const requests = endpoint.promptRequests().map(({ body }) => {
-            const request = body as { stream: boolean; model: string; tools: Array<{ function: { name: string; parameters: { properties: object } } }> }
+            const request = z.object({
+              stream: z.boolean(),
+              model: z.string(),
+              tools: z.array(z.object({ function: z.object({
+                name: z.string(),
+                parameters: z.object({ properties: z.record(z.string(), z.unknown()) }),
+              }) })),
+            }).parse(body)
             const lookup = request.tools.find(item => item.function.name === "lookup")!
             return { stream: request.stream, model: request.model, fields: Object.keys(lookup.function.parameters.properties).sort() }
           })
@@ -278,7 +306,7 @@ describe("SessionLoop provider Tool execution input", () => {
   }, 60_000)
 
   test("projects native OpenAI Responses tool definitions with parallel calls enabled when configured", async () => {
-    const capture: { body?: Record<string, any> } = {}
+    const capture: { body?: ResponsesWireRequest } = {}
     const respond = successfulResponsesFetch(capture)
     const server = Bun.serve({
       hostname: "127.0.0.1",
@@ -311,13 +339,17 @@ describe("SessionLoop provider Tool execution input", () => {
           })
           const model = await Provider.getModel(target.providerID, target.modelID)
           const session = await Session.create({ kind: "assistant", title: "Read three files" })
-          const tools = Object.fromEntries(await Promise.all([ReadTool, GlobTool, BashTool].map(async (definition) => {
+          async function prepare<Schema extends z.ZodType>(definition: {
+            id: string
+            init(): Promise<{ description: string; parameters: Schema }>
+          }) {
             const { description, parameters } = await definition.init()
             return [definition.id, SessionLoop.prepareProviderTool({
               name: definition.id, source: "registry", model,
               tool: tool({ description, inputSchema: parameters }),
-            })]
-          })))
+            })] as const
+          }
+          const tools = Object.fromEntries(await Promise.all([prepare(ReadTool), prepare(GlobTool), prepare(BashTool)]))
           const response = await LLM.stream({
             requestID: "read-three-files", sessionID: session.id, model,
             agentID: "chat", agent: sessionRuntimeFromNativeAgent(await PrimaryAssistantRegistry.get("chat")),
@@ -331,7 +363,7 @@ describe("SessionLoop provider Tool execution input", () => {
           expect(body.tools.map((entry: { name: string }) => entry.name)).toEqual(["read", "glob", "bash"])
           const instructions = body.input
             .filter((entry: { role: string }) => entry.role === "developer" || entry.role === "system")
-            .map((entry: { content: string }) => entry.content)
+            .map((entry) => z.string().parse(entry.content))
           expect(instructions.join("\n")).toContain(
             "Issue independent read-only calls (`read`, `glob`) in parallel",
           )
@@ -344,25 +376,23 @@ describe("SessionLoop provider Tool execution input", () => {
   }, 30000)
 
   test("executes minimal Mission creation through its exact Provider input contract", async () => {
-    const prepared = preparedMissionPanelTool("create_task")
     const input = { title: "Duplex responder B", request: "Answer the exact scheduler request.", promptProfile: "base" }
-    expect(await prepared.execute(input, executionOptions)).toEqual({ action: "create_task", ...input })
+    expect(await executePanel("create_task", input, executionOptions)).toEqual({ action: "create_task", ...input })
     await expect(
-      prepared.execute({ ...input, allow_create_task: true }, executionOptions),
+      executePanel("create_task", { ...input, allow_create_task: true }, executionOptions),
     ).rejects.toBeInstanceOf(InvalidToolInputError)
   })
 
   test("projects one exact OpenAI panel leaf with action-specific required fields", async () => {
-    const prepared = preparedMissionPanelTool("query_task_artifacts") as unknown as { inputSchema: unknown }
-    const schema = asSchema(prepared.inputSchema as never) as {
-      jsonSchema: Record<string, any>
-      validate?: (input: unknown) => Promise<{ success: boolean; value?: unknown; error?: unknown }>
-    }
-    expect(schema.jsonSchema.required).toEqual(["queries"])
-    expect(schema.jsonSchema.properties.queries).toEqual(
+    const prepared = preparedMissionPanelTool("query_task_artifacts")
+    const schema = schemaObject(await asSchema(prepared.inputSchema).jsonSchema)
+    expect(schema.required).toEqual(["queries"])
+    const queries = schemaObject(schema.properties?.queries)
+    expect(queries).toEqual(
       expect.objectContaining({ type: "array", minItems: 1, maxItems: 8 }),
     )
-    const provider = schema.jsonSchema.properties.queries.items
+    const provider = schemaObject(queries.items)
+    if (!provider.properties) throw Error("Missing query properties")
     expect(provider.required).toEqual(expect.arrayContaining(["taskID", "page_number"]))
     expect(Object.keys(provider.properties).sort()).toEqual(
       [
@@ -392,14 +422,14 @@ describe("SessionLoop provider Tool execution input", () => {
   })
 
   test("sends the prepared Tool in a parallel OpenAI Responses request", async () => {
-    const capture: { body?: Record<string, any> } = {}
+    const capture: { body?: ResponsesWireRequest } = {}
     const model = openAIModel()
     const openAI = createOpenAI({ apiKey: "fixture", fetch: successfulResponsesFetch(capture) })
 
     const result = streamText({
       model: openAI.responses("gpt-5.6-terra"),
       prompt: "Finish without calling a Tool.",
-      tools: { panel_resume_task: preparedMissionPanelTool() as any },
+      tools: { panel_resume_task: preparedMissionPanelTool() },
       providerOptions: parallelToolRequestOptions(model),
     })
     expect(await result.text).toBe("done")
@@ -411,19 +441,26 @@ describe("SessionLoop provider Tool execution input", () => {
         tools: [expect.objectContaining({ type: "function", name: "panel_resume_task", parameters: expect.any(Object) })],
       }),
     )
-    const parameters = capture.body?.tools?.[0]?.parameters
-    const openCriterion = (parameters.properties.acceptance_gap.properties.criteria.items.anyOf ??
-      parameters.properties.acceptance_gap.properties.criteria.items.oneOf).find(
-      (variant: Record<string, any>) => variant.properties?.state?.const === "open",
-    )
-    const mapSchema = openCriterion.properties.repair_action.properties.parameters
+    const items = z.object({
+      properties: z.object({
+        acceptance_gap: z.object({ properties: z.object({
+          criteria: z.object({ items: z.object({ anyOf: z.array(z.unknown()).optional(), oneOf: z.array(z.unknown()).optional() }) }),
+        }) }),
+      }),
+    }).parse(capture.body?.tools[0]?.parameters).properties.acceptance_gap.properties.criteria.items
+    const open = z.object({ properties: z.object({
+      state: z.object({ const: z.literal("open") }),
+      repair_action: z.object({ properties: z.object({ parameters: z.record(z.string(), z.json()) }) }),
+    }) })
+    const openCriterion = (items.anyOf ?? items.oneOf)?.find((variant) => open.safeParse(variant).success)
+    const mapSchema = open.parse(openCriterion).properties.repair_action.properties.parameters
     expect(mapSchema).toEqual({ type: "object", additionalProperties: {} })
     const validate = new Ajv({ strict: false }).compile(mapSchema)
     expect(validate({ artifact_kind: "corrected-audit-receipt", retry_limit: 1, nested: { accepted: true }, evidence: [null, "receipt"] })).toBe(true)
   })
 
   test("sends the prepared Tool through Azure's dual production Responses namespace", async () => {
-    const capture: { body?: Record<string, any> } = {}
+    const capture: { body?: ResponsesWireRequest } = {}
     const model = azureModel()
     const options = parallelToolRequestOptions(model)
     const azure = createAzure({
@@ -448,7 +485,7 @@ describe("SessionLoop provider Tool execution input", () => {
             inputSchema: panelLeafActionSchemaForAgent("resume_task", "mission"),
             execute: async (input) => input,
           }),
-        }) as any,
+        }),
       },
       providerOptions: options,
     })
@@ -470,13 +507,15 @@ describe("SessionLoop provider Tool execution input", () => {
       source: "registry",
       model: openAIModel(),
       tool: tool({ inputSchema: schedule.parameters, execute: async (input) => input }),
-    }) as unknown as { inputSchema: unknown }
-    const provider = asSchema(prepared.inputSchema as never).jsonSchema as Record<string, any>
-    const variants = provider.properties.operation.anyOf as Array<Record<string, any>>
-    const history = variants.find(
-      (variant) => variant.properties.action.const === "history" || variant.properties.action.enum?.includes("history"),
-    )
-
+    })
+    const provider = schemaObject(await asSchema(prepared.inputSchema).jsonSchema)
+    if (!provider.properties) throw Error("Missing schedule properties")
+    const variants = schemaObject(provider.properties.operation).anyOf
+    const history = variants?.map(schemaObject).find((variant) => {
+      const action = schemaObject(variant.properties?.action)
+      return action.const === "history" || action.enum?.includes("history")
+    })
+    if (!history?.properties) throw Error("Missing schedule history variant")
     expect(Object.keys(provider.properties)).toEqual(["operation"])
     expect(history.required).toContain("automationId")
     expect(history.properties.automationId).toEqual(expect.objectContaining({ type: "string" }))
@@ -487,7 +526,7 @@ describe("SessionLoop provider Tool execution input", () => {
       artifact_kind: "corrected-audit-receipt",
       retry_limit: 1,
     })
-    const result = await preparedMissionPanelTool().execute(
+    const result = await executePanel("resume_task",
       {
         taskID: "task-provider-union",
         acceptance_gap: gap,
@@ -513,7 +552,7 @@ describe("SessionLoop provider Tool execution input", () => {
         expected_sha256: "1bf3add5b5fb1130d6681ef6491d24132a15f28db5f1caef38d0e8bea9f7afdf",
       },
     }]
-    const result = await preparedMissionPanelTool("create_task").execute(
+    const result = await executePanel("create_task",
       {
         title: "Analyze completed evidence",
         request: "Analyze the predecessor's declared delivery closure.",
@@ -533,7 +572,7 @@ describe("SessionLoop provider Tool execution input", () => {
   })
 
   test("maps a property absent from every panel branch to the canonical typed input error", async () => {
-    const execution = preparedMissionPanelTool("resume_task").execute(
+    const execution = executePanel("resume_task",
       {
         taskID: "task-provider-union",
         acceptance_gap: acceptanceGap(),
@@ -552,7 +591,7 @@ describe("SessionLoop provider Tool execution input", () => {
   })
 
   test("keeps a null required read Task ID as an explicit typed input error", async () => {
-    const execution = preparedMissionPanelTool("read_task_artifact").execute(
+    const execution = executePanel("read_task_artifact",
       {
         reads: [{
           taskID: null,

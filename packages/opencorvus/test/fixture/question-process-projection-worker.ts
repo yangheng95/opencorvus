@@ -1,3 +1,5 @@
+import z from "zod"
+import { SessionConversationHydration, SessionStreamEvent, SessionProtocolEvent } from "../../src/engine/model-conversation"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { Config } from "../../src/config/config"
@@ -6,7 +8,7 @@ import { Database, eq } from "../../src/storage/db"
 import { Bus } from "../../src/bus"
 import { BusPublicationOutboxTable, BusPublicationPhaseReceiptTable } from "../../src/bus/bus.sql"
 import { Question } from "../../src/question"
-import { Session } from "../../src/session"
+import { Message, Session } from "../../src/session"
 import { Server } from "../../src/server/server"
 import { SessionPromptOwner } from "../../src/session/prompt/owner"
 import { Identifier } from "../../src/id/id"
@@ -32,7 +34,9 @@ const directory = path.join(runtime, "public-project")
 const headers = { "content-type": "application/json", "x-opencorvus-directory": directory }
 const model = { providerID: "question-crash-local", modelID: "session-prompt-owner-model" }
 const controlModel = { providerID: "question-control-local", modelID: "session-prompt-owner-model" }
-const receipts: any[] = []
+type HttpReceipt<T> = { route: string; method: string; status: number; body: T }
+type StreamEvent = z.output<typeof SessionStreamEvent>
+const receipts: Array<HttpReceipt<unknown> | { route: string; error: string }> = []
 let server: ReturnType<typeof Server.listen> | undefined
 let prompt: Promise<unknown> | undefined
 let stream: ReturnType<typeof readStream> | undefined
@@ -48,7 +52,7 @@ const until = async (check: () => Promise<boolean>, label: string) => {
     await Bun.sleep(25)
   }
 }
-async function json(route: string, body?: unknown) {
+async function json<T>(schema: z.ZodType<T>, route: string, body?: unknown): Promise<HttpReceipt<T>> {
   const response = await fetch(new URL(route, server!.url), {
     method: body === undefined ? "GET" : "POST",
     headers,
@@ -56,7 +60,7 @@ async function json(route: string, body?: unknown) {
     signal: AbortSignal.timeout(30000),
   })
   const text = await response.text()
-  const data = JSON.parse(text)
+  const data = schema.parse(JSON.parse(text))
   const receipt = { route, method: body === undefined ? "GET" : "POST", status: response.status, body: data }
   receipts.push(receipt)
   return receipt
@@ -64,8 +68,8 @@ async function json(route: string, body?: unknown) {
 function readStream(response: Response) {
   const reader = response.body!.getReader(),
     decoder = new TextDecoder()
-  const events: any[] = [],
-    pending: any[] = []
+  const events: StreamEvent[] = [],
+    pending: StreamEvent[] = []
   let buffer = ""
   return {
     events,
@@ -81,7 +85,7 @@ function readStream(response: Response) {
             .map((line) => line.slice(5).trimStart())
             .join("\n")
           if (raw) {
-            const event = JSON.parse(raw)
+            const event = SessionStreamEvent.parse(JSON.parse(raw))
             events.push(event)
             pending.push(event)
           }
@@ -204,12 +208,12 @@ try {
   server = Server.listen({ hostname: "127.0.0.1", port: 0, randomPort: true })
   await write("listener", { url: server.url.toString(), directory, pid: process.pid, deadlineAt })
   if (mode === "crash") {
-    const created = await json("/session", { kind: "assistant", title: "Public ordinary Question crash boundary" })
+    const created = await json(Session.Info, "/session", { kind: "assistant", title: "Public ordinary Question crash boundary" })
     if (created.status !== 200) throw Error(`Public Session creation returned ${created.status}`)
     const session = created.body
     const messageID = Identifier.ascending("message")
     suppression = Bus.TestHooks.suppressAutomaticDurableDrain()
-    prompt = json(`/session/${session.id}/message`, {
+    prompt = json(Message.VisibleWithParts, `/session/${session.id}/message`, {
       messageID,
       agent: "chat",
       model,
@@ -225,18 +229,18 @@ try {
     })
     let request: Question.Request | undefined
     await until(async () => {
-      const current = await json("/question")
+      const current = await json(Question.Request.array(), "/question")
       if (current.status !== 200 || !Array.isArray(current.body))
         throw Error("Public Question list prerequisite failed")
       request = current.body.find((item: Question.Request) => item.sessionID === session.id)
       return Boolean(request)
     }, "actual Question Tool admission")
-    const messages = await json(`/session/${session.id}/message`)
+    const messages = await json(Message.VisibleWithParts.array(), `/session/${session.id}/message`)
     const tool = messages.body
-      .flatMap((entry: any) => entry.parts)
-      .find((part: any) => part.type === "tool" && part.tool === "question")
+      .flatMap((entry) => entry.parts)
+      .find((part) => part.type === "tool" && part.tool === "question")
     if (
-      tool?.state?.status !== "running" ||
+      tool?.type !== "tool" || tool.state.status !== "running" ||
       request!.tool?.callID !== tool.callID ||
       request!.tool?.messageID !== tool.messageID
     )
@@ -268,8 +272,10 @@ try {
     crash = true
     process.exit(23)
   }
-  const checkpoint = JSON.parse(await fs.readFile(path.join(evidence, "checkpoint.json"), "utf8"))
-  const request = Question.Request.parse(checkpoint.request)
+  const checkpoint = z.object({ request: Question.Request, tool: Message.VisiblePart }).parse(
+    JSON.parse(await fs.readFile(path.join(evidence, "checkpoint.json"), "utf8")),
+  )
+  const request = checkpoint.request
   streamAbort = new AbortController()
   const response = await fetch(new URL(`/session/${request.sessionID}/events`, server.url), {
     headers,
@@ -278,28 +284,28 @@ try {
   if (response.status !== 200) throw Error(`Cold public events returned ${response.status}: ${await response.text()}`)
   stream = readStream(response)
   const connected = await stream.next("session.connected")
-  const cold = await json(`/session/${request.sessionID}/conversation`)
+  const cold = await json(SessionConversationHydration, `/session/${request.sessionID}/conversation`)
   await write("before-bootstrap", { connected, cold, publication: await publication(request) })
-  const listed = await json("/question")
+  const listed = await json(Question.Request.array(), "/question")
   await until(async () => {
     const observed = await publication(request)
     return ["exact", "wildcard", "global"].every((phase) => observed.phases.some((value) => value.phase === phase))
   }, "original publication's normal resumed delivery settlement")
-  const after = await json(`/session/${request.sessionID}/conversation`)
-  const reply = await json(`/question/${request.id}/reply`, { answers: [["Public recovered Cedar answer"]] })
+  const after = await json(SessionConversationHydration, `/session/${request.sessionID}/conversation`)
+  const reply = await json(z.object({ name: z.literal("NotFoundError"), data: z.object({ message: z.string() }) }), `/question/${request.id}/reply`, { answers: [["Public recovered Cedar answer"]] })
   const fact = await publication(request)
-  const originalMessages = await json(`/session/${request.sessionID}/message`)
+  const originalMessages = await json(Message.VisibleWithParts.array(), `/session/${request.sessionID}/message`)
   const originalTool = originalMessages.body
-    .flatMap((entry: any) => entry.parts)
-    .find((part: any) => part.id === checkpoint.tool.id)
-  const createdControl = await json("/session", {
+    .flatMap((entry) => entry.parts)
+    .find((part) => part.id === checkpoint.tool.id)
+  const createdControl = await json(Session.Info, "/session", {
     kind: "assistant",
     parentID: request.sessionID,
     title: "Public current replyable Question control",
   })
   if (createdControl.status !== 200) throw Error("Public current child Session creation failed")
   const controlSessionID = createdControl.body.id
-  prompt = json(`/session/${controlSessionID}/message`, {
+  prompt = json(Message.VisibleWithParts, `/session/${controlSessionID}/message`, {
     messageID: Identifier.ascending("message"),
     agent: "chat",
     model: controlModel,
@@ -308,22 +314,22 @@ try {
   void prompt.catch(() => undefined)
   let current: Question.Request | undefined
   await until(async () => {
-    const pending = await json("/question")
+    const pending = await json(Question.Request.array(), "/question")
     current = pending.body.find((item: Question.Request) => item.sessionID === controlSessionID)
     return Boolean(current)
   }, "real current control Question Tool admission")
-  let event: any
+  let event: Question.Request
   do {
-    event = await stream.next("question.asked")
-  } while (event.payload.id !== current!.id)
-  const canonical = await json(`/session/${request.sessionID}/conversation`)
+    event = Question.Request.parse(SessionProtocolEvent.parse(await stream.next("question.asked")).payload)
+  } while (event.id !== current!.id)
+  const canonical = await json(SessionConversationHydration, `/session/${request.sessionID}/conversation`)
   const pendingEvents = stream.events.slice()
-  const controlReply = await json(`/question/${current!.id}/reply`, { answers: [["Actual current Cedar answer"]] })
+  const controlReply = await json(z.literal(true), `/question/${current!.id}/reply`, { answers: [["Actual current Cedar answer"]] })
   const completed = await prompt
-  const controlMessages = await json(`/session/${controlSessionID}/message`)
+  const controlMessages = await json(Message.VisibleWithParts.array(), `/session/${controlSessionID}/message`)
   const controlTool = controlMessages.body
-    .flatMap((entry: any) => entry.parts)
-    .find((part: any) => part.type === "tool" && part.tool === "question")
+    .flatMap((entry) => entry.parts)
+    .find((part) => part.type === "tool" && part.tool === "question")
   const control = {
     session: createdControl.body,
     pending: current,

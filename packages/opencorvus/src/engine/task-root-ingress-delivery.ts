@@ -68,10 +68,11 @@ import {
   type TaskControlScanContext,
   type TaskControlScanResult,
 } from "./task-control-driver"
+import { isCheckpointBlocked } from "@/storage/db-pragmas"
 import { TaskRootIngressIntegrityError } from "./task-root-ingress-integrity"
 import { joinProcessLiveness, observeProcessLiveness, ProcessLivenessOwnerUnavailableError } from "./process-liveness"
 import {
-  controlLeaseAuthorityInTransaction, releaseControlLeaseInTransaction,
+  ControlLeaseFenceLostError, controlLeaseAuthorityInTransaction, releaseControlLeaseInTransaction,
   releaseControlLeaseOnErrorPath,
   sameControlLeaseAuthority
 } from "./control-lease"
@@ -447,12 +448,8 @@ async function activate(input: {
     reservation.settleWith(operation)
     bound = true
     let renewalFailure: unknown
-    // Every durable append re-asserts this activation against its lease, so a
-    // renewal that fails cannot corrupt anything — it only risks losing the
-    // activation at expiry. A transient fault (SQLITE_BUSY, a momentarily
-    // unavailable database) is therefore retried on the next tick while the
-    // current lease still leaves room for one, instead of destroying a live
-    // Provider Turn and burning a semantic attempt against a budget of 3.
+    // A busy writer can retry while this grant covers the next tick. A failed
+    // ownership fence ends this physical activation even before local expiry.
     let currentExpiry = acquired.expiresAt
     const renewal = setInterval(() => {
       try {
@@ -463,7 +460,11 @@ async function activate(input: {
           leaseMilliseconds,
         })
       } catch (error) {
-        if (Date.now() + leaseRenewalMilliseconds < currentExpiry) {
+        if (
+          !(error instanceof ControlLeaseFenceLostError) &&
+          isCheckpointBlocked(error) &&
+          Date.now() + leaseRenewalMilliseconds < currentExpiry
+        ) {
           log.warn("Task-root lease renewal failed; retrying before expiry", {
             taskID: input.taskID,
             ingressID: ingress.id,
@@ -473,6 +474,7 @@ async function activate(input: {
           })
           return
         }
+        clearInterval(renewal)
         renewalFailure = error
         reservation?.cancel(error)
       }

@@ -53,6 +53,7 @@ export const runtimeSubscriberPrefix = `runtime:${busRuntimeID}:`
 
 export type Publication = Promise<void> & {
   readonly occurrenceID: string
+  /** Reattempt the same logical occurrence, including after preparation fails. */
   retry(): Publication
 }
 export type OwnedPublication = {

@@ -1,3 +1,4 @@
+import z from "zod"
 import { afterEach, expect, test } from "bun:test"
 import path from "node:path"
 import { CompactionNativeReference } from "../script/compaction-native-reference"
@@ -12,6 +13,20 @@ import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
 import { sessionRuntimeFromNativeAgent } from "@/agent/session-agent-runtime"
 import { installDefaultControlPlaneToolLoaders } from "@/tool/control-plane-tool-composition"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+
+const NativeResponsesRequest = z.object({
+  model: z.string(),
+  stream: z.boolean(),
+  store: z.boolean().optional(),
+  tools: z.array(z.object({ type: z.string() })).optional(),
+  input: z.array(z.union([
+    z.object({ type: z.literal("compaction"), id: z.string(), encrypted_content: z.string() }),
+    z.object({ type: z.literal("compaction_trigger") }),
+    z.object({ type: z.literal("item_reference"), id: z.string() }),
+    z.object({ type: z.literal("message").optional(), role: z.string(), content: z.unknown() }),
+    z.object({ type: z.enum(["function_call", "function_call_output"]), call_id: z.string() }),
+  ])),
+})
 
 afterEach(resetMemoryDatabase)
 
@@ -49,7 +64,7 @@ test("mixed replay keeps native and nested identities and honors Azure storage",
 })
 
 const target = { providerID: "openai", modelID: "gpt-6.1-sol" }
-const nativeItem = { type: "compaction", id: "cmp_original_state", encrypted_content: "opaque-local-完整-state" }
+const nativeItem = { type: "compaction" as const, id: "cmp_original_state", encrypted_content: "opaque-local-完整-state" }
 
 function response(
   mode: "native" | "text" | "progress" | "incomplete" | "action",
@@ -107,16 +122,16 @@ async function exercise(
   providerID = "openai",
 ) {
   const target = { providerID, modelID: "gpt-6.1-sol" }
-  const requests: any[] = []
+  const requests: z.output<typeof NativeResponsesRequest>[] = []
   const corpus = policy ? CompactionPolicyCase.definition(policy, `native-local-${policy}`) : undefined
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
     async fetch(request) {
-      const body = (await request.json()) as any
+      const body = NativeResponsesRequest.parse(await request.json())
       requests.push(body)
       if (mode === "matrix") {
-        if (body.input.at(-1).type === "compaction_trigger") return response("native")
+        if (body.input.at(-1)?.type === "compaction_trigger") return response("native")
         if (!Array.isArray(body.tools) || body.tools.length === 0)
           return response("text", { text: corpus!.update, action: corpus!.expected })
         return response("action", { action: corpus!.expected })
@@ -190,7 +205,7 @@ async function exercise(
         }
         if (mode === "matrix") {
           installDefaultControlPlaneToolLoaders()
-          const entries: any[] = []
+          const entries: CompactionPolicyCase.PolicyEntry[] = []
           await CompactionPolicyCase.run({
             name: policy!,
             nonce: `native-local-${policy}`,
@@ -213,12 +228,12 @@ async function exercise(
             nativeReference: { itemID: nativeItem.id, finish: "stop" },
           })
           expect(
-            entries[0].lanes.map((lane: any) => ({ lane: lane.lane, status: lane.status, code: lane.code })),
+            entries[0].lanes?.map((lane) => ({ lane: lane.lane, status: lane.status, code: lane.code })),
           ).toEqual(
-            ["full", "compacted", "native"].map((lane) => ({ lane, status: "passed", code: "POLICY_ACTION_MATCH" })),
+            (["full", "compacted", "native"] as const).map((lane) => ({ lane, status: "passed", code: "POLICY_ACTION_MATCH" })),
           )
           expect(requests).toHaveLength(5)
-          expect(requests[4].input.find((item: any) => item.type === "compaction")).toEqual(nativeItem)
+          expect(requests[4].input.find((item) => item.type === "compaction")).toEqual(nativeItem)
           return
         }
         const session = await Session.create({ kind: "assistant", title: "Native reference" })
@@ -268,8 +283,8 @@ async function exercise(
               model: body.model,
               stream: body.stream,
               store: body.store,
-              input: body.input.filter((item: any) =>
-                ["compaction", "compaction_trigger", "item_reference"].includes(item.type),
+              input: body.input.filter((item) =>
+                ["compaction", "compaction_trigger", "item_reference"].includes(item.type ?? "message"),
               ),
             })),
             report: result.report,
@@ -277,8 +292,8 @@ async function exercise(
         )
         expect(requests[0]).toMatchObject({ model: target.modelID, stream: true, store: false })
         expect(requests[0].input.at(-1)).toEqual({ type: "compaction_trigger" })
-        expect(requests[1].input.find((item: any) => item.type === "compaction")).toEqual(nativeItem)
-        expect(requests[2].input.find((item: any) => item.type === "item_reference")).toEqual({
+        expect(requests[1].input.find((item) => item.type === "compaction")).toEqual(nativeItem)
+        expect(requests[2].input.find((item) => item.type === "item_reference")).toEqual({
           type: "item_reference",
           id: nativeItem.id,
         })

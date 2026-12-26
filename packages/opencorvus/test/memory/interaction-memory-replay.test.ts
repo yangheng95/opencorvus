@@ -105,18 +105,19 @@ for (const kind of ["question", "question-reject", "permission", "permission-den
         : "engine.interaction.permission-replied"
       const occurrences: string[] = []
       const markdown = `# Project context\n\nThe original ${kind} decision was consumed.\n`
-      let terminal: { id: string; status: string; timeResolved: number | null } | undefined
+      let terminal: { id: string; status: NonNullable<ReturnType<typeof findInteractionByExternal>>["status"]; timeResolved: number | null } | undefined
       const subscribe = Bus.subscribe
       const subscribeInTransaction = Bus.subscribeInTransaction
       // Inject the interruption after the real subscriber's domain transaction,
       // before its Bus delivery receipt. Retry still uses the original outbox.
-      const registration = isQuestion ? spyOn(Bus, "subscribe").mockImplementation(((definition: any, callback: any, options: any) => {
+      const registration = isQuestion ? spyOn(Bus, "subscribe").mockImplementation((definition, callback, options) => {
         if (options?.durableID !== subscriberID) return subscribe(definition, callback, options)
-        return subscribe(definition, async (event: any) => {
+        return subscribe(definition, async (event) => {
           await callback(event)
           occurrences.push(event.occurrenceID)
           if (occurrences.length !== 1) return
-          const interaction = findInteractionByExternal(event.properties.requestID)!
+          const reply = rejected ? Question.Event.Rejected.properties.parse(event.properties) : Question.Event.Replied.properties.parse(event.properties)
+          const interaction = findInteractionByExternal(reply.requestID)!
           terminal = { id: interaction.id, status: interaction.status, timeResolved: interaction.time_resolved }
           expect(ProjectMemory.pending(Instance.project.id).map(entry => ({ id: entry.occurrenceID, kind: entry.occurrenceKind })))
             .toEqual([{ id: interaction.id, kind: rejected ? "interaction_reject" : "interaction_reply" }])
@@ -134,19 +135,22 @@ for (const kind of ["question", "question-reject", "permission", "permission-den
           expect(ProjectMemory.read(Instance.project.id)).toMatchObject({ revision: 1, content: markdown, pendingCount: 0 })
           throw new Error(`interrupted ${kind} subscriber after consuming its committed effect`)
         }, options)
-      }) as typeof Bus.subscribe) : spyOn(Bus, "subscribeInTransaction").mockImplementation(((definition: any, callback: any, options: any) => {
-        if (options?.durableID !== subscriberID) return subscribeInTransaction(definition, callback, options)
-        return subscribeInTransaction(definition, (event, db) => {
-          callback(event, db)
+      }) : spyOn(Bus, "subscribeInTransaction").mockImplementation((definition, callback, options, ...sync) => {
+        if (options?.durableID !== subscriberID) return subscribeInTransaction(definition, callback, options, ...sync)
+        const interrupted: typeof callback = (event, db) => {
+          const result = callback(event, db)
           occurrences.push(event.occurrenceID)
-          const interaction = findInteractionByExternal(event.properties.requestID)!
+          const reply = PermissionAuthority.Event.Replied.properties.parse(event.properties)
+          const interaction = findInteractionByExternal(reply.requestID)!
           terminal = { id: interaction.id, status: interaction.status, timeResolved: interaction.time_resolved }
           if (occurrences.length === 1) {
             expect(ProjectMemory.pending(Instance.project.id).map(entry => entry.occurrenceID)).toEqual([interaction.id])
             throw new Error("interrupt SQL effect before its success receipt")
           }
-        }, options)
-      }) as typeof Bus.subscribeInTransaction)
+          return result
+        }
+        return subscribeInTransaction(definition, interrupted, options, ...sync)
+      })
       try {
         EngineService.init()
         let requestID: string
@@ -185,7 +189,7 @@ for (const kind of ["question", "question-reject", "permission", "permission-den
           consume(Instance.project.id, interaction.id, markdown, `consume-committed-${kind}`)
           const original = Database.use(db => db.select().from(BusPublicationOutboxTable)
             .where(eq(BusPublicationOutboxTable.occurrence_id, occurrences[0]!)).get())!
-          await Bus.publishOwnedExact(PermissionAuthority.Event.Replied, original.properties as any, original.occurrence_id).retry()
+          await Bus.publishOwnedExact(PermissionAuthority.Event.Replied, PermissionAuthority.Event.Replied.properties.parse(original.properties), original.occurrence_id).retry()
           expect(ProjectMemory.read(Instance.project.id)).toMatchObject({ revision: 1, content: markdown, pendingCount: 0 })
           expect(Database.use(db => db.select().from(BusPublicationDeliveryReceiptTable)
             .where(eq(BusPublicationDeliveryReceiptTable.occurrence_id, original.occurrence_id)).all())
@@ -229,14 +233,14 @@ test("an early human denial binds the original Permission interaction before lat
     let release!: () => void
     const delayed = new Promise<void>(resolve => { release = resolve })
     const subscribe = Bus.subscribe
-    const registration = spyOn(Bus, "subscribe").mockImplementation(((definition: any, callback: any, options: any) => {
+    const registration = spyOn(Bus, "subscribe").mockImplementation((definition, callback, options) => {
       if (options?.durableID !== "engine.interaction.permission-asked") return subscribe(definition, callback, options)
-      return subscribe(definition, async (event: any) => {
-        receive(event.properties)
+      return subscribe(definition, async (event) => {
+        receive(PermissionAuthority.Event.Asked.properties.parse(event.properties))
         await delayed
         return callback(event)
       }, options)
-    }) as typeof Bus.subscribe)
+    })
     try {
       EngineService.init()
       const execution = executePermission(root.id, "early-denial")
@@ -345,7 +349,7 @@ for (const owner of ["missing", "wrong-task"] as const) {
       const pending = await pendingPermission(original.root.id, `source-${owner}`)
       const facts = Database.use(db => readPermissionRequestFacts(db, pending.request.id))!
       const malformedID = Identifier.ascending("interaction")
-      const writeMalformed = () => Database.immediateTransaction(db => {
+      const writeMalformed = () => Database.immediateTransaction<void>(db => {
         if (owner === "missing") {
           db.insert(EngineInteractionRequestTable).values({
             id: malformedID, source_kind: "permission_request", source_id: facts.requested.id,

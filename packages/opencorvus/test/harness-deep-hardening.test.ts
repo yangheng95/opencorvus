@@ -1,3 +1,5 @@
+import { processorWithStep, type ProcessInput } from "./fixture/processor"
+import { resolveProtocol } from "@/provider/protocol-resolver"
 import { conversationAuthority } from "./fixture/conversation-authority"
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { mkdir, readFile, writeFile } from "node:fs/promises"
@@ -53,14 +55,14 @@ function makeModel(overrides?: {
   context?: number
   output?: number
 }): ProviderType.Model {
-  return {
+  return Provider.Model.parse({
     id: overrides?.id ?? "gpt-5.4",
     providerID: overrides?.providerID ?? "openai",
     name: "Test Model",
     api: {
       id: overrides?.id ?? "gpt-5.4",
       url: "https://api.openai.com/v1",
-      npm: overrides?.npm ?? "@ai-sdk/openai",
+      ...resolveProtocol({ providerID: overrides?.providerID ?? "openai", npm: overrides?.npm ?? "@ai-sdk/openai" }),
     },
     capabilities: {
       temperature: true,
@@ -71,13 +73,13 @@ function makeModel(overrides?: {
       output: { text: true, audio: false, image: false, video: false, pdf: false },
       interleaved: false,
     },
-    cost: { input: 0, output: 0, cache: { read: 0, write: 0 } },
+    cost: { available: true, input: 0, output: 0, cache: { read: 0, write: 0 } },
     limit: { context: overrides?.context ?? 128_000, output: overrides?.output ?? 8_192 },
     status: "active",
     options: {},
     headers: {},
     release_date: "2026-01-01",
-  } as ProviderType.Model
+  })
 }
 
 describe("Harness Deep Hardening (6 Pillars)", () => {
@@ -198,50 +200,47 @@ describe("Harness Deep Hardening (6 Pillars)", () => {
         })
 
         const wireTools = {
-          read: { description: "Read file", inputSchema: z.object({ filePath: z.string() }) } as any,
-          apply_patch: { description: "Apply patch", inputSchema: z.object({ patchText: z.string() }) } as any,
+          read: tool({ description: "Read file", inputSchema: z.object({ filePath: z.string() }) }),
+          apply_patch: tool({ description: "Apply patch", inputSchema: z.object({ patchText: z.string() }) }),
         }
         const system0 = "FROZEN_SYSTEM0_PREFIX " + "rules ".repeat(350)
         const providerSpy = spyOn(Provider, "getModel").mockResolvedValue(testModel)
-        const configSpy = spyOn(EffectiveConfig, "effective").mockResolvedValue({
+        const configSpy = spyOn(EffectiveConfig, "effective").mockResolvedValue(Config.Info.parse({
           compaction: { tail_turns: 0 },
-        } as never)
+        }))
 
         const capturedCalls: Array<{
           systemPrecomposed?: boolean
           toolChoice?: unknown
           toolKeys: string[]
           system: string[]
-          messages: any[]
+          messages: ProcessInput["messages"]
         }> = []
 
-        const processorSpy = spyOn(SessionProcessor, "create").mockImplementation((createInput: any) => {
-          return {
-            message: createInput.assistantMessage,
-            async process(procInput: any) {
-              capturedCalls.push({
-                systemPrecomposed: procInput.systemPrecomposed,
-                toolChoice: procInput.toolChoice,
-                toolKeys: Object.keys(procInput.tools ?? {}),
-                system: procInput.system ?? [],
-                messages: procInput.messages ?? [],
-              })
-              const summaryText = "Concise continuation checkpoint preserving ORIGINAL_DISPATCH_ANCHOR_REQUIREMENT."
-              await Session.updatePart({
-                id: Identifier.ascending("part"),
-                sessionID: session.id,
-                messageID: createInput.assistantMessage.id,
-                type: "text",
-                text: summaryText,
-              })
-              createInput.assistantMessage.finish = "stop"
-              createInput.assistantMessage.time.completed = Date.now()
-              await createInput.beforeAssistantCompletion?.(createInput.assistantMessage)
-              await Session.updateMessage(createInput.assistantMessage)
-              return "continue"
-            },
-          } as any
-        })
+        const processorSpy = spyOn(SessionProcessor, "create").mockImplementation(
+          processorWithStep((createInput) => async (procInput) => {
+            capturedCalls.push({
+              systemPrecomposed: procInput.systemPrecomposed,
+              toolChoice: procInput.toolChoice,
+              toolKeys: Object.keys(procInput.tools ?? {}),
+              system: procInput.system ?? [],
+              messages: procInput.messages ?? [],
+            })
+            const summaryText = "Concise continuation checkpoint preserving ORIGINAL_DISPATCH_ANCHOR_REQUIREMENT."
+            await Session.updatePart({
+              id: Identifier.ascending("part"),
+              sessionID: session.id,
+              messageID: createInput.assistantMessage.id,
+              type: "text",
+              text: summaryText,
+            })
+            createInput.assistantMessage.finish = "stop"
+            createInput.assistantMessage.time.completed = Date.now()
+            await createInput.beforeAssistantCompletion?.(createInput.assistantMessage, false)
+            await Session.updateMessage(createInput.assistantMessage)
+            return "continue"
+          }),
+        )
 
         try {
           // 1. Predictive compaction (~91% of usableBudget, overflow=false) hits same-prefix hot cache
@@ -269,7 +268,10 @@ describe("Harness Deep Hardening (6 Pillars)", () => {
           // Anchor message appears verbatim at messages[0] and the trailing compaction instruction starts directly with checkpoint instructions
           expect(samePrefixCall.messages[0]?.role).toBe("user")
           expect(JSON.stringify(samePrefixCall.messages[0])).toContain("ORIGINAL_DISPATCH_ANCHOR_REQUIREMENT")
-          const trailingPromptText = String(samePrefixCall.messages.at(-1)?.content?.[0]?.text ?? "")
+          const trailing = samePrefixCall.messages.at(-1)?.content
+          const part = Array.isArray(trailing) ? trailing[0] : undefined
+          if (part?.type !== "text") throw Error("Expected a text compaction instruction")
+          const trailingPromptText = part.text
           expect(trailingPromptText).toContain("Write one concise, self-contained natural-language continuation summary")
           // The prompt starts directly with the agent prompt or continuation summary instructions
           // without prepending a duplicate `<dispatch-anchor-reference>` block, because messages[0]
@@ -371,9 +373,7 @@ describe("Harness Deep Hardening (6 Pillars)", () => {
         expect((outsideDesc!.scope.grant_pattern as { kind?: string })?.kind).toBe("filesystem_path")
 
         // 3. End-to-end ask-mode authorization via HarnessPort `permission_reply` + reusable allow_project grant
-        const configSpy = spyOn(Config, "get").mockResolvedValue({
-          permission_mode: "ask",
-        } as never)
+        const configSpy = spyOn(Config, "get").mockResolvedValue(Config.Info.parse({ permission_mode: "ask" }))
         const askedRequests: PermissionAuthority.Request[] = []
         const unsubAsked = Bus.subscribe(PermissionAuthority.Event.Asked, (evt) => {
           askedRequests.push(evt.properties)
@@ -455,7 +455,7 @@ describe("Harness Deep Hardening (6 Pillars)", () => {
           expect(askedRequests).toHaveLength(1)
 
           // Fast-path full_access invocation ALSO appends a permission_decision event
-          configSpy.mockResolvedValue({ permission_mode: "full_access" } as never)
+          configSpy.mockResolvedValue(Config.Info.parse({ permission_mode: "full_access" }))
           const fastResult = await PermissionAuthority.authorizeAndExecute(
             {
               projectID: Instance.project.id,
@@ -517,27 +517,23 @@ describe("Harness Deep Hardening (6 Pillars)", () => {
       allowNetwork: false,
       allowedDomains: ["API.EXAMPLE.COM"],
     })
-    const fpChangedDomains = Sandbox.policyFingerprint({
-      mode: "workspace-write",
-      modeSource: "default",
-      workspaceRoot: project.path,
-      cwd: project.path,
-      allowNetwork: false,
-      allowedDomains: ["other.example.com"],
-    })
-    const fpCapsule = Sandbox.policyFingerprint(
-      {
-        mode: "workspace-write",
-        modeSource: "default",
-        workspaceRoot: project.path,
-        allowNetwork: false,
-        allowedDomains: ["api.example.com"],
-      },
-      { executionCapsuleActive: true },
-    )
     expect(fpSubdir).toBe(fpBase)
-    expect(fpChangedDomains).not.toBe(fpBase)
-    expect(fpCapsule).not.toBe(fpBase)
+    const policy = Sandbox.resolvePolicy(project.path, {
+      env: {},
+      securityPreset: "auto",
+      config: { allowed_domains: ["OTHER.EXAMPLE.COM"], allow_network: false },
+    })
+    expect({
+      mode: policy.mode,
+      allowNetwork: policy.allowNetwork,
+      domains: policy.allowedDomains.map(domain => Sandbox.normalizeHostname(domain)),
+    }).toEqual({ mode: "workspace-write", allowNetwork: false, domains: ["other.example.com"] })
+    Sandbox.assertNetworkUrlAllowed(policy, "https://other.example.com/allowed")
+    expect(() => Sandbox.assertNetworkUrlAllowed(policy, "https://api.example.com/denied"))
+      .toThrow(Sandbox.SandboxNetworkDeniedError)
+    expect(Sandbox.wrapShellCommand({
+      shell: "/bin/sh", command: "pwd", policy, executionCapsuleActive: true,
+    })).toEqual({ executable: "/bin/sh", args: ["-c", "pwd"], sandboxed: true, backend: "execution-capsule" })
 
     await Instance.provide({
       directory: project.path,
@@ -552,16 +548,16 @@ describe("Harness Deep Hardening (6 Pillars)", () => {
           abort: new AbortController().signal,
           messages: [],
           metadata: () => {},
-          ask: async () => {},
+          executionSurface: Tool.executionSurface([BashTool.id], []),
           executionAuthority: await conversationAuthority(session.id),
           extra: {},
-        } as unknown as Tool.Context
+        }
 
         let currentConfig: Record<string, unknown> = {
           permission_mode: "full_access",
           sandbox: { mode: "full-access" },
         }
-        const configSpy = spyOn(EffectiveConfig, "effective").mockImplementation(async () => currentConfig as never)
+        const configSpy = spyOn(EffectiveConfig, "effective").mockImplementation(async () => Config.Info.parse(currentConfig))
         const wrapSpy = spyOn(Sandbox, "wrapShellCommand")
         try {
           // 1. Spawn persistent shell under full-access and move into a space-containing directory
@@ -610,13 +606,11 @@ describe("Harness Deep Hardening (6 Pillars)", () => {
             },
             ctx,
           )
-          expect(third.metadata.exit).toBe(0)
+          expect(third.metadata.exit, third.output).toBe(0)
           expect(third.output).toContain("SENTINEL=CLEAN")
           expect(third.output).toContain("reset due to sandbox policy change")
-          expect(third.metadata.pid).not.toBe(firstPid)
           const snap3 = PersistentShellRegistry.list(session.id).find((s) => s.shellID === "drift-work")
-          expect(snap3?.sandboxFingerprint).toBeTruthy()
-          expect(snap3?.sandboxFingerprint).not.toBe(snap1?.sandboxFingerprint)
+          expect(snap3).toMatchObject({ pid: third.metadata.pid, commandCount: 1, lastExitCode: 0, busy: false })
         } finally {
           wrapSpy.mockRestore()
           configSpy.mockRestore()
@@ -672,8 +666,8 @@ describe("Harness Deep Hardening (6 Pillars)", () => {
           ],
         })
 
-        let capturedLoopInput: any
-        const loopSpy = spyOn(SessionPrompt, "loop").mockImplementation(async (args: any) => {
+        let capturedLoopInput: Parameters<typeof SessionPrompt.loop>[0] | undefined
+        const loopSpy = spyOn(SessionPrompt, "loop").mockImplementation(async (args) => {
           capturedLoopInput = args
           const summaryID = Identifier.ascending("message")
           return {
@@ -773,6 +767,7 @@ describe("Harness Deep Hardening (6 Pillars)", () => {
     const reserved = structuredOutputReservation({
       format: {
         type: "json_schema",
+        retryCount: 2,
         schema: {
           type: "object",
           properties: { verdict: { type: "string" } },
@@ -787,7 +782,11 @@ describe("Harness Deep Hardening (6 Pillars)", () => {
       },
     })
     expect(reserved?.name).toBe("StructuredOutput")
-    const res = await (reserved!.tool as any).execute({ verdict: "ok" }, {})
+    if (!reserved?.tool.execute) throw Error("Expected an executable StructuredOutput reservation")
+    const result = await reserved.tool.execute({ verdict: "ok" }, {
+      toolCallId: "call_structured_output", messages: [], context: {},
+    })
+    const res = z.object({ output: z.string() }).parse(result)
     expect(res.output).toContain("Structured output captured successfully.")
     expect(recorded).toEqual({ verdict: "ok" })
 

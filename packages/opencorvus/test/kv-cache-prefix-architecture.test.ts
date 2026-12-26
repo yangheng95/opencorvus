@@ -1,3 +1,10 @@
+import type { SessionAgentRuntime } from "@/agent/session-agent-runtime"
+import { credentials, sessions } from "@/plugin/host/internal-providers"
+import { emptyResources } from "@/plugin/host/resources"
+import { IN_PROCESS_BASE_URL } from "@/server/in-process-client"
+import { supervisedHostProcessFacade } from "@/util/process-facade"
+import { Skill } from "@/skill/skill"
+import type { ResolvedSkillSurface } from "@/skill/surface"
 import { resolveProtocol } from "@/provider/protocol-resolver"
 import { afterEach, describe, expect, test } from "bun:test"
 import http from "node:http"
@@ -27,7 +34,7 @@ function makeModel(overrides: {
   npm: string
   url?: string
 }) {
-  return {
+  return Provider.Model.parse({
     id: overrides.id,
     providerID: overrides.providerID,
     name: overrides.id,
@@ -45,13 +52,13 @@ function makeModel(overrides: {
       input: { text: true, image: true, audio: false, video: false, pdf: true },
       output: { text: true, image: false, audio: false, video: false, pdf: false },
     },
-    cost: { input: 0, output: 0, cache: { read: 0, write: 0 } },
+    cost: { available: true, input: 0, output: 0, cache: { read: 0, write: 0 } },
     limit: { context: 500_000, output: 64_000 },
     options: {},
     headers: {},
     status: "active",
     release_date: "2026-12-01",
-  } as any
+  })
 }
 
 afterEach(async () => {
@@ -62,7 +69,7 @@ afterEach(async () => {
 describe("global KV prompt cache prefix architecture", () => {
   test("separates all live volatile orchestrator labels from the frozen system[0] prefix", async () => {
     const model = makeModel({ providerID: "openai", id: "gpt-6.2-sol", npm: "@ai-sdk/openai" })
-    const agent = { name: "orchestrator", options: {} } as any
+    const agent: SessionAgentRuntime = { options: {} }
     const labels = [
       "runtime:orchestrator-instructions",
       "runtime:orchestrator-wake-and-capabilities",
@@ -260,28 +267,31 @@ describe("global KV prompt cache prefix architecture", () => {
         expect(await SystemPrompt.environment(model, { sessionID: "ses_freeze_1" })).toEqual(envTurn1)
 
         const { id: sessionID } = await Session.create({ kind: "assistant", title: "Sorted skills" })
+        function row(name: string, description: string, content = "", auto_detect?: Skill.Info["auto_detect"]) {
+          const location = "genome:project:" + name
+          return {
+            name, description, location, enabled: true,
+            skill: Skill.Info.parse({ name, description, location, content, auto_detect }),
+          }
+        }
         const { stable: unsortedSkills } = SystemPrompt.sessionSkills({
           sessionID,
           surface: {
             agent: "coding",
-            family: "standard",
+            base_role: "coding",
+            scope: "session",
+            family: "production",
             tool_id: "skill",
             tool_available: true,
+            unmounted_pool_count: 0,
             skills: [
-              { name: "zeta-skill", description: "Last", enabled: true },
-              { name: "alpha-skill", description: "First", enabled: true },
-              {
-                name: "mid-skill",
-                description: "Middle",
-                enabled: true,
-                skill: {
-                  location: "genome:project:mid-skill",
-                  auto_detect: { task_signals: { request_text_any: ["交班", "接手组"] } },
-                  content: "## Trigger Signature\n\nUse for shift ownership decisions.\n\n## Procedure\nDetails",
-                },
-              },
+              row("zeta-skill", "Last"),
+              row("alpha-skill", "First"),
+              row("mid-skill", "Middle",
+                "## Trigger Signature\n\nUse for shift ownership decisions.\n\n## Procedure\nDetails",
+                { task_signals: { request_text_any: ["交班", "接手组"] } }),
             ],
-          } as any,
+          } satisfies ResolvedSkillSurface,
         })
         expect(unsortedSkills).toContain(
           '- alpha-skill: First\n- mid-skill: Request cues: ["交班","接手组"]. Scope: Use for shift ownership decisions.\n- zeta-skill: Last',
@@ -317,20 +327,34 @@ describe("global KV prompt cache prefix architecture", () => {
     const port = (server.address() as AddressInfo).port
     try {
       let activeAccount = "acct_1"
+      await using project = await memoryProject("codex-routing")
+      const pluginInput = await Instance.provide({
+        directory: project.path,
+        fn: async (): Promise<Parameters<typeof CodexAuthPlugin>[0]> => ({
+          credentials: { ...credentials, refresh: async () => { throw Error("Unexpected token refresh") } },
+          sessions,
+          project: Instance.project,
+          directory: Instance.directory,
+          worktree: Instance.worktree,
+          serverUrl: new URL(IN_PROCESS_BASE_URL),
+          process: supervisedHostProcessFacade("plugin:codex-routing", false),
+          resources: emptyResources(),
+        }),
+      })
       const hooks = await CodexAuthPlugin(
-        {
-          credentials: {
-            refresh: async () => {
-              throw new Error("unexpected refresh")
-            },
-          },
-        } as any,
+        pluginInput,
         { codexApiEndpoint: `http://127.0.0.1:${port}/backend-api/codex/responses` },
       )
 
       const chatHeaders: Record<string, string> = {}
+      const model = makeModel({ providerID: "openai", id: "gpt-6.2-sol", npm: "@ai-sdk/openai" })
+      const info = { id: "openai", name: "OpenAI", source: "config" as const, env: [], models: { [model.id]: model }, options: {} }
+      const headersInput: Parameters<NonNullable<typeof hooks["provider.chat.headers"]>>[0] = {
+        sessionID: "ses_sticky_1", agent: "work", requestID: "input-1", model,
+        provider: { source: info.source, info, options: info.options },
+      }
       await hooks["provider.chat.headers"]!(
-        { model: makeModel({ providerID: "openai", id: "gpt-6.2-sol", npm: "@ai-sdk/openai" }), sessionID: "ses_sticky_1" } as any,
+        headersInput,
         { headers: chatHeaders },
       )
       expect(chatHeaders["thread-id"]).toBe("ses_sticky_1")
@@ -345,9 +369,11 @@ describe("global KV prompt cache prefix architecture", () => {
           expires: Date.now() + 3_600_000,
           accountId: activeAccount,
         }),
-        {} as any,
+        info,
       )
 
+      const { fetch: send, baseURL } = loaded
+      if (typeof send !== "function" || typeof baseURL !== "string") throw Error("Missing Codex transport")
       const post = async (issued: string, {
         agentID = "work", requestID = "input-1", model = "gpt-6.2-sol", sessionID = "ses_sticky_1",
         outcome = "ok", scoped = true,
@@ -360,7 +386,8 @@ describe("global KV prompt cache prefix architecture", () => {
           sessionID, origin: "agent",
           streamRequest: { agentID, requestID, providerID: "openai", modelID: model, apiModelID: model },
         } : undefined)
-        const response = await loaded.fetch!(`${loaded.baseURL}/responses`, init)
+        const response = await send(`${baseURL}/responses`, init)
+        if (!(response instanceof Response)) throw Error("Invalid Codex transport response")
         return [response.status, await response.text()]
       }
 
@@ -401,7 +428,7 @@ describe("global KV prompt cache prefix architecture", () => {
   test("freezes project-memory inside system[0] so tool loops stay strictly append-only without trailing developer relocation", async () => {
     await using project = await memoryProject("kv-project-memory-freeze")
     const model = makeModel({ providerID: "openai", id: "gpt-6.2-sol", npm: "@ai-sdk/openai" })
-    const agent = { name: "work", options: {} } as any
+    const agent: SessionAgentRuntime = { options: {} }
 
     await Instance.provide({
       directory: project.path,
@@ -576,7 +603,7 @@ describe("global KV prompt cache prefix architecture", () => {
           npm: "@ai-sdk/openai-compatible",
           url: "https://api.deepseek.com",
         })
-        const agent = { name: "work", options: {} } as any
+        const agent: SessionAgentRuntime = { options: {} }
 
         const composedTurn1 = await LLM.composeSystem({
           agentID: "work",

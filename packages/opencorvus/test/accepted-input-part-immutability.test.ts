@@ -14,6 +14,25 @@ afterEach(async () => {
   await resetMemoryDatabase()
 })
 
+test("an erased asynchronous commit rolls back the message before synchronous retry", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const { id: sessionID } = await Session.create({ kind: "assistant" })
+    const info: Message.User = {
+      id: Identifier.ascending("message"), sessionID, role: "user", author: "user", agent: "chat",
+      model: { providerID: "local", modelID: "review" }, time: { created: 100 },
+    }
+    // A callback arriving through a void-typed boundary still needs the runtime check.
+    const erased: () => void = async () => {}
+    await expect(Session.persistMessageWithCommit({ info, parts: [] }, erased))
+      .rejects.toThrow("Session.persistMessageWithCommitInTransaction callback must be synchronous")
+    const saved = await Session.persistMessageWithCommit({ info, parts: [] }, () => {
+      Database.requireActiveTransaction("synchronous retry")
+    })
+    expect(saved.info).toMatchObject({ id: info.id, role: "user", sessionID })
+  } })
+})
+
 test("deferred message reads return the accepted user and final reply with their current parts", async () => {
   await using project = await memoryProject()
   await Instance.provide({ directory: project.path, fn: async () => {

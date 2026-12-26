@@ -7,7 +7,7 @@ import { Instance } from "@/project/instance"
 import { PermissionAuthority } from "@/permission/authority"
 import { Config } from "@/config/config"
 import { Session } from "@/session"
-import { PersistentShellRegistry as registry, type PersistentShellSpawnInput } from "@/shell/persistent-shell"
+import { detectPersistentShellFlavor, PersistentShellRegistry as registry, type PersistentShellSpawnInput } from "@/shell/persistent-shell"
 import { ProcessSupervisor } from "@/shell/process-supervisor"
 import { BashTool } from "@/tool/bash"
 import { Tool } from "@/tool/tool"
@@ -19,7 +19,7 @@ afterEach(async () => {
 })
 
 let sequence = 0
-function worker(cwd: string) {
+function worker(cwd: string, status = "0") {
   const stdin = new PassThrough(), stdout = new PassThrough(), stderr = new PassThrough()
   const exit = Promise.withResolvers<number>(), output = Promise.withResolvers<void>()
   const terminate = async () => { exit.resolve(0); output.resolve() }
@@ -34,7 +34,7 @@ function worker(cwd: string) {
     const [header, cmd] = bytes.toString().split("\n")
     const token = header.split(" ")[1]
     const complete = (dir: string) => {
-      stdout.write(`ready\n__OC_OUT_${token}__:0:${dir}\n`)
+      stdout.write(`ready\n__OC_OUT_${token}__:${status}:${dir}\0`)
       stderr.write(`\n__OC_ERR_${token}__\n`)
     }
     if (cmd === "hold") held.resolve(complete)
@@ -50,6 +50,45 @@ function launch(sessionID: string, shellID: string, spawnInput: Partial<Persiste
     spawnInput: { shell: "bash", cwd: process.cwd(), env: {}, spawn: async options => worker(options.cwd).handle, ...spawnInput },
   })
 }
+
+test("persistent shell capability follows the supported worker protocols", () => {
+  expect(["fish", "/bin/fish", "nu", "NU.EXE", "cmd", "pwsh.exe", "bash"].map(detectPersistentShellFlavor))
+    .toEqual(["unsupported", "unsupported", "unsupported", "unsupported", "unsupported", "powershell", "posix"])
+})
+
+test("the native worker reports its directory across consecutive framed commands", async () => {
+  await using project = await memoryDirectory()
+  const windows = process.platform === "win32"
+  const shell = windows
+    ? path.join(process.env.SystemRoot!, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+    : "/bin/sh"
+  const cwd = path.join(project.path, windows ? " inner space" : " inner\nspace ")
+  await mkdir(cwd)
+  const execute = (command: string) => registry.execute({
+    sessionID: "native-frames", shellID: "directory", timeoutMs: 15000, abort: AbortSignal.timeout(20000),
+    command, spawnInput: { shell, cwd, env: process.env, spawn: ProcessSupervisor.spawnHostShell },
+  })
+  try {
+    const first = await execute(windows ? "[Console]::Write('first')" : "printf first")
+    const next = await execute(windows ? "[Console]::Write('second')" : "printf second")
+    expect(first).toMatchObject({ stdout: "first", cwd, exitCode: 0, reused: false })
+    expect(next).toMatchObject({ stdout: "second", cwd, exitCode: 0, reused: true, pid: first.pid })
+  } finally {
+    await registry.disposeSession("native-frames")
+  }
+})
+
+test("completion preserves the complete path through a NUL-delimited frame", async () => {
+  const cwd = path.join(process.cwd(), " leading\nand trailing \t ")
+  const result = await launch("frames", "path", { spawn: async () => worker(cwd, "17").handle })
+  expect(result).toMatchObject({ stdout: "ready", cwd, exitCode: 17 })
+  expect(registry.find("frames", "path")?.cwd).toBe(cwd)
+})
+
+test.each(["", "0suffix", "1.5", "9007199254740992"])("rejects malformed exit metadata %j", async status => {
+  await expect(launch("frames", "invalid", { spawn: async () => worker(process.cwd(), status).handle }))
+    .rejects.toThrow("Persistent shell protocol failure: malformed completion metadata")
+})
 
 test.each([8, 32])("the only idle victim can fund exactly one replacement at capacity %i", async limit => {
   const disposing = Promise.withResolvers<void>(), release = Promise.withResolvers<void>()

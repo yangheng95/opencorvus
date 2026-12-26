@@ -20,6 +20,32 @@ function receipts(id: string) {
     .where(eq(BusPublicationDeliveryReceiptTable.occurrence_id, id)).all()).filter(row => row.subscriber_id === options.durableID)
 }
 
+test("preparation and subscriber retries retain the original occurrence and causation", async () => {
+  await using project = await memoryProject("bus-preparation-retry")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const event = BusEvent.define("test.bus.reprepare", z.object({ title: z.string().min(1) }))
+    const cause = { source: "test", occurrenceID: "question-1" }
+    const input = { title: "" }
+    const seen: { id: string; causation?: Bus.Causation; title: string }[] = []
+    const stop = Bus.subscribe(event, envelope => {
+      seen.push({ id: envelope.occurrenceID, causation: envelope.causation, title: envelope.properties.title })
+      if (seen.length === 1) throw Error("subscriber interrupted")
+    })
+    try {
+      const original = Bus.withCausation(cause, () => Bus.publish(event, input))
+      await expect(original).rejects.toBeInstanceOf(z.ZodError)
+      input.title = "ready"
+      const prepared = original.retry()
+      await expect(prepared).rejects.toThrow("subscriber interrupted")
+      const replay = prepared.retry()
+      await replay
+      const id = original.occurrenceID
+      expect([prepared.occurrenceID, replay.occurrenceID]).toEqual([id, id])
+      expect(seen).toEqual(Array(2).fill({ id, causation: cause, title: "ready" }))
+    } finally { stop() }
+  } })
+})
+
 test("a synchronous subscriber commits its SQL effect and original receipt together after rollback", async () => {
   await using project = await memoryProject("atomic-bus-rollback")
   await Instance.provide({ directory: project.path, fn: async () => {
@@ -88,10 +114,11 @@ test("an async result maps to the synchronous contract error and rolls back the 
   await Instance.provide({ directory: project.path, fn: async () => {
     const session = await Session.create({ kind: "assistant", title: "Original synchronous owner" })
     let valid = false
-    const stop = Bus.subscribeInTransaction(Event, (({ properties }: any, db: Database.TxOrDb) => {
+    const effect: (event: Bus.Envelope<z.output<typeof Event.properties>>, db: Database.TxOrDb) => void = ({ properties }, db) => {
       db.update(SessionTable).set({ title: properties.title }).where(eq(SessionTable.id, properties.sessionID)).run()
       if (!valid) return Promise.resolve()
-    }) as any, options)
+    }
+    const stop = Bus.subscribeInTransaction(Event, effect, options)
     using suppress = Bus.TestHooks.suppressAutomaticDurableDrain()
     const publication = Bus.publishOwned(Event, { sessionID: session.id, title: "Valid synchronous owner" })
     await publication.retry().catch(() => {})

@@ -1,3 +1,4 @@
+import { SessionConversationConnectionSnapshot, SessionConversationHydration, TaskConversationSessionPage } from "@/engine/model-conversation"
 import { afterEach, expect, test } from "bun:test"
 import { applyRightSidebarConversationPromptOverlay } from "@/chat/session"
 import { prepareTaskProcessBinding } from "@/engine/task-execution-capsule-binding"
@@ -14,6 +15,8 @@ import { Message, Session } from "@/session"
 import { SessionWake } from "@/session/wake"
 import { persistEstablishedTask } from "./fixture/engine-task"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+
+const { transcript } = SessionConversationConnectionSnapshot.shape
 
 const packageRevision = {
   scope: "built_in" as const,
@@ -139,9 +142,9 @@ test("projects Mission operator and scheduler wake origins through one persisted
         headers: { "x-opencorvus-directory": project.path },
       })
       expect(hydrateResponse.status).toBe(200)
-      const hydrate = (await hydrateResponse.json()) as any
+      const hydrate = SessionConversationHydration.extend({ transcript }).parse(await hydrateResponse.json())
       expect(
-        hydrate.transcript.map((message: any) => ({
+        hydrate.transcript.map((message) => ({
           id: message.info.id,
           source: message.info.originSource,
           channel: message.info.channel,
@@ -152,7 +155,7 @@ test("projects Mission operator and scheduler wake origins through one persisted
         { id: scheduler.id, source: "scheduler.event", channel: "mission" },
         { id: automation.id, source: "scheduler.automation", channel: "mission" },
       ])
-      expect(hydrate.view.messages.map(({ messageID, stage }: any) => ({ messageID, stage }))).toEqual([
+      expect(hydrate.view.messages.map(({ messageID, stage }) => ({ messageID, stage }))).toEqual([
         { messageID: operator.id, stage: "user" },
         { messageID: assistant.id, stage: "mission" },
         { messageID: scheduler.id, stage: "mission" },
@@ -167,6 +170,7 @@ test("projects Mission operator and scheduler wake origins through one persisted
         { info: persistedOperator.info },
         mission.id,
       )
+      const liveInfo = transcript.element.shape.info.parse(liveOperator.info)
       expect({
         persisted: {
           source: projectedOperator.info.originSource,
@@ -175,10 +179,10 @@ test("projects Mission operator and scheduler wake origins through one persisted
           sessionAgentID: projectedOperator.info.sessionAgentID,
         },
         live: {
-          source: (liveOperator.info as any).originSource,
-          channel: (liveOperator.info as any).channel,
-          agentID: (liveOperator.info as any).agentID,
-          sessionAgentID: (liveOperator.info as any).sessionAgentID,
+          source: liveInfo.originSource,
+          channel: liveInfo.channel,
+          agentID: liveInfo.agentID,
+          sessionAgentID: liveInfo.sessionAgentID,
         },
       }).toEqual({
         persisted: {
@@ -286,9 +290,9 @@ test("hydrates nested wake provenance through the Task conversation route", asyn
       })
       const responseText = await response.text()
       expect(response.status, responseText).toBe(200)
-      const body = JSON.parse(responseText) as any
+      const body = TaskConversationSessionPage.extend({ transcript }).parse(JSON.parse(responseText))
       expect(
-        body.transcript.map((message: any) => ({
+        body.transcript.map((message) => ({
           id: message.info.id,
           source: message.info.originSource,
           channel: message.info.channel,
