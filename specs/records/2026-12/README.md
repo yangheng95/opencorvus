@@ -1,5 +1,6 @@
 # 2026-12 Records
 
+- [OpenCorvus 第十五轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 82–86）](2026-12-26-round15-systemic-coherence-audit-and-consolidation.md)
 - [OpenCorvus 第十四轮全仓系统性架构深度审计、裁决与分波次收敛治理方案（Waves 77–81）](2026-12-26-round14-systemic-coherence-audit-and-consolidation.md)
 - [OpenCorvus 0.3.12 正式版发布](2026-12-26-release-0.3.12.md)
 - [折叠态工具行移除外挂来源串与 `SourceParts` 排版清理方案](2026-12-26-hide-collapsed-tool-sources-and-clean-source-rows.md)
