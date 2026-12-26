@@ -331,7 +331,11 @@ test("rewind JSON returns a single structured missing-preview error", () => {
     cwd: root, env: currentTestChildEnvironment(), stdin: "ignore",
   })
   expect(child.exitCode).toBe(1)
-  expect(JSON.parse(child.stdout.toString())).toEqual({ error: { name: "RewindPreviewRequiredError", message: expect.any(String) } })
+  expect(JSON.parse(child.stdout.toString())).toEqual({
+    type: "error",
+    timestamp: expect.any(Number),
+    error: { name: "RewindPreviewRequiredError", data: { message: expect.any(String) } },
+  })
 })
 
 test("serve diagnostics release exactly their installed listeners on teardown", async () => {

@@ -8,6 +8,9 @@ const DAY = 86_400_000
 /** The CLI describes existing sessions. Only the request ledger measures
  * provider work; a fork's copy of a conversation is not another execution. */
 export function readSessionStats(input: { days?: number; projectID?: string; now?: number } = {}) {
+  if (input.days !== undefined && (!Number.isInteger(input.days) || input.days < 0)) {
+    throw new RangeError("days must be a non-negative integer.")
+  }
   const now = input.now ?? Date.now()
   const start =
     input.days === undefined ? 0 : input.days === 0 ? new Date(now).setHours(0, 0, 0, 0) : now - input.days * DAY

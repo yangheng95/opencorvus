@@ -354,9 +354,11 @@ const SessionContextCommand = cmd({
       })
       .option("dir", targetOptions.dir),
   handler: async (args) => {
+    const { assertActiveProjectSession } = await import("../../server/active-project-session")
     const { SessionContextDiagnostics } = await import("../../session/context-diagnostics")
     const { bootstrap } = await import("../bootstrap")
     await bootstrap(targetDirectory(args.dir), async () => {
+      await assertActiveProjectSession(args.sessionID)
       const report = await SessionContextDiagnostics.inspect(args.sessionID)
       if (args.json) {
         process.stdout.write(JSON.stringify(report, null, 2) + EOL)
@@ -496,9 +498,10 @@ const SessionRewindCommand = cmd({
   handler: async (args) => {
     const { SessionRewind } = await import("../../session/rewind")
     const { bootstrap } = await import("../bootstrap")
+    const { writeRunError } = await import("../run-error")
     const fail = (name: string, message: string) => {
       process.exitCode = ExitCode.FAILURE
-      if (args.json) process.stdout.write(JSON.stringify({ error: { name, message } }) + EOL)
+      if (args.json) writeRunError({ name, data: { message } })
       else UI.error(message)
     }
     if ((args.apply || args.fork) && !args.previewToken) {

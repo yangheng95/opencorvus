@@ -23,6 +23,7 @@ import { MCP } from "../../mcp"
 import { decodeMcpResourceBlob } from "../../mcp/resource-content"
 import { ReadTool } from "../../tool/read"
 import { FileTime } from "../../file/time"
+import { EntryNotFoundError } from "../../file/contracts"
 import { EffectiveConfig } from "../../config/effective"
 import type { Config } from "../../config/config"
 import { Tool } from "@/tool/tool"
@@ -99,7 +100,14 @@ export async function resolvePromptParts(
   const files = await Promise.all(
     [...targets].map(async ([filepath, name]): Promise<Extract<PromptInput["parts"][number], { type: "file" }>> => {
       const stats = await fs.stat(filepath).catch((error) => {
-        throw new Error(`Prompt file reference ${JSON.stringify(name)} does not exist at ${filepath}`, { cause: error })
+        const code = (error as NodeJS.ErrnoException | undefined)?.code
+        if (code === "ENOENT") {
+          throw new EntryNotFoundError(
+            { path: name, message: `Prompt file reference ${JSON.stringify(name)} does not exist` },
+            { cause: error },
+          )
+        }
+        throw new Error(`Unable to read prompt file reference ${JSON.stringify(name)}`, { cause: error })
       })
 
       return {

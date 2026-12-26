@@ -280,6 +280,7 @@ export async function probeTarget({ sdk, directory, remote }: Target) {
     version: VERSION,
     directory,
     branch: vcs?.branch ?? null,
+    workspaceReady: failures.length === 0,
     failures,
     server: { attached: remote, running: detected?.healthy === true, version: detected?.version, mismatch },
     providers: connected.map((p) => ({

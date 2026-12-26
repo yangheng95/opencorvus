@@ -6,22 +6,48 @@ import { cmd } from "./cmd"
 import type { UsageStats } from "../../usage"
 import type { readSessionStats } from "../../usage/session-stats"
 
+function parseNonNegativeIntOption(raw: unknown, flag: string): number | undefined {
+  if (raw === undefined) return undefined
+  if (typeof raw === "number") {
+    if (Number.isInteger(raw) && raw >= 0) return raw
+    throw new RangeError(`${flag} must be a non-negative integer.`)
+  }
+  if (typeof raw === "string") {
+    const trimmed = raw.trim()
+    if (/^\d+$/.test(trimmed)) {
+      const parsed = Number(trimmed)
+      if (Number.isSafeInteger(parsed)) return parsed
+    }
+    throw new RangeError(`${flag} must be a non-negative integer.`)
+  }
+  throw new RangeError(`${flag} must be a non-negative integer.`)
+}
+
+function parseModelsOption(raw: unknown): number | undefined {
+  if (raw === undefined || raw === false) return undefined
+  if (raw === true || raw === "") return Infinity
+  return parseNonNegativeIntOption(raw, "--models")
+}
+
 export const StatsCommand = cmd({
   ...commands.stats,
   builder: (yargs: Argv) => {
     return yargs
       .option("days", {
-        describe: local("show stats for the last N days (default: all time)", "最近 N 天的统计（默认全部）"),
-        type: "number",
+        describe: local(
+          "show stats for the last N rolling days (0 = current local calendar day; default: all time)",
+          "最近 N 天滚动统计（0 表示本地当日；默认全部）",
+        ),
+        type: "string",
       })
       .option("tools", {
         describe: local("number of tools to show (default: all)", "展示的工具数量（默认全部）"),
-        type: "number",
+        type: "string",
       })
       .option("models", {
         describe: local(
-          "show model statistics (default: hidden). Pass a number to show top N, otherwise shows all",
-          "显示模型统计，可指定数量（默认隐藏）",
+          "show model statistics (default: hidden). Pass a non-negative integer to show top N, otherwise shows all",
+          "显示模型统计，可指定非负整数数量（默认隐藏）",
         ),
       })
       .option("project", {
@@ -33,23 +59,19 @@ export const StatsCommand = cmd({
       })
   },
   handler: async (args) => {
+    const days = parseNonNegativeIntOption(args.days, "--days")
+    const toolLimit = parseNonNegativeIntOption(args.tools, "--tools")
+    const modelLimit = parseModelsOption(args.models)
     const { bootstrap } = await import("../bootstrap")
     const { Instance } = await import("../../project/instance")
     const { readSessionStats } = await import("../../usage/session-stats")
     await bootstrap(process.cwd(), async () => {
       const stats = readSessionStats({
-        days: args.days,
+        days,
         projectID: args.project === "" ? Instance.project.id : args.project,
       })
 
-      let modelLimit: number | undefined
-      if (args.models === true) {
-        modelLimit = Infinity
-      } else if (typeof args.models === "number") {
-        modelLimit = args.models
-      }
-
-      displayStats(stats, args.tools, modelLimit)
+      displayStats(stats, toolLimit, modelLimit)
     })
   },
 })

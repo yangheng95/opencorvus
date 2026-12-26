@@ -491,32 +491,39 @@ export function updateContinuousGoal(candidate: GoalOwnerInput, raw: z.input<typ
   })
 }
 
+function lineageGoalIDsInTransaction(db: Database.TxOrDb, sessionID: string) {
+  const lineage = sessionLineageIdentity(sessionID)
+  if (!lineage || lineage.sessionID !== sessionID || lineage.projectID !== Instance.project.id) return undefined
+  // Mission tasks can have an independent root. Use the persisted binding to
+  // narrow candidates, then verify membership with the normal scope authority.
+  const ids = new Set(lineage.sessionIDs)
+  const t = EngineTaskTable
+  const tasks = db.select({
+    id: t.id,
+    source: t.source,
+    metadata: sql`CASE WHEN ${t.source} = 'mission' THEN json_object(
+      'actor', json_extract(${t.metadata}, '$.actor'),
+      'mission', json_extract(${t.metadata}, '$.mission')
+    ) END`.mapWith(t.metadata),
+  }).from(t)
+    .where(and(eq(t.project_id, lineage.projectID), inArray(t.session_id, lineage.sessionIDs)))
+    .all()
+  for (const task of tasks) {
+    ids.add(task.id)
+    const mission = missionTaskBinding(task)
+    if (mission) ids.add(mission.missionSessionID)
+  }
+  return { lineage, tasks, ids: [...ids] }
+}
+
 export function inheritedContinuousGoal(sessionID: string): ContinuousGoalView | undefined {
   return Database.readSnapshot(db => {
-    const lineage = sessionLineageIdentity(sessionID)
-    if (!lineage || lineage.sessionID !== sessionID || lineage.projectID !== Instance.project.id) return
-    // Mission tasks can have an independent root. Use the persisted binding to
-    // narrow candidates, then verify membership with the normal scope authority.
-    const ids = new Set(lineage.sessionIDs)
-    const t = EngineTaskTable
-    const tasks = db.select({
-      id: t.id,
-      source: t.source,
-      metadata: sql`CASE WHEN ${t.source} = 'mission' THEN json_object(
-        'actor', json_extract(${t.metadata}, '$.actor'),
-        'mission', json_extract(${t.metadata}, '$.mission')
-      ) END`.mapWith(t.metadata),
-    }).from(t)
-      .where(and(eq(t.project_id, lineage.projectID), inArray(t.session_id, lineage.sessionIDs)))
-      .all()
-    for (const task of tasks) {
-      ids.add(task.id)
-      const mission = missionTaskBinding(task)
-      if (mission) ids.add(mission.missionSessionID)
-    }
+    const scope = lineageGoalIDsInTransaction(db, sessionID)
+    if (!scope) return
+    const { lineage, tasks, ids } = scope
     const candidates = goalOwnersWhere(and(
       inArray(ProtocolEventTable.aggregate_type, ["session", "task"]),
-      inArray(ProtocolEventTable.aggregate_id, [...ids]),
+      inArray(ProtocolEventTable.aggregate_id, ids),
     )!, "unresolved")
     for (const candidate of candidates) {
       const owner = availableOwner(candidate, true)
@@ -527,6 +534,101 @@ export function inheritedContinuousGoal(sessionID: string): ContinuousGoalView |
       // A separate Mission root only counts through a live binding to a Task
       // already found on this verified ancestor path.
       if (missionRoots(owner, tasks.map(task => task.id)).length) return goal
+    }
+    return undefined
+  })
+}
+
+/**
+ * Resolve a continuous goal that completed mid-turn so the closing assistant
+ * step(s) of the same admitted turn are still attributed to `continuous_goal.usage`,
+ * while any subsequent human turn after completion remains unattributed.
+ */
+function completedTurnContinuousGoalID(sessionID: string): string | undefined {
+  return Database.readSnapshot((db) => {
+    const scope = lineageGoalIDsInTransaction(db, sessionID)
+    if (!scope) return undefined
+    const { lineage, tasks, ids } = scope
+    const latestUserRow = db
+      .select({ id: MessageTable.id, timeCreated: MessageTable.time_created, data: MessageTable.data })
+      .from(MessageTable)
+      .where(
+        and(
+          eq(MessageTable.session_id, sessionID),
+          sql`json_extract(${MessageTable.data}, '$.role') = 'user'`,
+          sql`json_type(${MessageTable.data}, '$.copySources') IS NULL`,
+        ),
+      )
+      .orderBy(desc(MessageTable.time_created), desc(MessageTable.id))
+      .limit(1)
+      .get()
+    if (!latestUserRow) return undefined
+    const latestUser = Message.User.safeParse({ ...latestUserRow.data, id: latestUserRow.id, sessionID })
+    const controllerWake = latestUser.success ? controllerInputReason(latestUser.data) : undefined
+
+    const e = ProtocolEventTable
+    const completed = db
+      .select({
+        goalID: sql<string>`json_extract(${e.payload}, '$.goal_id')`,
+        author: sql<string | null>`json_extract(${e.payload}, '$.author')`,
+        emittedAt: e.emitted_at,
+        aggregateType: e.aggregate_type,
+        aggregateID: e.aggregate_id,
+      })
+      .from(e)
+      .where(
+        and(
+          inArray(e.aggregate_type, ["session", "task"]),
+          inArray(e.aggregate_id, ids),
+          eq(e.type, UPDATED),
+          sql`json_extract(${e.payload}, '$.input.status') = 'complete'`,
+          sql`NOT EXISTS (SELECT 1 FROM protocol_event newer
+            WHERE newer.aggregate_type = ${e.aggregate_type} AND newer.aggregate_id = ${e.aggregate_id}
+              AND newer.type = ${CREATED} AND newer.seq > ${e.seq})`,
+        ),
+      )
+      .orderBy(desc(e.emitted_at), desc(e.seq))
+      .limit(4)
+      .all()
+
+    for (const entry of completed) {
+      if (!entry.goalID) continue
+      const isControllerTurnForGoal = controllerWake?.goalID === entry.goalID
+      const isAgentTurnCompletingGoal =
+        entry.author !== "user" &&
+        entry.author !== "owner-control" &&
+        latestUserRow.timeCreated <= entry.emittedAt
+      if (!isControllerTurnForGoal && !isAgentTurnCompletingGoal) continue
+
+      const settledFinalAssistant = db
+        .select({ id: MessageTable.id })
+        .from(MessageTable)
+        .where(
+          and(
+            eq(MessageTable.session_id, sessionID),
+            sql`json_extract(${MessageTable.data}, '$.role') = 'assistant'`,
+            sql`json_extract(${MessageTable.data}, '$.parentID') = ${latestUserRow.id}`,
+            sql`json_extract(${MessageTable.data}, '$.time.completed') >= ${entry.emittedAt}`,
+            sql`coalesce(json_extract(${MessageTable.data}, '$.finish'), '') NOT IN ('', 'tool-calls', 'unknown')`,
+          ),
+        )
+        .limit(1)
+        .get()
+      if (settledFinalAssistant) continue
+
+      const candidateRow = db
+        .select({ payload: e.payload })
+        .from(e)
+        .where(and(eq(e.aggregate_type, entry.aggregateType), eq(e.aggregate_id, entry.aggregateID), eq(e.id, entry.goalID)))
+        .limit(1)
+        .get()
+      const parsedOwner = ContinuousGoalOwner.safeParse(candidateRow?.payload?.owner)
+      if (!parsedOwner.success) continue
+      const owner = availableOwner(parsedOwner.data, true)
+      if (!owner) continue
+      if (lineage.sessionIDs.includes(owner.sessionID) || missionRoots(owner, tasks.map((task) => task.id)).length) {
+        return entry.goalID
+      }
     }
     return undefined
   })
@@ -617,17 +719,17 @@ export function continuousGoalSystem(sessionID?: string, toolIDs: readonly strin
 
 /** Capture before streaming. The callback links the exact usage row inside its insertion transaction. */
 export function captureContinuousGoalUsage(sessionID: string): ((usageID: string) => void) | undefined {
-  const goal = inheritedContinuousGoal(sessionID)
-  if (!goal) return undefined
+  const goalID = inheritedContinuousGoal(sessionID)?.id ?? completedTurnContinuousGoalID(sessionID)
+  if (!goalID) return undefined
   return (usageID) => {
     ProtocolStore.appendEventInTransaction({
       id: Identifier.deterministic("protocol_event", "continuous-goal-usage:" + usageID),
       kind: "event",
       type: "continuous_goal.usage",
       aggregate: "stream",
-      aggregate_id: goal.id,
+      aggregate_id: goalID,
       source: "continuous-goal",
-      payload: { goal_id: goal.id, usage_id: usageID },
+      payload: { goal_id: goalID, usage_id: usageID },
     })
   }
 }

@@ -31,15 +31,38 @@ const MAX_COMMAND_OUTPUT_CHARS = 16 * 1024
 const MAX_OUTPUT_PREVIEW_CHARS = 4_000
 const MAX_LOG_PREVIEW_CHARS = 500
 
+export type DeclarativeHookBlockCauseClass = "configuration" | "policy" | "command" | "timeout"
+
 class DeclarativeHookBlockedError extends Error {
   readonly code = "DECLARATIVE_HOOK_BLOCKED"
   constructor(
     public readonly event: DeclarativeHookEvent,
     public readonly hookName: string,
     public readonly reason: string,
+    public readonly causeClass: DeclarativeHookBlockCauseClass = "policy",
   ) {
     super(`Declarative hook ${hookName} blocked ${event}: ${reason}`)
     this.name = "DeclarativeHookBlockedError"
+  }
+
+  /** Sanitized public HTTP/CLI contract — excludes raw commands, host paths, env, and stderr. */
+  toObject() {
+    const publicMessage =
+      this.causeClass === "configuration"
+        ? `Request blocked by invalid hook configuration on ${this.event}.`
+        : this.causeClass === "timeout"
+          ? `Request blocked because a declarative hook timed out on ${this.event}.`
+          : this.causeClass === "command"
+            ? `Request blocked because a fail-closed declarative hook failed on ${this.event}.`
+            : `Request blocked by a declarative hook on ${this.event}.`
+    return {
+      name: this.name,
+      data: {
+        event: this.event,
+        causeClass: this.causeClass,
+        message: publicMessage,
+      },
+    }
   }
 }
 
@@ -634,7 +657,7 @@ async function dispatchPluginLifecycle(input: DeclarativeHookDispatchInput): Pro
   })
   const sourceFeedback = loaded.sourceFailures.map(source => "Invalid or unreadable hook configuration at " + source)
   if (sourceFeedback.length && BLOCKABLE_HOOK_EVENTS.has(event)) {
-    throw new DeclarativeHookBlockedError(event, "configuration", sourceFeedback.join("\n"))
+    throw new DeclarativeHookBlockedError(event, "configuration", sourceFeedback.join("\n"), "configuration")
   }
   const hooks = loaded.entries
   if (hooks.length === 0) {
@@ -727,7 +750,7 @@ async function dispatchPluginLifecycle(input: DeclarativeHookDispatchInput): Pro
       }
     }
 
-    const handleHookBlock = (reason: string): "recorded" | "observed" => {
+    const handleHookBlock = (reason: string, causeClass: DeclarativeHookBlockCauseClass = "policy"): "recorded" | "observed" => {
       if (stopControl) {
         stopControl.blocked = true
         stopControl.hookName = hookName
@@ -744,7 +767,7 @@ async function dispatchPluginLifecycle(input: DeclarativeHookDispatchInput): Pro
         appendFeedback(reason)
         return "observed"
       }
-      throw new DeclarativeHookBlockedError(event, hookName, reason)
+      throw new DeclarativeHookBlockedError(event, hookName, reason, causeClass)
     }
 
     const outcome = (result: HookExecutionResult) => {
@@ -752,19 +775,25 @@ async function dispatchPluginLifecycle(input: DeclarativeHookDispatchInput): Pro
       if (result.timedOut) {
         const timeoutMs = entry.timeout_ms ?? DEFAULT_TIMEOUT_MS
         log.warn("declarative hook timed out", { ...fields, timeoutMs })
-        return { block: entry.fail_closed ? `Hook timed out after ${timeoutMs}ms` : undefined }
+        return {
+          block: entry.fail_closed ? `Hook timed out after ${timeoutMs}ms` : undefined,
+          causeClass: "timeout" as const,
+        }
       }
       if (result.exitCode === 0) return
       if (result.exitCode === null) {
         log.info("declarative hook cancelled", fields)
-        return { block: undefined }
+        return { block: undefined, causeClass: "command" as const }
       }
       log.warn("declarative hook exited non-zero", {
         ...fields, exitCode: result.exitCode, stderr: sliceUtf16(result.stderr, 0, MAX_LOG_PREVIEW_CHARS),
       })
       const reason = result.stderr || result.stdout || (result.exitCode === 2
         ? "Blocked by declarative hook (exit code 2)" : `Hook exited with code ${result.exitCode}`)
-      return { block: result.exitCode === 2 || entry.fail_closed ? reason : undefined }
+      return {
+        block: result.exitCode === 2 || entry.fail_closed ? reason : undefined,
+        causeClass: result.exitCode === 2 ? ("policy" as const) : ("command" as const),
+      }
     }
 
     if (entry.async === true) {
@@ -866,7 +895,7 @@ async function dispatchPluginLifecycle(input: DeclarativeHookDispatchInput): Pro
 
     const failure = outcome(result)
     if (failure) {
-      if (failure.block && handleHookBlock(failure.block) === "recorded") break
+      if (failure.block && handleHookBlock(failure.block, failure.causeClass) === "recorded") break
       continue
     }
 
