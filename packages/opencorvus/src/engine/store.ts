@@ -854,7 +854,19 @@ function readTaskPage(input: GlobalTaskListFilter, limit: number, projectID?: st
         .leftJoin(SessionTable, eq(EngineTaskTable.session_id, SessionTable.id))
         .where(and(
           projectID === undefined ? belongsToRegisteredProject(EngineTaskTable.project_id) : eq(EngineTaskTable.project_id, projectID),
-          input.taskID ? eq(EngineTaskTable.id, input.taskID) : isNull(EngineTaskTable.time_archived),
+          input.taskID
+            ? eq(EngineTaskTable.id, input.taskID)
+            : and(
+                isNull(EngineTaskTable.time_archived),
+                sql`NOT EXISTS (
+                  SELECT 1
+                  FROM ${ProtocolEventTable} AS deleted_mission_event
+                  WHERE ${EngineTaskTable.source} = 'mission'
+                    AND deleted_mission_event.aggregate_type = 'session'
+                    AND deleted_mission_event.aggregate_id = json_extract(${EngineTaskTable.metadata}, '$.mission.session_id')
+                    AND deleted_mission_event.type = 'session.deleted'
+                )`,
+              ),
           taskNotDeleted, directory,
           cursor === undefined ? undefined : sql`(${taskUpdatedTimeSql}, ${EngineTaskTable.id}) < (${cursor}, ${cursorID})`,
         )).orderBy(desc(taskUpdatedTimeSql), desc(EngineTaskTable.id)).limit(size).all()

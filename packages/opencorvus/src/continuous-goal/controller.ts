@@ -144,13 +144,13 @@ function modelBlockReason(error: unknown): GoalModelBlockReason | undefined {
   if (Provider.ModelNotFoundError.isInstance(error)) return "model_unavailable"
 }
 
-function recordModelBlock(owner: GoalOwner, goal: ContinuousGoalView, reason: GoalModelBlockReason, error: unknown) {
+function recordGoalBlock(owner: GoalOwner, goal: ContinuousGoalView, reason: string, error?: unknown) {
   const outcome = Database.immediateTransaction(() => {
     const current = readContinuousGoal(owner)
     // Domain cancellation can pause the projection without a new Goal intent.
     if (current?.id === goal.id && current.revision === goal.revision && current.status === "paused") return "paused"
     updateContinuousGoal(owner, {
-      requestID: `${goal.id}:${goal.revision}:${reason}`,
+      requestID: `${goal.id}:${goal.revision}:${reason.slice(0, 120)}`,
       goalID: goal.id,
       expectedRevision: goal.revision,
       status: "blocked",
@@ -159,7 +159,7 @@ function recordModelBlock(owner: GoalOwner, goal: ContinuousGoalView, reason: Go
     return "blocked"
   })
   if (outcome === "blocked")
-    log.error("goal blocked by model admission", { owner, goalID: goal.id, revision: goal.revision, reason, error: String(error) })
+    log.error("goal blocked", { owner, goalID: goal.id, revision: goal.revision, reason, ...(error ? { error: String(error) } : {}) })
   return outcome
 }
 
@@ -171,6 +171,9 @@ export async function reconcileContinuousGoal(owner: GoalOwner, signal?: AbortSi
   const { goal } = state
   try {
     const plan = planGoalReconciliation(goalScope(owner), state)
+    if (plan.blockedReason) {
+      return recordGoalBlock(owner, goal, plan.blockedReason)
+    }
     if (!plan.request) return plan.outcome
     const request = plan.request
     if (owner.kind === "task") {
@@ -187,15 +190,17 @@ export async function reconcileContinuousGoal(owner: GoalOwner, signal?: AbortSi
     // Model admission failed on the original execution path. Record that real
     // blocker on the same intent revision, before asking the operator to resume.
     // A concurrent user decision or owner boundary retains its existing fence.
-    return recordModelBlock(owner, goal, reason, error)
+    return recordGoalBlock(owner, goal, reason, error)
   }
 }
 
 type GoalReconciliationPlan =
-  | { outcome: string; request?: never }
+  | { outcome: string; request?: never; blockedReason?: never }
+  | { outcome: "blocked"; blockedReason: string; request?: never }
   | {
       outcome: "accepted" | "recovered"
       request: GoalContinuation
+      blockedReason?: never
     }
 
 /** A read-only hint. Delivery always plans again under the initialized owner. */
@@ -204,7 +209,8 @@ function planGoalReconciliation(scope: GoalScope, { goal, previous }: GoalExecut
   if (goal.status === "complete" || goal.status === "paused" || goal.status === "blocked")
     return { outcome: goal.status }
   if (goal.status === "budget_limited" && !previous) return { outcome: goal.status }
-  const { frontier, running, parked } = inspectGoalFrontier(scope, goal)
+  const { frontier, running, parked, blockedReason } = inspectGoalFrontier(scope, goal)
+  if (blockedReason) return { outcome: "blocked", blockedReason }
   if (parked) return { outcome: "waiting" }
   if (!frontier && previous) {
     const identity = goalContinuationIdentity(previous)
@@ -316,7 +322,7 @@ async function reconcileProjectGoals(directory: string, owners: ContinuousGoalOw
     await runWithIndependentProjectIdentity({ directory, fn: () => {
       for (const { owner, goal } of blockTargets) {
         try {
-          recordModelBlock(owner, goal, reason, error)
+          recordGoalBlock(owner, goal, reason, error)
         } catch (conflict) {
           if (!ContinuousGoalError.isInstance(conflict as Error)) throw conflict
         }

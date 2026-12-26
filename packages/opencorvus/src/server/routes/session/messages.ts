@@ -316,10 +316,7 @@ export function SessionMessageRoutes() {
       ),
       async (c) => {
         const params = c.req.valid("param")
-        await Session.getInProject({
-          sessionID: params.sessionID,
-          projectID: PersistedProjectContext.currentProject().id,
-        })
+        await assertActiveProjectSession(params.sessionID)
         return mutateContent(params.sessionID, () => Session.removePart(params)).then(() => c.json(true), (error) => mutationError(c, error))
       },
     )

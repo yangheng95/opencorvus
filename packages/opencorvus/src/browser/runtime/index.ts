@@ -433,13 +433,33 @@ export namespace BrowserRuntime {
       const { chromium } = await loadPlaywright()
       return await chromium.launch(launchOptions({ ...input, executablePath }))
     } catch (error) {
-      const detail = error instanceof Error ? error.message : String(error)
+      const rawDetail = error instanceof Error ? error.message : String(error)
+      const sanitizedDetail = rawDetail
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter((line) => line.length > 0 && !line.startsWith("<launching>") && !line.includes("--user-data-dir="))
+        .slice(0, 4)
+        .join(" | ")
+      const lower = rawDetail.toLowerCase()
+      const isNonDefaultDataDir = lower.includes("requires a non-default data directory")
+      const isMissingExecutable = lower.includes("enoent") || lower.includes("executable doesn't exist")
+      const isPermissionDenied = lower.includes("eacces") || lower.includes("eperm")
+      const message = isNonDefaultDataDir
+        ? `BrowserRuntime launch failed for ${executablePath}: Chrome/Edge rejected its default profile directory for remote debugging.`
+        : `BrowserRuntime launch failed for ${executablePath}: ${sanitizedDetail || "Browser process exited before DevTools became ready."}`
+      const recoveryCommand = isNonDefaultDataDir
+        ? "Use an isolated non-default browser profile directory for DevTools remote debugging (do not point --user-data-dir at the browser's default user data directory)."
+        : isMissingExecutable
+          ? RECOVERY_COMMAND
+          : isPermissionDenied
+            ? "Check executable permissions or enterprise browser policy restricting remote debugging, then retry."
+            : "Close any conflicting browser process using the target profile or retry launching an isolated browser session."
       throw new RuntimeError(
         {
           code: "browser_launch_failed",
-          message: `BrowserRuntime launch failed for ${executablePath}: ${detail}`,
+          message,
           checkedCandidates: [executablePath],
-          recoveryCommand: RECOVERY_COMMAND,
+          recoveryCommand,
         },
         { cause: error },
       )

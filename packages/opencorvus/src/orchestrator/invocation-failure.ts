@@ -6,7 +6,10 @@ import { Log } from "@/util/log"
 import { Database, eq } from "@/storage/db"
 import { EngineTaskRootIngressTable } from "@/engine/engine.sql"
 import { recordTaskInfrastructureError, recordTaskInfrastructureErrorInTransaction } from "@/engine/persist"
-import { recordTaskRootIngressDispositionInTransaction } from "@/engine/task-root-ingress-disposition"
+import {
+  recordTaskRootIngressDispositionInTransaction,
+  taskRootIngressDispositionInTransaction,
+} from "@/engine/task-root-ingress-disposition"
 import { settleIdleTaskInTransaction } from "@/engine/task-idle-settlement"
 import { NamedError } from "@opencorvus-ai/util/error"
 import type { OrchestratorTaskErrorEnvelope } from "./error-envelope"
@@ -105,6 +108,11 @@ function exhaustFailedIngressIfPresent(input: {
       .where(eq(EngineTaskRootIngressTable.id, input.wakeID!))
       .get()
     if (!ingress) return
+    const existingDisposition = taskRootIngressDispositionInTransaction(db, {
+      taskID: input.taskID,
+      ingressID: ingress.id,
+    })
+    if (existingDisposition) return
     const gateID = Identifier.deterministic("artifact", `task-control-operator-gate-v2\0${ingress.id}\0exhausted\0runtime`)
     recordTaskInfrastructureErrorInTransaction(db, {
       id: gateID,

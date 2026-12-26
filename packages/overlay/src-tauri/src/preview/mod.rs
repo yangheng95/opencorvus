@@ -299,10 +299,14 @@ pub(crate) async fn sync<R: Runtime>(
             "main overlay window is unavailable".to_string(),
         )
     })?;
+    let runtime_paths = crate::paths::overlay_runtime_paths(&app).map_err(|error| {
+        browser_preview_sync_preflight_failed(&app, &surface_id, &webview_label, error)
+    })?;
     let builder = tauri::webview::WebviewBuilder::<R>::new(
         &webview_label,
         tauri::WebviewUrl::External(mount_url),
     )
+    .data_directory(runtime_paths.webview_dir.join("preview"))
     .on_navigation(|url| is_allowed_browser_preview_navigation_url(url))
     .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny);
     replace_browser_preview_scope(&surface_id, scope_key, true, |owner, _| {

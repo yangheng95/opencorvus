@@ -131,7 +131,46 @@ export function inspectGoalFrontier(scope: GoalScope, goal?: ContinuousGoalView,
   const inboxes = candidates.filter((row) => row.inbox).map((row) => row.id)
   if (SessionInbox.hasPending(inboxes, { includeClaim: true })) return { running: false }
   const supervised = candidates.some(({ id }) => background.has(id))
+  const nonRetryableError = nonRetryableProviderErrorForGoal(scope, goal)
+  if (nonRetryableError) return { blockedReason: nonRetryableError }
   return { frontier: idleGoalFrontier(scope, goal, supervised, options?.now) }
+}
+
+function nonRetryableProviderErrorForGoal(scope: GoalScope, goal?: ContinuousGoalView): string | undefined {
+  const { owner } = scope
+  if (owner.kind === "task" || !goal || goal.status !== "active") return undefined
+  const user = scope.latestInput()
+  if (!user) return undefined
+  const assistant = Database.use((db) =>
+    db
+      .select({
+        id: MessageTable.id,
+        data: sql`json_remove(${MessageTable.data}, '$.structured')`.mapWith(MessageTable.data),
+        settledSeq: settlementSequence(owner.sessionID),
+        retryable,
+      })
+      .from(MessageTable)
+      .where(
+        and(
+          eq(MessageTable.session_id, owner.sessionID),
+          MessageStore.afterPosition(user),
+          completedAssistantForInput({ data: sql`${MessageTable.data}`, userMessageID: sql`${user.id}` }),
+        ),
+      )
+      .orderBy(desc(MessageTable.time_created), desc(MessageTable.id))
+      .limit(1)
+      .get(),
+  )
+  if (!assistant || assistant.retryable) return undefined
+  const boundary = goalReplyBoundary(owner.sessionID, goal.revision)
+  if (assistant.settledSeq === null || assistant.settledSeq <= boundary) return undefined
+  const info = Message.Assistant.parse({ ...assistant.data, id: assistant.id, sessionID: owner.sessionID })
+  if (info.finish !== "error" || info.error?.name !== "APIError") return undefined
+  const detail =
+    typeof info.error.data.message === "string" && info.error.data.message.trim()
+      ? info.error.data.message.trim().slice(0, 500)
+      : "Provider rejected the request with a non-retryable API error."
+  return `provider_request_rejected: ${detail}`
 }
 
 function taskGoalParked(taskID: string) {
