@@ -49,6 +49,8 @@ function extensionFeed(authority: ApiAuthority) {
     })
   }
 
+  let consecutiveFailures = 0
+
   function schedule() {
     clearTimeout(timer)
     timer = undefined
@@ -59,12 +61,13 @@ function extensionFeed(authority: ApiAuthority) {
     }
     const currentState = state()
     const nativeActive = isNativeRemoteDebuggingActive(status())
-    const delay =
-      !failed() && (currentState === "connected" || nativeActive)
-        ? 5000
-        : !failed() && currentState === "not_installed"
-          ? 3000
-          : 2000
+    const delay = failed()
+      ? Math.min(60_000, 5_000 * Math.pow(2, Math.max(0, consecutiveFailures - 1)))
+      : currentState === "connected" || nativeActive
+        ? 30_000
+        : currentState === "not_installed"
+          ? 15_000
+          : 5_000
     timer = setTimeout(refresh, delay)
   }
 
@@ -73,6 +76,7 @@ function extensionFeed(authority: ApiAuthority) {
     abortStatusRead()
     revision++
     reading = false
+    consecutiveFailures = 0
     batch(() => {
       observe({ kind: "fresh", confirmed: next })
       if (deriveBrowserExtensionState(next) === "connected") {
@@ -136,6 +140,7 @@ function extensionFeed(authority: ApiAuthority) {
       if (statusController === controller) statusController = undefined
       if (controller.signal.aborted || request !== revision || !current()) return
       reading = false
+      consecutiveFailures += 1
       observe(previous => ({ kind: "failed", confirmed: previous.confirmed, error }))
       if (current()) schedule()
       return

@@ -262,6 +262,12 @@ export function parseProviderModelLimits(
       const value = parseModelLimitField(modelID, field, entry[field])
       if (value !== undefined) limit[field] = value
     }
+    if (limit.context !== undefined && limit.input !== undefined && limit.input > limit.context) {
+      throw new ProviderModelLimitError(modelID, "input")
+    }
+    if (limit.context !== undefined && limit.output !== undefined && limit.output > limit.context) {
+      throw new ProviderModelLimitError(modelID, "output")
+    }
     if (Object.keys(limit).length) parsed.set(modelID, limit)
   }
   return parsed

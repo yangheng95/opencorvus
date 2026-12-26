@@ -1,5 +1,5 @@
 import { draftPersistenceError, reportDraftFailure, retryDraftPersistence } from "../services/composer-draft"
-import { batch, createMemo, createSignal, For, Show } from "solid-js"
+import { batch, createEffect, createMemo, createSignal, For, on, Show } from "solid-js"
 import { DropdownMenu } from "./ui/DropdownMenu"
 import { Popover } from "./ui/Popover"
 import { Tooltip } from "./ui/Tooltip"
@@ -63,6 +63,38 @@ export function ChatComposer(props: ChatComposerProps) {
   }: ChatComposerController = createChatComposerController(props)
   const [loaderAnchor, setLoaderAnchor] = createSignal<HTMLElement>()
   const [loaderTrigger, setLoaderTrigger] = createSignal<HTMLButtonElement>()
+  let focusSnapshotBeforeDisable: { start: number | null; end: number | null } | undefined
+  createEffect(
+    on(
+      () => !composerEnabled() || fileEditorReserved(),
+      (isDisabled, wasDisabled) => {
+        const el = refs.textareaRef
+        if (!el) return
+        if (isDisabled && wasDisabled === false) {
+          if (document.activeElement === el) {
+            focusSnapshotBeforeDisable = { start: el.selectionStart, end: el.selectionEnd }
+          }
+          return
+        }
+        if (!isDisabled && wasDisabled === true && focusSnapshotBeforeDisable) {
+          const snapshot = focusSnapshotBeforeDisable
+          focusSnapshotBeforeDisable = undefined
+          queueMicrotask(() => {
+            const current = refs.textareaRef
+            if (!current || !current.isConnected || current.disabled) return
+            const active = document.activeElement
+            if (active && active !== document.body && active !== document.documentElement && active !== current) return
+            if (current.closest('[inert], [hidden], [aria-hidden="true"]')) return
+            current.focus({ preventScroll: true })
+            if (snapshot.start !== null && snapshot.end !== null) {
+              const limit = current.value.length
+              current.setSelectionRange(Math.min(snapshot.start, limit), Math.min(snapshot.end, limit))
+            }
+          })
+        }
+      },
+    ),
+  )
   const activeExpertSquadPackage = () =>
     props.launchContext.origin === "task-request" ? props.activeExpertSquadPackage : null
   const draftLaunchReferences = createMemo(() => visibleComposerReferences(text()))

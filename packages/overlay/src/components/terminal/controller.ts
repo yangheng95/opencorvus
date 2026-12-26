@@ -214,7 +214,10 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
     pane.terminal.open(pane.viewportHost)
     createEffect(() => localizeTerminal(pane.terminal))
     applyTerminalTheme()
-    stopThemeObserver = observeAppliedTheme(applyTerminalTheme)
+    stopThemeObserver = observeAppliedTheme(() => {
+      applyTerminalTheme()
+      search.refreshSearchHighlights()
+    })
     resizeObserver = new ResizeObserver(() => fitScheduler.schedule())
     resizeObserver.observe(pane.viewportHost)
   })
@@ -232,10 +235,24 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
     ),
   )
 
+  let boundSessionKey: string | undefined
   createEffect(
     on(
-      () => [currentDirectory(), captureApiAuthority().revision] as const,
-      ([directory], previous) => updateSession(directory, Boolean(previous)),
+      () => [props.active(), currentDirectory(), captureApiAuthority().revision] as const,
+      ([active, directory, authorityRevision]) => {
+        const nextKey = `${authorityRevision}\0${directory}`
+        if (!active) {
+          if (boundSessionKey !== undefined && boundSessionKey !== nextKey) {
+            disposeSession()
+            boundSessionKey = undefined
+          }
+          return
+        }
+        if (boundSessionKey === nextKey) return
+        const hadPrevious = boundSessionKey !== undefined
+        boundSessionKey = nextKey
+        updateSession(directory, hadPrevious)
+      },
     ),
   )
 

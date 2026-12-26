@@ -405,7 +405,8 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   min-height: 0;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: auto minmax(calc(180px * var(--ui-scale)), 1fr);
+  overflow-y: auto;
 }
 
 .msg-artifact-file__pdf-unlock {

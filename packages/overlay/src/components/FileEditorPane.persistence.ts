@@ -164,7 +164,7 @@ export function createFilePersistence(
     if (progress()?.snapshot !== current) setProgress(undefined)
     setReviewError("")
   }))
-  const reviewUnavailable = () => comparisonUnavailable() || comparisonOutdated() || !activeEditor() ||
+  const reviewUnavailable = () => comparisonUnavailable() || comparisonOutdated() || !props.active() ||
     !ownsWritableProject() || !editorNavigation() || !snapshot() || snapshot()!.loadGeneration !== preview.refs.loadGeneration
   const decide = (prior: DocumentReview, hunk: ComparisonHunk, choice: "keep" | "replace") => {
     const current = snapshot()

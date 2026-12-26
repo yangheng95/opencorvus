@@ -264,6 +264,8 @@
 .right-dock-split-picker-menu {
   min-width: calc(200px * var(--ui-scale));
   max-width: calc(280px * var(--ui-scale));
+  max-height: min(calc(360px * var(--ui-scale)), var(--kb-popper-content-available-height, 360px));
+  overflow-y: auto;
 }
 
 .right-dock-split-header__actions {

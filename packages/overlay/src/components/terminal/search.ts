@@ -108,6 +108,19 @@ export function createTerminalSearch(options: {
     }
   }
 
+  function refreshSearchHighlights() {
+    if (!searchOpen()) return
+    const query = searchQuery()
+    const searchAddon = options.addon()
+    if (!query || !searchAddon || searchRegexError()) return
+    searchAddon.clearDecorations()
+    try {
+      searchAddon.findNext(query, searchOptions(true))
+    } catch {
+      resetSearchMatches()
+    }
+  }
+
   return {
     setSearchResults,
     searchOpen,
@@ -122,5 +135,6 @@ export function createTerminalSearch(options: {
     searchStatusText,
     runSearch,
     toggleSearch,
+    refreshSearchHighlights,
   }
 }

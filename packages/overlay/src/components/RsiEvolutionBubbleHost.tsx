@@ -652,20 +652,36 @@ export function RsiEvolutionBubbleHost() {
     rsiOverviewRevision()
     const controller = new AbortController()
     let poll: ReturnType<typeof setTimeout> | undefined
+    let identityRetryCount = 0
     onCleanup(() => { controller.abort(); clearTimeout(poll) })
     const current = () => !controller.signal.aborted && isApiAuthorityCurrent(authority)
     setRsiOverviewState(previous => refreshOverviewState(previous, owner))
-    void fetchRsiOverview({ scope, directory: dir || undefined, authority, signal: controller.signal })
-      .then(overview => {
-        if (!current()) return
-        if (!(scope === "project" ? overview.project : overview.global) ||
-          (gateway && gateway !== overview.gatewayInstanceID)) throw new Error("RSI overview scope changed")
-        syncLiveProactiveOverview(overview, scope, dir, authority.revision)
-        if (overview.operations.some(pending)) poll = setTimeout(refreshRsiOverview, 3000)
-      })
-      .catch(error => {
-        if (current()) setRsiOverviewState(previous => refreshOverviewState(previous, owner, { error }))
-      })
+    const loadOverview = () => {
+      void fetchRsiOverview({ scope, directory: dir || undefined, authority, signal: controller.signal })
+        .then(overview => {
+          if (!current()) return
+          if (!(scope === "project" ? overview.project : overview.global) ||
+            (gateway && gateway !== overview.gatewayInstanceID)) throw new Error("RSI overview scope changed")
+          identityRetryCount = 0
+          syncLiveProactiveOverview(overview, scope, dir, authority.revision)
+          if (overview.operations.some(pending)) poll = setTimeout(refreshRsiOverview, 3000)
+        })
+        .catch(error => {
+          if (!current()) return
+          const code =
+            error && typeof error === "object" && "body" in error
+              ? (error as { body?: { error?: { code?: string } } }).body?.error?.code
+              : undefined
+          if (scope === "project" && code === "project_identity_required" && identityRetryCount < 4) {
+            const delayMs = 1_500 * Math.pow(2, identityRetryCount)
+            identityRetryCount += 1
+            poll = setTimeout(loadOverview, delayMs)
+            return
+          }
+          setRsiOverviewState(previous => refreshOverviewState(previous, owner, { error }))
+        })
+    }
+    loadOverview()
   })
   onCleanup(() => setRsiOverviewState({ status: "retired" }))
 

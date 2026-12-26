@@ -194,6 +194,7 @@ function connect(authority: ApiAuthority) {
       if (!page.hasMore) break
     }
   }
+  let consecutiveSyncFailures = 0
   async function wake() {
     dirty = true
     if (busy || !current()) return
@@ -204,12 +205,28 @@ function connect(authority: ApiAuthority) {
         dirty = false
         await pull()
       }
-      if (current()) setSyncError(false)
-    } catch {
       if (current()) {
+        consecutiveSyncFailures = 0
+        setSyncError(false)
+      }
+    } catch (error) {
+      if (current()) {
+        consecutiveSyncFailures += 1
         setSyncError(true)
-        AppLog.warn("rsi-events", "Inbox synchronization interrupted")
-        retry = setTimeout(wake, 4000)
+        const errorKind =
+          error instanceof ApiError
+            ? `HTTP ${error.status}`
+            : error instanceof Error
+              ? error.name
+              : "unknown"
+        const retryMs = Math.min(30_000, 4_000 * Math.pow(2, Math.max(0, consecutiveSyncFailures - 1)))
+        AppLog.warn("rsi-events", "RSI evolution event synchronization interrupted", {
+          phase: "pull",
+          errorKind,
+          attempt: consecutiveSyncFailures,
+          retryMs,
+        })
+        retry = setTimeout(wake, retryMs)
       }
     } finally {
       busy = false

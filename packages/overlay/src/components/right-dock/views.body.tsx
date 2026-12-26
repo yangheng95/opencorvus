@@ -168,81 +168,104 @@ export function renderDockBody(controller: DockController, props: RightDockProps
               }}
             />
             <header class="right-dock-split-header" data-ui="right-dock-split-header">
-              <DropdownMenu.Root placement="bottom-start" gutter={4} fitViewport>
-                <DropdownMenu.Trigger
-                  as="button"
-                  type="button"
-                  class="right-dock-split-header__picker"
-                  data-ui="right-dock-split-picker"
-                  title={t("right_dock.split.switch_pane")}
-                  aria-label={t("right_dock.split.switch_pane")}
-                >
-                  <Icon name={tabIcon(secondary())} size="compact" />
-                  <span class="right-dock-split-header__title">{tabLabel(secondary())}</span>
-                  <Icon name="chevron-down" size="compact" class="right-dock-split-header__caret" />
-                </DropdownMenu.Trigger>
-                <DropdownMenu.Portal>
-                  <DropdownMenu.Content
-                    class="right-dock-menu right-dock-split-picker-menu"
-                    data-ui="right-dock-split-picker-menu"
+              {(() => {
+                let openedByPointerAt = 0
+                const ignoreImmediateRelease = () =>
+                  openedByPointerAt > 0 && performance.now() - openedByPointerAt < 180
+                return (
+                  <DropdownMenu.Root
+                    placement="bottom-start"
+                    gutter={4}
+                    fitViewport
+                    onOpenChange={(open) => {
+                      if (!open) openedByPointerAt = 0
+                    }}
                   >
-                    <div class="right-dock-menu-heading">{t("right_dock.split.switch_pane")}</div>
-                    <For each={props.tabs().filter((tab) => tab.id !== props.active())}>
-                      {(candidate) => {
-                        const isCurrent = () => candidate.id === secondary().id
-                        return (
-                          <DropdownMenu.Item
-                            as="button"
-                            type="button"
-                            class="right-dock-menu-item"
-                            data-ui="right-dock-split-picker-tab"
-                            data-tab={candidate.id}
-                            data-checked={isCurrent() ? "" : undefined}
-                            onSelect={() => props.onSplitTab?.(candidate.id)}
-                          >
-                            <Icon name={tabIcon(candidate)} size="compact" />
-                            <span class="right-dock-overflow-item__label">{tabLabel(candidate)}</span>
-                            <Show when={isCurrent()}>
-                              <Icon name="check" size="compact" />
-                            </Show>
-                          </DropdownMenu.Item>
-                        )
+                    <DropdownMenu.Trigger
+                      as="button"
+                      type="button"
+                      class="right-dock-split-header__picker"
+                      data-ui="right-dock-split-picker"
+                      title={t("right_dock.split.switch_pane")}
+                      aria-label={t("right_dock.split.switch_pane")}
+                      onPointerDown={() => {
+                        openedByPointerAt = performance.now()
                       }}
-                    </For>
-                    <Show when={props.onOpenInSplit}>
-                      {(openInSplit) => {
-                        const quickPanels = createMemo(() => {
-                          const openPanelSet = new Set(props.tabs().map((tab) => tab.panel))
-                          const coreIDs: RightDockPanel[] = ["explorer", "search", "diff", "terminal", "browser"]
-                          return coreIDs
-                            .map((id) => rightDockPanelMeta(id))
-                            .filter((meta) => meta.multiInstance || !openPanelSet.has(meta.id))
-                        })
-                        return (
-                          <Show when={quickPanels().length > 0}>
-                            <DropdownMenu.Separator />
-                            <div class="right-dock-menu-heading">{t("right_dock.split.open_tool")}</div>
-                            <For each={quickPanels()}>
-                              {(meta) => (
-                                <DropdownMenu.Item
-                                  as="button"
-                                  type="button"
-                                  class="right-dock-menu-item"
-                                  data-ui={`right-dock-split-open-${meta.id}`}
-                                  onSelect={() => openInSplit()(meta.id)}
-                                >
-                                  <Icon name={meta.icon} size="compact" />
-                                  <span class="right-dock-overflow-item__label">{t(meta.labelKey)}</span>
-                                </DropdownMenu.Item>
-                              )}
-                            </For>
-                          </Show>
-                        )
-                      }}
-                    </Show>
-                  </DropdownMenu.Content>
-                </DropdownMenu.Portal>
-              </DropdownMenu.Root>
+                    >
+                      <Icon name={tabIcon(secondary())} size="compact" />
+                      <span class="right-dock-split-header__title">{tabLabel(secondary())}</span>
+                      <Icon name="chevron-down" size="compact" class="right-dock-split-header__caret" />
+                    </DropdownMenu.Trigger>
+                    <DropdownMenu.Portal>
+                      <DropdownMenu.Content
+                        class="right-dock-menu right-dock-split-picker-menu"
+                        data-ui="right-dock-split-picker-menu"
+                      >
+                        <div class="right-dock-menu-heading">{t("right_dock.split.switch_pane")}</div>
+                        <For each={props.tabs().filter((tab) => tab.id !== props.active())}>
+                          {(candidate) => {
+                            const isCurrent = () => candidate.id === secondary().id
+                            return (
+                              <DropdownMenu.Item
+                                as="button"
+                                type="button"
+                                class="right-dock-menu-item"
+                                data-ui="right-dock-split-picker-tab"
+                                data-tab={candidate.id}
+                                data-checked={isCurrent() ? "" : undefined}
+                                onSelect={() => {
+                                  if (ignoreImmediateRelease()) return
+                                  props.onSplitTab?.(candidate.id)
+                                }}
+                              >
+                                <Icon name={tabIcon(candidate)} size="compact" />
+                                <span class="right-dock-overflow-item__label">{tabLabel(candidate)}</span>
+                                <Show when={isCurrent()}>
+                                  <Icon name="check" size="compact" />
+                                </Show>
+                              </DropdownMenu.Item>
+                            )
+                          }}
+                        </For>
+                        <Show when={props.onOpenInSplit}>
+                          {(openInSplit) => {
+                            const quickPanels = createMemo(() => {
+                              const openPanelSet = new Set(props.tabs().map((tab) => tab.panel))
+                              const coreIDs: RightDockPanel[] = ["explorer", "search", "diff", "terminal", "browser"]
+                              return coreIDs
+                                .map((id) => rightDockPanelMeta(id))
+                                .filter((meta) => meta.multiInstance || !openPanelSet.has(meta.id))
+                            })
+                            return (
+                              <Show when={quickPanels().length > 0}>
+                                <DropdownMenu.Separator />
+                                <div class="right-dock-menu-heading">{t("right_dock.split.open_tool")}</div>
+                                <For each={quickPanels()}>
+                                  {(meta) => (
+                                    <DropdownMenu.Item
+                                      as="button"
+                                      type="button"
+                                      class="right-dock-menu-item"
+                                      data-ui={`right-dock-split-open-${meta.id}`}
+                                      onSelect={() => {
+                                        if (ignoreImmediateRelease()) return
+                                        openInSplit()(meta.id)
+                                      }}
+                                    >
+                                      <Icon name={meta.icon} size="compact" />
+                                      <span class="right-dock-overflow-item__label">{t(meta.labelKey)}</span>
+                                    </DropdownMenu.Item>
+                                  )}
+                                </For>
+                              </Show>
+                            )
+                          }}
+                        </Show>
+                      </DropdownMenu.Content>
+                    </DropdownMenu.Portal>
+                  </DropdownMenu.Root>
+                )
+              })()}
               <div class="right-dock-split-header__actions">
                 <Button
                   type="button"

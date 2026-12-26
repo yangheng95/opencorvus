@@ -15,7 +15,7 @@ function dispatchGlobalEventFrame(rawData: string): void {
   const payload = (envelope as { payload?: { type?: unknown; properties?: unknown } }).payload
   if (!payload || typeof payload !== "object") return
 
-  if (payload.type === "rsi.changed" || payload.type === "server.connected" || payload.type === "server.heartbeat")
+  if (payload.type === "rsi.changed" || payload.type === "server.connected")
     wakeInbox()
 }
 
