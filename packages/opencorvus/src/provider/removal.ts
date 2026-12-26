@@ -4,6 +4,7 @@ import path from "path"
 import { acquireProcessLock } from "@/util/process-lock"
 import fs from "fs/promises"
 import z from "zod"
+import { Auth } from "@/auth"
 import { ProviderAuth } from "./auth"
 import { Config } from "@/config/config"
 import { updateGlobalConfigPatchAtomic } from "@/config/update-global"
@@ -149,6 +150,9 @@ export async function removeProvider(input: {
         // Keep the wire enum for clients. The receipt explains intentional retention
         // separately from an incomplete inventory requiring another inspection.
         const unresolved = dependency === "unresolved"
+        const storedCredential =
+          dependency === "unused" ? await Auth.inspect(input.providerID).catch(() => undefined) : undefined
+        const retainedUnownedCredential = !canDisconnect && dependency === "unused" && Boolean(storedCredential?.info)
         return ProviderRemovalReceipt.parse({
           providerID: input.providerID,
           scope: input.scope,
@@ -156,12 +160,24 @@ export async function removeProvider(input: {
           config: "committed",
           removedReferences,
           credential: unresolved ? "residue" : "absent",
-          residue: dependency === "unused" ? [] : [{
-            owner: "credential",
-            message: unresolved
-              ? "Credential retained because dependency inspection could not be completed"
-              : "Credential retained because another scope shares this provider",
-          }],
+          residue:
+            dependency !== "unused"
+              ? [
+                  {
+                    owner: "credential",
+                    message: unresolved
+                      ? "Credential retained because dependency inspection could not be completed"
+                      : "Credential retained because another scope shares this provider",
+                  },
+                ]
+              : retainedUnownedCredential
+                ? [
+                    {
+                      owner: "credential",
+                      message: "Global credential retained because this project does not own the shared provider credential",
+                    },
+                  ]
+                : [],
         })
       }
 

@@ -18,10 +18,7 @@ const AuthMutationResponse = z
   .strict()
 
 const AuthSetProviderIDParam = z.object({
-  providerID: z
-    .string()
-    .min(1)
-    .regex(/^\S(?:.*\S)?$/, "providerID must not be blank or have leading/trailing whitespace"),
+  providerID: Auth.ProviderKeySchema,
 })
 
 const AuthRemoveProviderIDParam = z.object({

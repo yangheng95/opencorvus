@@ -6,12 +6,12 @@ export namespace Wildcard {
     let matchIdx = 0
 
     while (s < str.length) {
-      if (p < pattern.length && (pattern[p] === "?" || pattern[p] === str[s])) {
-        s++
-        p++
-      } else if (p < pattern.length && pattern[p] === "*") {
+      if (p < pattern.length && pattern[p] === "*") {
         starIdx = p
         matchIdx = s
+        p++
+      } else if (p < pattern.length && (pattern[p] === "?" || pattern[p] === str[s])) {
+        s++
         p++
       } else if (starIdx !== -1) {
         p = starIdx + 1

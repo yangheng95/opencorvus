@@ -514,10 +514,13 @@ const AuthExportCommand = cmd({
       type: "string",
     }),
   async handler(args) {
+    if (args.provider !== undefined && !args.provider.trim()) {
+      throw new Error("Provider ID must not be empty or whitespace-only when explicitly specified")
+    }
     const { Auth } = await import("../../auth")
     const all = await Auth.all()
     const target = args.provider?.trim()
-    const exported = target ? (Object.hasOwn(all, target) ? { [target]: all[target] } : {}) : all
+    const exported = target !== undefined ? (Object.hasOwn(all, target) ? { [target]: all[target] } : {}) : all
     if (process.stdout.isTTY) {
       process.stderr.write(
         "Warning: the output contains secrets; redirect it to a file or pipe it to `opencorvus auth import`\n",
@@ -542,12 +545,9 @@ const AuthImportCommand = cmd({
     const { Auth } = await import("../../auth")
     const prompts = await import("@clack/prompts")
     const raw = args.file ? await fs.readFile(args.file, "utf8") : await new Response(Bun.stdin.stream()).text()
-    const parsed = z.record(z.string().min(1), Auth.Info).parse(JSON.parse(raw))
-    const entriesList = Object.entries(parsed)
-    for (const [providerID, credential] of entriesList) {
-      await Auth.set(providerID, credential)
-    }
-    prompts.log.success(local("Imported credentials · ", "已导入凭据 · ") + number(entriesList.length))
+    const parsed = z.record(Auth.ProviderKeySchema, Auth.Info).parse(JSON.parse(raw))
+    const importedCount = await Auth.setMany(parsed)
+    prompts.log.success(local("Imported credentials · ", "已导入凭据 · ") + number(importedCount))
   },
 })
 

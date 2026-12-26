@@ -468,7 +468,11 @@ export async function diagnose(options: Options) {
         "opencorvus mcp list",
       )
   } catch (error) {
-    add("workspace", local("Workspace", "工作区"), "fail", failureText(error), "opencorvus config validate --json")
+    const detail = failureText(error)
+    const hint = /\b(?:sqlite|database|corrupt)\b|file is not a database/i.test(detail)
+      ? "opencorvus db path"
+      : "opencorvus config validate --json"
+    add("workspace", local("Workspace", "工作区"), "fail", detail, hint)
   }
   const total = { ok: 0, warn: 0, fail: 0 }
   for (const item of items) total[item.state]++

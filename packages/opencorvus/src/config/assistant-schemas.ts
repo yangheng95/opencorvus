@@ -90,9 +90,16 @@ export const PackageUpdates = z
     server_url: z
       .string()
       .url()
-      .refine((value) => URL.canParse(value) && ["http:", "https:"].includes(new URL(value).protocol), {
-        message: "package_updates.server_url must use http:// or https://.",
-      })
+      .refine(
+        (value) => {
+          if (!URL.canParse(value)) return false
+          const parsed = new URL(value)
+          return ["http:", "https:"].includes(parsed.protocol) && !parsed.search && !parsed.hash
+        },
+        {
+          message: "package_updates.server_url must use http:// or https:// without query parameters or fragments.",
+        },
+      )
       .describe("Base URL for the OpenCorvus Expert Squad and Skill update service"),
   })
   .strict()

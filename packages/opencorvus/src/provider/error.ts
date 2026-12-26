@@ -70,14 +70,18 @@ export namespace ProviderError {
         "$1'<redacted>'",
       )
       .replace(
-        /\b((?:authorization|proxy-authorization|cookie|set-cookie|x[-_][a-z0-9_-]*(?:token|secret|credential|oauth|code|state))["']?\s*[:=]\s*)(?:bearer\s+)?[^,;\s"'}]+/gi,
+        /\b((?:authorization|proxy[-_ ]?authorization)["']?\s*[:=]\s*)(?:[A-Za-z][A-Za-z0-9._-]*\s+)?[^,;\s"'}]+/gi,
         "$1<redacted>",
       )
       .replace(
-        /\b((?:x[-_]?api[-_ ]?key|auth[-_ ]?token|api[-_ ]?key|auth[-_ ]?token|password|passwd|secret|token|access[-_ ]?key|private[-_ ]?key|client[-_ ]?secret|credential)["']?\s*[:=]\s*["']?)[^,;\s"'}]+/gi,
+        /\b((?:cookie|set[-_ ]?cookie|x[-_][a-z0-9_-]*(?:token|secret|credential|oauth|code|state))["']?\s*[:=]\s*)(?:bearer\s+)?[^,;\s"'}]+/gi,
         "$1<redacted>",
       )
-      .replace(/\b(bearer\s+)[A-Za-z0-9._~+/=-]+/gi, "$1<redacted>")
+      .replace(
+        /\b((?:x[-_]?api[-_ ]?key|auth[-_ ]?token|api[-_ ]?key|password|passwd|secret|token|access[-_ ]?(?:key|token)|refresh[-_ ]?token|id[-_ ]?token|private[-_ ]?key|client[-_ ]?secret|credential|oauth)["']?\s*[:=]\s*["']?)[^,;\s"'&}]+/gi,
+        "$1<redacted>",
+      )
+      .replace(/\b((?:bearer|basic)\s+)[A-Za-z0-9._~+/=-]+/gi, "$1<redacted>")
   }
 
   function redactSensitiveProviderValueAtField(
@@ -101,7 +105,8 @@ export namespace ProviderError {
           name,
           isStructuredCredentialField(name) ||
           isCredentialKey(name) ||
-          (isHeaderContainerField(parentField) && SENSITIVE_PROVIDER_HEADER_NAME.test(name))
+          (isHeaderContainerField(parentField) &&
+            ((typeof value === "string" && value.length > 0) || SENSITIVE_PROVIDER_HEADER_NAME.test(name)))
             ? "<redacted>"
             : redactSensitiveProviderValueAtField(value, name, ancestors),
         ]),
@@ -286,9 +291,17 @@ export namespace ProviderError {
         url.searchParams.set(name, "<redacted>")
         changed = true
       }
-      if (url.hash && /(?:^|[#&])(?:token|access_token|id_token|secret|api_key|code)=/i.test(url.hash)) {
-        url.hash = ""
-        changed = true
+      if (url.hash) {
+        const fragment = url.hash.slice(1)
+        const hasSensitiveFragment =
+          /(?:^|[#&])(?:token|access_token|refresh_token|id_token|secret|api_key|apikey|client_secret|password|passwd|auth_token|code)=/i.test(
+            url.hash,
+          ) ||
+          [...new URLSearchParams(fragment).keys()].some((name) => isSensitiveURLQueryParam(name))
+        if (hasSensitiveFragment) {
+          url.hash = ""
+          changed = true
+        }
       }
       return changed ? url.toString() : redactSensitiveProviderText(input)
     } catch {

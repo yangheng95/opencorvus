@@ -44,16 +44,29 @@ export namespace Auth {
     return undefined
   }
 
+  const REDACTED_CREDENTIAL_SENTINEL = "<redacted>"
+
+  function notRedactedSentinel(value: string): boolean {
+    return value.trim() !== REDACTED_CREDENTIAL_SENTINEL
+  }
+
   export const Oauth = z
     .object({
       type: z.literal("oauth"),
-      refresh: z.string(),
-      access: z.string(),
+      refresh: z.string().refine(notRedactedSentinel, {
+        message: "OAuth refresh token cannot be the redacted placeholder",
+      }),
+      access: z.string().refine(notRedactedSentinel, {
+        message: "OAuth access token cannot be the redacted placeholder",
+      }),
       expires: z.number(),
       methodID: z.string().optional(),
       accountId: z.string().optional(),
       enterpriseUrl: z.string().optional(),
       metadata: z.record(z.string(), z.unknown()).optional(),
+    })
+    .refine((value) => value.access.trim().length > 0 || value.refresh.trim().length > 0, {
+      message: "OAuth credential requires a non-empty access or refresh token",
     })
     .meta({ ref: "OAuth" })
 
@@ -65,6 +78,9 @@ export namespace Auth {
         .min(1)
         .refine((value) => value.trim().length > 0, {
           message: "API key must contain non-whitespace characters",
+        })
+        .refine(notRedactedSentinel, {
+          message: "API key cannot be the redacted placeholder",
         }),
       metadata: z.record(z.string(), z.string()).optional(),
     })
@@ -116,6 +132,14 @@ export namespace Auth {
   const mutationLocks = new Map<string, Promise<unknown>>()
   const UNSAFE_PROVIDER_KEYS = new Set(["__proto__", "constructor", "prototype"])
 
+  export const ProviderKeySchema = z
+    .string()
+    .min(1)
+    .regex(/^\S(?:.*\S)?$/, "providerID must not be blank or have leading/trailing whitespace")
+    .refine((value) => !UNSAFE_PROVIDER_KEYS.has(value), {
+      message: "providerID must not use a reserved JavaScript object key",
+    })
+
   type ParsedAuthStore = {
     readonly entries: Record<string, Entry>
     readonly rawInvalid: Record<string, unknown>
@@ -135,6 +159,13 @@ export namespace Auth {
   function assertSafeProviderKey(key: string): void {
     if (!key || UNSAFE_PROVIDER_KEYS.has(key)) {
       throw new Error(`Invalid Auth provider key: ${JSON.stringify(key)}`)
+    }
+  }
+
+  function assertValidWriteProviderKey(key: string): void {
+    const parsed = ProviderKeySchema.safeParse(key)
+    if (!parsed.success) {
+      throw new Error(`Invalid Auth provider key: ${JSON.stringify(key)} (${parsed.error.issues[0]?.message ?? "invalid"})`)
     }
   }
 
@@ -371,11 +402,31 @@ export namespace Auth {
     await setWithGeneration(key, info, crypto.randomUUID())
   }
 
-  async function setWithGeneration(key: string, info: Info, generation: string): Promise<void> {
-    assertSafeProviderKey(key)
+  /** Validate every key and credential before applying one atomic locked write. */
+  export async function setMany(entries: Readonly<Record<string, Info>>): Promise<number> {
+    const validated: Array<[string, Info]> = []
+    for (const [key, rawInfo] of Object.entries(entries)) {
+      assertValidWriteProviderKey(key)
+      validated.push([key, Info.parse(rawInfo)])
+    }
+    if (validated.length === 0) return 0
     await mutate(async () => {
       const store = await readStore({ bypassCache: true })
-      store.entries[key] = Entry.parse({ generation, info })
+      for (const [key, info] of validated) {
+        store.entries[key] = Entry.parse({ generation: crypto.randomUUID(), info })
+        delete store.rawInvalid[key]
+      }
+      await writeStore(store.entries, store.rawInvalid)
+    })
+    return validated.length
+  }
+
+  async function setWithGeneration(key: string, info: Info, generation: string): Promise<void> {
+    assertValidWriteProviderKey(key)
+    const parsedInfo = Info.parse(info)
+    await mutate(async () => {
+      const store = await readStore({ bypassCache: true })
+      store.entries[key] = Entry.parse({ generation, info: parsedInfo })
       delete store.rawInvalid[key]
       await writeStore(store.entries, store.rawInvalid)
     })
@@ -387,7 +438,7 @@ export namespace Auth {
    * absent -> value -> absent ABA cannot make a stale exchange look current.
    */
   export async function observe(key: string): Promise<Observation> {
-    assertSafeProviderKey(key)
+    assertValidWriteProviderKey(key)
     return mutate(async () => {
       const store = await readStore({ bypassCache: true })
       let entry = Object.hasOwn(store.entries, key) ? store.entries[key] : undefined
@@ -416,12 +467,13 @@ export namespace Auth {
     info: Info,
     generation: string,
   ): Promise<boolean> {
-    assertSafeProviderKey(key)
+    assertValidWriteProviderKey(key)
+    const parsedInfo = Info.parse(info)
     return mutate(async () => {
       const store = await readStore({ bypassCache: true })
       const current = Object.hasOwn(store.entries, key) ? store.entries[key] : undefined
       if (current?.generation !== expectedGeneration) return false
-      store.entries[key] = Entry.parse({ generation, info })
+      store.entries[key] = Entry.parse({ generation, info: parsedInfo })
       delete store.rawInvalid[key]
       await writeStore(store.entries, store.rawInvalid)
       return true

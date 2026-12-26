@@ -26,7 +26,7 @@ export namespace PackageUpdateClient {
     .object({
       kind: Kind,
       identity: z.string().min(1),
-      version: z.string().min(1),
+      version: z.string().trim().min(1),
       sha256: z.string().regex(/^[a-f0-9]{64}$/),
       archive_base64: z.string().min(1),
     })
@@ -67,7 +67,19 @@ export namespace PackageUpdateClient {
       })
     }
 
-    const url = new URL(archivePath(input.kind, identity), serverURL.endsWith("/") ? serverURL : `${serverURL}/`)
+    let baseURL: URL
+    try {
+      baseURL = new URL(serverURL)
+    } catch {
+      throw new FetchError({ message: `Invalid package_updates.server_url: ${serverURL}` })
+    }
+    if (!["http:", "https:"].includes(baseURL.protocol) || baseURL.search || baseURL.hash) {
+      throw new FetchError({
+        message: "package_updates.server_url must use http:// or https:// without query parameters or fragments",
+      })
+    }
+    if (!baseURL.pathname.endsWith("/")) baseURL.pathname = `${baseURL.pathname}/`
+    const url = new URL(archivePath(input.kind, identity), baseURL)
     const deadline = AbortSignal.timeout(10_000)
     const signal = input.signal ? AbortSignal.any([deadline, input.signal]) : deadline
     signal.throwIfAborted()

@@ -45,6 +45,14 @@ export function isJsonRun(args: string[]) {
 }
 
 export function runErrorObject(cause: unknown): { name: string; data: Record<string, unknown> } {
+  if (cause instanceof AggregateError && cause.errors.length > 0) {
+    const primary = runErrorObject(cause.errors[0])
+    const secondary = cause.errors.slice(1).map((item) => (item instanceof Error ? item.message : String(item)))
+    return {
+      name: primary.name,
+      data: secondary.length > 0 ? { ...primary.data, settlementErrors: secondary } : primary.data,
+    }
+  }
   if (cause instanceof NamedError) {
     const obj = cause.toObject()
     const data =

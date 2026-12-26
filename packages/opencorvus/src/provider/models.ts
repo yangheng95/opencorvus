@@ -74,9 +74,9 @@ export namespace ModelsDev {
         .strip()
         .optional(),
       limit: z.object({
-        context: z.number(),
-        input: z.number().optional(),
-        output: z.number(),
+        context: z.number().int().min(0),
+        input: z.number().int().min(0).optional(),
+        output: z.number().int().min(0),
       }),
       modalities: z
         .object({
