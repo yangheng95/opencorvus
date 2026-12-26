@@ -51,11 +51,10 @@ describe("automatic release lifecycle", () => {
       reads += 1
       return Response.json(reads === 1 ? website : { ...website, status: "completed", conclusion: "success" })
     }, async (client) => {
-      const runID = await dispatchReleaseWebsite(client, { releaseRunID: 41, sourceSHA: source, version: "0.1.10" }, now)
+      const clock = { now: () => now, sleep: async (milliseconds: number) => { now += milliseconds } }
+      const runID = await dispatchReleaseWebsite(client, { releaseRunID: 41, sourceSHA: source, version: "0.1.10" }, clock)
       expect(runID).toBe(72)
-      const completed = await waitForReleaseWebsite(client, { releaseRunID: 41, websiteRunID: runID }, {
-        now: () => now, sleep: async (milliseconds) => { now += milliseconds },
-      })
+      const completed = await waitForReleaseWebsite(client, { releaseRunID: 41, websiteRunID: runID }, clock)
       expect({ id: completed.id, conclusion: completed.conclusion, elapsed: now - started }).toEqual({
         id: 72, conclusion: "success", elapsed: 30 * 60_000 + 10_000,
       })
@@ -106,9 +105,21 @@ describe("automatic release lifecycle", () => {
     })
   })
 
+  test("dispatch reports budget exhaustion when the parent lookup consumes the last millisecond", async () => {
+    let now = started + RELEASE_BUDGET_MS - 1
+    await withAPI(() => {
+      now += 1
+      return Response.json(parent)
+    }, async (client) => {
+      await expect(dispatchReleaseWebsite(client, {
+        releaseRunID: 41, sourceSHA: source, version: "0.1.10",
+      }, { now: () => now })).rejects.toMatchObject({ code: "RELEASE_BUDGET_EXHAUSTED" })
+    })
+  })
+
   test("a missing dispatch receipt produces an explicit ambiguous-outcome error", async () => {
     await withAPI((_request, route) => Response.json(route === "actions/runs/41" ? parent : {}), async (client) => {
-      await expect(dispatchReleaseWebsite(client, { releaseRunID: 41, sourceSHA: source, version: "0.1.10" }, started))
+      await expect(dispatchReleaseWebsite(client, { releaseRunID: 41, sourceSHA: source, version: "0.1.10" }, { now: () => started }))
         .rejects.toMatchObject({ code: "WEBSITE_DISPATCH_ID_MISSING" })
     })
   })

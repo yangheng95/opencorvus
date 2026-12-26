@@ -255,11 +255,12 @@ pub(crate) fn start_configured_server_with_progress(
     );
     let mut stage = StartupStage::Settings;
     let mut health_failure = None;
+    let mut spawned_launch = None;
     let locale = startup_locale(&settings);
     let result = settings.and_then(|settings| {
         if settings.is_some_and(|saved| !saved.auto_server) {
             stage = StartupStage::Stop;
-            server.retire_for_external()?;
+            server.retire_for_external()?.outcome?;
             return Ok(ManagedServerOutcome::External);
         }
         let mut report = |progress| {
@@ -267,7 +268,13 @@ pub(crate) fn start_configured_server_with_progress(
                 report(progress);
             }
         };
+        // The startup worker serializes launches. Reattaching to the same
+        // occurrence never grants this attempt authority to force-stop it.
+        let previous = server.launch_identity()?;
         let info = start(&mut stage, &mut report)?;
+        if previous.as_ref() != Some(&info.occurrence_id) {
+            spawned_launch = Some(info.occurrence_id.clone());
+        }
         stage = StartupStage::Health;
         server
             .wait_for_startup(
@@ -292,8 +299,8 @@ pub(crate) fn start_configured_server_with_progress(
     // won admission, retire without publishing a failure for the closed window.
     let _operation = server.operation()?;
     let outcome = result.unwrap_or_else(|mut detail| {
-        let recovery = if stage == StartupStage::Health {
-            match stop_server_state(server, StopPolicy::FailedStartup) {
+        let recovery = if let Some(launch) = spawned_launch {
+            match server.rollback_startup(&launch) {
                 Ok(_) => StartupRecovery::Stopped,
                 Err(detail) => StartupRecovery::Failed { detail },
             }
@@ -638,6 +645,35 @@ pub(crate) fn install_with_recovery<R: Runtime>(
         recovery: run_startup_locked(app, StartupIntent::UpdateRecovery, None),
     })?;
     app.restart()
+}
+
+#[test]
+fn failed_reattachment_preserves_the_admitted_occurrence() {
+    crate::supervisor::tests::with_live_child(43318, |server, info, launch| {
+        let admitted = ManagedServerOutcome::Ready(info.clone());
+        server.record_attempt(&admitted).unwrap();
+        fs::write(
+            launch.startup_receipt_path(),
+            serde_json::json!({
+                "schemaVersion": 1, "occurrenceID": launch.id, "outcome": "failed",
+                "error": "readiness failed"
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let outcome = start_configured_server(
+            server,
+            Ok(None),
+            |_| Ok(info),
+            |_| Ok(launch.sidecar_log_path.clone()),
+        )
+        .unwrap();
+        let ManagedServerOutcome::Failed(failure) = outcome else {
+            panic!("expected a failed health probe")
+        };
+        assert_eq!(failure.recovery, StartupRecovery::NotRequired);
+        assert_eq!(server.current_outcome(), Ok(admitted));
+    });
 }
 
 #[cfg(test)]

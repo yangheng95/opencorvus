@@ -46,6 +46,7 @@ export class DeepgramProvider implements STTProvider {
     const channel = isRecord(channels[0]) ? channels[0] : undefined
     const alternatives = Array.isArray(channel?.alternatives) ? channel.alternatives : []
     const firstAlt = isRecord(alternatives[0]) ? alternatives[0] : undefined
+    // Keep the wire result faithful to silence. The pipeline owns admission.
     const transcript = typeof firstAlt?.transcript === "string" ? firstAlt.transcript : ""
     return {
       text: transcript,

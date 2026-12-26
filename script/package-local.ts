@@ -19,7 +19,9 @@ import path from "path"
 import { fileURLToPath } from "url"
 import { nativeBinaryBuildEnv } from "./package-native-binary"
 import { nativeReleasePlatforms } from "./release-platform-contract"
-import { overlayPackageName } from "../packages/overlay/script/artifact-names"
+import { prepareDmgBundler, type DmgConfiguration } from "../packages/overlay/script/dmg-bundler"
+import { overlayBundleTargets } from "../packages/overlay/script/release-build-options"
+import { overlayArchFromNode, overlayPackageName } from "../packages/overlay/script/artifact-names"
 import { installerBundler } from "../packages/overlay/script/installer-bundler"
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
@@ -43,10 +45,7 @@ export function localDockerPlan(argv: readonly string[]) {
 }
 
 export function localBundleTargets(platform: NodeJS.Platform = process.platform): string[] {
-  if (platform === "darwin") return ["app", "dmg"]
-  if (platform === "win32") return ["msi", "nsis"]
-  if (platform === "linux") return ["deb", "rpm", "appimage"]
-  throw new Error(`Unsupported local package platform: ${platform}`)
+  return overlayBundleTargets(platform).filter((kind) => kind !== "dmg")
 }
 
 export function localTauriBundleConfig() {
@@ -86,12 +85,22 @@ async function main() {
   // ── 1. overlay — current platform (native) ─────────────────────────────────
   if (!skipNative) {
     console.log(`\n=== overlay ${process.platform}-${process.arch} (native) ===`)
+    const dmg = process.platform === "darwin" ? await prepareDmgBundler() : undefined
     await $`bun run build:overlay --skip-dist-copy`.cwd(overlay).env(nativeEnvironment)
     const bundles = localBundleTargets()
     const bundler = await installerBundler(bundles)
     await $`${bundler} bundle --bundles ${bundles} --config ${JSON.stringify(localTauriBundleConfig())}`
       .cwd(overlay)
       .env(nativeEnvironment)
+    if (dmg) {
+      const configurationDirectory = path.join(overlay, "src-tauri")
+      await dmg({
+        configuration: (await Bun.file(path.join(configurationDirectory, "tauri.conf.json")).json()) as DmgConfiguration,
+        arch: overlayArchFromNode(),
+        configurationDirectory,
+        release: path.dirname(nativeBundle),
+      })
+    }
     console.log(`  overlay native done -> ${nativeBundle}`)
   } else {
     console.log("  [skip] overlay native (--skip-native)")

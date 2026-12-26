@@ -73,6 +73,14 @@ impl Server {
         Ok(owner)
     }
 
+    pub(crate) fn launch_identity(&self) -> Result<Option<String>, String> {
+        Ok(self
+            .owner()?
+            .process_occurrence
+            .as_ref()
+            .map(|launch| launch.id.clone()))
+    }
+
     pub(super) fn retire_settled(
         &self,
         owner: &mut ServerState,

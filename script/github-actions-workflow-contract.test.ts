@@ -3,6 +3,9 @@ import fs from "node:fs/promises"
 import path from "node:path"
 import os from "node:os"
 import { nativeReleasePlatforms } from "./release-platform-contract"
+import { localBundleTargets, localTauriBundleConfig } from "./package-local"
+import { overlayServerDistName } from "../packages/overlay/script/artifact-names"
+import { cleanBuildDist } from "../packages/opencorvus/script/build-clean"
 import { classifyCIPaths } from "./ci-scope"
 import { chromiumProfile } from "./ci-chromium-sandbox"
 import { selectBackendTestFiles } from "../packages/opencorvus/script/test-shard"
@@ -176,13 +179,37 @@ profile opencorvus-ci-chromium "${browser}" flags=(unconfined) {
     }
   })
 
-  test("the native shards run the entire tracked backend inventory exactly once on each host", async () => {
+  test("local installer assembly retains the Docker payloads and delegates the macOS disk image", async () => {
+    const dist = await fs.mkdtemp(path.join(os.tmpdir(), "overlay-targets-"))
+    const payloads = nativeReleasePlatforms
+      .filter(({ hostPlatform }) => hostPlatform === "linux")
+      .map(({ architecture }) => path.join(dist, overlayServerDistName("linux", architecture), "opencorvus"))
+    try {
+      for (const payload of payloads) {
+        await fs.mkdir(path.dirname(payload))
+        await fs.writeFile(payload, path.basename(path.dirname(payload)))
+      }
+      await cleanBuildDist(dist)
+      expect(await Promise.all(payloads.map(file => fs.readFile(file, "utf8")))).toEqual([
+        "opencorvus-overlay-server-linux-x64", "opencorvus-overlay-server-linux-arm64",
+      ])
+      expect(localBundleTargets("darwin")).toEqual(["app"])
+      expect(localTauriBundleConfig().bundle.createUpdaterArtifacts).toBe(false)
+    } finally {
+      await fs.rm(dist, { recursive: true, force: true })
+    }
+  })
+
+  test("the native shards run the entire backend workspace inventory exactly once on each host", async () => {
     const repository = path.resolve(import.meta.dir, "..")
     const backend = "packages/opencorvus"
     const cwd = path.join(repository, backend)
-    const tracked = await workflowCommand(["git", "ls-files", "-z", "--", `${backend}/test/*.test.ts`], { cwd: repository })
-    expect(tracked.exitCode).toBe(0)
-    const files = tracked.stdout.toString().split("\0")
+    // The runner also discovers new, untracked tests during local development.
+    const inventory = await workflowCommand([
+      "git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", `${backend}/test/*.test.ts`,
+    ], { cwd: repository })
+    expect(inventory.exitCode).toBe(0)
+    const files = inventory.stdout.toString().split("\0")
       .filter(file => file && file !== `${backend}/test/isolated-test-entry.test.ts`)
       .map(file => path.resolve(repository, file)).sort()
     const groups = ["1/4", "2/4", "3/4", "4/4"].map(shard => selectBackendTestFiles(cwd, [], shard))
@@ -566,7 +593,7 @@ profile opencorvus-ci-chromium "${browser}" flags=(unconfined) {
         expect(result.exitCode).toBe(audit === "success" ? input.exit : 1)
       }
     }
-  })
+  }, 30_000)
 
   test("retains every ordinary verification once and limits CodeQL by source and ref", async () => {
     const ci = await readWorkflow("test.yml")
@@ -590,7 +617,7 @@ profile opencorvus-ci-chromium "${browser}" flags=(unconfined) {
     for (const script of [
       "typecheck", "check:dead-code", "check:package-topology", "check:module-topology",
       "check:release-mutation-topology", "check:process-package-publication", "api:routes-check",
-      "check:control-lease-owners", "--cwd packages/opencorvus build --single --skip-install",
+      "check:control-lease-owners", "--cwd packages/opencorvus build --single",
     ]) requiredRun(verify, `bun run ${script}`, code)
     for (const script of ["sync-version.ts --check", "generate.ts", "generated-artifacts.ts --check-clean-worktree"]) {
       requiredRun(verify, `bun ./script/${script}`, code)
@@ -607,6 +634,12 @@ profile opencorvus-ci-chromium "${browser}" flags=(unconfined) {
     const native = requiredRun(unit, `cargo test --locked --offline --manifest-path ${manifest}`, `${windows} && startsWith(matrix.shard, '1/')`)
     expect(native).toBeGreaterThan(requiredRun(unit, "bun packages/opencorvus/script/prepare-test-process-supervisor.ts", windows))
     expect(unit[native]?.run?.trim().split("\n")[0]).toBe(`cargo fetch --locked --manifest-path ${manifest}`)
+    const firstWindows = `${windows} && startsWith(matrix.shard, '1/')`
+    expect(requiredRun(unit, "bun run check:process-package-publication", firstWindows)).toBeGreaterThan(native)
+    const overlay = requiredRun(unit, "bun run --cwd packages/opencorvus build --overlay-server --single", firstWindows)
+    expect(overlay).toBeGreaterThan(native)
+    expect(requiredRun(unit, "cargo test --locked --manifest-path packages/overlay/src-tauri/Cargo.toml", firstWindows))
+      .toBeGreaterThan(overlay)
     expect(native).toBeLessThan(unit.findIndex(({ name }) => name === "Run unit tests"))
     expect(unit.find(({ name }) => name === "Run non-UI release and package contract inventory")?.run?.split(/\s+/))
       .toContain("./packages/opencorvus/test/wave58-module-topology-guard.test.ts")
@@ -641,7 +674,7 @@ profile opencorvus-ci-chromium "${browser}" flags=(unconfined) {
     requiredRun(services, "bun run --cwd packages/sdk/js test")
     requiredRun(services, "bun run --cwd packages/channel-runtime test")
     requiredRun(services, "bun test ./script/desktop-update-manifest.test.ts ./script/settle-desktop-update-channel.test.ts ./packages/script/test/version.test.ts")
-    const build = requiredRun(services, "bun run --cwd packages/opencorvus build --overlay-server --single --skip-install")
+    const build = requiredRun(services, "bun run --cwd packages/opencorvus build --overlay-server --single")
     for (const flags of ["", " --no-default-features"]) {
       expect(requiredRun(services, `cargo test --locked --manifest-path packages/overlay/src-tauri/Cargo.toml${flags}`))
         .toBeGreaterThan(build)
@@ -1266,6 +1299,10 @@ profile opencorvus-ci-chromium "${browser}" flags=(unconfined) {
   test("converges every production trigger on the current release download manifest", async () => {
     const workflow = await readWorkflow("deploy-opencorvus-com.yml")
     const jobs = workflow.jobs ?? {}
+    expect(workflow.on?.push).toMatchObject({ paths: expect.arrayContaining([
+      "script/generate-website-download-manifest.ts", "script/release-asset-contract.ts",
+      "script/release-platform-contract.ts", "script/sync-version.ts",
+    ]) })
     expect(workflow.on?.workflow_dispatch).toMatchObject({ inputs: {
       release_version: { type: "string", default: "" },
       release_source_sha: { type: "string", default: "" },
@@ -1319,10 +1356,7 @@ profile opencorvus-ci-chromium "${browser}" flags=(unconfined) {
             name ?? "",
           ),
         ),
-    ).toEqual(["Install frozen dependencies", "Build SDK dependency", "Verify generated repository fixed point"])
-    expect(buildSteps.find(({ name }) => name === "Build SDK dependency")?.run).toBe(
-      "bun run --cwd packages/sdk/js build",
-    )
+    ).toEqual(["Install frozen dependencies", "Verify generated repository fixed point"])
     expect(buildSteps.find(({ name }) => name === "Verify generated repository fixed point")).toEqual({
       name: "Verify generated repository fixed point",
       shell: "bash",

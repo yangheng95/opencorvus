@@ -1,4 +1,4 @@
-import { providerReceipt, providerFailure, DeliveryRejectedError } from "../adapter"
+import { providerReceipt, providerFailure } from "../adapter"
 import { webhookDefaults } from "@opencorvus-ai/channel-config"
 import { ListenerOwner, type Admit } from "./listener-owner"
 import { createHmac } from "node:crypto"
@@ -37,7 +37,7 @@ type SendResult = {
 }
 
 export class WhatsappAdapter implements ChannelAdapter {
-  readonly media = { kind: "binary", send: this.uploadImage.bind(this) } as const
+  readonly media = { kind: "binary", prepare: this.prepareImage.bind(this), send: this.uploadImage.bind(this) } as const
   readonly platform = "whatsapp"
   private handler?: MessageHandler
   private token: string
@@ -107,6 +107,10 @@ export class WhatsappAdapter implements ChannelAdapter {
   }
 
   async uploadImage(channel: string, thread: string, imageBuffer: Buffer, filename: string, title?: string) {
+    return (await this.prepareImage(channel, thread, imageBuffer, filename, title))()
+  }
+
+  private async prepareImage(channel: string, thread: string, imageBuffer: Buffer, filename: string, title?: string) {
     const form = new FormData()
     form.set("messaging_product", "whatsapp")
     form.set("file", new Blob([Uint8Array.from(imageBuffer)]), filename)
@@ -119,32 +123,32 @@ export class WhatsappAdapter implements ChannelAdapter {
       body: form,
       signal: this.listener.requestSignal(),
     })
-    if (!uploaded.ok)
-      throw new DeliveryRejectedError(`WhatsApp upload image failed: ${uploaded.status} ${await uploaded.text()}`)
+    if (!uploaded.ok) throw await providerFailure(uploaded, "WhatsApp upload image", true)
 
     const data = (await uploaded.json()) as { id?: string }
     if (!data.id) throw new Error("WhatsApp upload image failed: missing media id")
-
-    const res = await fetch(`${this.api}/${encodeURIComponent(this.numberId)}/messages`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${this.token}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        messaging_product: "whatsapp",
-        to: channel,
-        context: thread ? { message_id: thread } : undefined,
-        type: "image",
-        image: {
-          id: data.id,
-          caption: title ?? filename,
+    return async () => {
+      const res = await fetch(`${this.api}/${encodeURIComponent(this.numberId)}/messages`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${this.token}`,
+          "Content-Type": "application/json",
         },
-      }),
-      signal: this.listener.requestSignal(),
-    })
-    if (!res.ok) throw await providerFailure(res, "WhatsApp send image")
-    return providerReceipt(((await res.json()) as SendResult).messages?.[0]?.id)
+        body: JSON.stringify({
+          messaging_product: "whatsapp",
+          to: channel,
+          context: thread ? { message_id: thread } : undefined,
+          type: "image",
+          image: {
+            id: data.id,
+            caption: title ?? filename,
+          },
+        }),
+        signal: this.listener.requestSignal(),
+      })
+      if (!res.ok) throw await providerFailure(res, "WhatsApp send image")
+      return providerReceipt(((await res.json()) as SendResult).messages?.[0]?.id)
+    }
   }
 
   private async send(channel: string, text: string, thread?: string) {

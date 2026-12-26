@@ -88,19 +88,24 @@ export async function readReleaseRun(client: ActionsClient, runID: number): Prom
   return run
 }
 
+const releaseClock = {
+  now: Date.now,
+  sleep: (milliseconds: number) => new Promise<void>((resolve) => setTimeout(resolve, milliseconds)),
+}
+
 export async function dispatchReleaseWebsite(
   client: ActionsClient,
   input: { releaseRunID: number; version: string; sourceSHA: string },
-  now = Date.now(),
+  clock: Pick<typeof releaseClock, "now"> = releaseClock,
 ): Promise<number> {
   const parent = await readReleaseRun(client, input.releaseRunID)
-  assertReleaseBudget(releaseDeadline(parent), now)
   if (parent.head_sha !== input.sourceSHA || parent.path.split("@")[0] !== ".github/workflows/build.yml") {
     throw new ReleaseAutomationError("RELEASE_PARENT_MISMATCH", "Website delegation must name its canonical release run and source")
   }
   // The existing website workflow owns its monotonic signing counter and the
   // main-only production environment. Its checkout separately verifies the
   // immutable release tag/source supplied below.
+  assertReleaseBudget(releaseDeadline(parent), clock.now())
   const result = await client.request<{ workflow_run_id: number }>("POST", "actions/workflows/deploy-opencorvus-com.yml/dispatches", {
     ref: "main",
     inputs: {
@@ -125,12 +130,10 @@ export async function cancelReleaseWebsite(client: ActionsClient, websiteRunID: 
   await client.request("POST", `actions/runs/${websiteRunID}/cancel`)
 }
 
-const sleep = (milliseconds: number) => new Promise<void>((resolve) => setTimeout(resolve, milliseconds))
-
 export async function waitForReleaseWebsite(
   client: ActionsClient,
   input: { releaseRunID: number; websiteRunID: number },
-  clock = { now: Date.now, sleep },
+  clock = releaseClock,
 ): Promise<ActionsRun> {
   const deadline = releaseDeadline(await readReleaseRun(client, input.releaseRunID))
   let websiteObserved = false
@@ -159,7 +162,7 @@ export async function waitForReleaseWebsite(
 export async function watchReleaseDeadline(
   client: ActionsClient,
   input: { releaseRunID: number; currentRunID: number; attempt: number; resultJob: string },
-  clock = { now: Date.now, sleep },
+  clock = releaseClock,
 ): Promise<{ releaseRunID: number; currentRunID: number; elapsedMs: number; budgetMs: number }> {
   const deadline = releaseDeadline(await readReleaseRun(client, input.releaseRunID))
   for (;;) {

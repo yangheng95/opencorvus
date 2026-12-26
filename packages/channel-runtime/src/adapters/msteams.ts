@@ -31,7 +31,7 @@ type Session = {
 
 export class MSTeamsAdapter implements ChannelAdapter {
   private static readonly MAX_SESSIONS = 2_000
-  readonly media = { kind: "url", send: this.uploadImageUrl.bind(this) } as const
+  readonly media = { kind: "url", prepare: this.prepareImage.bind(this), send: this.uploadImageUrl.bind(this) } as const
   readonly platform = "msteams"
   private handler?: MessageHandler
   private appId: string
@@ -79,20 +79,26 @@ export class MSTeamsAdapter implements ChannelAdapter {
   }
 
   async sendMessage(channel: string, thread: string, text: string) {
-    return providerReceipt(await this.send(channel, text, thread))
+    return (await this.prepareSend(channel, thread, text))()
+  }
+
+  async prepareSend(channel: string, thread: string, text: string) {
+    const send = await this.preparePost(channel, { text, ...(thread ? { replyToId: thread } : {}) })
+    return async () => providerReceipt(await send())
   }
 
   async startThread(channel: string, text: string): Promise<string> {
-    const id = await this.send(channel, text)
+    const id = await (await this.preparePost(channel, { text }))()
     if (!id) throw new Error("msteams missing thread identity")
     return id
   }
 
   async uploadImageUrl(channel: string, thread: string, url: string, filename: string, title?: string) {
-    const id = await this.post(channel, {
-      type: "message",
-      from: { id: this.appId },
-      conversation: { id: this.session.get(channel)?.conversationId ?? channel },
+    return (await this.prepareImage(channel, thread, url, filename, title))()
+  }
+
+  private async prepareImage(channel: string, thread: string, url: string, filename: string, title?: string) {
+    const send = await this.preparePost(channel, {
       ...(thread ? { replyToId: thread } : {}),
       ...(title ? { text: title } : {}),
       attachments: [
@@ -105,17 +111,7 @@ export class MSTeamsAdapter implements ChannelAdapter {
         },
       ],
     })
-    return providerReceipt(id)
-  }
-
-  private async send(channel: string, text: string, thread?: string) {
-    return this.post(channel, {
-      type: "message",
-      from: { id: this.appId },
-      conversation: { id: this.session.get(channel)?.conversationId ?? channel },
-      text,
-      ...(thread ? { replyToId: thread } : {}),
-    })
+    return async () => providerReceipt(await send())
   }
 
   replyDestination(channel: string): ReplyDestination {
@@ -123,7 +119,7 @@ export class MSTeamsAdapter implements ChannelAdapter {
     return { status: "ready" }
   }
 
-  private async post(channel: string, payload: Record<string, unknown>) {
+  private async preparePost(channel: string, payload: Record<string, unknown>) {
     const session = this.session.get(channel)
     if (!session)
       throw new ReplyPendingError(this.platform, channel, {
@@ -132,30 +128,36 @@ export class MSTeamsAdapter implements ChannelAdapter {
         context: "serviceUrl",
       })
     const token = await this.auth()
-    const res = await fetch(
-      `${base(session.serviceUrl)}/v3/conversations/${encodeURIComponent(session.conversationId)}/activities`,
-      {
+    const url = `${base(session.serviceUrl)}/v3/conversations/${encodeURIComponent(session.conversationId)}/activities`
+    const body = JSON.stringify({
+      type: "message",
+      from: { id: this.appId },
+      conversation: { id: session.conversationId },
+      ...payload,
+    })
+    return async () => {
+      const res = await fetch(url, {
         method: "POST",
         headers: {
           Authorization: `Bearer ${token}`,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify(payload),
+        body,
         signal: this.listener.requestSignal(),
-      },
-    )
-    if ([404, 410].includes(res.status)) {
-      await res.body?.cancel()
-      if (this.session.get(channel) === session) this.session.delete(channel)
-      throw new ReplyPendingError(this.platform, channel, {
-        status: "pending",
-        reason: "expired",
-        context: "serviceUrl",
       })
+      if ([404, 410].includes(res.status)) {
+        await res.body?.cancel()
+        if (this.session.get(channel) === session) this.session.delete(channel)
+        throw new ReplyPendingError(this.platform, channel, {
+          status: "pending",
+          reason: "expired",
+          context: "serviceUrl",
+        })
+      }
+      if (!res.ok) throw await providerFailure(res, "MS Teams send")
+      const data = (await res.json()) as { id?: string }
+      return data.id
     }
-    if (!res.ok) throw await providerFailure(res, "MS Teams send")
-    const data = (await res.json()) as { id?: string }
-    return data.id
   }
 
   private async route(req: Request, admit: Admit) {
@@ -214,7 +216,7 @@ export class MSTeamsAdapter implements ChannelAdapter {
       body: body.toString(),
       signal: this.listener.requestSignal(),
     })
-    if (!res.ok) throw new Error(`MS Teams token failed: ${res.status} ${await res.text()}`)
+    if (!res.ok) throw await providerFailure(res, "MS Teams token", true)
     const data = (await res.json()) as {
       access_token?: string
       expires_in?: number

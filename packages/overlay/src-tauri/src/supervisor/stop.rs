@@ -21,14 +21,50 @@ pub(crate) enum StopPolicy {
     AppExit,
 }
 
+pub(crate) struct Retirement {
+    pub(crate) retired: bool,
+    pub(crate) outcome: Result<(), String>,
+}
+
+// Only failures before physical settlement may return through the outer Result.
+enum PhysicalStop {
+    Unchanged(StopReceipt),
+    Retired(Result<StopReceipt, String>),
+}
+
+impl PhysicalStop {
+    fn receipt(self) -> Result<StopReceipt, String> {
+        match self {
+            Self::Unchanged(receipt) => Ok(receipt),
+            Self::Retired(result) => result,
+        }
+    }
+}
+
 impl Server {
     // Caller owns the startup worker across both the stop and mode publication.
-    pub(crate) fn retire_for_external(&self) -> Result<bool, String> {
+    pub(crate) fn retire_for_external(&self) -> Result<Retirement, String> {
         let _operation = self.operation()?;
-        let receipt = stop_server_state(self, StopPolicy::Replacement)?;
-        let retired = matches!(receipt, StopReceipt::Settled { .. });
-        receipt.require_clean()?;
-        Ok(retired)
+        let stop = stop_owned(
+            self,
+            StopPolicy::Replacement,
+            MANAGED_SHUTDOWN_TIMEOUT,
+            None,
+        )?;
+        Ok(Retirement {
+            retired: matches!(stop, PhysicalStop::Retired(_)),
+            outcome: stop.receipt().and_then(StopReceipt::require_clean),
+        })
+    }
+
+    pub(crate) fn rollback_startup(&self, launch: &str) -> Result<StopReceipt, String> {
+        stop_owned(
+            self,
+            StopPolicy::FailedStartup,
+            MANAGED_SHUTDOWN_TIMEOUT,
+            Some(launch),
+        )?
+        .receipt()
     }
 }
 
@@ -44,9 +80,28 @@ pub(super) fn stop_with_timeout(
     policy: StopPolicy,
     timeout: Duration,
 ) -> Result<StopReceipt, String> {
+    stop_owned(server, policy, timeout, None)?.receipt()
+}
+
+fn stop_owned(
+    server: &Server,
+    policy: StopPolicy,
+    timeout: Duration,
+    startup_launch: Option<&str>,
+) -> Result<PhysicalStop, String> {
     let mut state = server.owner()?;
+    if startup_launch.is_some()
+        && state.sidecar.is_some()
+        && state
+            .process_occurrence
+            .as_ref()
+            .map(|launch| launch.id.as_str())
+            != startup_launch
+    {
+        return Err("Managed backend changed before startup rollback".into());
+    }
     let Some(sidecar) = state.sidecar.as_mut() else {
-        return Ok(StopReceipt::Inactive);
+        return Ok(PhysicalStop::Unchanged(StopReceipt::Inactive));
     };
     let pid = sidecar.child.id();
     let running = sidecar
@@ -57,6 +112,16 @@ pub(super) fn stop_with_timeout(
     let mut admitted = false;
     // A failed startup may have collided with another listener. Reclaim only
     // the owned process tree, never send shutdown to an unacknowledged port.
+    if running
+        && policy == StopPolicy::FailedStartup
+        && startup_launch.is_none()
+        && matches!(
+            state.current,
+            Some(crate::contracts::ManagedServerOutcome::Ready(_))
+        )
+    {
+        return Err("Failed startup cannot retire an admitted backend".into());
+    }
     if running && policy != StopPolicy::FailedStartup {
         let launch = state
             .process_occurrence
@@ -85,13 +150,16 @@ pub(super) fn stop_with_timeout(
                     timeout,
                 )?;
                 if exit.is_none() && policy == StopPolicy::Replacement {
-                    return Ok(StopReceipt::DeadlineExpired);
+                    return Ok(PhysicalStop::Unchanged(StopReceipt::DeadlineExpired));
                 }
             }
             Ok(ShutdownAdmission::Refused { status, detail })
                 if policy == StopPolicy::Replacement =>
             {
-                return Ok(StopReceipt::Refused { status, detail });
+                return Ok(PhysicalStop::Unchanged(StopReceipt::Refused {
+                    status,
+                    detail,
+                }));
             }
             Err(detail) if policy == StopPolicy::Replacement => return Err(detail),
             other => eprintln!("overlay: emergency exit after shutdown request: {other:?}"),
@@ -109,17 +177,19 @@ pub(super) fn stop_with_timeout(
         (admitted || settlement.root.forced() || settlement.descendants_forced)
             .then_some("tauri-supervisor"),
         settlement,
-    )?;
-    Ok(StopReceipt::Settled {
-        root: match classification {
-            "forced_exit" => RootExit::Forced,
-            "graceful_exit" => RootExit::Graceful,
-            "early_exit" => RootExit::AlreadyExited,
-            _ => RootExit::ShutdownFailed,
+    );
+    Ok(PhysicalStop::Retired(classification.map(
+        |classification| StopReceipt::Settled {
+            root: match classification {
+                "forced_exit" => RootExit::Forced,
+                "graceful_exit" => RootExit::Graceful,
+                "early_exit" => RootExit::AlreadyExited,
+                _ => RootExit::ShutdownFailed,
+            },
+            status: settlement.root.status(),
+            descendants_forced: settlement.descendants_forced,
         },
-        status: settlement.root.status(),
-        descendants_forced: settlement.descendants_forced,
-    })
+    )))
 }
 pub(crate) fn stop_server<R: Runtime>(app: &AppHandle<R>) {
     let server = app.state::<Server>();

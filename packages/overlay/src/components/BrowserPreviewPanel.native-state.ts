@@ -520,7 +520,12 @@ export function createNativeSurfaceState(
     const result = runNativeLeaseCommand(
       lease,
       "selection",
-      () => setNativeSelectionEnabled(browserPreviewNativeOwner(lease), false, presentation),
+      async () => {
+        // The interaction context may have waited behind a page read that
+        // just armed selection. Do not let a passive refresh supersede it.
+        if (activeNativeLease !== lease || nodeSelectionEnabled()) return
+        await setNativeSelectionEnabled(browserPreviewNativeOwner(lease), false, presentation)
+      },
       {
         failure: (error, owner) => exposeNativeOperationFailure(lease, owner, error),
       },

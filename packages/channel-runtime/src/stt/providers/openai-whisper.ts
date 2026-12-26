@@ -51,7 +51,7 @@ export class OpenAICompatibleSTTProvider implements STTProvider {
 
     const parsed: unknown = await res.json()
     if (!isRecord(parsed) || typeof parsed.text !== "string") {
-      throw new Error(`${this.errorLabel} API returned malformed transcription response`)
+      throw new SttTranscriptionError("provider_failed", `${this.errorLabel} API returned malformed transcription response`)
     }
     return {
       text: parsed.text,

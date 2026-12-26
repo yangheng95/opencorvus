@@ -41,7 +41,7 @@ function b64(raw: string) {
 }
 
 export class GoogleChatAdapter implements ChannelAdapter {
-  readonly media = { kind: "url", send: this.uploadImageUrl.bind(this) } as const
+  readonly media = { kind: "url", prepare: this.prepareImage.bind(this), send: this.uploadImageUrl.bind(this) } as const
   readonly platform = "googlechat"
   private handler?: MessageHandler
   private raw: string
@@ -95,19 +95,27 @@ export class GoogleChatAdapter implements ChannelAdapter {
   }
 
   async sendMessage(channel: string, thread: string, text: string) {
-    const receipt = await this.send(channel, { text, thread: thread ? { name: thread } : undefined })
-    return providerReceipt(receipt.name)
+    return (await this.prepareSend(channel, thread, text))()
+  }
+
+  async prepareSend(channel: string, thread: string, text: string) {
+    const send = await this.preparePost(channel, { text, thread: thread ? { name: thread } : undefined })
+    return async () => providerReceipt((await send()).name)
   }
 
   async startThread(channel: string, text: string): Promise<string> {
-    const data = await this.send(channel, { text })
+    const data = await (await this.preparePost(channel, { text }))()
     const id = data.thread?.name
     if (!id) throw new Error("googlechat missing thread identity")
     return String(id)
   }
 
   async uploadImageUrl(channel: string, thread: string, url: string, filename: string, title?: string) {
-    const receipt = await this.send(channel, {
+    return (await this.prepareImage(channel, thread, url, filename, title))()
+  }
+
+  private async prepareImage(channel: string, thread: string, url: string, filename: string, title?: string) {
+    const send = await this.preparePost(channel, {
       text: title ?? filename,
       thread: thread ? { name: thread } : undefined,
       cardsV2: [
@@ -131,28 +139,31 @@ export class GoogleChatAdapter implements ChannelAdapter {
         },
       ],
     })
-    return providerReceipt(receipt.name)
+    return async () => providerReceipt((await send()).name)
   }
 
-  private async send(channel: string, payload: Record<string, unknown>) {
+  private async preparePost(channel: string, payload: Record<string, unknown>) {
     if (!GOOGLE_CHAT_SPACE_RE.test(channel)) {
       throw new Error(`Invalid Google Chat space name: ${channel}`)
     }
     const token = await this.auth()
-    const res = await fetch(`https://chat.googleapis.com/v1/${channel}/messages`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(payload),
-      signal: this.listener.requestSignal(),
-    })
-    if (!res.ok) throw await providerFailure(res, "Google Chat send")
-    return (await res.json()) as {
-      name?: string
-      thread?: {
+    const body = JSON.stringify(payload)
+    return async () => {
+      const res = await fetch(`https://chat.googleapis.com/v1/${channel}/messages`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body,
+        signal: this.listener.requestSignal(),
+      })
+      if (!res.ok) throw await providerFailure(res, "Google Chat send")
+      return (await res.json()) as {
         name?: string
+        thread?: {
+          name?: string
+        }
       }
     }
   }
@@ -244,7 +255,7 @@ export class GoogleChatAdapter implements ChannelAdapter {
       body: body.toString(),
       signal: this.listener.requestSignal(),
     })
-    if (!res.ok) throw new Error(`Google Chat token failed: ${res.status} ${await res.text()}`)
+    if (!res.ok) throw await providerFailure(res, "Google Chat token", true)
 
     const data = (await res.json()) as {
       access_token?: string

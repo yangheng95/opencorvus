@@ -130,7 +130,7 @@ impl<T> BrowserPreviewCallbackStore<T> {
         }
     }
 
-    // A retained guest result remains available after the poll interval.
+    // Guest selection results and context requests survive the poll interval.
     // Replacement or retirement still invalidates the exact request owner.
     pub(super) fn complete_retained(
         &mut self,

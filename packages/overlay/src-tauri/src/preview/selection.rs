@@ -310,6 +310,21 @@ fn clean_browser_preview_selection_text(input: Option<String>) -> Option<String>
         .map(|value| value.chars().take(500).collect())
 }
 
+// Identity fields must remain directly usable in the source document.
+// Count Unicode code points, separately from the 500-character display limit.
+fn selection_identity(name: &str, input: Option<String>) -> Result<Option<String>, String> {
+    const LIMIT: usize = 16_384;
+    if input
+        .as_ref()
+        .is_some_and(|value| value.chars().nth(LIMIT).is_some())
+    {
+        return Err(format!(
+            "browser preview selection {name} exceeds {LIMIT} characters"
+        ));
+    }
+    Ok(input.filter(|value| !value.trim().is_empty()))
+}
+
 fn clean_browser_preview_selection_number(input: Option<f64>) -> Option<f64> {
     input.filter(|value| value.is_finite())
 }
@@ -340,13 +355,13 @@ fn validate_browser_preview_selection(
         height: selection.height,
         label: label.chars().take(200).collect(),
         tag_name: clean_browser_preview_selection_text(selection.tag_name),
-        selector: clean_browser_preview_selection_text(selection.selector),
-        js_path: clean_browser_preview_selection_text(selection.js_path),
-        dom_path: clean_browser_preview_selection_text(selection.dom_path),
+        selector: selection_identity("selector", selection.selector)?,
+        js_path: selection_identity("jsPath", selection.js_path)?,
+        dom_path: selection_identity("domPath", selection.dom_path)?,
         text_preview: clean_browser_preview_selection_text(selection.text_preview),
         role: clean_browser_preview_selection_text(selection.role),
         accessible_name: clean_browser_preview_selection_text(selection.accessible_name),
-        page_url: clean_browser_preview_selection_text(selection.page_url),
+        page_url: selection_identity("pageUrl", selection.page_url)?,
         page_title: clean_browser_preview_selection_text(selection.page_title),
         source_hint: clean_browser_preview_selection_text(selection.source_hint),
         computed_color: clean_browser_preview_selection_text(selection.computed_color),
@@ -422,9 +437,15 @@ pub(crate) fn selection_set_enabled<R: Runtime>(
             );
         }
         let owner = if enabled {
+            // Retire reads started before this acknowledgement. A rejected
+            // enable leaves the request in the guest for a fresh page poll.
+            super::page_info::clear_browser_preview_page_info_store(&surface_id)?;
             Some(begin_browser_preview_selection(&surface_id, scope.clone())?)
         } else {
-            clear_browser_preview_selection_state(&surface_id)?;
+            if presentation.is_none() {
+                clear_browser_preview_selection_state(&surface_id)?;
+                super::page_info::clear_browser_preview_page_info_store(&surface_id)?;
+            }
             None
         };
         let script = browser_preview_selection_set_enabled_script(enabled, presentation.as_ref())?;

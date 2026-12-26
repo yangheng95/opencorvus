@@ -95,7 +95,11 @@ export class STTPipeline {
       }
       signal?.throwIfAborted()
       phase = "transcribe"
-      return await provider.transcribe(audioBuffer, { language: this.config.language, signal })
+      const result = await provider.transcribe(audioBuffer, { language: this.config.language, signal })
+      signal?.throwIfAborted()
+      const text = result.text.trim()
+      if (!text) throw new SttTranscriptionError("provider_failed", "Empty transcription")
+      return { ...result, text }
     } catch (error) {
       signal?.throwIfAborted()
       throw SttTranscriptionError.from(error, phase)

@@ -1,4 +1,4 @@
-import { providerFailure, DeliveryRejectedError } from "../adapter"
+import { providerFailure, providerError } from "../adapter"
 import { feishuVerificationError, webhookDefaults } from "@opencorvus-ai/channel-config"
 import { ListenerOwner, type Admit } from "./listener-owner"
 import type { ChannelAdapter, MessageHandler } from "../adapter"
@@ -55,14 +55,14 @@ function clean(text: string) {
   return text.replace(/^(?:@_user_\d+\s*|<at\b[^>]*>.*?<\/at>\s*)+/is, "").trim()
 }
 
-function assertFeishuOk(data: { code?: number; msg?: string }, action: string) {
+function assertFeishuOk(data: { code?: number }, action: string, status: number) {
   if (typeof data.code === "number" && data.code !== 0) {
-    throw new DeliveryRejectedError(`Feishu ${action} failed: ${data.code}${data.msg ? ` ${data.msg}` : ""}`)
+    throw providerError(`Feishu ${action}`, status, data.code)
   }
 }
 
 export class FeishuAdapter implements ChannelAdapter {
-  readonly media = { kind: "binary", send: this.uploadImage.bind(this) } as const
+  readonly media = { kind: "binary", prepare: this.prepareImage.bind(this), send: this.uploadImage.bind(this) } as const
   readonly platform = "feishu"
 
   private handler?: MessageHandler
@@ -117,16 +117,26 @@ export class FeishuAdapter implements ChannelAdapter {
     await this.listener.stop()
   }
 
-  async sendMessage(_channel: string, thread: string, text: string) {
+  async sendMessage(channel: string, thread: string, text: string) {
+    return (await this.prepareSend(channel, thread, text))()
+  }
+
+  async prepareSend(_channel: string, thread: string, text: string) {
+    if (!thread) throw new Error("Feishu reply failed: missing thread")
     const token = await this.tenant()
     const payload: Payload = {
       msg_type: "text",
       content: JSON.stringify({ text }),
     }
-    return this.reply(token, thread, payload)
+    return () => this.reply(token, thread, payload)
   }
 
   async uploadImage(channel: string, thread: string, imageBuffer: Buffer, filename: string, title?: string) {
+    return (await this.prepareImage(channel, thread, imageBuffer, filename, title))()
+  }
+
+  private async prepareImage(channel: string, thread: string, imageBuffer: Buffer, filename: string, title?: string) {
+    if (!thread) throw new Error("Feishu reply failed: missing thread")
     const token = await this.tenant()
     const form = new FormData()
     form.set("image_type", "message")
@@ -141,7 +151,7 @@ export class FeishuAdapter implements ChannelAdapter {
       signal: this.listener.requestSignal(),
     })
     if (!imageRes.ok) {
-      throw new DeliveryRejectedError(`Feishu upload image failed: ${imageRes.status} ${await imageRes.text()}`)
+      throw await providerFailure(imageRes, "Feishu upload image", true)
     }
     const imageData = (await imageRes.json()) as {
       code?: number
@@ -150,7 +160,7 @@ export class FeishuAdapter implements ChannelAdapter {
         image_key?: string
       }
     }
-    assertFeishuOk(imageData, "upload image")
+    assertFeishuOk(imageData, "upload image", imageRes.status)
     const imageKey = imageData.data?.image_key
     if (!imageKey) throw new Error("Feishu upload image failed: missing image_key")
 
@@ -158,9 +168,11 @@ export class FeishuAdapter implements ChannelAdapter {
       msg_type: "image",
       content: JSON.stringify({ image_key: imageKey }),
     }
-    const receipt = await this.reply(token, thread, payload)
-    if (title && title !== filename) await this.sendMessage(channel, thread, title)
-    return receipt
+    return async () => {
+      const receipt = await this.reply(token, thread, payload)
+      if (title && title !== filename) await this.sendMessage(channel, thread, title)
+      return receipt
+    }
   }
 
   async startThread(channel: string, text: string): Promise<string> {
@@ -234,7 +246,7 @@ export class FeishuAdapter implements ChannelAdapter {
       }),
       signal: this.listener.requestSignal(),
     })
-    if (!res.ok) throw new Error(`Feishu tenant token failed: ${res.status} ${await res.text()}`)
+    if (!res.ok) throw await providerFailure(res, "Feishu tenant token", true)
 
     const data = (await res.json()) as {
       code?: number
@@ -242,13 +254,12 @@ export class FeishuAdapter implements ChannelAdapter {
       tenant_access_token?: string
       expire?: number
     }
-    assertFeishuOk(data, "tenant token")
+    assertFeishuOk(data, "tenant token", res.status)
     if (!data.tenant_access_token) throw new Error("Feishu tenant token failed: missing tenant_access_token")
     return { token: data.tenant_access_token, ttlSeconds: data.expire }
   }
 
   private async reply(token: string, thread: string, payload: Payload) {
-    if (!thread) throw new Error("Feishu reply failed: missing thread")
     const res = await fetch(`https://open.feishu.cn/open-apis/im/v1/messages/${encodeURIComponent(thread)}/reply`, {
       method: "POST",
       headers: {
@@ -269,7 +280,7 @@ export class FeishuAdapter implements ChannelAdapter {
     } catch {
       throw new Error("Feishu reply failed: invalid JSON response")
     }
-    assertFeishuOk(data, "reply")
+    assertFeishuOk(data, "reply", res.status)
     if (data.code !== 0) throw new Error("Missing Feishu reply acknowledgement")
     return { receipt: data.data?.message_id ?? "code=0", providerID: data.data?.message_id }
   }
@@ -287,7 +298,7 @@ export class FeishuAdapter implements ChannelAdapter {
       }),
       signal: this.listener.requestSignal(),
     })
-    if (!res.ok) throw new Error(`Feishu create message failed: ${res.status} ${await res.text()}`)
+    if (!res.ok) throw await providerFailure(res, "Feishu create message")
 
     const data = (await res.json()) as {
       code?: number
@@ -296,7 +307,7 @@ export class FeishuAdapter implements ChannelAdapter {
         message_id?: string
       }
     }
-    assertFeishuOk(data, "create message")
+    assertFeishuOk(data, "create message", res.status)
     const id = data.data?.message_id
     if (!id) throw new Error("Feishu create message failed: missing message_id")
     return id

@@ -132,7 +132,7 @@ jobs:
 
       - name: Run critical builds
         if: needs.changes.outputs.scope == 'code'
-        run: bun run --cwd packages/opencorvus build --single --skip-install
+        run: bun run --cwd packages/opencorvus build --single
 
       - name: Archive failed native first-run diagnostics
         if: failure()
@@ -245,6 +245,23 @@ jobs:
         run: |
           cargo fetch --locked --manifest-path packages/opencorvus/native/process-supervisor/Cargo.toml
           cargo test --locked --offline --manifest-path packages/opencorvus/native/process-supervisor/Cargo.toml
+
+      - name: Check Windows public package assembly
+        if: runner.os == 'Windows' && startsWith(matrix.shard, '1/')
+        run: bun run check:process-package-publication
+
+      - name: Prepare Windows embedded Overlay runtime
+        if: runner.os == 'Windows' && startsWith(matrix.shard, '1/')
+        shell: bash
+        run: |
+          bun run --cwd packages/overlay build:vite
+          bun run --cwd packages/opencorvus build --overlay-server --single
+
+      - name: Test Windows Overlay native ownership and recovery
+        if: runner.os == 'Windows' && startsWith(matrix.shard, '1/')
+        env:
+          OPENCORVUS_HOME: ${{ runner.temp }}/native-tests
+        run: cargo test --locked --manifest-path packages/overlay/src-tauri/Cargo.toml
 
       - name: Select backend evidence root
         id: test-evidence
@@ -381,7 +398,7 @@ jobs:
       - name: Build embedded runtime for native tests
         run: |
           bun run --cwd packages/overlay build:vite
-          bun run --cwd packages/opencorvus build --overlay-server --single --skip-install
+          bun run --cwd packages/opencorvus build --overlay-server --single
 
       - name: Test native runtime with and without devtools
         env:

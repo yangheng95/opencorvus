@@ -1,6 +1,6 @@
 import type { OpenCorvusClient, Event } from "@opencorvus-ai/sdk"
 import { renderToolFailureCause } from "@opencorvus-ai/transport-protocol"
-import type { ChannelAdapter } from "./adapter"
+import { deliveryDiagnostic, type ChannelAdapter } from "./adapter"
 import type { SessionEntry } from "./contracts"
 import { visionDiagnostic, type VisionPipeline } from "./vision"
 import type { SessionCoordinator } from "./session-coordinator"
@@ -12,6 +12,7 @@ import { formatToolStatus, isNativeTool } from "./message-formatter"
 
 type EventMessageUpdated = Extract<Event, { type: "message.updated" }>
 type EventMessagePartUpdated = Extract<Event, { type: "message.part.updated" }>
+const mirrorCapacity = 256
 type PendingMirror = {
   sessionID: string
   channel: string
@@ -22,7 +23,8 @@ export class EventConsumer {
   private ready = false
   private replay?: Promise<void>
   private readonly pendingMirrors = new Map<string, PendingMirror>()
-  private readonly userMessageIds = new Set<string>()
+  private overflow?: { sessionID: string; first: string }
+  private retired = false
   private readonly mirrorBindings = new Map<string, Promise<SessionEntry[]>>()
 
   constructor(
@@ -39,12 +41,21 @@ export class EventConsumer {
     },
   ) {}
 
+  retireMirror() {
+    this.retired = true
+    this.ready = false
+    this.pendingMirrors.clear()
+    this.overflow = undefined
+    this.mirrorBindings.clear()
+  }
+
   async reconcileShared(ready = false) {
+    if (this.retired) return
     if (ready) this.ready = true
     const sessionID = this.deps.shared?.id
     if (
       !this.ready ||
-      !this.pendingMirrors.size ||
+      (!this.pendingMirrors.size && !this.overflow) ||
       !sessionID ||
       !this.deps.options.mirrorChannel ||
       !this.deps.adapters().some((adapter) => adapter.platform === "slack" && adapter.startThread)
@@ -62,46 +73,54 @@ export class EventConsumer {
       { sessionID },
       { signal: deadline(30_000, this.deps.signal) },
     )
-    if (error || !data) throw new Error(`Cannot read persisted shared messages (${response?.status ?? "transport error"})`)
-    // The server returns persisted order and owns assistant deduplication per
-    // destination. Replay only observed gaps, including failed live attempts.
+    if (error || !data)
+      throw new Error(`Cannot read persisted shared messages (${response?.status ?? "transport error"})`)
+    // Preserve the observed startup set in persisted order. Once the set is
+    // full, one cursor represents the remaining suffix in the message store.
+    const channel = this.deps.options.mirrorChannel
+    if (!channel || this.retired) return
+    const gap = this.overflow
+    let suffix = false
     for (const { info, parts } of data) {
       this.deps.signal.throwIfAborted()
-      const pending = this.pendingMirrors.get(info.id)
-      if (
-        this.deps.shared?.id !== sessionID ||
-        info.sessionID !== sessionID ||
-        pending?.sessionID !== sessionID ||
-        pending.channel !== this.deps.options.mirrorChannel
-      )
-        continue
-      if (info.role === "assistant" && info.time.completed !== undefined) {
-        // A completed tool-only turn can remain empty permanently. A later
-        // text part gets its own delivery attempt if it arrives after this read.
-        const empty = !info.error && !parts.some((part) => part.type === "text" && part.text.trim())
-        await this.mirrorAssistant(sessionID, info.id, true, empty)
-      } else if (info.role === "user") {
-        await this.mirrorUser(sessionID, info.id)
-        if (this.findSessions(sessionID).length) this.pendingMirrors.delete(info.id)
+      if (this.retired || this.deps.shared?.id !== sessionID) return
+      if (info.sessionID !== sessionID) continue
+      if (gap?.sessionID === sessionID && gap.first === info.id) suffix = true
+      if (!suffix && !this.pendingMirrors.has(info.id)) continue
+      if (info.role === "assistant" && info.time.completed === undefined) continue
+      if (suffix && !this.pendingMirrors.has(info.id)) {
+        if (this.pendingMirrors.size >= mirrorCapacity) return
+        this.pendingMirrors.set(info.id, { sessionID, channel })
+        gap!.first = info.id
       }
+      const empty =
+        !(info.role === "assistant" && info.error) && !parts.some((part) => part.type === "text" && part.text.trim())
+      await this.mirrorMessage(sessionID, info.id, true, empty)
       if (!this.findSessions(sessionID).length) return
     }
+    if (suffix && this.overflow === gap) this.overflow = undefined
   }
 
   private rememberMirror(sessionID: string, messageID: string, channel: string) {
     const current = this.pendingMirrors.get(messageID)
     if (current?.sessionID === sessionID && current.channel === channel) return current
+    if (this.overflow || this.pendingMirrors.size >= mirrorCapacity) {
+      this.overflow ??= { sessionID, first: messageID }
+      return
+    }
     const attempt: PendingMirror = { sessionID, channel }
     this.pendingMirrors.set(messageID, attempt)
     return attempt
   }
 
-  private async mirrorAssistant(sessionID: string, messageID: string, bind: boolean, empty = false) {
+  private async mirrorMessage(sessionID: string, messageID: string, bind: boolean, empty = false) {
     const channel = sessionID === this.deps.shared?.id ? this.deps.options.mirrorChannel : undefined
+    if (channel && this.retired) return
     const bound = this.findSessions(sessionID)
     if (!bind && !bound.length && !this.pendingMirrors.has(messageID)) return
     const streaming = !bind && !this.pendingMirrors.has(messageID)
     const attempt = channel ? this.rememberMirror(sessionID, messageID, channel) : undefined
+    if (channel && !attempt) return
     let sessions = attempt?.destinations ?? bound
     if (!sessions.length && bind && attempt) {
       sessions = await this.bindOverlayMirrorIfNeeded(sessionID)
@@ -113,7 +132,7 @@ export class EventConsumer {
       if (this.pendingMirrors.get(messageID) !== attempt) return
       attempt.destinations = sessions
     }
-    const results = await Promise.all(sessions.map((entry) => this.deps.delivery.mirrorAssistant(entry, messageID)))
+    const results = await Promise.all(sessions.map((entry) => this.deps.delivery.mirrorMessage(entry, messageID)))
     const settled = results.every(
       (status) => status === "queued" || status === "duplicate" || (status === "incomplete" && (streaming || empty)),
     )
@@ -149,7 +168,7 @@ export class EventConsumer {
 
   private async createMirrorThread(sessionId: string): Promise<SessionEntry[]> {
     const channel = this.deps.options.mirrorChannel
-    if (!channel) return []
+    if (!channel || this.retired) return []
 
     const adapter = this.deps.adapters().find((a) => a.platform === "slack")
     if (!adapter?.startThread) return []
@@ -163,7 +182,7 @@ export class EventConsumer {
       console.log(`[ChannelRuntime] Overlay mirror thread created: ${channel}:${ts} for session ${sessionId}`)
       return [entry]
     } catch (err) {
-      console.warn("[ChannelRuntime] Failed to create overlay mirror thread:", err)
+      console.warn("[ChannelRuntime] Failed to create overlay mirror thread:", deliveryDiagnostic(err))
       return []
     }
   }
@@ -242,56 +261,38 @@ export class EventConsumer {
         }
       }
     } catch (err) {
-      console.error("[ChannelRuntime] processScreenshot error:", err)
-    }
-  }
-
-  private async mirrorUser(sessionID: string, messageID: string) {
-    if (sessionID !== this.deps.shared?.id || this.userMessageIds.has(messageID)) return
-    const { data, error, response } = await this.deps.client.session.message(
-      { sessionID, messageID },
-      { signal: this.deps.signal },
-    )
-    if (error || !data)
-      throw new Error(`Cannot read persisted shared user message (${response?.status ?? "transport error"})`)
-    const text = data.parts
-      .flatMap((part) => (part.type === "text" ? [part.text] : []))
-      .join("\n")
-      .trim()
-    if (!text || this.userMessageIds.has(messageID)) return
-    this.userMessageIds.add(messageID)
-    if (this.userMessageIds.size > 500) this.userMessageIds.delete(this.userMessageIds.values().next().value!)
-    try {
-      let sessions = this.findSessions(sessionID)
-      if (!sessions.length) sessions = await this.bindOverlayMirrorIfNeeded(sessionID)
-      if (!sessions.length) this.userMessageIds.delete(messageID)
-      for (const session of sessions)
-        await this.deps.delivery.send(session.adapter, session.channel, session.thread, `> ${text}`)
-    } catch (error) {
-      this.userMessageIds.delete(messageID)
-      throw error
+      console.error("[ChannelRuntime] processScreenshot error:", deliveryDiagnostic(err))
     }
   }
 
   async handleEvent(event: Event): Promise<void> {
-    if (this.deps.shared?.id && this.deps.options.mirrorChannel) {
-      if (event.type === "message.updated" && event.properties.info.sessionID === this.deps.shared.id) {
+    const sharedID = this.deps.shared?.id
+    const channel = this.deps.options.mirrorChannel
+    if (sharedID && channel) {
+      if (event.type === "message.updated" && event.properties.info.sessionID === sharedID) {
+        if (this.retired) return
         const info = event.properties.info
-        const completed = info.role === "assistant" && info.time.completed !== undefined
-        if (completed || (!this.ready && info.role === "user"))
-          this.rememberMirror(info.sessionID, info.id, this.deps.options.mirrorChannel)
-        if (!this.ready) return
+        if (info.role === "assistant" && info.time.completed === undefined) return
+        if (!this.ready) {
+          this.rememberMirror(sharedID, info.id, channel)
+          return
+        }
         await this.replay
-        if (completed && !this.pendingMirrors.has(info.id)) return
+        if (this.retired || sharedID !== this.deps.shared?.id) return
+        return this.mirrorMessage(sharedID, info.id, true)
       }
-      if (event.type === "message.part.updated" && event.properties.part.sessionID === this.deps.shared.id) {
+      if (event.type === "message.part.updated" && event.properties.part.sessionID === sharedID) {
         if (!this.ready) return
         await this.replay
+        if (this.retired || sharedID !== this.deps.shared?.id) return
       }
     }
     if (event.type === "session.deleted") {
       const sessionID = event.properties.info.id
-      if (sessionID === this.deps.shared?.id) this.pendingMirrors.clear()
+      if (sessionID === this.deps.shared?.id) {
+        this.pendingMirrors.clear()
+        this.overflow = undefined
+      }
       this.deps.session.release(sessionID)
       this.mirrorBindings.delete(sessionID)
       return
@@ -305,27 +306,21 @@ export class EventConsumer {
     )
       return this.deps.wake()
 
-    // Track user message IDs so we can skip their parts
     if (event.type === "message.updated") {
       const info = (event as EventMessageUpdated).properties.info
 
-      if (info.role === "user") {
-        return this.mirrorUser(info.sessionID, info.id)
-      }
-
       if (info.role === "assistant" && info.time.completed !== undefined) {
-        await this.mirrorAssistant(info.sessionID, info.id, true)
+        await this.mirrorMessage(info.sessionID, info.id, true)
       }
     }
 
     if (event.type === "message.part.updated") {
       const part = (event as EventMessagePartUpdated).properties.part
 
-      if (this.userMessageIds.has(part.messageID)) return
       if (part.type === "text") {
         // A late part can follow the completion notification. Only persisted completed
         // messages can be enqueued, and the server owns replay identity per destination.
-        return this.mirrorAssistant(part.sessionID, part.messageID, false)
+        return this.mirrorMessage(part.sessionID, part.messageID, false)
       }
       let sessions = this.findSessions(part.sessionID)
       if (sessions.length === 0 && part.sessionID === this.deps.shared?.id) {

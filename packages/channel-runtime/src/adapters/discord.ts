@@ -30,7 +30,7 @@ function allow(msg: Message): msg is Message<true> {
 }
 
 export class DiscordAdapter implements ChannelAdapter {
-  readonly media = { kind: "binary", send: this.uploadImage.bind(this) } as const
+  readonly media = { kind: "binary", prepare: this.prepareImage.bind(this), send: this.uploadImage.bind(this) } as const
   readonly platform = "discord"
   private client: Client
   private token: string
@@ -141,16 +141,24 @@ export class DiscordAdapter implements ChannelAdapter {
   }
 
   async sendMessage(channel: string, thread: string, text: string) {
+    return (await this.prepareSend(channel, thread, text))()
+  }
+
+  async prepareSend(channel: string, thread: string, text: string) {
     const ch = await this.textChannel(channel)
-    return this.sendReply(ch, thread, text)
+    return () => this.sendReply(ch, thread, text)
   }
 
   async uploadImage(channel: string, thread: string, imageBuffer: Buffer, filename: string, title?: string) {
+    return (await this.prepareImage(channel, thread, imageBuffer, filename, title))()
+  }
+
+  private async prepareImage(channel: string, thread: string, imageBuffer: Buffer, filename: string, title?: string) {
     const ch = await this.textChannel(channel)
     const file = new AttachmentBuilder(imageBuffer, { name: filename })
     const reference = thread.trim()
 
-    const message = await ch.send({
+    const options: MessageCreateOptions = {
       content: title,
       files: [file],
       ...(reference
@@ -163,8 +171,8 @@ export class DiscordAdapter implements ChannelAdapter {
         : {}),
       flags: MessageFlags.SuppressNotifications,
       allowedMentions: { parse: [] },
-    })
-    return providerReceipt((message as Message).id)
+    }
+    return async () => providerReceipt(((await ch.send(options)) as Message).id)
   }
 
   onMessage(handler: MessageHandler): void {

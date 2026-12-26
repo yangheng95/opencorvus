@@ -1,7 +1,7 @@
 import type { ChannelMessageResponse, OpenCorvusClient } from "@opencorvus-ai/sdk"
 import { attachmentNameFromUrl } from "@opencorvus-ai/transport-protocol"
 import { ChannelId, channelTextLimit } from "@opencorvus-ai/channel-config"
-import { DeliveryRejectedError, ReplyPendingError, type ChannelAdapter } from "./adapter"
+import { deliveryDiagnostic, DeliveryRejectedError, ReplyPendingError, type ChannelAdapter } from "./adapter"
 import { conversationKey, type SessionEntry } from "./contracts"
 import { splitText } from "./message-formatter"
 import { deadline } from "./adapters/http"
@@ -56,7 +56,7 @@ export class Delivery {
     } catch (error) {
       if (this.signal.aborted) return
       if (error instanceof ReplyPendingError) this.report(error.message)
-      else console.warn("[ChannelRuntime] delivery failed", adapter.platform, channel, String(error))
+      else console.warn("[ChannelRuntime] delivery failed", adapter.platform, channel, deliveryDiagnostic(error))
     }
   }
 
@@ -70,7 +70,7 @@ export class Delivery {
     return result.data
   }
 
-  async mirrorAssistant(entry: SessionEntry, messageID: string) {
+  async mirrorMessage(entry: SessionEntry, messageID: string) {
     const { adapter, channel, thread, sessionId } = entry
     const result = await this.operate(adapter.platform, {
       kind: "mirror",
@@ -79,7 +79,7 @@ export class Delivery {
       channel,
       thread,
     })
-    if (result.status === "conflict") throw new Error("Shared assistant message outside current project")
+    if (result.status === "conflict") throw new Error("Shared message outside current project")
     if (result.mirrored) this.mirrorSessions("assistant", result.mirrored, sessionId, [entry])
     return result.status
   }
@@ -113,13 +113,16 @@ export class Delivery {
             // Complete local preparation before fencing the externally visible send.
             const send =
               part.kind === "text"
-                ? () => adapter.sendMessage(channel, reply_to, part.text)
+                ? adapter.prepareSend
+                  ? await adapter.prepareSend(channel, reply_to, part.text)
+                  : () => adapter.sendMessage(channel, reply_to, part.text)
                 : await this.prepareImage(
                     adapter,
                     channel,
                     reply_to,
                     (await readStoredImage(this.client, part, this.signal))!,
                   )
+            this.signal.throwIfAborted()
             const claim = await operate({ kind: "begin", id })
             if (claim.status !== "claimed" || !claim.attempt) return
             const attempt = claim.attempt
@@ -144,7 +147,7 @@ export class Delivery {
           } catch (error) {
             if (this.signal.aborted) return
             this.report(
-              `Channel ${platform} delivery ${id}: ${error instanceof Error ? error.name : "unknown failure"}`,
+              `Channel ${platform} delivery ${id}: ${deliveryDiagnostic(error)}`,
             )
           }
         }),
@@ -167,7 +170,10 @@ export class Delivery {
     this.signal.throwIfAborted()
     const { mime, filename, buffer } = image
     const media = adapter.media
-    if (media.kind === "binary") return () => media.send(channel, thread, buffer, filename, title)
+    if (media.kind === "binary") {
+      if (media.prepare) return media.prepare(channel, thread, buffer, filename, title)
+      return () => media.send(channel, thread, buffer, filename, title)
+    }
     const { data, error, response } = await this.client.channel.attachment.create(
       { mime, filename, data: buffer.toString("base64") },
       { signal: deadline(30_000, this.signal), redirect: "error" },
@@ -176,6 +182,7 @@ export class Delivery {
       throw new Error(`Channel attachment publish failed (${response?.status ?? "transport error"})`)
     }
     this.signal.throwIfAborted()
+    if (media.prepare) return media.prepare(channel, thread, data.url, filename, title)
     return () => media.send(channel, thread, data.url, filename, title)
   }
 

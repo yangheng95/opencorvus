@@ -92,7 +92,7 @@ async function handleChannelMessage(
     ...(msg.replyTo ? { reply_to: msg.replyTo } : {}),
     text,
     user_id: msg.user,
-    request_id: msg.id,
+    request_id: msg.requestID ?? msg.id,
     source: platform,
     allow_create: true,
   }
@@ -167,11 +167,11 @@ export async function handleInbound(
         const report = deps.options?.onDiagnostic ?? console.warn
         report(JSON.stringify({ source: "stt", code: failure.code, ...failure.diagnostic }))
         await notice(failure.message)
-        return
+        // A real caption remains authored input even when the audio is silent.
       }
     }
   }
-  if (!text) return
+  if (!text.trim()) return
   delivery.mirror("user", text, msg)
   return handleChannelMessage(deps, msg, adapter, ChannelId.parse(msg.platform), text, accepted)
 }

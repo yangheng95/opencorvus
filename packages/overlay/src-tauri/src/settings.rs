@@ -454,7 +454,9 @@ pub(crate) fn mutate_overlay_settings(
         |file, bytes| file.write_all(bytes),
         || {
             if external {
-                stopped = server.retire_for_external()? && managed;
+                let retirement = server.retire_for_external()?;
+                stopped = retirement.retired && managed;
+                retirement.outcome?;
             }
             Ok(())
         },
@@ -510,6 +512,44 @@ pub(crate) fn save_overlay_settings(
 
 pub(crate) fn overlay_settings_path<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
     overlay_runtime_paths(app).map(|paths| paths.config_dir.join(overlay_settings_filename()))
+}
+
+#[test]
+fn pending_terminal_evidence_recovers_the_retained_settings() {
+    use crate::supervisor::tests::{exit_live_child, with_live_child};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(overlay_settings_filename());
+    with_live_child(43319, |server, info, launch| {
+        let mut managed = settings_tests::overlay_test_settings();
+        managed.auto_server = true;
+        save_overlay_settings(&path, managed.clone()).unwrap();
+        server
+            .record_attempt(&ManagedServerOutcome::Ready(info))
+            .unwrap();
+        fs::write(&launch.shutdown_request_path, "{").unwrap();
+        exit_live_child(server);
+        let mut external = managed.clone();
+        external.auto_server = false;
+        let error = mutate_overlay_settings(
+            &path,
+            OverlaySettingsMutation {
+                payload: external,
+                fields: vec!["autoServer".into()],
+                project_composer_intent: None,
+            },
+            server,
+            || {
+                assert_eq!(load_overlay_settings(&path)?, Some(managed));
+                Err("recovery reached".into())
+            },
+        )
+        .unwrap_err();
+        assert!(error.contains("terminal_evidence_pending"), "{error}");
+        assert!(
+            error.ends_with("managed recovery failed: recovery reached"),
+            "{error}"
+        );
+    });
 }
 
 #[cfg(test)]

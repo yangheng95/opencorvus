@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 import path from "node:path"
+import { execFileSync } from "node:child_process"
 import { chineseReference } from "./api-zh"
 import fs from "node:fs"
 import {
@@ -66,8 +67,19 @@ const I18N_PATH = path.join(import.meta.dir, "i18n.json")
 const OUT_EN = path.join(REPO_ROOT, "packages", "web", "src", "content", "docs", "reference", "api.mdx")
 const OUT_ZH = path.join(REPO_ROOT, "packages", "web", "src", "content", "docs", "zh-cn", "reference", "api.mdx")
 
-function loadJson<T>(p: string): T {
-  return JSON.parse(fs.readFileSync(p, "utf8").replace(/^\uFEFF/, "")) as T
+function readInput(filePath: string, treeish?: string) {
+  if (!treeish) return fs.readFileSync(filePath, "utf8")
+  const relative = path.relative(REPO_ROOT, filePath).split(path.sep).join("/")
+  return execFileSync("git", ["show", `${treeish}:${relative}`], {
+    cwd: REPO_ROOT,
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+    windowsHide: true,
+  })
+}
+
+function loadJson<T>(p: string, treeish?: string): T {
+  return JSON.parse(readInput(p, treeish).replace(/^\uFEFF/, "")) as T
 }
 
 function firstSegment(p: string): string {
@@ -298,6 +310,7 @@ export function writeOrCheck(
   filePath: string,
   content: string,
   mode: "write" | "check",
+  treeish?: string,
 ): { ok: boolean; diff?: string } {
   if (mode === "write") {
     if (fs.existsSync(filePath) && fs.readFileSync(filePath, "utf8") === content) return { ok: true }
@@ -307,14 +320,14 @@ export function writeOrCheck(
   }
   let onDisk = ""
   try {
-    onDisk = fs.readFileSync(filePath, "utf8")
+    onDisk = readInput(filePath, treeish)
   } catch {
     return { ok: false, diff: `${filePath} does not exist` }
   }
   if (onDisk === content) return { ok: true }
   return {
     ok: false,
-    diff: minimalDiff(filePath, onDisk, content),
+    diff: minimalDiff(treeish ? `${treeish}:${path.relative(REPO_ROOT, filePath)}` : filePath, onDisk, content),
   }
 }
 
@@ -335,8 +348,8 @@ function minimalDiff(label: string, a: string, b: string): string {
   return out.join("\n")
 }
 
-export function renderApiReferences(spec: DocumentSpec) {
-  const i18n = loadJson<I18n>(I18N_PATH)
+export function renderApiReferences(spec: DocumentSpec, treeish?: string) {
+  const i18n = loadJson<I18n>(I18N_PATH, treeish)
   const ops = collectOps(spec)
   const groups = groupOps(ops, i18n)
   const en = render(groups, i18n, "en")
@@ -344,14 +357,14 @@ export function renderApiReferences(spec: DocumentSpec) {
   return { en, zh, ops, groups }
 }
 
-async function main() {
-  const { generateOpenApiSpec } = await import("../../src/cli/cmd/generate")
-  const args = new Set(process.argv.slice(2))
-  const mode: "write" | "check" = args.has("--check") ? "check" : "write"
-  const spec = await generateOpenApiSpec()
-  const { en, zh, ops, groups } = renderApiReferences(spec)
-  const enRes = writeOrCheck(OUT_EN, en, mode)
-  const zhRes = writeOrCheck(OUT_ZH, zh, mode)
+async function main(treeish?: string) {
+  const mode = process.argv.includes("--check") ? "check" : "write"
+  const spec = treeish
+    ? loadJson<DocumentSpec>(path.join(REPO_ROOT, "packages/sdk/openapi.json"), treeish)
+    : await (await import("../../src/cli/cmd/generate")).generateOpenApiSpec()
+  const { en, zh, ops, groups } = renderApiReferences(spec, treeish)
+  const enRes = writeOrCheck(OUT_EN, en, mode, treeish)
+  const zhRes = writeOrCheck(OUT_ZH, zh, mode, treeish)
   if (mode === "write") {
     console.log(
       `wrote: ${path.relative(REPO_ROOT, OUT_EN)} (${en.length} bytes, ${ops.length} ops, ${groups.length} groups)`,
@@ -362,7 +375,7 @@ async function main() {
   if (!enRes.ok || !zhRes.ok) {
     if (enRes.diff) console.error(enRes.diff)
     if (zhRes.diff) console.error(zhRes.diff)
-    console.error("docs:check failed: regenerated output differs from on-disk markdown")
+    console.error(`docs:check failed: regenerated output differs from ${treeish ?? "on-disk"} markdown`)
     process.exitCode = 1
     return
   }
@@ -370,11 +383,22 @@ async function main() {
 }
 
 if (import.meta.main) {
-  const runtime = await bootstrapIsolatedTestRuntime("runner")
-  try {
-    Object.assign(process.env, isolatedTestChildEnvironment(runtime))
-    await main()
-  } finally {
-    await removeIsolatedTestRuntime(runtime)
+  const index = process.argv.indexOf("--treeish")
+  if (index >= 0) {
+    const rev = process.argv[index + 1]
+    if (!process.argv.includes("--check") || !rev?.trim() || rev.startsWith("-"))
+      throw new Error("Usage: render-api-md.ts --check --treeish <rev>")
+    const commit = execFileSync("git", ["rev-parse", "--verify", "--end-of-options", `${rev}^{commit}`], {
+      cwd: REPO_ROOT, encoding: "utf8", windowsHide: true,
+    }).trim()
+    await main(commit)
+  } else {
+    const runtime = await bootstrapIsolatedTestRuntime("runner")
+    try {
+      Object.assign(process.env, isolatedTestChildEnvironment(runtime))
+      await main()
+    } finally {
+      await removeIsolatedTestRuntime(runtime)
+    }
   }
 }

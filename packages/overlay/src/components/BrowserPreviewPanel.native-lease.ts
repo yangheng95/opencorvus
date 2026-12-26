@@ -46,8 +46,12 @@ export function createBrowserNativeLease(...args: Parameters<typeof createNative
           {
             success: (page, owner) => {
               if (disposed || !page || !requestOwnerIsCurrent(lease, owner)) return
-              if (page.annotationRequested && !nodeSelectionEnabled()) startNodeSelection()
-              if (!page.interactionReady && !nodeSelectionEnabled()) pushNativePreviewInteractionContext()
+              if (!nodeSelectionEnabled()) {
+                // Enabling this lease acknowledges the guest request. A page
+                // read alone (including a read with no chat target) cannot.
+                if (page.annotationRequested) startNodeSelection()
+                else if (!page.interactionReady) pushNativePreviewInteractionContext()
+              }
               const current = nativeCurrentPage()
               if (current?.url !== page.url || current.title !== page.title) {
                 setNativeCurrentPage(page)
@@ -208,8 +212,8 @@ export function createBrowserNativeLease(...args: Parameters<typeof createNative
         "selection",
         () => setNativeSelectionEnabled(browserPreviewNativeOwner(lease), true, presentation),
         {
-          success: () => {
-            if (!cancelled) poll()
+          success: (_, owner) => {
+            if (!cancelled && requestOwnerIsCurrent(lease, owner)) poll()
           },
           failure: (error, owner) => exposeNativeOperationFailure(lease, owner, error),
         },

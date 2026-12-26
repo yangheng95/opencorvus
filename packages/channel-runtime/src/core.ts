@@ -1,5 +1,5 @@
 import { createOpenCorvus, createOpenCorvusClient, type Event, type OpenCorvusClient } from "@opencorvus-ai/sdk"
-import type { ChannelAdapter, IncomingMessage } from "./adapter"
+import { deliveryDiagnostic, type ChannelAdapter, type IncomingMessage } from "./adapter"
 import { AdapterLifecycle } from "./adapter-lifecycle"
 import { Generation, type ChannelRuntimeOptions, type ChannelRuntimeStartReceipt, type SessionEntry } from "./contracts"
 import { Delivery, type DeliveryDisposition } from "./delivery"
@@ -114,7 +114,7 @@ export class ChannelRuntime {
         adapters().map((adapter) =>
           reconcile(adapter).catch((error) => {
             if (signal.aborted) return
-            report("Channel delivery reconciliation failed for " + adapter.platform + ": " + String(error))
+            report("Channel delivery reconciliation failed for " + adapter.platform + ": " + deliveryDiagnostic(error))
           }),
         ),
       )
@@ -209,12 +209,17 @@ export class ChannelRuntime {
       this.client = opened.client
     }
     generation.signal.throwIfAborted()
+    const consumer = this.components.consumer
+    if (!this.candidates.get("slack")?.startThread) consumer.retireMirror()
     this.subscribeEvents()
     await this.lifecycle.start(
       [...this.candidates.values()],
       (message, accepted) => this.handleMessage(message, accepted),
       async adapter => {
         if (adapter.platform === "slack") await this.reconcileShared(true)
+      },
+      (adapter) => {
+        if (adapter.platform === "slack") consumer.retireMirror()
       },
     )
     void generation
@@ -248,6 +253,7 @@ export class ChannelRuntime {
 
   private closeAdmission() {
     this.running = false
+    this.services?.consumer.retireMirror()
     this.generation.controller.abort(new Error("Channel runtime stopped"))
   }
 
@@ -299,7 +305,7 @@ export class ChannelRuntime {
     } catch (error) {
       this.generation.signal.throwIfAborted()
       const report = this.options.onDiagnostic ?? console.warn
-      report("Shared message reconciliation failed: " + String(error))
+      report("Shared message reconciliation failed: " + deliveryDiagnostic(error))
     }
   }
 

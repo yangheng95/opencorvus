@@ -966,8 +966,10 @@ Project 中精确 Mission Session 的 Task 才进入该 Mission 的子列表；�
 
 Control Agent 的文本、tool call 与 tool result 只写普通 Session message/part；
 不存在独立 `control_message` timeline。轻量辅助域仍按领域 writer 分层写入：
-`decision_log` 的唯一直接表写入文件是 `decision-log/index.ts`，`quick_note` 的唯一
-直接表写入文件是 `quicknote/service.ts`。Project delete 可以编排项目级清理事务，
+`decision_log` 的唯一直接表写入文件是 `decision-log/index.ts`。`quick_note` 的常规写入归
+`quicknote/service.ts` 所有。唯一的项目身份修复例外是 `project/identity-convergence.ts`，
+它在项目身份收敛事务中直接将 `quick_note.project_id` 更新为规范项目标识。
+Project delete 可以编排项目级清理事务，
 但必须调用这些领域 writer API，不能直接删除其它领域表。
 
 `project` 表的直接写入归 Project（项目）领域所有。`project/project.ts` 负责项目创建和属性更新，

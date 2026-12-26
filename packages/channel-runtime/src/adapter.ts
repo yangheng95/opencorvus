@@ -13,20 +13,55 @@ export class DeliveryRejectedError extends Error {
 }
 // A transport interruption, gateway timeout or server failure can follow a successful send.
 // Only an explicit rejection is safe to put back on the pending queue.
-export async function providerFailure(response: Response, action: string) {
-  const message = `${action} failed: ${response.status} ${await response.text()}`
-  return response.status >= 400 && response.status < 500 && response.status !== 408
-    ? new DeliveryRejectedError(message)
-    : new Error(message)
+// These are local diagnostic labels. Never include upstream prose, headers or bodies.
+const publicDiagnostic = Symbol("providerDiagnostic")
+const httpLabels = new Map([
+  [404, "not found"],
+  [408, "timeout"],
+  [504, "timeout"],
+])
+const providerLabels = new Map([
+  ["Feishu:230001", "invalid message_id"],
+  ["Feishu:99991663", "app secret invalid"],
+  ["WeCom:40001", "invalid credential"],
+])
+
+export function providerError(action: string, status: number, code?: number, rejected = true) {
+  const operation = action.slice(0, 80).replace(/[^a-zA-Z0-9 ._-]/g, "_")
+  const providerCode = Number.isSafeInteger(code) ? code : undefined
+  const label =
+    providerCode === undefined
+      ? httpLabels.get(status)
+      : providerLabels.get(`${operation.split(" ", 1)[0]}:${providerCode}`)
+  const message = `${operation} failed: ${providerCode ?? status}${label ? " " + label : ""}`
+  const error = rejected ? new DeliveryRejectedError(message) : new Error(message)
+  return Object.assign(error, { operation, status, providerCode, retryable: rejected, [publicDiagnostic]: message })
 }
+
+export async function providerFailure(response: Response, action: string, preparation = false) {
+  const status = response.status
+  await response.body?.cancel().catch(() => undefined)
+  return providerError(action, status, undefined, preparation || (status >= 400 && status < 500 && status !== 408))
+}
+
+export function deliveryDiagnostic(error: unknown) {
+  if (error instanceof Error && publicDiagnostic in error && typeof error[publicDiagnostic] === "string")
+    return error[publicDiagnostic]
+  if (error instanceof ReplyPendingError) return error.message
+  return error instanceof Error ? error.name.slice(0, 64) : "unknown failure"
+}
+
+export type PreparedSend = () => Promise<ProviderReceipt>
 
 export type MediaDelivery =
   | {
       kind: "binary"
+      prepare?(channel: string, thread: string, bytes: Buffer, filename: string, title?: string): Promise<PreparedSend>
       send(channel: string, thread: string, bytes: Buffer, filename: string, title?: string): Promise<ProviderReceipt>
     }
   | {
       kind: "url"
+      prepare?(channel: string, thread: string, url: string, filename: string, title?: string): Promise<PreparedSend>
       send(channel: string, thread: string, url: string, filename: string, title?: string): Promise<ProviderReceipt>
     }
 
@@ -38,6 +73,7 @@ export interface ChannelAdapter {
   replyDestination?(channel: string): ReplyDestination
   start(signal?: AbortSignal): Promise<void>
   stop(): Promise<void>
+  prepareSend?(channel: string, thread: string, text: string): Promise<PreparedSend>
   sendMessage(channel: string, thread: string, text: string): Promise<ProviderReceipt>
   readonly media: MediaDelivery
   startThread?(channel: string, text: string): Promise<string>
@@ -45,8 +81,10 @@ export interface ChannelAdapter {
 }
 
 export interface IncomingMessage {
-  /** Stable provider event/message identity used for durable ingress ownership. */
+  /** Provider event identity within its native scope. */
   id: string
+  /** Platform-wide key when native identifiers are conversation-scoped. */
+  requestID?: string
   platform: string
   channel: string
   thread: string
@@ -56,7 +94,7 @@ export interface IncomingMessage {
   audio?: AudioAttachment
 }
 
-export type MessageHandler = (msg: IncomingMessage) => Promise<void>
+export type MessageHandler = (msg: IncomingMessage, admission?: "wait-for-capacity") => Promise<void>
 
 export type ReplyDestination =
   | { status: "ready" }

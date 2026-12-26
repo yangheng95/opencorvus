@@ -235,5 +235,28 @@ pub(super) fn collect_stale_embedded_payloads(
     Ok(removed)
 }
 
+#[test]
+fn published_directory_is_collectible_after_the_publisher_exits() {
+    let dir = tempfile::tempdir().unwrap();
+    let parent = dir.path();
+    let name = "sidecar-published";
+    let published = parent.join(name);
+    {
+        let _lock = acquire_embedded_payload_lifecycle_lock(parent).unwrap();
+        let lease = acquire_embedded_payload_lease(parent, name).unwrap();
+        let staging = parent.join(staging_name(&"a".repeat(64), 20, 1));
+        fs::create_dir(&staging).unwrap();
+        fs::rename(staging, &published).unwrap();
+        collect_stale_embedded_payloads(parent, "next").unwrap();
+        assert!(published.is_dir());
+        drop(lease);
+    }
+    let _lock = acquire_embedded_payload_lifecycle_lock(parent).unwrap();
+    assert_eq!(
+        collect_stale_embedded_payloads(parent, "next").unwrap(),
+        vec![published]
+    );
+}
+
 #[cfg(test)]
 mod tests;

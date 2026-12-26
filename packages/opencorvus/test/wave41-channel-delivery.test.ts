@@ -332,7 +332,7 @@ test("a shared mirror reads the committed user bundle on the writer's first mess
         const mirror = { kind: "mirror" as const, channel: "channel", sessionID: session.id, messageID: assistantID }
         expect(operateDelivery({ platform: "slack", command: { ...mirror, thread: "other" } }).status).toBe("queued")
         expect(rows().map(row => [row.thread, row.result_id, row.status])).toEqual([
-          ["thread", assistantID, "confirmed"], ["other", assistantID, "pending"],
+          ["thread", id, "confirmed"], ["thread", assistantID, "confirmed"], ["other", assistantID, "pending"],
         ])
       } finally {
         unsubscribe()

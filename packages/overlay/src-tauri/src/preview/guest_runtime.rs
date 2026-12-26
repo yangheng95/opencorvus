@@ -14,7 +14,7 @@ pub(super) const BROWSER_PREVIEW_SELECTION_RUNTIME: &str = r###"
   var documentId = Array.from(crypto.getRandomValues(new Uint8Array(16)),
     function (byte) { return byte.toString(16).padStart(2, "0"); }).join("");
   var nextResultId = 0;
-  var state = { enabled: false, hover: null, selection: null, presentation: null, contextSelection: null, contextRequested: false, pointerTimer: null };
+  var state = { enabled: false, hover: null, selection: null, presentation: null, contextSelection: null, contextRequest: null, pointerTimer: null };
   var ROOT_ID = "__opencorvus_preview_selection_root__";
   var root = null;
   var shadowRoot = null;
@@ -68,7 +68,7 @@ pub(super) const BROWSER_PREVIEW_SELECTION_RUNTIME: &str = r###"
     pending = null;
     state.enabled = false;
     state.presentation = null;
-    state.contextRequested = false;
+    state.contextRequest = null;
     cleanup();
   }
   function bindScope(next) {
@@ -127,15 +127,33 @@ pub(super) const BROWSER_PREVIEW_SELECTION_RUNTIME: &str = r###"
     hideContextMenu();
     clearPointerHint();
   }
+  var ownedStyles = null;
+  function acquireSelectionStyles() {
+    var style = document.documentElement.style;
+    ownedStyles = ["cursor", "user-select"].map(function (name) {
+      var value = style.getPropertyValue(name);
+      var priority = style.getPropertyPriority(name);
+      var applied = name === "cursor" ? "crosshair" : "none";
+      style.setProperty(name, applied, "important");
+      return { style: style, name: name, value: value, priority: priority, applied: applied };
+    });
+  }
+  function releaseSelectionStyles() {
+    if (!ownedStyles) return;
+    ownedStyles.forEach(function (entry) {
+      var style = entry.style;
+      if (style.getPropertyValue(entry.name) !== entry.applied || style.getPropertyPriority(entry.name) !== "important") return;
+      if (entry.value) style.setProperty(entry.name, entry.value, entry.priority);
+      else style.removeProperty(entry.name);
+    });
+    ownedStyles = null;
+  }
   function cleanup() {
     clearVisuals();
     state.hover = null;
     state.selection = null;
     state.contextSelection = null;
-    if (document.documentElement) {
-      document.documentElement.style.cursor = "";
-      document.documentElement.style.userSelect = "";
-    }
+    releaseSelectionStyles();
   }
   function cssEscapeIdent(value) {
     if (window.CSS && typeof window.CSS.escape === "function") return window.CSS.escape(value);
@@ -167,7 +185,6 @@ pub(super) const BROWSER_PREVIEW_SELECTION_RUNTIME: &str = r###"
     while (current && current.nodeType === 1 && current !== document.documentElement) {
       parts.unshift(selectorFor(current));
       current = current.parentElement;
-      if (parts.length >= 6) break;
     }
     return parts.filter(Boolean).join(" > ");
   }
@@ -180,9 +197,8 @@ pub(super) const BROWSER_PREVIEW_SELECTION_RUNTIME: &str = r###"
       var index = Array.prototype.indexOf.call(parent.children, current);
       parts.unshift("children[" + index + "]");
       current = parent;
-      if (parts.length >= 8) break;
     }
-    return "document.documentElement." + parts.join(".");
+    return ["document", "documentElement"].concat(parts).join(".");
   }
   function accessibleName(el) {
     return el.getAttribute("aria-label") || el.getAttribute("alt") || el.getAttribute("title") || trimText(el.textContent, 80) || null;
@@ -383,7 +399,11 @@ pub(super) const BROWSER_PREVIEW_SELECTION_RUNTIME: &str = r###"
         hideContextMenu();
         state.selection = selection;
         state.contextSelection = selection;
-        state.contextRequested = true;
+        // No other context action can start while this panel or its result
+        // is pending. The matching selection owner acknowledges it on enable.
+        state.contextRequest = { generation: owner, documentId: documentId };
+        state.enabled = false;
+        releaseSelectionStyles();
         showCommentPanel(selection);
       }, true);
       try { annotate.focus(); } catch (err) {}
@@ -423,8 +443,7 @@ pub(super) const BROWSER_PREVIEW_SELECTION_RUNTIME: &str = r###"
     state.enabled = false;
     state.hover = null;
     state.selection = selection;
-    document.documentElement.style.cursor = "";
-    document.documentElement.style.userSelect = "";
+    releaseSelectionStyles();
     showCommentPanel(selection);
   }
   function onKeyDown(evt) {
@@ -449,11 +468,18 @@ pub(super) const BROWSER_PREVIEW_SELECTION_RUNTIME: &str = r###"
     cleanup();
     publishResult({ kind: "canceled" });
   }
+  function peekContextRequest(scope) {
+    var request = state.contextRequest;
+    return !!request && request.generation === scope && generation === scope && request.documentId === documentId;
+  }
   function setEnabled(scope, value, presentation) {
     if (!bindScope(scope)) return;
-    state.enabled = !!value;
     if (presentation) applyPresentation(presentation);
+    // A palette refresh is not a selection cancellation.
+    if (!value && presentation) return;
+    state.enabled = !!value;
     if (state.enabled) {
+      if (peekContextRequest(scope)) state.contextRequest = null;
       if (commentOpen()) {
         state.enabled = false;
         return;
@@ -468,9 +494,8 @@ pub(super) const BROWSER_PREVIEW_SELECTION_RUNTIME: &str = r###"
       pending = null;
       cleanup();
       ensureRoot();
-      document.documentElement.style.cursor = "crosshair";
-      document.documentElement.style.userSelect = "none";
-    } else if (!commentOpen()) {
+      acquireSelectionStyles();
+    } else if (!commentOpen() && !peekContextRequest(scope)) {
       pending = null;
       cleanup();
     }
@@ -490,14 +515,13 @@ pub(super) const BROWSER_PREVIEW_SELECTION_RUNTIME: &str = r###"
       return JSON.stringify({ kind: "completed", ...pending });
     },
     acknowledge: function (scope, document, resultId) {
-      if (scope === generation && document === documentId && hasPublishedResult() && pending.resultId === resultId) pending = null;
+      if (scope === generation && document === documentId && hasPublishedResult() && pending.resultId === resultId) {
+        pending = null;
+        state.contextRequest = null;
+      }
     },
     setEnabled: setEnabled,
-    takeContextRequest: function () {
-      var requested = state.contextRequested;
-      state.contextRequested = false;
-      return requested;
-    },
+    peekContextRequest: peekContextRequest,
     interactionReady: function () { return !!state.presentation; }
   };
 })();

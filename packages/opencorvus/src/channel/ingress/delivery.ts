@@ -78,6 +78,12 @@ export function conversationRoot(db: Database.TxOrDb, platform: string, channel:
   )
 }
 
+// The persisted envelope is local evidence. Only the schema's public error
+// category is suitable for an external conversation.
+function publicAssistantError(error: { name: string }) {
+  return /^[A-Za-z][A-Za-z0-9]{0,63}$/.test(error.name) ? `Error: ${error.name}` : "Error: Assistant request failed"
+}
+
 export function operateDelivery({
   platform,
   command,
@@ -118,9 +124,10 @@ export function operateDelivery({
         .get()
       if (!row) return { status: "conflict" as const, parts: [] }
       const { info, parts } = MessageStore.fromRowInTransaction(db, row.message)
-      if (info.role !== "assistant" || info.time.completed === undefined) {
+      if (info.role === "assistant" && info.time.completed === undefined) {
         return { status: "incomplete" as const, parts: [] }
       }
+      const occurrence = `${info.role}:${info.sessionID}`
       const prior = db
         .select({ id: delivery.id })
         .from(delivery)
@@ -129,13 +136,17 @@ export function operateDelivery({
             owner,
             eq(delivery.channel, command.channel),
             eq(delivery.thread, command.thread),
+            eq(delivery.occurrence, occurrence),
             eq(delivery.result_id, info.id),
           ),
         )
         .get()
       if (prior) return { status: "duplicate" as const, parts: [] }
-      const text = polishText(parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n"))
-      const mirrored = [text, info.error ? "Error: " + JSON.stringify(info.error) : ""].filter(Boolean).join("\n")
+      const text = parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n")
+      const mirrored =
+        info.role === "user"
+          ? text.trim() && `> ${text.trim()}`
+          : [polishText(text), info.error && publicAssistantError(info.error)].filter(Boolean).join("\n")
       if (!mirrored) return { status: "incomplete" as const, parts: [] }
       enqueueParts(
         db,
@@ -146,12 +157,12 @@ export function operateDelivery({
           channel: command.channel,
           thread: command.thread,
           reply_to: command.thread,
-          occurrence: "assistant:" + info.sessionID,
+          occurrence,
           result_id: info.id,
         },
         mirrored,
       )
-      return { status: "queued" as const, mirrored, parts: [] }
+      return { status: "queued" as const, mirrored: info.role === "assistant" ? mirrored : undefined, parts: [] }
     })
   }
   if (command.kind === "pending" || command.kind === "ambiguous")

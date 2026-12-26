@@ -114,6 +114,7 @@ export class SlackAdapter implements ChannelAdapter {
 
           await this.handler({
             id: msgTs,
+            requestID: `${channel}:${msgTs}`,
             platform: this.platform,
             channel,
             thread,

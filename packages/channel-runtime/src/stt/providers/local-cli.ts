@@ -103,7 +103,7 @@ export class LocalCLIProvider implements STTProvider {
       }
 
       const txtPath = join(outputDir, "input.txt")
-      const text = readFileSync(txtPath, "utf-8").trim()
+      const text = readFileSync(txtPath, "utf-8")
 
       return {
         text,

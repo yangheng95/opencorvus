@@ -121,7 +121,7 @@ OpenCorvus 是一个面向 AI 编码代理的开发编排工具。它把用户�
 | `src/skill/*` | 内置技能、技能加载和技能投影。 |
 | `src/plugin/*` | 插件管理和运行时接入。 |
 | `src/capability/*` | 能力目录、搜索和 preflight。 |
-| `src/panel/*`, `src/gui/*`, `src/workbench/*` | Overlay/Panel 展示模型、workbench board/brief 等 UI 数据投影。 |
+| `src/panel/*`, `src/workbench/*` | Overlay/Panel 展示模型、workbench board/brief 等 UI 数据投影。 |
 | `src/channel/*` | 渠道接入相关服务端域。 |
 | `src/rsi/*` | 基于 Gateway 的全局 Git 基因组自进化（RSI）评估、回放与技能沉淀运行时。 |
 | `src/memory/*`, `src/quicknote/*` | 跨会话与项目记忆、quick note 创建接口（`src/share/*` 仅余历史 schema 声明）。 |
@@ -151,7 +151,7 @@ Overlay 是用户可见桌面端，前端为 Solid.js，原生容器为 Tauri 2�
 | `src/i18n/` | 国际化资源。 |
 | `src/styles/` | CSS 样式与设计 token。 |
 | `src-tauri/` | Tauri 原生壳。含 Rust 源码、Cargo 配置、Tauri 配置、图标、资源、build.rs。 |
-| `script/build-overlay.ts` | 完整构建先检查二进制文件占用，再由 Vite 构建前端，移除旧服务端产物，生成 OpenCorvus 构建资源并重建 SDK。随后构建 `overlay-server`，完成运行时打包并写入载荷标记，执行 `tauri build --no-bundle`，最后复制到 `dist/<platform>/`。`--skip-tauri` 只构建前端，`--skip-dist-copy` 保留原生构建目录中的安装包输入。 |
+| `script/build-overlay.ts` | 完整构建先检查二进制文件占用，生成 OpenCorvus 构建资源并重建 SDK，再由 Vite 构建前端。随后移除当前目标的旧服务端产物，构建 `overlay-server`，完成运行时打包并写入载荷标记，执行 `tauri build --no-bundle`，最后复制到 `dist/<platform>/`。`--skip-tauri` 生成构建资源、重建 SDK 并完成前端构建后退出，`--skip-dist-copy` 保留原生构建目录中的安装包输入。 |
 | `script/build.ts` | Release Overlay 构建：构建 sidecar、Vite、清理资源并生成平台 installer/bundle。 |
 | `script/build-docker.ts` | Linux Overlay Docker 构建。 |
 
@@ -162,9 +162,9 @@ Overlay 是用户可见桌面端，前端为 Solid.js，原生容器为 Tauri 2�
 | 路径 | 功能 |
 | --- | --- |
 | `src/main.ts` | 运行时入口。加载 bundled env、DashScope runtime、OpenCorvus 配置、STT/Vision pipeline，然后注册各渠道 adapter 并启动 runtime。STT 是 Speech-To-Text，负责语音转文本。 |
-| `src/index.ts` | 库导出入口，导出 ChannelRuntime、adapter 类型和各渠道 adapter。 |
+| `src/index.ts` | 库入口公开 ChannelRuntime、启动与注册函数、渠道类型和 12 个适配器类。Telegram 仅在运行时注册。 |
 | `src/core.ts` | ChannelRuntime 核心协调逻辑。 |
-| `src/adapters/*.ts` | 渠道适配器：Slack、Telegram、Discord、Feishu、WhatsApp、Google Chat、Microsoft Teams、Line、Matrix、Mattermost、Signal、WeCom、DingTalk 等。 |
+| `src/adapters/*.ts` | `src/bootstrap.ts` 通过 `registerAdapters` 按配置注册 13 个适配器，包括 Slack、Telegram、Discord、Feishu、WhatsApp、Google Chat、Microsoft Teams、Line、Matrix、Mattermost、Signal、WeCom 和 DingTalk。 |
 | `src/stt/` | 语音转文本 pipeline、限制和 provider setup。 |
 | `src/vision.ts` | 图像/视觉输入处理 pipeline。 |
 | `src/registry.ts` | 渠道 adapter 注册与 ready/planned 渠道声明。 |

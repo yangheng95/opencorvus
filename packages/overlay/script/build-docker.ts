@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 /**
  * Build overlay for Linux targets using Docker.
- * Requires: Docker Desktop running, opencorvus binaries pre-built with --all.
+ * Requires: Docker Desktop running, overlay servers prepared on matching Linux hosts.
  *
  * Usage:
  *   bun run script/build-docker.ts                         # linux-x64 + linux-arm64
@@ -96,7 +96,10 @@ for (const target of targets) {
   const serverBin = path.join(serverDir, overlayServerFileName("linux"))
   if (!(await fileExists(serverBin))) {
     console.error(`ERROR: opencorvus binary not found: ${serverBin}`)
-    console.error("Run first: cd packages/opencorvus && bun run build --overlay-server --all")
+    console.error(`On a native or emulated ${dockerPlatform} host, run from the repository root:\n` +
+      `  bun run --cwd packages/overlay build:vite\n` +
+      `  bun run --cwd packages/opencorvus build --overlay-server --single\n` +
+      `Copy the complete ${path.basename(serverDir)} directory into ${path.dirname(serverDir)}.`)
     process.exit(1)
   }
   await finalizeWorkArtifactPackage({ root: serverDir, target: { os: "linux", arch } })

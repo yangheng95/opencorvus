@@ -1,5 +1,5 @@
 import { weComAgentId, weComAgentIdError } from "@opencorvus-ai/channel-config"
-import { providerFailure, DeliveryRejectedError } from "../adapter"
+import { providerFailure, providerError } from "../adapter"
 import { webhookDefaults } from "@opencorvus-ai/channel-config"
 import { ListenerOwner, type Admit } from "./listener-owner"
 import type { ChannelAdapter, MessageHandler } from "../adapter"
@@ -14,9 +14,8 @@ function pick(xml: string, tag: string) {
   return xml.match(plain)?.[1]
 }
 
-
 export class WeComAdapter implements ChannelAdapter {
-  readonly media = { kind: "binary", send: this.uploadImage.bind(this) } as const
+  readonly media = { kind: "binary", prepare: this.prepareImage.bind(this), send: this.uploadImage.bind(this) } as const
   readonly platform = "wecom"
   private handler?: MessageHandler
   private corpId: string
@@ -79,33 +78,42 @@ export class WeComAdapter implements ChannelAdapter {
     await this.listener.stop()
   }
 
-  async sendMessage(channel: string, _thread: string, text: string) {
+  async sendMessage(channel: string, thread: string, text: string) {
+    return (await this.prepareSend(channel, thread, text))()
+  }
+
+  async prepareSend(channel: string, _thread: string, text: string) {
     const token = await this.auth()
-    const res = await fetch(
-      `https://qyapi.weixin.qq.com/cgi-bin/message/send?access_token=${encodeURIComponent(token)}`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
+    return async () => {
+      const res = await fetch(
+        `https://qyapi.weixin.qq.com/cgi-bin/message/send?access_token=${encodeURIComponent(token)}`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            touser: channel,
+            msgtype: "text",
+            agentid: this.numericAgentId,
+            text: { content: text },
+          }),
+          signal: this.listener.requestSignal(),
         },
-        body: JSON.stringify({
-          touser: channel,
-          msgtype: "text",
-          agentid: this.numericAgentId,
-          text: { content: text },
-        }),
-        signal: this.listener.requestSignal(),
-      },
-    )
-    if (!res.ok) throw await providerFailure(res, "WeCom send")
-    const data = (await res.json()) as { errcode?: number; errmsg?: string; msgid?: string }
-    if (data.errcode && data.errcode !== 0)
-      throw new DeliveryRejectedError(`WeCom send failed: ${data.errcode} ${data.errmsg ?? ""}`)
-    if (data.errcode !== 0) throw new Error("Missing WeCom send acknowledgement")
-    return { receipt: data.msgid ?? "errcode=0", providerID: data.msgid }
+      )
+      if (!res.ok) throw await providerFailure(res, "WeCom send")
+      const data = (await res.json()) as { errcode?: number; errmsg?: string; msgid?: string }
+      if (data.errcode && data.errcode !== 0) throw providerError("WeCom send", res.status, data.errcode)
+      if (data.errcode !== 0) throw new Error("Missing WeCom send acknowledgement")
+      return { receipt: data.msgid ?? "errcode=0", providerID: data.msgid }
+    }
   }
 
   async uploadImage(channel: string, thread: string, imageBuffer: Buffer, filename: string, title?: string) {
+    return (await this.prepareImage(channel, thread, imageBuffer, filename, title))()
+  }
+
+  private async prepareImage(channel: string, thread: string, imageBuffer: Buffer, filename: string, title?: string) {
     const token = await this.auth()
     const form = new FormData()
     form.set("media", new Blob([Uint8Array.from(imageBuffer)]), filename)
@@ -117,41 +125,41 @@ export class WeComAdapter implements ChannelAdapter {
         signal: this.listener.requestSignal(),
       },
     )
-    if (!uploaded.ok)
-      throw new DeliveryRejectedError(`WeCom upload failed: ${uploaded.status} ${await uploaded.text()}`)
+    if (!uploaded.ok) throw await providerFailure(uploaded, "WeCom upload", true)
     const media = (await uploaded.json()) as {
       errcode?: number
       errmsg?: string
       media_id?: string
     }
-    if (media.errcode && media.errcode !== 0)
-      throw new DeliveryRejectedError(`WeCom upload failed: ${media.errcode} ${media.errmsg ?? ""}`)
+    if (media.errcode && media.errcode !== 0) throw providerError("WeCom upload", uploaded.status, media.errcode)
     if (!media.media_id) throw new Error("WeCom upload failed: missing media_id")
 
-    const sent = await fetch(
-      `https://qyapi.weixin.qq.com/cgi-bin/message/send?access_token=${encodeURIComponent(token)}`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
+    return async () => {
+      const sent = await fetch(
+        `https://qyapi.weixin.qq.com/cgi-bin/message/send?access_token=${encodeURIComponent(token)}`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            touser: channel,
+            msgtype: "image",
+            agentid: this.numericAgentId,
+            image: { media_id: media.media_id },
+          }),
+          signal: this.listener.requestSignal(),
         },
-        body: JSON.stringify({
-          touser: channel,
-          msgtype: "image",
-          agentid: this.numericAgentId,
-          image: { media_id: media.media_id },
-        }),
-        signal: this.listener.requestSignal(),
-      },
-    )
-    if (!sent.ok) throw await providerFailure(sent, "WeCom send image")
-    const sentData = (await sent.json().catch(() => ({}))) as { errcode?: number; errmsg?: string; msgid?: string }
-    if (sentData.errcode && sentData.errcode !== 0) {
-      throw new DeliveryRejectedError(`WeCom send image failed: ${sentData.errcode} ${sentData.errmsg ?? ""}`)
+      )
+      if (!sent.ok) throw await providerFailure(sent, "WeCom send image")
+      const sentData = (await sent.json().catch(() => ({}))) as { errcode?: number; errmsg?: string; msgid?: string }
+      if (sentData.errcode && sentData.errcode !== 0) {
+        throw providerError("WeCom send image", sent.status, sentData.errcode)
+      }
+      if (sentData.errcode !== 0) throw new Error("Missing WeCom image acknowledgement")
+      if (title && title !== filename) await this.sendMessage(channel, thread, title)
+      return { receipt: sentData.msgid ?? "errcode=0", providerID: sentData.msgid }
     }
-    if (sentData.errcode !== 0) throw new Error("Missing WeCom image acknowledgement")
-    if (title && title !== filename) await this.sendMessage(channel, thread, title)
-    return { receipt: sentData.msgid ?? "errcode=0", providerID: sentData.msgid }
   }
 
   private async route(req: Request, admit: Admit) {
@@ -222,14 +230,14 @@ export class WeComAdapter implements ChannelAdapter {
         signal: this.listener.requestSignal(),
       },
     )
-    if (!res.ok) throw new Error(`WeCom token failed: ${res.status} ${await res.text()}`)
+    if (!res.ok) throw await providerFailure(res, "WeCom token", true)
     const data = (await res.json()) as {
       errcode?: number
       errmsg?: string
       access_token?: string
       expires_in?: number
     }
-    if (data.errcode && data.errcode !== 0) throw new Error(`WeCom token failed: ${data.errcode} ${data.errmsg ?? ""}`)
+    if (data.errcode && data.errcode !== 0) throw providerError("WeCom token", res.status, data.errcode)
     if (!data.access_token) throw new Error("WeCom token failed: missing access_token")
     return { token: data.access_token, ttlSeconds: data.expires_in }
   }

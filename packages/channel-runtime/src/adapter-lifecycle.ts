@@ -1,4 +1,4 @@
-import type { ChannelAdapter, IncomingMessage } from "./adapter"
+import type { ChannelAdapter, IncomingMessage, MessageHandler } from "./adapter"
 import { conversationKey, type Generation, type ChannelRuntimeStartReceipt } from "./contracts"
 
 const loginCleanupTimeoutMs = 1000
@@ -104,9 +104,35 @@ export function byConversation(messages: IncomingMessage[]) {
   return groups
 }
 
+// A sync batch owns one sequential producer per conversation. Limit active
+// producers too, since a single sync may contain thousands of conversations.
+export async function admitConversations(messages: IncomingMessage[], handle: MessageHandler, signal: AbortSignal) {
+  const groups = byConversation(messages)
+  const next = groups.values()
+  let admitted = true
+  const worker = async () => {
+    for (const group of next) {
+      for (const message of group) {
+        if (signal.aborted) return
+        try {
+          await handle(message, "wait-for-capacity")
+        } catch {
+          // Retry this conversation from the durable cursor. Other rooms
+          // can finish their admissions before the next sync.
+          admitted = false
+          break
+        }
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(groups.size, 16) }, worker))
+  return admitted && !signal.aborted
+}
+
 class Conversations {
   private readonly conversations = new Map<string, { tail?: Promise<void>; depth: number }>()
   private queued = 0
+  private space?: ReturnType<typeof Promise.withResolvers<void>>
 
   constructor(
     private generation: Generation,
@@ -123,8 +149,18 @@ class Conversations {
     for (const result of results) if (result.status === "rejected") throw result.reason
   }
 
-  enqueue(message: IncomingMessage) {
-    return this.enqueueGroup(conversationKey(message.platform, message.channel, message.thread), [message])
+  async enqueue(message: IncomingMessage, admission?: "wait-for-capacity") {
+    const key = conversationKey(message.platform, message.channel, message.thread)
+    // A durable receipt can precede completion of the original dispatch.
+    // Bounded sync producers can wait for those slots. Webhooks still fail fast.
+    while (
+      admission === "wait-for-capacity" &&
+      (this.queued >= capacity || (this.conversations.get(key)?.depth ?? 0) >= conversationLimit)
+    ) {
+      await (this.space ??= Promise.withResolvers<void>()).promise
+      this.generation.signal.throwIfAborted()
+    }
+    return this.enqueueGroup(key, [message])
   }
 
   private enqueueGroup(key: string, messages: IncomingMessage[]) {
@@ -161,6 +197,8 @@ class Conversations {
       })
       .finally(() => {
         this.queued -= messages.length
+        this.space?.resolve()
+        this.space = undefined
         if (--conversation.depth === 0) this.conversations.delete(key)
       })
     return admission?.promise ?? operation
@@ -188,7 +226,12 @@ export class AdapterLifecycle {
     })
   }
 
-  async start(candidates: ChannelAdapter[], dispatch: Dispatch, onReady: (adapter: ChannelAdapter) => Promise<void>) {
+  async start(
+    candidates: ChannelAdapter[],
+    dispatch: Dispatch,
+    onReady: (adapter: ChannelAdapter) => Promise<void>,
+    onFailed?: (adapter: ChannelAdapter) => void,
+  ) {
     const { signal } = this.generation
     const results = await Promise.allSettled(
       candidates.map(async (adapter) => {
@@ -201,6 +244,7 @@ export class AdapterLifecycle {
           const index = this.active.indexOf(adapter)
           if (index >= 0) this.active.splice(index, 1)
           this.cleanup.add(adapter)
+          onFailed?.(adapter)
         }
         try {
           adapter.onFailure?.((error) => {
@@ -208,11 +252,11 @@ export class AdapterLifecycle {
             this.terminal = true
             fail(error)
           })
-          adapter.onMessage(async (message) => {
+          adapter.onMessage(async (message, admission) => {
             signal.throwIfAborted()
             if (this.failed.has(adapter)) throw this.failed.get(adapter)
             if (message.platform !== adapter.platform) throw new Error("Channel platform mismatch")
-            if (ready) return queue.enqueue(message)
+            if (ready) return queue.enqueue(message, admission)
             // A webhook can race listen(). Never acknowledge an in-memory startup buffer.
             if (adapter.durableIngress) throw new Error("Channel listener starting")
             if (buffered.length >= capacity) {

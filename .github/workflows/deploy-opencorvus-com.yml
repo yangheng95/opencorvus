@@ -18,6 +18,10 @@ on:
       - "CHANGELOG.md"
       - "packages/util/src/changelog.ts"
       - "script/check-release-notes.ts"
+      - "script/generate-website-download-manifest.ts"
+      - "script/release-asset-contract.ts"
+      - "script/release-platform-contract.ts"
+      - "script/sync-version.ts"
   schedule:
     - cron: "17 3 1 * *"
   workflow_dispatch:
@@ -168,9 +172,6 @@ jobs:
         run: bun install --frozen-lockfile --no-progress --ignore-scripts
         env:
           HUSKY: "0"
-
-      - name: Build SDK dependency
-        run: bun run --cwd packages/sdk/js build
 
       - name: Verify generated repository fixed point
         shell: bash

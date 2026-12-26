@@ -13,7 +13,7 @@ const BROWSER_PREVIEW_PAGE_INFO_SCRIPT: &str = r#"(function () {
   try {
     var runtime = window.__OPENCORVUS_PREVIEW_SELECTION__;
     if (runtime) runtime.bindScope("__SCOPE_GENERATION__");
-    var annotationRequested = !!(runtime && typeof runtime.takeContextRequest === "function" && runtime.takeContextRequest());
+    var annotationRequested = !!(runtime && runtime.peekContextRequest("__SCOPE_GENERATION__"));
     var interactionReady = !!(runtime && typeof runtime.interactionReady === "function" && runtime.interactionReady());
     return JSON.stringify({ kind: "page", url: location.href, title: document.title || "", annotationRequested: annotationRequested, interactionReady: interactionReady });
   }
@@ -113,10 +113,16 @@ fn store_browser_preview_page_info(
     raw: &str,
 ) -> Result<(), String> {
     let completion = decode_browser_preview_page_info(raw);
-    store
-        .lock()
-        .map_err(|err| err.to_string())?
-        .complete(owner, completion);
+    let mut callbacks = store.lock().map_err(|err| err.to_string())?;
+    if completion
+        .as_ref()
+        .is_ok_and(|page| page.annotation_requested)
+    {
+        // Only enabling selection in this scope acknowledges the guest request.
+        callbacks.complete_retained(owner, completion);
+    } else {
+        callbacks.complete(owner, completion);
+    }
     Ok(())
 }
 

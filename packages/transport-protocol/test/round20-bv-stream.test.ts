@@ -8,7 +8,7 @@ import {
 
 const response = { type: "response", status: 200, statusText: "OK", streaming: true } as const
 const end = { type: "end" } as const
-const encode = (text: string) => new TextEncoder().encode(text).buffer
+const encode = (text: string) => Uint8Array.from(new TextEncoder().encode(text)).buffer
 
 test("the last LF of a CRLF separator belongs to the eight MiB frame, even across socket messages", () => {
   const sizes: number[] = []

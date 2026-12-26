@@ -293,7 +293,7 @@ pub(crate) fn ensure_embedded_server_path(
     let _lifecycle_lock = acquire_embedded_payload_lifecycle_lock(parent)?;
     let payload_dir_name = embedded_server_payload_dir_name();
     let root = parent.join(&payload_dir_name);
-    match payload_metadata(&root)? {
+    let lease = match payload_metadata(&root)? {
         Some(_) => {
             if !embedded_payload_complete(&root)? {
                 return Err(format!(
@@ -301,8 +301,12 @@ pub(crate) fn ensure_embedded_server_path(
                     root.to_string_lossy()
                 ));
             }
+            acquire_embedded_payload_lease(parent, &payload_dir_name)?
         }
         None => {
+            // Publish ownership evidence before the atomic directory rename.
+            // The lifecycle lock excludes collection until this lease is live.
+            let lease = acquire_embedded_payload_lease(parent, &payload_dir_name)?;
             let unpublished = embedded_payload_temp_dir(parent)?;
             // Only a successful exclusive creation grants cleanup ownership.
             fs::create_dir(&unpublished).map_err(|err| {
@@ -345,10 +349,9 @@ pub(crate) fn ensure_embedded_server_path(
                     root.to_string_lossy()
                 ));
             }
+            lease
         }
-    }
-
-    let lease = acquire_embedded_payload_lease(parent, &payload_dir_name)?;
+    };
     collect_stale_embedded_payloads(parent, &payload_dir_name)?;
     Ok(ResolvedEmbeddedServer {
         executable: root.join(EMBEDDED_SERVER_NAME),
