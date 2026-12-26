@@ -1,4 +1,5 @@
 import path from "node:path"
+import { unicodeCaseInsensitiveGlob } from "@opencorvus-ai/util/unicode-search"
 import {
   ARTIFACT_SPACE_CATEGORIES,
   ArtifactSpaceItem,
@@ -183,13 +184,13 @@ function buildSearchCondition(searchRaw?: string) {
   const cleaned = sanitizeConversationSearchText(searchRaw ?? "").trim()
   if (!cleaned) return sql``
   const phrases = memoryFtsPhrases(cleaned, MAX_FTS_TOKENS)
-  const likePattern = `%${asciiLower(cleaned).replace(/[\\%_]/g, "\\$&")}%`
+  const globPattern = unicodeCaseInsensitiveGlob(cleaned)
   const hasPunctuation = /[^\p{L}\p{M}\p{N}_\s]/u.test(cleaned)
   const literalCond = sql`(
-    lower(e.title) LIKE ${likePattern} ESCAPE '\\'
-    OR lower(COALESCE(e.subtitle, '')) LIKE ${likePattern} ESCAPE '\\'
-    OR lower(COALESCE(CASE WHEN e.owner_kind = 'task' THEN t.title ELSE os.title END, e.owner_title)) LIKE ${likePattern} ESCAPE '\\'
-    OR lower(COALESCE(e.search_text, '')) LIKE ${likePattern} ESCAPE '\\'
+    e.title GLOB ${globPattern}
+    OR COALESCE(e.subtitle, '') GLOB ${globPattern}
+    OR COALESCE(CASE WHEN e.owner_kind = 'task' THEN t.title ELSE os.title END, e.owner_title) GLOB ${globPattern}
+    OR COALESCE(e.search_text, '') GLOB ${globPattern}
   )`
   if (phrases.length > 0) {
     const ftsQuery = phrases.join(" ")
@@ -199,9 +200,9 @@ function buildSearchCondition(searchRaw?: string) {
     }
     return sql`AND (
       e.rowid IN (SELECT rowid FROM artifact_space_fts WHERE artifact_space_fts MATCH ${ftsQuery})
-      OR lower(e.title) LIKE ${likePattern} ESCAPE '\\'
-      OR lower(COALESCE(e.subtitle, '')) LIKE ${likePattern} ESCAPE '\\'
-      OR lower(COALESCE(CASE WHEN e.owner_kind = 'task' THEN t.title ELSE os.title END, e.owner_title)) LIKE ${likePattern} ESCAPE '\\'
+      OR e.title GLOB ${globPattern}
+      OR COALESCE(e.subtitle, '') GLOB ${globPattern}
+      OR COALESCE(CASE WHEN e.owner_kind = 'task' THEN t.title ELSE os.title END, e.owner_title) GLOB ${globPattern}
     )`
   }
   return sql`AND ${literalCond}`

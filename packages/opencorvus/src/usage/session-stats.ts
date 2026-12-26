@@ -1,4 +1,5 @@
 import { MessageTable, SessionTable, ToolPartRequestTable } from "@/session/session.sql"
+import { sessionNotDeletedSql } from "@/session/retention-read"
 import { Database, and, asc, count, eq, gte, inArray, lte, sql } from "@/storage/db"
 import { UsageStats } from "./index"
 import { ProviderUsageEventTable as usage } from "./usage.sql"
@@ -16,8 +17,11 @@ export function readSessionStats(input: { days?: number; projectID?: string; now
     input.days === undefined ? 0 : input.days === 0 ? new Date(now).setHours(0, 0, 0, 0) : now - input.days * DAY
 
   const { sessions, records, messages, tools } = Database.transaction((db) => {
-    const project = input.projectID === undefined ? undefined : eq(SessionTable.project_id, input.projectID)
-    const scope = db.select({ id: SessionTable.id }).from(SessionTable).where(project)
+    const activeScope = and(
+      input.projectID === undefined ? undefined : eq(SessionTable.project_id, input.projectID),
+      sessionNotDeletedSql(SessionTable.id),
+    )
+    const scope = db.select({ id: SessionTable.id }).from(SessionTable).where(activeScope)
     const sessions = db
       .select({
         id: SessionTable.id,
@@ -25,7 +29,7 @@ export function readSessionStats(input: { days?: number; projectID?: string; now
         updated: SessionTable.time_updated,
       })
       .from(SessionTable)
-      .where(project)
+      .where(activeScope)
       .all()
     const records = db
       .select()

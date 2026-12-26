@@ -16780,6 +16780,7 @@ export class Session4 extends HeyApiClient {
       start?: number
       search?: string
       limit?: number
+      archived?: "true" | "false"
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -16793,6 +16794,7 @@ export class Session4 extends HeyApiClient {
             { in: "query", key: "start" },
             { in: "query", key: "search" },
             { in: "query", key: "limit" },
+            { in: "query", key: "archived" },
           ],
         },
       ],

@@ -1,3 +1,4 @@
+import { unicodeCaseInsensitiveGlob } from "@opencorvus-ai/util/unicode-search"
 import { Identifier } from "../id/id"
 import { Database, eq, and, asc, gte, isNull, desc, inArray, or, sql } from "../storage/db"
 import type { SQL } from "../storage/db"
@@ -52,8 +53,7 @@ export function* rootSessionsByID() {
 
 export function literalSessionSearchCondition(search: string, field: SQL = sql`${SessionTable.title}`): SQL {
   if (search.includes("\0")) return sql`0 = 1`
-  const escaped = search.replace(/[\\%_]/g, "\\$&")
-  return sql`${field} LIKE ${`%${escaped}%`} ESCAPE '\\'`
+  return sql`${field} GLOB ${unicodeCaseInsensitiveGlob(search)}`
 }
 
 export function* list(input?: {
@@ -62,6 +62,7 @@ export function* list(input?: {
   start?: number
   search?: string
   limit?: number
+  archived?: boolean
 }) {
   const project = Instance.project
   const conditions = [eq(SessionTable.project_id, project.id), sessionNotDeletedSql(SessionTable.id)]
@@ -74,6 +75,9 @@ export function* list(input?: {
   }
   if (input?.search) {
     conditions.push(literalSessionSearchCondition(input.search))
+  }
+  if (input?.archived === false) {
+    conditions.push(isNull(SessionTable.time_archived))
   }
 
   const limit = input?.limit ?? 100

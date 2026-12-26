@@ -96122,6 +96122,7 @@
                     "type": "object"
                   },
                   "title": {
+                    "minLength": 1,
                     "type": "string"
                   }
                 },
@@ -97187,6 +97188,18 @@
               "maximum": 200,
               "minimum": 1,
               "type": "integer"
+            }
+          },
+          {
+            "description": "Include archived sessions (defaults to true on project list; pass false for active sessions only)",
+            "in": "query",
+            "name": "archived",
+            "schema": {
+              "enum": [
+                "true",
+                "false"
+              ],
+              "type": "string"
             }
           }
         ],

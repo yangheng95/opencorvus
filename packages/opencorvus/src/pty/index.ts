@@ -32,11 +32,13 @@ export namespace Pty {
     })
     .strict()
 
+  export const Title = z.string().trim().min(1)
+
   export const CreateInput = z
     .object({
       profileID: z.string().min(1),
       cwd: z.string().optional(),
-      title: z.string().optional(),
+      title: Title.optional(),
       size: Size.optional(),
     })
     .strict()
@@ -45,7 +47,7 @@ export namespace Pty {
 
   export const UpdateInput = z
     .object({
-      title: z.string().trim().min(1).optional(),
+      title: Title.optional(),
       size: Size.optional(),
     })
     .strict()

@@ -1,3 +1,4 @@
+import { unicodeCaseInsensitiveGlob } from "@opencorvus-ai/util/unicode-search"
 import { Database, eq, sql } from "@/storage/db"
 import { Log } from "@/util/log"
 import { MemoryFileTable } from "./memory.sql"
@@ -112,15 +113,14 @@ export namespace MemorySearch {
     const technicalTerms = [
       ...new Set(
         (input.query.normalize("NFC").match(/[^\s]*[^\p{L}\p{M}\p{N}_\s][^\s]*/gu) ?? [])
-          .map((term) => term.toLowerCase())
           .filter((term) => /[\p{L}\p{N}]/u.test(term)),
       ),
     ]
     const exactMatchExpr = technicalTerms.length
       ? sql`CASE WHEN ${sql.join(
           technicalTerms.map((term) => {
-            const pattern = `%${term.replace(/[\\%_]/g, "\\$&")}%`
-            return sql`(lower(mc.content) LIKE ${pattern} ESCAPE '\\' OR lower(mf.title) LIKE ${pattern} ESCAPE '\\')`
+            const pattern = unicodeCaseInsensitiveGlob(term)
+            return sql`(mc.content GLOB ${pattern} OR mf.title GLOB ${pattern})`
           }),
           sql` AND `,
         )} THEN 1 ELSE 0 END`

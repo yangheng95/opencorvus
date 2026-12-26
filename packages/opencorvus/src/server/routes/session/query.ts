@@ -118,6 +118,9 @@ export function SessionQueryRoutes() {
             .meta({ description: "Filter sessions updated on or after this timestamp (milliseconds since epoch)" }),
           search: z.string().optional().meta({ description: "Filter sessions by title (case-insensitive)" }),
           limit: HttpQueryLimit.optional().meta({ description: "Maximum number of sessions to return" }),
+          archived: HttpQueryBoolean.optional().meta({
+            description: "Include archived sessions (defaults to true on project list; pass false for active sessions only)",
+          }),
         }),
       ),
       async (c) => {
@@ -129,6 +132,7 @@ export function SessionQueryRoutes() {
           start: query.start,
           search: query.search,
           limit: query.limit,
+          archived: query.archived,
         })) {
           sessions.push(session)
         }

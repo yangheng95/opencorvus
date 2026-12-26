@@ -31098,6 +31098,10 @@ export type SessionListData = {
      * Maximum number of sessions to return
      */
     limit?: number
+    /**
+     * Include archived sessions (defaults to true on project list; pass false for active sessions only)
+     */
+    archived?: "true" | "false"
   }
   url: "/session"
 }
