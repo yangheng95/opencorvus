@@ -113,14 +113,14 @@
 
 ---
 
-## 提交与验收台账（实施后回填）
+## 提交与验收台账（已实测回填）
 
 | 波次 | 提交 SHA | 核心内容 | 独立验证证据 |
 |---|---|---|---|
-| Plan | _待填_ | Round 14 总方案与索引更新 | `bun run check:architecture-index` |
-| Prep | _待填_ | `transport-protocol` Artifact Space 契约增补（AX-15/16） | `bun test packages/transport-protocol/test/contract.test.ts` |
-| Wave 77 | _待填_ | 后端 P0/P1 修复、OCV2 v29、Reasoning Effort 与 CI 38/38 恢复 | 38/38 CI 后端测试 + `check:database-migrations` + `typecheck` |
-| Wave 78 | _待填_ | Overlay P1/P2 修复、Direction A/对比度/i18n、UI 测试清理与 8+1 模块拆分 | `typecheck` + `check:i18n` + `check:css-tokens` + `build` + 非 UI 服务测试 |
-| Wave 79 | _待填_ | 7 后端核心模块零环拆分、AZ-04～13 与 Top-16 后端测试 162 `any` 清零 | `check:module-topology` + `check:dead-code` + 16 份测试通过 + `typecheck` |
-| Wave 80 | _待填_ | Rust 4 模块加固拆分、官网 `OcLanding.astro` 拆分、7 脚本加固与架构文档同步 | `cargo test`（默认+无默认）+ `astro check`/build/smoke + `docs:check` |
-| Wave 81 | _待填_ | OpenAPI/SDK 同步、可见 Chromium 双语视觉验收、全仓硬门禁与推送 | 全套硬门禁 + 截图审阅 + 法证 `ls-tree` + `git push` |
+| Plan | `872163bce` | Round 14 总方案与索引更新（3 文件） | `bun run check:architecture-index`（21 文档 / 87 链接） |
+| Prep | `b6f5f01a6` | `transport-protocol` Artifact Space 强类型 Task 定位器与结构化 `subtitleMetrics`（2 文件） | `tsc --noEmit` + `contract.test.ts` 40/40 通过 |
+| Wave 78 | `c43a6793e` | Overlay P1/P2 修复、Direction A/对比度/反应式双语、13 份违规 UI 测试清理、Overlay CI 恢复与 8+1 模块拆分（109 文件） | `tsc --noEmit` + `check:i18n`（5,709 键）+ `check:css-tokens`（5.11:1 / 8.17:1）+ `build` + 19 份纯服务测试全绿 |
+| Wave 77 | `610c0dfa5` | 后端 P0/P1 修复、Artifact Space OCV2 v29、Reasoning Effort 校验与预算统一、CI 38/38 全量恢复（88 文件） | 官方 `run-tests.ts` 44/44 后端测试文件全绿 + `check:database-migrations`（v29 / 117 映射 / v10–v28 升级）+ `0/0/0` 环 + 0 Knip |
+| Wave 80 | `efd539244` | Rust 4 模块加固与拆分、官网 `OcLanding.astro` 5 组件拆分及 AZ-22/23、7 运维脚本加固与 4 份架构文档同步（36 文件） | `cargo fmt` + `cargo test` 136/136（默认与 `--no-default-features`）+ `astro check` 0 错 0 警 + `build` + `test:web` 7/7 + `test:registry` 15/15 + `runtime:smoke` 122 记录 |
+| Wave 79 | `3602b5942` | 7 后端核心模块零环拆分（315/315 导出零变）、AZ-04～13 与 Top-16 后端测试 162 `any` 清零及 10 处 TS 诊断修复（44 文件） | `tsc --noEmit` + `check:module-topology`（0/0/0 环）+ 0 Knip + 官方 `run-tests.ts` 沙箱外 8/8 含受限令牌测试全绿 |
+| Wave 81 | `847c0d82b` + 本台账提交 | OpenAPI/JS SDK 同步（2 文件）、17 张可见（`headless: false`）Chromium 双语双主题截图人工审阅（0 报错）、12 项 `HEAD` 硬门禁 + AST 普查（3,210 非测试文件 `0 any / 0 suppression`，后端测试 `any` `547 → 383`）+ 法证 `ls-tree`（`R14_UNIQUE_LIVE=279`, `MISSING_IN_HEAD=0`, `FORBIDDEN=0`） | `packages/sdk/js` 250/250 + 全套 12 项硬门禁全绿 + 完整 `.husky/pre-push` 自动推送 |
