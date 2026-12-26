@@ -237,7 +237,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | POST | `/task/{taskID}/rewind/clear` | Clear the Task conversation visibility cursor Errors: `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.clearRewindCursor` |
 | POST | `/task/{taskID}/session/{sessionID}/cancel` | Cancel a task agent session Errors: `BadRequestError`, `NotFoundError`, `TaskCancellationIncompleteError`, `TaskGlobalProjectBindingError`. | `task.session.cancel` |
 | POST | `/task/{taskID}/session/{sessionID}/operator-steer` | Steer a task agent session through operator coordination Body: `message`, `request_id`; Errors: `BadRequestError`, `NotFoundError`, `OperatorSteerRequestConflictError`, `OperatorSteerTargetError`, `TaskGlobalProjectBindingError`. | `task.session.operatorSteer` |
-| GET | `/task/{taskID}/status` | Get task status Errors: `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.status` |
+| GET | `/task/{taskID}/status` | Get task status Errors: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.status` |
 | PATCH | `/task/{taskID}/title` | Update task title Body: `title`; Errors: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.updateTitle` |
 | GET | `/task/{taskID}/trace` | Get task AgentTrace events (all sessions) Errors: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.trace` |
 | GET | `/task/{taskID}/transcript` | Page task transcript, newest messages first by page Errors: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.transcript` |

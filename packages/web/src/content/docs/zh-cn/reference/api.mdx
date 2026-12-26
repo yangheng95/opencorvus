@@ -237,7 +237,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | POST | `/task/{taskID}/rewind/clear` | 清除任务对话可见性游标 错误: `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.clearRewindCursor` |
 | POST | `/task/{taskID}/session/{sessionID}/cancel` | 取消任务助手会话 错误: `BadRequestError`, `NotFoundError`, `TaskCancellationIncompleteError`, `TaskGlobalProjectBindingError`. | `task.session.cancel` |
 | POST | `/task/{taskID}/session/{sessionID}/operator-steer` | 通过操作员协调引导任务助手会话 请求体: `message`, `request_id`; 错误: `BadRequestError`, `NotFoundError`, `OperatorSteerRequestConflictError`, `OperatorSteerTargetError`, `TaskGlobalProjectBindingError`. | `task.session.operatorSteer` |
-| GET | `/task/{taskID}/status` | 获取任务状态 错误: `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.status` |
+| GET | `/task/{taskID}/status` | 获取任务状态 错误: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.status` |
 | PATCH | `/task/{taskID}/title` | 更新任务标题 请求体: `title`; 错误: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.updateTitle` |
 | GET | `/task/{taskID}/trace` | 读取任务全部会话的助手跟踪事件 错误: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.trace` |
 | GET | `/task/{taskID}/transcript` | 获取任务对话记录 错误: `BadRequestError`, `NotFoundError`, `TaskGlobalProjectBindingError`. | `task.transcript` |

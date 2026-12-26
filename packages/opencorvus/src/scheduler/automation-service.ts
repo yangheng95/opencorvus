@@ -1,4 +1,5 @@
 export { AutomationRunOutcomes } from "./automation.sql"
+export { createAutomationChangeReader } from "./automation/change-reader"
 export {
   AutomationDefinitionChanged,
   AutomationExecutionChanged,

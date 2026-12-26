@@ -220,6 +220,8 @@ export function createSseClient<TData = unknown>({
 /** Per event, including its SSE framing. A socket frame can carry many events. */
 const STREAM_EVENT_MAX_BYTES = 8 * 1024 * 1024
 
+type ParsedStreamEvent = { data?: string; event?: string; id?: string; retry?: number }
+
 class StreamEventOverflowError extends RangeError {
   constructor() {
     super(`Stream event exceeds ${STREAM_EVENT_MAX_BYTES} bytes`)
@@ -230,15 +232,17 @@ class StreamEventOverflowError extends RangeError {
 // UTF-8 continuation bytes cannot be line breaks. Keep raw bytes until a
 // complete block arrives, including a final unterminated block at clean EOF.
 function createEventReader() {
-  const decoder = new TextDecoder()
+  const decoder = new TextDecoder("utf-8", { fatal: true })
   let buffer = new Uint8Array(4096)
   let used = 0
   let atLineStart = true
   let previousCR = false
+  let pendingEnd = false
 
-  function flush() {
+  function flush(): ParsedStreamEvent {
     const block = decoder.decode(buffer.subarray(0, used))
     used = 0
+    pendingEnd = false
     atLineStart = true
     const data: string[] = []
     let event: string | undefined
@@ -262,6 +266,12 @@ function createEventReader() {
       return
     }
     for (const byte of bytes) {
+      // A CR at the byte limit may still be the first half of CRLF.
+      // Keep that block private until the following byte or clean EOF.
+      if (pendingEnd) {
+        if (byte === 10) throw new StreamEventOverflowError()
+        yield flush()
+      }
       const continuation = previousCR && byte === 10
       previousCR = byte === 13
       if (continuation && !used) continue
@@ -274,7 +284,10 @@ function createEventReader() {
       buffer[used++] = byte
       if (continuation) continue
       const lineBreak = byte === 10 || byte === 13
-      if (lineBreak && atLineStart) yield flush()
+      if (lineBreak && atLineStart) {
+        pendingEnd = previousCR && used === STREAM_EVENT_MAX_BYTES
+        if (!pendingEnd) yield flush()
+      }
       atLineStart = lineBreak
     }
   }

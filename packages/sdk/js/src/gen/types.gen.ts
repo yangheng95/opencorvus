@@ -661,6 +661,9 @@ export type ChatCapabilitySettings = {
       policy: "allow" | "deny"
       priority?: number
       recommended_policy: "allow" | "deny"
+      /**
+       * Skill eligibility requires every listed tool to be available to the executing role. An empty list imposes no tool requirements.
+       */
       required_tools?: Array<string>
       risk: {
         has_agents: boolean
@@ -9096,6 +9099,9 @@ export type WorkCapabilitySettings = {
       policy: "allow" | "deny"
       priority?: number
       recommended_policy: "allow" | "deny"
+      /**
+       * Skill eligibility requires every listed tool to be available to the executing role. An empty list imposes no tool requirements.
+       */
       required_tools?: Array<string>
       risk: {
         has_agents: boolean
@@ -25360,6 +25366,10 @@ export type GoalDeleteData = {
 
 export type GoalDeleteErrors = {
   /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
    * Not found
    */
   404: {
@@ -25503,9 +25513,16 @@ export type InteractionRejectData = {
 
 export type InteractionRejectErrors = {
   /**
-   * Bad request
+   * Invalid permission reply or ineligible decision
    */
-  400: BadRequestError
+  400:
+    | BadRequestError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "PermissionDecisionIneligibleError"
+      }
   /**
    * Not found
    */
@@ -25574,9 +25591,28 @@ export type InteractionReplyData = {
 
 export type InteractionReplyErrors = {
   /**
-   * Bad request
+   * Invalid interaction reply, answer or permission decision
    */
-  400: BadRequestError
+  400:
+    | BadRequestError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ConfigCandidateValidationError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "QuestionAnswerValidationError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "PermissionDecisionIneligibleError"
+      }
   /**
    * Not found
    */
@@ -28903,6 +28939,10 @@ export type PermissionRevokeData = {
 
 export type PermissionRevokeErrors = {
   /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
    * Not found
    */
   404: {
@@ -28996,18 +29036,32 @@ export type PermissionReplyData = {
 
 export type PermissionReplyErrors = {
   /**
-   * Bad request
+   * Invalid permission reply or ineligible decision
    */
-  400: BadRequestError
+  400:
+    | BadRequestError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "PermissionDecisionIneligibleError"
+      }
   /**
-   * Not found
+   * Permission request or harness service not found
    */
-  404: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "NotFoundError"
-  }
+  404:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "NotFoundError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "PluginServiceNotFoundError"
+      }
 }
 
 export type PermissionReplyError = PermissionReplyErrors[keyof PermissionReplyErrors]
@@ -29019,6 +29073,8 @@ export type PermissionReplyResponses = {
   200: {
     decision: PermissionDecision
     eventID: PermissionIdentity
+    outcomeReason?: string
+    outcomeStatus?: "resolved" | "cancelled" | "stale"
     request: PermissionRequest
   }
 }
@@ -31316,22 +31372,64 @@ export type SessionCommandData = {
 
 export type SessionCommandErrors = {
   /**
-   * Invalid command request or arguments
+   * Invalid command request, arguments, model or configuration
    */
-  400: BadRequestError | CommandArgumentsError
+  400:
+    | BadRequestError
+    | CommandArgumentsError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ProviderModelNotFoundError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ConfigCandidateValidationError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "MissingModelConfigError"
+      }
   /**
-   * Not found
+   * A declarative hook blocked the requested operation
    */
-  404: {
+  403: {
     data: {
       [key: string]: unknown
     }
-    name: "NotFoundError"
+    name: "DeclarativeHookBlockedError"
   }
+  /**
+   * Session, task or referenced file not found
+   */
+  404:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "NotFoundError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "FileNotFoundError"
+      }
   /**
    * Mission authority conflict, public Session execution conflict, or the command changed during template lookup
    */
   409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "RootSessionExecutionAuthorityError"
+      }
     | {
         data: {
           [key: string]: unknown
@@ -31349,6 +31447,12 @@ export type SessionCommandErrors = {
           [key: string]: unknown
         }
         name: "PublicSessionPromptIdentityConflictError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "TaskGlobalProjectBindingError"
       }
     | {
         data: {
@@ -33188,7 +33292,37 @@ export type SessionEventsResponses = {
   /**
    * Session event stream
    */
-  200: SessionStreamEvent
+  200:
+    | SessionStreamEvent
+    | {
+        emittedAt: number
+        event_id: string
+        notify?: {
+          badge?: boolean
+          tier: 1 | 2 | 3
+        }
+        orderKey: string
+        payload: {
+          info: {
+            id: string
+            metadata?: {
+              [key: string]: unknown
+            }
+          }
+          orderKey: string
+          sessionID: string
+        }
+        sequence?: number
+        session_id: string
+        summary: string
+        timestamp: number
+        type: "session.updated"
+      }
+    | {
+        bytes: number
+        maxBytes: 8388608
+        type: "session.snapshot.overflow"
+      }
 }
 
 export type SessionEventsResponse = SessionEventsResponses[keyof SessionEventsResponses]
@@ -33740,22 +33874,64 @@ export type SessionInitData = {
 
 export type SessionInitErrors = {
   /**
-   * Bad request
+   * Invalid command request, arguments, model or configuration
    */
-  400: BadRequestError
+  400:
+    | BadRequestError
+    | CommandArgumentsError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ProviderModelNotFoundError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ConfigCandidateValidationError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "MissingModelConfigError"
+      }
   /**
-   * Not found
+   * A declarative hook blocked the requested operation
    */
-  404: {
+  403: {
     data: {
       [key: string]: unknown
     }
-    name: "NotFoundError"
+    name: "DeclarativeHookBlockedError"
   }
   /**
-   * Mission authority conflict, or the message identity is already bound to another public Session execution
+   * Session, task or referenced file not found
+   */
+  404:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "NotFoundError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "FileNotFoundError"
+      }
+  /**
+   * Mission authority conflict, public Session execution conflict, or the command changed during template lookup
    */
   409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "RootSessionExecutionAuthorityError"
+      }
     | {
         data: {
           [key: string]: unknown
@@ -33766,7 +33942,31 @@ export type SessionInitErrors = {
         data: {
           [key: string]: unknown
         }
+        name: "PublicSessionExecutionBusyError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
         name: "PublicSessionPromptIdentityConflictError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "TaskGlobalProjectBindingError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "CommandProjectionChangedError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "AttachmentMediaTypeConflictError"
       }
 }
 
@@ -34066,7 +34266,7 @@ export type SessionPromptData = {
 
 export type SessionPromptErrors = {
   /**
-   * Prompt selection rejected
+   * Invalid session request, model or configuration
    */
   400:
     | BadRequestError
@@ -34082,6 +34282,21 @@ export type SessionPromptErrors = {
         }
         name: "ConfigCandidateValidationError"
       }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "MissingModelConfigError"
+      }
+  /**
+   * A declarative hook blocked the requested operation
+   */
+  403: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "DeclarativeHookBlockedError"
+  }
   /**
    * Not found
    */
@@ -34100,6 +34315,12 @@ export type SessionPromptErrors = {
           [key: string]: unknown
         }
         name: "TaskGlobalProjectBindingError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "RootSessionExecutionAuthorityError"
       }
     | {
         data: {
@@ -34640,9 +34861,37 @@ export type SessionShellData = {
 
 export type SessionShellErrors = {
   /**
-   * Bad request
+   * Invalid session request, model or configuration
    */
-  400: BadRequestError
+  400:
+    | BadRequestError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ProviderModelNotFoundError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ConfigCandidateValidationError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "MissingModelConfigError"
+      }
+  /**
+   * A declarative hook blocked the requested operation
+   */
+  403: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "DeclarativeHookBlockedError"
+  }
   /**
    * Not found
    */
@@ -34656,6 +34905,12 @@ export type SessionShellErrors = {
    * Mission authority conflict, or the message identity is already bound to another public Session execution
    */
   409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "RootSessionExecutionAuthorityError"
+      }
     | {
         data: {
           [key: string]: unknown
@@ -35127,6 +35382,9 @@ export type AppSkillsResponses = {
     name: string
     platforms?: Array<"windows" | "macos" | "linux">
     priority?: number
+    /**
+     * Skill eligibility requires every listed tool to be available to the executing role. An empty list imposes no tool requirements.
+     */
     required_tools?: Array<string>
   }>
 }
@@ -35316,6 +35574,9 @@ export type SkillInstalledResponses = {
     policy: "allow" | "deny"
     priority?: number
     recommended_policy: "allow" | "deny"
+    /**
+     * Skill eligibility requires every listed tool to be available to the executing role. An empty list imposes no tool requirements.
+     */
     required_tools?: Array<string>
     risk: {
       has_agents: boolean
@@ -35714,6 +35975,9 @@ export type SkillSetMountOverrideResponses = {
       projection_source: "default" | "package"
       recommended_policy: "allow" | "deny"
       ref: string
+      /**
+       * Skill eligibility requires every listed tool to be available to the executing role. An empty list imposes no tool requirements.
+       */
       required_tools?: Array<string>
       risk: {
         has_agents: boolean
@@ -35880,6 +36144,9 @@ export type SkillBatchMountOverrideResponses = {
       projection_source: "default" | "package"
       recommended_policy: "allow" | "deny"
       ref: string
+      /**
+       * Skill eligibility requires every listed tool to be available to the executing role. An empty list imposes no tool requirements.
+       */
       required_tools?: Array<string>
       risk: {
         has_agents: boolean
@@ -36040,6 +36307,9 @@ export type SkillMountsResponses = {
       projection_source: "default" | "package"
       recommended_policy: "allow" | "deny"
       ref: string
+      /**
+       * Skill eligibility requires every listed tool to be available to the executing role. An empty list imposes no tool requirements.
+       */
       required_tools?: Array<string>
       risk: {
         has_agents: boolean
@@ -36401,7 +36671,10 @@ export type SpaceGetArtifactData = {
   path: {
     entryID: string
   }
-  query?: never
+  query?: {
+    directory?: string
+    projectID?: string
+  }
   url: "/space/artifacts/{entryID}"
 }
 
@@ -38942,6 +39215,7 @@ export type BrowserPreviewReadTaskEvidenceResponses = {
     taskID: string
     timeCompleted: number
     timeCreated: number
+    verificationLevel: "verification" | "interaction-observation"
     viewportID: string
   }
 }
@@ -45830,11 +46104,14 @@ export type WorkLedgerEventsResponses = {
       }
     | {
         action: "upserted" | "removed" | "pinned"
+        artifactID?: string
         directory: string
         entryID?: string
         projectID: string
         sequence: number
+        sessionID?: string
         sourceType: string
+        taskID?: string
         type: "space.artifact-changed"
       }
     | {

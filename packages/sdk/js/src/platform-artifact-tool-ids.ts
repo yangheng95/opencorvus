@@ -1,4 +1,4 @@
-// Auto-generated from packages/opencorvus/src/tool/platform-artifact-tool-ids.ts.
+// Auto-generated from packages/util/src/platform-artifact-tool-ids.ts.
 // Do not edit - regenerate via `bun run build`.
 
 export const PLATFORM_ARTIFACT_DISCOVERY_TOOL_IDS = [

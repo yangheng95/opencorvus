@@ -18833,15 +18833,28 @@ export class Space extends HeyApiClient {
   /**
    * Read one Artifact Space entry metadata record
    *
-   * Read exact metadata, provenance, cover thumbnail URL, and authoritative opener/download locators for a single Artifact Space entry.
+   * Read exact metadata, provenance, cover thumbnail URL, and authoritative opener/download locators for a single Artifact Space entry. Omit directory/projectID for the global gallery, or pass an explicit project scope to enforce project-bounded lookup (404 when out of scope).
    */
   public getArtifact<ThrowOnError extends boolean = false>(
     parameters: {
       entryID: string
+      directory?: string
+      projectID?: string
     },
     options?: Options<never, ThrowOnError>,
   ) {
-    const params = buildClientParams([parameters], [{ args: [{ in: "path", key: "entryID" }] }])
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "entryID" },
+            { in: "query", key: "directory" },
+            { in: "query", key: "projectID" },
+          ],
+        },
+      ],
+    )
     return (options?.client ?? this.client).get<SpaceGetArtifactResponses, SpaceGetArtifactErrors, ThrowOnError>({
       url: "/space/artifacts/{entryID}",
       ...options,

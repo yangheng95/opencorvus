@@ -2639,6 +2639,7 @@
                     },
                     "required_tools": {
                       "default": [],
+                      "description": "Skill eligibility requires every listed tool to be available to the executing role. An empty list imposes no tool requirements.",
                       "items": {
                         "minLength": 1,
                         "type": "string"
@@ -32767,6 +32768,7 @@
                     },
                     "required_tools": {
                       "default": [],
+                      "description": "Skill eligibility requires every listed tool to be available to the executing role. An empty list imposes no tool requirements.",
                       "items": {
                         "minLength": 1,
                         "type": "string"
@@ -38229,6 +38231,7 @@
                                 "type": "string"
                               },
                               "mime": {
+                                "pattern": "\\S",
                                 "type": "string"
                               },
                               "url": {
@@ -55298,6 +55301,7 @@
                                 "type": "string"
                               },
                               "mime": {
+                                "pattern": "\\S",
                                 "type": "string"
                               },
                               "url": {
@@ -59762,9 +59766,11 @@
                           "type": "string"
                         },
                         "mime": {
+                          "pattern": "\\S",
                           "type": "string"
                         },
                         "url": {
+                          "pattern": "\\S",
                           "type": "string"
                         }
                       },
@@ -59831,6 +59837,7 @@
                             "type": "string"
                           },
                           "mime": {
+                            "pattern": "\\S",
                             "type": "string"
                           },
                           "url": {
@@ -81538,6 +81545,16 @@
             },
             "description": "Goal deleted"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -81954,11 +81971,35 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BadRequestError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "PermissionDecisionIneligibleError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Bad request"
+            "description": "Invalid permission reply or ineligible decision"
           },
           "404": {
             "content": {
@@ -82167,11 +82208,75 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BadRequestError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ConfigCandidateValidationError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "QuestionAnswerValidationError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "PermissionDecisionIneligibleError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Bad request"
+            "description": "Invalid interaction reply, answer or permission decision"
           },
           "404": {
             "content": {
@@ -85416,7 +85521,6 @@
                         "properties": {
                           "text": {
                             "maxLength": 32000,
-                            "minLength": 1,
                             "type": "string"
                           }
                         },
@@ -86102,7 +86206,6 @@
                   },
                   "request": {
                     "maxLength": 32000,
-                    "minLength": 1,
                     "type": "string"
                   },
                   "requestID": {
@@ -86261,7 +86364,6 @@
                       "properties": {
                         "text": {
                           "maxLength": 32000,
-                          "minLength": 1,
                           "type": "string"
                         }
                       },
@@ -86582,7 +86684,6 @@
                   },
                   "text": {
                     "maxLength": 32000,
-                    "minLength": 1,
                     "type": "string"
                   },
                   "variant": {
@@ -87501,7 +87602,6 @@
                       "properties": {
                         "text": {
                           "maxLength": 32000,
-                          "minLength": 1,
                           "type": "string"
                         }
                       },
@@ -87997,12 +88097,10 @@
                 "properties": {
                   "expectedRequest": {
                     "maxLength": 32000,
-                    "minLength": 1,
                     "type": "string"
                   },
                   "request": {
                     "maxLength": 32000,
-                    "minLength": 1,
                     "type": "string"
                   }
                 },
@@ -88150,7 +88248,6 @@
                       "properties": {
                         "text": {
                           "maxLength": 32000,
-                          "minLength": 1,
                           "type": "string"
                         }
                       },
@@ -89499,7 +89596,6 @@
                       "properties": {
                         "text": {
                           "maxLength": 32000,
-                          "minLength": 1,
                           "type": "string"
                         }
                       },
@@ -90389,9 +90485,11 @@
                           "type": "string"
                         },
                         "mime": {
+                          "pattern": "\\S",
                           "type": "string"
                         },
                         "url": {
+                          "pattern": "\\S",
                           "type": "string"
                         }
                       },
@@ -90489,6 +90587,7 @@
                             "type": "string"
                           },
                           "mime": {
+                            "pattern": "\\S",
                             "type": "string"
                           },
                           "url": {
@@ -90709,9 +90808,11 @@
                           "type": "string"
                         },
                         "mime": {
+                          "pattern": "\\S",
                           "type": "string"
                         },
                         "url": {
+                          "pattern": "\\S",
                           "type": "string"
                         }
                       },
@@ -90844,6 +90945,7 @@
                                     "type": "string"
                                   },
                                   "mime": {
+                                    "pattern": "\\S",
                                     "type": "string"
                                   },
                                   "url": {
@@ -91427,6 +91529,16 @@
             },
             "description": "Grant revoked"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -91772,6 +91884,17 @@
                     "eventID": {
                       "$ref": "#/components/schemas/PermissionIdentity"
                     },
+                    "outcomeReason": {
+                      "type": "string"
+                    },
+                    "outcomeStatus": {
+                      "enum": [
+                        "resolved",
+                        "cancelled",
+                        "stale"
+                      ],
+                      "type": "string"
+                    },
                     "request": {
                       "$ref": "#/components/schemas/PermissionRequest"
                     }
@@ -91791,38 +91914,86 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BadRequestError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "PermissionDecisionIneligibleError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Bad request"
+            "description": "Invalid permission reply or ineligible decision"
           },
           "404": {
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "data": {
-                      "additionalProperties": {},
-                      "propertyNames": {
-                        "type": "string"
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "NotFoundError",
+                          "type": "string"
+                        }
                       },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
                       "type": "object"
                     },
-                    "name": {
-                      "const": "NotFoundError",
-                      "type": "string"
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "PluginServiceNotFoundError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
                     }
-                  },
-                  "required": [
-                    "name",
-                    "data"
-                  ],
-                  "type": "object"
+                  ]
                 }
               }
             },
-            "description": "Not found"
+            "description": "Permission request or harness service not found"
           }
         },
         "summary": "Decide a pending permission request",
@@ -97449,14 +97620,74 @@
                     },
                     {
                       "$ref": "#/components/schemas/CommandArgumentsError"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ProviderModelNotFoundError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ConfigCandidateValidationError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "MissingModelConfigError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
                     }
                   ]
                 }
               }
             },
-            "description": "Invalid command request or arguments"
+            "description": "Invalid command request, arguments, model or configuration"
           },
-          "404": {
+          "403": {
             "content": {
               "application/json": {
                 "schema": {
@@ -97469,7 +97700,7 @@
                       "type": "object"
                     },
                     "name": {
-                      "const": "NotFoundError",
+                      "const": "DeclarativeHookBlockedError",
                       "type": "string"
                     }
                   },
@@ -97481,13 +97712,84 @@
                 }
               }
             },
-            "description": "Not found"
+            "description": "A declarative hook blocked the requested operation"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "NotFoundError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "FileNotFoundError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Session, task or referenced file not found"
           },
           "409": {
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "RootSessionExecutionAuthorityError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
                     {
                       "properties": {
                         "data": {
@@ -97539,6 +97841,26 @@
                         },
                         "name": {
                           "const": "PublicSessionPromptIdentityConflictError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "TaskGlobalProjectBindingError",
                           "type": "string"
                         }
                       },
@@ -104865,7 +105187,140 @@
             "content": {
               "text/event-stream": {
                 "schema": {
-                  "$ref": "#/components/schemas/SessionStreamEvent"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SessionStreamEvent"
+                    },
+                    {
+                      "properties": {
+                        "emittedAt": {
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991,
+                          "type": "integer"
+                        },
+                        "event_id": {
+                          "type": "string"
+                        },
+                        "notify": {
+                          "properties": {
+                            "badge": {
+                              "type": "boolean"
+                            },
+                            "tier": {
+                              "anyOf": [
+                                {
+                                  "const": 1,
+                                  "type": "number"
+                                },
+                                {
+                                  "const": 2,
+                                  "type": "number"
+                                },
+                                {
+                                  "const": 3,
+                                  "type": "number"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "tier"
+                          ],
+                          "type": "object"
+                        },
+                        "orderKey": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "payload": {
+                          "properties": {
+                            "info": {
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "metadata": {
+                                  "additionalProperties": {},
+                                  "propertyNames": {
+                                    "type": "string"
+                                  },
+                                  "type": "object"
+                                }
+                              },
+                              "required": [
+                                "id"
+                              ],
+                              "type": "object"
+                            },
+                            "orderKey": {
+                              "type": "string"
+                            },
+                            "sessionID": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "sessionID",
+                            "orderKey",
+                            "info"
+                          ],
+                          "type": "object"
+                        },
+                        "sequence": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "session_id": {
+                          "type": "string"
+                        },
+                        "summary": {
+                          "type": "string"
+                        },
+                        "timestamp": {
+                          "type": "number"
+                        },
+                        "type": {
+                          "const": "session.updated",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "event_id",
+                        "session_id",
+                        "orderKey",
+                        "emittedAt",
+                        "timestamp",
+                        "summary",
+                        "type",
+                        "payload"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "bytes": {
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991,
+                          "type": "integer"
+                        },
+                        "maxBytes": {
+                          "const": 8388608,
+                          "type": "number"
+                        },
+                        "type": {
+                          "const": "session.snapshot.overflow",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "bytes",
+                        "maxBytes"
+                      ],
+                      "type": "object"
+                    }
+                  ]
                 }
               }
             },
@@ -106391,13 +106846,80 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BadRequestError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/CommandArgumentsError"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ProviderModelNotFoundError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ConfigCandidateValidationError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "MissingModelConfigError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Bad request"
+            "description": "Invalid command request, arguments, model or configuration"
           },
-          "404": {
+          "403": {
             "content": {
               "application/json": {
                 "schema": {
@@ -106410,7 +106932,7 @@
                       "type": "object"
                     },
                     "name": {
-                      "const": "NotFoundError",
+                      "const": "DeclarativeHookBlockedError",
                       "type": "string"
                     }
                   },
@@ -106422,13 +106944,84 @@
                 }
               }
             },
-            "description": "Not found"
+            "description": "A declarative hook blocked the requested operation"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "NotFoundError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "FileNotFoundError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Session, task or referenced file not found"
           },
           "409": {
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "RootSessionExecutionAuthorityError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
                     {
                       "properties": {
                         "data": {
@@ -106459,7 +107052,87 @@
                           "type": "object"
                         },
                         "name": {
+                          "const": "PublicSessionExecutionBusyError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
                           "const": "PublicSessionPromptIdentityConflictError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "TaskGlobalProjectBindingError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "CommandProjectionChangedError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "AttachmentMediaTypeConflictError",
                           "type": "string"
                         }
                       },
@@ -106473,7 +107146,7 @@
                 }
               }
             },
-            "description": "Mission authority conflict, or the message identity is already bound to another public Session execution"
+            "description": "Mission authority conflict, public Session execution conflict, or the command changed during template lookup"
           }
         },
         "summary": "Initialize session",
@@ -107556,12 +108229,59 @@
                         "data"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "MissingModelConfigError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
                     }
                   ]
                 }
               }
             },
-            "description": "Prompt selection rejected"
+            "description": "Invalid session request, model or configuration"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "DeclarativeHookBlockedError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A declarative hook blocked the requested operation"
           },
           "404": {
             "content": {
@@ -107606,6 +108326,26 @@
                         },
                         "name": {
                           "const": "TaskGlobalProjectBindingError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "RootSessionExecutionAuthorityError",
                           "type": "string"
                         }
                       },
@@ -108639,11 +109379,102 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BadRequestError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestError"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ProviderModelNotFoundError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "ConfigCandidateValidationError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "MissingModelConfigError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Bad request"
+            "description": "Invalid session request, model or configuration"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "DeclarativeHookBlockedError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A declarative hook blocked the requested operation"
           },
           "404": {
             "content": {
@@ -108677,6 +109508,26 @@
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "RootSessionExecutionAuthorityError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
                     {
                       "properties": {
                         "data": {
@@ -109773,6 +110624,7 @@
                       },
                       "required_tools": {
                         "default": [],
+                        "description": "Skill eligibility requires every listed tool to be available to the executing role. An empty list imposes no tool requirements.",
                         "items": {
                           "minLength": 1,
                           "type": "string"
@@ -110315,6 +111167,7 @@
                       },
                       "required_tools": {
                         "default": [],
+                        "description": "Skill eligibility requires every listed tool to be available to the executing role. An empty list imposes no tool requirements.",
                         "items": {
                           "minLength": 1,
                           "type": "string"
@@ -111671,6 +112524,7 @@
                           },
                           "required_tools": {
                             "default": [],
+                            "description": "Skill eligibility requires every listed tool to be available to the executing role. An empty list imposes no tool requirements.",
                             "items": {
                               "minLength": 1,
                               "type": "string"
@@ -112338,6 +113192,7 @@
                           },
                           "required_tools": {
                             "default": [],
+                            "description": "Skill eligibility requires every listed tool to be available to the executing role. An empty list imposes no tool requirements.",
                             "items": {
                               "minLength": 1,
                               "type": "string"
@@ -113018,6 +113873,7 @@
                           },
                           "required_tools": {
                             "default": [],
+                            "description": "Skill eligibility requires every listed tool to be available to the executing role. An empty list imposes no tool requirements.",
                             "items": {
                               "minLength": 1,
                               "type": "string"
@@ -113261,6 +114117,7 @@
                   },
                   "name": {
                     "minLength": 1,
+                    "pattern": "^[^/\\\\\\r\\n]+$",
                     "type": "string"
                   }
                 },
@@ -114453,13 +115310,28 @@
     },
     "/space/artifacts/{entryID}": {
       "get": {
-        "description": "Read exact metadata, provenance, cover thumbnail URL, and authoritative opener/download locators for a single Artifact Space entry.",
+        "description": "Read exact metadata, provenance, cover thumbnail URL, and authoritative opener/download locators for a single Artifact Space entry. Omit directory/projectID for the global gallery, or pass an explicit project scope to enforce project-bounded lookup (404 when out of scope).",
         "operationId": "space.getArtifact",
         "parameters": [
           {
             "in": "path",
             "name": "entryID",
             "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "projectID",
             "schema": {
               "minLength": 1,
               "type": "string"
@@ -123218,6 +124090,13 @@
                     "timeCreated": {
                       "type": "number"
                     },
+                    "verificationLevel": {
+                      "enum": [
+                        "verification",
+                        "interaction-observation"
+                      ],
+                      "type": "string"
+                    },
                     "viewportID": {
                       "type": "string"
                     }
@@ -123229,6 +124108,7 @@
                     "viewportID",
                     "operationKind",
                     "status",
+                    "verificationLevel",
                     "captureAvailable",
                     "summary",
                     "diagnostics",
@@ -147294,6 +148174,10 @@
                           ],
                           "type": "string"
                         },
+                        "artifactID": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
                         "directory": {
                           "minLength": 1,
                           "type": "string"
@@ -147309,7 +148193,15 @@
                         "sequence": {
                           "type": "number"
                         },
+                        "sessionID": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
                         "sourceType": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "taskID": {
                           "minLength": 1,
                           "type": "string"
                         },
