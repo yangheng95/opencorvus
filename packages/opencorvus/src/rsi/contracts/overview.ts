@@ -48,14 +48,14 @@ export const RsiOperationDetailsSchema = RsiOperationSchema.extend({
   audits: z.array(z.strictObject({ seq: z.number(), id: z.string(), operationID: z.string() })),
   activations: z.array(z.strictObject({ id: z.string(), priorID: z.string().nullable(), commitSha: z.string() })),
 }).meta({ ref: "RsiOperationDetails" })
-export const RsiLineageSchema = z.strictObject({
+const RsiLineageSchema = z.strictObject({
   id: z.string(),
   priorID: z.string().nullable(),
   commitSha: z.string(),
   priorCommit: z.string().nullable(),
   time: z.number(),
 })
-export const RsiPlanSummarySchema = z.strictObject({
+const RsiPlanSummarySchema = z.strictObject({
   id: z.string(),
   operationID: z.string(),
   state: z.enum([
@@ -77,7 +77,7 @@ export const RsiPlanSummarySchema = z.strictObject({
   reason: z.string().nullable(),
   verifiers: z.array(z.string()),
 })
-export const RsiReplayIsolationSchema = z
+const RsiReplayIsolationSchema = z
   .strictObject({
     available: z.boolean(),
     backend: z.string(),
@@ -86,7 +86,6 @@ export const RsiReplayIsolationSchema = z
     reason: z.literal("sandbox_unavailable").optional(),
   })
   .meta({ ref: "RsiReplayIsolation" })
-export type RsiReplayIsolation = z.infer<typeof RsiReplayIsolationSchema>
 
 export const RsiOverviewResponseSchema = z
   .object({

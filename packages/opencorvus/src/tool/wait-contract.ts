@@ -1,7 +1,7 @@
 import z from "zod"
 
-export const WAIT_MIN_MS = 1_000
-export const WAIT_MAX_MS = 20 * 60 * 1000
+const WAIT_MIN_MS = 1_000
+const WAIT_MAX_MS = 20 * 60 * 1000
 
 export const WaitToolParameters = z.object({
   duration_ms: z

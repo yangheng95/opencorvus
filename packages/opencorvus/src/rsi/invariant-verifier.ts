@@ -12,7 +12,7 @@ import { isHttpWebpageUrl } from "@/util/web-url"
 import { isPrivateOrLoopbackHost, normalizeHostname } from "@/sandbox/network-proxy"
 import { RsiDomainError, type RsiTier } from "./types"
 
-export interface GenomeDependency {
+interface GenomeDependency {
   from: string
   to: string
   tier: RsiTier

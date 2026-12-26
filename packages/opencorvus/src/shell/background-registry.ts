@@ -148,7 +148,7 @@ async function retireEntries(s: BackgroundRegistryState, entries: ManagedBackgro
   if (failures.length) throw new AggregateError(failures, "Background process retirement failed")
 }
 
-export class BackgroundStopError extends Error {
+class BackgroundStopError extends Error {
   override readonly name = "BackgroundStopError"
   constructor(readonly sessionID: string, readonly processID: string, readonly pid: number | null, options: ErrorOptions) {
     super("Failed to stop background process " + processID + " for Session " + sessionID, options)

@@ -497,7 +497,7 @@ async function evaluateBashRules(
   return { decision: "none" }
 }
 
-export async function evaluatePermissionRules(
+async function evaluatePermissionRules(
   config: PermissionRulesConfig | undefined,
   input: PermissionRuleEvaluationInput,
 ): Promise<PermissionRuleOutcome> {

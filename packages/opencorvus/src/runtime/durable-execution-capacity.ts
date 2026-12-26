@@ -9,7 +9,7 @@ const LEASE_MS = 30_000
 const RENEW_MS = 10_000
 const SATURATED_RETRY_MS = 25
 
-export type DurableExecutionCapacityLease = {
+type DurableExecutionCapacityLease = {
   resourceKey: string
   slot: number
   leaseID: string

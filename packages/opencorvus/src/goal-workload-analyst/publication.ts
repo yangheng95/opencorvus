@@ -21,7 +21,7 @@ import {
   validateGoalWorkloadArtifactRelationalIntegrity,
 } from "@/engine/goal-workload-relational-integrity"
 
-export type GoalWorkloadPublicationIdentityErrorCode =
+type GoalWorkloadPublicationIdentityErrorCode =
   | "dispatch_not_owned_by_task"
   | "dispatch_adapter_identity_mismatch"
   | "child_session_identity_mismatch"
@@ -29,7 +29,7 @@ export type GoalWorkloadPublicationIdentityErrorCode =
   | "worker_turn_descriptor_mismatch"
   | "producer_turn_mismatch"
 
-export class GoalWorkloadPublicationIdentityError extends Error {
+class GoalWorkloadPublicationIdentityError extends Error {
   override readonly name = "GoalWorkloadPublicationIdentityError"
 
   constructor(

@@ -156,7 +156,7 @@ export function createDriverHealth(platform = process.platform) {
 }
 
 const nativeHealth = createDriverHealth()
-export const requireScreenCapture = nativeHealth.requireScreenCapture
+const requireScreenCapture = nativeHealth.requireScreenCapture
 
 // The driver package exposes an ECMAScript module import condition only.
 export function loadNativeDriverSdk(): Promise<CuaSdk> {

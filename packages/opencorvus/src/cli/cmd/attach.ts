@@ -9,7 +9,7 @@ import { runRequest } from "./run-client"
 import { runErrorObject } from "../run-error"
 import { serverClientOptions } from "./server-client"
 
-export { type AttachOptions, withAttachOptions } from "./attach-options"
+export { type AttachOptions } from "./attach-options"
 
 /**
  * A failure reaching or being answered by a running server. Typed so the CLI

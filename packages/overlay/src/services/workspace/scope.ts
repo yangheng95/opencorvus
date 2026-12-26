@@ -17,7 +17,7 @@ import { restoreDraftComposerModel } from "../composer-model"
 
 export type WorkspaceMode = "offline" | "task" | "empty"
 
-export interface EnterEmptyWorkspaceOptions {
+interface EnterEmptyWorkspaceOptions {
   /** When false, the saved/temp directory is NOT restored. Defaults to true. */
   restoreDirectory?: boolean
 }
@@ -35,7 +35,7 @@ function clearConversationRuntime(cause: string): void {
   resetConversationProjection({ scrollIntent: "bottom", cause })
 }
 
-export function clearWorkspaceRuntime(): void {
+function clearWorkspaceRuntime(): void {
   bumpWorkspaceEpoch()
   clearBrowserPreviewRevisionCursors()
 
@@ -133,7 +133,7 @@ export function refreshDirectoryFreeConfig(authority: ApiAuthority, selectionEpo
  * - Clears all runtime state.
  * Mirrors workspace.js enterEmptyWorkspace.
  */
-export function enterEmptyWorkspace(options: EnterEmptyWorkspaceOptions = {}): void {
+function enterEmptyWorkspace(options: EnterEmptyWorkspaceOptions = {}): void {
   batch(() => {
     setSelectedSource(null)
     restoreDraftComposerModel()

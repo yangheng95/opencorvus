@@ -52,7 +52,7 @@ export const GlobalCreationAcceptedTargetUnavailableError = NamedError.create(
   }),
 )
 
-export const GlobalCreationAllocatedProjectUnavailableError = NamedError.create(
+const GlobalCreationAllocatedProjectUnavailableError = NamedError.create(
   "GlobalCreationAllocatedProjectUnavailableError",
   z.object({
     message: z.string(),

@@ -52,7 +52,7 @@ function deepFreezeCapabilityValue<T>(value: T): T {
   return value
 }
 
-export function immutableCapabilitySnapshot(input: {
+function immutableCapabilitySnapshot(input: {
   toolDefinitions: readonly MCPToolDef[]
   promptDefinitions: readonly PromptInfo[]
   resourceDefinitions: readonly ResourceInfo[]

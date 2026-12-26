@@ -27,28 +27,14 @@ import {
 } from "./floating-status-contracts"
 export {
   type TelemetryScope,
-  type ContextPressureTone,
   type ContextBarSegmentKey,
   type ContextLimitSource,
-  type TokenBucketSnapshot,
   type ContextCompositionBarSegment,
-  type ContextCategoryRowMetrics,
   type DisambiguatedSubagentContextRow,
-  type KvCacheMetrics,
-  type ContextWindowMetrics,
-  type LiveThroughputInput,
-  type SettledThroughputInput,
-  type ThroughputDisplayMetrics,
-  type GlobalTodayTotalsLike,
-  type ProviderCatalogLike,
   type FloatingTelemetryInput,
   type FloatingTelemetrySnapshot,
-  CONTEXT_WARN_THRESHOLD_PCT,
-  CONTEXT_CRITICAL_THRESHOLD_PCT,
   createContextRefreshQueue,
-  type ConversationContextSessionTargetInput,
   resolveConversationContextSessionTarget,
-  computeThroughputDisplayMetrics,
   type HudSurfaceVariant,
   resolveHudConversationSource,
 } from "./floating-status-contracts"
@@ -144,7 +130,7 @@ export function formatExactTokens(value: number, locale: string): string {
 }
 
 /** Strip leading provider prefix for compact resting display (`openai/gpt-6.2-sol` -> `gpt-6.2-sol`). */
-export function formatCompactModelName(modelRef: string): string {
+function formatCompactModelName(modelRef: string): string {
   const trimmed = String(modelRef || "").trim()
   if (!trimmed) return ""
   const slash = trimmed.indexOf("/")

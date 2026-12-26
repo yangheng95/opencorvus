@@ -162,4 +162,3 @@ export const ExtractedPageSchema = z.object({
 })
 
 export type ExtractedPage = z.infer<typeof ExtractedPageSchema>
-export type Bounds = z.infer<typeof BoundsSchema>

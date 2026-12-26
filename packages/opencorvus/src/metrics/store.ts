@@ -176,7 +176,7 @@ export function readResultsForIteration(taskID: string, iteration: number): Metr
 }
 
 /** Native membership is independent of the Engine Artifact revision sequence. */
-export function readMetricResultIDs(taskID: string): string[] {
+function readMetricResultIDs(taskID: string): string[] {
   return Database.use((db) => db.select({ id: EngineMetricResultTable.id })
     .from(EngineMetricResultTable).where(eq(EngineMetricResultTable.task_id, taskID)).all())
     .map((row) => row.id).sort()

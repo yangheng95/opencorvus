@@ -11,9 +11,9 @@ import { VerifierRegistry } from "./verifiers/registry"
 
 const protocolRevision = "7"
 export const verifierRevision = [protocolRevision, ...VerifierRegistry.list().map(({ revision }) => revision)].join(":")
-export type RunResult = "pass" | "fail" | "infra" | "budget" | "timeout" | "cancelled"
+type RunResult = "pass" | "fail" | "infra" | "budget" | "timeout" | "cancelled"
 export type PlanOutcome = "passed" | "regressed" | "insufficient" | "flaky" | Exclude<RunResult, "pass" | "fail">
-export type Arm = "base" | "candidate"
+type Arm = "base" | "candidate"
 export interface FrozenPlan {
   id: string
   operationID: string

@@ -7,7 +7,7 @@ import {
 } from "./protocol"
 import { getComputerUseService } from "./service"
 
-export const ComputerSessionTool = Tool.define<typeof ComputerSessionParamsSchema, Record<string, unknown>>(
+const ComputerSessionTool = Tool.define<typeof ComputerSessionParamsSchema, Record<string, unknown>>(
   "computer_session",
   {
     description:
@@ -20,7 +20,7 @@ export const ComputerSessionTool = Tool.define<typeof ComputerSessionParamsSchem
   },
 )
 
-export const ComputerDiscoverTool = Tool.define<typeof ComputerDiscoverParamsSchema, Record<string, unknown>>(
+const ComputerDiscoverTool = Tool.define<typeof ComputerDiscoverParamsSchema, Record<string, unknown>>(
   "computer_discover",
   {
     description:

@@ -6,7 +6,7 @@ import z from "zod"
 
 export const EPHEMERAL_HANDLES_CONTEXT_METADATA_KEY = "ephemeral_handles_context" as const
 
-export const EphemeralHandlesContextMetadataSchema = z
+const EphemeralHandlesContextMetadataSchema = z
   .object({
     version: z.literal(1),
     snapshot: z.string().min(1),

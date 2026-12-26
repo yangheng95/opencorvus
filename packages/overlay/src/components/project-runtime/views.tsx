@@ -15,7 +15,7 @@ import {
 } from "./model"
 import { createRuntimeShell } from "./runtime-shell"
 
-export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps) {
+function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps) {
   const { controller, PanelShell } = createRuntimeShell(props)
   const {
     environmentAnchorShift, panelExpanded, git, localEnvironmentOpen, localEnvironmentFormID, runtimePanelOpen,

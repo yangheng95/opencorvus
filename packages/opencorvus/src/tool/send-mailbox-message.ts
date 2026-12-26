@@ -35,7 +35,7 @@ const SendMailboxMessageInput = z
 
 type SendMailboxMessageParams = z.infer<typeof SendMailboxMessageInput>
 
-export async function executeSendMailboxMessage(params: SendMailboxMessageParams, ctx: Tool.Context) {
+async function executeSendMailboxMessage(params: SendMailboxMessageParams, ctx: Tool.Context) {
   const input = SendMailboxMessageInput.parse(params)
   const executionAuthority = Tool.requireExecutionAuthority(ctx)
   if (executionAuthority.kind !== "task") {

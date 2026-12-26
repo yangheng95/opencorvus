@@ -19,15 +19,13 @@ import {
   prepareRolloutImport,
 } from "./rollout-hydration"
 export {
-  SessionEventKindSchema,
   SessionEventRolloutLineSchema,
-  type SessionEventRolloutLine,
   type RolloutHydrationMessage,
 } from "./rollout-hydration"
 
 const log = Log.create({ service: "session.event-log" })
 
-export const SessionEventRecordSchema = z
+const SessionEventRecordSchema = z
   .object({
     session_id: z.string().min(1),
     seq: z.number().int().positive(),
@@ -43,16 +41,10 @@ export type SessionEventRecord = z.infer<typeof SessionEventRecordSchema>
 export {
   REPEAT_CALL_GUARD_METADATA_KEY,
   parseRepeatCallGuardTelemetry,
-  type HarnessBenchmarkScorecard,
-  type HarnessScorecardVerdict,
-  type RepeatCallGuardAction,
   type RepeatCallGuardTelemetry,
-  type SessionEventSummary,
-  type SessionEventTimeline,
-  type SessionEventTimelineEntry,
 } from "./event-log-scorecard"
 
-export interface AppendSessionEventInput {
+interface AppendSessionEventInput {
   readonly sessionID: string
   readonly kind: SessionEventKind
   readonly refID: string

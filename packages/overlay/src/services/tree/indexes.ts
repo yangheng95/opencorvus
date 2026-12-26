@@ -159,7 +159,7 @@ export function applyVisibleCardTreeEvent(handler: () => void): void {
   scheduleCardTreeDisplayAggregates()
 }
 
-export class ProjectionPrerequisiteError extends Error {
+class ProjectionPrerequisiteError extends Error {
   readonly code = "projection_prerequisite_missing" as const
   readonly eventType: string
   readonly missingEntity: ProjectionPrerequisiteEntity

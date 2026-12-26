@@ -42,7 +42,7 @@ export const MissionSessionAuthorityError = NamedError.create(
     .strict(),
 )
 
-export const RootSessionExecutionAuthorityError = NamedError.create(
+const RootSessionExecutionAuthorityError = NamedError.create(
   "RootSessionExecutionAuthorityError",
   z
     .object({

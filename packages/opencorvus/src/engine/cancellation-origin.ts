@@ -22,7 +22,7 @@ const TaskCancellationSource = z.enum([
   "project.delete",
 ])
 
-export const TaskCancellationSurface = z.enum([
+const TaskCancellationSurface = z.enum([
   ...TaskCancellationRequestSurface.options,
   ...ChannelSurface.options,
   "right-sidebar",
@@ -213,13 +213,13 @@ export const TaskStopSettledPayload = z
   })
   .strict()
 
-export const TaskCancellationEventLink = z
+const TaskCancellationEventLink = z
   .object({
     eventID: Identifier.schema("protocol_event"),
   })
   .strict()
 
-export type TaskCancellationEventLink = z.infer<typeof TaskCancellationEventLink>
+type TaskCancellationEventLink = z.infer<typeof TaskCancellationEventLink>
 
 const TaskCancellationProjectionBase = {
   requestEventID: Identifier.schema("protocol_event"),

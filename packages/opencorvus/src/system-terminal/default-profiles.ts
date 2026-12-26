@@ -3,7 +3,7 @@ import path from "path"
 import type { Config } from "@/config/config"
 import { which } from "@/util/which"
 
-export type TerminalProfileIcon = "terminal" | "powershell" | "command-prompt" | "bash"
+type TerminalProfileIcon = "terminal" | "powershell" | "command-prompt" | "bash"
 
 const GENERATED_TERMINAL_ENV = {
   TERM: "xterm-256color",

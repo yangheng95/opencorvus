@@ -61,7 +61,7 @@ export interface Proposal {
   title: string
   hypothesis: string
 }
-export type PublicationIntent =
+type PublicationIntent =
   | Proposal
   | { kind: "promote_skill"; source: DeploymentRef; skillName: string; bundleOID: string }
   | { kind: "approve"; stagedOperationID: string; candidateCommit: string }

@@ -5,7 +5,7 @@ import { projectAutomationFireInTransaction } from "./automation-projection"
 import { eligibleRecurringRevisions } from "./automation-projection-core"
 import { Recurrence } from "./recurrence"
 
-export function scheduledAutomationFireID(revisionID: string, scheduledDueAt: number): string {
+function scheduledAutomationFireID(revisionID: string, scheduledDueAt: number): string {
   const digest = createHash("sha256")
     .update(["scheduled-v2", revisionID, String(scheduledDueAt)].join("\u0000"))
     .digest("hex")

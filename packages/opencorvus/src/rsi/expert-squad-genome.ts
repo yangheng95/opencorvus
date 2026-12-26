@@ -74,7 +74,7 @@ export function extractExpertSquadPathParts(assetPath: string): { squadID: strin
   return { squadID, relativePath }
 }
 
-export function isHighRiskExpertSquadRelativePath(relativePath: string): boolean {
+function isHighRiskExpertSquadRelativePath(relativePath: string): boolean {
   const clean = relativePath.replaceAll("\\", "/").replace(/^\/+/, "")
   if (
     clean.startsWith("tools/") ||
@@ -88,7 +88,7 @@ export function isHighRiskExpertSquadRelativePath(relativePath: string): boolean
   return Boolean(agentMatch)
 }
 
-export function isHighRiskExpertSquadManifest(manifest: Partial<ExpertSquadManifestV2> | undefined): boolean {
+function isHighRiskExpertSquadManifest(manifest: Partial<ExpertSquadManifestV2> | undefined): boolean {
   if (!manifest) return false
   if (manifest.system_role) return true
   if (manifest.artifact_publishers && Object.values(manifest.artifact_publishers).some((ref) => ref !== null)) {
@@ -135,7 +135,7 @@ export function isHighRiskGenomeExpertSquadTree(tree: ReadonlyMap<string, string
   return false
 }
 
-export function computeExpertSquadBundleDigest(files: Readonly<Record<string, string>>): string {
+function computeExpertSquadBundleDigest(files: Readonly<Record<string, string>>): string {
   const digest = createHash("sha256")
   digest.update(PACKAGE_TREE_DIGEST_ABI, "utf8")
   for (const relativePath of Object.keys(files).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))) {

@@ -6,7 +6,7 @@ import z from "zod"
 const ALGORITHM = { name: "ECDSA", namedCurve: "P-256" } as const
 
 /** A private P-256 device key as a JWK, stored with the credential it signs for. */
-export const DPoPKeySchema = z.object({
+const DPoPKeySchema = z.object({
   kty: z.literal("EC"),
   crv: z.literal("P-256"),
   x: z.string(),
@@ -14,7 +14,7 @@ export const DPoPKeySchema = z.object({
   d: z.string(),
 })
 
-export type DPoPKey = z.infer<typeof DPoPKeySchema>
+type DPoPKey = z.infer<typeof DPoPKeySchema>
 
 function encodeBase64UrlJson(value: unknown): string {
   return Buffer.from(JSON.stringify(value)).toString("base64url")

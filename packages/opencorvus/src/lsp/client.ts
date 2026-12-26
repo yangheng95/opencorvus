@@ -70,7 +70,7 @@ export function canonicalDocumentUri(uri: string): string {
   return path.isAbsolute(file) ? filePathToUri(file) : uri
 }
 
-export function languageIdForPath(filePath: string): string {
+function languageIdForPath(filePath: string): string {
   const ext = path.extname(filePath).toLowerCase()
   switch (ext) {
     case ".ts":
@@ -646,7 +646,7 @@ async function raceWithTimeout(promise: Promise<unknown>, ms: number): Promise<v
   }
 }
 
-export class LspTerminationPendingError extends Error {
+class LspTerminationPendingError extends Error {
   readonly code = "lsp_termination_pending"
   constructor(readonly serverID: string, cause?: unknown) {
     super("LSP process exit has not been confirmed for " + serverID, { cause })

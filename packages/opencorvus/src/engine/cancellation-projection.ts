@@ -48,7 +48,7 @@ export function taskCancellationAuthorityExecutionErrorInTransaction(
   })
 }
 
-export function requireTaskCancellationRequestEvent(taskID: string, eventID: string) {
+function requireTaskCancellationRequestEvent(taskID: string, eventID: string) {
   const parsedEventID = Identifier.schema("protocol_event").parse(eventID)
   const event = ProtocolStore.requireEvent(parsedEventID)
   const parsed = parseTaskStopRequestEvent(taskID, parsedEventID, event)

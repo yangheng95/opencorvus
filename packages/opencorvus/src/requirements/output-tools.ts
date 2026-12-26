@@ -33,7 +33,7 @@ export interface RequirementsCollector {
   finalization?: RequirementCoverageDeclaration
 }
 
-export type RegisteredRequirement = ParsedRequirement
+type RegisteredRequirement = ParsedRequirement
 export type RegisteredDecision = RequirementsDecision
 
 export interface RequirementsOutputToolOptions {
@@ -79,7 +79,7 @@ export const RequirementRegistrationSchema = z
   })
   .strict()
 
-export const DecisionRegistrationSchema = z
+const DecisionRegistrationSchema = z
   .object({
     key: RequirementsDecisionSchema.shape.key.describe(
       "Decision key, e.g. runtime, backend_framework, test_framework, user_workflows, visual_surfaces",

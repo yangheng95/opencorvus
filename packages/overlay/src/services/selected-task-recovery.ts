@@ -30,7 +30,7 @@ export function retireSelectedTaskRecovery(): void {
   rewindClearTaskID = ""
 }
 
-export interface SelectedTaskRecoveryOptions {
+interface SelectedTaskRecoveryOptions {
   authority?: ApiAuthority
   requireFreshBoard?: boolean
 }

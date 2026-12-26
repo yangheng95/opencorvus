@@ -13,7 +13,7 @@ import { OfficeSourceInput, officeDisplaySource } from "./office-source"
 
 const ReceiptPayload = z.union([WorkArtifactValidationReceiptPayload, OfficeValidationReceiptPayload])
 
-export const WorkArtifactReceiptSourceError = NamedError.create(
+const WorkArtifactReceiptSourceError = NamedError.create(
   "WorkArtifactReceiptSourceError",
   z.object({ message: z.string(), receiptUrl: z.string(), receiptSha: z.string() }),
 )

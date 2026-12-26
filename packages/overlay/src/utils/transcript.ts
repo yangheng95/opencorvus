@@ -21,7 +21,7 @@ export function permissionRequestTitle(toolName: unknown, label = t("interaction
 }
 
 /** Label for a durable permission decision. */
-export function interactionReplyLabel(decision: unknown, scope?: Record<string, unknown> | null): string {
+function interactionReplyLabel(decision: unknown, scope?: Record<string, unknown> | null): string {
   const broad = describePermissionGrantScope(scope).broad
   if (decision === "allow_once") return t("permissions.event.allowed_once")
   if (decision === "allow_project") return t(broad ? "interaction.approved_project_matching" : "interaction.approved_project")

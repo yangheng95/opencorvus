@@ -27,7 +27,7 @@ import { DispatchAdapterContractRegistry } from "@/agent/dispatch-adapter-contra
 import { createStageToolMaterializerBinding } from "@/agent/stage-tool-materializer"
 import { Instance } from "@/project/instance"
 import { Filesystem } from "@/util/filesystem"
-import { buildIntegrityEvidencePrompt, buildSingleSessionIntegrityPrompt, renderSingleSessionIntegrityPrompt, type IntegrityPromptRefs } from "./review-prompt"
+import { renderSingleSessionIntegrityPrompt, type IntegrityPromptRefs } from "./review-prompt"
 import {
   IntegrityCheckItemSchema,
   IntegrityCoverageAuditRowSchema,
@@ -40,16 +40,13 @@ import {
   IntegrityReviewSchema,
   IntegrityUnresolvedDisagreementSchema,
   IntegrityUninspectedRiskSchema,
-  type IntegrityFinding,
-  type IntegrityReviewerReview,
   type IntegrityReview,
-  type IntegrityVerdict,
 } from "./team-schema"
 
 const log = Log.create({ service: "integrity-review" })
 
-export type { IntegrityFinding, IntegrityReviewerReview, IntegrityReview, IntegrityVerdict }
-export { buildIntegrityEvidencePrompt, buildSingleSessionIntegrityPrompt, type IntegrityPromptRefs }
+export type { IntegrityReview }
+export { type IntegrityPromptRefs }
 
 export type ConsensusCollector = FactCheckCollector & {
   checkItems: IntegrityReview["checkItems"]

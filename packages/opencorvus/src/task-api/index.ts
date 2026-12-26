@@ -42,18 +42,10 @@ import { updateTaskChecks, updateTaskBudget, updateTaskTitle, setTaskPinned } fr
 
 export {
   TaskEmptyMessageError,
-  ExternalChildTaskLineageError,
-  TaskArtifactDeletionCommittedError,
   SessionDeleteResult,
   SessionDeletionInProgressError,
-  MissionTaskResumeLifecycleConflictError,
-  MissionTaskResumeEvidenceError,
-  TaskBoundSessionDeletionError,
-  type TaskCancellationSettlementOptions,
-  type CancelTaskOptions,
-  type DestructiveTaskOptions,
 } from "./contracts"
-export { CANCEL_PROMPT_SETTLE_INACTIVITY_MS, CANCEL_INGRESS_SETTLE_INACTIVITY_MS } from "./cancellation"
+export { CANCEL_INGRESS_SETTLE_INACTIVITY_MS } from "./cancellation"
 export { TaskExecutionDirectoryInitializerTestHooks, TaskCreationCommitTestHooks } from "./creation"
 export { OperatorSteerTestHooks } from "./messages"
 

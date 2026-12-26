@@ -143,7 +143,7 @@ function renderTable(table: unknown) {
   return [tableSql, ...indexSql].join("\n")
 }
 
-export class ApplicationSchemaRegistryError extends Error {
+class ApplicationSchemaRegistryError extends Error {
   constructor(
     readonly kind: "invalid_table" | "duplicate_table_name",
     readonly registryKey: string,
@@ -260,19 +260,19 @@ export const MESSAGE_ACTIVATION_INDEX_DDL = `CREATE INDEX IF NOT EXISTS message_
   ON message (json_extract(data, '$.activationID'))
   WHERE json_extract(data, '$.activationID') IS NOT NULL;`
 
-export const INBOX_WAKE_DDL = `ALTER TABLE "session_prompt_owner" ADD COLUMN ${renderColumn(ApplicationSchema.SessionPromptOwnerTable.inbox_wake_seq)};`
+const INBOX_WAKE_DDL = `ALTER TABLE "session_prompt_owner" ADD COLUMN ${renderColumn(ApplicationSchema.SessionPromptOwnerTable.inbox_wake_seq)};`
 
-export const INBOX_CLOSING_DDL = `ALTER TABLE "session_prompt_owner" ADD COLUMN ${renderColumn(promptOwner.inbox_closing)};`
+const INBOX_CLOSING_DDL = `ALTER TABLE "session_prompt_owner" ADD COLUMN ${renderColumn(promptOwner.inbox_closing)};`
 
-export const PROMPT_ACTIVE_INPUT_DDL = `ALTER TABLE "session_prompt_owner" ADD COLUMN ${renderColumn(promptOwner.active_input_message_id)};`
+const PROMPT_ACTIVE_INPUT_DDL = `ALTER TABLE "session_prompt_owner" ADD COLUMN ${renderColumn(promptOwner.active_input_message_id)};`
 
 export const PERMISSION_AUTO_REPLY_INDEX_DDL = `CREATE INDEX IF NOT EXISTS permission_auto_reply_idx
   ON bus_publication_outbox (project_id, json_extract(properties, '$.requestID'))
   WHERE event_type = 'permission.replied' AND json_type(properties, '$.autoReply') = 'true';`
 
-export const INBOX_VARIANT_DDL = `ALTER TABLE "session_inbox_item" ADD COLUMN ${renderColumn(inboxVariant)};`
+const INBOX_VARIANT_DDL = `ALTER TABLE "session_inbox_item" ADD COLUMN ${renderColumn(inboxVariant)};`
 
-export const CROSS_SESSION_MEMORY_DDL = [
+const CROSS_SESSION_MEMORY_DDL = [
   renderTable(ApplicationSchema.GlobalUserMemoryNoteTable),
   renderTable(ApplicationSchema.GlobalUserMemoryTable),
   renderTable(ApplicationSchema.MemoryRolloutSummaryTable),
@@ -303,13 +303,13 @@ ${TASK_WAIT_RECEIPT_TRIGGER}`
 
 // The unique sequence index already covers (task_id, execution_epoch, sequence).
 // Input protection also runs inside part triggers, before a task is known.
-export const INPUT_REFERENCE_INDEX_DDL = `CREATE INDEX IF NOT EXISTS engine_task_root_ingress_source_id_idx
+const INPUT_REFERENCE_INDEX_DDL = `CREATE INDEX IF NOT EXISTS engine_task_root_ingress_source_id_idx
   ON engine_task_root_ingress (source_id);
 CREATE INDEX IF NOT EXISTS protocol_event_input_message_idx
   ON protocol_event (json_extract(payload, '$.inputMessageID'))
   WHERE json_extract(payload, '$.inputMessageID') IS NOT NULL;`
 
-export const WELCOME_SUGGESTION_CACHE_DDL = renderTable(ApplicationSchema.WelcomeSuggestionCacheTable)
+const WELCOME_SUGGESTION_CACHE_DDL = renderTable(ApplicationSchema.WelcomeSuggestionCacheTable)
 
 import { RSI_GENOME_DDL, RSI_AUDIT_AND_NOTES_DDL } from "./migrations/rsi-history-v15-v16"
 import { RSI_REPLAY_OWNERSHIP_V19_DDL } from "./migrations/rsi-replay-ownership-v19"

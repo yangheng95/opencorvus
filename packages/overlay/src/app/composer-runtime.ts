@@ -60,9 +60,11 @@ export const [primaryWorkspaceSurface, setPrimaryWorkspaceSurface] =
 
 export const [workLedgerListRefreshToken, setWorkLedgerListRefreshToken] = createSignal(0)
 
-export const [missionBoardRefreshToken, setMissionBoardRefreshToken] = createSignal(0)
+const [missionBoardRefreshToken, setMissionBoardRefreshToken] = createSignal(0)
+export { missionBoardRefreshToken }
 
-export const [workLedgerSelectionRefreshToken, setWorkLedgerSelectionRefreshToken] = createSignal(0)
+const [workLedgerSelectionRefreshToken, setWorkLedgerSelectionRefreshToken] = createSignal(0)
+export { workLedgerSelectionRefreshToken }
 
 let currentSelectedForkSourceSessionID: string | undefined
 

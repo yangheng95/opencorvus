@@ -54,7 +54,7 @@ let afterProjectForTest:
   | ((input: { requestID: string; projectID: string; directory: string }) => void | Promise<void>)
   | undefined
 
-export const GlobalTaskRequestIdentityRequiredError = NamedError.create(
+const GlobalTaskRequestIdentityRequiredError = NamedError.create(
   "GlobalTaskRequestIdentityRequiredError",
   z.object({ message: z.string() }),
 )

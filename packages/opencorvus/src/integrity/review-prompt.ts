@@ -138,7 +138,7 @@ export function buildIntegrityEvidencePrompt(input: IntegrityPromptRefs): string
   return renderIntegrityEvidencePrompt(projectIntegrityPromptFacts(input))
 }
 
-export function renderIntegrityEvidencePrompt(input: IntegrityPromptProjection): string {
+function renderIntegrityEvidencePrompt(input: IntegrityPromptProjection): string {
   const request = integrityRequestText(input.userRequest)
   const excerpt = sliceUtf16(request, 0, INTEGRITY_EVIDENCE_LIMITS.userRequestChars)
   const sections = [

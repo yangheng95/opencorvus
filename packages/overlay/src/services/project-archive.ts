@@ -2,7 +2,7 @@ import { bytesToArrayBuffer } from "../utils/binary"
 import { apiRequest, ApiError, assertApiAuthorityCurrent, captureApiAuthority, type ApiAuthority } from "./api"
 import { downloadBlob } from "./file-download"
 
-export const ZIP_ARCHIVE_DOWNLOAD_TIMEOUT_MILLISECONDS = 15 * 60 * 1000
+const ZIP_ARCHIVE_DOWNLOAD_TIMEOUT_MILLISECONDS = 15 * 60 * 1000
 
 function contentDispositionFilename(header: string | undefined): string | undefined {
   if (!header) return undefined

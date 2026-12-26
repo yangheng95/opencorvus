@@ -89,7 +89,7 @@ export function taskWorkInTransaction(db: Database.TxOrDb, taskID: string): "sto
   return openWait ? "unsettled" : "settled"
 }
 
-export function taskHasIncompleteAssistantMessageInTransaction(db: Database.TxOrDb, taskID: string): boolean {
+function taskHasIncompleteAssistantMessageInTransaction(db: Database.TxOrDb, taskID: string): boolean {
   const incomplete = db.get<{ id: string }>(sql`
     ${taskSessionTreeSql(taskID)}
     SELECT m.id AS id
@@ -105,7 +105,7 @@ export function taskHasRecoverableWorkInTransaction(db: Database.TxOrDb, taskID:
   return taskWorkInTransaction(db, taskID) !== "settled" || taskHasIncompleteAssistantMessageInTransaction(db, taskID)
 }
 
-export function taskHasActiveSessionInTransaction(db: Database.TxOrDb, taskID: string): boolean {
+function taskHasActiveSessionInTransaction(db: Database.TxOrDb, taskID: string): boolean {
   return listTaskSessionIDsInTransaction(db, taskID).some(SessionStatus.isActive)
 }
 

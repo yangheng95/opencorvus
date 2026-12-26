@@ -25,7 +25,7 @@ export interface RsiAccountingContext {
   model?: { modelProviderID: string; modelID: string; apiModelID: string; priceRevision: string }
   operationFence: ControlLeaseFence
 }
-export interface RsiCallQuote {
+interface RsiCallQuote {
   providerID: string
   modelID: string
   apiModelID: string

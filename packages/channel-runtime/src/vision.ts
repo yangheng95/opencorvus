@@ -32,7 +32,7 @@ export function visionDiagnostic(error: unknown): VisionDiagnostic {
   return error instanceof VisionError ? error.diagnostic : { code: "provider_failure" }
 }
 
-export class IncompleteVisionAnalysisError extends VisionError {
+class IncompleteVisionAnalysisError extends VisionError {
   override readonly name = "IncompleteVisionAnalysisError"
   readonly code = "incomplete_analysis"
   readonly reason: string

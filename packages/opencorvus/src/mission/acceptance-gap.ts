@@ -196,7 +196,7 @@ const BlockedCriterionSchema = z
   })
   .strict()
 
-export const MissionAcceptanceCriterionSchema = z.discriminatedUnion("state", [
+const MissionAcceptanceCriterionSchema = z.discriminatedUnion("state", [
   MissionAcceptanceOpenCriterionSchema,
   AcceptedCriterionSchema,
   BlockedCriterionSchema,
@@ -320,7 +320,7 @@ export const MissionAcceptanceGapSchema = z
     }
   })
 
-export type MissionAcceptanceCriterionResponsibility = z.infer<typeof MissionAcceptanceCriterionResponsibilitySchema>
+type MissionAcceptanceCriterionResponsibility = z.infer<typeof MissionAcceptanceCriterionResponsibilitySchema>
 export type MissionAcceptanceCriterion = z.infer<typeof MissionAcceptanceCriterionSchema>
 export type MissionAcceptanceOpenCriterion = Extract<MissionAcceptanceCriterion, { state: "open" }>
 export type MissionAcceptanceGapInput = z.infer<typeof MissionAcceptanceGapInputSchema>

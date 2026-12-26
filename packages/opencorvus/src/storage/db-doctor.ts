@@ -32,7 +32,7 @@ import {
 } from "./schema-migration"
 import { queryAllFinalized } from "./sqlite-statement"
 
-export type DatabaseDoctorStatus =
+type DatabaseDoctorStatus =
   | "missing"
   | "healthy"
   | "upgrade_available"

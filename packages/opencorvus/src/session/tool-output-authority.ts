@@ -52,7 +52,7 @@ export function materializedToolOutputPath(part: {
   return outputPath
 }
 
-export const MAX_AUTHORITATIVE_TOOL_OUTPUT_BYTES = 16 * 1024 * 1024
+const MAX_AUTHORITATIVE_TOOL_OUTPUT_BYTES = 16 * 1024 * 1024
 const ASSERT_OUTPUT_STAT_CONCURRENCY = 16
 
 export async function authoritativeToolOutput(

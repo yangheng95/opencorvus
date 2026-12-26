@@ -34,7 +34,7 @@ export {
   ecosystemForDirectoryName,
 }
 
-export const MAX_EXTERNAL_SKILL_FILE_BYTES = 256 * 1024
+const MAX_EXTERNAL_SKILL_FILE_BYTES = 256 * 1024
 const MAX_EXTERNAL_COMPANION_YAML_BYTES = 64 * 1024
 const MAX_COMPATIBILITY_CHARS = 500
 
@@ -149,7 +149,7 @@ function collectCustomSkillDirsFromDshNode(node: unknown, out: string[]): void {
   }
 }
 
-export async function discoverDshCustomSkillDirs(
+async function discoverDshCustomSkillDirs(
   dshRoot: string,
   home = Global.Path.home,
 ): Promise<string[]> {
@@ -370,7 +370,7 @@ function parseRawToolList(raw: unknown): string[] {
   return []
 }
 
-export function normalizeExternalToolHints(rawTools: readonly string[]): {
+function normalizeExternalToolHints(rawTools: readonly string[]): {
   requiredTools: string[]
   unmappedTools: string[]
 } {

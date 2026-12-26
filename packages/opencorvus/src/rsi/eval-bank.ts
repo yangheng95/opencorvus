@@ -35,7 +35,7 @@ export interface CapsuleRevision {
   expiresAt: number
 }
 
-export interface ArtifactTransition {
+interface ArtifactTransition {
   before: string
   after: FrozenWorkspace
   failure: Awaited<ReturnType<typeof verifyWorkspace>>

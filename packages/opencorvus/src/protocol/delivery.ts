@@ -50,7 +50,6 @@ export {
   missionSchedulerOccurrenceDisposition,
   assertMissionSchedulerOccurrenceAdmission,
   type SchedulerDeliveryReceipt,
-  schedulerDeliveryIdentity,
   schedulerTargetOccurrenceIdentity,
   assertSchedulerTargetOccurrenceAvailableInTransaction,
   encodeSchedulerEndpoint,
@@ -313,7 +312,7 @@ export function enqueueSchedulerMessageInTransaction(
   }
 }
 
-export function findSchedulerDelivery(inboxID: string) {
+function findSchedulerDelivery(inboxID: string) {
   const row = Database.use((db) => {
     const persisted = db.select().from(ProtocolInboxTable).where(eq(ProtocolInboxTable.id, inboxID)).get()
     return persisted ? projectProtocolDeliveryInTransaction(db, persisted) : undefined
@@ -539,16 +538,6 @@ function appendDeadLetterReceipts(
       })
       .run()
   return unresolved.length
-}
-
-export function detachProtocolEventsFromDeletedTasksInTransaction(
-  db: Database.TxOrDb,
-  taskIDs: readonly string[],
-): number {
-  Database.requireActiveTransaction("detachProtocolEventsFromDeletedTasksInTransaction")
-  // Protocol facts outlive mutable Task projections. There is intentionally
-  // nothing to detach: task_id is immutable causal identity, not ownership.
-  return 0
 }
 
 export function listUnansweredSchedulerSessionWakes(input: {

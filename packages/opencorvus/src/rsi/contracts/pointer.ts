@@ -23,7 +23,7 @@ export const longTermWindowLimits = Object.freeze({
   minSignalSpanHours: 12,
 })
 
-export const RsiTriggerReadinessReasonSchema = z.enum([
+const RsiTriggerReadinessReasonSchema = z.enum([
   "ready",
   "auto_evolve_disabled",
   "factory_mode",

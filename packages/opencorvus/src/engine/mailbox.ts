@@ -46,7 +46,7 @@ const MailboxItem = z.object({
   readAt: z.number().int().positive().optional(),
   archivedAt: z.number().int().positive().optional(),
 })
-export type MailboxItem = z.infer<typeof MailboxItem>
+type MailboxItem = z.infer<typeof MailboxItem>
 
 export const MailboxCursor = z.object({
   createdAt: z.number().int().positive(),

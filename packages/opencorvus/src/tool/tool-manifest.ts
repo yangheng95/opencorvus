@@ -2,9 +2,9 @@ import { PANEL_MUTATION_TOOL_IDS, PANEL_QUERY_TOOL_IDS } from "@/panel/action-id
 import { WORK_ARTIFACT_VALIDATE_TOOL_ID } from "@/work-artifact/profile-registry"
 import { GLOBAL_TOOL_IDS } from "./tool-id-catalog"
 
-export type GlobalToolID = (typeof GLOBAL_TOOL_IDS)[number]
+type GlobalToolID = (typeof GLOBAL_TOOL_IDS)[number]
 
-export type ToolManifestEffectClass =
+type ToolManifestEffectClass =
   | "read_local"
   | "write_local"
   | "process"
@@ -13,7 +13,7 @@ export type ToolManifestEffectClass =
   | "credential_release"
   | "destructive"
 
-export type ToolPtcAccess = "none" | "readonly" | "mutation_only" | "dual"
+type ToolPtcAccess = "none" | "readonly" | "mutation_only" | "dual"
 
 /**
  * Single declarative source of truth for built-in tool metadata across

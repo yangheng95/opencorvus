@@ -1,7 +1,6 @@
 import {
   type PublicationDraft, CapabilityOwnerUnavailableError, addPublication, addPublicationsByOwner, materializePublications,
 } from "./catalog-publications"
-export { CapabilityOwnerUnavailableError }
 import type { Config } from "@/config/config"
 import { EffectiveConfig } from "@/config/effective"
 import { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"

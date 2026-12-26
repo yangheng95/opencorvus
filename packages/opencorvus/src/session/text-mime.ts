@@ -56,4 +56,4 @@ export function decodeDataUrlBase64Bytes(dataUrl: string, context: string): Buff
 }
 
 import { assertRawBase64Payload, decodeRawBase64Payload } from "@/util/base64"
-export { assertRawBase64Payload, decodeRawBase64Payload } from "@/util/base64"
+export { decodeRawBase64Payload } from "@/util/base64"

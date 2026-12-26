@@ -13,7 +13,7 @@ export function expandHomePath(rawPath: string, home = Global.Path.home): string
   return trimmed === "~" ? home : Filesystem.expandHomePrefix(trimmed, home)
 }
 
-export function resolveExternalEnvHome(
+function resolveExternalEnvHome(
   envVarName: string,
   defaultSubdir: string,
   env: NodeJS.ProcessEnv = process.env,
@@ -58,7 +58,7 @@ export function ecosystemForDirectoryName(dirName: string): ExternalSkillEcosyst
   }
 }
 
-export function inferExternalEcosystemFromPath(
+function inferExternalEcosystemFromPath(
   filePath: string,
   env: NodeJS.ProcessEnv = process.env,
   home = Global.Path.home,

@@ -28,7 +28,6 @@ import { gitEnv, runGitPlumbingSync } from "./genome-git"
 import { extractModulesFromChangedAssets, buildDefaultVersionNotes, diffGenomeTrees } from "./genome-assets"
 
 export {
-  type CandidateRefEntry,
   listCandidateReferences,
   findUnretainedCandidateReferences,
   deleteCandidateReferences,

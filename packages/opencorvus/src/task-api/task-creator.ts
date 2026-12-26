@@ -120,7 +120,7 @@ export const TaskCreatorAuthorityError = NamedError.create(
   z.object({ message: z.string() }),
 )
 
-export const TaskCreatorSessionError = NamedError.create("TaskCreatorSessionError", z.object({ message: z.string() }))
+const TaskCreatorSessionError = NamedError.create("TaskCreatorSessionError", z.object({ message: z.string() }))
 
 export const MissionTaskCreationClosureError = NamedError.create(
   "MissionTaskCreationClosureError",

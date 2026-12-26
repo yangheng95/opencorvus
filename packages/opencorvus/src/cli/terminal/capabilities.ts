@@ -2,7 +2,7 @@ export type ColorPolicy = "auto" | "always" | "never"
 type Stream = { isTTY?: boolean; columns?: number; rows?: number }
 type Env = Record<string, string | undefined>
 
-export function dimensions(stream: Stream) {
+function dimensions(stream: Stream) {
   return {
     width: stream.columns && stream.columns > 0 ? stream.columns : 80,
     height: stream.rows && stream.rows > 0 ? stream.rows : 24,

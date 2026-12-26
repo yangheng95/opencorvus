@@ -68,7 +68,7 @@ const CuratorResponseSchema = z.discriminatedUnion("action", [
   }),
 ])
 
-export type CuratorModelDecision = z.infer<typeof CuratorResponseSchema>
+type CuratorModelDecision = z.infer<typeof CuratorResponseSchema>
 
 function parseJsonBlock(raw: string): unknown {
   const trimmed = raw.trim()
@@ -80,7 +80,7 @@ function parseJsonBlock(raw: string): unknown {
   return JSON.parse(body.slice(start, end + 1))
 }
 
-export interface WindowDigestSummary {
+interface WindowDigestSummary {
   scopeKey: string
   sinceMs: number
   nowMs: number
@@ -95,7 +95,7 @@ export interface WindowDigestSummary {
   pruneCandidateSkills: string[]
 }
 
-export interface WindowClusterEntry {
+interface WindowClusterEntry {
   fingerprint: string
   kind: string
   severity: string
@@ -106,7 +106,7 @@ export interface WindowClusterEntry {
   projectCount: number
 }
 
-export interface WindowRuntimeDigest {
+interface WindowRuntimeDigest {
   summary: WindowDigestSummary
   byKind: Array<{ kind: string; terminal: string; count: number }>
   recentOccurrences: Array<{
@@ -149,7 +149,7 @@ export interface WindowRuntimeDigest {
   evolvableAssetCount: number
 }
 
-export type CurationOutcome =
+type CurationOutcome =
   | {
       action: "noop"
       reasonCode: "curated_noop" | "curated_no_qualified_evidence" | "curated_evidence_truncated"

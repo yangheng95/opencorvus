@@ -15,7 +15,7 @@ const EvaluateError = NamedError.create(
   }),
 )
 
-export type EvaluateInput = {
+type EvaluateInput = {
   originalImage: DecodedPNG
   renderedImage: DecodedPNG
   threshold?: number

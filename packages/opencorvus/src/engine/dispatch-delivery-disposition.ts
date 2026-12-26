@@ -11,11 +11,7 @@ import {
   MAX_DISPATCH_RECOVERY_PAGE_SIZE,
   dispatchRecoveryCandidatesInTransaction,
   preparationPageInTransaction,
-  taskHasDispatchObligationInTransaction,
   type DispatchRecoveryDescriptor,
-  type DispatchRecoveryExecutionOccurrenceFact,
-  type DispatchRecoveryQueryObserver,
-  type DispatchRecoveryQueryStage,
 } from "./dispatch-recovery-candidates"
 import { parseDispatchSettlementPayload, type DispatchSettlementRow } from "./dispatch-settlement"
 import { EngineArtifactTable, EngineTaskRootIngressTable, type EngineMetadata } from "./engine.sql"
@@ -34,11 +30,7 @@ export {
   DispatchDeliveryDispositionTestHooks,
   dispatchRecoveryCandidatesInTransaction,
   preparationPageInTransaction,
-  taskHasDispatchObligationInTransaction,
   type DispatchRecoveryDescriptor,
-  type DispatchRecoveryExecutionOccurrenceFact,
-  type DispatchRecoveryQueryObserver,
-  type DispatchRecoveryQueryStage,
 }
 
 const DispatchDeliveryDispositionPayloadSchema = z

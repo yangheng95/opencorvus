@@ -3,7 +3,7 @@ import { COMPUTER_USE_TOOL_IDS } from "./protocol"
 import { getComputerUseService } from "./service"
 import { ComputerUseTools } from "./tools"
 
-export const COMPUTER_USE_EXTENSION_ID = "builtin:computer-use" as const
+const COMPUTER_USE_EXTENSION_ID = "builtin:computer-use" as const
 
 export const ComputerUseExtension: ExtensionDescriptor = Object.freeze({
   id: COMPUTER_USE_EXTENSION_ID,

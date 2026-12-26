@@ -473,7 +473,6 @@ export const sessionInboxSourceKinds = ["user", "mission", "goal_controller", "s
 export type SessionInboxSourceKind = (typeof sessionInboxSourceKinds)[number]
 
 export const sessionInboxLanes = ["next_turn", "next_step"] as const
-export type SessionInboxLane = (typeof sessionInboxLanes)[number]
 
 export type SessionInboxEventKind =
   | "enqueued"

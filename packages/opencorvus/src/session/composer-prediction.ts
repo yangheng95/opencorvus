@@ -55,7 +55,7 @@ export function parsePrediction(text: string): string | null {
   return value
 }
 
-export type InteractiveArtifactEvidenceSummary = Readonly<{
+type InteractiveArtifactEvidenceSummary = Readonly<{
   renderer: string
   title?: string
 }>

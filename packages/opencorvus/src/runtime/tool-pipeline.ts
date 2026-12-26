@@ -132,7 +132,7 @@ export function createToolExecutionBatchMonitor(input: {
   }
 }
 
-export async function resolveToolExecutionOutput(
+async function resolveToolExecutionOutput(
   raw: unknown,
   signal: AbortSignal,
   onChunk?: () => void,

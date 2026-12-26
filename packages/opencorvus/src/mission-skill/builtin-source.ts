@@ -1,1 +1,1 @@
-export type { BuiltinSkillFile, BuiltinSkillSource as BuiltinMissionSkillSource } from "@/skill/builtin-source"
+export type { BuiltinSkillSource as BuiltinMissionSkillSource } from "@/skill/builtin-source"

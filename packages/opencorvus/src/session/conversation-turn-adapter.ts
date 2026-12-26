@@ -19,7 +19,7 @@ import { SessionWakeReason } from "@/session/wake-reason"
 import { canonicalDigestSource } from "@/util/canonical-digest"
 import { capabilityRef } from "@opencorvus-ai/util/capability-ref"
 
-export function isInboxEligibleSession(session: Pick<Session.Info, "kind">): boolean {
+function isInboxEligibleSession(session: Pick<Session.Info, "kind">): boolean {
   return session.kind === "assistant" || session.kind === "mission"
 }
 

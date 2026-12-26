@@ -104,7 +104,6 @@ export const RsiEvalBankSummarySchema = z
     total: z.number().int().nonnegative(),
   })
   .strict()
-export type RsiEvalBankSummary = z.infer<typeof RsiEvalBankSummarySchema>
 
 export const RsiSkillItemSchema = z
   .object({

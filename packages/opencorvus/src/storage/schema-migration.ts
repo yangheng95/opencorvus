@@ -27,7 +27,7 @@ import {
 export const DATABASE_APPLICATION_ID = 0x4f435632
 const MIGRATION_BUSY_TIMEOUT_MS = 15_000
 
-export type SchemaMigrationContext = { databasePath: string }
+type SchemaMigrationContext = { databasePath: string }
 
 export type SchemaMigration = {
   version: number
@@ -474,7 +474,7 @@ export function reportSchemaProgress(onProgress: MigrationInput["onProgress"], p
   }
 }
 
-export type MigrationAction = "initialized" | "validated" | "migrated" | "rebuilt"
+type MigrationAction = "initialized" | "validated" | "migrated" | "rebuilt"
 
 export type MigrationReceipt = {
   action: MigrationAction

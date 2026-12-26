@@ -64,7 +64,7 @@ const ProposerResponseSchema = z.discriminatedUnion("action", [
   }),
 ])
 
-export type ProposerDecision = z.infer<typeof ProposerResponseSchema>
+type ProposerDecision = z.infer<typeof ProposerResponseSchema>
 
 const CriticResponseSchema = z
   .object({

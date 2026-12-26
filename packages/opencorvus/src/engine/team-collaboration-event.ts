@@ -162,10 +162,10 @@ export function projectTeamBoardEventPayload(event: TeamProtocolEnvelope): TeamB
   })
 }
 
-export const TeamMemberStatusSchema = z.enum(["running", "completed", "blocked", "partial", "failed"])
+const TeamMemberStatusSchema = z.enum(["running", "completed", "blocked", "partial", "failed"])
 export type TeamMemberStatus = z.infer<typeof TeamMemberStatusSchema>
 
-export const TeamRosterMemberSchema = z.object({
+const TeamRosterMemberSchema = z.object({
   memberName: z.string().min(1),
   targetAgentID: z.string().min(1),
   sessionID: z.string().min(1),
@@ -185,7 +185,7 @@ export const TeamRosterMemberSchema = z.object({
 })
 export type TeamRosterMember = z.infer<typeof TeamRosterMemberSchema>
 
-export const TeamBoardItemNoteSchema = z.object({
+const TeamBoardItemNoteSchema = z.object({
   eventID: z.string().min(1),
   at: z.number().int().positive(),
   actorMemberName: z.string().min(1),
@@ -196,7 +196,7 @@ export const TeamBoardItemNoteSchema = z.object({
 })
 export type TeamBoardItemNote = z.infer<typeof TeamBoardItemNoteSchema>
 
-export const TeamBoardItemSchema = z.object({
+const TeamBoardItemSchema = z.object({
   itemID: z.string().min(1),
   title: z.string().min(1),
   description: z.string().optional(),
@@ -218,7 +218,7 @@ export const TeamBoardItemSchema = z.object({
 })
 export type TeamBoardItem = z.infer<typeof TeamBoardItemSchema>
 
-export const TeamBoardSnapshotSchema = z.object({
+const TeamBoardSnapshotSchema = z.object({
   items: z.array(TeamBoardItemSchema),
   counts: z.object({
     total: z.number().int().nonnegative(),
@@ -235,7 +235,7 @@ export const TeamBoardSnapshotSchema = z.object({
 })
 export type TeamBoardSnapshot = z.infer<typeof TeamBoardSnapshotSchema>
 
-export const TeamMessageItemSchema = z.object({
+const TeamMessageItemSchema = z.object({
   id: z.string().min(1),
   taskID: z.string().min(1),
   sessionID: z.string().min(1),

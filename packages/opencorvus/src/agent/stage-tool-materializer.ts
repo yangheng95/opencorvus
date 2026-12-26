@@ -7,7 +7,7 @@ import {
   StageToolMaterializerBindingSchema,
   type StageToolMaterializerBinding,
 } from "./stage-tool-materializer-binding"
-export { StageToolMaterializerBindingSchema, type StageToolMaterializerBinding } from "./stage-tool-materializer-binding"
+export { type StageToolMaterializerBinding } from "./stage-tool-materializer-binding"
 type StageToolMaterializerBindingInput = {
   id: StageToolMaterializerBinding["id"]
   input: Record<string, unknown>

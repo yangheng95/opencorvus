@@ -66,7 +66,7 @@ const MicroToolDecision = z.strictObject({
 
 const CrystallizeDecisionSchema = z.discriminatedUnion("action", [NoopDecision, SkillDecision, MicroToolDecision])
 
-export type CrystallizeDecision = z.infer<typeof CrystallizeDecisionSchema>
+type CrystallizeDecision = z.infer<typeof CrystallizeDecisionSchema>
 
 function parseJsonBlock(raw: string): unknown {
   const trimmed = raw.trim()

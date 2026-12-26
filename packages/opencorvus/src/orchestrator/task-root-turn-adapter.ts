@@ -25,7 +25,7 @@ export function taskRootAssistantCommittedDecision(
 
 export type TaskRootActivationAssistant = Message.WithParts & { info: Message.Assistant }
 
-export async function readTaskRootActivationAssistant(
+async function readTaskRootActivationAssistant(
   sessionID: string,
   user: Message.User,
   activationID: string,

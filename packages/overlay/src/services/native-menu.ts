@@ -1,9 +1,9 @@
 import type { HostKind } from "./host-transport"
 import { listenTauriEvent, tauriEventApiAvailable } from "./tauri-transport"
 
-export const NATIVE_MENU_EVENT = "oc:native-menu"
+const NATIVE_MENU_EVENT = "oc:native-menu"
 
-export const NATIVE_MENU_ACTION_IDS = [
+const NATIVE_MENU_ACTION_IDS = [
   "native-menu:settings",
   "native-menu:quit",
   "native-menu:new-window",

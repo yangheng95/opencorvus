@@ -33,7 +33,7 @@ export interface RightDockTab {
   initialRelativeDirectory?: string
 }
 
-export type RightDockReopenPayload =
+type RightDockReopenPayload =
   | { kind: "panel"; panel: RightDockPanel }
   | { kind: "browser"; url?: string; taskPreview?: true }
   | { kind: "terminal"; profileID?: string; title?: string }
@@ -468,7 +468,7 @@ export function neutralBrowserTab(tab: RightDockTab) {
   return tab.panel === "browser" && !tab.taskPreview && Boolean(tab.pinned)
 }
 
-export function shouldRetainRightDockTab(
+function shouldRetainRightDockTab(
   tab: RightDockTab,
   scope: "same-project" | "project-changed",
   retainProjectFiles = false,

@@ -36,7 +36,7 @@ export async function initializedChildHandle(
 
 const TREE_OBSERVATION_ATTEMPTS = 3
 
-export class TreeSettlementUnresolvedError extends Error {
+class TreeSettlementUnresolvedError extends Error {
   override readonly name = "TreeSettlementUnresolvedError"
   constructor(
     readonly pid: number,

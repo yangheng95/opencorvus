@@ -55,7 +55,7 @@ const InteractiveArtifactDocument = InteractiveArtifactBase.extend({
   markdown: z.string().min(1),
 }).strict()
 
-export const InteractiveArtifactTable = InteractiveArtifactBase.extend({
+const InteractiveArtifactTable = InteractiveArtifactBase.extend({
   renderer: z.literal("table@1"),
   columns: z
     .array(

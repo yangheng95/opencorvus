@@ -26,7 +26,7 @@ import {
 } from "./caller-participant"
 import { missionCallerReceiptOccurrenceIdentity } from "./caller-receipt-identity"
 
-export { MissionCallerMetadata, MissionReceiptMetadata } from "./caller-participant"
+export { MissionReceiptMetadata } from "./caller-participant"
 
 const log = Log.create({ service: "mission.caller-receipt" })
 const initializedDirectories = new Set<string>()

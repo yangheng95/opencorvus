@@ -108,7 +108,6 @@ interface ManagedSession {
 
 export {
   type ManagedSession,
-  type PlaywrightCdpSession,
   type ManagedTab,
   type PlaywrightPage,
   type PlaywrightBrowser,

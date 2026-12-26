@@ -11,7 +11,6 @@ import { ComputerActParamsSchema, ComputerDiscoverParamsSchema, ComputerObserveP
 import { NativeCuaComputerBackend, NativeSessionCleanupError, type ComputerBackend } from "./backend"
 import { Log } from "@/util/log"
 import { ComputerControl, type ComputerSessionEntry, type ComputerToolResult, invalidateObservations, discoverTargets, readObservation } from "./observation-reader"
-export type { ComputerToolResult } from "./observation-reader"
 const log = Log.create({ service: "computer-use" })
 export interface ComputerOwnershipStatus {
   sessionId: string

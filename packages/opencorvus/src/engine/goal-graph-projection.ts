@@ -206,7 +206,6 @@ export type GoalGraphRemoval = z.infer<typeof GoalGraphRemovalSchema>
 export type GoalGraphProjectionConflict = z.infer<
   typeof GoalGraphProjectionConflictSchema
 >
-export type GoalGraphProjection = z.infer<typeof GoalGraphProjectionSchema>
 export type GoalGraphProjectionArtifactPayload = z.infer<
   typeof GoalGraphProjectionArtifactPayloadSchema
 >

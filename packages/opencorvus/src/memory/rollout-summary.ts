@@ -28,7 +28,6 @@ import {
   findEligibleSessions,
   tryClaimSessionLease,
 } from "./rollout-summary-facts"
-export { buildRolloutFtsBody, buildRolloutFtsTitle } from "./rollout-summary-facts"
 
 const log = Log.create({ service: "memory.rollout" })
 const EXTRACTION_RETRY_DELAY_MS = 5 * 60_000

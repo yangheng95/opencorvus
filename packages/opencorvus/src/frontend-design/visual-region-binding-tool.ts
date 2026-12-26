@@ -249,7 +249,7 @@ export function createVisualRegionBindingPackageToolFactory(input: {
   }
 }
 
-export async function materializeVisualRegionCoordinateAtlas(
+async function materializeVisualRegionCoordinateAtlas(
   input: VisualRegionCoordinateAtlasInput & VisualInvocation & { taskID?: string },
 ): Promise<{
   manifestPath: string

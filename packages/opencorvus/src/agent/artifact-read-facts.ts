@@ -34,7 +34,7 @@ import {
   type MissionArtifactReadAcceptanceResolution,
 } from "./artifact-provenance-facts"
 
-export { ArtifactReferenceAmbiguityError, ArtifactReferenceResolutionError } from "./artifact-provenance-facts"
+export { ArtifactReferenceResolutionError } from "./artifact-provenance-facts"
 export type { ArtifactFactScope, ArtifactSelectionFact } from "./artifact-provenance-facts"
 
 function locatorKey(locator: ArtifactReadLocator): string {

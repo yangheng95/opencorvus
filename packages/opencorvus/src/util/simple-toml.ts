@@ -1,4 +1,4 @@
-export type TomlValue = string | number | boolean | TomlValue[] | TomlTable
+type TomlValue = string | number | boolean | TomlValue[] | TomlTable
 export interface TomlTable {
   [key: string]: TomlValue
 }

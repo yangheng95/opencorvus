@@ -45,7 +45,7 @@ export const PanelArtifactReadReferenceFactSchema = ArtifactReadReferenceChunkSc
   ...TaskArtifactObservationFields,
 })
 
-export const PanelArtifactReadReferenceInputSchema = z
+const PanelArtifactReadReferenceInputSchema = z
   .object({
     action: z.literal("read_task_artifact"),
     taskID: z.string().min(1),

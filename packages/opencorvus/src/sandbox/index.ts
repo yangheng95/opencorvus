@@ -40,7 +40,7 @@ import {
   fetchWithRedirectGuard,
 } from "./network-egress"
 export { resolveCanonicalPathSync } from "./paths"
-export { type SandboxNetworkProxy, type BwrapProxyBridge, type BwrapProxyBridgeMount }
+export { type SandboxNetworkProxy, type BwrapProxyBridge }
 
 export type { SandboxMode }
 
@@ -58,7 +58,7 @@ interface SandboxConfigInput {
 
 type SandboxBackendKind = "seatbelt" | "bubblewrap" | "execution-capsule" | "windows-restricted-token" | "none"
 
-export type WindowsSandboxProfile = "restricted_token" | "low_integrity_read_only"
+type WindowsSandboxProfile = "restricted_token" | "low_integrity_read_only"
 
 export type SandboxBackendInfo = Readonly<{
   platform: NodeJS.Platform

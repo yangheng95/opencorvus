@@ -8,7 +8,6 @@ import { type McpDiscoveryProbeEnv } from "./discovery-contracts"
 import { type InternalCandidate, type RawExternalServerSpec, normalizeCandidateSpec, sanitizeSafeName } from "./discovery-candidate"
 import { collectClaudeSpecs, collectCodexSpecs, collectDshSpecs, collectCursorSpecs } from "./discovery-sources"
 import { readStateFile, updateDismissedState } from "./discovery-state"
-export type { McpDiscoveryProbeEnv } from "./discovery-contracts"
 import * as DiscoveryContracts from "./discovery-contracts"
 
 

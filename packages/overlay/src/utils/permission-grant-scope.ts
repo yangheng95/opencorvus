@@ -1,7 +1,7 @@
 import { displayMcpName } from "@opencorvus-ai/util/mcp-name"
 import { t } from "./i18n"
 
-export type PermissionGrantPatternKind =
+type PermissionGrantPatternKind =
   | "exact"
   | "filesystem_workspace"
   | "filesystem_path"

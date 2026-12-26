@@ -151,9 +151,9 @@ export { NATIVE_COMMAND_KINDS, PROJECT_EDITOR_IDS } from "@opencorvus-ai/transpo
 import { PROJECT_EDITOR_IDS } from "@opencorvus-ai/transport-protocol"
 import type { NativeCommand, NativeCommandKind, NativeNotificationCapabilities, NativeResult, ProjectEditorID } from "@opencorvus-ai/transport-protocol"
 
-export type NativeCommandCapabilities = Readonly<Record<NativeCommandKind, boolean>>
+type NativeCommandCapabilities = Readonly<Record<NativeCommandKind, boolean>>
 
-export interface HostUiCapabilities extends NativeNotificationCapabilities {
+interface HostUiCapabilities extends NativeNotificationCapabilities {
   /** Whether Ctrl/Cmd zoom shortcuts should be owned by the overlay. */
   readonly overlayZoomHotkeys: boolean
   /** Whether a missing workspace should be entered manually instead of through a host picker. */

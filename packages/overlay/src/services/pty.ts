@@ -46,8 +46,6 @@ export interface TerminalTabRuntimeState {
 
 const [terminalTabStates, setTerminalTabStates] = createSignal<Record<string, TerminalTabRuntimeState>>({})
 
-export { terminalTabStates }
-
 export function terminalTabState(tabID: string): TerminalTabRuntimeState | undefined {
   return terminalTabStates()[tabID]
 }
@@ -154,7 +152,7 @@ export async function loadTerminalProfiles(
   })) as TerminalProfileList
 }
 
-export async function listPtySessions(
+async function listPtySessions(
   directory: string,
   options?: { authority?: ApiAuthority; signal?: AbortSignal },
 ): Promise<PtySessionInfo[]> {

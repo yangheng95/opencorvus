@@ -41,7 +41,7 @@ export function unknownIntegrityCheckIDIssues(
   return unknown.length > 0 ? [`${label} "${id}" references unknown checkIDs: ${unknown.join(", ")}.`] : []
 }
 
-export function integrityUnknownCheckIDIssues(
+function integrityUnknownCheckIDIssues(
   report: IntegrityReview,
   label: string,
   id: string,

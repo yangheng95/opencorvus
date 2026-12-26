@@ -35,7 +35,7 @@ import { currentTaskIngressEpochInTransaction, latestTaskIngressInTransaction } 
 import { settleIdleTaskInTransaction } from "./task-idle-settlement"
 import { TaskControlDriver } from "./task-control-driver"
 import { joinProcessLiveness } from "./process-liveness"
-import { TaskRootIngressError, taskRootDirectory } from "./task-directory"
+import { TaskRootIngressError } from "./task-directory"
 import { findDispatchLineageByDispatchID } from "./dispatch-lineage"
 import { findDispatchSettlementByDispatchID, settleDispatchOrReturnExisting } from "./dispatch-settlement"
 import { DispatchOutcome } from "@/agent/dispatch-outcome"
@@ -68,7 +68,6 @@ import {
 
 export { shutdownFrontierInTransaction, persistProcessShutdownRecoveryHandoffs } from "./task-root-shutdown"
 
-export { TaskRootIngressError } from "./task-directory"
 export type { TaskIngressRunResult } from "./task-root-ingress-scan"
 const completionHooks = new Set<Promise<void>>()
 const activeProjectDirectories = new Set<string>()
@@ -441,12 +440,6 @@ export function requireTaskCreationIngressID(taskID: string): string {
   )
   if (!ingress) throw new Error(`Task ${taskID} has no durable creation ingress`)
   return ingress.id
-}
-
-export function taskCwd(taskID: string): string {
-  const task = findTask(taskID)
-  if (!task) throw new TaskRootIngressError(`Task ${taskID} does not exist`, "task_not_found", taskID)
-  return taskRootDirectory(task)
 }
 
 export function snapshotTaskControlReconciliationDirectories(): string[] {

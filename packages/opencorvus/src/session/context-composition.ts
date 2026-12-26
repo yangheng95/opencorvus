@@ -41,13 +41,8 @@ import {
   cleanSubagentDisplayTitle,
 } from "./context-analysis"
 export {
-  ContextCategoryKeySchema,
   SessionContextCompositionSchema,
-  type ContextCategoryBreakdown,
-  type LoadedSkillContextBreakdown,
-  type ActiveToolContextBreakdown,
   type SubagentContextStatus,
-  type SubagentContextBreakdown,
   type SessionContextComposition,
   type SubagentContextSeed,
   type ContextCompositionAnalysisInput,

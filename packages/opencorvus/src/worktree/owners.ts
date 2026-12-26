@@ -15,7 +15,7 @@ import { activeTaskProcessBindingRoots } from "@/engine/task-execution-capsule-b
 import { findTask } from "@/engine/store"
 import fs from "fs/promises"
 
-export type DurableWorktreeOwnerKind = "session" | "process_binding" | "task_marker"
+type DurableWorktreeOwnerKind = "session" | "process_binding" | "task_marker"
 
 export type ProjectWorktreeOwnerDirectories = Readonly<{
   sessions: readonly string[]

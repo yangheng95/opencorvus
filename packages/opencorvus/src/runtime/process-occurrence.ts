@@ -361,7 +361,7 @@ export function cachedRuntimeProcessOccurrenceObserver(
   }
 }
 
-export type ProcessOccurrenceEvidenceErrorReason =
+type ProcessOccurrenceEvidenceErrorReason =
   | "path_not_absolute"
   | "outside_managed_occurrence_directory"
   | "physical_path_escape"

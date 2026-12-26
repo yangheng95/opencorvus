@@ -33,7 +33,7 @@ export type OciTaskContainerCommand = Readonly<{
 
 export type OciTaskContainerControlResult = Readonly<{ code: number | null; stdout: string; stderr: string }>
 
-export type OciTaskContainerDiagnostics = Readonly<{
+type OciTaskContainerDiagnostics = Readonly<{
   unitProperties: OciTaskContainerControlResult
   unitStatus: OciTaskContainerControlResult
   unitStop?: OciTaskContainerControlResult
@@ -545,7 +545,7 @@ export async function initializeBundle(input: {
 
 const starts = new Map<string, Promise<ReturnType<typeof containerPaths>>>()
 
-export async function ensureOciTaskContainer(input: {
+async function ensureOciTaskContainer(input: {
   descriptor: OciTaskContainerDescriptor
   taskID: string
   sourceRoot: string

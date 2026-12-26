@@ -31,7 +31,7 @@ export type GlobalComposerProjectRequest =
   | { kind: "attachment"; selectionEpoch: number; authority?: ApiAuthority }
   | { kind: "admitted"; selectionEpoch: number; authority?: ApiAuthority }
 
-export interface GlobalComposerProjectResolution {
+interface GlobalComposerProjectResolution {
   directory: string
   selectionEpoch: number
 }
@@ -165,7 +165,7 @@ export async function resolveGlobalComposerSubmissionContext(
   return { directory, model, variant }
 }
 
-export interface ProjectDeleteResult {
+interface ProjectDeleteResult {
   ok: true
   status: "committed" | "committed_with_residue"
   projectID: string

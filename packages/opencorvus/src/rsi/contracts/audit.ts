@@ -18,10 +18,10 @@ export const RsiAuditActionSchema = z.enum([
 ])
 export type RsiAuditAction = z.infer<typeof RsiAuditActionSchema>
 
-export const RsiAuditActorSchema = z.enum(["user", "daemon", "fast_loop", "circuit_breaker", "system"])
+const RsiAuditActorSchema = z.enum(["user", "daemon", "fast_loop", "circuit_breaker", "system"])
 export type RsiAuditActor = z.infer<typeof RsiAuditActorSchema>
 
-export const RsiAuditStatusSchema = z.enum(["ok", "staged", "noop", "rejected", "error"])
+const RsiAuditStatusSchema = z.enum(["ok", "staged", "noop", "rejected", "error"])
 export type RsiAuditStatus = z.infer<typeof RsiAuditStatusSchema>
 
 export const RsiAuditLogItemSchema = z
@@ -54,7 +54,6 @@ export const RsiAuditLogsResponseSchema = z
     nextBeforeSeq: z.number().nullable(),
   })
   .strict()
-export type RsiAuditLogsResponse = z.infer<typeof RsiAuditLogsResponseSchema>
 
 export const RsiDurableEventSchema = z
   .strictObject({
@@ -78,7 +77,6 @@ export const RsiDurableEventSchema = z
     status: RsiAuditStatusSchema,
   })
   .meta({ ref: "RsiDurableEvent" })
-export type RsiDurableEvent = z.infer<typeof RsiDurableEventSchema>
 export const RsiEventPageSchema = z.strictObject({
   gatewayInstanceID: z.string(),
   events: z.array(RsiDurableEventSchema),

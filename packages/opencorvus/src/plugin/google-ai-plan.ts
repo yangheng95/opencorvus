@@ -182,7 +182,7 @@ async function postGoogleTokenWithDPoPRetry(input: {
   return { result, nonce: result.nonce ?? proof.nonce }
 }
 
-export async function refreshGoogleAIPlanToken(input: {
+async function refreshGoogleAIPlanToken(input: {
   refresh: string
   metadata: unknown
   tokenUrl?: string

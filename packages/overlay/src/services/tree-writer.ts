@@ -41,7 +41,7 @@ export {
 export {
   type ProjectedMessageFacts,
 } from "./tree/contracts"
-export { conversationFactsVersion, isProjectionPrerequisiteError } from "./tree/indexes"
+export { conversationFactsVersion } from "./tree/indexes"
 export { sessionThroughputState } from "./tree/throughput"
 export {
   deferConversationTreeProjection,

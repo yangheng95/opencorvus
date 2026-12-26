@@ -8,7 +8,7 @@ export const SUGGESTION_LEASE_TTL_MS = 2 * 60_000
 export const SUGGESTION_RETRY_DELAY_MS = 60_000
 export const refreshLocks = new Map<string, Promise<unknown>>()
 
-export const WELCOME_SUGGESTION_ICONS = [
+const WELCOME_SUGGESTION_ICONS = [
   "workflow",
   "terminal",
   "file-code",
@@ -23,15 +23,15 @@ export const WELCOME_SUGGESTION_ICONS = [
   "avatar-assistant",
 ] as const
 
-export const WelcomeSuggestionLocaleSchema = z.enum(["zh-CN", "en-US"])
+const WelcomeSuggestionLocaleSchema = z.enum(["zh-CN", "en-US"])
 export type WelcomeSuggestionLocale = z.infer<typeof WelcomeSuggestionLocaleSchema>
 
 export const WelcomeSuggestionLaunchModeSchema = z.enum(["work", "code", "mission"])
 export type WelcomeSuggestionLaunchMode = z.infer<typeof WelcomeSuggestionLaunchModeSchema>
 
-export const WelcomeSuggestionCategorySchema = z.enum(["continue", "personalized", "starter"])
+const WelcomeSuggestionCategorySchema = z.enum(["continue", "personalized", "starter"])
 
-export const WelcomeSuggestionIconSchema = z.enum(WELCOME_SUGGESTION_ICONS)
+const WelcomeSuggestionIconSchema = z.enum(WELCOME_SUGGESTION_ICONS)
 
 export const WelcomeSuggestionItemSchema = z
   .object({

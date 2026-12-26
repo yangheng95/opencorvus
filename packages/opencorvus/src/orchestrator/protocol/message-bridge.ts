@@ -29,7 +29,6 @@ import { awaitWithAbort } from "@/util/abort"
 import { cacheMessageInfo, enrichMessageEventProperties } from "./message-projection"
 export {
   enrichMessageEventProperties,
-  type ProjectedTaskMessage,
   projectPersistedTaskTranscript,
   projectPersistedSessionMessage,
   projectPersistedTaskMessage,

@@ -22,4 +22,3 @@ export const RangeSchema = z
   .meta({
     ref: "Range",
   })
-export type Range = z.infer<typeof RangeSchema>

@@ -19,10 +19,10 @@ export const AgentProfileKind = z.enum([
 ])
 export type AgentProfileKind = z.infer<typeof AgentProfileKind>
 
-export const AgentWorktreePolicy = z.enum(["inherit", "isolated-task-worktree", "explicit"])
-export type AgentWorktreePolicy = z.infer<typeof AgentWorktreePolicy>
+const AgentWorktreePolicy = z.enum(["inherit", "isolated-task-worktree", "explicit"])
+type AgentWorktreePolicy = z.infer<typeof AgentWorktreePolicy>
 
-export const AgentProfileSchema = z
+const AgentProfileSchema = z
   .object({
     id: z.string().min(1),
     kind: AgentProfileKind,
@@ -63,7 +63,7 @@ export const AgentProfileSchema = z
 export type AgentProfile = Readonly<z.infer<typeof AgentProfileSchema>>
 
 export const DELEGATED_SUBAGENT_PROFILE_IDS = Object.freeze(["delegated-default", "delegated-read-only"] as const)
-export type DelegatedSubagentProfileID = (typeof DELEGATED_SUBAGENT_PROFILE_IDS)[number]
+type DelegatedSubagentProfileID = (typeof DELEGATED_SUBAGENT_PROFILE_IDS)[number]
 
 const DELEGATED_BASE_DISABLED_TOOLS: readonly string[] = Object.freeze([
   "delegate_agent",

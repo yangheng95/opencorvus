@@ -103,7 +103,7 @@ class ServerRestartOwnershipUncertainError extends Error {
     super(`Restart ownership is uncertain for ${context.requestID}; retaining physical evidence`, { cause })
   }
 }
-export class RestartHandoffEvidenceError extends Error {
+class RestartHandoffEvidenceError extends Error {
   override readonly name = "RestartHandoffEvidenceError"
 }
 

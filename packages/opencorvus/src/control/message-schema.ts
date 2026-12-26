@@ -26,7 +26,7 @@ export const ControlLocalAction = z.discriminatedUnion("type", [
     .strict(),
 ])
 
-export const ControlAttachment = z.object({
+const ControlAttachment = z.object({
   mime: z.string().regex(/\S/),
   url: z.string().regex(/\S/),
   filename: z.string().optional(),

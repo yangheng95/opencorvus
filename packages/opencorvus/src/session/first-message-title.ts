@@ -6,14 +6,11 @@ import { deriveFileTitle, deriveTitle } from "@/title/derive"
 import { Database, NotFoundError, eq } from "@/storage/db"
 import { SessionTable } from "./session.sql"
 import {
-  RIGHT_SIDEBAR_CHAT_DEFAULT_TITLE,
-  RIGHT_SIDEBAR_WORK_DEFAULT_TITLE,
   isRightSidebarConversationSession,
   rightSidebarConversationDefaultTitle,
   rightSidebarConversationExperience,
 } from "@/chat/identity"
 
-export { RIGHT_SIDEBAR_CHAT_DEFAULT_TITLE, RIGHT_SIDEBAR_WORK_DEFAULT_TITLE }
 export const MISSION_CONTROL_DEFAULT_TITLE = "Mission Control"
 
 function isRightSidebarConversation(session: Session.Info): boolean {

@@ -1,7 +1,7 @@
 import type { Project } from "./project"
 import { type InstanceContext as Context, type InstanceInit } from "./instance-context"
 
-export type StateFactory = <S>(
+type StateFactory = <S>(
   init: () => S,
   dispose: ((state: Awaited<S>) => Promise<void>) | undefined,
   label: string,

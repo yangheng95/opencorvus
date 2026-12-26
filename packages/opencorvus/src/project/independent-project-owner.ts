@@ -5,7 +5,6 @@ import "@/application/composition"
 export {
   runWithIndependentProjectIdentity,
   projectControlReentry,
-  runWithProjectDeletionIdentity,
 } from "./independent-project-identity"
 export {
   provideInitializedProjectExecution,

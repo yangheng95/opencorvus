@@ -61,7 +61,7 @@ export function stateEntry(directory?: string) {
   return { key, promptState }
 }
 
-export function existingStateEntry(directory?: string) {
+function existingStateEntry(directory?: string) {
   const key = directoryKey(directory)
   return { key, promptState: statesByDirectory.get(key) }
 }

@@ -22,7 +22,7 @@ type FactCheckToolInput = {
   reason: string
 }
 
-export type FactCheckStageInput = {
+type FactCheckStageInput = {
   target_session_id: string
   target_agent: string
   reason: string

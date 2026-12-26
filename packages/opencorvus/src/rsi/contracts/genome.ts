@@ -17,7 +17,6 @@ export const RsiGenerationOriginSchema = z.enum([
   "manual",
   "rollback",
 ])
-export type RsiGenerationOrigin = z.infer<typeof RsiGenerationOriginSchema>
 
 export const RsiGenerationStatusSchema = z.enum([
   "experimental",
@@ -30,10 +29,8 @@ export const RsiGenerationStatusSchema = z.enum([
 export type RsiGenerationStatus = z.infer<typeof RsiGenerationStatusSchema>
 
 export const RsiCriticVerdictSchema = z.enum(["approved", "rejected", "inconclusive", "skipped"])
-export type RsiCriticVerdict = z.infer<typeof RsiCriticVerdictSchema>
 
 export const RsiEvaluationStatusSchema = z.enum(["evaluated", "unevaluated"])
-export type RsiEvaluationStatus = z.infer<typeof RsiEvaluationStatusSchema>
 
 export const RsiFrictionKindSchema = z.enum([
   "verified_error_recovery",
@@ -58,7 +55,6 @@ export const RsiSkillLifecycleSchema = z.enum([
   "prune_candidate",
   "archived",
 ])
-export type RsiSkillLifecycle = z.infer<typeof RsiSkillLifecycleSchema>
 
 export const RsiChangedAssetSchema = z
   .object({
@@ -68,7 +64,6 @@ export const RsiChangedAssetSchema = z
     bytesDelta: z.number().int(),
   })
   .strict()
-export type RsiChangedAsset = z.infer<typeof RsiChangedAssetSchema>
 
 export const GenomeManifestSchema = z
   .object({

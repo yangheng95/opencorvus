@@ -60,10 +60,10 @@ function exactStringRecord(value: unknown): value is Record<string, string> {
   )
 }
 
-export const CapabilityOwnerRevisionVector = z.custom<Record<string, string>>(exactStringRecord, {
+const CapabilityOwnerRevisionVector = z.custom<Record<string, string>>(exactStringRecord, {
   message: "Owner revisions must be an own-key string record.",
 })
-export const CapabilityProjectionRevisionVector = CapabilityOwnerRevisionVector.refine(
+const CapabilityProjectionRevisionVector = CapabilityOwnerRevisionVector.refine(
   (value) => Object.values(value).every((revision) => /^[a-f0-9]{64}$/.test(revision)),
   { message: "Projection revisions must be SHA-256 strings." },
 )
@@ -153,7 +153,7 @@ function ownRecord(entries: ReadonlyMap<string, string>): Record<string, string>
   return Object.fromEntries([...entries.entries()].sort(([left], [right]) => compareCanonicalStrings(left, right)))
 }
 
-export function capabilityCatalogRevision(input: {
+function capabilityCatalogRevision(input: {
   context: z.input<typeof CapabilityCatalogContext>
   owner_revisions: Record<string, string>
   projection_revisions: Record<string, string>

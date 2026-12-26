@@ -1,7 +1,7 @@
 import { extensionExecution } from "@/application/execution"
 import { Log } from "@/util/log"
 import { dispatchRegisteredLifecycleHook, type RuntimeDeclarativeHookInput } from "./dispatch"
-export { registerExtensionHostHookDispatcher, activeHookDirectory, dispatchRuntimeDeclarativeHook,
+export { activeHookDirectory, dispatchRuntimeDeclarativeHook,
   hasRuntimeDeclarativeHooksForEvent, type RuntimeDeclarativeHookInput } from "./dispatch"
 
 export function dispatchLifecycleHook(input: RuntimeDeclarativeHookInput) {

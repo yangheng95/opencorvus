@@ -10,7 +10,7 @@ import { deployment } from "./operator-policy"
 import { GenomeTreeCache, type SessionGenomePin } from "./tree-cache"
 import { RsiDomainError, normalizeModelFamily, rsiScopeKey } from "./types"
 
-export const SESSION_GENOME_PIN_CONTROL_KIND = "genome_pin" as const
+const SESSION_GENOME_PIN_CONTROL_KIND = "genome_pin" as const
 
 const SessionGenomePinPayloadSchema = z
   .object({

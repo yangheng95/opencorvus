@@ -88,7 +88,7 @@ export function projectDocumentExcerpt(markdown: string, query: string) {
   return { offset, excerpt, partialSection: excerpt.length < to - from, matchingSections, spannedSections }
 }
 
-export class MemorySearchExcerptError extends Error {
+class MemorySearchExcerptError extends Error {
   override readonly name = "MemorySearchExcerptError"
   readonly code = "MEMORY_SEARCH_EXCERPT_MISMATCH"
 

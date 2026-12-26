@@ -27,7 +27,7 @@ import {
 } from "./schema"
 import { researchRequestHashInput } from "./staleness"
 const log = Log.create({ service: "deep-research-agent" })
-export type ResearchLikeAgentKind = "deep-research" | "frontend-research"
+type ResearchLikeAgentKind = "deep-research" | "frontend-research"
 
 interface ResearchSessionConfig {
   kind: ResearchLikeAgentKind

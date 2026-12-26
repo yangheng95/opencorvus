@@ -18,9 +18,6 @@ import { Message } from "./message"
 import { MessageStore } from "./message-store"
 import { MessageTable, PartTable, SessionTable, ToolPartOutcomeTable, ToolPartRequestTable } from "./session.sql"
 import { RUNTIME_CONTEXT_UPDATES_METADATA_KEY } from "./tool-result-normalization"
-import { EPHEMERAL_HANDLES_CONTEXT_METADATA_KEY, isHostRuntimeContextPart } from "./runtime-context-part"
-
-export { EPHEMERAL_HANDLES_CONTEXT_METADATA_KEY, isHostRuntimeContextPart }
 
 function utcOffset(now: Date): string {
   const min = -now.getTimezoneOffset()

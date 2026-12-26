@@ -41,7 +41,6 @@ const log = Log.create({ service: "continuous-goal" })
 export {
   BACKGROUND_PROCESS_GOAL_SUPERVISION_INTERVAL_MS,
   TRANSIENT_API_ERROR_GOAL_RECOVERY_BASE_MS,
-  TRANSIENT_API_ERROR_GOAL_RECOVERY_MAX_MS,
   MAX_CONSECUTIVE_TRANSIENT_GOAL_RECOVERIES,
   transientApiErrorGoalBackoffMs,
   goalContinuationFrontier,

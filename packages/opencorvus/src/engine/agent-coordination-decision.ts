@@ -1,4 +1,4 @@
-export const AGENT_COORDINATION_ACTIVE_DECISIONS = ["cancel_worker", "redispatch", "ask_user"] as const
+const AGENT_COORDINATION_ACTIVE_DECISIONS = ["cancel_worker", "redispatch", "ask_user"] as const
 
 export const AGENT_COORDINATION_DECISIONS = [...AGENT_COORDINATION_ACTIVE_DECISIONS] as const
 

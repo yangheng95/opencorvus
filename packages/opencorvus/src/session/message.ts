@@ -23,8 +23,6 @@ import { projectCompactionAnchor } from "./compaction-context"
 import * as errors from "./message-errors"
 
 export {
-  HabitGuardCategorySchema,
-  HabitGuardSourceSchema,
   HabitGuardReviewSchema,
   type HabitGuardReview,
 } from "./assistant-contract"

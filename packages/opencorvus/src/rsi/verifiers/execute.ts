@@ -1,7 +1,7 @@
 import type { Message } from "@/session/message"
 import type { FrozenPlan } from "../evaluation-plan"
 import { RsiDomainError } from "../types"
-import type { VerifierKind, VerifierSpec } from "./registry"
+import type { VerifierSpec } from "./registry"
 import { verifyWorkspace } from "./workspace"
 import { verifyMicroTool } from "./micro-tool"
 import { verifyRubric } from "./rubric"
@@ -17,11 +17,6 @@ export interface VerifierExecutionContext {
   artifactDiff: () => Promise<string>
   signal: AbortSignal
 }
-
-export type VerifierRunner<K extends VerifierKind> = (
-  spec: Extract<VerifierSpec, { kind: K }>,
-  context: VerifierExecutionContext,
-) => Promise<{ pass: boolean; [key: string]: unknown }> | { pass: boolean; [key: string]: unknown }
 
 export async function executeVerifier(spec: VerifierSpec, context: VerifierExecutionContext) {
   const { root, tools, diffLines, plan, sessionID, transcript, replies, artifactDiff, signal } = context

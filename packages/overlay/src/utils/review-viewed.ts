@@ -1,14 +1,14 @@
 import type { ReviewedFile } from "../services/meta"
 import type { FileChange } from "./file-change"
 
-export const REVIEW_VIEWED_STORAGE_KEY = "opencorvus.review.viewed"
+const REVIEW_VIEWED_STORAGE_KEY = "opencorvus.review.viewed"
 const MAX_STORED_SCOPES = 40
 
 type StoredViewedIndex = Record<string, Record<string, string>>
 
 export type ChangeStatusFilter = "all" | "changed" | NonNullable<FileChange["status"]>
 
-export const CHANGE_STATUS_FILTERS: readonly ChangeStatusFilter[] = [
+const CHANGE_STATUS_FILTERS: readonly ChangeStatusFilter[] = [
   "all",
   "modified",
   "added",

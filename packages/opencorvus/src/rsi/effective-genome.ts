@@ -42,7 +42,6 @@ import {
   type RsiScope,
 } from "./types"
 
-export type { SessionGenomePin } from "./tree-cache"
 export type { ResolvedGenomeExpertSquad } from "./expert-squad-genome"
 
 export interface ResolvedGenomeMicroTool {

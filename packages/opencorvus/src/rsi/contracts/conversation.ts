@@ -2,8 +2,8 @@ import z from "zod"
 import { RsiTierSchema, RsiChangedAssetSchema, DeploymentRefSchema, RsiScopeSchema } from "./genome"
 import { RsiOperationSchema } from "./operation"
 
-export const RsiConversationRoleSchema = z.enum(["user", "assistant", "tool", "gateway"])
-export const RsiConversationParticipantSchema = z.enum([
+const RsiConversationRoleSchema = z.enum(["user", "assistant", "tool", "gateway"])
+const RsiConversationParticipantSchema = z.enum([
   "user",
   "curator",
   "proposer",
@@ -12,15 +12,15 @@ export const RsiConversationParticipantSchema = z.enum([
   "tool",
   "gateway",
 ])
-export const RsiConversationMessageKindSchema = z.enum([
+const RsiConversationMessageKindSchema = z.enum([
   "request",
   "assistant_turn",
   "tool_call",
   "evaluation",
   "outcome",
 ])
-export const RsiConversationMessageStatusSchema = z.enum(["streaming", "completed", "error"])
-export const RsiConversationStatusSchema = z.enum([
+const RsiConversationMessageStatusSchema = z.enum(["streaming", "completed", "error"])
+const RsiConversationStatusSchema = z.enum([
   "running",
   "staged",
   "activated",
@@ -30,7 +30,7 @@ export const RsiConversationStatusSchema = z.enum([
   "cancelled",
 ])
 
-export const RsiConversationMessageSchema = z
+const RsiConversationMessageSchema = z
   .strictObject({
     seq: z.number().int().positive(),
     id: z.string(),
@@ -50,7 +50,7 @@ export const RsiConversationMessageSchema = z
   .meta({ ref: "RsiConversationMessage" })
 export type RsiConversationMessage = z.infer<typeof RsiConversationMessageSchema>
 
-export const RsiConversationStagedInfoSchema = z
+const RsiConversationStagedInfoSchema = z
   .strictObject({
     operationID: z.string(),
     candidateCommit: z.string(),
@@ -63,7 +63,7 @@ export const RsiConversationStagedInfoSchema = z
   })
   .meta({ ref: "RsiConversationStagedInfo" })
 
-export const RsiConversationRollbackTargetSchema = z
+const RsiConversationRollbackTargetSchema = z
   .strictObject({
     activationID: z.string(),
     targetActivationID: z.string(),
@@ -73,7 +73,7 @@ export const RsiConversationRollbackTargetSchema = z
   })
   .meta({ ref: "RsiConversationRollbackTarget" })
 
-export const RsiConversationSummarySchema = z
+const RsiConversationSummarySchema = z
   .strictObject({
     correlationID: z.string(),
     scope: RsiScopeSchema,

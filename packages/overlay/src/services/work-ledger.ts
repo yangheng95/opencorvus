@@ -3,7 +3,6 @@ import {
   WorkLedgerArchiveRow as WorkLedgerArchiveRowSchema,
   WorkLedgerList as WorkLedgerListSchema,
   type WorkLedgerArchiveList,
-  type WorkLedgerArchiveRow,
   type WorkLedgerChatRow,
   type WorkLedgerCursor,
   type WorkLedgerList,
@@ -127,7 +126,6 @@ export function workLedgerRefreshScope(
 
 export type {
   WorkLedgerArchiveList,
-  WorkLedgerArchiveRow,
   WorkLedgerChatRow,
   WorkLedgerCursor,
   WorkLedgerList,

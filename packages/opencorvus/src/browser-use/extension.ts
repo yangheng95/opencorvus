@@ -3,7 +3,7 @@ import { BROWSER_USE_TOOL_IDS } from "./protocol"
 import { getBrowserUseService } from "./service"
 import { BrowserUseTools } from "./tools"
 
-export const BROWSER_USE_EXTENSION_ID = "builtin:browser-use" as const
+const BROWSER_USE_EXTENSION_ID = "builtin:browser-use" as const
 
 export const BrowserUseExtension: ExtensionDescriptor = Object.freeze({
   id: BROWSER_USE_EXTENSION_ID,

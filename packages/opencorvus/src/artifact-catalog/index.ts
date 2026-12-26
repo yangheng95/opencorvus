@@ -1,5 +1,5 @@
 export { type ArtifactReadResult } from "./model"
-export { UTF8ChunkBudgetError, UTF8TextDecodingError, utf8Chunk } from "./text-window"
+export { UTF8ChunkBudgetError, utf8Chunk } from "./text-window"
 export {
   ArtifactReadNotFoundError,
   ArtifactReadRangeError,
@@ -14,7 +14,5 @@ export {
 } from "./search"
 export { verifyArtifactLocator, artifactContentRange, readTaskArtifactBytes, readTaskArtifact } from "./read"
 export {
-  EngineArtifactIdentityCollisionError,
-  TaskArtifactPublicationClosedError,
   publishExpertArtifact,
 } from "./publication"

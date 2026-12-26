@@ -14,7 +14,7 @@ import { MessageTable, SessionPromptOwnerTable, unfinishedLocalAssistantSql } fr
 import { SessionRuntimeContractStore } from "./runtime-contract"
 import { SessionStatus } from "./status"
 
-export type SessionWakeSource =
+type SessionWakeSource =
   | "event_log"
   | "inbox"
   | "runtime_contract"
@@ -23,7 +23,7 @@ export type SessionWakeSource =
   | "control_lease_release"
   | "external_db"
 
-export type SessionWakeNotification = { source: SessionWakeSource }
+type SessionWakeNotification = { source: SessionWakeSource }
 
 /**
  * Single authoritative multi-source wake coordinator for session Standby

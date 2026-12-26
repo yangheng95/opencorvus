@@ -39,7 +39,7 @@ export type GoalOwner = ContinuousGoalOwner & {
 type GoalOwnerInput = Pick<ContinuousGoalOwner, "kind" | "id"> | GoalOwner
 const CREATED = "continuous_goal.created"
 const UPDATED = "continuous_goal.updated"
-export const GOAL_CONTINUATION = "continuous_goal.continuation_requested"
+const GOAL_CONTINUATION = "continuous_goal.continuation_requested"
 
 function ownerSession(db: Database.TxOrDb, projectID: string, sessionID: string) {
   const s = SessionTable

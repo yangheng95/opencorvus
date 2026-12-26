@@ -136,7 +136,7 @@ export const ResearchWebpagePartialContractSchema = z.object({
   fidelity_risks: z.array(ResearchWebpageFidelityRiskSchema).default([]),
 })
 
-export const ResearchWebpageContractSchema = ResearchWebpagePartialContractSchema.extend({
+const ResearchWebpageContractSchema = ResearchWebpagePartialContractSchema.extend({
   source_url: z.string().min(1),
   functional_surfaces: ResearchWebpagePartialContractSchema.shape.functional_surfaces.removeDefault().min(1),
   visual_layout: ResearchWebpagePartialContractSchema.shape.visual_layout.removeDefault().min(1),

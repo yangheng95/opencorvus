@@ -21,7 +21,7 @@ const log = Log.create({ service: "declarative-hooks" })
 const MAX_OUTPUT_PREVIEW_CHARS = 4_000
 const MAX_LOG_PREVIEW_CHARS = 500
 
-export type DeclarativeHookBlockCauseClass = "configuration" | "policy" | "command" | "timeout"
+type DeclarativeHookBlockCauseClass = "configuration" | "policy" | "command" | "timeout"
 
 class DeclarativeHookBlockedError extends Error {
   readonly code = "DECLARATIVE_HOOK_BLOCKED"
@@ -97,14 +97,14 @@ function isProjectTrusted(projectDir: string | undefined, trustedProjects?: read
   return false
 }
 
-export type LoadHooksOptions = {
+type LoadHooksOptions = {
   projectInlineHooks?: Record<string, unknown>
   trustedProjects?: readonly string[]
   trustProjectHooks?: boolean
   sourceFailures?: readonly string[]
 }
 
-export type LoadedHooksResult = {
+type LoadedHooksResult = {
   entries: Array<{ source: string; entry: DeclarativeHookEntry }>
   skippedUntrustedSources: string[]
   sourceFailures: string[]

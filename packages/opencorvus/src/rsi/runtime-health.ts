@@ -11,7 +11,6 @@ import { GenomeRepositoryCorruptError, GenomeRuntimeFault, RsiDomainError } from
 import type { SessionGenomePin } from "./tree-cache"
 
 type FaultClass = "boot" | "resolve" | "contract" | "hook"
-export { GenomeRuntimeFault }
 type HealthClass = FaultClass | "verified" | "provider" | "sandbox" | "cancel" | "task" | "unattributed"
 export namespace RsiRuntimeHealth {
   const CONTRACT_FAULT_CODES = new Set([

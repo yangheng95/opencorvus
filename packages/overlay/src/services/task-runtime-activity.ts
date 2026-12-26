@@ -23,14 +23,14 @@ export function taskRuntimeActivityKey(input: { taskID: string; startedAt: numbe
   return `${captureApiAuthority().revision}:${taskID}:${input.startedAt}`
 }
 
-export function selectedTaskSseActivityAt(event: ConversationEvent): number {
+function selectedTaskSseActivityAt(event: ConversationEvent): number {
   const type = String(event?.type || "")
   const emittedAt = Number(event?.emittedAt || event?.emitted_at || event?.timestamp || 0)
   if (Number.isFinite(emittedAt) && emittedAt > 0) return emittedAt
   throw new Error(`selected-task SSE event ${type || "<unknown>"} missing positive emittedAt/timestamp`)
 }
 
-export function selectedTaskSseActivityStatus(event: ConversationEvent): "" | "running" | "inactive" {
+function selectedTaskSseActivityStatus(event: ConversationEvent): "" | "running" | "inactive" {
   const properties = eventProperties(event)
   const status = properties.status
   if (status === "running" || status === "inactive") return status

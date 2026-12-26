@@ -1,2 +1,2 @@
-export type { ChatParamsOutput, PhysicalProviderHooks } from "./physical-provider-hooks"
+export type { ChatParamsOutput } from "./physical-provider-hooks"
 export * as Plugin from "./host/public"

@@ -19,11 +19,10 @@ import type { Config } from "@/config/config"
 import { canonicalShellScope } from "./shell-scope"
 
 import { PermissionProviderKind } from "./types"
-export { PermissionProviderKind } from "./types"
 export const ToolInvocationProviderKind = z.union([z.literal("internal"), PermissionProviderKind])
 export type ToolInvocationProviderKind = z.infer<typeof ToolInvocationProviderKind>
 
-export const PermissionEffectClass = z.enum([
+const PermissionEffectClass = z.enum([
   "read_local",
   "write_local",
   "process",
@@ -32,7 +31,7 @@ export const PermissionEffectClass = z.enum([
   "credential_release",
   "destructive",
 ])
-export type PermissionEffectClass = z.infer<typeof PermissionEffectClass>
+type PermissionEffectClass = z.infer<typeof PermissionEffectClass>
 
 function isObservationAction(entry: BuiltinToolManifestEntry | undefined, action: unknown) {
   return typeof action === "string" && entry?.observationOnlyActions?.includes(action) === true

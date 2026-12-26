@@ -60,7 +60,7 @@ const systemThemeMedia: MediaQueryList | null =
 // ── sanitizeTheme ──
 // Validate against the canonical palette identifiers.
 
-export function sanitizeTheme(value: unknown): string {
+function sanitizeTheme(value: unknown): string {
   return sanitizeThemeForHost(value)
 }
 
@@ -132,7 +132,7 @@ const ZOOM_STEP = 0.1
 // Set zoom to an absolute value, sanitise, then call applyZoom.
 // effects, which remain.
 
-export function setZoom(value: number): number {
+function setZoom(value: number): number {
   const next = sanitizeZoom(value)
   applyZoom(next)
   return next
@@ -141,7 +141,7 @@ export function setZoom(value: number): number {
 // ── stepZoom ──
 // Increment or decrement the current CSS-derived zoom by delta.
 
-export function stepZoom(delta: number): number {
+function stepZoom(delta: number): number {
   // Read the current zoom from the CSS custom property written by applyZoom.
   // We cannot read state.zoom directly without creating a circular
   // dependency, so we use the value stored in the CSS variable instead.

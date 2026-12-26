@@ -1,6 +1,6 @@
 import { EOL } from "node:os"
 
-export const logo = {
+const logo = {
   left: ["                   ", "█▀▀█ █▀▀█ █▀▀█ █▀▀▄", "█__█ █__█ █^^^ █__█", "▀▀▀▀ █▀▀▀ ▀▀▀▀ ▀~~▀"],
   right: [
     "                             ",
@@ -9,7 +9,6 @@ export const logo = {
     "▀▀▀▀ ▀▀▀▀ ▀___ _▀▀_ ▀▀▀▀ ▀▀▀▀",
   ],
 }
-export const marks = "_^~"
 
 export function renderLogo(pad?: string) {
   if (

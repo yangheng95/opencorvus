@@ -12,7 +12,7 @@ function taskTrustedLoopbackOrigins(ctx: Tool.Context) {
   return ctx.executionAuthority?.kind === "task" ? livePreviewOrigins(ctx.executionAuthority.taskID) : undefined
 }
 
-export const BrowserSessionTool = Tool.define<typeof BrowserSessionParamsSchema, Record<string, unknown>>(
+const BrowserSessionTool = Tool.define<typeof BrowserSessionParamsSchema, Record<string, unknown>>(
   "browser_session",
   {
     description:
@@ -28,7 +28,7 @@ export const BrowserSessionTool = Tool.define<typeof BrowserSessionParamsSchema,
   },
 )
 
-export const BrowserObserveTool = Tool.define<typeof BrowserObserveParamsSchema, Record<string, unknown>>(
+const BrowserObserveTool = Tool.define<typeof BrowserObserveParamsSchema, Record<string, unknown>>(
   "browser_observe",
   {
     description:
@@ -45,7 +45,7 @@ export const BrowserObserveTool = Tool.define<typeof BrowserObserveParamsSchema,
   },
 )
 
-export const BrowserActTool = Tool.define<typeof BrowserActParamsSchema, Record<string, unknown>>(
+const BrowserActTool = Tool.define<typeof BrowserActParamsSchema, Record<string, unknown>>(
   "browser_act",
   {
     description:
@@ -62,7 +62,7 @@ export const BrowserActTool = Tool.define<typeof BrowserActParamsSchema, Record<
   },
 )
 
-export const BrowserEvalTool = Tool.define<typeof BrowserEvalParamsSchema, Record<string, unknown>>(
+const BrowserEvalTool = Tool.define<typeof BrowserEvalParamsSchema, Record<string, unknown>>(
   "browser_eval",
   {
     description:

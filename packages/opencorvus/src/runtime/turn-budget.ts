@@ -115,7 +115,7 @@ function isProjectToolResult(output: unknown): output is { output: string } {
   return !!output && typeof output === "object" && typeof (output as Record<string, unknown>).output === "string"
 }
 
-export function providerToolResultToModelOutput(args: unknown) {
+function providerToolResultToModelOutput(args: unknown) {
   const output = unwrapAIToolModelOutputArgs(args)
   if (typeof output === "string") return { type: "text", value: output }
   if (isProjectToolResult(output)) return { type: "text", value: output.output }

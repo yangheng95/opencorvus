@@ -1,6 +1,6 @@
 export const MAX_RPC_CALLS = 100
 
-export type PtcToolSource = "builtin" | "mcp" | "extension"
+type PtcToolSource = "builtin" | "mcp" | "extension"
 
 export interface PtcToolDescriptor {
   readonly name: string

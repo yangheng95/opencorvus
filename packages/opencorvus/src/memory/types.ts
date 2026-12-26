@@ -1,13 +1,13 @@
 import type { MemoryKind, MemorySource } from "./memory.sql"
 
-export type MemoryScope = "project"
+type MemoryScope = "project"
 
 /**
  * Kinds the Host owns: per-project singleton documents addressed by
  * deterministic identity whose chunk content is a JSON envelope, not prose.
  * They are excluded from agent-facing reads, relevance search, and the full-text index.
  */
-export const HOST_OWNED_MEMORY_KINDS = ["user_message", "project_context"] as const
+const HOST_OWNED_MEMORY_KINDS = ["user_message", "project_context"] as const
 
 export type HostOwnedMemoryKind = (typeof HOST_OWNED_MEMORY_KINDS)[number]
 

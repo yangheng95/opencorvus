@@ -1,4 +1,3 @@
-const RUNTIME_CAPTURE_VIEWPORT_MAX = { width: 1440, height: 1080 } as const
 export const RUNTIME_CAPTURE_DEFAULTS = {
   viewport_width: 1440,
   viewport_height: 1080,
@@ -74,20 +73,6 @@ type RuntimeCaptureSuccess = {
 export type RuntimeCaptureResult = RuntimeCaptureSuccess | RuntimeCaptureFailure
 
 const RUNTIME_CAPTURE_LAYER_NAMES = ["http", "asset", "dom", "js", "glyph", "pixel", "expected"] as const
-
-export function normalizeRuntimeCaptureViewport(input: { width: number; height: number }): {
-  width: number
-  height: number
-  capped: boolean
-} {
-  const width = Math.min(input.width, RUNTIME_CAPTURE_VIEWPORT_MAX.width)
-  const height = Math.min(input.height, RUNTIME_CAPTURE_VIEWPORT_MAX.height)
-  return {
-    width,
-    height,
-    capped: width !== input.width || height !== input.height,
-  }
-}
 
 export function runtimeCaptureFailedLayers(layers: RuntimeCaptureLayers): string[] {
   const layerRecord = layers as Record<string, { passed?: unknown } | undefined>

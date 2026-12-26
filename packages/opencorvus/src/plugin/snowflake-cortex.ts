@@ -69,7 +69,7 @@ function callbackUrl() {
   return `http://${OAUTH_CALLBACK_HOST}:${oauthServerPort}${OAUTH_CALLBACK_PATH}`
 }
 
-export function oauthScope(role: string | undefined) {
+function oauthScope(role: string | undefined) {
   if (!role) return "refresh_token"
   return /^[-_A-Za-z0-9]+$/.test(role)
     ? `refresh_token session:role:${role}`

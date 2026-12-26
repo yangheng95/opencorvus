@@ -55,7 +55,7 @@ export class CrossTaskArtifactImportIntegrityError extends Error {
   }
 }
 
-export class CrossTaskArtifactLineageAuthorityError extends Error {
+class CrossTaskArtifactLineageAuthorityError extends Error {
   override readonly name = "CrossTaskArtifactLineageAuthorityError"
   readonly code = "CROSS_TASK_ARTIFACT_LINEAGE_AUTHORITY_INVALID"
   constructor(

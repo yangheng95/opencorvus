@@ -8,7 +8,7 @@ import type { FrozenPlan } from "./evaluation-plan"
 import type { CapsuleRevision } from "./eval-bank"
 import type z from "zod"
 
-export interface BehaviorCell {
+interface BehaviorCell {
   domain: z.infer<typeof RsiDomainSchema>
   efficiency: "high" | "balanced" | "quality_first"
   modelFamily: string

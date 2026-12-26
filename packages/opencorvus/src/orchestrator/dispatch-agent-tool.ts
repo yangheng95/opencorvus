@@ -104,7 +104,7 @@ export type LiveDispatchAgentLineageHandle = {
   settlePreparationFailure(outcome: DispatchOutcomeResult): DispatchOutcomeResult
 }
 
-export type DispatchAgentLineageHandle =
+type DispatchAgentLineageHandle =
   | LiveDispatchAgentLineageHandle
   | {
       readonly adapterInput: Readonly<Record<string, unknown>>
@@ -141,9 +141,7 @@ export type RunDispatchAgentInWorktree = <T>(input: {
 
 export {
   acquireDetachedDispatchSettlementGate,
-  hasLiveDetachedDispatchPipeline,
   waitForDetachedDispatchPipelinesForTest,
-  type DetachedDispatchSettlementGate,
 } from "./detached-dispatch"
 
 function workerTurnSettlementFailureOutcome(input: {

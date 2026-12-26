@@ -111,8 +111,6 @@ import { renderTaskAttachmentInventory, buildSystemParts } from "./agent-prompt"
 export { ORCHESTRATOR_INSTRUCTIONS } from "./agent-prompt"
 
 export {
-  type TaskProjectionChange,
-  renderTaskProjectionFull,
   renderTaskProjectionDelta,
   applyTaskProjectionDelta,
   renderTaskProjectionContext,
@@ -120,16 +118,12 @@ export {
 export {
   OrchestratorControlIdentityConflictError,
   orchestratorUserText,
-  renderTaskRuntimeDirectory,
   renderWakeProvenanceNotice,
-  type CurrentOrchestratorControlMessage,
   currentOrchestratorControlMessage,
   materializeOrReuseCurrentOrchestratorControlMessage,
   isCurrentWakeIngress,
   renderInitialDispatchContractInstruction,
 } from "./orchestrator-control"
-
-export { recordOrchestratorTurnTraceForSession, recordOrchestratorTurnTraceBestEffort } from "./agent-wake-failure"
 
 const SESSION_BASELINE_CACHE_LIMIT = 128
 type SessionBaseline = { checkpointSeq: number; baseline: TaskDesc }

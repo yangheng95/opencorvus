@@ -163,7 +163,7 @@ export const ExpertSquadCatalogPageSchema = z
   .strict()
   .meta({ ref: "ExpertSquadCatalogPage" })
 
-export const ExpertSquadPackageRevisionSchema = z
+const ExpertSquadPackageRevisionSchema = z
   .object({
     scope: z.enum(["built_in", "project", "global"]),
     project_id: z.string().nullable(),

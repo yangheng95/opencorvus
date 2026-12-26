@@ -16,13 +16,12 @@ import {
   type TaskPackageRevisionBindingPayload,
 } from "./task-creation-facts"
 export {
-  TASK_PACKAGE_REVISION_BINDING_PROTOCOL,
   TaskPackageRevisionBindingPayloadSchema,
   type TaskPackageRevisionBindingPayload,
 } from "./task-creation-facts"
 const TASK_PACKAGE_REVISION_BINDING_LABEL = "Task package revision binding" as const
 
-export const TaskPackageRevisionBindingError = NamedError.create(
+const TaskPackageRevisionBindingError = NamedError.create(
   "TaskPackageRevisionBindingError",
   z.object({
     message: z.string(),

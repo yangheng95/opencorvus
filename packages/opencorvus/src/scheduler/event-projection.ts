@@ -330,7 +330,7 @@ export function* unresolvedEventProjectIDs() {
   }
 }
 
-export function unresolvedEventProjectPageInTransaction(
+function unresolvedEventProjectPageInTransaction(
   db: Database.TxOrDb,
   input: { afterProjectID?: string },
 ): { projectIDs: string[]; hasMore: boolean } {

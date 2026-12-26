@@ -25,7 +25,7 @@ export interface SessionGenomePin {
   readonly factoryRevision: string
 }
 
-export interface SessionGenomePinProvider {
+interface SessionGenomePinProvider {
   readSessionPin(sessionID?: string): SessionGenomePin | undefined
   ensureSessionPin(input: {
     sessionID?: string
@@ -52,7 +52,7 @@ function treeByteSize(tree: ReadonlyMap<string, string>): number {
 function isMaxBufferError(error: unknown): boolean {
   return typeof error === "object" && error !== null && (error as NodeJS.ErrnoException).code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER"
 }
-export interface DeploymentIdentitySummary {
+interface DeploymentIdentitySummary {
   scopeKey: string
   scope: RsiScope
   projectID: string | null

@@ -15,13 +15,13 @@
  * (`grant_pattern: null`, `projectGrantEligible: false`).
  */
 
-export interface PowerShellRedirectNode {
+interface PowerShellRedirectNode {
   readonly operator: string
   readonly target: string
   readonly isFileWrite: boolean
 }
 
-export interface PowerShellInvocationNode {
+interface PowerShellInvocationNode {
   readonly executable: string
   readonly arguments: string[]
 }

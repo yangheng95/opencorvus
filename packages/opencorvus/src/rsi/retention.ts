@@ -120,7 +120,7 @@ export async function maintainGenomeRepositories(signal?: AbortSignal) {
 }
 
 const day = 86_400_000
-export const retentionDays = Object.freeze({ traces: 30, quarantined: 90, diagnostics: 180 })
+const retentionDays = Object.freeze({ traces: 30, quarantined: 90, diagnostics: 180 })
 
 // Only discard optional diagnostic payloads and superseded aged health telemetry.
 // References, verification decisions, charges, comparison measurements, active/recovery

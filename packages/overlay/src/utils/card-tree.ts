@@ -21,7 +21,7 @@ import { activityHitTime } from "./card-activity"
 import { cardTodoHit, latestCardTodo } from "../store/card-tree-stats"
 import { partitionCardMessageRuns } from "./card-message-run"
 
-export type { CardNode, CardKind, CardStatus } from "../store/card-tree"
+export type { CardNode } from "../store/card-tree"
 
 // Transient tool cards never flow through tree-writer's mutation pipeline, so
 // their cached subtree fields are never populated. Store-backed cards always

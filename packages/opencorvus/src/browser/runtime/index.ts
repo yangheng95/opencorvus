@@ -836,5 +836,3 @@ export namespace BrowserRuntime {
     return [...new Set(candidates)]
   }
 }
-
-export const findBrowserExecutable = BrowserRuntime.findBrowserExecutable

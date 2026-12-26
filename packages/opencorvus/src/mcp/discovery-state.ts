@@ -17,7 +17,7 @@ function stateFilePath(): string {
   return path.join(Global.Path.data, "external-asset-discovery-state.json")
 }
 
-export class DiscoveryStateError extends Error {
+class DiscoveryStateError extends Error {
   override readonly name = "DiscoveryStateError"
   constructor(readonly code: "discovery_state_invalid" | "discovery_state_read_failed", cause: unknown) {
     super("MCP discovery dismissal state could not be loaded", { cause })

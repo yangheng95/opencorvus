@@ -36,7 +36,7 @@ const item = z.object({
     }),
   }),
 })
-export const schema = z.object({ data: z.array(z.unknown()) })
+const schema = z.object({ data: z.array(z.unknown()) })
 type SelectableItem = z.infer<typeof item>
 
 function build(key: string, remote: SelectableItem, url: string, prev?: Model): Model {

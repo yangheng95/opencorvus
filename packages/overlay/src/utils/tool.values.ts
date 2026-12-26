@@ -194,7 +194,7 @@ export function relativePathFrom(base: string, target: string): string {
   return comparableTarget.startsWith(comparablePrefix) ? targetText.slice(prefix.length) : ""
 }
 
-export function shortPath(p: string): string {
+function shortPath(p: string): string {
   return p || ""
 }
 

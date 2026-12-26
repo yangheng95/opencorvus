@@ -30,7 +30,7 @@ const RequestOrchestratorDecisionInput = z
   .strict()
 
 type RequestOrchestratorDecisionParams = z.infer<typeof RequestOrchestratorDecisionInput>
-export async function executeRequestOrchestratorDecision(params: RequestOrchestratorDecisionParams, ctx: Tool.Context) {
+async function executeRequestOrchestratorDecision(params: RequestOrchestratorDecisionParams, ctx: Tool.Context) {
   params = RequestOrchestratorDecisionInput.parse(params)
   const executionAuthority = Tool.requireExecutionAuthority(ctx)
   if (executionAuthority.kind !== "task") {

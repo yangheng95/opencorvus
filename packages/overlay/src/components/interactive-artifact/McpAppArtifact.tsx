@@ -33,7 +33,6 @@ import {
   secureMcpAppHtml, hostErrorDetail, hostStyleContext, type ConfirmationInput, type Confirmation,
   confirmationTitle, confirmationDetail, type McpAppArtifactProps, createMcpHost, closeBridge,
 } from "./McpAppArtifact.host"
-export { secureMcpAppHtml } from "./McpAppArtifact.host"
 
 export function McpAppArtifact(props: McpAppArtifactProps) {
   const scope = createMemo(() => ({

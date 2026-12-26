@@ -23,7 +23,7 @@ type ExpertSquadAuthority = {
 
 export type McpAppAuthority = { kind: "configured" } | ExpertSquadAuthority
 
-export type McpAppToolLifecycleIdentity = Readonly<{
+type McpAppToolLifecycleIdentity = Readonly<{
   session_id: string
   message_id: string
   server_id: string

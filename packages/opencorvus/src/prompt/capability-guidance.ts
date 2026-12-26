@@ -7,7 +7,7 @@ import {
   WORK_ARTIFACT_VALIDATE_TOOL_ID,
 } from "@/work-artifact/profile-registry"
 
-export type CapabilityGuidanceSectionID =
+type CapabilityGuidanceSectionID =
   | "file-tools"
   | "shell-tools"
   | "parallel-reads"

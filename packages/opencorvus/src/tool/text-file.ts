@@ -39,7 +39,7 @@ type TextFilePageInput = {
   stream?: (consume: (bytes: Uint8Array) => void) => Promise<void>
 }
 
-export class BinaryTextFileError extends Error {
+class BinaryTextFileError extends Error {
   readonly code = "BINARY_TEXT_FILE"
 
   constructor(

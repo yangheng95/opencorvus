@@ -9,7 +9,7 @@ import { Tool } from "./tool"
 import DESCRIPTION from "./bash.txt"
 import { Log } from "../util/log"
 import { Instance } from "../project/instance"
-export { isHostKillingCommand, isHostKillingInvocations } from "./bash-host-guard"
+export { isHostKillingInvocations } from "./bash-host-guard"
 
 import { Flag } from "@/flag/flag.ts"
 import { Shell } from "@/shell/shell"

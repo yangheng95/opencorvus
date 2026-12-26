@@ -30,8 +30,6 @@ import { claimFire, renewFireLease, assertEventProjectOwner, deterministicEventW
 import { acceptOccurrence } from "./event-acceptance"
 import { createEventSettlement, errorMessage } from "./event-settlement"
 
-export type { CreateEventJobInput, EventJobView } from "./event-contracts"
-
 type EventWakeExecutor = (input: {
   fire: EventJobFire
   job: EventJob

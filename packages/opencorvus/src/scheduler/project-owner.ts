@@ -21,7 +21,7 @@ export function schedulerProjectDisposition(
   if (!project || project.generation !== input.generation) return "target_deleted"
 }
 
-export const SchedulerProjectOwnerError = NamedError.create(
+const SchedulerProjectOwnerError = NamedError.create(
   "SchedulerProjectOwnerError",
   z.object({
     message: z.string(),

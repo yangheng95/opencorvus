@@ -475,7 +475,7 @@ const AuthLoginCommand = cmd({
   },
 })
 
-export const AuthLogoutCommand = cmd({
+const AuthLogoutCommand = cmd({
   command: "logout",
   describe: local("log out from a configured provider", "退出已配置的服务商"),
   async handler() {

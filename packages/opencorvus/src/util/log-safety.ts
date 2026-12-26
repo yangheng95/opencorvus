@@ -21,7 +21,7 @@
 export const MAX_LOG_ERROR_TEXT_CHARS = 16 * 1024
 const MAX_SANITIZE_DEPTH = 8
 
-export function summarizeBinaryValue(value: unknown): { type: string; byteLength: number } | undefined {
+function summarizeBinaryValue(value: unknown): { type: string; byteLength: number } | undefined {
   if (value instanceof ArrayBuffer) {
     return { type: "ArrayBuffer", byteLength: value.byteLength }
   }

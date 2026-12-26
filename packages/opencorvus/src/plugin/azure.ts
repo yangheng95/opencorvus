@@ -10,7 +10,7 @@ const AZURE_CLI_METHOD_ID = "azure-cli"
 const RESOURCE_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9-]*$/
 const TOKEN_REFRESH_SKEW_MS = 5 * 60_000
 
-export interface AzureCliToken {
+interface AzureCliToken {
   access: string
   expires: number
 }

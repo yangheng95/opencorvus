@@ -3,7 +3,7 @@
 
 import z from "zod"
 
-export const WellKnownAuthManifest = z.object({
+const WellKnownAuthManifest = z.object({
   command: z.array(z.string().min(1)).min(1),
   env: z.string().min(1),
 })

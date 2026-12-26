@@ -56,19 +56,9 @@ import {
   readPersistedManagedRuns,
 } from "./subagent-history"
 export {
-  type SubagentStreamError,
-  type SubagentSessionTarget,
-  type SubagentCancellationFallback,
-  type SubagentCancelSessionFn,
-  type SubagentCancelOptions,
   type SubagentAbortBridge,
-  type SubagentPromptReceiptAuthority,
-  type SubagentTurnOutcome,
   type SubagentRunHandle,
   type SubagentTurnExecutionInput,
-  type SubagentSpawnInput,
-  type SubagentResumeInput,
-  type SubagentForkInput,
   type ManagedSubagentRunStatus,
   type ManagedSubagentRunSnapshot,
 } from "./subagent-history"

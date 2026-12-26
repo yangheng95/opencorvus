@@ -20,7 +20,7 @@ const log = Log.create({ service: "tool.provider-tool" })
 
 export type ProviderToolSource = "registry" | "mcp" | "extra" | "structured"
 
-export class ToolInputSchemaError extends Error {
+class ToolInputSchemaError extends Error {
   constructor(message: string, options?: ErrorOptions) {
     super(message, options)
     this.name = "ToolInputSchemaError"

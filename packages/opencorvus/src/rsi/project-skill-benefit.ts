@@ -20,7 +20,7 @@ type Usage = {
 
 type Measurements = Record<"base" | "candidate", Usage>
 
-export function measuresProjectSkill(plan: FrozenPlan) {
+function measuresProjectSkill(plan: FrozenPlan) {
   return plan.purpose === "publication" && plan.basis.scope.scope === "project" &&
     (plan.basis.deploymentChangedAssets ?? plan.basis.effectiveChangedAssets).some(
       asset => asset.kind === "skill" && asset.action !== "deleted",

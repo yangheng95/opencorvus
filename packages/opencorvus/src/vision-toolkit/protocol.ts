@@ -9,7 +9,7 @@ export const MAX_VISION_IMAGE_DIMENSION = 16_384
 export const MAX_VISION_IMAGE_PIXELS = 67_108_864
 export const MAX_VISION_COLORS = 16
 
-export const VisionErrorCodeSchema = z.enum([
+const VisionErrorCodeSchema = z.enum([
   "VISION_INVALID_ARGUMENT",
   "VISION_COMPARE_PATH_REQUIRED",
   "VISION_UNSUPPORTED_MEDIA",
@@ -35,7 +35,7 @@ export class VisionToolkitError extends NamedError.create(
   }
 }
 
-export const VisionInspectActionSchema = z.enum(["inspect", "grid", "diff"])
+const VisionInspectActionSchema = z.enum(["inspect", "grid", "diff"])
 
 export const VisionInspectParamsSchema = z
   .object({

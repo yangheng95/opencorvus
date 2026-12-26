@@ -56,7 +56,6 @@ import {
 
 export {
   conversationAgentStore,
-  setConversationAgentStore,
   conversationAgentRecordsForSource,
   conversationAgentRecordForSourceSession,
 } from "./state"
@@ -67,7 +66,6 @@ export {
   clearConversationAgentRenderedTargets,
   hydrateConversationAgentView,
   mergeConversationAgentHistory,
-  attachConversationAgentViewTargets,
 } from "./hydration"
 
 export function applyLiveConversationAgentMessageUpdated(sourceKeyInput: string, event: ConversationEvent): void {

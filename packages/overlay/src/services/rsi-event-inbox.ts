@@ -17,7 +17,8 @@ export const rsiInbox = inbox
 export const rsiRevision = revision
 const [gatewayInstance, setGatewayInstance] = createSignal<string>()
 export const rsiGatewayInstance = gatewayInstance
-export const [rsiSyncError, setSyncError] = createSignal(false)
+const [rsiSyncError, setSyncError] = createSignal(false)
+export { rsiSyncError }
 export const pinned = (e: RsiEvent) =>
   e.kind === "breaker" || e.kind === "stage" || e.kind === "supersede" || e.reasonCode === "quote_overrun"
 

@@ -123,7 +123,7 @@ function accessTokenIsExpiring(
   }
 }
 
-export function buildAuthorizeUrl(
+function buildAuthorizeUrl(
   pkce: PkceCodes,
   state: string,
   nonce: string,
@@ -189,7 +189,7 @@ async function refreshAccessToken(refreshToken: string, options: XaiAuthPluginOp
   return response.json() as Promise<TokenResponse>
 }
 
-export interface DeviceCodeResponse {
+interface DeviceCodeResponse {
   device_code: string
   user_code: string
   verification_uri: string

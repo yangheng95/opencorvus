@@ -74,7 +74,7 @@ export function readDesktopNotificationPermission(): Promise<HostPermission> {
   return readHostPermission()
 }
 
-export function requestNotificationPermission(): Promise<HostPermission> {
+function requestNotificationPermission(): Promise<HostPermission> {
   if (permissionRequestPending) return permissionRequestPending
   const request = requestHostPermission().finally(() => {
     if (permissionRequestPending === request) permissionRequestPending = undefined
@@ -92,7 +92,7 @@ export async function ensureDesktopNotificationPermission(): Promise<HostPermiss
   return settingsStore.desktopNotifications ? requested : "denied"
 }
 
-export function isMailboxNotification(item: MailboxItem): boolean {
+function isMailboxNotification(item: MailboxItem): boolean {
   return item.archivedAt === undefined && item.readAt === undefined
 }
 
@@ -168,7 +168,7 @@ async function canSendDesktopNotification(): Promise<boolean> {
   return settingsStore.desktopNotifications && permission === "granted"
 }
 
-export function createDesktopMailboxNotificationProjector(): MailboxNotificationProjector {
+function createDesktopMailboxNotificationProjector(): MailboxNotificationProjector {
   return new MailboxNotificationProjector({
     sendNotification: sendHostNotification,
     canSendNotification: canSendDesktopNotification,
