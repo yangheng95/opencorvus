@@ -22,7 +22,7 @@ import { createGoalEditor, type ContinuousGoalControlProps } from "./goal-editor
 /** One HTTP projection and one form lifetime for the exact selected owner. */
 export function ContinuousGoalControl(props: ContinuousGoalControlProps) {
   const {
-    refs, reviewCurrentRevision, retryProjection, isHud, formID, source, projection, goal, mode, setMode, guideReturn,
+    refs, reviewCurrentRevision, retryProjection, isHud, formID, source, projection, goal, liveGoal, mode, setMode, guideReturn,
     setGuideReturn, editing, objective, tokens, turns, budgetOptionsOpen, setObjective, setTokens, setTurns,
     setBudgetOptionsOpen, reason, setReason, resume, setResume, busy, validation, setValidation, objectiveError,
     completionInvalid, notice, currentReason, initialLoading, editorConflict, staticDisabled, disabled, staticSubmitDisabled, submitDisabled, pendingComposerContext,
@@ -38,7 +38,7 @@ export function ContinuousGoalControl(props: ContinuousGoalControlProps) {
   const reasonValidity = createGoalValidity()
   const hudHasError = () => Boolean(projection.error) && !mode()
   const hudLoadError = () => isHud() && !!projection.error && !goal() && mode() === "details"
-  const activeHeaderGoal = () => editing()
+  const activeHeaderGoal = () => liveGoal()
   const modalTitle = () =>
     t(
       !hasForm()
@@ -98,8 +98,8 @@ export function ContinuousGoalControl(props: ContinuousGoalControlProps) {
             fallback={
               <div class="continuous-goal__definition">
                 <Show when={!isHud()}>
-                  <Badge tone={tones[editing()?.status ?? "paused"]}>
-                    {t(`continuous_goal.status.${editing()?.status ?? "paused"}`)}
+                  <Badge tone={tones[liveGoal()?.status ?? "paused"]}>
+                    {t(`continuous_goal.status.${liveGoal()?.status ?? "paused"}`)}
                   </Badge>
                 </Show>
                 <p ref={(element) => { refs.detailsObjective = element }} tabIndex={0} aria-label={t("continuous_goal.objective")}>
@@ -108,11 +108,11 @@ export function ContinuousGoalControl(props: ContinuousGoalControlProps) {
                 <Show when={currentReason()}>
                   <p class="continuous-goal__evidence">{currentReason()}</p>
                 </Show>
-                <Show when={editing()?.updatedAt}>
+                <Show when={liveGoal()?.updatedAt}>
                   <small>
                     {t("continuous_goal.updated", {
                       time: new Intl.DateTimeFormat(localeTag(), { dateStyle: "medium", timeStyle: "short" }).format(
-                        editing()!.updatedAt,
+                        liveGoal()!.updatedAt,
                       ),
                     })}
                   </small>
@@ -161,7 +161,7 @@ export function ContinuousGoalControl(props: ContinuousGoalControlProps) {
           <Show
             when={mode() === "complete"}
             fallback={renderGoalBudgets({
-              editing, isHud, staticDisabled, disabled, busy, notice, budgetOptionsOpen, setBudgetOptionsOpen,
+              editing: liveGoal, isHud, staticDisabled, disabled, busy, notice, budgetOptionsOpen, setBudgetOptionsOpen,
               tokens, setTokens, turns, setTurns, resume, setResume, setValidation, changeStatus,
               readOnly: () => props.readOnly,
               creating: () => mode() === "create",

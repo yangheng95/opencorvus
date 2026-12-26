@@ -7,7 +7,12 @@ import { ArtifactFrame } from "./ArtifactFrame"
 import { mountUniverSpreadsheet } from "./univer-spreadsheet-adapter"
 import { Button } from "../ui/Button"
 import { captureApiAuthority, type ApiAuthority } from "../../services/api"
-import { artifactSpreadsheetSnapshot, setArtifactSpreadsheetSnapshot } from "../../store/conversation-ui"
+import {
+  artifactSpreadsheetActiveSheet,
+  artifactSpreadsheetSnapshot,
+  setArtifactSpreadsheetActiveSheet,
+  setArtifactSpreadsheetSnapshot,
+} from "../../store/conversation-ui"
 import { reportError } from "../../services/diagnostics"
 import { attachEmbeddedSurfaceWheelGuard } from "./wheel-zoom-guard"
 
@@ -19,7 +24,9 @@ export function SpreadsheetArtifact(props: { payload: SpreadsheetPayload; stateK
   let stopWheelGuard: (() => void) | undefined
   let stopThemeObserver: (() => void) | undefined
   let stopHistoryObserver: (() => void) | undefined
+  let stopActiveSheetObserver: (() => void) | undefined
   let draftOwner: { id: string; authority: ApiAuthority } | undefined
+  let viewOwner: { id: string; authority: ApiAuthority } | undefined
   const [runtime, setRuntime] = createSignal<ReturnType<typeof mountUniverSpreadsheet>>()
   let pending: ReturnType<typeof mountUniverSpreadsheet> | undefined
   const [history, setHistory] = createSignal({ undos: 0, redos: 0 })
@@ -49,6 +56,7 @@ export function SpreadsheetArtifact(props: { payload: SpreadsheetPayload; stateK
         getLocale(),
         appliedColorScheme() === "dark",
         props.payload.editable ? artifactSpreadsheetSnapshot(owner.id, owner.authority) : undefined,
+        artifactSpreadsheetActiveSheet(owner.id, owner.authority),
       )
       pending = mounted
       void mounted
@@ -56,7 +64,11 @@ export function SpreadsheetArtifact(props: { payload: SpreadsheetPayload; stateK
         .then(() => {
           if (disposed) return
           stopHistoryObserver = mounted.observeHistory(setHistory)
+          stopActiveSheetObserver = mounted.observeActiveSheet((sheetId) => {
+            setArtifactSpreadsheetActiveSheet(owner.id, sheetId, owner.authority)
+          })
           stopThemeObserver = observeAppliedTheme(() => mounted.setDarkMode(appliedColorScheme() === "dark"))
+          viewOwner = owner
           if (props.payload.editable) draftOwner = owner
           host!.dataset.ready = "true"
           pending = undefined
@@ -82,9 +94,12 @@ export function SpreadsheetArtifact(props: { payload: SpreadsheetPayload; stateK
     pending = undefined
     stopThemeObserver?.()
     stopHistoryObserver?.()
+    stopActiveSheetObserver?.()
     const mounted = runtime()
     if (!mounted) return
     try {
+      const sheetId = mounted.activeSheetId()
+      if (viewOwner && sheetId) setArtifactSpreadsheetActiveSheet(viewOwner.id, sheetId, viewOwner.authority)
       if (draftOwner) setArtifactSpreadsheetSnapshot(draftOwner.id, mounted.snapshot(), draftOwner.authority)
     } finally {
       mounted.dispose()

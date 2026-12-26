@@ -64,6 +64,16 @@
   align-content: start;
 }
 
+.msg-artifact-presentation[data-narrow="true"] {
+  --r-main-font-size: calc(20px * var(--ui-scale));
+  --r-heading-margin: 0 0 calc(10px * var(--ui-scale)) 0;
+  --r-block-margin: calc(8px * var(--ui-scale));
+}
+
+.msg-artifact-presentation[data-narrow="true"] .slides .msg-artifact-presentation__slide {
+  padding: calc(20px * var(--ui-scale)) calc(24px * var(--ui-scale));
+}
+
 .msg-artifact-presentation .slides .msg-artifact-presentation__slide[data-rendered-slide="true"] {
   padding: 0;
   overflow: hidden;

@@ -168,6 +168,9 @@ export function createQueueState(props: QueueDockProps) {
     const sessionID = props.sessionID
     const { id, text } = current
     if (!text.trim()) return
+    const editorEl = list?.querySelector<HTMLElement>(`[id$="-edit-${CSS.escape(id)}"]`)
+    const rowEl = editorEl?.closest<HTMLElement>("li") ?? editorEl?.parentElement ?? undefined
+    const shouldRestoreFocus = Boolean(rowEl && list && rowEl.contains(list.ownerDocument.activeElement))
     const owner = occurrence()
     const ok = await runRowAction(
       id,
@@ -182,7 +185,20 @@ export function createQueueState(props: QueueDockProps) {
         }),
       "queue.error_edit_failed",
     )
-    if (ok && !disposed && owner === occurrence()) discardInboxEdit(sessionID, { id, text })
+    if (ok && !disposed && owner === occurrence()) {
+      discardInboxEdit(sessionID, { id, text })
+      if (shouldRestoreFocus) {
+        queueMicrotask(() => {
+          if (disposed || !list?.isConnected) return
+          const doc = list.ownerDocument
+          if (doc.activeElement !== doc.body) return
+          const target = rowEl?.isConnected
+            ? rowEl.querySelector<HTMLElement>('[data-ui="queue-dock-edit"]:not(:disabled), button:not(:disabled)')
+            : undefined
+          target?.focus({ preventScroll: true })
+        })
+      }
+    }
   }
 
   async function handleResumeAll() {

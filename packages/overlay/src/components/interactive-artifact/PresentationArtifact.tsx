@@ -150,10 +150,28 @@ export function PresentationArtifact(props: {
     const position = artifactPresentationPosition(owner.id, owner.authority)
     let initialNotesScrollTop = position?.notesScrollTop
     const dimensions = PRESENTATION_DIMENSIONS[props.payload.aspectRatio]
+    let lastNarrow: boolean | undefined
+    const applyResponsiveDeckSize = (targetDeck: RevealApi | undefined) => {
+      if (!host) return
+      const width = host.clientWidth
+      const narrow = width > 0 && width < 520
+      if (narrow === lastNarrow) return
+      lastNarrow = narrow
+      host.dataset.narrow = narrow ? "true" : "false"
+      if (!targetDeck) return
+      if (narrow) {
+        const logicalWidth = 560
+        const logicalHeight = Math.round((logicalWidth * dimensions.height) / dimensions.width)
+        targetDeck.configure({ width: logicalWidth, height: logicalHeight, margin: 0.03 })
+      } else {
+        targetDeck.configure({ width: dimensions.width, height: dimensions.height, margin: 0.06 })
+      }
+    }
     const scheduleLayout = () => {
       if (!initialized() || layoutFrame !== undefined) return
       layoutFrame = requestAnimationFrame(() => {
         layoutFrame = undefined
+        applyResponsiveDeckSize(deck)
         deck?.layout()
         if (initialNotesScrollTop !== undefined) {
           host?.querySelector<HTMLElement>(":scope > .speaker-notes")?.scrollTo({ top: initialNotesScrollTop, left: 0 })

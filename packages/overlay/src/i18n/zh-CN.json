@@ -4603,7 +4603,7 @@
   "continuous_goal.saved.budget_limited": "已达预算，提高相应额度后可恢复。",
   "continuous_goal.reason.token_budget": "累计词元预算已达到上限，不再接纳新的自动轮次；已接纳的工作仍可完成。",
   "continuous_goal.reason.turn_budget": "自动轮次预算已达到上限，不再接纳新的自动轮次；已接纳的工作仍可完成。",
-  "continuous_goal.reason.owner_cancelled": "所属会话已停止。重新开启会话后，再恢复目标。",
+  "continuous_goal.reason.owner_cancelled": "当前执行已停止，目标已暂停。准备好后可直接点击恢复。",
   "continuous_goal.reason.mission_closed": "此多步任务已关闭。重新开启后，再恢复目标。",
   "continuous_goal.reason.owner_archived": "目标因归档而暂停。恢复对话或任务后，仍需手动恢复目标。",
   "continuous_goal.reason.owner_unavailable": "目标所属会话当前不可用。",

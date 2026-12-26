@@ -101,7 +101,10 @@ export function toolFailurePresentation(value: unknown): {
     const scriptResult = script?.reason === "worker_result"
     const interruption = parsed.data.kind === "repeated-tool-call-hard-break" ? t("tool.repeat_stopped")
       : parsed.data.kind === "process-execution-interrupted" ? t("tool.execution_interrupted") : undefined
-    const permissionDenied = parsed.data.name === "RejectedError" || parsed.data.kind === "permission-denied"
+    const permissionDenied =
+      parsed.data.name === "PermissionRejectedError" ||
+      parsed.data.name === "RejectedError" ||
+      parsed.data.kind === "permission-denied"
     const invalidArguments = parsed.data.classification === "tool-input-invalid"
     const streamInterrupted = parsed.data.classification === "llm-activity"
     const headline = missing
@@ -129,6 +132,28 @@ export function toolFailurePresentation(value: unknown): {
     const summary = summarizeFailureMessage(parsed.data.message, parsed.data.name)
     const resolvedHeadline = headline ?? summary ?? t("tool.failure_summary")
     const genericFailure = !headline
+    const permissionCustomReason = (() => {
+      if (!permissionDenied || !cleanedMessage) return undefined
+      const defaultSystemMessages = new Set([
+        "The operator denied this Tool call.",
+        "The permission request was cancelled.",
+        "The permission request is no longer current.",
+        "The Tool call was denied automatically.",
+        "The user rejected permission to use this specific tool call.",
+      ])
+      if (defaultSystemMessages.has(cleanedMessage)) return undefined
+      for (const prefix of [
+        "The operator denied this Tool call: ",
+        "The permission request was cancelled: ",
+        "The permission request is no longer current: ",
+      ]) {
+        if (cleanedMessage.startsWith(prefix)) {
+          const custom = cleanedMessage.slice(prefix.length).trim()
+          return custom || undefined
+        }
+      }
+      return cleanedMessage === resolvedHeadline ? undefined : cleanedMessage
+    })()
     const bodyMessage = missing
       ? typeof path === "string" ? t("explorer.error.not_found", { path }) : resolvedHeadline
       : receiptSource
@@ -137,15 +162,17 @@ export function toolFailurePresentation(value: unknown): {
           ? t("tool.text_decoding_failed_hint")
           : scriptExit || scriptResult || interruption
             ? t("tool.failure_details_hint")
-            : genericFailure
-              ? summary && cleanedMessage !== summary
-                ? cleanedMessage
-                : t("tool.failure_details_hint")
-              : permissionDenied || invalidArguments || streamInterrupted
-                ? summary && summary !== resolvedHeadline
+            : permissionDenied
+              ? permissionCustomReason ?? t("tool.failure_details_hint")
+              : genericFailure
+                ? summary && cleanedMessage !== summary
                   ? cleanedMessage
                   : t("tool.failure_details_hint")
-                : cleanedMessage || t("tool.failure_details_hint")
+                : invalidArguments || streamInterrupted
+                  ? summary && summary !== resolvedHeadline
+                    ? cleanedMessage
+                    : t("tool.failure_details_hint")
+                  : cleanedMessage || t("tool.failure_details_hint")
     return {
       message: bodyMessage,
       headline: resolvedHeadline,

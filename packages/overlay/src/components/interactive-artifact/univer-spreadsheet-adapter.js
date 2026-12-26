@@ -92,7 +92,7 @@ function spreadsheetLocale(language) {
   return language === "zh-CN" ? LocaleType.ZH_CN : LocaleType.EN_US
 }
 
-export function mountUniverSpreadsheet(host, payload, language, darkMode, snapshot) {
+export function mountUniverSpreadsheet(host, payload, language, darkMode, snapshot, initialSheetId) {
   const locale = spreadsheetLocale(language)
   const data = snapshot === undefined ? workbookSnapshot(payload, locale) : JSON.parse(snapshot)
   const { univer, univerAPI } = createUniver({
@@ -120,6 +120,12 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
   })
   try {
     const workbook = univerAPI.createWorkbook(data)
+    if (initialSheetId) {
+      const targetSheet =
+        workbook.getSheetBySheetId?.(initialSheetId) ??
+        workbook.getSheets?.().find((sheet) => sheet.getSheetId?.() === initialSheetId)
+      if (targetSheet) workbook.setActiveSheet(targetSheet)
+    }
     const themeService = univer.__getInjector().get(ThemeService)
     const undoRedoService = univer.__getInjector().get(IUndoRedoService)
     return {
@@ -133,6 +139,15 @@ export function mountUniverSpreadsheet(host, payload, language, darkMode, snapsh
         const subscription = undoRedoService.undoRedoStatus$.subscribe(onChange)
         return () => subscription.unsubscribe()
       },
+      /** @param {(sheetId: string) => void} onChange */
+      observeActiveSheet: (onChange) => {
+        const subscription = univerAPI.addEvent(univerAPI.Event.ActiveSheetChanged, (event) => {
+          const sheetId = event?.activeSheet?.getSheetId?.()
+          if (typeof sheetId === "string" && sheetId.length > 0) onChange(sheetId)
+        })
+        return () => subscription.dispose()
+      },
+      activeSheetId: () => workbook.getActiveSheet?.()?.getSheetId?.() ?? undefined,
       snapshot: () => JSON.stringify(workbook.save()),
       setDarkMode: (enabled) => themeService.setDarkMode(enabled),
       setLocale: (language) => univerAPI.setLocale(spreadsheetLocale(language)),

@@ -116,6 +116,7 @@ const [store, setStore] = createStore({
   mainReadingPositions: {} as Record<string, MainConversationReadingPosition>,
   artifactCodeReaders: {} as Record<string, ArtifactCodeReader>,
   artifactSpreadsheetDrafts: {} as Record<string, string>,
+  artifactSpreadsheetActiveSheets: {} as Record<string, string>,
   artifactPresentationPositions: {} as Record<string, PresentationReadingPosition>,
   artifactTimelinePositions: {} as Record<string, TimelineReadingPosition>,
   artifactCandlestickPositions: {} as Record<string, CandlestickReadingPosition>,
@@ -209,6 +210,16 @@ export function artifactSpreadsheetSnapshot(id: string, authority: ApiAuthority)
 export function setArtifactSpreadsheetSnapshot(id: string, snapshot: string, authority: ApiAuthority): void {
   const key = JSON.stringify([authority.revision, id])
   setStore("artifactSpreadsheetDrafts", remember(key, snapshot))
+}
+
+/** Active sheet selection transfers across inline, right-dock, and fullscreen views independently of editability. */
+export function artifactSpreadsheetActiveSheet(id: string, authority: ApiAuthority): string | undefined {
+  return store.artifactSpreadsheetActiveSheets[JSON.stringify([authority.revision, id])]
+}
+
+export function setArtifactSpreadsheetActiveSheet(id: string, sheetId: string, authority: ApiAuthority): void {
+  const key = JSON.stringify([authority.revision, id])
+  setStore("artifactSpreadsheetActiveSheets", remember(key, sheetId))
 }
 
 /** Native Vega state retires with its View, scoped to the captured reader authority. */

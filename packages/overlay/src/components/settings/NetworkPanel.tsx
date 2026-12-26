@@ -1,6 +1,6 @@
 import { createEffect, createMemo, createSignal, onCleanup, Show } from "solid-js"
 import { appStore } from "../../store/app"
-import { ApiAuthorityChangedError, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../../services/api"
+import { ApiAuthorityChangedError, captureApiAuthority, isApiAuthorityCurrent, onAuthChange, type ApiAuthority } from "../../services/api"
 import { boardStore, activeTaskID } from "../../store/board"
 import {
   currentProjectConfigRequestOptions,
@@ -72,6 +72,12 @@ interface NetworkFeedback {
 }
 
 type ProxyCommit = "saved" | "deleted" | "inherited" | "newer-draft"
+type EphemeralProxyDraft = ReturnType<typeof configuredProxy>
+
+// In-memory-only unsaved proxy draft cache scoped by authority + project + task so
+// switching settings tabs never drops authored inputs, while sensitive fields stay out of storage.
+const ephemeralProxyDrafts = new Map<string, EphemeralProxyDraft>()
+onAuthChange(() => ephemeralProxyDrafts.clear())
 
 
 export default function NetworkPanel() {
@@ -143,6 +149,20 @@ export default function NetworkPanel() {
       feedbackTimer = undefined
     }
     const proxy = configuredProxy()
+    if (scopeChanged) {
+      const cached = ephemeralProxyDrafts.get(nextScopeIdentity)
+      if (cached && isNetworkProxyDraftDirty(cached, proxy)) {
+        draftGeneration += 1
+        setLlmProvider(cached.llmProvider)
+        setWebResearch(cached.webResearch)
+        setUrl(cached.url)
+        setUsername(cached.username)
+        setPassword(cached.password)
+        setTestResult(null)
+        return
+      }
+      ephemeralProxyDrafts.delete(nextScopeIdentity)
+    }
     if (write() || adoptedDraftGeneration !== draftGeneration) return
     adoptedDraftGeneration = ++draftGeneration
     setLlmProvider(proxy.llmProvider)
@@ -151,6 +171,20 @@ export default function NetworkPanel() {
     setUsername(proxy.username)
     setPassword(proxy.password)
     setTestResult(null)
+  })
+
+  createEffect(() => {
+    const key = scopeIdentity
+    if (!key) return
+    const draft: EphemeralProxyDraft = {
+      llmProvider: llmProvider(),
+      webResearch: webResearch(),
+      url: url(),
+      username: username(),
+      password: password(),
+    }
+    if (isNetworkProxyDraftDirty(draft, configuredProxy())) ephemeralProxyDrafts.set(key, draft)
+    else ephemeralProxyDrafts.delete(key)
   })
 
   function captureOwner(): NetworkOperationOwner {
@@ -206,7 +240,10 @@ export default function NetworkPanel() {
   function recordProxyCommit(owner: NetworkOperationOwner, committed: Exclude<ProxyCommit, "newer-draft">): void {
     const ownsDraft = ownsCurrentDraft(owner)
     const result = ownsDraft ? committed : "newer-draft"
-    if (ownsDraft) adoptedDraftGeneration = draftGeneration
+    if (ownsDraft) {
+      adoptedDraftGeneration = draftGeneration
+      ephemeralProxyDrafts.delete(scopeIdentity)
+    }
     if (feedbackTimer) clearTimeout(feedbackTimer)
     feedbackTimer = undefined
     setCommit(result)
@@ -254,6 +291,7 @@ export default function NetworkPanel() {
 
   function revertProxyDraft() {
     adoptedDraftGeneration = ++draftGeneration
+    ephemeralProxyDrafts.delete(scopeIdentity)
     const saved = configuredProxy()
     setLlmProvider(saved.llmProvider)
     setWebResearch(saved.webResearch)

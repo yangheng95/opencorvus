@@ -129,8 +129,21 @@ export function createGoalEditor(props: ContinuousGoalControlProps) {
     closeControl?: HTMLButtonElement
   } = {}
   let noticeState = ""
+  const liveGoal = () => {
+    const latest = goal()
+    const reviewed = editing()
+    if (latest && reviewed && latest.id === reviewed.id) return latest
+    return reviewed ?? latest
+  }
+  const hasDirtyFormDraft = () => {
+    const reviewed = editing()
+    if (!reviewed) return false
+    const baselineTokens = reviewed.tokenBudget === undefined ? "" : String(reviewed.tokenBudget)
+    const baselineTurns = reviewed.turnBudget === undefined ? "" : String(reviewed.turnBudget)
+    return editedTokens() !== baselineTokens || editedTurns() !== baselineTurns || resume() || reason().trim().length > 0
+  }
   const currentReason = () => {
-    const current = mode() ? editing() : goal()
+    const current = mode() ? liveGoal() : goal()
     return continuousGoalReasonLabel(current?.status, current?.reason)
   }
   const owns = (owner: Source) => !disposed && source() === owner && isApiAuthorityCurrent(owner.authority)
@@ -140,7 +153,10 @@ export function createGoalEditor(props: ContinuousGoalControlProps) {
   const editorConflict = createMemo(() => {
     const reviewed = editing()
     if (reviewed && mode() && !creating() && !projection.error && !initialLoading()) {
-      return goalEditorConflict(reviewed, goal())
+      const conflict = goalEditorConflict(reviewed, goal())
+      if (!conflict) return undefined
+      if (conflict.kind === "revised" && !hasDirtyFormDraft()) return undefined
+      return conflict
     }
   })
   const staticDisabled = () => !!editorConflict() || !!props.readOnly || initialLoading() || !source() || !!projection.error
@@ -232,6 +248,23 @@ export function createGoalEditor(props: ContinuousGoalControlProps) {
   createEffect(() => {
     const current = goal()
     if (current && noticeState && `${current.id}:${current.status}` !== noticeState) setNotice("")
+    if (!current || !mode() || creating() || busy()) return
+    const reviewed = editing()
+    if (!reviewed || reviewed.id !== current.id) return
+    if (
+      reviewed.revision === current.revision &&
+      reviewed.status === current.status &&
+      reviewed.tokensUsed === current.tokensUsed &&
+      reviewed.turnsAccepted === current.turnsAccepted &&
+      reviewed.updatedAt === current.updatedAt &&
+      reviewed.reason === current.reason
+    ) {
+      return
+    }
+    if (hasDirtyFormDraft()) return
+    setEditing(current)
+    setEditedTokens(current.tokenBudget === undefined ? "" : String(current.tokenBudget))
+    setEditedTurns(current.turnBudget === undefined ? "" : String(current.turnBudget))
   })
 
   function open(next: "details" | "create" | "complete" | "about") {
@@ -343,7 +376,7 @@ export function createGoalEditor(props: ContinuousGoalControlProps) {
     }
   }
   function changeStatus(status: "active" | "paused", options?: { keepOpen?: boolean }) {
-    const current = options?.keepOpen ? editing() : goal()
+    const current = options?.keepOpen ? liveGoal() : goal()
     if (!current || disabled()) return
     if (status === "active" && (current.status === "budget_limited" || needsBudgetIncrease(current))) {
       if (mode() !== "details") open("details")
@@ -469,7 +502,7 @@ export function createGoalEditor(props: ContinuousGoalControlProps) {
   const clearFailure = () => setFailure(undefined)
 
   return {
-    refs, reviewCurrentRevision, retryProjection, isHud, formID, source, projection, goal, mode, setMode, guideReturn,
+    refs, reviewCurrentRevision, retryProjection, isHud, formID, source, projection, goal, liveGoal, mode, setMode, guideReturn,
     setGuideReturn, editing, objective, tokens, turns, budgetOptionsOpen, setObjective, setTokens, setTurns,
     setBudgetOptionsOpen, reason, setReason, resume, setResume, busy, validation, setValidation, objectiveError,
     completionInvalid, notice, currentReason, initialLoading, editorConflict, staticDisabled, disabled, staticSubmitDisabled, submitDisabled, pendingComposerContext,
