@@ -417,10 +417,42 @@ async function queryCodeIntelligence(input: {
   const absPath = path.isAbsolute(input.filePath)
     ? path.resolve(input.filePath)
     : path.resolve(input.workspaceRoot, input.filePath)
+  const embeddedTsIdle = (input.config && input.config.idle_timeout_ms) || DEFAULT_IDLE_TIMEOUT_MS
+  const canUseEmbeddedTs = (file: string) =>
+    enabled(input.config) &&
+    scripts.supportsScript(file) &&
+    !(input.config && input.config.servers?.typescript?.disabled)
+  const toWireRange = (range: { line: number; character: number; endLine: number; endCharacter: number }): LspRange => ({
+    start: { line: Math.max(0, range.line - 1), character: Math.max(0, range.character - 1) },
+    end: { line: Math.max(0, range.endLine - 1), character: Math.max(0, range.endCharacter - 1) },
+  })
+  const toWireSeverity = (severity: scripts.Diagnostic["severity"]): number =>
+    severity === "warning" ? 2 : severity === "info" ? 3 : severity === "hint" ? 4 : 1
+
   if (input.action === "diagnostics") {
     if (input.config === false || input.config?.enabled === false) throw unavailableServer(absPath)
     const spec = findServerForFile(absPath, input.config)
     if (!spec) {
+      if (canUseEmbeddedTs(absPath)) {
+        registerWorkspaceForInstanceCleanup(input.workspaceRoot)
+        const content = await readFile(absPath, { encoding: "utf8", signal: input.signal })
+        input.signal?.throwIfAborted()
+        const items = scripts.diagnostics(input.workspaceRoot, absPath, content, embeddedTsIdle)
+        return {
+          serverID: "ts",
+          result: {
+            uri: filePathToUri(absPath),
+            file: absPath,
+            diagnostics: items.map((item) => ({
+              range: toWireRange(item),
+              severity: toWireSeverity(item.severity),
+              code: item.code,
+              source: item.source ?? "ts",
+              message: item.message,
+            })),
+          },
+        }
+      }
       // UTF-8 uses at most three bytes per UTF-16 code unit. Avoid loading
       // an arbitrarily large bundle for a bounded single-file check.
       if (!supportsBindingDiagnostics(path.extname(absPath).toLowerCase())) throw unavailableServer(absPath)
@@ -452,7 +484,48 @@ async function queryCodeIntelligence(input: {
     signal: input.signal,
   })
   input.signal?.throwIfAborted()
-  if (!client) throw unavailableServer(absPath)
+  if (!client) {
+    if (canUseEmbeddedTs(absPath)) {
+      if (input.action === "hover" || input.action === "definition") {
+        registerWorkspaceForInstanceCleanup(input.workspaceRoot)
+        const content = await readFile(absPath, { encoding: "utf8", signal: input.signal })
+        input.signal?.throwIfAborted()
+        const oneBasedLine = Math.max(1, input.line ?? 1)
+        const oneBasedChar = Math.max(1, input.character ?? 1)
+        if (input.action === "hover") {
+          const hit = scripts.hover(input.workspaceRoot, absPath, oneBasedLine, oneBasedChar, content, embeddedTsIdle)
+          return {
+            serverID: "ts",
+            result: hit.found
+              ? {
+                  contents: { kind: "markdown", value: hit.contents ?? "" },
+                  ...(hit.range ? { range: toWireRange(hit.range) } : {}),
+                }
+              : null,
+          }
+        }
+        const locations = scripts.definition(
+          input.workspaceRoot,
+          absPath,
+          oneBasedLine,
+          oneBasedChar,
+          content,
+          embeddedTsIdle,
+        )
+        return {
+          serverID: "ts",
+          result: locations.map((loc) => ({
+            uri: filePathToUri(path.resolve(input.workspaceRoot, loc.path)),
+            range: toWireRange(loc),
+          })),
+        }
+      }
+      throw new Error(
+        `Embedded TypeScript service supports diagnostics, hover, and definition for '${path.basename(absPath)}'; configure an external language server for '${input.action}'.`,
+      )
+    }
+    throw unavailableServer(absPath)
+  }
   const text = await readFile(absPath, { encoding: "utf8", signal: input.signal })
   input.signal?.throwIfAborted()
   const pos: LspPosition = {

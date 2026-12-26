@@ -263,7 +263,10 @@ export async function probeTarget({ sdk, directory, remote }: Target) {
   const backend = read("sandbox.detect", b, "opencorvus sandbox check")
   const connected = providers?.all.filter((p) => providers.connected.includes(p.id)) ?? []
   const model = config?.model
-  const runnable = connected.some((p) => Object.keys(p.models).some((id) => p.id + "/" + id === model))
+  const modelProvider = model
+    ? connected.find((p) => Object.keys(p.models).some((id) => p.id + "/" + id === model))
+    : undefined
+  const runnable = Boolean(modelProvider && modelProvider.apiKeyConfigured !== false)
   const preset = config?.security_preset
     ? (await import("../../config/config")).Config.resolveSecurityPreset(config.security_preset)
     : undefined
@@ -416,23 +419,40 @@ export async function diagnose(options: Options) {
       s.server.version ?? (s.server.attached ? local("Offline", "离线") : local("In-process", "进程内")),
       s.server.mismatch ? versions() : "opencorvus serve",
     )
-    if (!failed("provider.list"))
+    if (!failed("provider.list")) {
+      const missingCredentials = s.providers.filter((p) => p.apiKeyConfigured === false).map((p) => p.id)
+      const usableProviders = s.providers.filter((p) => p.apiKeyConfigured !== false)
       add(
         "credentials",
         local("Provider connections", "服务商连接"),
-        !s.providers.length || s.providerIssues ? "warn" : "ok",
-        number(s.providers.length) +
-          local(" connected · ", " 已连接 · ") +
-          number(s.providerIssues) +
-          local(" issues", " 个问题"),
+        !usableProviders.length || missingCredentials.length > 0 || s.providerIssues ? "warn" : "ok",
+        missingCredentials.length > 0
+          ? number(usableProviders.length) +
+            local(" ready · ", " 就绪 · ") +
+            number(missingCredentials.length) +
+            local(" missing credentials (", " 缺少凭据（") +
+            missingCredentials.join(", ") +
+            local(")", "）") +
+            (s.providerIssues ? " · " + number(s.providerIssues) + local(" issues", " 个问题") : "")
+          : number(s.providers.length) +
+            local(" connected · ", " 已连接 · ") +
+            number(s.providerIssues) +
+            local(" issues", " 个问题"),
         "opencorvus auth list",
       )
+    }
+    const modelMissingCredentials = Boolean(
+      s.model &&
+        s.providers.some((p) => s.model!.startsWith(p.id + "/") && p.apiKeyConfigured === false),
+    )
     add(
       "model",
       local("Default model", "默认模型"),
       s.runnable ? "ok" : "warn",
-      s.model ?? local("Not configured", "未配置"),
-      "opencorvus models",
+      modelMissingCredentials
+        ? `${s.model} (${local("credentials missing", "缺少凭据")})`
+        : s.model ?? local("Not configured", "未配置"),
+      modelMissingCredentials ? "opencorvus auth login" : "opencorvus models",
     )
     if (!failed("sandbox.detect"))
       add(

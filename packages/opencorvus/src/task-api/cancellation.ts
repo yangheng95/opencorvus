@@ -31,7 +31,11 @@ import { requestTaskControlScanInBackground } from "@/engine/task-root-ingress-d
 import { requireTaskInCurrentProject } from "@/engine/task-project-read"
 import { SessionPromptState } from "@/session/prompt/state"
 import { ProcessSupervisor } from "@/shell/process-supervisor"
-import { createExecutionCancellationOrigin, type ExecutionCancellationOrigin } from "@/session/prompt/cancellation"
+import {
+  createExecutionCancellationOrigin,
+  ExecutionCancellationError,
+  type ExecutionCancellationOrigin,
+} from "@/session/prompt/cancellation"
 import { RuntimeExecutionSettlement } from "@/runtime/execution-settlement"
 import { TaskCreatorMetadata } from "./task-creator"
 import { assertSessionPromptSubtreeFinished } from "@/engine/cancellation-scope"
@@ -539,6 +543,17 @@ export function createTaskCancellationService(claimLifecycleLease: ClaimLifecycl
         ingressSettleInactivityMs,
         convergenceOwner.signal,
       ).catch((err) => onAbortFailure("Task root ingress idle before stop settlement", err, {}))
+      await RuntimeExecutionSettlement.cancelAndWaitTaskActivations({
+        taskID,
+        reason: new ExecutionCancellationError({
+          source: "session_prompt",
+          sessionID: task.session_id,
+          message: executionCancellationOrigin.reason,
+          origin: executionCancellationOrigin,
+        }),
+        inactivityTimeoutMilliseconds: ingressSettleInactivityMs,
+        signal: convergenceOwner.signal,
+      }).catch((err) => onAbortFailure("Task control activation settlement before stop settlement", err, {}))
       logConvergenceStage("task_root_ingress_idle")
       convergenceOwner.assertActive()
       await Question.cancelPendingForSessions({

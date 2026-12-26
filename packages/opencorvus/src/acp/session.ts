@@ -5,6 +5,30 @@ import type { OpenCorvusClient } from "@opencorvus-ai/sdk"
 
 const log = Log.create({ service: "acp-session-manager" })
 
+export function mapAcpSessionLookupError(sessionId: string, operation: string, error: unknown): never {
+  if (error instanceof RequestError) throw error
+  const rec = error && typeof error === "object" ? (error as Record<string, unknown>) : undefined
+  const data = rec?.data && typeof rec.data === "object" ? (rec.data as Record<string, unknown>) : undefined
+  const name = typeof rec?.name === "string" ? rec.name : undefined
+  const status = typeof rec?.status === "number" ? rec.status : typeof data?.statusCode === "number" ? data.statusCode : undefined
+  const message =
+    typeof data?.message === "string"
+      ? data.message
+      : typeof rec?.message === "string"
+        ? rec.message
+        : undefined
+  if (name === "NotFoundError" || status === 404) {
+    throw RequestError.invalidParams(
+      { sessionId, operation, error },
+      message ?? `Session not found: ${sessionId}`,
+    )
+  }
+  throw RequestError.internalError(
+    { sessionId, operation, error },
+    message ?? `OpenCorvus ${operation} request failed`,
+  )
+}
+
 export class ACPSessionManager {
   private sessions = new Map<string, ACPSessionState>()
   private sdk: OpenCorvusClient
@@ -79,15 +103,16 @@ export class ACPSessionManager {
     model: ACPSessionState["model"],
     modeId: string,
   ): Promise<ACPSessionState> {
-    const session = await this.sdk.session
-      .get(
-        {
-          sessionID: sessionId,
-          directory: cwd,
-        },
-        { throwOnError: true },
-      )
-      .then((x) => x.data!)
+    const response = await this.sdk.session.get(
+      {
+        sessionID: sessionId,
+        directory: cwd,
+      },
+      { throwOnError: false },
+    )
+    if (response.error !== undefined) mapAcpSessionLookupError(sessionId, "session.get", response.error)
+    const session = response.data
+    if (!session) mapAcpSessionLookupError(sessionId, "session.get", new Error(`Session ${sessionId} identity response missing`))
 
     const attached = this.tryGet(sessionId)
     const state: ACPSessionState = {

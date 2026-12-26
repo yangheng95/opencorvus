@@ -5156,6 +5156,9 @@
             "$ref": "#/components/schemas/Event.project.config.changed"
           },
           {
+            "$ref": "#/components/schemas/Event.project.deleted"
+          },
+          {
             "$ref": "#/components/schemas/Event.project.memory.notice.changed"
           },
           {
@@ -7196,6 +7199,46 @@
           },
           "type": {
             "const": "project.config.changed",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "properties"
+        ],
+        "type": "object"
+      },
+      "Event.project.deleted": {
+        "properties": {
+          "properties": {
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "time": {
+                "properties": {
+                  "deleted": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "deleted"
+                ],
+                "type": "object"
+              },
+              "worktree": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "worktree",
+              "time"
+            ],
+            "type": "object"
+          },
+          "type": {
+            "const": "project.deleted",
             "type": "string"
           }
         },
@@ -82338,6 +82381,15 @@
                 "schema": {
                   "additionalProperties": false,
                   "properties": {
+                    "diagnosticStatus": {
+                      "enum": [
+                        "received",
+                        "timeout",
+                        "superseded",
+                        "closed"
+                      ],
+                      "type": "string"
+                    },
                     "diagnostics": {
                       "items": {
                         "$ref": "#/components/schemas/EditorDiagnostic"
@@ -82350,6 +82402,11 @@
                     },
                     "server": {
                       "type": "string"
+                    },
+                    "version": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
                     }
                   },
                   "required": [

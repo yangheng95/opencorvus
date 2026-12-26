@@ -297,6 +297,14 @@ export function syncInteractiveArtifactInTransaction(
   })
 }
 
+const NON_DELIVERABLE_PREVIEW_TOOLS = new Set([
+  "work_artifact_deliver",
+  "work_artifact_validate",
+  "read",
+  "skill",
+  "webfetch",
+])
+
 export function syncToolOutcomeAttachmentsInTransaction(
   db: Database.TxOrDb,
   input: {
@@ -311,7 +319,7 @@ export function syncToolOutcomeAttachmentsInTransaction(
   write: Write,
 ): void {
   if (!input.attachments.length) return
-  if (input.toolName === "work_artifact_deliver" || input.toolName === "work_artifact_validate") return
+  if (NON_DELIVERABLE_PREVIEW_TOOLS.has(input.toolName)) return
   const ctx = resolveSessionOwnerContextInTransaction(db, input.sessionID, input.messageID)
   if (!ctx) return
 

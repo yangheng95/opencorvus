@@ -127,9 +127,15 @@ export async function run(args: Options) {
         controller.signal.throwIfAborted()
         const ms = stallTimeout()
         const signal = ms ? AbortSignal.any([controller.signal, AbortSignal.timeout(ms)]) : controller.signal
+        const continuationOnly =
+          Boolean(args.continuation) && !text.trim() && !args.file?.length && !args.image?.length && !args.command
+        const extra = continuationOnly
+          ? []
+          : await attachments(initial, args.file ?? [], args.image ?? [], controller.signal)
+        const prepared = continuationOnly ? undefined : await prepareInput(initial, prompt, extra, piped)
         const { target, session } = await selectSession(initial, { ...args, title, requestId: messageID }, signal)
         sessionID = session.id
-        if (args.continuation && !text.trim() && !args.file?.length && !args.image?.length && !args.command) {
+        if (continuationOnly || !prepared) {
           return {
             kind: "session" as const,
             value:
@@ -138,8 +144,6 @@ export async function run(args: Options) {
                 : sessionID,
           }
         }
-        const extra = await attachments(target, args.file ?? [], args.image ?? [], controller.signal)
-        const prepared = await prepareInput(target, prompt, extra, piped)
         if (comparison) {
           if (args.format === "json")
             process.stdout.write(

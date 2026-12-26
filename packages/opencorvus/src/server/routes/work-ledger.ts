@@ -191,6 +191,17 @@ function workLedgerGlobalBusProjectEvent(input: {
   return { sourceType, info: parsed.data }
 }
 
+function workLedgerGlobalBusProjectDeletedEvent(input: {
+  payload?: unknown
+}): z.output<typeof Project.Event.Deleted.properties> | null {
+  const payload = input.payload
+  if (!payload || typeof payload !== "object") return null
+  const envelope = payload as { type?: unknown; properties?: unknown }
+  if (envelope.type !== Project.Event.Deleted.type) return null
+  const parsed = Project.Event.Deleted.properties.safeParse(envelope.properties)
+  return parsed.success ? parsed.data : null
+}
+
 const WORK_LEDGER_SESSION_EVENT_TYPES = new Set<string>([
   SessionStatus.Event.Status.type,
   PermissionAuthority.Event.Asked.type,
@@ -498,6 +509,25 @@ export function WorkLedgerRoutes() {
             const conversationHandoffEvent = workLedgerGlobalBusConversationHandoffEvent(event)
             if (conversationHandoffEvent) {
               writeWorkLedgerEventData(writeData, conversationHandoffEvent)
+              return
+            }
+            const projectDeleted = workLedgerGlobalBusProjectDeletedEvent(event)
+            if (projectDeleted) {
+              writeWorkLedgerEventData(writeData, {
+                type: "work-ledger.changed",
+                sourceType: Project.Event.Deleted.type,
+                projectID: projectDeleted.id,
+                directory: projectDeleted.worktree,
+                sequence: projectDeleted.time.deleted,
+              })
+              writeWorkLedgerEventData(writeData, {
+                type: "space.artifact-changed",
+                sourceType: Project.Event.Deleted.type,
+                projectID: projectDeleted.id,
+                directory: projectDeleted.worktree,
+                action: "removed",
+                sequence: 0,
+              })
               return
             }
             const projectEvent = workLedgerGlobalBusProjectEvent(event)

@@ -58,6 +58,15 @@ import * as model from "./session-model"
 import * as relocation from "./session-relocation"
 import * as queries from "./session-queries"
 import * as SessionOwnership from "./ownership-reader"
+import {
+  SESSION_SNAPSHOT_SCHEMA_VERSION,
+  SessionSnapshotAttachment,
+  SessionSnapshotAttachmentError,
+  SessionSnapshotVersionError,
+  assertSupportedSnapshotSchemaVersion,
+  collectSnapshotAttachmentReferences,
+  materializeSnapshotAttachments,
+} from "./snapshot-transfer"
 import * as tree from "./session-tree"
 import * as mutations from "./message-mutations"
 import * as config from "./session-config"
@@ -347,6 +356,11 @@ export namespace Session {
           .get()
         if (!row) throw new NotFoundError({ message: `Session not found: ${input.sessionID}` })
         if (previous && previous.title !== row.title) ArtifactSpace.refreshSpaceOwner(db, row.id, "session", row.title)
+        ArtifactSpace.notifySessionArchiveChangedInTransaction(db, {
+          sessionID: row.id,
+          projectID: row.project_id,
+          directory: row.directory,
+        })
         const info = fromRow(row)
         Bus.publishOwnedInTransaction(Event.Updated, {
           info,
@@ -836,8 +850,13 @@ export namespace Session {
   export const updatePartDelta = partOps.updatePartDelta
   export const updatePartDeltaWithSignal = partOps.updatePartDeltaWithSignal
 
+  export const SNAPSHOT_SCHEMA_VERSION = SESSION_SNAPSHOT_SCHEMA_VERSION
+  export const SnapshotVersionError = SessionSnapshotVersionError
+  export const SnapshotAttachmentError = SessionSnapshotAttachmentError
+
   export const importSnapshot = fn(
     z.object({
+      schemaVersion: z.unknown().optional(),
       info: Info,
       messages: z.array(Message.WithParts).superRefine((messages, ctx) => {
         const seen = new Set<string>()
@@ -848,8 +867,28 @@ export namespace Session {
           seen.add(info.id)
         }
       }),
+      attachments: z.array(SessionSnapshotAttachment).optional(),
     }),
     async (input) => {
+      assertSupportedSnapshotSchemaVersion(input.schemaVersion)
+      if (collectSnapshotAttachmentReferences(input.messages).length > 0) {
+        Database.readSnapshot((db) => {
+          Project.assertDurableAdmissionOpen(db, input.info.projectID)
+          assertSessionDeletionAdmissionInTransaction(db, input.info.id)
+          const owner = db.select().from(SessionTable).where(eq(SessionTable.id, input.info.id)).get()
+          if (owner && (owner.project_id !== input.info.projectID || owner.parent_id !== (input.info.parentID ?? null))) {
+            throw new HostProcessingFaultError(`Session snapshot ${input.info.id} cannot change its project or parent`)
+          }
+          if (!owner && Instance.project.id !== input.info.projectID) {
+            throw new HostProcessingFaultError(`Session snapshot ${input.info.id} conflicts with Project directory or replay ownership`)
+          }
+        })
+        await materializeSnapshotAttachments({
+          projectID: input.info.projectID,
+          messages: input.messages,
+          attachments: input.attachments,
+        })
+      }
       withMutationTransaction((db) => {
         Project.assertDurableAdmissionOpen(db, input.info.projectID)
         assertSessionDeletionAdmissionInTransaction(db, input.info.id)

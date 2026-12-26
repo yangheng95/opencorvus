@@ -54,6 +54,7 @@ async function runTaskLoopInner(input: {
   {
     const { EngineGit } = await import("@/engine/git")
     const result = await EngineGit.prepare(task)
+    if (signal?.aborted) return
     if (result.error) {
       log.error("EngineGit.prepare failed", { taskID, error: result.error })
       recordTaskInfrastructureError({
@@ -74,6 +75,8 @@ async function runTaskLoopInner(input: {
       })
     }
   }
+
+  if (signal?.aborted) return
 
   log.info("decision point", { taskID, note: event?.note })
 

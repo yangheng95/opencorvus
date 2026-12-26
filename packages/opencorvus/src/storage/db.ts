@@ -361,13 +361,13 @@ export namespace Database {
     }
   }
 
-  let maintenance: { rebuildFts?: boolean } | undefined
+  let maintenance: { rebuildFts?: boolean; rebuildDerivedIndexes?: readonly string[] } | undefined
   let schemaProgress: ((progress: SchemaMigrationProgress) => void) | undefined
 
   /** Observe only the synchronous open, without retaining a launch on the cached client. */
   export function prepareClient(
     onProgress?: (progress: SchemaMigrationProgress) => void,
-    repair?: { rebuildFts?: boolean },
+    repair?: { rebuildFts?: boolean; rebuildDerivedIndexes?: readonly string[] },
   ) {
     if (repair && state.sqlite) close()
     const previousMaintenance = maintenance
@@ -417,7 +417,11 @@ export namespace Database {
           rebuildLegacy: true,
           reconcileDerivedIndexes: (txSqlite) =>
             reconcileDerivedIndexesInTransaction(txSqlite, {
-              forceNames: maintenance?.rebuildFts ? new Set<string>() : undefined,
+              forceNames: maintenance?.rebuildFts
+                ? new Set<string>()
+                : maintenance?.rebuildDerivedIndexes?.length
+                  ? new Set(maintenance.rebuildDerivedIndexes)
+                  : undefined,
             }),
           validate: () =>
             provideDatabaseContext(

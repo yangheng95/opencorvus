@@ -156,6 +156,23 @@ export function notifyRemovedForMessageInTransaction(db: Database.TxOrDb, messag
   })
 }
 
+export function notifySessionArchiveChangedInTransaction(
+  db: Database.TxOrDb,
+  input: { sessionID: string; projectID: string; directory: string },
+): void {
+  const existing = db.get<{ id: string }>(
+    sql`SELECT id FROM artifact_space_entry
+        WHERE session_id = ${input.sessionID} OR owner_id = ${input.sessionID}
+        LIMIT 1`,
+  )
+  if (!existing) return
+  emitArtifactSpaceChangedAfterCommit({
+    projectID: input.projectID,
+    directory: input.directory,
+    action: "upserted",
+  })
+}
+
 export function refreshSpaceOwner(db: Database.TxOrDb, ownerID: string, kind: "session" | "task", title: string) {
   const scope = kind === "task" ? sql`owner_kind='task'` : sql`owner_kind!='task'`
   for (const id of projection.spaceKeys(db, sql`

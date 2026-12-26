@@ -110,8 +110,18 @@ export const Discovery = z
   })
 export type Discovery = z.infer<typeof Discovery>
 
+export const DeletedInfo = z.object({
+  id: z.string(),
+  worktree: z.string(),
+  time: z.object({
+    deleted: z.number(),
+  }),
+})
+export type DeletedInfo = z.infer<typeof DeletedInfo>
+
 export const Event = {
   Updated: BusEvent.define("project.updated", Info),
+  Deleted: BusEvent.define("project.deleted", DeletedInfo),
 }
 
 export function fromRow(row: Row): Info {

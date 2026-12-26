@@ -182,7 +182,7 @@ test.each([
 test("unreadable bytes retain SQLite's diagnostic code and message", () => {
   fs.writeFileSync(Database.Path(), "This file is not a SQLite database.")
   expect(inspectDatabaseHealth()).toMatchObject({
-    status: "locked_or_unreadable",
+    status: "integrity_error",
     exists: true,
     errorCode: "SQLITE_NOTADB",
     errorMessage: expect.any(String),

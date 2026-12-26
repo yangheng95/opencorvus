@@ -1,6 +1,7 @@
 import { ArtifactSpaceChanged } from "./events"
 import {
   notifyRemovedForMessageInTransaction,
+  notifySessionArchiveChangedInTransaction,
   removeSessionFilePartInTransaction,
   syncAssistantFilePartInTransaction,
   syncEngineArtifactInTransaction,
@@ -26,6 +27,7 @@ export const ArtifactSpace = {
   refreshSpaceOwner,
   removeSessionFilePartInTransaction,
   notifyRemovedForMessageInTransaction,
+  notifySessionArchiveChangedInTransaction,
 } as const
 
 export type { ArtifactSpaceListQuery } from "./query"

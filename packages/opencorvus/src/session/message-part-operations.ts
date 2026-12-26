@@ -11,7 +11,7 @@ import { Bus } from "@/bus"
 import z from "zod"
 import { Identifier } from "../id/id"
 import { Database, NotFoundError, eq, and, sql } from "../storage/db"
-import { MessageTable, PartTable, ToolPartRequestTable } from "./session.sql"
+import { MessageTable, PartTable, SessionTable, ToolPartRequestTable } from "./session.sql"
 import { Message } from "./message"
 import { MessageStore } from "./message-store"
 import { fn } from "@opencorvus-ai/util/fn"
@@ -47,17 +47,27 @@ export const removeMessage = fn(
       )
       SessionRolloutMemory.invalidateConversation(db, input.sessionID)
       ArtifactSpace.notifyRemovedForMessageInTransaction(db, input.messageID)
+      const sessionOwner = db
+        .select({ projectID: SessionTable.project_id, directory: SessionTable.directory })
+        .from(SessionTable)
+        .where(eq(SessionTable.id, input.sessionID))
+        .get()
+      if (!sessionOwner) throw new NotFoundError({ message: `Session not found: ${input.sessionID}` })
       const removed = db
         .delete(MessageTable)
         .where(and(eq(MessageTable.id, input.messageID), eq(MessageTable.session_id, input.sessionID)))
         .returning({ id: MessageTable.id })
         .get()
       if (!removed) throw new NotFoundError({ message: `Message not found: ${input.messageID}` })
-      Bus.publishOwnedInTransaction(Message.Event.Removed, {
-        sessionID: input.sessionID,
-        messageID: input.messageID,
-        info,
-      })
+      Bus.publishProjectOwnedInTransaction(
+        Message.Event.Removed,
+        {
+          sessionID: input.sessionID,
+          messageID: input.messageID,
+          info,
+        },
+        sessionOwner,
+      )
     })
     return input.messageID
   },
@@ -99,13 +109,23 @@ export function removePartInTransaction(
       url: removed.url,
     })
   }
+  const sessionOwner = db
+    .select({ projectID: SessionTable.project_id, directory: SessionTable.directory })
+    .from(SessionTable)
+    .where(eq(SessionTable.id, input.sessionID))
+    .get()
+  if (!sessionOwner) throw new NotFoundError({ message: `Session not found: ${input.sessionID}` })
   SessionRolloutMemory.invalidateConversation(db, input.sessionID)
-  Bus.publishOwnedInTransaction(Message.Event.PartRemoved, {
-    sessionID: input.sessionID,
-    messageID: input.messageID,
-    partID: input.partID,
-    partType,
-  })
+  Bus.publishProjectOwnedInTransaction(
+    Message.Event.PartRemoved,
+    {
+      sessionID: input.sessionID,
+      messageID: input.messageID,
+      partID: input.partID,
+      partType,
+    },
+    sessionOwner,
+  )
 }
 
 export const removePart = fn(

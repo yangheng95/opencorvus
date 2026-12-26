@@ -187,7 +187,7 @@ export namespace SessionHarnessDriver {
             try {
               let persisted: Message.WithParts
               {
-                using preparation = SessionInboxRunner.preparing(session, reservation.cancel)
+                using preparation = SessionInboxRunner.preparing(session, reservation.cancel, op.messageID)
                 const signal = options?.signal ? AbortSignal.any([reservation.signal, options.signal]) : reservation.signal
                 persisted = await SessionPrompt.prompt(promptInput, { signal })
               }
@@ -222,7 +222,7 @@ export namespace SessionHarnessDriver {
                 })
               })
               SessionInboxRunner.trackTurn(sessionID, {
-                kind: "user_turn", directory: session.directory, reservation, done,
+                kind: "user_turn", directory: session.directory, messageID, reservation, done,
               })
               if (op.wait === false) return receipt(persisted, true)
               // A caller attached behind a different input may withdraw its

@@ -19,9 +19,14 @@ class ImportFileInvalidJsonError extends Error {
 
 async function readSessionImportFile(file: string) {
   const { Session } = await import("../../session")
+  const { assertSupportedSnapshotSchemaVersion } = await import("../../session/snapshot-transfer")
   const { Filesystem } = await import("../../util/filesystem")
   try {
-    return await Filesystem.readJson<Parameters<typeof Session.importSnapshot>[0]>(file)
+    const raw = await Filesystem.readJson<Parameters<typeof Session.importSnapshot>[0]>(file)
+    if (raw && typeof raw === "object" && "schemaVersion" in raw) {
+      assertSupportedSnapshotSchemaVersion((raw as { schemaVersion?: unknown }).schemaVersion)
+    }
+    return raw
   } catch (error) {
     if (Filesystem.isEnoent(error)) throw new ImportFileMissingError(file)
     if (error instanceof SyntaxError) throw new ImportFileInvalidJsonError(file, { cause: error })

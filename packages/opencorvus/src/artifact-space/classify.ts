@@ -284,7 +284,20 @@ export function extractInteractivePreviewMeta(payload: Record<string, unknown>):
       const markdown = typeof payload.markdown === "string" ? payload.markdown : ""
       if (markdown) {
         byteSize = Buffer.byteLength(markdown, "utf8")
-        const snippet = markdown.replace(/^#+\s*/gm, "").replace(/\s+/g, " ").trim().slice(0, 140)
+        const snippet = markdown
+          .replace(/```[\s\S]*?```/g, " ")
+          .replace(/^\|?\s*:?-{3,}:?(?:\s*\|\s*:?-{3,}:?)+\s*\|?\s*$/gm, " ")
+          .replace(/^\s*\|/gm, "")
+          .replace(/\|\s*$/gm, "")
+          .replace(/\s*\|\s*/g, " · ")
+          .replace(/^#+\s*/gm, "")
+          .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+          .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+          .replace(/(\*\*|__|\*|_|~~|`)(.*?)\1/g, "$2")
+          .replace(/[*_`~]+/g, "")
+          .replace(/\s+/g, " ")
+          .trim()
+          .slice(0, 140)
         subtitle = snippet || null
         extraSearch.push(markdown.slice(0, 1_500))
       }

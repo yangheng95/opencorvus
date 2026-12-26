@@ -24,12 +24,15 @@ export namespace SessionInboxRunner {
   interface BackgroundTurn {
     kind: "inbox" | "user_turn"
     directory: string
+    messageID?: string
     reservation: RuntimeExecutionReservation
     done: Promise<unknown>
     retryThrough?: number
   }
 
-  type LocalTurn = BackgroundTurn | { kind: "preparing"; directory: string; cancel: (reason: ExecutionCancellationError) => void }
+  type LocalTurn =
+    | BackgroundTurn
+    | { kind: "preparing"; directory: string; messageID?: string; cancel: (reason: ExecutionCancellationError) => void }
   const turns = new Map<string, Set<LocalTurn>>()
 
   function register(sessionID: string, turn: LocalTurn) {
@@ -43,8 +46,20 @@ export namespace SessionInboxRunner {
   }
 
   /** Stop can withdraw a submission during preflight, before it has a durable identity. */
-  export function preparing(session: Pick<Session.Info, "id" | "directory">, cancel: (reason: ExecutionCancellationError) => void) {
-    return { [Symbol.dispose]: register(session.id, { kind: "preparing", directory: session.directory, cancel }) }
+  export function preparing(
+    session: Pick<Session.Info, "id" | "directory">,
+    cancel: (reason: ExecutionCancellationError) => void,
+    messageID?: string,
+  ) {
+    return { [Symbol.dispose]: register(session.id, { kind: "preparing", directory: session.directory, messageID, cancel }) }
+  }
+
+  /** Whether this process currently owns a preparing or admitted turn for the exact input message. */
+  export function hasLocalTurnForInput(sessionID: string, directory: string, messageID: string): boolean {
+    for (const turn of turns.get(sessionID) ?? []) {
+      if (turn.directory === directory && turn.messageID === messageID) return true
+    }
+    return false
   }
 
   export function trackTurn(sessionID: string, turn: BackgroundTurn) {

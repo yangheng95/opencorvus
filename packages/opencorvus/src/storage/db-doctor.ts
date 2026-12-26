@@ -239,22 +239,13 @@ function inspectCurrentSchema(sqlite: SQLite, actual: SchemaObject[], ddl: strin
   if (report.authoritativeDrift.length) return "authoritative_drift"
   assertQuickCheck(sqlite)
   assertForeignKeys(sqlite)
-  if (expectedAuthority.has("table:artifact_space_entry") && !ownership.missing.has("artifact_space_fts")) {
-    // Probe both directions with rowid lookups. Stop at the first mismatched
-    // identity per class, including equal-size indexes with the wrong rows.
-    const problems = queryAllFinalized<{ problem: string }>(sqlite, `
-      SELECT 'artifact_space_entry missing or mismatched search identity' problem WHERE EXISTS (
-        SELECT 1 FROM artifact_space_entry e LEFT JOIN artifact_space_fts f ON f.rowid=e.rowid
-        WHERE f.entry_id IS NOT e.id OR f.project_id IS NOT e.project_id LIMIT 1)
-      UNION ALL SELECT 'artifact_space_fts extra search identity' WHERE EXISTS (
-        SELECT 1 FROM artifact_space_fts f LEFT JOIN artifact_space_entry e ON e.rowid=f.rowid
-        WHERE e.id IS NULL LIMIT 1)
-      UNION ALL SELECT 'artifact_space_pin orphaned identity' WHERE EXISTS (
-        SELECT 1 FROM artifact_space_pin p LEFT JOIN artifact_space_entry e ON e.id=p.entry_id
-        WHERE e.project_id IS NOT p.project_id LIMIT 1)`)
-    report.reconcilableDrift.push(...problems.map(row => row.problem))
-    if (problems.length && !report.staleDerivedIndexes.includes("artifact_space_fts")) {
-      report.staleDerivedIndexes.push("artifact_space_fts")
+  for (const def of DERIVED_INDEX_DEFINITIONS) {
+    if (ownership.missing.has(def.name) || !def.inspectConsistency) continue
+    const problems = def.inspectConsistency(sqlite)
+    if (!problems.length) continue
+    report.reconcilableDrift.push(...problems)
+    if (!report.staleDerivedIndexes.includes(def.name)) {
+      report.staleDerivedIndexes.push(def.name)
     }
   }
   if (report.reconcilableDrift.length || report.staleDerivedIndexes.length) return "reconcilable_drift"
@@ -325,7 +316,9 @@ export function inspectDatabaseHealth(
   } catch (error) {
     report.errorCode = extractDatabaseFailureDiagnostics(error).errorCode ?? stringField(error, "code")
     report.status =
-      report.errorCode === "DATA_INTEGRITY_ERROR" || report.errorCode?.startsWith("SQLITE_CORRUPT")
+      report.errorCode === "DATA_INTEGRITY_ERROR" ||
+      report.errorCode === "SQLITE_NOTADB" ||
+      report.errorCode?.startsWith("SQLITE_CORRUPT")
         ? "integrity_error"
         : "locked_or_unreadable"
     report.errorMessage = error instanceof Error ? error.message : String(error)
@@ -341,10 +334,14 @@ export type DatabaseRepairReceipt = {
 }
 
 export function repairDatabase(options?: { rebuildFts?: boolean }): DatabaseRepairReceipt {
-  const rebuildFts = options?.rebuildFts || inspectDatabaseHealth().staleDerivedIndexes.includes("artifact_space_fts")
-  Database.prepareClient(undefined, { rebuildFts })
+  const staleDerivedIndexes = options?.rebuildFts ? [] : inspectDatabaseHealth().staleDerivedIndexes
+  Database.prepareClient(undefined, {
+    rebuildFts: options?.rebuildFts,
+    rebuildDerivedIndexes: staleDerivedIndexes,
+  })
   const receipt = Database.lastSchemaReceipt()
   if (!receipt) throw new Error("Database opened without a schema receipt.")
-  const rebuiltDerivedIndexes = rebuildFts ? receipt.rebuiltDerivedIndexes : undefined
+  const rebuiltDerivedIndexes =
+    options?.rebuildFts || staleDerivedIndexes.length > 0 ? receipt.rebuiltDerivedIndexes : undefined
   return { path: Database.Path(), receipt, ...(rebuiltDerivedIndexes ? { rebuiltDerivedIndexes } : {}) }
 }

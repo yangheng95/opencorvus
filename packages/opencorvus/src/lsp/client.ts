@@ -115,7 +115,7 @@ export class LspClient {
   private writeQueue: Promise<void> = Promise.resolve()
   private readonly documentQueue = new Map<string, Promise<unknown>>()
   private documentVersions = new Map<string, number>()
-  private diagnosticsByUri = new Map<string, { version: number; diagnostics: LspDiagnostic[] }>()
+  private diagnosticsByUri = new Map<string, { version: number; diagnostics: LspDiagnostic[]; versioned: boolean }>()
   private diagnosticWaiters = new Map<string, Set<() => void>>()
   private closed = false
   private exited = false
@@ -396,11 +396,24 @@ export class LspClient {
         const params = message.params as { uri?: string; diagnostics?: LspDiagnostic[]; version?: number }
         if (typeof params.uri === "string" && Array.isArray(params.diagnostics)) {
           const uri = canonicalDocumentUri(params.uri)
-          // Unversioned diagnostics can only describe an unopened cross-file URI.
-          const version = params.version ?? 0
-          if (!Number.isSafeInteger(version) || version < (this.documentVersions.get(uri) ?? 0) ||
-            version < (this.diagnosticsByUri.get(uri)?.version ?? 0)) return
-          this.diagnosticsByUri.set(uri, { version, diagnostics: params.diagnostics })
+          const openVersion = this.documentVersions.get(uri) ?? 0
+          const hasExplicitVersion = params.version !== undefined
+          // Compliant LSP servers such as typescript-language-server may omit
+          // the optional publishDiagnostics.version field. Associate unversioned
+          // reports with the currently synchronized open version while still
+          // rejecting explicitly older version numbers and keeping versioned
+          // reports authoritative when both arrive for the same revision.
+          const version = hasExplicitVersion ? params.version! : openVersion
+          if (!Number.isSafeInteger(version) || version < openVersion) return
+          const existing = this.diagnosticsByUri.get(uri)
+          if (
+            existing &&
+            (version < existing.version ||
+              (!hasExplicitVersion && existing.versioned && version === existing.version))
+          ) {
+            return
+          }
+          this.diagnosticsByUri.set(uri, { version, diagnostics: params.diagnostics, versioned: hasExplicitVersion })
           for (const notify of this.diagnosticWaiters.get(uri) ?? []) notify()
         }
       }

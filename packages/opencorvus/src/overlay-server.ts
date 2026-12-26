@@ -26,7 +26,20 @@ const WorkArtifactAcceptanceDebugCommand =
     : undefined
 
 const rawArgs = hideBin(process.argv)
-const firstPositional = rawArgs.find((arg) => !arg.startsWith("-"))
+const VALUE_TAKING_OPTIONS = new Set(["--log-level", "--port", "--hostname", "--cors"])
+function firstTopLevelCommand(args: readonly string[]): string | undefined {
+  for (let i = 0; i < args.length; i++) {
+    const token = args[i]!
+    if (token === "--") return undefined
+    if (token.startsWith("-")) {
+      if (!token.includes("=") && VALUE_TAKING_OPTIONS.has(token)) i++
+      continue
+    }
+    return token
+  }
+  return undefined
+}
+const firstPositional = firstTopLevelCommand(rawArgs)
 const knownTopLevelCommands = new Set([
   "serve",
   "mcp",

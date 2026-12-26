@@ -40,7 +40,7 @@ const groups = {
     lazy(commands.doctor, async () => (await import("./cmd/doctor")).DoctorCommand),
     // The external command supplies the complete option and subcommand tree.
     lazy(
-      { command: "sandbox [subcommand..]", describe: "inspect and validate OS sandbox isolation" },
+      { command: "sandbox <subcommand>", describe: "inspect and validate OS sandbox isolation" },
       async () => (await import("./cmd/sandbox")).SandboxCommand,
     ),
   ],

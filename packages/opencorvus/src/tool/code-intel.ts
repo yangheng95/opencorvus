@@ -15,7 +15,13 @@ const DIAGNOSTIC_SEVERITY_LABELS: Record<number, "error" | "warning" | "informat
   4: "hint",
 }
 
-const ZERO_BASED_RANGE_KEYS = new Set(["range", "selectionRange", "targetRange", "targetSelectionRange"])
+const ZERO_BASED_RANGE_KEYS = new Set([
+  "range",
+  "selectionRange",
+  "targetRange",
+  "targetSelectionRange",
+  "originSelectionRange",
+])
 
 function isZeroBasedPosition(value: unknown): value is { line: number; character: number } {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false

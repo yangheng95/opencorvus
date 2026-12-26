@@ -1552,6 +1552,7 @@ export type Event =
   | EventPermissionReplied
   | EventPermissionTerminated
   | EventProjectConfigChanged
+  | EventProjectDeleted
   | EventProjectMemoryNoticeChanged
   | EventProjectMemoryOrganizeRequested
   | EventProjectUpdated
@@ -2102,6 +2103,17 @@ export type EventPermissionTerminated = {
 export type EventProjectConfigChanged = {
   properties: Config
   type: "project.config.changed"
+}
+
+export type EventProjectDeleted = {
+  properties: {
+    id: string
+    time: {
+      deleted: number
+    }
+    worktree: string
+  }
+  type: "project.deleted"
 }
 
 export type EventProjectMemoryNoticeChanged = {
@@ -25750,9 +25762,11 @@ export type LspDiagnosticsResponses = {
    * Check a file or unsaved editor buffer
    */
   200: {
+    diagnosticStatus?: "received" | "timeout" | "superseded" | "closed"
     diagnostics: Array<EditorDiagnostic>
     file: string
     server?: string
+    version?: number
   }
 }
 

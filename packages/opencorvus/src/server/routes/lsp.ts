@@ -25,7 +25,14 @@ const Diagnostic = Range.extend({
   code: z.union([z.string(), z.number()]).optional(),
   source: z.string().optional(),
 }).meta({ ref: "EditorDiagnostic" })
-const Diagnostics = z.strictObject({ file: FilePath, server: z.string().optional(), diagnostics: Diagnostic.array() })
+const DiagnosticStatus = z.enum(["received", "timeout", "superseded", "closed"])
+const Diagnostics = z.strictObject({
+  file: FilePath,
+  server: z.string().optional(),
+  diagnostics: Diagnostic.array(),
+  diagnosticStatus: DiagnosticStatus.optional(),
+  version: Count.optional(),
+})
 const Hover = z.strictObject({ found: z.boolean(), contents: z.string().optional(), range: Range.optional() })
 const Definitions = z.strictObject({ locations: Range.extend({ path: FilePath }).array() })
 const Problems = z

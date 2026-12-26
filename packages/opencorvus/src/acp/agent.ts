@@ -19,6 +19,7 @@ import { log, sendUsageUpdate } from "./agent-usage"
 import { effectiveAcpSelection, resolveAcpPrimaryMode, resolvePersistedAcpPrimaryMode, decodeAcpSessionListCursor, type AcpSessionListCursor, type AcpPrimarySurface, buildAvailableModels, modelVariants, selectableAcpModes, modelConfigOptions, buildVariantMeta } from "./agent-options"
 import { parseUri, isHttpUri } from "./agent-content"
 import { AcpEvents } from "./agent-events"
+import { mapAcpSessionLookupError } from "./session"
 
 type PromptOccurrence = {
   inputMessageID: string
@@ -299,7 +300,7 @@ export namespace ACP {
           const session = sessionID
             ? await this.sdk.session.get({ sessionID, directory }, { throwOnError: false }).then(({ data, error }) => {
                 if (error !== undefined) {
-                  throw RequestError.internalError({ sessionID, error }, "OpenCorvus session identity request failed")
+                  mapAcpSessionLookupError(sessionID, "session.get", error)
                 }
                 if (!data) throw new Error(`Session ${sessionID} identity response missing`)
                 return data
@@ -337,9 +338,12 @@ export namespace ACP {
             sessionID: sessionId,
             directory,
           },
-          { throwOnError: true },
+          { throwOnError: false },
         )
         .then((response) => {
+          if (response.error !== undefined) {
+            mapAcpSessionLookupError(sessionId, "session.messages", response.error)
+          }
           if (!Array.isArray(response.data)) {
             throw new Error(`Session ${sessionId} history response missing messages`)
           }

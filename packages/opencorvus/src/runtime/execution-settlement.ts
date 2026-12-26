@@ -129,6 +129,73 @@ export namespace RuntimeExecutionSettlement {
     return false
   }
 
+  /**
+   * Cancel and join every in-process `task_control_activation` reservation
+   * belonging to `taskID` (both pre-lease reservations labelled with the
+   * task prefix and bound activations) before publishing stop settlement.
+   */
+  export async function cancelAndWaitTaskActivations(input: {
+    taskID: string
+    reason: unknown
+    inactivityTimeoutMilliseconds: number
+    signal?: AbortSignal
+  }): Promise<void> {
+    const labelPrefix = `task-control:${input.taskID}:`
+    const matchesTask = (entry: Entry) =>
+      entry.kind === "task_control_activation" &&
+      (entry.activation?.taskID === input.taskID || entry.label.startsWith(labelPrefix))
+    const cancelMatching = () => {
+      const failures: unknown[] = []
+      for (const entry of entries) {
+        if (!matchesTask(entry)) continue
+        try {
+          entry.requestCancellation(input.reason)
+        } catch (error) {
+          failures.push(error)
+        }
+      }
+      if (failures.length > 0) {
+        throw new AggregateError(failures, `Task activation cancellation failed for ${input.taskID}`)
+      }
+    }
+    input.signal?.throwIfAborted()
+    cancelMatching()
+    const snapshot = () => {
+      cancelMatching()
+      return [...entries].filter(matchesTask).map(({ label, settled }) => ({ label, settled }))
+    }
+    if (snapshot().length === 0) return
+    const wait = waitForRuntimeSettlementIdle({
+      snapshot,
+      inactivityTimeoutMilliseconds: input.inactivityTimeoutMilliseconds,
+      inactivityError: (labels) =>
+        new RuntimeExecutionSettlementInactivityError(
+          ["task_control_activation"],
+          labels,
+          input.inactivityTimeoutMilliseconds,
+        ),
+    })
+    if (!input.signal) return wait
+    return new Promise<void>((resolve, reject) => {
+      const onAbort = () => reject(input.signal!.reason)
+      if (input.signal!.aborted) {
+        onAbort()
+        return
+      }
+      input.signal!.addEventListener("abort", onAbort, { once: true })
+      wait.then(
+        () => {
+          input.signal!.removeEventListener("abort", onAbort)
+          resolve()
+        },
+        (error) => {
+          input.signal!.removeEventListener("abort", onAbort)
+          reject(error)
+        },
+      )
+    })
+  }
+
   export function reserve(kind: RuntimeExecutionKind, label: string): RuntimeExecutionReservation {
     assertAdmissionOpen(kind)
     const controller = new AbortController()

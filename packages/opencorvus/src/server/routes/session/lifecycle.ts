@@ -31,6 +31,7 @@ import { SessionControl } from "@/session/control"
 import { currentControlLease } from "@/engine/control-lease"
 import { SessionPromptOwner } from "@/session/prompt/owner"
 import { SessionPromptState } from "@/session/prompt/state"
+import { SessionInboxRunner } from "@/session/inbox-runner"
 import { compactionRequests, log, MissionSessionAuthorityConflict } from "./shared"
 
 const SessionCopyBadRequest = {
@@ -442,8 +443,15 @@ export function SessionLifecycleRoutes() {
         }
         if (expectedInputMessageID !== undefined) {
           const current = SessionStatus.executionOccurrence(session.id)
-          if (current?.inputMessageID !== expectedInputMessageID || !current.status || !SessionStatus.isExecuting(current.status))
-            return c.json(false)
+          const executingCurrent =
+            current?.inputMessageID === expectedInputMessageID &&
+            Boolean(current.status && SessionStatus.isExecuting(current.status))
+          const preparingOrTracked = SessionInboxRunner.hasLocalTurnForInput(
+            session.id,
+            session.directory,
+            expectedInputMessageID,
+          )
+          if (!executingCurrent && !preparingOrTracked) return c.json(false)
         }
         await port.submit({
           type: "interrupt",

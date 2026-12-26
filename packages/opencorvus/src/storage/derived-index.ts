@@ -16,6 +16,8 @@ export type DerivedIndexDefinition = {
   readonly triggerDDL?: string
   /** Deterministically populate the freshly created derived index from authoritative tables. */
   readonly populate: (sqlite: SQLite) => void
+  /** Read-only bidirectional identity check against authoritative source rows. */
+  readonly inspectConsistency?: (sqlite: SQLite) => string[]
 }
 
 const MEMORY_FTS_DDL = `CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(
@@ -207,18 +209,178 @@ function parseStringArrayJson(raw: string): string[] {
   }
 }
 
+function inspectMemoryFtsConsistency(sqlite: SQLite): string[] {
+  const rows = queryAllFinalized<{ problem: string }>(
+    sqlite,
+    `SELECT 'memory_fts missing eligible memory_chunk identity' AS problem WHERE EXISTS (
+       SELECT 1 FROM memory_chunk mc
+       JOIN memory_file mf ON mf.id = mc.file_id AND mf.project_id = mc.project_id
+       WHERE mf.kind NOT IN ('user_message', 'project_context')
+         AND NOT EXISTS (
+           SELECT 1 FROM memory_fts f WHERE f.chunk_id = mc.id AND f.project_id = mc.project_id
+         )
+       LIMIT 1
+     )
+     UNION ALL
+     SELECT 'memory_fts extra or ineligible search identity' AS problem WHERE EXISTS (
+       SELECT 1 FROM memory_fts f
+       LEFT JOIN memory_chunk mc ON mc.id = f.chunk_id AND mc.project_id = f.project_id
+       LEFT JOIN memory_file mf ON mf.id = mc.file_id AND mf.project_id = mc.project_id
+       WHERE mc.id IS NULL OR mf.id IS NULL OR mf.kind IN ('user_message', 'project_context')
+       LIMIT 1
+     )`,
+  )
+  return rows.map((row) => row.problem)
+}
+
+function inspectMemoryRolloutFtsConsistency(sqlite: SQLite): string[] {
+  const tableExists = queryAllFinalized<{ name: string }>(
+    sqlite,
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'memory_rollout_summary' LIMIT 1",
+  )
+  if (tableExists.length === 0) return []
+  const rows = queryAllFinalized<{ problem: string }>(
+    sqlite,
+    `SELECT 'memory_rollout_fts missing ready rollout identity' AS problem WHERE EXISTS (
+       SELECT 1 FROM memory_rollout_summary s
+       WHERE s.extraction_status = 'ready'
+         AND NOT EXISTS (
+           SELECT 1 FROM memory_rollout_fts f
+           WHERE f.session_id = s.session_id AND f.project_id = s.project_id
+         )
+       LIMIT 1
+     )
+     UNION ALL
+     SELECT 'memory_rollout_fts extra or stale rollout identity' AS problem WHERE EXISTS (
+       SELECT 1 FROM memory_rollout_fts f
+       LEFT JOIN memory_rollout_summary s
+         ON s.session_id = f.session_id AND s.project_id = f.project_id AND s.extraction_status = 'ready'
+       WHERE s.session_id IS NULL
+       LIMIT 1
+     )`,
+  )
+  return rows.map((row) => row.problem)
+}
+
+function inspectConversationUserFtsConsistency(sqlite: SQLite): string[] {
+  const problems: string[] = []
+  const extra = queryAllFinalized<{ found: number }>(
+    sqlite,
+    `SELECT 1 AS found FROM conversation_user_fts f
+     LEFT JOIN part p ON p.rowid = f.rowid
+     LEFT JOIN message m ON m.id = p.message_id
+     LEFT JOIN session s ON s.id = m.session_id
+     WHERE p.id IS NULL
+        OR f.part_id IS NOT p.id
+        OR f.message_id IS NOT p.message_id
+        OR s.id IS NULL
+        OR s.kind = 'system'
+        OR EXISTS (
+          SELECT 1 FROM protocol_event pe
+          WHERE pe.aggregate_type = 'session'
+            AND pe.aggregate_id = s.id
+            AND pe.type = 'session.deleted'
+        )
+        OR json_extract(m.data, '$.role') IS NOT 'user'
+        OR json_extract(m.data, '$.author') IS NOT 'user'
+        OR json_extract(m.data, '$.copySources') IS NOT NULL
+        OR json_extract(p.data, '$.type') IS NOT 'text'
+        OR json_type(p.data, '$.text') IS NOT 'text'
+        OR (json_extract(p.data, '$.kind') IS NOT NULL AND json_extract(p.data, '$.kind') != 'user_content')
+        OR (json_extract(p.data, '$.source') IS NOT NULL AND json_extract(p.data, '$.source') != 'user')
+     LIMIT 1`,
+  )
+  if (extra.length > 0) problems.push("conversation_user_fts extra or mismatched search identity")
+
+  const selectMissing = sqlite.query<ConversationBackfillRow, [number, number]>(
+    `SELECT
+      p.rowid AS part_rowid,
+      p.id AS part_id,
+      p.message_id AS message_id,
+      json_extract(p.data, '$.text') AS text
+     FROM part p
+     JOIN message m ON m.id = p.message_id
+     JOIN session s ON s.id = m.session_id
+     LEFT JOIN conversation_user_fts f ON f.rowid = p.rowid
+     WHERE p.rowid > ?
+       AND (f.rowid IS NULL OR f.part_id IS NOT p.id OR f.message_id IS NOT p.message_id)
+       AND s.kind != 'system'
+       AND NOT EXISTS (
+         SELECT 1 FROM protocol_event pe
+         WHERE pe.aggregate_type = 'session'
+           AND pe.aggregate_id = s.id
+           AND pe.type = 'session.deleted'
+       )
+       AND json_extract(m.data, '$.role') = 'user'
+       AND json_extract(m.data, '$.author') = 'user'
+       AND json_extract(m.data, '$.copySources') IS NULL
+       AND json_extract(p.data, '$.type') = 'text'
+       AND json_type(p.data, '$.text') = 'text'
+       AND (json_extract(p.data, '$.kind') IS NULL OR json_extract(p.data, '$.kind') = 'user_content')
+       AND (json_extract(p.data, '$.source') IS NULL OR json_extract(p.data, '$.source') = 'user')
+     ORDER BY p.rowid ASC
+     LIMIT ?`,
+  )
+  try {
+    let lastRowid = 0
+    while (true) {
+      const batch = selectMissing.all(lastRowid, CONVERSATION_BACKFILL_BATCH_SIZE)
+      if (batch.length === 0) break
+      for (const row of batch) {
+        lastRowid = row.part_rowid
+        if (sanitizeConversationSearchText(row.text).trim()) {
+          problems.push("conversation_user_fts missing eligible user message search identity")
+          return problems
+        }
+      }
+      if (batch.length < CONVERSATION_BACKFILL_BATCH_SIZE) break
+    }
+  } finally {
+    selectMissing.finalize()
+  }
+  return problems
+}
+
+function inspectArtifactSpaceFtsConsistency(sqlite: SQLite): string[] {
+  const tableExists = queryAllFinalized<{ name: string }>(
+    sqlite,
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'artifact_space_entry' LIMIT 1",
+  )
+  if (tableExists.length === 0) return []
+  const rows = queryAllFinalized<{ problem: string }>(
+    sqlite,
+    `SELECT 'artifact_space_entry missing or mismatched search identity' AS problem WHERE EXISTS (
+       SELECT 1 FROM artifact_space_entry e LEFT JOIN artifact_space_fts f ON f.rowid = e.rowid
+       WHERE f.entry_id IS NOT e.id OR f.project_id IS NOT e.project_id LIMIT 1
+     )
+     UNION ALL
+     SELECT 'artifact_space_fts extra search identity' AS problem WHERE EXISTS (
+       SELECT 1 FROM artifact_space_fts f LEFT JOIN artifact_space_entry e ON e.rowid = f.rowid
+       WHERE e.id IS NULL LIMIT 1
+     )
+     UNION ALL
+     SELECT 'artifact_space_pin orphaned identity' AS problem WHERE EXISTS (
+       SELECT 1 FROM artifact_space_pin p LEFT JOIN artifact_space_entry e ON e.id = p.entry_id
+       WHERE e.project_id IS NOT p.project_id LIMIT 1
+     )`,
+  )
+  return rows.map((row) => row.problem)
+}
+
 export const DERIVED_INDEX_DEFINITIONS: readonly DerivedIndexDefinition[] = Object.freeze([
   Object.freeze({
     name: "memory_fts",
     definitionVersion: "memory_fts@v3-exclude-host-owned",
     ddl: MEMORY_FTS_DDL,
     populate: populateMemoryFts,
+    inspectConsistency: inspectMemoryFtsConsistency,
   }),
   Object.freeze({
     name: "memory_rollout_fts",
     definitionVersion: "memory_rollout_fts@v1-han-rollout",
     ddl: MEMORY_ROLLOUT_FTS_DDL,
     populate: populateMemoryRolloutFts,
+    inspectConsistency: inspectMemoryRolloutFtsConsistency,
   }),
   Object.freeze({
     name: "conversation_user_fts",
@@ -226,12 +388,14 @@ export const DERIVED_INDEX_DEFINITIONS: readonly DerivedIndexDefinition[] = Obje
     ddl: CONVERSATION_USER_FTS_DDL,
     triggerDDL: CONVERSATION_DELETE_TRIGGER,
     populate: populateConversationUserFts,
+    inspectConsistency: inspectConversationUserFtsConsistency,
   }),
   Object.freeze({
     name: "artifact_space_fts",
     definitionVersion: "artifact_space_fts@v1-han-space",
     ddl: ARTIFACT_SPACE_FTS_DDL,
     populate: populateArtifactSpaceFtsSqlite,
+    inspectConsistency: inspectArtifactSpaceFtsConsistency,
   }),
 ])
 

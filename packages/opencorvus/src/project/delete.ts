@@ -1,3 +1,4 @@
+import { GlobalBus } from "@/bus/global"
 import { FileCheckpoints } from "@/snapshot/checkpoint"
 import { RsiOperationStore } from "@/rsi/operation-store"
 import { GenomeTreeCache } from "@/rsi/tree-cache"
@@ -512,6 +513,17 @@ export async function deleteProject(
     deletedSessionIDs = deleteProjectRows(registryAdmission, projectID, finalTaskIDs, workspaceDeletionOccurrenceIDs)
     committed = true
     for (const taskID of finalTaskIDs) ProtocolStore.forgetDeletedTaskLiveReplay(taskID)
+    GlobalBus.emit("event", {
+      directory,
+      payload: {
+        type: Project.Event.Deleted.type,
+        properties: Project.Event.Deleted.properties.parse({
+          id: projectID,
+          worktree: directory,
+          time: { deleted: Date.now() },
+        }),
+      },
+    })
   } catch (error) {
     if (committed) throw error
     const rollbacks = await Promise.allSettled(stagedPlans.toReversed().map((plan) => rollbackProjectRootRemoval(plan)))

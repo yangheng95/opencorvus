@@ -138,7 +138,9 @@ export namespace Patch {
     originalContent: string,
     chunks: UpdateFileChunk[],
   ): string {
-    const rows = originalContent.match(/[^\n]*\n|[^\n]+$/g) ?? []
+    const hasBom = originalContent.startsWith("\uFEFF")
+    const logicalContent = hasBom ? originalContent.slice(1) : originalContent
+    const rows = logicalContent.match(/[^\n]*\n|[^\n]+$/g) ?? []
     const lines = rows.map(row => row.replace(/\r?\n$/, ""))
     const endings = rows.map((row, i) => row.slice(lines[i]!.length))
     const replacements = computeReplacements(lines, filePath, chunks)
@@ -162,7 +164,8 @@ export namespace Patch {
       }
       cursor = start + count
     }
-    return output.join("") + rows.slice(cursor).join("")
+    const reconstructed = output.join("") + rows.slice(cursor).join("")
+    return hasBom && !reconstructed.startsWith("\uFEFF") ? `\uFEFF${reconstructed}` : reconstructed
   }
 
   function computeReplacements(
