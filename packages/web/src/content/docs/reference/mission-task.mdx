@@ -165,7 +165,7 @@ while (true) {
 You can also subscribe with SSE:
 
 ```typescript
-const { stream } = client.task.events({ taskID })
+const { stream } = await client.task.events({ taskID })
 
 for await (const event of stream) {
   console.log(event)

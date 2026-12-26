@@ -88,17 +88,17 @@
   color: var(--text-strong);
 }
 
-.rsi-segmented__item:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 var(--ui-gap-3xs) var(--accent-ring);
-}
-
 .rsi-segmented__item[data-active="true"] {
   background: var(--surface-pill-active);
   border-color: var(--border-strong);
   color: var(--text-strong);
   font-weight: var(--ui-font-weight-medium);
   box-shadow: var(--shadow-pill), var(--surface-highlight-bevel);
+}
+
+.rsi-segmented__item:focus-visible {
+  outline: calc(2 * var(--oc-border-width)) solid var(--accent-ring);
+  outline-offset: var(--ui-gap-3xs);
 }
 
 .rsi-segmented__item:disabled {
@@ -188,4 +188,3 @@
   font-size: var(--ui-font-caption);
   line-height: var(--ui-line-height-normal);
 }
-

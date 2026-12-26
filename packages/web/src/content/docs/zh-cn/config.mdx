@@ -58,12 +58,15 @@ runtime root 在 Windows 默认为 `%LOCALAPPDATA%/opencorvus`，macOS 默认为
 
   "plugin": [],
 
-  "permission": {
-    "skill": {
-      "local-note": "deny",
-      "sora": "ask",
-      "figma": "ask",
-    },
+  "skill_policy": {
+    "research-report": "allow",
+    "local-note": "deny",
+  },
+  "permission_mode": "ask",
+  "permission_rules": {
+    "deny": ["Bash(git push:*)"],
+    "ask": ["Bash(git commit:*)"],
+    "allow": ["Bash(git status:*)"],
   },
 
   "experimental": {
@@ -86,15 +89,19 @@ HTTP(S) 代理设置。`llmProvider: true` 会让模型 provider 流量走代理
 
 本地 skill 市场路径与远程 skill URL。启动时加载。详见 [Skills](../skills/)。
 
-### `permission`
+### `skill_policy`、`permission_mode` 和 `permission_rules`
 
-每个 skill 和 tool 的 `allow`、`ask`、`deny` 规则。规则顺序重要；后声明的规则覆盖先声明的规则。
+用 `skill_policy` 指定已安装的技能是否可用，取值为 `allow`（允许）或 `deny`（禁用）。执行技能指令时调用的工具单独授权。
+
+每次需要授权的调用都读取当前生效的 `permission_mode`。可选模式为 `full_access`（默认）、`workspace_auto` 和 `ask`。修改模式后，进行中的会话从下一次调用起采用新模式。
+
+多条 `permission_rules` 同时匹配时，优先级为 `deny` > `ask` > `allow`，与书写顺序无关。上例会禁止 `git push`，执行 `git commit` 前先询问，并允许 `git status`。明确的拒绝规则在所有模式下都生效。
 
 详见 [Permissions](../permissions/)。
 
 ### `experimental.auto_question`
 
-悬置澄清提问的细粒度开关。开启时，过期 question interaction 会在 question timeout 后被拒绝。权限请求使用任务启动时冻结的 `permission_mode`；未回复的请求会保持待处理，直到操作员作出决定。
+此项默认开启。澄清问题在五分钟内未获答复时，账本记录 `expired(origin=deadline)`，表示到期，操作员并未作出拒绝决定。关闭后，问题会一直等待答复。权限请求没有自动截止时间，需由操作员处理。
 
 ### `assistant`
 

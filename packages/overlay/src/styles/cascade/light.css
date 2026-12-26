@@ -39,7 +39,7 @@
   --accent-hover: #2e2e33;
   --accent-start: var(--palette-light-accent);
   --accent-end: var(--palette-light-accent);
-  --accent-ring: rgb(24 24 27 / 0.18);
+  --accent-ring: var(--info);
   --info: #1d57d6;
   --info-dim: rgb(29 87 214 / 0.1);
   --good: #137438;

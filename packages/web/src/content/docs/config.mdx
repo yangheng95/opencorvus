@@ -59,12 +59,15 @@ Create a project file at `<repo>/.opencorvus/opencorvus.jsonc`:
 
   "plugin": [],
 
-  "permission": {
-    "skill": {
-      "local-note": "deny",
-      "sora": "ask",
-      "figma": "ask",
-    },
+  "skill_policy": {
+    "research-report": "allow",
+    "local-note": "deny",
+  },
+  "permission_mode": "ask",
+  "permission_rules": {
+    "deny": ["Bash(git push:*)"],
+    "ask": ["Bash(git commit:*)"],
+    "allow": ["Bash(git status:*)"],
   },
 
   "experimental": {
@@ -87,15 +90,19 @@ HTTP(S) proxy settings. `llmProvider: true` routes model provider traffic throug
 
 Local skill market paths and remote skill URLs. Loaded at startup. See [Skills](../skills/).
 
-### `permission`
+### `skill_policy`, `permission_mode` and `permission_rules`
 
-Per-skill and per-tool `allow`, `ask`, or `deny` rules. Rule order matters; later declarations override earlier declarations.
+Use `skill_policy` to make an installed Skill available (`allow`) or hide it (`deny`). Tool calls made while following a Skill have their own authorization policy.
+
+Each permission-bearing call uses the current effective `permission_mode`. Choose `full_access` (default), `workspace_auto` or `ask`. A mode change applies to the next call, even in an active Session.
+
+Matching `permission_rules` take precedence in the order `deny` > `ask` > `allow`, regardless of their order in the file. In the example, OpenCorvus blocks `git push`, asks before `git commit` and allows `git status`. Explicit denials apply in every mode.
 
 See [Permissions](../permissions/).
 
 ### `experimental.auto_question`
 
-Fine-grained switch for stale clarification questions. When enabled, a stale question interaction is rejected after the question timeout. Permission requests use the task's frozen `permission_mode`; unanswered requests stay pending until an operator decides.
+When enabled (the default), unanswered clarification questions expire after five minutes. The ledger records `expired(origin=deadline)` with no operator decision. When disabled, questions wait for a reply. Permission requests stay pending until resolved in either case.
 
 ### `assistant`
 

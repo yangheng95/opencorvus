@@ -262,7 +262,7 @@ async function waitTask(taskID: string) {
 事件流版本：
 
 ```typescript
-const { stream } = client.task.events({ taskID })
+const { stream } = await client.task.events({ taskID })
 
 for await (const event of stream) {
   console.log(event)

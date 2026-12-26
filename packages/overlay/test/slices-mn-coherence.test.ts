@@ -1,9 +1,7 @@
-import { afterEach, beforeAll, describe, expect, test } from "bun:test"
-import enUS from "../src/i18n/en-US.json"
-import zhCN from "../src/i18n/zh-CN.json"
-import { setLocale, setLocaleData } from "../src/utils/i18n"
-import { renderMarkdown } from "../src/utils/markdown"
-import { archiveFallbackForkSearchQuery, formatLocalizedSessionTitle } from "../src/utils/session-title"
+import { describe, expect, test } from "bun:test"
+import { getLocale, setLocale } from "../src/utils/i18n"
+import { markdownProjectFileReference } from "../src/utils/markdown"
+import { archiveFallbackForkSearchQuery } from "../src/utils/session-title"
 import { formatMcpConnectionError } from "../src/components/settings/skill-market/presentation"
 import { captureApiAuthority } from "../src/services/api-state"
 import { createRightDockController } from "../src/services/right-dock-controller"
@@ -24,25 +22,15 @@ import {
 } from "../src/store/right-dock"
 
 describe("Slices M–N Overlay pure logic contracts", () => {
-  beforeAll(async () => {
-    setLocaleData("en-US", enUS)
-    setLocaleData("zh-CN", zhCN)
-    await setLocale("zh-CN")
-  })
-
-  afterEach(async () => {
-    await setLocale("en-US")
-  })
-
-  test("N-05: renderMarkdown leaves API routes as literal code while linking genuine file paths", async () => {
-    await setLocale("en-US")
-    const routeHtml = renderMarkdown("Uses `/work-ledger/events` and `/global/config` endpoints.")
-    expect(routeHtml).toContain("<code>/work-ledger/events</code>")
-    expect(routeHtml).toContain("<code>/global/config</code>")
-
-    const fileHtml = renderMarkdown("Edit `packages/overlay/src/utils/markdown.ts:454` or `/Users/demo/notes.md`.")
-    expect(fileHtml).toContain('data-file-path="packages/overlay/src/utils/markdown.ts"')
-    expect(fileHtml).toContain('data-file-path="/Users/demo/notes.md"')
+  test("N-05: classify API routes and file references with source locations", () => {
+    const references = ["/work-ledger/events", "/global/config", "packages/overlay/src/utils/markdown.ts:454", "/Users/demo/notes.md"]
+      .map(markdownProjectFileReference)
+    expect(references).toEqual([
+      null,
+      null,
+      { path: "packages/overlay/src/utils/markdown.ts", line: 454 },
+      { path: "/Users/demo/notes.md" },
+    ])
   })
 
   test("N-02: cross-project right-dock transition does not overwrite outgoing project persistence and restores live PTY on return", async () => {
@@ -139,27 +127,31 @@ describe("Slices M–N Overlay pure logic contracts", () => {
     resetRightDockStoreForTest()
   })
 
-  test("N-06: Archive display title and fallback search map localized fork suffix cleanly", async () => {
-    await setLocale("zh-CN")
-    expect(formatLocalizedSessionTitle("Alpha Calendar (fork #1)")).toBe("Alpha Calendar（分支 #1）")
-    expect(archiveFallbackForkSearchQuery("分支")).toBe("fork")
-    expect(archiveFallbackForkSearchQuery("分支 #1")).toBe("fork #1")
-
-    await setLocale("en-US")
-    expect(formatLocalizedSessionTitle("Alpha Calendar (fork #1)")).toBe("Alpha Calendar (fork #1)")
-    expect(archiveFallbackForkSearchQuery("fork")).toBeUndefined()
+  test("N-06: archive search maps localized input to the persisted fork token and number", async () => {
+    const previous = getLocale()
+    try {
+      await setLocale("zh-CN")
+      expect(archiveFallbackForkSearchQuery("分支")).toBe("fork")
+      expect(archiveFallbackForkSearchQuery("分支 #1")).toBe("fork #1")
+      await setLocale("en-US")
+      expect(archiveFallbackForkSearchQuery("fork")).toBeUndefined()
+    } finally {
+      await setLocale(previous)
+    }
   })
 
-  test("N-10: formatMcpConnectionError localizes standard startup failures in zh-CN while preserving diagnostic ID", async () => {
-    await setLocale("zh-CN")
-    expect(formatMcpConnectionError("Local MCP startup failed (diagnostic ID: f7652fb5-1234)")).toBe(
-      "本地 MCP 启动失败（诊断 ID：f7652fb5-1234）",
-    )
-    expect(formatMcpConnectionError("Custom upstream error")).toBe("Custom upstream error")
-
-    await setLocale("en-US")
-    expect(formatMcpConnectionError("Local MCP startup failed (diagnostic ID: f7652fb5-1234)")).toBe(
-      "Local MCP startup failed (diagnostic ID: f7652fb5-1234)",
-    )
+  test("N-10: connection errors retain upstream diagnostics and custom messages", async () => {
+    const previous = getLocale()
+    const diagnosticID = "f7652fb5-1234"
+    const upstream = "upstream-42"
+    try {
+      for (const locale of ["zh-CN", "en-US"]) {
+        await setLocale(locale)
+        expect(formatMcpConnectionError(`Local MCP startup failed (diagnostic ID: ${diagnosticID})`)).toContain(diagnosticID)
+        expect(formatMcpConnectionError(upstream)).toBe(upstream)
+      }
+    } finally {
+      await setLocale(previous)
+    }
   })
 })

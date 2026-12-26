@@ -121,19 +121,15 @@ const categories = [
     padding: clamp(24px, 3vw, 40px);
     margin-top: var(--oc-space-4);
     border-radius: 24px;
-    background: color-mix(in srgb, #f5f1e8 84%, var(--oc-color-bg-surface-raised));
-    border: 1px solid color-mix(in srgb, #c85a32 18%, var(--oc-color-border-default));
+    background: var(--oc-color-editorial-surface);
+    border: 1px solid var(--oc-color-editorial-border);
     text-decoration: none;
     color: inherit;
     transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
   }
-  :global([data-theme="dark"]) .featured-story {
-    background: color-mix(in srgb, #1b1d24 90%, var(--oc-color-bg-surface-raised));
-    border-color: color-mix(in srgb, #e07a52 28%, var(--oc-color-border-default));
-  }
   .featured-story:hover {
     transform: translateY(-2px);
-    border-color: color-mix(in srgb, #c85a32 45%, var(--oc-color-border-default));
+    border-color: var(--oc-color-editorial-paper-border);
     box-shadow: 0 20px 44px rgba(15, 23, 42, 0.08);
   }
   .featured-meta {
@@ -142,16 +138,15 @@ const categories = [
     align-items: center;
     gap: 8px 14px;
     font-size: 13px;
-    color: var(--oc-color-text-description);
+    color: var(--oc-color-text-secondary);
     margin-bottom: 14px;
   }
   .featured-kicker {
     font-weight: 700;
     letter-spacing: 0.06em;
     text-transform: uppercase;
-    color: #b84a24;
+    color: var(--oc-color-editorial-accent);
   }
-  :global([data-theme="dark"]) .featured-kicker { color: #f08a62; }
   .featured-title {
     font-family: "Iowan Old Style", Georgia, "Noto Serif SC", "Songti SC", serif;
     font-size: clamp(1.65rem, 2.5vw, 2.25rem);
@@ -165,7 +160,7 @@ const categories = [
   .featured-desc {
     font-size: 15.5px;
     line-height: 1.68;
-    color: var(--oc-color-text-description);
+    color: var(--oc-color-text-secondary);
     margin: 0 0 22px;
   }
   .featured-actions {
@@ -192,15 +187,14 @@ const categories = [
     gap: 5px;
     padding: 8px 15px;
     border-radius: 999px;
-    border: 1px solid color-mix(in srgb, #c85a32 32%, var(--oc-color-border-default));
-    background: var(--oc-color-bg-surface-raised);
+    border: 1px solid var(--oc-color-editorial-paper-border);
+    background: var(--oc-color-editorial-paper);
     color: var(--oc-color-text-primary);
     font-size: 13.5px;
     font-weight: 600;
     text-decoration: none;
   }
-  .featured-pill:hover { border-color: #b84a24; color: #b84a24; }
-  :global([data-theme="dark"]) .featured-pill:hover { border-color: #f08a62; color: #f08a62; }
+  .featured-pill:hover { border-color: var(--oc-color-editorial-accent); color: var(--oc-color-editorial-accent); }
   .featured-media {
     border-radius: 14px;
     overflow: hidden;

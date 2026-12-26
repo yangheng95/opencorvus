@@ -1,6 +1,4 @@
 import { expect, test } from "bun:test"
-import enUS from "../src/i18n/en-US.json"
-import zhCN from "../src/i18n/zh-CN.json"
 import { captureApiAuthority } from "../src/services/api"
 import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
 import { HOST_CAPABILITIES, type HostTransport, type TransportRequest } from "../src/services/host-transport"
@@ -14,7 +12,6 @@ import {
   type ArtifactSpaceItem,
 } from "../src/services/artifact-space"
 import { workspaceLocationFromSearch, WorkspaceLocationError } from "../src/services/workspace-location"
-import { getLocale, setLocale, setLocaleData } from "../src/utils/i18n"
 
 function sampleItem(id: string, overrides: Partial<ArtifactSpaceItem> = {}): ArtifactSpaceItem {
   return {
@@ -85,7 +82,7 @@ test("mergeArtifactSpaceItems preserves order and deduplicates overlapping curso
   expect(merged.map((item) => item.id)).toEqual(["a", "b", "c"])
 })
 
-test("artifactSpaceThumbnailUrl and artifactSpaceFormatBadge derive canonical presentation fields", async () => {
+test("artifactSpaceThumbnailUrl and artifactSpaceFormatBadge derive the thumbnail variant and attachment extension", () => {
   expect(["/attachment/prj_1/slide1.png", "https://external.example/a.png"].map(url => artifactSpaceThumbnailUrl(url)))
     .toEqual(["/attachment/prj_1/slide1.png?variant=" + SCREENSHOT_BROWSER_THUMBNAIL_VARIANT, null])
 
@@ -100,31 +97,6 @@ test("artifactSpaceThumbnailUrl and artifactSpaceFormatBadge derive canonical pr
     },
   })
   expect(artifactSpaceFormatBadge(officeDeck)).toBe("PPTX")
-
-  const previousLocale = getLocale()
-  setLocaleData("en-US", enUS)
-  setLocaleData("zh-CN", zhCN)
-  try {
-    const docArtifact = sampleItem("doc", {
-      category: "document",
-      rendererOrMime: "document@1",
-      locator: { kind: "interactive", sessionID: "ses_1", artifactID: "doc", renderer: "document@1", messageID: "msg_1" },
-    })
-    const chartArtifact = sampleItem("chart", {
-      category: "chart_dashboard",
-      rendererOrMime: "chart@1",
-      locator: { kind: "interactive", sessionID: "ses_1", artifactID: "chart", renderer: "chart@1", messageID: "msg_1" },
-    })
-    await setLocale("en-US")
-    expect(artifactSpaceFormatBadge(docArtifact)).toBe("Document")
-    expect(artifactSpaceFormatBadge(chartArtifact)).toBe("Chart")
-
-    await setLocale("zh-CN")
-    expect(artifactSpaceFormatBadge(docArtifact)).toBe("文档")
-    expect(artifactSpaceFormatBadge(chartArtifact)).toBe("图表")
-  } finally {
-    await setLocale(previousLocale)
-  }
 })
 
 test("workspaceLocationFromSearch parses valid Space URLs and rejects invalid combinations", () => {

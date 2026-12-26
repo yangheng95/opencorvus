@@ -121,6 +121,15 @@
   --oc-color-bg-code: rgba(15, 23, 42, 0.045);
   --oc-color-bg-contrast: #111113;
 
+  /* Editorial stories, pull quotes and paper actions. */
+  --oc-color-editorial-surface: #f5f1e8;
+  --oc-color-editorial-border: #dfc5b5;
+  --oc-color-editorial-paper: #f8f5ef;
+  --oc-color-editorial-paper-border: #a16e58;
+  --oc-color-editorial-accent: #8b3318;
+  --oc-color-editorial-action-hover: #73270f;
+  --oc-color-editorial-on-accent: var(--oc-color-static-white);
+
   /* ---- Borders ---- */
   --oc-color-border-subtle: rgba(15, 23, 42, 0.065);
   --oc-color-border-default: rgba(15, 23, 42, 0.1);
@@ -227,6 +236,15 @@
   --oc-color-bg-code: rgba(0, 0, 0, 0.38);
   --oc-color-bg-contrast: #f4f4f5;
 
+  /* Editorial stories, pull quotes and paper actions. */
+  --oc-color-editorial-surface: #1b1d24;
+  --oc-color-editorial-border: #624138;
+  --oc-color-editorial-paper: #232229;
+  --oc-color-editorial-paper-border: #ba806d;
+  --oc-color-editorial-accent: #ff9b78;
+  --oc-color-editorial-action-hover: #ffb59b;
+  --oc-color-editorial-on-accent: #141210;
+
   --oc-color-border-subtle: hsla(0, 0%, 100%, 0.07);
   --oc-color-border-default: hsla(0, 0%, 100%, 0.09);
   --oc-color-border-divider: hsla(0, 0%, 100%, 0.16);
@@ -294,6 +312,15 @@
     --oc-color-bg-hover: hsla(0, 0%, 100%, 0.06);
     --oc-color-bg-code: rgba(0, 0, 0, 0.38);
     --oc-color-bg-contrast: #f4f4f5;
+
+    /* Editorial stories, pull quotes and paper actions. */
+    --oc-color-editorial-surface: #1b1d24;
+    --oc-color-editorial-border: #624138;
+    --oc-color-editorial-paper: #232229;
+    --oc-color-editorial-paper-border: #ba806d;
+    --oc-color-editorial-accent: #ff9b78;
+    --oc-color-editorial-action-hover: #ffb59b;
+    --oc-color-editorial-on-accent: #141210;
 
     --oc-color-border-subtle: hsla(0, 0%, 100%, 0.07);
     --oc-color-border-default: hsla(0, 0%, 100%, 0.09);

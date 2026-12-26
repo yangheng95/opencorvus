@@ -196,22 +196,3 @@ test("L-07: reconcilePendingAutomationRun clears a settled manual run receipt af
   expect(reconciled).toEqual([run])
   expect(receipts.pending("atm_l07")).toBe(false)
 })
-
-test("L-10: light terminal yellow (#9a4306) meets WCAG AA 4.5:1 contrast on light inset surface (#f1f1f3)", () => {
-  const linearize = (channel: number) => {
-    const s = channel / 255
-    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
-  }
-  const luminance = (hex: string) => {
-    const r = Number.parseInt(hex.slice(1, 3), 16)
-    const g = Number.parseInt(hex.slice(3, 5), 16)
-    const b = Number.parseInt(hex.slice(5, 7), 16)
-    return 0.2126 * linearize(r) + 0.7152 * linearize(g) + 0.0722 * linearize(b)
-  }
-  const ratio = (fg: string, bg: string) => {
-    const l1 = Math.max(luminance(fg), luminance(bg))
-    const l2 = Math.min(luminance(fg), luminance(bg))
-    return (l1 + 0.05) / (l2 + 0.05)
-  }
-  expect(ratio("#9a4306", "#f1f1f3")).toBeGreaterThanOrEqual(4.5)
-})

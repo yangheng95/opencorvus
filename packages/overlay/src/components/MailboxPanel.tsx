@@ -5,7 +5,7 @@ import { appStore } from "../store/app"
 import { detailStamp, relativeTime } from "../utils/time"
 import { localeTag, t } from "../utils/i18n"
 import { isPlainEscapeKey, resolveClearableSearchEscape } from "../utils/keyboard"
-import { localizedMailboxBody, localizedMailboxSource } from "../utils/mailbox-presentation"
+import { mailboxPresentation } from "../utils/mailbox-presentation"
 import { Avatar } from "./Avatar"
 import { Icon } from "./ui/Icon"
 import { Badge } from "./ui/Badge"
@@ -281,6 +281,16 @@ export function MailboxPanel(props: MailboxPanelProps) {
                               const item = createMemo(
                                 () => group().items.find((candidate) => candidate.id === messageID)!,
                               )
+                              const presentation = createMemo(() => {
+                                const message = item()
+                                const value = mailboxPresentation(message)
+                                if (value.kind === "authored") return { summary: value.body, source: message.sourceAgentID }
+                                return {
+                                  source: value.sourceKey ? t(value.sourceKey) : message.sourceAgentID,
+                                  summary: value.summary ? t(value.summary.key, value.summary.vars) : value.body,
+                                  detail: value.summary ? value.body : undefined,
+                                }
+                              })
                               const expanded = () => expandedMessageIDs().has(messageID)
                               const triggerID = createUniqueId()
                               return (
@@ -350,7 +360,7 @@ export function MailboxPanel(props: MailboxPanelProps) {
                                         />
                                       </div>
                                       <div class="mailbox-item__body">
-                                        {localizedMailboxBody(item().body, item().taskTitle).summary}
+                                        {presentation().summary}
                                       </div>
                                       <Show when={item().progress !== undefined}>
                                         <div class="mailbox-item__progress" aria-label={t("mailbox.progress_label")}>
@@ -366,7 +376,7 @@ export function MailboxPanel(props: MailboxPanelProps) {
                                           <Icon name={itemIcon(item())} size="compact" />
                                           {categoryLabel(item())}
                                         </Badge>
-                                        <span class="mailbox-item__agent">{localizedMailboxSource(item().sourceAgentID)}</span>
+                                        <span class="mailbox-item__agent">{presentation().source}</span>
                                         <span class="mailbox-item__task">{item().taskTitle}</span>
                                         <Show when={item().evidenceLocators.length > 0}>
                                           <span class="mailbox-item__evidence">
@@ -433,11 +443,11 @@ export function MailboxPanel(props: MailboxPanelProps) {
                                   </div>
                                   <Collapsible.Content class="mailbox-item__content" role="region" aria-labelledby={triggerID}>
                                     <div class="mailbox-item__body mailbox-item__body--expanded">
-                                      {localizedMailboxBody(item().body, item().taskTitle).summary}
+                                      {presentation().summary}
                                     </div>
-                                    <Show when={localizedMailboxBody(item().body, item().taskTitle).hasTechnicalDetail}>
+                                    <Show when={presentation().detail}>
                                       <div class="mailbox-item__meta">
-                                        <span>{item().body}</span>
+                                        <span>{presentation().detail}</span>
                                       </div>
                                     </Show>
                                   </Collapsible.Content>

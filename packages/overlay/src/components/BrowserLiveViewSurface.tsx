@@ -10,10 +10,8 @@ import {
 import { formatNumber, t } from "../utils/i18n"
 import { Badge } from "./ui/Badge"
 import { Button } from "./ui/Button"
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
+import { formatErrorDetails } from "../utils/error-details"
+import { Feedback } from "./ui/Feedback"
 
 export interface BrowserLiveViewProps {
   sessionID: string
@@ -64,7 +62,7 @@ export function BrowserLiveViewSurface(props: BrowserLiveViewProps) {
   const refetch = () => sessions().refetch()
   const sessionActive = createMemo(() => Boolean(ownership()))
   const [operation, setOperation] = createSignal<"takeover" | "return">()
-  const [operationError, setOperationError] = createSignal("")
+  const [operationError, setOperationError] = createSignal<{ kind: "takeover" | "return"; error: unknown }>()
   const [liveEnabled, setLiveEnabled] = createSignal(false)
   const target = createMemo(() => {
     const key = sessions().scope()
@@ -86,7 +84,7 @@ export function BrowserLiveViewSurface(props: BrowserLiveViewProps) {
   function retireOperation() {
     operationID++
     setOperation()
-    setOperationError("")
+    setOperationError()
   }
   createEffect(() => {
     target()
@@ -101,12 +99,12 @@ export function BrowserLiveViewSurface(props: BrowserLiveViewProps) {
     const id = ++operationID
     const current = () => operationID === id && origin === sessions() && ownsBrowserTarget(owner, target())
     setOperation(kind)
-    setOperationError("")
+    setOperationError()
     try {
       const updated = await action(owner)
       if (current() && updated.sessionId === owner.browserSessionID) origin.update(updated)
     } catch (error) {
-      if (current()) setOperationError(errorMessage(error))
+      if (current()) setOperationError({ kind, error })
     } finally {
       if (current()) setOperation()
     }
@@ -227,7 +225,9 @@ export function BrowserLiveViewSurface(props: BrowserLiveViewProps) {
           aria-disabled={sessions().loading() || undefined}
           aria-busy={sessions().loading() || undefined}
           onClick={() => {
-            if (!sessions().loading()) void refetch()
+            if (sessions().loading()) return
+            setOperationError()
+            void refetch()
           }}
         >
           {t("common.refresh")}
@@ -239,11 +239,16 @@ export function BrowserLiveViewSurface(props: BrowserLiveViewProps) {
           <Show
             when={latestFrame()}
             fallback={
-              <div class="browser-live-surface__placeholder">
-                {streamState() === "error"
-                  ? t("browser.live.stream_failed", { error: live.error()?.message ?? "" })
-                  : t("browser.live.connecting")}
-              </div>
+              <Show
+                when={live.error()}
+                fallback={<div class="browser-live-surface__placeholder">{t("browser.live.connecting")}</div>}
+              >
+                {(error) => (
+                  <Feedback tone="error" details={formatErrorDetails(error())}>
+                    {t("browser.live.stream_failed", { error: t("side_chat.retry") })}
+                  </Feedback>
+                )}
+              </Show>
             }
           >
             {(frame) => (
@@ -264,10 +269,19 @@ export function BrowserLiveViewSurface(props: BrowserLiveViewProps) {
         </div>
       </Show>
 
-      <Show when={sessions().error() || operationError()}>
-        <div class="computer-control-surface__error" role="status">
-          {operationError() || t("browser.live.retry")}
-        </div>
+      <Show when={operationError()}>
+        {(issue) => (
+          <Feedback
+            tone="error"
+            details={formatErrorDetails(issue().error)}
+            title={t(issue().kind === "takeover" ? "browser.live.takeover" : "browser.live.return")}
+          >
+            {t("tool.native.batch_failed")}
+          </Feedback>
+        )}
+      </Show>
+      <Show when={sessions().error()}>
+        {(error) => <Feedback tone="error" details={formatErrorDetails(error())}>{t("browser.live.retry")}</Feedback>}
       </Show>
       <Show when={ownership()?.freshObservationRequired}>
         <div class="computer-control-surface__notice">{t("browser.live.fresh_observation")}</div>

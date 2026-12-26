@@ -16,6 +16,7 @@ import {
   leaveUnavailableProject, openDirectory, renameProjectRecord, chooseWorkspaceDirectory, promoteAnonymousProject,
   beginWorkspaceSelection, resolveGlobalComposerProject, isMissingProjectDirectoryError,
 } from "../services/workspace"
+import { workspaceAdmissionSequence } from "../services/workspace/selection"
 import { resetCenterWorkbenchToPrimaryPanel } from "./dock"
 import { hasBlockingModalLayer } from "../utils/top-layer"
 import { setMissionLauncherSubmitting, refreshWorkLedgerViews, setComposerIntent } from "./composer-runtime"
@@ -427,6 +428,32 @@ export async function stopWorkLedgerChat(row: ConversationStopTarget): Promise<v
   refreshWorkLedgerViews({ sessionID: row.sessionID, conversationExperience: row.experience })
 }
 
+function forkSelection() {
+  return {
+    selectEpoch: boardStore.selectEpoch,
+    workspaceEpoch: settingsStore.workspaceEpoch,
+    admissionSequence: workspaceAdmissionSequence,
+  }
+}
+
+function sameForkSelection(origin: ReturnType<typeof forkSelection>, current: ReturnType<typeof forkSelection>) {
+  // Admission advances as soon as navigation starts, before any editor prompt or preflight completes.
+  return origin.selectEpoch === current.selectEpoch && origin.workspaceEpoch === current.workspaceEpoch &&
+    origin.admissionSequence === current.admissionSequence
+}
+
+export function forkCompletion(
+  sessionID: string,
+  conversationExperience: WorkLedgerChatRow["experience"],
+  origin: ReturnType<typeof forkSelection>,
+  current: ReturnType<typeof forkSelection>,
+) {
+  return {
+    change: { sessionID, conversationExperience },
+    navigation: sameForkSelection(origin, current) ? "open-fork" : "keep-selection",
+  } as const
+}
+
 export async function forkWorkLedgerChat(
   row: WorkLedgerChatRow,
   options: {
@@ -439,6 +466,7 @@ export async function forkWorkLedgerChat(
 ): Promise<void> {
   const authority = captureApiAuthority()
   const focusOrigin = document.activeElement
+  const origin = forkSelection()
   const hasExplicitBoundary = Boolean(options.messageID || options.throughMessageID)
   const forked = await forkConversationSession({
     sessionID: row.sessionID,
@@ -450,6 +478,8 @@ export async function forkWorkLedgerChat(
     ...(!hasExplicitBoundary && row.status === "active" ? { settledOnly: true } : {}),
   })
   if (!isApiAuthorityCurrent(authority)) return
+  const completion = forkCompletion(forked.id, row.experience, origin, forkSelection())
+  refreshWorkLedgerViews(completion.change)
   if (options.sourceDraft) {
     void clearComposerDraftRevision(options.sourceDraft).catch(reportDraftFailure)
   }
@@ -457,40 +487,46 @@ export async function forkWorkLedgerChat(
   if (initialDraft) {
     setComposerDraft(workspaceComposerDraftKey("", forked.id, forked.directory), initialDraft)
   }
-  await selectConversationWithUILifecycle(forked.id, forked.directory, row.experience)
-  if (!isApiAuthorityCurrent(authority)) return
-  refreshWorkLedgerViews()
-  if (initialDraft) {
-    const startedAt = Date.now()
-    const focusWhenReady = () => {
-      if (!isApiAuthorityCurrent(authority) || hasBlockingModalLayer()) return
-      const active = document.activeElement
-      // Respect deliberate user movement to any other interactive control.
-      if (active && active !== document.body && active !== document.documentElement && active !== focusOrigin) return
-      const target = document.querySelector<HTMLTextAreaElement>("#solidChatComposer textarea")
-      if (
-        target?.isConnected &&
-        !target.disabled &&
-        target.getClientRects().length &&
-        !target.closest('[inert], [hidden], [aria-hidden="true"]')
-      ) {
-        target.focus({ preventScroll: true })
-        try {
-          const length = target.value.length
-          target.setSelectionRange(length, length)
-        } catch {
-          /* detached native input */
-        }
-        return
-      }
-      if (Date.now() - startedAt < 3000) {
-        window.requestAnimationFrame(focusWhenReady)
-      }
-    }
-    queueMicrotask(focusWhenReady)
-  } else {
-    focusComposerInput(focusOrigin)
+  if (completion.navigation === "keep-selection") return
+
+  const selecting = selectConversationWithUILifecycle(forked.id, forked.directory, row.experience)
+  const admission = workspaceAdmissionSequence
+  try {
+    await selecting
+  } catch (error) {
+    if (!isApiAuthorityCurrent(authority) || admission !== workspaceAdmissionSequence) return
+    throw error
   }
+  const selected = boardStore.selectedSource
+  if (!isApiAuthorityCurrent(authority) || admission !== workspaceAdmissionSequence ||
+    selected?.kind !== "session" || selected.id !== forked.id) return
+
+  const owner = forkSelection()
+  const startedAt = Date.now()
+  const focusWhenReady = () => {
+    if (!isApiAuthorityCurrent(authority) || !sameForkSelection(owner, forkSelection()) || hasBlockingModalLayer()) return
+    const active = document.activeElement
+    if (active && active !== document.body && active !== document.documentElement && active !== focusOrigin) return
+    const target = document.querySelector<HTMLTextAreaElement>("#solidChatComposer textarea")
+    if (
+      target?.isConnected &&
+      !target.disabled &&
+      target.getClientRects().length &&
+      !target.closest('[inert], [hidden], [aria-hidden="true"]')
+    ) {
+      target.focus({ preventScroll: true })
+      if (!initialDraft) return
+      try {
+        const length = target.value.length
+        target.setSelectionRange(length, length)
+      } catch {
+        /* detached native input */
+      }
+      return
+    }
+    if (initialDraft && Date.now() - startedAt < 3000) window.requestAnimationFrame(focusWhenReady)
+  }
+  queueMicrotask(focusWhenReady)
 }
 
 export async function renameWorkLedgerChat(

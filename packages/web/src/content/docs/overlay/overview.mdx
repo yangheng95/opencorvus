@@ -64,7 +64,7 @@ produced by the native matrix through `packages/overlay/script/build.ts`.
 | **TracePanel**      | Execution trace                                                   | `src/components/TracePanel.tsx`      |
 | **LogViewer**       | Raw logs                                                          | `src/components/LogViewer.tsx`       |
 
-Settings navigation comes from `src/store/dialog.ts` `CONFIG_SECTIONS`; `ConfigDialogHost.tsx` groups those tabs under Personal, Expert Squad, Chat, Memory & Context, Integrations, Archived, and About.
+`src/store/dialog.ts` defines the Settings tabs in `CONFIG_SECTIONS`. `ConfigDialogHost.tsx` groups them under **Application**, **Product**, **Shared Resources** and **Data**. **Release notes** and **About** are separate product information tabs.
 
 ## Comms
 
@@ -89,9 +89,7 @@ Settings navigation comes from `src/store/dialog.ts` `CONFIG_SECTIONS`; `ConfigD
 
 ## Rust-side native capabilities
 
-`src-tauri/src/main.rs` declares 19 modules including conditional integration tests. `lifecycle` coordinates startup, `supervisor` owns managed processes and `commands` exposes desktop operations. macOS keyboard handling lives in `platform/macos_webview_keyboard.rs`.
-
-`commands, contracts, handoff, icons, integration_tests, lifecycle, menus, notification, occurrence, os, paths, payload, platform, preview, process_http, settings, supervisor, update, window`
+`src-tauri/src/main.rs` connects the native desktop services. `lifecycle` coordinates startup and shutdown, `supervisor` manages the local backend process, and `commands` exposes desktop operations to the frontend. The `platform` module handles operating system integrations such as macOS keyboard input.
 
 | Command                                           | Role                                                                                                                                                       |
 | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |

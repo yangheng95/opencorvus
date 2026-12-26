@@ -95,16 +95,21 @@ The public routes are available in both project-qualified and global forms:
 - `GET /skill/market/detail?id=...` and `GET /global/skill/market/detail?id=...`
 - `POST /skill/market/install` and `POST /global/skill/market/install` with `id`, `expected_hash`, and optional `policy`
 
-## Permission config
+## Skill availability and tool permissions
+
+Set `skill_policy` by Skill name using `allow` or `deny`. Calls made by the Skill follow the current `permission_mode` (`full_access`, `workspace_auto` or `ask`). In `ask` mode, the example below lets an agent check repository status, asks before committing and blocks pushes. Matching `permission_rules` use `deny` > `ask` > `allow` precedence. See [Permissions](../permissions/).
 
 ```jsonc
 {
-  "permission": {
-    "skill": {
-      "*": "ask",
-      "research-report": "allow",
-      "local-note": "deny",
-    },
+  "skill_policy": {
+    "research-report": "allow",
+    "local-note": "deny",
+  },
+  "permission_mode": "ask",
+  "permission_rules": {
+    "deny": ["Bash(git push:*)"],
+    "ask": ["Bash(git commit:*)"],
+    "allow": ["Bash(git status:*)"],
   },
 }
 ```

@@ -12,16 +12,14 @@ import { listenNativeControlChanges } from "../services/native-control-events"
 import { t } from "../utils/i18n"
 import { Badge } from "./ui/Badge"
 import { Button } from "./ui/Button"
-
-function message(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
+import { formatErrorDetails } from "../utils/error-details"
+import { Feedback } from "./ui/Feedback"
 
 function createControl(identity: ComputerOwner) {
   const [status, { mutate, refetch }] = createResource(() => getComputerOwnership(identity))
   const ownership = () => (status.error ? undefined : status())
   const [operation, setOperation] = createSignal<"takeover" | "return">()
-  const [operationError, setOperationError] = createSignal("")
+  const [operationError, setOperationError] = createSignal<{ kind: "takeover" | "return"; error: unknown }>()
   let refreshPending = false
   let disposed = false
   onCleanup(() => {
@@ -44,12 +42,12 @@ function createControl(identity: ComputerOwner) {
   async function run(kind: "takeover" | "return") {
     if (disposed || operation() || status.loading || !ownership()) return
     setOperation(kind)
-    setOperationError("")
+    setOperationError()
     try {
       const result = await (kind === "takeover" ? takeOverComputer(identity) : returnComputerControl(identity))
       if (!disposed) mutate(result)
     } catch (error) {
-      if (!disposed) setOperationError(message(error))
+      if (!disposed) setOperationError({ kind, error })
     } finally {
       if (disposed) return
       setOperation()
@@ -62,7 +60,7 @@ function createControl(identity: ComputerOwner) {
 
   function refresh() {
     if (disposed || status.loading || operation()) return
-    setOperationError("")
+    setOperationError()
     void refetch()
   }
   return { ownership, status, operation, operationError, run, refresh }
@@ -145,7 +143,7 @@ export function ComputerControlSurface(props: ComputerIdentity) {
           <span class="computer-control-surface__status-dot" aria-hidden="true" />
           <span>
             {control().status.error
-              ? t("computer.control.unavailable")
+              ? t("common.error")
               : control().status.loading
                 ? t("computer.control.loading")
                 : ownership()?.ownership === "human"
@@ -203,10 +201,23 @@ export function ComputerControlSurface(props: ComputerIdentity) {
             {t("common.refresh")}
           </Button>
         </div>
+        <Show when={control().status.error}>
+          {(error) => (
+            <Feedback tone="error" details={formatErrorDetails(error())}>
+              {t("computer.control.unavailable")}
+            </Feedback>
+          )}
+        </Show>
         <Show when={control().operationError()}>
-          <div class="computer-control-surface__error" role="status">
-            {control().operationError()}
-          </div>
+          {(issue) => (
+            <Feedback
+              tone="error"
+              details={formatErrorDetails(issue().error)}
+              title={t(issue().kind === "takeover" ? "computer.control.takeover" : "computer.control.return")}
+            >
+              {t("tool.native.batch_failed")}
+            </Feedback>
+          )}
         </Show>
         <Show when={ownership()?.ownership === "agent" && ownership()?.freshObservationRequired}>
           <div class="computer-control-surface__notice">{t("computer.control.fresh_observation")}</div>

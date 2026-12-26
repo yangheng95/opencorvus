@@ -14,14 +14,25 @@ export type PermissionGrantPatternKind =
   | "provider_tool"
   | "unknown"
 
-export interface PermissionGrantScopeDescription {
-  kind: PermissionGrantPatternKind
+interface GrantPresentation {
   broad: boolean
   allowProjectKey: string
   hintKey?: string
   summaryKey?: string
-  vars: Record<string, string>
 }
+
+export type PermissionGrantScopeDescription = GrantPresentation & (
+  | { kind: Exclude<PermissionGrantPatternKind, "shell_prefix">; vars: Record<string, string> }
+  | {
+      kind: "shell_prefix"
+      vars: {
+        workingDirectory: string
+        prefixes: string[]
+        redirects: boolean
+        sandboxEscalated: boolean
+      }
+    }
+)
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined
@@ -91,7 +102,9 @@ export function describePermissionGrantScope(
       }
     }
     case "shell_prefix": {
-      const prefixes = nonEmptyStringList(pattern.prefixes)
+      const prefixes = Array.isArray(pattern.prefixes)
+        ? pattern.prefixes.filter((prefix): prefix is string => typeof prefix === "string" && !!prefix.trim())
+        : []
       if (prefixes.length === 0) {
         return {
           kind: "exact",
@@ -100,7 +113,7 @@ export function describePermissionGrantScope(
           vars: {},
         }
       }
-      const workingDirectory = nonEmptyString(pattern.working_directory) ?? ""
+      const workingDirectory = typeof pattern.working_directory === "string" ? pattern.working_directory : ""
       return {
         kind: "shell_prefix",
         broad: true,
@@ -109,7 +122,12 @@ export function describePermissionGrantScope(
         summaryKey: workingDirectory
           ? "permissions.grant_pattern.shell_prefix_in_dir"
           : "permissions.grant_pattern.shell_prefix",
-        vars: { prefixes: prefixes.join(", "), workingDirectory },
+        vars: {
+          workingDirectory,
+          prefixes,
+          redirects: pattern.has_redirects === true,
+          sandboxEscalated: pattern.sandbox_escalated === true,
+        },
       }
     }
     case "network_origin": {
@@ -193,6 +211,29 @@ export function describePermissionGrantScope(
   }
 }
 
+export function reusableGrantChoices(choices?: readonly string[] | null) {
+  const reusable = ["allow_task", "allow_project"] as const
+  return reusable.filter((choice) => choices == null || choices.includes(choice))
+}
+
+// Use the wire field names for the two flags in both consent and saved grant details.
+// The hint only names prefixes, while the saved grant template already includes the directory.
+function scopeText(
+  description: PermissionGrantScopeDescription,
+  key: string,
+  choices?: Record<string, string>,
+): string {
+  if (description.kind !== "shell_prefix") return t(key, { ...description.vars, ...choices })
+  const { workingDirectory, prefixes, redirects, sandboxEscalated } = description.vars
+  const yesNo = (value: boolean) => t(value ? "artifact.table.yes" : "artifact.table.no")
+  return [
+    t(key, { workingDirectory, prefixes: prefixes.join(", "), ...choices }),
+    ...(choices && workingDirectory ? [`working_directory=${workingDirectory}`] : []),
+    `has_redirects=${yesNo(redirects)}`,
+    `sandbox_escalated=${yesNo(sandboxEscalated)}`,
+  ].join(" · ")
+}
+
 function formatChoiceList(labels: readonly string[]): string {
   if (labels.length === 0) return ""
   const quoted = labels.map((label) => t("permission.choice_quote", { label }))
@@ -206,15 +247,11 @@ export function permissionGrantScopeHint(
 ): string | undefined {
   const description = describePermissionGrantScope(scope)
   if (!description.hintKey) return undefined
-  const activeChoices = Array.isArray(choices) ? choices : ["allow_task", "allow_project"]
-  const reusableLabels: string[] = []
-  if (activeChoices.includes("allow_task")) reusableLabels.push(t("interaction.allow_task"))
-  if (activeChoices.includes("allow_project")) {
-    reusableLabels.push(t(description.allowProjectKey, description.vars))
-  }
+  const reusableLabels = reusableGrantChoices(choices).map((choice) =>
+    choice === "allow_task" ? t("interaction.allow_task") : t(description.allowProjectKey, description.vars),
+  )
   if (reusableLabels.length === 0) return undefined
-  return t(description.hintKey, {
-    ...description.vars,
+  return scopeText(description, description.hintKey, {
     reusableChoices: formatChoiceList(reusableLabels),
     allowOnce: t("permission.choice_quote", { label: t("interaction.allow_once") }),
   })
@@ -222,7 +259,7 @@ export function permissionGrantScopeHint(
 
 export function permissionGrantScopeSummary(scope: Record<string, unknown> | null | undefined): string | undefined {
   const description = describePermissionGrantScope(scope)
-  return description.summaryKey ? t(description.summaryKey, description.vars) : undefined
+  return description.summaryKey ? scopeText(description, description.summaryKey) : undefined
 }
 
 export function permissionAllowProjectLabel(scope: Record<string, unknown> | null | undefined): string {

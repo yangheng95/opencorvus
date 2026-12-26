@@ -1,5 +1,5 @@
 import { createEffect, createMemo, createSignal, onCleanup, type Accessor } from "solid-js"
-import { formatErrorDetails } from "../services/diagnostics"
+import { formatErrorDetails } from "../utils/error-details"
 import { excludedLinesForFile, searchMatchKey } from "../utils/workspace-search-filter"
 import {
   prepareWorkspaceReplacePlan,
@@ -13,6 +13,12 @@ import {
   type AcceptedSearchQuery,
 } from "./WorkspaceSearchPanel.model"
 
+type PreviewFailure = { error: unknown }
+
+export function replacementPreviewFeedback(issue: PreviewFailure, translate: typeof t): ReplaceSummaryFeedback {
+  return { tone: "error", message: translate("workspace_search.failed"), details: formatErrorDetails(issue.error) }
+}
+
 export function createReplacementPreview(options: {
   current: Accessor<{ query: AcceptedSearchQuery } | undefined>
   visibleGroups: Accessor<WorkspaceSearchFileGroup[]>
@@ -23,7 +29,11 @@ export function createReplacementPreview(options: {
   disposed: () => boolean
 }) {
   const { current, visibleGroups, replaceOpen, dismissedMatchKeys, replaceText, preserveCase } = options
-  const [previewError, setPreviewError] = createSignal<ReplaceSummaryFeedback>()
+  const [failure, setFailure] = createSignal<PreviewFailure>()
+  const previewError = createMemo(() => {
+    const issue = failure()
+    return issue && replacementPreviewFeedback(issue, t)
+  })
   const previewInput = createMemo(() => {
     const accepted = current()
     if (!replaceOpen() || !accepted || !visibleGroups().length) return
@@ -58,7 +68,7 @@ export function createReplacementPreview(options: {
   createEffect(() => {
     const input = previewInput()
     setPrepared(undefined)
-    setPreviewError(undefined)
+    setFailure(undefined)
     if (!input) return
     const controller = new AbortController()
     const owns = () => !options.disposed() && !controller.signal.aborted && input === previewInput()
@@ -67,7 +77,7 @@ export function createReplacementPreview(options: {
         const plan = await prepareWorkspaceReplacePlan(input, owns, controller.signal)
         if (plan && owns()) setPrepared({ input, plan })
       } catch (error) {
-        if (owns()) setPreviewError({ tone: "error", message: t("workspace_search.failed"), details: formatErrorDetails(error) })
+        if (owns()) setFailure({ error })
       }
     }, SEARCH_DEBOUNCE_MS)
     onCleanup(() => { clearTimeout(timer); controller.abort() })

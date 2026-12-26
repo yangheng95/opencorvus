@@ -19,7 +19,7 @@ Frontmatter 字段（`src/skill/skill.ts`）：
 
 | 字段                       | 类型                              | 说明                                                                     |
 | -------------------------- | --------------------------------- | ------------------------------------------------------------------------ |
-| `name`                     | string（必需）                    | 全局唯一 ID，被 permission 引用                                          |
+| `name`                     | string（必需）                    | 全局唯一标识，供 `skill_policy` 引用                                          |
 | `description`              | string（必需）                    | 一句话描述，告诉 agent 何时激活                                          |
 | `platforms`                | `("windows"\|"macos"\|"linux")[]` | 平台过滤，空数组 = 全平台                                                |
 | `auto_detect.files`        | string[]                          | 项目中存在这些文件时作为发现提示                                         |
@@ -109,16 +109,21 @@ Session 初始化时会提供 Skill Policy 与可用 skill 摘要。Agent 需要
 
 `auto_detect` 仅作为发现 / 排序 / 后续 UI 辅助的元数据。Skill 正文通过可见的 `skill` 工具加载；`required_tools` 是 skill 搜索结果中的描述性提示；真正的证据要求由加载后的 skill 文档说明。
 
-## 7. Permission 配置
+## 7. 技能可用性与工具权限
+
+`skill_policy` 按技能名称设置 `allow` 或 `deny`。使用技能时，工具调用遵循当前的 `permission_mode`（`full_access`、`workspace_auto` 或 `ask`）。下例使用 `ask` 模式，允许查看仓库状态，提交前先询问，禁止推送。多条 `permission_rules` 同时匹配时，优先级为 `deny` > `ask` > `allow`。详见[权限](../permissions/)。
 
 ```jsonc
 {
-  "permission": {
-    "skill": {
-      "*": "ask",
-      "research-report": "allow",
-      "local-note": "deny",
-    },
+  "skill_policy": {
+    "research-report": "allow",
+    "local-note": "deny",
+  },
+  "permission_mode": "ask",
+  "permission_rules": {
+    "deny": ["Bash(git push:*)"],
+    "ask": ["Bash(git commit:*)"],
+    "allow": ["Bash(git status:*)"],
   },
 }
 ```

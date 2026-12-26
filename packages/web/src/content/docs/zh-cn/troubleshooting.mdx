@@ -62,10 +62,12 @@ description: 按症状定位 OpenCorvus 问题——启动、Provider、orchestr
 
 | 检查 | 说明 |
 | --- | --- |
-| 任务模式 | `ask` 会暂停有风险的调用；`full_access` 不询问直接执行。模式在任务启动时冻结。 |
+| 当前模式 | 每次需要授权的调用都读取当前生效的 `permission_mode`。修改模式后，进行中的会话从下一次调用起采用新模式。既有请求保留原先记录的策略。 |
 | 待处理请求 | 权限请求不会超时。请选择“允许一次”“本任务允许”“本项目允许”或“拒绝”。 |
 
-详见 [Permissions](../permissions/)。
+`experimental.auto_question` 只影响澄清问题。问题到期仍未获答复时，记录为 `expired(origin=deadline)`，不代表操作员拒绝了请求。
+
+详见 [权限](../permissions/)。
 
 ## 评估类
 

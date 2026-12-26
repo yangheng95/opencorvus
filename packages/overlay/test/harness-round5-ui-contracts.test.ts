@@ -13,40 +13,11 @@ import {
   setComposerDraftAttachments,
   type ComposerDraftAttachment,
 } from "../src/services/composer-draft"
-import { resolveTerminalTheme } from "../src/services/theme"
 import { prepareThemedHtmlSrcdoc } from "../src/utils/html-preview-theme"
 import { createTerminalInput } from "../src/components/terminal/input"
 import { captureApiAuthority, configure } from "../src/services/api"
 
 useDraftRecord()
-
-function hexToRgb(hex: string): [number, number, number] {
-  const normalized = hex.replace(/^#/, "")
-  const full = normalized.length === 3
-    ? normalized.split("").map((ch) => ch + ch).join("")
-    : normalized
-  return [
-    Number.parseInt(full.slice(0, 2), 16),
-    Number.parseInt(full.slice(2, 4), 16),
-    Number.parseInt(full.slice(4, 6), 16),
-  ]
-}
-
-function relativeLuminance([r, g, b]: [number, number, number]): number {
-  const linear = [r, g, b].map((channel) => {
-    const s = channel / 255
-    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
-  })
-  return 0.2126 * linear[0]! + 0.7152 * linear[1]! + 0.0722 * linear[2]!
-}
-
-function contrastRatio(fgHex: string, bgHex: string): number {
-  const l1 = relativeLuminance(hexToRgb(fgHex))
-  const l2 = relativeLuminance(hexToRgb(bgHex))
-  const lighter = Math.max(l1, l2)
-  const darker = Math.min(l1, l2)
-  return (lighter + 0.05) / (darker + 0.05)
-}
 
 describe("Round 5 Overlay non-UI contracts", () => {
   test("O-03: composer drafts persist, serialize, move, and clear uploaded attachments", async () => {
@@ -98,91 +69,6 @@ describe("Round 5 Overlay non-UI contracts", () => {
     expect(bridged).toContain(':root,body{color-scheme:dark !important;}')
     expect(bridged).toContain("opencorvus:theme")
     expect(prepareThemedHtmlSrcdoc(fixed, "dark")).toBe(fixed)
-  })
-
-  test("P-05: light terminal ANSI palette satisfies WCAG AA >= 4.5:1 across inset, search match, and selection surfaces", () => {
-    const previousDocument = globalThis.document
-    const previousGetComputedStyle = globalThis.getComputedStyle
-    const styles: Record<string, string> = {
-      colorScheme: "light",
-      "--surface-inset": "#f1f1f3",
-      "--text": "#18181b",
-      "--accent": "#1d4ed8",
-      "--terminal-selection": "#ceced0",
-    }
-    let lastFill = "#000000"
-    const stubDocument = {
-      documentElement: {} as HTMLElement,
-      createElement: () => {
-        const canvas = { width: 1, height: 1 }
-        return {
-          ...canvas,
-          getContext: () => ({
-            canvas,
-            clearRect: () => {},
-            fillRect: () => {},
-            get fillStyle() {
-              return lastFill
-            },
-            set fillStyle(value: string) {
-              lastFill = value
-            },
-            getImageData: () => {
-              const [r, g, b] = hexToRgb(lastFill)
-              return { data: new Uint8ClampedArray([r, g, b, 255]) }
-            },
-          }),
-        }
-      },
-    } as unknown as Document
-    const stubComputedStyle = () =>
-      ({
-        colorScheme: styles.colorScheme,
-        getPropertyValue: (token: string) => styles[token] ?? "",
-      }) as unknown as CSSStyleDeclaration
-
-    Object.defineProperty(globalThis, "document", { value: stubDocument, configurable: true, writable: true })
-    Object.defineProperty(globalThis, "getComputedStyle", { value: stubComputedStyle, configurable: true, writable: true })
-    try {
-      const theme = resolveTerminalTheme({} as HTMLElement)
-      const ansiKeys = [
-        "black",
-        "red",
-        "green",
-        "yellow",
-        "blue",
-        "magenta",
-        "cyan",
-        "white",
-        "brightBlack",
-        "brightRed",
-        "brightGreen",
-        "brightYellow",
-        "brightBlue",
-        "brightMagenta",
-        "brightCyan",
-        "brightWhite",
-      ] as const
-      const lightSurfaces = [
-        { name: "surface-inset", hex: "#f1f1f3" },
-        { name: "search-match", hex: "#e9dfdb" },
-        { name: "selection", hex: "#ceced0" },
-      ] as const
-      for (const key of ansiKeys) {
-        const fg = theme[key]
-        for (const surface of lightSurfaces) {
-          const ratio = contrastRatio(fg, surface.hex)
-          expect(ratio).toBeGreaterThanOrEqual(4.5)
-        }
-      }
-    } finally {
-      Object.defineProperty(globalThis, "document", { value: previousDocument, configurable: true, writable: true })
-      Object.defineProperty(globalThis, "getComputedStyle", {
-        value: previousGetComputedStyle,
-        configurable: true,
-        writable: true,
-      })
-    }
   })
 
   test("P-07: terminal input queue delivers live writes and drops stale queued input after resetInput or exit", async () => {

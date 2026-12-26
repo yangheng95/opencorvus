@@ -155,8 +155,7 @@ const heroLinkHref = withBase(primaryHref ?? paperHtmlHref ?? paperPdfHref ?? he
   .article-intro, .article-prose, .article-toc, .article-end, .editorial-cta-box { max-width: 780px; margin-inline: auto; }
   .article-top-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: var(--oc-space-4); }
   .article-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; font-size: 13.5px; color: var(--oc-color-text-description); }
-  .article-eyebrow { font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #b84a24; }
-  :global([data-theme="dark"]) .article-eyebrow { color: #f08a62; }
+  .article-eyebrow { font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--oc-color-editorial-accent); }
   h1 { margin-block: var(--oc-space-5); }
 
   /* Anthropic-inspired Editorial Essay Mode */
@@ -199,24 +198,15 @@ const heroLinkHref = withBase(primaryHref ?? paperHtmlHref ?? paperPdfHref ?? he
   }
   .paper-btn:hover { transform: translateY(-1px); }
   .paper-btn--primary {
-    background: #b84a24;
-    color: #fff;
-    border: 1px solid #b84a24;
+    background: var(--oc-color-editorial-accent);
+    color: var(--oc-color-editorial-on-accent);
+    border: 1px solid var(--oc-color-editorial-accent);
   }
-  .paper-btn--primary:hover { background: #9f3e1d; border-color: #9f3e1d; }
-  :global([data-theme="dark"]) .paper-btn--primary {
-    background: #d96b43;
-    border-color: #d96b43;
-    color: #141210;
-  }
+  .paper-btn--primary:hover { background: var(--oc-color-editorial-action-hover); border-color: var(--oc-color-editorial-action-hover); }
   .paper-btn--secondary {
-    background: color-mix(in srgb, #f5f1e8 80%, var(--oc-color-bg-surface-raised));
+    background: var(--oc-color-editorial-paper);
     color: var(--oc-color-text-primary);
-    border: 1px solid color-mix(in srgb, #c85a32 28%, var(--oc-color-border-default));
-  }
-  :global([data-theme="dark"]) .paper-btn--secondary {
-    background: color-mix(in srgb, #232229 90%, var(--oc-color-bg-surface-raised));
-    border-color: color-mix(in srgb, #e07a52 34%, var(--oc-color-border-default));
+    border: 1px solid var(--oc-color-editorial-paper-border);
   }
   .paper-btn--ghost {
     padding-inline: 12px;
@@ -303,17 +293,13 @@ const heroLinkHref = withBase(primaryHref ?? paperHtmlHref ?? paperPdfHref ?? he
   .blog-article--editorial .article-prose :global(blockquote) {
     margin: 2rem 0;
     padding: 18px 24px;
-    border-left: 3.5px solid #c85a32;
+    border-left: 3.5px solid var(--oc-color-editorial-accent);
     border-radius: 0 12px 12px 0;
-    background: color-mix(in srgb, #f6f2ea 82%, var(--oc-color-bg-surface-raised));
+    background: var(--oc-color-editorial-surface);
     font-family: "Iowan Old Style", Georgia, "Noto Serif SC", "Songti SC", serif;
     font-size: 1.12rem;
     line-height: 1.72;
     color: var(--oc-color-text-primary);
-  }
-  :global([data-theme="dark"]) .blog-article--editorial .article-prose :global(blockquote) {
-    background: color-mix(in srgb, #1f1e24 90%, var(--oc-color-bg-surface-raised));
-    border-left-color: #e07a52;
   }
   .blog-article--editorial .article-prose :global(blockquote p) { margin: 0; }
 
@@ -335,23 +321,18 @@ const heroLinkHref = withBase(primaryHref ?? paperHtmlHref ?? paperPdfHref ?? he
     margin-top: var(--oc-space-8);
     padding: 24px 28px;
     border-radius: 18px;
-    background: color-mix(in srgb, #f5f1e8 84%, var(--oc-color-bg-surface-raised));
-    border: 1px solid color-mix(in srgb, #c85a32 22%, var(--oc-color-border-default));
-  }
-  :global([data-theme="dark"]) .editorial-cta-box {
-    background: color-mix(in srgb, #1b1d24 90%, var(--oc-color-bg-surface-raised));
-    border-color: color-mix(in srgb, #e07a52 28%, var(--oc-color-border-default));
+    background: var(--oc-color-editorial-surface);
+    border: 1px solid var(--oc-color-editorial-border);
   }
   .editorial-cta-kicker {
     font-size: 12px;
     font-weight: 700;
     letter-spacing: 0.08em;
     text-transform: uppercase;
-    color: #b84a24;
+    color: var(--oc-color-editorial-accent);
     margin: 0 0 6px;
   }
-  :global([data-theme="dark"]) .editorial-cta-kicker { color: #f08a62; }
-  .editorial-cta-text { margin: 0; max-width: 50ch; font-size: 15px; line-height: 1.6; color: var(--oc-color-text-description); }
+  .editorial-cta-text { margin: 0; max-width: 50ch; font-size: 15px; line-height: 1.6; color: var(--oc-color-text-secondary); }
   .editorial-cta-btn {
     display: inline-flex;
     align-items: center;

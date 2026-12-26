@@ -64,7 +64,7 @@ bun run build:overlay   # 保留的开发构建，生成当前主机绑定的可
 | **TracePanel**      | 执行轨迹                                     | `src/components/TracePanel.tsx`      |
 | **LogViewer**       | 原始日志                                     | `src/components/LogViewer.tsx`       |
 
-设置导航由 `src/store/dialog.ts` 的 `CONFIG_SECTIONS` 提供；`ConfigDialogHost.tsx` 将这些标签页归入 Personal、Expert Squad、Chat、Memory & Context、Integrations、Archived 和 About。
+`src/store/dialog.ts` 中的 `CONFIG_SECTIONS` 定义设置标签页。`ConfigDialogHost.tsx` 将它们分为**应用**、**产品**、**共享资源**和**数据**四组。**更新日志**和**关于**是独立的产品信息标签页。
 
 ## 通信机制
 
@@ -89,9 +89,7 @@ bun run build:overlay   # 保留的开发构建，生成当前主机绑定的可
 
 ## Rust 侧原生能力
 
-`src-tauri/src/main.rs` 声明 19 个模块（含条件编译的集成测试）。生命周期由 `lifecycle` 管理，`supervisor` 负责本机后端，`commands` 提供桌面命令。macOS 键盘处理位于 `platform/macos_webview_keyboard.rs`。
-
-`commands, contracts, handoff, icons, integration_tests, lifecycle, menus, notification, occurrence, os, paths, payload, platform, preview, process_http, settings, supervisor, update, window`
+`src-tauri/src/main.rs` 连接桌面端的原生服务。`lifecycle` 协调启动和退出，`supervisor` 管理本机后端进程，`commands` 向前端提供桌面操作。`platform` 负责 macOS 键盘输入等系统集成。
 
 | 命令                                              | 用途                                                                                                      |
 | ------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |

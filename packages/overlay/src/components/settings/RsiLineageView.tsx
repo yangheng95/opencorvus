@@ -1,11 +1,26 @@
 import { For, Show, createEffect, createSignal, onCleanup } from "solid-js"
 import { ApiError, captureApiAuthority, isApiAuthorityCurrent } from "../../services/api"
 import { revertRsiGeneration, type RsiOverviewResponse, type RsiPointerSummary } from "../../services/rsi-genome"
+import { formatErrorDetails } from "../../utils/error-details"
 import { localeTag, t } from "../../utils/i18n"
 import { Badge } from "../ui/Badge"
 import { Button } from "../ui/Button"
 import { Feedback } from "../ui/Feedback"
 import { RsiInfoIcon } from "./RsiInfoIcon"
+
+type RevertFeedback =
+  | { kind: "submitted"; key: "rsi.lineage.submitted"; vars: { id: string } }
+  | { kind: "failed"; key: string; error: unknown }
+
+function revertFailureKey(error: unknown): string {
+  const code = error instanceof ApiError ? (error.body as { error?: { code?: string } })?.error?.code : undefined
+  switch (code) {
+    case "no_changes": return "rsi.reason.noChanges"
+    case "revert_dependency_conflict": return "rsi.lineage.conflict"
+    case "genome_conflict": return "rsi.operation.refresh"
+    default: return "rsi.action_failed"
+  }
+}
 
 export default function RsiLineageView(props: {
   pointer: RsiPointerSummary
@@ -16,7 +31,7 @@ export default function RsiLineageView(props: {
 }) {
   const [revertingID, setRevertingID] = createSignal<string>()
   const pending = () => Boolean(revertingID())
-  const [message, setMessage] = createSignal<{ text: string; detail?: string; error?: boolean }>()
+  const [message, setMessage] = createSignal<RevertFeedback>()
   let mounted = true
   onCleanup(() => {
     mounted = false
@@ -48,26 +63,12 @@ export default function RsiLineageView(props: {
         reason: t("rsi.lineage.reason", { id }),
       })
       if (current()) {
-        setMessage({ text: t("rsi.lineage.submitted", { id: op.operationID.slice(0, 8) }) })
+        setMessage({ kind: "submitted", key: "rsi.lineage.submitted", vars: { id: op.operationID.slice(0, 8) } })
         props.refresh()
       }
     } catch (error) {
       if (!current()) return
-      const info =
-        error instanceof ApiError
-          ? (error.body as { error?: { code: string; affectedAssets?: string[]; subsequentActivations?: string[] } })
-              ?.error
-          : undefined
-      setMessage({
-        error: true,
-        text:
-          info?.code === "no_changes"
-            ? t("rsi.reason.noChanges")
-            : info?.code === "revert_dependency_conflict"
-              ? t("rsi.lineage.conflict")
-              : t("rsi.operation.refresh"),
-        detail: [...(info?.affectedAssets ?? []), ...(info?.subsequentActivations ?? [])].join("\n"),
-      })
+      setMessage({ kind: "failed", key: revertFailureKey(error), error })
       props.refresh()
     } finally {
       if (mounted) setRevertingID()
@@ -76,10 +77,13 @@ export default function RsiLineageView(props: {
 
   return (
     <section class="rsi-lineage-section" aria-label={t("rsi.lineage.title")}>
-      <Show when={message()}>
+      <Show when={message()} keyed>
         {(m) => (
-          <Feedback tone={m().error ? "error" : "info"} details={m().detail}>
-            {m().text}
+          <Feedback
+            tone={m.kind === "failed" ? "error" : "info"}
+            details={m.kind === "failed" ? formatErrorDetails(m.error) : undefined}
+          >
+            {t(m.key, m.kind === "submitted" ? m.vars : undefined)}
           </Feedback>
         )}
       </Show>
