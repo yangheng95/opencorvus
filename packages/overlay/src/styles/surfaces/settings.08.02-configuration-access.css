@@ -540,14 +540,6 @@
   scroll-margin-block: var(--ui-gap-xs);
 }
 
-.conversation-capability-sections .oc-checkbox[data-readonly] {
-  cursor: default;
-}
-
-.conversation-capability-sections .oc-checkbox[data-readonly]:not(:focus-within) {
-  opacity: var(--ui-opacity-disabled);
-}
-
 .conversation-capability-description[data-size="sm"] > .oc-disclosure__trigger {
   align-items: start;
   padding: 0;

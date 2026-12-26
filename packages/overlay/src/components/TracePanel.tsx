@@ -183,7 +183,9 @@ export function TracePanel(props: TracePanelProps) {
   const events = createMemo<TraceEvent[]>(() => data()?.events ?? [])
   const traceError = createMemo(() => {
     const result = data()
-    return result?.ok === false ? result.error : ""
+    if (result?.ok !== false) return ""
+    const { target, key, diagnostic } = result.error
+    return target + ": " + (diagnostic || t(key))
   })
 
   const refresh = () => {

@@ -1,4 +1,4 @@
-import { currentOpenCorvusVariant } from "../task"
+import { currentOpenCorvusVariant } from "../composer-model"
 import { appStore } from "../../store/app"
 import { projectDirectoryKey } from "../../utils/project-directory"
 import {

@@ -1,6 +1,10 @@
 import { createSignal } from "solid-js"
 import {
   SCREENSHOT_BROWSER_THUMBNAIL_VARIANT,
+  ArtifactSpaceDownloadTarget,
+  ArtifactSpaceTaskResourceLocatorPayload,
+  attachmentNameFromUrl,
+  type ArtifactSpaceSubtitleMetric,
   type ArtifactSpaceCategory,
   type ArtifactSpaceCursor,
   type ArtifactSpaceItem,
@@ -10,8 +14,9 @@ import {
   type ArtifactSpaceSort,
   type ArtifactSpaceSourceKind,
 } from "@opencorvus-ai/transport-protocol"
-import { apiJson, captureApiAuthority, fetchResourceAsBlob, type ApiAuthority } from "./api"
-import { loadConversationArtifactContent, type ArtifactReadLocator } from "./conversation-artifact"
+import { tc } from "../utils/i18n"
+import { apiJson, onAuthChange, assertApiAuthorityCurrent, captureApiAuthority, fetchResourceAsBlob, type ApiAuthority } from "./api"
+import { loadConversationArtifactContent } from "./conversation-artifact"
 import { downloadBlob } from "./file-download"
 import { directoryScopedPath } from "./task-path"
 import { isStoredAttachmentUrl } from "../utils/attachment-resource"
@@ -56,6 +61,8 @@ const [pendingArtifactSpaceIntent, setPendingArtifactSpaceIntent] = createSignal
   null,
 )
 
+onAuthChange(() => setPendingArtifactSpaceIntent(null))
+
 export { artifactSpaceRefreshToken, pendingArtifactSpaceIntent, setPendingArtifactSpaceIntent }
 
 export function bumpArtifactSpaceRefresh(): void {
@@ -95,6 +102,29 @@ export async function listArtifactSpace(
     authority,
     signal: options?.signal,
   })
+}
+
+/** Re-read the loaded window from the head. Publish only one coherent cursor and collection. */
+export async function readArtifactSpaceWindow(
+  query: ArtifactSpaceQueryParams,
+  goal: number,
+  options: { authority: ApiAuthority; signal: AbortSignal },
+): Promise<ArtifactSpacePage> {
+  let cursor: ArtifactSpaceCursor | undefined
+  const items = new Map<string, ArtifactSpaceItem>()
+  const seen = new Set<string>()
+  for (;;) {
+    options.signal.throwIfAborted()
+    assertApiAuthorityCurrent(options.authority)
+    const limit = Math.min(100, Math.max(1, goal - items.size))
+    const page = await listArtifactSpace({ ...query, cursor, limit }, options)
+    options.signal.throwIfAborted()
+    for (const row of page.items) items.set(row.id, row)
+    if (!page.nextCursor || items.size >= goal) return { ...page, items: [...items.values()] }
+    cursor = page.nextCursor
+    if (seen.has(cursor.id)) throw new TypeError("Artifact Space cursor repeated")
+    seen.add(cursor.id)
+  }
 }
 
 export async function getArtifactSpaceEntry(
@@ -197,42 +227,50 @@ export function artifactSpaceFormatBadge(item: ArtifactSpaceItem): string {
   return subtype && subtype.length <= 8 ? subtype : item.category.toUpperCase()
 }
 
+export function artifactSpaceSubtitle(item: ArtifactSpaceItem): string {
+  const metricLabel = ({ kind, count }: ArtifactSpaceSubtitleMetric) => tc(`space.metric.${kind}`, count)
+  return [item.subtitle, ...(item.subtitleMetrics ?? []).map(metricLabel)].filter(Boolean).join(" · ")
+}
+
+export function taskResourceLocator(item: ArtifactSpaceItem, taskID: string, locator: ArtifactSpaceTaskResourceLocatorPayload) {
+  const payload = ArtifactSpaceTaskResourceLocatorPayload.parse(locator)
+  const snapshot = payload.ref.snapshot
+  if (snapshot.project_id !== item.projectID || snapshot.task_id !== taskID || taskID !== item.taskID)
+    throw new TypeError("Artifact Space task resource owner mismatch")
+  return payload
+}
+
+function downloadTarget(item: ArtifactSpaceItem): ArtifactSpaceDownloadTarget | undefined {
+  const loc = item.locator
+  const target = item.sourceDownload ?? (loc.kind === "session_file"
+    ? { kind: "attachment", url: loc.url, filename: loc.filename, mime: loc.mime, bytes: loc.bytes, sha: loc.sha }
+    : loc.kind === "task_resource"
+      ? { kind: "task_resource", taskID: loc.taskID, locator: loc.locator, filename: loc.path, mime: loc.mediaType }
+      : undefined)
+  return target && ArtifactSpaceDownloadTarget.parse(target)
+}
+
 export async function downloadArtifactSpaceItem(
   item: ArtifactSpaceItem,
   options?: { authority?: ApiAuthority; signal?: AbortSignal },
 ): Promise<boolean> {
   const authority = options?.authority ?? captureApiAuthority()
-  const target = item.sourceDownload
-  if (target?.kind === "attachment") {
-    const blob = await fetchResourceAsBlob(target.url, { authority, signal: options?.signal })
-    const filename = target.filename || item.title
-    return downloadBlob(blob, filename)
-  }
-  if (target?.kind === "task_resource") {
+  const signal = options?.signal
+  const target = downloadTarget(item)
+  if (!target) return false
+  let blob: Blob
+  if (target.kind === "attachment") {
+    if (attachmentNameFromUrl(target.url)?.projectID !== item.projectID)
+      throw new TypeError("Artifact Space attachment owner mismatch")
+    blob = await fetchResourceAsBlob(target.url, { authority, signal })
+  } else {
     const content = await loadConversationArtifactContent({
-      taskID: target.taskID,
-      locator: target.locator as ArtifactReadLocator,
-      directory: item.directory,
-      authority,
-      signal: options?.signal,
+      taskID: target.taskID, locator: taskResourceLocator(item, target.taskID, target.locator),
+      directory: item.directory, authority, signal,
     })
-    const filename = target.filename.split(/[\\/]/).at(-1) || item.title
-    return downloadBlob(new Blob([new Uint8Array(content.bytes).buffer], { type: content.mediaType }), filename)
+    blob = new Blob([new Uint8Array(content.bytes).buffer], { type: content.mediaType })
   }
-  if (item.locator.kind === "session_file") {
-    const blob = await fetchResourceAsBlob(item.locator.url, { authority, signal: options?.signal })
-    return downloadBlob(blob, item.locator.filename || item.title)
-  }
-  if (item.locator.kind === "task_resource") {
-    const content = await loadConversationArtifactContent({
-      taskID: item.locator.taskID,
-      locator: item.locator.locator as ArtifactReadLocator,
-      directory: item.directory,
-      authority,
-      signal: options?.signal,
-    })
-    const filename = item.locator.path.split(/[\\/]/).at(-1) || item.title
-    return downloadBlob(new Blob([new Uint8Array(content.bytes).buffer], { type: content.mediaType }), filename)
-  }
-  return false
+  signal?.throwIfAborted()
+  assertApiAuthorityCurrent(authority)
+  return downloadBlob(blob, target.filename?.split(/[\\/]/).at(-1) || item.title)
 }

@@ -146,6 +146,10 @@ export function createComposerAttachments(props: ChatComposerProps, catalog: Ret
     })
   }
 
+  const pickerTarget = () => JSON.stringify([
+    normalizeComposerDraftKey(props.draftKey), boardStore.selectEpoch, captureApiAuthority().revision, activeProjectDirectory(),
+  ])
+
   async function addFiles(files: readonly File[]): Promise<void> {
     const capacity = composerAttachmentCapacity(attachments(), "file")
     const accepted = files.slice(0, capacity)
@@ -177,12 +181,13 @@ export function createComposerAttachments(props: ChatComposerProps, catalog: Ret
       )
       return
     }
+    const target = pickerTarget()
     const pickerEpoch = boardStore.selectEpoch
     const pickerDirectory = activeProjectDirectory()
     let token: ComposerUploadToken | undefined
     try {
       const selectedPath = await pickDirectory(pickerDirectory || undefined)
-      if (!selectedPath || !ownsWorkspaceSelection(pickerEpoch) || !isApiAuthorityCurrent(authority)) return
+      if (!selectedPath || pickerTarget() !== target || !ownsWorkspaceSelection(pickerEpoch) || !isApiAuthorityCurrent(authority)) return
       const operation = props.resolveAttachmentDirectory(pickerEpoch, authority)
       token = uploads.register(operation, authority)
       const { directory } = await operation.promise
@@ -258,7 +263,7 @@ export function createComposerAttachments(props: ChatComposerProps, catalog: Ret
 
   return {
     attachments, uploadingCount, setAttachments, clearAcceptedAttachments, attachmentDisplayLabel, attachmentParts,
-    dragover, attachmentCounts, removeAttachment, addFiles, addFolder, handleDragOver, handleDragLeave, handleDrop,
+    dragover, attachmentCounts, removeAttachment, pickerTarget, addFiles, addFolder, handleDragOver, handleDragLeave, handleDrop,
     handlePaste,
   }
 }

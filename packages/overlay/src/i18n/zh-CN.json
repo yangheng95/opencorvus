@@ -5976,6 +5976,46 @@
   "space.layout.grid": "画廊",
   "space.layout.list": "列表",
   "space.category.all": "全部交付",
+  "space.metric.slides": {
+    "one": "{{count}} 张幻灯片",
+    "other": "{{count}} 张幻灯片"
+  },
+  "space.metric.metrics": {
+    "one": "{{count}} 项指标",
+    "other": "{{count}} 项指标"
+  },
+  "space.metric.views": {
+    "one": "{{count}} 个视图",
+    "other": "{{count}} 个视图"
+  },
+  "space.metric.cells": {
+    "one": "{{count}} 个单元格",
+    "other": "{{count}} 个单元格"
+  },
+  "space.metric.rows": {
+    "one": "{{count}} 行",
+    "other": "{{count}} 行"
+  },
+  "space.metric.bars": {
+    "one": "{{count}} 个条形",
+    "other": "{{count}} 个条形"
+  },
+  "space.metric.items": {
+    "one": "{{count}} 项",
+    "other": "{{count}} 项"
+  },
+  "space.metric.nodes": {
+    "one": "{{count}} 个节点",
+    "other": "{{count}} 个节点"
+  },
+  "space.metric.edges": {
+    "one": "{{count}} 条边",
+    "other": "{{count}} 条边"
+  },
+  "space.metric.features": {
+    "one": "{{count}} 个要素",
+    "other": "{{count}} 个要素"
+  },
   "space.category.document": "文档",
   "space.category.presentation": "演示文稿",
   "space.category.spreadsheet": "表格",

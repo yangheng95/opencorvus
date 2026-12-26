@@ -27,6 +27,7 @@ interface ComposerAttachmentLoadersProps {
   unattended: boolean | null
   runControlBusy: boolean
   parallelismFailure?: { cause: unknown }
+  pickerTarget?: () => string
   onFiles: (files: readonly File[]) => void | Promise<void>
   onFolder: () => void | Promise<void>
   onOpenReferences: () => void
@@ -71,8 +72,10 @@ export function ComposerAttachmentLoaders(props: ComposerAttachmentLoadersProps)
     props.onParallelismChange(value)
   }
 
+  let fileOwner: { target?: string } | undefined
   function openFilePicker(): void {
     if (props.attachmentsDisabled) return
+    fileOwner = { target: props.pickerTarget?.() }
     fileInputRef?.click()
   }
 
@@ -85,7 +88,9 @@ export function ComposerAttachmentLoaders(props: ComposerAttachmentLoadersProps)
     const input = event.currentTarget as HTMLInputElement
     const files = Array.from(input.files ?? [])
     input.value = ""
-    if (files.length === 0) return
+    const owner = fileOwner
+    fileOwner = undefined
+    if (!owner || !input.isConnected || !files.length || props.attachmentsDisabled || owner.target !== props.pickerTarget?.()) return
     void props.onFiles(files)
   }
 
@@ -250,7 +255,7 @@ export function ComposerAttachmentLoaders(props: ComposerAttachmentLoadersProps)
               <DropdownMenu.SubTrigger
                 class="composer-attachment-menu-item composer-runtime-menu-item"
                 data-ui="composer-parallelism-control"
-                disabled={props.parallelism === null}
+                disabled={props.parallelism === null || props.runControlBusy}
                 aria-disabled={props.runControlBusy || undefined}
                 textValue={t("chat.parallelism")}
                 title={t("chat.parallelism_hint")}
@@ -282,6 +287,7 @@ export function ComposerAttachmentLoaders(props: ComposerAttachmentLoadersProps)
                         minValue={1}
                         maxValue={(props.parallelism ?? 1) * 2}
                         step={1}
+                        disabled={props.runControlBusy}
                         aria-busy={props.runControlBusy}
                         getValueLabel={({ values }) => formatNumber(values[0] ?? props.parallelism ?? 1)}
                         onChange={(values) => {
@@ -325,7 +331,7 @@ export function ComposerAttachmentLoaders(props: ComposerAttachmentLoadersProps)
               class="composer-attachment-menu-item composer-runtime-menu-item"
               data-ui="composer-unattended-control"
               checked={props.unattended === true}
-              disabled={props.unattended === null}
+              disabled={props.unattended === null || props.runControlBusy}
               aria-disabled={props.runControlBusy || undefined}
               aria-busy={props.runControlBusy || undefined}
               onChange={(checked) => {

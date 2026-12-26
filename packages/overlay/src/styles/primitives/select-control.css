@@ -67,11 +67,15 @@
   box-shadow: 0 0 0 calc(3px * var(--ui-scale)) var(--oc-control-focus-ring);
 }
 
-.oc-select-trigger[data-disabled],
 .oc-select-trigger[data-readonly],
+.oc-combobox-control[data-readonly],
+.oc-combobox-control[data-readonly] .oc-combobox-trigger {
+  cursor: default;
+}
+
+.oc-select-trigger[data-disabled],
 .oc-select-trigger:disabled,
-.oc-combobox-control[data-disabled],
-.oc-combobox-control[data-readonly] {
+.oc-combobox-control[data-disabled] {
   cursor: default;
   opacity: var(--ui-opacity-disabled);
 }

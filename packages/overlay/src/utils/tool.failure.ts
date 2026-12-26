@@ -7,16 +7,16 @@ const FAILURE_SUMMARY_MAX_CHARS = 110
 const OPAQUE_FAILURE_LINE = /^(?:at\s+\S+|[\[{]|stack:|traceback\b)/i
 const REDUNDANT_ERROR_PREFIX = /^(?:(?:[A-Z][A-Za-z0-9_]*Error|Error):\s*)+/
 
-function summarizeFailureMessage(raw: string, errorName: string): string | undefined {
+export function summarizeFailureMessage(raw: string, errorName = ""): string | undefined {
   const cleaned = stripAnsi(raw)
   for (const rawLine of cleaned.split(/\r?\n/)) {
     const trimmed = rawLine.trim()
-    if (!trimmed || OPAQUE_FAILURE_LINE.test(trimmed)) continue
     const normalized = trimmed.replace(REDUNDANT_ERROR_PREFIX, "").replace(/\s+/g, " ").trim()
-    if (!normalized) continue
+    if (!normalized || OPAQUE_FAILURE_LINE.test(normalized)) continue
     if (normalized.toLowerCase() === errorName.trim().toLowerCase()) continue
-    if (normalized.length <= FAILURE_SUMMARY_MAX_CHARS) return normalized
-    return `${normalized.slice(0, FAILURE_SUMMARY_MAX_CHARS - 1).trimEnd()}…`
+    const points = Array.from(normalized)
+    if (points.length <= FAILURE_SUMMARY_MAX_CHARS) return normalized
+    return `${points.slice(0, FAILURE_SUMMARY_MAX_CHARS - 1).join("").trimEnd()}…`
   }
   return undefined
 }

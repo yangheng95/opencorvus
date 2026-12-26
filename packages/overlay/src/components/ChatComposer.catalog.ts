@@ -1,3 +1,5 @@
+import { settingsStore } from "../store/settings"
+import { projectDirectoryKey } from "../utils/project-directory"
 import { createSignal, createMemo, createEffect, on, untrack } from "solid-js"
 import { t } from "../utils/i18n"
 import { expertSquadDescription } from "../utils/expert-squad-description"
@@ -55,7 +57,13 @@ export function createComposerCatalog(props: ChatComposerProps) {
     ),
   )
 
-  const runControlState = createMemo(() => composerRunControlState(appStore.config))
+  const runControlState = createMemo(() => {
+    const directory = settingsStore.directory.trim()
+    const writable = composerEnabled() && !busy() && !boardStore.taskSwitching && appStore.connected &&
+      !!appStore.config && !appStore.configLoadIssues.some(issue => issue.resource === "config") &&
+      !!directory && projectDirectoryKey(directory) === projectDirectoryKey(activeProjectDirectory())
+    return { ...composerRunControlState(appStore.config), writable }
+  })
   const mentionCatalog = createMemo<ComposerMentionCatalog>(() => ({
     categories: [
       {
@@ -160,7 +168,7 @@ export function createComposerCatalog(props: ChatComposerProps) {
   const hasMentionPresentation = createMemo(() => mentionPresentation().some((segment) => segment.kind !== undefined))
 
   async function saveRunControl(owner: "parallelism" | "unattended", diff: Record<string, unknown>) {
-    if (savingRunControl()) return
+    if (!runControlState().writable || savingRunControl()) return
     const authority = captureApiAuthority()
     const selectionEpoch = boardStore.selectEpoch
     const directory = activeProjectDirectory()

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test"
 import { captureApiAuthority, configure, renewApiAuthority } from "../src/services/api"
 import { readToolPart, retainedToolPart } from "../src/services/tool-part"
-import { immutableBuildChangeGroups, readRecordedToolComparison, resolveDiff, savedSessionChangeGroups, summarizeChangeGroups, type ChangeGroup } from "../src/services/diff"
+import { immutableBuildChangeGroups, readRecordedToolComparison, resolveDiff, savedSessionChangeGroups, summarizeChangeGroups } from "../src/services/diff"
 import { toolFileChangesFromState } from "../src/utils/tool-file-changes"
 import { mergeChangeGroups, reduceToolFileChangeGroups, resolveConversationFileChangeSource } from "../src/utils/file-change-summary"
 import {
@@ -487,4 +487,40 @@ test.each(["added", "modified"] as const)("bounded binary %s observations load t
     evidence: { kind: "complete" },
   })
   expect(requests).toEqual(["/session/ses_original/message/msg_original/part/prt_original"])
+})
+
+test("independent comparison subscribers share a read and one can retire while the other accepts it", async () => {
+  const request = Promise.withResolvers<Response>()
+  const signals: AbortSignal[] = []
+  globalThis.fetch = Object.assign(async (_: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    if (init?.signal) signals.push(init.signal)
+    return request.promise
+  }, originalFetch)
+  const controller = new AbortController()
+  const first = readRecordedToolComparison({ ...receipt, signal: controller.signal })
+  const second = readToolPart({ ...receipt, authority: captureApiAuthority() })
+  controller.abort()
+  await expect(first).rejects.toMatchObject({ name: "AbortError" })
+  request.resolve(Response.json(part))
+  expect(await second).toMatchObject(part)
+  expect(signals.map(signal => signal.aborted)).toEqual([false])
+})
+
+test("retiring the final comparison subscriber aborts the underlying read and allows a fresh read", async () => {
+  const transport = Promise.withResolvers<AbortSignal>()
+  globalThis.fetch = Object.assign(async (_: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    const signal = init?.signal
+    if (!signal) throw new Error("expected a transport signal")
+    transport.resolve(signal)
+    return new Promise<Response>((_, reject) => signal.addEventListener("abort", () => reject(signal.reason)))
+  }, originalFetch)
+  const subscribers = [new AbortController(), new AbortController()]
+  const requests = subscribers.map(({ signal }) => readRecordedToolComparison({ ...receipt, signal }))
+  const pending = Promise.allSettled(requests)
+  const signal = await transport.promise
+  subscribers.forEach(controller => controller.abort())
+  expect(await pending).toMatchObject(subscribers.map(() => ({ status: "rejected", reason: { name: "AbortError" } })))
+  expect(signal.reason).toMatchObject({ name: "AbortError" })
+  globalThis.fetch = Object.assign(async () => Response.json(part), originalFetch)
+  expect(await readRecordedToolComparison(receipt)).toMatchObject({ before: "one\n", after: "one\ntwo\n" })
 })

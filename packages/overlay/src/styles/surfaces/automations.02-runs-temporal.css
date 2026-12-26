@@ -372,11 +372,6 @@
   box-shadow: none;
 }
 
-.automation-form-grid :is(.oc-select-trigger, .oc-combobox-control):hover:not([data-disabled]):not(:disabled) {
-  border-color: var(--border-hover);
-  background: var(--surface-hover);
-}
-
 .automation-form-grid :is(.oc-select-trigger[data-expanded], .oc-select-trigger:focus-visible, .oc-combobox-control:focus-within) {
   border-color: color-mix(in srgb, var(--accent) 72%, var(--border));
   background: var(--surface-strong);

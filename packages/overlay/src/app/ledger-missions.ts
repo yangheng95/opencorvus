@@ -1,3 +1,4 @@
+import { projectDirectoryKey } from "../utils/project-directory"
 import { type WorkLedgerMissionRow, workLedgerProjectDirectories } from "../services/work-ledger"
 import {
   type WorkspaceSettingsDismissal, openMissionSession, assertUserNavigationCurrent, openMissionWithUILifecycle,
@@ -72,9 +73,15 @@ export async function createMissionBoardDraft(input: MissionManualCreateRequest)
   return created
 }
 
+function missionComposerSelection(directory: string) {
+  if (!directory.trim() || projectDirectoryKey(directory) !== projectDirectoryKey(activeDirectory())) {
+    return { model: undefined, variant: undefined }
+  }
+  return { model: currentOpenCorvusModel(), variant: currentOpenCorvusVariant() }
+}
+
 export async function createMissionBoardWithAI(input: MissionCreateRequest): Promise<void> {
-  const model = currentOpenCorvusModel()
-  const variant = currentOpenCorvusVariant()
+  const { model, variant } = missionComposerSelection(input.directory)
   const authority = captureApiAuthority()
   const admission = await requestWorkspaceSelection()
   assertApiAuthorityCurrent(authority)
@@ -100,8 +107,7 @@ export async function createMissionBoardWithAI(input: MissionCreateRequest): Pro
 }
 
 export async function dispatchMissionBoardDraft(mission: MissionRecord): Promise<void> {
-  const model = currentOpenCorvusModel()
-  const variant = currentOpenCorvusVariant()
+  const { model, variant } = missionComposerSelection(mission.directory)
   const authority = captureApiAuthority()
   const admission = await requestWorkspaceSelection()
   assertApiAuthorityCurrent(authority)

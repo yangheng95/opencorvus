@@ -244,4 +244,5 @@ export {
   desktopUpdateError,
   desktopUpdateInfo,
   desktopUpdateInstalling,
+  desktopUpdateProgress,
 }

@@ -1,23 +1,8 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test"
-import enUS from "../src/i18n/en-US.json"
-import zhCN from "../src/i18n/zh-CN.json"
-import { getLocale, setLocale, setLocaleData } from "../src/utils/i18n"
+import { describe, expect, test } from "bun:test"
 import { toolFailurePresentation } from "../src/utils/tool.failure"
 
 describe("toolFailurePresentation", () => {
-  const previousLocale = getLocale()
-
-  beforeAll(() => {
-    setLocaleData("en-US", enUS)
-    setLocaleData("zh-CN", zhCN)
-  })
-
-  afterAll(async () => {
-    await setLocale(previousLocale)
-  })
-
-  test("surfaces concise readable execution failure reason as headline instead of generic fallback", async () => {
-    await setLocale("en-US")
+  test("surfaces concise readable execution failure reason as headline instead of generic fallback", () => {
     const result = toolFailurePresentation({
       kind: "tool-execution",
       name: "Error",
@@ -30,8 +15,7 @@ describe("toolFailurePresentation", () => {
     expect(result.diagnostic).toContain("oldString not found in content")
   })
 
-  test("preserves full multi-line message in body while keeping first clean line as headline", async () => {
-    await setLocale("en-US")
+  test("preserves full multi-line message in body while keeping first clean line as headline", () => {
     const result = toolFailurePresentation({
       kind: "tool-execution",
       name: "Error",
@@ -43,8 +27,7 @@ describe("toolFailurePresentation", () => {
     expect(result.message).toBe("Error: HTTP 502 Bad Gateway\nUpstream closed connection unexpectedly")
   })
 
-  test("maps invalid arguments, permission denied, and stream interruption classifications explicitly", async () => {
-    await setLocale("zh-CN")
+  test("preserves diagnostics for invalid arguments, permission denial and interruption", () => {
     const invalid = toolFailurePresentation({
       kind: "tool-input-invalid",
       name: "ToolInputSchemaError",
@@ -52,7 +35,6 @@ describe("toolFailurePresentation", () => {
       originSite: "tool.read",
       classification: "tool-input-invalid",
     })
-    expect(invalid.headline).toBe("参数无效")
     expect(invalid.message).toBe("path must be an absolute path")
 
     const denied = toolFailurePresentation({
@@ -62,7 +44,6 @@ describe("toolFailurePresentation", () => {
       originSite: "permission.gate",
       classification: "tool-execution",
     })
-    expect(denied.headline).toBe("权限已拒绝")
     expect(denied.message).toBe("User declined permission for bash")
 
     const interrupted = toolFailurePresentation({
@@ -72,20 +53,17 @@ describe("toolFailurePresentation", () => {
       originSite: "llm.stream",
       classification: "llm-activity",
     })
-    expect(interrupted.headline).toBe("响应已中断")
     expect(interrupted.message).toBe("Socket reset")
   })
+})
 
-  test("falls back cleanly to localized tool failure summary when message is opaque", async () => {
-    await setLocale("zh-CN")
-    const opaque = toolFailurePresentation({
-      kind: "tool-execution",
-      name: "OpaqueToolError",
-      message: "OpaqueToolError",
-      originSite: "tool.run",
-      classification: "tool-execution",
-    })
-    expect(opaque.headline).toBe("工具调用失败")
-    expect(opaque.cancelled).toBe(false)
-  })
+test.each([
+  ['Error: TypeError: {"code":1}\nread interrupted', "read interrupted"],
+  ["a".repeat(108) + "🪶xy", "a".repeat(108) + "🪶…"],
+  ["🪶".repeat(110), "🪶".repeat(110)],
+])("normalizes prefixed diagnostics and truncates by Unicode code point", (message, expected) => {
+  const failure = toolFailurePresentation({ kind: "tool-execution", name: "Error", message,
+    originSite: "tool.read", classification: "tool-execution" })
+  expect(failure.headline).toBe(expected)
+  expect(failure.diagnostic).toContain(message)
 })

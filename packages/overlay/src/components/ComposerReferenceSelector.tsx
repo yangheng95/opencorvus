@@ -278,13 +278,15 @@ export function ComposerReferenceSelector(props: ComposerReferenceSelectorProps)
   const marketActionBusy = () => market.loading() || !!activeMarketInstall()
   createEffect(on(marketSource, () => setMarketActionError("")))
 
+  let opening = 0
   async function installFromMarket(item: ExpertSquadMarketIndexItem, trigger: HTMLButtonElement): Promise<void> {
     const install = props.onInstallMarketExpertSquad
     const scopeKey = props.referenceCatalogScopeKey
     if (disposed || !install || !scopeKey || marketActionBusy()) return
     const authority = captureApiAuthority()
+    const occurrence = opening
     const attempt = { scopeKey, query: marketQuery(), item }
-    const owns = () => !disposed && activeMarketInstall() === attempt && isApiAuthorityCurrent(authority) && open() && !props.readOnly
+    const owns = () => !disposed && occurrence === opening && activeMarketInstall() === attempt && isApiAuthorityCurrent(authority) && open() && !props.readOnly
     const origin = document.activeElement === trigger ? trigger : undefined
     setMarketInstall(attempt)
     setMarketActionError("")
@@ -308,6 +310,7 @@ export function ComposerReferenceSelector(props: ComposerReferenceSelectorProps)
     on(
       open,
       (isOpen) => {
+        opening++
         if (!isOpen) {
           setQuery("")
           setMarketActionError("")

@@ -2,12 +2,14 @@ import { Match, Show, Switch, createMemo, createResource, lazy, onCleanup } from
 import type { ArtifactSpaceItem } from "../services/artifact-space"
 import {
   artifactSpaceCategoryIcon,
+  artifactSpaceSubtitle,
+  taskResourceLocator,
   artifactSpaceCategoryLabelKey,
   artifactSpaceFormatBadge,
   artifactSpaceOwnerKindLabelKey,
 } from "../services/artifact-space"
 import { captureApiAuthority, fetchResourceAsBlob, fetchResourceAsObjectUrl } from "../services/api"
-import type { ArtifactReadLocator } from "../services/conversation-artifact"
+import { attachmentNameFromUrl } from "@opencorvus-ai/transport-protocol"
 import { officeFormat } from "../utils/office-file"
 import { fullStampWithRelative } from "../utils/time"
 import { t } from "../utils/i18n"
@@ -26,27 +28,20 @@ const FilePreviewArtifact = lazy(async () => ({
 }))
 
 function SessionFileSpacePreview(props: { item: ArtifactSpaceItem }) {
-  const fileLocator = () => (props.item.locator.kind === "session_file" ? props.item.locator : undefined)
+  const fileLocator = () => (props.item.locator.kind === "session_file" &&
+    attachmentNameFromUrl(props.item.locator.url)?.projectID === props.item.projectID ? props.item.locator : undefined)
   const mime = () => (fileLocator()?.mime ?? "").toLowerCase()
   const filename = () => fileLocator()?.filename ?? props.item.title
   const officeKind = () => officeFormat(filename(), mime())
 
-  let abortController: AbortController | undefined
-  onCleanup(() => abortController?.abort())
-
   const mediaSource = createMemo(() => {
     const loc = fileLocator()
-    if (!loc) return null
-    if (!mime().startsWith("image/") && !mime().startsWith("audio/") && !mime().startsWith("video/")) return null
-    return { url: loc.url, authority: captureApiAuthority() }
-  })
-
-  const [mediaObjectUrl] = createResource(mediaSource, async (source) => {
-    abortController?.abort()
+    if (!loc || !/^(image|audio|video)\//.test(mime())) return null
     const controller = new AbortController()
-    abortController = controller
-    return fetchResourceAsObjectUrl(source.url, { authority: source.authority, signal: controller.signal })
+    onCleanup(() => controller.abort())
+    return { url: loc.url, authority: captureApiAuthority(), signal: controller.signal }
   })
+  const [mediaObjectUrl] = createResource(mediaSource, source => fetchResourceAsObjectUrl(source.url, source))
 
   const officeSelection = createDocumentSelection(() => props.item.id)
 
@@ -73,11 +68,11 @@ function SessionFileSpacePreview(props: { item: ArtifactSpaceItem }) {
         </div>
       }
     >
-      <Match when={mime().startsWith("image/") && fileLocator()}>
+      <Match when={mediaSource() && fileLocator()}>
         {(loc) => (
           <div class="artifact-space-inspector__media">
             <Show
-              when={!mediaObjectUrl.loading && mediaObjectUrl()}
+              when={!mediaObjectUrl.loading && !mediaObjectUrl.error && mediaObjectUrl()}
               fallback={
                 <Show when={mediaObjectUrl.error} fallback={<span role="status">{t("artifact.loading")}</span>}>
                   {(err) => (
@@ -89,32 +84,28 @@ function SessionFileSpacePreview(props: { item: ArtifactSpaceItem }) {
               }
             >
               {(src) => (
-                <PreviewableImage
-                  src={src()}
-                  resourceUrl={loc().url}
-                  alt={props.item.title}
-                  filename={loc().filename}
-                  triggerClass="artifact-space-inspector__image-trigger"
-                  imageClass="artifact-space-inspector__image"
-                />
+                <Switch>
+                  <Match when={mime().startsWith("image/")}>
+                    <PreviewableImage
+                      src={src()}
+                      resourceUrl={loc().url}
+                      alt={props.item.title}
+                      filename={loc().filename}
+                      triggerClass="artifact-space-inspector__image-trigger"
+                      imageClass="artifact-space-inspector__image"
+                    />
+                  </Match>
+                  <Match when={mime().startsWith("audio/")}>
+                    <audio controls src={src()} class="artifact-space-inspector__audio" />
+                  </Match>
+                  <Match when={mime().startsWith("video/")}>
+                    <video controls src={src()} class="artifact-space-inspector__video" />
+                  </Match>
+                </Switch>
               )}
             </Show>
           </div>
         )}
-      </Match>
-      <Match when={mime().startsWith("audio/") && fileLocator()}>
-        <div class="artifact-space-inspector__media">
-          <Show when={mediaObjectUrl()} fallback={<span role="status">{t("artifact.loading")}</span>}>
-            {(src) => <audio controls src={src()} class="artifact-space-inspector__audio" />}
-          </Show>
-        </div>
-      </Match>
-      <Match when={mime().startsWith("video/") && fileLocator()}>
-        <div class="artifact-space-inspector__media">
-          <Show when={mediaObjectUrl()} fallback={<span role="status">{t("artifact.loading")}</span>}>
-            {(src) => <video controls src={src()} class="artifact-space-inspector__video" />}
-          </Show>
-        </div>
       </Match>
       <Match when={officeSource()}>
         {(source) => (
@@ -138,17 +129,17 @@ function SessionFileSpacePreview(props: { item: ArtifactSpaceItem }) {
       >
         {(loc) => (
           <FilePreviewArtifact
-            stateKey={`space:file:${props.item.id}`}
+            stateKey={`space:file:${captureApiAuthority().revision}:${props.item.id}`}
             payload={{
               schemaVersion: "1",
               renderer: "file-preview@1",
               kind: mime() === "application/pdf" ? "pdf" : "text",
               title: props.item.title,
               source: {
-                sha: "0".repeat(64),
+                sha: loc().sha,
                 url: loc().url,
                 mime: loc().mime,
-                size: props.item.byteSize ?? 0,
+                size: loc().bytes,
                 filename: loc().filename,
               },
             }}
@@ -189,10 +180,11 @@ export function ArtifactSpaceInspector(props: ArtifactSpaceInspectorProps) {
 
   const metaSummary = () => {
     const parts = [
+      artifactSpaceSubtitle(props.item),
       props.item.projectName,
       t(artifactSpaceOwnerKindLabelKey(props.item.ownerKind)),
       props.item.ownerTitle,
-      props.item.byteSize ? artifactByteCount(props.item.byteSize) : "",
+      props.item.byteSize !== null ? artifactByteCount(props.item.byteSize) : "",
     ]
     return parts.filter(Boolean).join(" · ")
   }
@@ -328,7 +320,7 @@ export function ArtifactSpaceInspector(props: ArtifactSpaceInspectorProps) {
                     <ConversationArtifactInspector
                       taskID={loc().taskID}
                       title={props.item.title}
-                      locator={loc().locator as ArtifactReadLocator}
+                      locator={taskResourceLocator(props.item, loc().taskID, loc().locator)}
                       scope={{ authority: captureApiAuthority(), directory: props.item.directory }}
                     />
                   </div>

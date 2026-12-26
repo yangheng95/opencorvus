@@ -399,18 +399,27 @@ async function lookupGlobalTaskDirectory(
   selectionEpoch: number,
 ): Promise<GlobalTaskLookupResult> {
   const query = new URLSearchParams({ taskID, limit: "1" })
-  const result = await apiJson<{ tasks?: { task?: { id?: string; directory?: string } }[] }>(`global/tasks?${query}`, {
+  const result = await apiJson<unknown>(`global/tasks?${query}`, {
     authority,
   })
   if (!isApiAuthorityCurrent(authority) || !ownsWorkspaceSelection(selectionEpoch)) return { kind: "superseded" }
-  if (!Array.isArray(result?.tasks)) {
-    throw new Error("Invalid global/tasks response: tasks must be an array")
+  return decodeExactTask(result, taskID)
+}
+
+function decodeExactTask(result: unknown, taskID: string): Exclude<GlobalTaskLookupResult, { kind: "superseded" }> {
+  if (!result || typeof result !== "object" || !("tasks" in result) || !Array.isArray(result.tasks)) {
+    throw new TypeError("Invalid global/tasks response: tasks must be an array")
   }
-  const match = result.tasks.find((item) => item?.task?.id === taskID)
-  if (!match) return { kind: "absent" }
-  const directory = typeof match.task?.directory === "string" ? match.task.directory.trim() : ""
-  if (!directory) throw new WorkspaceLocationError(`Task ${taskID} is unavailable in the global task index`)
-  return { kind: "found", directory }
+  if (result.tasks.length === 0) return { kind: "absent" }
+  const row: unknown = result.tasks[0]
+  const task = row && typeof row === "object" && "task" in row ? row.task : undefined
+  if (result.tasks.length !== 1 || !task || typeof task !== "object" || !("id" in task) || task.id !== taskID) {
+    throw new TypeError("Invalid global/tasks response: expected one matching task")
+  }
+  if (!("directory" in task) || typeof task.directory !== "string" || !task.directory.trim()) {
+    throw new TypeError("Invalid global/tasks response: task directory is required")
+  }
+  return { kind: "found", directory: task.directory.trim() }
 }
 
 async function restoreTaskSelection(taskID: string, authority: ApiAuthority): Promise<boolean> {

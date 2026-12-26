@@ -18,7 +18,7 @@ import {
   TODO_TOOLS,
   toolStatusLabel,
 } from "./tool.values"
-import { nativeFailureText, toolFailurePresentation } from "./tool.failure"
+import { nativeFailureText, summarizeFailureMessage, toolFailurePresentation } from "./tool.failure"
 import { MANAGE_TASK_ACTION_LABELS, MEMORY_ACTION_LABELS } from "./tool.catalog"
 import { pathWithForwardSeparators } from "./server-path"
 
@@ -266,8 +266,8 @@ export function displayToolDetail(name: string, input: unknown, state: unknown, 
       : failure.headline
   }
   if (!failure.cancelled) {
-    const message = failure.message || shortValue(safeState.error)
-    if (message) return singleLine(message)
+    const message = failure.message || (typeof safeState.error === "string" ? safeState.error : shortValue(safeState.error))
+    if (message) return summarizeFailureMessage(message) ?? t("tool.failure_summary")
   }
   const n = toolNameKey(name)
   const status = failure.cancelled ? "cancelled" : normalizeToolStatus(safeState.status)

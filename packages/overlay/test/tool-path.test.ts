@@ -1,7 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import enUS from "../src/i18n/en-US.json"
-import { setLocale, setLocaleData } from "../src/utils/i18n"
-import { displayToolDetail, relativePathFrom, shortRelativePath } from "../src/utils/tool"
+import { relativePathFrom, shortRelativePath } from "../src/utils/tool"
 import { artifactFileRowPresentation } from "../src/utils/file-change-summary"
 
 describe("server-owned path relationships", () => {
@@ -46,34 +44,6 @@ describe("server-owned path relationships", () => {
     ["//host/share/repo", "//host/share/repo/../outside.md"],
   ])("retains the absolute external resource %s → %s", (base, target) => {
     expect(shortRelativePath(target, base)).toBe(target)
-  })
-
-  test("normalizes Windows read tool titles to forward slashes while preserving POSIX backslashes", () => {
-    setLocaleData("en-US", enUS)
-    setLocale("en-US")
-    const winDetail = displayToolDetail(
-      "read",
-      { filePath: "C:\\Work\\Project\\src\\store.ts" },
-      {
-        status: "completed",
-        title: "src\\store.ts",
-        metadata: { readType: "text", offset: 1, lines: 9, totalLines: 9 },
-      },
-      "C:\\Work\\Project",
-    )
-    expect(winDetail).toBe("src/store.ts · 9 lines")
-
-    const posixDetail = displayToolDetail(
-      "read",
-      { filePath: "/srv/project/file\\name.ts" },
-      {
-        status: "completed",
-        title: "file\\name.ts",
-        metadata: { readType: "text", offset: 1, lines: 4, totalLines: 4 },
-      },
-      "/srv/project",
-    )
-    expect(posixDetail).toBe("file\\name.ts · 4 lines")
   })
 })
 

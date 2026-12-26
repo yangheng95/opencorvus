@@ -132,11 +132,6 @@
   box-shadow: none;
 }
 
-.mission-create-form__context .oc-combobox-control:hover:not([data-disabled]) {
-  border-color: var(--border-hover);
-  background: var(--surface-strong);
-}
-
 .mission-create-form__context .oc-combobox-control:focus-within {
   border-color: color-mix(in srgb, var(--accent) 72%, var(--border));
   background: var(--surface-strong);

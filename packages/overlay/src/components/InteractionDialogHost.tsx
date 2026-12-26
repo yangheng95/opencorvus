@@ -51,30 +51,25 @@ export function InteractionDialogHost(props: { deferred: boolean }) {
     return it.type === "permission" ? t("interaction.icon.permission") : t("interaction.icon.question")
   }
 
-  // Both inline cards remain usable while Side Chat is visible. Defer the
-  // overlay without dismissing the pending interaction or its draft.
+  // Keep the focus scope alive while the controlled open state changes.
+  const visible = () => props.deferred ? null : current()
   return (
-    <Show when={!props.deferred && current()} keyed>
-      {(it) => (
-        <Dialog
-          id="interactionDialog"
-          open={true}
-          backdropClose={true}
-          modal={false}
-          overlayClass="interaction-dialog-backdrop"
-          title={<span>{titleText(it)}</span>}
-          formClass="interaction-dialog-form"
-          onClose={() => {
-            setDismissed((prev) => {
-              const next = new Set(prev)
-              next.add(it.id)
-              return next
-            })
-          }}
-        >
-          <InteractionCard interaction={it} surface="dialog" />
-        </Dialog>
-      )}
-    </Show>
+    <Dialog
+      id="interactionDialog"
+      open={Boolean(visible())}
+      backdropClose={true}
+      modal={false}
+      overlayClass="interaction-dialog-backdrop"
+      title={<Show when={visible()}>{it => <span>{titleText(it())}</span>}</Show>}
+      formClass="interaction-dialog-form"
+      onClose={() => {
+        const it = visible()
+        if (it) setDismissed(prev => new Set(prev).add(it.id))
+      }}
+    >
+      <Show when={visible()} keyed>
+        {it => <InteractionCard interaction={it} surface="dialog" />}
+      </Show>
+    </Dialog>
   )
 }

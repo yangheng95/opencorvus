@@ -1,17 +1,4 @@
-import type { Path, VcsInfo, TaskGlobalListResponse, TaskConversationBoardResponse, SessionConversationResponse } from "@opencorvus-ai/sdk"
-
-export type TaskRow = TaskGlobalListResponse["tasks"][number]
-type PendingTask = { requestID: string; task: Pick<TaskRow["task"], "id" | "time"> & Partial<TaskRow["task"]> }
-type VisibleTask = TaskRow | PendingTask
-type SessionBoard = SessionConversationResponse["board"]
-export type TaskBoard = TaskConversationBoardResponse & { rewindCursor?: number }
-export type Board = (TaskBoard & Partial<Record<keyof SessionBoard, never>>) |
-  (SessionBoard & Partial<Record<keyof TaskBoard, never>>)
-
-// ── Board Store ──
-// Solid reactive store for board + task list data.
-// Replaces direct reads of state.board / state.tasks.
-
+import type { Path, VcsInfo, TaskGlobalListResponse } from "@opencorvus-ai/sdk"
 import { createStore, reconcile, unwrap } from "solid-js/store"
 import { batch } from "solid-js"
 import { appStore } from "./app"
@@ -21,8 +8,16 @@ import { directoryScopedPath } from "../services/task-path"
 import { formatErrorDetails } from "../utils/error-details"
 import { t } from "../utils/i18n"
 import { AppLog } from "../utils/log"
-import { requireTimelineOrderKeyDomain } from "../utils/timeline-order"
 import { replaceWorkspaceLocation } from "../services/workspace-location"
+import type {
+  Board, SessionBoard, TaskRow, TaskBoard, PendingTask, VisibleTask, LoadBoardOptions, LoadTasksOptions,
+  ProjectMetadataFailure,
+} from "./board.types"
+import { validateBoardData } from "./board.snapshot"
+import { reconcileTaskItems, taskUpdatedAt, taskIDForGlobalOrder, sortedTasks } from "./board.items"
+
+export type { Board, TaskRow, TaskBoard, LoadBoardOptions, LoadTasksOptions, ProjectMetadataFailure } from "./board.types"
+export { validateBoardData } from "./board.snapshot"
 
 // ── Store ──
 
@@ -43,8 +38,6 @@ export interface TaskSelectionError {
   summary?: string
   details: string
 }
-
-export type ProjectMetadataFailure = { cause: unknown }
 
 export const [boardStore, setBoardStore] = createStore({
   board: null as Board | null,
@@ -116,12 +109,6 @@ export function setSelectedSource(source: BoardSource | null): void {
 
 // ── Loaders ──
 
-export interface LoadBoardOptions {
-  authority?: ApiAuthority
-  /** Wait for any older request, then issue this caller's own board reload and reject on failure. */
-  requireFresh?: boolean
-}
-
 // Module-level runtime state (replaces .state proxy fields).
 let _boardRetryTimer: ReturnType<typeof setTimeout> | null = null
 let _boardLoading: { controller: AbortController; promise: Promise<void>; authority: ApiAuthority; selectionEpoch: number; taskID: string } | null = null
@@ -149,17 +136,6 @@ export function setBoardProjectionHandler(handler: (() => void) | null): void {
 
 function notifyBoardProjection(): void {
   _boardProjectionHandler?.()
-}
-
-function requireBoardSnapshotVersion(board: TaskBoard): string {
-  if (board == null || typeof board !== "object") {
-    throw new Error("board payload must include snapshotVersion")
-  }
-  const version = board?.snapshotVersion
-  if (typeof version !== "string" || version.length === 0) {
-    throw new Error("board.snapshotVersion must be a non-empty string")
-  }
-  return version
 }
 
 function selectedTaskOwningDirectory(taskID: string): string {
@@ -203,51 +179,6 @@ function fieldChanged(a: unknown, b: unknown): boolean {
   const keys = Object.keys(a)
   return Array.isArray(b) || keys.length !== Object.keys(b).length ||
     keys.some(key => !Object.hasOwn(b, key) || fieldChanged(a[key], b[key]))
-}
-
-// ── Boundary invariants ──
-//
-// The board snapshot from the server must satisfy a small set of structural
-// invariants so that downstream view code can trust its inputs without
-// defensive `?? Date.now()` / `?? 0` fallbacks. Any violation is a real bug
-// (server payload corruption or schema drift) that must surface, not be
-// papered over here. We throw — `loadBoard`'s catch will retry with backoff
-// and console.error makes the corruption visible.
-function assertBoardInvariants(data: TaskBoard): void {
-  if (data == null || typeof data !== "object") {
-    throw new Error(`board payload must be object, got ${data === null ? "null" : typeof data}`)
-  }
-  requireBoardSnapshotVersion(data)
-  const task = data.task
-  if (task) {
-    requireTimelineOrderKeyDomain(task?.orderKey, `task ${String(task?.id || "<unknown>")}`, "task")
-    const created = task?.time?.created
-    if (!Number.isFinite(created) || created <= 0) {
-      throw new Error(`board.task.time.created invalid: ${JSON.stringify(task?.time)}`)
-    }
-  }
-  const interactions = data.interactions
-  if (Array.isArray(interactions)) {
-    for (const it of interactions) {
-      const created = it?.time?.created
-      if (!Number.isFinite(created) || created <= 0) {
-        throw new Error(`board.interactions[id=${it?.id}].time.created invalid: ${JSON.stringify(it?.time)}`)
-      }
-      if (it?.status === "answered" || it?.status === "rejected") {
-        const resolved = it?.time?.resolved
-        if (!Number.isFinite(resolved) || resolved <= 0) {
-          throw new Error(
-            `board.interactions[id=${it?.id}] resolved/rejected without valid time.resolved: ${JSON.stringify(it?.time)}`,
-          )
-        }
-        requireTimelineOrderKeyDomain(
-          it?.responseOrderKey,
-          `board.interactions[id=${it?.id}] responseOrderKey`,
-          "interaction",
-        )
-      }
-    }
-  }
 }
 
 function applyBoardDelta(data: TaskBoard): boolean {
@@ -454,43 +385,6 @@ export function applyTasks(tasks: TaskRow[], nextPending?: PendingTask[]): void 
   visibleTaskProjectionCache = null
 }
 
-function taskStableKey(item: VisibleTask): string {
-  const task = item?.task
-  const key = task?.id || task?.requestID || ("requestID" in item && item.requestID)
-  if (typeof key === "string" && key.trim()) return key
-  throw new Error("task list item is missing stable id/requestID")
-}
-
-function taskContentSignature(item: VisibleTask): string {
-  const signature = JSON.stringify(item)
-  if (typeof signature === "string") return signature
-  throw new Error(`task list item ${taskStableKey(item)} is not JSON serializable`)
-}
-
-function reconcileTaskItems<T extends VisibleTask>(next: T[], previous: T[]): T[] {
-  const previousByKey = new Map<string, { item: T; signature: string }>()
-  for (const item of previous) {
-    const key = taskStableKey(item)
-    if (previousByKey.has(key)) throw new Error(`duplicate task list item id/requestID: ${key}`)
-    previousByKey.set(key, { item, signature: taskContentSignature(item) })
-  }
-
-  const seen = new Set<string>()
-  const reconciled = next.map((item) => {
-    const key = taskStableKey(item)
-    if (seen.has(key)) throw new Error(`duplicate task list item id/requestID: ${key}`)
-    seen.add(key)
-    const previousItem = previousByKey.get(key)
-    if (previousItem?.signature === taskContentSignature(item)) return previousItem.item
-    return item
-  })
-
-  if (reconciled.length === previous.length && reconciled.every((item, index) => item === previous[index])) {
-    return previous
-  }
-  return reconciled
-}
-
 export function retireTaskListRequests(): void {
   taskListRefresh.cancel()
   _taskListGeneration++
@@ -504,12 +398,6 @@ export function clearTasksForMissingDirectory(): void {
     retireTaskListRequests()
     applyTasks([], [])
   })
-}
-
-export interface LoadTasksOptions {
-  authority?: ApiAuthority
-  /** Require a request that starts after the caller's mutation boundary. */
-  requireFresh?: boolean
 }
 
 export async function loadTasks(options: LoadTasksOptions = {}): Promise<void> {
@@ -600,11 +488,6 @@ export function clearBoard(): void {
 }
 
 // ── Direct setters (used by / SSE handlers) ──
-
-export function validateBoardData(data: TaskBoard): string {
-  assertBoardInvariants(data)
-  return requireBoardSnapshotVersion(data)
-}
 
 export function setBoardData(data: TaskBoard, options: { notifyProjection?: boolean; etag?: string } = {}): void {
   const snapshotVersion = validateBoardData(data)
@@ -781,38 +664,6 @@ function setSnapshotVersion(version: string): void {
 
 export function setTaskSequence(sequence: number): void {
   setBoardStore("taskSequence", typeof sequence === "number" ? sequence : 0)
-}
-
-// ── Task list derived utilities ──
-
-/**
- * Returns the authoritative global-task ordering timestamp.
- */
-function taskUpdatedAt(item: VisibleTask): number {
-  const task = item?.task
-  const updated = task?.time?.updated
-  if (typeof updated === "number" && Number.isFinite(updated)) return updated
-  throw new Error(`task list item ${task?.id || "<unknown>"} is missing task.time.updated`)
-}
-
-function taskIDForGlobalOrder(item: VisibleTask): string {
-  const taskID = item?.task?.id
-  if (typeof taskID === "string" && taskID.trim() && taskID === taskID.trim()) return taskID
-  throw new Error("global task list item is missing task.id")
-}
-
-/**
- * Match the backend's global-task order: updated time descending, then task
- * ID descending so equal timestamps retain the compound-cursor order.
- */
-function sortedTasks<T extends VisibleTask>(data: { tasks: T[] }): T[] {
-  return [...data.tasks].sort((a, b) => {
-    const updatedDelta = taskUpdatedAt(b) - taskUpdatedAt(a)
-    if (updatedDelta !== 0) return updatedDelta
-    const aID = taskIDForGlobalOrder(a)
-    const bID = taskIDForGlobalOrder(b)
-    return aID === bID ? 0 : aID < bID ? 1 : -1
-  })
 }
 
 /**

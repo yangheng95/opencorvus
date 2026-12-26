@@ -77,6 +77,7 @@ export function handleWorkLedgerStreamEvent(event: WorkLedgerStreamEvent): void 
       event.archiveUpdated ||
       event.sessionArchived ||
       event.sourceType === "session.deleted" ||
+      event.sourceType === "task.updated" ||
       event.sourceType === "task.deleted" ||
       event.sourceType === "task.archived" ||
       event.sourceType === "task.restored" ||

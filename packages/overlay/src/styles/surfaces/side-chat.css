@@ -253,5 +253,5 @@
   background: var(--good);
 }
 .side-chat-status[data-running="true"] .side-chat-status__dot {
-  background: var(--accent);
+  background: var(--info);
 }

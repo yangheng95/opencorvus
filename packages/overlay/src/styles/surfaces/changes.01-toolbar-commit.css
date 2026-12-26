@@ -1,0 +1,159 @@
+.changes-panel-toolbar {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-gap-sm);
+  padding: var(--ui-gap-sm) var(--ui-gap-md);
+  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  background: var(--chat-canvas);
+}
+
+.changes-panel-toolbar__trailing {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-gap-xs);
+  min-width: 0;
+}
+
+.changes-panel-branch-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-gap-xs);
+  max-width: calc(180px * var(--ui-scale));
+  padding: var(--ui-gap-3xs) var(--ui-gap-sm);
+  border-radius: var(--oc-radius-pill);
+  border: var(--oc-border-width) solid var(--border);
+  background: var(--subtle-2);
+  color: var(--text-soft);
+  font-family: var(--mono);
+  font-size: var(--ui-font-caption);
+  line-height: var(--ui-line-height-tight);
+  cursor: pointer;
+  transition:
+    background-color var(--ui-duration-fast) var(--ui-timing-standard),
+    border-color var(--ui-duration-fast) var(--ui-timing-standard),
+    color var(--ui-duration-fast) var(--ui-timing-standard);
+}
+
+.changes-panel-branch-pill:not(:disabled):is(:hover, :focus-visible),
+.changes-panel-branch-pill:not(:disabled)[aria-expanded="true"] {
+  background: var(--subtle-3);
+  border-color: var(--border-hover);
+  color: var(--text-strong);
+}
+
+.changes-panel-branch-pill:disabled {
+  opacity: var(--ui-opacity-disabled);
+  cursor: not-allowed;
+}
+
+.changes-panel-branch-pill__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.changes-panel-branch-pill__caret {
+  flex: 0 0 auto;
+  color: var(--text-muted);
+}
+
+.right-dock-menu.changes-branch-menu {
+  width: min(calc(288px * var(--ui-scale)), calc(100vw - 2 * var(--ui-gap-md)));
+  min-width: calc(220px * var(--ui-scale));
+  max-width: min(calc(300px * var(--ui-scale)), calc(100vw - 2 * var(--ui-gap-md)));
+  max-height: calc(280px * var(--ui-scale));
+  overflow-y: auto;
+}
+
+.changes-branch-menu .git-form {
+  flex-wrap: nowrap;
+  padding: var(--ui-gap-xs) var(--ui-gap-md) var(--ui-gap-sm);
+  margin-bottom: var(--ui-gap-xs);
+  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+}
+
+.changes-branch-menu .dock-input {
+  box-sizing: border-box;
+  min-width: 0;
+  height: var(--oc-density-chip-height);
+  padding: 0 var(--ui-gap-sm);
+  font-size: var(--ui-font-caption);
+}
+
+.changes-branch-menu__status {
+  padding: var(--ui-gap-sm) var(--ui-gap-md);
+  color: var(--text-muted);
+  font-size: var(--ui-font-caption);
+}
+
+.changes-branch-menu__status[data-tone="error"] {
+  color: var(--bad);
+}
+
+.changes-branch-menu__status--action {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-gap-sm);
+}
+
+.changes-commit-drawer {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-gap-sm);
+  padding: var(--ui-gap-sm) var(--ui-gap-md);
+  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  background: var(--surface-inset);
+}
+
+.changes-commit-drawer__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-gap-sm);
+}
+
+.changes-commit-drawer__title {
+  color: var(--text-strong);
+  font-size: var(--ui-font-caption);
+  font-weight: var(--ui-font-weight-strong);
+}
+
+.changes-commit-drawer__input {
+  width: 100%;
+  min-height: calc(64px * var(--ui-scale));
+  resize: vertical;
+  padding: var(--ui-gap-xs) var(--ui-gap-sm);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: var(--ui-font-caption);
+  line-height: var(--ui-line-height-normal);
+  transition: border-color var(--ui-duration-fast) var(--ui-timing-standard);
+}
+
+.changes-commit-drawer__input:hover:not(:disabled) {
+  border-color: var(--border-hover);
+}
+
+.changes-commit-drawer__input:focus-visible {
+  border-color: var(--accent);
+  outline: calc(2px * var(--ui-scale)) solid var(--accent-ring);
+  outline-offset: -1px;
+}
+
+.changes-commit-drawer__actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--ui-gap-xs);
+  flex-wrap: wrap;
+}
+

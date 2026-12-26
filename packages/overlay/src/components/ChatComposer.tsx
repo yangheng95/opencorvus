@@ -50,7 +50,7 @@ export function ChatComposer(props: ChatComposerProps) {
     attachments: {
       setUnattended, setParallelism, showLargeRequestWarning, stopping, syncMentionPresentationScroll,
       writeDraftText, resetMentionInteraction, updateCaretFromTextarea, selectMentionOption, removeAttachment,
-      addFiles, addFolder,
+      pickerTarget, addFiles, addFolder,
     },
     submission: {
       submitErrorMessage, handleSubmit, handleKeyDown, handleDragOver, handleDragLeave, handleDrop, handlePaste,
@@ -483,9 +483,10 @@ export function ChatComposer(props: ChatComposerProps) {
               triggerRef={setLoaderTrigger}
               parallelism={runControlState().parallelism}
               unattended={runControlState().unattended}
-              runControlBusy={savingRunControl() !== null || busy()}
+              runControlBusy={savingRunControl() !== null || !runControlState().writable}
               parallelismFailure={parallelismFailure()}
               onFiles={addFiles}
+              pickerTarget={pickerTarget}
               onFolder={addFolder}
               onOpenReferences={() => references.openIt()}
               onParallelismChange={setParallelism}

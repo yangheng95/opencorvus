@@ -252,6 +252,7 @@ export async function applyDirectory(next: string, options: ApplyDirectoryOption
     if (!owns()) return false
   }
 
+  const preserveTask = options.preserveSelection === true && boardStore.selectedSource?.kind === "task"
   console.log("[applyDir] switching", { from: curDir, to: next, save })
 
   batch(() => {
@@ -267,17 +268,16 @@ export async function applyDirectory(next: string, options: ApplyDirectoryOption
     configureApi({ directory: next })
     setBoardStore("pendingTasks", [])
     pendingHydrationEpoch = settingsStore.directoryEpoch
-    setSettingsStore("workspaceTaskID", "")
-    setSettingsStore("workspaceDirectory", "")
+    if (!preserveTask) setSettingsStore({ workspaceTaskID: "", workspaceDirectory: "" })
     clearProjectScopeData()
   })
 
   if (options.persist !== false) {
-    // Persist the cleared workspace memory through the settings owner before
-    // the switch continues, so a reload cannot restore the previous directory.
-    await saveSettings({
-      fields: save === null ? ["workspaceTaskID", "workspaceDirectory"] : ["directory", "workspaceTaskID", "workspaceDirectory"],
-    })
+    // Task hydration owns the restore tuple. Directory admission can only save the project.
+    const fields: ("directory" | "workspaceTaskID" | "workspaceDirectory")[] = []
+    if (save !== null) fields.push("directory")
+    if (!preserveTask) fields.push("workspaceTaskID", "workspaceDirectory")
+    if (fields.length) await saveSettings({ fields })
   }
 
   if (!owns()) return false

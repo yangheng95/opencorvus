@@ -237,7 +237,7 @@ export function Dialog(rawProps: DialogProps) {
   function handleOpenAutoFocus(event: Event) {
     const active = local.returnFocusTarget ? undefined : document.activeElement
     const opener = active instanceof HTMLElement ? dialogOpeningFocusTarget(active) : undefined
-    if (local.modal && opener && opener !== document.body && !dialogRef?.contains(opener)) {
+    if (opener && opener !== document.body && !dialogRef?.contains(opener)) {
       focusReturnTarget = opener
     }
     local.onOpenAutoFocus?.(event)
@@ -253,7 +253,7 @@ export function Dialog(rawProps: DialogProps) {
     const target = local.returnFocusTarget ? local.returnFocusTarget() : focusReturnTarget
     focusReturnTarget = undefined
     local.onCloseAutoFocus?.(event)
-    if (event.defaultPrevented || !local.modal || !target?.isConnected) return
+    if (event.defaultPrevented || !target?.isConnected) return
     if (
       target.closest('[hidden], [inert], [aria-hidden="true"]') ||
       target.matches(':disabled, [aria-disabled="true"]') ||
@@ -340,7 +340,7 @@ export function Dialog(rawProps: DialogProps) {
           aria-modal={local.modal ? "true" : undefined}
           ref={(el) => {
             dialogRef = el
-            dialogFocusOwners.set(el, () => !local.open && local.modal
+            dialogFocusOwners.set(el, () => !local.open
               ? local.returnFocusTarget ? local.returnFocusTarget() : focusReturnTarget
               : undefined)
             if (typeof local.ref === "function") local.ref(el)

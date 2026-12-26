@@ -1,3 +1,5 @@
+import { currentOpenCorvusVariant } from "../src/services/task"
+import { composerVariantState } from "../src/services/composer-model"
 import { afterEach, beforeEach, expect, test } from "bun:test"
 import { ApiError, captureApiAuthority, configure } from "../src/services/api"
 import {
@@ -192,10 +194,13 @@ test("session config projection distinguishes project-inherited default variant 
     }
     expect(await project()).toEqual({ status: "ready", model: "local/reasoner", variant: "high" })
     expect([appStore.composerVariant, appStore.composerInheritedVariant]).toEqual(["", "high"])
+    expect([composerVariantState().effectiveVariant, currentOpenCorvusVariant()]).toEqual(["high", undefined])
     await selectComposerVariant("low")
     expect([appStore.composerVariant, appStore.composerInheritedVariant]).toEqual(["low", ""])
+    expect([composerVariantState().effectiveVariant, currentOpenCorvusVariant()]).toEqual(["low", "low"])
     await selectComposerVariant("")
     expect([appStore.composerVariant, appStore.composerInheritedVariant]).toEqual(["", "high"])
+    expect([composerVariantState().effectiveVariant, currentOpenCorvusVariant()]).toEqual(["high", undefined])
   } finally {
     setAppStore("providerCatalog", prior)
     setAppStore("config", priorConfig)

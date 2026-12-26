@@ -3,7 +3,7 @@ import { createEffect, createSignal, Show, type JSX } from "solid-js"
 import { Icon } from "./Icon"
 import { Tooltip } from "./Tooltip"
 import { useTextFieldControlProps } from "./TextField"
-import { containDismissableLayerEscape, isImeKeyboardEvent, isPlainEscapeKey } from "../../utils/keyboard"
+import { guardModifiedMenuTriggerKey, containDismissableLayerEscape, isImeKeyboardEvent, isPlainEscapeKey } from "../../utils/keyboard"
 import { topLayerPortalMount } from "../../utils/top-layer"
 
 type SelectDataAttributes = Record<string, string | undefined>
@@ -168,6 +168,7 @@ export function SelectControl<T extends object>(props: SelectControlProps<T>): J
         aria-disabled={props.readOnly || undefined}
         aria-busy={props.ariaBusy || undefined}
         on:keydown={(event) => {
+          if (guardModifiedMenuTriggerKey(event, true)) return
           if (event.key === "Escape" && !isPlainEscapeKey(event)) event.stopPropagation()
         }}
         ref={(element) => {

@@ -657,6 +657,16 @@ export function createBrowserCore(
     }
   }
 
+  function submitAddress(input: string) {
+    const raw = input.trim()
+    if (!raw || addressActionBusy()) return
+    if (!addressNavigationSupported()) {
+      setAddressFeedback({ key: "use_external" })
+      return
+    }
+    if (addressNavigationAvailable()) requestAddressNavigation(raw)
+  }
+
   function requestAddressNavigation(input: string): void {
     const url = readAddressInput(input)
     if (!url) return
@@ -797,7 +807,7 @@ export function createBrowserCore(
     stageKind, canNavigateBack, canNavigateForward, navigatePreview, pageTitle, displayedAddress,
     chromeUrlCopy, addressNavigationSupported, addressExternalOpenSupported, addressActionBusy,
     addressInputSupported, addressNavigationReady, addressInputAvailable,
-    addressNavigationAvailable, addressExternalOpenAvailable, readAddressInput, requestAddressNavigation,
+    addressNavigationAvailable, addressExternalOpenAvailable, readAddressInput, requestAddressNavigation: submitAddress,
     openExternalUrl, openAddressInDefaultBrowser, refs,
   }
 }

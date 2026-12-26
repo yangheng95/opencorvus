@@ -7,7 +7,16 @@ import { createResourceTextRead, ResourceTextPreview } from "../ResourceTextPrev
 import { SegmentedControl } from "../ui/SegmentedControl"
 import { ArtifactFrame } from "./ArtifactFrame"
 
-type FilePreviewPayload = Extract<InteractiveArtifactPayload, { renderer: "file-preview@1" }>
+type PublishedFile = Extract<InteractiveArtifactPayload, { renderer: "file-preview@1" }>
+
+// Space entries can predate measured size and digest. Only published files can use frame exports.
+type FilePreviewPayload = Omit<PublishedFile, "source"> & {
+  source: Omit<PublishedFile["source"], "size" | "sha"> & { size?: number; sha?: string }
+}
+
+function published(payload: FilePreviewPayload): payload is PublishedFile {
+  return payload.source.sha !== undefined && payload.source.size !== undefined
+}
 
 function isHtmlPreviewSource(payload: FilePreviewPayload): boolean {
   if (payload.kind !== "text") return false
@@ -51,9 +60,9 @@ export function FilePreviewArtifact(props: {
   )
   return (
     <ArtifactFrame
-      payload={props.payload}
+      payload={published(props.payload) ? props.payload : undefined}
       title={props.payload.title}
-      kind="File"
+      kind={t("artifact.kind.file-preview@1")}
       downloads={props.downloads}
       headerActions={headerActions()}
     >

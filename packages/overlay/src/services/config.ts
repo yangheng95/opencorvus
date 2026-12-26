@@ -265,7 +265,10 @@ export async function getProviderAccountUsage(input: {
         "getProviderAccountUsage",
       )
     : `global/providers/${encodeURIComponent(providerID)}/account-usage`
-  return await apiJson(path, { authority, signal: input.signal })
+  const response = await apiJson<ProviderAccountUsageResponse>(path, { authority, signal: input.signal })
+  input.signal?.throwIfAborted()
+  assertApiAuthorityCurrent(authority)
+  return response
 }
 
 export function isNetworkProxyDraftDirty(

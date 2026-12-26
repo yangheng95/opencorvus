@@ -107,6 +107,11 @@ export function composerVariantState() {
   })
 }
 
+export function currentOpenCorvusVariant(): string | undefined {
+  const { explicit, effectiveVariant } = composerVariantState()
+  return explicit ? effectiveVariant : undefined
+}
+
 function projectSessionVariant(saved: { config: { variant?: unknown }; origin?: Record<string, unknown> }) {
   const variant = normalizedVariant(saved.config.variant)
   if (saved.origin?.variant === "project") {

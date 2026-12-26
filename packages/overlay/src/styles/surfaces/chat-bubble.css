@@ -241,7 +241,7 @@
 }
 
 .chat-avatar[data-status="running"] {
-  color: var(--accent-fg);
+  color: var(--info);
 }
 
 .chat-avatar__icon {

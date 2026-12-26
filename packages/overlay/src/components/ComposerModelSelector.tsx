@@ -605,7 +605,7 @@ export function ComposerModelSelector(props: { disclosure: Disclosure; disabled?
             <Tooltip.Content class="card-meta-tooltip composer-model-usage-tooltip">
               <ProviderAccountUsageTooltip
                 providerID={splitModelID(effectiveModel()).provider}
-                response={accountUsage.accountUsage()}
+                response={accountUsage.accountUsage.error === undefined ? accountUsage.accountUsage() : undefined}
                 loading={accountUsage.loading()}
                 error={accountUsage.accountUsage.error}
               />

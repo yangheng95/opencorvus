@@ -1,7 +1,9 @@
 import { createEffect, createMemo, createResource, createSignal, onCleanup, Show } from "solid-js"
+import { attachmentNameFromUrl } from "@opencorvus-ai/transport-protocol"
 import type { ArtifactSpaceItem } from "../services/artifact-space"
 import {
   artifactSpaceCategoryIcon,
+  artifactSpaceSubtitle,
   artifactSpaceCategoryLabelKey,
   artifactSpaceFormatBadge,
   artifactSpaceThumbnailUrl,
@@ -27,7 +29,10 @@ function SpaceCardCover(props: { item: ArtifactSpaceItem; compact?: boolean }) {
     controller?.abort()
   })
 
-  const thumbUrl = createMemo(() => artifactSpaceThumbnailUrl(props.item.coverUrl))
+  const thumbUrl = createMemo(() => {
+    const url = props.item.coverUrl
+    return url && attachmentNameFromUrl(url)?.projectID === props.item.projectID ? artifactSpaceThumbnailUrl(url) : null
+  })
   const [visible, setVisible] = createSignal(false)
 
   createEffect(() => {
@@ -94,7 +99,7 @@ function SpaceCardCover(props: { item: ArtifactSpaceItem; compact?: boolean }) {
             </span>
             <Show when={!props.compact}>
               <span class="artifact-space-card__format-pill">{formatBadge()}</span>
-              <Show when={props.item.subtitle}>
+              <Show when={artifactSpaceSubtitle(props.item)}>
                 {(subtitle) => <p class="artifact-space-card__cover-excerpt">{subtitle()}</p>}
               </Show>
             </Show>
@@ -139,7 +144,7 @@ export function ArtifactSpaceCard(props: ArtifactSpaceCardProps) {
     Boolean(props.item.sourceDownload || props.item.locator.kind === "session_file" || props.item.locator.kind === "task_resource")
 
   const metaLine = () => {
-    const parts = [props.item.projectName, props.item.ownerTitle]
+    const parts = [props.item.projectName, props.item.ownerTitle, artifactSpaceSubtitle(props.item)]
     if (props.item.byteSize !== null && props.item.byteSize > 0) {
       parts.push(artifactByteCount(props.item.byteSize))
     }

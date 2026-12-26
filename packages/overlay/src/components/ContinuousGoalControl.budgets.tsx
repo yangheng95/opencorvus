@@ -1,6 +1,6 @@
-import { Show } from "solid-js"
+import { createEffect, on, Show } from "solid-js"
 import type { ContinuousGoal } from "../services/continuous-goal"
-import { t } from "../utils/i18n"
+import { localeTag, t } from "../utils/i18n"
 import { isPlainEscapeKey } from "../utils/keyboard"
 import {
   parseContinuousGoalBudget,
@@ -13,6 +13,19 @@ import { Disclosure } from "./ui/Disclosure"
 import { Icon } from "./ui/Icon"
 import { TextField } from "./ui/TextField"
 import { needsBudgetIncrease, goalNumber } from "./ContinuousGoalControl.model"
+
+export function createGoalValidity() {
+  let issue: { field: HTMLInputElement | HTMLTextAreaElement; key: string } | undefined
+  const apply = () => {
+    if (issue) issue.field.setCustomValidity(t(issue.key, { max: goalNumber(Number.MAX_SAFE_INTEGER) }))
+  }
+  createEffect(on(localeTag, apply, { defer: true }))
+  return (field: HTMLInputElement | HTMLTextAreaElement, key?: string) => {
+    issue = key ? { field, key } : undefined
+    if (issue) apply()
+    else field.setCustomValidity("")
+  }
+}
 
 const budgetSummaryValue = (input: string) => {
   const value = input.trim()
@@ -70,6 +83,8 @@ export function renderGoalBudgets(form: {
     editing, isHud, readOnly, staticDisabled, disabled, busy, creating, notice, budgetOptionsOpen, setBudgetOptionsOpen,
     tokens, setTokens, turns, setTurns, resume, setResume, setValidation, changeStatus, openCompletion,
   } = form
+  const tokenValidity = createGoalValidity()
+  const turnValidity = createGoalValidity()
   const requireAboveUsed = () => {
     const active = editing()
     if (!active || active.status === "complete") return false
@@ -201,13 +216,12 @@ export function renderGoalBudgets(form: {
                 readOnly={busy()}
                 onInvalid={(e) => {
                   setBudgetOptionsOpen(true)
-                  e.currentTarget.setCustomValidity(t(
+                  tokenValidity(e.currentTarget,
                     e.currentTarget.validity.valueMissing ? "continuous_goal.validation.keep_budget" : "continuous_goal.validation.budget",
-                    { max: goalNumber(Number.MAX_SAFE_INTEGER) },
-                  ))
+                  )
                 }}
                 onInput={(e) => {
-                  e.currentTarget.setCustomValidity("")
+                  tokenValidity(e.currentTarget)
                   setValidation("")
                   setTokens(e.currentTarget.value)
                 }}
@@ -217,7 +231,7 @@ export function renderGoalBudgets(form: {
                   if (reverted === null) return
                   event.preventDefault()
                   event.stopPropagation()
-                  event.currentTarget.setCustomValidity("")
+                  tokenValidity(event.currentTarget)
                   setValidation("")
                   setTokens(reverted)
                 }}
@@ -248,13 +262,12 @@ export function renderGoalBudgets(form: {
                 readOnly={busy()}
                 onInvalid={(e) => {
                   setBudgetOptionsOpen(true)
-                  e.currentTarget.setCustomValidity(t(
+                  turnValidity(e.currentTarget,
                     e.currentTarget.validity.valueMissing ? "continuous_goal.validation.keep_budget" : "continuous_goal.validation.budget",
-                    { max: goalNumber(Number.MAX_SAFE_INTEGER) },
-                  ))
+                  )
                 }}
                 onInput={(e) => {
-                  e.currentTarget.setCustomValidity("")
+                  turnValidity(e.currentTarget)
                   setValidation("")
                   setTurns(e.currentTarget.value)
                 }}
@@ -264,7 +277,7 @@ export function renderGoalBudgets(form: {
                   if (reverted === null) return
                   event.preventDefault()
                   event.stopPropagation()
-                  event.currentTarget.setCustomValidity("")
+                  turnValidity(event.currentTarget)
                   setValidation("")
                   setTurns(reverted)
                 }}

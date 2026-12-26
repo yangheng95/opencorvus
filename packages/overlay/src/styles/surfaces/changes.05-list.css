@@ -1,0 +1,200 @@
+.changes-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.changes-list[data-virtualized="true"] {
+  display: block;
+  gap: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.changes-list[data-grouped="true"][data-virtualized="false"] {
+  scroll-padding-block-start: calc(
+    var(--ui-font-body) * var(--ui-line-height-tight) + 2 * var(--ui-gap-sm) + var(--oc-border-width)
+  );
+}
+
+.changes-list-virtual-window {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.changes-list-virtual-item {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  padding-bottom: 0;
+}
+
+.changes-list-group {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+}
+
+.changes-group-header {
+  position: sticky;
+  top: 0;
+  z-index: var(--ui-z-decoration);
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-gap-md);
+  padding: var(--ui-gap-sm) var(--ui-gap-md);
+  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  background: var(--chat-canvas);
+  color: var(--text-soft);
+  font-weight: var(--ui-font-weight-strong);
+}
+
+.changes-group-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.changes-group-meta {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--ui-gap-sm);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.changes-group-commit {
+  font-family: var(--mono);
+}
+
+.change-row {
+  --oc-file-row-height: calc(32px * var(--ui-scale));
+  --oc-file-row-padding-start: calc(8px * var(--ui-scale));
+  --oc-file-row-padding-end: calc(8px * var(--ui-scale));
+
+  box-shadow: none;
+}
+
+.change-row[data-clickable="false"] {
+  cursor: default;
+}
+
+.change-row[data-clickable="false"]:hover {
+  background: transparent;
+}
+
+.change-row:focus-visible {
+  outline: var(--oc-border-width) solid var(--accent);
+  outline-offset: calc(-1px * var(--ui-scale));
+}
+
+/* inline-block, not inline: max-width has no effect on a non-replaced inline
+ * box, so the 92px cap never applied and a long agent or session id took its
+ * full width — squeezing the filename beside it into an early ellipsis, which
+ * is the exact outcome the cap was written to prevent. */
+.change-scope {
+  display: inline-block;
+  max-width: calc(92px * var(--ui-scale));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+  font-weight: var(--ui-font-weight-strong);
+}
+
+.change-row[data-selected] .change-scope,
+.change-row[data-selected] .oc-file-row__detail {
+  color: var(--text-soft);
+}
+
+.change-row .oc-file-row__trailing {
+  font-variant-numeric: tabular-nums;
+}
+
+/* The split file tree prioritizes file identity at the canonical Dock width;
+   aggregate counts remain visible in the Review summary and diff header. */
+.changes-file-pane .change-row .diff-dialog-stat {
+  display: none;
+}
+
+.changes-file-pane .change-row .oc-file-row__name {
+  flex: 1 1 auto;
+}
+
+.changes-file-pane .change-row .oc-file-row__copy:not(:has(.oc-file-row__prefix)) .oc-file-row__name {
+  flex-shrink: 0;
+  max-inline-size: 100%;
+}
+
+.changes-file-pane .change-row .oc-file-row__detail {
+  flex: 0 1 38%;
+  max-width: 38%;
+}
+
+.change-status {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  min-height: calc(18px * var(--ui-scale));
+  padding: 0 var(--ui-gap-sm);
+  border-radius: var(--oc-radius-pill);
+  border: 0;
+  background: transparent;
+  color: var(--text-soft);
+  text-transform: none;
+  letter-spacing: var(--ui-letter-spacing-normal);
+  font-weight: var(--ui-font-weight-strong);
+  font-size: var(--ui-font-caption);
+}
+
+.change-status[data-status="added"] {
+  color: var(--diff-add-fg);
+  background: var(--diff-add-bg);
+}
+
+.change-status[data-status="deleted"] {
+  color: var(--diff-del-fg);
+  background: var(--diff-del-bg);
+}
+
+.change-status[data-status="modified"] {
+  color: var(--accent-fg);
+  background: var(--accent-dim);
+}
+
+.change-row[data-selected] .change-status[data-status="modified"] {
+  color: color-mix(in srgb, var(--accent) 62%, var(--text-strong));
+}
+
+.changes-empty-hint {
+  margin: var(--ui-gap-lg) var(--ui-gap-sm);
+}
+
+.file-changes-panel .empty-hint {
+  font-size: var(--ui-font-body);
+}
+
+/* ─────────────────────────────────────────────────────────────
+   Changes list chunk visibility toggle (extracted 2026-05-04).
+   ───────────────────────────────────────────────────────────── */
+
+.changes-list-chunk[data-active="false"] {
+  display: none;
+}
+.changes-list-chunk[data-active="true"] {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}

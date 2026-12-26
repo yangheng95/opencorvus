@@ -51,7 +51,7 @@ export function ComposerReasoningSelector(props: { disclosure: Disclosure; disab
             type="button"
             class="composer-reasoning-trigger"
             data-ui="composer-reasoning-selector-trigger"
-            data-active={state().effectiveVariant ? "true" : "false"}
+            data-active={state().explicit ? "true" : "false"}
             data-reasoning-variant={state().effectiveVariant || "default"}
             disabled={props.disabled}
             title={t("reasoning.title", { level: level() })}

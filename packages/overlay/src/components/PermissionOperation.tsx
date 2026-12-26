@@ -38,14 +38,14 @@ export function PermissionOperation(props: { source: PermissionOperationSource }
   onCleanup(() => activeRequest?.abort(new DOMException("Permission operation view unmounted", "AbortError")))
   const [operation, { refetch }] = createResource(
     requestKey,
-    async () => {
+    async (key) => {
       activeRequest?.abort(new DOMException("Permission operation read superseded", "AbortError"))
       const controller = new AbortController()
       activeRequest = controller
       const source = props.source
       const { sessionID, directory, messageID, callID } = source
-      if (!sessionID || !directory || !messageID || !callID) throw new Error("Missing original permission Tool identity")
       try {
+        if (!sessionID || !directory || !messageID || !callID) throw new Error("Missing original permission Tool identity")
         const message = await apiJson<{ info: { id: string; sessionID: string }; parts: Part[] }>(
           directoryScopedPath(
             `session/${encodeURIComponent(sessionID)}/message/${encodeURIComponent(messageID)}`,
@@ -61,17 +61,20 @@ export function PermissionOperation(props: { source: PermissionOperationSource }
         const input = part.state.input
         if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("Missing original Tool input")
         const args = input as Record<string, unknown>
-        if (source.toolName === "bash" && typeof args.command === "string") return args.command
-        if (source.toolName === "apply_patch" && typeof args.patchText === "string") return args.patchText
-        return JSON.stringify(input, null, 2)
+        const text = source.toolName === "bash" && typeof args.command === "string" ? args.command
+          : source.toolName === "apply_patch" && typeof args.patchText === "string" ? args.patchText
+          : JSON.stringify(input, null, 2)
+        return { key, status: "ready" as const, text }
       } catch (error) {
         if (controller.signal.aborted || isAbortError(error)) return undefined
-        throw error
+        return { key, status: "failed" as const, error }
       } finally {
         if (activeRequest === controller) activeRequest = undefined
       }
     },
   )
+  // A refresh retains the last settled result for this exact operation.
+  const accepted = () => operation()?.key === requestKey() ? operation() : undefined
   return (
     <div class="permission-request__operation">
       <Show when={escalationReason()}>
@@ -83,8 +86,8 @@ export function PermissionOperation(props: { source: PermissionOperationSource }
         )}
       </Show>
       <div class="permission-request__label">{t("permission.requested_operation")}</div>
-      <Show when={!operation.loading} fallback={<p role="status">{t("common.loading")}</p>}>
-        <Show when={!operation.error} fallback={
+      <Show when={!operation.loading || accepted()} fallback={<p role="status">{t("common.loading")}</p>}>
+        <Show when={accepted()?.status === "ready"} fallback={
           <Feedback
             tone="error"
             actions={
@@ -106,7 +109,7 @@ export function PermissionOperation(props: { source: PermissionOperationSource }
             {t("permission.operation_unavailable")}
           </Feedback>
         }>
-          <pre tabIndex={0} aria-label={t("permission.requested_operation")}>{operation()}</pre>
+          <pre tabIndex={0} aria-label={t("permission.requested_operation")}>{accepted()?.text}</pre>
         </Show>
       </Show>
     </div>

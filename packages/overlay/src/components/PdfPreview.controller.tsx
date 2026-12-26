@@ -1,26 +1,10 @@
 import { EventBus, FindState, PDFFindController, PDFLinkService, pdfjs } from "../utils/pdfjs-viewer"
-import "./PdfPreview.worker"
 import { pageNumber, previewSubscription } from "./interactive-artifact/preview-lifetime"
 import { reportError, formatErrorDetails } from "../services/diagnostics"
 import type { DocumentSelectionController } from "./DocumentSelectionActions"
-import {
-  createSignal,
-  createUniqueId,
-  createMemo,
-  createResource,
-  createEffect,
-  untrack,
-  batch,
-  onCleanup,
-} from "solid-js"
+import { createSignal, createUniqueId, createMemo, createResource, createEffect, untrack, batch, onCleanup } from "solid-js"
 import { localeTag, t } from "../utils/i18n"
-import {
-  pdfFitZoom,
-  PDF_MIN_ZOOM,
-  PDF_MAX_ZOOM,
-  pdfDestinationView,
-  PdfDestinationError,
-} from "../utils/pdf-destination"
+import { pdfFitZoom, PDF_MIN_ZOOM, PDF_MAX_ZOOM } from "../utils/pdf-destination"
 import { type ApiAuthority, captureApiAuthority, fetchResourceAsObjectUrl } from "../services/api"
 import { type ArtifactPdfView, setArtifactPdfView, artifactPdfView } from "../store/conversation-ui"
 import type { VirtualizerHandle } from "virtua/solid"
@@ -29,6 +13,9 @@ import { pdfRenderPool, pdfAnchor, pdfPageWindow } from "../utils/pdf-page-windo
 import { hasRunningLayoutAnimation, createAnimationFrameScheduler } from "../utils/animation-frame"
 import { pdfMatchRange } from "../utils/pdf-match-range"
 import type { PdfOutlineNode } from "./PdfPreview.outline"
+import { createPdfLinks } from "./PdfPreview.links"
+
+import "./PdfPreview.worker"
 
 export function createPdfPreview(props: {
   selection?: DocumentSelectionController
@@ -372,11 +359,13 @@ export function createPdfPreview(props: {
 
   function openFind() {
     if (!currentDocument()) return
+    const generation = sourceGeneration
     setFindOpen(true)
     rememberView()
     queueMicrotask(() => {
-      findInput?.focus()
-      findInput?.select()
+      if (generation !== sourceGeneration || !findOpen() || !findInput?.isConnected) return
+      findInput.focus()
+      findInput.select()
     })
   }
 
@@ -560,74 +549,19 @@ export function createPdfPreview(props: {
     changePage(value)
   }
 
-  function linkServiceFor(loaded: pdfjs.PDFDocumentProxy, focus: "reader" | "retain") {
-    const service = new PDFLinkService({ eventBus: new EventBus() })
-    service.setDocument(loaded)
-    service.goToDestination = async (destination) => {
+  const linkServiceFor = createPdfLinks({
+    host: () => viewportHost, anchor: () => anchor, viewportFor, viewportSize, page, zoom, setZoomIntent,
+    changePage, setNavigationError,
+    begin(loaded) {
       const sequence = ++navigationSequence
       pending = undefined
       revealFindMatch = false
       setNavigationError(undefined)
       const generation = sourceGeneration
-      const origin = document.activeElement instanceof HTMLElement ? document.activeElement : null
-      const ownsNavigation = () =>
+      return () =>
         sequence === navigationSequence && generation === sourceGeneration && currentDocument() === loaded
-      const navigation = new PDFLinkService({ eventBus: new EventBus() })
-      let resolved = false
-      // A resolver belongs to one click and one document, including its awaits.
-      navigation.setDocument(loaded)
-      navigation.setViewer({
-        scrollPageIntoView({ pageNumber, destArray }: { pageNumber: number; destArray: readonly unknown[] }) {
-          resolved = true
-          void loaded
-            .getPage(pageNumber)
-            .then((targetPage) => {
-              if (!ownsNavigation() || !viewportHost) return
-              const natural = viewportFor(targetPage, 1)
-              const size = viewportSize()
-              const fitScale = size.width / natural.width
-              const currentPoint =
-                pageNumber === page()
-                  ? (natural.convertToPdfPoint(anchor.x * natural.width, anchor.y * natural.height) as [number, number])
-                  : undefined
-              const view = pdfDestinationView({
-                destination: destArray,
-                viewport: natural,
-                availableWidth: size.width,
-                availableHeight: size.height,
-                fitScale,
-                currentZoom: zoom(),
-                currentPoint,
-              })
-              const kind = (destArray[1] as { name: string }).name
-              const coords = view.rect && natural.convertToViewportRectangle(view.rect)
-              const position = coords
-                ? pdfAnchor(
-                    Math.min(coords[0], coords[2]) / natural.width,
-                    Math.min(coords[1], coords[3]) / natural.height,
-                  )
-                : pdfAnchor(0, 0)
-              batch(() => {
-                setZoomIntent(kind === "Fit" || kind === "FitB" ? "page" : view.zoom)
-                changePage(pageNumber, position, focus === "reader" ? origin : undefined)
-              })
-            })
-            .catch((reason) => {
-              if (ownsNavigation()) setNavigationError(() => reason)
-            })
-        },
-      })
-      try {
-        await navigation.goToDestination(destination)
-        if (ownsNavigation() && !resolved) {
-          setNavigationError(new PdfDestinationError("PDF destination could not be resolved"))
-        }
-      } catch (reason) {
-        if (ownsNavigation()) setNavigationError(() => reason)
-      }
-    }
-    return service
-  }
+    },
+  })
 
   function bindViewport(element: HTMLDivElement) {
     resizeObserver?.disconnect()

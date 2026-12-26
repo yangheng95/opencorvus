@@ -5976,6 +5976,46 @@
   "space.layout.grid": "Gallery",
   "space.layout.list": "List",
   "space.category.all": "All deliverables",
+  "space.metric.slides": {
+    "one": "{{count}} slide",
+    "other": "{{count}} slides"
+  },
+  "space.metric.metrics": {
+    "one": "{{count}} metric",
+    "other": "{{count}} metrics"
+  },
+  "space.metric.views": {
+    "one": "{{count}} view",
+    "other": "{{count}} views"
+  },
+  "space.metric.cells": {
+    "one": "{{count}} cell",
+    "other": "{{count}} cells"
+  },
+  "space.metric.rows": {
+    "one": "{{count}} row",
+    "other": "{{count}} rows"
+  },
+  "space.metric.bars": {
+    "one": "{{count}} bar",
+    "other": "{{count}} bars"
+  },
+  "space.metric.items": {
+    "one": "{{count}} item",
+    "other": "{{count}} items"
+  },
+  "space.metric.nodes": {
+    "one": "{{count}} node",
+    "other": "{{count}} nodes"
+  },
+  "space.metric.edges": {
+    "one": "{{count}} edge",
+    "other": "{{count}} edges"
+  },
+  "space.metric.features": {
+    "one": "{{count}} feature",
+    "other": "{{count}} features"
+  },
   "space.category.document": "Documents",
   "space.category.presentation": "Presentations",
   "space.category.spreadsheet": "Spreadsheets",

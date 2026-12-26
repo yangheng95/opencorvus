@@ -4,23 +4,25 @@ import {
   type ArtifactSpaceItem,
   type ArtifactSpaceNavigationIntent,
 } from "../services/artifact-space"
-import { supersedePendingWorkspaceSelection } from "../services/workspace"
+import { activeDirectory, supersedePendingWorkspaceSelection } from "../services/workspace"
 import { setRightDockVisible } from "../store/right-dock"
-import { setPrimaryWorkspaceSurface } from "./composer-runtime"
+import { primaryWorkspaceSurface, setPrimaryWorkspaceSurface } from "./composer-runtime"
 import { closeConfigDialog } from "../services/config-dialog-control"
 import {
   openMissionWithUILifecycle,
   selectConversationWithUILifecycle,
   selectTaskWithUILifecycle,
 } from "./navigation"
-import { openSubagentConversation } from "./dock"
+import { openSubagentConversation, requestSideChat } from "./dock"
 import { requestConversationCardScroll } from "../services/conversation-scroll"
-import { formatFileContextForChat, sendContextToChat } from "../services/right-dock-chat-bridge"
+import { documentChatTarget, formatFileContextForChat, sendContextToChat } from "../services/right-dock-chat-bridge"
 import { captureApiAuthority, isApiAuthorityCurrent, apiJson } from "../services/api"
 import { loadMissionStatus } from "../services/mission"
 import { directoryScopedPath } from "../services/task-path"
 import { cardTreeStore } from "../store/card-tree"
-import { boardStore } from "../store/board"
+import { projectDirectoryKey } from "../utils/project-directory"
+import { settingsStore } from "../store/settings"
+import { boardStore, rootTaskSessionID } from "../store/board"
 
 export function openArtifactSpace(intent?: ArtifactSpaceNavigationIntent): void {
   supersedePendingWorkspaceSelection()
@@ -32,11 +34,12 @@ export function openArtifactSpace(intent?: ArtifactSpaceNavigationIntent): void 
   queueMicrotask(() => document.getElementById("artifactSpaceTitle")?.focus())
 }
 
-function scheduleMessageAnchorScroll(messageID: string, sessionID?: string | null): void {
+function scheduleMessageAnchorScroll(owns: () => boolean, messageID: string, sessionID?: string | null): void {
   if (!messageID) return
   let attempts = 0
   const maxAttempts = 12
   const tryScroll = () => {
+    if (!owns()) return
     attempts++
     const card = Object.values(cardTreeStore.cards).find(
       (candidate) =>
@@ -61,87 +64,88 @@ function scheduleMessageAnchorScroll(messageID: string, sessionID?: string | nul
   window.setTimeout(tryScroll, 80)
 }
 
-async function revealChildSubagentIfApplicable(
-  item: ArtifactSpaceItem,
-  rootSessionID: string,
-  authority: ReturnType<typeof captureApiAuthority>,
-): Promise<void> {
-  if (!item.sessionID || item.sessionID === rootSessionID) return
-  try {
-    const child = await apiJson<{ parentID?: string | null }>(
-      directoryScopedPath(`session/${encodeURIComponent(item.sessionID)}`, item.directory),
-      { authority },
-    )
-    if (!isApiAuthorityCurrent(authority)) return
-    if (child.parentID) openSubagentConversation(item.sessionID)
-  } catch {
-    // Root conversation is already open; leave subagent panel closed if child lookup fails.
+async function navigateToArtifact(item: ArtifactSpaceItem) {
+  const authority = captureApiAuthority()
+  const openingEpoch = boardStore.selectEpoch
+  const openingWorkspace = settingsStore.workspaceEpoch
+  const ownsOpening = () => isApiAuthorityCurrent(authority) && boardStore.selectEpoch === openingEpoch &&
+    settingsStore.workspaceEpoch === openingWorkspace
+  // Capture the admitted epoch inside navigation, before settings dismissal and hydration.
+  let epoch: number | undefined
+  const dismiss = async (admitted: number) => {
+    if (!isApiAuthorityCurrent(authority) || boardStore.selectEpoch !== admitted || settingsStore.workspaceEpoch !== openingWorkspace)
+      throw new DOMException("Space navigation superseded", "AbortError")
+    epoch = admitted
+    await closeConfigDialog()
+    if (settingsStore.workspaceEpoch !== openingWorkspace) throw new DOMException("Space navigation superseded", "AbortError")
   }
+  const task = item.ownerKind === "task"
+  const ownerID = task ? item.taskID : item.ownerID
+  if (!ownerID) return
+  if (task) {
+    await selectTaskWithUILifecycle(ownerID, item.directory, dismiss)
+  } else if (item.ownerKind === "mission") {
+    const session = await apiJson<{ metadata?: { mission?: { id?: string } } }>(
+      directoryScopedPath("session/" + encodeURIComponent(ownerID), item.directory), { authority },
+    )
+    const missionID = session.metadata?.mission?.id
+    if (!ownsOpening() || !missionID) return
+    const mission = await loadMissionStatus({ missionID, directory: item.directory, authority })
+    if (!ownsOpening() || mission.sessionID !== ownerID ||
+        projectDirectoryKey(mission.directory) !== projectDirectoryKey(item.directory)) return
+    await openMissionWithUILifecycle(mission, mission.directory, dismiss)
+  } else {
+    await selectConversationWithUILifecycle(ownerID, item.directory, item.ownerKind === "work" ? "work" : "chat", dismiss)
+  }
+
+  const workspace = settingsStore.workspaceEpoch
+  const directory = projectDirectoryKey(item.directory)
+  const owns = () => {
+    const selected = boardStore.selectedSource
+    return isApiAuthorityCurrent(authority) && epoch === boardStore.selectEpoch && workspace === settingsStore.workspaceEpoch &&
+      primaryWorkspaceSurface() === "conversation" && !boardStore.taskSwitching && !boardStore.taskSelectionError &&
+      selected?.kind === (task ? "task" : "session") && selected.id === ownerID &&
+      projectDirectoryKey(activeDirectory()) === directory
+  }
+  if (!owns()) return
+  const target = documentChatTarget()
+  const root = task ? rootTaskSessionID() : ownerID
+  const producer = item.sessionID
+  if (producer && producer !== root) {
+    const child = await apiJson<{
+      id: string
+      parentID?: string
+      sideChatSourceSessionID?: string
+      metadata?: { sideChat?: { sourceSessionID?: string } }
+    }>(directoryScopedPath("session/" + encodeURIComponent(producer), item.directory), { authority })
+    if (!owns() || child.id !== producer) return
+    const sideSource = child.sideChatSourceSessionID ?? child.metadata?.sideChat?.sourceSessionID
+    if (sideSource === root) requestSideChat(undefined, undefined, undefined, producer)
+    else if (child.parentID) openSubagentConversation(producer)
+    else return
+  } else if (item.messageID) {
+    scheduleMessageAnchorScroll(owns, item.messageID, producer)
+  }
+  return { target, owns }
 }
 
 export async function jumpToArtifactSpaceSource(item: ArtifactSpaceItem): Promise<void> {
-  await closeConfigDialog()
-  if (item.ownerKind === "task" && item.taskID) {
-    await selectTaskWithUILifecycle(item.taskID, item.directory)
-    if (item.messageID) scheduleMessageAnchorScroll(item.messageID, item.sessionID)
-    return
-  }
-  const rootSessionID = item.ownerID || item.sessionID
-  if (item.ownerKind === "mission" && rootSessionID) {
-    const authority = captureApiAuthority()
-    const session = await apiJson<{ metadata?: { mission?: { id?: string } } }>(
-      directoryScopedPath(`session/${encodeURIComponent(rootSessionID)}`, item.directory),
-      { authority },
-    )
-    if (!isApiAuthorityCurrent(authority)) return
-    const missionID = session.metadata?.mission?.id
-    if (missionID) {
-      const mission = await loadMissionStatus({ missionID, directory: item.directory, authority })
-      if (!isApiAuthorityCurrent(authority)) return
-      await openMissionWithUILifecycle(mission, mission.directory)
-      if (item.sessionID === rootSessionID && item.messageID) {
-        scheduleMessageAnchorScroll(item.messageID, item.sessionID)
-      } else {
-        await revealChildSubagentIfApplicable(item, rootSessionID, authority)
-      }
-      return
-    }
-  }
-  if (rootSessionID) {
-    const authority = captureApiAuthority()
-    const experience = item.ownerKind === "work" ? "work" : "chat"
-    await selectConversationWithUILifecycle(rootSessionID, item.directory, experience)
-    if (!isApiAuthorityCurrent(authority)) return
-    if (item.sessionID === rootSessionID && item.messageID) {
-      scheduleMessageAnchorScroll(item.messageID, item.sessionID)
-    } else {
-      await revealChildSubagentIfApplicable(item, rootSessionID, authority)
-    }
-  }
+  await navigateToArtifact(item)
 }
 
 export async function quoteArtifactSpaceItemInChat(item: ArtifactSpaceItem): Promise<void> {
   if (item.archived !== null) return
-  await jumpToArtifactSpaceSource(item)
-  const label =
-    item.locator.kind === "task_resource"
-      ? item.locator.path
-      : item.sourceDownload?.kind === "attachment" && item.sourceDownload.filename
-        ? item.sourceDownload.filename
-        : item.title
-  const formatted = formatFileContextForChat({ path: label })
-  if (!formatted) return
-  const epoch = boardStore.selectEpoch
-  if (sendContextToChat(formatted)) return
+  const receipt = await navigateToArtifact(item)
+  if (!receipt?.target || !receipt.owns()) return
+  const path = item.locator.kind === "task_resource" ? item.locator.path
+    : item.sourceDownload?.kind === "attachment" && item.sourceDownload.filename ? item.sourceDownload.filename
+    : item.title
+  const reference = JSON.stringify({ projectID: item.projectID, entryID: item.id, locator: item.locator })
+  const formatted = formatFileContextForChat({ path }) + "\n" + reference
   let attempts = 0
-  const maxAttempts = 12
   const retry = () => {
-    if (boardStore.selectEpoch !== epoch) return
-    if (sendContextToChat(formatted)) return
-    attempts++
-    if (attempts < maxAttempts) {
-      window.setTimeout(retry, 80)
-    }
+    if (!receipt.owns() || sendContextToChat(formatted, receipt.target)) return
+    if (++attempts < 12) window.setTimeout(retry, 80)
   }
-  window.setTimeout(retry, 60)
+  retry()
 }

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test"
 import { createComputed, createRoot } from "solid-js"
+import { isServer } from "solid-js/web"
 import { captureApiAuthority, configure } from "../src/services/api"
 import { queryWithDirectory } from "../src/services/api-state"
 import { currentProjectConfigRequestOptions, patchConfig, patchGlobalConfig, reloadProjectScope, updateConfig, updateGlobalConfig } from "../src/services/config"
@@ -155,7 +156,17 @@ test.each([
   const epoch = boardStore.selectEpoch
   const directoryEpoch = settingsStore.directoryEpoch
   const globalConfig = { marker: "accepted-global" }
-  reply = async () => ok(globalConfig)
+  const revision = captureApiAuthority().revision
+  const catalog = { all: [{ id: "global-provider" }], connected: [] }
+  const auth = { "global-provider": [{ type: "api", label: "API" }] }
+  reply = async ({ path }) => {
+    switch (path) {
+      case "global/providers": return ok({ catalog })
+      case "global/providers/auth": return ok(auth)
+      case "global/config": return ok(globalConfig)
+      default: throw new Error("Unexpected global path " + path)
+    }
+  }
   const scope = () => ({
     epoch: boardStore.selectEpoch,
     directoryEpoch: settingsStore.directoryEpoch,
@@ -172,12 +183,24 @@ test.each([
   })
   try {
     await leave()
-    expect(scopes).toEqual([
+    // Direct Bun uses Solid's server build, which only evaluates createComputed once.
+    // Read settlement explicitly and also verify every reactive transition under --conditions=browser.
+    const settled = scope()
+    expect([scopes[0], settled]).toEqual([
       { epoch, directoryEpoch, active: directory, source: sourceA.id, apiDirectory: directory },
       { epoch: epoch + 1, directoryEpoch: directoryEpoch + 1, active: "", source: null, apiDirectory: "" },
     ])
     await new Promise<void>((resolve) => setImmediate(resolve))
-    expect(requests.map(({ path, query }) => ({ path, query }))).toEqual([{ path: "global/config", query: undefined }])
+    expect(scopes).toEqual(isServer ? [scopes[0]] : [scopes[0], settled])
+    expect(requests.map(({ path, query }) => ({ path, query }))).toEqual([
+      { path: "global/providers", query: undefined },
+      { path: "global/providers/auth", query: undefined },
+      { path: "global/config", query: undefined },
+    ])
+    expect({
+      catalog: appStore.providerCatalog, auth: appStore.providerAuth, issues: appStore.providerLoadIssues,
+      revision: captureApiAuthority().revision, directory: persisted.workspaceDirectory, board: boardStore.board,
+    }).toEqual({ catalog, auth, issues: [], revision, directory: undefined, board: null })
     expect({ config: appStore.config, savedDirectory: persisted.directory, session: persisted.workspaceTaskID }).toEqual({
       config: globalConfig, savedDirectory: undefined, session: undefined,
     })

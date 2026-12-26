@@ -52,9 +52,10 @@ export type WorkspaceSettingsDismissal = (selectionEpoch: number) => Promise<voi
 
 async function revealCurrentConversationFromBoard(
   authority: ApiAuthority,
+  selectionEpoch: number,
   dismissSettings: WorkspaceSettingsDismissal = closeConfigDialog,
 ): Promise<void> {
-  const selectionEpoch = boardStore.selectEpoch
+  assertUserNavigationCurrent(selectionEpoch)
   await dismissSettings(selectionEpoch)
   assertApiAuthorityCurrent(authority)
   assertUserNavigationCurrent(selectionEpoch)
@@ -67,10 +68,11 @@ export async function selectTaskWithUILifecycle(
   dismissSettings: WorkspaceSettingsDismissal = closeConfigDialog,
 ): Promise<void> {
   const authority = captureApiAuthority()
+  const openingEpoch = boardStore.selectEpoch
   const admission = await requestWorkspaceSelection({ kind: "task", id: taskID, directory })
   assertApiAuthorityCurrent(authority)
   if (admission.kind === "unchanged") {
-    await revealCurrentConversationFromBoard(authority, dismissSettings)
+    await revealCurrentConversationFromBoard(authority, openingEpoch, dismissSettings)
     return
   }
   await dismissSettings(admission.epoch)
@@ -93,6 +95,7 @@ export async function selectConversationWithUILifecycle(
   dismissSettings: WorkspaceSettingsDismissal = closeConfigDialog,
 ): Promise<void> {
   const authority = captureApiAuthority()
+  const openingEpoch = boardStore.selectEpoch
   const admission = await requestWorkspaceSelection({
     kind: "session",
     id: sessionID,
@@ -102,7 +105,7 @@ export async function selectConversationWithUILifecycle(
   })
   assertApiAuthorityCurrent(authority)
   if (admission.kind === "unchanged") {
-    await revealCurrentConversationFromBoard(authority, dismissSettings)
+    await revealCurrentConversationFromBoard(authority, openingEpoch, dismissSettings)
     return
   }
   await dismissSettings(admission.epoch)
@@ -205,6 +208,7 @@ export async function openMissionWithUILifecycle(
   dismissSettings: WorkspaceSettingsDismissal = closeConfigDialog,
 ): Promise<void> {
   const authority = captureApiAuthority()
+  const openingEpoch = boardStore.selectEpoch
   const admission = await requestWorkspaceSelection({
     kind: "session",
     id: result.sessionID,
@@ -213,7 +217,7 @@ export async function openMissionWithUILifecycle(
   })
   assertApiAuthorityCurrent(authority)
   if (admission.kind === "unchanged") {
-    await revealCurrentConversationFromBoard(authority, dismissSettings)
+    await revealCurrentConversationFromBoard(authority, openingEpoch, dismissSettings)
     return
   }
   await dismissSettings(admission.epoch)

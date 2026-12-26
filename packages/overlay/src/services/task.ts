@@ -57,7 +57,6 @@ import { AppLog } from "../utils/log"
 import { requestTaskCancellation, type TaskCancellationSurface } from "./task-cancellation"
 import {
   clearComposerModelProjection,
-  composerVariantState,
   projectComposerModelFromSession,
   restoreDraftComposerModel,
 } from "./composer-model"
@@ -85,9 +84,7 @@ export function currentOpenCorvusModel(): string | undefined {
   return typeof model === "string" && model.includes("/") && model.trim() === model ? model : undefined
 }
 
-export function currentOpenCorvusVariant(): string | undefined {
-  return composerVariantState().effectiveVariant || undefined
-}
+export { currentOpenCorvusVariant } from "./composer-model"
 
 export function currentOpenCorvusPromptModel():
   | {

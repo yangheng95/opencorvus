@@ -1,4 +1,3 @@
-import { t } from "../utils/i18n"
 // ── AgentTrace fetch client ──
 //
 // Trace reads share an eight-entry cache scoped to the active connection and project.
@@ -37,7 +36,7 @@ export type TraceFetchResult =
       events: TraceEvent[]
       traceDir: string
       enabled: boolean
-      error: string
+      error: { target: string; key: "trace.error.object" | "trace.error.events" | "trace.error.directory" | "trace.error.enabled" | "trace.error.unknown"; diagnostic?: string }
     }
 
 // The server reads a bounded tail per trace. Share one retention window
@@ -46,30 +45,23 @@ const traces = new LruCache<string, TraceFetchResult>(8)
 
 const EMPTY_RESULT: TraceFetchResult = { ok: true, events: [], traceDir: "", enabled: true }
 
-function traceFetchError(error: unknown, target: string): TraceFetchResult {
-  const message = error instanceof Error ? error.message : String(error)
-  return {
-    ok: false,
-    events: [],
-    traceDir: "",
-    enabled: true,
-    error: `${target}: ${message || t("trace.error.unknown")}`,
-  }
+function traceFetchError(error: Extract<TraceFetchResult, { ok: false }>["error"]): TraceFetchResult {
+  return { ok: false, events: [], traceDir: "", enabled: true, error }
 }
 
 function normaliseResult(data: unknown): TraceFetchResult {
   if (!data || typeof data !== "object") {
-    return traceFetchError(t("trace.error.object"), "trace")
+    return traceFetchError({ key: "trace.error.object", target: "trace" })
   }
   const obj = data as Record<string, unknown>
   if (!Array.isArray(obj.events)) {
-    return traceFetchError(t("trace.error.events"), "trace")
+    return traceFetchError({ key: "trace.error.events", target: "trace" })
   }
   if (typeof obj.traceDir !== "string") {
-    return traceFetchError(t("trace.error.directory"), "trace")
+    return traceFetchError({ key: "trace.error.directory", target: "trace" })
   }
   if (typeof obj.enabled !== "boolean") {
-    return traceFetchError(t("trace.error.enabled"), "trace")
+    return traceFetchError({ key: "trace.error.enabled", target: "trace" })
   }
   return { ok: true, events: obj.events as TraceEvent[], traceDir: obj.traceDir, enabled: obj.enabled }
 }
@@ -128,7 +120,7 @@ async function fetchTrace(
     return result
   } catch (err) {
     if (opts?.signal?.aborted || isAbortError(err)) throw err
-    return traceFetchError(err, `${kind} ${id}`)
+    return traceFetchError({ key: "trace.error.unknown", target: kind + " " + id, diagnostic: err instanceof Error ? err.message : String(err) })
   }
 }
 

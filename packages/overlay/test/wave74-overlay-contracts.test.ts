@@ -1,12 +1,11 @@
-import { loadAllLocales, t } from "../src/utils/i18n"
 import { appStore, setAppStore, setConfigSnapshot } from "../src/store/app"
 import { boardStore, setBoardStore } from "../src/store/board"
 import { currentProjectConfigRequestOptions, saveBrowserMode } from "../src/services/config"
 import { resolveDockTargetMode } from "../src/utils/browser-dock"
 import * as nativeTransport from "../src/services/tauri-transport"
 import {
-  checkDesktopUpdate, desktopUpdateInfo, desktopUpdateProgressLabel, downloadDesktopUpdate,
-  stopDesktopUpdateMonitor, formatDesktopUpdateBytes,
+  checkDesktopUpdate, desktopUpdateInfo, desktopUpdateProgress, downloadDesktopUpdate,
+  stopDesktopUpdateMonitor,
 } from "../src/services/desktop-update"
 import { afterEach, expect, test, spyOn } from "bun:test"
 import { isHttpBrowserPreviewUrl } from "@opencorvus-ai/transport-protocol"
@@ -146,7 +145,6 @@ test("active transports retain ownership through missing and competing monitor o
 })
 
 test("only an active download advances progress and only its prepared receipt authorizes installation", async () => {
-  await loadAllLocales()
   const listeners: Array<(payload: unknown) => void> = []
   const registered = spyOn(nativeTransport, "listenTauriEvent").mockImplementation(async (_name, callback) => {
     listeners.push(payload => callback({ payload, event: "overlay:desktop-update-progress", id: 1 }))
@@ -171,15 +169,14 @@ test("only an active download advances progress and only its prepared receipt au
     const pending = downloadDesktopUpdate()
     await started.promise
     const progress = (downloadedBytes: number, finished = false, version = "2") => ({ version, downloadedBytes, finished })
-    const label = (bytes: number) => t("about.update_progress_unknown", { downloaded: formatDesktopUpdateBytes(bytes) })
     listeners[1](progress(10))
     listeners[0](progress(100, true))
     listeners[1](progress(80, true, "3"))
     listeners[1](progress(5))
-    expect(desktopUpdateProgressLabel()).toBe(label(10))
+    expect(desktopUpdateProgress()).toMatchObject(progress(10))
     listeners[1](progress(20, true))
     listeners[1](progress(25))
-    expect(desktopUpdateProgressLabel()).toBe(label(20))
+    expect(desktopUpdateProgress()).toMatchObject(progress(20, true))
     expect(desktopUpdateInfo()).toEqual(info)
     prepared.resolve({ ...info, downloadedBytes: 20 })
     await pending

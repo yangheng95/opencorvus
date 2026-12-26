@@ -1,6 +1,6 @@
 import type { ToolPart } from "@opencorvus-ai/sdk"
 import { ViewportContent } from "./ViewportContent"
-import { createMemo, createResource, createSignal, For, Show } from "solid-js"
+import { createMemo, createResource, createSignal, For, onCleanup, Show } from "solid-js"
 import stripAnsi from "strip-ansi"
 import { shellCommandOutput } from "@opencorvus-ai/util/shell-result"
 import { ChangeLineStats, DiffView, changeStatusLabel } from "./DiffView"
@@ -204,7 +204,13 @@ function ToolContents(props: InlineToolProps) {
       integrity: deferred,
     }
   }
-  const [persistedPart, { refetch }] = createResource(deferredSource, readToolPart)
+  const [persistedPart, { refetch }] = createResource(() => {
+    const source = deferredSource()
+    if (!source) return null
+    const controller = new AbortController()
+    onCleanup(() => controller.abort())
+    return { ...source, signal: controller.signal }
+  }, readToolPart)
   const part = () => (!persistedPart.loading && !persistedPart.error && persistedPart()) || props.part
   const state = () => part().state
   const metadataForPart = () => toolMetadata(part())

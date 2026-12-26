@@ -2,7 +2,6 @@
 // Store-backed imperative API for the shared app dialog host.
 // Call `showAppDialog(options)` / `nativeMessage(message, opts)` from anywhere.
 
-import { t } from "../utils/i18n"
 import { dialogStore, setDialogStore, type AppDialogOptions } from "../store/dialog"
 import { occludeNativeSurfaces, revealNativeSurfaces } from "./native-surface-occlusion"
 import { formatErrorDetails } from "../utils/error-details"
@@ -127,31 +126,33 @@ export function showAppDialog(options: AppDialogOpenOptions = {}): Promise<AppDi
         setDialogStore("app", {
           open: true,
           epoch,
-          title: options.title || t("dialog.notice"),
+          title: options.title || "",
           message: options.message || "",
           details: options.details || "",
           kind: options.kind || "",
-          okLabel: options.okLabel || t("common.ok"),
+          okLabel: options.okLabel || "",
           submittingLabel: options.submittingLabel,
           cancelWhileSubmitting: options.cancelWhileSubmitting === true,
           okTone: options.okTone || "accent",
-          cancelLabel: options.cancelLabel || t("common.cancel"),
+          cancelLabel: options.cancelLabel || "",
           cancel: options.cancel === true,
           input: options.input === true,
           inputType: options.inputType || "text",
-          inputLabel: options.inputLabel || t("dialog.input"),
+          inputLabel: options.inputLabel || "",
           inputPlaceholder: options.inputPlaceholder || "",
           inputValue: options.inputValue || "",
           inputRequired: options.inputRequired === true,
-          inputRequiredMessage: options.inputRequiredMessage || t("dialog.input_required"),
+          inputRequiredMessage: options.inputRequiredMessage || "",
           inputMaxLength: options.inputMaxLength,
           inputError: "",
+          inputErrorKey: undefined,
+          submitErrorKey: undefined,
           returnFocusTarget: options.returnFocusTarget,
           submitting: false,
           submitError: "",
           submitErrorDetails: "",
           select: options.select === true,
-          selectLabel: options.selectLabel || t("dialog.input"),
+          selectLabel: options.selectLabel || "",
           selectValue,
           selectOptions: options.selectOptions || [],
           // Listed explicitly like every other field: this write is the whole
@@ -234,23 +235,23 @@ async function finishAppDialog(confirmed: boolean, epoch: number): Promise<boole
       const raw = String(value ?? "")
       const trimmed = raw.trim()
       if (dialogStore.app.inputRequired && !trimmed) {
-        setDialogStore("app", "inputError", dialogStore.app.inputRequiredMessage || t("dialog.input_required"))
+        setDialogStore("app", { inputError: "", inputErrorKey: "dialog.input_required" })
         return { kind: "invalid" } as const
       }
       const maximum = dialogStore.app.inputMaxLength
       if (maximum !== undefined && trimmed.length > maximum) {
-        setDialogStore("app", "inputError", t("dialog.input_too_long", { max: maximum }))
+        setDialogStore("app", { inputError: "", inputErrorKey: "dialog.input_too_long" })
         return { kind: "invalid" } as const
       }
       const validationError = completion.validateInput?.(raw)
       if (validationError) {
-        setDialogStore("app", "inputError", validationError)
+        setDialogStore("app", { inputError: validationError, inputErrorKey: undefined })
         return { kind: "invalid" } as const
       }
     }
     if (confirmed && completion.onConfirm) {
       completion.pendingAbort = dialogStore.app.cancelWhileSubmitting ? new AbortController() : undefined
-      setDialogStore("app", { submitting: true, submitError: "", submitErrorDetails: "" })
+      setDialogStore("app", { submitting: true, submitErrorKey: undefined, submitError: "", submitErrorDetails: "" })
       return { kind: "submit", completion, value, signal: completion.pendingAbort?.signal } as const
     }
     await completeAppDialog(completion, confirmed, value)
@@ -263,9 +264,11 @@ async function finishAppDialog(confirmed: boolean, epoch: number): Promise<boole
     return runAppDialogTransition(async () => {
       if (!ownsDialog(decision.completion)) return true
       decision.completion.pendingAbort = undefined
+      const summary = decision.completion.confirmErrorSummary?.(error)
       setDialogStore("app", {
         submitting: false,
-        submitError: decision.completion.confirmErrorSummary?.(error) ?? t("dialog.submit_failed"),
+        submitError: summary ?? "",
+        submitErrorKey: summary ? undefined : "dialog.submit_failed",
         submitErrorDetails: formatErrorDetails(error),
       })
       return false

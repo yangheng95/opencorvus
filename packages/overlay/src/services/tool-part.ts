@@ -4,8 +4,10 @@ import { directoryScopedPath } from "./task-path"
 import type { ConversationDeferredToolState } from "@opencorvus-ai/transport-protocol"
 import { createSignal } from "solid-js"
 
+import { shareResourceRead, type SharedResourceRead } from "./shared-resource-read"
+
 const TOOL_PART_CACHE_LIMIT = 128
-type ToolPartCacheEntry = { request: Promise<ToolPart>; value?: ToolPart }
+type ToolPartCacheEntry = { request: SharedResourceRead<ToolPart>; value?: ToolPart }
 const toolPartCache = new Map<string, ToolPartCacheEntry>()
 const [toolPartCacheVersion, setToolPartCacheVersion] = createSignal(0)
 
@@ -15,6 +17,7 @@ export type ToolPartSource = {
   messageID: string
   partID: string
   directory: string
+  signal?: AbortSignal
   integrity?: ConversationDeferredToolState
 }
 
@@ -46,15 +49,16 @@ export function readToolPart(source: ToolPartSource): Promise<ToolPart> {
   assertApiAuthorityCurrent(source.authority)
   const key = toolPartCacheKey(source)
   const cached = toolPartCache.get(key)
-  if (cached) return cached.request
+  source.signal?.throwIfAborted()
+  if (cached && !cached.request.signal.aborted) return cached.request.read(source.signal)
   let entry: ToolPartCacheEntry
-  const request = apiJson<ToolPart>(
+  const request = shareResourceRead((signal) => apiJson<ToolPart>(
     directoryScopedPath(
       `session/${encodeURIComponent(source.sessionID)}/message/${encodeURIComponent(source.messageID)}/part/${encodeURIComponent(source.partID)}`,
       source.directory,
       "recorded conversation Tool Part",
     ),
-    { authority: source.authority },
+    { authority: source.authority, signal },
   )
     .then(async (loaded) => {
       if (
@@ -84,6 +88,7 @@ export function readToolPart(source: ToolPartSource): Promise<ToolPart> {
         }
       }
       assertApiAuthorityCurrent(source.authority)
+      signal.throwIfAborted()
       if (toolPartCache.get(key) === entry) {
         entry.value = loaded
         setToolPartCacheVersion((value) => value + 1)
@@ -93,7 +98,7 @@ export function readToolPart(source: ToolPartSource): Promise<ToolPart> {
     .catch((error) => {
       if (toolPartCache.get(key)?.request === request) toolPartCache.delete(key)
       throw error
-    })
+    }))
   entry = { request }
   toolPartCache.set(key, entry)
   while (toolPartCache.size > TOOL_PART_CACHE_LIMIT) {
@@ -103,5 +108,5 @@ export function readToolPart(source: ToolPartSource): Promise<ToolPart> {
     toolPartCache.delete(oldest)
     if (retired?.value) setToolPartCacheVersion((value) => value + 1)
   }
-  return request
+  return request.read(source.signal)
 }

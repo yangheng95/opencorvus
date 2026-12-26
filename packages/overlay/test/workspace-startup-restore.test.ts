@@ -442,3 +442,32 @@ test("malformed global/tasks payload during cold-start restore rejects visibly a
     saveCount: 0,
   })
 })
+
+test.each([
+  ["missing row identity", [{}], "expected one matching task"],
+  ["missing task ID", [{ task: { directory: PROJECT_B } }], "expected one matching task"],
+  ["foreign ID", [{ task: { id: "foreign", directory: PROJECT_B } }], "expected one matching task"],
+  ["duplicate ID", Array(2).fill({ task: { id: STALE_TASK_ID, directory: PROJECT_B } }), "expected one matching task"],
+  ["missing directory", [{ task: { id: STALE_TASK_ID, directory: " " } }], "task directory is required"],
+] as const)("exact lookup rejects %s and retains the confirmed task", async (_, tasks, reason) => {
+  const tuple = { workspaceTaskID: STALE_TASK_ID, workspaceDirectory: PROJECT_B }
+  await seedPersisted({ directory: PROJECT_A, ...tuple })
+  reply = async () => ok({ tasks })
+  await expect(restoreInitialWorkspace(captureApiAuthority())).rejects.toThrow(new TypeError("Invalid global/tasks response: " + reason))
+  for (const state of [settingsStore, persisted, confirmedPersistedSettingsSnapshot()]) expect(state).toMatchObject(tuple)
+})
+
+test("cross-project conversation hydration failure preserves the saved task through reload", async () => {
+  const tuple = { workspaceTaskID: STALE_TASK_ID, workspaceDirectory: PROJECT_B }
+  await seedPersisted({ directory: PROJECT_A, ...tuple })
+  reply = async request => {
+    if (request.path === "global/tasks") return ok({ tasks: [{ task: { id: STALE_TASK_ID, directory: PROJECT_B } }] })
+    if (request.path.startsWith("task/")) throw new Error("conversation unavailable")
+    return ok({})
+  }
+  await expect(restoreInitialWorkspace(captureApiAuthority())).rejects.toThrow("conversation unavailable")
+  expect(boardStore.taskSelectionError).toMatchObject({ taskID: STALE_TASK_ID, directory: PROJECT_B })
+  for (const state of [settingsStore, persisted, confirmedPersistedSettingsSnapshot()]) expect(state).toMatchObject(tuple)
+  await loadSettings()
+  expect(settingsStore).toMatchObject(tuple)
+})

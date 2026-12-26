@@ -1,12 +1,11 @@
 import { createEffect, createMemo, createSignal, onCleanup } from "solid-js"
 import { filePathLabel } from "@opencorvus-ai/util/file-path-label"
-import { dialogOpeningFocusTarget } from "./ui/Dialog"
 import { createClipboardCopy } from "./ui/clipboard-copy"
 import { showAppDialog } from "../services/app-dialog"
 import {
-  copyFileItem, fileEditorReserved, FileEditorAdmissionError, createFileItem, deleteFileItem, moveFileItem,
-  openFileEditor, requestFileExplorerFolder, uploadDroppedFiles, type FileCopyResult,
-  type FileDeleteResult, type FileMoveResult, type FileNode, type FileRefreshReceipt,
+  copyFileItem, fileEditorReserved, FileEditorAdmissionError, createFileItem, deleteFileItem,
+  moveFileItem, openFileEditor, requestFileExplorerFolder, uploadDroppedFiles, type FileCopyResult,
+  type FileDeleteResult, type FileMoveResult, type FileNode,
 } from "../services/file-workbench"
 import { isWindowsPath, normalizeProjectFilePath, projectFileLocation } from "../utils/server-path"
 import { localeTag, t } from "../utils/i18n"
@@ -19,6 +18,7 @@ import { dragHasFiles, dataTransferFiles } from "./FileExplorerPanel.entries"
 import { explorerDirectoryDisplayPath, fileErrorSummary } from "./FileExplorerPanel.feedback"
 import type { createExplorerListing } from "./FileExplorerPanel.listing"
 import type { createExplorerTreeSelection } from "./FileExplorerPanel.tree-selection"
+import { createMutationResults } from "./FileExplorerPanel.mutation-results"
 
 export function createExplorerMutations(
   listing: ReturnType<typeof createExplorerListing>,
@@ -27,16 +27,16 @@ export function createExplorerMutations(
   const {
     directory, isPathOrDescendant, parentPath, normalizeExplorerPath, joinExplorerPath,
     currentOperationScope, ownsExplorerOperation, refreshFileViews, expandedPaths, loadGitStatus,
-    refreshActiveDirectoryListings, directoryReadPending, directoryErrors, loadDirectory, setExpandedPaths,
-    replacePathPrefix, parentDirectoryPaths, selectionFromNode, clearDirectoryCaches, validateEntryName,
-    query, active, deferredQuery, selectionFromRow, validateTransferDestination, copyNameSuggestion,
-    observeScope,
+    refreshActiveDirectoryListings, directoryReadPending, directoryErrors, loadDirectory,
+    setExpandedPaths, selectionFromNode, clearDirectoryCaches, validateEntryName, active,
+    validateTransferDestination, copyNameSuggestion, observeScope,
   } = listing
   const {
-    directoryTarget, draggedItems, contextSelectionFor, isSelected, setSingleSelection, setDraggedItems,
-    setDropTargetPath, setDropTargetRowPath, setDropStatus, clearExplorerDrag, folderRevealVisible,
-    setSelectedItems, setSelectionAnchorPath, selectedItemList, rows, rowElements, focusRow, clearSelection,
+    directoryTarget, draggedItems, contextSelectionFor, isSelected, setSingleSelection,
+    setDraggedItems, setDropTargetPath, setDropTargetRowPath, setDropStatus, clearExplorerDrag,
+    folderRevealVisible, selectedItemList,
   } = tree
+  const { applyMoveResults, applyCopyResults, applyDeleteResults, capturePathMutationFocus } = createMutationResults(listing, tree)
 
   const [uploadOperation, setUploadOperation] = createSignal<{ token: number; directory: string } | null>(null)
   const [uploadFeedback, setUploadFeedback] = createSignal<ExplorerFeedback | null>(null)
@@ -328,80 +328,6 @@ export function createExplorerMutations(
     }))
   }
 
-  function updateExpandedPathsAfterMove(previousPath: string, nextPath: string): void {
-    const normalizedPrevious = normalizeExplorerPath(previousPath)
-    const normalizedNext = normalizeExplorerPath(nextPath)
-    setExpandedPaths((prev) => {
-      const next = new Set<string>()
-      for (const path of prev) {
-        if (path === normalizedPrevious || isPathOrDescendant(path, normalizedPrevious)) {
-          next.add(replacePathPrefix(path, normalizedPrevious, normalizedNext))
-        } else {
-          next.add(path)
-        }
-      }
-      for (const parent of parentDirectoryPaths(normalizedNext)) next.add(parent)
-      return next
-    })
-  }
-
-  async function applyMoveResults(
-    results: FileMoveResult[],
-    scope: ExplorerOperationScope,
-    ownsOperation: () => boolean,
-  ): Promise<FileRefreshReceipt[]> {
-    if (!ownsOperation()) return []
-    const refreshTargets: string[] = []
-    const cacheTargets: string[] = []
-    const subtreeTargets: string[] = []
-    const nextSelection = new Map<string, ExplorerSelection>()
-    for (const result of results) {
-      const normalizedPrevious = normalizeExplorerPath(result.previousPath)
-      const normalizedNext = normalizeExplorerPath(result.path)
-      const previousParent = parentPath(normalizedPrevious)
-      const nextParent = parentPath(normalizedNext)
-      updateExpandedPathsAfterMove(normalizedPrevious, normalizedNext)
-      refreshTargets.push(previousParent, nextParent)
-      cacheTargets.push(previousParent, nextParent, normalizedPrevious, normalizedNext)
-      subtreeTargets.push(normalizedPrevious)
-      const selection = selectionFromNode(result.node)
-      nextSelection.set(selection.path, selection)
-    }
-    clearDirectoryCaches(cacheTargets, subtreeTargets)
-    setSelectedItems(nextSelection)
-    setSelectionAnchorPath(results.at(-1)?.path ?? "")
-    refreshTargets.push(...expandedPaths())
-    return refreshFileViews(refreshTargets, scope)
-  }
-
-  async function applyCopyResults(
-    results: FileCopyResult[],
-    scope: ExplorerOperationScope,
-    ownsOperation: () => boolean,
-  ): Promise<FileRefreshReceipt[]> {
-    if (!ownsOperation()) return []
-    const refreshTargets: string[] = []
-    const cacheTargets: string[] = []
-    const nextSelection = new Map<string, ExplorerSelection>()
-    const expandedParents = new Set<string>()
-    for (const result of results) {
-      const normalizedSource = normalizeExplorerPath(result.sourcePath)
-      const normalizedNext = normalizeExplorerPath(result.path)
-      const sourceParent = parentPath(normalizedSource)
-      const nextParent = parentPath(normalizedNext)
-      refreshTargets.push(sourceParent)
-      cacheTargets.push(sourceParent, nextParent, normalizedNext)
-      for (const parent of parentDirectoryPaths(normalizedNext)) expandedParents.add(parent)
-      const selection = selectionFromNode(result.node)
-      nextSelection.set(selection.path, selection)
-    }
-    setExpandedPaths((prev) => new Set([...prev, ...expandedParents]))
-    clearDirectoryCaches(cacheTargets)
-    setSelectedItems(nextSelection)
-    setSelectionAnchorPath(results.at(-1)?.path ?? "")
-    return refreshFileViews([...refreshTargets, ...expandedParents], scope)
-  }
-
   async function createEntry(type: "file" | "directory", targetDirInput?: string): Promise<void> {
     const scope = currentOperationScope()
     if (!scope) {
@@ -454,57 +380,6 @@ export function createExplorerMutations(
         }
       }
     }, focus?.onSearchFocusReturn)
-  }
-
-  function capturePathMutationFocus(scope: ExplorerOperationScope) {
-    const openingElement = document.activeElement
-    const opener = openingElement instanceof HTMLElement ? dialogOpeningFocusTarget(openingElement) : null
-    const openingQuery = query().trim()
-    let focusTarget = () => opener
-    const returnFocusTarget = () =>
-      ownsExplorerOperation(scope) && active() && query().trim() === openingQuery ? focusTarget() : null
-    return {
-      returnFocusTarget,
-      onSearchFocusReturn(origin: HTMLElement, target: HTMLInputElement): void {
-        if (
-          origin !== opener || target !== tree.refs.searchInput || document.activeElement !== target ||
-          !returnFocusTarget() || deferredQuery() !== openingQuery
-        ) return
-        focusTarget = () => target
-      },
-      restore(path: string, reads: FileRefreshReceipt[], ownsOperation: () => boolean): void {
-        if (!ownsOperation() || !active() || query().trim() !== openingQuery || deferredQuery() !== openingQuery) return
-        const nextPath = normalizeExplorerPath(path)
-        const refreshed = reads.some(
-          (read) =>
-            read.state.status === "loaded" &&
-            (openingQuery
-              ? read.target.kind === "search" && read.target.query === openingQuery
-              : read.target.kind === "directory" && read.target.path === parentPath(nextPath)),
-        )
-        if (
-          !refreshed ||
-          !tree.refs.listElement?.clientWidth ||
-          !tree.refs.listElement.clientHeight ||
-          tree.refs.listElement.closest('[inert], [hidden], [aria-hidden="true"]')
-        )
-          return
-        const focused = document.activeElement
-        if (
-          !(focused instanceof HTMLElement) ||
-          (focused !== document.body && dialogOpeningFocusTarget(focused) !== focusTarget())
-        )
-          return
-        const row = rows().find((entry) => selectionFromRow(entry).path === nextPath)
-        if (row) {
-          focusTarget = () => rowElements.get(row.key) ?? null
-          focusRow(row, focused)
-        } else if (openingQuery && tree.refs.searchInput?.isConnected && !tree.refs.searchInput.disabled) {
-          focusTarget = () => tree.refs.searchInput ?? null
-          tree.refs.searchInput.focus({ preventScroll: true })
-        }
-      },
-    }
   }
 
   async function transferItem(operation: "rename" | "move", item: ExplorerSelection | null): Promise<void> {
@@ -722,26 +597,6 @@ export function createExplorerMutations(
         focus.restore(lastCompleted.path, outcome.refresh, ownsOperation)
       }
     }, focus.onSearchFocusReturn)
-  }
-
-  async function applyDeleteResults(
-    deletedPaths: string[],
-    scope: ExplorerOperationScope,
-    ownsOperation: () => boolean,
-  ): Promise<FileRefreshReceipt[]> {
-    if (!ownsOperation()) return []
-    const parents = deletedPaths.map(parentPath)
-    setExpandedPaths((prev) => {
-      const next = new Set<string>()
-      for (const path of prev) {
-        if (!deletedPaths.some((deletedPath) => isPathOrDescendant(path, deletedPath))) next.add(path)
-      }
-      next.add("")
-      return next
-    })
-    clearSelection()
-    clearDirectoryCaches([...parents, ...deletedPaths], deletedPaths)
-    return refreshFileViews(parents, scope)
   }
 
   async function confirmDeleteItems(items: ExplorerSelection[]): Promise<void> {

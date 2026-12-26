@@ -52,7 +52,7 @@
 }
 
 .terminal-panel__status-dot[data-status="running"] {
-  background: var(--good);
+  background: var(--info);
 }
 
 .terminal-panel__status-dot[data-status="starting"] {

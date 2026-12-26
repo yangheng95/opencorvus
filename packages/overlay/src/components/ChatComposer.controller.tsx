@@ -31,7 +31,7 @@ export function createChatComposerController(props: ChatComposerProps) {
   } = catalog
   const {
     attachments, attachmentDisplayLabel, attachmentParts, dragover, uploadingCount, attachmentCounts,
-    removeAttachment, addFiles, addFolder, handleDragOver, handleDragLeave, handleDrop, handlePaste,
+    removeAttachment, pickerTarget, addFiles, addFolder, handleDragOver, handleDragLeave, handleDrop, handlePaste,
   } = files
   const {
     composerContext, parkedEditPending, busyQueueModeActive, submissionError, setSubmissionError,
@@ -230,7 +230,7 @@ export function createChatComposerController(props: ChatComposerProps) {
     attachments: {
       setUnattended, setParallelism, showLargeRequestWarning, stopping, syncMentionPresentationScroll,
       writeDraftText, resetMentionInteraction, updateCaretFromTextarea, selectMentionOption, removeAttachment,
-      addFiles, addFolder,
+      pickerTarget, addFiles, addFolder,
     },
     submission: {
       submitErrorMessage, handleSubmit, handleKeyDown, handleDragOver, handleDragLeave, handleDrop, handlePaste,

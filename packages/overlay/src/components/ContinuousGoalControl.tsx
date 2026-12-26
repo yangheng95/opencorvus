@@ -16,7 +16,7 @@ import {
   OBJECTIVE_MAX_LENGTH, CREATE_ACTION_LABEL_KEY, tones, needsBudgetIncrease, errorSummary, GoalIntroduction,
   goalNumber, goalHudBudgetText,
 } from "./ContinuousGoalControl.model"
-import { CurrentGoalLimits, renderGoalBudgets } from "./ContinuousGoalControl.budgets"
+import { createGoalValidity, CurrentGoalLimits, renderGoalBudgets } from "./ContinuousGoalControl.budgets"
 import { createGoalEditor, type ContinuousGoalControlProps } from "./goal-editor"
 
 /** One HTTP projection and one form lifetime for the exact selected owner. */
@@ -34,6 +34,8 @@ export function ContinuousGoalControl(props: ContinuousGoalControlProps) {
     return current ? summarizeContinuousGoalHud(current) : null
   })
   const hudBudgetText = createMemo(() => goalHudBudgetText(hudSummary()?.budgetProgress))
+  const objectiveValidity = createGoalValidity()
+  const reasonValidity = createGoalValidity()
   const hudHasError = () => Boolean(error()) && !mode()
   const hudLoadError = () => isHud() && !!projection.error && !goal() && mode() === "details"
   const activeHeaderGoal = () => editing()
@@ -127,9 +129,9 @@ export function ContinuousGoalControl(props: ContinuousGoalControlProps) {
                 ref={(element) => { refs.objectiveField = element }}
                 data-ui="continuous-goal-objective"
                 value={objective()}
-                onInvalid={(e) => e.currentTarget.setCustomValidity(t("continuous_goal.validation.objective"))}
+                onInvalid={(e) => objectiveValidity(e.currentTarget, "continuous_goal.validation.objective")}
                 onInput={(e) => {
-                  e.currentTarget.setCustomValidity("")
+                  objectiveValidity(e.currentTarget)
                   setValidation("")
                   setObjective(e.currentTarget.value)
                 }}
@@ -171,9 +173,9 @@ export function ContinuousGoalControl(props: ContinuousGoalControlProps) {
                 ref={(element) => { refs.completionField = element }}
                 data-ui="continuous-goal-completion-reason"
                 value={reason()}
-                onInvalid={(e) => e.currentTarget.setCustomValidity(t("continuous_goal.validation.reason"))}
+                onInvalid={(e) => reasonValidity(e.currentTarget, "continuous_goal.validation.reason")}
                 onInput={(e) => {
-                  e.currentTarget.setCustomValidity("")
+                  reasonValidity(e.currentTarget)
                   setValidation("")
                   setReason(e.currentTarget.value)
                 }}

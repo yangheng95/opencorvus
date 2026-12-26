@@ -1,4 +1,4 @@
-import { createMemo, createResource, createSignal, For, Show } from "solid-js"
+import { createMemo, createResource, createSignal, For, onCleanup, Show } from "solid-js"
 import type { FileChange, FileChangeReceipt } from "./DiffView"
 import { ChangeLineStats, DiffView, changeStatusLabel } from "./DiffView"
 import { readRecordedToolComparison } from "../services/diff"
@@ -28,7 +28,12 @@ function RecordedToolComparison(props: {
   initiallyOpen: boolean
 }) {
   const [open, setOpen] = createSignal(props.initiallyOpen)
-  const [change] = createResource(() => (open() ? props.receipt : false), readRecordedToolComparison)
+  const [change] = createResource(() => {
+    if (!open()) return false
+    const controller = new AbortController()
+    onCleanup(() => controller.abort())
+    return { ...props.receipt, signal: controller.signal }
+  }, readRecordedToolComparison)
   const editLabel = createMemo(() => t(props.binary ? "diff.original_binary_change" : "diff.original_change", {
     index: props.index.toLocaleString(getLocale()),
     count: props.count.toLocaleString(getLocale()),

@@ -2,7 +2,7 @@ import fs from "node:fs"
 import path from "node:path"
 import ts from "typescript"
 import { OVERLAY_THEME_IDS } from "@opencorvus-ai/transport-protocol"
-import { checkThemeContrast, numericRoleViolations, tokenValues } from "./css-token-policy"
+import { contrastRatio, checkThemeContrast, numericRoleViolations, tokenValues } from "./css-token-policy"
 
 const OVERLAY_ROOT = path.resolve(import.meta.dir, "..")
 const SOURCE_ROOT = path.join(OVERLAY_ROOT, "src")
@@ -698,10 +698,30 @@ const rootValues = tokenValues(designLanguageRoot)
 const themeSelectors = new Map(
   OVERLAY_THEME_IDS.filter((theme) => theme !== "system").map((theme) => [theme, `:root[data-theme="${theme}"]`]),
 )
+function checkCollaborationWarning(theme: string, tokens: ReadonlyMap<string, string>) {
+  const surface = tokens.get("--surface") ?? ""
+  const alias = /^var\((--[\w-]+)\)$/.exec(surface)
+  const base = alias ? tokens.get(alias[1]) ?? "" : surface
+  const tint = /^rgb\((\d+)\s+(\d+)\s+(\d+)\s*\/\s*([\d.]+)\)$/.exec(tokens.get("--warn-dim") ?? "")
+  if (!/^#[\da-f]{6}$/i.test(base) || !tint) throw new Error("Expected opaque --surface and translucent --warn-dim")
+  const alpha = Number(tint[4])
+  if (!(alpha >= 0 && alpha <= 1)) throw new Error("Invalid --warn-dim alpha")
+  const composite = "#" + tint.slice(1, 4).map((channel, index) => {
+    const background = Number.parseInt(base.slice(1 + 2 * index, 3 + 2 * index), 16)
+    return Math.round(Number(channel) * alpha + background * (1 - alpha)).toString(16).padStart(2, "0")
+  }).join("")
+  const ratio = contrastRatio(tokens.get("--warn") ?? "", composite)
+  const description = theme + ": --warn on --warn-dim over --surface = " + ratio + ":1"
+  if (ratio < 4.5) throw new Error(description + ", requires at least 4.5:1")
+  console.log(description)
+}
+
 const themeTokenSets = [...themeSelectors].map(([name, selector]) => {
   const file = path.join(SOURCE_ROOT, "styles", "cascade", `${name}.css`)
   const palette = tokenValues(ruleBody(cssSource(file), selector))
-  const pairs = checkThemeContrast(name, new Map([...rootValues, ...palette]))
+  const tokens = new Map([...rootValues, ...palette])
+  checkCollaborationWarning(name, tokens)
+  const pairs = checkThemeContrast(name, tokens)
   for (const { foreground, background, ratio } of pairs) {
     console.log(`${name}: ${foreground} on ${background} = ${ratio}:1`)
   }

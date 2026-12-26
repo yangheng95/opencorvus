@@ -72,11 +72,11 @@ import { runUserNavigation } from "./diagnostics"
 import { type EditorLocation } from "../services/lsp"
 import { createAnimationFrameScheduler } from "../utils/animation-frame"
 
-export function requestSideChat(quotation?: Quotation, prompt?: string, sourceDraft?: SideChatRequest["sourceDraft"]) {
+export function requestSideChat(quotation?: Quotation, prompt?: string, sourceDraft?: SideChatRequest["sourceDraft"], targetSessionID?: string) {
   if (fileEditorReserved()) return
   const source = sideChatSource()
   if (!source) throw new Error(t("side_chat.source_required"))
-  setSideChatRequest({ source, intent: quotation || prompt?.trim() ? "fork" : "open", quotation, prompt, sourceDraft })
+  setSideChatRequest({ source, targetSessionID, selectionEpoch: boardStore.selectEpoch, intent: quotation || prompt?.trim() ? "fork" : "open", quotation, prompt, sourceDraft })
   showRightDockForExplicitAction()
   openRightDockSingleton("side-chat")
 }

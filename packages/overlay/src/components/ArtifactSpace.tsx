@@ -1,4 +1,5 @@
-import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js"
+import { Key } from "@solid-primitives/keyed"
+import { batch, createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js"
 import {
   ARTIFACT_SPACE_CATEGORIES,
   type ArtifactSpaceCategory,
@@ -14,6 +15,7 @@ import {
   downloadArtifactSpaceItem,
   getArtifactSpaceEntry,
   listArtifactSpace,
+  readArtifactSpaceWindow,
   mergeArtifactSpaceItems,
   pendingArtifactSpaceIntent,
   setArtifactSpacePin,
@@ -64,6 +66,22 @@ const EMPTY_FACETS: ArtifactSpaceFacets = {
 }
 
 export function ArtifactSpace(props: ArtifactSpaceProps) {
+  return (
+    <Show when={captureApiAuthority()} keyed>
+      {(authority) => <SpaceGallery {...props} authority={authority} />}
+    </Show>
+  )
+}
+
+function SpaceGallery(props: ArtifactSpaceProps & { authority: ReturnType<typeof captureApiAuthority> }) {
+  const authority = props.authority
+  let canvas: HTMLDivElement | undefined
+  let opener: HTMLElement | undefined
+  let queryOwner = new AbortController()
+  let consumedIntent: { id: string } | undefined
+  const [incoming, setIncoming] = createSignal<{ id: string }>()
+  const owns = (owner: AbortController) => !disposed && props.active() && owner === queryOwner &&
+    !owner.signal.aborted && isApiAuthorityCurrent(authority)
   const [searchInput, setSearchInput] = createSignal("")
   const [debouncedSearch, setDebouncedSearch] = createSignal("")
   const [directory, setDirectory] = createSignal("")
@@ -96,6 +114,7 @@ export function ArtifactSpace(props: ArtifactSpaceProps) {
 
   onCleanup(() => {
     disposed = true
+    queryOwner.abort()
     if (searchTimer !== undefined) window.clearTimeout(searchTimer)
     if (sseRefreshTimer !== undefined) window.clearTimeout(sseRefreshTimer)
     activeFetchController?.abort()
@@ -130,22 +149,7 @@ export function ArtifactSpace(props: ArtifactSpaceProps) {
     }
     if (intent.directory !== undefined) setDirectory(intent.directory)
     if (intent.category !== undefined) setCategory(intent.category)
-    if (intent.entryID) {
-      setSelectedID(intent.entryID)
-      const authority = captureApiAuthority()
-      void getArtifactSpaceEntry(intent.entryID, { authority })
-        .then((entry) => {
-          if (!disposed && isApiAuthorityCurrent(authority) && selectedID() === intent.entryID) {
-            setDirectSelectedItem(entry)
-          }
-        })
-        .catch(() => {
-          if (!disposed && isApiAuthorityCurrent(authority) && selectedID() === intent.entryID) {
-            setSelectedID(null)
-            setDirectSelectedItem(null)
-          }
-        })
-    }
+    if (intent.entryID) setIncoming({ id: intent.entryID })
   })
 
   // Keep URL synchronized while Space is the active primary surface.
@@ -183,86 +187,51 @@ export function ArtifactSpace(props: ArtifactSpaceProps) {
     activeMoreController?.abort()
     const controller = new AbortController()
     activeFetchController = controller
-    const authority = captureApiAuthority()
+    const owner = queryOwner
     const seq = ++fetchSequence
+    const current = () => owns(owner) && seq === fetchSequence && !controller.signal.aborted
+    setLoadingMore(false)
     if (!preserveItems) setLoading(true)
     setError(null)
     const baseParams = queryParams()
-    const requestParams =
-      preserveItems && items().length > baseParams.limit
-        ? { ...baseParams, limit: Math.min(100, items().length) }
-        : baseParams
+    const goal = preserveItems ? Math.max(baseParams.limit, items().length) : baseParams.limit
     try {
-      const page = await listArtifactSpace(requestParams, { authority, signal: controller.signal })
-      if (disposed || seq !== fetchSequence || !isApiAuthorityCurrent(authority)) return
-      setItems(page.items)
-      setFacets(page.facets)
-      setNextCursor(page.nextCursor)
-      const currentSelected = selectedID()
-      if (currentSelected) {
-        const refreshed = page.items.find((entry) => entry.id === currentSelected)
-        if (refreshed) {
-          setDirectSelectedItem(refreshed)
-        } else {
-          void getArtifactSpaceEntry(currentSelected, { authority, signal: controller.signal })
-            .then((entry) => {
-              if (
-                disposed ||
-                seq !== fetchSequence ||
-                !isApiAuthorityCurrent(authority) ||
-                selectedID() !== currentSelected
-              ) {
-                return
-              }
-              setDirectSelectedItem(entry)
-            })
-            .catch((cause) => {
-              if (
-                disposed ||
-                seq !== fetchSequence ||
-                !isApiAuthorityCurrent(authority) ||
-                selectedID() !== currentSelected
-              ) {
-                return
-              }
-              if (cause instanceof DOMException && cause.name === "AbortError") return
-              if (cause instanceof ApiError && cause.status === 404) {
-                setSelectedID(null)
-                setDirectSelectedItem(null)
-                setInspectorExpanded(false)
-              }
-            })
-        }
-      }
+      const page = await readArtifactSpaceWindow(baseParams, goal, { authority, signal: controller.signal })
+      if (!current()) return
+      const top = canvas?.scrollTop
+      batch(() => {
+        setItems(page.items)
+        setFacets(page.facets)
+        setNextCursor(page.nextCursor)
+      })
+      if (preserveItems && canvas && top !== undefined) canvas.scrollTop = top
     } catch (cause) {
-      if (disposed || seq !== fetchSequence || !isApiAuthorityCurrent(authority)) return
-      if (cause instanceof DOMException && cause.name === "AbortError") return
-      setError(cause)
+      if (current()) setError(cause)
     } finally {
-      if (!disposed && seq === fetchSequence) {
-        setLoading(false)
-        if (activeFetchController === controller) activeFetchController = undefined
+      if (activeFetchController === controller) {
+        activeFetchController = undefined
+        if (current()) setLoading(false)
       }
     }
   }
 
   async function loadMore(): Promise<void> {
     const cursor = nextCursor()
-    if (!cursor || loading() || loadingMore()) return
+    if (!cursor || activeFetchController || loading() || loadingMore()) return
     activeMoreController?.abort()
     const controller = new AbortController()
     activeMoreController = controller
-    const authority = captureApiAuthority()
+    const owner = queryOwner
     const seq = fetchSequence
     setLoadingMore(true)
     try {
       const page = await listArtifactSpace({ ...queryParams(), cursor }, { authority, signal: controller.signal })
-      if (disposed || seq !== fetchSequence || !isApiAuthorityCurrent(authority)) return
+      if (!owns(owner) || seq !== fetchSequence) return
       setItems((prev) => mergeArtifactSpaceItems(prev, page.items))
       setFacets(page.facets)
       setNextCursor(page.nextCursor)
     } catch (cause) {
-      if (disposed || seq !== fetchSequence || !isApiAuthorityCurrent(authority)) return
+      if (!owns(owner) || seq !== fetchSequence) return
       if (cause instanceof DOMException && cause.name === "AbortError") return
       reportError({
         id: "artifact-space-load-more",
@@ -271,20 +240,58 @@ export function ArtifactSpace(props: ArtifactSpaceProps) {
         details: formatErrorDetails(cause),
       })
     } finally {
-      if (!disposed) {
-        setLoadingMore(false)
-        if (activeMoreController === controller) activeMoreController = undefined
+      if (activeMoreController === controller) {
+        activeMoreController = undefined
+        if (owns(owner)) setLoadingMore(false)
       }
     }
   }
 
-  // Trigger query whenever active, filters, or connection authority change.
-  createEffect(() => {
-    if (!props.active()) return
-    void queryParams()
-    void captureApiAuthority().revision
-    void reload(false)
-  })
+  // Each query owns all list, detail and mutation work, including a same-ID deep link.
+  createEffect(on([props.active, queryParams, incoming], ([active, , intent]) => {
+    queryOwner.abort()
+    queryOwner = new AbortController()
+    activeFetchController?.abort()
+    activeMoreController?.abort()
+    if (sseRefreshTimer !== undefined) window.clearTimeout(sseRefreshTimer)
+    setPinBusyID(null)
+    setDownloadBusyID(null)
+    setLoadingMore(false)
+    setLoading(false)
+    setError(null)
+    setItems([])
+    setNextCursor(null)
+    setFacets(EMPTY_FACETS)
+    setDirectSelectedItem(null)
+    setInspectorExpanded(false)
+    opener = undefined
+    const entry = intent && intent !== consumedIntent ? intent.id : null
+    consumedIntent = intent
+    setSelectedID(entry)
+    if (active && isApiAuthorityCurrent(authority)) void reload()
+  }))
+
+  createEffect(on([selectedID, items], ([id, rows]) => {
+    if (!id || !props.active()) return
+    const found = rows.find(row => row.id === id)
+    if (found) {
+      setDirectSelectedItem(found)
+      return
+    }
+    const owner = queryOwner
+    const controller = new AbortController()
+    onCleanup(() => controller.abort())
+    const current = () => owns(owner) && !controller.signal.aborted && selectedID() === id
+    void getArtifactSpaceEntry(id, { authority, signal: controller.signal }).then(entry => {
+      if (!current()) return
+      if (entry.id !== id) throw new TypeError("Artifact Space detail identity mismatch")
+      setDirectSelectedItem(entry)
+    }).catch(cause => {
+      if (!current()) return
+      if (cause instanceof ApiError && cause.status === 404) handleCloseInspector()
+      else setError(cause)
+    })
+  }))
 
   // Coalesced background refresh on live SSE `space.artifact-changed` & lifecycle notifications.
   createEffect(
@@ -364,7 +371,8 @@ export function ArtifactSpace(props: ArtifactSpaceProps) {
   }
 
   async function handleTogglePin(item: ArtifactSpaceItem): Promise<void> {
-    if (pinBusyID()) return
+    const owner = queryOwner
+    if (!owns(owner) || pinBusyID()) return
     setPinBusyID(item.id)
     const nextPinned = !item.pinned
     try {
@@ -372,8 +380,9 @@ export function ArtifactSpace(props: ArtifactSpaceProps) {
         entryID: item.id,
         directory: item.directory,
         pinned: nextPinned,
-      })
-      if (disposed) return
+      }, { authority, signal: owner.signal })
+      if (!owns(owner)) return
+      if (result.entryID !== item.id) throw new TypeError("Artifact Space pin identity mismatch")
       setItems((prev) =>
         prev.map((row) =>
           row.id === item.id ? { ...row, pinned: result.pinned, pinnedAt: result.pinnedAt } : row,
@@ -384,6 +393,7 @@ export function ArtifactSpace(props: ArtifactSpaceProps) {
       }
       void reload(true)
     } catch (cause) {
+      if (!owns(owner)) return
       reportError({
         id: "artifact-space-pin",
         title: t("common.error"),
@@ -391,16 +401,18 @@ export function ArtifactSpace(props: ArtifactSpaceProps) {
         details: formatErrorDetails(cause),
       })
     } finally {
-      if (!disposed) setPinBusyID(null)
+      if (owns(owner)) setPinBusyID(null)
     }
   }
 
   async function handleDownload(item: ArtifactSpaceItem): Promise<void> {
-    if (downloadBusyID()) return
+    const owner = queryOwner
+    if (!owns(owner) || downloadBusyID()) return
     setDownloadBusyID(item.id)
     try {
-      await downloadArtifactSpaceItem(item)
+      await downloadArtifactSpaceItem(item, { authority, signal: owner.signal })
     } catch (cause) {
+      if (!owns(owner)) return
       reportError({
         id: "artifact-space-download",
         title: t("common.error"),
@@ -408,20 +420,43 @@ export function ArtifactSpace(props: ArtifactSpaceProps) {
         details: formatErrorDetails(cause),
       })
     } finally {
-      if (!disposed) setDownloadBusyID(null)
+      if (owns(owner)) setDownloadBusyID(null)
     }
   }
 
   const handleSelectItem = (item: ArtifactSpaceItem) => {
+    opener = triggerFor(item.id)
     setSelectedID(item.id)
     setDirectSelectedItem(item)
   }
 
-  const handleCloseInspector = () => {
+  function triggerFor(id: string) {
+    return canvas?.querySelector<HTMLElement>(`[data-entry-id="${CSS.escape(id)}"] :is(.artifact-space-card__trigger, .artifact-space-row__main)`)
+  }
+
+  function handleCloseInspector() {
+    const id = selectedID()
+    const owner = queryOwner
+    const origin = opener
+    opener = undefined
+    queueMicrotask(() => {
+      if (!owns(owner) || selectedID()) return
+      const target = origin?.isConnected ? origin : (id && triggerFor(id)) || document.getElementById("artifactSpaceTitle")
+      target?.focus({ preventScroll: true })
+    })
     setSelectedID(null)
     setDirectSelectedItem(null)
     setInspectorExpanded(false)
   }
+
+  createEffect(on(() => selectedItem()?.id, id => {
+    if (!id) return
+    const owner = queryOwner
+    queueMicrotask(() => {
+      if (owns(owner) && selectedID() === id)
+        canvas?.parentElement?.querySelector<HTMLElement>('[data-ui="space-inspector-close"]')?.focus({ preventScroll: true })
+    })
+  }))
 
   return (
     <section
@@ -472,7 +507,7 @@ export function ArtifactSpace(props: ArtifactSpaceProps) {
             aria-busy={loading() || undefined}
             title={t("common.refresh")}
             aria-label={t("common.refresh")}
-            onClick={() => void reload(false)}
+            onClick={() => void reload(true)}
           >
             <Icon name={loading() ? "loading" : "refresh"} size="medium" />
           </Button>
@@ -617,7 +652,7 @@ export function ArtifactSpace(props: ArtifactSpaceProps) {
       </nav>
 
       <div class="artifact-space__workspace">
-        <div class="artifact-space__canvas" data-ui="artifact-space-canvas">
+        <div ref={canvas} class="artifact-space__canvas" data-ui="artifact-space-canvas">
           <Show when={error()}>
             {(err) => (
               <div class="artifact-space__feedback">
@@ -626,7 +661,7 @@ export function ArtifactSpace(props: ArtifactSpaceProps) {
                   title={t("space.error.load_failed")}
                   details={formatErrorDetails(err())}
                   actions={
-                    <Button type="button" variant="outline" size="sm" tone="neutral" onClick={() => void reload(false)}>
+                    <Button type="button" variant="outline" size="sm" tone="neutral" onClick={() => void reload(true)}>
                       {t("common.retry")}
                     </Button>
                   }
@@ -667,21 +702,21 @@ export function ArtifactSpace(props: ArtifactSpaceProps) {
                 class={layout() === "grid" ? "artifact-space__grid" : "artifact-space__list"}
                 data-layout={layout()}
               >
-                <For each={items()}>
+                <Key each={items()} by="id">
                   {(item) => (
                     <ArtifactSpaceCard
-                      item={item}
+                      item={item()}
                       layout={layout()}
-                      selected={selectedID() === item.id}
-                      pinBusy={pinBusyID() === item.id}
-                      downloadBusy={downloadBusyID() === item.id}
+                      selected={selectedID() === item().id}
+                      pinBusy={pinBusyID() === item().id}
+                      downloadBusy={downloadBusyID() === item().id}
                       onSelect={handleSelectItem}
                       onTogglePin={(entry) => void handleTogglePin(entry)}
                       onDownload={(entry) => void handleDownload(entry)}
                       onJumpToSource={(entry) => void props.onJumpToSource(entry)}
                     />
                   )}
-                </For>
+                </Key>
               </div>
               <Show when={nextCursor()}>
                 <div class="artifact-space__load-more">

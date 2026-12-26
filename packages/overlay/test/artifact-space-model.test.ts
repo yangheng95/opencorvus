@@ -1,10 +1,14 @@
 import { expect, test } from "bun:test"
+import { captureApiAuthority } from "../src/services/api"
+import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
+import { HOST_CAPABILITIES, type HostTransport, type TransportRequest } from "../src/services/host-transport"
 import { SCREENSHOT_BROWSER_THUMBNAIL_VARIANT } from "@opencorvus-ai/transport-protocol"
 import {
   artifactSpaceFormatBadge,
   artifactSpaceThumbnailUrl,
   buildArtifactSpaceQueryPath,
   mergeArtifactSpaceItems,
+  readArtifactSpaceWindow,
   type ArtifactSpaceItem,
 } from "../src/services/artifact-space"
 import { workspaceLocationFromSearch, WorkspaceLocationError } from "../src/services/workspace-location"
@@ -79,10 +83,8 @@ test("mergeArtifactSpaceItems preserves order and deduplicates overlapping curso
 })
 
 test("artifactSpaceThumbnailUrl and artifactSpaceFormatBadge derive canonical presentation fields", () => {
-  expect(artifactSpaceThumbnailUrl("/attachment/prj_1/slide1.png")).toBe(
-    `/attachment/prj_1/slide1.png?variant=${SCREENSHOT_BROWSER_THUMBNAIL_VARIANT}`,
-  )
-  expect(artifactSpaceThumbnailUrl("https://external.example/a.png")).toBeNull()
+  expect(["/attachment/prj_1/slide1.png", "https://external.example/a.png"].map(url => artifactSpaceThumbnailUrl(url)))
+    .toEqual(["/attachment/prj_1/slide1.png?variant=" + SCREENSHOT_BROWSER_THUMBNAIL_VARIANT, null])
 
   const officeDeck = sampleItem("deck", {
     sourceKind: "work_office",
@@ -109,4 +111,37 @@ test("workspaceLocationFromSearch parses valid Space URLs and rejects invalid co
   })
   expect(() => workspaceLocationFromSearch("?surface=space&taskID=tsk_1")).toThrow(WorkspaceLocationError)
   expect(() => workspaceLocationFromSearch("?surface=space&category=unknown")).toThrow(WorkspaceLocationError)
+})
+
+test.each([
+  [120, [[undefined, "100"], ["98", "20"]], "118"],
+  [240, [[undefined, "100"], ["98", "100"], ["198", "40"]], "239"],
+] as const)("gallery refresh reconciles %i records after pin reorder and retains the next cursor", async (goal, expected, lastID) => {
+  const requests: Array<TransportRequest["query"]> = []
+  const data = Array.from({ length: 260 }, (_, index) => sampleItem(String(index)))
+  const pinned = data.splice(208, 1)[0]!
+  data.unshift({ ...pinned, pinned: true })
+  __setHostTransportForTest({
+    kind: "tauri", capabilities: HOST_CAPABILITIES.tauri,
+    async request<T>({ query }: TransportRequest) {
+      requests.push(query)
+      const offset = data.findIndex(row => row.id === query?.cursorID) + 1
+      const items = data.slice(offset, offset + Number(query?.limit))
+      return { status: 200, ok: true, headers: {}, body: {
+        items, nextCursor: { pinned: false, id: items.at(-1)!.id, time: 1000 }, facets: { total: data.length },
+      } as T }
+    },
+    openStream() { throw new Error("Unexpected stream") },
+    async native() { throw new Error("Unexpected native command") },
+  } satisfies HostTransport)
+  try {
+    const page = await readArtifactSpaceWindow({ limit: 40 }, goal, {
+      authority: captureApiAuthority(), signal: new AbortController().signal,
+    })
+    expect(requests.map(query => [query?.cursorID, query?.limit])).toEqual(expected)
+    expect(page.items.map(row => row.id)).toEqual(data.slice(0, goal).map(row => row.id))
+    expect(page.nextCursor).toMatchObject({ id: lastID })
+  } finally {
+    __setHostTransportForTest(undefined)
+  }
 })

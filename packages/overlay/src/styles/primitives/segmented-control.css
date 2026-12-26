@@ -82,8 +82,11 @@
   box-shadow: 0 0 0 calc(2px * var(--ui-scale)) var(--accent-ring);
 }
 
-.oc-segmented__item[data-disabled],
 .oc-segmented[data-readonly] .oc-segmented__item {
+  cursor: default;
+}
+
+.oc-segmented__item[data-disabled] {
   cursor: not-allowed;
   opacity: var(--ui-opacity-disabled);
 }

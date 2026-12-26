@@ -218,6 +218,8 @@ export interface AppDialogState extends AppDialogOptions {
   open: boolean
   epoch: number
   submitting: boolean
+  inputErrorKey?: "dialog.input_required" | "dialog.input_too_long"
+  submitErrorKey?: "dialog.submit_failed"
   submitError: string
   submitErrorDetails: string
 }

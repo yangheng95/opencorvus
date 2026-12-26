@@ -60,6 +60,8 @@ import { projectDirectoryKey } from "../utils/project-directory"
 export interface SideChatRequest {
   source: SideChatSource
   intent: "open" | "fork"
+  targetSessionID?: string
+  selectionEpoch?: number
   quotation?: Quotation
   prompt?: string
   sourceDraft?: ComposerDraftRevision
@@ -296,7 +298,8 @@ export function SideChatPanel(props: {
       if (request?.prompt) setComposerDraft(key(), request.prompt)
       if (request) props.consumeRequest(currentDraftRequest(request))
       queueMicrotask(() => {
-        if (owns() && textarea?.isConnected) textarea.focus()
+        if (current === generation && selected() === created.id && isApiAuthorityCurrent(authority) &&
+          !fileEditorReserved() && textarea?.isConnected && !textarea.disabled && !textarea.readOnly) textarea.focus()
       })
     } catch (error) {
       if (owns()) {
@@ -325,6 +328,15 @@ export function SideChatPanel(props: {
     )
       return
     attemptedRequest = request
+    if (request.targetSessionID) {
+      props.consumeRequest(request)
+      if (request.selectionEpoch !== boardStore.selectEpoch ||
+          (request.source.authority && !isApiAuthorityCurrent(request.source.authority))) return
+      const target = sessions().find(item => item.id === request.targetSessionID)
+      if (target) setSelected(target.id)
+      else report(new Error(t("side_chat.source_required")))
+      return
+    }
     if (request.intent === "open" && session()) {
       const current = generation
       props.consumeRequest(request)

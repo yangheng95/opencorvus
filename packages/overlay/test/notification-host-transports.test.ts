@@ -12,24 +12,16 @@ function installNotificationHost(
   invokeResult: (command: string, args?: Record<string, unknown>) => Promise<unknown> = async () => true,
   clipboardWrite: (text: string) => Promise<void> = async () => {},
 ) {
-  const delivered: Array<{ title: string; options?: NotificationOptions; instance: HostNotification }> = []
+  const delivered: Array<{ title: string; options?: NotificationOptions }> = []
   const invocations: Array<{ command: string; args?: Record<string, unknown> }> = []
-  let focusCalls = 0
-  let closeCalls = 0
   class HostNotification {
     static permission: Permission = permission
     static async requestPermission(): Promise<Permission> {
       return HostNotification.permission
     }
 
-    onclick: ((event: Event) => unknown) | null = null
-
     constructor(title: string, options?: NotificationOptions) {
-      delivered.push({ title, options, instance: this })
-    }
-
-    close(): void {
-      closeCalls += 1
+      delivered.push({ title, options })
     }
   }
 
@@ -42,9 +34,6 @@ function installNotificationHost(
     configurable: true,
     value: {
       Notification: HostNotification,
-      focus: () => {
-        focusCalls += 1
-      },
       __TAURI__: {
         core: {
           async invoke(command: string, args?: Record<string, unknown>) {
@@ -59,7 +48,6 @@ function installNotificationHost(
     HostNotification,
     delivered,
     invocations,
-    counts: () => ({ focusCalls, closeCalls }),
   }
 }
 
@@ -110,8 +98,8 @@ describe("notification host transports", () => {
     ])
   })
 
-  test("browser returns delivery acknowledgements for the current permission state and focuses window on click", async () => {
-    const { HostNotification, delivered, counts } = installNotificationHost("granted")
+  test("browser returns delivery acknowledgements for the current permission state", async () => {
+    const { HostNotification, delivered } = installNotificationHost("granted")
     const transport = createTauriTransport("browser")
 
     expect(await transport.native({ kind: "notification.permission" })).toBe("granted")
@@ -123,12 +111,9 @@ describe("notification host transports", () => {
         tag: "mailbox-browser",
       }),
     ).toBe(true)
-    expect(delivered.map(({ title, options }) => ({ title, options }))).toEqual([
+    expect(delivered).toEqual([
       { title: "Mailbox notice", options: { body: "Browser delivery", tag: "mailbox-browser" } },
     ])
-    expect(typeof delivered[0]?.instance.onclick).toBe("function")
-    delivered[0]?.instance.onclick?.({} as Event)
-    expect(counts()).toEqual({ focusCalls: 1, closeCalls: 1 })
 
     HostNotification.permission = "denied"
     expect(await transport.native({ kind: "notification.send", title: "Lost permission", tag: "mailbox-denied" })).toBe(

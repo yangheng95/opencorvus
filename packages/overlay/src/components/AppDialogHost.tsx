@@ -17,11 +17,19 @@ type AppDialogSelectOption = { value: string; label?: string }
 export function AppDialogHost() {
   // Reported by the link action alone. Cleared whenever a new dialog opens, so
   // one dialog's failure never greets the next.
-  const [linkError, setLinkError] = createSignal("")
+  const [linkError, setLinkError] = createSignal<{ cause: unknown }>()
+  let linkAction = 0
+  const inputError = () => {
+    const app = dialogStore.app
+    if (app.inputErrorKey === "dialog.input_required") return app.inputRequiredMessage || t(app.inputErrorKey)
+    if (app.inputErrorKey) return t(app.inputErrorKey, { max: app.inputMaxLength })
+    return app.inputError
+  }
+  const submitError = () => dialogStore.app.submitErrorKey ? t(dialogStore.app.submitErrorKey) : dialogStore.app.submitError
   const [detailsOpen, setDetailsOpen] = createSignal(false)
   createEffect(() => {
     dialogStore.app.epoch
-    setLinkError("")
+    setLinkError(undefined)
     setDetailsOpen(false)
   })
 
@@ -59,9 +67,9 @@ export function AppDialogHost() {
   const setSelectOption = (option: AppDialogSelectOption | null) => {
     if (!option || dialogStore.app.submitting) return
     setDialogStore("app", "selectValue", option.value)
-    setDialogStore("app", { submitError: "", submitErrorDetails: "" })
+    setDialogStore("app", { submitErrorKey: undefined, submitError: "", submitErrorDetails: "" })
   }
-  const hasBody = () => Boolean(dialogStore.app.message || dialogStore.app.details || dialogStore.app.submitError)
+  const hasBody = () => Boolean(dialogStore.app.message || dialogStore.app.details || submitError())
   const confirm = async () => {
     if (dialogStore.app.submitting) return
     const epoch = dialogStore.app.epoch
@@ -110,8 +118,13 @@ export function AppDialogHost() {
                   // whole reason the dialog offers a button instead of the
                   // flow opening the URL by itself. Attaching .catch() does not
                   // change that: nativeOpen(url) is evaluated first.
-                  void nativeOpen(link().url).catch((error) => {
-                    setLinkError(formatErrorSummary(error))
+                  const epoch = dialogStore.app.epoch
+                  const origin = link()
+                  const action = ++linkAction
+                  setLinkError(undefined)
+                  void nativeOpen(origin.url).catch((cause) => {
+                    if (dialogStore.app.open && dialogStore.app.epoch === epoch &&
+                        action === linkAction && dialogStore.app.link === origin) setLinkError({ cause })
                   })
                 }}
               >
@@ -166,23 +179,23 @@ export function AppDialogHost() {
               <Disclosure.Content class="oc-feedback__diagnostic">{dialogStore.app.details}</Disclosure.Content>
             </Disclosure.Root>
           </Show>
-          <Show when={dialogStore.app.submitError}>
+          <Show when={submitError()}>
             <Feedback tone="error" details={dialogStore.app.submitErrorDetails}>
-              {dialogStore.app.submitError}
+              {submitError()}
             </Feedback>
           </Show>
         </div>
       </Show>
       <Show when={linkError()}>
         <p class="app-dialog-link-error" data-ui="app-dialog-link-error" role="alert">
-          {linkError()}
+          {formatErrorSummary(linkError()?.cause)}
         </p>
       </Show>
       <TextField.Root
         as="label"
         classList={{ hidden: dialogStore.app.input !== true }}
         id="appDialogInputField"
-        invalid={Boolean(dialogStore.app.inputError)}
+        invalid={Boolean(inputError())}
       >
         <TextField.Label id="appDialogInputLabel">
           {dialogStore.app.inputLabel || t("dialog.input")}
@@ -203,8 +216,8 @@ export function AppDialogHost() {
           onInput={(event) => {
             if (dialogStore.app.submitting) return
             setDialogStore("app", "inputValue", event.currentTarget.value)
-            if (dialogStore.app.inputError) setDialogStore("app", "inputError", "")
-            if (dialogStore.app.submitError) setDialogStore("app", { submitError: "", submitErrorDetails: "" })
+            if (inputError()) setDialogStore("app", { inputError: "", inputErrorKey: undefined })
+            if (submitError()) setDialogStore("app", { submitErrorKey: undefined, submitError: "", submitErrorDetails: "" })
           }}
           onKeyDown={(event) => {
             if (!isFormSubmitShortcut(event, false)) return
@@ -212,8 +225,8 @@ export function AppDialogHost() {
             if (!dialogStore.app.submitting) void confirm()
           }}
         />
-        <Show when={dialogStore.app.inputError}>
-          <TextField.ErrorMessage role="alert">{dialogStore.app.inputError}</TextField.ErrorMessage>
+        <Show when={inputError()}>
+          <TextField.ErrorMessage role="alert">{inputError()}</TextField.ErrorMessage>
         </Show>
       </TextField.Root>
       <TextField.Root classList={{ hidden: dialogStore.app.select !== true }} id="appDialogSelectField">

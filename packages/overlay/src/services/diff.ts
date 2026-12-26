@@ -332,6 +332,7 @@ export async function resolveDiff(
       const loaded = await readToolPart({
         ...receipt,
         integrity: receipt.deferredState,
+        signal: options?.signal,
         directory: receipt.directory,
         authority,
       })
@@ -397,7 +398,7 @@ export async function resolveDiff(
 }
 /** One original producer comparison, independent of any combined interval. */
 export async function readRecordedToolComparison(
-  receipt: Extract<FileChangeReceipt, { partID: string }> & { directory: string; fileIndex: number },
+  receipt: Extract<FileChangeReceipt, { partID: string }> & { directory: string; fileIndex: number; signal?: AbortSignal },
 ): Promise<FileChange> {
   const authority = captureApiAuthority()
   const loaded = await readToolPart({ ...receipt, authority, integrity: receipt.deferredState })

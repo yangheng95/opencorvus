@@ -140,6 +140,7 @@
    * semantic presence levels instead of literal values. */
   --ui-opacity-hidden: 0;
   --ui-opacity-faint: 0.4;
+  /* Disabled controls only. Focusable read-only controls retain full contrast. */
   --ui-opacity-disabled: 0.55;
   --ui-opacity-dim: 0.7;
   --ui-opacity-subtle: 0.85;

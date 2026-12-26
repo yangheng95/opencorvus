@@ -289,7 +289,11 @@ function EvolutionBubbleCard(props: { items: RsiEvent[] }) {
   const [overview, { refetch }] = createResource(
     () => {
       const event = item()
-      if (!history() && event.kind !== "activate") return null
+      if (!history() && event.kind !== "activate") {
+        overviewRequest?.abort()
+        overviewRequest = undefined
+        return null
+      }
       return { scope: event.scope, revision: rsiRevision() }
     },
     async (e) => {
@@ -325,7 +329,12 @@ function EvolutionBubbleCard(props: { items: RsiEvent[] }) {
   const [diff] = createResource(
     () => {
       const pair = changePair()
-      return changesOpen() && pair ? { ...item().scope, ...pair, authority: captureApiAuthority() } : null
+      if (!changesOpen() || !pair) {
+        diffRequest?.abort()
+        diffRequest = undefined
+        return null
+      }
+      return { ...item().scope, ...pair, authority: captureApiAuthority() }
     },
     async (request) => {
       diffRequest?.abort()

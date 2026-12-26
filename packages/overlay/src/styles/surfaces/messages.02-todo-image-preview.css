@@ -133,14 +133,14 @@
   text-decoration-color: var(--subtle-4);
 }
 .msg-todo-item[data-status="in_progress"] .msg-todo-icon {
-  color: var(--accent-fg);
+  color: var(--info);
 }
 .msg-todo-item[data-status="in_progress"] .msg-todo-content {
   color: var(--text);
   font-weight: var(--ui-font-weight-strong);
 }
 .msg-todo-item[data-status="cancelled"] .msg-todo-icon {
-  color: var(--bad);
+  color: var(--text-muted);
 }
 .msg-todo-item[data-status="cancelled"] .msg-todo-content {
   color: var(--text-muted);

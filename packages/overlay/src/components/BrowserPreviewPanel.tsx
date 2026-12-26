@@ -58,8 +58,8 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
       unsent, setUnsent, applyGuestNodeComment, nativePreviewNavigationReady, bindNativePreviewElement,
       clearNodeSelection, canNavigateBack, canNavigateForward, navigatePreview, displayedAddress,
       chromeUrlCopy, addressNavigationSupported, addressExternalOpenSupported, addressActionBusy,
-      addressInputSupported, addressNavigationReady, addressInputAvailable, addressNavigationAvailable,
-      addressExternalOpenAvailable, readAddressInput, requestAddressNavigation, openExternalUrl, openModeMenu,
+      addressInputSupported, addressNavigationAvailable,
+      requestAddressNavigation, openExternalUrl, openModeMenu,
       openBrowserMenu,
     },
     refs,
@@ -179,14 +179,7 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
             data-ui="browser-preview-address-form"
             onSubmit={(event) => {
               event.preventDefault()
-              const raw = addressDraft().trim()
-              if (!raw || addressActionBusy()) return
-              if (!addressNavigationSupported()) {
-                setAddressFeedback({ key: "use_external" })
-                return
-              }
-              const url = readAddressInput(raw)
-              if (url) requestAddressNavigation(url)
+              requestAddressNavigation(addressDraft())
             }}
           >
             <TextField.Root
@@ -242,7 +235,7 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
               size="icon"
               tone="neutral"
               data-ui="browser-preview-address-submit"
-              disabled={!addressNavigationReady() || !addressDraft().trim()}
+              disabled={!addressNavigationAvailable() || !addressDraft().trim()}
               aria-disabled={addressActionBusy() || undefined}
               aria-busy={addressSubmitting() || undefined}
               title={t("browser_preview.address.navigate")}
@@ -301,7 +294,7 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
           <div class="browser-live-row browser-bookmarks" data-ui="browser-preview-bookmarks-bar">
             <For each={bookmarks()}>
               {(item) => <div class="browser-live-tab">
-                <button type="button" title={item.url} onClick={() => requestAddressNavigation(item.url)}>{item.title}</button>
+                <button type="button" title={item.url} disabled={!addressNavigationAvailable()} onClick={() => requestAddressNavigation(item.url)}>{item.title}</button>
                 <button type="button" aria-label={t("browser_preview.bookmark.delete", { title: item.title })}
                   onClick={() => updateBookmarks(item.url, true)}><Icon name="close" size="compact" /></button>
               </div>}
@@ -462,6 +455,7 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
                           data-live-port={entry.live ? "true" : undefined}
                           data-recent={entry.recent ? "true" : undefined}
                           title={entry.url}
+                          disabled={!addressNavigationAvailable()}
                           onClick={() => requestAddressNavigation(entry.url)}
                         >
                           <Show when={entry.live} fallback={<Icon name={entry.recent ? "rewind" : "web-search"} size="compact" />}>

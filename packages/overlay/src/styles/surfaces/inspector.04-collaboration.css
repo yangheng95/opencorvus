@@ -389,6 +389,7 @@
   color: var(--bad);
 }
 
+/* The warning tint composites over the board item or message surface. */
 .team-collab-pill[data-status="ready"],
 .team-collab-pill[data-priority="high"],
 .team-collab-pill[data-kind="question"] {

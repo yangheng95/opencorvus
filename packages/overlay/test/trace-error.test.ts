@@ -1,5 +1,3 @@
-import { setLocale } from "../src/utils/i18n"
-await setLocale("en-US")
 import { afterEach, expect, test } from "bun:test"
 import { captureApiAuthority, renewApiAuthority } from "../src/services/api-state"
 import { fetchSessionTrace, fetchTaskTrace, invalidateTraceCache } from "../src/services/trace"
@@ -38,7 +36,7 @@ test("fetchTaskTrace returns explicit error result on transport failure", async 
   const result = await fetchTaskTrace({ taskID: "task_1", directory: DIRECTORY }, { force: true })
   expect(result.ok).toBe(false)
   expect(result.events).toEqual([])
-  expect(result.ok === false ? result.error : "").toContain("trace route down")
+  expect(result).toMatchObject({ error: { diagnostic: "trace route down", target: "task task_1" } })
 })
 
 test("fetchTaskTrace returns explicit error result on malformed response", async () => {
@@ -52,7 +50,7 @@ test("fetchTaskTrace returns explicit error result on malformed response", async
 
   const result = await fetchTaskTrace({ taskID: "task_1", directory: DIRECTORY }, { force: true })
   expect(result.ok).toBe(false)
-  expect(result.ok === false ? result.error : "").toContain("events must be an array")
+  expect(result).toMatchObject({ events: [], error: { key: "trace.error.events", target: "trace" } })
   expect(captured?.path).toBe("task/task_1/trace")
   expect(captured?.query?.directory).toBe(DIRECTORY)
 })

@@ -28,12 +28,13 @@ export function WorkspaceTablePreview(props: {
 }) {
   const compare = createMemo(() => delimitedCellComparator(localeTag()))
   const [editing, setEditing] = createSignal<TableCell & { owner: TableOwner; doc: DelimitedDocument }>()
-  const [failure, setFailure] = createSignal("")
+  const [failure, setFailure] = createSignal<"" | "table_edit.conflict" | "table_edit.composing" | DelimitedEditError | DelimitedTableLimitError>("")
   const controller = new AbortController()
   let input: HTMLTextAreaElement | undefined
   let buffer = ""
   let composing = false
   const message = (error: unknown) => {
+    if (typeof error === "string") return t(error)
     if (error instanceof DelimitedTableLimitError) return t("file_editor.table_limit", {
       rows: INTERACTIVE_TABLE_LIMITS.rows.toLocaleString(localeTag()),
       columns: INTERACTIVE_TABLE_LIMITS.columns.toLocaleString(localeTag()),
@@ -80,21 +81,21 @@ export function WorkspaceTablePreview(props: {
     try {
       const next = editDelimitedDocument(doc, edit, owner, props.owner)
       if (doc.source !== props.draft || !props.onEdit?.(next, owner)) {
-        setFailure(t("table_edit.conflict"))
+        setFailure("table_edit.conflict")
         return false
       }
       cancel()
       return true
     } catch (error) {
       if (!(error instanceof DelimitedEditError || error instanceof DelimitedTableLimitError)) throw error
-      setFailure(message(error))
+      setFailure(error)
       return false
     }
   }
   function commit() {
     const cell = editing()
     if (!cell) return true
-    if (composing) setFailure(t("table_edit.composing"))
+    if (composing) setFailure("table_edit.composing")
     else if (batch(() => apply(cell.doc, cell.owner, { ...cell, kind: "set", value: buffer }))) return true
     if (input?.isConnected) input.focus()
     return false
@@ -133,7 +134,7 @@ export function WorkspaceTablePreview(props: {
       })
       if (result.confirmed && !controller.signal.aborted) {
         if (editor.ready) apply(doc, owner, { kind: "delete", sourceRecord, original })
-        else setFailure(t("table_edit.conflict"))
+        else setFailure("table_edit.conflict")
       }
     },
     render() {
@@ -190,7 +191,7 @@ export function WorkspaceTablePreview(props: {
       <Show when={table()} fallback={<Feedback tone="info" data-ui="table-edit-error">{message(document())}</Feedback>}>
         {payload => <>
           <Show when={stale() || failure()}>
-            <Feedback tone="error" data-ui="table-edit-error">{stale() ? t("table_edit.conflict") : failure()}</Feedback>
+            <Feedback tone="error" data-ui="table-edit-error">{stale() ? t("table_edit.conflict") : message(failure())}</Feedback>
           </Show>
           <TableArtifact embedded payload={payload()} compareCells={compare()} stateKey={props.stateKey}
             selection={props.selection} editor={props.onEdit || editing() ? editor : undefined} />

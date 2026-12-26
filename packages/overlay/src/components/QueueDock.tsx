@@ -1,3 +1,4 @@
+import { boardStore } from "../store/board"
 import { createEffect, createMemo, createSignal, createUniqueId, For, onCleanup, Show } from "solid-js"
 import { ApiAuthorityChangedError, ApiError, captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
 import {
@@ -68,7 +69,21 @@ export function QueueDock(props: QueueDockProps) {
   let focusEditorID: string | undefined
   const [mutatingID, setMutatingID] = createSignal<string | null>(null)
   const [bulkBusy, setBulkBusy] = createSignal<"resume" | "clear" | null>(null)
-  const [errorMessage, setErrorMessage] = createSignal<string | null>(null)
+  const [failure, setErrorMessage] = createSignal<{ error: unknown; key: string } | null>(null)
+  const errorMessage = () => {
+    const issue = failure()
+    return issue && describeInboxError(issue.error, t(issue.key))
+  }
+  const occurrence = createMemo(() => JSON.stringify([
+    captureApiAuthority().revision, boardStore.selectEpoch, props.sessionID, props.directory,
+  ]))
+  createEffect(() => {
+    occurrence()
+    setMutatingID(null)
+    setBulkBusy(null)
+    setErrorMessage(null)
+    focusEditorID = undefined
+  })
   let disposed = false
   onCleanup(() => {
     disposed = true
@@ -151,7 +166,8 @@ export function QueueDock(props: QueueDockProps) {
     const sessionID = props.sessionID
     const directory = props.directory
     const authority = captureApiAuthority()
-    const owns = () => !disposed && props.sessionID === sessionID && isApiAuthorityCurrent(authority)
+    const owner = occurrence()
+    const owns = () => !disposed && occurrence() === owner && isApiAuthorityCurrent(authority)
     setMutatingID(itemID)
     setErrorMessage(null)
     try {
@@ -168,10 +184,10 @@ export function QueueDock(props: QueueDockProps) {
           // Keep the draft and report that the latest version could not be read.
         }
       }
-      if (owns()) setErrorMessage(describeInboxError(error, fallbackError))
+      if (owns()) setErrorMessage({ error, key: fallbackError })
       return false
     } finally {
-      if (!disposed) setMutatingID((current) => (current === itemID ? null : current))
+      if (owns()) setMutatingID((current) => (current === itemID ? null : current))
     }
   }
 
@@ -180,6 +196,7 @@ export function QueueDock(props: QueueDockProps) {
     const sessionID = props.sessionID
     const text = current.text
     if (!text.trim()) return
+    const owner = occurrence()
     const ok = await runRowAction(
       current.id,
       () =>
@@ -191,16 +208,17 @@ export function QueueDock(props: QueueDockProps) {
           text,
           authority: captureApiAuthority(),
         }),
-      t("queue.error_edit_failed"),
+      "queue.error_edit_failed",
     )
-    if (ok) discardInboxEdit(sessionID, { id: current.id, text })
+    if (ok && !disposed && owner === occurrence()) discardInboxEdit(sessionID, { id: current.id, text })
   }
 
   async function handleResumeAll() {
     if (!canMutate() || resumeDisabled()) return
     const sessionID = props.sessionID
     const authority = captureApiAuthority()
-    const owns = () => !disposed && props.sessionID === sessionID && isApiAuthorityCurrent(authority)
+    const owner = occurrence()
+    const owns = () => !disposed && occurrence() === owner && isApiAuthorityCurrent(authority)
     setBulkBusy("resume")
     setErrorMessage(null)
     try {
@@ -211,10 +229,10 @@ export function QueueDock(props: QueueDockProps) {
       })
     } catch (error) {
       if (owns() && !(error instanceof ApiAuthorityChangedError)) {
-        setErrorMessage(describeInboxError(error, t("queue.error_resume_failed")))
+        setErrorMessage({ error, key: "queue.error_resume_failed" })
       }
     } finally {
-      if (!disposed) setBulkBusy((current) => (current === "resume" ? null : current))
+      if (owns()) setBulkBusy((current) => (current === "resume" ? null : current))
     }
   }
 
@@ -222,7 +240,8 @@ export function QueueDock(props: QueueDockProps) {
     if (!canMutate() || anyActionBusy()) return
     const sessionID = props.sessionID
     const authority = captureApiAuthority()
-    const owns = () => !disposed && props.sessionID === sessionID && isApiAuthorityCurrent(authority)
+    const owner = occurrence()
+    const owns = () => !disposed && occurrence() === owner && isApiAuthorityCurrent(authority)
     setBulkBusy("clear")
     setErrorMessage(null)
     try {
@@ -233,10 +252,10 @@ export function QueueDock(props: QueueDockProps) {
       })
     } catch (error) {
       if (owns() && !(error instanceof ApiAuthorityChangedError)) {
-        setErrorMessage(describeInboxError(error, t("queue.error_clear_failed")))
+        setErrorMessage({ error, key: "queue.error_clear_failed" })
       }
     } finally {
-      if (!disposed) setBulkBusy((current) => (current === "clear" ? null : current))
+      if (owns()) setBulkBusy((current) => (current === "clear" ? null : current))
     }
   }
 
@@ -321,7 +340,7 @@ export function QueueDock(props: QueueDockProps) {
             expectedNeighborID: neighbor.id,
             authority: captureApiAuthority(),
           }),
-        t("queue.error_reorder_failed"),
+        "queue.error_reorder_failed",
       )
     }
     const isSingleStrip = () => !showHeader()
@@ -552,7 +571,7 @@ export function QueueDock(props: QueueDockProps) {
                               itemID: entry.id,
                               authority: captureApiAuthority(),
                             }),
-                          t("queue.error_steer_failed"),
+                          "queue.error_steer_failed",
                         )
                       }
                     />
@@ -576,7 +595,7 @@ export function QueueDock(props: QueueDockProps) {
                               itemID: entry.id,
                               authority: captureApiAuthority(),
                             }),
-                          t("queue.error_send_now_failed"),
+                          "queue.error_send_now_failed",
                         )
                       }
                     />
@@ -597,7 +616,7 @@ export function QueueDock(props: QueueDockProps) {
                             itemID: entry.id,
                             authority: captureApiAuthority(),
                           }),
-                        t("queue.error_remove_failed"),
+                        "queue.error_remove_failed",
                       )
                     }
                   />
