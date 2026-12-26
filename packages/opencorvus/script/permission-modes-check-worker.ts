@@ -125,10 +125,16 @@ async function* readCliLines(stream: ReadableStream<Uint8Array>) {
   }
 }
 
-async function waitForValue<T>(read: () => T | undefined | Promise<T | undefined>, label: string): Promise<T> {
+async function waitForValue<T>(
+  signal: AbortSignal,
+  read: () => T | undefined | Promise<T | undefined>,
+  label: string,
+): Promise<T> {
   const deadline = Date.now() + INACTIVITY_MS
   while (Date.now() < deadline) {
-    const value = await read()
+    signal.throwIfAborted()
+    const value = await waitWithCancellation(signal, Promise.resolve(read()))
+    signal.throwIfAborted()
     if (value !== undefined) {
       markActivity()
       return value
@@ -179,28 +185,37 @@ function openAiCompatibleModelServer() {
   })
 }
 
-async function exerciseTransportClients(baseUrl: string, input: {
+async function exerciseTransportClients(signal: AbortSignal, baseUrl: string, input: {
   projectDirectory: string
   sessionID: string
   requestID: string
   toolCallID: string
   target: string
 }) {
-  const sdk = createOpenCorvusClient({ baseUrl, directory: input.projectDirectory })
-  const sseAbort = new AbortController()
+  signal.throwIfAborted()
+  const transport = new AbortController()
+  const sdk = createOpenCorvusClient({ baseUrl, directory: input.projectDirectory, signal: transport.signal })
   const pair = acpByteStreamPair()
   let cli: ReturnType<typeof Bun.spawn> | undefined
-  let cliExited = false
+  const readers: Promise<unknown>[] = []
   let acpAgentConnection: AgentSideConnection | undefined
   let acpClientConnection: ClientSideConnection | undefined
+  const closeTransports = () => {
+    if (transport.signal.aborted) return
+    transport.abort(signal.reason)
+    pair.close()
+    if (cli && cli.exitCode === null && cli.signalCode == null) cli.kill("SIGKILL")
+  }
+  signal.addEventListener("abort", closeTransports, { once: true })
   try {
     const sse = await sdk.session.events(
       { sessionID: input.sessionID, directory: input.projectDirectory },
-      { signal: sseAbort.signal },
+      { signal: transport.signal },
     )
     const sseRequestID = await readConnectedPermission(sse.stream, input)
     markActivity("transport:sse")
 
+    signal.throwIfAborted()
     const cliEntry = path.resolve(import.meta.dir, "../src/index.ts")
     cli = Bun.spawn(
       [
@@ -240,6 +255,7 @@ async function exerciseTransportClients(baseUrl: string, input: {
       }
       return replied
     })()
+    readers.push(cliReply, cliError)
     const cliRequestID = await Promise.race([
       cliNotice.promise,
       cliReply.then(async () => {
@@ -256,7 +272,7 @@ async function exerciseTransportClients(baseUrl: string, input: {
     const client = {
       async requestPermission(params: RequestPermissionRequest) {
         acpRequest = params
-        await selected
+        await waitWithCancellation(transport.signal, selected)
         return { outcome: { outcome: "selected" as const, optionId: "allow_once" } }
       },
       async sessionUpdate(_params: SessionNotification) {},
@@ -268,12 +284,13 @@ async function exerciseTransportClients(baseUrl: string, input: {
       },
     } as Client
     const acp = await ACP.init({ sdk })
+    signal.throwIfAborted()
     acpAgentConnection = new AgentSideConnection((connection) => acp.create(connection, { sdk }), pair.agent)
     const acpClient = (acpClientConnection = new ClientSideConnection(() => client, pair.client))
     await acpClient.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} })
     await acpClient.loadSession({ cwd: input.projectDirectory, sessionId: input.sessionID, mcpServers: [] })
     markActivity("transport:acp-loaded")
-    const hydratedAcpRequest = await waitForValue(() => acpRequest, "ACP durable permission hydration")
+    const hydratedAcpRequest = await waitForValue(signal, () => acpRequest, "ACP durable permission hydration")
     if (
       hydratedAcpRequest.sessionId !== input.sessionID ||
       hydratedAcpRequest.toolCall.toolCallId !== input.toolCallID ||
@@ -284,7 +301,7 @@ async function exerciseTransportClients(baseUrl: string, input: {
     selectPermission()
     markActivity("transport:acp-approved")
 
-    await waitForValue(async () => {
+    await waitForValue(signal, async () => {
       try {
         return (await fs.readFile(input.target, "utf8")) === "transport-approved" ? true : undefined
       } catch {
@@ -292,9 +309,9 @@ async function exerciseTransportClients(baseUrl: string, input: {
       }
     }, "transport-approved Tool continuation")
 
-    await waitForValue(async () => {
+    await waitForValue(signal, async () => {
       const pending = await sdk.permission
-        .list({ directory: input.projectDirectory }, { throwOnError: true })
+        .list({ directory: input.projectDirectory }, { throwOnError: true, signal })
         .then((response) => response.data ?? [])
       return pending.some((request) => request.id === input.requestID) ? undefined : true
     }, "ACP permission settlement")
@@ -304,13 +321,13 @@ async function exerciseTransportClients(baseUrl: string, input: {
     // The hydrated request predates this CLI prompt. Wait for the new reply
     // before closing standby, or abort can race the permission continuation.
     const [exitCode, replied, stderr] = await Promise.all([cli.exited, cliReply, cliError])
-    cliExited = true
+    signal.throwIfAborted()
     if (exitCode !== 0) throw new Error(`Attached CLI exited with ${exitCode}: ${stderr.trim()}`)
     if (!replied) throw new Error("Attached CLI did not return the expected streamed reply")
     markActivity("transport:cli-exited")
-    await sdk.session.abort({ sessionID: input.sessionID }, { throwOnError: true })
+    await sdk.session.abort({ sessionID: input.sessionID }, { throwOnError: true, signal })
     markActivity("transport:session-aborted")
-    await SessionPrompt.waitForFinish(input.sessionID, input.projectDirectory)
+    await waitWithCancellation(signal, SessionPrompt.waitForFinish(input.sessionID, input.projectDirectory))
     await Instance.provide({
       directory: input.projectDirectory,
       fn: () => SessionRuntimeContractStore.dispose(input.sessionID),
@@ -324,16 +341,15 @@ async function exerciseTransportClients(baseUrl: string, input: {
       file: await file,
     }
   } finally {
-    sseAbort.abort()
-    pair.close()
-    await Promise.all([acpAgentConnection?.closed, acpClientConnection?.closed].filter(Boolean))
+    signal.removeEventListener("abort", closeTransports)
+    closeTransports()
+    const settled = await Promise.allSettled([
+      cli?.exited,
+      ...readers,
+      acpAgentConnection?.closed,
+      acpClientConnection?.closed,
+    ])
     markActivity("transport:acp-closed")
-    if (cli) {
-      if (!cliExited) {
-        cli.kill()
-        await Promise.race([cli.exited.catch(() => undefined), Bun.sleep(1_000)])
-      }
-    }
     markActivity("transport:mcp-disconnect-start")
     await Instance.provide({
       directory: input.projectDirectory,
@@ -345,6 +361,8 @@ async function exerciseTransportClients(baseUrl: string, input: {
       },
     })
     markActivity("transport:mcp-disconnect-done")
+    const errors = settled.flatMap((result) => result.status === "rejected" ? [result.reason as unknown] : [])
+    if (errors.length) throw new AggregateError(errors, "Permission transport settlement failed")
   }
 }
 
@@ -411,7 +429,8 @@ async function writeMcpTaskFixture(file: string, stateFile: string) {
   )
 }
 
-async function resolveSessionTools(title: string, activeLocalRefs: readonly string[]) {
+async function resolveSessionTools(abort: AbortSignal, title: string, activeLocalRefs: readonly string[]) {
+  abort.throwIfAborted()
   markActivity(`resolve:${title}:start`)
   const model = providerModel()
   const config = await Config.get()
@@ -449,7 +468,6 @@ async function resolveSessionTools(title: string, activeLocalRefs: readonly stri
     time: { created: Date.now() },
   })
   if (assistant.role !== "assistant" || user.role !== "user") throw new Error("Unexpected checker Message roles")
-  const abort = new AbortController().signal
   const processor = SessionProcessor.create({ assistantMessage: assistant, sessionID: session.id, model, abort })
   const harnessGrants = await SessionLoop.resolveOccurrenceHarnessGrants({
     runtimeContract: SessionRuntimeContractStore.get(session.id),
@@ -504,6 +522,7 @@ async function resolveSessionTools(title: string, activeLocalRefs: readonly stri
     )
     tools = await resolve()
   }
+  abort.throwIfAborted()
   markActivity(`resolve:${title}:done`)
   return { session, assistant, processor, tools, abort }
 }
@@ -515,6 +534,7 @@ async function executeTool(
   abortSignal: AbortSignal,
   processor?: SessionProcessor.Info,
 ) {
+  abortSignal.throwIfAborted()
   if (!tool.execute) throw new Error(`SessionLoop Tool ${callID} has no execute adapter`)
   markActivity(`execute:${callID}:start`)
   const result = await tool.execute(input, { toolCallId: callID, messages: [], abortSignal,context:{} })
@@ -535,9 +555,15 @@ async function executeTool(
   return result
 }
 
-async function allowPendingExecution<T>(sessionID: string, execution: Promise<T>, label: string): Promise<T> {
+async function allowPendingExecution<T>(
+  signal: AbortSignal,
+  sessionID: string,
+  execution: Promise<T>,
+  label: string,
+): Promise<T> {
   execution.catch(() => undefined)
   const request = await waitForValue(
+    signal,
     async () => (await PermissionAuthority.list()).find((item) => item.sessionID === sessionID),
     `${label} permission request`,
   )
@@ -558,7 +584,22 @@ async function completeSyntheticAssistant(assistant: Message.Assistant): Promise
   })
 }
 
-async function main() {
+// Read-only waits (prompt receipts and the ACP approval notification) have
+// no cancellation API. Release the waiter so the owning finally can settle them.
+async function waitWithCancellation<T>(signal: AbortSignal, pending: Promise<T>): Promise<T> {
+  signal.throwIfAborted()
+  const cancelled = Promise.withResolvers<never>()
+  const abort = () => cancelled.reject(signal.reason)
+  signal.addEventListener("abort", abort, { once: true })
+  try {
+    return await Promise.race([pending, cancelled.promise])
+  } finally {
+    signal.removeEventListener("abort", abort)
+  }
+}
+
+async function main(controller: AbortController) {
+  const { signal } = controller
   declareNativeTaskProcessDeployment()
   const root = await createManagedTemporaryDirectory(process.env.OPENCORVUS_TEST_PROCESS_ROOT!, "permission-check-")
   const projectDirectory = path.join(root, "project")
@@ -568,16 +609,17 @@ async function main() {
   const mcpTaskFixture = path.join(root, "permission-task-check-mcp.mjs")
   const pluginFixture = path.join(root, "permission-check-plugin.mjs")
   const modelServer = openAiCompatibleModelServer()
-  await fs.mkdir(projectDirectory, { recursive: true })
-  const git = Bun.spawnSync(["git", "init"], { cwd: projectDirectory })
-  if (git.exitCode !== 0) throw new Error(git.stderr.toString())
-  await writeMcpFixture(mcpFixture)
-  await writeMcpTaskFixture(mcpTaskFixture, mcpTaskState)
-  await writePluginFixture(pluginFixture, pluginState)
-
   let server: ReturnType<typeof Server.listen> | undefined
   let failure: unknown
   try {
+    await fs.mkdir(projectDirectory, { recursive: true })
+    const git = Bun.spawnSync(["git", "init"], { cwd: projectDirectory })
+    if (git.exitCode !== 0) throw new Error(git.stderr.toString())
+    await writeMcpFixture(mcpFixture)
+    await writeMcpTaskFixture(mcpTaskFixture, mcpTaskState)
+    await writePluginFixture(pluginFixture, pluginState)
+
+    signal.throwIfAborted()
     await Instance.provide({
       directory: projectDirectory,
       fn: () => Config.updateProjectPatch({ plugin: [`file:///${pluginFixture.replaceAll("\\", "/")}`] }),
@@ -621,7 +663,7 @@ async function main() {
           },
         })
 
-        const defaultRun = await resolveSessionTools("Permission checker default Full access", ["write"])
+        const defaultRun = await resolveSessionTools(signal, "Permission checker default Full access", ["write"])
         const defaultTarget = path.join(projectDirectory, "default-full-access.txt")
         await executeTool(
           defaultRun.tools.write,
@@ -633,7 +675,7 @@ async function main() {
         await completeSyntheticAssistant(defaultRun.assistant)
 
         await Config.updateProjectPatch({ permission_mode: "ask" })
-        const askRun = await resolveSessionTools("Permission checker Ask me", ["write"])
+        const askRun = await resolveSessionTools(signal, "Permission checker Ask me", ["write"])
         const askTarget = path.join(projectDirectory, "ask-approved.txt")
         const pending = executeTool(
           askRun.tools.write,
@@ -642,23 +684,10 @@ async function main() {
           askRun.abort,
           askRun.processor,
         )
-        let request: PermissionAuthority.Request | undefined
-        const deadline = Date.now() + INACTIVITY_MS
-        while (!request && Date.now() < deadline) {
-          request = (await PermissionAuthority.list()).find((item) => item.sessionID === askRun.session.id)
-          if (!request) await Bun.sleep(POLL_MS)
-        }
-        if (!request) throw new Error("SessionLoop Ask me invocation did not commit a pending request")
-        await PermissionAuthority.reply({
-          requestID: request.id,
-          decision: "allow_once",
-          actorID: "permission-check",
-          autoReply: false,
-        })
-        await pending
+        await allowPendingExecution(signal, askRun.session.id, pending, "SessionLoop Ask me")
         await completeSyntheticAssistant(askRun.assistant)
 
-        const transportRun = await resolveSessionTools("Permission checker transport hydration", ["write"])
+        const transportRun = await resolveSessionTools(signal, "Permission checker transport hydration", ["write"])
         const transportTarget = path.join(projectDirectory, "transport-approved.txt")
         const transportExecution = executeTool(
           transportRun.tools.write,
@@ -667,11 +696,11 @@ async function main() {
           transportRun.abort,
         )
         transportExecution.catch(() => undefined)
-        const transportRequest = await waitForValue(async () => {
+        const transportRequest = await waitForValue(signal, async () => {
           return (await PermissionAuthority.list()).find((request) => request.sessionID === transportRun.session.id)
         }, "transport permission request")
 
-        const mcpRun = await resolveSessionTools("Permission checker real MCP", [
+        const mcpRun = await resolveSessionTools(signal, "Permission checker real MCP", [
           "permission_check_mcp_controlled_echo",
           "computer_session",
           "browser_session",
@@ -680,6 +709,7 @@ async function main() {
         const mcpTool = mcpRun.tools.permission_check_mcp_controlled_echo
         if (!mcpTool) throw new Error("SessionLoop did not project the controlled MCP Tool")
         const mcpResult = await allowPendingExecution(
+          signal,
           mcpRun.session.id,
           executeTool(
             mcpTool,
@@ -697,8 +727,10 @@ async function main() {
           throw new Error("Real MCP Tool execution did not materialize its MCP App artifact")
         }
         const mcpAppResult = await allowPendingExecution(
+          signal,
           mcpRun.session.id,
           handleMcpAppHostRequest({
+            signal,
             sessionID: mcpRun.session.id,
             artifactID: mcpArtifactPart.artifactID,
             request: {
@@ -713,6 +745,7 @@ async function main() {
         let computerError = ""
         try {
           await allowPendingExecution(
+            signal,
             mcpRun.session.id,
             executeTool(
               computerSessionTool,
@@ -724,6 +757,7 @@ async function main() {
             "Computer Use",
           )
         } catch (error) {
+          signal.throwIfAborted()
           computerError = error instanceof Error ? error.message : String(error)
         }
         const computerResult = { error: computerError }
@@ -732,6 +766,7 @@ async function main() {
         let browserError = ""
         try {
           await allowPendingExecution(
+            signal,
             mcpRun.session.id,
             executeTool(
               browserSessionTool,
@@ -743,6 +778,7 @@ async function main() {
             "Browser Use",
           )
         } catch (error) {
+          signal.throwIfAborted()
           browserError = error instanceof Error ? error.message : String(error)
         }
         const browserStatus = { error: browserError }
@@ -750,10 +786,11 @@ async function main() {
         if (!scheduleTool) throw new Error("SessionLoop did not project the schedule Tool")
         // The target must be idle before another session asks the scheduler to
         // wake it. Otherwise it attempts to recover its own in-flight run tool.
-        const target = await resolveSessionTools("Permission checker scheduled target", ["schedule"])
+        const target = await resolveSessionTools(signal, "Permission checker scheduled target", ["schedule"])
         const targetSchedule = target.tools.schedule
         if (!targetSchedule) throw new Error("SessionLoop did not project schedule on the target")
         const scheduled = await allowPendingExecution(
+          signal,
           target.session.id,
           executeTool(
             targetSchedule,
@@ -778,6 +815,7 @@ async function main() {
           throw new Error(`Schedule Tool did not return its automation identity: ${JSON.stringify(scheduled)}`)
         }
         const scheduleRun = await allowPendingExecution(
+          signal,
           mcpRun.session.id,
           executeTool(
             scheduleTool,
@@ -796,6 +834,7 @@ async function main() {
         ) throw new Error(`Expected one successful wake of the scheduled session, got ${scheduleRun.output}`)
         markActivity("matrix:scheduler-run-complete")
         const unscheduled = await allowPendingExecution(
+          signal,
           mcpRun.session.id,
           executeTool(
             scheduleTool,
@@ -807,7 +846,7 @@ async function main() {
           "schedule delete",
         )
         await completeSyntheticAssistant(mcpRun.assistant)
-        const mcpTaskRun = await resolveSessionTools("Permission checker durable MCP task", [
+        const mcpTaskRun = await resolveSessionTools(signal, "Permission checker durable MCP task", [
           "permission_task_check_mcp_controlled_task",
         ])
         const mcpTask = mcpTaskRun.tools.permission_task_check_mcp_controlled_task
@@ -815,6 +854,7 @@ async function main() {
         let interruptedTaskError = ""
         try {
           await allowPendingExecution(
+            signal,
             mcpTaskRun.session.id,
             executeTool(
               mcpTask,
@@ -826,6 +866,7 @@ async function main() {
             "durable MCP task",
           )
         } catch (error) {
+          signal.throwIfAborted()
           interruptedTaskError = error instanceof Error ? error.message : String(error)
         }
         if (!interruptedTaskError) throw new Error("Controlled MCP task did not interrupt its first transport")
@@ -905,7 +946,7 @@ async function main() {
       }),
     )
     markActivity("matrix:prompt-cancelled")
-    await SessionPrompt.waitForFinish(evidence.mcpTaskRecovery.sessionID)
+    await waitWithCancellation(signal, SessionPrompt.waitForFinish(evidence.mcpTaskRecovery.sessionID))
     markActivity("matrix:prompt-finished")
     for (const sessionID of [
       evidence.defaultSessionID,
@@ -924,7 +965,7 @@ async function main() {
           targetSessionID: sessionID,
         }),
       )
-      await SessionPrompt.waitForFinish(sessionID, projectDirectory)
+      await waitWithCancellation(signal, SessionPrompt.waitForFinish(sessionID, projectDirectory))
       await SessionPrompt.release(sessionID, projectDirectory)
       markActivity(`matrix:dispose-runtime:${sessionID}`)
       await Instance.provide({ directory: projectDirectory, fn: () => SessionRuntimeContractStore.dispose(sessionID) })
@@ -971,6 +1012,7 @@ async function main() {
       fn: async () => {
         markActivity("matrix:mcp-task-recovery-start")
         const recoveredPart = await waitForValue(
+          signal,
           async () => {
             const part = (await MessageStore.parts(evidence.mcpTaskRecovery.assistantID)).find(
               (candidate) =>
@@ -1005,7 +1047,7 @@ async function main() {
       }),
     )
     markActivity("recovery:prompt-cancelled")
-    await SessionPrompt.waitForFinish(evidence.mcpTaskRecovery.sessionID, projectDirectory)
+    await waitWithCancellation(signal, SessionPrompt.waitForFinish(evidence.mcpTaskRecovery.sessionID, projectDirectory))
     await SessionPrompt.release(evidence.mcpTaskRecovery.sessionID, projectDirectory)
     await Instance.provide({
       directory: projectDirectory,
@@ -1013,8 +1055,9 @@ async function main() {
     })
     markActivity("recovery:runtime-disposed")
     markActivity("transport:start")
+    signal.throwIfAborted()
     server = Server.listen({ hostname: "127.0.0.1", port: 0, randomPort: true })
-    const transports = await exerciseTransportClients(server.url.origin, {
+    const transports = await exerciseTransportClients(signal, server.url.origin, {
       projectDirectory,
       ...evidence.transportRecovery,
     })
@@ -1028,8 +1071,9 @@ async function main() {
     }
     return { ...evidence, transports }
   } catch (error) {
-    failure = error
-    throw error
+    failure = signal.aborted ? signal.reason : error
+    controller.abort(failure)
+    throw failure
   } finally {
     try {
       markActivity("cleanup:settle-runtime")
@@ -1056,23 +1100,20 @@ async function main() {
 }
 
 async function runWithInactivityWatchdog() {
-  let rejectInactive!: (error: Error) => void
-  const inactive = new Promise<never>((_, reject) => {
-    rejectInactive = reject
-  })
+  const controller = new AbortController()
   const timer = setInterval(() => {
     const inactiveFor = Date.now() - lastActivity
     if (inactiveFor >= INACTIVITY_MS) {
-      rejectInactive(
+      controller.abort(
         new Error(
           `Permission checker inactivity exceeded ${INACTIVITY_MS}ms (idle ${inactiveFor}ms after ${lastActivityLabel})`,
         ),
       )
     }
   }, 1_000)
-  timer.unref()
   try {
-    const evidence = await Promise.race([main(), inactive])
+    const evidence = await main(controller)
+    controller.signal.throwIfAborted()
     process.stdout.write(`${JSON.stringify({ status: "passed", ...evidence })}\n`)
   } finally {
     clearInterval(timer)

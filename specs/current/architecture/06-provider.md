@@ -323,7 +323,14 @@ SDK 根据其自身配置解析端点。项目和全局目录使用同一可选�
 
 `ProviderModel.variants` 是可选变体与协议参数的唯一目录。顶层 `config.variant` 设置项目或全局默认值，根会话通过 `configOverlay.variant` 覆盖，合并补丁中的 `null` 清除覆盖。单次显式选择优先，其次依次为会话角色、会话顶层、基线角色、基线顶层。投射代理按专属运行配置、角色模板、顶层配置取值。继承值须受目标模型支持，否则使用模型默认值。显式配置不兼容时返回 HTTP 400，单独换模会原子清除不兼容的已保存选择。
 
-OpenAI 与 Azure 仅在软件开发工具包未提供推理能力记录时为已声明推理能力的非聊天模型补齐 `low / medium / high`，GPT-5.x Codex 另支持 `xhigh`。Responses 选择 `none` 会清除继承的 `reasoningSummary`。智谱与百炼兼容聊天接口按各自的 `thinking` 或 `enable_thinking` 参数映射 `none / high`。
+直接提示、普通会话与 Mission 收件箱、命令和唤醒在准备用户消息时通过 `preflightUserMessageModel` 解析目标模型。显式变体统一由 `resolveModelVariant` 校验，要求模型具备推理能力且变体为目录自有项。新收件箱请求在入队前预检，领取时再次校验。已有请求标识的重放先按持久请求核对相等性和冲突，避免用后来变化的模型目录改写历史。配置候选中的顶层模型及 `agent.*`、`runtime_templates.*`、`expert_squads.*.agents.*.runtime` 内显式配对的模型和变体也使用同一规则，错误标明配置路径。
+
+推理能力由模型声明与实际协议共同决定。自定义模型优先采用显式 `reasoning`，缺省时继承已知模型能力，全新模型默认为关闭。关闭时变体目录为空。开启时按协议生成变体，再合并自定义参数并移除禁用项。可选预算和扩展钩子执行后的最终请求共用 `reasoningBudgetCeiling`，`sdkOutputBudget` 按协议分配总输出上限。
+
+- Anthropic Messages 的固定预算写入 `thinking.budgetTokens`，至少给正文留一个令牌。Bedrock Converse 上的 Anthropic 模型使用 `reasoningConfig.budgetTokens`，传给软件开发工具包的正文上限先扣除思考预算，避免适配器重复相加。两者的固定思考预算不足 1,024 时取消该设置。自适应模型分别使用 `effort` 和 `maxReasoningEffort`。
+- Gemini 2.5 的 `thinkingConfig.thinkingBudget` 在 `high` 和 `max` 两档分别最多为 16,000 和 24,576，保持请求总输出上限。Gemini 和 Bedrock 都为正文预留 1,024 与总上限一半向上取整中的较小值。
+- OpenAI 与 Azure 优先使用相应端点的能力目录。仅当软件开发工具包缺少推理能力记录、模型已声明推理能力且标识不含 `-chat` 时补齐 `low / medium / high`，GPT-5.x Codex 另支持 `xhigh`。Responses 的 `reasoningEffort = none` 清除继承的 `reasoningSummary`。
+- 兼容聊天协议中，智谱（Zai）的 `none / high` 映射到 `thinking.type`，开启时保留 `clear_thinking: false`，关闭时清除该选项。Qwen3 和百炼 DashScope 通过 `enable_thinking` 开关映射这两档，排除 `kimi-k2-thinking`。
 
 ## 调用链路
 
@@ -706,7 +713,7 @@ Provider 设置页直接展示无需凭据的“刷新模型目录”，通过�
 - `provider` 与 `provider/auth` 是 Provider 设置面的两个独立只读资源；每个成功响应独立提交，失败资源保留旧值并进入同一 Provider diagnostics 列表。
 - Provider 表单配置明确提交（200或typed committed receipt）后，不论是否填写 Key，都通过原 loadProviderInfo 观察当前目录。普通保存和行内 Key 保存共享原串行后续结算：Auth成功才清理配置凭据覆盖，任一后续拒绝不阻断独立目录观察。设置面板的读回复用当前读取进度，保留目录时明示其来源。凭据状态仍只来自目录 owner，不能从表单或提交事实补成true/false。
 - 全局服务商设置的配置错误来自当前配置 reader 的诊断，目录和认证资源问题由同一服务商读取反馈呈现。原位重试重新结算这些资源问题；独立的写入或后续异常仍保留原始阶段和操作反馈。
-- 无活动目录时，Provider 设置读取全局 config/catalog/auth methods 并写入全局 config/Auth；内置 Provider subscription/API auth 通过 `/global/providers/**` 的显式控制面执行，不创建或读取 Project `Instance`。Overlay 不再提供 Agent Models 设置面；Composer 是当前新建草稿或当前 Task / Chat / Work / Mission 根 Session 模型的唯一前端投影。切换持久化会话时，它通过根 Session Config 重新加载该会话自己的有效模型。显式模型选择写回当前根 Session（如果存在），并通过既有 Overlay settings 的 `lastSelectedModel` 保存新对话偏好；应用重开与空白新对话均读取该偏好，浏览已有会话不改写偏好。空白草稿首次提交前不创建 Project 或 Session，也不改写全局模型配置。每次 Chat、Work、Task 创建或 follow-up 请求仍显式传递当前投影。后端保留 top-level 与 `agent.<id>.model` 配置和解析能力，供非 Overlay 调用方使用。
+- 无活动目录时，Provider 设置读取全局 config/catalog/auth methods 并写入全局 config/Auth；内置 Provider subscription/API auth 通过 `/global/providers/**` 的显式控制面执行，不创建或读取 Project `Instance`。Overlay 不再提供 Agent Models 设置面；Composer 是当前新建草稿或当前 Task / Chat / Work / Mission 根 Session 模型的唯一前端投影。切换持久化会话时，它通过根 Session Config 重新加载该会话自己的有效模型。显式选择写回当前根 Session（如果存在）。Overlay settings 的 `lastSelectedModel` 和 `lastSelectedVariant` 分别保存新草稿的模型和推理变体偏好。应用重开与空白新对话均读取这两项，浏览已有会话不改写偏好。空白草稿首次提交前不创建 Project 或 Session，也不改写全局模型配置。Chat、Work、Task 创建或跟进请求按当前投影传递可选模型，只有显式选择且与目标模型兼容的变体才随请求发送。后端保留 top-level 与 `agent.<id>.model` 配置和解析能力，供非 Overlay 调用方使用。
 - 准备输入时，固定角色、投影工作者、唤醒和任务根各自从同一次读取取得模型、变体和角色配置。显式模型只适用于本次输入。固定角色继续按会话角色、会话顶层、项目角色、项目顶层的顺序选择。准备期间写入的新配置从下一次准备生效。
 - 斜杠命令用选定助手时读取的配置校验模板执行所需的模型，命令声明优先于这次请求的模型。会话终端沿用选择身份时读取的配置，为同一条用户输入与助手回执记录同一模型。
 - Projected scheduler 的每个新物理 Turn 从当前 Task 根 Session overlay 解析模型。已打开的 Task-root Assistant 后续 Provider step 使用该 Assistant 持久记录的精确模型；首次用于该物理 Turn 的顶层和固定角色模型选择字段保持到该 Turn 结束，目录继续校验实际应用的其他当前配置和工具定义。之后的模型选择对新物理 Turn 生效。Orchestrator 子 Session 的历史 User Turn 不能覆盖根 Session。公开 Task 跟进若显式提交模型，接受回执记录该输入，并同根配置及 ingress 原子接受；重放保持原接收事实。Projected worker 仍使用不可变 worker Turn runtime model，普通 Session 仍使用最新可见 User Turn 的显式模型。

@@ -3,10 +3,8 @@ use crate::platform::CREATE_NO_WINDOW;
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 use std::{
-    fs,
-    path::{Path, PathBuf},
+    path::Path,
     process::{Command, Stdio},
-    time::{SystemTime, UNIX_EPOCH},
 };
 use tauri::{AppHandle, Manager, Runtime};
 use tauri_plugin_clipboard_manager::ClipboardExt;
@@ -53,193 +51,8 @@ fn expand_home_path(raw: &str, home: Option<&Path>) -> String {
     trimmed.to_string()
 }
 
-fn percent_decode_utf8(input: &str) -> Result<String, String> {
-    let bytes = input.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut index = 0;
-    while index < bytes.len() {
-        if bytes[index] == b'%' {
-            if index + 2 >= bytes.len() {
-                return Err("malformed percent-encoded filename header".to_string());
-            }
-            let hex = std::str::from_utf8(&bytes[index + 1..index + 3])
-                .map_err(|_| "malformed percent-encoded filename header".to_string())?;
-            let value = u8::from_str_radix(hex, 16)
-                .map_err(|_| "malformed percent-encoded filename header".to_string())?;
-            out.push(value);
-            index += 3;
-        } else {
-            out.push(bytes[index]);
-            index += 1;
-        }
-    }
-    String::from_utf8(out).map_err(|_| "filename header is not valid UTF-8".to_string())
-}
-
-fn is_windows_reserved_device_name(filename: &str) -> bool {
-    let stem = filename.split('.').next().unwrap_or("").trim();
-    let upper = stem.to_ascii_uppercase();
-    matches!(
-        upper.as_str(),
-        "CON"
-            | "PRN"
-            | "AUX"
-            | "NUL"
-            | "COM1"
-            | "COM2"
-            | "COM3"
-            | "COM4"
-            | "COM5"
-            | "COM6"
-            | "COM7"
-            | "COM8"
-            | "COM9"
-            | "LPT1"
-            | "LPT2"
-            | "LPT3"
-            | "LPT4"
-            | "LPT5"
-            | "LPT6"
-            | "LPT7"
-            | "LPT8"
-            | "LPT9"
-    )
-}
-
-pub(crate) fn sanitize_download_filename(raw: &str) -> String {
-    let basename = raw.trim().rsplit(['/', '\\']).next().unwrap_or("").trim();
-    let cleaned: String = basename
-        .chars()
-        .filter(|ch| {
-            !ch.is_control() && !matches!(ch, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
-        })
-        .collect();
-    let trimmed = cleaned.trim().trim_end_matches('.');
-    if trimmed.is_empty() || trimmed == "." || trimmed == ".." {
-        "download".to_string()
-    } else if is_windows_reserved_device_name(trimmed) {
-        format!("_{trimmed}")
-    } else {
-        trimmed.to_string()
-    }
-}
-
-pub(crate) fn handle_download<R: Runtime>(
-    webview: tauri::Webview<R>,
-    event: tauri::webview::DownloadEvent<'_>,
-) -> bool {
-    use std::sync::{LazyLock, Mutex};
-    use tauri::webview::DownloadEvent;
-    static ACTIVE: LazyLock<Mutex<Downloads>> = LazyLock::new(Default::default);
-    let active = || ACTIVE.lock().unwrap_or_else(|e| e.into_inner());
-    match event {
-        DownloadEvent::Requested {
-            url, destination, ..
-        } => {
-            let suggested = destination
-                .file_name()
-                .and_then(|name| name.to_str())
-                .unwrap_or("download");
-            let downloads = match webview.app_handle().path().download_dir() {
-                Ok(path) => path,
-                Err(error) => {
-                    eprintln!("overlay: [download_directory_unavailable] {error}");
-                    return false;
-                }
-            };
-            if let Err(error) = fs::create_dir_all(&downloads) {
-                eprintln!("overlay: [download_directory_failed] {error}");
-                return false;
-            }
-            match active().reserve(url.as_str(), &downloads, suggested) {
-                Ok(path) => *destination = path,
-                Err(error) => {
-                    eprintln!("overlay: [download_reservation_failed] {error}");
-                    return false;
-                }
-            }
-        }
-        DownloadEvent::Finished { url, path, .. } => active().finish(url.as_str(), path.as_deref()),
-        _ => {}
-    }
-    true
-}
-
-#[derive(Default)]
-struct Downloads {
-    // Some platforms supply only a URL at completion. Keep all ambiguous
-    // paths until the last concurrent transfer of that URL settles.
-    active: std::collections::HashMap<String, (usize, Vec<PathBuf>)>,
-}
-
-impl Downloads {
-    fn reserve(&mut self, url: &str, dir: &Path, filename: &str) -> Result<PathBuf, String> {
-        self.reserve_from(url, dir, filename, 0)
-    }
-
-    fn reserve_from(
-        &mut self,
-        url: &str,
-        dir: &Path,
-        filename: &str,
-        start: u32,
-    ) -> Result<PathBuf, String> {
-        let safe = sanitize_download_filename(filename);
-        let name = Path::new(&safe);
-        let stem = name
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("download");
-        let ext = name
-            .extension()
-            .and_then(|s| s.to_str())
-            .map(|s| format!(".{s}"))
-            .unwrap_or_default();
-        let stamp = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_millis();
-        for index in start..=u32::MAX {
-            let path = match index {
-                0 => dir.join(&safe),
-                1..=9999 => dir.join(format!("{stem} ({index}){ext}")),
-                _ => dir.join(format!("{stem}-{stamp}-{index}{ext}")),
-            };
-            if self
-                .active
-                .values()
-                .any(|(_, paths)| paths.iter().any(|p| same_destination(p, &path)))
-                || path.try_exists().map_err(|e| e.to_string())?
-            {
-                continue;
-            }
-            let (count, paths) = self.active.entry(url.to_owned()).or_default();
-            *count += 1;
-            paths.push(path.clone());
-            return Ok(path);
-        }
-        Err("Download destination exhausted".into())
-    }
-
-    fn finish(&mut self, url: &str, path: Option<&Path>) {
-        if let Some((count, paths)) = self.active.get_mut(url) {
-            *count -= 1;
-            if *count == 0 {
-                self.active.remove(url);
-            } else if let Some(path) = path {
-                paths.retain(|p| !same_destination(p, path));
-            }
-        }
-    }
-}
-
-fn same_destination(left: &Path, right: &Path) -> bool {
-    if cfg!(any(windows, target_os = "macos")) {
-        left.to_string_lossy().to_lowercase() == right.to_string_lossy().to_lowercase()
-    } else {
-        left == right
-    }
-}
+mod downloads;
+pub(crate) use downloads::{handle_download, sanitize_download_filename, save_file};
 
 pub(crate) fn open_path<R: Runtime>(app: AppHandle<R>, path: String) -> Result<bool, String> {
     if path.trim().is_empty() {
@@ -254,54 +67,12 @@ pub(crate) fn open_path<R: Runtime>(app: AppHandle<R>, path: String) -> Result<b
         .map_err(|err| err.to_string())
 }
 
-pub(crate) async fn save_file<R: Runtime>(
-    app: AppHandle<R>,
-    request: tauri::ipc::Request<'_>,
-) -> Result<bool, String> {
-    let bytes = match request.body() {
-        tauri::ipc::InvokeBody::Raw(raw) => raw.clone(),
-        tauri::ipc::InvokeBody::Json(_) => {
-            return Err("file.save requires a raw binary IPC payload".to_string());
-        }
-    };
-    let raw_name = request
-        .headers()
-        .get("x-opencorvus-filename")
-        .and_then(|value| value.to_str().ok())
-        .unwrap_or("download");
-    let decoded_name = percent_decode_utf8(raw_name)?;
-    let filename = sanitize_download_filename(&decoded_name);
-    let picked = tauri::async_runtime::spawn_blocking(move || {
-        let mut dialog = app.dialog().file().set_file_name(&filename);
-        if let Ok(downloads) = app.path().download_dir() {
-            if downloads.is_dir() {
-                dialog = dialog.set_directory(downloads);
-            }
-        }
-        dialog.blocking_save_file()
-    })
-    .await
-    .map_err(|err| format!("save file dialog task failed: {err}"))?;
-    let Some(file_path) = picked else {
-        return Ok(false);
-    };
-    let dest = file_path
-        .into_path()
-        .map_err(|_| "selected save destination is not a filesystem path".to_string())?;
-    tauri::async_runtime::spawn_blocking(move || fs::write(&dest, &bytes))
-        .await
-        .map_err(|err| format!("save file write task failed: {err}"))?
-        .map_err(|err| format!("failed to write file: {err}"))?;
-    Ok(true)
-}
-
 pub(crate) fn validate_external_open_url(raw: &str) -> Result<tauri::Url, String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return Err("An external URL is required".to_string());
     }
-    let parsed = tauri::Url::parse(trimmed)
-        .map_err(|error| format!("Not a valid URL: {trimmed} ({error})"))?;
+    let parsed = tauri::Url::parse(trimmed).map_err(|_| "Not a valid URL".to_string())?;
     if parsed.scheme() != "http" && parsed.scheme() != "https" {
         return Err(format!(
             "Only http(s) URLs can be opened externally; got {}",
@@ -531,6 +302,8 @@ pub(crate) async fn pick_dir<R: Runtime>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(windows)]
+    use std::fs;
 
     #[test]
     fn external_launcher_confirms_spawn_and_reaps_the_real_exit() {
@@ -757,22 +530,9 @@ mod tests {
     }
 
     #[test]
-    fn save_file_filename_sanitization_and_decoding() {
-        assert_eq!(
-            percent_decode_utf8("Q4%20%E6%8A%A5%E5%91%8A.pdf").unwrap(),
-            "Q4 报告.pdf"
-        );
-        assert_eq!(
-            sanitize_download_filename("../dir/Q4 报告.pdf"),
-            "Q4 报告.pdf"
-        );
-        assert_eq!(sanitize_download_filename("a:b*c?.txt"), "abc.txt");
-        assert_eq!(sanitize_download_filename(".."), "download");
-        assert_eq!(sanitize_download_filename("   "), "download");
-        assert_eq!(sanitize_download_filename("CON.txt"), "_CON.txt");
-        assert_eq!(sanitize_download_filename("nul"), "_nul");
-        assert_eq!(sanitize_download_filename("COM1.log"), "_COM1.log");
-        assert_eq!(sanitize_download_filename("LPT9"), "_LPT9");
+    fn download_names_normalize_windows_aliases_before_device_checks() {
+        assert_eq!(sanitize_download_filename("report ."), "report");
+        assert_eq!(sanitize_download_filename("CON . ."), "_CON");
     }
 
     #[test]
@@ -789,21 +549,32 @@ mod tests {
                 .as_str(),
             "http://127.0.0.1:7878/ui/"
         );
-        for blocked in [
-            "",
-            "   ",
-            "file:///C:/Windows/System32/calc.exe",
-            "file:///etc/passwd",
-            "javascript:alert(1)",
-            "ms-msdt:/id%20PCWDiagnostic",
-            "search-ms:query=passwords",
-            "smb://evil.example/share",
-            "https://user:secret@example.com/",
-            "https://user@example.com/",
+        for (blocked, expected) in [
+            ("", "An external URL is required"),
+            ("   ", "An external URL is required"),
+            ("https://user:secret@[broken", "Not a valid URL"),
+            (
+                "https://user:secret@example.com/",
+                "URLs with embedded credentials cannot be opened externally",
+            ),
+            (
+                "https://user@example.com/",
+                "URLs with embedded credentials cannot be opened externally",
+            ),
         ] {
-            assert!(
-                validate_external_open_url(blocked).is_err(),
-                "expected external open URL to be rejected: {blocked}"
+            assert_eq!(validate_external_open_url(blocked).unwrap_err(), expected);
+        }
+        for (blocked, scheme) in [
+            ("file:///C:/Windows/System32/calc.exe", "file"),
+            ("file:///etc/passwd", "file"),
+            ("javascript:alert(1)", "javascript"),
+            ("ms-msdt:/id%20PCWDiagnostic", "ms-msdt"),
+            ("search-ms:query=passwords", "search-ms"),
+            ("smb://evil.example/share", "smb"),
+        ] {
+            assert_eq!(
+                validate_external_open_url(blocked).unwrap_err(),
+                format!("Only http(s) URLs can be opened externally; got {scheme}")
             );
         }
     }
@@ -829,42 +600,6 @@ mod tests {
         assert_eq!(
             expand_home_path("/tmp/report.pdf", Some(home)),
             "/tmp/report.pdf"
-        );
-    }
-
-    #[test]
-    fn timestamp_download_keeps_sanitized_extension_and_pathless_completions_settle() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut downloads = Downloads::default();
-        let path = downloads
-            .reserve_from("a", dir.path(), "../export.p?df", 10000)
-            .unwrap();
-        assert_eq!(path.extension().unwrap(), "pdf");
-        downloads.finish("a", None);
-        assert_eq!(
-            downloads
-                .reserve("b", dir.path(), path.file_name().unwrap().to_str().unwrap())
-                .unwrap(),
-            path
-        );
-    }
-
-    #[test]
-    fn resolve_unique_download_path_avoids_overwriting_existing_files() {
-        let dir = tempfile::tempdir().expect("create temp downloads dir");
-        let mut downloads = Downloads::default();
-        let first = downloads.reserve("a", dir.path(), "report.pdf").unwrap();
-        assert_eq!(first, dir.path().join("report.pdf"));
-        fs::write(&first, b"one").expect("seed existing file");
-        let second = downloads.reserve("a", dir.path(), "report.pdf").unwrap();
-        assert_eq!(second, dir.path().join("report (1).pdf"));
-
-        let third = downloads.reserve("a", dir.path(), "report.pdf").unwrap();
-        assert_eq!(third, dir.path().join("report (2).pdf"));
-        downloads.finish("a", Some(&second));
-        assert_eq!(
-            downloads.reserve("b", dir.path(), "report.pdf").unwrap(),
-            second
         );
     }
 }

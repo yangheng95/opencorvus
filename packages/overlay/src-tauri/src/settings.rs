@@ -141,7 +141,10 @@ fn validate_overlay_settings(settings: OverlaySettings) -> Result<OverlaySetting
         ("directory", settings.directory.as_deref()),
         ("workspaceTaskID", settings.workspace_task_id.as_deref()),
         ("lastSelectedModel", settings.last_selected_model.as_deref()),
-        ("lastSelectedVariant", settings.last_selected_variant.as_deref()),
+        (
+            "lastSelectedVariant",
+            settings.last_selected_variant.as_deref(),
+        ),
         (
             "workspaceDirectory",
             settings.workspace_directory.as_deref(),
@@ -435,7 +438,9 @@ pub(crate) fn mutate_overlay_settings(
             "workspaceDirectory" => next.workspace_directory = payload.workspace_directory.clone(),
             "desktopNotifications" => next.desktop_notifications = payload.desktop_notifications,
             "lastSelectedModel" => next.last_selected_model = payload.last_selected_model.clone(),
-            "lastSelectedVariant" => next.last_selected_variant = payload.last_selected_variant.clone(),
+            "lastSelectedVariant" => {
+                next.last_selected_variant = payload.last_selected_variant.clone()
+            }
             _ => return Err(format!("Unknown overlay setting: {field}")),
         }
     }

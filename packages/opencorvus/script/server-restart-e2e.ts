@@ -79,6 +79,10 @@ import {
 } from "@opencorvus-ai/util/test-runtime-environment"
 import { prepareTestProcessSupervisor } from "./prepare-test-process-supervisor"
 
+function boundedFetch(target: string | URL, init?: RequestInit) {
+  return fetch(target, { ...init, signal: AbortSignal.timeout(5_000) })
+}
+
 const resultPath = path.resolve(process.env.SERVER_RESTART_RESULT ?? ".server-restart-result.json")
 const binaryInput = process.env.SERVER_RESTART_BINARY
 if (binaryInput) assert(path.isAbsolute(binaryInput), "SERVER_RESTART_BINARY must be an absolute executable path")
@@ -448,9 +452,8 @@ try {
     const request = async (route: string, method = "GET", body?: unknown) => {
       const target = new URL(route, url)
       target.searchParams.set("directory", directory)
-      const response = await fetch(target, {
+      const response = await boundedFetch(target, {
         method,
-        signal: AbortSignal.timeout(5000),
         headers: { "content-type": "application/json" },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       })
@@ -825,7 +828,7 @@ try {
       assert.equal(sdkRecord.owner!.inJob, true)
     }
     sdkRecord.url = sdkServer.url
-    const refused = await fetch(`${sdkServer.url}/restart`, {
+    const refused = await boundedFetch(`${sdkServer.url}/restart`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: "{}",
@@ -833,25 +836,27 @@ try {
     sdkRecord.refused = { status: refused.status, body: await refused.json() }
     assert.equal(sdkRecord.refused.status, 503)
     assert.equal(sdkRecord.refused.body.data.reason, "containing_job")
-    const health = await fetch(`${sdkServer.url}/global/health`)
+    const health = await boundedFetch(`${sdkServer.url}/global/health`)
     sdkRecord.health = { status: health.status, body: await health.json() }
     assert.equal(health.status, 200)
-    await sdkServer.close()
-    sdkRecord.physicalDisposition = observeRuntimeProcessOccurrence(sdkRecord.owner!)
-    assert.equal(sdkRecord.physicalDisposition, "dead_or_reused")
-    if (binary) {
-      sdkRecord.helperDisposition = observeRuntimeProcessOccurrence(sdkRecord.helperOwner!)
-      assert.equal(sdkRecord.helperDisposition, "dead_or_reused")
-    }
-    sdkRecord.status = "passed"
   } finally {
-    await sdkServer?.close()
-    process.chdir(previousDirectory)
-    for (const [key, value] of Object.entries(previousEnvironment)) {
-      if (value === undefined) delete process.env[key]
-      else process.env[key] = value
+    try {
+      await sdkServer?.close()
+    } finally {
+      process.chdir(previousDirectory)
+      for (const [key, value] of Object.entries(previousEnvironment)) {
+        if (value === undefined) delete process.env[key]
+        else process.env[key] = value
+      }
     }
   }
+  sdkRecord.physicalDisposition = observeRuntimeProcessOccurrence(sdkRecord.owner!)
+  assert.equal(sdkRecord.physicalDisposition, "dead_or_reused")
+  if (binary) {
+    sdkRecord.helperDisposition = observeRuntimeProcessOccurrence(sdkRecord.helperOwner!)
+    assert.equal(sdkRecord.helperDisposition, "dead_or_reused")
+  }
+  sdkRecord.status = "passed"
 
   if (!binary) {
     const { beginRestartHandoff } = await import("@/server/restart-handoff")
@@ -892,7 +897,7 @@ try {
         }).catch((error) => error)
         assert.equal(result, failure)
         record.error = { name: result.name, message: result.message }
-        record.response = await (await fetch(listener.url)).text()
+        record.response = await (await boundedFetch(listener.url)).text()
         record.currentOwner = currentRuntimeProcessOccurrence()
         assert.equal(record.response, "original listener remains available")
         assert.deepEqual(record.currentOwner, owner)
@@ -957,7 +962,7 @@ try {
         if (scenario.expectedError) assert.equal(fault.error?.name, scenario.expectedError)
         if (scenario.expectedMessage) assert.equal(fault.error?.message, scenario.expectedMessage)
         assert.equal(fault.restored, true)
-        assert.equal(await (await fetch(`http://127.0.0.1:${port}`)).text(), responseText)
+        assert.equal(await (await boundedFetch(`http://127.0.0.1:${port}`)).text(), responseText)
         fault.status = "passed"
       } finally {
         await listener.stop(true)
@@ -1027,9 +1032,10 @@ try {
         currentOccurrenceID: context.owner.occurrenceID,
       })
       assert.equal(primitive.liveRecovery.retainedLive, 1)
-      primitive.response = await (await fetch(childURL!)).text()
+      primitive.response = await (await boundedFetch(childURL!)).text()
       assert.equal(primitive.response, "committed successor")
-      await fetch(new URL("shutdown", childURL))
+      await boundedFetch(new URL("shutdown", childURL))
+      childURL = undefined
       await child.settled
       primitive.settlement = await jsonFile(path.join(context.root, "settled.json"))
       assert.equal(primitive.settlement!.target_pid, ready.successor.pid)
@@ -1040,7 +1046,7 @@ try {
       assert.equal(primitive.terminalRecovery.removed, 1)
       primitive.status = "passed"
     } finally {
-      if (childURL) await fetch(new URL("shutdown", childURL)).catch(() => undefined)
+      if (childURL) await boundedFetch(new URL("shutdown", childURL)).catch(() => undefined)
       try {
         await child.dispose()
       } catch (error) {

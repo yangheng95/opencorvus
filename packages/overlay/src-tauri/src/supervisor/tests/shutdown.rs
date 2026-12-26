@@ -1,0 +1,295 @@
+use super::*;
+
+#[test]
+fn managed_backend_process_observation_returns_terminal_exit_evidence() {
+    let root = unique_sidecar_test_dir("oc-sidecar-terminal-observation");
+    std::fs::create_dir_all(&root).expect("test root should be created");
+    let log_path = root.join("sidecar.log");
+    std::fs::write(&log_path, "backend startup failure detail\n")
+        .expect("captured startup output should be written");
+
+    let mut child = Sidecar::spawn(
+        Command::new(std::env::current_exe().unwrap()).arg("--help"),
+        None,
+        false,
+    )
+    .unwrap();
+    child.start().unwrap();
+    let status = child.child.wait().unwrap();
+    assert!(status.success());
+
+    let server = Server::default();
+    {
+        let mut state = server.state.lock().expect("server state should lock");
+        state.sidecar = Some(child);
+        state.port = Some(7879);
+        state.sidecar_log_path = Some(log_path.clone());
+    }
+
+    let failure = match observe_server_process(&server) {
+        ManagedBackendProcessObservation::Terminal(failure) => failure,
+        ManagedBackendProcessObservation::Unknown(failure) => panic!("{}", failure.message),
+        ManagedBackendProcessObservation::Running(info) => {
+            panic!("expected terminal observation, received running process {info:?}")
+        }
+        ManagedBackendProcessObservation::Inactive => {
+            panic!("expected terminal observation, received inactive process")
+        }
+    };
+
+    assert_eq!(failure.sidecar_log_path, Some(log_path));
+    assert!(failure.message.starts_with("managed backend exited:"));
+    assert!(failure.message.ends_with("backend startup failure detail"));
+    std::fs::remove_dir_all(&root).expect("test root should be removed");
+}
+
+#[test]
+fn poisoned_owner_reports_the_same_failure_to_observation_cleanup_and_retry() {
+    let server = Arc::new(Server::default());
+    let other = Arc::clone(&server);
+    let worker = thread::spawn(move || {
+        let _owner = other.owner().unwrap();
+        panic!("controlled owner failure");
+    });
+    assert!(worker.join().is_err());
+    let error = "[state_poisoned] managed backend owner".to_string();
+    assert_eq!(server.current_outcome(), Err(error.clone()));
+    assert_eq!(
+        stop_with_timeout(&server, StopPolicy::Replacement, Duration::ZERO),
+        Err(error.clone())
+    );
+    assert_eq!(
+        observe_server_process(&server).current_server_info(),
+        Err(error.clone())
+    );
+    assert_eq!(
+        server.record_attempt(&ManagedServerOutcome::External),
+        Err(error)
+    );
+}
+
+#[test]
+fn failed_replacement_reports_its_attempt_then_observes_the_original_until_exit() {
+    use crate::{contracts::StartupStage, lifecycle::start_configured_server};
+    let refusal = "shutdown refused: HTTP 409: live lifecycle occurrence owns the process (occurrenceID=busy)";
+    let timeout = "Managed backend shutdown deadline expired";
+    for (status, body, expected) in [
+        (
+            "409 Conflict",
+            r#"{"ok":false,"occurrenceID":"busy"}"#,
+            refusal,
+        ),
+        ("200 OK", r#"{"ok":true}"#, timeout),
+    ] {
+        let listener = TcpListener::bind((LOCAL_SERVER_HOST, 0)).unwrap();
+        with_live_child(
+            listener.local_addr().unwrap().port(),
+            |server, info, launch| {
+                let health = respond_once(
+                    listener.try_clone().unwrap(),
+                    http_response("200 OK", r#"{"healthy":true}"#),
+                );
+                let ready = start_configured_server(
+                    server,
+                    Ok(None),
+                    |_| Ok(info.clone()),
+                    |_| unreachable!(),
+                )
+                .unwrap();
+                health.join().unwrap();
+                assert_eq!(ready, ManagedServerOutcome::Ready(info));
+                let shutdown = respond_once(listener, http_response(status, body));
+                let attempt = start_configured_server(
+                    server,
+                    Ok(None),
+                    |stage| {
+                        *stage = StartupStage::Stop;
+                        let _operation = server.operation()?;
+                        stop_with_timeout(server, StopPolicy::Replacement, Duration::ZERO)?
+                            .require_clean()?;
+                        unreachable!()
+                    },
+                    |_| Ok(launch.sidecar_log_path.clone()),
+                )
+                .unwrap();
+                shutdown.join().unwrap();
+                let ManagedServerOutcome::Failed(failure) = attempt else {
+                    panic!("restart failure expected")
+                };
+                assert_eq!(
+                    (failure.stage, failure.detail.as_str()),
+                    (StartupStage::Stop, expected)
+                );
+                assert_eq!(server.current_outcome(), Ok(ready));
+                exit_live_child(server);
+                let ManagedServerOutcome::Failed(terminal) = server.current_outcome().unwrap()
+                else {
+                    panic!("terminal receipt expected")
+                };
+                assert_eq!(
+                    (&terminal.execution_id, &terminal.stage),
+                    (&launch.id, &StartupStage::Health)
+                );
+                assert_eq!(
+                    server.current_outcome(),
+                    Ok(ManagedServerOutcome::Failed(terminal))
+                );
+                let envelope: serde_json::Value =
+                    serde_json::from_slice(&fs::read(&launch.path).unwrap()).unwrap();
+                assert_eq!(envelope["process_occurrence_id"], launch.id);
+                assert_eq!(envelope["state"], "early_exit");
+                assert_eq!(envelope["exit_code"], 0);
+            },
+        );
+    }
+}
+
+#[test]
+fn current_outcome_reconciles_an_independent_exit() {
+    with_live_child(7878, |server, info, launch| {
+        server
+            .record_attempt(&ManagedServerOutcome::Ready(info.clone()))
+            .unwrap();
+        assert_eq!(
+            server.current_outcome(),
+            Ok(ManagedServerOutcome::Ready(info))
+        );
+        exit_live_child(server);
+        let ManagedServerOutcome::Failed(failure) = server.current_outcome().unwrap() else {
+            panic!("terminal receipt required")
+        };
+        assert_eq!(failure.execution_id, launch.id);
+        assert_eq!(
+            server.current_outcome(),
+            Ok(ManagedServerOutcome::Failed(failure))
+        );
+    });
+}
+
+#[test]
+fn replacement_retains_refused_and_timed_out_children_until_explicit_teardown() {
+    let refusal = "shutdown refused: HTTP 409: live lifecycle occurrence owns the process (occurrenceID=busy)";
+    for (status, body, expected) in [
+        (
+            "409 Conflict",
+            r#"{"ok":false,"occurrenceID":"busy"}"#,
+            StopReceipt::Refused {
+                status: 409,
+                detail: refusal.into(),
+            },
+        ),
+        ("200 OK", r#"{"ok":true}"#, StopReceipt::DeadlineExpired),
+    ] {
+        let listener = TcpListener::bind((LOCAL_SERVER_HOST, 0)).unwrap();
+        with_live_child(listener.local_addr().unwrap().port(), |server, info, _| {
+            let worker = respond_once(listener, http_response(status, body));
+            let result =
+                stop_with_timeout(server, StopPolicy::Replacement, Duration::ZERO).unwrap();
+            assert_eq!(result, expected);
+            let expected_error = if status == "409 Conflict" {
+                refusal
+            } else {
+                "Managed backend shutdown deadline expired"
+            };
+            assert_eq!(result.require_clean(), Err(expected_error.into()));
+            worker.join().unwrap();
+            assert_eq!(
+                observe_server_process(server)
+                    .current_server_info()
+                    .unwrap(),
+                Some(info)
+            );
+            let forced =
+                stop_with_timeout(server, StopPolicy::FailedStartup, Duration::ZERO).unwrap();
+            assert!(matches!(
+                forced,
+                StopReceipt::Settled {
+                    root: RootExit::Forced,
+                    descendants_forced: false,
+                    ..
+                }
+            ));
+            assert_eq!(
+                forced.require_clean(),
+                Err("Managed backend required forced termination".into())
+            );
+        })
+    }
+}
+
+#[test]
+fn admitted_stop_requires_a_settled_application_receipt_and_successful_exit() {
+    let listener = TcpListener::bind((LOCAL_SERVER_HOST, 0)).unwrap();
+    with_live_child(
+        listener.local_addr().unwrap().port(),
+        |server, _, launch| {
+            let input = server
+                .state
+                .lock()
+                .unwrap()
+                .sidecar
+                .as_mut()
+                .unwrap()
+                .child
+                .stdin
+                .take()
+                .unwrap();
+            let launch = launch.clone();
+            let worker = respond_once(listener, http_response("200 OK", r#"{"ok":true}"#));
+            let exit = thread::spawn(move || {
+                worker.join().unwrap();
+                let settlement = serde_json::json!({
+                    "schema_version": 1,
+                    "process_occurrence_id": launch.id,
+                    "source": "tauri-supervisor",
+                    "reason": "restart",
+                    "requested_at_ms": launch.started_at_ms,
+                    "phase": "settled",
+                });
+                fs::write(&launch.shutdown_request_path, settlement.to_string()).unwrap();
+                drop(input);
+            });
+            let receipt =
+                stop_with_timeout(server, StopPolicy::Replacement, Duration::from_secs(5)).unwrap();
+            assert!(
+                matches!(receipt, StopReceipt::Settled { root: RootExit::Graceful, status, descendants_forced: false } if status.success())
+            );
+            assert_eq!(receipt.require_clean(), Ok(()));
+            exit.join().unwrap();
+        },
+    );
+}
+
+#[test]
+fn malformed_shutdown_retains_only_evidence_and_retries_original_exit() {
+    with_live_child(43317, |server, _, launch| {
+        fs::write(&launch.shutdown_request_path, "{").unwrap();
+        exit_live_child(server);
+        let ManagedBackendProcessObservation::Terminal(failure) = observe_server_process(server)
+        else {
+            panic!("expected terminal observation")
+        };
+        assert!(failure.message.contains("terminal_evidence_pending"));
+        let lease_path = launch
+            .sidecar_log_path
+            .parent()
+            .unwrap()
+            .join(".opencorvus-sidecar-leases/sidecar-test.lock");
+        let lease = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(lease_path)
+            .unwrap();
+        lease
+            .try_lock()
+            .expect("retired payload admits an exclusive lease");
+        fs::remove_file(&launch.shutdown_request_path).unwrap();
+        assert!(matches!(
+            observe_server_process(server),
+            ManagedBackendProcessObservation::Inactive
+        ));
+        let receipt: serde_json::Value =
+            serde_json::from_slice(&fs::read(&launch.path).unwrap()).unwrap();
+        assert_eq!(receipt["state"], "early_exit");
+    })
+}

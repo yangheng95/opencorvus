@@ -1,0 +1,242 @@
+---
+import { releaseHistory } from "../lib/changelog"
+import type { WebsiteDownloadManifest } from "../../../../script/generate-website-download-manifest"
+import { resolveLandingDownloads, formatBytes } from "../lib/landing-downloads"
+import { landingCopy } from "../content/landing-copy"
+import type { PublicLocale } from "../content/public-market"
+
+type Props = {
+  locale: PublicLocale
+}
+
+const { locale } = Astro.props
+const copy = landingCopy[locale]
+
+// Deployment supplies a versioned manifest. Local source builds may have none.
+const manifests = import.meta.glob<WebsiteDownloadManifest>("../../public/downloads/latest.json", {
+  eager: true,
+  import: "default",
+})
+const downloads = resolveLandingDownloads(Object.values(manifests)[0], releaseHistory[0]!.version, import.meta.env.SELECTED_DOWNLOAD_VERSION)
+---
+
+{/*
+  The download is server-rendered with every real installer link before any script runs.
+  Platform detection only updates the default button target.
+*/}
+<div
+  class="oc-download"
+  data-oc-download
+  data-download-verb={copy.hero.download.verb}
+  data-download-version={downloads.version ?? ""}
+>
+  <a
+    class="oc-btn oc-btn-primary oc-btn-m oc-download-primary"
+    href={downloads.releaseUrl}
+    data-oc-download-primary
+  >
+    <span data-oc-download-label>
+      {copy.hero.download.label}{downloads.version && ` · ${downloads.version}`}
+    </span>
+  </a>
+
+  {
+    downloads.version && (
+      <details class="oc-download-menu" data-oc-download-menu>
+        <summary
+          class="oc-btn oc-btn-primary oc-btn-m oc-download-toggle"
+          aria-label={copy.hero.download.menuLabel}
+          title={copy.hero.download.menuLabel}
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m6 9 6 6 6-6"></path>
+          </svg>
+        </summary>
+
+        <div class="oc-glass-dropdown oc-download-panel">
+          <p class="oc-eyebrow oc-download-panel-title">{copy.hero.download.allPlatforms}</p>
+          {
+            downloads.groups.map((group) => (
+              <section class="oc-download-group">
+                <p class="oc-download-group-name">{group.label}</p>
+                <ul>
+                  {group.assets.map((asset) => (
+                    <li>
+                      <a
+                        href={asset.url}
+                        download={asset.fileName}
+                        title={asset.fileName}
+                        data-oc-download-asset
+                        data-oc-download-platform={asset.platform}
+                        data-oc-download-architecture={asset.architecture}
+                        data-oc-download-format={asset.format}
+                        data-oc-download-file={asset.fileName}
+                        data-oc-download-version={downloads.version}
+                      >
+                        <span class="oc-download-asset-meta">
+                          <span>{asset.architecture} · {asset.format} · {downloads.version}</span>
+                          <span class="oc-download-file">{asset.fileName}</span>
+                        </span>
+                        <span class="oc-download-size">{formatBytes(asset.bytes, locale)}</span>
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ))
+          }
+          <p class="oc-text-xs oc-text-description oc-download-note">
+            {copy.hero.download.releaseNote}
+            {downloads.version && ` · ${downloads.version}`}
+          </p>
+        </div>
+      </details>
+    )
+  }
+</div>
+
+<style>
+  /* ------------------------------------------------------- download */
+
+  .oc-download {
+    position: relative;
+    display: inline-flex;
+    align-items: stretch;
+  }
+
+  .oc-download:has(.oc-download-menu) .oc-download-primary {
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+    padding-right: var(--oc-space-4);
+  }
+
+  .oc-download-toggle {
+    border-top-left-radius: 0;
+    border-bottom-left-radius: 0;
+    padding-inline: var(--oc-space-3);
+    border-left: 1px solid var(--oc-btn-primary-divider);
+    list-style: none;
+  }
+
+  .oc-download-toggle::-webkit-details-marker {
+    display: none;
+  }
+
+  .oc-download-toggle svg {
+    transition: transform 0.2s ease;
+  }
+
+  .oc-download-menu {
+    display: flex;
+    align-items: stretch;
+  }
+
+  .oc-download-menu[open] .oc-download-toggle svg {
+    transform: rotate(180deg);
+  }
+
+  .oc-download-panel {
+    position: absolute;
+    z-index: 30;
+    top: calc(100% + var(--oc-space-2));
+    left: 0;
+    width: max(100%, 390px);
+    max-height: min(60vh, 420px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: var(--oc-space-4);
+    text-align: left;
+  }
+
+  .oc-download-panel-title {
+    margin-bottom: var(--oc-space-3);
+  }
+
+  .oc-download-group + .oc-download-group {
+    margin-top: var(--oc-space-4);
+  }
+
+  .oc-download-group-name {
+    margin: 0 0 var(--oc-space-2);
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--oc-color-text-primary);
+  }
+
+  .oc-download-group ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .oc-download-group a {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--oc-space-3);
+    padding: var(--oc-space-2) var(--oc-space-3);
+    border-radius: var(--oc-radius-sm);
+    font-size: 14px;
+    color: var(--oc-color-text-secondary);
+    text-decoration: none;
+    transition:
+      color 0.15s ease,
+      background-color 0.15s ease;
+  }
+
+  .oc-download-group a:hover {
+    color: var(--oc-color-text-primary);
+    background: var(--oc-color-bg-hover);
+  }
+
+  .oc-download-group a[data-detected="true"] {
+    color: var(--oc-color-text-primary);
+    background: var(--oc-color-bg-surface-5);
+  }
+
+  .oc-download-asset-meta {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .oc-download-file {
+    overflow-wrap: anywhere;
+    font-family: var(--oc-font-mono);
+    font-size: 10px;
+    line-height: 1.35;
+    color: var(--oc-color-text-description);
+  }
+
+  .oc-download-size {
+    font-family: var(--oc-font-mono);
+    font-size: 12px;
+    color: var(--oc-color-text-description);
+    white-space: nowrap;
+  }
+
+  .oc-download-note {
+    margin-top: var(--oc-space-4);
+    padding-top: var(--oc-space-3);
+    border-top: 1px solid var(--oc-color-border-subtle);
+  }
+
+  @media (max-width: 448px) {
+    .oc-download {
+      width: 100%;
+    }
+
+    .oc-download-primary {
+      flex: 1;
+    }
+
+    .oc-download-panel {
+      width: 100%;
+    }
+  }
+</style>

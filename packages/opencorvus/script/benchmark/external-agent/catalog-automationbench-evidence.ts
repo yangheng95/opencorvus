@@ -109,17 +109,28 @@ async function sha256(file: string) {
     .digest("hex")
 }
 
+async function readOptional(file: string) {
+  try {
+    return await fs.readFile(file, "utf8")
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
+    return undefined
+  }
+}
+
 async function inspectManifest(directory: string, payload: Result | Failure, isResult: boolean) {
   const manifestPath = path.join(directory, "evidence-manifest.json")
-  const existing = await fs.readFile(manifestPath, "utf8").catch(() => undefined)
-  if (existing) {
+  const existing = await readOptional(manifestPath)
+  if (existing !== undefined) {
     const manifest = JSON.parse(existing) as {
       schema_version: number
+      legacy_generated?: boolean
       run_id?: string
       run_key?: string
       generated_at: number
       files: Array<{ path: string; bytes: number; sha256: string }>
     }
+    if (manifest.legacy_generated) return { ...manifest, verified: false, reason: "legacy_inventory" }
     const actualFiles = (await fs.readdir(directory, { withFileTypes: true }))
       .filter((entry) => entry.isFile() && entry.name !== "evidence-manifest.json")
       .map((entry) => entry.name)
@@ -164,11 +175,12 @@ async function inspectManifest(directory: string, payload: Result | Failure, isR
   )
   const manifest = {
     schema_version: 1,
+    legacy_generated: true,
     generated_at: Date.now(),
     files,
   }
   await fs.writeFile(manifestPath, JSON.stringify(manifest, null, 2) + "\n", { flag: "wx" })
-  return { ...manifest, verified: true, legacy_generated: true }
+  return { ...manifest, verified: false, reason: "legacy_inventory" }
 }
 
 function percent(value: number | undefined) {
@@ -620,10 +632,10 @@ const protectedSecrets = sourceAuthSecretLeaves(
   parseProviderFile(await fs.readFile(path.join(cli.sourceData, "auth.json"), "utf8"), "auth.json"),
 )
 const dispositions = JSON.parse(
-  await fs.readFile(path.join(root, "run-dispositions.json"), "utf8").catch(() => '{"runs":{}}'),
+  (await readOptional(path.join(root, "run-dispositions.json"))) ?? '{"runs":{}}',
 ) as { runs: Record<string, { status: string; reason: string }> }
 const legacyTraceAttestation = JSON.parse(
-  await fs.readFile(path.join(root, "legacy-trace-environment-attestation.json"), "utf8").catch(() => '{"runs":[]}'),
+  (await readOptional(path.join(root, "legacy-trace-environment-attestation.json"))) ?? '{"runs":[]}',
 )
 const legacyTraceAttestationAudit = auditLegacyTraceEnvironmentAttestation(legacyTraceAttestation)
 if ((legacyTraceAttestation.runs?.length ?? 0) > 0 && !legacyTraceAttestationAudit.passed) {

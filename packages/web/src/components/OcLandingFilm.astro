@@ -1,0 +1,326 @@
+---
+import { landingCopy } from "../content/landing-copy"
+import type { PublicLocale } from "../content/public-market"
+
+type Props = {
+  locale: PublicLocale
+}
+
+const { locale } = Astro.props
+const copy = landingCopy[locale]
+const base = import.meta.env.BASE_URL.replace(/\/$/, "")
+const video = copy.hero.video
+---
+
+{/* Cinema 16:9 YouTube Product Film Stage */}
+<div
+  class="oc-video-wrap oc-anchor oc-enter"
+  id="video"
+  style="--oc-enter-y: 22px; animation-delay: 260ms"
+  data-oc-video
+  data-youtube-id={video.youtubeId}
+  data-iframe-title={video.iframeTitle}
+>
+  <div class="oc-video-frame" data-oc-video-stage>
+    <a
+      href={video.youtubeUrl}
+      class="oc-video-facade"
+      data-oc-video-trigger
+      aria-label={video.playAriaLabel}
+    >
+      <img
+        class="oc-video-poster"
+        src={`${base}${video.poster}`}
+        alt={video.posterAlt}
+        width="1920"
+        height="1080"
+        loading="eager"
+        decoding="async"
+        fetchpriority="high"
+      />
+      <span class="oc-video-scrim" aria-hidden="true"></span>
+      <span class="oc-video-play-btn">
+        <span class="oc-video-play-icon" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M8 5.14v14l11-7-11-7Z"></path>
+          </svg>
+        </span>
+        <span class="oc-video-play-text">{video.playLabel}</span>
+        <span class="oc-video-play-dur">{video.duration}</span>
+      </span>
+    </a>
+  </div>
+
+  <div class="oc-video-bar">
+    <div class="oc-video-chapters" role="group" aria-label={video.chaptersAriaLabel}>
+      {
+        video.chapters.map((chapter) => (
+          <a
+            href={`${video.youtubeUrl}?t=${chapter.seconds}s`}
+            class="oc-chapter-pill"
+            data-oc-video-chapter
+            data-seconds={String(chapter.seconds)}
+          >
+            <span class="oc-chapter-time">{chapter.time}</span>
+            <span>{chapter.label}</span>
+          </a>
+        ))
+      }
+    </div>
+
+    <div class="oc-video-bar-meta">
+      <a
+        class="oc-video-yt-link"
+        href={video.youtubeUrl}
+        target="_blank"
+        rel="noopener"
+      >
+        {video.watchOnYoutube} ↗
+      </a>
+    </div>
+  </div>
+</div>
+
+<style>
+  /* ------------------------------------------------ cinema video stage */
+
+  .oc-video-wrap {
+    width: 100%;
+    max-width: 940px;
+    display: flex;
+    flex-direction: column;
+    gap: var(--oc-space-3);
+  }
+
+  @media (min-width: 1024px) {
+    /* Fit headline + CTAs + full 16:9 cinema video + chapter pills cleanly inside the first viewport */
+    .oc-video-wrap {
+      max-width: clamp(720px, calc((100svh - 360px) * 1.7778), 960px);
+    }
+  }
+
+  .oc-video-frame {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    border-radius: 20px;
+    overflow: hidden;
+    border: 1px solid var(--oc-color-border-default);
+    background: #0d1014;
+    box-shadow:
+      0 1px 2px rgba(15, 23, 42, 0.06),
+      0 20px 56px rgba(15, 23, 42, 0.14);
+  }
+
+  :global(:root[data-theme="dark"]) .oc-video-frame {
+    border-color: rgba(255, 255, 255, 0.14);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.08),
+      0 24px 64px rgba(0, 0, 0, 0.55);
+  }
+
+  .oc-video-facade,
+  .oc-chapter-pill {
+    text-decoration: none;
+    line-height: normal;
+    text-align: center;
+  }
+
+  .oc-video-facade {
+    font-family: Arial, sans-serif;
+    position: relative;
+    display: block;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+    overflow: hidden;
+  }
+
+  .oc-video-poster {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .oc-video-facade:hover .oc-video-poster,
+  .oc-video-facade:focus-visible .oc-video-poster {
+    transform: scale(1.015);
+  }
+
+  .oc-video-scrim {
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(circle at center, rgba(10, 14, 20, 0.42) 0%, rgba(10, 14, 20, 0.12) 55%, rgba(10, 14, 20, 0.24) 100%);
+    transition: opacity 0.25s ease;
+  }
+
+  .oc-video-facade:hover .oc-video-scrim {
+    opacity: 0.82;
+  }
+
+  .oc-video-play-btn {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 22px 12px 14px;
+    border-radius: var(--oc-radius-pill);
+    background: rgba(17, 19, 23, 0.88);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    -webkit-backdrop-filter: blur(14px);
+    backdrop-filter: blur(14px);
+    color: #ffffff;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.36);
+    transition:
+      transform 0.25s cubic-bezier(0.22, 1, 0.36, 1),
+      background-color 0.2s ease,
+      box-shadow 0.25s ease;
+  }
+
+  .oc-video-facade:hover .oc-video-play-btn,
+  .oc-video-facade:focus-visible .oc-video-play-btn {
+    transform: translate(-50%, -50%) scale(1.04);
+    background: rgba(17, 19, 23, 0.96);
+    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.44);
+  }
+
+  .oc-video-play-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    background: #10b981;
+    color: #ffffff;
+    padding-left: 2px;
+  }
+
+  .oc-video-play-text {
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+  }
+
+  .oc-video-play-dur {
+    font-family: var(--oc-font-mono);
+    font-size: 12.5px;
+    padding: 2px 8px;
+    border-radius: var(--oc-radius-pill);
+    background: rgba(255, 255, 255, 0.14);
+    color: rgba(255, 255, 255, 0.9);
+  }
+
+  .oc-video-frame :global(iframe) {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border: 0;
+  }
+
+  .oc-video-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--oc-space-3);
+  }
+
+  .oc-video-chapters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .oc-chapter-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 6px 12px;
+    border-radius: var(--oc-radius-pill);
+    border: 1px solid var(--oc-color-border-default);
+    background: var(--oc-color-bg-surface-raised);
+    color: var(--oc-color-text-secondary);
+    font-family: var(--oc-font-body);
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    transition:
+      border-color 0.16s ease,
+      color 0.16s ease,
+      background-color 0.16s ease;
+  }
+
+  .oc-chapter-pill:hover,
+  .oc-chapter-pill[data-active="true"] {
+    border-color: var(--oc-color-text-primary);
+    color: var(--oc-color-text-primary);
+    background: var(--oc-color-bg-overlay);
+  }
+
+  .oc-chapter-time {
+    font-family: var(--oc-font-mono);
+    font-size: 11.5px;
+    color: #059669;
+    font-weight: 600;
+  }
+
+  :global(:root[data-theme="dark"]) .oc-chapter-time {
+    color: #34d399;
+  }
+
+  .oc-video-bar-meta {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .oc-video-yt-link {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--oc-color-text-description);
+    text-decoration: none;
+    white-space: nowrap;
+    transition: color 0.15s ease;
+  }
+
+  .oc-video-yt-link:hover {
+    color: var(--oc-color-text-primary);
+  }
+
+  @media (max-width: 640px) {
+    .oc-video-frame {
+      border-radius: 14px;
+    }
+
+    .oc-video-play-btn {
+      padding: 9px 16px 9px 10px;
+      gap: 9px;
+    }
+
+    .oc-video-play-icon {
+      width: 32px;
+      height: 32px;
+    }
+
+    .oc-video-play-text {
+      font-size: 13.5px;
+    }
+
+    .oc-video-bar {
+      justify-content: center;
+    }
+  }
+</style>

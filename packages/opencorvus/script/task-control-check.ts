@@ -128,9 +128,39 @@ type Checkpoint = {
   processOwners: RuntimeProcessOccurrenceInfo[]
 }
 
+// Each observation owns one deadline across all its requests and body reads.
+// A live event stream or child may move the deadline while a read is pending.
+async function withinDeadline<T>(
+  label: string,
+  deadline: () => number,
+  observe: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  const expired = () => new Error(label + " exceeded its inactivity deadline")
+  if (deadline() <= Date.now()) throw expired()
+  const controller = new AbortController()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<never>((_, reject) => {
+    const check = () => {
+      const remaining = deadline() - Date.now()
+      if (remaining > 0) {
+        timer = setTimeout(check, remaining)
+        return
+      }
+      const error = expired()
+      controller.abort(error)
+      reject(error)
+    }
+    check()
+  })
+  try {
+    return await Promise.race([timeout, observe(controller.signal)])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 class ActivityStream {
   readonly events: StreamEvent[] = []
-  private meaningfulEventCount = 0
   private lastMeaningfulActivity = Date.now()
   private lastDeltaReport = 0
   private failure: unknown
@@ -156,7 +186,6 @@ class ActivityStream {
           const event = JSON.parse(line.slice(5).trim()) as StreamEvent
           this.events.push(event)
           if (event.type !== "task.heartbeat" && event.type !== "task.connected") {
-            this.meaningfulEventCount++
             this.lastMeaningfulActivity = Date.now()
             const now = Date.now()
             if (event.type !== "message.part.delta" || now - this.lastDeltaReport >= 5_000) {
@@ -170,45 +199,46 @@ class ActivityStream {
     }
   }
 
-  async waitFor<T>(label: string, observe: () => Promise<T | undefined>, inactivityMs = INACTIVITY_MS): Promise<T> {
-    let observedEvents = this.meaningfulEventCount
-    let observedActivity = this.lastMeaningfulActivity
-    let deadline = Date.now() + inactivityMs
-    while (Date.now() < deadline) {
+  async waitFor<T>(
+    label: string,
+    observe: (signal: AbortSignal) => Promise<T | undefined>,
+    inactivityMs = INACTIVITY_MS,
+  ): Promise<T> {
+    const started = Date.now()
+    const deadline = () => Math.max(started, this.lastMeaningfulActivity) + inactivityMs
+    while (Date.now() < deadline()) {
       if (this.failure) throw this.failure
-      const value = await observe()
+      const value = await withinDeadline(label, deadline, observe)
       if (value !== undefined) return value
-      if (this.meaningfulEventCount !== observedEvents || this.lastMeaningfulActivity > observedActivity) {
-        observedEvents = this.meaningfulEventCount
-        observedActivity = this.lastMeaningfulActivity
-        deadline = Date.now() + inactivityMs
-      }
-      await Bun.sleep(POLL_INTERVAL_MS)
+      await Bun.sleep(Math.max(0, Math.min(POLL_INTERVAL_MS, deadline() - Date.now())))
     }
-    throw new Error(`${label} produced no meaningful activity for ${inactivityMs}ms`)
+    throw new Error(label + " produced no meaningful activity for " + inactivityMs + "ms")
   }
 }
 
 async function waitForPolling<T>(
   label: string,
-  observe: () => Promise<T | undefined>,
+  observe: (signal: AbortSignal) => Promise<T | undefined>,
   inactivityMs: number,
-  activity?: () => Promise<string | undefined>,
+  activity?: (signal: AbortSignal) => Promise<string | undefined>,
 ): Promise<T> {
-  let activityKey = await activity?.()
-  let deadline = Date.now() + inactivityMs
-  while (Date.now() < deadline) {
-    const value = await observe()
+  let expiresAt = Date.now() + inactivityMs
+  const deadline = () => expiresAt
+  let lastKey = activity && await withinDeadline(label, deadline, activity)
+  while (Date.now() < expiresAt) {
+    const value = await withinDeadline(label, deadline, observe)
     if (value !== undefined) return value
-    const currentActivityKey = await activity?.()
-    if (currentActivityKey !== undefined && currentActivityKey !== activityKey) {
-      activityKey = currentActivityKey
-      deadline = Date.now() + inactivityMs
-      process.stdout.write(`[task-control activity] ${label}: ${currentActivityKey}\n`)
+    if (activity) {
+      const key = await withinDeadline(label, deadline, activity)
+      if (key !== undefined && key !== lastKey) {
+        lastKey = key
+        expiresAt = Date.now() + inactivityMs
+        process.stdout.write("[task-control activity] " + label + ": " + key + "\n")
+      }
     }
-    await Bun.sleep(POLL_INTERVAL_MS)
+    await Bun.sleep(Math.max(0, Math.min(POLL_INTERVAL_MS, expiresAt - Date.now())))
   }
-  throw new Error(`${label} produced no durable activity for ${inactivityMs}ms`)
+  throw new Error(label + " produced no durable activity for " + inactivityMs + "ms")
 }
 
 function requiredOptIn() {
@@ -282,25 +312,34 @@ async function runPhaseProcess(
   })
   let stdout = ""
   let stderr = ""
+  let phaseDeadline = Date.now() + INACTIVITY_MS
   let mirroredStdoutRemainder = ""
   const mirrorTaskControlLines = (text: string) => {
     const lines = (mirroredStdoutRemainder + text).split(/\r?\n/)
     mirroredStdoutRemainder = lines.pop() ?? ""
     for (const line of lines) {
-      if (line.startsWith("[task-control")) process.stdout.write(`[task-control activity] ${phase} received progress\n`)
+      if (!line.startsWith("[task-control")) continue
+      phaseDeadline = Date.now() + INACTIVITY_MS
+      process.stdout.write(`[task-control activity] ${phase} received progress\n`)
     }
   }
+  const stopReaders = new AbortController()
   const collect = async (
     stream: ReadableStream<Uint8Array>,
     append: (text: string) => void,
     mirror: (text: string) => unknown,
   ) => {
     const decoder = new TextDecoder()
-    for await (const chunk of stream) {
-      const text = decoder.decode(chunk, { stream: true })
-      append(text)
-      mirror(text)
-    }
+    await stream.pipeTo(
+      new WritableStream<Uint8Array>({
+        write(chunk) {
+          const text = decoder.decode(chunk, { stream: true })
+          append(text)
+          mirror(text)
+        },
+      }),
+      { signal: stopReaders.signal },
+    )
   }
   const readers = [
     collect(child.stdout, (text) => (stdout += text), mirrorTaskControlLines),
@@ -310,8 +349,25 @@ async function runPhaseProcess(
       () => undefined,
     ),
   ]
-  const exitCode = await child.exited
-  await Promise.all(readers)
+  let exitCode: number
+  try {
+    exitCode = await withinDeadline(phase, () => phaseDeadline, async () => {
+      const [code] = await Promise.all([child.exited, ...readers] as const)
+      return code
+    })
+  } catch (error) {
+    stopReaders.abort(error)
+    if (child.exitCode === null && child.signalCode == null) child.kill("SIGKILL")
+    const cleanupDeadline = Date.now() + 5_000
+    try {
+      await withinDeadline(phase + " forced cleanup", () => cleanupDeadline, async () => {
+        await Promise.all([child.exited, Promise.allSettled(readers)])
+      })
+    } catch (cleanupError) {
+      throw new AggregateError([error, cleanupError], "Task-control child settlement failed")
+    }
+    throw error
+  }
   redactor.collect(JSON.parse(await fs.readFile(path.join(openCorvusRuntimeRoot, "data", "auth.json"), "utf8")))
   stdout = redactor.redact(stdout)
   stderr = redactor.redact(stderr)
@@ -558,7 +614,7 @@ async function runServerPhase(phase: string, runtimeRoot: string) {
     return url
   }
   const json = async <T,>(url: URL, init?: RequestInit, expectedStatus?: number): Promise<T> => {
-    const response = await fetch(url, init)
+    const response = await fetch(url, { ...init, signal: init?.signal ?? AbortSignal.timeout(INACTIVITY_MS) })
     if (!response.ok) {
       throw new Error(`${init?.method ?? "GET"} ${url.pathname} failed ${response.status}: ${await response.text()}`)
     }
@@ -569,18 +625,21 @@ async function runServerPhase(phase: string, runtimeRoot: string) {
     }
     return (await response.json()) as T
   }
-  const board = () => json<Board>(taskUrl("/board"))
-  const debugProjection = async () => {
+  const board = (signal?: AbortSignal) => json<Board>(taskUrl("/board"), { signal })
+  const debugProjection = async (signal?: AbortSignal) => {
     const projection = await json<
       { status: "available"; entries: TaskRootIngress[] } | { status: "unavailable"; error: string }
-    >(taskUrl("/debug/task-root-ingresses"))
+    >(taskUrl("/debug/task-root-ingresses"), { signal })
     if (projection.status !== "available") {
       throw new Error(`Task-root ingress debug projection unavailable: ${projection.error}`)
     }
     return projection.entries
   }
   const openStream = async () => {
-    const response = await fetch(taskUrl("/events"), { signal: abortStream.signal })
+    const deadline = Date.now() + INACTIVITY_MS
+    const response = await withinDeadline("Task event stream connection", () => deadline, (signal) =>
+      fetch(taskUrl("/events"), { signal: AbortSignal.any([abortStream.signal, signal]) }),
+    )
     if (!response.ok) throw new Error(`Task SSE connection failed ${response.status}`)
     const stream = new ActivityStream(response)
     stream.start()
@@ -650,8 +709,8 @@ async function runServerPhase(phase: string, runtimeRoot: string) {
       const lifecycleStream = await openStream()
       const lifecycleConvergence = await lifecycleStream.waitFor(
         "terminal worker lifecycle control convergence",
-        async () => {
-          const current = await board()
+        async (signal) => {
+          const current = await board(signal)
           const lineage = current.artifacts.find((artifact) => artifact.kind === "dispatch_lineage")
           const childSessionID =
             typeof lineage?.payload?.child_session_id === "string" ? lineage.payload.child_session_id : undefined
@@ -666,7 +725,7 @@ async function runServerPhase(phase: string, runtimeRoot: string) {
               (event.payload.status as { type?: unknown; reason?: unknown }).reason === "completed",
           )
           if (!lifecycle) return undefined
-          const ingresses = await debugProjection()
+          const ingresses = await debugProjection(signal)
           const wake = ingresses.find(
             (ingress) =>
               ingress.sourceID === lifecycle.id &&
@@ -744,15 +803,15 @@ async function runServerPhase(phase: string, runtimeRoot: string) {
           ? { metrics, owners: processOwners(Object.values(metrics.owners).flatMap((owner) => owner.pids)) }
           : undefined
       })
-      const dispatched = await stream.waitFor("detached live worker with idle root ingress owner", async () => {
-        const current = await board()
+      const dispatched = await stream.waitFor("detached live worker with idle root ingress owner", async (signal) => {
+        const current = await board(signal)
         const lineage = current.artifacts.find((artifact) => artifact.kind === "dispatch_lineage")
         const childSessionID =
           typeof lineage?.payload?.child_session_id === "string" ? lineage.payload.child_session_id : undefined
         const child = current.executionProjection.occurrences.find(
           (occurrence) => occurrence.sessionID === childSessionID,
         )
-        const activeIngress = activeTaskRootIngresses(await debugProjection()).length > 0
+        const activeIngress = activeTaskRootIngresses(await debugProjection(signal)).length > 0
         return lineage && child && child.latest?.status?.type !== "terminal" && !activeIngress
           ? { childSessionID: childSessionID! }
           : undefined
@@ -763,16 +822,16 @@ async function runServerPhase(phase: string, runtimeRoot: string) {
       const progress = await sendMessage("What is running right now? Answer without stopping the worker.")
       const progressRunning = await stream.waitFor(
         "operator ingress running projection",
-        async () => {
-          const ingress = (await debugProjection()).find((entry) => entry.ingressID === progress.ingress_id)
+        async (signal) => {
+          const ingress = (await debugProjection(signal)).find((entry) => entry.ingressID === progress.ingress_id)
           return ingress && ["leased", "resolved"].includes(ingress.projection.state) ? ingress : undefined
         },
         2_000,
       )
       const progressRunningWithinMs = performance.now() - progressStartedAt
-      await stream.waitFor("progress response while child remains live", async () => {
-        const current = await board()
-        const ingress = (await debugProjection()).find(
+      await stream.waitFor("progress response while child remains live", async (signal) => {
+        const current = await board(signal)
+        const ingress = (await debugProjection(signal)).find(
           (entry) =>
             entry.ingressID === progress.ingress_id &&
             entry.projection.state === "resolved" &&
@@ -794,8 +853,8 @@ async function runServerPhase(phase: string, runtimeRoot: string) {
       if (firstRecovery.wake_status !== "accepted" || secondRecovery.wake_status !== "accepted") {
         throw new Error(`FIFO recovery seed failed: ${JSON.stringify({ firstRecovery, secondRecovery })}`)
       }
-      await stream.waitFor("running ingress before abrupt restart", async () => {
-        const ingress = (await debugProjection()).find((entry) => entry.ingressID === firstRecovery.ingress_id)
+      await stream.waitFor("running ingress before abrupt restart", async (signal) => {
+        const ingress = (await debugProjection(signal)).find((entry) => entry.ingressID === firstRecovery.ingress_id)
         return ingress?.projection.state === "leased" ? ingress : undefined
       })
       const checkpoint: Checkpoint = {
@@ -831,9 +890,9 @@ async function runServerPhase(phase: string, runtimeRoot: string) {
       if (!stream) throw new Error("Cancellation seed requires the real Task event stream")
       const { currentRuntimeOccurrenceID } = await import("@/runtime/process-occurrence")
       const recoveryOwnerOccurrenceID = currentRuntimeOccurrenceID()
-      const recovered = await stream.waitFor("FIFO ingress recovery after backend restart", async () => {
-        await board()
-        const debug = await debugProjection()
+      const recovered = await stream.waitFor("FIFO ingress recovery after backend restart", async (signal) => {
+        await board(signal)
+        const debug = await debugProjection(signal)
         const ingresses = checkpoint.recoveryIngressIDs.map((id) => debug.find((ingress) => ingress.ingressID === id))
         if (!ingresses.every((ingress) => ingress?.projection.state === "resolved")) return undefined
         const activationTimes = ingresses.map((ingress) => ingress?.activations.at(-1)?.activatedAt ?? 0)
@@ -962,8 +1021,8 @@ async function runServerPhase(phase: string, runtimeRoot: string) {
     process.stdout.write(`[task-control phase] ${phase} awaiting terminal cancellation\n`)
     await waitForPolling(
       "terminal cancellation after backend restart",
-      async () => {
-        const current = await board()
+      async (signal) => {
+        const current = await board(signal)
         return current.task.status === "inactive" &&
           !current.task.cancellation &&
           current.executionProjection.stopBoundaries.length
@@ -1096,7 +1155,7 @@ async function runServerPhase(phase: string, runtimeRoot: string) {
         await Instance.provide({
           directory: projectDirectory,
           fn: async () => {
-            const current = await board()
+            const current = await board(AbortSignal.timeout(5_000))
             const assistantMessages = (
               await Promise.all(
                 current.executionProjection.occurrences.map(async (occurrence) => ({

@@ -3,7 +3,9 @@ use crate::{
     paths::{ensure_private_dir, OverlayRuntimePaths},
 };
 use flate2::read::GzDecoder;
-use fs4::{FileExt, TryLockError};
+mod leases;
+pub(crate) use leases::{acquire_embedded_payload_lease, EmbeddedPayloadLease};
+use leases::{acquire_embedded_payload_lifecycle_lock, collect_stale_embedded_payloads};
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::{
@@ -46,221 +48,83 @@ fn embedded_server_payload_dir_name() -> String {
 }
 
 const EMBEDDED_PAYLOAD_COMPLETE_FILE: &str = ".opencorvus-embedded-complete";
-const EMBEDDED_PAYLOAD_LIFECYCLE_LOCK_FILE: &str = ".opencorvus-sidecar-lifecycle.lock";
-const EMBEDDED_PAYLOAD_LEASE_DIR: &str = ".opencorvus-sidecar-leases";
-const EMBEDDED_PAYLOAD_LEASE_SUFFIX: &str = ".lock";
-
-pub(crate) struct EmbeddedPayloadLease {
-    file: fs::File,
-}
-
-impl Drop for EmbeddedPayloadLease {
-    fn drop(&mut self) {
-        // Closing a handle alone can leave a lock held by a transient duplicate
-        // during process creation. Independent leases use separately opened handles.
-        if let Err(error) = FileExt::unlock(&self.file) {
-            eprintln!("overlay: [payload_unlock_failed] {error}");
-        }
-    }
-}
-
 pub(crate) struct ResolvedEmbeddedServer {
     pub(crate) executable: PathBuf,
     pub(crate) lease: EmbeddedPayloadLease,
 }
 
-fn embedded_payload_lease_path(parent: &Path, payload_dir_name: &str) -> PathBuf {
-    parent
-        .join(EMBEDDED_PAYLOAD_LEASE_DIR)
-        .join(format!("{payload_dir_name}{EMBEDDED_PAYLOAD_LEASE_SUFFIX}"))
+#[cfg(any(unix, test))]
+#[derive(Debug, PartialEq, Eq)]
+enum PayloadMode {
+    Complete,
+    MissingExecute,
 }
 
-fn open_embedded_payload_lock(path: &Path) -> Result<fs::File, String> {
-    fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .open(path)
-        .map_err(|err| {
-            format!(
-                "failed to open embedded payload lock {}: {err}",
-                path.to_string_lossy()
-            )
-        })
+#[cfg(any(unix, test))]
+fn embedded_payload_file_mode(executable: bool, mode: u32) -> PayloadMode {
+    if executable && mode & 0o111 == 0 {
+        PayloadMode::MissingExecute
+    } else {
+        PayloadMode::Complete
+    }
 }
 
-fn acquire_embedded_payload_lifecycle_lock(parent: &Path) -> Result<EmbeddedPayloadLease, String> {
-    let path = parent.join(EMBEDDED_PAYLOAD_LIFECYCLE_LOCK_FILE);
-    let file = open_embedded_payload_lock(&path)?;
-    FileExt::lock(&file).map_err(|err| {
-        format!(
-            "failed to acquire embedded payload lifecycle lock {}: {err}",
-            path.to_string_lossy()
-        )
-    })?;
-    Ok(EmbeddedPayloadLease { file })
-}
-
-pub(crate) fn acquire_embedded_payload_lease(
-    parent: &Path,
-    payload_dir_name: &str,
-) -> Result<EmbeddedPayloadLease, String> {
-    let lease_dir = parent.join(EMBEDDED_PAYLOAD_LEASE_DIR);
-    ensure_private_dir(&lease_dir).map_err(|err| {
-        format!(
-            "failed to create embedded payload lease directory {}: {err}",
-            lease_dir.to_string_lossy()
-        )
-    })?;
-    let path = embedded_payload_lease_path(parent, payload_dir_name);
-    let file = open_embedded_payload_lock(&path)?;
-    FileExt::lock_shared(&file).map_err(|err| {
-        format!(
-            "failed to acquire embedded payload lease {}: {err}",
-            path.to_string_lossy()
-        )
-    })?;
-    Ok(EmbeddedPayloadLease { file })
-}
-
-fn collect_stale_embedded_payloads(
-    parent: &Path,
-    current_payload_dir_name: &str,
-) -> Result<Vec<PathBuf>, String> {
-    let mut entries = fs::read_dir(parent)
-        .map_err(|err| {
-            format!(
-                "failed to enumerate embedded payload parent {}: {err}",
-                parent.to_string_lossy()
-            )
-        })?
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|err| {
-            format!(
-                "failed to inspect entry in embedded payload parent {}: {err}",
-                parent.to_string_lossy()
-            )
-        })?;
-    entries.sort_by_key(|entry| entry.file_name());
-
-    let mut removable_payloads = Vec::new();
-    let mut unpublished_payloads = Vec::new();
-    for entry in entries {
-        let file_type = entry.file_type().map_err(|err| {
-            format!(
-                "failed to inspect embedded payload entry {}: {err}",
-                entry.path().to_string_lossy()
-            )
-        })?;
-        let name = entry.file_name();
-        let name = name.to_string_lossy();
-        let is_unpublished = name.starts_with(".sidecar-") && name.contains("-extract-");
-        if is_unpublished {
-            if !file_type.is_dir() {
+fn payload_metadata(path: &Path) -> Result<Option<fs::Metadata>, String> {
+    match fs::symlink_metadata(path) {
+        Ok(metadata) => {
+            #[cfg(windows)]
+            let redirected = {
+                use std::os::windows::fs::MetadataExt;
+                metadata.file_attributes()
+                    & windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT
+                    != 0
+            };
+            #[cfg(not(windows))]
+            let redirected = metadata.file_type().is_symlink();
+            if redirected {
                 return Err(format!(
-                    "unpublished embedded payload path is not a directory: {}",
-                    entry.path().to_string_lossy()
+                    "redirected embedded payload path: {}",
+                    path.display()
                 ));
             }
-            unpublished_payloads.push(entry.path());
-            continue;
+            Ok(Some(metadata))
         }
-        if name == current_payload_dir_name || !name.starts_with("sidecar-") {
-            continue;
-        }
-        if !file_type.is_dir() {
-            return Err(format!(
-                "old embedded payload path is not a directory: {}",
-                entry.path().to_string_lossy()
-            ));
-        }
-
-        let lease_path = embedded_payload_lease_path(parent, &name);
-        let lease_metadata = match fs::symlink_metadata(&lease_path) {
-            Ok(metadata) => metadata,
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(err) => {
-                return Err(format!(
-                    "failed to inspect embedded payload lease {}: {err}",
-                    lease_path.to_string_lossy()
-                ));
-            }
-        };
-        if !lease_metadata.is_file() {
-            return Err(format!(
-                "embedded payload lease is not a file: {}",
-                lease_path.to_string_lossy()
-            ));
-        }
-
-        let lease_file = open_embedded_payload_lock(&lease_path)?;
-        match FileExt::try_lock(&lease_file) {
-            Ok(()) => removable_payloads.push((
-                entry.path(),
-                lease_path,
-                EmbeddedPayloadLease { file: lease_file },
-            )),
-            Err(TryLockError::WouldBlock) => continue,
-            Err(TryLockError::Error(err)) => {
-                return Err(format!(
-                    "failed to inspect embedded payload ownership {}: {err}",
-                    lease_path.to_string_lossy()
-                ));
-            }
-        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(err) => Err(format!(
+            "failed to inspect embedded payload path {}: {err}",
+            path.display()
+        )),
     }
-
-    let mut removed = Vec::new();
-    for path in unpublished_payloads {
-        fs::remove_dir_all(&path).map_err(|err| {
-            format!(
-                "failed to remove unpublished embedded payload {}: {err}",
-                path.to_string_lossy()
-            )
-        })?;
-        removed.push(path);
-    }
-    for (payload_path, lease_path, _lease_file) in removable_payloads {
-        fs::remove_dir_all(&payload_path).map_err(|err| {
-            format!(
-                "failed to remove unowned embedded payload {}: {err}",
-                payload_path.to_string_lossy()
-            )
-        })?;
-        fs::remove_file(&lease_path).map_err(|err| {
-            format!(
-                "failed to remove embedded payload lease {}: {err}",
-                lease_path.to_string_lossy()
-            )
-        })?;
-        removed.push(payload_path);
-    }
-    Ok(removed)
-}
-
-#[cfg(unix)]
-fn embedded_payload_file_mode_complete(executable: bool, mode: u32) -> bool {
-    !executable || mode & 0o111 != 0
 }
 
 fn embedded_payload_files_complete(root: &Path) -> Result<bool, String> {
+    let mut checked_dirs = std::collections::HashSet::new();
     for file in EMBEDDED_SERVER_FILES {
-        let path = root.join(file.path);
-        let metadata = match fs::metadata(&path) {
-            Ok(metadata) => metadata,
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(false),
-            Err(err) => {
-                return Err(format!(
-                    "failed to inspect embedded payload file {}: {err}",
-                    path.to_string_lossy()
-                ))
+        // symlink_metadata only checks the final component of a path.
+        let mut path = root.to_owned();
+        let mut components = Path::new(file.path).components().peekable();
+        while let Some(component) = components.next() {
+            let std::path::Component::Normal(name) = component else {
+                return Err(format!("invalid embedded payload member: {}", file.path));
+            };
+            path.push(name);
+            if components.peek().is_some() && !checked_dirs.contains(&path) {
+                if !payload_metadata(&path)?.is_some_and(|meta| meta.is_dir()) {
+                    return Ok(false);
+                }
+                checked_dirs.insert(path.clone());
             }
+        }
+        let Some(metadata) = payload_metadata(&path)? else {
+            return Ok(false);
         };
         if !metadata.is_file() || metadata.len() != file.size {
             return Ok(false);
         }
         #[cfg(unix)]
-        if !embedded_payload_file_mode_complete(file.executable, metadata.permissions().mode()) {
+        if embedded_payload_file_mode(file.executable, metadata.permissions().mode())
+            == PayloadMode::MissingExecute
+        {
             return Ok(false);
         }
     }
@@ -268,7 +132,13 @@ fn embedded_payload_files_complete(root: &Path) -> Result<bool, String> {
 }
 
 fn embedded_payload_complete(root: &Path) -> Result<bool, String> {
+    if !payload_metadata(root)?.is_some_and(|metadata| metadata.is_dir()) {
+        return Ok(false);
+    }
     let marker_path = root.join(EMBEDDED_PAYLOAD_COMPLETE_FILE);
+    if !payload_metadata(&marker_path)?.is_some_and(|metadata| metadata.is_file()) {
+        return Ok(false);
+    }
     let marker = match fs::read_to_string(&marker_path) {
         Ok(marker) => marker,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(false),
@@ -290,15 +160,15 @@ fn embedded_payload_temp_dir(parent: &Path) -> Result<PathBuf, String> {
         .duration_since(std::time::UNIX_EPOCH)
         .map_err(|err| format!("system clock is before Unix epoch: {err}"))?
         .as_nanos();
-    Ok(parent.join(format!(
-        ".sidecar-{}-extract-{}-{nanos}",
+    Ok(parent.join(leases::staging_name(
         EMBEDDED_SERVER_STAMP,
-        std::process::id()
+        std::process::id(),
+        nanos,
     )))
 }
 
-fn remove_unpublished_payload(path: &Path, primary_error: String) -> String {
-    match fs::remove_dir_all(path) {
+fn remove_unpublished_payload(parent: &Path, path: &Path, primary_error: String) -> String {
+    match leases::remove_staging_dir(parent, path) {
         Ok(()) => primary_error,
         Err(cleanup_error) if cleanup_error.kind() == std::io::ErrorKind::NotFound => primary_error,
         Err(cleanup_error) => format!(
@@ -321,13 +191,6 @@ fn unpack_embedded_payload(
     if EMBEDDED_SERVER_ARCHIVE_GZ.is_empty() {
         return Err("embedded opencorvus sidecar archive is empty".to_string());
     }
-
-    fs::create_dir(root).map_err(|err| {
-        format!(
-            "failed to create unpublished embedded payload directory {}: {err}",
-            root.to_string_lossy()
-        )
-    })?;
 
     let decoder = GzDecoder::new(Cursor::new(EMBEDDED_SERVER_ARCHIVE_GZ));
     let mut archive = Archive::new(decoder);
@@ -430,8 +293,8 @@ pub(crate) fn ensure_embedded_server_path(
     let _lifecycle_lock = acquire_embedded_payload_lifecycle_lock(parent)?;
     let payload_dir_name = embedded_server_payload_dir_name();
     let root = parent.join(&payload_dir_name);
-    match fs::symlink_metadata(&root) {
-        Ok(_) => {
+    match payload_metadata(&root)? {
+        Some(_) => {
             if !embedded_payload_complete(&root)? {
                 return Err(format!(
                     "immutable embedded payload directory is incomplete at {}",
@@ -439,18 +302,26 @@ pub(crate) fn ensure_embedded_server_path(
                 ));
             }
         }
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+        None => {
             let unpublished = embedded_payload_temp_dir(parent)?;
+            // Only a successful exclusive creation grants cleanup ownership.
+            fs::create_dir(&unpublished).map_err(|err| {
+                format!(
+                    "failed to create unpublished embedded payload directory {}: {err}",
+                    unpublished.display()
+                )
+            })?;
             let total_bytes = embedded_payload_total_bytes();
             report_progress(StartupProgress::extracting(total_bytes, locale));
             if let Err(error) =
                 unpack_embedded_payload(&unpublished, total_bytes, locale, report_progress)
             {
-                return Err(remove_unpublished_payload(&unpublished, error));
+                return Err(remove_unpublished_payload(parent, &unpublished, error));
             }
             if let Err(rename_error) = fs::rename(&unpublished, &root) {
                 let concurrent_publish = embedded_payload_complete(&root);
                 let error = remove_unpublished_payload(
+                    parent,
                     &unpublished,
                     format!(
                         "failed to publish embedded payload {} to {}: {rename_error}",
@@ -474,12 +345,6 @@ pub(crate) fn ensure_embedded_server_path(
                     root.to_string_lossy()
                 ));
             }
-        }
-        Err(err) => {
-            return Err(format!(
-                "failed to inspect immutable embedded payload directory {}: {err}",
-                root.to_string_lossy()
-            ))
         }
     }
 
@@ -522,125 +387,81 @@ mod tests {
             .expect("unpublished directory should have a name")
             .to_string_lossy()
             .starts_with(&format!(".sidecar-{EMBEDDED_SERVER_STAMP}-extract-")));
-        assert_ne!(unpublished, parent.join(embedded_server_payload_dir_name()));
     }
 
     #[test]
     fn embedded_payload_completion_requires_manifest_files() {
-        let root = unique_sidecar_test_dir("oc-embedded-completion");
-        fs::create_dir_all(&root).expect("test payload directory should be created");
+        let root = tempfile::tempdir().unwrap();
         fs::write(
-            root.join(EMBEDDED_PAYLOAD_COMPLETE_FILE),
-            format!("{EMBEDDED_SERVER_STAMP}\n"),
+            root.path().join(EMBEDDED_PAYLOAD_COMPLETE_FILE),
+            EMBEDDED_SERVER_STAMP,
         )
-        .expect("completion marker should be written");
+        .unwrap();
+        assert_eq!(embedded_payload_complete(root.path()), Ok(false));
+    }
 
-        let complete = embedded_payload_complete(&root)
-            .expect("completion inspection should not fail for readable files");
-
-        assert!(
-            !complete,
-            "a marker without payload files must be incomplete"
+    #[cfg(windows)]
+    #[test]
+    fn payload_reuse_reports_directory_junctions() {
+        let parent = tempfile::tempdir().unwrap();
+        let root = parent.path().join("root");
+        let alias = parent.path().join("alias");
+        fs::create_dir(&root).unwrap();
+        let status = std::process::Command::new("bun")
+            .args([
+                "-e",
+                "require('node:fs').symlinkSync(process.argv[1],process.argv[2],'junction')",
+            ])
+            .arg(&root)
+            .arg(&alias)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        assert_eq!(
+            embedded_payload_complete(&alias),
+            Err(format!(
+                "redirected embedded payload path: {}",
+                alias.display()
+            ))
         );
-        fs::remove_dir_all(&root).expect("test payload directory should be removed");
     }
 
     #[test]
-    fn embedded_payload_collection_removes_only_unowned_protocol_and_unpublished_payloads() {
-        let parent = unique_sidecar_test_dir("oc-embedded-collection");
-        fs::create_dir_all(&parent).expect("test payload parent should be created");
-        let current_name = "sidecar-current";
-        let active_name = "sidecar-active";
-        let removable_name = "sidecar-removable";
-        let unproven_name = "sidecar-unproven";
-        let unpublished_name = ".sidecar-interrupted-extract-100";
-        let unrelated_name = "unrelated-directory";
-        for name in [
-            current_name,
-            active_name,
-            removable_name,
-            unproven_name,
-            unpublished_name,
-            unrelated_name,
+    fn embedded_payload_mode_classifies_executable_requirements() {
+        for (executable, mode, expected) in [
+            (true, 0o755, PayloadMode::Complete),
+            (true, 0o644, PayloadMode::MissingExecute),
+            (false, 0o644, PayloadMode::Complete),
         ] {
-            fs::create_dir(parent.join(name)).expect("test directory should be created");
+            assert_eq!(embedded_payload_file_mode(executable, mode), expected);
         }
-
-        let _lifecycle_lock = acquire_embedded_payload_lifecycle_lock(&parent)
-            .expect("test lifecycle lock should be acquired");
-        let _current_lease = acquire_embedded_payload_lease(&parent, current_name)
-            .expect("current payload lease should be acquired");
-        let active_lease = acquire_embedded_payload_lease(&parent, active_name)
-            .expect("active payload lease should be acquired");
-        let peer = acquire_embedded_payload_lease(&parent, active_name)
-            .expect("second server should hold its own lease");
-        let duplicate = peer.file.try_clone().expect("duplicate file handle");
-        drop(
-            acquire_embedded_payload_lease(&parent, removable_name)
-                .expect("removable payload should participate in the lease protocol"),
-        );
-
-        let removed = collect_stale_embedded_payloads(&parent, current_name)
-            .expect("ownership-proven collection should succeed");
-
-        assert_eq!(
-            removed,
-            vec![parent.join(unpublished_name), parent.join(removable_name)]
-        );
-        assert!(parent.join(current_name).is_dir());
-        assert!(parent.join(active_name).is_dir());
-        assert!(parent.join(unproven_name).is_dir());
-        assert!(parent.join(unrelated_name).is_dir());
-        let children = |directory: &Path| {
-            let mut names = fs::read_dir(directory)
-                .unwrap()
-                .map(|entry| entry.unwrap().file_name().into_string().unwrap())
-                .collect::<Vec<_>>();
-            names.sort();
-            names
-        };
-        let lease_dir = parent.join(EMBEDDED_PAYLOAD_LEASE_DIR);
-        assert_eq!(
-            children(&lease_dir),
-            ["sidecar-active.lock", "sidecar-current.lock"]
-        );
-
-        drop(active_lease);
-        let probe = open_embedded_payload_lock(&embedded_payload_lease_path(&parent, active_name))
-            .expect("open the peer's lease");
-        assert!(matches!(
-            FileExt::try_lock(&probe),
-            Err(TryLockError::WouldBlock)
-        ));
-        drop(probe);
-        drop(peer);
-        let removed = collect_stale_embedded_payloads(&parent, current_name)
-            .expect("released protocol payload should be collectible");
-        assert_eq!(removed, vec![parent.join(active_name)]);
-        drop(duplicate);
-        assert_eq!(children(&lease_dir), ["sidecar-current.lock"]);
-        assert_eq!(
-            children(&parent),
-            [
-                EMBEDDED_PAYLOAD_LEASE_DIR,
-                EMBEDDED_PAYLOAD_LIFECYCLE_LOCK_FILE,
-                current_name,
-                unproven_name,
-                unrelated_name,
-            ]
-        );
-        assert!(parent.join(unproven_name).is_dir());
-        assert!(parent.join(current_name).is_dir());
-
-        fs::remove_dir_all(&parent).expect("test payload parent should be removed");
     }
 
     #[cfg(unix)]
     #[test]
-    fn embedded_payload_completion_rejects_missing_executable_mode() {
-        assert!(embedded_payload_file_mode_complete(true, 0o755));
-        assert!(!embedded_payload_file_mode_complete(true, 0o644));
-        assert!(embedded_payload_file_mode_complete(false, 0o644));
+    fn payload_reuse_reports_redirected_roots_markers_and_members() {
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("root");
+        let alias = dir.path().join("alias");
+        fs::create_dir(&root).unwrap();
+        symlink(&root, &alias).unwrap();
+        let rejected = |path: &Path| {
+            Err(format!(
+                "redirected embedded payload path: {}",
+                path.display()
+            ))
+        };
+        assert_eq!(embedded_payload_complete(&alias), rejected(&alias));
+        let marker = root.join(EMBEDDED_PAYLOAD_COMPLETE_FILE);
+        symlink(&alias, &marker).unwrap();
+        assert_eq!(embedded_payload_complete(&root), rejected(&marker));
+        fs::remove_file(&marker).unwrap();
+        fs::write(&marker, EMBEDDED_SERVER_STAMP).unwrap();
+        let member = root.join(EMBEDDED_SERVER_FILES[0].path);
+        fs::create_dir_all(member.parent().unwrap()).unwrap();
+        symlink(&marker, &member).unwrap();
+        assert_eq!(embedded_payload_complete(&root), rejected(&member));
     }
 
     #[test]

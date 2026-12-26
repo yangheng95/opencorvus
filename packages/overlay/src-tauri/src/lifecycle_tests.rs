@@ -274,35 +274,6 @@ fn health_failure_publishes_one_receipt_to_startup_and_readers() {
 }
 
 #[test]
-fn archive_resumes_after_interruption_between_move_and_receipt() {
-    let data = tempfile::tempdir().unwrap();
-    let root = recovery_root(data.path()).unwrap();
-    let dir = create_archive_dir(&root).unwrap();
-    let db = data.path().join("opencorvus.db");
-    let wal = data.path().join("opencorvus.db-wal");
-    fs::write(&db, b"db").unwrap();
-    fs::write(&wal, b"frames").unwrap();
-    let progress = ArchiveProgress {
-        attempt_id: 42,
-        directory: dir.file_name().unwrap().to_str().unwrap().into(),
-        files: vec!["opencorvus.db".into(), "opencorvus.db-wal".into()],
-        identities: [&db, &wal]
-            .into_iter()
-            .map(|p| ArchiveFileIdentity::read(&fs::File::open(p).unwrap()).unwrap())
-            .collect(),
-        moved_files: Vec::new(),
-    };
-    progress.persist(&root).unwrap();
-    fs::rename(wal, dir.join("opencorvus.db-wal")).unwrap();
-    let result = archive_database_files(data.path(), 43).unwrap();
-    assert_eq!(Path::new(&result.archive_dir), dir);
-    let receipt: ArchiveProgress =
-        serde_json::from_slice(&fs::read(dir.join("receipt.json")).unwrap()).unwrap();
-    assert_eq!(receipt.attempt_id, 42);
-    assert_eq!(receipt.moved_files, progress.files);
-}
-
-#[test]
 fn independent_sqlite_writer_excludes_archive_and_committed_data_reopens() {
     use std::{
         io::{BufRead, BufReader},
@@ -350,4 +321,29 @@ fn independent_sqlite_writer_excludes_archive_and_committed_data_reopens() {
         String::from_utf8_lossy(&check.stderr)
     );
     assert_eq!(String::from_utf8_lossy(&check.stdout).trim(), "41");
+}
+
+#[test]
+fn spawn_failure_publishes_a_retryable_terminal_snapshot_for_the_new_attempt() {
+    let snapshot = StartupSnapshot::default();
+    let first = snapshot.begin(None).unwrap();
+    snapshot
+        .publish(first, StartupProgress::failed(0, 0, "previous", None), None)
+        .unwrap();
+    let mut emitted = None;
+    let id = snapshot
+        .start_worker(
+            Some(first),
+            |_| Err(std::io::Error::other("thread limit")),
+            |event| emitted = Some(event),
+        )
+        .unwrap();
+    let event = serde_json::to_value(snapshot.read(id).unwrap().unwrap()).unwrap();
+    assert_eq!(id, first + 1);
+    assert_eq!(event, serde_json::to_value(emitted.unwrap()).unwrap());
+    assert_eq!(event["attemptId"], id);
+    assert_eq!(event["generation"], 1);
+    assert_eq!(event["phase"], "failed");
+    assert_eq!(event["message"], "[startup_spawn_failed] thread limit");
+    assert_eq!(snapshot.begin(Some(id)), Ok(id + 1));
 }

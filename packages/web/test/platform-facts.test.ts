@@ -38,8 +38,24 @@ describe("platform facts generator data", () => {
   })
 })
 
+import { desktopPlatform } from "../src/components/landing-platform"
 import { downloadArchitecture } from "../src/lib/landing-downloads"
 import { registryPage } from "../src/lib/website-api"
+
+test("desktop identification respects platform hints and defers ambiguous devices to the chooser", () => {
+  expect([
+    desktopPlatform("Windows", "", "", 0),
+    desktopPlatform(undefined, "Win32", "Windows NT 10.0", 0),
+    desktopPlatform("macOS", "MacIntel", "Macintosh", 0),
+    desktopPlatform(undefined, "Linux x86_64", "X11", 0),
+    desktopPlatform(undefined, "Darwin", "", 0),
+    desktopPlatform("Android", "Linux", "Linux", 0),
+    desktopPlatform(undefined, "Linux armv8l", "Linux; Android 14", 0),
+    desktopPlatform(undefined, "MacIntel", "iPhone like Mac OS X", 0),
+    desktopPlatform(undefined, "MacIntel", "Macintosh", 5),
+    desktopPlatform("Chrome OS", "Linux", "X11", 0),
+  ]).toEqual(["windows", "windows", "macos", "linux", null, null, null, null, null, null])
+})
 
 test("selects an installer only with unambiguous 64-bit architecture", () => {
   expect([

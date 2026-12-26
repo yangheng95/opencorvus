@@ -39,6 +39,11 @@ impl Default for Server {
 pub(crate) struct StartupWorker(Mutex<()>);
 
 impl StartupWorker {
+    #[cfg(test)]
+    pub(super) fn try_acquire(&self) -> std::sync::TryLockResult<std::sync::MutexGuard<'_, ()>> {
+        self.0.try_lock()
+    }
+
     pub(crate) fn acquire(&self) -> Result<std::sync::MutexGuard<'_, ()>, String> {
         crate::lock_state(&self.0, "managed startup worker")
     }

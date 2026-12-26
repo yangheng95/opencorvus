@@ -73,6 +73,7 @@ import { waitForTerminal, waitForTerminalQuiescence } from "./trial-settlement"
 import { captureFailureObservationEvidence, writeEvidenceManifest } from "./trial-evidence"
 
 export async function runTrial() {
+  let primaryFailure: unknown
   try {
     trial.stage = "run_start"
     await fs.writeFile(
@@ -796,6 +797,7 @@ export async function runTrial() {
     process.stdout.write(redactor.serialize({ event: "result", resultPath, svgPath, result }) + "\n")
     if (!valid) process.exitCode = 2
   } catch (error) {
+    primaryFailure = error
     try {
       await captureFailureObservationEvidence()
     } catch (captureError) {
@@ -963,13 +965,16 @@ export async function runTrial() {
     // A run that failed before the runtime opened its database has nothing to snapshot. Treating that
     // as a cleanup failure would permanently invalidate an attempt whose real stage is `blocked_preflight`.
     const isolatedDatabasePath = trial.isolatedData ? path.join(trial.isolatedData, "opencorvus.db") : ""
-    if (
-      isolatedDatabasePath &&
-      (await fs.stat(isolatedDatabasePath).then(
-        () => true,
-        () => false,
-      ))
-    ) {
+    let databasePresent = false
+    if (isolatedDatabasePath) {
+      try {
+        await fs.stat(isolatedDatabasePath)
+        databasePresent = true
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") failures.push(error)
+      }
+    }
+    if (databasePresent) {
       try {
         const snapshot = databaseSnapshot(isolatedDatabasePath, trial.independentTranscriptSurface)
         await fs.writeFile(
@@ -1025,31 +1030,35 @@ export async function runTrial() {
         failures.push(error)
       }
     }
-    if (failures.length > 0) {
-      await fs.writeFile(
-        path.join(outputDirectory, "cleanup-failure.json"),
-        redactor.serialize(
-          {
-            schema_version: EXTERNAL_BENCHMARK_SCHEMA_VERSION,
-            run_id: runID,
-            run_key: runKey,
-            failures: failures.map((error) =>
-              error instanceof Error
-                ? { name: error.name, message: redactor.diagnostic(error.message) }
-                : { name: "UnknownError", message: redactor.diagnostic(String(error)) },
-            ),
-          },
-          2,
-        ) + "\n",
-        "utf8",
-      )
+    try {
+      if (failures.length > 0) {
+        await fs.writeFile(
+          path.join(outputDirectory, "cleanup-failure.json"),
+          redactor.serialize(
+            {
+              schema_version: EXTERNAL_BENCHMARK_SCHEMA_VERSION,
+              run_id: runID,
+              run_key: runKey,
+              failures: failures.map((error) =>
+                error instanceof Error
+                  ? { name: error.name, message: redactor.diagnostic(error.message) }
+                  : { name: "UnknownError", message: redactor.diagnostic(String(error)) },
+              ),
+            },
+            2,
+          ) + "\n",
+          "utf8",
+        )
+      }
+    } catch (error) {
+      failures.push(error)
     }
     try {
       await writeEvidenceManifest()
     } catch (error) {
       failures.push(error)
-      await fs
-        .writeFile(
+      try {
+        await fs.writeFile(
           path.join(outputDirectory, "evidence-seal-failure.json"),
           redactor.serialize(
             {
@@ -1065,10 +1074,21 @@ export async function runTrial() {
           ) + "\n",
           "utf8",
         )
-        .catch(() => undefined)
+      } catch (reportError) {
+        failures.push(reportError)
+      }
     }
-    trial.disposeAudit?.()
-    removeTerminationHandlers()
+    try {
+      trial.disposeAudit?.()
+    } catch (error) {
+      failures.push(error)
+    }
+    try {
+      removeTerminationHandlers()
+    } catch (error) {
+      failures.push(error)
+    }
+    if (failures.length && primaryFailure !== undefined) failures.unshift(primaryFailure)
     if (failures.length === 1) throw failures[0]
     if (failures.length > 1) throw new AggregateError(failures, "AutomationBench pilot cleanup failed")
   }

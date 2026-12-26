@@ -6694,11 +6694,11 @@ composer；没有实际提交时禁止调用任何 Project 或 Session 写路由
 保持全局无目录语义，后者明确实际发送时才创建临时项目。项目行“＋”说明在该项目中开始工作，
 继续进入唯一的项目偏好草稿；它使用共享Tooltip，在悬浮或键盘聚焦时显示同一本地化用途，
 替代原生title，激活/Escape关闭沿用primitive，原按钮导航和焦点回归保持。
-directory-free launcher 从既有 Overlay settings 的 `lastSelectedModel` 恢复最后一次显式模型选择；
-主动选模型更新该偏好，浏览历史会话只投影其根 Session 配置。当前选择的 Model 作为这两个创建请求的可选 `model` 字段传递，并在
-返回前写入根 Session 的 config overlay。未显式选择时请求保持继承语义；后续 prompt 禁止再次
-携带临时 Model，而是统一通过根 Session overlay、Project config 与 global config 的既定优先级
-解析。Provider catalog 只负责证明 Model 可用，不能替代这条持久化配置来源。
+directory-free launcher 从 Overlay settings 的 `lastSelectedModel` 和 `lastSelectedVariant`
+恢复最近一次显式选择。主动选择模型或推理变体时更新对应偏好，浏览历史会话只投影其根 Session 配置。
+首次创建时通过可选的 `model` 和 `variant` 字段传递显式选择，并在返回前写入根 Session 配置覆盖层。
+后续提示与收件箱请求按当前会话投影携带模型和兼容的显式变体。继承的推理强度只用于展示，
+由后端按根 Session、项目和全局配置的优先级解析。Provider 目录用于核对模型和变体的可用性。
 新草稿未显式选择模型时显示“继承配置”，并允许有内容的普通提交；既有 Session 或 Task 的模型
 投影尚未完成时保留其等待状态。继承展示不计算、写入或传递一个前端推测的默认模型。
 首次显式 Mission 发送才通过 `/global/projects/anonymous` 创建并激活它的独立 Project。
@@ -10383,10 +10383,24 @@ locations, and the Right Dock Deliverables panel's "View all in Space" action).
 It queries the global cross-project projection `GET /space/artifacts` (with
 optional project directory scoping, category/pinned/archive/fork filters, FTS5
 search, compound cursor pagination, and live category/project facets), toggles
-project-scoped pins via `PATCH /space/artifacts/:entryID/pin`, and refreshes
-incrementally from `space.artifact-changed` notifications on the existing
-`/work-ledger/events` SSE stream without polling or opening a second event
-stream.
+project-scoped pins via `PATCH /space/artifacts/:entryID/pin`, and receives
+`space.artifact-changed` over the existing `/work-ledger/events` server-sent
+events stream. Each change carries the committed, monotonically increasing
+`artifact_space_change.revision` as its `sequence`. Local commit notifications
+and peer database wakeups drain the same ordered cursor, starting at the
+current revision when the stream opens. Reconnection also triggers a refresh.
+
+The active gallery coalesces refreshes for 250 ms. It rereads the current
+query from the first page up to the larger of 40 and the loaded item count.
+`readArtifactSpaceWindow` follows cursors in pages of at most 100, deduplicates
+by entry identity and stops at the target or the end of the results. A window
+of 140 entries therefore survives refresh when 140 matches remain. Only the
+current request may replace items, facets and the continuation cursor together.
+Background refresh restores the scroll offset.
+
+The response keeps `subtitle` separate from structured `subtitleMetrics`
+entries. The client formats each `{ kind, count }` with the current locale's
+`space.metric.<kind>` plural rules and joins the labels with the subtitle.
 
 Gallery cards lazy-load cover thumbnails via `IntersectionObserver` and
 `AttachmentStore` `?variant=thumbnail` URLs while keeping heavy renderers

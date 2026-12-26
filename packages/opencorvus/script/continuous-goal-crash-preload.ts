@@ -1,3 +1,4 @@
+import { parseModelReference } from "@/provider/model-ref"
 import fs from "node:fs"
 import path from "node:path"
 import { RealProviderAudit, CredentialRedactor, assertCopiedOAuthAccess } from "./real-provider-audit"
@@ -6,8 +7,7 @@ import { createAuditSnapshotPublisher } from "./audit-snapshot"
 // Observation only: the formal serve command owns all admission and recovery.
 if (process.env.GOAL_CRASH_ALLOW_REAL_PROVIDER !== "1") throw new Error("Real Provider crash audit requires opt-in")
 const root = process.env.GOAL_CRASH_AUDIT_ROOT!
-const model = process.env.GOAL_CRASH_MODEL!.split("/").slice(1).join("/")
-const providerID = process.env.GOAL_CRASH_MODEL!.split("/")[0]!
+const { providerID, modelID: model } = parseModelReference(process.env.GOAL_CRASH_MODEL!)
 const limit = Number(process.env.GOAL_CRASH_REMAINING_REQUESTS)
 if (!root || !model || !Number.isSafeInteger(limit) || limit < 0) throw new Error("Missing crash audit contract")
 const credentialFile = JSON.parse(fs.readFileSync(path.join(process.env.OPENCORVUS_HOME!, "data", "auth.json"), "utf8"))

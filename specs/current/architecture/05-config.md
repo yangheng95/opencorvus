@@ -201,6 +201,7 @@ Overlay 的配置投影按当前实际目录选择读取范围：项目读取 `/
 `initGit` 默认关闭，只控制手动打开非 Git 目录时是否询问初始化；用户确认后才执行。
 客户端启动始终只读取目录现状，不自动初始化仓库。该选项在 General 的 Git 区域可见。
 - 工作区恢复：`directory` · `workspaceTaskID` · `workspaceDirectory`
+- 模型偏好由原生端和 Overlay 共用连接范围内的 `lastSelectedModel`、`lastSelectedVariant`，分别保存最近一次显式选择的 `provider/model` 和推理变体。两个字段均可选，写入时去除首尾空白，清空时省略该字段。新草稿读取偏好，浏览已有会话按该会话的有效配置投影，不改写偏好。
 - 输入框偏好：`projectComposerIntents` 保存每个服务地址和规范项目目录的最后一次显式 Code/Work 与 Chat/Mission 选择。保存快照复制反应式列表中的普通数据字段。保存项目输入模式时提供确切项目条目，浏览器宿主在当前事务合入该条目，回执包含其它已提交项目偏好。本页保留自己尚未结算的项目选择。历史会话浏览不写入此偏好。权限模式仍只由 Layer 1 的项目 `permission_mode` 保存。
 - 外观：`theme` · `zoom` · `locale` · `sidebarCollapsed`
 - 布局：`sidebarWidth` · `rightDockWidth` · `workLedgerOrganization` · `workLedgerSort`
@@ -208,6 +209,8 @@ Overlay 的配置投影按当前实际目录选择读取范围：项目读取 `/
 - 桌面集成：`desktopNotifications`
 
 `directory` · `workspaceTaskID` · `workspaceDirectory` 是持久化文档中的可选工作区恢复指针，出现时必须为非空字符串。
+跨项目切换目录且保留当前 Task 选择时（`preserveSelection`），目录切换只持久化 `directory`，内存和持久层均保留 `workspaceTaskID` 与 `workspaceDirectory`。由仍拥有当前选择的任务水合流程在完成后更新这对指针，或在按任务标识精确读取确认任务已不存在后清除。目录列表暂时为空或加载失败时继续保留指针。
+
 没有显式网址时，保存的 `workspaceTaskID` 通过既有全局按身份 reader 恢复，不依赖任务列表首屏、状态或归档可见性；空任务指针保留当前项目首页。列表中的活动任务不会替代用户保存的导航意图。若全局精确读取成功返回且确证该已保存任务已不存在（如数据库重建或任务/项目已在其他端删除），客户端在归属有效时退休过期的 `workspaceTaskID` / `workspaceDirectory` 持久指针并留在当前项目首页，不以工作区链接错误阻断冷启动；真正的读取或水合失败仍沿既有可见错误合同结算且保留原保存指针。同项目切换至项目首页、Chat/Work 会话或 Mission、删除/归档已保存任务、以及删除关联项目（按规范化路径键匹配）均同步清理过期任务指针。字段与持久格式保持不变。
 
 ### Layer 3: Session State — 运行态

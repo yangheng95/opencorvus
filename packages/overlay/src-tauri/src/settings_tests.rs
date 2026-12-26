@@ -150,7 +150,10 @@ fn field_mutations_commit_the_locked_document_and_merge_project_keys() {
     let mut selection = latest.clone();
     selection.last_selected_variant = Some("low".into());
     latest.last_selected_variant = Some("low".into());
-    assert_eq!(commit(selection, "lastSelectedVariant", None), Ok(latest.clone()));
+    assert_eq!(
+        commit(selection, "lastSelectedVariant", None),
+        Ok(latest.clone())
+    );
     let mut layout = baseline.clone();
     layout.sidebar_width = None;
     latest.sidebar_width = None;

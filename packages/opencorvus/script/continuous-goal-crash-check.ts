@@ -1,3 +1,4 @@
+import { parseModelReference } from "@/provider/model-ref"
 import assert from "node:assert/strict"
 import { isDeepStrictEqual } from "node:util"
 import fs from "node:fs/promises"
@@ -436,6 +437,17 @@ function redactedSnapshot(facts: Snapshot) {
   }
 }
 
+async function removeCredentialCopy(file: string) {
+  await fs.rm(file, { force: true })
+  try {
+    await fs.lstat(file)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return
+    throw error
+  }
+  throw new Error("Credential copy still present: " + path.basename(file))
+}
+
 async function main() {
   const kind = process.env.GOAL_CRASH_KIND as Owner["kind"]
   const model = process.env.GOAL_CRASH_MODEL
@@ -450,6 +462,7 @@ async function main() {
     "Set explicit GOAL_CRASH_ALLOW_REAL_PROVIDER, KIND, MODEL, AUTH_SOURCE and EVIDENCE",
   )
   const sourceModel = model!
+  const { providerID, modelID } = parseModelReference(sourceModel)
   const evidenceRoot = path.resolve(evidence!)
   await fs.mkdir(evidenceRoot, { recursive: false })
   const runtime = await bootstrapIsolatedTestRuntime("runner")
@@ -525,7 +538,6 @@ async function main() {
     startedAt: Date.now(),
   }
   await save("manifest.json", manifest)
-  let failure: unknown
   let owner: Owner | undefined
   const children: Array<ReturnType<typeof start>> = []
   const auditRoots: string[] = []
@@ -558,7 +570,7 @@ async function main() {
     publicOwnerOutcome?: MissionOutcome | { status: string }
     child?: unknown
     completionReceipt?: unknown
-    goal?: unknown
+    goal?: import("@/continuous-goal/schema").ContinuousGoalView
     interruptedUsage?: string
     error?: string
     totalRequests?: number
@@ -678,7 +690,7 @@ async function main() {
     assert(response.ok, `${route}: ${response.status} ${response.ok ? "" : await response.text()}`)
     return response.json() as Promise<T>
   }
-  try {
+  const runCheck = async () => {
     await fs.mkdir(path.dirname(authTarget), { recursive: true })
     redactor.collect(JSON.parse(await fs.readFile(path.resolve(authSource!), "utf8")))
     await fs.copyFile(path.resolve(authSource!), authTarget)
@@ -690,10 +702,8 @@ async function main() {
       first,
       "/provider",
     )
-    const projected = catalog.all.find((provider) => provider.id === sourceModel.split("/")[0])?.models[
-      sourceModel.split("/")[1]!
-    ]
-    assert.equal(projected?.api?.id, sourceModel.split("/")[1], "Exact target model projection")
+    const projected = catalog.all.find((provider) => provider.id === providerID)?.models[modelID]
+    assert.equal(projected?.api?.id, modelID, "Exact target model projection")
     const preflight = await json<{ session: { id: string; directory: string }; messageID: string }>(
       first,
       "/global/chat/start",
@@ -736,7 +746,7 @@ async function main() {
     result.preflight = {
       credential: "usable",
       catalog: "projected",
-      actualModel: sourceModel.split("/")[1],
+      actualModel: modelID,
       streaming: true,
     }
     await save("preflight.json", result.preflight)
@@ -961,8 +971,8 @@ async function main() {
     const recoveredUsage = final.usage.filter((row) => !priorUsage.has(row.id) && row.occurred_at >= second.startedAt)
     assert(recoveredUsage.length > 0, "New process settles new Provider usage")
     for (const row of recoveredUsage) {
-      assert.equal(row.provider_id, sourceModel.split("/")[0])
-      assert.equal(row.model_id, sourceModel.split("/")[1])
+      assert.equal(row.provider_id, providerID)
+      assert.equal(row.model_id, modelID)
       assert(final.ids.includes(row.session_id), "Recovered usage belongs to exact owner scope")
     }
     result.recoveredUsageIDs = recoveredUsage.map((row) => row.id)
@@ -1086,19 +1096,13 @@ async function main() {
     await save("final-facts.json", redactedSnapshot(final))
     await save("transcripts.json", transcripts)
     await save("after-provider.json", await auditAt(second.auditRoot))
-    console.log(JSON.stringify({ stage: "passed", kind, goalID: goal.id, tokens: goal.tokensUsed }))
-  } catch (error) {
-    failure = error
-    result.status = "failed"
-    result.error = redactor.redact(error instanceof Error ? (error.stack ?? error.message) : String(error))
-    if (owner) await save("failed-facts.json", redactedSnapshot(readGoalCrashSnapshot(databasePath, owner)))
-    console.error(redactor.redact(String(error)))
-  } finally {
-    const settlement: { processes: object[]; ports: object[]; credentialPairRemoved: boolean; endedAt?: number } = {
-      processes: [],
-      ports: [],
-      credentialPairRemoved: false,
-    }
+  }
+  const settlement: { processes: object[]; ports: object[]; credentialPairRemoved: boolean; endedAt?: number } = {
+    processes: [],
+    ports: [],
+    credentialPairRemoved: false,
+  }
+  const settle = async () => {
     for (const child of children) {
       if (child.child.exitCode === null && child.child.signalCode == null) child.child.kill("SIGTERM")
       const exited = await Promise.race([child.child.exited.then(() => true), Bun.sleep(30_000).then(() => false)])
@@ -1127,23 +1131,42 @@ async function main() {
     const audits = await Promise.all(auditRoots.map(auditAt))
     result.totalRequests = audits.reduce((sum, entry) => sum + entry.requests.length, 0)
     result.requestReaders = audits.flatMap((entry) => entry.requests.map((request) => ({ pid: entry.pid, ...request })))
-    await fs.rm(authTarget, { force: true })
-    await fs.rm(modelsTarget, { force: true })
-    settlement.credentialPairRemoved = (
-      await Promise.all(
-        [authTarget, modelsTarget].map((file) =>
-          fs.stat(file).then(
-            () => false,
-            () => true,
-          ),
-        ),
-      )
-    ).every(Boolean)
-    settlement.endedAt = Date.now()
-    await save("settlement.json", settlement)
-    await save("result.json", result)
   }
-  if (failure) process.exitCode = 1
+
+  const failures: Error[] = []
+  const record = (error: unknown) => {
+    const detail = error instanceof Error ? error.stack ?? error.message : String(error)
+    failures.push(new Error(redactor.diagnostic(detail)))
+  }
+  try {
+    try {
+      await runCheck()
+    } catch (error) {
+      record(error)
+      if (owner) {
+        try {
+          await save("failed-facts.json", redactedSnapshot(readGoalCrashSnapshot(databasePath, owner)))
+        } catch (snapshotError) {
+          record(snapshotError)
+        }
+      }
+    }
+    await settle().catch(record)
+  } finally {
+    const removal = await Promise.allSettled([authTarget, modelsTarget].map(removeCredentialCopy))
+    settlement.credentialPairRemoved = removal.every((entry) => entry.status === "fulfilled")
+    for (const entry of removal) if (entry.status === "rejected") record(entry.reason)
+  }
+
+  settlement.endedAt = Date.now()
+  await save("settlement.json", settlement).catch(record)
+  if (failures.length) {
+    result.status = "failed"
+    result.error = failures.map((error) => error.message).join("\n")
+  }
+  await save("result.json", result).catch(record)
+  if (failures.length) throw new AggregateError(failures, "Continuous goal crash check or cleanup failed")
+  console.log(JSON.stringify({ stage: "passed", kind, goalID: result.goal?.id, tokens: result.goal?.tokensUsed }))
 }
 
 if (import.meta.main) await main()

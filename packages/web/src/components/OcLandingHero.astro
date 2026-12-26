@@ -1,0 +1,141 @@
+---
+import OcHeroBackdrop from "./OcHeroBackdrop.astro"
+import OcLandingDownloads from "./OcLandingDownloads.astro"
+import OcLandingFilm from "./OcLandingFilm.astro"
+import { landingCopy } from "../content/landing-copy"
+import type { PublicLocale } from "../content/public-market"
+
+type Props = {
+  locale: PublicLocale
+  resolve: (href: string) => string
+}
+
+const { locale, resolve } = Astro.props
+const copy = landingCopy[locale]
+---
+
+<section class="oc-hero" id="download">
+  <OcHeroBackdrop />
+
+  <div class="oc-container oc-hero-shell">
+    <div class="oc-hero-head">
+      <p class="oc-hero-pill oc-enter" style="--oc-enter-y: 10px">
+        <span class="oc-hero-pill-dot" aria-hidden="true"></span>
+        <span>{copy.hero.eyebrow}</span>
+      </p>
+
+      <h1 class="oc-hero-title oc-cjk-spacing oc-enter" style="--oc-enter-y: 18px; --oc-enter-blur: 5px; animation-delay: 70ms">
+        {copy.hero.title}
+      </h1>
+
+      <p class="oc-hero-lede oc-enter" style="--oc-enter-y: 14px; animation-delay: 140ms">
+        {copy.hero.description}
+      </p>
+
+      <div class="oc-btn-group oc-hero-actions oc-enter" style="--oc-enter-y: 14px; animation-delay: 200ms">
+        <OcLandingDownloads {locale} />
+
+        {
+          copy.hero.ctas.map((cta) => (
+            <a class={`oc-btn oc-btn-${cta.variant} oc-btn-m`} href={resolve(cta.href)}>
+              {cta.label}
+            </a>
+          ))
+        }
+      </div>
+    </div>
+
+    <OcLandingFilm {locale} />
+  </div>
+</section>
+
+<style>
+  /* --------------------------------------------------- video-first hero */
+
+  .oc-hero {
+    position: relative;
+    padding-top: calc(var(--oc-space-8) + 28px);
+    padding-bottom: var(--oc-space-7);
+    /* Not overflow: hidden so the download popover never clips. */
+  }
+
+  @media (min-width: 768px) {
+    .oc-hero {
+      padding-top: calc(var(--oc-space-8) + 34px);
+      padding-bottom: var(--oc-space-8);
+    }
+  }
+
+  .oc-hero-shell {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--oc-space-5);
+  }
+
+  .oc-hero-head {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: var(--oc-space-3);
+    max-width: 880px;
+  }
+
+  .oc-hero-pill {
+    margin: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 14px;
+    border-radius: var(--oc-radius-pill);
+    border: 1px solid var(--oc-color-border-default);
+    background: var(--oc-color-bg-surface-raised);
+    -webkit-backdrop-filter: blur(var(--oc-blur-glass));
+    backdrop-filter: blur(var(--oc-blur-glass));
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--oc-color-text-secondary);
+  }
+
+  .oc-hero-pill-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #10b981;
+    box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.2);
+  }
+
+  .oc-hero-title {
+    margin: 0;
+    font-family: var(--oc-font-display);
+    font-size: clamp(32px, 3.6vw, 48px);
+    font-weight: 680;
+    line-height: 1.15;
+    letter-spacing: -0.026em;
+    color: var(--oc-color-text-primary);
+    text-wrap: balance;
+  }
+
+  :global(:lang(zh)) .oc-hero-title {
+    font-size: clamp(34px, 3.8vw, 48px);
+    letter-spacing: 0.01em;
+    line-height: 1.2;
+  }
+
+  .oc-hero-lede {
+    margin: 0;
+    max-width: 64ch;
+    font-size: clamp(15px, 1.22vw, 17px);
+    line-height: 1.58;
+    color: var(--oc-color-text-secondary);
+    text-wrap: balance;
+  }
+
+  .oc-hero-actions {
+    margin-top: var(--oc-space-1);
+    justify-content: center;
+  }
+</style>

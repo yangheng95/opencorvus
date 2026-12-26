@@ -1,12 +1,10 @@
 ---
 import OcLayout from "./OcLayout.astro"
-import OcHeroBackdrop from "./OcHeroBackdrop.astro"
+import OcLandingHero from "./OcLandingHero.astro"
+import OcLandingClosing from "./OcLandingClosing.astro"
 import OcCaseGallery from "./OcCaseGallery.astro"
 import { landingCopy } from "../content/landing-copy"
-import { releaseHistory } from "../lib/changelog"
-import type { WebsiteDownloadManifest } from "../../../../script/generate-website-download-manifest"
 import { publicPath, type PublicLocale } from "../content/public-market"
-import { resolveLandingDownloads, formatBytes } from "../lib/landing-downloads"
 
 type Props = {
   locale: PublicLocale
@@ -16,18 +14,9 @@ const { locale } = Astro.props
 const zh = locale === "zh-cn"
 const copy = landingCopy[locale]
 const languageHref = zh ? publicPath("root") : publicPath("zh-cn")
-const base = import.meta.env.BASE_URL.replace(/\/$/, "")
 
 /** Copy holds bare hrefs; anything site-local has to be run through the locale-aware base. */
 const resolve = (href: string) => (href.startsWith("/") ? publicPath(locale, href) : href)
-
-// Deployment supplies a versioned manifest. Local source builds may have none.
-const manifests = import.meta.glob<WebsiteDownloadManifest>("../../public/downloads/latest.json", {
-  eager: true,
-  import: "default",
-})
-const downloads = resolveLandingDownloads(Object.values(manifests)[0], releaseHistory[0]!.version, import.meta.env.SELECTED_DOWNLOAD_VERSION)
-const video = copy.hero.video
 ---
 
 <OcLayout
@@ -38,750 +27,17 @@ const video = copy.hero.video
   {languageHref}
 >
   {/* --------------------------------------------------- 1 · video-first hero */}
-  <section class="oc-hero" id="download">
-    <OcHeroBackdrop />
-
-    <div class="oc-container oc-hero-shell">
-      <div class="oc-hero-head">
-        <p class="oc-hero-pill oc-enter" style="--oc-enter-y: 10px">
-          <span class="oc-hero-pill-dot" aria-hidden="true"></span>
-          <span>{copy.hero.eyebrow}</span>
-        </p>
-
-        <h1 class="oc-hero-title oc-cjk-spacing oc-enter" style="--oc-enter-y: 18px; --oc-enter-blur: 5px; animation-delay: 70ms">
-          {copy.hero.title}
-        </h1>
-
-        <p class="oc-hero-lede oc-enter" style="--oc-enter-y: 14px; animation-delay: 140ms">
-          {copy.hero.description}
-        </p>
-
-        <div class="oc-btn-group oc-hero-actions oc-enter" style="--oc-enter-y: 14px; animation-delay: 200ms">
-          {/*
-            The download is server-rendered with every real installer link before any script runs.
-            Platform detection only updates the default button target.
-          */}
-          <div
-            class="oc-download"
-            data-oc-download
-            data-download-verb={copy.hero.download.verb}
-            data-download-version={downloads.version ?? ""}
-          >
-            <a
-              class="oc-btn oc-btn-primary oc-btn-m oc-download-primary"
-              href={downloads.releaseUrl}
-              data-oc-download-primary
-            >
-              <span data-oc-download-label>
-                {copy.hero.download.label}{downloads.version && ` · ${downloads.version}`}
-              </span>
-            </a>
-
-            {
-              downloads.version && (
-                <details class="oc-download-menu" data-oc-download-menu>
-                  <summary
-                    class="oc-btn oc-btn-primary oc-btn-m oc-download-toggle"
-                    aria-label={copy.hero.download.menuLabel}
-                    title={copy.hero.download.menuLabel}
-                  >
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                      <path d="m6 9 6 6 6-6"></path>
-                    </svg>
-                  </summary>
-
-                  <div class="oc-glass-dropdown oc-download-panel">
-                    <p class="oc-eyebrow oc-download-panel-title">{copy.hero.download.allPlatforms}</p>
-                    {
-                      downloads.groups.map((group) => (
-                        <section class="oc-download-group">
-                          <p class="oc-download-group-name">{group.label}</p>
-                          <ul>
-                            {group.assets.map((asset) => (
-                              <li>
-                                <a
-                                  href={asset.url}
-                                  download={asset.fileName}
-                                  title={asset.fileName}
-                                  data-oc-download-asset
-                                  data-oc-download-platform={asset.platform}
-                                  data-oc-download-architecture={asset.architecture}
-                                  data-oc-download-format={asset.format}
-                                  data-oc-download-file={asset.fileName}
-                                  data-oc-download-version={downloads.version}
-                                >
-                                  <span class="oc-download-asset-meta">
-                                    <span>{asset.architecture} · {asset.format} · {downloads.version}</span>
-                                    <span class="oc-download-file">{asset.fileName}</span>
-                                  </span>
-                                  <span class="oc-download-size">{formatBytes(asset.bytes,locale)}</span>
-                                </a>
-                              </li>
-                            ))}
-                          </ul>
-                        </section>
-                      ))
-                    }
-                    <p class="oc-text-xs oc-text-description oc-download-note">
-                      {copy.hero.download.releaseNote}
-                      {downloads.version && ` · ${downloads.version}`}
-                    </p>
-                  </div>
-                </details>
-              )
-            }
-          </div>
-
-          {
-            copy.hero.ctas.map((cta) => (
-              <a class={`oc-btn oc-btn-${cta.variant} oc-btn-m`} href={resolve(cta.href)}>
-                {cta.label}
-              </a>
-            ))
-          }
-        </div>
-      </div>
-
-      {/* Cinema 16:9 YouTube Product Film Stage */}
-      <div
-        class="oc-video-wrap oc-anchor oc-enter"
-        id="video"
-        style="--oc-enter-y: 22px; animation-delay: 260ms"
-        data-oc-video
-        data-youtube-id={video.youtubeId}
-        data-iframe-title={video.iframeTitle}
-      >
-        <div class="oc-video-frame" data-oc-video-stage>
-          <button
-            type="button"
-            class="oc-video-facade"
-            data-oc-video-trigger
-            aria-label={video.playAriaLabel}
-          >
-            <img
-              class="oc-video-poster"
-              src={`${base}${video.poster}`}
-              alt={video.posterAlt}
-              width="1920"
-              height="1080"
-              loading="eager"
-              decoding="async"
-              fetchpriority="high"
-            />
-            <span class="oc-video-scrim" aria-hidden="true"></span>
-            <span class="oc-video-play-btn">
-              <span class="oc-video-play-icon" aria-hidden="true">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-                  <path d="M8 5.14v14l11-7-11-7Z"></path>
-                </svg>
-              </span>
-              <span class="oc-video-play-text">{video.playLabel}</span>
-              <span class="oc-video-play-dur">{video.duration}</span>
-            </span>
-          </button>
-        </div>
-
-        <div class="oc-video-bar">
-          <div class="oc-video-chapters" role="group" aria-label={video.chaptersAriaLabel}>
-            {
-              video.chapters.map((chapter) => (
-                <button
-                  type="button"
-                  class="oc-chapter-pill"
-                  data-oc-video-chapter
-                  data-seconds={String(chapter.seconds)}
-                >
-                  <span class="oc-chapter-time">{chapter.time}</span>
-                  <span>{chapter.label}</span>
-                </button>
-              ))
-            }
-          </div>
-
-          <div class="oc-video-bar-meta">
-            <a
-              class="oc-video-yt-link"
-              href={video.youtubeUrl}
-              target="_blank"
-              rel="noopener"
-            >
-              {video.watchOnYoutube} ↗
-            </a>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
+  <OcLandingHero {locale} {resolve} />
 
   {/* --------------------------------------------- 2 · live verifiable cases */}
   <OcCaseGallery {locale} />
 
   {/* --------------------------------------------- 3 · minimal closing CTA */}
-  <section class="oc-section oc-anchor oc-closing" id="start">
-    <div class="oc-container">
-      <div class="oc-closing-card oc-reveal">
-        <p class="oc-eyebrow">{copy.closing.eyebrow}</p>
-        <h2 class="oc-text-h1 oc-cjk-spacing oc-closing-title">{copy.closing.title}</h2>
-        <p class="oc-text-body oc-text-description oc-closing-lead">{copy.closing.lead}</p>
-
-        <div class="oc-btn-group oc-closing-actions">
-          <a class="oc-btn oc-btn-primary oc-btn-m" href={resolve(copy.closing.primaryCta.href)}>
-            {copy.closing.primaryCta.label}
-          </a>
-          {
-            copy.closing.secondaryCtas.map((cta) => (
-              <a class={`oc-btn oc-btn-${cta.variant} oc-btn-m`} href={resolve(cta.href)}>
-                {cta.label}
-              </a>
-            ))
-          }
-        </div>
-      </div>
-
-      <div class="oc-reading-strip" id="reading">
-        <span class="oc-text-xs oc-text-description">{copy.closing.morePrompt}</span>
-        <div class="oc-reading-strip-links">
-          {
-            copy.closing.moreLinks.map((item) => (
-              <a
-                class="oc-link oc-text-xs"
-                href={resolve(item.href)}
-                target={item.external ? "_blank" : undefined}
-                rel={item.external ? "noopener" : undefined}
-              >
-                {item.label} ↗
-              </a>
-            ))
-          }
-        </div>
-      </div>
-    </div>
-  </section>
+  <OcLandingClosing {locale} {resolve} />
 </OcLayout>
 
-<style>
-  /* --------------------------------------------------- video-first hero */
-
-  .oc-hero {
-    position: relative;
-    padding-top: calc(var(--oc-space-8) + 28px);
-    padding-bottom: var(--oc-space-7);
-    /* Not overflow: hidden so the download popover never clips. */
-  }
-
-  @media (min-width: 768px) {
-    .oc-hero {
-      padding-top: calc(var(--oc-space-8) + 34px);
-      padding-bottom: var(--oc-space-8);
-    }
-  }
-
-  .oc-hero-shell {
-    position: relative;
-    z-index: 1;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: var(--oc-space-5);
-  }
-
-  .oc-hero-head {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    text-align: center;
-    gap: var(--oc-space-3);
-    max-width: 880px;
-  }
-
-  .oc-hero-pill {
-    margin: 0;
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    padding: 5px 14px;
-    border-radius: var(--oc-radius-pill);
-    border: 1px solid var(--oc-color-border-default);
-    background: var(--oc-color-bg-surface-raised);
-    -webkit-backdrop-filter: blur(var(--oc-blur-glass));
-    backdrop-filter: blur(var(--oc-blur-glass));
-    font-size: 13px;
-    font-weight: 500;
-    color: var(--oc-color-text-secondary);
-  }
-
-  .oc-hero-pill-dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: #10b981;
-    box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.2);
-  }
-
-  .oc-hero-title {
-    margin: 0;
-    font-family: var(--oc-font-display);
-    font-size: clamp(32px, 3.6vw, 48px);
-    font-weight: 680;
-    line-height: 1.15;
-    letter-spacing: -0.026em;
-    color: var(--oc-color-text-primary);
-    text-wrap: balance;
-  }
-
-  :global(:lang(zh)) .oc-hero-title {
-    font-size: clamp(34px, 3.8vw, 48px);
-    letter-spacing: 0.01em;
-    line-height: 1.2;
-  }
-
-  .oc-hero-lede {
-    margin: 0;
-    max-width: 64ch;
-    font-size: clamp(15px, 1.22vw, 17px);
-    line-height: 1.58;
-    color: var(--oc-color-text-secondary);
-    text-wrap: balance;
-  }
-
-  .oc-hero-actions {
-    margin-top: var(--oc-space-1);
-    justify-content: center;
-  }
-
-  /* ------------------------------------------------ cinema video stage */
-
-  .oc-video-wrap {
-    width: 100%;
-    max-width: 940px;
-    display: flex;
-    flex-direction: column;
-    gap: var(--oc-space-3);
-  }
-
-  @media (min-width: 1024px) {
-    /* Fit headline + CTAs + full 16:9 cinema video + chapter pills cleanly inside the first viewport */
-    .oc-video-wrap {
-      max-width: clamp(720px, calc((100svh - 360px) * 1.7778), 960px);
-    }
-  }
-
-  .oc-video-frame {
-    position: relative;
-    width: 100%;
-    aspect-ratio: 16 / 9;
-    border-radius: 20px;
-    overflow: hidden;
-    border: 1px solid var(--oc-color-border-default);
-    background: #0d1014;
-    box-shadow:
-      0 1px 2px rgba(15, 23, 42, 0.06),
-      0 20px 56px rgba(15, 23, 42, 0.14);
-  }
-
-  :global(:root[data-theme="dark"]) .oc-video-frame {
-    border-color: rgba(255, 255, 255, 0.14);
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.08),
-      0 24px 64px rgba(0, 0, 0, 0.55);
-  }
-
-  .oc-video-facade {
-    position: relative;
-    display: block;
-    width: 100%;
-    height: 100%;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    cursor: pointer;
-    overflow: hidden;
-  }
-
-  .oc-video-poster {
-    display: block;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
-  }
-
-  .oc-video-facade:hover .oc-video-poster,
-  .oc-video-facade:focus-visible .oc-video-poster {
-    transform: scale(1.015);
-  }
-
-  .oc-video-scrim {
-    position: absolute;
-    inset: 0;
-    background: radial-gradient(circle at center, rgba(10, 14, 20, 0.42) 0%, rgba(10, 14, 20, 0.12) 55%, rgba(10, 14, 20, 0.24) 100%);
-    transition: opacity 0.25s ease;
-  }
-
-  .oc-video-facade:hover .oc-video-scrim {
-    opacity: 0.82;
-  }
-
-  .oc-video-play-btn {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    display: inline-flex;
-    align-items: center;
-    gap: 12px;
-    padding: 12px 22px 12px 14px;
-    border-radius: var(--oc-radius-pill);
-    background: rgba(17, 19, 23, 0.88);
-    border: 1px solid rgba(255, 255, 255, 0.22);
-    -webkit-backdrop-filter: blur(14px);
-    backdrop-filter: blur(14px);
-    color: #ffffff;
-    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.36);
-    transition:
-      transform 0.25s cubic-bezier(0.22, 1, 0.36, 1),
-      background-color 0.2s ease,
-      box-shadow 0.25s ease;
-  }
-
-  .oc-video-facade:hover .oc-video-play-btn,
-  .oc-video-facade:focus-visible .oc-video-play-btn {
-    transform: translate(-50%, -50%) scale(1.04);
-    background: rgba(17, 19, 23, 0.96);
-    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.44);
-  }
-
-  .oc-video-play-icon {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 38px;
-    height: 38px;
-    border-radius: 50%;
-    background: #10b981;
-    color: #ffffff;
-    padding-left: 2px;
-  }
-
-  .oc-video-play-text {
-    font-size: 15px;
-    font-weight: 600;
-    letter-spacing: 0.01em;
-    white-space: nowrap;
-  }
-
-  .oc-video-play-dur {
-    font-family: var(--oc-font-mono);
-    font-size: 12.5px;
-    padding: 2px 8px;
-    border-radius: var(--oc-radius-pill);
-    background: rgba(255, 255, 255, 0.14);
-    color: rgba(255, 255, 255, 0.9);
-  }
-
-  .oc-video-frame :global(iframe) {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    border: 0;
-  }
-
-  .oc-video-bar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--oc-space-3);
-  }
-
-  .oc-video-chapters {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-  }
-
-  .oc-chapter-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    padding: 6px 12px;
-    border-radius: var(--oc-radius-pill);
-    border: 1px solid var(--oc-color-border-default);
-    background: var(--oc-color-bg-surface-raised);
-    color: var(--oc-color-text-secondary);
-    font-family: var(--oc-font-body);
-    font-size: 13px;
-    font-weight: 500;
-    cursor: pointer;
-    transition:
-      border-color 0.16s ease,
-      color 0.16s ease,
-      background-color 0.16s ease;
-  }
-
-  .oc-chapter-pill:hover,
-  .oc-chapter-pill[data-active="true"] {
-    border-color: var(--oc-color-text-primary);
-    color: var(--oc-color-text-primary);
-    background: var(--oc-color-bg-overlay);
-  }
-
-  .oc-chapter-time {
-    font-family: var(--oc-font-mono);
-    font-size: 11.5px;
-    color: #059669;
-    font-weight: 600;
-  }
-
-  :global(:root[data-theme="dark"]) .oc-chapter-time {
-    color: #34d399;
-  }
-
-  .oc-video-bar-meta {
-    display: inline-flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 12px;
-  }
-
-  .oc-video-yt-link {
-    font-size: 13px;
-    font-weight: 500;
-    color: var(--oc-color-text-description);
-    text-decoration: none;
-    white-space: nowrap;
-    transition: color 0.15s ease;
-  }
-
-  .oc-video-yt-link:hover {
-    color: var(--oc-color-text-primary);
-  }
-
-  @media (max-width: 640px) {
-    .oc-video-frame {
-      border-radius: 14px;
-    }
-
-    .oc-video-play-btn {
-      padding: 9px 16px 9px 10px;
-      gap: 9px;
-    }
-
-    .oc-video-play-icon {
-      width: 32px;
-      height: 32px;
-    }
-
-    .oc-video-play-text {
-      font-size: 13.5px;
-    }
-
-    .oc-video-bar {
-      justify-content: center;
-    }
-  }
-
-  /* ------------------------------------------------------- download */
-
-  .oc-download {
-    position: relative;
-    display: inline-flex;
-    align-items: stretch;
-  }
-
-  .oc-download:has(.oc-download-menu) .oc-download-primary {
-    border-top-right-radius: 0;
-    border-bottom-right-radius: 0;
-    padding-right: var(--oc-space-4);
-  }
-
-  .oc-download-toggle {
-    border-top-left-radius: 0;
-    border-bottom-left-radius: 0;
-    padding-inline: var(--oc-space-3);
-    border-left: 1px solid var(--oc-btn-primary-divider);
-    list-style: none;
-  }
-
-  .oc-download-toggle::-webkit-details-marker {
-    display: none;
-  }
-
-  .oc-download-toggle svg {
-    transition: transform 0.2s ease;
-  }
-
-  .oc-download-menu {
-    display: flex;
-    align-items: stretch;
-  }
-
-  .oc-download-menu[open] .oc-download-toggle svg {
-    transform: rotate(180deg);
-  }
-
-  .oc-download-panel {
-    position: absolute;
-    z-index: 30;
-    top: calc(100% + var(--oc-space-2));
-    left: 0;
-    width: max(100%, 390px);
-    max-height: min(60vh, 420px);
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    padding: var(--oc-space-4);
-    text-align: left;
-  }
-
-  .oc-download-panel-title {
-    margin-bottom: var(--oc-space-3);
-  }
-
-  .oc-download-group + .oc-download-group {
-    margin-top: var(--oc-space-4);
-  }
-
-  .oc-download-group-name {
-    margin: 0 0 var(--oc-space-2);
-    font-size: 13px;
-    font-weight: 500;
-    color: var(--oc-color-text-primary);
-  }
-
-  .oc-download-group ul {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-
-  .oc-download-group a {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--oc-space-3);
-    padding: var(--oc-space-2) var(--oc-space-3);
-    border-radius: var(--oc-radius-sm);
-    font-size: 14px;
-    color: var(--oc-color-text-secondary);
-    text-decoration: none;
-    transition:
-      color 0.15s ease,
-      background-color 0.15s ease;
-  }
-
-  .oc-download-group a:hover {
-    color: var(--oc-color-text-primary);
-    background: var(--oc-color-bg-hover);
-  }
-
-  .oc-download-group a[data-detected="true"] {
-    color: var(--oc-color-text-primary);
-    background: var(--oc-color-bg-surface-5);
-  }
-
-  .oc-download-asset-meta {
-    display: flex;
-    min-width: 0;
-    flex-direction: column;
-    gap: 2px;
-  }
-
-  .oc-download-file {
-    overflow-wrap: anywhere;
-    font-family: var(--oc-font-mono);
-    font-size: 10px;
-    line-height: 1.35;
-    color: var(--oc-color-text-description);
-  }
-
-  .oc-download-size {
-    font-family: var(--oc-font-mono);
-    font-size: 12px;
-    color: var(--oc-color-text-description);
-    white-space: nowrap;
-  }
-
-  .oc-download-note {
-    margin-top: var(--oc-space-4);
-    padding-top: var(--oc-space-3);
-    border-top: 1px solid var(--oc-color-border-subtle);
-  }
-
-  @media (max-width: 448px) {
-    .oc-download {
-      width: 100%;
-    }
-
-    .oc-download-primary {
-      flex: 1;
-    }
-
-    .oc-download-panel {
-      width: 100%;
-    }
-  }
-
-  /* --------------------------------------------------- closing CTA */
-
-  .oc-closing {
-    padding-top: var(--oc-space-6);
-    padding-bottom: var(--oc-space-9);
-  }
-
-  .oc-closing-card {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    text-align: center;
-    gap: var(--oc-space-4);
-    padding: clamp(36px, 5vw, 64px) var(--oc-space-6);
-    border-radius: var(--oc-radius-card);
-    border: 1px solid var(--oc-color-border-default);
-    background: var(--oc-color-bg-surface-raised);
-    box-shadow: var(--oc-shadow-card);
-  }
-
-  .oc-closing-title {
-    margin: 0;
-  }
-
-  .oc-closing-lead {
-    margin: 0;
-    max-width: 62ch;
-    text-wrap: balance;
-  }
-
-  .oc-closing-actions {
-    margin-top: var(--oc-space-2);
-    justify-content: center;
-  }
-
-  .oc-reading-strip {
-    margin-top: var(--oc-space-6);
-    padding-top: var(--oc-space-5);
-    border-top: 1px solid var(--oc-color-border-subtle);
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--oc-space-3);
-  }
-
-  .oc-reading-strip-links {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--oc-space-5);
-  }
-</style>
-
 <script>
+  import { desktopPlatform } from "./landing-platform"
   import { downloadArchitecture, PLATFORM_LABEL } from "../lib/landing-downloads"
   try {
     /* --------------------------------------------------------- scroll reveals */
@@ -814,11 +70,14 @@ const video = copy.hero.video
       const youtubeId = videoRoot.dataset.youtubeId ?? ""
       const iframeTitle = videoRoot.dataset.iframeTitle ?? "OpenCorvus Product Film"
       const stage = videoRoot.querySelector<HTMLElement>("[data-oc-video-stage]")
-      const trigger = videoRoot.querySelector<HTMLButtonElement>("[data-oc-video-trigger]")
-      const chapters = [...videoRoot.querySelectorAll<HTMLButtonElement>("[data-oc-video-chapter]")]
+      const trigger = videoRoot.querySelector<HTMLAnchorElement>("[data-oc-video-trigger]")
+      const chapters = [...videoRoot.querySelectorAll<HTMLAnchorElement>("[data-oc-video-chapter]")]
 
-      const mountPlayer = (startSeconds: number) => {
-        if (!stage || !youtubeId) return
+      const play = (event: MouseEvent) => {
+        if (!stage || !youtubeId || event.defaultPrevented || event.button !== 0 ||
+            event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+        const link = event.currentTarget as HTMLAnchorElement
+        const startSeconds = Math.max(0, Number(link.dataset.seconds) || 0)
         const params = new URLSearchParams({
           autoplay: "1",
           rel: "0",
@@ -844,6 +103,7 @@ const video = copy.hero.video
           if (restoreFocus) iframe.focus({ preventScroll: true })
         }
 
+        event.preventDefault()
         for (const btn of chapters) {
           const active = Number(btn.dataset.seconds ?? "0") === startSeconds
           if (active) {
@@ -856,13 +116,8 @@ const video = copy.hero.video
         }
       }
 
-      trigger?.addEventListener("click", () => mountPlayer(0))
-      for (const btn of chapters) {
-        btn.addEventListener("click", () => {
-          const sec = Math.max(0, Number(btn.dataset.seconds ?? "0") || 0)
-          mountPlayer(sec)
-        })
-      }
+      trigger?.addEventListener("click", play)
+      for (const chapter of chapters) chapter.addEventListener("click", play)
     }
   } catch (error) {
     console.warn("Video player unavailable", error)
@@ -877,18 +132,11 @@ const video = copy.hero.video
 
       type DetectedDownloadTarget = { platform: keyof typeof PLATFORM_LABEL; architecture?: string }
 
-      const namedPlatform = (value: string | undefined) => {
-        const text = (value ?? "").toLowerCase()
-        if (text.includes("win")) return "windows"
-        if (text.includes("mac")) return "macos"
-        if (text.includes("linux") || text.includes("x11") || text.includes("cros")) return "linux"
-        return null
-      }
-
       async function detect(): Promise<DetectedDownloadTarget | null> {
         const uaData = (
           navigator as Navigator & {
             userAgentData?: {
+              mobile?: boolean
               platform?: string
               getHighEntropyValues?: (
                 hints: string[],
@@ -896,13 +144,15 @@ const video = copy.hero.video
             }
           }
         ).userAgentData
-        const coarsePlatform =
-          namedPlatform(uaData?.platform) ?? namedPlatform(navigator.platform) ?? namedPlatform(navigator.userAgent)
+        if (uaData?.mobile) return null
+        const platformFor = (hint?: string) =>
+          desktopPlatform(hint, navigator.platform, navigator.userAgent, navigator.maxTouchPoints)
+        const coarsePlatform = platformFor(uaData?.platform)
         if (!uaData?.getHighEntropyValues) return coarsePlatform ? { platform: coarsePlatform } : null
 
         try {
           const hints = await uaData.getHighEntropyValues(["platform", "architecture", "bitness"])
-          const platform = namedPlatform(hints.platform ?? uaData.platform) ?? coarsePlatform
+          const platform = platformFor(hints.platform || uaData.platform)
           if (!platform) return null
           return { platform, architecture: downloadArchitecture(hints.architecture, hints.bitness) }
         } catch {
