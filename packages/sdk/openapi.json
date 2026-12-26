@@ -266,6 +266,41 @@
         ],
         "type": "object"
       },
+      "ArchiveTargetChangedError": {
+        "properties": {
+          "data": {
+            "properties": {
+              "actualArchivedAt": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "expectedArchivedAt": {
+                "type": "number"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "message",
+              "expectedArchivedAt",
+              "actualArchivedAt"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "const": "ArchiveTargetChangedError",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "data"
+        ],
+        "type": "object"
+      },
       "AssistantMessage": {
         "properties": {
           "acceptedInputMessageIDs": {
@@ -32026,7 +32061,7 @@
         "additionalProperties": false,
         "properties": {
           "agentId": {
-            "description": "WeCom agent ID",
+            "description": "WeCom agent ID (positive integer)",
             "type": "string"
           },
           "corpId": {
@@ -38769,6 +38804,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "expectedArchivedAt",
+            "schema": {
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -38781,6 +38825,16 @@
               }
             },
             "description": "Deleted Chat session"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
           },
           "404": {
             "content": {
@@ -38835,6 +38889,9 @@
                       "type": "object"
                     },
                     {
+                      "$ref": "#/components/schemas/ArchiveTargetChangedError"
+                    },
+                    {
                       "properties": {
                         "data": {
                           "additionalProperties": {},
@@ -38878,7 +38935,7 @@
                 }
               }
             },
-            "description": "Session deletion is in progress, bound to a task or awaiting cancellation"
+            "description": "Session archive changed, deletion is in progress, or a Task or cancellation blocks deletion"
           }
         },
         "summary": "Delete right sidebar Chat session",
@@ -39866,6 +39923,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "expectedArchivedAt",
+            "schema": {
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -39878,6 +39944,16 @@
               }
             },
             "description": "Deleted Work session"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
           },
           "404": {
             "content": {
@@ -39932,6 +40008,9 @@
                       "type": "object"
                     },
                     {
+                      "$ref": "#/components/schemas/ArchiveTargetChangedError"
+                    },
+                    {
                       "properties": {
                         "data": {
                           "additionalProperties": {},
@@ -39975,7 +40054,7 @@
                 }
               }
             },
-            "description": "Session deletion is in progress, bound to a task or awaiting cancellation"
+            "description": "Session archive changed, deletion is in progress, or a Task or cancellation blocks deletion"
           }
         },
         "summary": "Delete right sidebar Work session",
@@ -65863,6 +65942,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "additionalProperties": false,
                   "properties": {
                     "id": {
                       "type": "string"
@@ -86153,6 +86233,15 @@
               "pattern": "^[a-z0-9-]+$",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "expectedArchivedAt",
+            "schema": {
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "type": "integer"
+            }
           }
         ],
         "requestBody": {
@@ -86161,6 +86250,11 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "expectedArchivedAt": {
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991,
+                    "type": "integer"
+                  },
                   "reason": {
                     "maxLength": 2000,
                     "minLength": 1,
@@ -86241,28 +86335,35 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "data": {
-                      "additionalProperties": {},
-                      "propertyNames": {
-                        "type": "string"
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "TaskCancellationIncompleteError",
+                          "type": "string"
+                        }
                       },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
                       "type": "object"
                     },
-                    "name": {
-                      "const": "TaskCancellationIncompleteError",
-                      "type": "string"
+                    {
+                      "$ref": "#/components/schemas/ArchiveTargetChangedError"
                     }
-                  },
-                  "required": [
-                    "name",
-                    "data"
-                  ],
-                  "type": "object"
+                  ]
                 }
               }
             },
-            "description": "Execution cancellation did not complete"
+            "description": "Mission cancellation or archive conflict"
           }
         },
         "summary": "Delete a Mission",
@@ -115811,6 +115912,15 @@
               "pattern": "^tsk_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "expectedArchivedAt",
+            "schema": {
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "type": "integer"
+            }
           }
         ],
         "requestBody": {
@@ -115819,6 +115929,11 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "expectedArchivedAt": {
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991,
+                    "type": "integer"
+                  },
                   "reason": {
                     "maxLength": 2000,
                     "minLength": 1,
@@ -115940,12 +116055,15 @@
                         "data"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ArchiveTargetChangedError"
                     }
                   ]
                 }
               }
             },
-            "description": "Task project binding or cancellation conflict"
+            "description": "Task project binding, cancellation or archive conflict"
           },
           "500": {
             "content": {

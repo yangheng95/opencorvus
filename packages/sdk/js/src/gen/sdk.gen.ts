@@ -2594,6 +2594,7 @@ export class Session extends HeyApiClient {
     parameters: {
       sessionID: string
       directory?: string
+      expectedArchivedAt?: number
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -2604,6 +2605,7 @@ export class Session extends HeyApiClient {
           args: [
             { in: "path", key: "sessionID" },
             { in: "query", key: "directory" },
+            { in: "query", key: "expectedArchivedAt" },
           ],
         },
       ],
@@ -2996,6 +2998,7 @@ export class Session2 extends HeyApiClient {
     parameters: {
       sessionID: string
       directory?: string
+      expectedArchivedAt?: number
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -3006,6 +3009,7 @@ export class Session2 extends HeyApiClient {
           args: [
             { in: "path", key: "sessionID" },
             { in: "query", key: "directory" },
+            { in: "query", key: "expectedArchivedAt" },
           ],
         },
       ],
@@ -11839,6 +11843,8 @@ export class Task extends HeyApiClient {
     parameters: {
       taskID: string
       directory?: string
+      query_expectedArchivedAt?: number
+      body_expectedArchivedAt?: number
       reason: string
       surface:
         | "api"
@@ -11858,6 +11864,16 @@ export class Task extends HeyApiClient {
           args: [
             { in: "path", key: "taskID" },
             { in: "query", key: "directory" },
+            {
+              in: "query",
+              key: "query_expectedArchivedAt",
+              map: "expectedArchivedAt",
+            },
+            {
+              in: "body",
+              key: "body_expectedArchivedAt",
+              map: "expectedArchivedAt",
+            },
             { in: "body", key: "reason" },
             { in: "body", key: "surface" },
           ],
@@ -13898,6 +13914,8 @@ export class Mission extends HeyApiClient {
     parameters: {
       missionID: string
       directory?: string
+      query_expectedArchivedAt?: number
+      body_expectedArchivedAt?: number
       reason: string
       surface:
         | "api"
@@ -13917,6 +13935,16 @@ export class Mission extends HeyApiClient {
           args: [
             { in: "path", key: "missionID" },
             { in: "query", key: "directory" },
+            {
+              in: "query",
+              key: "query_expectedArchivedAt",
+              map: "expectedArchivedAt",
+            },
+            {
+              in: "body",
+              key: "body_expectedArchivedAt",
+              map: "expectedArchivedAt",
+            },
             { in: "body", key: "reason" },
             { in: "body", key: "surface" },
           ],

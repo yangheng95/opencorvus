@@ -79,6 +79,15 @@ export type ApiAuth = {
   type: "api"
 }
 
+export type ArchiveTargetChangedError = {
+  data: {
+    actualArchivedAt: number | null
+    expectedArchivedAt: number
+    message: string
+  }
+  name: "ArchiveTargetChangedError"
+}
+
 export type AssistantMessage = {
   acceptedInputMessageIDs?: Array<string>
   activationID?: string
@@ -8853,7 +8862,7 @@ export type VisibleMessageWithParts = {
 
 export type WeComChannelConfig = {
   /**
-   * WeCom agent ID
+   * WeCom agent ID (positive integer)
    */
   agentId?: string
   /**
@@ -11190,11 +11199,16 @@ export type CodingChatSessionDeleteData = {
      * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
      */
     directory?: string
+    expectedArchivedAt?: number
   }
   url: "/coding/chat/session/{sessionID}"
 }
 
 export type CodingChatSessionDeleteErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
   /**
    * Not found
    */
@@ -11205,7 +11219,7 @@ export type CodingChatSessionDeleteErrors = {
     name: "NotFoundError"
   }
   /**
-   * Session deletion is in progress, bound to a task or awaiting cancellation
+   * Session archive changed, deletion is in progress, or a Task or cancellation blocks deletion
    */
   409:
     | {
@@ -11214,6 +11228,7 @@ export type CodingChatSessionDeleteErrors = {
         }
         name: "SessionDeletionInProgressError"
       }
+    | ArchiveTargetChangedError
     | {
         data: {
           [key: string]: unknown
@@ -11668,11 +11683,16 @@ export type CodingWorkSessionDeleteData = {
      * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
      */
     directory?: string
+    expectedArchivedAt?: number
   }
   url: "/coding/work/session/{sessionID}"
 }
 
 export type CodingWorkSessionDeleteErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
   /**
    * Not found
    */
@@ -11683,7 +11703,7 @@ export type CodingWorkSessionDeleteErrors = {
     name: "NotFoundError"
   }
   /**
-   * Session deletion is in progress, bound to a task or awaiting cancellation
+   * Session archive changed, deletion is in progress, or a Task or cancellation blocks deletion
    */
   409:
     | {
@@ -11692,6 +11712,7 @@ export type CodingWorkSessionDeleteErrors = {
         }
         name: "SessionDeletionInProgressError"
       }
+    | ArchiveTargetChangedError
     | {
         data: {
           [key: string]: unknown
@@ -27133,6 +27154,7 @@ export type MissionWakeResponse = MissionWakeResponses[keyof MissionWakeResponse
 
 export type MissionDeleteData = {
   body: {
+    expectedArchivedAt?: number
     reason: string
     surface:
       | "api"
@@ -27151,6 +27173,7 @@ export type MissionDeleteData = {
      * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
      */
     directory?: string
+    expectedArchivedAt?: number
   }
   url: "/mission/{missionID}"
 }
@@ -27170,14 +27193,16 @@ export type MissionDeleteErrors = {
     name: "NotFoundError"
   }
   /**
-   * Execution cancellation did not complete
+   * Mission cancellation or archive conflict
    */
-  409: {
-    data: {
-      [key: string]: unknown
-    }
-    name: "TaskCancellationIncompleteError"
-  }
+  409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "TaskCancellationIncompleteError"
+      }
+    | ArchiveTargetChangedError
 }
 
 export type MissionDeleteError = MissionDeleteErrors[keyof MissionDeleteErrors]
@@ -36739,6 +36764,7 @@ export type TaskCreateResponse = TaskCreateResponses[keyof TaskCreateResponses]
 
 export type TaskDeleteData = {
   body: {
+    expectedArchivedAt?: number
     reason: string
     surface:
       | "api"
@@ -36757,6 +36783,7 @@ export type TaskDeleteData = {
      * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
      */
     directory?: string
+    expectedArchivedAt?: number
   }
   url: "/task/{taskID}"
 }
@@ -36776,7 +36803,7 @@ export type TaskDeleteErrors = {
     name: "NotFoundError"
   }
   /**
-   * Task project binding or cancellation conflict
+   * Task project binding, cancellation or archive conflict
    */
   409:
     | {
@@ -36791,6 +36818,7 @@ export type TaskDeleteErrors = {
         }
         name: "TaskCancellationIncompleteError"
       }
+    | ArchiveTargetChangedError
   /**
    * Task deletion failed or committed with cleanup diagnostics
    */
