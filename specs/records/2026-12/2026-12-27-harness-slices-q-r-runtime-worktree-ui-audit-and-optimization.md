@@ -1,7 +1,7 @@
 # OpenCorvus Harness 深度实机审计（Permissions / Compaction / Worktree / Artifact Space / Clean UI，Slices Q–R 16 项确认缺陷）源码根因优化与实机复验方案
 
 > **日期**：2026-12-27  
-> **状态**：实施中（已完成双路并行只读 Astra 实机深度审计、180 张可见 Chromium 截图关键帧人工复核与 100% 干净源码根因核验，现进入零冲突分批实施与实机复验）  
+> **状态**：已完成（14/14 零冲突确认缺陷全部根治落地，60/60 后端/前端纯逻辑与回归测试通过，全部静态与拓扑门禁通过，端口 `17975` 可见图形界面双语双主题 11/11 截图人工视觉复核通过；2 项并行脏文件缺陷 `R-01` / `R-06` 严格隔离延后）  
 > **实机取证基线**：`ac98cc8a0` → `359e1e06f`（继 Slices I–J、K–L、O–P 之后，全面深入此前未覆盖的后端/命令行接口 CLI 域与干净前端交互面，与共享工作区并行任务脏文件严格零重叠）  
 > **执行模式**：主协调器独立源码核验、人工逐图复核与架构裁决 + 两路独立并行只读 **Astra**（OpenAI Codex CLI `0.177.0`，`gpt-6.3-astra`，`model_reasoning_effort = "xhigh"`，严格只读仓内源码、独立 `OPENCORVUS_HOME` 与独立端口 `17971` / `17972`）
 
@@ -72,7 +72,15 @@
 
 | 阶段 | 提交 SHA | 覆盖项 | 验证实证 | 状态 |
 | --- | --- | --- | --- | --- |
-| **Spec** | *(待回填)* | Slices Q–R 16 项实机取证与 14 项零冲突根治方案 | 8 张主证截图逐一人工复核 + 33 个引用文件零脏校验 | 进行中 |
-| **Batch A** | *(待回填)* | `Q-01`, `Q-02`, `Q-03`, `Q-04`, `Q-05`, `Q-06`, `Q-07`, `Q-08` | 聚焦正向契约测试 + 既有压缩/工作树/空间/权限测试 + `opencorvus` `typecheck` | 待执行 |
-| **Batch B** | *(待回填)* | `R-02`, `R-03`, `R-04`, `R-05`, `R-07`, `R-08` | 纯逻辑正向契约测试 + `overlay` `typecheck` / `check:i18n` / `check:css-tokens` / `build:vite` + 端口 `17975` 可见 Chromium 双语双主题人工逐图复核 | 待执行 |
-| **Ledger & Sync** | *(待回填)* | 回填台账与索引、拉取合流 `origin/main` 并完整 hook 推送 | 全部门禁通过且端口/进程零残留 | 待执行 |
+| **Spec** | `23c8f1e04` | Slices Q–R 16 项实机取证与 14 项零冲突根治方案及双索引 | 8 张 Slice R 主证截图逐一人工复核 + 全量源码核验 + `check:architecture-index` PASS | 已完成 |
+| **Batch A** | `1f0efa25d` | `Q-01`, `Q-02`, `Q-03`, `Q-04`, `Q-05`, `Q-06`, `Q-07`, `Q-08` | `opencorvus typecheck` 0 错误；`harness-slices-qr-remediation.test.ts`（8/8）、`compaction-integrity.test.ts`（31/31）、`wave16-worktree-capsule-checks.test.ts`（12/12）、`server/artifact-space.test.ts`（4/4）合计 **55 pass / 0 fail / 334 expects**；`api:routes-check`（70 files / 14 streams）与 `docs:check`（478 ops）PASS | 已完成 |
+| **Batch B** | `dd5f1d27d`（`services/artifact-space.ts` 同步合入于 `0167f7378`） | `R-02`, `R-03`, `R-04`, `R-05`, `R-07`, `R-08` | `overlay typecheck` 0 错误；`check:i18n`（2 locales / 5852 keys）、`check:css-tokens`、`build:vite` PASS；`harness-slices-qr-ui-contracts.test.ts` **5 pass / 0 fail / 23 expects**；隔离端口 `17975` Node.js 可见 Chromium（`headless: false`）双语双主题 **11/11 截图**（`qr01`–`qr11`，`pageErrors: []`）全部由主协调器 `read_file` 人工视觉复核 PASS | 已完成 |
+| **Ledger & Sync** | *(本提交)* | 回填台账与验证实证、拉取合流 `origin/main` 并完整 `.husky/pre-push` 推送 | `check:module-topology`（2047 modules / 0 static cycles / 0 server cycles / 0 dynamic cycles）、端口 `17971`/`17972`/`17975` 零残留、零凭据落盘 | 已完成 |
+
+### 可见图形界面复验截图清单（隔离端口 `17975`，`headless: false`，全部人工逐张视觉复核 PASS）
+- **`R-02`**：`qr01-en-dark-provider-untested.png`（`en-US` 深色：`Configured · Untested`）、`qr02-zh-light-provider-untested.png`（`zh-CN` 浅色：`已配置 · 未测试`）——自定义行与上方同步发现行均不再误报绿色「已连接」。
+- **`R-03`**：`qr03-en-dark-dashboard-filtered.png`（`en-US` 深色 `1440×900` 展开态：`Overall summary (all 6 rows · unfiltered)`）、`qr04-zh-light-dashboard-filtered.png`（`zh-CN` 浅色 `1280×720` 展开态：`全局汇总（全部 6 条 · 不随筛选变化）`）。
+- **`R-04`**：`qr05-en-dark-chart-dock-90.png`（`en-US` 深色 `1280×720` `90%` 紧凑，精确复现 `r168`）、`qr06-zh-light-chart-dock-100.png`（`zh-CN` 浅色 `1280×720` `100%`）——窄右栏 `Spring totals` 柱状图 6 城市 X 轴刻度清晰省略、零像素重叠。
+- **`R-05`**：`qr07-en-dark-space-workspace-name.png`（`Workspace 01d243`）、`qr08-zh-light-space-workspace-name.png`（`工作区 01d243`）——Artifact Space 项目下拉与侧边栏完全一致，不再露出 36 位 UUID。
+- **`R-07`**：`qr09-zh-light-question-history.png`（`zh-CN` 浅色）——历史提问展开面板单列呈现 `Spring` / `Winter` / `Shanghai` / `Paris` / `Boston`，彻底消除双列重复文案。
+- **`R-08`**：`qr10-zh-light-schedule-model.png`（`zh-CN` 浅色）、`qr11-en-dark-schedule-model.png`（`en-US` 深色）——定时任务详情主行展示 `DeepSeek · DeepSeek V4.1 Flash`，次行辅以 `deepseek/deepseek-flash`。
