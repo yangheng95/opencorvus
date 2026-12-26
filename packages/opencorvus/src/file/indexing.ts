@@ -18,9 +18,14 @@ import { assertAllowedFilePath, isPathAllowed, fileInvalidPath, isMissingPathErr
 
 const state = createInstanceState(
   () => {
-    let current: { result: Promise<ProjectIndex>; expiresAt: number } | undefined
+    type Scan = { result: Promise<ProjectIndex>; expiresAt: number; controller: AbortController }
+    const live = new Set<Scan>()
+    let current: Scan | undefined
+    let disposed = false
     const invalidate = () => {
+      const prior = current
       current = undefined
+      prior?.controller.abort()
     }
     const unsubscribeWatcher = Bus.subscribe(FileWatcher.Event.Updated, (event) => {
       if (event.properties.event !== "change") invalidate()
@@ -29,7 +34,7 @@ const state = createInstanceState(
 
     const isHomeDirectory = Filesystem.resolve(Instance.directory) === Filesystem.resolve(Global.Path.home)
 
-    const scan = async (): Promise<ProjectIndex> => {
+    const scan = async (signal: AbortSignal): Promise<ProjectIndex> => {
       // Disable scanning if in root of file system
       if (Instance.directory === path.parse(Instance.directory).root) return { files: [], dirs: [] }
 
@@ -57,6 +62,7 @@ const state = createInstanceState(
           .catch(() => [] as fs.Dirent[])
 
         for (const entry of top) {
+          signal.throwIfAborted()
           if (!entry.isDirectory()) continue
           if (shouldIgnore(entry.name)) continue
           dirs.add(entry.name + "/")
@@ -73,7 +79,7 @@ const state = createInstanceState(
         return { files: [], dirs: Array.from(dirs).toSorted() }
       }
 
-      const result = await readProjectIndex(Instance.directory)
+      const result = await readProjectIndex(Instance.directory, signal)
       // Enumeration order must not decide equal-score search windows.
       result.files.sort()
       result.dirs.sort()
@@ -81,28 +87,47 @@ const state = createInstanceState(
     }
 
     return {
-      async files() {
-        if (current && Date.now() < current.expiresAt) return current.result
-        // Invalidation detaches this scan. A late completion only updates its own entry.
-        const entry = { result: scan(), expiresAt: Infinity }
-        current = entry
-        try {
-          const result = await entry.result
-          entry.expiresAt = Date.now() + FILE_INDEX_CACHE_TTL_MS
-          return result
-        } catch (error) {
-          if (current === entry) invalidate()
-          throw error
+      async files(): Promise<ProjectIndex> {
+        while (!disposed) {
+          if (!current || Date.now() >= current.expiresAt) {
+            const controller = new AbortController()
+            const entry: Scan = { result: scan(controller.signal), expiresAt: Infinity, controller }
+            live.add(entry)
+            current = entry
+          }
+          const entry = current
+          try {
+            const result = await entry.result
+            if (entry !== current) continue
+            if (entry.expiresAt === Infinity) entry.expiresAt = Date.now() + FILE_INDEX_CACHE_TTL_MS
+            return result
+          } catch (error) {
+            if (current === entry) current = undefined
+            if (entry.controller.signal.aborted && error === entry.controller.signal.reason) continue
+            throw error
+          } finally {
+            live.delete(entry)
+          }
         }
+        throw new DOMException("Project index disposed", "AbortError")
       },
-      dispose() {
+      async dispose() {
+        disposed = true
         unsubscribeWatcher()
         unsubscribeEdited()
+        invalidate()
+        const scans = [...live]
+        for (const scan of scans) scan.controller.abort()
+        const results = await Promise.allSettled(scans.map(scan => scan.result))
+        const failures = results.flatMap((result, i) =>
+          result.status === "rejected" && result.reason !== scans[i].controller.signal.reason ? [result.reason] : [],
+        )
+        if (failures.length) throw new AggregateError(failures, "Project index disposal failed")
       },
     }
   },
   async (entry) => {
-    entry.dispose()
+    await entry.dispose()
   },
   "file-index",
 )

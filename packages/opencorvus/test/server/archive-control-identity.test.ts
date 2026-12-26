@@ -237,3 +237,68 @@ test("final archive writer detects new ingress committed after physical settleme
     expect(state).toMatchObject({ activity_status: "running", time_archived: null })
   } })
 }, 30_000)
+
+for (const kind of ["task", "mission", "chat", "work"] as const) {
+  test(`DELETE ${kind} checks the confirmed archive occurrence and replays the committed deletion`, async () => {
+    await using project = await memoryProject(`delete-archive-occurrence-${kind}`)
+    const { route, id } = await Instance.provideProjectIdentity({
+      directory: project.path,
+      fn: async () => {
+        if (kind === "task") {
+          const task = await openedTask()
+          return { route: `/task/${task.id}`, id: task.id }
+        }
+        if (kind === "mission") {
+          const mission = await ensureMissionSession({
+            missionID: "archive-occurrence", defaultCwd: project.path, productPillar: "work", heldExpertSquadIDs: ["base"],
+          })
+          return { route: `/mission/${mission.missionID}`, id: mission.id }
+        }
+        const session = await createRightSidebarConversationSession(kind, { title: "Archive occurrence" })
+        return { route: `/coding/${kind}/session/${session.id}`, id: session.id }
+      },
+    })
+    const provenance = { surface: "api", reason: "Delete only this confirmed archive occurrence" }
+    const requiresBody = kind === "task" || kind === "mission"
+    async function archive(archived: boolean) {
+      const response = await request(project.path, route + "/archive", {
+        archived, ...(archived && requiresBody ? provenance : {}),
+      })
+      expect(response.status).toBe(200)
+      return Instance.provideProjectIdentity({ directory: project.path, fn: async () =>
+        kind === "task"
+          ? Database.use(db => db.select().from(EngineTaskTable).where(eq(EngineTaskTable.id, id)).get()!.time_archived)
+          : (await Session.get(id)).time.archived ?? null,
+      })
+    }
+    const remove = (expectedArchivedAt: number, body = false) =>
+      runOutsideInstanceContext(() => Server.App().request(
+        route + (body ? "" : `?expectedArchivedAt=${expectedArchivedAt}`),
+        {
+          method: "DELETE",
+          headers: { "x-opencorvus-directory": project.path, ...(requiresBody ? { "Content-Type": "application/json" } : {}) },
+          ...(requiresBody ? { body: JSON.stringify({ ...provenance, ...(body ? { expectedArchivedAt } : {}) }) } : {}),
+        },
+      ))
+    const original = await archive(true)
+    if (!original) throw new Error("Missing original archive timestamp")
+    expect(await archive(false)).toBeNull()
+    const restored = await remove(original)
+    expect({ status: restored.status, body: await restored.json() }).toMatchObject({
+      status: 409, body: { name: "ArchiveTargetChangedError", data: { expectedArchivedAt: original, actualArchivedAt: null } },
+    })
+    const current = await archive(true)
+    if (!current) throw new Error("Missing replacement archive timestamp")
+    expect(current).toBeGreaterThan(original)
+    const changed = await remove(original, requiresBody)
+    expect({ status: changed.status, body: await changed.json() }).toMatchObject({
+      status: 409, body: { name: "ArchiveTargetChangedError", data: { expectedArchivedAt: original, actualArchivedAt: current } },
+    })
+    for (const stamp of [current, original]) {
+      const result = await remove(stamp, requiresBody && stamp === current)
+      expect({ status: result.status, body: await result.json() }).toMatchObject({
+        status: 200, body: requiresBody ? true : { sessionID: id },
+      })
+    }
+  }, 60_000)
+}

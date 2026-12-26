@@ -1,3 +1,5 @@
+import { ProcessSupervisor } from "@/shell/process-supervisor"
+import { spawnNativeCommand } from "@/shell/process-supervisor/spawn"
 import { afterEach, expect, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -57,8 +59,10 @@ test("a late native scan preserves the newer published search result", async () 
     const captured = Promise.withResolvers<void>()
     const release = Promise.withResolvers<void>()
     const scan = ProjectIndex.readProjectIndex
-    const scans = spyOn(ProjectIndex, "readProjectIndex").mockImplementationOnce(async (directory) => {
-      const snapshot = await scan(directory)
+    let owner: AbortSignal | undefined
+    const scans = spyOn(ProjectIndex, "readProjectIndex").mockImplementationOnce(async (directory, signal) => {
+      owner = signal
+      const snapshot = await scan(directory, signal)
       captured.resolve()
       await release.promise
       return snapshot
@@ -74,7 +78,8 @@ test("a late native scan preserves the newer published search result", async () 
       } finally {
         release.resolve()
       }
-      expect(await earlier).toEqual(["journal-one.txt"])
+      expect(owner?.aborted).toBe(true)
+      expect(await earlier).toEqual(["journal-two.txt"])
       expect(await find()).toEqual(["journal-two.txt"])
       expect(scans).toHaveBeenCalledTimes(2)
     } finally {
@@ -245,5 +250,41 @@ test("Unicode fuzzy queries return original file and directory identities while 
   expect(await leftAPI.search(path.join(left.path, nested))).toEqual([nested])
   await Instance.provide({ directory: left.path, fn: async () => {
     expect(await File.read(nested)).toMatchObject({ type: "text", content: `Left original: ${nested}\n` })
+  } })
+}, 30_000)
+
+test.each(["invalidation", "disposal"] as const)("%s joins physical index scans and preserves the reader outcome", async reason => {
+  await using project = await memoryProject("index-physical-supersession")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const file = path.join(project.path, "newly-indexed.txt")
+    const started = Promise.withResolvers<{ handle: ProcessSupervisor.Handle; signal?: AbortSignal }>()
+    const restore = ProcessSupervisor.setCommandFactoryForTest(async options => {
+      restore()
+      const handle = await spawnNativeCommand({
+        ...options, executable: process.execPath, args: ["-e", "setInterval(() => {}, 1000)"],
+      })
+      started.resolve({ handle, signal: options.signal })
+      return handle
+    })
+    try {
+      const find = () => File.search({ query: "newly-indexed", type: "file" })
+      const first = find()
+      const { handle, signal } = await started.promise
+      if (reason === "disposal") {
+        const outcome = first.catch(error => error)
+        await Instance.dispose()
+        expect(await outcome).toMatchObject({ name: "AbortError", message: "Project index disposed" })
+      } else {
+        await fs.writeFile(file, "available")
+        await Bus.publish(FileWatcher.Event.Updated, { file, event: "add" })
+        expect(await Promise.all([first, find()])).toEqual([["newly-indexed.txt"], ["newly-indexed.txt"]])
+      }
+      expect(signal?.aborted).toBe(true)
+      expect(await handle.exited).toEqual(expect.any(Number))
+      await handle.outputSettled
+    } finally {
+      restore()
+      await ProcessSupervisor.disposeLiveProcessesUnder(project.path)
+    }
   } })
 }, 30_000)

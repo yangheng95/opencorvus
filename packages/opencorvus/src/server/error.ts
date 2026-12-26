@@ -1,3 +1,4 @@
+import { ArchiveTargetChangedError } from "@/session/archive-target"
 import { resolver } from "hono-openapi"
 import z from "zod"
 import { RUNTIME_EXECUTION_KINDS } from "../runtime/execution-settlement"
@@ -6,6 +7,8 @@ import { MissionSessionAuthorityError } from "../mission/public-session-authorit
 import { TaskGlobalProjectBindingError } from "@/engine/task-project-error"
 import { IncompleteSessionForkError, RewindPreviewStaleError, TaskBoundSessionForkError } from "../session/fork-errors"
 import { ExpertSquadCatalogCursorInvalidError, ExpertSquadCatalogRevisionConflictError } from "../expert-squad/catalog-cursor"
+
+export const archiveTargetChangedStatus = [ArchiveTargetChangedError.name, 409] as const
 
 function namedErrorSchema(name: string) {
   return resolver(
@@ -20,10 +23,12 @@ function namedErrorSchema(name: string) {
 
 function namedErrorUnionSchema(first: string, ...rest: string[]) {
   const branch = (name: string) =>
-    z.object({
-      name: z.literal(name),
-      data: z.record(z.string(), z.any()),
-    })
+    name === ArchiveTargetChangedError.name
+      ? ArchiveTargetChangedError.Schema
+      : z.object({
+          name: z.literal(name),
+          data: z.record(z.string(), z.any()),
+        })
   if (rest.length === 0) return resolver(branch(first))
   return resolver(z.union([branch(first), ...rest.map(branch)]))
 }

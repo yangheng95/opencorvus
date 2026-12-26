@@ -1,5 +1,4 @@
 import { isHostKillingCommand, isHostKillingInvocations } from "./bash-host-guard"
-export { isHostKillingCommand, isHostKillingInvocations } from "./bash-host-guard"
 import { joinPhysicalAndOutputSettlement } from "@/shell/process-supervisor/settlement"
 import { authorizedShell } from "@/permission/invocation"
 import { StaleContinuationError } from "@/permission/authority-contracts"
@@ -12,6 +11,7 @@ import path from "path"
 import DESCRIPTION from "./bash.txt"
 import { Log } from "../util/log"
 import { Instance } from "../project/instance"
+export { isHostKillingCommand, isHostKillingInvocations } from "./bash-host-guard"
 
 import { Global } from "@/global"
 import { Filesystem } from "@/util/filesystem"
@@ -25,7 +25,7 @@ import {
   DEFAULT_BASH_TIMEOUT_MS,
 } from "@/shell/timeout"
 import { ProcessSupervisor } from "@/shell/process-supervisor"
-import { Sandbox, type BwrapProxyBridge, type SandboxNetworkProxy } from "@/sandbox"
+import { Sandbox } from "@/sandbox"
 import { EffectiveConfig } from "@/config/effective"
 import { isFrontendDevServerCommandTokens } from "@/browser-preview/dev-server-command"
 import { shellCommandAnalysis } from "@/permission/shell-scope"
@@ -33,9 +33,9 @@ import { Truncate } from "./truncation"
 import { Plugin } from "@/plugin"
 import { PidGuard } from "@/shell/pid-guard"
 import { gitCeilingEnvForWorktree } from "@/worktree/git-ceiling"
-import { resolveThroughExistingAncestor, writeScope } from "./external-directory"
+import { writeScope } from "./external-directory"
 import { LocalEnvironment } from "@/config/local-environment"
-import { forbiddenShellEnvironmentKeys, sanitizeShellEnvironment } from "@/shell/environment"
+import { sanitizeShellEnvironment } from "@/shell/environment"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { detectPersistentShellFlavor, PersistentShellRegistry, POWERSHELL_UTF8 } from "@/shell/persistent-shell"
 import { BackgroundWakeup } from "@/session/background-wakeup"
@@ -43,106 +43,24 @@ import { executeBashPty } from "./bash-pty"
 import { randomUUID } from "node:crypto"
 import { ShellOutputAccumulator, shellMetadataOutput } from "@/shell/output"
 import { ProcessOutput } from "@/shell/process-output"
+import { createToolExecutionDeadline, createToolWaitDeadline, observeToolExecutionDeadline } from "./execution-deadline"
 import {
-  createToolExecutionDeadline,
-  createToolWaitDeadline,
-  observeToolExecutionDeadline,
-} from "./execution-deadline"
+  foregroundLifecycleHint,
+  canAppendForegroundLifecycleHint,
+  DIRECTORY_CHANGE_COMMANDS,
+  resolveStaticPathArg,
+  createBashSpawnDiagnostics,
+  failedCommandDiagnostic,
+} from "./bash-command"
+import { createBashNetwork } from "./bash-network"
 
 const DEFAULT_TIMEOUT = Flag.OPENCORVUS_EXPERIMENTAL_BASH_DEFAULT_TIMEOUT_MS || DEFAULT_BASH_TIMEOUT_MS
 
 const log = Log.create({ service: "bash-tool" })
-const DYNAMIC_PATH_PATTERN = /[*?[\]{}$`~]/
+
 type BashOutputObserver = (input: { stream: "stdout" | "stderr"; chunk: string; output: string }) => void
-
-function foregroundLifecycleHint(timeout: number) {
-  return [
-    `foreground command lifecycle: this non-background command has completed or stopped; OpenCorvus disposed its process tree before returning this tool result`,
-    `foreground command timeout for this call: ${timeout} ms`,
-    `child/background processes started inside this foreground command, including servers started with shell '&', do not survive for later screenshot/browser tools`,
-    `for dev/preview/serve servers that must survive later tools, run the command with bash parameter background: true instead of shell '&'`,
-  ]
-}
-
-function canAppendForegroundLifecycleHint(output: string) {
-  if (output.length >= Truncate.MAX_BYTES) return false
-  if (output.length === 0) return true
-  let lineCount = 1
-  for (let i = 0; i < output.length; i++) {
-    if (output.charCodeAt(i) === 10) {
-      lineCount += 1
-      if (lineCount >= Truncate.MAX_LINES) return false
-    }
-  }
-  return true
-}
-
-const DIRECTORY_CHANGE_COMMANDS = new Set(["cd", "chdir", "set-location", "sl"])
-
-function stripShellQuotes(value: string) {
-  const trimmed = value.trim()
-  if (!trimmed) return ""
-  if (
-    (trimmed.startsWith("'") && trimmed.endsWith("'") && trimmed.length >= 2) ||
-    (trimmed.startsWith('"') && trimmed.endsWith('"') && trimmed.length >= 2)
-  ) {
-    return trimmed.slice(1, -1)
-  }
-  return trimmed
-}
-
-async function resolveStaticPathArg(arg: string, cwd: string) {
-  const cleaned = stripShellQuotes(arg)
-  if (!cleaned || DYNAMIC_PATH_PATTERN.test(cleaned)) return undefined
-
-  // On win32, translate Git Bash / Cygwin / WSL mount paths (`/c/Users/...`,
-  // `/mnt/c/...`, etc.) to native Windows form BEFORE path.resolve. node's
-  // path.resolve treats `/c/...` as a POSIX absolute path rooted at the
-  // current drive, producing the `C:\c\Users\...` duplication that previously
-  // forced two bash-permission tests to be skipped.
-  const normalizedArg = process.platform === "win32" ? Filesystem.windowsPath(cleaned) : cleaned
-  const normalizedCwd = process.platform === "win32" ? Filesystem.windowsPath(cwd) : cwd
-  const absolute = path.resolve(normalizedCwd, normalizedArg)
-  const real = await resolveThroughExistingAncestor(absolute)
-  return process.platform === "win32" ? Filesystem.windowsPath(real).replace(/\//g, "\\") : real
-}
-
-function createBashSpawnDiagnostics(input: {
-  shell: string
-  cwd: string
-  shellEnv: Record<string, string>
-  guardEnv: Record<string, string>
-  childEnv: NodeJS.ProcessEnv
-}) {
-  const shellStat = Filesystem.stat(input.shell)
-  const cwdStat = Filesystem.stat(input.cwd)
-  return {
-    shell: input.shell,
-    cwd: input.cwd,
-    shellExists: Boolean(shellStat),
-    shellIsFile: shellStat?.isFile(),
-    cwdExists: Boolean(cwdStat),
-    cwdIsDirectory: cwdStat?.isDirectory(),
-    envShell: input.childEnv.SHELL,
-    envPath: input.childEnv.PATH,
-    shellEnvKeys: Object.keys(input.shellEnv).sort(),
-    guardEnvKeys: Object.keys(input.guardEnv).sort(),
-    removedForbiddenEnvKeys: forbiddenShellEnvironmentKeys()
-      .filter((key) => process.env[key] !== undefined)
-      .sort(),
-  }
-}
-
 export function resolveShellWorkdir(rawCwd?: string): string {
   return PersistentShellRegistry.planWorkdir(Instance.directory, { workdir: rawCwd }).cwd
-}
-
-// Compare the diagnostic, preserving business timestamps, measurements and
-// addresses. Persistent shells frame stdout/stderr as JSON with escaped lines.
-function failedCommandDiagnostic(output: string) {
-  return output
-    .replace(/(^|\\n|^  "(?:stdout|stderr)": ")\[\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:?\d\d)?\](?=[ \t]+\S)/gm, "$1")
-    .replace(/(\b(?:elapsed|duration|took|finished in|completed in):?[ \t]+)\d+(?:\.\d+)?[ \t]*(?:ns|µs|ms|s|sec|seconds?)(?=\\[rn]|"$|$)/gim, "$1<duration>")
 }
 
 export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
@@ -156,7 +74,8 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
       const { description, ...execution } = args as Record<string, unknown>
       if (execution.background) return { comparisonOutput: null }
       return {
-        comparisonInput: typeof description === "string" && typeof execution.command === "string" ? execution : undefined,
+        comparisonInput:
+          typeof description === "string" && typeof execution.command === "string" ? execution : undefined,
         comparisonOutput: ({ metadata, output }) => {
           if (metadata.background === true) return undefined
           const exit = typeof metadata.exit === "number" ? metadata.exit : null
@@ -195,16 +114,15 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
         .enum(["use_default", "require_escalated"])
         .describe("'require_escalated' + `justification` for host execution")
         .optional(),
-      justification: z
-        .string()
-        .trim()
-        .min(1)
-        .max(500)
-        .describe("Required reason for 'require_escalated'")
+      justification: z.string().trim().min(1).max(500).describe("Required reason for 'require_escalated'").optional(),
+      tty: z
+        .boolean()
+        .describe(
+          declared.supportsTty
+            ? "Allocate PTY for REPLs/TUIs"
+            : "Use pipes (false) for Windows restricted-token commands",
+        )
         .optional(),
-      tty: z.boolean().describe(declared.supportsTty
-        ? "Allocate PTY for REPLs/TUIs"
-        : "Use pipes (false) for Windows restricted-token commands").optional(),
       cols: numericInput(z.number().int().min(20).max(500).describe("PTY cols (default 120)")).optional(),
       rows: numericInput(z.number().int().min(5).max(200).describe("PTY rows (default 40)")).optional(),
     }),
@@ -238,32 +156,44 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
       // or handoff. A detached process then has its own independent lease.
       const handoffMs = params.background ? Math.min(timeout, BASH_BACKGROUND_READINESS_MAX_MS) : params.yield_time_ms
       let handedOffToBackground = false
-      const onBackgroundSettled = handoffMs === undefined || params.tty
-        ? undefined
-        : BackgroundWakeup.bindProcessSettlement(ctx, params.shell_id ? undefined : () => handedOffToBackground)
-      using deadline = handoffMs !== undefined
-        ? createToolWaitDeadline(handoffMs, ctx.abort, timeout)
-        : createToolExecutionDeadline({
-            timeoutMs: Math.ceil(timeout + (params.shell_id ? 1_000 : 100)),
-            settlementMs: ProcessSupervisor.TERMINATION_CLEANUP_TIMEOUT_MS,
-            signal: ctx.abort,
-          })
+      const onBackgroundSettled =
+        handoffMs === undefined || params.tty
+          ? undefined
+          : BackgroundWakeup.bindProcessSettlement(ctx, params.shell_id ? undefined : () => handedOffToBackground)
+      using deadline =
+        handoffMs !== undefined
+          ? createToolWaitDeadline(handoffMs, ctx.abort, timeout)
+          : createToolExecutionDeadline({
+              timeoutMs: Math.ceil(timeout + (params.shell_id ? 1_000 : 100)),
+              settlementMs: ProcessSupervisor.TERMINATION_CLEANUP_TIMEOUT_MS,
+              signal: ctx.abort,
+            })
       await observeToolExecutionDeadline(ctx.extra, deadline)
       deadline.signal.throwIfAborted()
 
       const approved = authorizedShell.getStore()
       const resource = approved?.scope.resource as Record<string, unknown> | undefined
-      const cwd = approved && params.shell_id && typeof resource?.working_directory === "string"
-        ? resource.working_directory : PersistentShellRegistry.planWorkdir(Instance.directory, params, ctx.sessionID).cwd
+      const cwd =
+        approved && params.shell_id && typeof resource?.working_directory === "string"
+          ? resource.working_directory
+          : PersistentShellRegistry.planWorkdir(Instance.directory, params, ctx.sessionID).cwd
       const validateAuthorization = (occurrence: string | null, observed: string, workerCwd?: string) => {
         if (!approved) return
         const canonical = resolveCanonicalPathSync(observed)
         const current = workerCwd ? resolveCanonicalPathSync(workerCwd) : null
-        if (approved.sessionID !== ctx.sessionID || resource?.shell_id !== params.shell_id ||
-            resource?.shell_occurrence !== occurrence || resource?.shell_cwd !== current ||
-            resource?.working_directory !== canonical ||
-            resource?.reset_shell !== (params.reset_shell === true) || resource?.explicit_workdir !== Boolean(params.workdir)) {
-          throw new StaleContinuationError(approved.id, `Shell '${params.shell_id}' changed before admission (cwd ${current ?? canonical})`)
+        if (
+          approved.sessionID !== ctx.sessionID ||
+          resource?.shell_id !== params.shell_id ||
+          resource?.shell_occurrence !== occurrence ||
+          resource?.shell_cwd !== current ||
+          resource?.working_directory !== canonical ||
+          resource?.reset_shell !== (params.reset_shell === true) ||
+          resource?.explicit_workdir !== Boolean(params.workdir)
+        ) {
+          throw new StaleContinuationError(
+            approved.id,
+            `Shell '${params.shell_id}' changed before admission (cwd ${current ?? canonical})`,
+          )
         }
       }
       // Derive policy from the same trusted configuration and environment as file tools.
@@ -281,7 +211,8 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
         })
         return undefined
       })
-      const { invocations: parsedInvocations = [], fileWriteRedirectTargets: parsedWriteRedirectTargets = [] } = analysis ?? {}
+      const { invocations: parsedInvocations = [], fileWriteRedirectTargets: parsedWriteRedirectTargets = [] } =
+        analysis ?? {}
 
       // Block commands that kill processes by name — these can destroy the host
       // process, benchmark, or sibling executors. Inspect AST invocations when
@@ -366,50 +297,30 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
             allowNetwork: true,
           })
         : baseSandboxPolicy
-      let sandboxProxy: SandboxNetworkProxy | undefined
-      let bwrapProxyBridge: BwrapProxyBridge | undefined
-      const closeSandboxNetwork = async () => {
-        const errors: unknown[] = []
-        if (bwrapProxyBridge) {
-          try {
-            await bwrapProxyBridge.close()
-          } catch (error) {
-            errors.push(error)
-          }
-          bwrapProxyBridge = undefined
-        }
-        if (sandboxProxy) {
-          try {
-            await sandboxProxy.close()
-          } catch (error) {
-            errors.push(error)
-          }
-          sandboxProxy = undefined
-        }
-        if (errors.length === 1) throw errors[0]
-        if (errors.length > 1) throw new AggregateError(errors, "Failed to close sandbox network proxy resources")
-      }
-      const closeAfterFailure = async (cause: unknown) => {
-        try {
-          await closeSandboxNetwork()
-        } catch (error) {
-          throw new AggregateError([cause, error], `${String(cause)}. Sandbox cleanup failed: ${String(error)}`, { cause })
-        }
-      }
       const sandboxFingerprint = Sandbox.policyFingerprint(sandboxPolicy, { executionCapsuleActive })
       const detectedSandboxBackend =
-        sandboxPolicy.mode === "full-access" || executionCapsuleActive
-          ? undefined
-          : Sandbox.detectBackend()
-      const persistentSandboxBackend = sandboxPolicy.mode === "full-access"
+        sandboxPolicy.mode === "full-access" || executionCapsuleActive ? undefined : Sandbox.detectBackend()
+      const network = createBashNetwork(
+        sandboxPolicy,
+        detectedSandboxBackend,
+        executionCapsuleActive,
+        childEnv,
+        deadline,
+      )
+      const { acquireResources, closeSandboxNetwork, closeAfterFailure } = network
+      const persistentSandboxBackend =
+        sandboxPolicy.mode === "full-access"
           ? "none"
           : executionCapsuleActive
             ? "execution-capsule"
             : (detectedSandboxBackend?.backend ?? "none")
       // The PTY backend cannot apply either Windows token profile. Reject before opening a proxy.
       if (params.tty && detectedSandboxBackend?.backend === "windows-restricted-token") {
-        throw new Sandbox.SandboxUnavailableError(sandboxPolicy.mode, detectedSandboxBackend,
-          "Windows restricted-token commands require supervised pipes. Use a foreground, background or persistent shell.")
+        throw new Sandbox.SandboxUnavailableError(
+          sandboxPolicy.mode,
+          detectedSandboxBackend,
+          "Windows restricted-token commands require supervised pipes. Use a foreground, background or persistent shell.",
+        )
       }
       const degradedShellOnHost =
         sandboxPolicy.mode !== "full-access" &&
@@ -426,36 +337,12 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
         }
       }
       deadline.refresh().throwIfAborted()
-      const acquireResources = async () => {
-        deadline.refresh().throwIfAborted()
-        if (
-          sandboxPolicy.mode !== "full-access" &&
-          !sandboxPolicy.allowNetwork &&
-          (sandboxPolicy.allowedDomains.length > 0 || !detectedSandboxBackend?.networkIsolation) &&
-          !executionCapsuleActive
-        ) {
-          sandboxProxy = await Sandbox.startSandboxNetworkProxy({
-            allowedDomains: sandboxPolicy.allowedDomains,
-          })
-          if (detectedSandboxBackend?.backend === "bubblewrap") {
-            try {
-              bwrapProxyBridge = await Sandbox.startBwrapProxyBridge({
-                targetPort: sandboxProxy.port,
-              })
-            } catch (error) {
-              await closeAfterFailure(error)
-              throw error
-            }
-          } else {
-            Object.assign(childEnv, sandboxProxy.proxyEnv())
-          }
-        }
-        return closeSandboxNetwork
-      }
+
       if (!params.shell_id) await acquireResources()
-      const runnableCommand = !params.shell_id && detectPersistentShellFlavor(shell) === "powershell"
-        ? `${POWERSHELL_UTF8}\n${localEnvironment.command}`
-        : localEnvironment.command
+      const runnableCommand =
+        !params.shell_id && detectPersistentShellFlavor(shell) === "powershell"
+          ? `${POWERSHELL_UTF8}\n${localEnvironment.command}`
+          : localEnvironment.command
       let sandboxWrapped: ReturnType<typeof Sandbox.wrapShellCommand> | undefined
       if (!params.shell_id && sandboxPolicy.mode !== "full-access") {
         try {
@@ -465,11 +352,11 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
             policy: sandboxPolicy,
             backend: detectedSandboxBackend,
             executionCapsuleActive,
-            proxyPort: sandboxProxy?.port,
-            proxyBridge: bwrapProxyBridge
+            proxyPort: network.proxy?.port,
+            proxyBridge: network.bridge
               ? {
-                  hostSocketPath: bwrapProxyBridge.socketPath,
-                  containerSocketPath: bwrapProxyBridge.containerSocketPath,
+                  hostSocketPath: network.bridge.socketPath,
+                  containerSocketPath: network.bridge.containerSocketPath,
                 }
               : undefined,
           })
@@ -489,14 +376,15 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
         await closeAfterFailure(deadline.signal.reason)
         throw deadline.signal.reason
       }
-      if (!params.shell_id) log.info("spawning shell", {
-        ...spawnDiagnostics,
-        sandboxMode: sandboxPolicy.mode,
-        ...(sandboxEscalated ? { sandboxEscalated: true } : {}),
-        sandboxBackend: sandboxWrapped?.backend ?? "none",
-        ...(sandboxProxy ? { sandboxProxyPort: sandboxProxy.port } : {}),
-        ...(bwrapProxyBridge ? { sandboxProxyBridge: true } : {}),
-      })
+      if (!params.shell_id)
+        log.info("spawning shell", {
+          ...spawnDiagnostics,
+          sandboxMode: sandboxPolicy.mode,
+          ...(sandboxEscalated ? { sandboxEscalated: true } : {}),
+          sandboxBackend: sandboxWrapped?.backend ?? "none",
+          ...(network.proxy ? { sandboxProxyPort: network.proxy.port } : {}),
+          ...(network.bridge ? { sandboxProxyBridge: true } : {}),
+        })
       const keepStdinAndDescendantsAlive = handoffMs !== undefined
 
       if (params.shell_id) {
@@ -544,11 +432,11 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
                 policy: sandboxPolicy,
                 backend: detectedSandboxBackend,
                 executionCapsuleActive,
-                proxyPort: sandboxProxy?.port,
-                proxyBridge: bwrapProxyBridge
+                proxyPort: network.proxy?.port,
+                proxyBridge: network.bridge
                   ? {
-                      hostSocketPath: bwrapProxyBridge.socketPath,
-                      containerSocketPath: bwrapProxyBridge.containerSocketPath,
+                      hostSocketPath: network.bridge.socketPath,
+                      containerSocketPath: network.bridge.containerSocketPath,
                     }
                   : undefined,
               })
@@ -585,8 +473,12 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
           },
           onBackgroundSettled,
         })
-        log.info("persistent shell admission", { ...spawnDiagnostics, persistentShellReused: res.reused,
-          sandboxBackend: res.sandboxBackend, sandboxPolicyDrifted: res.policyDrifted })
+        log.info("persistent shell admission", {
+          ...spawnDiagnostics,
+          persistentShellReused: res.reused,
+          sandboxBackend: res.sandboxBackend,
+          sandboxPolicyDrifted: res.policyDrifted,
+        })
         const { pid, stopped: stop } = res
         const processRef = res.backgrounded ? `shell:${res.shellID}` : null
         const resultMetadata = [`persistent shell_id: ${res.shellID}`]
@@ -619,7 +511,9 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
         } else if (stop?.kind === "abort") {
           termination = stop.reason === deadline.timeoutReason ? "timeout" : "cancelled"
           if (termination === "timeout") {
-            resultMetadata.push("Tool execution deadline expired during persistent shell command (includes queue and startup time)")
+            resultMetadata.push(
+              "Tool execution deadline expired during persistent shell command (includes queue and startup time)",
+            )
           } else if (ctx.abort.aborted && stop.reason === ctx.abort.reason) {
             resultMetadata.push("Command cancelled by caller")
           } else {
@@ -685,9 +579,11 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
           ? { windowsSandboxProfile: sandboxWrapped.windowsSandboxProfile }
           : {}),
       }
-      const supervisor = await (executionAuthority.kind === "task"
-        ? ProcessSupervisor.spawnTaskShell({ taskID: executionAuthority.taskID, cwd }, processOptions)
-        : ProcessSupervisor.spawnHostShell({ ...processOptions, cwd })).catch(async (error) => {
+      const supervisor = await (
+        executionAuthority.kind === "task"
+          ? ProcessSupervisor.spawnTaskShell({ taskID: executionAuthority.taskID, cwd }, processOptions)
+          : ProcessSupervisor.spawnHostShell({ ...processOptions, cwd })
+      ).catch(async (error) => {
         await closeAfterFailure(error)
         log.error("spawn shell failed", { ...spawnDiagnostics, error })
         throw error
@@ -745,10 +641,9 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
       let backgroundDisposePromise: Promise<number> | undefined
       const requestBackgroundDispose = (reason: string) => {
         if (!backgroundDisposePromise) {
-          backgroundDisposePromise = ProcessSupervisor.disposeAndWaitForExit(supervisor, `bash background ${reason}`).finally(
-            () => closeSandboxNetwork().catch(() => undefined),
+          backgroundDisposePromise = network.disposeBackground(() =>
+            ProcessSupervisor.disposeAndWaitForExit(supervisor, `bash background ${reason}`),
           )
-          void backgroundDisposePromise.catch(() => { backgroundDisposePromise = undefined })
         }
         return backgroundDisposePromise
       }
@@ -764,8 +659,10 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
       }
 
       const attachManagedBackgroundLifecycle = (targetID: string) => {
-        const backgroundLease = params.background && ctx.extra?.bashDisableDefaultLease === true && params.leaseTimeout === undefined
-          ? null : leaseMs
+        const backgroundLease =
+          params.background && ctx.extra?.bashDisableDefaultLease === true && params.leaseTimeout === undefined
+            ? null
+            : leaseMs
         const registration = BackgroundProcessRegistry.register({
           id: targetID,
           leaseMs: backgroundLease,
@@ -815,15 +712,19 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
         }
       }
 
-      if (params.background) {
+      if (params.background && !deadline.refresh().aborted) {
         backgroundProcessID = `bg_${Date.now().toString(36)}_${randomUUID().slice(0, 6)}`
         const { registration, backgroundLease, getExitError } = attachManagedBackgroundLifecycle(backgroundProcessID)
+        // The registry covers early exits and lease expiry during readiness.
+        // Ownership transfers to the caller only after the tool deadline check.
         await waitForBackgroundReadiness(terminal, handoffMs!, deadline.signal)
         termination = registration.termination
-        if (ctx.abort.aborted && !exited) {
-          termination ??= "cancelled"
-          await registration.stop("abort")
+        if (deadline.refresh().aborted && !exited) {
+          termination ??= deadline.signal.reason === deadline.timeoutReason ? "timeout" : "cancelled"
+          exitCode = await registration.stop(termination)
+          exited = true
         }
+
         if (exited || termination) {
           let cleanupError: unknown
           if (backgroundDisposePromise) {
@@ -861,8 +762,13 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
                   ]),
               `use the 'process' tool with action='output', 'input', or 'stop' and process_id='${backgroundProcessID}' to interact with or stop this process`,
             ]
-        if (termination === "timeout") resultMetadata.push("background process exceeded lease before readiness window")
-        if (termination === "cancelled") resultMetadata.push(`background process aborted before readiness window`)
+        if (termination === "timeout")
+          resultMetadata.push(
+            registration.termination
+              ? "background process exceeded lease before readiness window"
+              : "command timed out before background handoff",
+          )
+        if (termination === "cancelled") resultMetadata.push("background process aborted before readiness window")
         if (exited) liveOutput.end()
         const capturedResult = liveOutput.result
         const capturedBytes = liveOutput.outputBytes
@@ -891,13 +797,14 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
           output: finalOutput,
         }
       }
-
-      const markExited = () => { exited = true }
-      void terminal.then(markExited, markExited)
       if (handoffMs !== undefined) {
         const yieldMs = handoffMs
+        const markExited = () => {
+          exited = true
+        }
+        void terminal.then(markExited, markExited)
         await waitForBackgroundReadiness(terminal, yieldMs, deadline.signal)
-        if (!exited && !ctx.abort.aborted) {
+        if (!exited && !deadline.refresh().aborted) {
           backgroundProcessID = `bg_${Date.now().toString(36)}_${randomUUID().slice(0, 6)}`
           const { backgroundLease } = attachManagedBackgroundLifecycle(backgroundProcessID)
           const yieldMetadata = [
@@ -933,8 +840,8 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
 
         const cleanupErrors: unknown[] = []
         try {
-          if (!exited) termination = "cancelled"
-          exitCode = exited ? await terminal : await requestTermination("abort")
+          if (!exited) termination = deadline.signal.reason === deadline.timeoutReason ? "timeout" : "cancelled"
+          exitCode = exited ? await terminal : await requestTermination(termination ?? "abort")
         } catch (error) {
           cleanupErrors.push(error)
         }
@@ -958,6 +865,7 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
         if (sandboxEscalated) {
           resultMetadata.push("sandbox_permissions: escalated")
         }
+        if (termination === "timeout") resultMetadata.push("command timed out before background handoff")
         if (termination === "cancelled") resultMetadata.push("User aborted the command")
         const finalOutput = shellResultOutput(liveOutput.result, exitCode, resultMetadata)
         return {

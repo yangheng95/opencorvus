@@ -493,17 +493,15 @@ export namespace BuildAgent {
       const cleanupOwner = beginBuildObservationCleanup({ observationID, taskID: task.id, gitDir: observationGitDir })
       const cleanupActivation = cleanupOwner.activation
       if (!cleanupActivation) throw new Error(`Build observation cleanup ${observationID} has no physical activation`)
+      const observationOwner = new AbortController()
+      const observationSignal = input.signal
+        ? AbortSignal.any([input.signal, observationOwner.signal])
+        : observationOwner.signal
       const cleanupRenewal: ReturnType<typeof setInterval> = setInterval(() => {
-        // The settle transaction ends this lease as part of writing its
-        // receipt, so a tick can land after the lease is already over. Renewal
-        // throws on a lost fence, and this is a timer callback: an unguarded
-        // throw here is an unhandled exception, not a caught one.
         try {
           renewBuildObservationCleanupActivation(observationID, cleanupActivation)
         } catch (error) {
-          // Either this build's own settlement already ended the lease, or
-          // another owner took it while this build is still running. The
-          // second case has no later fence to surface it, so say so.
+          observationOwner.abort(error)
           log.warn("build observation cleanup lease renewal ended", {
             observationID,
             error: error instanceof Error ? error.message : String(error),
@@ -557,6 +555,7 @@ export namespace BuildAgent {
       }
       let callerOwnedTerminalSnapshot: string | undefined
       let runError: unknown
+      observationOwner.signal.throwIfAborted()
       const reportRuntimeReady = createBuildRuntimeReadyObserver(input.onRuntimeReady)
       const runOpenCorvusBuildSession = async () =>
         await runAgentSession({
@@ -574,7 +573,7 @@ export namespace BuildAgent {
           taskID: task.id,
           workScope: input.workScope,
           model: input.model,
-          signal: input.signal,
+          signal: observationSignal,
           byteMaterializationProjectID: task.project_id,
           toolKit: buildToolKit,
           buildUserPrompt: buildPromptText,
@@ -620,6 +619,7 @@ export namespace BuildAgent {
         }
       }
 
+      observationOwner.signal.throwIfAborted()
       if (worktreeDir) {
         try {
           callerOwnedTerminalSnapshot = await pinBuildObservationTree({
@@ -730,6 +730,8 @@ export namespace BuildAgent {
         },
         observationErrors,
       }
+      observationOwner.signal.throwIfAborted()
+      clearInterval(cleanupRenewal)
       const terminalFactPublication = publishBuildTerminalFact(terminalFactInput, {
         write: input.terminalFactWriter,
       })

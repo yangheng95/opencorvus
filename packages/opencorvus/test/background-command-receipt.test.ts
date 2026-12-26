@@ -24,6 +24,7 @@ import { SessionProcessor } from "@/session/processor"
 import { detectPersistentShellFlavor, PersistentShellRegistry } from "@/shell/persistent-shell"
 import { ProcessSupervisor } from "@/shell/process-supervisor"
 import { Shell } from "@/shell/shell"
+import * as ShellTimeout from "@/shell/timeout"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { BashTool } from "@/tool/bash"
 import { bindToolRepeatCallPolicy, ToolResultDelivery } from "@/tool/execution-mode"
@@ -2057,3 +2058,35 @@ test("process action='input' streams interactive stdin lines, supports EOF exit,
     },
   })
 }, 30_000)
+
+test.each(["explicit", "yield"] as const)("expired tool deadline settles the %s pipe before handoff", async (mode) => {
+  await using project = await memoryProject("pipe-handoff-deadline")
+  await writeRunning(project.path)
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const ctx = await context()
+    const bash = await BashTool.init()
+    let deadlineAt = 0
+    ctx.extra = { toolExecutionDeadlineObserver: async (deadline: { deadlineAt: number }) => {
+      deadlineAt = deadline.deadlineAt
+    } }
+    const now = Date.now
+    using clock = spyOn(Date, "now").mockImplementation(now)
+    using readiness = spyOn(ShellTimeout, "waitForBackgroundReadiness").mockImplementation(async () => {
+      clock.mockReturnValueOnce(deadlineAt)
+    })
+    try {
+      const result = await bash.execute({
+        command: command("running.cjs"), description: "Observe a timed out readiness window", timeout: 10000,
+        ...(mode === "explicit" ? { background: true } : { yield_time_ms: 100 }),
+      }, ctx)
+      expect(result.metadata).toMatchObject({ termination: "timeout", exit: expect.any(Number), yielded: false })
+      if (mode === "explicit") {
+        expect(BackgroundProcessRegistry.find(ctx.sessionID, result.metadata.process_id!)).toMatchObject({
+          status: "stopped", exitCode: result.metadata.exit,
+        })
+      }
+    } finally {
+      await ProcessSupervisor.disposeLiveProcessesUnder(project.path)
+    }
+  } })
+}, 30000)

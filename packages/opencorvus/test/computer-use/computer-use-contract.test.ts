@@ -39,6 +39,9 @@ import { permissionDescriptor } from "../../src/permission/invocation"
 import { builtInToolProviderState } from "../../src/tool/global-tools"
 import { Config } from "../../src/config/config"
 import { Instance } from "../../src/project/instance"
+import { Session } from "@/session"
+import { SessionEventLog } from "@/session/event-log"
+import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 import { Global } from "../../src/global"
 import { acquireProcessLock } from "../../src/util/process-lock"
 import { tmpdir } from "../fixture/fixture"
@@ -179,6 +182,32 @@ describe("Desktop execution lifetime", () => {
       },
     }
   }
+
+  test("destroy appends the terminal ownership invalidation for the attached desktop", async () => {
+    await using project = await memoryProject("desktop-retirement")
+    try {
+      await Instance.provide({ directory: project.path, fn: async () => {
+        const session = await Session.create({ kind: "assistant", title: "Desktop retirement" })
+        const { backend } = createMockBackend([])
+        const service = new ComputerUseService(backend)
+        try {
+          const attached = await service.session(session.id, { action: "attach" }, options)
+          const session_id = JSON.parse(attached.output).sessionId
+          await service.session(session.id, { action: "destroy", session_id }, options)
+          const changes = SessionEventLog.list(session.id, { kinds: ["session_control"] })
+            .filter(event => event.payload.control === "computer_ownership_changed")
+          expect(changes.map(event => event.payload)).toEqual(expect.arrayContaining([
+            expect.objectContaining({ computerSessionId: session_id, ownership: "agent" }),
+            expect.objectContaining({ computerSessionId: session_id, ownership: "destroyed", desktopUnlocked: false }),
+          ]))
+        } finally {
+          await service.disposeAll()
+        }
+      } })
+    } finally {
+      await resetMemoryDatabase()
+    }
+  })
 
   test("desktop status lists only the current conversation and distinguishes a stale explicit identity", async () => {
     const { backend } = createMockBackend([])

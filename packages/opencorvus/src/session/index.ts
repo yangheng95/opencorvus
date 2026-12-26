@@ -38,6 +38,7 @@ import { CapabilityRules } from "@/capability/rules"
 import * as SessionRolloutMemory from "@/memory/rollout-summary-facts"
 import { timelineMessageOrderKey } from "@/timeline/order"
 import * as PartStorage from "./part-storage"
+import { assertControlLeaseInTransaction, ControlLeaseFenceLostError } from "@/engine/control-lease"
 import { SessionControl } from "./control"
 import { CompactionHandoff } from "./compaction-handoff"
 import { CompactionCoverage } from "./compaction-coverage"
@@ -705,7 +706,16 @@ export namespace Session {
     beginAssistantReplyWithCommit(msg, () => undefined),
   )
 
+  const CompactionControlAttempt = z.object({
+    target: z.literal("session_control"),
+    targetID: z.string(),
+    ownerOccurrenceID: z.string(),
+    leaseID: z.string(),
+  })
+  export type CompactionControlAttempt = z.infer<typeof CompactionControlAttempt>
+
   const PublishCompactionCheckpointInput = z.object({
+    controlAttempt: CompactionControlAttempt.optional(),
     info: Message.Assistant,
     part: Message.CompactionPart,
   })
@@ -720,6 +730,13 @@ export namespace Session {
     let info: Message.VisibleInfo | undefined
     let part: Message.CompactionPart | undefined
     withMutationTransaction((db) => {
+      if (input.controlAttempt) {
+        const attempt = input.controlAttempt
+        assertControlLeaseInTransaction(db, { ...attempt, now: Date.now() })
+        if (!SessionControl.hasPending(input.info.sessionID, { id: attempt.targetID })) {
+          throw new ControlLeaseFenceLostError(`Compaction control ${attempt.targetID} is no longer pending in this Session`)
+        }
+      }
       const parent = db
         .select({ data: MessageTable.data })
         .from(MessageTable)

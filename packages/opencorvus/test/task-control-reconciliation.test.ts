@@ -1,4 +1,7 @@
-import { afterEach, describe, expect, test } from "bun:test"
+import * as TaskWait from "@/engine/task-wait"
+import * as Dispositions from "@/engine/task-root-ingress-disposition"
+import { surfaceOperatorGatedTaskRootIngress } from "@/engine/task-root-disposition"
+import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { Database as SQLite } from "bun:sqlite"
 import {
   EngineArtifactTable,
@@ -975,7 +978,19 @@ describe("Task-control reconciliation", () => {
             return {}
           },
         })
-        await reconcileTaskControlPlane(fixture.taskID)
+        // Keep the original page while a second writer commits abandonment.
+        const page = Dispositions.taskRootIngressReconciliationPageInTransaction
+        using stalePage = spyOn(Dispositions, "taskRootIngressReconciliationPageInTransaction").mockImplementationOnce((db, input) => {
+          const read = page(db, input)
+          const now = Date.now()
+          const projection = projectTaskRootIngress(fixture.ingress.id, now, readTaskRootIngressEvidence)
+          expect(surfaceOperatorGatedTaskRootIngress({
+            taskID: fixture.taskID, ingressID: fixture.ingress.id, projection, now,
+          })).toBe(true)
+          return read
+        })
+        await TaskControlTestHooks.scanTaskControlPlane(fixture.taskID, { pass: 0 })
+        expect(activated).toEqual([successor.id])
         const abandoned = Database.use((db) =>
           db
             .select({ payload: EngineArtifactTable.payload })
@@ -1552,7 +1567,15 @@ describe("Task-control reconciliation", () => {
           using _failedSurface = TaskControlTestHooks.replaceOperatorGateWriter(() => {
             throw new Error("injected operator-gate persistence failure")
           })
-          expect(await reconcileTaskControlPlane(fixture.taskID)).toBe(0)
+          const now = Date.now()
+          const dueAt = now + 500
+          using wait = spyOn(TaskWait, "listCurrentTaskWaitsInTransaction").mockReturnValue([{
+            taskID: fixture.taskID, executionEpoch: 1, id: "wait-before-exhaustion", reason: "earlier wait",
+            status: "scheduled", timeCreated: now, dueAt,
+          }])
+          expect(await TaskControlTestHooks.scanTaskControlPlane(fixture.taskID, { pass: 0 })).toMatchObject({
+            activated: 0, wakeAt: dueAt,
+          })
         }
         expect(
           Database.use((db) =>

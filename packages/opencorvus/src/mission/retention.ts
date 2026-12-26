@@ -12,6 +12,7 @@ import {
 } from "@/engine/control-lease"
 import { Identifier } from "@/id/id"
 import { Session } from "@/session"
+import { assertSessionArchiveTarget } from "@/session/archive-target"
 import { SessionTable } from "@/session/session.sql"
 import { sessionDeletedInTransaction } from "@/session/retention-read"
 import { Database, and, eq, sql } from "@/storage/db"
@@ -126,6 +127,7 @@ export async function commitMissionArchiveRetention(input: {
 
 /** Append or replay the one immutable delete admission against an exact closed occurrence. */
 export async function requestMissionDeleteRetention(input: {
+  expectedArchivedAt?: number
   missionID: string
   sessionID: string
   expectedClosureEventID: string
@@ -147,6 +149,7 @@ export async function requestMissionDeleteRetention(input: {
     if (closure.state !== "closed" || closure.eventID !== input.expectedClosureEventID) {
       return { status: "occurrence_changed" as const }
     }
+    assertSessionArchiveTarget(db, input.sessionID, input.expectedArchivedAt)
     const value = ensureMissionDeleteRetentionIntentInTransaction(db, input)
     return { status: "committed" as const, value }
   })

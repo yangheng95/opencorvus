@@ -54,7 +54,8 @@ import { requestID as resolveRequestID } from "../error-handler"
 import { PersistedProjectContext } from "@/server/persisted-project-context"
 import { NotFoundError } from "@/storage/db"
 import { MissionDurableActivityCursorSchema, readMissionDurableActivity } from "@/engine/durable-activity"
-import { HttpSessionListQuery } from "../query-schema"
+import { assertArchiveTarget } from "@/session/archive-target"
+import { ArchiveDeleteQuery, ArchiveDeleteBody, HttpSessionListQuery } from "../query-schema"
 import {
   TaskArchiveRequestBody,
   TaskCancellationRequestBody,
@@ -519,11 +520,16 @@ export function MissionRoutes() {
             content: { "application/json": { schema: resolver(z.boolean()) } },
           },
           ...errors(400, 404),
-          409: CancellationIncompleteResponse,
+          409: namedErrorResponse(
+            "Mission cancellation or archive conflict",
+            "TaskCancellationIncompleteError",
+            "ArchiveTargetChangedError",
+          ),
         },
       }),
       validator("param", MissionParam),
-      validator("json", TaskCancellationRequestBody),
+      validator("query", ArchiveDeleteQuery),
+      validator("json", ArchiveDeleteBody),
       async (c) => {
         const missionID = c.req.valid("param").missionID
         const project = PersistedProjectContext.currentProject()
@@ -542,11 +548,22 @@ export function MissionRoutes() {
         const session = await getMissionSessionByDirectory({ missionID, directory })
         if (session.projectID !== project.id) throw new NotFoundError({ message: `Mission not found: ${missionID}` })
         const body = c.req.valid("json")
+        const query = c.req.valid("query")
+        if (
+          query.expectedArchivedAt !== undefined &&
+          body.expectedArchivedAt !== undefined &&
+          query.expectedArchivedAt !== body.expectedArchivedAt
+        ) {
+          return c.json(badRequestBody("Conflicting archive timestamps"), 400)
+        }
+        const expectedArchivedAt = query.expectedArchivedAt ?? body.expectedArchivedAt
+        assertArchiveTarget(expectedArchivedAt, session.time.archived)
         const requestID = resolveRequestID(c)
         while (true) {
           const closure = await closeMissionExecution(session, "mission.delete", requestID, body, c.req.raw.signal)
           if (closure.state !== "closed") throw new Error(`Mission ${missionID} delete close did not settle`)
           const requested = await requestMissionDeleteRetention({
+            expectedArchivedAt,
             missionID,
             sessionID: session.id,
             expectedClosureEventID: closure.eventID,

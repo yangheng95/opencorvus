@@ -1,21 +1,22 @@
-import { isSyntheticPosixPath, resolveSandboxConfiguredPath, resolveCanonicalConfiguredPath, resolveCanonicalPathSync, extractPathBasename, isProtectedDotenvPath } from "./paths"
-export { resolveCanonicalPathSync } from "./paths"
+import {
+  isSyntheticPosixPath,
+  resolveSandboxConfiguredPath,
+  resolveCanonicalConfiguredPath,
+  resolveCanonicalPathSync,
+  extractPathBasename,
+  isProtectedDotenvPath,
+} from "./paths"
 import { SandboxModeSchema, type SandboxMode } from "./mode"
-import {ProjectReplayContext} from "@/project/instance-context"
+import { ProjectReplayContext } from "@/project/instance-context"
 import { createHash } from "node:crypto"
-import { lookup as dnsLookup } from "node:dns/promises"
 import fs from "node:fs"
-import net from "node:net"
 import os from "node:os"
 import path from "node:path"
 import z from "zod"
 import { Global } from "@/global"
 import { Filesystem } from "@/util/filesystem"
-import { disposeHttpResponseBody, fetchHttpResponseOwner, type HttpResponseOwner } from "@/util/http-response-body"
-import { isHttpWebpageUrl } from "@/util/web-url"
 import { which } from "@/util/which"
 import {
-  fetchPinned,
   isDomainAllowed,
   isLoopbackHost,
   isPrivateOrLoopbackHost,
@@ -31,30 +32,19 @@ import {
   type BwrapProxyBridge,
   type BwrapProxyBridgeMount,
 } from "./bwrap-proxy-bridge"
-
+import { SandboxPolicySchema, type SandboxPolicy } from "./policy-schema"
+import {
+  SandboxNetworkDeniedError,
+  assertNetworkUrlAllowed,
+  assertNetworkHostResolvedAllowed,
+  fetchWithRedirectGuard,
+} from "./network-egress"
+export { resolveCanonicalPathSync } from "./paths"
 export { type SandboxNetworkProxy, type BwrapProxyBridge, type BwrapProxyBridgeMount }
 
 export type { SandboxMode }
 
 const DEFAULT_PROTECTED_WORKSPACE_SUBPATHS = [".git", ".opencorvus", ".husky", ".env"] as const
-
-const SandboxPolicySchema = z
-  .object({
-    mode: SandboxModeSchema,
-    modeSource: z.enum(["explicit", "default"]).default("explicit"),
-    networkSource: z.enum(["explicit", "default"]).default("default"),
-    requireKernelIsolation: z.boolean().default(false),
-    workspaceRoot: z.string().min(1),
-    cwd: z.string().min(1).optional(),
-    allowNetwork: z.boolean().default(false),
-    allowedDomains: z.array(z.string().min(1)).default([]),
-    extraWritablePaths: z.array(z.string().min(1)).default([]),
-    protectedWorkspaceSubpaths: z.array(z.string().min(1)).optional(),
-    deniedSensitiveSubpaths: z.array(z.string().min(1)).optional(),
-  })
-  .strict()
-
-type SandboxPolicy = z.infer<typeof SandboxPolicySchema>
 
 interface SandboxConfigInput {
   mode?: SandboxMode
@@ -109,24 +99,7 @@ class SandboxWriteDeniedError extends Error {
   }
 }
 
-class SandboxNetworkDeniedError extends Error {
-  readonly code = "SANDBOX_NETWORK_DENIED" as const
-  constructor(
-    public readonly mode: SandboxMode,
-    public readonly targetUrl: string,
-    public readonly hostname: string,
-    detail: string,
-  ) {
-    super(detail)
-    this.name = "SandboxNetworkDeniedError"
-  }
-}
-
-function collectSensitiveTargets(
-  sensitive: readonly string[],
-  workspaceRoot: string,
-  homeDir?: string,
-): string[] {
+function collectSensitiveTargets(sensitive: readonly string[], workspaceRoot: string, homeDir?: string): string[] {
   const targets = new Set<string>()
   for (const rawBlocked of sensitive) {
     const blocked = resolveSandboxConfiguredPath(rawBlocked, workspaceRoot, homeDir)
@@ -217,7 +190,11 @@ function assertFileWriteAllowed(
       )
     }
   }
-  if (policy.protectedWorkspaceSubpaths === undefined && Filesystem.contains(workspace, resolvedTarget) && isProtectedDotenvPath(resolvedTarget)) {
+  if (
+    policy.protectedWorkspaceSubpaths === undefined &&
+    Filesystem.contains(workspace, resolvedTarget) &&
+    isProtectedDotenvPath(resolvedTarget)
+  ) {
     throw new SandboxWriteDeniedError(
       policy.mode,
       resolvedTarget,
@@ -237,190 +214,6 @@ function assertFileWriteAllowed(
     resolvedTarget,
     `OS sandbox policy '${policy.mode}' denies file write outside workspace root ${workspace}: ${resolvedTarget}`,
   )
-}
-
-/**
- * Enforce the resolved sandbox network egress policy for host-resident
- * network tools (`webfetch`, `websearch`, `external_code_search`) so they
- * cannot bypass explicit `sandbox.mode`, `sandbox.allow_network`,
- * `sandbox.allowed_domains`, `security_preset`, or `OPENCORVUS_SANDBOX_*`
- * egress rules.
- */
-function assertNetworkUrlAllowed(
-  rawPolicy: z.input<typeof SandboxPolicySchema>,
-  targetUrl: string,
-  options?: { enforceDefaultMode?: boolean },
-): void {
-  const policy = SandboxPolicySchema.parse(rawPolicy)
-  if (policy.allowNetwork) return
-  if (
-    !options?.enforceDefaultMode &&
-    policy.modeSource === "default" &&
-    policy.networkSource === "default" &&
-    policy.allowedDomains.length === 0
-  ) {
-    return
-  }
-
-  let parsed: URL
-  try {
-    parsed = new URL(targetUrl)
-  } catch {
-    throw new SandboxNetworkDeniedError(
-      policy.mode,
-      targetUrl,
-      "",
-      `Sandbox network policy '${policy.mode}' denies invalid target URL: ${targetUrl}`,
-    )
-  }
-  const hostname = normalizeHostname(parsed.hostname)
-  if (!hostname) {
-    throw new SandboxNetworkDeniedError(
-      policy.mode,
-      targetUrl,
-      "",
-      `Sandbox network policy '${policy.mode}' denies URL without a hostname: ${targetUrl}`,
-    )
-  }
-
-  if (policy.allowedDomains.length > 0) {
-    const exactMatch = policy.allowedDomains.some((entry) => {
-      const normalized = normalizeHostname(entry)
-      return normalized.length > 0 && !normalized.startsWith("*.") && normalized === hostname
-    })
-    if (exactMatch || isDomainAllowed(hostname, policy.allowedDomains)) return
-    throw new SandboxNetworkDeniedError(
-      policy.mode,
-      targetUrl,
-      hostname,
-      `Sandbox network policy '${policy.mode}' denies outbound request to '${hostname}' (not in allowed_domains: ${policy.allowedDomains.join(", ")})`,
-    )
-  }
-
-  throw new SandboxNetworkDeniedError(
-    policy.mode,
-    targetUrl,
-    hostname,
-    `Sandbox network policy '${policy.mode}' denies outbound network request to '${hostname}' (allow_network=false)`,
-  )
-}
-
-/**
- * Enforce DNS-level private/loopback target protection alongside lexical URL
- * allowlist checks when sandbox domain filtering is active, blocking DNS
- * rebinding to internal/loopback addresses before host fetch connects.
- */
-async function resolveNetworkDestination(
-  rawPolicy: z.input<typeof SandboxPolicySchema>,
-  targetUrl: string,
-  options?: {
-    enforceDefaultMode?: boolean
-    lookup?: (hostname: string) => Promise<readonly { address: string; family: number }[]>
-  },
-): Promise<string | undefined> {
-  assertNetworkUrlAllowed(rawPolicy, targetUrl, options)
-  const policy = SandboxPolicySchema.parse(rawPolicy)
-  if (policy.allowNetwork || policy.allowedDomains.length === 0) return
-
-  const parsed = new URL(targetUrl)
-  const hostname = normalizeHostname(parsed.hostname)
-  if (!hostname || net.isIP(hostname) !== 0) return
-
-  const explicitPrivateMatch = policy.allowedDomains.some((entry) => {
-    const normalized = normalizeHostname(entry)
-    return normalized.length > 0 && !normalized.startsWith("*.") && normalized === hostname && isPrivateOrLoopbackHost(normalized)
-  })
-
-  let addresses: readonly { address: string; family: number }[]
-  try {
-    addresses = options?.lookup
-      ? await options.lookup(hostname)
-      : await dnsLookup(hostname, { all: true })
-  } catch (cause) {
-    throw new SandboxNetworkDeniedError(policy.mode, targetUrl, hostname,
-      `Sandbox DNS resolution failed for '${hostname}': ${String(cause)}`)
-  }
-  if (!addresses.length || addresses.some(({ address, family }) => !net.isIP(address) || net.isIP(address) !== family)) {
-    throw new SandboxNetworkDeniedError(policy.mode, targetUrl, hostname, `Sandbox DNS resolution returned invalid addresses for '${hostname}'`)
-  }
-  for (const entry of addresses) {
-    if (!explicitPrivateMatch && isPrivateOrLoopbackHost(entry.address)) {
-      throw new SandboxNetworkDeniedError(
-        policy.mode,
-        targetUrl,
-        hostname,
-        `Sandbox network policy '${policy.mode}' denies outbound request to '${hostname}' resolving to private address '${entry.address}'`,
-      )
-    }
-  }
-  return addresses[0]!.address
-}
-
-async function assertNetworkHostResolvedAllowed(...args: Parameters<typeof resolveNetworkDestination>): Promise<void> {
-  await resolveNetworkDestination(...args)
-}
-
-const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308])
-const DEFAULT_MAX_REDIRECT_HOPS = 10
-
-/**
- * Single authoritative sandbox-guarded HTTP fetch that validates every URL hop
- * (initial URL + every manual redirect Location target) against lexical domain
- * policy and DNS private/loopback SSRF rules before opening the socket.
- */
-async function fetchWithRedirectGuard(input: {
-  policy: z.input<typeof SandboxPolicySchema>
-  url: string
-  signal: AbortSignal
-  headers?: Record<string, string>
-  maxRedirectHops?: number
-  skipDnsResolution?: boolean
-  enforceDefaultMode?: boolean
-  buildInit?: (requestSignal: AbortSignal) => RequestInit
-}): Promise<{ owner: HttpResponseOwner; finalUrl: string }> {
-  const maxHops = input.maxRedirectHops ?? DEFAULT_MAX_REDIRECT_HOPS
-  let currentUrl = input.url
-  for (let hop = 0; hop <= maxHops; hop += 1) {
-    if (!isHttpWebpageUrl(currentUrl)) {
-      throw new Error(
-        hop === 0
-          ? `URL must start with http:// or https://: ${currentUrl}`
-          : `Redirect target must start with http:// or https://: ${currentUrl}`,
-      )
-    }
-    const options = { enforceDefaultMode: input.enforceDefaultMode }
-    const address = input.skipDnsResolution
-      ? assertNetworkUrlAllowed(input.policy, currentUrl, options)
-      : await resolveNetworkDestination(input.policy, currentUrl, options)
-    input.signal.throwIfAborted()
-    const owner = await fetchHttpResponseOwner((requestSignal) => {
-      const init = input.buildInit?.(requestSignal) ?? { signal: requestSignal, headers: input.headers }
-      return address ? fetchPinned(currentUrl, init, address) : fetch(currentUrl, { ...init, redirect: "manual" })
-    }, input.signal)
-    const { response } = owner
-    if (REDIRECT_STATUSES.has(response.status)) {
-      const location = response.headers.get("location")?.trim()
-      if (!location) {
-        return { owner, finalUrl: response.url || currentUrl }
-      }
-      let nextUrl: string
-      try {
-        nextUrl = new URL(location, currentUrl).toString()
-      } catch {
-        const invalid = new Error(`Invalid redirect location header: ${location}`)
-        await disposeHttpResponseBody(owner, invalid)
-        throw invalid
-      }
-      await disposeHttpResponseBody(owner)
-      if (hop === maxHops) {
-        throw new Error(`Too many redirects (exceeded ${maxHops} hops)`)
-      }
-      currentUrl = nextUrl
-      continue
-    }
-    return { owner, finalUrl: response.url || currentUrl }
-  }
-  throw new Error(`Too many redirects (exceeded ${maxHops} hops)`)
 }
 
 const DEFAULT_SENSITIVE_HOME_SUBDIRS = [".ssh", ".aws", ".gnupg", ".kube", ".npmrc", ".netrc"]
@@ -556,7 +349,11 @@ function buildSeatbeltProfile(
   ]
 
   if (policy.mode === "workspace-write") {
-    const uniqueProtected = resolvedProtectedWorkspacePaths(workspace, policy.protectedWorkspaceSubpaths, options?.homeDir)
+    const uniqueProtected = resolvedProtectedWorkspacePaths(
+      workspace,
+      policy.protectedWorkspaceSubpaths,
+      options?.homeDir,
+    )
     if (uniqueProtected.length > 0) {
       const exclusions = uniqueProtected.map((p) => `(require-not (subpath "${escapeSeatbeltString(p)}"))`).join(" ")
       lines.push(`(allow file-write* (require-all (subpath "${escapeSeatbeltString(workspace)}") ${exclusions}))`)
@@ -623,7 +420,16 @@ function buildBubblewrapArgs(
 
   const args: string[] = [
     "--die-with-parent",
-    ...(ProjectReplayContext.current()?.directory?["--unshare-all","--clearenv","--setenv","PATH","/usr/bin:/bin",...["/usr","/lib","/lib64","/bin"].filter(exists).flatMap(p=>["--ro-bind",p,p])]:["--ro-bind","/","/"]),
+    ...(ProjectReplayContext.current()?.directory
+      ? [
+          "--unshare-all",
+          "--clearenv",
+          "--setenv",
+          "PATH",
+          "/usr/bin:/bin",
+          ...["/usr", "/lib", "/lib64", "/bin"].filter(exists).flatMap((p) => ["--ro-bind", p, p]),
+        ]
+      : ["--ro-bind", "/", "/"]),
     "--dev",
     "/dev",
     "--proc",
@@ -643,7 +449,11 @@ function buildBubblewrapArgs(
       if (!resolved) continue
       args.push("--bind", resolved, resolved)
     }
-    for (const protectedTarget of resolvedProtectedWorkspacePaths(workspace, policy.protectedWorkspaceSubpaths, options?.homeDir)) {
+    for (const protectedTarget of resolvedProtectedWorkspacePaths(
+      workspace,
+      policy.protectedWorkspaceSubpaths,
+      options?.homeDir,
+    )) {
       if (exists(protectedTarget)) {
         args.push("--ro-bind", protectedTarget, protectedTarget)
       }
@@ -755,8 +565,14 @@ function describeEnforcement(
   }
 }
 
-function replayPolicy(root:string){
- return SandboxPolicySchema.parse({mode:"workspace-write",requireKernelIsolation:true,allowNetwork:false,workspaceRoot:root,extraWritablePaths:[]})
+function replayPolicy(root: string) {
+  return SandboxPolicySchema.parse({
+    mode: "workspace-write",
+    requireKernelIsolation: true,
+    allowNetwork: false,
+    workspaceRoot: root,
+    extraWritablePaths: [],
+  })
 }
 function resolvePolicy(
   workspaceRoot: string,
@@ -768,8 +584,8 @@ function resolvePolicy(
     securityPreset?: "read-only" | "auto" | "full-access"
   },
 ): SandboxPolicy {
-  const isolated=ProjectReplayContext.current()?.directory
-  if(isolated)return replayPolicy(isolated)
+  const isolated = ProjectReplayContext.current()?.directory
+  if (isolated) return replayPolicy(isolated)
   const env = options?.env ?? process.env
   const cfg = options?.config
   const rawEnvMode = env.OPENCORVUS_SANDBOX_MODE?.trim().toLowerCase()
@@ -856,17 +672,11 @@ function resolvePolicy(
     ...(cfg?.protected_workspace_subpaths !== undefined
       ? { protectedWorkspaceSubpaths: cfg.protected_workspace_subpaths }
       : {}),
-    ...(cfg?.denied_sensitive_subpaths !== undefined
-      ? { deniedSensitiveSubpaths: cfg.denied_sensitive_subpaths }
-      : {}),
+    ...(cfg?.denied_sensitive_subpaths !== undefined ? { deniedSensitiveSubpaths: cfg.denied_sensitive_subpaths } : {}),
   })
 }
 
-function resolveEnvPolicy(
-  workspaceRoot: string,
-  env: NodeJS.ProcessEnv = process.env,
-  cwd?: string,
-): SandboxPolicy {
+function resolveEnvPolicy(workspaceRoot: string, env: NodeJS.ProcessEnv = process.env, cwd?: string): SandboxPolicy {
   return resolvePolicy(workspaceRoot, { env, cwd })
 }
 
@@ -1023,12 +833,16 @@ function policyFingerprint(
 
 export const Sandbox = {
   replayPolicy,
-  replayRoot:()=>ProjectReplayContext.current()?.directory,
-  withReplayIsolation<T>(root:string,runID:string,fn:()=>T):T{
-    const report=describeEnforcement(replayPolicy(root))
-    if(report.backend!=="bubblewrap"||report.shellFilesystemEnforcement!=="kernel-workspace-write"||report.networkEnforcement!=="kernel-isolated")
-      throw new SandboxUnavailableError("workspace-write",detectBackend())
-    return ProjectReplayContext.provide(resolveCanonicalPathSync(root),runID,fn)
+  replayRoot: () => ProjectReplayContext.current()?.directory,
+  withReplayIsolation<T>(root: string, runID: string, fn: () => T): T {
+    const report = describeEnforcement(replayPolicy(root))
+    if (
+      report.backend !== "bubblewrap" ||
+      report.shellFilesystemEnforcement !== "kernel-workspace-write" ||
+      report.networkEnforcement !== "kernel-isolated"
+    )
+      throw new SandboxUnavailableError("workspace-write", detectBackend())
+    return ProjectReplayContext.provide(resolveCanonicalPathSync(root), runID, fn)
   },
   DEFAULT_PROTECTED_WORKSPACE_SUBPATHS,
   SandboxModeSchema,

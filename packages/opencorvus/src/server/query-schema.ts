@@ -1,4 +1,5 @@
 import z from "zod"
+import { TaskCancellationRequestBody } from "@opencorvus-ai/transport-protocol"
 import { Identifier } from "@/id/id"
 import { TaskActivityStatus } from "@/engine/model"
 import {
@@ -19,6 +20,10 @@ export const HttpQueryLimit = z.coerce.number().int().min(1).max(200)
 export function decimalCursor(schema: z.ZodNumber) {
   return z.preprocess((value) => (typeof value === "string" && /^\d+$/.test(value) ? Number(value) : value), schema)
 }
+
+const ArchiveTimestamp = z.number().int().positive()
+export const ArchiveDeleteQuery = z.object({ expectedArchivedAt: decimalCursor(ArchiveTimestamp).optional() })
+export const ArchiveDeleteBody = TaskCancellationRequestBody.extend({ expectedArchivedAt: ArchiveTimestamp.optional() })
 
 export const HttpEventCursor = decimalCursor(z.number().int().nonnegative())
 export const HttpCursorTime = HttpEventCursor

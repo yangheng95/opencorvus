@@ -27,7 +27,7 @@ import {
   type ConversationExperience,
 } from "@/chat/session"
 import { AuthReadUnavailableResponse, CancellationIncompleteResponse, badRequestOrNamedErrorResponse, errors, namedErrorResponse, TaskProjectConflict } from "../error"
-import { HttpQueryLimit, HttpSessionPageQuery } from "../query-schema"
+import { ArchiveDeleteQuery, HttpQueryLimit, HttpSessionPageQuery } from "../query-schema"
 
 const ConversationSessionQuery = HttpSessionPageQuery.safeExtend({
   limit: HttpQueryLimit.max(100).default(20),
@@ -264,16 +264,18 @@ export function RightSidebarConversationRoutes(experience: ConversationExperienc
               },
             },
           },
-          ...errors(404),
+          ...errors(400, 404),
           409: namedErrorResponse(
-            "Session deletion is in progress, bound to a task or awaiting cancellation",
+            "Session archive changed, deletion is in progress, or a Task or cancellation blocks deletion",
             "SessionDeletionInProgressError",
+            "ArchiveTargetChangedError",
             "TaskBoundSessionDeletionError",
             "TaskCancellationIncompleteError",
           ),
         },
       }),
       validator("param", z.object({ sessionID: z.string() })),
+      validator("query", ArchiveDeleteQuery),
       async (c) => {
         const sessionID = c.req.valid("param").sessionID
         const owner = PersistedProjectContext.use()
@@ -285,6 +287,7 @@ export function RightSidebarConversationRoutes(experience: ConversationExperienc
         if (replay) return c.json(replay)
         await assertRightSidebarConversationSession(sessionID, experience, owner)
         const result = await EngineService.deleteSession(sessionID, {
+          expectedArchivedAt: c.req.valid("query").expectedArchivedAt,
           projectID,
           cancellationOrigin: {
             actor: "user",

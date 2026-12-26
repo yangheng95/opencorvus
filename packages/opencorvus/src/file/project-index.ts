@@ -5,14 +5,23 @@ import { Filesystem } from "../util/filesystem"
 
 export type ProjectIndex = { files: string[]; dirs: string[] }
 
-export async function readProjectIndex(cwd: string): Promise<ProjectIndex> {
+export async function readProjectIndex(cwd: string, signal?: AbortSignal): Promise<ProjectIndex> {
   await Filesystem.assertExistingDirectory(cwd)
   const process = await ProcessSupervisor.spawnHostCommand({
     executable: await resolveProjectIndexRuntime(),
     args: [],
     cwd,
     owner: "project-index",
+    signal,
   })
+  // Spawn admission alone cannot cancel a walker already writing its inventory.
+  let termination: Promise<number> | undefined
+  const terminate = () => {
+    termination ??= ProcessSupervisor.terminateAndWaitForExit(process, "project index")
+    void termination.catch(() => undefined)
+  }
+  signal?.addEventListener("abort", terminate, { once: true })
+  if (signal?.aborted) terminate()
   const stderr = process.stderr ? readStreamBuffer(process.stderr) : Promise.resolve(Buffer.alloc(0))
   void stderr.catch(() => undefined)
   const result: ProjectIndex = { files: [], dirs: [] }
@@ -33,16 +42,26 @@ export async function readProjectIndex(cwd: string): Promise<ProjectIndex> {
     }
     if (pending + decoder.decode()) throw new Error("Project index ended without an entry terminator")
     const [code, diagnostic] = await Promise.all([process.exited, stderr, process.outputSettled])
+    signal?.throwIfAborted()
     if (code !== 0) {
       const detail = diagnostic.toString().trim()
       throw new Error(`Project index failed with code ${code}${detail ? `: ${detail}` : ""}`)
     }
     completed = true
     return result
+  } catch (error) {
+    signal?.throwIfAborted()
+    throw error
   } finally {
-    if (!completed) {
-      await ProcessSupervisor.terminateAndWaitForExit(process, "project index")
-      await Promise.allSettled([stderr, process.outputSettled])
-    } else await process.dispose()
+    signal?.removeEventListener("abort", terminate)
+    if (completed) await process.dispose()
+    else {
+      terminate()
+      try {
+        await termination
+      } finally {
+        await Promise.allSettled([stderr, process.outputSettled])
+      }
+    }
   }
 }

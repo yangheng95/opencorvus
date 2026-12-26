@@ -23,6 +23,7 @@ import { Worktree } from "@/worktree"
 import { Question } from "@/question"
 import { Session } from "@/session"
 import { SessionInbox } from "@/session/inbox"
+import { assertArchiveTarget, assertSessionArchiveTarget } from "@/session/archive-target"
 import { SessionTable } from "@/session/session.sql"
 import {
   assertSessionDeletionAuthorityInTransaction,
@@ -48,7 +49,12 @@ import { Database, NotFoundError, and, eq, inArray, sql } from "@/storage/db"
 import { Filesystem } from "@/util/filesystem"
 import { MissionSessionAuthorityError } from "@/mission/public-session-authority"
 import { EngineTaskTable } from "@/engine/engine.sql"
-import { buildObservationCleanupRowsForTask, settleBuildObservationCleanup } from "@/engine/build-observation-cleanup"
+import {
+  assertBuildObservationCleanupsCompleteInTransaction,
+  BuildObservationCleanupPendingError,
+  buildObservationCleanupRowsForTask,
+  settleBuildObservationCleanup,
+} from "@/engine/build-observation-cleanup"
 import { deleteEngineTasksForProjectSessions, setEngineTaskArchived } from "@/engine/task"
 import { Event } from "@/engine/model"
 import { assertTaskProjectBinding, requireTaskInCurrentProject } from "@/engine/task-project-read"
@@ -298,7 +304,7 @@ function physicalTaskCancellationOrigin(input: {
 }
 
 export function createTaskRetentionService(cancelTask: (taskID: string, options: CancelTaskOptions) => Promise<boolean>) {
-  async function deleteTask(taskID: string, options?: DestructiveTaskOptions) {
+  async function deleteTask(taskID: string, options?: DestructiveTaskOptions & { expectedArchivedAt?: number }) {
     const deleted = Database.use((db) => {
       const row = db.select().from(EngineTaskTable).where(eq(EngineTaskTable.id, taskID)).get()
       return row && taskDeletedInTransaction(db, taskID) ? row : undefined
@@ -311,6 +317,7 @@ export function createTaskRetentionService(cancelTask: (taskID: string, options:
       return true
     }
     let task = requireTaskInCurrentProject(taskID, options?.projectID)
+    assertArchiveTarget(options?.expectedArchivedAt, task.time_archived)
     if (!task.session_id) throw new Error(`Task ${taskID} has no root Session`)
     const executionCancellationOrigin = physicalTaskCancellationOrigin({
       origin: options?.origin,
@@ -344,28 +351,40 @@ export function createTaskRetentionService(cancelTask: (taskID: string, options:
         options,
       )
       await Worktree.releaseManagedWorktreeTaskOwners(task.id)
-      const cleanupTarget = taskCleanupTarget(task)
-      await settleTaskCleanupOwners([cleanupTarget])
-      if (options?.projectDeletionAdmission) return true
-      // Explicit Task deletion is an immutable tombstone boundary. The Task
-      // creation input, Session/Message graph, effects, interactions,
-      // progress and Artifacts remain one replayable fact graph; ordinary
-      // queries hide the aggregate by reducing the tombstone.
-      Database.immediateTransaction((db) => {
-        assertTasksRemainIdle(db, [task])
-        deadLetterSchedulerTaskDeliveriesInTransaction(db, {
-          taskIDs: [task.id],
-          errorName: "SchedulerRecipientDeletedError",
-          message: `Recipient Task ${task.id} was tombstoned.`,
-        })
-        deadLetterSchedulerSourceDeliveriesInTransaction(db, {
-          sessionIDs: settledSessionIDs,
-          errorName: "SchedulerSourceDeletedError",
-          message: `Source Session tree for tombstoned Task ${task.id} no longer admits scheduler work.`,
-        })
-        appendTaskDeletedBoundaryInTransaction(db, task)
-      })
-      await removeTombstonedTaskProjections([cleanupTarget])
+      const deadline = Date.now() + (options?.ingressSettleInactivityMs ?? CANCEL_INGRESS_SETTLE_INACTIVITY_MS)
+      for (let round = 1; ; round++) {
+        const cleanupTarget = taskCleanupTarget(task)
+        try {
+          await settleTaskCleanupOwners([cleanupTarget])
+          if (options?.projectDeletionAdmission) return true
+          Database.immediateTransaction((db) => {
+            if (taskDeletedInTransaction(db, task.id)) return
+            const live = db.select({ archived: EngineTaskTable.time_archived }).from(EngineTaskTable)
+              .where(eq(EngineTaskTable.id, task.id)).get()
+            assertArchiveTarget(options?.expectedArchivedAt, live?.archived)
+            assertTasksRemainIdle(db, [task])
+            assertBuildObservationCleanupsCompleteInTransaction(db, [task.id])
+            deadLetterSchedulerTaskDeliveriesInTransaction(db, {
+              taskIDs: [task.id],
+              errorName: "SchedulerRecipientDeletedError",
+              message: `Recipient Task ${task.id} was tombstoned.`,
+            })
+            deadLetterSchedulerSourceDeliveriesInTransaction(db, {
+              sessionIDs: settledSessionIDs,
+              errorName: "SchedulerSourceDeletedError",
+              message: `Source Session tree for tombstoned Task ${task.id} no longer admits scheduler work.`,
+            })
+            appendTaskDeletedBoundaryInTransaction(db, task)
+          })
+        } catch (error) {
+          if (!(error instanceof BuildObservationCleanupPendingError) ||
+              Date.now() >= deadline || round >= RETAINED_SESSION_DELETION_MAX_TERMINAL_ROUNDS) throw error
+          await sleep(Math.min(RETAINED_SESSION_DELETION_RETRY_INTERVAL_MS, Math.max(1, deadline - Date.now())))
+          continue
+        }
+        await removeTombstonedTaskProjections([cleanupTarget])
+        break
+      }
       return true
     } finally {
       destructiveScope.close()
@@ -618,6 +637,7 @@ export function createTaskRetentionService(cancelTask: (taskID: string, options:
     input?: {
       signal?: AbortSignal
       assertDeletionOwner?: (db: Database.TxOrDb) => void
+      expectedArchivedAt?: number
       deleteTasks?: boolean
       projectID?: string
       cancellationOrigin?: TaskCancellationOriginValue
@@ -627,6 +647,9 @@ export function createTaskRetentionService(cancelTask: (taskID: string, options:
     const admit = (db: Database.TxOrDb) => {
       signal?.throwIfAborted()
       input?.assertDeletionOwner?.(db)
+      if (input?.expectedArchivedAt !== undefined && !Session.deletedInTransaction(db, sessionID)) {
+        assertSessionArchiveTarget(db, sessionID, input.expectedArchivedAt)
+      }
     }
     signal?.throwIfAborted()
     const current = Instance.current()
@@ -787,9 +810,7 @@ export function createTaskRetentionService(cancelTask: (taskID: string, options:
           await Worktree.releaseManagedWorktreeTaskOwners(item.id)
         }
       }
-      const cleanupTargets = tasksForDelete.map(taskCleanupTarget)
-      signal?.throwIfAborted()
-      await settleTaskCleanupOwners(cleanupTargets, signal)
+      let cleanupTargets: TaskCleanupTarget[]
       const settlementDeadline =
         Date.now() + retainedSessionDeletionSettlementTimeoutForTest(sessionID, CANCEL_INGRESS_SETTLE_INACTIVITY_MS)
       let worktrees: ReturnType<typeof sessionDeletionWorktrees>
@@ -797,8 +818,10 @@ export function createTaskRetentionService(cancelTask: (taskID: string, options:
       while (true) {
         terminalRounds += 1
         await settleRuntime({ allowTreeExpansion: true, deadline: settlementDeadline })
-        await runBeforeRetainedSessionDeletionBoundaryCommitForTest(sessionID)
         try {
+          cleanupTargets = tasksForDelete.map(taskCleanupTarget)
+          await settleTaskCleanupOwners(cleanupTargets, signal)
+          await runBeforeRetainedSessionDeletionBoundaryCommitForTest(sessionID)
           worktrees = Database.immediateTransaction((db) => {
             admit(db)
             const terminalSessionIDs = Session.treeInProjectInTransaction(db, {
@@ -813,6 +836,7 @@ export function createTaskRetentionService(cancelTask: (taskID: string, options:
             assertSessionDeletionPromptOwnersSettledInTransaction(db, ids)
             PermissionAuthority.assertRequestsSettledForSessionsInTransaction(db, ids)
             assertTasksRemainIdle(db, tasksForDelete)
+            assertBuildObservationCleanupsCompleteInTransaction(db, tasksForDelete.map(task => task.id))
             deadLetterSchedulerSessionDeliveriesInTransaction(db, {
               sessionIDs: ids,
               errorName: "SchedulerRecipientDeletedError",
@@ -846,7 +870,10 @@ export function createTaskRetentionService(cancelTask: (taskID: string, options:
           })
           break
         } catch (error) {
-          if (!(error instanceof SessionDeletionRuntimeNotSettledError) || Date.now() >= settlementDeadline) throw error
+          if (
+            !(error instanceof SessionDeletionRuntimeNotSettledError || error instanceof BuildObservationCleanupPendingError) ||
+            Date.now() >= settlementDeadline
+          ) throw error
           if (terminalRounds >= RETAINED_SESSION_DELETION_MAX_TERMINAL_ROUNDS) {
             throw new SessionDeletionRuntimeNotSettledError(
               `Session deletion ${sessionID} did not settle within ${terminalRounds} terminal rounds`,

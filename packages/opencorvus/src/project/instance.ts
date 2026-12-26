@@ -1,32 +1,17 @@
-import { createRollbackCleanup, rollbackError, retainRollbackOwner, claimEntryFailure, markEntryFailureReported, disposeEntry } from "./instance-rollback"
-import { hasCatalogOwner, withCatalogMutationOwner } from "@/skill/publication-owner"
+import { rollbackError, claimEntryFailure, markEntryFailureReported, disposeEntry } from "./instance-rollback"
 import { projectLifecycle } from "@/application/execution"
 import { Log } from "@/util/log"
-import { Context as RuntimeContext } from "../util/context"
 import { Project } from "./project"
-import { ProjectDirectoryAdmission } from "./directory-admission"
 import { State } from "./state"
 import { iife } from "@/util/iife"
 import { Filesystem } from "@/util/filesystem"
-import { ProjectRuntimePaths } from "./runtime-paths"
-import { ProjectOpenLifecycle } from "./open-lifecycle"
-import {
-  ProjectInstanceContext,
-  assertReplayOwner,
-  ProjectReplayContext,
-  provideProjectInstanceContext,
-  type InstanceContext as Context,
-  type InstanceInit,
-} from "./instance-context"
+import { ProjectInstanceContext, type InstanceContext as Context } from "./instance-context"
 import { createInstanceState } from "./instance-state"
 import { SchedulerTaskOwner } from "../scheduler/task-owner"
 import { lifecycleError } from "./lifecycle-error"
-import { provideInstanceLifecycleContext } from "./instance-lifecycle-context"
-import { conversationCapabilityInitPreflight } from "@/conversation/capability-transaction"
 import { Flag } from "@/flag/flag"
 import { waitForRuntimeSettlementIdle } from "@/runtime/execution-settlement"
 import { AwaitTimeoutError, withTimeout } from "@/util/await-with-timeout"
-import { sleepAbortable, awaitWithAbort } from "@/util/abort"
 
 import {
   type TurnRelease,
@@ -37,178 +22,47 @@ import {
   otherServingOpen,
   holdsEntryTurn,
   runTeardownTurn,
-  waitForLifecycleQuiet,
-  lifecycleQuiet,
   tryClaimIdleEntryTurn,
   cancelInstanceBackgroundWork,
 } from "./instance-turns"
 import {
   cache,
-  retainProjectIdentity,
   assertInheritedLeaseOpen,
   leaseContext,
-  leaseAuthority,
   createLease,
-  lifecycleContext,
-  activityContext,
   closeLease,
-  closeFinishedSyncStateLease,
-  registerInstanceHealthCheck,
-  runAsInstanceActivity,
   runOutsideInstanceContext,
   createLeaseLifecycleScope,
   startLeaseActivity,
   runLeaseTrackedOperation,
   runLeaseLifecycle,
-  ownsActiveContext,
   assertNoRecursiveLifecycle,
-  runLeasePreparation,
-  identityRetentionContext,
   abandonLease,
 } from "./instance-leases"
+import type { ActiveInstanceInput, InstanceApi, ProjectDeletionAdmission } from "./instance-api"
+import { createInstancePreparation, TEARDOWN_REQUIRED } from "./instance-preparation"
+import { createInstanceAdmission } from "./instance-admission"
+
+export type { ProjectDeletionAdmission, InstanceCacheConvergence } from "./instance-api"
+const prep = createInstancePreparation(reenterActiveInstance)
+const {
+  closedProjectAdmissions,
+  instanceCacheKey,
+  seedProjectDeletionIdentity,
+  withPreparationAuthority,
+  provideLeaseContext,
+  assertEntryCurrent,
+  assertContextHealthy,
+  refreshContextInTurn,
+  prepareContextInTurn,
+  needsProjectRefresh,
+  retryRollbackCleanup,
+} = prep
 
 export { runOutsideInstanceContext, registerInstanceHealthCheck, runAsInstanceActivity } from "./instance-leases"
 
-type StateFactory = <S>(
-  init: () => S,
-  dispose: ((state: Awaited<S>) => Promise<void>) | undefined,
-  label: string,
-) => (() => S) & {
-  reset(): Promise<void>
-  resetAll(): Promise<void>
-}
-
-type ActiveInstanceInput<R> = {
-  replayRunID?: string
-  directory: string
-  signal?: AbortSignal
-  /** Cached cleanup identity or the default initialized runtime authority. */
-  admission?: "identity" | "runtime"
-  /** A periodic probe may treat process drain as an unavailable owner. */
-  ifProcessClosing?: "decline"
-  fn: () => R
-  projectDeletionAdmission?: ProjectDeletionAdmission
-}
-
-type InstanceApi = {
-  /** signal cancels waits for lease admission; an admitted callback and its
-   * owned preparation/settlement still finish before the lease closes. */
-  provide<R>(input: { directory: string; replayRunID?: string; init?: InstanceInit; signal?: AbortSignal; fn: () => R }): Promise<R>
-  provideProjectIdentity<R>(input: { directory: string; fn: () => R }): Promise<R>
-  /** Retain each encountered identity until this multi-stage operation settles. */
-  withRetainedProjectIdentities<R>(input: { directories: readonly string[]; fn: () => Promise<R> }): Promise<R>
-  tryProvideActive<R>(input: ActiveInstanceInput<R>): Promise<Awaited<R> | undefined>
-  forEachActive(input: { ifProcessClosing?: "decline"; fn: () => void | Promise<void> }): Promise<"completed" | "declined">
-  closeProjectAdmission(input: { projectID: string; directories: string[] }): Promise<ProjectDeletionAdmission>
-  disposeProjectEntries(projectID: string, inactivityTimeoutMilliseconds?: number): Promise<void>
-  readonly directory: string
-  readonly worktree: string
-  readonly project: Project.Info
-  readonly projectGeneration: string
-  current(): Context | undefined
-  refresh(directory?: string): Promise<Context>
-  containsPath(filepath: string): boolean
-  state: StateFactory
-  dispose(): Promise<void>
-  disposeAll(): Promise<void>
-  acquireProcessSettlementGate(): Disposable & { waitForIdle(inactivityTimeoutMilliseconds: number): Promise<void> }
-  converge(input: { maximumRetained: number }): Promise<InstanceCacheConvergence>
-  scheduleConvergence(input: { maximumRetained: number }): void
-}
-
-export interface ProjectDeletionAdmission extends Disposable {
-  readonly projectID: string
-}
-
 const projectDeletionAdmissionTokens = new WeakMap<ProjectDeletionAdmission, symbol>()
 
-export interface InstanceCacheConvergence {
-  maximumRetained: number
-  retained: number
-  active: number
-  disposed: string[]
-  failures?: Array<{ directory: string; message: string }>
-}
-
-async function getOrCreateCacheEntry(directory: string, key: string, replayRunID?: string): Promise<CacheEntry> {
-  const existing = cache.get(key)
-  if (existing) {
-    await existing.identityKnown
-    assertReplayOwner(existing.occurrence?.replayRoot ?? directory, existing.occurrence?.replayRunID, replayRunID)
-    retainProjectIdentity(key, existing)
-    return existing
-  }
-  const ambient = ProjectReplayContext.current()
-  if (ambient && instanceCacheKey(ambient.directory) === key) replayRunID ??= ambient.runID
-  assertReplayOwner(directory, replayRunID, replayRunID)
-  const create = () => {
-    assertNotDisposing(directory)
-    assertInheritedLeaseOpen(leaseContext.tryUse(), "create an instance")
-    const entry = createDiscoveredCacheEntry(directory, key, replayRunID)
-    retainProjectIdentity(key, entry)
-    return entry
-  }
-  const inherited = ProjectDirectoryAdmission.current()
-  if (
-    inherited?.kind === "registration" &&
-    inherited.directoryKey === (await ProjectDirectoryAdmission.key(directory))
-  ) {
-    return create()
-  }
-  const [outcome] = await ProjectDirectoryAdmission.registrationBatch({
-    items: [directory],
-    concurrency: 1,
-    run: async () => {
-      const entry = create()
-      // Publish a pending discovery only under the directory queue that can
-      // complete it, so another batch owner can safely join this exact entry.
-      await entry.context
-      return entry
-    },
-  })
-  if (outcome!.status === "rejected") throw outcome!.reason
-  return outcome!.value
-}
-
-function createDiscoveredCacheEntry(directory: string, key: string, replayRunID?: string): CacheEntry {
-  const existing = cache.get(key)
-  if (existing) return existing
-  Log.Default.info("creating instance", { directory })
-  let settleIdentity!: () => void
-  const identityKnown = new Promise<void>((resolve) => {
-    settleIdentity = resolve
-  })
-  const blockedProjectIDs = new Set(closedProjectAdmissions.keys())
-  let created!: CacheEntry
-  const contextPromise = iife(async () => {
-    const { project, sandbox, generation } = await ProjectOpenLifecycle.stage(
-      "project.from-directory",
-      { directory },
-      () => Project.fromDirectory(directory, { blockedProjectIDs, replayRunID }),
-    )
-    const context = refreshedContext(directory, { project, sandbox, generation })
-    assertReplayOwner(project.worktree, context.replayRunID, replayRunID)
-    bindOccurrence(created, context)
-    settleIdentity()
-    assertEntryProjectAdmissionOpen(created)
-    return context
-  }).catch((error) => {
-    settleIdentity()
-    throw lifecycleError(error, `Instance project discovery for ${directory}`)
-  })
-  created = createCacheEntry(contextPromise, identityKnown)
-  for (const admission of closedProjectAdmissions.values()) admission.discoveries.set(identityKnown, key)
-  void identityKnown.finally(() => {
-    for (const admission of closedProjectAdmissions.values()) admission.discoveries.delete(identityKnown)
-  })
-  void contextPromise.catch(() => {
-    if (cache.get(key) === created) cache.delete(key)
-  })
-  cache.set(key, created)
-  return created
-}
-
-let accessSequence = 0
 let convergenceTail = Promise.resolve()
 let convergenceRequested = false
 let scheduledMaximumRetained = 1
@@ -218,10 +72,6 @@ const pendingEvictionSettlements = new Map<CacheEntry, Promise<void>>()
 let beforeConvergenceDisposalForTest:
   | ((input: { directory: string; projectID?: string }) => void | Promise<void>)
   | undefined
-const closedProjectAdmissions = new Map<
-  string,
-  { directories: string[]; token: symbol; discoveries: Map<Promise<void>, string> }
->()
 
 const disposal = {
   all: undefined as Promise<void> | undefined,
@@ -261,79 +111,6 @@ async function awaitSettlementPromise<T>(input: {
   })
 }
 
-function instanceCacheKey(directory: string) {
-  return process.platform === "win32" ? directory.toLowerCase() : directory
-}
-
-function createCacheEntry(contextPromise: Promise<Context>, identityKnown: Promise<void>): CacheEntry {
-  return {
-    context: contextPromise,
-    identityKnown,
-    lastAccess: ++accessSequence,
-    initialized: false,
-    initRuns: new Map(),
-    capabilityPreflights: new Set(),
-    healthChecks: new Map(),
-    activeLeases: new Set(),
-    abandoned: false,
-    exclusive: {
-      tail: Promise.resolve(),
-      depth: 0,
-    },
-    teardownParks: new Set(),
-    servingObservers: new Set(),
-    backgroundWork: new Set(),
-  }
-}
-
-function seedProjectDeletionIdentity(
-  directory: string,
-  project: Project.Info,
-  projectGeneration: string,
-): { key: string; entry: CacheEntry } | undefined {
-  const resolved = Filesystem.resolve(directory)
-  const key = instanceCacheKey(resolved)
-  if (cache.has(key)) return undefined
-  const context: Context = {
-    directory: resolved,
-    // Instance.worktree is the exact execution sandbox, while Project.worktree
-    // remains the registered repository root. This matches refreshedContext.
-    worktree: resolved,
-    project,
-    projectGeneration,
-    replayRunID: Project.replayOwner(project.id),
-    git: Project.isGitRepo(project.worktree),
-  }
-  const entry = createCacheEntry(Promise.resolve(context), Promise.resolve())
-  bindOccurrence(entry, context)
-  cache.set(key, entry)
-  return { key, entry }
-}
-
-/** A drain has not touched State or the shared context. Its old serving work
- * can need the catalog owner that is itself reading this identity. Keep that
- * dependency on the original serving-lease path until the teardown body starts.
- */
-async function waitForIdentityAdmission(entry: CacheEntry, signal?: AbortSignal): Promise<() => boolean> {
-  if (lifecycleQuiet(entry)) return () => lifecycleQuiet(entry)
-  const draining = () => entry.teardownParks.size > 0 && [...entry.teardownParks].every((park) => !park.entered)
-  const ready = () =>
-    lifecycleQuiet(entry) || (hasCatalogOwner() && entry.exclusive.depth === 0 && draining())
-  while (!ready()) {
-    signal?.throwIfAborted()
-    if (hasCatalogOwner() && draining() && entry.exclusive.depth > 0) {
-      await awaitWithAbort(entry.exclusive.tail, signal)
-    } else {
-      await waitForLifecycleQuiet(entry, signal)
-    }
-  }
-  return ready
-}
-
-async function withPreparationAuthority<T>(run: () => Promise<T>): Promise<T> {
-  return withCatalogMutationOwner(run)
-}
-
 /** Acquire a tail turn, bounded. Lifecycle disposers own settlement budgets;
  *  when the tail does not free up within the budget the caller gets a named
  *  inactivity error instead of a silent hang. An expired waiter releases its
@@ -361,80 +138,6 @@ function acquireEntryTurnWithin(
   })
 }
 
-function runInstanceStateInitializer<S>(
-  callerLease: Lease,
-  ctx: Context,
-  options: { allowRollback: boolean },
-  init: () => S,
-): S {
-  leaseAuthority(callerLease, options).assertActive()
-  const stateLease = createLease(callerLease.key, callerLease.entry, callerLease.serving)
-  let asyncSettling = false
-  try {
-    const initialized = lifecycleContext.without(() =>
-      activityContext.without(() =>
-        entryTurnContext.without(() =>
-          leaseContext.provide(stateLease, () => provideLeaseContext(stateLease, ctx, init, options)),
-        ),
-      ),
-    )
-    let then: PromiseLike<unknown>["then"] | undefined
-    if (
-      initialized !== null &&
-      (typeof initialized === "object" || typeof initialized === "function") &&
-      typeof (initialized as unknown as PromiseLike<unknown>).then === "function"
-    ) {
-      then = (initialized as unknown as PromiseLike<unknown>).then
-    }
-    if (!then) return initialized
-    const assimilate = then as (
-      this: unknown,
-      onfulfilled: (value: unknown) => unknown,
-      onrejected: (reason: unknown) => unknown,
-    ) => unknown
-    const settled = new Promise<unknown>((resolve, reject) => assimilate.call(initialized, resolve, reject))
-    asyncSettling = true
-    const release = () => {
-      void closeLease(stateLease)
-    }
-    void settled.then(release, release)
-    return settled as S
-  } finally {
-    if (!asyncSettling) {
-      closeFinishedSyncStateLease(stateLease)
-    }
-  }
-}
-
-function provideLeaseContext<R>(
-  lease: Lease,
-  ctx: Context,
-  fn: () => R,
-  options: { allowRollback: boolean } = { allowRollback: false },
-): R {
-  return provideInstanceLifecycleContext(
-    {
-      reenter: reenterActiveInstance,
-      registerHealthCheck: registerInstanceHealthCheck,
-      runAsActivity: runAsInstanceActivity,
-      runOutside: runOutsideInstanceContext,
-      runStateInitializer: <S>(init: () => S) => runInstanceStateInitializer(lease, ctx, options, init),
-    },
-    () => provideProjectInstanceContext(ctx, leaseAuthority(lease, options), fn),
-  )
-}
-
-const { retryRollbackCleanup, rollbackContextTransaction } = createRollbackCleanup(provideLeaseContext)
-
-class ReplacedInstanceError extends Error {}
-
-function assertEntryCurrent(key: string, entry: CacheEntry) {
-  if (cache.get(key) !== entry) {
-    if (entry.failure) throw entry.failure.error
-    throw new ReplacedInstanceError(`Instance cache entry changed while acquiring its lifecycle lease: ${key}`)
-  }
-}
-
 function assertNotDisposing(directory?: string, ifProcessClosing?: "decline"): boolean {
   if (disposal.all || (processSettlementGate && !leaseContext.tryUse())) {
     if (ifProcessClosing === "decline") return false
@@ -458,411 +161,6 @@ function requestConvergenceIfOpen() {
   } catch (error) {
     Log.Default.error("instance cache convergence rescheduling failed", { error })
   }
-}
-
-function assertContextHealthy(entry: CacheEntry) {
-  for (const [label, check] of entry.healthChecks) {
-    try {
-      check()
-    } catch (error) {
-      throw lifecycleError(error, `Instance health check ${label}`)
-    }
-  }
-}
-
-function assertProjectAdmissionOpen(ctx: Context) {
-  if (!closedProjectAdmissions.has(ctx.project.id)) return
-  throw new Error(`Project ${ctx.project.id} instance admission is closed during deletion`)
-}
-
-function assertEntryProjectAdmissionOpen(entry: CacheEntry) {
-  const id = entry.occurrence?.projectID
-  if (!id || !closedProjectAdmissions.has(id)) return
-  throw new Error(`Project ${id} instance admission is closed during deletion`)
-}
-
-function initializers(entry: CacheEntry, extra?: InstanceInit) {
-  const result = [...entry.initRuns.keys()]
-  if (extra && !entry.initRuns.has(extra)) result.push(extra)
-  return result
-}
-
-const TEARDOWN_REQUIRED = Symbol("instance-teardown-required")
-
-/** Rediscover under the exclusive turn after draining the serving leases.
- * Only metadata of this same occurrence may be refreshed in place. */
-async function refreshContextInTurn(
-  key: string,
-  entry: CacheEntry,
-  lease: Lease,
-  init: InstanceInit | undefined,
-  metadataOnly = false,
-): Promise<Context> {
-  const current = await entry.context
-  const next = refreshedContext(current.directory, await Project.fromDirectory(current.directory, {
-    replayRunID: current.replayRunID,
-    blockedProjectIDs: new Set(closedProjectAdmissions.keys()),
-  }))
-  assertReplayOwner(next.project.worktree, next.replayRunID, current.replayRunID)
-  const replace = !sameOccurrence(entry, next)
-  if (metadataOnly && !replace) {
-    updateMetadata(current, next)
-    return current
-  }
-  SchedulerTaskOwner.assertCanStartLifecycleDisposal("instance refresh")
-  const refreshInitializers = initializers(entry, init)
-  try {
-    // Initializers may have registered recovery work that is still waiting for
-    // this refresh turn to release the entry. Cancel that queued ownership
-    // before its State disposer awaits the same recovery promise.
-    cancelInstanceBackgroundWork(entry, "instance refresh")
-    await provideLeaseContext(lease, current, () => State.dispose(current.directory))
-  } catch (error) {
-    const owner = retainRollbackOwner(entry, current, error)
-    throw owner.primaryError
-  }
-  if (replace) return replaceOccurrence(key, entry, next, refreshInitializers)
-  entry.initRuns = new Map()
-  entry.capabilityPreflights = new Set()
-  entry.healthChecks = new Map()
-  updateMetadata(current, next)
-  try {
-    for (const initializer of refreshInitializers) await runCapabilityPreflight(entry, initializer)
-    await provideLeaseContext(lease, current, () => bootstrapContext(current, entry, refreshInitializers))
-    entry.initialized = true
-    return current
-  } catch (error) {
-    return await rollbackContextTransaction(key, entry, lease, current, error)
-  }
-}
-
-/** Context preparation body. Assumes the exclusive tail turn is held. Returns
- *  TEARDOWN_REQUIRED when a project refresh is due while serving handles
- *  outside the ambient `chain` are still open — the caller must then rejoin
- *  as a teardown turn, which drains serving before re-entering. */
-async function prepareContextInTurn(
-  key: string,
-  entry: CacheEntry,
-  lease: Lease,
-  init: InstanceInit | undefined,
-  chain: Lease | undefined,
-): Promise<Context | typeof TEARDOWN_REQUIRED> {
-  assertEntryCurrent(key, entry)
-  if (entry.rollback) throw rollbackError(entry.rollback)
-  const current = await entry.context
-  // Retire obsolete owners before running health checks or bootstrapping a
-  // previously identity-only entry against a superseded registration.
-  if (needsProjectRefresh(current)) {
-    SchedulerTaskOwner.assertCanStartLifecycleDisposal("instance refresh")
-    if (otherServingOpen(entry, chain)) return TEARDOWN_REQUIRED
-    return await refreshContextInTurn(key, entry, lease, init)
-  }
-  if (entry.initialized) assertContextHealthy(entry)
-
-  if (!entry.initialized) {
-    try {
-      await provideLeaseContext(lease, current, () => bootstrapContext(current, entry, init ? [init] : []))
-      entry.initialized = true
-      return current
-    } catch (error) {
-      return await rollbackContextTransaction(key, entry, lease, current, error)
-    }
-  }
-
-  if (!init || entry.initRuns.has(init)) return current
-  try {
-    await provideLeaseContext(lease, current, () => runContextInit(entry, init))
-    return current
-  } catch (error) {
-    if (!otherServingOpen(entry, chain)) {
-      return await runTeardownTurn(entry, chain, () => rollbackContextTransaction(key, entry, lease, current, error))
-    }
-    // A serving caller can be awaiting this failed initialization through
-    // independent Task or Session work. Release the preparation turn and let
-    // that caller unwind before disposing the state it still owns.
-    const owner = retainRollbackOwner(entry, current, error)
-    const cleanup = createLease(key, entry, false)
-    owner.draining = runOutsideInstanceContext(() => runTeardownTurn(entry, undefined, async () => {
-      if (entry.rollback !== owner || cache.get(key) !== entry) return
-      await leaseContext.provide(cleanup, () => retryRollbackCleanup(key, entry, cleanup, owner))
-    })).finally(async () => {
-      owner.draining = undefined
-      await closeLease(cleanup)
-    })
-    void owner.draining.catch(failure => Log.Default.error("late instance rollback failed", { key, failure }))
-    throw owner.primaryError
-  }
-}
-
-async function prepareContextExclusive(
-  key: string,
-  entry: CacheEntry,
-  lease: Lease,
-  init: InstanceInit | undefined,
-  chain: Lease | undefined,
-): Promise<Context> {
-  const scope = createLeaseLifecycleScope(lease, "instance context preparation")
-  const prepare = () => scope.run(() => prepareContextInTurn(key, entry, lease, init, chain))
-  try {
-    if (holdsEntryTurn(entry)) {
-      // Nested lifecycle work inside our own turn body (a capability preflight
-      // providing its instance, an initializer re-entering) runs directly —
-      // queueing here would wait on the turn this chain already holds.
-      for (;;) {
-        const outcome = await prepare()
-        if (outcome !== TEARDOWN_REQUIRED) return outcome
-        // Nested refresh shares the teardown admission closure while serving
-        // owners drain, including background work registered by cancellation.
-        await runTeardownTurn(entry, chain, async () => undefined)
-      }
-    }
-    // Metadata-only first activation has no Config-reading initializer. It can
-    // serve during a global generation; a later shape refresh is teardown work.
-    const requiresAuthority = entry.initialized || init !== undefined
-    let release: TurnRelease | undefined
-    const attempt = async () => {
-      release = await acquireEntryTurn(entry)
-      return entryTurnContext.provide(entry, async () => {
-        if (!requiresAuthority && needsProjectRefresh(await entry.context))
-          return TEARDOWN_REQUIRED
-        return prepare()
-      })
-    }
-    let outcome: Context | typeof TEARDOWN_REQUIRED
-    try {
-      outcome = requiresAuthority ? await withPreparationAuthority(attempt) : await attempt()
-    } finally {
-      release?.()
-    }
-    if (outcome !== TEARDOWN_REQUIRED) return outcome
-    return await runTeardownTurn(
-      entry,
-      chain,
-      async () => {
-        const prepared = await prepare()
-        if (prepared === TEARDOWN_REQUIRED) {
-          throw new Error(`Instance refresh found open serving handles after draining: ${key}`)
-        }
-        return prepared
-      },
-      withPreparationAuthority,
-    )
-  } finally {
-    scope.close()
-  }
-}
-
-/** Whether this entry still owes exclusive context preparation. Single source
- *  for `prepareContext`'s early return and for the admission fast path, so the
- *  two can never disagree about whether a tail turn is required. */
-function contextPreparationRequired(entry: CacheEntry, current: Context, init?: InstanceInit): boolean {
-  if (entry.rollback) return true
-  if (!entry.initialized) return true
-  if (needsProjectRefresh(current)) return true
-  return Boolean(init) && !entry.initRuns.has(init!)
-}
-
-async function prepareContext(
-  key: string,
-  entry: CacheEntry,
-  lease: Lease,
-  init: InstanceInit | undefined,
-  chain: Lease | undefined,
-): Promise<Context> {
-  const current = await entry.context
-  if (entry.rollback) throw rollbackError(entry.rollback)
-  if (!contextPreparationRequired(entry, current, init)) {
-    assertContextHealthy(entry)
-    return current
-  }
-  return await startLeaseActivity(lease, () =>
-    runLeaseTrackedOperation(lease, "instance context preparation", () =>
-      prepareContextExclusive(key, entry, lease, init, chain),
-    ),
-  )
-}
-
-async function prepareCapabilityPreflight(key: string, entry: CacheEntry, init: InstanceInit) {
-  const preflight = conversationCapabilityInitPreflight(init)
-  if (!preflight || entry.capabilityPreflights.has(init)) return
-  // Config writers retain the catalog owner while reading Project identities.
-  // Waiting for that owner must precede reserving this Project's lifecycle turn.
-  return withCapabilityPreflightAuthority(async () => {
-    const release = await acquireEntryTurn(entry)
-    const lease = createLease(key, entry, false)
-    try {
-      assertEntryCurrent(key, entry)
-      const current = await entry.context
-      if (entry.rollback) throw rollbackError(entry.rollback)
-      await entryTurnContext.provide(entry, () =>
-        leaseContext.provide(lease, () =>
-          provideLeaseContext(lease, current, () =>
-            runLeaseLifecycle(lease, "instance capability preflight", () => runCapabilityPreflight(entry, init)),
-          ),
-        ),
-      )
-    } finally {
-      try {
-        await closeLease(lease)
-      } finally {
-        release()
-      }
-    }
-  })
-}
-
-async function withCapabilityPreflightAuthority<T>(run: () => Promise<T>): Promise<T> {
-  const { withSkillCatalogReferenceRead } = await import("@/skill/reference-lock")
-  const { withConversationCapabilityReferenceRead } = await import("@/conversation/capability-transaction")
-  return withSkillCatalogReferenceRead(() => withConversationCapabilityReferenceRead(run))
-}
-
-async function runCapabilityPreflight(entry: CacheEntry, init: InstanceInit) {
-  const preflight = conversationCapabilityInitPreflight(init)
-  if (!preflight || entry.capabilityPreflights.has(init)) return
-  await withCapabilityPreflightAuthority(async () => {
-    if (entry.capabilityPreflights.has(init)) return
-    await preflight()
-    entry.capabilityPreflights.add(init)
-  })
-}
-
-async function prepareInheritedCapabilityPreflight(key: string, entry: CacheEntry, lease: Lease, init: InstanceInit) {
-  if (!conversationCapabilityInitPreflight(init)) return
-  if (entry.capabilityPreflights.has(init)) {
-    await lease.lifecycleTail
-    return
-  }
-  // The preflight takes its own tail turn; the inherited serving handle never
-  // blocks the tail, so no release-and-reacquire dance is needed.
-  await runLeaseTrackedOperation(lease, "inherited instance capability preflight", async () => {
-    if (entry.capabilityPreflights.has(init)) return
-    await prepareCapabilityPreflight(key, entry, init)
-  })
-}
-
-function needsProjectRefresh(ctx: Context) {
-  if (Project.occurrence(ctx.project.id)?.generation !== ctx.projectGeneration ||
-      Project.replayOwner(ctx.project.id) !== ctx.replayRunID) return true
-  const projectHasGit = Project.isGitRepo(ctx.project.worktree)
-  return projectHasGit !== ctx.git ||
-    ((ctx.project.id === "global" || ctx.worktree === "/") && Project.isGitRepo(ctx.directory))
-}
-
-async function bootstrapContext(ctx: Context, entry: CacheEntry, inits: readonly InstanceInit[]) {
-  const lifecycleContext = { directory: ctx.directory, worktree: ctx.worktree, projectID: ctx.project.id }
-  // Project metadata upkeep targets the primary project root so opening a
-  // managed child worktree never dirties its branch with untracked control files
-  // that would block merge_back.
-  const managedWorktree =
-    ctx.project.worktree !== "/" &&
-    ProjectRuntimePaths.isManagedWorktreePath(
-      Filesystem.resolve(ctx.project.worktree),
-      Filesystem.resolve(ctx.directory),
-    )
-  const { ensureGitProjectMetadata } = await import("@/engine/git-project-metadata")
-  await ProjectOpenLifecycle.stage("engine.git.ensure-project-metadata", lifecycleContext, () =>
-    ensureGitProjectMetadata(managedWorktree ? ctx.project.worktree : ctx.directory),
-  )
-  await ProjectOpenLifecycle.stage("expert-squad.discover", lifecycleContext, async () => {
-    const result = await projectLifecycle.get().discover(ctx.project.worktree)
-    for (const issue of result.issues) {
-      Log.Default.error("expert squad package quarantined during project open", {
-        ...lifecycleContext,
-        ...issue,
-      })
-    }
-  })
-  await ProjectOpenLifecycle.stage("attachment-store.sweep", lifecycleContext, () =>
-    projectLifecycle.get().sweep(ctx.project.id),
-  )
-  await ProjectOpenLifecycle.stage("instance.init", lifecycleContext, async () => {
-    for (const init of inits) await runContextInit(entry, init)
-  })
-}
-
-function refreshedContext(directory: string, next: Awaited<ReturnType<typeof Project.fromDirectory>>): Context {
-  return {
-    directory,
-    worktree: next.sandbox,
-    project: next.project,
-    projectGeneration: next.generation,
-    replayRunID: Project.replayOwner(next.project.id),
-    git: Project.isGitRepo(next.project.worktree),
-  }
-}
-
-function updateMetadata(current: Context, next: Context) {
-  current.project = next.project
-  current.git = next.git
-  current.worktree = next.worktree
-}
-
-function bindOccurrence(entry: CacheEntry, context: Context) {
-  if (entry.occurrence) throw new Error("Instance occurrence already bound")
-  entry.occurrence = Object.freeze({
-    projectID: context.project.id,
-    projectGeneration: context.projectGeneration,
-    replayRunID: context.replayRunID,
-    replayRoot: context.project.worktree,
-  })
-}
-
-function sameOccurrence(entry: CacheEntry, next: Context) {
-  const owner = entry.occurrence
-  return owner?.projectID === next.project.id &&
-    owner.projectGeneration === next.projectGeneration && owner.replayRunID === next.replayRunID
-}
-
-async function replaceOccurrence(
-  key: string, previous: CacheEntry, next: Context, inits: readonly InstanceInit[],
-) {
-  assertEntryCurrent(key, previous)
-  const entry = createCacheEntry(Promise.resolve(next), Promise.resolve())
-  bindOccurrence(entry, next)
-  assertEntryProjectAdmissionOpen(entry)
-  const release = await acquireEntryTurn(entry)
-  const lease = createLease(key, entry, false)
-  try {
-    assertEntryProjectAdmissionOpen(entry)
-    cache.set(key, entry)
-    retainProjectIdentity(key, entry)
-    // The old lifecycle remains scoped to its retired lease. The replacement
-    // owns a distinct turn and lease even though it shares the directory key.
-    return await lifecycleContext.without(() => entryTurnContext.provide(entry, () => leaseContext.provide(lease, () =>
-      provideLeaseContext(lease, next, () => runLeaseLifecycle(lease, "instance occurrence replacement", async () => {
-        try {
-          for (const init of inits) await runCapabilityPreflight(entry, init)
-          await bootstrapContext(next, entry, inits)
-          entry.initialized = true
-          return next
-        } catch (error) {
-          return rollbackContextTransaction(key, entry, lease, next, error)
-        }
-      })),
-    )))
-  } finally {
-    try {
-      await closeLease(lease)
-    } finally {
-      release()
-    }
-  }
-}
-
-async function runContextInit(entry: CacheEntry, init?: InstanceInit) {
-  if (!init) return
-  const current = entry.initRuns.get(init)
-  if (current) return current
-  const run = Promise.resolve()
-    .then(init)
-    .then(() => undefined)
-    .catch((error) => {
-      if (entry.initRuns.get(init) === run) entry.initRuns.delete(init)
-      throw lifecycleError(error, "Instance initializer")
-    })
-  entry.initRuns.set(init, run)
-  await run
 }
 
 /**
@@ -945,43 +243,6 @@ export function reenterActiveInstance<R>(
   return runOutsideInstanceContext(() => Instance.tryProvideActive(input))
 }
 
-const recoveryContext = RuntimeContext.create<CacheEntry>("instance-admission-recovery")
-
-// Publish before calling the capability. A continuation can itself re-enter
-// this project, in which case joining its own scan would deadlock.
-function recoverAfterAdmission(entry: CacheEntry, delay = 100): Promise<void> | undefined {
-  if (recoveryContext.tryUse() === entry) return
-  const recover = projectLifecycle.get().recoverPermissions
-  if (entry.recovery) return entry.recovery
-  const operation = Promise.resolve()
-    .then(() => recoveryContext.provide(entry, recover))
-    .then(({ retryable, live }) => {
-      if (entry.recovery !== operation) return
-      if (!retryable) {
-        // A live continuation may lose its physical owner before the next admission.
-        if (live) entry.recovery = undefined
-        return
-      }
-      // Keep the settled claim during backoff so warm admissions neither
-      // block nor start competing timers. Teardown releases a cancelled retry.
-      void runInstanceBackgroundWork("post-admission recovery", async signal => {
-        await sleepAbortable(delay, signal)
-        signal.throwIfAborted()
-        if (entry.recovery !== operation) return
-        entry.recovery = undefined
-        await recoverAfterAdmission(entry, Math.min(delay * 2, 5000))
-      }).finally(() => {
-        if (entry.recovery === operation) entry.recovery = undefined
-      })
-    })
-    .catch((error) => {
-      if (entry.recovery === operation) entry.recovery = undefined
-      Log.Default.error("post-admission recovery failed", { projectID: entry.occurrence?.projectID, error })
-    })
-  entry.recovery = operation
-  return operation
-}
-
 export const Instance: InstanceApi = {
   acquireProcessSettlementGate(): Disposable & { waitForIdle(inactivityTimeoutMilliseconds: number): Promise<void> } {
     if (processSettlementGate) throw new Error("Instance process settlement is already in progress")
@@ -1015,324 +276,7 @@ export const Instance: InstanceApi = {
       },
     }
   },
-  async provide<R>(input: { directory: string; replayRunID?: string; init?: InstanceInit; signal?: AbortSignal; fn: () => R }): Promise<R> {
-    input.signal?.throwIfAborted()
-    // Normalize project directories once so cache keys and boundary checks stay stable.
-    const directory = Filesystem.resolve(input.directory)
-    assertNotDisposing(directory)
-    const key = instanceCacheKey(directory)
-    const inheritedLease = leaseContext.tryUse()
-    if (inheritedLease?.key === key) {
-      assertReplayOwner(inheritedLease.entry.occurrence?.replayRoot ?? directory, inheritedLease.entry.occurrence?.replayRunID, input.replayRunID)
-    }
-    if (!input.init && inheritedLease && ownsActiveContext(key, inheritedLease)) {
-      assertInheritedLeaseOpen(inheritedLease, "provide an instance")
-      if (cache.get(key) !== inheritedLease.entry) {
-        throw new Error(`Cannot re-enter replaced instance cache entry: ${key}`)
-      }
-      if (inheritedLease.entry.rollback) throw rollbackError(inheritedLease.entry.rollback)
-      return await input.fn()
-    }
-    assertNoRecursiveLifecycle(key, "provide an instance")
-    if (inheritedLease?.key === key) {
-      // A registered instance activity is part of the lease owner and remains
-      // valid while closeLease waits for that activity to settle. Detached
-      // fire-and-forget callbacks still fail this assertion because they have
-      // neither an active lifecycle nor an active activity scope.
-      assertInheritedLeaseOpen(inheritedLease, "provide an instance")
-      return await startLeaseActivity(inheritedLease, async () => {
-        const ctx = await runLeasePreparation(inheritedLease, async () => {
-          const entry = cache.get(key)
-          if (entry !== inheritedLease.entry) {
-            throw new Error(`Cannot re-enter replaced instance cache entry: ${key}`)
-          }
-          if (entry.rollback) throw rollbackError(entry.rollback)
-          if (input.init) await prepareInheritedCapabilityPreflight(key, entry, inheritedLease, input.init)
-          else await inheritedLease.lifecycleTail
-          assertInheritedLeaseOpen(inheritedLease, "prepare an inherited instance")
-          // The inherited serving handle is the ambient chain: preparation that
-          // must drain serving excuses it, keeping nested provide/refresh live.
-          const prepared = await prepareContext(key, entry, inheritedLease, input.init, inheritedLease)
-          assertEntryCurrent(key, entry)
-          assertProjectAdmissionOpen(prepared)
-          return prepared
-        })
-        return await provideLeaseContext(inheritedLease, ctx, async () => {
-          if (input.init) await recoverAfterAdmission(inheritedLease.entry)
-          return input.fn()
-        })
-      })
-    }
-    assertInheritedLeaseOpen(inheritedLease, "provide an instance")
-    for (;;) {
-      input.signal?.throwIfAborted()
-      assertNotDisposing(directory)
-      const entry = await awaitWithAbort(getOrCreateCacheEntry(directory, key, input.replayRunID), input.signal)
-      entry.lastAccess = ++accessSequence
-      // Project discovery is the authority for this exact entry. Await it
-      // before capability preflight so a deterministic discovery failure is
-      // returned to the caller once. The context promise removes its failed
-      // cache entry, and treating that self-removal as a concurrent cache
-      // replacement here would otherwise rebuild the same entry forever.
-      const initial = await awaitWithAbort(entry.context, input.signal)
-      if (cache.get(key) !== entry) continue
-      assertReplayOwner(initial.project.worktree, entry.occurrence?.replayRunID, input.replayRunID)
-      assertProjectAdmissionOpen(initial)
-      if (input.init) {
-        try {
-          await prepareCapabilityPreflight(key, entry, input.init)
-        } catch (error) {
-          if (cache.get(key) !== entry) continue
-          throw error
-        }
-      }
-      if (cache.get(key) !== entry) continue
-      if (entry.rollback?.draining) {
-        await awaitWithAbort(entry.rollback.draining, input.signal)
-        continue
-      }
-      if (entry.rollback) {
-        SchedulerTaskOwner.assertCanStartLifecycleDisposal("instance rollback cleanup")
-        const release = await acquireEntryTurn(entry)
-        const cleanupLease = createLease(key, entry, false)
-        try {
-          assertEntryCurrent(key, entry)
-          const owner = entry.rollback
-          if (owner) {
-            await entryTurnContext.provide(entry, () =>
-              leaseContext.provide(cleanupLease, () =>
-                provideLeaseContext(cleanupLease, owner.ctx, () =>
-                  runLeaseLifecycle(cleanupLease, "instance rollback cleanup", () =>
-                    retryRollbackCleanup(key, entry, cleanupLease, owner),
-                  ),
-                ),
-              ),
-            )
-          }
-        } finally {
-          try {
-            await closeLease(cleanupLease)
-          } finally {
-            release()
-          }
-        }
-        continue
-      }
-      // Pending teardowns and queued lifecycle turns get the entry to
-      // themselves; admissions wait out the quiet period and re-validate.
-      if (!lifecycleQuiet(entry)) {
-        await waitForLifecycleQuiet(entry, input.signal)
-        continue
-      }
-      // Every check between here and lease registration is synchronous, so a
-      // lifecycle turn cannot interleave — a turn claimed first flips
-      // lifecycleQuiet, and a handle registered first is what any later
-      // teardown drains. Serving never touches the exclusive tail, so a busy
-      // caller `fn` can never block other admissions.
-      const needsPreparation = contextPreparationRequired(entry, initial, input.init)
-      if (!needsPreparation) assertContextHealthy(entry)
-      input.signal?.throwIfAborted()
-      const lease = createLease(key, entry, !needsPreparation)
-      try {
-        if (needsPreparation) {
-          try {
-            await leaseContext.provide(lease, () =>
-              provideLeaseContext(lease, initial, () => prepareContext(key, entry, lease, input.init, undefined)),
-            )
-          } catch (error) {
-            if (error instanceof ReplacedInstanceError && cache.get(key) !== entry) continue
-            throw error
-          }
-          // Revalidate the prepared context's exact lifecycle/cache/rollback
-          // owner before serving. These checks and the serving flip are
-          // synchronous, so another lifecycle turn cannot interleave before
-          // this handle registers.
-          if (!lifecycleQuiet(entry) || cache.get(key) !== entry || entry.rollback) continue
-          assertContextHealthy(entry)
-          lease.serving = true
-        }
-        return await leaseContext.provide(lease, () =>
-          provideLeaseContext(lease, initial, async () => {
-            if (input.init) await recoverAfterAdmission(entry)
-            return input.fn()
-          }),
-        )
-      } finally {
-        await closeLease(lease)
-      }
-    }
-  },
-  async withRetainedProjectIdentities<R>(input: { directories: readonly string[]; fn: () => Promise<R> }): Promise<R> {
-    const run = () => {
-      for (const directory of input.directories) {
-        const key = instanceCacheKey(Filesystem.resolve(directory))
-        const entry = cache.get(key)
-        if (entry) retainProjectIdentity(key, entry)
-      }
-      return input.fn()
-    }
-    const inherited = identityRetentionContext.tryUse()
-    if (inherited && !inherited.closed) return await run()
-    const scope = { leases: new Map<CacheEntry, Lease>(), closed: false }
-    let result!: R
-    let failure: { error: unknown } | undefined
-    try {
-      result = await identityRetentionContext.provide(scope, run)
-    } catch (error) {
-      failure = { error }
-    }
-    scope.closed = true
-    const released = await Promise.allSettled([...scope.leases.values()].map(closeLease))
-    scope.leases.clear()
-    const errors = released.flatMap((outcome) => (outcome.status === "rejected" ? [outcome.reason] : []))
-    if (failure) {
-      if (errors.length)
-        throw new AggregateError([failure.error, ...errors], "Project identity scope settlement failed")
-      throw failure.error
-    }
-    if (errors.length === 1) throw errors[0]
-    if (errors.length) throw new AggregateError(errors, "Project identity scope settlement failed")
-    return result
-  },
-  async provideProjectIdentity<R>(input: { directory: string; fn: () => R }): Promise<R> {
-    const directory = Filesystem.resolve(input.directory)
-    assertNotDisposing(directory)
-    const key = instanceCacheKey(directory)
-    const inheritedLease = leaseContext.tryUse()
-    assertInheritedLeaseOpen(inheritedLease, "provide project identity")
-    if (!ownsActiveContext(key, inheritedLease)) assertNoRecursiveLifecycle(key, "provide project identity")
-    if (inheritedLease?.key === key) {
-      const entry = cache.get(key)
-      if (entry !== inheritedLease.entry) throw new Error(`Cannot re-enter replaced instance cache entry: ${key}`)
-      if (entry.rollback) throw rollbackError(entry.rollback)
-      const ctx = await entry.context
-      assertProjectAdmissionOpen(ctx)
-      retainProjectIdentity(key, entry)
-      return await provideLeaseContext(inheritedLease, ctx, async () => input.fn())
-    }
-    for (;;) {
-      assertNotDisposing(directory)
-      const entry = await getOrCreateCacheEntry(directory, key)
-      retainProjectIdentity(key, entry)
-      entry.lastAccess = ++accessSequence
-      const ctx = await entry.context
-      if (cache.get(key) !== entry) continue
-      if (entry.rollback) throw rollbackError(entry.rollback)
-      assertProjectAdmissionOpen(ctx)
-      const admitted = await waitForIdentityAdmission(entry)
-      if (cache.get(key) !== entry || !admitted()) continue
-      assertNotDisposing(directory)
-      assertProjectAdmissionOpen(ctx)
-      const lease = createLease(key, entry, true)
-      try {
-        return await leaseContext.provide(lease, () => provideLeaseContext(lease, ctx, async () => input.fn()))
-      } finally {
-        await closeLease(lease)
-      }
-    }
-  },
-  async tryProvideActive<R>(input: ActiveInstanceInput<R>): Promise<Awaited<R> | undefined> {
-    input.signal?.throwIfAborted()
-    const directory = Filesystem.resolve(input.directory)
-    const deletionAdmission = input.projectDeletionAdmission
-    if (deletionAdmission) {
-      if (
-        closedProjectAdmissions.get(deletionAdmission.projectID)?.token !==
-        projectDeletionAdmissionTokens.get(deletionAdmission)
-      ) {
-        throw new Error(`Project ${deletionAdmission.projectID} deletion admission is not active`)
-      }
-    }
-    // Project deletion authority bypasses only this Project's directory gate.
-    // Process-wide settlement and global disposal remain authoritative.
-    const admittedByProcess = () =>
-      deletionAdmission ? assertNotDisposing() : assertNotDisposing(directory, input.ifProcessClosing)
-    if (!admittedByProcess()) return undefined
-    const key = instanceCacheKey(directory)
-    const entry = cache.get(key)
-    if (!entry) return undefined
-    await awaitWithAbort(entry.identityKnown, input.signal)
-    assertReplayOwner(entry.occurrence?.replayRoot ?? directory, entry.occurrence?.replayRunID, input.replayRunID)
-    entry.lastAccess = ++accessSequence
-    const inheritedLease = leaseContext.tryUse()
-    assertInheritedLeaseOpen(inheritedLease, "provide an active instance")
-    assertNoRecursiveLifecycle(key, "provide an active instance")
-    if (inheritedLease?.key === key) {
-      if (inheritedLease.entry !== entry) return undefined
-      if (entry.rollback) throw rollbackError(entry.rollback)
-      // Cleanup can retain an existing identity without executable capabilities.
-      // Deletion additionally supplies its exact closed-admission authority.
-      if (!entry.initialized && !deletionAdmission && input.admission !== "identity") return undefined
-      const ctx = await entry.context
-      if (deletionAdmission && ctx.project.id !== deletionAdmission.projectID) {
-        throw new Error(`Project deletion admission does not own active entry ${ctx.project.id}`)
-      }
-      if (entry.initialized && input.admission !== "identity") assertContextHealthy(entry)
-      return await input.fn()
-    }
-    if (!deletionAdmission) assertEntryProjectAdmissionOpen(entry)
-    const admitted = await waitForIdentityAdmission(entry, input.signal)
-    if (cache.get(key) !== entry) return undefined
-    if (entry.rollback) throw rollbackError(entry.rollback)
-    if (!entry.initialized && !deletionAdmission && input.admission !== "identity") return undefined
-    const ctx = await awaitWithAbort(entry.context, input.signal)
-    if (deletionAdmission && ctx.project.id !== deletionAdmission.projectID) {
-      throw new Error(`Project deletion admission does not own active entry ${ctx.project.id}`)
-    }
-    if (cache.get(key) !== entry) return undefined
-    if (!admitted()) return undefined
-    if (!admittedByProcess()) return undefined
-    if (!deletionAdmission) assertProjectAdmissionOpen(ctx)
-    if (entry.initialized && input.admission !== "identity") assertContextHealthy(entry)
-    input.signal?.throwIfAborted()
-    const lease = createLease(key, entry, true)
-    try {
-      return await leaseContext.provide(lease, () => provideLeaseContext(lease, ctx, async () => input.fn()))
-    } finally {
-      await closeLease(lease)
-    }
-  },
-  async forEachActive(input) {
-    if (!assertNotDisposing(undefined, input.ifProcessClosing)) return "declined"
-    const inheritedLease = leaseContext.tryUse()
-    assertInheritedLeaseOpen(inheritedLease, "iterate active instances")
-    const entries = [...cache.entries()]
-    for (const [key, entry] of entries) {
-      // Shared configuration scans cover discovered, live projects. Only the
-      // owning run may enter an isolated workspace, including during teardown.
-      if (cache.get(key) !== entry || !entry.occurrence || entry.occurrence.replayRunID) continue
-      if (inheritedLease?.key === key) {
-        if (inheritedLease.entry !== entry) continue
-        if (entry.rollback) throw rollbackError(entry.rollback)
-        if (!entry.initialized) continue
-        const ctx = await entry.context
-        assertProjectAdmissionOpen(ctx)
-        if (cache.get(key) !== entry) continue
-        assertContextHealthy(entry)
-        await provideLeaseContext(inheritedLease, ctx, input.fn)
-        continue
-      }
-      assertEntryProjectAdmissionOpen(entry)
-      const admitted = await waitForIdentityAdmission(entry)
-      if (cache.get(key) !== entry) continue
-      if (entry.rollback) throw rollbackError(entry.rollback)
-      if (!entry.initialized) continue
-      const ctx = await entry.context
-      assertProjectAdmissionOpen(ctx)
-      if (cache.get(key) !== entry) continue
-      if (!admitted()) continue
-      if (!assertNotDisposing(undefined, input.ifProcessClosing)) return "declined"
-      assertProjectAdmissionOpen(ctx)
-      assertContextHealthy(entry)
-      const lease = createLease(key, entry, true)
-      try {
-        await leaseContext.provide(lease, () => provideLeaseContext(lease, ctx, input.fn))
-      } finally {
-        await closeLease(lease)
-      }
-    }
-    return "completed"
-  },
+  ...createInstanceAdmission(prep, projectDeletionAdmissionTokens, assertNotDisposing, runInstanceBackgroundWork),
   async closeProjectAdmission(input) {
     if (closedProjectAdmissions.has(input.projectID)) {
       throw new Error(`Project ${input.projectID} instance admission is already closed`)
@@ -1424,7 +368,9 @@ export const Instance: InstanceApi = {
         inactivityTimeoutMilliseconds,
         inactivityError: (labels) => new InstanceSettlementInactivityError(labels, inactivityTimeoutMilliseconds),
       })
-      const targets = [...cache.entries()].filter(([, entry]) => entry.occurrence?.projectID === projectID && !processed.has(entry))
+      const targets = [...cache.entries()].filter(
+        ([, entry]) => entry.occurrence?.projectID === projectID && !processed.has(entry),
+      )
       // Project deletion is a teardown like any other: an in-flight background
       // model turn must be cancelled, not waited out of the inactivity budget.
       for (const [, entry] of targets) cancelInstanceBackgroundWork(entry, "project instance disposal")
@@ -1638,7 +584,11 @@ export const Instance: InstanceApi = {
       for (const [key, entry] of candidates) {
         if (cache.size - pendingEvictions.size <= maximumRetained) break
         if (cache.get(key) !== entry || pendingEvictions.has(entry)) continue
-        if (entry.occurrence?.replayRunID || (entry.occurrence && closedProjectAdmissions.has(entry.occurrence.projectID))) continue
+        if (
+          entry.occurrence?.replayRunID ||
+          (entry.occurrence && closedProjectAdmissions.has(entry.occurrence.projectID))
+        )
+          continue
         const release = tryClaimIdleEntryTurn(entry)
         if (!release) continue
         pendingEvictions.add(entry)
@@ -1667,7 +617,10 @@ export const Instance: InstanceApi = {
             if (entry.occurrence && closedProjectAdmissions.has(entry.occurrence.projectID)) {
               return { status: "retained" as const, directory: ctx.directory }
             }
-            await beforeConvergenceDisposalForTest?.({ directory: ctx.directory, projectID: entry.occurrence?.projectID })
+            await beforeConvergenceDisposalForTest?.({
+              directory: ctx.directory,
+              projectID: entry.occurrence?.projectID,
+            })
             await entryTurnContext.provide(entry, () =>
               leaseContext.provide(lease, () =>
                 provideLeaseContext(lease, ctx, () =>
@@ -1723,10 +676,12 @@ export const Instance: InstanceApi = {
         }
         if (outcome.status === "timed-out") {
           const scheduled = !!scheduledConvergence
-          void disposal.then(settled => {
-            Log.Default.info("delayed Project runtime convergence settled", { directory, outcome: settled })
-            if (scheduled) requestConvergenceIfOpen()
-          }).catch(error => Log.Default.error("delayed Project runtime convergence failed", { directory, error }))
+          void disposal
+            .then((settled) => {
+              Log.Default.info("delayed Project runtime convergence settled", { directory, outcome: settled })
+              if (scheduled) requestConvergenceIfOpen()
+            })
+            .catch((error) => Log.Default.error("delayed Project runtime convergence failed", { directory, error }))
         }
       }
       let active = 0

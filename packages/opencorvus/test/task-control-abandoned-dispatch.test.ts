@@ -1,8 +1,11 @@
+import { acquireDetachedDispatchSettlementGate, reserveDetachedDispatchPipeline } from "@/orchestrator/detached-dispatch"
+import { detachedDispatchRecovered } from "@/engine/abandoned-dispatch"
 import { childProcessIdentity, recordTestProcessIdentity } from "./fixture/process-liveness"
 import { afterEach, describe, expect, test } from "bun:test"
 import { Config } from "../src/config/config"
 import { WorkerTurnDescriptor } from "../src/agent/worker-turn-descriptor"
-import { createDispatchLineageOrigin } from "../src/engine/dispatch-lineage"
+import { currentControlLease } from "../src/engine/control-lease"
+import { claimDispatchLineage, releaseDispatchAdmission, createDispatchLineageOrigin } from "../src/engine/dispatch-lineage"
 import { recordTestDispatchLineage } from "./fixture/dispatch-lineage"
 import { findDispatchSettlementByDispatchID, recordDispatchSettlement } from "../src/engine/dispatch-settlement"
 import {
@@ -179,29 +182,35 @@ describe("abandoned dispatch recovery", () => {
         const remoteOwnerID = `runtime:test-live-then-expire:${Identifier.ascending("call")}`
         const lineage = (() => {
           using _remoteOwner = TaskControlTestHooks.replaceTerminalIngressDeliveryRuntime(remoteOwnerID)
-          return recordTestDispatchLineage({
-            origin: createDispatchLineageOrigin({
-              dispatchID,
-              taskID,
-              orchestratorSessionID: task.session_id!,
-              orchestratorMessageID: Identifier.ascending("message"),
-              toolPartID: Identifier.ascending("part"),
-              toolCallID: Identifier.ascending("call"),
-              targetAgentID: worker.identity.agentID,
-              projectedWorkerIdentity: worker.identity,
-              workScope: { kind: "task" },
-              workflowBinding: selectedWorkflowBinding({
-                projection: {
-                  packageRevision: scheduler.packageRevision,
-                  virtualWorkflows: scheduler.virtualWorkflows,
-                },
-                workflowID: null,
-              }),
-              workflowNodeID: null,
-              adapterInput: {},
+          const origin = createDispatchLineageOrigin({
+            dispatchID,
+            taskID,
+            orchestratorSessionID: task.session_id!,
+            orchestratorMessageID: Identifier.ascending("message"),
+            toolPartID: Identifier.ascending("part"),
+            toolCallID: Identifier.ascending("call"),
+            targetAgentID: worker.identity.agentID,
+            projectedWorkerIdentity: worker.identity,
+            workScope: { kind: "task" },
+            workflowBinding: selectedWorkflowBinding({
+              projection: {
+                packageRevision: scheduler.packageRevision,
+                virtualWorkflows: scheduler.virtualWorkflows,
+              },
+              workflowID: null,
             }),
-            childSessionID: child.id,
+            workflowNodeID: null,
+            adapterInput: {},
           })
+          const committed = recordTestDispatchLineage({ origin, childSessionID: child.id })
+          const writerStart = Date.now()
+          const claim = claimDispatchLineage({ origin, childSessionID: child.id, now: writerStart - 60_000 })
+          if (!claim.admission) throw new Error("Expected a new preparation lease for the original dispatch")
+          const lease = currentControlLease("dispatch_admission", committed.artifactID)!
+          expect(lease.time_activated).toBeGreaterThanOrEqual(writerStart)
+          expect(lease.expires_at).toBe(claim.admission.expiresAt)
+          expect(releaseDispatchAdmission(claim.admission)).toBe(true)
+          return committed
         })()
         const beforeDescriptor = TaskControlTestHooks.currentProjectFrontierSlice({
           connectionEpoch: Database.physicalConnectionEpoch(),
@@ -326,6 +335,14 @@ describe("abandoned dispatch recovery", () => {
         expect(taskControlDriverSnapshot()).toContainEqual(
           expect.objectContaining({ taskID, wakeAt: expect.any(Number) }),
         )
+        reserveDetachedDispatchPipeline()({
+          dispatchLineageID: lineage.artifactID,
+          pipeline: Promise.reject(new Error("Detached delivery failed before durable recovery")),
+        })
+        {
+          using gate = acquireDetachedDispatchSettlementGate()
+          await expect(gate.waitForIdle(detachedDispatchRecovered)).rejects.toBeInstanceOf(AggregateError)
+        }
         await remoteProcess.exit()
         // Trigger the first failed delivery now. The driver must retry it on its own.
         // The multi-page owner test separately exercises the full heartbeat delay.
@@ -682,6 +699,9 @@ describe("abandoned dispatch recovery", () => {
           await Bun.sleep(25)
         }
         expect(checkpoint()).toEqual(recovered())
+        expect(detachedDispatchRecovered(lineage.artifactID)).toBe(true)
+        using gate = acquireDetachedDispatchSettlementGate()
+        await expect(gate.waitForIdle()).resolves.toBeUndefined()
         expect(taskControlDriverSnapshot()).toContainEqual(expect.objectContaining({ taskID, wakeAt: expect.any(Number) }))
       },
     })

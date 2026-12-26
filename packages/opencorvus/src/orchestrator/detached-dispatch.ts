@@ -4,7 +4,7 @@ const detachedDispatchPipelines = new Set<Promise<void>>()
 const detachedDispatchPipelineFailures = new Map<string, { generation: number; error: unknown }>()
 const detachedDispatchPipelineGenerations = new Map<string, number>()
 /** Lineages whose delivery pipeline is still running in this process. */
-const detachedDispatchPipelinesInFlight = new Set<string>()
+const detachedDispatchPipelinesInFlight = new Map<string, Set<Promise<void>>>()
 let detachedDispatchPipelineGeneration = 0
 let detachedDispatchSettlementGate: symbol | undefined
 
@@ -32,7 +32,9 @@ export function reserveDetachedDispatchPipeline(): (input: {
     const generation = ++detachedDispatchPipelineGeneration
     if (dispatchLineageID) {
       detachedDispatchPipelineGenerations.set(dispatchLineageID, generation)
-      detachedDispatchPipelinesInFlight.add(dispatchLineageID)
+      const active = detachedDispatchPipelinesInFlight.get(dispatchLineageID) ?? new Set<Promise<void>>()
+      active.add(reservation)
+      detachedDispatchPipelinesInFlight.set(dispatchLineageID, active)
     }
     void reservation
       .then(
@@ -50,7 +52,11 @@ export function reserveDetachedDispatchPipeline(): (input: {
       )
       .finally(() => {
         detachedDispatchPipelines.delete(reservation)
-        if (dispatchLineageID) detachedDispatchPipelinesInFlight.delete(dispatchLineageID)
+        if (dispatchLineageID) {
+          const active = detachedDispatchPipelinesInFlight.get(dispatchLineageID)
+          active?.delete(reservation)
+          if (active?.size === 0) detachedDispatchPipelinesInFlight.delete(dispatchLineageID)
+        }
       })
     settle(pipeline)
   }
@@ -66,8 +72,18 @@ export function hasLiveDetachedDispatchPipeline(dispatchLineageID: string): bool
   return detachedDispatchPipelinesInFlight.has(dispatchLineageID)
 }
 
+/** A committed delivery supersedes a failed registration for just this lineage. */
+export function retireRecoveredDetachedDispatch(dispatchLineageID: string) {
+  const failure = detachedDispatchPipelineFailures.get(dispatchLineageID)
+  if (!failure) return
+  detachedDispatchPipelineFailures.delete(dispatchLineageID)
+  if (detachedDispatchPipelineGenerations.get(dispatchLineageID) === failure.generation) {
+    detachedDispatchPipelineGenerations.delete(dispatchLineageID)
+  }
+}
+
 export type DetachedDispatchSettlementGate = Disposable & {
-  waitForIdle(): Promise<void>
+  waitForIdle(recovered?: (lineageID: string) => boolean): Promise<void>
 }
 
 export function acquireDetachedDispatchSettlementGate(): DetachedDispatchSettlementGate {
@@ -75,9 +91,12 @@ export function acquireDetachedDispatchSettlementGate(): DetachedDispatchSettlem
   const token = Symbol("detached-dispatch-settlement")
   detachedDispatchSettlementGate = token
   return {
-    async waitForIdle() {
+    async waitForIdle(recovered) {
       while (detachedDispatchPipelines.size > 0) {
         await Promise.allSettled([...detachedDispatchPipelines])
+      }
+      for (const id of detachedDispatchPipelineFailures.keys()) {
+        if (recovered?.(id)) retireRecoveredDetachedDispatch(id)
       }
       if (detachedDispatchPipelineFailures.size > 0) {
         const failures = [...detachedDispatchPipelineFailures.entries()].map(

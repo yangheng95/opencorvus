@@ -1,23 +1,16 @@
 // Executable callers enter through session/prompt, which installs the application bindings.
-import { canonicalWireSha256 } from "@/util/canonical-digest"
 import z from "zod"
 import { Identifier } from "../id/id"
 import { Message } from "./message"
-import { MessageStore } from "./message-store"
-import { completedControllerFrontier } from "@/continuous-goal/store"
 
 import { Session } from "."
 import { SessionContext } from "./context"
 import type { Provider } from "../provider/provider"
 import type { Tool as AITool } from "ai"
-import { SessionCompaction } from "./compaction"
 import { SessionControl } from "./control"
-import { SessionEventLog } from "./event-log"
 
-import { acquireControlLease } from "@/engine/control-lease"
 import { Instance } from "../project/instance"
 import { InstanceLifecycleContext } from "../project/instance-lifecycle-context"
-import { SystemPrompt } from "./system"
 import { EffectiveConfig } from "@/config/effective"
 
 import { fn } from "@opencorvus-ai/util/fn"
@@ -25,8 +18,6 @@ import { fn } from "@opencorvus-ai/util/fn"
 import { SessionProcessor } from "./processor"
 import type { ProviderToolNameOwner } from "@/tool/provider-name-authority"
 import { SessionStatus } from "./status"
-import { ensureTitle } from "./prompt/title"
-import { Database } from "@/storage/db"
 import type { SessionAgentRuntime } from "@/agent/session-agent-runtime"
 import { SessionPromptLoopFinishedError, SessionPromptState } from "./prompt/state"
 import { SessionPromptOwner } from "./prompt/owner"
@@ -34,19 +25,14 @@ import { isExecutionCancellationError } from "./prompt/cancellation"
 import { runSessionPrompt } from "./prompt/run"
 import { muteAISdkWarnings } from "@/runtime/ai-sdk-warnings"
 import type { Config } from "@/config/config"
-import { RsiRuntimeHealth } from "@/rsi/runtime-health"
-import { ensureSessionGenomePin } from "@/rsi/session-pin"
-import { GenomeTreeCache } from "@/rsi/tree-cache"
 import { SessionRuntimeContractStore, type SessionRuntimeContract as RuntimeContract } from "./runtime-contract"
 import type { HarnessGrantSet } from "@/capability/harness-projection"
 import {
-  createTurnToolSurfaceCache,
   prepareProviderTool as prepareProviderToolImpl,
   resolveToolSurface,
   visibleChatSkillNames,
   type TurnToolSurfaceCache,
 } from "@/tool/surface-resolver"
-import { timelineMessageOrderKey } from "@/timeline/order"
 import type { PermissionAuthority } from "@/permission/authority"
 import {
   createPermissionContinuationRunner,
@@ -55,55 +41,38 @@ import {
 import { prepareProjectedPermissionRuntime } from "@/agent/projected-permission-runtime"
 import {
   readReplyForAdmission,
-  continuationInputs,
-  consumedTurnSteps,
-  continuationSource,
   completedReplyToUserMessage,
-  inputStopError,
   isCompletedReplyToUserMessage,
   isSettledReplyToUserMessage,
-  operatorInputStop,
-  operatorStoppedInputIDs,
-  settledRecoveryReplyExistsInTransaction,
   throwIfOperatorStoppedInput,
 } from "./completed-reply"
 import {
-  AgentLoop,
   collectLoopState,
   createStructuredOutputTool as createStructuredOutputToolImpl,
   currentUnacceptedInputBatch,
   failedAcceptedInputBatch,
   lastRequestTokenUsage as lastRequestTokenUsageImpl,
   partitionPendingDelivery,
-  pendingToolInputs,
   structuredOutputReservation,
   summarizeModelMessagePayloads as summarizeModelMessagePayloadsImpl,
-  type TurnCycleAdapter,
 } from "@/runtime/agent-loop"
 import {
-  assertOrchestratorWakeInputBinding,
   assertTaskRootCompletedReplyIntegrity,
   createTaskRootTurnCoordinator,
   taskRootAssistantCommittedDecision,
 } from "@/orchestrator/task-root-turn-adapter"
 import { orchestratorDecisionToolAllowsMultiple } from "@/engine/decision-tool-names"
-import { resolveSessionTurnModel } from "@/agent/worker-turn-adapter"
 import {
   hasPendingConversationInbox,
-  isPriorConversationWake,
   recoverDeadInboxOwnerOnStart,
   resolveMissionSearchAuthority,
   settleInboxOnLoopExit,
-  tryAdmitNextStepInbox,
-  tryAdmitNextTurnInbox,
 } from "./conversation-turn-adapter"
 import * as compactionControl from "./loop-compaction-control"
 import * as stepHooks from "./loop-step-hooks"
 import * as turn from "./loop-turn"
-import { prepareTurnCompletion } from "./turn-completion"
 import {
   FailedReplyReplayAdvancedError as replyAdvancedError,
-  shouldRunRuntimeContractTurn,
   waitForPeerPromptOwner,
   beginStandby,
   resolvePromptFinalMessage,
@@ -111,18 +80,30 @@ import {
   waitForUserMessage,
   installStandbyObserver,
 } from "./loop-wait"
+import { acquireControlLease } from "@/engine/control-lease"
+import { executeActiveTurn, type Standby } from "./loop-active-turn"
+
+function acquireCompactionLease(targetID: string, ownerOccurrenceID: string, leaseMilliseconds: number) {
+  return acquireControlLease({
+    target: "session_control",
+    targetID,
+    ownerOccurrenceID,
+    now: Date.now(),
+    leaseMilliseconds,
+  })
+}
 
 const {
-  settledSummaryForControl,
   actionableControlKinds,
+  settledSummaryForControl,
   summaryControl,
   summaryControlFailure,
   executeCompactionControl,
   completedCompactionControlDisposition,
 } = compactionControl
+const { log, enterLoop, state, flushCallbacks, finish, fireStepHook } = stepHooks
+const { projectMemoryContext } = turn
 type SummaryTarget = compactionControl.SummaryTarget
-const { log, touch, enterLoop, state, flushCallbacks, finish, attachedReplyTargets, fireStepHook } = stepHooks
-const { processTurn, projectMemoryContext } = turn
 
 muteAISdkWarnings()
 
@@ -141,10 +122,6 @@ export namespace SessionLoop {
 
   export function getSessionRuntimeContract(sessionID: string): SessionRuntimeContract | undefined {
     return SessionRuntimeContractStore.get(sessionID)
-  }
-
-  function acquireCompactionLease(targetID: string, ownerOccurrenceID: string, leaseMilliseconds: number) {
-    return acquireControlLease({ target: "session_control", targetID, ownerOccurrenceID, now: Date.now(), leaseMilliseconds })
   }
 
   export const sessionKindRequiresRuntimeContract = turn.sessionKindRequiresRuntimeContract
@@ -183,14 +160,22 @@ export namespace SessionLoop {
 
   /** Queue drivers need one owner to execute the work, not a reply attachment. */
   export function drainInbox(
-    sessionID: string, inboxWake: SessionPromptOwner.InboxWake, options?: { signal: AbortSignal; resumeFrom?: string },
+    sessionID: string,
+    inboxWake: SessionPromptOwner.InboxWake,
+    options?: { signal: AbortSignal; resumeFrom?: string },
   ) {
-    return runLoop({ sessionID, resume_mission_from: options?.resumeFrom, peer_wait_signal: options?.signal }, inboxWake)
+    return runLoop(
+      { sessionID, resume_mission_from: options?.resumeFrom, peer_wait_signal: options?.signal },
+      inboxWake,
+    )
   }
 
   type LoopRequest = z.infer<typeof LoopInput>
   function runLoop(input: LoopRequest): Promise<Message.WithParts>
-  function runLoop(input: LoopRequest, inboxWake: SessionPromptOwner.InboxWake): Promise<Message.WithParts | "handed_off">
+  function runLoop(
+    input: LoopRequest,
+    inboxWake: SessionPromptOwner.InboxWake,
+  ): Promise<Message.WithParts | "handed_off">
   async function runLoop(input: LoopRequest, inboxWake?: SessionPromptOwner.InboxWake) {
     const { sessionID } = input
     const resultMode = input.result_mode ?? "reply"
@@ -244,7 +229,8 @@ export namespace SessionLoop {
         signal: input.peer_wait_signal,
       })
       if (joined.type === "result") {
-        if (input.reply_to_message_id) SessionRuntimeContractStore.replayWake(sessionID, admissionContract, input.reply_to_message_id)
+        if (input.reply_to_message_id)
+          SessionRuntimeContractStore.replayWake(sessionID, admissionContract, input.reply_to_message_id)
         return joined.message
       }
     }
@@ -303,7 +289,9 @@ export namespace SessionLoop {
       if (input.reply_to_message_id) {
         const retry = input.retry_failed_reply === true
         const { reply: persistedReply, advancedFailureID } = readReplyForAdmission(
-          sessionID, input.reply_to_message_id, retry ? "retry" : startedOwner ? "settled" : "success",
+          sessionID,
+          input.reply_to_message_id,
+          retry ? "retry" : startedOwner ? "settled" : "success",
         )
         // The prior owner can finish between the peer's last read and local admission.
         if (retry || !persistedReply) throwIfOperatorStoppedInput(sessionID, input.reply_to_message_id, persistedReply)
@@ -325,7 +313,12 @@ export namespace SessionLoop {
             failedAssistantMessageID: advancedFailureID,
           })
           SessionPromptState.rejectAttachedCallbacks(
-            sessionID, replayError, directory, resultMode, input.reply_to_message_id, input.summary_control_id,
+            sessionID,
+            replayError,
+            directory,
+            resultMode,
+            input.reply_to_message_id,
+            input.summary_control_id,
           )
           if (!startedOwner) return firstResult
         }
@@ -430,23 +423,24 @@ export namespace SessionLoop {
       return true
     }
 
-    type Standby = {
-      type: "standby"
-      waitForWake: Promise<void>
-      summary?: SummaryTarget
-    }
-    type ActiveTurnOutcome = Standby | { type: "stop"; finalized: boolean }
-
     const deliverSummary = async (target: SummaryTarget) => {
       const control = summaryControl(target)
       if (control.status === "failed") {
         SessionPromptState.rejectAttachedCallbacks(
-          sessionID, summaryControlFailure(control), directory, "summary", undefined, control.id,
+          sessionID,
+          summaryControlFailure(control),
+          directory,
+          "summary",
+          undefined,
+          control.id,
         )
         return true
       }
       const message = await settledSummaryForControl(target, control)
-      if (!message) throw new Error(`Session ${sessionID} completed compaction without a durable summary for ${target.sourceMessageID}`)
+      if (!message)
+        throw new Error(
+          `Session ${sessionID} completed compaction without a durable summary for ${target.sourceMessageID}`,
+        )
       if (control.kind === "manual_summarize") {
         return finalizePrompt(undefined, { message, controlID: target.controlID })
       }
@@ -459,466 +453,19 @@ export namespace SessionLoop {
       const taskRootCoordinator = createTaskRootTurnCoordinator()
       try {
         while (true) {
-          const runActiveTurn = async (): Promise<ActiveTurnOutcome> => {
-            const toolLoop = SessionProcessor.createToolLoopState(sessionID)
-            const surfaceCache = createTurnToolSurfaceCache()
-            const retiredInputs = (users: readonly Message.User[]) => {
-              const retired = operatorStoppedInputIDs(sessionID, users.map(user => user.id))
-              for (const user of users) {
-                if (completedControllerFrontier(user) !== undefined || isPriorConversationWake(session, user)) retired.add(user.id)
-              }
-              return retired
-            }
-            let acceptedInputMessageIDs: readonly string[] | undefined
-            let activeOwnerGeneration: string | undefined
-            let activeRunRuntimeContractTurn: RuntimeContract | undefined
-            let activeValidatedRuntimeContract: RuntimeContract | undefined
-            let titleEnsuredForOccurrenceID: string | undefined
-
-            const cycleAdapter: TurnCycleAdapter<ActiveTurnOutcome> = {
-              async beforeStep({ step: currentStep }) {
-                touch(sessionID, directory)
-                log.info("loop", { step: currentStep, sessionID })
-                if (abort.aborted) return { kind: "break", result: { type: "stop", finalized: false } }
-                const { messages: durableMessages, inputHistory, newest } = await Message.compactedHistory(MessageStore.stream(sessionID))
-                const attachedTargets = new Set(attachedReplyTargets(sessionID, directory))
-                const { visible: msgs, deliver } = partitionPendingDelivery(
-                  durableMessages, attachedTargets,
-                  acceptedInputMessageIDs ?? pendingToolInputs(inputHistory, durableMessages, retiredInputs),
-                )
-                const promptOwner = state(directory)[sessionID]
-                if (promptOwner?.abort.signal !== abort) throw new SessionPromptLoopFinishedError(sessionID)
-                const ownerGeneration = promptOwner.durableOwner.generation
-                activeOwnerGeneration = ownerGeneration
-                const pending = SessionControl.pending(sessionID)
-                if (standby?.summary) {
-                  const target = standby.summary
-                  delete standby.summary
-                  // The releasing owner may have settled this control before reentry.
-                  if (!pending.some(control => control.id === target.controlID)) {
-                    if (await deliverSummary(target)) return { kind: "continue" }
-                    return { kind: "break", result: { type: "stop", finalized: true } }
-                  }
-                }
-                let compaction: { control: SessionControl.Record; sourceUserMessageID: string } | undefined
-                for (const control of pending) {
-                  const actionable = actionableControlKinds.includes(control.kind)
-                  if (actionable && compaction) continue
-                  const source = control.payload.source_user_message_id
-                  const message = actionable && typeof source === "string"
-                    ? durableMessages.find((item) => item.info.id === source)
-                    : undefined
-                  if (message?.info.role === "user") {
-                    // The source may belong to the next turn. Its control stays
-                    // pending until the same delivery partition admits it.
-                    if (msgs !== durableMessages && !msgs.includes(message)) continue
-                    compaction = { control, sourceUserMessageID: message.info.id }
-                    continue
-                  }
-                  const failed = SessionControl.fail({
-                    id: control.id,
-                    sessionID,
-                    error: !actionable
-                      ? `Unsupported pending session control kind: ${control.kind}`
-                      : typeof source !== "string"
-                        ? "compaction control missing source_user_message_id"
-                        : `compaction control source_user_message_id ${source} is not a user message`,
-                  })
-                  if (failed) {
-                    SessionPromptState.rejectAttachedCallbacks(
-                      sessionID, summaryControlFailure(failed), directory, "summary", undefined, control.id,
-                    )
-                  }
-                }
-                const runRuntimeContractTurn = shouldRunRuntimeContractTurn(sessionID)
-                const currentRuntimeContract = SessionRuntimeContractStore.get(sessionID)
-                activeRunRuntimeContractTurn = runRuntimeContractTurn ? currentRuntimeContract : undefined
-                // A checkpoint can cover a settled reply or an unanswered direct input.
-                // Use the actual turn for inbox admission, respecting deferred arrivals.
-                const inboxTail = (msgs === durableMessages ? inputHistory : msgs).at(-1)
-                const tail = inboxTail?.info
-                const hasUser = tail?.role === "user" || msgs.some((message) => message.info.role === "user")
-                const turn = hasUser ? collectLoopState(msgs, deliver, messageID =>
-                  Database.use(db => settledRecoveryReplyExistsInTransaction(db, { sessionID, messageID })),
-                ) : undefined
-                // A queue wake has no reply attachment. Advance to the next
-                // real input instead of continuing an interrupted tool step.
-                const stopped = turn && !compaction && currentStep === 0 && operatorInputStop(sessionID, turn.lastUser.id)
-                const startingInbox =
-                  inboxWake && !standby && currentStep === 0 && !attachedTargets.size && !deliver.length &&
-                  tail?.role === "user"
-                const priorWake = startingInbox && input.resume_mission_from && !compaction && isPriorConversationWake(session, tail)
-                const startsWithQueuedInput = startingInbox && !tail.deliveryLane && !tail.extra?.wake_reason && !continuationSource(tail)
-                if (!turn || startsWithQueuedInput || priorWake || stopped) {
-                  if (
-                    await tryAdmitNextTurnInbox({
-                      session,
-                      resumeMissionFrom: input.resume_mission_from,
-                      ownerGeneration,
-                      abort,
-                      hasPendingControls: compaction !== undefined,
-                      runRuntimeContractTurn,
-                    })
-                  ) {
-                    acceptedInputMessageIDs = undefined
-                    surfaceCache.clear()
-                    return { kind: "continue", resetStep: true }
-                  }
-                  if (!turn || priorWake) return { kind: "break", result: { type: "stop", finalized: false } }
-                  if (stopped) throw inputStopError(stopped)
-                }
-                const { lastUser, lastAssistant, lastFinished, lastFinishedRequestTokens } = turn
-                const previousOccurrence = SessionStatus.executionOccurrence(sessionID)
-                // A later input can settle before the step that was already streaming.
-                // Deliver that exact step before the newer reply can send this loop to standby.
-                if (acceptedInputMessageIDs && previousOccurrence?.owner === abort && previousOccurrence.inputMessageID !== lastUser.id) {
-                  const stepID = SessionPromptState.latestMessageID(sessionID, abort)
-                  const earlier = stepID && inputHistory.findLast(message => message.info.id === stepID)
-                  if (earlier && isCompletedReplyToUserMessage(earlier, previousOccurrence.inputMessageID)) {
-                    flushCallbacks(sessionID, earlier, directory, "reply")
-                    acceptedInputMessageIDs = undefined
-                    surfaceCache.clear()
-                  }
-                }
-                assertOrchestratorWakeInputBinding({
-                  sessionID,
-                  runRuntimeContractTurn,
-                  runtimeContract: currentRuntimeContract,
-                  lastUserID: lastUser.id,
-                })
-                if (
-                  inboxTail &&
-                  input.retry_failed_reply !== true &&
-                  !runRuntimeContractTurn &&
-                  !compaction &&
-                  isSettledReplyToUserMessage(inboxTail, lastUser.id) &&
-                  !Message.acceptedInputMessageIDs(inboxTail.info).some((id) => attachedTargets.has(id)) &&
-                  hasPendingConversationInbox(session)
-                ) {
-                  SessionStatus.markContinuingPromptGeneration(sessionID, abort)
-                  if (SessionStatus.isExecuting(SessionStatus.get(sessionID))) {
-                    await SessionStatus.settleAcceptedExecutionOccurrence(sessionID, abort)
-                  }
-                  if (
-                    await tryAdmitNextTurnInbox({
-                      session,
-                      resumeMissionFrom: input.resume_mission_from,
-                      ownerGeneration,
-                      abort,
-                      hasPendingControls: false,
-                      runRuntimeContractTurn: false,
-                    })
-                  ) {
-                    acceptedInputMessageIDs = undefined
-                    surfaceCache.clear()
-                    return { kind: "continue", resetStep: true }
-                  }
-                }
-                if (
-                  !runRuntimeContractTurn &&
-                  !compaction &&
-                  lastAssistant &&
-                  isCompletedReplyToUserMessage(lastAssistant, lastUser.id)
-                ) {
-                  const hasQueuedFollowUp =
-                    !abort.aborted &&
-                    (MessageStore.hasPendingInput(sessionID) ||
-                      (input.retry_failed_reply !== true && hasPendingConversationInbox(session)))
-                  if (hasQueuedFollowUp) {
-                    SessionStatus.markContinuingPromptGeneration(sessionID, abort)
-                    if (SessionStatus.isExecuting(SessionStatus.get(sessionID))) {
-                      await SessionStatus.settleAcceptedExecutionOccurrence(sessionID, abort)
-                    }
-                  }
-                  flushCallbacks(sessionID, lastAssistant, directory, "reply")
-                  if (hasQueuedFollowUp) {
-                    if (MessageStore.hasPendingInput(sessionID)) {
-                      acceptedInputMessageIDs = undefined
-                      surfaceCache.clear()
-                      return { kind: "continue", resetStep: true }
-                    }
-                    if (
-                      input.retry_failed_reply !== true &&
-                      (await tryAdmitNextTurnInbox({
-                        session,
-                        resumeMissionFrom: input.resume_mission_from,
-                        ownerGeneration,
-                        abort,
-                        hasPendingControls: false,
-                        runRuntimeContractTurn: false,
-                      }))
-                    ) {
-                      acceptedInputMessageIDs = undefined
-                      surfaceCache.clear()
-                      return { kind: "continue", resetStep: true }
-                    }
-                  }
-                  const { waitForWake } = await beginStandby({
-                    sessionID,
-                    abort,
-                    afterOrderKey: timelineMessageOrderKey(lastAssistant),
-                    ordinaryChat: session.kind === "assistant" && !session.parentID,
-                  })
-                  return { kind: "break", result: { type: "standby", waitForWake } }
-                }
-
-                if (
-                  previousOccurrence?.owner === abort &&
-                  previousOccurrence.inputMessageID !== lastUser.id &&
-                  previousOccurrence.status &&
-                  SessionStatus.isExecuting(previousOccurrence.status)
-                ) {
-                  // A steered input owns the next step. Close the previous
-                  // occurrence before replacing it so live observers retire it.
-                  SessionStatus.markContinuingPromptGeneration(sessionID, abort)
-                  await SessionStatus.settleAcceptedExecutionOccurrence(sessionID, abort)
-                  abort.throwIfAborted()
-                }
-                SessionPromptState.beginExecutionOccurrence(sessionID, lastUser.id, abort)
-                // Keep process-local activity continuous while preparing the turn
-                // without writing a durable execution lifecycle event before
-                // Session.beginAssistantReplyWithCommit clears pendingDelivery.
-                SessionStatus.markContinuingPromptGeneration(sessionID, abort)
-
-                if (titleEnsuredForOccurrenceID !== lastUser.id) {
-                  titleEnsuredForOccurrenceID = lastUser.id
-                  await ensureTitle({
-                    session,
-                    history: msgs,
-                    abort,
-                  }).catch((err) => log.error("failed to ensure session title", { error: String(err) }))
-                }
-
-                if (compaction) {
-                  const { control: compactionControl, sourceUserMessageID } = compaction
-                  if (state(directory)[sessionID]?.abort.signal !== abort) {
-                    throw new SessionPromptLoopFinishedError(sessionID)
-                  }
-                  const result = await executeCompactionControl({
-                    control: compactionControl,
-                    sessionID,
-                    ownerGeneration,
-                    run: async (leaseSignal) => {
-                      const auto = compactionControl.kind === "compaction_request"
-                      const summary = completedCompactionForSource(msgs, sourceUserMessageID)
-                      if (
-                        summary &&
-                        completedCompactionControlDisposition({ control: compactionControl, summary, messages: msgs }) === "reuse"
-                      ) {
-                        return { status: "completed", disposition: auto ? "continue" : "stop", summaryMessageID: summary.info.id }
-                      }
-                      return SessionCompaction.process({
-                        parentID: sourceUserMessageID,
-                        abort,
-                        leaseSignal,
-                        sessionID,
-                        auto,
-                        overflow: compactionControl.payload.overflow === true,
-                        focus:
-                          typeof compactionControl.payload.focus === "string"
-                            ? compactionControl.payload.focus
-                            : undefined,
-                        model:
-                          compactionControl.payload.model &&
-                          typeof compactionControl.payload.model === "object" &&
-                          !Array.isArray(compactionControl.payload.model) &&
-                          typeof (compactionControl.payload.model as { providerID?: unknown }).providerID ===
-                            "string" &&
-                          typeof (compactionControl.payload.model as { modelID?: unknown }).modelID === "string"
-                            ? {
-                                providerID: (compactionControl.payload.model as { providerID: string }).providerID,
-                                modelID: (compactionControl.payload.model as { modelID: string }).modelID,
-                              }
-                            : undefined,
-                        prefixContext: SystemPrompt.activePrefix(sessionID),
-                      })
-                    },
-                  }, acquireCompactionLease)
-                  const target = { sessionID, sourceMessageID: sourceUserMessageID, controlID: compactionControl.id }
-                  if (typeof result === "object") {
-                    // Deferred input was observed even though it belongs to the next turn.
-                    const { waitForWake } = await beginStandby({
-                      sessionID,
-                      abort,
-                      afterOrderKey: timelineMessageOrderKey({ info: newest }),
-                      waitingControlID: compactionControl.id,
-                      observedRuntimeContract: runRuntimeContractTurn ? currentRuntimeContract : undefined,
-                      wakeAt: result.expiresAt,
-                    })
-                    return { kind: "break", result: { type: "standby", waitForWake, summary: target } }
-                  }
-                  if (!(await deliverSummary(target))) {
-                    return { kind: "break", result: { type: "stop", finalized: true } }
-                  }
-                  if (result === "stop") return { kind: "continue" }
-                  if (await tryAdmitNextStepInbox({ session, ownerGeneration, abort })) {
-                    acceptedInputMessageIDs = undefined
-                  }
-                  return { kind: "continue" }
-                }
-
-                const installedRuntimeContract = SessionRuntimeContractStore.get(sessionID)
-                const validatedRuntimeContract = validateSessionRuntimeContractForContinuation({
-                  sessionID,
-                  expectedSessionKind: session.kind,
-                  expectedAgentID: lastUser.agent,
-                  requireWorkerTurnDescriptor: installedRuntimeContract?.identity.identityKind === "projected-worker",
-                  requireRuntimeContract: sessionKindRequiresRuntimeContract(session.kind),
-                })
-                activeValidatedRuntimeContract = validatedRuntimeContract
-
-                if (!acceptedInputMessageIDs && !deliver.length) {
-                  acceptedInputMessageIDs = failedAcceptedInputBatch(inputHistory, attachedTargets, lastUser.id)
-                }
-                acceptedInputMessageIDs ??= continuationInputs(lastUser)
-                // Retain older completed inputs in history, outside this reply's acceptance set.
-                acceptedInputMessageIDs ??= currentUnacceptedInputBatch(inputHistory, lastUser, deliver, retiredInputs)
-
-                return {
-                  kind: "execute",
-                  consumedSteps: consumedTurnSteps(sessionID, acceptedInputMessageIDs),
-                  msgs,
-                  lastUser,
-                  lastFinished,
-                  lastFinishedRequestTokens,
-                  acceptedInputMessageIDs,
-                }
-              },
-              async executeStep(stepInput) {
-                using _runtimeTurnOwnership = SessionRuntimeContractStore.claimOperation(
-                  sessionID,
-                  activeValidatedRuntimeContract,
-                  "session model turn",
-                )
-                const { scheduler, activationID, taskRootAssistant, openAssistant } =
-                  await taskRootCoordinator.resolveActivation({
-                    sessionID,
-                    lastUser: stepInput.lastUser,
-                    runtimeContract: activeValidatedRuntimeContract,
-                  })
-                const model = await resolveSessionTurnModel({
-                  sessionID,
-                  lastUser: stepInput.lastUser,
-                  runtimeContract: activeValidatedRuntimeContract,
-                  schedulerBaseRole: scheduler?.baseRole,
-                  openAssistant,
-                })
-                const currentConfig = await EffectiveConfig.effective({ sessionID })
-                const config = taskRootCoordinator.bindTurnConfig({
-                  activationID,
-                  openAssistant,
-                  currentConfig,
-                })
-                // Pin and bind one immutable SessionGenomePin for the entire turn so
-                // SystemPrompt, AgentRegistries, ToolRegistry, Skills, Hooks, and MicroTools
-                // observe one identical generation without mid-session KV-cache drift.
-                const genomePin = ensureSessionGenomePin({
-                  sessionID,
-                  projectID: session.projectID,
-                  providerID: model.providerID,
-                  modelID: model.id,
-                  apiModelID: model.api.id,
-                  catalogFamily: model.family,
-                  configRevision: canonicalWireSha256("rsi-config", config),
-                })
-                const turnOccurrenceID = `${sessionID}:${activationID ?? activeOwnerGeneration}:${stepInput.step}:${stepInput.lastUser.id}`
-                // Keep the contract claim through streaming and tool execution.
-                return await GenomeTreeCache.providePin(genomePin, async () => {
-                  try {
-                    if (!genomePin.replayRunID && config.snapshot===true && !SessionEventLog.list(sessionID,{
-                      kinds:["session_control"],controlKind:"rsi_workspace",refID:stepInput.lastUser.id,limit:1
-                    }).length) {
-                      const {Snapshot}=await import("@/snapshot")
-                      const tree=await Snapshot.track()
-                      if(tree) {
-                        const {freezeTree}=await import("@/snapshot/materialize")
-                        const workspace=await freezeTree(tree,stepInput.lastUser.id)
-                        stepInput.abort.throwIfAborted()
-                        SessionEventLog.append({
-                          sessionID,kind:"session_control",refID:stepInput.lastUser.id,
-                          payload:{control_kind:"rsi_workspace",workspace},
-                        })
-                      }
-                    }
-                    const health: { receipt:"verified" | "provider" | "task" | "unattributed" }={receipt:"unattributed"}
-                    const outcome = await processTurn({ resolveTools, prepareTurnCompletion }, {
-                      onReceipt: (result) => { health.receipt = result },
-                      step: stepInput.step,
-                      toolLoop,
-                      sessionID,
-                      // An idle loop can admit another input after its session permissions change.
-                      session: await Session.getInProject({ sessionID, projectID: session.projectID }),
-                      msgs: stepInput.msgs,
-                      lastUser: stepInput.lastUser,
-                      lastFinished: stepInput.lastFinished,
-                      lastFinishedRequestTokens: stepInput.lastFinishedRequestTokens,
-                      acceptedInputMessageIDs: stepInput.acceptedInputMessageIDs,
-                      model,
-                      config,
-                      taskRootAssistant,
-                      validatedRuntimeContract: activeValidatedRuntimeContract,
-                      hasValidatedRuntimeContract: true,
-                      surfaceCache,
-                      abort: stepInput.abort,
-                    })
-                    if (!genomePin.replayRunID && (stepInput.abort.aborted || health.receipt !== "verified")) {
-                      await RsiRuntimeHealth.turn(genomePin, turnOccurrenceID, undefined, stepInput.abort.aborted ? "cancel" : health.receipt)
-                    }
-                    return outcome
-                  } catch (error) {
-                    if (!genomePin.replayRunID) await RsiRuntimeHealth.turn(genomePin, turnOccurrenceID, error, isExecutionCancellationError(error) ? "cancel" : "unattributed")
-                    throw error
-                  }
-                })
-              },
-              async afterStep({ step: completedStep, turn, lastUser }) {
-                const pendingCompaction = turn === "continue" && SessionControl.hasPending(sessionID, { kinds: ["compaction_request"] })
-                if (activeRunRuntimeContractTurn && !pendingCompaction) SessionRuntimeContractStore.consumeWake(sessionID, activeRunRuntimeContractTurn)
-                await fireStepHook(sessionID, { step: completedStep, turn })
-                if (turn === "restart") {
-                  SessionStatus.markContinuingPromptGeneration(sessionID, abort)
-                  acceptedInputMessageIDs = undefined
-                  surfaceCache.clear()
-                  return { kind: "continue" }
-                }
-                if (
-                  await tryAdmitNextStepInbox({
-                    session,
-                    ownerGeneration: activeOwnerGeneration,
-                    abort,
-                    pendingCompaction,
-                  })
-                ) {
-                  // A correction can arrive as the final answer streams. Settle
-                  // that answer's callers before beginning the newly admitted input.
-                  const reply = await completedReplyToUserMessage(sessionID, lastUser.id, true)
-                  if (reply) flushCallbacks(sessionID, reply, directory, "reply")
-                  acceptedInputMessageIDs = undefined
-                  surfaceCache.clear()
-                  return { kind: "continue" }
-                }
-                if (turn === "continue") return { kind: "continue" }
-
-                if (await finalizePrompt(lastUser.id, undefined)) {
-                  acceptedInputMessageIDs = undefined
-                  surfaceCache.clear()
-                  return { kind: "continue", resetStep: true }
-                }
-                return { kind: "stop", result: { type: "stop", finalized: true } }
-              },
-            }
-
-            try {
-              const cycle = await AgentLoop.runTurnCycle<ActiveTurnOutcome>({
-                sessionID,
-                abort,
-                adapter: cycleAdapter,
-              })
-              return cycle.result ?? { type: "stop", finalized: false }
-            } finally {
-              surfaceCache.clear()
-            }
-          }
+          const runActiveTurn = () =>
+            executeActiveTurn({
+              input,
+              session,
+              abort,
+              inboxWake,
+              standby,
+              taskRootCoordinator,
+              acquireCompactionLease,
+              resolveTools,
+              deliverSummary,
+              finalizePrompt,
+            })
           const runAcceptedTurn = async () => {
             try {
               while (true) {
@@ -965,7 +512,8 @@ export namespace SessionLoop {
         }
       } catch (e) {
         SessionPromptState.beginTermination(sessionID, abort, directory)
-        if (state(directory)[sessionID]?.abort.signal === abort) SessionRuntimeContractStore.failConsumedWake(sessionID, e)
+        if (state(directory)[sessionID]?.abort.signal === abort)
+          SessionRuntimeContractStore.failConsumedWake(sessionID, e)
         if (!terminalPublished && !isExecutionCancellationError(e) && !isExecutionCancellationError(abort.reason)) {
           try {
             if (!(await lifecycle.reenter({ directory, fn: () => publishTerminal(e) }))) {
@@ -989,7 +537,7 @@ export namespace SessionLoop {
         const s = state(directory)[sessionID]
         const closing = s?.abort.signal === abort ? SessionRuntimeContractStore.get(sessionID) : undefined
         try {
-          const resumed = s?.abort.signal === abort && await finish(sessionID, abort, directory)
+          const resumed = s?.abort.signal === abort && (await finish(sessionID, abort, directory))
           if (closing) {
             if (abort.aborted) SessionRuntimeContractStore.failConsumedWake(sessionID, abort.reason, closing)
             else SessionRuntimeContractStore.settleConsumedWake(sessionID, closing)
@@ -1084,8 +632,11 @@ export namespace SessionLoop {
     currentUnacceptedInputBatch,
     failedAcceptedInputBatch,
     completedCompactionControlDisposition,
-    executeCompactionControl: (input: Omit<Parameters<typeof executeCompactionControl>[0], "ownerGeneration">) =>
-      executeCompactionControl({ ...input, ownerGeneration: Identifier.ascending("call") }, acquireCompactionLease),
+    executeCompactionControl: (input: {
+      sessionID: string
+      control: SessionControl.Record
+      run: (leaseSignal: AbortSignal) => Promise<import("./compaction").SessionCompaction.ProcessResult>
+    }) => executeCompactionControl({ ...input, ownerGeneration: Identifier.ascending("call") }, acquireCompactionLease),
     isSettledReplyToUserMessage,
     projectMemoryContext,
     waitForUserMessage,

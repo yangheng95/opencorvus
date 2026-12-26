@@ -571,6 +571,7 @@ export namespace SessionCompaction {
     sessionID: string
     abort: AbortSignal
     leaseSignal?: AbortSignal
+    controlAttempt?: Session.CompactionControlAttempt
     auto: boolean
     overflow?: boolean
     focus?: string
@@ -726,9 +727,10 @@ export namespace SessionCompaction {
       covered_parts: coveredParts,
     } satisfies Omit<Message.CompactionPart, "id">
 
+    const checkpoint = { ...marker, controlAttempt: input.controlAttempt }
     const processor = SessionProcessor.create({
       assistantMessage: msg,
-      compactionCheckpoint: marker,
+      compactionCheckpoint: checkpoint,
       sessionID: input.sessionID,
       model,
       abort,

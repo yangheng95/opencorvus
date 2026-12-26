@@ -1,3 +1,7 @@
+import { createMcpAppToolLifecycle } from "@/interactive-artifact/mcp-app-lifecycle"
+import { binding } from "../fixture/mcp-app"
+import { tool } from "ai"
+import z from "zod"
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { Bus } from "../../src/bus"
 import { GlobalBus } from "../../src/bus/global"
@@ -708,3 +712,66 @@ describe("SessionProcessor semantic LLM activity retry", () => {
     }
   }, 30_000)
 })
+
+test.each(["immediate", "staged"] as const)("a late transport failure preserves %s usage and settlement evidence", async mode => {
+  await using project = await memoryProject()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const model = providerModel()
+    model.cost.input = 1
+    model.cost.output = 2
+    const agent = sessionRuntimeFromNativeAgent(await PrimaryAssistantRegistry.get("coding", { config: await Config.get() }))
+    const session = await Session.create({ kind: "assistant", title: "Late transport failure" })
+    const user = Message.User.parse(await Session.updateMessage({
+      id: Identifier.ascending("message"), sessionID: session.id, role: "user", agent: "coding", author: "coding",
+      model: { providerID: model.providerID, modelID: model.id }, time: { created: Date.now() },
+    }))
+    const assistant = Message.Assistant.parse(await Session.updateMessage({
+      id: Identifier.ascending("message"), sessionID: session.id, parentID: user.id, role: "assistant",
+      author: "coding", agent: "coding", modelID: model.id, providerID: model.providerID,
+      path: { cwd: project.path, root: project.path }, cost: 0, time: { created: Date.now() },
+      tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+    }))
+    const abort = AbortSignal.timeout(10_000)
+    const processor = SessionProcessor.create({ assistantMessage: assistant, sessionID: session.id, model, abort })
+    const staged = mode === "staged"
+    const lifecycle = createMcpAppToolLifecycle({
+      sessionID: session.id, messageID: assistant.id, binding: binding("a".repeat(64)), authority: { kind: "configured" },
+    })
+    processor.registerMcpAppToolLifecycle("render", lifecycle)
+    using cancellation = spyOn(lifecycle, "cancel").mockRejectedValue(new Error("cancellation rejected"))
+    const update = Session.updatePart
+    using admission = spyOn(Session, "updatePart").mockImplementation(async part => {
+      if (part.type === "tool" && part.state.status === "running") throw new Error("staged admission failed")
+      return update(part)
+    })
+    const stream = mockPreparedStream(async () => ({
+      stream: (async function* () {
+        yield { type: "start" }
+        if (staged) {
+          yield { type: "tool-input-start", id: "call_render", toolName: "render" }
+          yield { type: "tool-call", toolCallId: "call_render", toolName: "render", input: { value: "example" } }
+        }
+        yield { type: "finish-step", finishReason: "stop", usage: { inputTokens: 4, outputTokens: 6, totalTokens: 10 } }
+        throw Object.assign(new Error("connection reset after finish"), { code: "ECONNRESET" })
+      })(),
+    } as Awaited<ReturnType<typeof LLM.stream>>))
+    try {
+      const render = tool({ inputSchema: z.object({ value: z.string() }), execute: async () => "rendered" })
+      await processor.process({ user, agentID: "coding", agent, abort, sessionID: session.id, system: [], messages: [], tools: { render }, model })
+      const result = await MessageStore.get({ sessionID: session.id, messageID: assistant.id })
+      if (staged) {
+        expect(result.info).toMatchObject({
+          convergenceFailure: {
+            failure_occurrence: { assistant_message_id: assistant.id },
+            inspection_error: expect.stringMatching(/Tool admission: Error: staged admission failed\nMCP cancellation call_render: Error: cancellation rejected/),
+          },
+        })
+      }
+      const usage = { tokens: { total: 10, input: 4, output: 6 }, billing: { status: "priced" }, cost: 0.000016 }
+      expect(result.info).toMatchObject({ ...usage, finish: "error", failureOccurrence: { assistant_message_id: assistant.id } })
+      expect(result.parts.filter(part => part.type === "step-finish")).toMatchObject([{ ...usage, reason: "stop" }])
+    } finally {
+      stream.mockRestore()
+    }
+  } })
+}, 30_000)

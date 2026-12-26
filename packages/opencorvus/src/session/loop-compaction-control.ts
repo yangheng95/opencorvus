@@ -1,3 +1,4 @@
+import type { Session } from "."
 import type { Message } from "./message"
 import { MessageStore } from "./message-store"
 import type { SessionCompaction } from "./compaction"
@@ -43,7 +44,7 @@ export async function executeCompactionControl(
     control: SessionControl.Record
     sessionID: string
     ownerGeneration: string
-    run: (leaseSignal: AbortSignal) => Promise<SessionCompaction.ProcessResult>
+    run: (leaseSignal: AbortSignal, controlAttempt: Session.CompactionControlAttempt) => Promise<SessionCompaction.ProcessResult>
   },
   acquireLease: (controlID: string, owner: string, duration: number) => ControlLeaseAcquisition,
 ): Promise<"continue" | "stop" | { status: "leased"; expiresAt: number }> {
@@ -82,7 +83,7 @@ export async function executeCompactionControl(
     if (abandoned.length > 0) {
       await terminalizeRecoveredIncompleteAssistant(input.sessionID, leaseAbort.signal, abandoned)
     }
-    result = await input.run(leaseAbort.signal)
+    result = await input.run(leaseAbort.signal, attempt)
   } catch (error) {
     result = { status: "failed", error }
   } finally {

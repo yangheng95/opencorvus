@@ -1,5 +1,5 @@
 import { Identifier } from "@/id/id"
-import { releaseControlLeaseInTransaction } from "./control-lease"
+import { assertControlLeaseInTransaction, releaseControlLeaseInTransaction } from "./control-lease"
 import { isDeepStrictEqual } from "node:util"
 import { Database, and, eq, sql } from "@/storage/db"
 import {
@@ -815,7 +815,15 @@ export function recordTaskLevelBuildHostObservation(input: {
       diffs: input.diffs ?? [],
       ...provenance,
     }
-  Database.transaction((db) => {
+  Database.immediateTransaction((db) => {
+    const fence = input.cleanupActivation && {
+      target: "build_cleanup" as const,
+      targetID: observationID,
+      leaseID: input.cleanupActivation.leaseID,
+      ownerOccurrenceID: input.cleanupActivation.ownerOccurrenceID,
+      now: Date.now(),
+    }
+    if (fence) assertControlLeaseInTransaction(db, fence)
     insertOrReuseExactEngineArtifact(db, {
       id: observationID,
       taskID: input.taskID,
@@ -843,15 +851,7 @@ export function recordTaskLevelBuildHostObservation(input: {
     // done. Only the caller's own activation may be ended here: reading the
     // current lease and releasing it with its own id and owner would end
     // whoever happens to hold it, which is a steal rather than a handback.
-    if (input.cleanupActivation) {
-      releaseControlLeaseInTransaction(db, {
-        target: "build_cleanup",
-        targetID: observationID,
-        leaseID: input.cleanupActivation.leaseID,
-        ownerOccurrenceID: input.cleanupActivation.ownerOccurrenceID,
-        now,
-      })
-    }
+    if (fence) releaseControlLeaseInTransaction(db, fence)
   })
   return observationID
 }

@@ -892,3 +892,55 @@ describe("SessionLoop dual-lane execution, mid-turn steer, and Stop parking", ()
     })
   }, 30_000)
 })
+
+test("a successful retry releases two next_turn items to the same prompt owner", async () => {
+  await using project = await memoryProject("retry-inbox")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const { id: sessionID } = await Session.create({ kind: "assistant", title: "Retry and queued follow-ups" })
+    const user = await Session.updateMessage({
+      role: "user", author: "operator", agent: "chat", sessionID, id: Identifier.ascending("message"),
+      time: { created: Date.now() }, model: testModel,
+    })
+    await Session.updatePart({ type: "text", id: Identifier.ascending("part"), sessionID, messageID: user.id, text: "retry" })
+    const now = Date.now()
+    await Session.persistMessage({ info: {
+      id: Identifier.ascending("message"), role: "assistant", author: "chat", agent: "chat", sessionID,
+      parentID: user.id, acceptedInputMessageIDs: [user.id], ...testModel, cost: 0, finish: "error",
+      time: { created: now, completed: now }, path: { cwd: project.path, root: project.path },
+      tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
+    }, parts: [] })
+    using model = spyOn(Provider, "getModel").mockResolvedValue(mockProviderModel())
+    const replies: string[] = []
+    const owners = new Set<AbortSignal>()
+    const complete = Promise.withResolvers<void>()
+    using processor = spyOn(SessionProcessor, "create").mockImplementation(processorWithStep(({ assistantMessage: reply, abort }) =>
+      withPreparedProcessorStep(async () => {
+        owners.add(abort)
+        const parts = await MessageStore.parts(reply.parentID)
+        const input = parts.find(part => part.type === "text" && part.kind !== "context")
+        if (input?.type !== "text") throw new Error("Missing admitted text")
+        replies.push(input.text)
+        if (replies.length === 1) {
+          for (const text of ["second", "third"]) {
+            SessionInbox.enqueue({ sessionID, lane: "next_turn", model: testModel, parts: [{ type: "text", text }] }, { wakeup: true })
+          }
+        }
+        await Session.updatePart({ type: "text", id: Identifier.ascending("part"), messageID: reply.id, sessionID, text: "Reply " + input.text })
+        reply.finish = "stop"
+        reply.time.completed = Date.now()
+        await Session.updateMessage(reply)
+        if (replies.length === 3) complete.resolve()
+        return "stop"
+      }),
+    ))
+    const first = await SessionLoop.loop({ sessionID, reply_to_message_id: user.id, retry_failed_reply: true })
+    expect(first.info).toMatchObject({ parentID: user.id, finish: "stop" })
+    await complete.promise
+    await SessionPrompt.release(sessionID, project.path)
+    expect(replies).toEqual(["retry", "second", "third"])
+    expect(owners.size).toBe(1)
+    const history = await Session.messages({ sessionID })
+    expect(history.filter(row => row.info.role === "assistant" && row.info.finish === "stop")
+      .map(row => row.parts.find(part => part.type === "text")?.text)).toEqual(["Reply retry", "Reply second", "Reply third"])
+  } })
+}, 30000)

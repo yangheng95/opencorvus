@@ -239,7 +239,7 @@ export namespace Server {
       }
       await awaitPendingRollbackReceipts(message, false)
     }
-    let detachedDispatchGate: (Disposable & { waitForIdle(): Promise<void> }) | undefined
+    let detachedDispatchGate: import("../orchestrator/detached-dispatch").DetachedDispatchSettlementGate | undefined
     let gitSettlementGate:
       | (Disposable & { waitForIdle(inactivityTimeoutMilliseconds?: number): Promise<void> })
       | undefined
@@ -352,13 +352,14 @@ export namespace Server {
         ],
         settlementInactivityTimeoutMilliseconds,
       )
-      await detachedDispatchGate!.waitForIdle()
       const taskRootIngressDelivery = await import("../engine/task-root-ingress-delivery")
       const taskControlDirectories = taskRootIngressDelivery.snapshotTaskControlReconciliationDirectories()
       reconcileTaskControl =
         taskControlDirectories.length === 0
           ? undefined
           : () => taskRootIngressDelivery.reconcileTaskControlAfterRuntimeRollback(taskControlDirectories)
+      const { detachedDispatchRecovered } = await import("../engine/abandoned-dispatch")
+      await detachedDispatchGate!.waitForIdle(detachedDispatchRecovered)
       await runtimeExecutionGate.waitForIdle(["task_control_activation"], settlementInactivityTimeoutMilliseconds)
       const { awaitTaskMessageProtocolBridgeIdle } = await import("../orchestrator/protocol/message-bridge")
       await Database.awaitEffectIdle(settlementInactivityTimeoutMilliseconds)

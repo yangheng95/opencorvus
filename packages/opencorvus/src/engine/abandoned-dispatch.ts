@@ -1,4 +1,4 @@
-import { hasLiveDetachedDispatchPipeline } from "@/orchestrator/detached-dispatch"
+import { hasLiveDetachedDispatchPipeline, retireRecoveredDetachedDispatch } from "@/orchestrator/detached-dispatch"
 import { sessionExecution } from "@/application/execution"
 import { SessionPromptState } from "@/session/prompt/state"
 import { reclaimDispatchPreparationInTransaction } from "./dispatch-lineage"
@@ -13,7 +13,9 @@ import {
 } from "@/runtime/process-occurrence"
 import { sessionLineageIdentity, taskSession } from "./task-session-lineage"
 import { SessionPromptOwner } from "@/session/prompt/owner"
-import { Database } from "@/storage/db"
+import { Database, eq } from "@/storage/db"
+import { EngineArtifactTable } from "./engine.sql"
+import { dispatchLineageRow } from "./dispatch-lineage-facts"
 import { Log } from "@/util/log"
 import { TASK_CONTROL_HEARTBEAT_MS } from "./task-control-driver"
 import { observeProcessLiveness } from "./process-liveness"
@@ -81,6 +83,28 @@ export function collectionDeliveryPlan(input: {
   if (decision.kind === "direct" || decision.kind === "pending") return decision
   if (decision.delivered) return { kind: "delivered" }
   return { kind: "ready", source: decision.source, event: orchestratorEventForCollectionWakeSource(decision.source) }
+}
+
+// A peer may have committed delivery before the local scanner read its page.
+// Reuse the scanner's exact occurrence and delivery predicates at shutdown.
+export function detachedDispatchRecovered(artifactID: string): boolean {
+  return Database.readSnapshot(() => Database.use((db) => {
+    const row = db.select().from(EngineArtifactTable).where(eq(EngineArtifactTable.id, artifactID)).get()
+    if (row?.kind !== "dispatch_lineage") return false
+    const lineage = dispatchLineageRow(row)
+    const descriptor = {
+      taskID: lineage.taskID,
+      dispatchID: lineage.dispatchID,
+      sessionID: lineage.payload.child_session_id,
+    }
+    return dispatchRecoveryCandidatesInTransaction(db, { descriptors: [descriptor] }).length === 0
+  }))
+}
+
+function acknowledgeDelivery(lineageID: string, result: import("./task-root-ingress-delivery").TerminalAgentLifecycleDeliveryReconciliation) {
+  if (result === "delivered" || result === "already_delivered" || result === "suppressed_budget_exhausted") {
+    retireRecoveredDetachedDispatch(lineageID)
+  }
 }
 
 export function createDispatchRecovery(dependencies: {
@@ -213,6 +237,7 @@ export function createDispatchRecovery(dependencies: {
           sessionID: childSessionID,
           dispatchID: lineage.dispatchID,
         })
+        acknowledgeDelivery(lineage.artifactID, delivery)
         if (delivery === "delivered") {
           recovered += 1
           continue
@@ -224,7 +249,10 @@ export function createDispatchRecovery(dependencies: {
         )
           continue
         const collection = collectionDeliveryPlan({ taskID, sessionID: childSessionID, dispatchID: lineage.dispatchID })
-        if (collection.kind === "delivered") continue
+        if (collection.kind === "delivered") {
+          retireRecoveredDetachedDispatch(lineage.artifactID)
+          continue
+        }
         if (collection.kind === "ready") {
           const collectionDelivery = await deliverReadyCollection({
             taskID,
@@ -233,6 +261,7 @@ export function createDispatchRecovery(dependencies: {
             source: collection.source,
             event: collection.event,
           })
+          acknowledgeDelivery(lineage.artifactID, collectionDelivery)
           if (collectionDelivery === "delivered") recovered += 1
           continue
         }
@@ -293,6 +322,7 @@ export function createDispatchRecovery(dependencies: {
       sessionID: input.lineage.payload.child_session_id,
       dispatchID: input.lineage.dispatchID,
     })
+    acknowledgeDelivery(input.lineage.artifactID, result)
     if (result !== "delivered") return 0
     const settlement = findDispatchSettlementByDispatchID({
       taskID: input.taskID,

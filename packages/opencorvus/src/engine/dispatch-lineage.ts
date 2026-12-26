@@ -716,7 +716,6 @@ export function claimDispatchLineage(input: { origin: DispatchLineageOrigin; chi
   admission?: DispatchAdmissionOwner
   currentAdmission?: DispatchAdmissionOwner
 } {
-  const now = input.now ?? Date.now()
   let ownerProcessOccurrenceID: string
   try {
     ownerProcessOccurrenceID = currentRuntimeOccurrenceID()
@@ -730,7 +729,7 @@ export function claimDispatchLineage(input: { origin: DispatchLineageOrigin; chi
     let lineage: DispatchLineageRow
     let createdNow = false
     try {
-      lineage = recordDispatchLineage({ ...input, now })
+      lineage = recordDispatchLineage(input)
       createdNow = true
     } catch (error) {
       const winner =
@@ -772,7 +771,7 @@ export function claimDispatchLineage(input: { origin: DispatchLineageOrigin; chi
       childSessionID: input.childSessionID,
       targetAgentID: input.origin.targetAgentID,
     })
-    const acquisition = acquireDispatchPreparation(db, lineage, ownerProcessOccurrenceID, now)
+    const acquisition = acquireDispatchPreparation(db, lineage, ownerProcessOccurrenceID, Date.now())
     return {
       lineage,
       createdNow,

@@ -12,10 +12,11 @@ import {
   UpdateGoalTitleInput,
 } from "@/engine/model"
 import { EngineService } from "@/task-api"
-import { errors, namedErrorResponse, TaskProjectConflict, TaskCancellationConflict } from "../error"
+import { badRequestBody, errors, namedErrorResponse, TaskProjectConflict, TaskCancellationConflict } from "../error"
 import { requestID as resolveRequestID } from "../error-handler"
 import { PersistedProjectContext } from "@/server/persisted-project-context"
-import { TaskArchiveRequestBody, TaskCancellationRequestBody } from "@opencorvus-ai/transport-protocol"
+import { ArchiveDeleteQuery, ArchiveDeleteBody } from "../query-schema"
+import { TaskArchiveRequestBody } from "@opencorvus-ai/transport-protocol"
 
 export function orchestratorMutations() {
   return new Hono()
@@ -142,7 +143,12 @@ export function orchestratorMutations() {
         responses: {
           200: { description: "Task deleted", content: { "application/json": { schema: resolver(z.literal(true)) } } },
           ...errors(400, 404),
-          409: TaskCancellationConflict,
+          409: namedErrorResponse(
+            "Task project binding, cancellation or archive conflict",
+            "TaskGlobalProjectBindingError",
+            "TaskCancellationIncompleteError",
+            "ArchiveTargetChangedError",
+          ),
           500: namedErrorResponse(
             "Task deletion failed or committed with cleanup diagnostics",
             "TaskArtifactDeletionCommittedError",
@@ -151,11 +157,21 @@ export function orchestratorMutations() {
         },
       }),
       validator("param", z.object({ taskID: Task.shape.id })),
-      validator("json", TaskCancellationRequestBody),
+      validator("query", ArchiveDeleteQuery),
+      validator("json", ArchiveDeleteBody),
       async (c) => {
         const body = c.req.valid("json")
+        const { expectedArchivedAt } = c.req.valid("query")
+        if (
+          expectedArchivedAt !== undefined &&
+          body.expectedArchivedAt !== undefined &&
+          expectedArchivedAt !== body.expectedArchivedAt
+        ) {
+          return c.json(badRequestBody("Conflicting archive timestamps"), 400)
+        }
         return c.json(
           await EngineService.deleteTask(c.req.valid("param").taskID, {
+            expectedArchivedAt: expectedArchivedAt ?? body.expectedArchivedAt,
             projectID: PersistedProjectContext.currentProject().id,
             origin: {
               actor: "user",

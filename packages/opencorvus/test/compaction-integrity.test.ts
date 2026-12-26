@@ -1,3 +1,4 @@
+import { acquireControlLease, releaseControlLease, ControlLeaseFenceLostError } from "@/engine/control-lease"
 import { Bus } from "@/bus"
 import { analyzeMessages } from "@/session/context-diagnostics"
 import { latestActiveCompactionCheckpoint } from "@/runtime/turn-budget"
@@ -931,4 +932,38 @@ describe("real local streaming compaction transport", () => {
     },
     60_000,
   )
+})
+
+test("a replacement compaction lease publishes and consumes its own checkpoint after a stale writer", async () => {
+  await using project = await memoryProject("checkpoint-fence")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const session = await Session.create({ kind: "assistant", title: "Checkpoint attempt lease" })
+    const source = await user(session.id, "Keep the exact checkpoint")
+    const summary = await assistant(session.id, source.id, "Verified prior work", false, true)
+    const control = SessionControl.create({
+      sessionID: session.id, kind: "compaction_request", payload: { source_user_message_id: source.id },
+    })
+    const acquire = (ownerOccurrenceID: string) => {
+      const target = { target: "session_control" as const, targetID: control.id, ownerOccurrenceID }
+      const result = acquireControlLease({ ...target, now: Date.now(), leaseMilliseconds: 120_000 })
+      expect(result.acquired).toBe(true)
+      return { ...target, leaseID: result.lease.id }
+    }
+    const first = acquire("initial")
+    expect(releaseControlLease({ ...first, now: Date.now() })).toBe(true)
+    const next = acquire("successor")
+    const publish = (controlAttempt: Session.CompactionControlAttempt) => Session.publishCompactionCheckpoint({
+      controlAttempt, info: summary,
+      part: {
+        id: Identifier.ascending("part"), sessionID: session.id, messageID: summary.id,
+        type: "compaction", auto: true, anchor_id: source.id,
+      },
+    })
+    await expect(publish(first)).rejects.toBeInstanceOf(ControlLeaseFenceLostError)
+    expect(await publish(next)).toMatchObject({ info: { id: summary.id }, part: { type: "compaction", messageID: summary.id } })
+    expect(SessionControl.consume({
+      id: control.id, sessionID: session.id, lease: next,
+      payload: { ...control.payload, result_summary_message_id: summary.id },
+    })).toMatchObject({ status: "consumed", payload: { result_summary_message_id: summary.id } })
+  } })
 })

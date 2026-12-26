@@ -7,7 +7,7 @@ import type { Context } from "hono"
 import type { ContentfulStatusCode } from "hono/utils/http-status"
 import { Log } from "../util/log"
 import { Database, NotFoundError } from "../storage/db"
-import { badRequestBody } from "./error"
+import { archiveTargetChangedStatus, badRequestBody } from "./error"
 
 const log = Log.create({ service: "server" })
 const requestIDs = new WeakMap<object, string>()
@@ -43,6 +43,7 @@ export function requestID(c: { req: { header(name: string): string | undefined }
 }
 
 const NAMED_ERROR_STATUS: ReadonlyMap<string, ContentfulStatusCode> = new Map<string, ContentfulStatusCode>([
+  archiveTargetChangedStatus,
   ["AttachmentMediaTypeConflictError", 409],
   ["ContinuousGoalError", 409],
   ["ChannelIngressOutcomeUnknownError", 409],

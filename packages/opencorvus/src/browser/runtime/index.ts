@@ -1,3 +1,5 @@
+import * as profiles from "./profile-candidates"
+import { normalizedUserDataDir } from "./profile-candidates"
 import fs from "node:fs/promises"
 import * as loopback from "./loopback"
 import os from "node:os"
@@ -27,7 +29,10 @@ export namespace BrowserRuntime {
         handleSIGINT: false
         handleSIGTERM: false
       }): Promise<import("playwright-core").Browser>
-      connectOverCDP(endpointURL: string, input: { timeout: number; headers?: Record<string, string>; noDefaults?: boolean }): Promise<import("playwright-core").Browser>
+      connectOverCDP(
+        endpointURL: string,
+        input: { timeout: number; headers?: Record<string, string>; noDefaults?: boolean },
+      ): Promise<import("playwright-core").Browser>
     }
   }
 
@@ -99,8 +104,7 @@ export namespace BrowserRuntime {
    */
   export const MANAGED_CHROME_PROFILE_DIRECTORY_NAME = "chrome-cdp-profile"
 
-  export type NativeRemoteDebuggingBrowserId = "chrome" | "edge" | "brave" | "chromium"
-
+  export type NativeRemoteDebuggingBrowserId = profiles.NativeRemoteDebuggingBrowserId
   export type NativeRemoteDebuggingBrowser = {
     id: NativeRemoteDebuggingBrowserId
     name: string
@@ -127,18 +131,20 @@ export namespace BrowserRuntime {
     detail?: string,
   ): Diagnostic {
     const suffix = detail?.trim() ? ` (${detail.trim()})` : ""
-    if (target === "extension") return {
-      code: "browser_connect_failed",
-      message: `Could not attach to OpenCorvus Real Browser.${suffix}`,
-      checkedCandidates: [],
-      recoveryCommand: "Check the extension connection and resume control in the browser toolbar.",
-    }
-    if (target === "remote_debugging") return {
-      code: "browser_connect_failed",
-      message: `Could not connect to a running Chrome/Edge browser via native remote debugging.${suffix}`,
-      checkedCandidates: [],
-      recoveryCommand: REMOTE_DEBUGGING_RECOVERY_COMMAND,
-    }
+    if (target === "extension")
+      return {
+        code: "browser_connect_failed",
+        message: `Could not attach to OpenCorvus Real Browser.${suffix}`,
+        checkedCandidates: [],
+        recoveryCommand: "Check the extension connection and resume control in the browser toolbar.",
+      }
+    if (target === "remote_debugging")
+      return {
+        code: "browser_connect_failed",
+        message: `Could not connect to a running Chrome/Edge browser via native remote debugging.${suffix}`,
+        checkedCandidates: [],
+        recoveryCommand: REMOTE_DEBUGGING_RECOVERY_COMMAND,
+      }
     return {
       code: "browser_connect_failed",
       message:
@@ -170,7 +176,7 @@ export namespace BrowserRuntime {
     if (platform === "darwin") {
       return platformPath.join(homeDir, "Library", "Application Support", "Google", "Chrome")
     }
-    if (platform === "linux") return platformPath.join(homeDir, ".config", "google-chrome")
+    if (platform === "linux") return profiles.linuxChromeUserDataDir(env, homeDir)
     throw new RuntimeError(cdpConnectionDiagnostic("chrome"))
   }
 
@@ -204,11 +210,6 @@ export namespace BrowserRuntime {
       checkedCandidates: [input.userDataDir],
       recoveryCommand: CHROME_PROFILE_RECOVERY_COMMAND,
     }
-  }
-
-  function normalizedUserDataDir(userDataDir: string, platform: NodeJS.Platform): string {
-    const platformPath = platform === "win32" ? path.win32 : path.posix
-    return platformPath.normalize(userDataDir.trim()).replace(/[\\/]+$/, "")
   }
 
   function comparableUserDataDir(userDataDir: string, platform: NodeJS.Platform): string {
@@ -287,7 +288,12 @@ export namespace BrowserRuntime {
     homeDir?: string
   }): Promise<string> {
     const userDataDir = input?.userDataDir ?? resolveManagedChromeUserDataDir(input)
-    const activePort = await fs.readFile(path.join(userDataDir, "DevToolsActivePort"), "utf8").catch(() => "")
+    return readEndpoint(userDataDir)
+  }
+  async function readEndpoint(userDataDir: string, signal?: AbortSignal) {
+    const activePort = await fs
+      .readFile(path.join(userDataDir, "DevToolsActivePort"), { encoding: "utf8", signal })
+      .catch(() => "")
     const parsed = parseDevToolsActivePort(activePort)
     if (!parsed) {
       throw new RuntimeError(cdpConnectionDiagnostic("chrome"))
@@ -300,204 +306,8 @@ export namespace BrowserRuntime {
     env?: NodeJS.ProcessEnv
     homeDir?: string
   }): Array<{ id: NativeRemoteDebuggingBrowserId; name: string; inspectUrl: string; userDataDir: string }> {
-    const platform = input?.platform ?? process.platform
-    const env = input?.env ?? process.env
-    const homeDir = input?.homeDir ?? os.homedir()
-    const platformPath = platform === "win32" ? path.win32 : path.posix
-    const override = env.OPENCORVUS_BROWSER_REMOTE_DEBUGGING_USER_DATA_DIR?.trim()
-    if (override) {
-      return [
-        {
-          id: "chrome",
-          name: "Google Chrome",
-          inspectUrl: "chrome://inspect/#remote-debugging",
-          userDataDir: normalizedUserDataDir(override, platform),
-        },
-      ]
-    }
-    if (platform === "win32") {
-      const localAppData = env.LOCALAPPDATA?.trim() || platformPath.join(homeDir, "AppData", "Local")
-      return [
-        {
-          id: "chrome",
-          name: "Google Chrome",
-          inspectUrl: "chrome://inspect/#remote-debugging",
-          userDataDir: platformPath.join(localAppData, "Google", "Chrome", "User Data"),
-        },
-        {
-          id: "chrome",
-          name: "Google Chrome Beta",
-          inspectUrl: "chrome://inspect/#remote-debugging",
-          userDataDir: platformPath.join(localAppData, "Google", "Chrome Beta", "User Data"),
-        },
-        {
-          id: "chrome",
-          name: "Google Chrome Dev",
-          inspectUrl: "chrome://inspect/#remote-debugging",
-          userDataDir: platformPath.join(localAppData, "Google", "Chrome Dev", "User Data"),
-        },
-        {
-          id: "chrome",
-          name: "Google Chrome Canary",
-          inspectUrl: "chrome://inspect/#remote-debugging",
-          userDataDir: platformPath.join(localAppData, "Google", "Chrome SxS", "User Data"),
-        },
-        {
-          id: "edge",
-          name: "Microsoft Edge",
-          inspectUrl: "edge://inspect/#remote-debugging",
-          userDataDir: platformPath.join(localAppData, "Microsoft", "Edge", "User Data"),
-        },
-        {
-          id: "edge",
-          name: "Microsoft Edge Beta",
-          inspectUrl: "edge://inspect/#remote-debugging",
-          userDataDir: platformPath.join(localAppData, "Microsoft", "Edge Beta", "User Data"),
-        },
-        {
-          id: "edge",
-          name: "Microsoft Edge Dev",
-          inspectUrl: "edge://inspect/#remote-debugging",
-          userDataDir: platformPath.join(localAppData, "Microsoft", "Edge Dev", "User Data"),
-        },
-        {
-          id: "edge",
-          name: "Microsoft Edge Canary",
-          inspectUrl: "edge://inspect/#remote-debugging",
-          userDataDir: platformPath.join(localAppData, "Microsoft", "Edge SxS", "User Data"),
-        },
-        {
-          id: "brave",
-          name: "Brave",
-          inspectUrl: "brave://inspect/#remote-debugging",
-          userDataDir: platformPath.join(localAppData, "BraveSoftware", "Brave-Browser", "User Data"),
-        },
-        {
-          id: "chromium",
-          name: "Chromium",
-          inspectUrl: "chrome://inspect/#remote-debugging",
-          userDataDir: platformPath.join(localAppData, "Chromium", "User Data"),
-        },
-      ]
-    }
-    if (platform === "darwin") {
-      const appSupport = platformPath.join(homeDir, "Library", "Application Support")
-      return [
-        {
-          id: "chrome",
-          name: "Google Chrome",
-          inspectUrl: "chrome://inspect/#remote-debugging",
-          userDataDir: platformPath.join(appSupport, "Google", "Chrome"),
-        },
-        {
-          id: "chrome",
-          name: "Google Chrome Beta",
-          inspectUrl: "chrome://inspect/#remote-debugging",
-          userDataDir: platformPath.join(appSupport, "Google", "Chrome Beta"),
-        },
-        {
-          id: "chrome",
-          name: "Google Chrome Dev",
-          inspectUrl: "chrome://inspect/#remote-debugging",
-          userDataDir: platformPath.join(appSupport, "Google", "Chrome Dev"),
-        },
-        {
-          id: "chrome",
-          name: "Google Chrome Canary",
-          inspectUrl: "chrome://inspect/#remote-debugging",
-          userDataDir: platformPath.join(appSupport, "Google", "Chrome Canary"),
-        },
-        {
-          id: "edge",
-          name: "Microsoft Edge",
-          inspectUrl: "edge://inspect/#remote-debugging",
-          userDataDir: platformPath.join(appSupport, "Microsoft Edge"),
-        },
-        {
-          id: "edge",
-          name: "Microsoft Edge Beta",
-          inspectUrl: "edge://inspect/#remote-debugging",
-          userDataDir: platformPath.join(appSupport, "Microsoft Edge Beta"),
-        },
-        {
-          id: "edge",
-          name: "Microsoft Edge Dev",
-          inspectUrl: "edge://inspect/#remote-debugging",
-          userDataDir: platformPath.join(appSupport, "Microsoft Edge Dev"),
-        },
-        {
-          id: "edge",
-          name: "Microsoft Edge Canary",
-          inspectUrl: "edge://inspect/#remote-debugging",
-          userDataDir: platformPath.join(appSupport, "Microsoft Edge Canary"),
-        },
-        {
-          id: "brave",
-          name: "Brave",
-          inspectUrl: "brave://inspect/#remote-debugging",
-          userDataDir: platformPath.join(appSupport, "BraveSoftware", "Brave-Browser"),
-        },
-        {
-          id: "chromium",
-          name: "Chromium",
-          inspectUrl: "chrome://inspect/#remote-debugging",
-          userDataDir: platformPath.join(appSupport, "Chromium"),
-        },
-      ]
-    }
-    const configHome = env.CHROME_CONFIG_HOME?.trim() || env.XDG_CONFIG_HOME?.trim() || platformPath.join(homeDir, ".config")
-    return [
-      {
-        id: "chrome",
-        name: "Google Chrome",
-        inspectUrl: "chrome://inspect/#remote-debugging",
-        userDataDir: env.CHROME_USER_DATA_DIR?.trim() || platformPath.join(configHome, "google-chrome"),
-      },
-      {
-        id: "chrome",
-        name: "Google Chrome Beta",
-        inspectUrl: "chrome://inspect/#remote-debugging",
-        userDataDir: platformPath.join(configHome, "google-chrome-beta"),
-      },
-      {
-        id: "chrome",
-        name: "Google Chrome Dev",
-        inspectUrl: "chrome://inspect/#remote-debugging",
-        userDataDir: platformPath.join(configHome, "google-chrome-unstable"),
-      },
-      {
-        id: "edge",
-        name: "Microsoft Edge",
-        inspectUrl: "edge://inspect/#remote-debugging",
-        userDataDir: platformPath.join(configHome, "microsoft-edge"),
-      },
-      {
-        id: "edge",
-        name: "Microsoft Edge Beta",
-        inspectUrl: "edge://inspect/#remote-debugging",
-        userDataDir: platformPath.join(configHome, "microsoft-edge-beta"),
-      },
-      {
-        id: "edge",
-        name: "Microsoft Edge Dev",
-        inspectUrl: "edge://inspect/#remote-debugging",
-        userDataDir: platformPath.join(configHome, "microsoft-edge-dev"),
-      },
-      {
-        id: "brave",
-        name: "Brave",
-        inspectUrl: "brave://inspect/#remote-debugging",
-        userDataDir: platformPath.join(configHome, "BraveSoftware", "Brave-Browser"),
-      },
-      {
-        id: "chromium",
-        name: "Chromium",
-        inspectUrl: "chrome://inspect/#remote-debugging",
-        userDataDir: platformPath.join(configHome, "chromium"),
-      },
-    ]
+    return profiles.resolveDefaultBrowserUserDataDirs(input)
   }
-
   export const probeLoopbackHost = loopback.probeLoopbackHost
   export const probeLoopbackTcpPort = loopback.probeLoopbackTcpPort
 
@@ -656,16 +466,19 @@ export namespace BrowserRuntime {
       })
     }
     try {
+      const deadline = Date.now() + resolveBrowserLaunchTimeoutMs(input.timeoutMs)
       const { chromium } = await loadPlaywright()
+      const remaining = deadline - Date.now()
+      if (remaining <= 0) throw new Error("Chrome connection timed out")
       const browser = await chromium.connectOverCDP(input.endpointURL, {
         headers: input.headers,
         noDefaults: input.target === "extension" || input.target === "remote_debugging",
-        timeout: resolveBrowserLaunchTimeoutMs(input.timeoutMs),
+        timeout: remaining,
       })
       // For a connectOverCDP handle Playwright binds close to this client's
       // transport. No process or default context is owned by this connection.
       let disposal: Promise<void> | undefined
-      return { browser, disposeTransport: () => disposal ??= browser.close() }
+      return { browser, disposeTransport: () => (disposal ??= browser.close()) }
     } catch (error) {
       const detail = error instanceof Error ? error.message.split("\n")[0] : String(error)
       throw new RuntimeError(cdpConnectionDiagnostic(input.target, detail), { cause: error })
@@ -719,18 +532,30 @@ export namespace BrowserRuntime {
       input?.userDataDir ?? resolveManagedChromeUserDataDir({ env }),
       { env },
     )
-    const runningEndpoint = await tryResolveChromeCdpEndpoint(userDataDir)
-    if (runningEndpoint) {
-      const reused = await connectPlaywrightBrowserOverCdpInNodeProcess({
-        endpointURL: runningEndpoint,
-        timeoutMs: input?.timeoutMs,
+    const deadline = Date.now() + resolveChromeCdpStartupTimeoutMs(input?.startupTimeoutMs, env)
+    const remaining = () => Math.max(0, Math.ceil(deadline - Date.now()))
+    const probe = () => readEndpoint(userDataDir, AbortSignal.timeout(remaining())).catch(() => undefined)
+    const connect = async (endpointURL: string) => {
+      // A zero timeout would select the independent browser launch default.
+      const budget = remaining()
+      if (!budget) return
+      return connectPlaywrightBrowserOverCdpInNodeProcess({
+        endpointURL,
+        timeoutMs: Math.min(budget, resolveBrowserLaunchTimeoutMs(input?.timeoutMs)),
         target: "chrome",
       }).catch(() => undefined)
+    }
+    const runningEndpoint = await probe()
+    if (runningEndpoint) {
+      const reused = await connect(runningEndpoint)
       if (reused) return reused
     }
+    if (!remaining()) throw new RuntimeError(cdpConnectionDiagnostic("chrome", "Chrome startup timed out"))
     const executablePath = await findBrowserExecutable(input?.executablePath)
     await fs.mkdir(userDataDir, { recursive: true, mode: 0o700 })
     if (process.platform !== "win32") await fs.chmod(userDataDir, 0o700)
+    if (!remaining())
+      throw new RuntimeError(managedChromeStartupDiagnostic({ executablePath, userDataDir, exitCode: null }))
     const child = await NodeProcess.spawn({
       command: { executable: executablePath, args: managedChromeLaunchArgs(userDataDir) },
       ownership: "detached",
@@ -751,21 +576,16 @@ export namespace BrowserRuntime {
         exitCode = exitCode ?? -1
       },
     )
-    const deadline = Date.now() + resolveChromeCdpStartupTimeoutMs(input?.startupTimeoutMs, env)
-    while (Date.now() < deadline) {
-      const endpointURL = await tryResolveChromeCdpEndpoint(userDataDir)
+    while (remaining() > 0) {
+      const endpointURL = await probe()
       if (endpointURL && endpointURL !== runningEndpoint) {
-        const connected = await connectPlaywrightBrowserOverCdpInNodeProcess({
-          endpointURL,
-          timeoutMs: input?.timeoutMs,
-          target: "chrome",
-        }).catch(() => undefined)
+        const connected = await connect(endpointURL)
         if (connected) return connected
       }
       // A browser that hands its command line to an instance already owning the
       // profile exits at once; waiting out the full deadline would hide that.
       if (exitCode !== null) break
-      await delay(100)
+      await delay(Math.min(100, remaining()))
     }
     throw new RuntimeError(managedChromeStartupDiagnostic({ executablePath, userDataDir, exitCode, spawnError }))
   }
@@ -800,14 +620,18 @@ export namespace BrowserRuntime {
     })
     const target = input?.browserId
       ? discovery.browsers.find((item) => item.id === input.browserId)
-      : discovery.activeBrowser ?? undefined
+      : (discovery.activeBrowser ?? undefined)
     if (!target) {
       throw new RuntimeError(cdpConnectionDiagnostic("remote_debugging", "No active DevToolsActivePort detected"))
     }
     const timeoutMs = input?.timeoutMs ?? 45_000
     let bridge: Awaited<ReturnType<typeof openNativeRemoteDebuggingBridge>>
     try {
-      bridge = await openNativeRemoteDebuggingBridge({ endpointURL: target.endpointURL, timeoutMs, signal: input?.signal })
+      bridge = await openNativeRemoteDebuggingBridge({
+        endpointURL: target.endpointURL,
+        timeoutMs,
+        signal: input?.signal,
+      })
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error)
       throw new RuntimeError(cdpConnectionDiagnostic("remote_debugging", detail), { cause: error })
@@ -821,8 +645,7 @@ export namespace BrowserRuntime {
       let disposal: Promise<void> | undefined
       return {
         browser: connection.browser,
-        disposeTransport: () =>
-          (disposal ??= connection.disposeTransport().finally(() => bridge.close())),
+        disposeTransport: () => (disposal ??= connection.disposeTransport().finally(() => bridge.close())),
         browserInfo: target,
       }
     } catch (error) {

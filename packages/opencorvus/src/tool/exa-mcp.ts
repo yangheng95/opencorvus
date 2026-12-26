@@ -198,6 +198,7 @@ export async function exaMcpCall(opts: {
         proxiedFetchInit(
           {
             method: "POST",
+            credentials: "same-origin",
             headers,
             body: requestBody,
             signal: requestSignal,
