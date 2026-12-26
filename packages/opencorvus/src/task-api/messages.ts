@@ -561,12 +561,24 @@ export async function getTaskOperatorModelContext(taskID: string) {
       `Task ${task.id} has no root session — cannot resolve operator model context; recreate the task or repair task.session_id`,
     )
   }
-  const ctx = await messageContext(task.session_id, task.id)
-  return {
-    taskID: task.id,
-    sessionID: task.session_id,
-    agent: ctx.agent,
-    model: ctx.model,
-    variant: ctx.variant,
+  const sessionID = task.session_id
+  const resolveContext = async () => {
+    const ctx = await messageContext(sessionID, task.id)
+    return {
+      taskID: task.id,
+      sessionID,
+      agent: ctx.agent,
+      model: ctx.model,
+      variant: ctx.variant,
+    }
   }
+  const active = Instance.current()
+  if (active && active.project.id === task.project_id) {
+    return resolveContext()
+  }
+  const rootSession = await Session.get(sessionID)
+  return Instance.provideProjectIdentity({
+    directory: rootSession.directory,
+    fn: resolveContext,
+  })
 }

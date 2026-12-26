@@ -286,6 +286,15 @@ export function fileMutations(files: ToolFiles, ctx: Pick<Tool.Context, "session
       await exclusive(files, candidate, before.bytes, before.stamp.mode)
       try {
         const formatted = await format(candidate)
+        const formatFailed =
+          formatted !== null &&
+          typeof formatted === "object" &&
+          "failed" in formatted &&
+          (formatted as { failed?: unknown }).failed === true
+        if (formatFailed) {
+          await verify(files, file, before)
+          return { formatted, afterBytes: Buffer.from(publication.verified!.bytes) }
+        }
         const after = await snapshot(files, candidate, false)
         ctx.abort.throwIfAborted()
         if (after.bytes.equals(before.bytes)) await verify(files, file, before)

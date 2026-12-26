@@ -71,6 +71,27 @@ export const DeclarativeHookEntrySchema = z
         message: "http hook requires a valid 'url' field",
       })
     }
+    if (entry.async === true && entry.fail_closed === true) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["fail_closed"],
+        message: "async hooks cannot set fail_closed: true because asynchronous execution cannot block the triggering action",
+      })
+    }
+    if (entry.matcher) {
+      const trimmed = entry.matcher.trim()
+      if (trimmed.startsWith("/") && trimmed.endsWith("/") && trimmed.length >= 2) {
+        try {
+          new RegExp(trimmed.slice(1, -1))
+        } catch (error) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ["matcher"],
+            message: `Invalid hook matcher regular expression: ${error instanceof Error ? error.message : String(error)}`,
+          })
+        }
+      }
+    }
   })
 
 export type DeclarativeHookEntry = z.infer<typeof DeclarativeHookEntrySchema>

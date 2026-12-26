@@ -253,71 +253,14 @@ async function executeHttpHook(input: {
       stderr: "Invalid HTTP hook URL: must use an http: or https: URL with a host",
     }
   }
-  const parsedUrl = new URL(url)
-  const allowPrivate = input.entry.allow_private_network === true
-  if (!allowPrivate) {
-    const normalizedHost = normalizeHostname(parsedUrl.hostname)
-    if (isPrivateOrLoopbackHost(normalizedHost)) {
-      return {
-        exitCode: 1,
-        timedOut: false,
-        stdout: "",
-        stderr: `Blocked HTTP hook target: private or loopback host '${parsedUrl.hostname}' is denied by default (set allow_private_network: true to allow)`,
-      }
-    }
-    if (net.isIP(normalizedHost) === 0) {
-      const lookupFn =
-        input.lookup ??
-        (async (hostname: string): Promise<readonly ResolvedHostAddress[]> => {
-          const addresses = await dnsLookup(hostname, { all: true })
-          return addresses.map((item) => ({ address: item.address }))
-        })
-      let resolved: readonly ResolvedHostAddress[]
-      try {
-        resolved = await lookupFn(normalizedHost)
-      } catch (error) {
-        return {
-          exitCode: 1,
-          timedOut: false,
-          stdout: "",
-          stderr: `HTTP hook DNS lookup failed for '${parsedUrl.hostname}': ${error instanceof Error ? error.message : String(error)}`,
-        }
-      }
-      if (resolved.length === 0) {
-        return {
-          exitCode: 1,
-          timedOut: false,
-          stdout: "",
-          stderr: `HTTP hook DNS lookup returned no addresses for '${parsedUrl.hostname}'`,
-        }
-      }
-      for (const candidate of resolved) {
-        if (isPrivateOrLoopbackHost(candidate.address)) {
-          return {
-            exitCode: 1,
-            timedOut: false,
-            stdout: "",
-            stderr: `Blocked HTTP hook target: host '${parsedUrl.hostname}' resolved to private or loopback address '${candidate.address}' (set allow_private_network: true to allow)`,
-          }
-        }
-      }
-    }
-  }
-  const redacted = ProviderError.redactSensitiveProviderValue(input.payload)
-  const headers = new Headers()
-  for (const [key, value] of Object.entries(input.entry.headers ?? {})) {
-    headers.set(key, value)
-  }
-  if (!headers.has("content-type")) {
-    headers.set("content-type", "application/json")
-  }
-  headers.set("x-opencorvus-hook-event", input.event)
-  const controller = new AbortController()
-  let timedOutByTimer = false
-  const onExternalAbort = () => controller.abort(input.signal?.reason)
   if (input.signal?.aborted) {
     return { exitCode: null, timedOut: false, stdout: "", stderr: "HTTP hook aborted" }
   }
+  const parsedUrl = new URL(url)
+  const allowPrivate = input.entry.allow_private_network === true
+  const controller = new AbortController()
+  let timedOutByTimer = false
+  const onExternalAbort = () => controller.abort(input.signal?.reason)
   input.signal?.addEventListener("abort", onExternalAbort, { once: true })
   const timer = setTimeout(() => {
     timedOutByTimer = true
@@ -325,6 +268,89 @@ async function executeHttpHook(input: {
   }, timeoutMs)
   timer.unref?.()
   try {
+    if (!allowPrivate) {
+      const normalizedHost = normalizeHostname(parsedUrl.hostname)
+      if (isPrivateOrLoopbackHost(normalizedHost)) {
+        return {
+          exitCode: 1,
+          timedOut: false,
+          stdout: "",
+          stderr: `Blocked HTTP hook target: private or loopback host '${parsedUrl.hostname}' is denied by default (set allow_private_network: true to allow)`,
+        }
+      }
+      if (net.isIP(normalizedHost) === 0) {
+        const lookupFn =
+          input.lookup ??
+          (async (hostname: string): Promise<readonly ResolvedHostAddress[]> => {
+            const addresses = await dnsLookup(hostname, { all: true })
+            return addresses.map((item) => ({ address: item.address }))
+          })
+        let resolved: readonly ResolvedHostAddress[]
+        try {
+          resolved = await new Promise<readonly ResolvedHostAddress[]>((resolve, reject) => {
+            if (controller.signal.aborted) {
+              reject(new Error(timedOutByTimer ? `HTTP hook DNS lookup timed out after ${timeoutMs}ms` : "HTTP hook aborted"))
+              return
+            }
+            const onAbort = () =>
+              reject(new Error(timedOutByTimer ? `HTTP hook DNS lookup timed out after ${timeoutMs}ms` : "HTTP hook aborted"))
+            controller.signal.addEventListener("abort", onAbort, { once: true })
+            lookupFn(normalizedHost).then(
+              (result) => {
+                controller.signal.removeEventListener("abort", onAbort)
+                resolve(result)
+              },
+              (error) => {
+                controller.signal.removeEventListener("abort", onAbort)
+                reject(error)
+              },
+            )
+          })
+        } catch (error) {
+          if (timedOutByTimer || input.signal?.aborted) {
+            return {
+              exitCode: null,
+              timedOut: timedOutByTimer,
+              stdout: "",
+              stderr: error instanceof Error ? error.message : String(error),
+            }
+          }
+          return {
+            exitCode: 1,
+            timedOut: false,
+            stdout: "",
+            stderr: `HTTP hook DNS lookup failed for '${parsedUrl.hostname}': ${error instanceof Error ? error.message : String(error)}`,
+          }
+        }
+        if (resolved.length === 0) {
+          return {
+            exitCode: 1,
+            timedOut: false,
+            stdout: "",
+            stderr: `HTTP hook DNS lookup returned no addresses for '${parsedUrl.hostname}'`,
+          }
+        }
+        for (const candidate of resolved) {
+          if (isPrivateOrLoopbackHost(candidate.address)) {
+            return {
+              exitCode: 1,
+              timedOut: false,
+              stdout: "",
+              stderr: `Blocked HTTP hook target: host '${parsedUrl.hostname}' resolved to private or loopback address '${candidate.address}' (set allow_private_network: true to allow)`,
+            }
+          }
+        }
+      }
+    }
+    const redacted = ProviderError.redactSensitiveProviderValue(input.payload)
+    const headers = new Headers()
+    for (const [key, value] of Object.entries(input.entry.headers ?? {})) {
+      headers.set(key, value)
+    }
+    if (!headers.has("content-type")) {
+      headers.set("content-type", "application/json")
+    }
+    headers.set("x-opencorvus-hook-event", input.event)
     const response = await fetch(url, {
       method: "POST",
       headers,

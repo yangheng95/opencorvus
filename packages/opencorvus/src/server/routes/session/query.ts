@@ -16,7 +16,7 @@ import { PromptProfile } from "@/agent/prompt-profile"
 import { Provider } from "@/provider/provider"
 import { Instance } from "@/project/instance"
 import { AuthReadUnavailableResponse, BAD_REQUEST_SCHEMA, badRequestBody, errors, namedErrorResponse } from "@/server/error"
-import { assertActiveProjectSession } from "@/server/active-project-session"
+import { assertActiveProjectSession, assertValidSessionIDParam } from "@/server/active-project-session"
 import { HttpCursorTime, HttpQueryBoolean, HttpQueryLimit, HttpSessionListQuery } from "@/server/query-schema"
 import { Identifier } from "@/id/id"
 import { InstructionPrompt } from "@/session/instruction"
@@ -236,7 +236,7 @@ export function SessionQueryRoutes() {
         }),
       ),
       async (c) => {
-        const sessionID = c.req.valid("param").sessionID
+        const sessionID = assertValidSessionIDParam(c.req.valid("param").sessionID)
         const session = await Session.assertLineageInProject({ sessionID, projectID: Instance.project.id })
         Session.assertConfigurableRoot(session)
         const overlay = Config.parseStoredOverlay(session.metadata?.configOverlay)
@@ -279,7 +279,7 @@ export function SessionQueryRoutes() {
       ),
       validator("json", Config.Overlay),
       async (c) => {
-        const sessionID = c.req.valid("param").sessionID
+        const sessionID = assertValidSessionIDParam(c.req.valid("param").sessionID)
         const patch = c.req.valid("json")
         const projectID = Instance.project.id
         const owner = await Session.assertLineageInProject({ sessionID, projectID })

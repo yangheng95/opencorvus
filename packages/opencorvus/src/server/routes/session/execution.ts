@@ -2,6 +2,7 @@ import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
 import z from "zod"
+import { assertValidDataUrlBase64 } from "@/session/text-mime"
 import { Session } from "@/session"
 import { PredictionRequest, PredictionResponse, predictNextMessage } from "@/session/composer-prediction"
 import { SessionInitializer } from "@/session/initialize"
@@ -440,6 +441,24 @@ async function preparePublicSessionPrompt(
     return {
       ok: false as const,
       message: "Control Agent messages are accepted only through the typed Control ingress.",
+    }
+  }
+  if (prompt.parts.length === 0) {
+    return {
+      ok: false as const,
+      message: "Message parts must contain at least one item.",
+    }
+  }
+  for (const part of prompt.parts) {
+    if (part.type === "file" && typeof part.url === "string" && part.url.trim().toLowerCase().startsWith("data:")) {
+      try {
+        assertValidDataUrlBase64(part.url, "session.prompt file part")
+      } catch (error) {
+        return {
+          ok: false as const,
+          message: error instanceof Error ? error.message : String(error),
+        }
+      }
     }
   }
   const runtimeContract = SessionPrompt.getSessionRuntimeContract(sessionID)

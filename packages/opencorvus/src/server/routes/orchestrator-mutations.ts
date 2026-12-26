@@ -48,7 +48,13 @@ export function orchestratorMutations() {
             ...input,
             userInput: {
               surface: "http.interaction",
-              text: input.message?.trim() || JSON.stringify(input.answers ?? input.decision ?? "allow_once"),
+              text:
+                input.message?.trim() ||
+                (input.answers !== undefined
+                  ? JSON.stringify(input.answers)
+                  : input.decision !== undefined
+                    ? JSON.stringify(input.decision)
+                    : ""),
               structured: {
                 ...(input.decision ? { decision: input.decision } : {}),
                 ...(input.answers ? { answers: input.answers } : {}),

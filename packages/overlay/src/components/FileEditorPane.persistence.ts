@@ -5,11 +5,12 @@ import { ApiError, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority
 import { jsonArtifactTree } from "../services/json-artifact"
 import { showAppDialog } from "../services/app-dialog"
 import {
-  committedFileWarning, createFileItem, fileEditorRevealRevision, fileEditorAdmissionPhase, fileEditorReserved,
-  observeFileEditorDiskChange, type FileContent, type FileEditorTarget,
+  bumpFileWorkbenchRevision, committedFileWarning, createFileItem, fileEditorRevealRevision, fileEditorAdmissionPhase,
+  fileEditorReserved, observeFileEditorDiskChange, type FileContent, type FileEditorTarget,
 } from "../services/file-workbench"
 import { sameTableOwner, type TableOwner } from "../utils/delimited-text-edit"
 import { activeDirectory } from "../services/workspace"
+import { projectDirectoryKey } from "../utils/project-directory"
 import { t } from "../utils/i18n"
 import { formatErrorDetails } from "../utils/error-details"
 import { classifyProjectPathInput, isWindowsPath, normalizeProjectFilePath } from "../utils/server-path"
@@ -514,6 +515,9 @@ export function createFilePersistence(
         if (ownsSubmittedDraft) setDraft(next.content)
         bumpDraftRevision(n => n + 1)
       })
+      if (isApiAuthorityCurrent(authority) && projectDirectoryKey(file.directory) === projectDirectoryKey(activeDirectory())) {
+        bumpFileWorkbenchRevision()
+      }
       return ownsSubmittedDraft
     }
     setSaving(true)

@@ -46,6 +46,13 @@ function runOriginLabel(origin: string | undefined): string {
   }
 }
 
+function isAutomationTargetUnavailable(automation: {
+  target: { scope: string }
+  targetSession: { id: string } | null
+}): boolean {
+  return automation.target.scope === "session" && !automation.targetSession
+}
+
 export function ScheduledAutomationsView(props: { controller: ScheduledAutomationsController }) {
   const controller = props.controller
   const view = createAutomationViewModel(controller)
@@ -322,6 +329,11 @@ export function ScheduledAutomationsView(props: { controller: ScheduledAutomatio
                               {t(deletionNeedsRetry(automation().id) ? "automations.deletion_unconfirmed"
                                 : statusNeedsCheck() ? "automations.status.unconfirmed" : `automations.status.${automation().status}`)}
                             </Badge>
+                            <Show when={!statusNeedsCheck() && !deletionNeedsRetry(automation().id) && isAutomationTargetUnavailable(automation())}>
+                              <Badge tone="warn" data-ui="automation-target-unavailable">
+                                {t("automations.session_target_unavailable")}
+                              </Badge>
+                            </Show>
                           </div>
                           <Show when={selectedRecurrence()}>{(parsed) => <p>{recurrenceSummary(parsed())}</p>}</Show>
                         </div>
@@ -333,12 +345,17 @@ export function ScheduledAutomationsView(props: { controller: ScheduledAutomatio
                             tone="neutral"
                             data-ui="automation-run-now"
                             disabled={deletionNeedsRetry(automation().id) ||
+                              isAutomationTargetUnavailable(automation()) ||
                               (selectedPending() && !hasUnconfirmedRun(automation().id))}
                             aria-disabled={Boolean(busyAction()) || checkingStatus() || undefined}
                             aria-busy={runningAutomationID() === automation().id || undefined}
-                            title={hasUnconfirmedRun(automation().id) ? t("automations.retry_run_hint") : undefined}
+                            title={isAutomationTargetUnavailable(automation())
+                              ? t("automations.session_target_unavailable")
+                              : hasUnconfirmedRun(automation().id) ? t("automations.retry_run_hint") : undefined}
                             onClick={() => {
-                              if (!busyAction() && !checkingStatus()) void performRun(automation().id)
+                              if (!busyAction() && !checkingStatus() && !isAutomationTargetUnavailable(automation())) {
+                                void performRun(automation().id)
+                              }
                             }}
                           >
                             <Icon name={runningAutomationID() === automation().id ? "loading" : "run"} />
@@ -537,10 +554,15 @@ export function ScheduledAutomationsView(props: { controller: ScheduledAutomatio
                                   <Show when={runsByID().get(runID)}>
                                     {(run) => (
                                       <div class="automation-run-row">
-                                        <Badge tone={outcomeTone(run().outcome)} size="sm">
+                                        <Badge
+                                          tone={run().disposition === "target_deleted" ? "warn" : outcomeTone(run().outcome)}
+                                          size="sm"
+                                        >
                                           {run().disposition === "superseded"
                                             ? t("automations.outcome.stopped")
-                                            : t(`automations.outcome.${run().outcome}`)}
+                                            : run().disposition === "target_deleted"
+                                              ? t("automations.disposition.target_deleted")
+                                              : t(`automations.outcome.${run().outcome}`)}
                                         </Badge>
                                         <Badge tone="neutral" size="sm" data-ui="automation-run-origin">
                                           {runOriginLabel("origin" in run() ? (run() as { origin?: string }).origin : undefined)}

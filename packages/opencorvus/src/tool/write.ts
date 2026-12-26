@@ -153,6 +153,7 @@ export const WriteTool = Tool.define("write", {
         ...textChange,
       }
       FileTime.read(ctx.sessionID, filepath, committedBytes, ctx.messageID)
+      const afterMode = (await files.stat(filepath).catch(() => undefined))?.mode
       const checkpointWarning = await FileCheckpoints.recordCommitted({
         sessionID: ctx.sessionID,
         messageID: ctx.messageID,
@@ -162,6 +163,7 @@ export const WriteTool = Tool.define("write", {
             filePath: filepath,
             existedBefore: exists,
             beforeMode: stat?.mode,
+            afterMode,
             ...(priorBytesForCheckpoint ? { beforeBytes: priorBytesForCheckpoint } : {}),
             afterBytes: committedBytes,
           },

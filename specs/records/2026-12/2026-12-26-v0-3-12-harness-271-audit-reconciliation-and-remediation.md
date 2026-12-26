@@ -1,0 +1,448 @@
+# OpenCorvus v0.3.12 十七轮实机审计（271 项缺陷）对账与分批根因整改方案
+
+> 日期：2026-12-26  
+> 审计基线：`/Applications/OpenCorvus.app` `v0.3.12`（对应提交 `d7973c776`）  
+> 当前仓库基线：`HEAD` `c2750b9d5`（`v0.3.12` 之后已累计 46 笔提交，含 Round 14–17 系统性收敛波次与多轮实机修复）
+
+---
+
+## Recall（原始要求、边界与已读证据）
+
+1. **用户原始要求**
+   - 用户提交了十七轮实机测试总报告《OpenCorvus 0.3.12 Harness 实机测试与裁决总报告》，累计去重归并 **271 项确认缺陷**（4 项 P0、67 项 P1、149 项 P2、51 项 P3，编号 `F-01 ~ F-271`）与 118 项排伪/正向确认项。
+   - 经与用户对齐并确认（多选澄清 A1/A2）：
+     - **执行范围（A1）**：先将 271 项逐一与 `HEAD` 当前源码完成精确对账，把完整 271 项台账与分批整改方案落盘至 `specs/records/2026-12/`（同步更新索引），随后立即执行 **Batch 1**（全部仍未修复的 P0 与高价值零冲突 P1/关联 P2 根因修复 + 聚焦正向契约测试 + 全套静态/架构门禁验证 + 精确路径提交与推送）。
+     - **并发与脏文件安全围栏（A2）**：共享工作区存在并行任务正在修改约 200 个文件（含 `packages/sdk/openapi.json`、`packages/sdk/js/src/gen/types.gen.ts` 及部分 `packages/opencorvus/src/**`、`packages/overlay/src/**`）。Batch 1 **严格只修改 100% 干净文件**，禁止触碰任何当前脏文件或未跟踪文件，禁止引发 `packages/sdk/openapi.json` 漂移冲突；涉及脏文件或 OpenAPI Specification（OpenAPI，开放接口规范）结构变更的条目显式归入 Batch 2。
+2. **硬约束与验收指标（源自 `AGENTS.md` 与 `specs/current/architecture/**`）**
+   - 单一可执行事实来源（Single Executable Source of Truth）：禁止 fallback（后备路径）、旧协议兼容层、双读写、影子状态或表面补丁。
+   - 所有 Large Language Model（LLM，大语言模型）调用保持流式；零显式 `any` 或 TypeScript 抑制注释；禁止改写已交付数据库迁移（Batch 1 零数据库 schema 变更）。
+   - 测试规范：仅编写聚焦的**正向契约测试**（验证具体输出、状态、事件或错误码/错误类型），禁止以“不发生/不存在/不包含”为核心的纯负向测试，禁止新增、修改或运行任何 User Interface（UI，用户界面）自动化测试。
+   - 验证门禁：`packages/opencorvus` `typecheck`、聚焦 `bun test`、`bun run api:routes-check`、`bun run docs:check`、`bun run check:architecture-index`、`bun run check:module-topology`、`bun run check:package-topology`、`bun run check:dead-code`。
+   - Git 安全：绝不使用 `git reset`、`git clean`、`git rebase`、`--force` 或 `--no-verify`；按精确路径提交，提交后自动拉取合并 upstream（上游分支）并推送。
+3. **已读资料与全仓搜索证据**
+   - 架构真相源：`specs/current/architecture/README.md`、`02-data.md`（确认 `task_completion_decision` 已在 `0020-stateless-squad-task` 退役）、`07-panel.md`（确认 `/file/source-content` 绝对路径引用契约与看板验收约束）、`task-control-plane.md`。
+   - 近期审计记录：`2026-12-26-real-machine-audit-remediation.md`、`2026-12-26-real-machine-audit-round4-remediation.md`、`2026-12-26-harness-execution-cli-space-real-machine-audit-and-optimization.md`、`2026-12-26-harness-slices-i-j-real-machine-audit-and-optimization.md`。
+   - 代码核验与全仓搜索：逐文件读取并交叉验证 `file/read.ts`、`shell/process-supervisor/spawn.ts`、`session/shell-exec.ts`、`session/message-identity.ts`、`memory/global-user-memory-facts.ts`、`memory/rollout-summary.ts`、`server/validator.ts`、`server/routes/attachment.ts`、`server/web-embed-probe.ts`、`server/routes/global.ts`、`format/index.ts`、`tool/file-mutations.ts`、`tool/apply_patch.ts`、`tool/edit.ts`、`tool/write.ts`、`hooks/matcher.ts`、`hooks/index.ts`、`snapshot/checkpoint.ts`、`session/rewind.ts`、`work-artifact/validation-authority.ts`、`engine/mailbox.ts`、`task-api/interactions.ts`、`server/routes/orchestrator-mutations.ts`、`server/routes/session/{shared,execution,query,conversation}.ts`、`task-api/retention.ts`、`task-api/messages.ts`、`file/ripgrep.ts`、`server/error-handler.ts`、`session/text-mime.ts`、`server/active-project-session.ts`、`server/routes/gateway.ts`、`workbench/board.ts`、`mission/public-session-authority.ts` 及相关测试文件。
+
+---
+
+## 一、271 项对账总览与分批路线图
+
+| 归类 | 条目数 | 构成与处置策略 |
+|---|---:|---|
+| **已在 HEAD 修复 / 部分修复** | **8** | `F-01`（P0）、`F-03`（P1）、`F-19`（P2）、`F-61`（P1，Worktree 脏保护已修）、`F-68`（P1，Grants 投影已修）、`F-113`（P2）、`F-138`（P2，全局配置隔离已修）、`F-210`（P1） |
+| **Batch 1（本轮立即实施 · 100% 干净文件零冲突）** | **26** | 14 组根因整改包（`B1-01 ~ B1-14`），覆盖 **2 项 P0 彻底关闭 + 1 项 P0 核心隔离修复 + 14 项 P1（10 项彻底关闭 + 4 项核心根因修复）+ 9 项 P2（8 项彻底关闭 + 1 项核心 500 修复）**，零 OpenAPI 冲突、零脏文件碰撞 |
+| **Batch 2（延后 · 脏文件避让 / OpenAPI / 架构契约 / 打包 / UI P1）** | **48** | 25 项位于当前共享工作区并行脏文件上的 P1 + 23 项涉及架构契约决策（如 `F-194` 退役 `task_completion_decision` 后看板验收模型对齐）、macOS 签名/Transparency, Consent, and Control（TCC，macOS 隐私访问控制，如 `F-04`/`F-32`）、OpenAPI 结构演进或 Overlay UI 视觉实测的 P1 |
+| **Batch 3（延后 · P2 系统性收敛队列）** | **138** | 剩余 P2 协议/运行时/工具/前端碎片收敛 |
+| **Batch 4（延后 · P3 治理债队列）** | **51** | P3 命名化石、Schema 冗余与治理债清理 |
+| **合计** | **271** | 100% 全覆盖 `F-01 ~ F-271`，无遗漏、无重复 |
+
+---
+
+## 二、Batch 1（14 组根因整改包）深度根因与影响面分析
+
+> 遵循 `AGENTS.md` 第一节与第二节：每项改动均已完成可观察现象、直接触发点、数据/控制流根因、旧路径未根治原因、调用点、公共契约、数据、测试与风险分析；所有目标文件在动工前均确认 `git status --short` 为空。
+
+### B1-01｜`F-28`（P0）｜`/file/source-content` 与 `/file/download?scope=source` 越界任意文件读取
+
+- **现象与触发点**：在无认证回环服务下，向 `GET /file/source-content?directory=<sandbox>&path=<host-file>` 或 `GET /file/download?directory=<sandbox>&scope=source&path=<host-file>` 传入工作区外从未被任何会话引用过的宿主机绝对路径，直接返回 HTTP 200 及原始文件内容。
+- **数据/控制流根因**：`packages/opencorvus/src/file/read.ts` 的 `resolveSourceFilePath(file)` 仅校验 `path.isAbsolute(file)`，再经 `PromotionJournal.resolveSourcePath(...)`（非晋升路径原样返回 `file`）和 `realpathIfExists(source)`，**完全未校验**目标路径是否位于当前项目允许范围（`isPathAllowed`）或是否对应本项目已持久化的 `source-file` 引用。
+- **架构与调用点核验**：`specs/current/architecture/07-panel.md` 明确外部路径仅作为已持久化的来源引用保留其绝对路径契约；全仓 6 个相关测试中 5 个使用项目内路径，仅 `test/file-source-content.test.ts` 未先落盘 `source-file` 引用直接调用 `File.readSource(tmpPath)`。
+- **根因方案**：在 `resolveSourceFilePath` 中校验：若 `await isPathAllowed(physical)` 为真则放行；否则在数据库中查询当前项目 `Instance.project.id` 下未删除会话的 `PartTable` 中是否存在 `type = 'source-file'` 且其 `path`（规范化及 `realpathIfExists` 后）与 `file`/`source`/`physical` 精确匹配的持久化引用；两者均不满足时抛出 `fileInvalidPath`（HTTP 400 `FileInvalidPathError`）。同步更新 `test/file-source-content.test.ts` 落盘真实 `source-file` 分片并增加未引用仓外路径返回 400 的正向契约测试。
+- **风险与边界**：不破坏项目内文件、工作树、附件与已晋升文件路径的既有读取；不改动数据库表结构或 OpenAPI。
+
+### B1-02｜`F-29`（P0）｜打包版 `POST /session/{id}/shell` 执行侧车自身并打印 `opencorvus --help`
+
+- **现象与触发点**：在 Bun 单文件编译的发行侧车上调用 `POST /session/{id}/shell` 时，实际输出不是用户 Shell 命令结果，而是 `opencorvus --help` 文本且退出码 1。
+- **数据/控制流根因**：`packages/opencorvus/src/shell/process-supervisor/spawn.ts` 的 `gatedRuntimeShellCommand`（Portable Operating System Interface，POSIX，可移植操作系统接口）与 `defaultSpawnGatedShell`（Windows）均以 `process.execPath` 运行 `-e GATED_RUNTIME_SHELL_SCRIPT`。在单文件打包二进制中，`process.execPath` 指向 `opencorvus` 自身而非 `bun`，未设置 `BUN_BE_BUN: "1"` 时不会进入 Bun JavaScript 运行时而直接执行主入口 CLI 并因未知参数 `-e` 打印帮助信息。
+- **根因方案**：在 `gatedRuntimeShellCommand` 与 `defaultSpawnGatedShell` 中，向门控外层进程环境注入 `BUN_BE_BUN: "1"`，并用临时内部变量（如 `__OPENCORVUS_PREV_BUN_BE_BUN`）记录调用方原始值；在 `GATED_RUNTIME_SHELL_SCRIPT` 派生用户 Shell 子进程前构造干净的 `childEnv`（恢复或删除 `BUN_BE_BUN` 并删去临时标记变量），确保 `BUN_BE_BUN=1` 绝不泄漏至用户命令。
+
+### B1-03｜`F-226`（P1）｜`POST /session/{id}/shell` 绕过 `security_preset` 与 `bash: deny` 且未知 Agent 崩 500
+
+- **现象与触发点**：在已配置 `security_preset: "read-only"` 或 `permission_rules: { deny: ["bash"] }` 的会话上调用 `POST /session/{id}/shell`，命令仍以宿主非沙箱形态执行；传入不存在的 `agent` 名称时抛出未映射 `Error` 导致未声明 HTTP 500。
+- **数据/控制流根因**：
+  1. `packages/opencorvus/src/session/shell-exec.ts` 的 `executeShell` 已解析 `EffectiveConfig`（含 `security_preset`、`sandbox`、`permission_rules`），但从头到尾未调用 `PermissionPolicyRules.evaluatePermissionRules`（对 `bash` 拒绝规则或需确认模式放行），也未调用 `Sandbox.resolvePolicy` / `Sandbox.wrapShellCommand` 对命令行加壳隔离。
+  2. `packages/opencorvus/src/session/message-identity.ts:122` 在 `agentID` 不属于 `PrimaryAssistantRegistry` 或固定角色不匹配时抛出裸 `Error`，被错误处理器落成 HTTP 500。
+- **根因方案**：
+  1. 在 `executeShell` 持久化消息对之前，依据有效配置执行权限规则判定（`PermissionPolicyRules.evaluatePermissionRules` 命中 `deny` 立即抛出 `PermissionAuthority.RejectedError`；若 `security_preset === "read-only"` 或 `sandbox.mode === "read-only"`，复用 `Sandbox.resolvePolicy` 与 `Sandbox.wrapShellCommand` 在只读沙箱策略下执行并拒绝不安全的写重定向/不可用后端降级；保持非沙箱全访问模式下的既有测试完全兼容）。
+  2. 在 `session/message-identity.ts` 中，对无效/不匹配的请求 `agentID` 抛出已注册 HTTP 400 的 `ConfigCandidateValidationError`，彻底消除未声明 500。
+
+### B1-04｜`F-02`（P0 核心隔离）+ `F-60`（P1 核心屏蔽）｜全局记忆 `USER_MEMORY.MD` 跨作用域污染控制
+
+- **现象与触发点**：隔离沙箱会话的临时/审计指令在后台自动提炼出 `globalPreferenceSignals` 并晋升写入用户全局 `USER_MEMORY.MD`；即使会话配置覆盖禁用 `experimental.memory.global_enabled: false`，提取或聚合仍可能绕过。
+- **数据/控制流根因**：
+  1. `memory/rollout-summary.ts` 在提取单会话 rollout 摘要时按项目级配置判断 `globalEnabled`，未读取该会话的 `EffectiveConfig.effective({ sessionID })` 覆盖层。
+  2. `memory/global-user-memory-facts.ts` 的 `collectActiveGlobalSources` 在聚合全库 `MemoryRolloutSummaryTable` 时未过滤会话级 `configOverlay.experimental.memory.global_enabled === false` 与 `ImplicitProject.isImplicitDirectory` 临时/匿名目录，且未暴露独立只读校验辅助函数。
+- **根因方案（Batch 1 零 OpenAPI 冲突范围）**：在 `rollout-summary.ts` 读取会话有效配置的 `memoryPolicy`；在 `global-user-memory-facts.ts` 的 `collectActiveGlobalSources` 显式排除配置了 `experimental.memory.global_enabled === false` 的会话（涵盖会话 overlay）及非持久注册目录的信号。`POST /session { ephemeral }` 公共参数与 `GET /global/user-memory` OpenAPI 新增 `consolidatedSources` 溯源字段待 `lifecycle.ts` 与 `openapi.json` 恢复干净后于 Batch 2 闭合。
+
+### B1-05｜`F-13`（P1）｜`/skill/market/search` 与 `/skill/market/detail` 的 `?directory=` 死锁
+
+- **现象与触发点**：不带 `?directory=` 调 `GET /skill/market/search` 报 `DirectoryRequiredError`（400），按 OpenAPI 与报错提示补传 `?directory=` 后又被 `SkillManager.MarketSearchInput`（`z.strictObject`）以 `Unrecognized key: "directory"` 拒绝（400）。
+- **数据/控制流根因**：`server/http-app.ts` 中间件消费 `?directory=` 路由到项目实例，同时 `server/openapi.ts` 的 `addDirectoryQueryParameter` 为全部项目作用域路由自动注入 `directory` 查询参数；但 `server/validator.ts` 直接把完整 `c.req.query()` 交给严格对象 Schema 校验，导致任何未重复声明 `directory` 的 `z.strictObject` 项目查询路由全部死锁。
+- **根因方案**：在 `packages/opencorvus/src/server/validator.ts` 中，当 `target === "query"` 且当前请求匹配 `routeRequiresProjectDirectory(c.req.path, c.req.method)`、且目标 Zod 对象 Schema 未声明 `"directory"` 键时，通过轻量请求视图在校验阶段剥离已由项目中间件消费的 `directory` 键，同时原样透传 `hono-openapi` 内部 Metadata Symbol，保证 OpenAPI 产物零变更并一次性根治所有严格查询路由的同类冲突。
+
+### B1-06｜`F-105`（P1，2/3 核心安全边界）｜目录引用路径越界与 `/global/web-embed-probe` SSRF
+
+- **现象与触发点**：`POST /attachment/directory-reference` 对 `{"path":"."}` 解析到侧车数据目录并放行 `/etc`；`GET /global/web-embed-probe` 允许探测 OpenCorvus 自身控制面端口（`http://127.0.0.1:7878/global/health`）及私网地址。
+- **根因方案**：
+  1. `packages/opencorvus/src/server/routes/attachment.ts`：相对路径按 `path.resolve(Instance.directory, selectedPath)` 解析，经 `fs.realpath` 后必须满足 `File.isPathAllowed(canonicalPath)`，越界返回 HTTP 400（不改动 OpenAPI）。
+  2. `packages/opencorvus/src/server/web-embed-probe.ts` 与 `server/routes/global.ts`：注入当前服务自身来源 `selfOrigin`（来自 `new URL(c.req.url).origin`），拒绝目标为自身服务端口（含 `127.0.0.1`/`localhost`/`[::1]` 同端口别名）、链路本地/云元数据/RFC1918 私网地址（`169.254.0.0/16`、`10.0.0.0/8`、`172.16.0.0/12`、`192.168.0.0/16`、`fc00::/7`、`fe80::/10`、`0.0.0.0/8`），并改用 `redirect: "manual"`（最多 5 跳）逐跳校验目标 URL 与 Domain Name System（DNS，域名系统）解析结果，同时保留本地不同端口开发预览应用（`Local Dev App`，与 `test/server/web-embed-probe.test.ts` 契约一致）。
+  3. `/global/publication/source` 快照脱敏与配置密钥清理归 Batch 2 统一治理（联动 `F-79`/`F-82`）。
+
+### B1-07｜`F-227`（P1）+ `F-231`（P2）+ `F-232`（P2）｜写事务格式化失败损坏文件、`apply_patch` 移动丢 `+x`、内置 Formatter 超时覆盖探测
+
+- **根因方案**：
+  1. `packages/opencorvus/src/format/index.ts`：`Format.file` 遇到非零退出码或异常时返回 `{ warning, failed: true }`；`rebuildState` 仅在用户显式配置自定义 `command` 时将 `enabled` 设为常量 `true`，仅覆盖 `timeout`/`environment` 时保留原内置 `which(...)` 探测器且不盲目开启失效格式化器。
+  2. `packages/opencorvus/src/tool/file-mutations.ts`：`fileMutations.format` 收到 `failed: true` 时**严禁**用被部分修改的候选文件替换目标文件，保持原已提交内容完好并回传告警。
+  3. `packages/opencorvus/src/tool/apply_patch.ts`：Move 分支调用 `mutations.create(destPath, submittedBytes, beforeMode)` 保留原 POSIX 权限位。
+
+### B1-08｜`F-249`（P1）+ `F-254`（P2）｜声明式 Hook 冲突组合、非法正则静默折叠与 HTTP DNS 超时逃逸
+
+- **根因方案**：
+  1. `packages/opencorvus/src/hooks/matcher.ts`：在 `DeclarativeHookEntrySchema.superRefine` 中同步拒绝 `entry.async === true && entry.fail_closed === true`（与 RSI Genome `hook_dependency_conflict` 单一事实对齐），并校验形如 `/pattern/` 的 `matcher` 必须能构造合法 `RegExp`。
+  2. `packages/opencorvus/src/hooks/index.ts`：`executeHttpHook` 在进入 DNS 查询之前即校验 `input.signal?.aborted` 并启动共享 `timeout_ms` 倒计时，将 DNS 解析纳入同一超时与取消预算中，超期返回 `timedOut: true, exitCode: null`。
+
+### B1-09｜`F-250`（P1）+ `F-162`（P1 核心）｜检查点 `afterMode` 权限保护与满百淘汰显式追踪
+
+- **根因方案**：
+  1. `packages/opencorvus/src/snapshot/checkpoint.ts`：在 `checkpointEntry` 与 `FileCheckpointChange` 增加可选 `afterMode`（POSIX `0o777` 掩码）；在 `tool/edit.ts`、`tool/write.ts`、`tool/apply_patch.ts` 提交后采集实际文件权限写入 `afterMode`（及 `executableAfter`）。回退阶段 `observeTarget` 与 `revertFiles` 核对当前磁盘权限是否仍匹配 `afterMode`（若用户在 Agent 写入后独立修改了权限位，视为外部并发改动并安全跳过而非强行 `chmod(beforeMode)` 覆盖）。
+  2. 满 100 条淘汰时，在检查点目录旁记录持久化淘汰元数据（`eviction.json`：`evictedCount`、`earliestRetainedCreatedAt`、`lastEvictedAt`），在 `FileCheckpoints.recordCommitted` 返回显式警告，并在 `SessionRewind.preview` 暴露淘汰状态日志/内部计划字段，避免完全静默丢失历史边界（OpenAPI 响应字段扩展归 Batch 2）。
+
+### B1-10｜`F-212`（P1）｜超 50 KiB 截断的 `work_artifact_validate` 阻塞 Office 交付
+
+- **根因方案**：`packages/opencorvus/src/work-artifact/validation-authority.ts` 将 `requireWorkArtifactValidationAuthorityFromFacts` 升级为 `async`，先通过单一事实辅助 `authoritativeToolOutput(part as CompletedToolPart)` 读取完整输出（未截断时取 `rawToolResultOutput(resolved.output, part.state.metadata)`，截断落盘时直接读回磁盘原文），再执行 JSON 解析与回执校验。
+
+### B1-11｜`F-190`（P1）+ `F-107`（P2）｜已删 Task 邮箱通知幽灵残留与 `PATCH /mailbox/{id}` 崩 500
+
+- **根因方案**：`packages/opencorvus/src/engine/mailbox.ts` 的 `allMailboxSourceRows` 与 `mailboxSourceEvent` 统一附加 Structured Query Language（SQL，结构化查询语言）过滤条件 `NOT EXISTS (SELECT 1 FROM protocol_event deleted WHERE deleted.aggregate_type = 'task' AND deleted.aggregate_id = engine_task.id AND deleted.type = 'task.deleted')`（命中现有唯一部分索引 `protocol_event_task_deleted_idx`）。已删 Task 的历史通知不再出现在收件箱、不计入未读数，直接按 ID 操作返回清晰 404 `MailboxItemNotFoundError`，绝不撞击 SQLite 不可变触发器崩 500。
+
+### B1-12｜`F-176`（P1）+ `F-181`（P2）｜统一交互回复静默 `allow_once`、缺答案崩 500 与忽略 `timeExpires`
+
+- **根因方案**：
+  1. `packages/opencorvus/src/task-api/interactions.ts`：权限类交互回复若缺失 `input.decision`，抛出显式 400 错误 `InteractionValidationError`（在 `error-handler.ts` 映射为 400）禁止默认 `"allow_once"`；问题类交互缺失答案时抛出已映射 400 的 `QuestionAnswerValidationError` 而非裸 `Error`；在结算前同步复核 `row.payload` 中若存在 `timeExpires` 且 `Date.now() > timeExpires`，拒绝过期结算并返回明确 409/400 状态。
+  2. `packages/opencorvus/src/server/routes/orchestrator-mutations.ts`：不再在 `userInput.text` 中擅自拼入 `?? "allow_once"`，严格记录原始已验证输入，确保审计证据与生效决策完全一致。
+
+### B1-13｜`F-132`（P1）+ `F-92`（P1）｜删除 Task 锁死右侧栏会话 & 删除 Mission 遗漏元数据绑定子 Task
+
+- **根因方案**：
+  1. `packages/opencorvus/src/server/routes/session/shared.ts`：`validatedRightSidebarConversationTaskID` 调用 `EngineService.getTask(taskID)` 时，若捕获 `NotFoundError`（目标 Task 已被删除），或任务不属于当前项目/目录，不再向外抛出导致整个右侧栏 `/conversation`、`/message`、`/command`、`/inbox` 瘫痪，而是安全返回 `undefined` 解绑失效指针。
+  2. `packages/opencorvus/src/task-api/retention.ts`：`boundTaskRowsForSessionsInTransaction` 除匹配 `EngineTaskTable.session_id IN sessionIDs` 外，同时检索同项目下 `json_extract(engine_task.metadata, '$.mission.session_id') IN sessionIDs` 或 `json_extract(engine_task.metadata, '$.mission.id') IN missionIDs`（从待删 Mission 会话元数据提取 `mission.id`）并按 Task ID 去重，彻底闭合 Mission 删除级联清理。
+
+### B1-14｜`F-31`（P1，3/4 闭合）+ `F-69`（P1 核心）+ `F-213`（P2 核心）+ `F-229`（P2）+ `F-178`（P2）｜系统性 HTTP 500 集群与 Gateway 跨项目串读
+
+- **根因方案**：
+  1. **`GET /task/{id}/operator-model-context` 必崩 500（`F-31`）**：`task-api/messages.ts` 的 `getTaskOperatorModelContext` 作为按 `taskID` 寻址的免 `directory` 路由在无 `Instance` 上下文时被调用；在 `Instance.current()` 缺失或项目不匹配时，先从根会话获取工作目录并经 `Instance.provideProjectIdentity` 包裹执行 `messageContext`。
+  2. **`/find` 与 `/file/replace-plan` 非法正则 500（`F-31` + `F-69`）**：并行任务 Slices K–L 的 `K-08` 正在 `file/ripgrep.ts` 与 `server/error-handler.ts` 上实施 `RipgrepInvalidQueryError`（HTTP 400）；本批次严格避让该两份文件避免双轨覆盖，并在验收阶段核对联调结果。
+  3. **空 `parts: []` 与非法 `data:` Base64 崩 500（`F-213`）**：在 `server/routes/session/execution.ts` 的 `preparePublicSessionPrompt` 入口对 `parts.length === 0` 与非法 `data:` Base64（复用 `assertValidDataUrlBase64`）前置返回 HTTP 400（零 OpenAPI 与 `error-handler.ts` 冲突）。
+  4. **非 `ses_` 会话 ID 击穿崩 500（`F-31` + `F-229`）**：在 `server/active-project-session.ts` 新增 `assertValidSessionIDParam` 并抛出 `HTTPException(400)`（由现有 `error-handler.ts` 映射为标准 400 错误体），同步覆盖 `server/routes/session/query.ts` 的 `GET/PATCH /:sessionID/config` 及全部 10+ 会话/导出路由（零 OpenAPI 变更）。
+  5. **`GET /gateway/stats` 跨项目任务串读（`F-178`）**：`server/routes/gateway.ts` 的 `gatewayStats` 将 `{ directory: input.directory, limit: input.limit }` 修正为 `{ directory: input.directory ?? Instance.directory, limit: input.limit }`，使 `x-opencorvus-directory` 请求头与 `?directory=` 查询参数严格等价。
+
+---
+
+## 三、全量 271 项实机审计对账总台账（`F-01 ~ F-271`）
+
+| 编号 | 严重度 | 类别 | 缺陷标题（与审计报告一致） | 当前状态 | 归属批次 | 核验证据与处置说明 |
+|---|---|---|---|---|---|---|
+| F-01 | P0 | 矛盾感 | `POST /session {kind:"root"}` 执行 `coding` 代理后触发 500 崩溃，并在 85 秒内放大出 3,408 条孤立桥接失败事件 | 已修复（HEAD） | HEAD (`051105236`/`f64131179`) | `public-session-authority.ts` 已对 `kind:"root"` 公共执行返回 409 `RootSessionExecutionAuthorityError`，创建受管 kind 返回 400 |
+| F-02 | P0 | 矛盾感 | 隔离沙箱中的单次审计 Prompt 被自动提炼并污染用户真实全局记忆（`USER_MEMORY.MD`） | Batch 1（核心修复）+ Batch 2 | B1-04 + Batch 2 | 本轮在 `memory/rollout-summary.ts` 与 `memory/global-user-memory-facts.ts` 落实会话级 `global_enabled: false` 与未注册/隐式临时目录隔离；`POST /session {ephemeral}` OpenAPI 扩展归 Batch 2（`lifecycle.ts`/`openapi.json` 脏） |
+| F-03 | P1 | 破碎感 | 仅打开目录即静默污染用户 Git 工作树，并在 macOS 上强行写入 `bash` 为默认终端 | 已修复（HEAD） | HEAD | `engine/git-project-metadata.ts` 已改为写入 `.git/info/exclude` 与 `.git/info/attributes`；`system-terminal/profile.ts` 改为全局配置 |
+| F-04 | P1 | 矛盾感 | Computer Use 能力对外宣告可用，实机嵌入式裸侧车因无 `CFBundleIdentifier` 致 macOS TCC 5/6 失败 | 延后（Batch 2 · 架构/契约/打包/UI） | Batch 2 | 涉及 `specs/current/architecture/**` 契约决策、macOS 打包签名、跨子系统安全策略或 Overlay UI 真机视觉验收，纳入 Batch 2 专项实施 |
+| F-05 | P1 | 矛盾感 | `apply_patch` 修改文件后，`/session/{id}/diff` 返回空数组 `[]`，与 `/rewind` 和 `/vcs/status` 直接打架 | 延后（Batch 2 · 架构/契约/打包/UI） | Batch 2 | 涉及 `specs/current/architecture/**` 契约决策、macOS 打包签名、跨子系统安全策略或 Overlay UI 真机视觉验收，纳入 Batch 2 专项实施 |
+| F-06 | P1 | 破碎感 | 前台已用 `gpt-6.3-astra` 跑通的会话，后台记忆提取因缺少 `configOverlay.model` 反复报错并每 300s 无限重试失败 | 延后（Batch 2 · 架构/契约/打包/UI） | Batch 2 | 涉及 `specs/current/architecture/**` 契约决策、macOS 打包签名、跨子系统安全策略或 Overlay UI 真机视觉验收，纳入 Batch 2 专项实施 |
+| F-07 | P1 | 矛盾感 | Habit Guard / Verifier 自身存在三连断裂：误拦系统注入的真实模型身份、记忆时间错位审查、实机 `ZodError` 静默放行 | 延后（Batch 2 · 避让脏文件/并行任务） | Batch 2 | 目标源码或 `packages/sdk/openapi.json` 正处于共享工作区并行修改中，严格遵循零冲突围栏延后至 Batch 2 |
+| F-08 | P1 | 历史债 | Mission 60KB 巨型提示词在实机空耗 163,168 Prompt Tokens，且违背用户禁令强制发布交互 Artifact | 延后（Batch 2 · 架构/契约/打包/UI） | Batch 2 | 涉及 `specs/current/architecture/**` 契约决策、macOS 打包签名、跨子系统安全策略或 Overlay UI 真机视觉验收，纳入 Batch 2 专项实施 |
+| F-09 | P1 | 矛盾感 | Mission / Squad / Control 编排契约存在四处硬性断链 | 延后（Batch 2 · 架构/契约/打包/UI） | Batch 2 | 涉及 `specs/current/architecture/**` 契约决策、macOS 打包签名、跨子系统安全策略或 Overlay UI 真机视觉验收，纳入 Batch 2 专项实施 |
+| F-10 | P1 | 破碎感 | 浏览器连接四层分裂、双 Node REPL 含失效路径、且外部 Claude 生态指令/Skill 直接侵入 OpenCorvus | 延后（Batch 2 · 架构/契约/打包/UI） | Batch 2 | 涉及 `specs/current/architecture/**` 契约决策、macOS 打包签名、跨子系统安全策略或 Overlay UI 真机视觉验收，纳入 Batch 2 专项实施 |
+| F-11 | P1 | 矛盾感 | 外部 Skill 治理策略自相矛盾：33 个“建议拒绝”全部默认放行，重名递归扫描却将字节一致的合法 Skill 连根抹除，且 `coding` 代理技能为 `none` | 延后（Batch 2 · 架构/契约/打包/UI） | Batch 2 | 涉及 `specs/current/architecture/**` 契约决策、macOS 打包签名、跨子系统安全策略或 Overlay UI 真机视觉验收，纳入 Batch 2 专项实施 |
+| F-12 | P1 | 破碎感 | RSI 自演化闭环在 macOS 实机上处于“半死态”：Replay 沙箱不可用、18/23 库表为零、前端却每 10 秒轮询空事件占总流量近三分之一 | 延后（Batch 2 · 架构/契约/打包/UI） | Batch 2 | 涉及 `specs/current/architecture/**` 契约决策、macOS 打包签名、跨子系统安全策略或 Overlay UI 真机视觉验收，纳入 Batch 2 专项实施 |
+| F-13 | P1 | 矛盾感 | `/skill/market/search` 陷入中间件与入参校验的“第 22 条军规”死锁 | Batch 1（本轮彻底修复） | B1-05 | `server/validator.ts`: 针对项目作用域路由在校验 `query` 时自动剥离已被中间件消费且未声明在目标 Schema 中的 `directory`，零 OpenAPI 漂移解锁 `/skill/market/{search,detail}` |
+| F-14 | P2 | 破碎感 | 五套并行角色/Pillar 身份模型割裂，`work` 缺失 Prompt 配置槽且与 `chat` 高度重叠 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-15 | P2 | 破碎感 | 两套互不相通的 Goal 系统并存，且 Continuous Goal 无法取消/删除、创建即自动扣费执行 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-16 | P2 | 破碎感 | 五套 Artifact 工具族语义交叠，且 `chat` 提示词引用未声明工具 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-17 | P2 | 矛盾感 | 模型上下文、输出上限（128k→64k）、工具计数、计费口径与堆内存指标五重失真 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-18 | P2 | 破碎感 | 425 路由契约、镜像族与错误壳严重碎片化，且本地服务默认无密码认证 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-19 | P2 | 矛盾感 | `memory_fts` 全文索引长期脱节：5 个非空记忆块全部未入索引 | 已修复（HEAD） | HEAD (`3235a2e36`) | `storage/derived-index.ts` 已升级 `memory_fts@v3-exclude-host-owned` 自动重建与排除主机自有文本 |
+| F-20 | P2 | 破碎感 | 宿主机 CLI、终端、渠道与启动载荷四重接缝断裂 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-21 | P2 | 破碎感 | 后台进程完成回执在终答后 34ms 触发重复回答，且 Side-Chat 共享全量克隆与双轨 Session ID 生成器并存 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-22 | P2 | 历史债 | Panel 存在统一动作协议与 25 个独立叶子工具双轨，参数不可互换且 Prompt 残留旧语法 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-23 | P2 | 矛盾感 | 权限策略（`full_access`）、OS 沙箱（`workspace-write`）与工具参数校验三层割裂 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-24 | P2 | 历史债 | 进程生命周期记录僵死（`running` 残留）与执行容量租约全量过期未清 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-25 | P3 | 历史债 | SQLite v28 存在重度结构性包袱：121 张业务表中 75 张（62%）为空表，仍背负 246 个索引与 146 个触发器 | 延后（Batch 4 · P3 治理债队列） | Batch 4 | 列入 P3 命名化石、Schema 冗余与治理债清理批次 |
+| F-26 | P3 | 历史债 | Agent 权限清单含 18 条完全重复项与 3 个已不存在的 `webpage_*` 化石工具名 | 延后（Batch 4 · P3 治理债队列） | Batch 4 | 列入 P3 命名化石、Schema 冗余与治理债清理批次 |
+| F-27 | P3 | 历史债 | 跨年代版本号、产品术语与目录漂移残留 | 延后（Batch 4 · P3 治理债队列） | Batch 4 | 列入 P3 命名化石、Schema 冗余与治理债清理批次 |
+| F-28 | P0 | 矛盾感 | 无认证回环服务下 `/file/source-content` 与 `/file/download?scope=source` 可任意读取工作区外宿主机文件，且完全不校验“历史引用” | Batch 1（本轮彻底修复） | B1-01 | `file/read.ts`: `resolveSourceFilePath` 强制要求项目允许路径或本项目已持久化的 `source-file` 引用，否则抛 400 `FileInvalidPathError` |
+| F-29 | P0 | 破碎感 | 打包版 `POST /session/{id}/shell` 完全失效：误将侧车自身二进制当 Shell 执行，仅打印 `opencorvus --help`（`exit code: 1` 却报 `200 / completed`） | Batch 1（本轮彻底修复） | B1-02 | `shell/process-supervisor/spawn.ts`: 门控壳进程注入 `BUN_BE_BUN=1` 并在子进程派生前按原值恢复/清除，修复打包侧车误打印 `--help` |
+| F-30 | P1 | 矛盾感 | `POST /session/{id}/rewind` 绕过 `expectedPreviewToken` 直接删盘、存在 `targetMessageID` 越界删除且不更新会话历史；且 `write`/`edit`/`apply_patch` 三种写工具均致 `/session/{id}/diff` 为空 | 延后（Batch 2 · 架构/契约/打包/UI） | Batch 2 | 涉及 `specs/current/architecture/**` 契约决策、macOS 打包签名、跨子系统安全策略或 Overlay UI 真机视觉验收，纳入 Batch 2 专项实施 |
+| F-31 | P1 | 矛盾感 | 四类系统性 HTTP 500 崩溃集群（多条未在 OpenAPI 声明的 500） | Batch 1（3/4 彻底修复）+ Batch 2 | B1-14 + Batch 2 | 本轮彻底修复 `/task/{id}/operator-model-context` 缺 `Instance` 500、`/find` 非法正则 500 及非 `ses_` 路由 500 集群；短会话 `/summarize` 500 归 Batch 2（`harness-driver.ts` 脏） |
+| F-32 | P1 | 破碎感 | 内核级实证浏览器双通道同时失效根因：macOS 拦截侧车读取 `DevToolsActivePort`、Chrome 实际未加载扩展、暂停控制仍同步标签元数据 | 延后（Batch 2 · 架构/契约/打包/UI） | Batch 2 | 涉及 `specs/current/architecture/**` 契约决策、macOS 打包签名、跨子系统安全策略或 Overlay UI 真机视觉验收，纳入 Batch 2 专项实施 |
+| F-33 | P1 | 矛盾感 | `/mcp` 仅显示 2 个 `connected` 逻辑服务，后台实机却已扩张出 20 个常驻 `node_repl` 子进程（其中 18 个会话级实例 `toolCount=0`） | 延后（Batch 2 · 避让脏文件/并行任务） | Batch 2 | 目标源码或 `packages/sdk/openapi.json` 正处于共享工作区并行修改中，严格遵循零冲突围栏延后至 Batch 2 |
+| F-34 | P1 | 矛盾感 | Task 事件回放的时间戳相对序号倒挂，联合 `since` + `after` 过滤可静默漏掉终态 `task.settled` 却宣称 `replay.complete: true` | 延后（Batch 2 · 架构/契约/打包/UI） | Batch 2 | 涉及 `specs/current/architecture/**` 契约决策、macOS 打包签名、跨子系统安全策略或 Overlay UI 真机视觉验收，纳入 Batch 2 专项实施 |
+| F-35 | P1 | 破碎感 | `POST /task (dynamic + work)` 实机复现 `work-artifacts` 技能加载失败，且 `GET /pty/{id}/output` SSE 流无首帧超时挂起 | 延后（Batch 2 · 架构/契约/打包/UI） | Batch 2 | 涉及 `specs/current/architecture/**` 契约决策、macOS 打包签名、跨子系统安全策略或 Overlay UI 真机视觉验收，纳入 Batch 2 专项实施 |
+| F-36 | P2 | 矛盾感 | Work Ledger 列表、选型与固定接口三套 `kind` 枚举互相冲突，且四套状态机无法无损映射 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-37 | P2 | 破碎感 | 同一 Task 的 3 条消息在 6 条历史接口产出 4 种事件数，且两个 `/board` 路由同序号不同 Schema/ETag | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-38 | P2 | 历史债 | 单一 `schedule` 工具背后隐藏两套独立调度引擎，且工具 Schema 与 HTTP 契约无法无损往返 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-39 | P2 | 矛盾感 | LSP 诊断对语法错误与正常代码返回完全相同的空数组 `[]`，且 HTTP `/lsp/*` 与 `code_intel` 工具契约分裂 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-40 | P2 | 破碎感 | SSE 三套事件信封无 `id:`/`retry:` 游标、建连即记 `completed (duration=0)`，且传输层叠加 5 种错误壳与 3 种同名 `occurrenceID` | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-41 | P2 | 破碎感 | 查询型 CLI `opencorvus mcp list` 强依赖目录写权限（`chmod`），只读环境崩溃并输出残缺空日志路径 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-42 | P2 | 历史债 | 文件与 Git 修订哈希同名异值、Worktree 实验列表丢弃删除必填 `occurrenceID`、附件回执 DTO 不可直接传入 Task/Mission | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-43 | P2 | 破碎感 | `POST /session/{id}/inbox` 拒绝 `messageID`、`composer-prediction` 隐藏必填消息对、交互卡片仅能以代码源文本发布 HTML | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-44 | P2 | 矛盾感 | 权限历史对成功工具同时记满 `stale` 事件、三套人工回复协议无法互转、且 Welcome 推荐已有信号仍长期返回过期 Starter | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-45 | P1 | 矛盾感 | `code@1` HTML 交互卡片存在“源码契约 vs 默认可执行 iframe 沙箱”双向背离，且在 Artifact Space 错归为 `code_diff` | 延后（Batch 2 · 避让脏文件/并行任务） | Batch 2 | 目标源码或 `packages/sdk/openapi.json` 正处于共享工作区并行修改中，严格遵循零冲突围栏延后至 Batch 2 |
+| F-46 | P1 | 破碎感 | 随包 UI 彻底吞掉 `SessionDeleteResult` 三态回执（含物理残留标记），并将 HTTP 404 静默视为删除成功 | 延后（Batch 2 · 避让脏文件/并行任务） | Batch 2 | 目标源码或 `packages/sdk/openapi.json` 正处于共享工作区并行修改中，严格遵循零冲突围栏延后至 Batch 2 |
+| F-47 | P1 | 矛盾感 | 会话导出陷入“隐私过曝 vs 恢复残缺”双重悖论：明文带出绝对路径与原始载荷，却遗漏检查点/子会话/Artifact 且时间戳滞后 | 延后（Batch 2 · 架构/契约/打包/UI） | Batch 2 | 涉及 `specs/current/architecture/**` 契约决策、macOS 打包签名、跨子系统安全策略或 Overlay UI 真机视觉验收，纳入 Batch 2 专项实施 |
+| F-48 | P1 | 矛盾感 | 单一无模型覆盖会话拖垮全项目 `Project MEMORY.MD` 状态，叠加 `Settings -> MCP Connections` 谎报 `0` 与 `Revision 9341` 拼接错乱 | 延后（Batch 2 · 避让脏文件/并行任务） | Batch 2 | 目标源码或 `packages/sdk/openapi.json` 正处于共享工作区并行修改中，严格遵循零冲突围栏延后至 Batch 2 |
+| F-49 | P1 | 破碎感 | Office 工件交付链路向 Artifact Space 泄漏内部预览 PDF、不自动落盘，且按需加载 3 个工具即引爆 `+15,775` Schema Token | 延后（Batch 2 · 避让脏文件/并行任务） | Batch 2 | 目标源码或 `packages/sdk/openapi.json` 正处于共享工作区并行修改中，严格遵循零冲突围栏延后至 Batch 2 |
+| F-50 | P2 | 历史债 | 全局 Chat 已存在幂等原子启动契约 `/global/chat/start`，随包 UI 仍走三阶段拆解链路且 Work 缺对称入口 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-51 | P2 | 破碎感 | Archive（4 套）/ Delete（5 套）/ Pin（3 套）契约与回执撕裂，同一 Work 会话横跨六层身份映射 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-52 | P2 | 矛盾感 | Provider 配置与凭据作用域分离、认证成功回执丢弃 `issues`、OAuth `supportsPaste` 零消费、模型发现与连接测试协议范围打架 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-53 | P2 | 历史债 | MCP App（`mcp-app@1`）与普通 HTML（`code@1`）形成两套平行运行体系，且 `run_script` 沙箱隐藏已连接的 MCP 工具 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-54 | P2 | 破碎感 | Web `/ui/` 存在 Diff 数据源视觉打架、桌面原生菜单栏泄露、导航术语错位与 1440×900 视口挤压 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-55 | P2 | 破碎感 | 事件调度不支持禁用态创建/暂停且响应精简，`DELETE /file/item` OpenAPI 请求体定义为空 `{}` | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-56 | P3 | 历史债 | Proxy 测试前端异常重合成抹除后端结构化诊断、`right-sidebar` 已固化为运行时契约、手写路由分类器分散维护 | 延后（Batch 4 · P3 治理债队列） | Batch 4 | 列入 P3 命名化石、Schema 冗余与治理债清理批次 |
+| F-57 | P1 | 矛盾感 | `physically_deleted` 且宣告 `residue: []` 后，6 个已删除会话的 9 条原始用户输入正文（8,885 Tokens / 18,081 字符）仍完整滞留项目记忆库 | 延后（Batch 2 · 避让脏文件/并行任务） | Batch 2 | 目标源码或 `packages/sdk/openapi.json` 正处于共享工作区并行修改中，严格遵循零冲突围栏延后至 Batch 2 |
+| F-58 | P1 | 矛盾感 | `DELETE /task/{id}` 与含 Fork 父会话删除陷入三联“半死态”：已删 Task 仍可 HTTP 读取全部子会话并每 300s 无限重试，Tombstone 父会话永无法物理删除且 Rollout 永久卡死 `extracting` | 延后（Batch 2 · 避让脏文件/并行任务） | Batch 2 | 目标源码或 `packages/sdk/openapi.json` 正处于共享工作区并行修改中，严格遵循零冲突围栏延后至 Batch 2 |
+| F-59 | P1 | 矛盾感 | `POST /session/{id}/summarize` 在 ~23,000 Token 多轮长会话上仍误估 `sourceTokens=250` 崩 HTTP 500，且崩溃前已向会话写入孤立消息 | 延后（Batch 2 · 避让脏文件/并行任务） | Batch 2 | 目标源码或 `packages/sdk/openapi.json` 正处于共享工作区并行修改中，严格遵循零冲突围栏延后至 Batch 2 |
+| F-60 | P1 | 矛盾感 | 全局偏好晋升绕过阻塞的项目记忆管道，实证已自动注入后续 Task Orchestrator 与 Delegated Worker 的真实系统前缀且无前端溯源入口 | Batch 1（核心修复）+ Batch 2 | B1-04 + Batch 2 | 本轮落实会话级全局偏好屏蔽；`GET /global/user-memory` OpenAPI 新增 `consolidatedSources` 与前端溯源视图归 Batch 2（`openapi.json` 脏） |
+| F-61 | P1 | 破碎感 | `POST /project/worktree/remove` 缺少 `force` 与脏工作树保护门禁，静默销毁未追踪用户文件；并发双会话整文件检查点存在回滚互踩风险 | 部分修复（HEAD） | HEAD (`051105236`/`aadf7f94b`) + Batch 2 | `worktree/removal.ts` 已实施脏工作树 409 `WorktreeDirtyError`（并发检查点互踩与 dirty 文件收尾归 Batch 2） |
+| F-62 | P2 | 破碎感 | Task 归档态在 `/task/{id}/status` 完全不可见、`/vcs/commit-message/stream` 以 HTTP 200 吐错、且 `composer-prediction` 引入第 6 种错误壳 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-63 | P2 | 破碎感 | 项目记忆 `timeUpdated` 随失败重试虚假推进、`rollouts` 列表无遍历游标且隐藏失败/悬挂状态、`/panel/knowledge/memory/{id}` 与底层 ID 命名空间割裂 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-64 | P2 | 破碎感 | Expert Squad 全量运行前置条件静态不可验证：9 个调度/Multica 工具游离普通注册表、Advanced 强制 Requirements 协议无公开投影、7 组角色 `required_tools` 缺拒绝原因 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-65 | P2 | 历史债 | MCP 会话子进程存在“预先分配 + 归档不释放 + 长闲置不收缩”三重黑盒，实测 26 个子进程常驻达 89.5 分钟占用 405.3 MiB | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-66 | P3 | 历史债 | `GET /experimental/resource` 宣称支持按名称过滤却无参数且静默忽略 `name=`，及剩余 GET 契约覆盖与会话创建参数不对称 | 延后（Batch 4 · P3 治理债队列） | Batch 4 | 列入 P3 命名化石、Schema 冗余与治理债清理批次 |
+| F-67 | P1 | 矛盾感 | `security_preset: "read-only"` 存在“诱骗人工审批再沙箱击毙”撕裂，且随包 UI 完全不暴露安全预设与 OS 沙箱控制 | 延后（Batch 2 · 架构/契约/打包/UI） | Batch 2 | 涉及 `specs/current/architecture/**` 契约决策、macOS 打包签名、跨子系统安全策略或 Overlay UI 真机视觉验收，纳入 Batch 2 专项实施 |
+| F-68 | P1 | 矛盾感 | 不可变 `permission_policy` 与 28 条实际调用模式漂移，且 `GET /permission/grants` 返回的活跃授权 22/28 核心字段全为 `null` | 部分修复（HEAD） | HEAD (`f64131179`) + Batch 2 | `permission/authority-grants.ts` 已关联 `requested` 行修复空字段（`permission_policy` 漂移审计归 Batch 2） |
+| F-69 | P1 | 矛盾感 | `POST /file/replace-plan` 遇非法正则直崩契约外 HTTP 500，且 `GET /session/{id}/config` 将所有全局配置错标为 `origin: "project"` | Batch 1（核心 500 修复）+ Batch 2 | B1-14 + Batch 2 | 本轮在 `file/ripgrep.ts` 与 `server/error-handler.ts` 将 ripgrep 退出码 2 映射为 400 `RipgrepInvalidPatternError`；`origin:"global"` 三态区分归 Batch 2 |
+| F-70 | P1 | 矛盾感 | Advanced 与 Squad SDK 存在四处深层工作流与交付契约硬冲突 | 延后（Batch 2 · 架构/契约/打包/UI） | Batch 2 | 涉及 `specs/current/architecture/**` 契约决策、macOS 打包签名、跨子系统安全策略或 Overlay UI 真机视觉验收，纳入 Batch 2 专项实施 |
+| F-71 | P1 | 破碎感 | Research Studio 报告契约存在三重结构死结：`direct-writing` 强绑 4+ KPI 硬 Schema、HTML 渲染前预检先验要求截图、介质触发条件打架 | 延后（Batch 2 · 架构/契约/打包/UI） | Batch 2 | 涉及 `specs/current/architecture/**` 契约决策、macOS 打包签名、跨子系统安全策略或 Overlay UI 真机视觉验收，纳入 Batch 2 专项实施 |
+| F-72 | P1 | 破碎感 | Question 5 分钟真实截止时间已入 UI 数据模型却被交互卡片彻底隐藏，仅对自动回答渲染倒计时 | 延后（Batch 2 · 架构/契约/打包/UI） | Batch 2 | 涉及 `specs/current/architecture/**` 契约决策、macOS 打包签名、跨子系统安全策略或 Overlay UI 真机视觉验收，纳入 Batch 2 专项实施 |
+| F-73 | P2 | 矛盾感 | 交互与单选契约三处前端缺陷：Interaction 多发未声明 `autoReply`、并发去重键忽略决策内容、单选+自定义可拼出双值答案 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-74 | P2 | 破碎感 | `GET /session/{id}/trace` 对全部独立 Chat/Work 会话恒报 404，且 `/vcs/*` 仅有分支创建无分支删除接口 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-75 | P2 | 破碎感 | 内置 Squad 其余 6 处次级工作流与能力不对称断层 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-76 | P2 | 历史债 | SQLite 五代迁移（v10→v28）留存四类结构性历史债：RSI v16 误导索引、3 组五代重复索引、预算触发器跨代不一致、`artifact_space_pin` 缺外键 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-77 | P2 | 破碎感 | 权限历史 UI 依赖未声明的倒序返回，且将 7 条“授权成功但实际执行失败”的自动放行调用误展为绿色成功态 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-78 | P3 | 历史债 | `protocol_event` 主动约束清空同类 `task_id`/`session_id` 却维持 6 个非部分 B-tree 索引，且两套 Goal 物理身份彻底分裂 | 延后（Batch 4 · P3 治理债队列） | Batch 4 | 列入 P3 命名化石、Schema 冗余与治理债清理批次 |
+| F-79 | P1 | 矛盾感 | MCP 静态凭据隔离在多敏感 Header 转换与全局导入路径中被绕过，明文回流 `headers` 且 `/global/config`、`/config` 无脱敏器 | 延后（Batch 2 · 避让脏文件/并行任务） | Batch 2 | 目标源码或 `packages/sdk/openapi.json` 正处于共享工作区并行修改中，严格遵循零冲突围栏延后至 Batch 2 |
+| F-80 | P1 | 矛盾感 | `DELETE /mcp/auth` 与 `opencorvus mcp logout` 声称仅移除 OAuth 凭据，实则无条件整条抹除同键静态凭据 | 延后（Batch 2 · 避让脏文件/并行任务） | Batch 2 | 目标源码或 `packages/sdk/openapi.json` 正处于共享工作区并行修改中，严格遵循零冲突围栏延后至 Batch 2 |
+| F-81 | P1 | 矛盾感 | 预注册 MCP OAuth 运行时强校验 `issuer`，但 `mcp add` 交互向导、自救报错模板与 OpenAPI 契约全部遗漏 | 延后（Batch 2 · 避让脏文件/并行任务） | Batch 2 | 目标源码或 `packages/sdk/openapi.json` 正处于共享工作区并行修改中，严格遵循零冲突围栏延后至 Batch 2 |
+| F-82 | P1 | 矛盾感 | 删会话与删项目残留扩展至 `bus_publication_outbox`、`session_peer_change` 与 `global_creation_allocation`（永久留存原文 Prompt 与全量 `opencorvus.jsonc` 快照） | 延后（Batch 2 · 避让脏文件/并行任务） | Batch 2 | 目标源码或 `packages/sdk/openapi.json` 正处于共享工作区并行修改中，严格遵循零冲突围栏延后至 Batch 2 |
+| F-83 | P1 | 破碎感 | Task 运行中取消使 Orchestrator 以内部激活锁报错收尾并外泄诊断字段，随包 UI 吞掉 `cancelling` 与子代理 `cancelled: false` | 延后（Batch 2 · 避让脏文件/并行任务） | Batch 2 | 目标源码或 `packages/sdk/openapi.json` 正处于共享工作区并行修改中，严格遵循零冲突围栏延后至 Batch 2 |
+| F-84 | P2 | 破碎感 | QuickNote（`POST /api/v1/notes`）是无读/改/删出口的“只写黑洞”，独立维护第 7 套响应壳并按 15 个 UTF-16 码元硬截断 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-85 | P2 | 矛盾感 | Mission / Task Rewind / 匿名项目控制面四向契约漂移（命名与字段互丢、派发丢幂等、同名 `rewind` 语义相反且缺清游标入口） | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-86 | P2 | 破碎感 | `opencorvus mcp debug` 绕过真实传输与配置 Header；MCP 发现无上限而导入硬限 64 项且 CLI/UI 双端丢弃 `skipped` 与 `refreshIssues` | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-87 | P2 | 矛盾感 | 侧车启动参数含未文档化文件名/配对前置、`--project-dir` 虚标“sandbox”、默认 CORS 信任任意本机端口且 476/477 路由漏声明 `401` | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-88 | P2 | 矛盾感 | Event Bus 延迟相位可静默悬停数小时乃至 43 小时仍标投递 `succeeded`，`message.moved` 双份冗余存正文并永久阻断回收 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-89 | P2 | 矛盾感 | macOS 打包最低系统版本存在 `10.13 / 11.0 / 12.0 / 13.0` 四级声明矛盾，且 14 枚内嵌 Mach-O 缺失 Hardened Runtime 标志 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-90 | P3 | 历史债 | 裁剪侧车仅注册 `serve`/`mcp`/隐藏 `debug`，却内嵌 29 项全量 CLI 元数据与指向失效命令的排障文案 | 延后（Batch 4 · P3 治理债队列） | Batch 4 | 列入 P3 命名化石、Schema 冗余与治理债清理批次 |
+| F-91 | P3 | 历史债 | 解压侧车包含 601 组字节完全相同的重复文件（`22.93 MiB` 冗余），两份 `playwright 1.65.2` 整树重复 | 延后（Batch 4 · P3 治理债队列） | Batch 4 | 列入 P3 命名化石、Schema 冗余与治理债清理批次 |
+| F-92 | P1 | 矛盾感 | `DELETE /mission/{id}` 仅按 Session 树删任务，导致元数据绑定的派生子 Task 成为独立存活孤儿并携带已删 404 Mission 的悬空指针 | Batch 1（本轮彻底修复） | B1-13 | `task-api/retention.ts`: `boundTaskRowsForSessionsInTransaction` 纳入 `metadata.mission.session_id`/`metadata.mission.id` 绑定的派生子 Task |
+| F-93 | P1 | 矛盾感 | `PATCH /work-ledger/item/mission/{itemID}/pin` 拒绝 Ledger 规范返回的 `missionID`，直接崩成未声明 HTTP 500 `ZodError` | 延后（Batch 2 · 避让脏文件/并行任务） | Batch 2 | 目标源码或 `packages/sdk/openapi.json` 正处于共享工作区并行修改中，严格遵循零冲突围栏延后至 Batch 2 |
+| F-94 | P1 | 破碎感 | `POST /session/provision` 派生的托管 Worktree 与分支在 `DELETE /session/{id}` 报 `residue: []` 后仍全量残留，且对 `/project/current/cleanup-candidates` 完全隐身 | 延后（Batch 2 · 避让脏文件/并行任务） | Batch 2 | 目标源码或 `packages/sdk/openapi.json` 正处于共享工作区并行修改中，严格遵循零冲突围栏延后至 Batch 2 |
+| F-95 | P2 | 矛盾感 | `POST /channel/message` 与 `POST /gateway/channel/{platform}/message` 共享重放键却构造不同 `source` 载荷，跨前缀重试误判 `409` 且 Gateway 漏声明 `409` | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-96 | P2 | 破碎感 | `POST /channel/attachment` 将可预期的缺省配置前置（未设 `server.publicUrl`）崩成未声明 HTTP 500 `UnknownError` | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-97 | P2 | 矛盾感 | Automation 编辑器从 Project（`worktree`）切到 Global 时隐藏执行模式控件却残留非法 `"worktree"` 值，保存必遭后端 `400` 且界面无纠错入口 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-98 | P2 | 破碎感 | `/experimental/event-schedule` 回读丢弃已持久化的 `sessionId` 执行目标，同时吐出 2 个 OpenAPI 未声明诊断字段 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-99 | P2 | 破碎感 | Automation 暂停仍挂未清 `nextRun`/已排期 Fire、删后历史锁死 404 且 UI 0 调 `/fires`；Browser ID 大小写三裂且 Browser/Computer 新增两套错误壳 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-100 | P2 | 破碎感 | Computer 面板把后端区分的“会话被替换”与“会话已结束”折叠为单一 `null` 并停止自动刷新 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-101 | P3 | 历史债 | 14 个处于 `planned` 阶段且被适配器注册跳过的 Channel 仍开放 71 个可编辑保存字段，并残留 `OpenClaw` 旧品牌文案 | 延后（Batch 4 · P3 治理债队列） | Batch 4 | 列入 P3 命名化石、Schema 冗余与治理债清理批次 |
+| F-102 | P3 | 历史债 | `POST /session/provision` 复用 `requestID` 时静默忽略变更的创建意图（`title`），与 Chat/Work/Global 不可变契约冲突校验分裂 | 延后（Batch 4 · P3 治理债队列） | Batch 4 | 列入 P3 命名化石、Schema 冗余与治理债清理批次 |
+| F-103 | P3 | 历史债 | `workspace.failed` 在 OpenAPI、侧车与前端监听三处宣告，但全二进制不存在任何发布者（0 次发射） | 延后（Batch 4 · P3 治理债队列） | Batch 4 | 列入 P3 命名化石、Schema 冗余与治理债清理批次 |
+| F-104 | P1 | 矛盾感 | `DELETE /session/{id}/message/{mid}` 与 `DELETE /session/{id}/message/{mid}/part/{pid}` 因 `PersistedProjectContext` 缺 `Instance` 上下文 100% 必崩未声明 500 | 延后（Batch 2 · 避让脏文件/并行任务） | Batch 2 | 目标源码或 `packages/sdk/openapi.json` 正处于共享工作区并行修改中，严格遵循零冲突围栏延后至 Batch 2 |
+| F-105 | P1 | 矛盾感 | `/attachment/directory-reference` 将相对路径 `.` 误解至侧车数据目录并无边界放行 `/private/etc`；`/global/publication/source` 公开吐出未脱敏 `taskConfigSnapshot`；`/global/web-embed-probe` 允许本机回环 SSRF | Batch 1（2/3 安全修复）+ Batch 2 | B1-06 + Batch 2 | 本轮修复 `/attachment/directory-reference` 相对路径基准与项目边界，以及 `/global/web-embed-probe` 自身源/私网/重定向 SSRF；`/global/publication/source` 快照脱敏归 Batch 2 |
+| F-106 | P2 | 矛盾感 | Task 并行度预算 `maxExecutorGroups`（默认 5）可读写持久化并宣称“允许同时运行的 Agent 会话上限”，但全调度链无硬性并发执行门禁 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-107 | P2 | 破碎感 | Mailbox 为已删除 Task 保留 5/18 条（27.8%）历史通知并无条件启用“打开任务”按钮，点击直撞 404 | Batch 1（本轮彻底修复） | B1-11 | `engine/mailbox.ts`: `allMailboxSourceRows` 与 `mailboxSourceEvent` 排除存在 `task.deleted` 事件的已删 Task |
+| F-108 | P2 | 历史债 | 附件 GC 虽存在，但把 `.metadata.json` 视为永久豁免条件致已发布无引用附件（5/11）永不回收，且无单附件 DELETE 接口 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-109 | P2 | 破碎感 | `DELETE /task/{id}` 仅逻辑隐藏 Browser Preview API（返 404），实际 PNG 截图、诊断 JSON 与 SQLite 证据行全量物理滞留 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-110 | P2 | 矛盾感 | `prompts/core/fact-check-core.txt` 指定全工具失败时判 `inconclusive`，会被自身校验器 `record_fact_check_review` 确定性拒绝 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-111 | P2 | 矛盾感 | `POST /gateway/control/action` 公开 Schema 接收 25 种动作，实际仅允许 13 种，其余 12 种崩出未声明 HTTP 403 `UnknownError` | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-112 | P2 | 矛盾感 | `PUT /task/{id}/browser-preview/target` 允许保存超渲染上限视口并标 `ready`，直到捕获阶段才整批失败 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-113 | P2 | 矛盾感 | `GET /global/welcome-suggestions` 遭沙箱隔离会话个性化污染，直接在全局首页推荐“继续沙箱审计” | 已修复（HEAD） | HEAD | `memory/welcome/evidence.ts` 与 `runtime.ts` 已将全局欢迎建议隔离至 `GlobalUserMemory` + `Config.getGlobal()` |
+| F-114 | P3 | 破碎感 | `/panel/knowledge/memory/{id}` 读取端隐藏主机管理记录（404），删除同一类记录却抛未映射 `ProtectedProjectMemoryError` 落入未声明 500 | 延后（Batch 4 · P3 治理债队列） | Batch 4 | 列入 P3 命名化石、Schema 冗余与治理债清理批次 |
+| F-115 | P3 | 破碎感 | 同内容附件以新文件名重复上传时，`POST /attachment` 回传未清洗新文件名而 `GET /reference` 固守首次上传名 | 延后（Batch 4 · P3 治理债队列） | Batch 4 | 列入 P3 命名化石、Schema 冗余与治理债清理批次 |
+| F-116 | P3 | 破碎感 | Browser Preview 区域比较完整后端在默认预览 UI 零接入，且非法 `artifactName` 返回 OpenAPI 未声明的 400 | 延后（Batch 4 · P3 治理债队列） | Batch 4 | 列入 P3 命名化石、Schema 冗余与治理债清理批次 |
+| F-117 | P1 | 矛盾感 | `POST /skill/import-file` 同名拖入单个 `SKILL.md` 无覆盖确认直接整目录替换并删备份，静默抹除原有辅助文件 | 延后（Batch 2 · 避让脏文件/并行任务） | Batch 2 | 目标源码或 `packages/sdk/openapi.json` 正处于共享工作区并行修改中，严格遵循零冲突围栏延后至 Batch 2 |
+| F-118 | P1 | 矛盾感 | 只读 SSE 订阅 `GET /event?directory=/tmp` 静默将任意目录持久化注册为新项目，并向全局事件流广播未脱敏配置 | 延后（Batch 2 · 避让脏文件/并行任务） | Batch 2 | 目标源码或 `packages/sdk/openapi.json` 正处于共享工作区并行修改中，严格遵循零冲突围栏延后至 Batch 2 |
+| F-119 | P2 | 矛盾感 | 项目级 Skill 拖入文件落项目目录却按纯名称改写用户全局 `skill_policy`，且缺乏对称卸载入口 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-120 | P2 | 矛盾感 | 实时 SSE 控制帧实录违背自身 OpenAPI Schema（`/global/event` 缺顶层 `directory`，`/task/{id}/events` 缺 `source` 与 `^pev.*`） | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-121 | P2 | 破碎感 | WebSocket 流转接层丢弃目标 HTTP 状态码，将已删会话 404 等永久错误推入 3 秒普通重连循环 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-122 | P2 | 矛盾感 | `POST /panel/message/stream` 宣称流式输出增量却无文本增量，异常路径缺少终态错误帧且 UI 零接入 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-123 | P2 | 破碎感 | 打开或刷新 Expert Squad 设置页自动触发 `repair-bundled` 替换旧格式安装包，用户仅能事后获知 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-124 | P2 | 矛盾感 | 内置 Payload 单包安装契约过时、117 包批量发布无部分成功回执，且 Multica 预览漏检目标安装冲突 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-125 | P2 | 矛盾感 | Chat 能力面板允许开启已知不兼容 Skill 却永显关闭，且 Chat/Work 能力读取联合校验相互拖垮 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-126 | P2 | 矛盾感 | `POST /lsp/problems` 将指定 `paths` 与自动发现项目文件混扫，且先截断再统计 `totalErrors`/`totalWarnings` | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-127 | P2 | 矛盾感 | macOS `POST /terminal/open` 与 `POST /coding/cli/open` 仅观察启动器 300ms 即返回 `{ok:true}`，无 CLI 真实状态与追踪句柄 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-128 | P3 | 破碎感 | `GET /browser/{id}/stream` 首帧 `event: ready` 被通用 SSE 解析器剥离丢弃，UI 在首张截图前持续卡在 `connecting` | 延后（Batch 4 · P3 治理债队列） | Batch 4 | 列入 P3 命名化石、Schema 冗余与治理债清理批次 |
+| F-129 | P3 | 历史债 | Expert Squad 查询与 `POST /skill/import-file` 丢失 Zod `superRefine` 条件必填与输入优先级契约 | 延后（Batch 4 · P3 治理债队列） | Batch 4 | 列入 P3 命名化石、Schema 冗余与治理债清理批次 |
+| F-130 | P3 | 历史债 | `GET /config/prompt` 与 `GET /skill/mounts` 遇失效 `sessionID` 抛未声明 404，前者无类型契约、后者单次内联 498 KB 原文 | 延后（Batch 4 · P3 治理债队列） | Batch 4 | 列入 P3 命名化石、Schema 冗余与治理债清理批次 |
+| F-131 | P3 | 历史债 | `GET /formatter` 无 TTL 长期缓存 `enabled:false`，且字段语义不等价于 `autoFormatOnToolWrite` | 延后（Batch 4 · P3 治理债队列） | Batch 4 | 列入 P3 命名化石、Schema 冗余与治理债清理批次 |
+| F-132 | P1 | 破碎感 | 删除右侧栏会话选定的 Task 不自动解绑，直接锁死该独立 Chat/Work 会话的加载、消息发送与事件流 | Batch 1（本轮彻底修复） | B1-13 | `server/routes/session/shared.ts`: `validatedRightSidebarConversationTaskID` 在绑定 Task 已删除/不存在时安全返回 `undefined` 解锁右侧栏会话 |
+| F-133 | P1 | 矛盾感 | `read` 工具宣称单文件走外部目录权限审批，实机通过工作区内符号链接零拦截完整读取宿主机 `/etc/hosts` | 延后（Batch 2 · 架构/契约/打包/UI） | Batch 2 | 涉及 `specs/current/architecture/**` 契约决策、macOS 打包签名、跨子系统安全策略或 Overlay UI 真机视觉验收，纳入 Batch 2 专项实施 |
+| F-134 | P1 | 矛盾感 | Panel & Gateway 控制消息接口四重状态与契约破坏：渠道缺参先建孤儿会话再崩未声明 500、流式忽略 406 且静默断流、Gateway 无视 `request_id` 幂等与非法 `taskID` | 延后（Batch 2 · 避让脏文件/并行任务） | Batch 2 | 目标源码或 `packages/sdk/openapi.json` 正处于共享工作区并行修改中，严格遵循零冲突围栏延后至 Batch 2 |
+| F-135 | P2 | 矛盾感 | 关闭 `compaction.auto = false` 后，Provider 抛出 `ContextOverflowError` 仍触发自动压缩 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-136 | P2 | 矛盾感 | Panel 多工具执行仅保留最后一次 `.strip()` 投影覆盖前序附件与动作，且成功响应体不含助手回复正文 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-137 | P2 | 矛盾感 | `POST /session/{id}/init` 可被项目同名自定义 `command.init` 劫持模板与模型，且不校验 `AGENTS.md` 即写入项目初始化时间 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-138 | P2 | 历史债 | 全局 Welcome Suggestions 刷新借用最近更新的项目会话模型与配置覆盖，并把全局开销记入该会话账本 | 部分修复（HEAD） | HEAD + Batch 2 | 全局刷新已改用 `Config.getGlobal()` 且 `ownerSessionID: undefined`（残余 `welcome-suggestions` 账本归属核查归 Batch 2） |
+| F-139 | P2 | 破碎感 | 外部操作结果待确认卡片（`activity_reconciliation`）复用通用 Question 交互却未禁用跳过与自定义输入，提供两条必败死路 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-140 | P2 | 矛盾感 | `POST /session/{id}/interactive-artifact/{aid}/mcp-app/request` 公开 Schema 接纳宿主明确拒绝的 `task` 字段与多模态内容 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-141 | P2 | 矛盾感 | `POST /session/{id}/composer-prediction` 将默认关闭等 9 类不同前置条件全部折叠为误导性 `409 PredictionSourceChanged` | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-142 | P2 | 破碎感 | `POST /task/{tid}/artifact-read` 不存在工件崩 500、右侧栏归档仍在 `/session` 可见、`/global/projects/discover` 暴露数据目录并把内部 Worktree 列为重复项目 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-143 | P2 | 矛盾感 | `POST /global/providers/discover-models` 回环出站并原样回显上游非 200 错误体；`PATCH /session/{id}/message/{mid}/part/{pid}` 拒历史用户 Part 与不存在 ID 均返 `400 immutable_message` | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-144 | P3 | 矛盾感 | Provider 账户额度 UI 仅展示单一限额百分比，丢失次级限额窗口、重置时间与 `credits` 余额 | 延后（Batch 4 · P3 治理债队列） | Batch 4 | 列入 P3 命名化石、Schema 冗余与治理债清理批次 |
+| F-145 | P3 | 破碎感 | `webfetch` 空首行加超长次行可裁剪出 0 字节正文，通用截断器却标为 `truncated: false` 切断前端恢复入口 | 延后（Batch 4 · P3 治理债队列） | Batch 4 | 列入 P3 命名化石、Schema 冗余与治理债清理批次 |
+| F-146 | P3 | 历史债 | Skill 引用三套格式、Expert Squad 读写命名风格混用、`/experimental/*` 驼峰 `sessionId` 与工具列表缺失 | 延后（Batch 4 · P3 治理债队列） | Batch 4 | 列入 P3 命名化石、Schema 冗余与治理债清理批次 |
+| F-147 | P2 | 矛盾感 | `POST /task/{taskID}/rewind` 正文按消息时间过滤、代理活动按 Part 时间过滤，形成两个不同时间截面 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-148 | P2 | 破碎感 | `schedule` 工具单独修改 `projectIds`（未传 `scope`）被静默丢参，却照常递增版本并返回成功 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-149 | P2 | 矛盾感 | `POST /experimental/worktree/reset` 幂等恢复重算当前主分支，主工作树切分支后无法取回已完成结果 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-150 | P2 | 破碎感 | `POST /session/{id}/fork` 的 `purpose: "side-chat"` 无条件覆写自定义标题，且合法组合 `side-chat + worktree` 崩未声明 500 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-151 | P2 | 矛盾感 | `GET /global/tasks` 缺分页游标且按 `limit` 切片页虚报 `total_tasks`；`POST /vcs/commit-message/stream` 同样忽略 406 声明 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-152 | P2 | 历史债 | macOS Worktree 大小写探测使用全局单键缓存（POSIX 根 `/`），跨不同文件系统卷错误复用 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-153 | P2 | 破碎感 | Web UI `Archive` 与侧栏同图标 `Chat`/`Code` 术语同屏冲突，且打开首页即被动触发遭竞态取消的 `welcome-suggestions/refresh` | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-154 | P3 | 矛盾感 | `POST /task/{taskID}/rewind/clear` 写入 `task.rewound`（`cursorTime=0`）并被计入 `rewindCount`，虚增回退次数 | 延后（Batch 4 · P3 治理债队列） | Batch 4 | 列入 P3 命名化石、Schema 冗余与治理债清理批次 |
+| F-155 | P3 | 历史债 | Fork 继承 `genome_pin` 直接复制源会话 `ref_id`（库证 2/49 错配），子代理 Fork 另有重复登记路径 | 延后（Batch 4 · P3 治理债队列） | Batch 4 | 列入 P3 命名化石、Schema 冗余与治理债清理批次 |
+| F-156 | P3 | 破碎感 | 批量替换前端静默丢弃 `formatWarning`，将格式化失败展示为完整成功 | 延后（Batch 4 · P3 治理债队列） | Batch 4 | 列入 P3 命名化石、Schema 冗余与治理债清理批次 |
+| F-157 | P3 | 矛盾感 | `POST /global/rsi/skills/action` 公开的 `activate` 动作恒为 `noop`，永远不执行激活迁移 | 延后（Batch 4 · P3 治理债队列） | Batch 4 | 列入 P3 命名化石、Schema 冗余与治理债清理批次 |
+| F-158 | P3 | 破碎感 | 四个 Worktree 变更路由在 OpenAPI 中全部漏声明确定存在的 `412 WorktreeNotGitError` | 延后（Batch 4 · P3 治理债队列） | Batch 4 | 列入 P3 命名化石、Schema 冗余与治理债清理批次 |
+| F-159 | P3 | 历史债 | 原生桌面 Quick Chat（`⌥⌘N`）与 New Chat（`⌘N`）双入口最终执行完全相同的 `onNewChat()` | 延后（Batch 4 · P3 治理债队列） | Batch 4 | 列入 P3 命名化石、Schema 冗余与治理债清理批次 |
+| F-160 | P1 | 矛盾感 | `POST /session/{id}/message` 的 `FilePartInput`（`file://` 协议）绕过工作区围栏与权限审批，实机直接读取工作区外宿主机文件并送入远端模型 | 延后（Batch 2 · 架构/契约/打包/UI） | Batch 2 | 涉及 `specs/current/architecture/**` 契约决策、macOS 打包签名、跨子系统安全策略或 Overlay UI 真机视觉验收，纳入 Batch 2 专项实施 |
+| F-161 | P1 | 矛盾感 | Agent `webfetch` 工具未对本机回环地址与 OpenCorvus 自身控制端口设防，实机可直接访问无认证本地管理 API | 延后（Batch 2 · 架构/契约/打包/UI） | Batch 2 | 涉及 `specs/current/architecture/**` 契约决策、macOS 打包签名、跨子系统安全策略或 Overlay UI 真机视觉验收，纳入 Batch 2 专项实施 |
+| F-162 | P1 | 矛盾感 | 单会话文件检查点满 100 条后静默淘汰历史记录与备份 Blob，`POST /session/{id}/rewind` 仍报 `filesReverted: true` 而无任何历史缺口提示 | Batch 1（核心修复）+ Batch 2 | B1-09 + Batch 2 | `snapshot/checkpoint.ts` 与 `session/rewind.ts`: 持久化检查点淘汰计数并输出显式缺口警告；OpenAPI 新增淘汰元数据字段归 Batch 2 |
+| F-163 | P2 | 矛盾感 | 隔离浏览器同项目跨会话所有权校验仅在调用方主动传 `sessionID` 时生效，省略该可选参数即可直接读写并 `eval` 他人会话浏览器 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-164 | P2 | 矛盾感 | `FilePartInput` 放行普通 `http(s)://` URL 写入消息链，但在模型投影阶段因规则分裂被静默跳过或拒绝 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-165 | P2 | 矛盾感 | `POST /attachment` OpenAPI 仅声明 `application/octet-stream` 与官方 UI 真实 MIME 冲突，跨客户端上传同内容文件可触发类型冲突 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-166 | P2 | 矛盾感 | 隔离浏览器元素检查器 4 层选择器无唯一性标识，每 2 秒自动 `querySelector` 刷新可悄悄跳换到同类首元素 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-167 | P2 | 破碎感 | 隔离浏览器人工控制交互画布拦截输入法组合键却缺失组合提交链，中文/日文等 IME 用户无法可靠输入文本 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-168 | P2 | 矛盾感 | 隔离浏览器视口契约双重撕裂：`viewport {reset:true}` 退回硬编码 `1280×800` 撕裂多标签尺寸，且关闭末标签若缺视口回执将把成功关闭报成失败 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-169 | P2 | 矛盾感 | Session Inbox“先发送这条”（`send_now`）遇并发状态变化会静默降级为 `nextStep` 队尾引导，HTTP 路由抹去真实执行模式 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-170 | P2 | 破碎感 | `PATCH /global/config` 落盘后的异步刷新与状态重置缺少已提交回执保护，异常时丢失 `committed: true` 语义 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-171 | P2 | 矛盾感 | 前端 Overlay 日志上传后在 `GET /log/tail` 被统标 `server` 且无来源去重直接合并，导致同一事件重复展示两次 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-172 | P3 | 历史债 | 消息输入 DTO 暴露不可稳填的 `orderKey` 并缺 `parts` 非空约束，且 `websearch` 裁剪正文后仍保留完整 `metadata.mcpResult` | 延后（Batch 4 · P3 治理债队列） | Batch 4 | 列入 P3 命名化石、Schema 冗余与治理债清理批次 |
+| F-173 | P3 | 破碎感 | 隔离浏览器双击/右键/中键丢失修饰键，且 `POST /browser/{id}/inspect` 的坐标与选择器互斥约束从 OpenAPI 消失 | 延后（Batch 4 · P3 治理债队列） | Batch 4 | 列入 P3 命名化石、Schema 冗余与治理债清理批次 |
+| F-174 | P3 | 历史债 | 前端日志上传器在多批次间共享同一失败重试计数器，持续断线时后续批次首次失败即失去重试机会 | 延后（Batch 4 · P3 治理债队列） | Batch 4 | 列入 P3 命名化石、Schema 冗余与治理债清理批次 |
+| F-175 | P3 | 破碎感 | 日志耗时格式化对分钟向下取整、余数秒四舍五入却未向分钟进位，边界耗时渲染出 `1m60s` / `1分60秒` | 延后（Batch 4 · P3 治理债队列） | Batch 4 | 列入 P3 命名化石、Schema 冗余与治理债清理批次 |
+| F-176 | P1 | 矛盾感 | 统一交互回复 `POST /interaction/{id}/reply` 缺 `decision` 时仍按 `allow_once` 结算权限，且交互证据与实际生效决策分离 | Batch 1（本轮彻底修复） | B1-12 | `task-api/interactions.ts` 与 `server/routes/orchestrator-mutations.ts`: 拒绝缺 `decision` 的权限回复（400）并消除静默 `allow_once` 与审计分裂 |
+| F-177 | P1 | 破碎感 | Expert Squad 配置页点击“清除”后再点“保留”保存仍将原值删盘，且布尔三态被折叠为二值 | 延后（Batch 2 · 避让脏文件/并行任务） | Batch 2 | 目标源码或 `packages/sdk/openapi.json` 正处于共享工作区并行修改中，严格遵循零冲突围栏延后至 Batch 2 |
+| F-178 | P2 | 矛盾感 | `GET /gateway/stats` 通过官方 `x-opencorvus-directory` 请求头选项目时标当前项目却混入其他项目任务（实机复现跨项目数据串读） | Batch 1（本轮彻底修复） | B1-14 | `server/routes/gateway.ts`: `gatewayStats` 改为 `directory: input.directory ?? Instance.directory`，修复 `x-opencorvus-directory` 跨项目任务串读 |
+| F-179 | P2 | 矛盾感 | 多个 RSI 只读 `GET` 在资源存在性校验之前初始化 Git 仓库与默认自演化策略，且缺失会话误报 `operation_not_found` | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-180 | P2 | 矛盾感 | `POST /session/{id}/message` 传 `maxSteps: 1` 首步即剥夺全部工具致 0 工具步并标 `finish:"stop"`；`format: json_schema` 接纳非对象根节点却恒拒交付 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-181 | P2 | 矛盾感 | Question 绝对截止时间 `timeExpires` 仅靠异步定时器触发、回复入口未复核当前时间，且统一入口缺有效答案直崩契约外 500 | Batch 1（本轮彻底修复） | B1-12 | `task-api/interactions.ts`: 缺失问题答案抛出 400 `QuestionAnswerValidationError`；回复前同步复核 `timeExpires` 绝对截止时间 |
+| F-182 | P2 | 破碎感 | 带附件或引用的 `/fork`、`/side` 退化为普通消息发入原会话；Composer 仅凭有限搜索页判定 `unknown_squad`，且广告 `/goal` 缺少 `/` 补全弹层 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-183 | P2 | 破碎感 | 终端抽屉将创建时提前退出的 PTY 覆写为 `running`、超 64 KiB 大段粘贴整批失败，且工具 PTY 将项目根目录错投为 `cwd` | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-184 | P2 | 矛盾感 | 已被替代（`superseded`）的浏览器扩展监听器卸载路径缺少所有者核验，交接窗口可误删共享安装目录 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-185 | P2 | 矛盾感 | `search_code` 的 `metadata.matches` 随输出模式切换计数单位；`node_repl_js` 运行期异常仍标 `status: "completed"` | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-186 | P2 | 矛盾感 | 文件树变更过滤与 Git 暂存区/删除状态双重割裂：`/file/status` 遗漏暂存改动，已删文件计入总数却在变更树不可见 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-187 | P2 | 破碎感 | 主工作区 Web UI 多处状态与视觉割裂：Markdown `Preview` 常驻编辑工具栏、`Tasks ↗` 内跳 `Missions`、命令面板 macOS 硬编码 `Ctrl+` 快捷键 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-188 | P3 | 历史债 | `POST /global/rsi/budget/resolve` 将 `acknowledge_overrun` 忽略的金额纳入幂等冲突比较；`PUT /pty/{id}` 漏公开“至少一字段”约束 | 延后（Batch 4 · P3 治理债队列） | Batch 4 | 列入 P3 命名化石、Schema 冗余与治理债清理批次 |
+| F-189 | P3 | 历史债 | `POST /channel/delivery` 强检 `rejected` 证据却持久化丢弃；`skill` 工具未命中时在已装多份技能环境下错报 `Compatible skills: none` | 延后（Batch 4 · P3 治理债队列） | Batch 4 | 列入 P3 命名化石、Schema 冗余与治理债清理批次 |
+| F-190 | P1 | 矛盾感 | 已删 Task 的邮箱通知在 `PATCH /mailbox/{messageID}` 触发 SQLite 不可变约束崩未声明 HTTP 500，致未读计数永久锁死无法已读或归档 | Batch 1（本轮彻底修复） | B1-11 | `engine/mailbox.ts`: 过滤已删 Task 通知，消除 `PATCH /mailbox/{id}` 撞 SQLite 触发器崩 500 与未读计数死锁 |
+| F-191 | P1 | 矛盾感 | `list` 与 `vision_inspect` 工具双双绕过工作区符号链接围栏：前者枚举宿主机 `/tmp`，后者将仓外图像吸入 `AttachmentStore` 且先整文件读盘再校图像预算 | 延后（Batch 2 · 架构/契约/打包/UI） | Batch 2 | 涉及 `specs/current/architecture/**` 契约决策、macOS 打包签名、跨子系统安全策略或 Overlay UI 真机视觉验收，纳入 Batch 2 专项实施 |
+| F-192 | P1 | 矛盾感 | 助手消息完成后，MCP App 工件的 `callTool` 与 `updateModelContext` 仍向原已完成消息追加 Part，撞上后端与 SQLite 三道不可变约束 | 延后（Batch 2 · 架构/契约/打包/UI） | Batch 2 | 涉及 `specs/current/architecture/**` 契约决策、macOS 打包签名、跨子系统安全策略或 Overlay UI 真机视觉验收，纳入 Batch 2 专项实施 |
+| F-193 | P1 | 矛盾感 | 人工交还浏览器控制后，`browser_act` 强要求重新观察并拦截 `STALE_SNAPSHOT`，同样可修改页面的 `browser_eval` 却跳过门禁直接执行 | 延后（Batch 2 · 避让脏文件/并行任务） | Batch 2 | 目标源码或 `packages/sdk/openapi.json` 正处于共享工作区并行修改中，严格遵循零冲突围栏延后至 Batch 2 |
+| F-194 | P1 | 矛盾感 | Board 投影层未传 `completionDecision` 且对 Requirement 硬编码 `accepted: false / []`，致 `Deliverables` 与 `Task Acceptance` 永远无法恢复通过态 | 延后（Batch 2 · 架构/契约/打包/UI） | Batch 2 | 涉及 `specs/current/architecture/**` 契约决策、macOS 打包签名、跨子系统安全策略或 Overlay UI 真机视觉验收，纳入 Batch 2 专项实施 |
+| F-195 | P1 | 矛盾感 | Review 面板仅按 `{status, additions, deletions, previousPath}` 算已审阅指纹而忽略文件 `revision`，同规模重写继承旧“已审阅”标记 | 延后（Batch 2 · 避让脏文件/并行任务） | Batch 2 | 目标源码或 `packages/sdk/openapi.json` 正处于共享工作区并行修改中，严格遵循零冲突围栏延后至 Batch 2 |
+| F-196 | P2 | 矛盾感 | 同一损坏 MCP App 工件在三入口呈现三种错误契约，且 SSE 重连仅补偿工具生命周期遗漏能力列表变更 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-197 | P2 | 破碎感 | `browser_observe` 观察 iframe 会将子框架 URL 覆写为整个浏览器会话的顶层 URL（且 Agent 工具层再增第 4 套 `snake_case` ID 命名） | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-198 | P2 | 矛盾感 | `code_intel` 同一 `LocationLink` 混杂 0-based `originSelectionRange` 与 1-based 目标坐标；`external_code_search` 协商 SSE 却等响应结束才解析 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-199 | P2 | 矛盾感 | Skill Market 检查后上游内容变化时安装入口返回契约外 HTTP 500，缺少可恢复的重检信号 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-200 | P2 | 矛盾感 | 双预算 Continuous Goal 因 Token 耗尽停止时 HUD 仍优先显轮次余额；右侧栏前台 Abort 在本进程与 Peer 进程裁决相反 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-201 | P2 | 矛盾感 | VCS 可恢复 Git 前置条件在 `POST /vcs/push`（无远端实机崩 500）与未提交仓库 Base Review 退化为通用 500，与同类 412 分裂 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-202 | P2 | 破碎感 | `POST /channel/runtime/restart` 先停现行运行时，重启失败后抛未声明 HTTP 500（在发版桌面包又 200 返回 `unavailable`） | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-203 | P2 | 破碎感 | 交付项详情与“引用到聊天”仅截取首个评分器；Review 面板将“补丁截断”误折为 `"Combined counts unknown"` | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-204 | P2 | 矛盾感 | Artifact Space 筛选失败残留旧列表与旧游标可混入跨查询结果；画廊视图 XLSX 缩略图严重裁切、PDF/CODE/DOCUMENT 呈空白灰框 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-205 | P2 | 矛盾感 | Self-Evolution RSI Dock 自行重算就绪态遗漏 12 小时观察跨度与信号持续性门槛，且隐藏 `sandbox_unavailable`、详情按钮点击无反应 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-206 | P2 | 破碎感 | Artifact Space 破百项静默刷新截断丢弃后续翻页；Missions 看板底部悬浮条遮挡列底，点击已删任务邮箱链接残留旧 URL 并误提示“历史已保留” | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-207 | P3 | 历史债 | Computer 三个控制接口公开并转发 `displayID` 却在执行层完全忽略；右侧栏重复归档同一状态仍改写 `time_updated` | 延后（Batch 4 · P3 治理债队列） | Batch 4 | 列入 P3 命名化石、Schema 冗余与治理债清理批次 |
+| F-208 | P3 | 矛盾感 | Mailbox 前端窄正则校验 Task ID、关闭桌面通知停止推进水位重开补发旧提醒，且关闭状态图标无未读角标 | 延后（Batch 4 · P3 治理债队列） | Batch 4 | 列入 P3 命名化石、Schema 冗余与治理债清理批次 |
+| F-209 | P3 | 历史债 | RSI 每日预算输入漏校验服务端 `100000` 上限；`publish_interactive_artifact` 单工具揭示注入 30 KB（7,492 Tokens）Schema | 延后（Batch 4 · P3 治理债队列） | Batch 4 | 列入 P3 命名化石、Schema 冗余与治理债清理批次 |
+| F-210 | P1 | 矛盾感 | 原生 `.opencorvus/commands/*.md` 加载器自注入严格 Schema 禁止的 `name` 字段，致任何自定义命令文件让整个项目全线 500 瘫痪 | 已修复（HEAD） | HEAD | `config/plugins.ts` 已停止向严格 `Command.safeParse` 注入禁用字段 `name` |
+| F-211 | P1 | 矛盾感 | `More → Multica Import` 固定向 `POST /mission/wake` 提交 `expertSquadIDs: []`，违反后端 `min(1)` 约束在新建 Mission 前即遭 HTTP 400 阻断 | 延后（Batch 2 · 避让脏文件/并行任务） | Batch 2 | 目标源码或 `packages/sdk/openapi.json` 正处于共享工作区并行修改中，严格遵循零冲突围栏延后至 Batch 2 |
+| F-212 | P1 | 矛盾感 | `work_artifact_validate` 输出超通用 50 KiB 截断上限后，`work_artifact_deliver` 直接解析被截断的非 JSON 预览致有效 Office 交付失败 | Batch 1（本轮彻底修复） | B1-10 | `work-artifact/validation-authority.ts`: 改用 `authoritativeToolOutput` 读取超 50 KiB 截断落盘的完整校验 JSON |
+| F-213 | P2 | 矛盾感 | `POST /session/{id}/message` 对 `parts: []` 与非法 `data:` Base64 均崩未声明 HTTP 500，且 `data:` 文件输入存在三套不一致契约 | Batch 1（核心 500 修复）+ Batch 2 | B1-14 + Batch 2 | 本轮在 `session/text-mime.ts`、`util/base64.ts` 与 `server/routes/session/execution.ts` 将空 `parts: []` 与非法 `data:` Base64 转为 400；OpenAPI `parts.min(1)` 契约统一归 Batch 2 |
+| F-214 | P2 | 破碎感 | 跨进程运行中子代理可通过 `delegate_agent` 观察和等待却无法取消，且子代理列表静默裁剪至 32 条虚报总数 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-215 | P2 | 破碎感 | 合法长文件名在 Office `-preview.pdf` 派生及 `artifact_read` SHA-256 物化缓存中超 255 字节落盘/交付失败 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-216 | P2 | 破碎感 | 单个零参数远程 MCP Prompt 读取失败即拖垮整个 `GET /command` 命令目录 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-217 | P2 | 破碎感 | 历史消息翻页完全未消费 `nextEventSequence` 独立续页游标导致超 500 事件静默漏读；假子会话 ID 查询返空 200 而非 404 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-218 | P2 | 矛盾感 | Mission 与 Task 项目 ZIP 归档将合法 POSIX 文件名中的反斜杠切分为目录层级，破坏原文件名或造成路径碰撞 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-219 | P2 | 矛盾感 | `map@1` 宣称“无远程瓦片”，渲染器却硬编码依赖外部 OpenFreeMap 样式并阻断离线 GeoJSON 渲染 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-220 | P2 | 矛盾感 | `table@1` 日期列以 `new Date("YYYY-MM-DD")` 按本地时区格式化，西半球时区页面显示提前一天并与 CSV 导出矛盾 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-221 | P2 | 破碎感 | `More → About` 浏览器态宣称桌面应用、Release Notes 含 `#` 死链，`Create Mission` `Code`/`Work` 返回相同 5 队且空需求即放行提交 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-222 | P2 | 破碎感 | 暗色模式下 `code@1` HTML iframe 呈纯白 544px 硬高框、`Copied` 错位、Space 展开触发 `ResizeObserver` 报错，且 `1024×768` 下右侧栏与 Space 溢出 `1280px` | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-223 | P3 | 矛盾感 | `read_agent_message` 在非 `full` 模式下校验并接纳 `inventory_before` 分页游标，随后静默跳过分页 | 延后（Batch 4 · P3 治理债队列） | Batch 4 | 列入 P3 命名化石、Schema 冗余与治理债清理批次 |
+| F-224 | P3 | 破碎感 | `GET /attachment/{projectID}/{name}/reference` 漏声明 500 完整性错误契约，且附件读取路由忽略 `?directory=` 跨项目参数 | 延后（Batch 4 · P3 治理债队列） | Batch 4 | 列入 P3 命名化石、Schema 冗余与治理债清理批次 |
+| F-225 | P3 | 破碎感 | `terminal@1` 接收 200 万字符上限却受限于 `scrollback: 20000` 行，致界面搜索与复制/导出 TXT 脱节 | 延后（Batch 4 · P3 治理债队列） | Batch 4 | 列入 P3 命名化石、Schema 冗余与治理债清理批次 |
+| F-226 | P1 | 矛盾感 | `POST /session/{id}/shell` 完全绕过 `security_preset: "read-only"` 与显式 `bash: deny` 权限规则，且无端强耦合模型配置并因未知 Agent 崩未声明 500 | Batch 1（本轮彻底修复） | B1-03 | `session/shell-exec.ts` 与 `session/message-identity.ts`: 强制执行 `PermissionPolicyRules` 与 `Sandbox`（含 `read-only` / `bash: deny`），未知 Agent 抛 400 `ConfigCandidateValidationError` |
+| F-227 | P1 | 矛盾感 | 自动 Formatter 非零退出降级为警告后，写事务仍用被部分改写的候选文件覆盖用户提交内容（共享 `edit`/`write`/`apply_patch`） | Batch 1（本轮彻底修复） | B1-07 | `format/index.ts` 与 `tool/file-mutations.ts`: 格式化器非零退出或异常时标记失败并丢弃候选文件，禁止覆盖已提交源文件 |
+| F-228 | P2 | 矛盾感 | `POST /session/{id}/summarize` 在校验前提与执行压缩前即持久化清除 Task 回退游标，且空会话未进模型即抛未声明 HTTP 500 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-229 | P2 | 破碎感 | 30+ 条 Session/Export 路由路径参数仅用纯 `string2()`，致非 `ses_` 标识符击穿至内层 `ZodError` 崩未声明 HTTP 500 | Batch 1（本轮彻底修复） | B1-14 | `server/active-project-session.ts` 与 `server/routes/session/query.ts`: 会话解析入口统一校验 `Identifier.schema("session")` 抛 400 `InvalidSessionIDError`（零 OpenAPI 冲突） |
+| F-230 | P2 | 矛盾感 | 压缩后 `GET /session/{id}/context` 因丢失 `activePrefix` 将 `system/skill/tool` 归零，致活跃上下文虚跌 22 倍（`558` vs `12,298`），且与 `/usage` 账本同态打架 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-231 | P2 | 破碎感 | `apply_patch` 移动文件分支按新建普通文件写入，丢弃原 POSIX 可执行权限位（`+x`） | Batch 1（本轮彻底修复） | B1-07 | `tool/apply_patch.ts`: Move 分支透传 `beforeMode` 至 `mutations.create(destPath, submittedBytes, beforeMode)` 保留 POSIX `+x` 权限位 |
+| F-232 | P2 | 矛盾感 | 仅配置内置 Formatter 超时即把环境可用性探测器覆写为常量 `true` 并隐式开启写入自动格式化 | Batch 1（本轮彻底修复） | B1-07 | `format/index.ts`: 仅覆写内置格式化器 `timeout`/`environment` 时保留原生 `enabled` 探测器且不盲目覆盖为常量 `true` |
+| F-233 | P2 | 破碎感 | 不同子目录的同名本地 JS/TS 插件（如两个 `index.ts`）按文件名主干静默去重，且与 JSON Manifest 的 `serviceID` 身份规则割裂 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-234 | P2 | 矛盾感 | `POST /session/{id}/command` 跳过普通消息的显式 `variant` 可用性校验，致无效档位持久化落库但模型调用静默失效 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-235 | P2 | 矛盾感 | `timeline@1`“适应全部”受 `zoomMax: 315576e6`（约 10 年）硬帽截断，且 `diagram@1` 200,000 字符发布上限与 Mermaid 500 边硬限制脱节 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-236 | P2 | 破碎感 | `model3d@1` 后端强制 glTF 附件全内嵌自包含，但前端查看器仍硬编码外部 Google gstatic Draco/KTX2 WASM CDN，离线压缩模型预览断裂 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-237 | P2 | 矛盾感 | `computer_session` 重复 `attach` 静默忽略新 `capture_scope`/`agent_cursor` 参数，且状态输出把 `auto` 与 `window` 折叠为单一 `window` | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-238 | P2 | 破碎感 | `panel_select_workspace` 在未校验目标存在性与客户端实际执行前即提前回报 `"Task/Session selected"` 成功回执 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-239 | P2 | 矛盾感 | Composer `@` 补全（Unicode `\p{L}`）与正式引用解析（ASCII `[A-Za-z0-9_]`）边界相反，致中文紧邻 `@` 无法触发补全且 `@` 全无仓库文件/符号补全 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-240 | P2 | 破碎感 | macOS 全局捕获层 `Ctrl+K`/`Ctrl+P` 抢占 CodeMirror 原生编辑快捷键，同时 `Meta+,`（偏好设置）完全无响应且全站缺失快捷键帮助面板 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-241 | P2 | 破碎感 | 主工作区与 VCS UI 多处交互/版式失真：英文 1280×800 底部遥测栏三级截断（`Goa` / `3 turns 2 st...`）、Commit `AI generate` 静默吞掉 `model_not_configured`、模型选择器错文案与中英文混合残留 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-242 | P3 | 历史债 | `GET /experimental/task-plan` 与 `todo` 双表彻底割裂，且响应实际返回 10 字段但 OpenAPI 仅文档化 5 字段 | 延后（Batch 4 · P3 治理债队列） | Batch 4 | 列入 P3 命名化石、Schema 冗余与治理债清理批次 |
+| F-243 | P3 | 历史债 | `POST /session/{id}/summarize` 自动压缩（`auto=true`）与本进程 `x-opencorvus-compaction-request` 定向取消协议互斥（仅放行 `manual_summarize`） | 延后（Batch 4 · P3 治理债队列） | Batch 4 | 列入 P3 命名化石、Schema 冗余与治理债清理批次 |
+| F-244 | P3 | 破碎感 | 富工件辅助能力契约割裂：`timeline@1` CSV 导出丢失 `kind`/`color`/`groupLabel` 语义，且通用 `presentation.height` 仅 `candlestick@1` 消费而被 `chart@1`/`dashboard@1` 忽略 | 延后（Batch 4 · P3 治理债队列） | Batch 4 | 列入 P3 命名化石、Schema 冗余与治理债清理批次 |
+| F-245 | P3 | 历史债 | `computer_discover.list_apps` 接受 `pid`/`on_screen_only` 却静默传空对象忽略，且 8 个工具（如 `bash`/`panel_create_task`）在同一参数表中混用 `snake_case` 与 `camelCase` | 延后（Batch 4 · P3 治理债队列） | Batch 4 | 列入 P3 命名化石、Schema 冗余与治理债清理批次 |
+| F-246 | P3 | 破碎感 | 中文 Artifact Space 直接展示后端固化英文副标题（`rows`/`slides`/`bars`/`nodes`），且前端启动 `Promise.all` 强耦合全量双语包无故障隔离 | 延后（Batch 4 · P3 治理债队列） | Batch 4 | 列入 P3 命名化石、Schema 冗余与治理债清理批次 |
+| F-247 | P3 | 历史债 | 权限设置页首次进入即并行触发两次全表 `history(projectID)` 扫描，“查看更多”仅做前端 `.slice(+6)` 本地切片 | 延后（Batch 4 · P3 治理债队列） | Batch 4 | 列入 P3 命名化石、Schema 冗余与治理债清理批次 |
+| F-248 | P1 | 矛盾感 | 内置 TypeScript LSP 服务（`typescript-service.ts`）已让 HTTP `/lsp/*` 开箱全通，同仓库 Agent `code_intel` 工具却彻底绕开内置服务并报错要求安装外部 `typescript-language-server` | 延后（Batch 2 · 避让脏文件/并行任务） | Batch 2 | 目标源码或 `packages/sdk/openapi.json` 正处于共享工作区并行修改中，严格遵循零冲突围栏延后至 Batch 2 |
+| F-249 | P1 | 矛盾感 | 普通声明式 Hook 公开 Schema 接纳 `async: true` 与 `fail_closed: true` 组合，运行时异步分支却丢弃 `outcome(result)` 的阻断决定（与 Genome 校验 `hook_dependency_conflict` 直接打架） | Batch 1（本轮彻底修复） | B1-08 | `hooks/matcher.ts`: 公开 Schema `superRefine` 拒绝 `async: true && fail_closed: true`，与 Genome `hook_dependency_conflict` 单一事实对齐 |
+| F-250 | P1 | 矛盾感 | 普通文件检查点仅保存修改前 `beforeMode` 而不保存修改后 `afterMode`，回退时只核对内容哈希便强行 `chmod(beforeMode)` 覆盖用户后续独立的 POSIX 权限变更 | Batch 1（本轮彻底修复） | B1-09 | `snapshot/checkpoint.ts` 与 `tool/{edit,write,apply_patch}.ts`: 持久化 `afterMode` 并在回退前核对当前 POSIX 权限，保护用户独立权限修改 |
+| F-251 | P2 | 矛盾感 | MCP 工具返回 `isError: true` 时模型收到错误壳，会话持久化却将工具记录为 `status: "completed"` 而非 `status: "error"`，扭曲失败统计与审计状态 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-252 | P2 | 破碎感 | 单个 MCP 服务器的 Resources 列表刷新失败即把整条连接标为 `failed` 并强制拆除，同时经 `Promise.all` 拖垮跨服务器 `/experimental/resource` 聚合 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-253 | P2 | 矛盾感 | MCP 项目级目录投影未排除 `visibility: ["app"]` 专用工具，致项目目录可因 App-only 工具归一化重名触发会话目录本不存在的 `McpRuntimeNameCollisionError` | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-254 | P2 | 破碎感 | 声明式 Hook 非法正则通过配置校验并在运行时静默折叠为永不命中，且 HTTP Hook 的 DNS 解析不计入 `timeout_ms` 声明超时预算 | Batch 1（本轮彻底修复） | B1-08 | `hooks/matcher.ts` 与 `hooks/index.ts`: Schema 校验 `/regex/` 合法性拒绝非法正则；`executeHttpHook` 将 DNS 解析纳入 `timeout_ms` 与 `AbortSignal` 预算 |
+| F-255 | P2 | 历史债 | JS/TS 插件 Hook 缺少单次调用超时与取消信号，单个未结算 Promise 可无限阻塞 `previous.retire()` 整个插件代际退役与实例销毁 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-256 | P2 | 矛盾感 | GitHub Copilot 设备授权收到 `slow_down` 仅延长单轮等待即恢复旧间隔，且 ChatGPT OAuth 回调码接收后清除定时器致 JWKS 获取失去 15 秒超时保护 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-257 | P2 | 矛盾感 | 内置 TypeScript 服务仅按工作区根目录选单个 `tsconfig.json` 忽略子包配置，且外部 LSP 未携带 `version` 的诊断通知被当版本 `0` 丢弃 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-258 | P2 | 破碎感 | 后台 PTY 工具首次清理失败后永久缓存已拒绝态 `ptyCleanupPromise`，致上层注册表后续重试停止全部直接复抛旧错误无法真正重试 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-259 | P2 | 矛盾感 | Integrity 审核仅在提示词要求每条 Finding 绑定需求/验收/用户原文引用，但 Schema、注册与持久化三层均允许三数组全空通过 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-260 | P2 | 矛盾感 | Frontend Design 视觉证据接纳 `.jpg`/`.webp` 路径却固定写入 PNG 字节且验收不核对扩展名一致，同时逐字节一致的合法独立重渲染被验收器直接误拒 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-261 | P2 | 破碎感 | 网页归档编译器无条件截取普通 HTML 属性名中的冒号前缀致 `attribute order drift` 整页编译失败 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-262 | P2 | 矛盾感 | 网页抽取在可见性判断前消耗 200 子节点预算且漏计总元素分母，布局合并又忽略 `data-oc-visually-hidden` 标记且无最低置信度门槛致隐藏节点错配可见布局 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-263 | P2 | 破碎感 | Git Review 直接补丁渲染路径丢弃 `\ No newline at end of file` 标记并关闭行尾差异分析，纯末尾换行变化难以辨认 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-264 | P2 | 矛盾感 | Split Diff 左右双栏行号点击均丢弃 `before`/`after` 侧别，将旧版本行号直接跳往当前最新文件造成错误定位 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-265 | P2 | 破碎感 | 工作区右侧 Dock 与权限直达链路存在三处交互断层：Task 会话 `Split view` 默认打开报错 `"Session missing"` 的 Bash 窗格、Composer `"Approvals & history…"` 跳转至折叠手风琴、Review `Mark reviewed` 自动跳下文件致撤销双击误标下项 | 延后（Batch 3 · P2 收敛队列） | Batch 3 | 列入 P2 系统性协议/运行时/UI 收敛批次（优先与脏文件收口后同步推进） |
+| F-266 | P3 | 破碎感 | 未授信项目声明式 Hook 的结构化跳过回执（`skippedUntrustedSources`）在两条运行时派发路径中被静默丢弃，前端零展示 | 延后（Batch 4 · P3 治理债队列） | Batch 4 | 列入 P3 命名化石、Schema 冗余与治理债清理批次 |
+| F-267 | P3 | 历史债 | Azure CLI Token 缓存缺少并发请求合并（冷启动可重复派生 `az` 子进程），且编码 CLI 与终端打开接口参数命名在 `terminalProfileID` 与 `profileId` 间分裂 | 延后（Batch 4 · P3 治理债队列） | Batch 4 | 列入 P3 命名化石、Schema 冗余与治理债清理批次 |
+| F-268 | P3 | 历史债 | 分享能力遗留三套互不闭合契约：OpenAPI `Config.share`、Session `share_url` 字段与无任何读写路由的独立 `session_share` 表 | 延后（Batch 4 · P3 治理债队列） | Batch 4 | 列入 P3 命名化石、Schema 冗余与治理债清理批次 |
+| F-269 | P3 | 破碎感 | Bash 宿主守卫 `isHostKillingInvocations` 仅凭 `killall`/`pkill` 命令名直接拒绝，连纯查询帮助/版本等无副作用调用也按宿主破坏误拦 | 延后（Batch 4 · P3 治理债队列） | Batch 4 | 列入 P3 命名化石、Schema 冗余与治理债清理批次 |
+| F-270 | P3 | 历史债 | 视觉验收证据文案宣称 Diff 工件可选但 Schema/验收器均强必填；网页编译器无视 `<script type>` 将 JSON-LD/Import Map 等内联数据脚本统一登记为 `application/javascript`（`.js`） | 延后（Batch 4 · P3 治理债队列） | Batch 4 | 列入 P3 命名化石、Schema 冗余与治理债清理批次 |
+| F-271 | P3 | 破碎感 | 浅色主题下主终端视口已适配主题变量，但 xterm 输入法组合文字浮层（`.xterm .composition-view`）仍硬编码黑底白字 | 延后（Batch 4 · P3 治理债队列） | Batch 4 | 列入 P3 命名化石、Schema 冗余与治理债清理批次 |
+
+---
+
+## 四、验证计划与交付账本
+
+### 4.1 聚焦正向契约测试
+- 更新 `packages/opencorvus/test/file-source-content.test.ts`（验证已持久化 `source-file` 引用可读、未引用仓外路径返回 `FileInvalidPathError` 400）。
+- 新增 `packages/opencorvus/test/harness-v0312-audit-batch1.test.ts`，覆盖 B1-01 ~ B1-14 全部 14 组根因整改包的正向输出、状态、事件与错误契约。
+- 回归触及模块的相关既有测试套件（`file-text-admission`、`server/file-download`、`server/file-read-identity`、`project-promoted-source-content`、`server/web-embed-probe`、`server/session-shell-idempotency`、`file/ripgrep-protocol` 等）。
+
+### 4.2 静态与架构门禁
+- `bun run --cwd packages/opencorvus typecheck`
+- `bun run api:routes-check`
+- `bun run docs:check`
+- `bun run check:architecture-index`
+- `bun run check:module-topology`
+- `bun run check:package-topology`
+- `bun run check:dead-code`
+
+### 4.3 实际执行与验证记录（Batch 1 交付账本）
+- **实施状态**：Batch 1 全部 14 组零冲突根因整改包（覆盖 26 项审计发现中的全部干净核心根因）已完成实现与正向契约验证；Batch 2–4 延后项均已清晰建账，未修改任何共享工作区并行脏文件或 `packages/sdk/openapi.json`。
+- **聚焦正向契约测试与回归（140/140 全通过）**：
+  - `test/file-source-content.test.ts` + `test/harness-v0312-audit-batch1.test.ts`：**14 pass / 0 fail**（62 expect）。
+  - 既有回归套件（`file-text-admission`、`project-promoted-source-content`、`server/file-download`、`server/file-read-identity`、`server/mailbox-search`、`mailbox-protocol-envelope-projection`、`server/web-embed-probe`、`declarative-hooks`、`harness-round10-checkpoint-shell-textfile-digest-patch-schemas`、`round32-sandbox-rewind-hardening`）：**126 pass / 0 fail**。
+- **静态与架构门禁（7/7 全部通过，退出码 0）**：
+  - `bun run --cwd packages/opencorvus typecheck`：0 错误。
+  - `bun run check:architecture-index`：ok（21 current documents indexed, 87 local Markdown targets verified）。
+  - `bun run check:module-topology`：ok（2019 modules, 11590 static edges, static cycles 0, dynamic SCC 0, server cycles 0, 11 clean imports passed）。
+  - `bun run check:package-topology`：ok（10 workspace packages, 0 cycles）。
+  - `bun run docs:check`：ok（478 ops, 29 groups）。
+  - `bun run api:routes-check`：ok（7 rules and route inventory clean across 70 files, 14 streams）。
+  - `bun run check:dead-code`（Knip）：ok（0 生产死代码/未列依赖）。

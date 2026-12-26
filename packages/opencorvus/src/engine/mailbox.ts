@@ -5,7 +5,7 @@ import { Event } from "@/engine/model"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
 import { ProtocolStore, protocolTimelineOrderKey } from "@/protocol/store"
 import { ProjectTable } from "@/project/project.sql"
-import { Database, and, desc, eq, inArray, or } from "@/storage/db"
+import { Database, and, desc, eq, inArray, or, sql } from "@/storage/db"
 import { EngineTaskTable } from "./engine.sql"
 import {
   MailboxAgentMessagePayload,
@@ -285,6 +285,16 @@ function mailboxItemFromRow(input: { row: MailboxSourceRow; state?: MailboxState
   })
 }
 
+function taskNotDeletedSql() {
+  return sql`NOT EXISTS (
+    SELECT 1
+    FROM ${ProtocolEventTable} AS deleted_task_event
+    WHERE deleted_task_event.aggregate_type = 'task'
+      AND deleted_task_event.aggregate_id = ${EngineTaskTable.id}
+      AND deleted_task_event.type = 'task.deleted'
+  )`
+}
+
 function allMailboxSourceRows(): MailboxSourceRow[] {
   return Database.use((db) =>
     db
@@ -297,7 +307,7 @@ function allMailboxSourceRows(): MailboxSourceRow[] {
       .from(ProtocolEventTable)
       .innerJoin(EngineTaskTable, protocolEventTaskJoin())
       .innerJoin(ProjectTable, eq(ProjectTable.id, EngineTaskTable.project_id))
-      .where(inArray(ProtocolEventTable.type, mailboxSourceEventTypes()))
+      .where(and(inArray(ProtocolEventTable.type, mailboxSourceEventTypes()), taskNotDeletedSql()))
       .orderBy(desc(ProtocolEventTable.emitted_at), desc(ProtocolEventTable.id))
       .all(),
   ).filter((row) => isMailboxSourceEvent(row.event.type, row.event.payload))
@@ -418,7 +428,7 @@ function mailboxSourceEvent(messageID: string): ProtocolEventRow | undefined {
         .select({ event: ProtocolEventTable })
         .from(ProtocolEventTable)
         .innerJoin(EngineTaskTable, protocolEventTaskJoin())
-        .where(eq(ProtocolEventTable.id, messageID))
+        .where(and(eq(ProtocolEventTable.id, messageID), taskNotDeletedSql()))
         .get()?.event,
   )
   return event && isMailboxSourceEvent(event.type, event.payload) ? event : undefined

@@ -25,6 +25,7 @@ export function createRightDockController(props: RightDockProps) {
   let disposed = false
   let focusReturn: { origin: Element; tabID?: string } | undefined
   let overflowActivation: { origin: Element; tabID: string } | undefined
+  let pendingUserTabSelectID: string | null = null
   let altSplitSuppressTabID: string | null = null
   let altSplitSuppressTimer: ReturnType<typeof setTimeout> | undefined
   const [hidden, setHidden] = createSignal<Set<string>>(new Set())
@@ -266,6 +267,7 @@ export function createRightDockController(props: RightDockProps) {
     disposed = true
     focusReturn = undefined
     overflowActivation = undefined
+    pendingUserTabSelectID = null
     altSplitSuppressTabID = null
     if (altSplitSuppressTimer !== undefined) {
       clearTimeout(altSplitSuppressTimer)
@@ -305,11 +307,27 @@ export function createRightDockController(props: RightDockProps) {
     event.preventDefault()
   }
 
+  function markUserTabInteraction(tabID: string): void {
+    pendingUserTabSelectID = tabID
+    queueMicrotask(() => {
+      if (pendingUserTabSelectID === tabID) pendingUserTabSelectID = null
+    })
+  }
+
   function handleTabKeyDown(event: KeyboardEvent, tabID: string): void {
+    if (event.defaultPrevented || isImeKeyboardEvent(event)) return
     if (
-      event.defaultPrevented ||
+      (event.key === "Enter" || event.key === " " || event.key === "Spacebar") &&
+      !event.altKey &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.shiftKey
+    ) {
+      markUserTabInteraction(tabID)
+      return
+    }
+    if (
       event.key !== "Delete" ||
-      isImeKeyboardEvent(event) ||
       event.altKey ||
       event.ctrlKey ||
       event.metaKey ||
@@ -324,7 +342,12 @@ export function createRightDockController(props: RightDockProps) {
 
   createEffect(() => {
     props.tabs()
-    props.active()
+    const activeID = props.open() ? props.active() : null
+    if (activeID && hidden().has(activeID)) {
+      const next = new Set(hidden())
+      next.delete(activeID)
+      setHidden(next)
+    }
     props.expanded()
     scheduleReflow()
   })
@@ -410,20 +433,6 @@ export function createRightDockController(props: RightDockProps) {
     throw new Error(`Right Dock tab "${tabID}" has no open, fixed, or reserved identity`)
   }
 
-  let knownCollectionIDs = new Set<string>()
-  let pendingMountActiveID: string | null = null
-  createEffect(() => {
-    const currentIDs = new Set(tabCollection())
-    const activeID = props.open() ? props.active() : null
-    if (activeID && !knownCollectionIDs.has(activeID)) {
-      pendingMountActiveID = activeID
-      queueMicrotask(() => {
-        if (pendingMountActiveID === activeID) pendingMountActiveID = null
-      })
-    }
-    knownCollectionIDs = currentIDs
-  })
-
   function triggerAltSplit(tabID: string): void {
     altSplitSuppressTabID = tabID
     if (altSplitSuppressTimer !== undefined) clearTimeout(altSplitSuppressTimer)
@@ -444,12 +453,15 @@ export function createRightDockController(props: RightDockProps) {
       }
       return
     }
-    // Kobalte's TabsRoot effect runs before a newly appended dynamic <Tab> registers
-    // in DomCollection and emits a spurious fallback to the first tab; ignore that
-    // mount-tick fallback so newly opened multi-instance tabs keep focus cleanly.
-    if (pendingMountActiveID && nextID !== pendingMountActiveID && props.active() === pendingMountActiveID) {
+    // Kobalte's TabsRoot effect auto-falls back to the first enabled tab whenever
+    // a newly opened or reflowed dynamic <Tab> is transiently absent/disabled in
+    // DomCollection. Only accept selection changes initiated by real user tab
+    // interaction while the dock is open; programmatic tab selection flows
+    // directly through props.active().
+    if (!props.open() || pendingUserTabSelectID !== nextID) {
       return
     }
+    pendingUserTabSelectID = null
     props.onSelect(nextID)
   }
 
@@ -632,6 +644,7 @@ export function createRightDockController(props: RightDockProps) {
     activateOverflowTab,
     onOverflowMenuCloseAutoFocus,
     handleTabKeyDown,
+    markUserTabInteraction,
     hiddenTabs,
     showTabSwitcherButton,
     filteredSwitcherTabs,

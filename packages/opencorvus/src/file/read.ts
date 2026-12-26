@@ -10,6 +10,7 @@ import { baseMediaType, delimitedTextFormat } from "@opencorvus-ai/util/mime"
 import { isDecodableText } from "@opencorvus-ai/util/text-mime"
 import { Readable } from "node:stream"
 import { isUtf8 } from "node:buffer"
+import { Database, sql } from "../storage/db"
 import { hostGit } from "../util/git"
 import { AttachmentStore } from "../storage/attachment-store"
 import { contentResourceID, contentRevision } from "./content-revision"
@@ -149,19 +150,70 @@ export async function readSource(file: string): Promise<Content> {
   return readResolvedContent(file, await resolveSourceFilePath(file))
 }
 
+async function hasPersistedSourceCitation(
+  projectID: string,
+  candidateKeys: ReadonlySet<string>,
+): Promise<boolean> {
+  const rows = Database.use((db) =>
+    db.all<{ cited_path: string }>(sql`
+      SELECT DISTINCT json_extract(p.data, '$.path') AS cited_path
+      FROM part p
+      INNER JOIN message m ON m.id = p.message_id
+      INNER JOIN session s ON s.id = m.session_id
+      WHERE s.project_id = ${projectID}
+        AND json_extract(p.data, '$.type') = 'source-file'
+        AND json_type(p.data, '$.path') = 'text'
+        AND NOT EXISTS (
+          SELECT 1
+          FROM protocol_event d
+          WHERE d.aggregate_type = 'session'
+            AND d.aggregate_id = s.id
+            AND d.type = 'session.deleted'
+        )
+    `),
+  )
+  for (const row of rows) {
+    if (typeof row.cited_path !== "string" || !row.cited_path) continue
+    const resolvedCited = path.resolve(row.cited_path)
+    if (candidateKeys.has(Filesystem.normalizeForCompare(resolvedCited))) return true
+    const physicalCited = await realpathIfExists(resolvedCited)
+    if (physicalCited && candidateKeys.has(Filesystem.normalizeForCompare(physicalCited))) return true
+  }
+  return false
+}
+
 async function resolveSourceFilePath(file: string): Promise<string> {
   if (!path.isAbsolute(file)) {
     throw fileInvalidPath({ path: file, message: `Source file path must be absolute: ${file}` })
   }
+  const requested = path.resolve(file)
   const source = await PromotionJournal.resolveSourcePath({
     projectID: Instance.project.id,
     projectGeneration: Instance.projectGeneration,
     worktree: Instance.worktree,
-    file: path.resolve(file),
+    file: requested,
   })
   const physical = await realpathIfExists(source)
-  if (!physical) throw fileNotFound({ path: file })
-  return physical
+  if (!physical) {
+    if (await isPathAllowed(source)) throw fileNotFound({ path: file })
+    throw fileInvalidPath({
+      path: file,
+      message: `Access denied: source file is outside the project workspace and has no persisted citation: ${file}`,
+    })
+  }
+  if (await isPathAllowed(physical)) return physical
+  const candidateKeys = new Set([
+    Filesystem.normalizeForCompare(requested),
+    Filesystem.normalizeForCompare(source),
+    Filesystem.normalizeForCompare(physical),
+  ])
+  if (await hasPersistedSourceCitation(Instance.project.id, candidateKeys)) {
+    return physical
+  }
+  throw fileInvalidPath({
+    path: file,
+    message: `Access denied: source file is outside the project workspace and has no persisted citation: ${file}`,
+  })
 }
 
 async function readGitFileBaseline(file: string, full: string): Promise<string | undefined> {

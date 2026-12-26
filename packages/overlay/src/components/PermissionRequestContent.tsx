@@ -4,20 +4,11 @@ import { captureApiAuthority } from "../services/api"
 import { currentTraceDirectory } from "../services/trace-directory"
 import { pauseAutoScrollForReading } from "../utils/dom-utils"
 import { t } from "../utils/i18n"
+import { describePermissionGrantScope, permissionGrantScopeHint } from "../utils/permission-grant-scope"
 import { interactionResponseText, permissionRequestTitle } from "../utils/transcript"
 import { Disclosure } from "./ui/Disclosure"
 import { Icon } from "./ui/Icon"
 import { PermissionOperation } from "./PermissionOperation"
-
-/** Extract shell command prefixes authorized by persistent Task/Project approval. */
-export function shellPrefixGrantPatterns(scope: Record<string, unknown> | null | undefined): string[] {
-  if (!scope || typeof scope !== "object") return []
-  const pattern = scope.grant_pattern
-  if (!pattern || typeof pattern !== "object" || Array.isArray(pattern)) return []
-  const record = pattern as Record<string, unknown>
-  if (record.kind !== "shell_prefix" || !Array.isArray(record.prefixes)) return []
-  return record.prefixes.filter((item): item is string => typeof item === "string" && item.trim().length > 0)
-}
 
 /** Read the original Tool input and structured scope on approval and history surfaces. */
 export function PermissionRequestContent(props: {
@@ -58,9 +49,10 @@ export function PermissionRequestContent(props: {
     }
   })
   const [historyOpen, setHistoryOpen] = createSignal(false)
-  const shellPrefixes = createMemo(() => shellPrefixGrantPatterns(payload()?.scope))
+  const grantScope = createMemo(() => describePermissionGrantScope(payload()?.scope))
+  const grantScopeHint = createMemo(() => permissionGrantScopeHint(payload()?.scope))
   const scopeLabel = createMemo(() =>
-    shellPrefixes().length > 0 ? t("permission.matching_scope") : t("permission.exact_scope"),
+    grantScope().broad ? t("permission.matching_scope") : t("permission.exact_scope"),
   )
   const scope = createMemo(() => JSON.stringify(payload()?.scope, null, 2))
   const Operation = () => (
@@ -109,10 +101,12 @@ export function PermissionRequestContent(props: {
               <Heading />
             </div>
             <p class="permission-request__hint">{t("permission.review_hint")}</p>
-            <Show when={shellPrefixes().length > 0}>
-              <p class="permission-request__hint" data-ui="permission-prefix-scope-hint">
-                {t("permission.shell_prefix_scope_hint", { prefixes: shellPrefixes().join(", ") })}
-              </p>
+            <Show when={grantScopeHint()}>
+              {(hint) => (
+                <p class="permission-request__hint" data-ui="permission-grant-scope-hint">
+                  {hint()}
+                </p>
+              )}
             </Show>
             <Operation />
             <Disclosure.Root

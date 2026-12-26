@@ -4,6 +4,7 @@ import { AgentRoleContract } from "@/agent/role-contract"
 import { RuntimeTemplateRegistry } from "@/agent/runtime-template-registry"
 import { sessionRuntimeFromNativeAgent, type SessionAgentRuntime } from "@/agent/session-agent-runtime"
 import type { Config } from "@/config/config"
+import { ConfigCandidateValidationError } from "@/config/candidate-error"
 import type { EffectiveConfig } from "@/config/effective"
 import type { Message } from "./message"
 import { resolveAgentModelRef, resolveProjectedWorkerModelRef } from "@/agent/model"
@@ -101,12 +102,14 @@ export async function resolveSessionMessageIdentity(input: {
         })
       }
       if (input.requestedAgentID && input.requestedAgentID !== fixedRole.id) {
-        throw new Error(
-          `Session message agent mismatch for fixed ${sessionKind} session: expected ${fixedRole.id}, found ${input.requestedAgentID}`,
-        )
+        throw new ConfigCandidateValidationError({
+          message: `Session message agent mismatch for fixed ${sessionKind} session: expected ${fixedRole.id}, found ${input.requestedAgentID}`,
+        })
       }
       if (!PrimaryAssistantRegistry.isID(fixedRole.id)) {
-        throw new Error(`Fixed session ${sessionKind} does not resolve to a primary assistant`)
+        throw new ConfigCandidateValidationError({
+          message: `Fixed session ${sessionKind} does not resolve to a primary assistant`,
+        })
       }
       return {
         agentID: fixedRole.id,
@@ -118,11 +121,15 @@ export async function resolveSessionMessageIdentity(input: {
 
   const agentID = input.requestedAgentID ?? (await PrimaryAssistantRegistry.defaultID({ config: input.config }))
   if (!PrimaryAssistantRegistry.isID(agentID)) {
-    throw new Error(`Session message agent ${agentID} is not a primary assistant`)
+    throw new ConfigCandidateValidationError({
+      message: `Session message agent ${agentID} is not a primary assistant`,
+    })
   }
   const role = AgentRoleContract.get(agentID)
   if (role.sessionKind !== null && role.sessionKind !== sessionKind) {
-    throw new Error(`Session message agent ${agentID} requires ${role.sessionKind} session, found ${sessionKind}`)
+    throw new ConfigCandidateValidationError({
+      message: `Session message agent ${agentID} requires ${role.sessionKind} session, found ${sessionKind}`,
+    })
   }
   return {
     agentID,

@@ -1,5 +1,6 @@
 # 2026-12 Records
 
+- [OpenCorvus v0.3.12 十七轮实机审计（271 项缺陷）对账与分批根因整改方案](2026-12-26-v0-3-12-harness-271-audit-reconciliation-and-remediation.md)
 - [OpenCorvus Harness 第四轮 Astra 实机深度测试（Slices I–L，54 项新缺陷）与源码根因优化方案](2026-12-26-round4-astra-real-machine-audit-and-optimization.md)
 - [OpenCorvus Harness 核心执行引擎、CLI 与产物空间双切片实机审计（26 项缺陷）源码根因优化与复验方案](2026-12-26-harness-execution-cli-space-real-machine-audit-and-optimization.md)
 - [OpenCorvus Harness 实机深度审计（Slices I–J，41 项确认缺陷）源码根因优化与实机复验方案](2026-12-26-harness-slices-i-j-real-machine-audit-and-optimization.md)

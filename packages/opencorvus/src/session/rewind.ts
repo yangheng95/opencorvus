@@ -13,6 +13,7 @@ import { sha256 } from "@/snapshot/rewind-target"
 import { FileCheckpoints, type FileCheckpointRecord, type RewindFile } from "@/snapshot/checkpoint"
 import { requireTimelineEntityOrderKey } from "@/timeline/order"
 import { Filesystem } from "@/util/filesystem"
+import { Log } from "@/util/log"
 import { Session } from "./index"
 import { RewindPreviewStaleError, SessionRewindApplyError } from "./fork-errors"
 
@@ -58,7 +59,23 @@ async function preview(sessionID: string, targetMessageID: string): Promise<Sess
   const after = messages.slice(targetIndex + 1)
   // Copied transcripts retain evidence, not the source's file ownership.
   const local = after.filter(msg => msg.info.copySources === undefined)
-  const matched = await FileCheckpoints.forMessages(sessionID, new Set(local.map(msg => msg.info.id)))
+  const [matched, eviction] = await Promise.all([
+    FileCheckpoints.forMessages(sessionID, new Set(local.map(msg => msg.info.id))),
+    FileCheckpoints.eviction(sessionID),
+  ])
+  if (
+    eviction &&
+    eviction.evictedCount > 0 &&
+    eviction.earliestRetainedCreatedAt !== undefined &&
+    messages[targetIndex]!.info.time.created < eviction.earliestRetainedCreatedAt
+  ) {
+    Log.Default.warn("session rewind target precedes evicted file checkpoints", {
+      sessionID,
+      targetMessageID,
+      evictedCount: eviction.evictedCount,
+      earliestRetainedCreatedAt: eviction.earliestRetainedCreatedAt,
+    })
+  }
   const byMessage = Map.groupBy(matched, record => record.messageID)
   const steps: SessionRewindPlan["steps"] = []
   const affectedFiles = new Set<string>()

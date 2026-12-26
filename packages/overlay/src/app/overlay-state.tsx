@@ -1,4 +1,4 @@
-import { createSignal, createMemo, createEffect, onCleanup, on, onMount, untrack } from "solid-js"
+import { batch, createSignal, createMemo, createEffect, onCleanup, on, onMount, untrack } from "solid-js"
 import {
   rightDockTabs, rightDockOpen, openRightDockTab, selectRightDockTab, openRightDockSplitTab,
   setRightDockVisible, rightDockActiveTabID, rightDockAddMenuOpen, setRightDockAddMenuOpen,
@@ -361,18 +361,20 @@ export function createOverlayState() {
       if (!existingIDs.has(fileTab.id)) {
         const silentRestore = dockPersistence.restoring()
         const isSplitOpen = !silentRestore && splitReq?.tabID === fileTab.id
-        if (!silentRestore) showRightDockForExplicitAction()
-        if (isSplitOpen) {
-          const prevPrimary = untrack(rightDockActiveTabID)
-          openRightDockTab({ id: fileTab.id, panel: "file" }, { reveal: false })
-          if (prevPrimary && prevPrimary !== fileTab.id) {
-            selectRightDockTab(prevPrimary)
-            openRightDockSplitTab(fileTab.id)
+        batch(() => {
+          if (!silentRestore) showRightDockForExplicitAction()
+          if (isSplitOpen) {
+            const prevPrimary = untrack(rightDockActiveTabID)
+            openRightDockTab({ id: fileTab.id, panel: "file" }, { reveal: false })
+            if (prevPrimary && prevPrimary !== fileTab.id) {
+              selectRightDockTab(prevPrimary)
+              openRightDockSplitTab(fileTab.id)
+            }
+          } else {
+            openRightDockTab({ id: fileTab.id, panel: "file" }, { reveal: !silentRestore })
+            if (!silentRestore && fileTab.id === activeID) scheduleRightDockReveal(fileTab.id)
           }
-        } else {
-          openRightDockTab({ id: fileTab.id, panel: "file" }, { reveal: !silentRestore })
-          if (!silentRestore && fileTab.id === activeID) scheduleRightDockReveal(fileTab.id)
-        }
+        })
       }
     }
   })

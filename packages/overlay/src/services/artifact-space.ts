@@ -336,14 +336,39 @@ export function artifactSpaceOwnerKindLabelKey(ownerKind: ArtifactSpaceOwnerKind
   return `space.owner.${ownerKind}`
 }
 
+const KNOWN_INTERACTIVE_RENDERERS = new Set([
+  "document@1",
+  "table@1",
+  "candlestick@1",
+  "chart@1",
+  "diagram@1",
+  "code@1",
+  "diff@1",
+  "media@1",
+  "file-preview@1",
+  "map@1",
+  "notebook@1",
+  "presentation@1",
+  "spreadsheet@1",
+  "dashboard@1",
+  "timeline@1",
+  "network@1",
+  "tree@1",
+  "terminal@1",
+  "model-3d@1",
+  "mcp-app@1",
+])
+
 export function artifactSpaceFormatBadge(item: ArtifactSpaceItem): string {
   if (item.sourceDownload?.kind === "attachment" && item.sourceDownload.filename) {
     const ext = item.sourceDownload.filename.split(".").pop()?.trim().toUpperCase()
     if (ext && ext.length <= 5 && ext !== item.sourceDownload.filename.toUpperCase()) return ext
   }
   if (item.locator.kind === "interactive") {
-    const base = item.locator.renderer.split("@")[0] ?? item.locator.renderer
-    return base.replace(/-/g, " ").toUpperCase()
+    if (KNOWN_INTERACTIVE_RENDERERS.has(item.locator.renderer)) {
+      return t(`artifact.kind.${item.locator.renderer}`)
+    }
+    return t(artifactSpaceCategoryLabelKey(item.category))
   }
   if (item.locator.kind === "task_resource" || item.locator.kind === "session_file") {
     const filename = item.locator.kind === "task_resource" ? item.locator.path : item.locator.filename
@@ -351,7 +376,7 @@ export function artifactSpaceFormatBadge(item: ArtifactSpaceItem): string {
     if (ext && ext.length <= 5 && ext !== filename.toUpperCase()) return ext
   }
   const subtype = item.rendererOrMime.split("/")[1]?.split(";")[0]?.trim().toUpperCase()
-  return subtype && subtype.length <= 8 ? subtype : item.category.toUpperCase()
+  return subtype && subtype.length <= 8 ? subtype : t(artifactSpaceCategoryLabelKey(item.category))
 }
 
 export function artifactSpaceSubtitle(item: ArtifactSpaceItem): string {

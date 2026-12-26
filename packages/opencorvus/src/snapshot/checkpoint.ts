@@ -41,10 +41,18 @@ const checkpointEntry = z.object({
   filePath: z.string().refine(file => path.isAbsolute(file) && !file.includes("\0")),
   existedBefore: z.boolean(),
   beforeMode: z.number().int().min(0).max(0o777).optional(),
+  afterMode: z.number().int().min(0).max(0o777).optional(),
   beforeHash: blobHash.optional(),
   afterHash: blobHash.optional(),
   executableAfter: z.boolean().optional(),
 }).strict().refine(file => file.existedBefore || file.beforeHash === undefined)
+
+const checkpointEvictionSchema = z.object({
+  evictedCount: z.number().int().nonnegative(),
+  earliestRetainedCreatedAt: z.number().int().nonnegative().optional(),
+  lastEvictedAt: z.number().int().nonnegative(),
+}).strict()
+export type FileCheckpointEviction = z.infer<typeof checkpointEvictionSchema>
 
 const checkpointManifest = z.array(z.object({
   id: z.string().min(1),
@@ -95,6 +103,19 @@ function blobPath(sessionID: string, hash: string): string {
 
 function manifestPath(sessionID: string): string {
   return path.join(sessionCheckpointRoot(sessionID), "manifest.json")
+}
+
+function evictionPath(sessionID: string): string {
+  return path.join(sessionCheckpointRoot(sessionID), "eviction.json")
+}
+
+async function readEviction(sessionID: string): Promise<FileCheckpointEviction | undefined> {
+  try {
+    return checkpointEvictionSchema.parse(await Filesystem.readJson<unknown>(evictionPath(sessionID)))
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined
+    return undefined
+  }
 }
 
 /** Undefined is absence. Null marks an entry that is not an eligible regular file. */
@@ -153,6 +174,7 @@ export type FileCheckpointChange = {
   existedBefore: boolean
   beforeBytes?: Uint8Array
   beforeMode?: number
+  afterMode?: number
   executableAfter?: boolean
 } & ({ afterBytes?: Uint8Array; oversizedAfterHash?: never } | { afterBytes?: never; oversizedAfterHash: string })
 
@@ -180,6 +202,7 @@ async function saveCheckpoint(input: CheckpointInput) {
         filePath: absPath,
         existedBefore: file.existedBefore,
         ...(beforeHash && file.beforeMode !== undefined && process.platform !== "win32" ? { beforeMode: file.beforeMode & 0o777 } : {}),
+        ...(afterHash && file.afterMode !== undefined && process.platform !== "win32" ? { afterMode: file.afterMode & 0o777 } : {}),
         ...(beforeHash ? { beforeHash } : {}),
         ...(afterHash ? { afterHash, executableAfter: file.executableAfter } : {}),
       })
@@ -193,13 +216,23 @@ async function saveCheckpoint(input: CheckpointInput) {
       files: entries,
     }
     existing.push(...validatedRecords(input.sessionID, [record]))
-    const pruned = existing.length > MAX_CHECKPOINTS_PER_SESSION
+    const prunedCount = Math.max(0, existing.length - MAX_CHECKPOINTS_PER_SESSION)
+    const pruned = prunedCount > 0
     const bounded = pruned ? existing.slice(existing.length - MAX_CHECKPOINTS_PER_SESSION) : existing
     await Filesystem.writeAtomic(manifestPath(input.sessionID), JSON.stringify(bounded))
+    let totalEvictedCount = 0
     if (pruned) {
+      const priorEviction = await readEviction(input.sessionID)
+      totalEvictedCount = (priorEviction?.evictedCount ?? 0) + prunedCount
+      const eviction: FileCheckpointEviction = {
+        evictedCount: totalEvictedCount,
+        ...(bounded[0] ? { earliestRetainedCreatedAt: bounded[0].createdAt } : {}),
+        lastEvictedAt: Date.now(),
+      }
+      await Filesystem.writeAtomic(evictionPath(input.sessionID), JSON.stringify(eviction))
       await pruneUnreferencedBlobs(input.sessionID, bounded)
     }
-    return { record, incomplete }
+    return { record, incomplete, prunedCount, totalEvictedCount }
   })
 }
 
@@ -214,6 +247,9 @@ async function recordCommitted(input: CheckpointInput, changedFiles = input.file
     const saved = await saveCheckpoint(input)
     if (!saved || saved.record.files.length !== changedFiles || saved.incomplete) {
       return "Rewind checkpoint incomplete. Some changed files could not be backed up."
+    }
+    if (saved.prunedCount > 0) {
+      return `Rewind checkpoint history reached the ${MAX_CHECKPOINTS_PER_SESSION}-entry cap; ${saved.totalEvictedCount} earliest checkpoint(s) were evicted and cannot be restored by rewind.`
     }
   } catch (error) {
     Log.Default.warn("checkpoint unavailable after file commit", {
@@ -240,17 +276,22 @@ async function checkpointsForMessages(
   return records.filter((record) => messageIDs.has(record.messageID))
 }
 
-async function observeTarget(filePath: string, executableAfter?: boolean) {
+async function observeTarget(filePath: string, executableAfter?: boolean, afterMode?: number) {
   const directory = await existingRewindDirectory(filePath)
   if (!directory) return
   const bytes = await smallRegularFile(filePath)
-  if (bytes && executableAfter !== undefined && Boolean((await lstat(filePath)).mode & 0o100) !== executableAfter) return
+  if (bytes && process.platform !== "win32") {
+    const mode = (await lstat(filePath)).mode & 0o777
+    if (afterMode !== undefined && mode !== (afterMode & 0o777)) return
+    if (afterMode === undefined && executableAfter !== undefined && Boolean(mode & 0o100) !== executableAfter) return
+  }
   if (bytes !== null) return { directory, hash: bytes && sha256(bytes) }
 }
 
 type PreparedChange = {
   filePath: string
   executableAfter?: boolean
+  afterMode?: number
   after?: string
   replace?: { temp: string; key: string; revision: string }
 }
@@ -273,20 +314,29 @@ async function revertFiles(
   operation?: { paths: string[]; apply: () => Promise<RevertResult | undefined> },
 ): Promise<RevertResult> {
   sessionCheckpointRoot(sessionID)
-  const changes = new Map<string, { first: RewindFile; after?: string; continuous: boolean; executableAfter?: boolean }>()
+  const changes = new Map<string, { first: RewindFile; after?: string; continuous: boolean; executableAfter?: boolean; afterMode?: number }>()
   for (const file of files) {
     const key = Filesystem.normalizeForCompare(file.filePath)
     const prior = changes.get(key)
     const continuous = file.snapshot?.known ?? true
     if (!prior) {
-      changes.set(key, { first: file, after: file.afterHash, continuous, executableAfter: file.snapshot?.executableAfter ?? file.executableAfter })
+      changes.set(key, {
+        first: file,
+        after: file.afterHash,
+        continuous,
+        executableAfter: file.snapshot?.executableAfter ?? file.executableAfter,
+        afterMode: file.afterMode,
+      })
       continue
     }
     prior.continuous &&= continuous && prior.after === file.beforeHash && file.existedBefore === Boolean(prior.after)
-    if (prior.executableAfter !== undefined && file.beforeMode !== undefined) {
+    if (prior.afterMode !== undefined && file.beforeMode !== undefined) {
+      prior.continuous &&= (file.beforeMode & 0o777) === (prior.afterMode & 0o777)
+    } else if (prior.executableAfter !== undefined && file.beforeMode !== undefined) {
       prior.continuous &&= Boolean(file.beforeMode & 0o100) === prior.executableAfter
     }
     prior.executableAfter = file.snapshot?.executableAfter ?? file.executableAfter
+    prior.afterMode = file.afterMode
     prior.after = file.afterHash
   }
 
@@ -296,20 +346,20 @@ async function revertFiles(
     const prepared: PreparedChange[] = []
     try {
       // Stage verified bytes one file at a time before changing any Git or checkpoint target.
-      for (const { first, after, continuous, executableAfter } of changes.values()) {
+      for (const { first, after, continuous, executableAfter, afterMode } of changes.values()) {
         const filePath = path.resolve(first.filePath)
         if (!continuous || (first.existedBefore && !first.beforeHash)) {
           skippedFiles.push(filePath)
           continue
         }
-        const current = await observeTarget(filePath, executableAfter)
+        const current = await observeTarget(filePath, executableAfter, afterMode)
         if (current && current.hash === first.beforeHash &&
-          (first.beforeMode === undefined || ((await lstat(filePath)).mode & 0o777) === first.beforeMode)) continue
+          (first.beforeMode === undefined || process.platform === "win32" || ((await lstat(filePath)).mode & 0o777) === first.beforeMode)) continue
         if (!current || current.hash !== after) {
           skippedFiles.push(filePath)
           continue
         }
-        const change: PreparedChange = { filePath, after, executableAfter }
+        const change: PreparedChange = { filePath, after, executableAfter, afterMode }
         prepared.push(change)
         if (first.beforeHash) {
           const bytes = first.snapshot
@@ -334,8 +384,8 @@ async function revertFiles(
       const revertedFiles = result?.revertedFiles ?? []
       if (result) skippedFiles.push(...result.skippedFiles)
       for (const change of prepared) {
-        const { filePath, after, replace, executableAfter } = change
-        const current = await observeTarget(filePath, executableAfter)
+        const { filePath, after, replace, executableAfter, afterMode } = change
+        const current = await observeTarget(filePath, executableAfter, afterMode)
         if (!current || current.hash !== after) {
           skippedFiles.push(filePath)
           continue
@@ -380,6 +430,7 @@ export const FileCheckpoints = {
   record: recordFileCheckpoint,
   recordCommitted,
   list: listSessionCheckpoints,
+  eviction: (sessionID: string) => withSessionWriteLock(sessionID, () => readEviction(sessionID)),
   forMessages: checkpointsForMessages,
   revert: revertCheckpoints,
   revertFiles,

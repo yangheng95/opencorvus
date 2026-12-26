@@ -49,6 +49,18 @@ export function setCommandFactoryForTest(next: CommandFactory | undefined) {
   }
 }
 
+const GATED_PREV_BUN_BE_BUN_ENV_KEY = "__OPENCORVUS_GATED_PREV_BUN_BE_BUN"
+
+function gatedRuntimeEnv(env?: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const source = env ?? process.env
+  const previous = source.BUN_BE_BUN
+  return {
+    ...source,
+    BUN_BE_BUN: "1",
+    [GATED_PREV_BUN_BE_BUN_ENV_KEY]: previous === undefined ? "0" : `1:${previous}`,
+  }
+}
+
 const GATED_RUNTIME_SHELL_SCRIPT = String.raw`
 const { spawn } = require("node:child_process")
 const plan = process.platform === "win32"
@@ -67,18 +79,26 @@ function readFrame(chunk) {
   if (!frame.endsWith("\n")) return
   process.stdin.off("data", readFrame)
   process.stdin.pause()
-const child = spawn(plan.executable, plan.args, {
-  argv0: plan.argv0,
-  windowsVerbatimArguments: plan.windowsVerbatimArguments === true,
-  cwd: process.cwd(),
-  env: process.env,
-  stdio: ["ignore", "inherit", "inherit"],
-})
-child.once("error", (error) => {
-  console.error(error instanceof Error ? error.message : String(error))
-  process.exit(126)
-})
-child.once("exit", (code, signal) => process.exit(code ?? (signal ? 1 : 0)))
+  const childEnv = { ...process.env }
+  const prevMarker = childEnv.__OPENCORVUS_GATED_PREV_BUN_BE_BUN
+  delete childEnv.__OPENCORVUS_GATED_PREV_BUN_BE_BUN
+  if (typeof prevMarker === "string" && prevMarker.startsWith("1:")) {
+    childEnv.BUN_BE_BUN = prevMarker.slice(2)
+  } else {
+    delete childEnv.BUN_BE_BUN
+  }
+  const child = spawn(plan.executable, plan.args, {
+    argv0: plan.argv0,
+    windowsVerbatimArguments: plan.windowsVerbatimArguments === true,
+    cwd: process.cwd(),
+    env: childEnv,
+    stdio: ["ignore", "inherit", "inherit"],
+  })
+  child.once("error", (error) => {
+    console.error(error instanceof Error ? error.message : String(error))
+    process.exit(126)
+  })
+  child.once("exit", (code, signal) => process.exit(code ?? (signal ? 1 : 0)))
 }
 process.stdin.on("data", readFrame)
 process.stdin.once("end", () => {
@@ -92,7 +112,7 @@ function gatedRuntimeShellCommand(opts: Omit<SpawnOptions, "stdin"> & { cwd?: st
     executable: process.execPath,
     args: ["-e", GATED_RUNTIME_SHELL_SCRIPT, opts.shell, opts.command],
     cwd: opts.cwd,
-    env: opts.env,
+    env: gatedRuntimeEnv(opts.env),
     stdin: "pipe",
     gracefulTerminationMs: opts.gracefulTerminationMs,
     owner: opts.owner,
@@ -129,7 +149,7 @@ async function defaultSpawnShell(opts: SpawnOptions): Promise<Handle> {
 export async function defaultSpawnGatedShell(opts: Omit<SpawnOptions, "stdin">): Promise<Handle> {
   if (process.platform === "win32") {
     return spawnWindowsShell(
-      { ...opts, stdin: "pipe" },
+      { ...opts, env: gatedRuntimeEnv(opts.env), stdin: "pipe" },
       {
         executable: process.execPath,
         script: GATED_RUNTIME_SHELL_SCRIPT,

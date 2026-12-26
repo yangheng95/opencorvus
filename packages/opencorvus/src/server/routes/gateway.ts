@@ -80,7 +80,7 @@ function countByStatus(tasks: Array<{ task?: { status?: string } }>) {
 
 async function gatewayStats(input: z.infer<typeof GatewayStatsQuery>) {
   const [board, runtime] = await Promise.all([
-    EngineService.getGlobalTaskBoard({ directory: input.directory, limit: input.limit }),
+    EngineService.getGlobalTaskBoard({ directory: input.directory ?? Instance.directory, limit: input.limit }),
     ChannelSupervisor.status(),
   ])
   const actions = panelCapabilities("gateway").actions

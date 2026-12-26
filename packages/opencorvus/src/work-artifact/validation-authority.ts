@@ -1,6 +1,7 @@
 import { Session } from "@/session"
 import { NamedError } from "@opencorvus-ai/util/error"
 import type { Message } from "@/session/message"
+import { authoritativeToolOutput, type CompletedToolPart } from "@/session/tool-output-authority"
 import { rawToolResultOutput } from "@/session/tool-result-normalization"
 import { WORK_ARTIFACT_VALIDATE_TOOL_ID } from "./profile-registry"
 import z from "zod"
@@ -37,7 +38,7 @@ const AuthorityOutput = z.object({
  * Reading the same facts through the Session's own API is the pattern
  * `build/merge-back-publication-authority.ts` already uses.
  */
-function requireWorkArtifactValidationAuthorityFromFacts(input: {
+async function requireWorkArtifactValidationAuthorityFromFacts(input: {
   messages: readonly Message.WithParts[]
   receiptUrl: string
   receiptSha: string
@@ -48,7 +49,12 @@ function requireWorkArtifactValidationAuthorityFromFacts(input: {
       if (part.state.status !== "completed") continue
       let decoded: unknown
       try {
-        decoded = JSON.parse(rawToolResultOutput(part.state.output, part.state.metadata))
+        const resolved = await authoritativeToolOutput(part as CompletedToolPart)
+        const raw =
+          resolved.source === "message-part-output"
+            ? rawToolResultOutput(resolved.output, part.state.metadata)
+            : resolved.output
+        decoded = JSON.parse(raw)
       } catch {
         continue
       }
@@ -79,7 +85,7 @@ export async function requireWorkArtifactValidationAuthority(input: {
   receiptUrl: string
   receiptSha: string
 }) {
-  return requireWorkArtifactValidationAuthorityFromFacts({
+  return await requireWorkArtifactValidationAuthorityFromFacts({
     messages: await Session.messages({ sessionID: input.sessionID }),
     receiptUrl: input.receiptUrl,
     receiptSha: input.receiptSha,

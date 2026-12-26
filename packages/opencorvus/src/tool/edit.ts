@@ -130,11 +130,12 @@ export const EditTool = Tool.define("edit", {
         }
         formatting = [formatting, formattingFeedback(filePath, creationContent, contentNew)].filter(Boolean).join("\n")
         FileTime.read(ctx.sessionID, filePath, afterBytes, ctx.messageID)
+        const afterMode = (await files.stat(filePath).catch(() => undefined))?.mode
         const warning = await FileCheckpoints.recordCommitted({
           sessionID: ctx.sessionID,
           messageID: ctx.messageID,
           tool: "edit",
-          files: [{ filePath, existedBefore: false, afterBytes }],
+          files: [{ filePath, existedBefore: false, afterMode, afterBytes }],
         })
         await publishFileChanges(processAuthority, [{ file: filePath, event: "add" }])
         return warning
@@ -179,11 +180,12 @@ export const EditTool = Tool.define("edit", {
       }
       formatting = [formatting, formattingFeedback(filePath, submitted, contentNew)].filter(Boolean).join("\n")
       FileTime.read(ctx.sessionID, filePath, afterBytes, ctx.messageID)
+      const afterMode = (await files.stat(filePath).catch(() => undefined))?.mode
       const warning = await FileCheckpoints.recordCommitted({
         sessionID: ctx.sessionID,
         messageID: ctx.messageID,
         tool: "edit",
-        files: [{ filePath, existedBefore: true, beforeMode: stats?.mode, beforeBytes, afterBytes }],
+        files: [{ filePath, existedBefore: true, beforeMode: stats?.mode, afterMode, beforeBytes, afterBytes }],
       })
       await publishFileChanges(processAuthority, [{ file: filePath, event: "change" }])
       return warning

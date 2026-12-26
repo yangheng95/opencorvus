@@ -21,6 +21,7 @@ export function renderDockStrip(controller: DockController, props: RightDockProp
     openSet,
     closeTab,
     handleTabKeyDown,
+    markUserTabInteraction,
     tabCollection,
     tabsValue,
     tabForID,
@@ -128,7 +129,12 @@ export function renderDockStrip(controller: DockController, props: RightDockProp
                     event.preventDefault()
                     event.stopPropagation()
                     triggerAltSplit(tabID)
+                    return
                   }
+                  if (event.button === 0 && isOpen()) markUserTabInteraction(tabID)
+                }}
+                onPointerUp={(event) => {
+                  if (event.button === 0 && isOpen()) markUserTabInteraction(tabID)
                 }}
                 onKeyDown={(event) => handleTabKeyDown(event, tabID)}
                 onDblClick={(event) => {

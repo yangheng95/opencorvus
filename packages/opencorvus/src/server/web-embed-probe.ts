@@ -1,9 +1,132 @@
+import { lookup as dnsLookup } from "node:dns/promises"
+import net from "node:net"
 import z from "zod"
+import { normalizeHostname } from "@/sandbox/network-proxy"
 
 const MAX_HTML_SNIFF_BYTES = 64 * 1024
 const PROBE_TIMEOUT_MS = 6_000
+const MAX_REDIRECT_HOPS = 5
 const MAX_TITLE_CHARS = 240
 const MAX_DESCRIPTION_CHARS = 360
+
+type ResolvedHostAddress = Readonly<{ address: string }>
+
+function isLoopbackHost(hostname: string): boolean {
+  const normalized = normalizeHostname(hostname)
+  if (!normalized) return false
+  if (normalized === "localhost" || normalized.endsWith(".localhost") || normalized === "::1") return true
+  if (normalized.startsWith("::ffff:")) return isLoopbackHost(normalized.slice(7))
+  if (net.isIP(normalized) === 4) {
+    return normalized.split(".")[0] === "127"
+  }
+  return false
+}
+
+function isNonLoopbackBlockedAddress(hostname: string): boolean {
+  const normalized = normalizeHostname(hostname)
+  if (!normalized) return true
+  if (
+    normalized === "metadata.google.internal" ||
+    normalized === "metadata.goog" ||
+    normalized === "0.0.0.0" ||
+    normalized === "::"
+  ) {
+    return true
+  }
+  if (normalized.startsWith("::ffff:")) {
+    return isNonLoopbackBlockedAddress(normalized.slice(7))
+  }
+  const family = net.isIP(normalized)
+  if (family === 4) {
+    const octets = normalized.split(".").map((segment) => Number.parseInt(segment, 10))
+    if (octets.length !== 4 || octets.some((octet) => !Number.isInteger(octet) || octet < 0 || octet > 255)) {
+      return true
+    }
+    const [a, b] = octets as [number, number, number, number]
+    if (a === 0 || a === 10) return true
+    if (a === 100 && b >= 64 && b <= 127) return true
+    if (a === 169 && b === 254) return true
+    if (a === 172 && b >= 16 && b <= 31) return true
+    if (a === 192 && b === 168) return true
+    return false
+  }
+  if (family === 6) {
+    const first = normalized.split(":")[0] ?? ""
+    if (/^f[cd][0-9a-f]{2}$/.test(first)) return true
+    if (/^fe[89ab][0-9a-f]$/.test(first)) return true
+    return false
+  }
+  return false
+}
+
+function isSelfServerTarget(target: URL, selfOrigin?: string): boolean {
+  if (!selfOrigin) return false
+  let selfUrl: URL
+  try {
+    selfUrl = new URL(selfOrigin)
+  } catch {
+    return false
+  }
+  if (target.origin === selfUrl.origin) return true
+  if (
+    isLoopbackHost(target.hostname) &&
+    isLoopbackHost(selfUrl.hostname) &&
+    target.protocol === selfUrl.protocol &&
+    effectivePort(target) === effectivePort(selfUrl)
+  ) {
+    return true
+  }
+  return false
+}
+
+async function assertWebEmbedTargetAllowed(
+  target: URL,
+  options: {
+    selfOrigin?: string
+    skipDnsLookup?: boolean
+    lookup?: (hostname: string) => Promise<readonly ResolvedHostAddress[]>
+  },
+): Promise<void> {
+  if (isSelfServerTarget(target, options.selfOrigin)) {
+    throw new WebEmbedProbeInvalidUrlError("Refusing to probe the OpenCorvus server origin.")
+  }
+  const normalizedHost = normalizeHostname(target.hostname)
+  if (isNonLoopbackBlockedAddress(normalizedHost)) {
+    throw new WebEmbedProbeInvalidUrlError(
+      `Refusing to probe private or link-local address '${target.hostname}'.`,
+    )
+  }
+  if (options.skipDnsLookup || isLoopbackHost(normalizedHost) || net.isIP(normalizedHost) !== 0) {
+    return
+  }
+  const lookupFn =
+    options.lookup ??
+    (async (hostname: string): Promise<readonly ResolvedHostAddress[]> => {
+      const addresses = await dnsLookup(hostname, { all: true })
+      return addresses.map((item) => ({ address: item.address }))
+    })
+  let resolved: readonly ResolvedHostAddress[]
+  try {
+    resolved = await lookupFn(normalizedHost)
+  } catch {
+    // Let fetch produce the canonical unreachable diagnostic if DNS fails to resolve.
+    return
+  }
+  for (const candidate of resolved) {
+    if (isNonLoopbackBlockedAddress(candidate.address)) {
+      throw new WebEmbedProbeInvalidUrlError(
+        `Refusing to probe host '${target.hostname}' resolving to private or link-local address '${candidate.address}'.`,
+      )
+    }
+    if (options.selfOrigin && isLoopbackHost(candidate.address)) {
+      const resolvedUrl = new URL(target.toString())
+      resolvedUrl.hostname = candidate.address.includes(":") ? `[${candidate.address}]` : candidate.address
+      if (isSelfServerTarget(resolvedUrl, options.selfOrigin)) {
+        throw new WebEmbedProbeInvalidUrlError("Refusing to probe the OpenCorvus server origin.")
+      }
+    }
+  }
+}
 
 export const WebEmbedProbeBlockReasonSchema = z.enum([
   "x-frame-options",
@@ -294,37 +417,68 @@ async function readBoundedText(response: Response, maxBytes: number): Promise<st
 export async function probeWebEmbedUrl(input: {
   url: string
   viewerOrigin?: string
+  selfOrigin?: string
   signal?: AbortSignal
   fetchImpl?: typeof fetch
+  lookup?: (hostname: string) => Promise<readonly ResolvedHostAddress[]>
 }): Promise<WebEmbedProbeResult> {
   const parsed = validateWebEmbedUrl(input.url)
+  const selfOrigin = input.selfOrigin
+  const skipDnsLookup = Boolean(input.fetchImpl && !input.lookup)
+  await assertWebEmbedTargetAllowed(parsed, { selfOrigin, skipDnsLookup, lookup: input.lookup })
   const fetchFn = input.fetchImpl ?? fetch
   const timeoutSignal = AbortSignal.timeout(PROBE_TIMEOUT_MS)
   const combinedSignal = input.signal ? AbortSignal.any([input.signal, timeoutSignal]) : timeoutSignal
 
+  let currentUrl = parsed
   let response: Response
   try {
-    response = await fetchFn(parsed.toString(), {
-      method: "GET",
-      redirect: "follow",
-      signal: combinedSignal,
-      headers: {
-        Accept: "text/html,application/xhtml+xml,*/*;q=0.8",
-        "User-Agent": "Mozilla/5.0 (compatible; OpenCorvusPreview/1.0)",
-      },
-    })
+    let hops = 0
+    while (true) {
+      response = await fetchFn(currentUrl.toString(), {
+        method: "GET",
+        redirect: "manual",
+        signal: combinedSignal,
+        headers: {
+          Accept: "text/html,application/xhtml+xml,*/*;q=0.8",
+          "User-Agent": "Mozilla/5.0 (compatible; OpenCorvusPreview/1.0)",
+        },
+      })
+      if (response.status >= 300 && response.status < 400) {
+        const location = response.headers.get("location")
+        if (location) {
+          await response.body?.cancel().catch(() => undefined)
+          if (hops >= MAX_REDIRECT_HOPS) {
+            return {
+              url: parsed.toString(),
+              finalUrl: currentUrl.toString(),
+              embeddable: false,
+              blockReason: "unreachable",
+              detail: `Too many redirects (exceeded ${MAX_REDIRECT_HOPS} hops)`,
+            }
+          }
+          const nextUrl = validateWebEmbedUrl(new URL(location, currentUrl).toString())
+          await assertWebEmbedTargetAllowed(nextUrl, { selfOrigin, skipDnsLookup, lookup: input.lookup })
+          currentUrl = nextUrl
+          hops += 1
+          continue
+        }
+      }
+      break
+    }
   } catch (error) {
+    if (error instanceof WebEmbedProbeInvalidUrlError) throw error
     if (input.signal?.aborted) throw error
     return {
       url: parsed.toString(),
-      finalUrl: parsed.toString(),
+      finalUrl: currentUrl.toString(),
       embeddable: false,
       blockReason: "unreachable",
       detail: error instanceof Error ? error.message : String(error),
     }
   }
 
-  const finalUrl = response.url || parsed.toString()
+  const finalUrl = response.url || currentUrl.toString()
   const contentType = response.headers.get("content-type")?.trim() || undefined
   const policy = evaluateFrameEmbedPolicy({
     headers: response.headers,

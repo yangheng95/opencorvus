@@ -266,11 +266,6 @@ export function createExplorerListing(props: FileExplorerPanelProps, events: Lis
     onCleanup(() => window.clearTimeout(timer))
   })
 
-  createEffect(on(fileWorkbenchRevision, () => {
-    const scope = currentOperationScope()
-    if (active() && scope?.authority) scheduleGitStatusRefresh(scope)
-  }, { defer: true }))
-
   async function refreshActiveDirectoryListings(
     scope: ExplorerOperationScope,
     target?: ExplorerRefreshTarget,
@@ -337,11 +332,16 @@ export function createExplorerListing(props: FileExplorerPanelProps, events: Lis
       }
       if (event.type !== "work-ledger.file-changed" || projectDirectoryKey(event.directory) !== directoryKey) return
       scheduleGitStatusRefresh(scope)
-      const affectsMembership = event.sourceType === "file.edited" ? !event.resourceID : event.membershipChanged
-      if (!affectsMembership) return
+      // Atomic writes (writeAtomic) replace the physical file entry and update entryIdentity even on in-place edits.
+      const affectsListing = event.sourceType === "file.edited" || event.membershipChanged
+      if (!affectsListing) return
       const parent = parentProjectPath(event.path, scope.directory)
       setPendingRefresh((target) => target === "project" || target?.has(parent) ? target : new Set(target).add(parent))
     }))
+    createEffect(on(fileWorkbenchRevision, () => {
+      scheduleGitStatusRefresh(scope)
+      setPendingRefresh("project")
+    }, { defer: true }))
     createEffect(() => {
       const target = pendingRefresh()
       const poll = pollDue()

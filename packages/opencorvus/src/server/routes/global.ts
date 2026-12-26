@@ -695,6 +695,7 @@ export const GlobalRoutes = lazy(() =>
           const result = await probeWebEmbedUrl({
             url,
             viewerOrigin,
+            selfOrigin: new URL(c.req.url).origin,
             signal: c.req.raw.signal,
           })
           return c.json(result)

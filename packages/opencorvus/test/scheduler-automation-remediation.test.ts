@@ -3,6 +3,7 @@ import { Instance } from "../src/project/instance"
 import { createExecutionCancellationOrigin, ExecutionCancellationError } from "../src/session/prompt/cancellation"
 import { SessionWake } from "../src/session/wake"
 import { Session } from "../src/session"
+import { EngineService } from "../src/task-api"
 import { Identifier } from "../src/id/id"
 import { ensureMissionSession } from "@/mission/session"
 import { closeMissionExecutionOperation, MissionExecutionClosureTestHooks } from "@/mission/execution-closure"
@@ -799,6 +800,36 @@ test("exact-Fire admission errors release a handed-off physical permit for the n
         }),
       ])
       expect(outcome.map((entry) => entry.outcome)).toEqual(["succeeded"])
+    },
+  })
+}, 30_000)
+
+test("R4-04: listRuns exposes live session references and clears session after permanent deletion", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const session = await Session.create({ kind: "root", title: "Harbor Target" })
+      const automation = await AutomationService.create({
+        name: "Harbor daily",
+        target: { scope: "session", sessionId: session.id },
+        recurrence: "DTSTART:20990101T000000Z\nRRULE:FREQ=DAILY",
+        prompt: "Reply with Harbor",
+      })
+      using _wake = completedWake()
+      const liveRuns = await AutomationService.runNow(automation.id, "live-run")
+      expect(liveRuns).toHaveLength(1)
+      expect(liveRuns[0]?.session).toMatchObject({ id: session.id, title: "Harbor Target" })
+
+      await Session.setArchived({ sessionID: session.id, time: Date.now() })
+      await EngineService.deleteSession(session.id, { projectID: session.projectID })
+
+      const afterDeleteView = AutomationService.list().find((row) => row.id === automation.id)
+      expect(afterDeleteView).toMatchObject({ targetSession: null, nextRun: null })
+
+      const deletedRuns = AutomationService.listRuns(automation.id)
+      expect(deletedRuns).toHaveLength(1)
+      expect(deletedRuns[0]?.session).toBeNull()
     },
   })
 }, 30_000)

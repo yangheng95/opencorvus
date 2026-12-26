@@ -5,6 +5,7 @@ import { BAD_REQUEST_SCHEMA } from "../error"
 import * as fs from "node:fs/promises"
 import path from "node:path"
 import z from "zod"
+import { isPathAllowed } from "@/file/paths"
 import { Instance } from "@/project/instance"
 import { Project } from "@/project/project"
 import { AttachmentStore } from "@/storage/attachment-store"
@@ -146,15 +147,21 @@ export const AttachmentRoutes = lazy(() =>
       validator("json", DirectoryReferenceInput),
       async (c) => {
         const selectedPath = c.req.valid("json").path
+        const resolvedInput = path.isAbsolute(selectedPath)
+          ? path.resolve(selectedPath)
+          : path.resolve(Instance.directory, selectedPath)
         let canonicalPath: string
         let info: Awaited<ReturnType<typeof fs.stat>>
         try {
-          canonicalPath = await fs.realpath(selectedPath)
+          canonicalPath = await fs.realpath(resolvedInput)
           info = await fs.stat(canonicalPath)
         } catch {
           return c.json({ message: "Directory reference path is not readable" }, 400)
         }
         if (!info.isDirectory()) return c.json({ message: "Directory reference path is not a directory" }, 400)
+        if (!(await isPathAllowed(canonicalPath))) {
+          return c.json({ message: "Directory reference path escapes the active project workspace" }, 400)
+        }
         const filename = path.basename(canonicalPath)
         if (!filename) return c.json({ message: "Directory reference path has no display name" }, 400)
         const manifest = Buffer.from(JSON.stringify(

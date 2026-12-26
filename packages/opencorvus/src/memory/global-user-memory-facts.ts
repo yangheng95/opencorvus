@@ -4,6 +4,7 @@ import { EngineTaskTable } from "@/engine/engine.sql"
 import { Identifier } from "@/id/id"
 import { memorySession } from "./global-source"
 import { ProjectTable, registeredProject, belongsToRegisteredProject } from "@/project/project.sql"
+import { isAnonymousDirectory } from "@/project/promotion-contracts"
 import { sessionNotDeletedSql } from "@/session/retention-read"
 import { SessionTable } from "@/session/session.sql"
 import { Database, and, asc, desc, eq, inArray, sql } from "@/storage/db"
@@ -114,6 +115,18 @@ interface ActiveGlobalSource {
   sessionID?: string
 }
 
+function sessionDisablesGlobalMemory(metadata: Record<string, unknown> | null | undefined): boolean {
+  if (!metadata || typeof metadata !== "object") return false
+  const overlay = (metadata as { configOverlay?: unknown }).configOverlay
+  if (!overlay || typeof overlay !== "object" || Array.isArray(overlay)) return false
+  const experimental = (overlay as { experimental?: unknown }).experimental
+  if (!experimental || typeof experimental !== "object" || Array.isArray(experimental)) return false
+  const memory = (experimental as { memory?: unknown }).memory
+  if (!memory || typeof memory !== "object" || Array.isArray(memory)) return false
+  const record = memory as { enabled?: unknown; global_enabled?: unknown }
+  return record.enabled === false || record.global_enabled === false
+}
+
 export function collectActiveGlobalSources(db: Database.TxOrDb) {
   const allSources: ActiveGlobalSource[] = []
 
@@ -142,11 +155,18 @@ export function collectActiveGlobalSources(db: Database.TxOrDb) {
   const evidenceLimit = allSources.length + 96
   const summary = MemoryRolloutSummaryTable
   const rollouts = db
-    .select({ session_id: summary.session_id, slug: summary.slug, global_preference_signals: summary.global_preference_signals })
+    .select({
+      session_id: summary.session_id,
+      slug: summary.slug,
+      global_preference_signals: summary.global_preference_signals,
+      session_metadata: SessionTable.metadata,
+      project_worktree: ProjectTable.worktree,
+    })
     .from(summary)
     .innerJoin(SessionTable, and(eq(SessionTable.id, summary.session_id), eq(SessionTable.project_id, summary.project_id)))
+    .innerJoin(ProjectTable, eq(ProjectTable.id, summary.project_id))
     .where(and(
-      belongsToRegisteredProject(summary.project_id),
+      registeredProject,
       inArray(summary.extraction_status, ["ready", "noop"]),
       sql`json_array_length(${summary.global_preference_signals}) > 0`,
       sessionNotDeletedSql(summary.session_id),
@@ -155,6 +175,8 @@ export function collectActiveGlobalSources(db: Database.TxOrDb) {
     .all()
 
   for (const row of rollouts) {
+    if (isAnonymousDirectory(row.project_worktree)) continue
+    if (sessionDisablesGlobalMemory(row.session_metadata)) continue
     const rawSignals = Array.isArray(row.global_preference_signals) ? row.global_preference_signals : []
     const signals = rawSignals.map((item) => sanitizeMemoryText(item).trim()).filter(Boolean)
     if (signals.length === 0) continue

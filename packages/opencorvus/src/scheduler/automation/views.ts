@@ -25,6 +25,7 @@ import {
   AutomationTable,
 } from "../automation.sql"
 import { SessionTable } from "@/session/session.sql"
+import { sessionNotDeletedSql } from "@/session/retention-read"
 import { ProjectTable } from "@/project/project.sql"
 import { rightSidebarConversationExperience } from "@/chat/identity"
 import { missionProductPillar } from "@/mission/session"
@@ -213,24 +214,22 @@ export function listRunsForAutomation(id: string, fireID?: string, page: History
             .map((row) => [row.id, row.origin] as const)
         : [],
     )
+    const runSessionIds = runs.flatMap((run) => (run.session_id ? [run.session_id] : []))
     const sessions = new Map(
-      db
-        .select({
-          id: SessionTable.id,
-          title: SessionTable.title,
-          directory: SessionTable.directory,
-          kind: SessionTable.kind,
-          metadata: SessionTable.metadata,
-        })
-        .from(SessionTable)
-        .where(
-          inArray(
-            SessionTable.id,
-            runs.flatMap((run) => (run.session_id ? [run.session_id] : [])),
-          ),
-        )
-        .all()
-        .map((row) => [row.id, row]),
+      runSessionIds.length
+        ? db
+            .select({
+              id: SessionTable.id,
+              title: SessionTable.title,
+              directory: SessionTable.directory,
+              kind: SessionTable.kind,
+              metadata: SessionTable.metadata,
+            })
+            .from(SessionTable)
+            .where(and(inArray(SessionTable.id, runSessionIds), sessionNotDeletedSql(SessionTable.id)))
+            .all()
+            .map((row) => [row.id, row])
+        : [],
     )
     return runs.map((run) => {
       const session = run.session_id ? sessions.get(run.session_id) : undefined

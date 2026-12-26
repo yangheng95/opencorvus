@@ -29,7 +29,13 @@ export function projectedWorkerPublicPromptRejection(sessionID: string): string 
 export async function validatedRightSidebarConversationTaskID(session: Session.Info): Promise<string | undefined> {
   const taskID = rightSidebarConversationSelectedTaskID(session)
   if (!taskID) return undefined
-  const task = await EngineService.getTask(taskID)
+  let task: Awaited<ReturnType<typeof EngineService.getTask>>
+  try {
+    task = await EngineService.getTask(taskID)
+  } catch (error) {
+    if (error instanceof NotFoundError) return undefined
+    throw error
+  }
   if (task.projectID !== session.projectID || task.directory !== session.directory) {
     throw new NotFoundError({ message: `Task not found: ${taskID}` })
   }

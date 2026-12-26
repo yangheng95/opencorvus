@@ -42,12 +42,15 @@ export namespace Format {
     target.formatters.clear()
     target.byExtension.clear()
 
+    const builtinNames = new Set(objectValues(Formatter as Record<string, Formatter.Info>).map((item) => item.name))
     const hasExplicitActiveFormatter =
       cfg.formatter !== false &&
       cfg.formatter !== undefined &&
-      entries(cfg.formatter as Exclude<NonNullable<Config.Info["formatter"]>, false>).some(
-        ([, item]) => item.disabled !== true,
-      )
+      entries(cfg.formatter as Exclude<NonNullable<Config.Info["formatter"]>, false>).some(([name, item]) => {
+        if (item.disabled === true) return false
+        if (!builtinNames.has(name)) return true
+        return (Array.isArray(item.command) && item.command.length > 0) || (Array.isArray(item.extensions) && item.extensions.length > 0)
+      })
     target.autoFormatOnToolWrite =
       cfg.formatter === false
         ? false
@@ -70,8 +73,10 @@ export namespace Format {
         target.formatters.delete(name)
         continue
       }
+      const existing = target.formatters.get(name)
+      const overridesCommand = Array.isArray(item.command) && item.command.length > 0
       const result = mergeDeep(
-        target.formatters.get(name) ?? {
+        existing ?? {
           name,
           command: [],
           extensions: [],
@@ -82,7 +87,7 @@ export namespace Format {
 
       if (result.command.length === 0) continue
 
-      result.enabled = async () => true
+      result.enabled = existing && !overridesCommand ? existing.enabled : async () => true
       result.name = name
       target.formatters.set(name, result)
     }
@@ -206,12 +211,12 @@ export namespace Format {
 
   export type FormatTrigger = "explicit" | "tool_write"
 
-  /** false skips rereading. A failed formatter may also have changed the file. */
+  /** false skips rereading. Failed formatters signal `failed: true` so transactional writers discard partial output. */
   export async function file(
     file: string,
     authority: FormatterProcessAuthority,
     options?: { trigger?: FormatTrigger },
-  ): Promise<boolean | { warning: string }> {
+  ): Promise<boolean | { warning: string; failed: true }> {
     if (options?.trigger === "tool_write" && !(await currentState()).autoFormatOnToolWrite) {
       return false
     }
@@ -244,6 +249,6 @@ export namespace Format {
         })
       }
     }
-    return warnings.length ? { warning: warnings.join("\n") } : true
+    return warnings.length ? { warning: warnings.join("\n"), failed: true } : true
   }
 }

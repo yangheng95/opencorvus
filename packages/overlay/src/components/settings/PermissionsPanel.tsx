@@ -2,6 +2,7 @@ import { formatErrorSummary } from "../../utils/error-details"
 import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js"
 import { displayMcpName } from "@opencorvus-ai/util/mcp-name"
 import { formatNumber, localeTag, t, tc } from "../../utils/i18n"
+import { describePermissionGrantScope, permissionGrantScopeSummary } from "../../utils/permission-grant-scope"
 import { activeProjectDirectory } from "../../services/project-directory"
 import { apiJson, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../../services/api"
 import { loadConfigInfo } from "../../services/config-load"
@@ -112,20 +113,36 @@ function formatTime(time: number): string {
 
 
 function PermissionScope(props: { scope: Record<string, unknown> | null | undefined }) {
+  const grantScope = () => describePermissionGrantScope(props.scope)
+  const grantSummary = () => permissionGrantScopeSummary(props.scope)
   const resource = () => props.scope?.resource as Record<string, unknown> | undefined
   const paths = () =>
     Array.isArray(resource()?.paths)
       ? (resource()!.paths as unknown[]).filter((value): value is string => typeof value === "string")
       : []
   const endpoint = () => resource()?.endpoint as Record<string, unknown> | undefined
+  const hasOriginatingTarget = () => paths().length > 0 || typeof endpoint()?.hostname === "string"
   return (
     <>
-      <For each={paths()}>{(path) => <p class="permission-scope">{path}</p>}</For>
-      <Show when={typeof endpoint()?.hostname === "string"}>
-        <p class="permission-scope">
-          {String(endpoint()?.scheme)}://{String(endpoint()?.hostname)}:{String(endpoint()?.port)}
-          {String(endpoint()?.pathname)}
-        </p>
+      <Show when={grantSummary()}>
+        {(summary) => (
+          <div data-ui="permission-grant-scope-detail">
+            <p class="permission-record-hint">{t("permissions.reusable_scope_label")}</p>
+            <p class="permission-scope">{summary()}</p>
+          </div>
+        )}
+      </Show>
+      <Show when={hasOriginatingTarget()}>
+        <Show when={grantScope().broad}>
+          <p class="permission-record-hint">{t("permissions.triggering_request_label")}</p>
+        </Show>
+        <For each={paths()}>{(path) => <p class="permission-scope">{path}</p>}</For>
+        <Show when={typeof endpoint()?.hostname === "string"}>
+          <p class="permission-scope">
+            {String(endpoint()?.scheme)}://{String(endpoint()?.hostname)}:{String(endpoint()?.port)}
+            {String(endpoint()?.pathname)}
+          </p>
+        </Show>
       </Show>
       <Disclosure.Root>
         <Disclosure.Trigger>{t("permissions.technical_details")}</Disclosure.Trigger>
@@ -518,12 +535,16 @@ export function PermissionsSettingsGroup() {
                     fallback={<p class="permission-record-hint">{t("permissions.no_active_grants")}</p>}
                   >
                     <For each={currentRecords()?.grants}>
-                      {(grant) => (
+                      {(grant) => {
+                        const grantScopeObject = () => grant.scope ?? owners().get(grant.request_id)?.scope
+                        const grantScopeSummary = () => permissionGrantScopeSummary(grantScopeObject())
+                        return (
                         <SettingsRow
-                          title={title(owners().get(grant.request_id))}
+                          title={title(owners().get(grant.request_id) ?? grant)}
                           desc={[
-                            effectLabel(owners().get(grant.request_id)?.effect_class),
+                            effectLabel(owners().get(grant.request_id)?.effect_class ?? grant.effect_class),
                             scopeLabel(grant.decision_scope),
+                            grantScopeSummary(),
                           ]
                             .filter(Boolean)
                             .join(" · ")}
@@ -549,11 +570,12 @@ export function PermissionsSettingsGroup() {
                           <Disclosure.Root>
                             <Disclosure.Trigger>{t("permissions.exact_scope")}</Disclosure.Trigger>
                             <Disclosure.Content>
-                              <PermissionScope scope={owners().get(grant.request_id)?.scope} />
+                              <PermissionScope scope={grantScopeObject()} />
                             </Disclosure.Content>
                           </Disclosure.Root>
                         </SettingsRow>
-                      )}
+                        )
+                      }}
                     </For>
                   </Show>
                   <Show when={revokeError()}>

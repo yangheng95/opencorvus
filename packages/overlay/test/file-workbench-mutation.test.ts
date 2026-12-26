@@ -503,3 +503,68 @@ test("the supplied open authority remains the decision owner across its actual w
     held: false, target: { directory: "/a", path: "draft.md" },
   })
 })
+
+test("R4-02: save-and-continue during rename refreshes expectedEntryIdentity from post-save stat", async () => {
+  await openFileEditor("Harbor/logbook.txt", { directory: "/repo" })
+  let revision = 1
+  let dirty = true
+  unregister = registerFileEditorBeforeNavigate({
+    confirmLeave: async () => {
+      revision += 1
+      dirty = false
+      return revision
+    },
+    getRevision: () => revision,
+    isDirty: () => dirty,
+    isBusy: () => false,
+  })
+  const calls: Array<{ method: string; path: string; body: unknown }> = []
+  const receipt = moved("Harbor/logbook.txt", "Harbor/rescue.txt")
+  transport((request) => {
+    calls.push({ method: request.method, path: request.path, body: request.body })
+    if (request.path === "file/stat") {
+      return {
+        body: [
+          {
+            name: "logbook.txt",
+            path: "Harbor/logbook.txt",
+            absolute: "/repo/Harbor/logbook.txt",
+            type: "file",
+            ignored: false,
+            entryKind: "file",
+            entryIdentity: "post-save-inode",
+          },
+        ],
+      }
+    }
+    return { body: receipt }
+  })
+  expect(
+    await moveFileItem(
+      { path: "Harbor/logbook.txt", entryKind: "file", entryIdentity: "pre-save-inode" },
+      "Harbor/rescue.txt",
+      { directory: "/repo" },
+    ),
+  ).toEqual(receipt)
+  expect(calls).toEqual([
+    {
+      method: "POST",
+      path: "file/stat",
+      body: { kind: "json", value: { paths: ["Harbor/logbook.txt"] } },
+    },
+    {
+      method: "PATCH",
+      path: "file/item",
+      body: {
+        kind: "json",
+        value: {
+          path: "Harbor/logbook.txt",
+          expectedEntryIdentity: "post-save-inode",
+          expectedEntryKind: "file",
+          newPath: "Harbor/rescue.txt",
+        },
+      },
+    },
+  ])
+  expect(selectedFileTarget()).toEqual({ directory: "/repo", path: "Harbor/rescue.txt" })
+})

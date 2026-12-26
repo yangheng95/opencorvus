@@ -71,7 +71,9 @@ export function MissionBoard(props: MissionBoardProps) {
   const [layout, setLayout] = createSignal<"list" | "board">("list")
   const [projectDirectory, setProjectDirectory] = createSignal("")
   const [createOpen, setCreateOpen] = createSignal(false)
-  const [savedDraftReceipt, setSavedDraftReceipt] = createSignal<SavedDraftReceipt | null>(null)
+  const [savedDraftReceipt, setSavedDraftReceipt] = createSignal<
+    (SavedDraftReceipt & { recordsAtSave: readonly MissionRecord[]; seenInBoard: boolean }) | null
+  >(null)
   const [pendingAction, setPendingAction] = createSignal<{ kind: "dispatch" | "delete"; missionID: string } | null>(
     null,
   )
@@ -99,7 +101,11 @@ export function MissionBoard(props: MissionBoardProps) {
     if (!receipt || !isApiAuthorityCurrent(receipt.authority)) return null
     if (missionBoardStore.accepted) {
       const current = missionBoardStore.records.find((mission) => mission.sessionID === receipt.sessionID)
-      if (current && !current.pendingPrompt) return null
+      if (current) {
+        if (!current.pendingPrompt) return null
+      } else if (receipt.seenInBoard || missionBoardStore.records !== receipt.recordsAtSave) {
+        return null
+      }
     }
     return receipt
   })
@@ -107,7 +113,14 @@ export function MissionBoard(props: MissionBoardProps) {
     const receipt = savedDraftReceipt()
     if (!receipt || !missionBoardStore.accepted) return
     const current = missionBoardStore.records.find((mission) => mission.sessionID === receipt.sessionID)
-    if (current && !current.pendingPrompt) setSavedDraftReceipt(null)
+    if (current) {
+      if (!current.pendingPrompt) setSavedDraftReceipt(null)
+      else if (!receipt.seenInBoard) setSavedDraftReceipt({ ...receipt, seenInBoard: true })
+      return
+    }
+    if (receipt.seenInBoard || missionBoardStore.records !== receipt.recordsAtSave) {
+      setSavedDraftReceipt(null)
+    }
   })
   const projectContexts = createMemo(() => {
     const directories = new Set([
@@ -224,7 +237,10 @@ export function MissionBoard(props: MissionBoardProps) {
     { sessionID, directory, productPillar, title }: Omit<SavedDraftReceipt, "authority">,
     authority: ApiAuthority,
   ) {
-    const receipt = { sessionID, directory, productPillar, title, authority }
+    const recordsAtSave = missionBoardStore.records
+    const seenInBoard =
+      missionBoardStore.accepted && recordsAtSave.some((mission) => mission.sessionID === sessionID)
+    const receipt = { sessionID, directory, productPillar, title, authority, recordsAtSave, seenInBoard }
     setSavedDraftReceipt(receipt)
     return receipt
   }

@@ -1,4 +1,5 @@
 import z from "zod"
+import { ConfigCandidateValidationError } from "@/config/candidate-error"
 import { PermissionAuthority } from "@/permission/authority"
 import { Question } from "@/question"
 import { Database } from "@/storage/db"
@@ -19,24 +20,57 @@ function requireInteractionInCurrentProject(interactionID: string): InteractionR
   return row
 }
 
+function assertQuestionNotExpired(row: InteractionRow, interactionID: string): void {
+  const payload = row.payload as { expiry?: { timeExpires?: unknown } } | null | undefined
+  const timeExpires = payload?.expiry?.timeExpires
+  if (typeof timeExpires === "number" && Number.isFinite(timeExpires) && Date.now() >= timeExpires) {
+    throw new Question.AnswerValidationError({
+      questionNumber: 1,
+      reason: "expired",
+      message: `Question interaction ${interactionID} expired at ${timeExpires}`,
+    })
+  }
+}
+
+function requireExplicitPermissionDecision<T extends string>(decision: T | undefined, interactionID: string): T {
+  if (!decision) {
+    throw new ConfigCandidateValidationError({
+      message: `Interaction ${interactionID} requires an explicit permission decision`,
+    })
+  }
+  return decision
+}
+
 export async function replyInteraction(interactionID: string, raw: z.input<typeof ReplyInteractionInput>) {
   const input = ReplyInteractionInput.parse(raw)
   const row = requireInteractionInCurrentProject(interactionID)
   if (row.request_type === "permission") {
+    const decision = requireExplicitPermissionDecision(input.decision, interactionID)
     await PermissionAuthority.reply({
       requestID: row.external_id,
-      decision: input.decision ?? "allow_once",
+      decision,
       autoReply: input.autoReply,
       message: input.message,
       actorID: "local-operator",
     })
   }
   if (row.request_type === "question") {
+    assertQuestionNotExpired(row, interactionID)
     const answers = input.answers ?? answersFromMessage(input.message)
-    if (!answers) throw new Error("answers or message are required for question replies")
+    if (!answers) {
+      throw new Question.AnswerValidationError({
+        questionNumber: 1,
+        reason: "is required",
+        message: "answers or message are required for question replies",
+      })
+    }
     if ((row.payload as { activity_reconciliation?: unknown }).activity_reconciliation) {
       if (answers.length !== 1 || answers[0]?.length !== 1 || answers[0][0] !== "acknowledge_unknown") {
-        throw new Error("Activity reconciliation requires the exact acknowledge_unknown answer")
+        throw new Question.AnswerValidationError({
+          questionNumber: 1,
+          reason: "must be acknowledge_unknown",
+          message: "Activity reconciliation requires the exact acknowledge_unknown answer",
+        })
       }
       Database.immediateTransaction((db) =>
         resolveEngineInteractionRequest(db, {
@@ -96,20 +130,32 @@ export async function replyUserInteraction(interactionID: string, raw: z.input<t
   const input = UserReplyInteractionInput.parse(raw)
   const row = requireInteractionInCurrentProject(interactionID)
   if (row.request_type === "permission") {
+    const decision = requireExplicitPermissionDecision(input.decision, interactionID)
     await PermissionAuthority.replyUser({
       requestID: row.external_id,
-      decision: input.decision ?? "allow_once",
+      decision,
       message: input.message,
       actorID: "local-operator",
       userInput: input.userInput,
     })
   }
   if (row.request_type === "question") {
+    assertQuestionNotExpired(row, interactionID)
     const answers = input.answers ?? answersFromMessage(input.message)
-    if (!answers) throw new Error("answers or message are required for question replies")
+    if (!answers) {
+      throw new Question.AnswerValidationError({
+        questionNumber: 1,
+        reason: "is required",
+        message: "answers or message are required for question replies",
+      })
+    }
     if ((row.payload as { activity_reconciliation?: unknown }).activity_reconciliation) {
       if (answers.length !== 1 || answers[0]?.length !== 1 || answers[0][0] !== "acknowledge_unknown") {
-        throw new Error("Activity reconciliation requires the exact acknowledge_unknown answer")
+        throw new Question.AnswerValidationError({
+          questionNumber: 1,
+          reason: "must be acknowledge_unknown",
+          message: "Activity reconciliation requires the exact acknowledge_unknown answer",
+        })
       }
       Database.immediateTransaction((db) =>
         resolveEngineInteractionRequest(db, {

@@ -24,7 +24,10 @@ import { publishSettledSessionTerminalStatusInCurrentProject } from "./status-pu
 import { ensureTaskMessageProtocolBridge } from "@/orchestrator/protocol/message-bridge"
 import { gitCeilingEnvForWorktree } from "@/worktree/git-ceiling"
 import { SessionContext } from "./context"
+import { ConfigCandidateValidationError } from "@/config/candidate-error"
 import { EffectiveConfig } from "@/config/effective"
+import { PermissionPolicyRules } from "@/permission/policy-rules"
+import { Sandbox } from "@/sandbox"
 import { SessionRuntimeContractStore } from "./runtime-contract"
 import { LocalEnvironment } from "@/config/local-environment"
 import { sanitizeShellEnvironment, windowsShellInteropEnv } from "@/shell/environment"
@@ -339,6 +342,28 @@ export namespace SessionShell {
     const layers = await EffectiveConfig.layers({ sessionID: input.sessionID })
     const config = await layers.effective()
     const identity = await resolveSessionMessageIdentity({ session, requestedAgentID: input.agent, config })
+    const sandboxPolicy = Sandbox.resolvePolicy(Instance.directory, {
+      config: config.sandbox,
+      securityPreset: config.security_preset,
+      cwd: Instance.directory,
+    })
+    if (config.security_preset === "read-only" || sandboxPolicy.mode === "read-only") {
+      throw new ConfigCandidateValidationError({
+        message: "Direct session shell execution is blocked while read-only security preset or read-only sandbox is active.",
+      })
+    }
+    if (config.permission_rules) {
+      const ruleOutcome = await PermissionPolicyRules.evaluatePermissionRules(config.permission_rules, {
+        toolName: "bash",
+        args: { command: input.command },
+        workspaceRoot: Instance.directory,
+      })
+      if (ruleOutcome.decision === "deny") {
+        throw new ConfigCandidateValidationError({
+          message: ruleOutcome.reason ?? "Direct session shell execution is denied by permission_rules.",
+        })
+      }
+    }
     using _runtimeOperation = SessionRuntimeContractStore.claimOperation(
       input.sessionID,
       identity.runtimeContract,

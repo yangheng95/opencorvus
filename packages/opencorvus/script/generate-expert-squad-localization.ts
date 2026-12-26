@@ -4,10 +4,11 @@ import fs from "node:fs"
 import path from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { discoverExpertSquadPayloadPackages } from "./generate-expert-squad-payload"
+import { shippedSource } from "./expert-squad-shipped-inventory"
 import { EMBEDDED_EXPERT_SQUAD_IDS } from "../src/expert-squad/builtin/ids"
 import { BUILTIN_EXPERT_SQUAD_NAMESPACE } from "../src/expert-squad/id"
 import { builtInPackageSources } from "../src/expert-squad/builtin"
-import { parse, type ParseError } from "jsonc-parser"
+import { ExpertSquadRegistry } from "../src/expert-squad/registry"
 
 // The published website already carries a reviewed Chinese projection of every bundled Expert Squad.
 // Market and catalog discovery are byte-identical English package sources, so a Chinese request scores
@@ -34,16 +35,34 @@ function descriptionLocalizationModulePath(repoRoot: string): string {
   return path.join(repoRoot, "packages", "overlay", "src", "generated", "expert-squad-descriptions.ts")
 }
 
-function sourceDescription(text: string, namespace: string, id: string): string {
-  const errors: ParseError[] = []
-  const manifest = parse(text, errors, { allowTrailingComma: true })
-  if (errors.length || manifest?.namespace !== namespace || manifest?.id !== id) {
-    throw new Error(`Expert squad localization requires the exact manifest for ${namespace}/${id}`)
+interface SourcePackageMetadata {
+  namespace: string
+  id: string
+  description: string
+  selectorSummary: string
+  agents: Record<string, { label: string; description?: string }>
+}
+
+function sourceMetadata(source: ExpertSquadRegistry.EmbeddedPackageSource): SourcePackageMetadata {
+  const loaded = ExpertSquadRegistry.loadEmbeddedPackageDeclaration(source)
+  if (!loaded.description.trim()) {
+    throw new Error(`Expert squad localization requires a description for ${loaded.namespace}/${loaded.id}`)
   }
-  if (typeof manifest.description !== "string" || !manifest.description.trim()) {
-    throw new Error(`Expert squad localization requires a description for ${namespace}/${id}`)
+  return {
+    namespace: loaded.namespace,
+    id: loaded.id,
+    description: loaded.description,
+    selectorSummary: loaded.selector.summary,
+    agents: Object.fromEntries(
+      Object.entries(loaded.manifest.capability_projection.agents).map(([agentID, projection]) => [
+        agentID,
+        {
+          label: projection.label,
+          ...(projection.description ? { description: projection.description } : {}),
+        },
+      ]),
+    ),
   }
-  return manifest.description
 }
 
 function localizationSourceModulePath(repoRoot: string): string {
@@ -96,28 +115,16 @@ async function renderExpertSquadLocalizationModules(
   repoRoot: string,
 ): Promise<Array<{ file: string; content: string }>> {
   const payloadPackages = await discoverExpertSquadPayloadPackages(repoRoot)
-  const packageIdentities = new Map<string, { namespace: string; id: string; description: string }>()
+  const packageIdentities = new Map<string, SourcePackageMetadata>()
   for (const pkg of payloadPackages) {
-    packageIdentities.set(`${pkg.namespace}/${pkg.id}`, {
-      namespace: pkg.namespace,
-      id: pkg.id,
-      description: sourceDescription(
-        fs.readFileSync(path.join(pkg.root, "expert-squad.jsonc"), "utf8"),
-        pkg.namespace,
-        pkg.id,
-      ),
-    })
+    packageIdentities.set(`${pkg.namespace}/${pkg.id}`, sourceMetadata(shippedSource(pkg)))
   }
   for (const id of EMBEDDED_EXPERT_SQUAD_IDS) {
     const pkg = builtInPackageSources.find(
       (source) => source.namespace === BUILTIN_EXPERT_SQUAD_NAMESPACE && source.id === id,
     )
     if (!pkg) throw new Error(`Expert squad localization requires the embedded source for ${id}`)
-    packageIdentities.set(`${pkg.namespace}/${pkg.id}`, {
-      namespace: pkg.namespace,
-      id: pkg.id,
-      description: sourceDescription(pkg.files["expert-squad.jsonc"], pkg.namespace, pkg.id),
-    })
+    packageIdentities.set(`${pkg.namespace}/${pkg.id}`, sourceMetadata(pkg))
   }
   const packages = [...packageIdentities.values()].sort((a, b) =>
     `${a.namespace}/${a.id}`.localeCompare(`${b.namespace}/${b.id}`),
@@ -125,6 +132,7 @@ async function renderExpertSquadLocalizationModules(
   const translations = await loadTranslations(repoRoot)
   const blocks: string[] = []
   const descriptions: string[] = []
+  const detailBlocks: string[] = []
 
   for (const pkg of packages) {
     const key = `${pkg.namespace}/${pkg.id}`
@@ -143,6 +151,32 @@ async function renderExpertSquadLocalizationModules(
     const detail = detailEntries(translation)
     descriptions.push(
       `  ${JSON.stringify(key)}: ${JSON.stringify({ source: pkg.description, "zh-CN": translation.description })},`,
+    )
+    const localizedAgents: Record<
+      string,
+      {
+        readonly sourceLabel: string
+        readonly "zh-CN": string
+        readonly sourceDescription?: string
+        readonly "zh-CN-description"?: string
+      }
+    > = {}
+    for (const [agentID, sourceAgent] of Object.entries(pkg.agents)) {
+      const translatedAgent = translation.agents[agentID]
+      if (!translatedAgent) continue
+      localizedAgents[agentID] = {
+        sourceLabel: sourceAgent.label,
+        "zh-CN": translatedAgent.label,
+        ...(sourceAgent.description && translatedAgent.description
+          ? { sourceDescription: sourceAgent.description, "zh-CN-description": translatedAgent.description }
+          : {}),
+      }
+    }
+    detailBlocks.push(
+      `  ${JSON.stringify(key)}: ${JSON.stringify({
+        selectorSummary: { source: pkg.selectorSummary, "zh-CN": translation.selectorSummary },
+        agents: localizedAgents,
+      })},`,
     )
     blocks.push(
       [
@@ -177,6 +211,25 @@ async function renderExpertSquadLocalizationModules(
     "",
     'export const expertSquadDescriptions: Readonly<Record<string, { readonly source: string; readonly "zh-CN": string }>> = {',
     ...descriptions,
+    "}",
+    "",
+    "export interface ExpertSquadMarketDetailLocalization {",
+    '  readonly selectorSummary: { readonly source: string; readonly "zh-CN": string }',
+    "  readonly agents: Readonly<",
+    "    Record<",
+    "      string,",
+    "      {",
+    "        readonly sourceLabel: string",
+    '        readonly "zh-CN": string',
+    "        readonly sourceDescription?: string",
+    '        readonly "zh-CN-description"?: string',
+    "      }",
+    "    >",
+    "  >",
+    "}",
+    "",
+    "export const expertSquadMarketDetails: Readonly<Record<string, ExpertSquadMarketDetailLocalization>> = {",
+    ...detailBlocks,
     "}",
     "",
   ].join("\n")

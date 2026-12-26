@@ -1,6 +1,6 @@
 import type {
   FileCopyData, FileCopyResponse, FileCreateData, FileCreateResponse, FileDeleteResponse, FileMoveData,
-  FileMoveResponse, FileUploadData, FileUploadResponse, FileNode as SdkFileNode,
+  FileMoveResponse, FileStatData, FileStatResponse, FileUploadData, FileUploadResponse, FileNode as SdkFileNode,
 } from "@opencorvus-ai/sdk"
 import { uint8ToBase64 } from "@opencorvus-ai/transport-protocol"
 import { apiJson, assertApiAuthorityCurrent, captureApiAuthority, type ApiAuthority } from "../api"
@@ -57,7 +57,9 @@ function mutationSource(item: FileSelection) {
 }
 
 export function createFileMutations(
-  { openFileTabs, setOpenFileTabs, activeFileTabID, setActiveFileTabID, bumpFileWorkbenchRevision }: FileTabRegistry,
+  {
+    openFileTabs, setOpenFileTabs, activeFileTabID, setActiveFileTabID, fileEditorOwners, bumpFileWorkbenchRevision,
+  }: FileTabRegistry,
   { prepareFileTabsAdmission, assertFileEditorAvailable }: TabAdmission,
 ) {
   async function admitFileMutation(
@@ -65,7 +67,7 @@ export function createFileMutations(
     scope: FileOperationScope,
     applyMutation: (affected: readonly OpenFileTab[]) => void,
     authority: ApiAuthority,
-  ): Promise<FileEditorCloseHandle | undefined> {
+  ): Promise<{ handle: FileEditorCloseHandle; savedExactTarget: boolean } | undefined> {
     assertApiAuthorityCurrent(authority)
     assertFileEditorAvailable()
     const affected = openFileTabs().filter(({ target }) => {
@@ -73,6 +75,14 @@ export function createFileMutations(
       return descendantSuffix(target.path, path, scope.directory) !== null
     })
     if (affected.length === 0) return
+    const ownersBefore = fileEditorOwners()
+    const exactDirtyBefore = affected
+      .filter(({ target }) => descendantSuffix(target.path, path, scope.directory) === "")
+      .map((tab) => {
+        const owner = ownersBefore.get(tab.id)
+        return owner?.isDirty() ? { tabID: tab.id, owner, preRevision: owner.getRevision() } : undefined
+      })
+      .filter((entry): entry is NonNullable<typeof entry> => entry !== undefined)
     const prepared = await prepareFileTabsAdmission({
       affectedTabIDs: affected.map((tab) => tab.id),
       needsDecision: true,
@@ -80,7 +90,35 @@ export function createFileMutations(
       authority,
     })
     if (prepared.status !== "ready") throw new FileEditorAdmissionError(prepared.status)
-    return prepared.handle
+    const ownersAfter = fileEditorOwners()
+    const savedExactTarget = exactDirtyBefore.some((entry) => {
+      const current = ownersAfter.get(entry.tabID)
+      return (
+        current === entry.owner &&
+        current.getRevision() !== entry.preRevision &&
+        !current.isDirty()
+      )
+    })
+    return { handle: prepared.handle, savedExactTarget }
+  }
+
+  async function refreshSourceAfterSave(
+    source: ReturnType<typeof mutationSource>,
+    scope: FileOperationScope,
+    authority: ApiAuthority,
+  ): Promise<ReturnType<typeof mutationSource>> {
+    const entries = await apiJson<FileStatResponse>(projectScopedPath("file/stat", scope.directory), {
+      authority,
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ paths: [source.path] } satisfies FileStatData["body"]),
+    })
+    const normalizedTarget = normalizeProjectFilePath(source.path, scope.directory)
+    const fresh = entries.find(
+      (entry) => normalizeProjectFilePath(entry.path, scope.directory) === normalizedTarget,
+    )
+    if (!fresh || fresh.entryKind !== source.expectedEntryKind) return source
+    return { ...source, expectedEntryIdentity: fresh.entryIdentity }
   }
 
   async function uploadDroppedFiles(
@@ -155,17 +193,20 @@ export function createFileMutations(
     )
     try {
       if (!admission) assertFileEditorAvailable()
+      const effectiveSource = admission?.savedExactTarget
+        ? await refreshSourceAfterSave(source, scope, authority)
+        : source
       result = await apiJson<FileMoveResponse>(projectScopedPath("file/item", scope.directory), {
         authority,
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...source, newPath } satisfies FileMoveData["body"]),
+        body: JSON.stringify({ ...effectiveSource, newPath } satisfies FileMoveData["body"]),
       })
-      admission?.commit()
+      admission?.handle.commit()
       bumpFileWorkbenchRevision()
       return result
     } finally {
-      admission?.release()
+      admission?.handle.release()
     }
   }
 
@@ -201,15 +242,18 @@ export function createFileMutations(
     )
     try {
       if (!admission) assertFileEditorAvailable()
-      const result = await apiJson<FileDeleteResponse>(fileQueryPath("file/item", source, scope), {
+      const effectiveSource = admission?.savedExactTarget
+        ? await refreshSourceAfterSave(source, scope, authority)
+        : source
+      const result = await apiJson<FileDeleteResponse>(fileQueryPath("file/item", effectiveSource, scope), {
         authority,
         method: "DELETE",
       })
-      admission?.commit()
+      admission?.handle.commit()
       bumpFileWorkbenchRevision()
       return result
     } finally {
-      admission?.release()
+      admission?.handle.release()
     }
   }
 

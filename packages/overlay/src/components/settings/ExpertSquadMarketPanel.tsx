@@ -14,6 +14,11 @@ import { Dialog } from "../ui/Dialog"
 import { LinkButton } from "../ui/LinkButton"
 import { Icon } from "../ui/Icon"
 import { squadAgentVisual, squadMarkAccent, squadMonogram } from "../../utils/squad-visual"
+import {
+  expertSquadAgentCopy,
+  expertSquadDescription,
+  expertSquadSelectorSummary,
+} from "../../utils/expert-squad-description"
 import { createSearchResultNavigation, SearchField } from "../ui/SearchField"
 import { SelectField } from "../ui/SelectField"
 import { SettingsEmpty, SettingsGroup, SettingsPanel, SettingsRow, SettingsSurface } from "./layout"
@@ -195,8 +200,8 @@ export default function ExpertSquadMarketPanel() {
                         <Badge tone="ok">{t("expert_squad.market_installed")}</Badge>
                       </Show>
                     </div>
-                    <Show when={entry.description}>
-                      <p class="expert-squad-market-card__desc">{entry.description}</p>
+                    <Show when={expertSquadDescription(entry)}>
+                      {(description) => <p class="expert-squad-market-card__desc">{description()}</p>}
                     </Show>
                     <div class="expert-squad-market-card__foot">
                       <div class="expert-squad-market-card__tags">
@@ -519,8 +524,8 @@ export default function ExpertSquadMarketPanel() {
                     <Badge tone="ok">{t("expert_squad.market_installed")}</Badge>
                   </Show>
                 </div>
-                <Show when={entry.description}>
-                  <p class="expert-squad-market-preview__desc">{entry.description}</p>
+                <Show when={expertSquadDescription(entry)}>
+                  {(description) => <p class="expert-squad-market-preview__desc">{description()}</p>}
                 </Show>
 
                 <Show when={detailState()?.kind === "loading"}>
@@ -578,11 +583,13 @@ export default function ExpertSquadMarketPanel() {
                         </div>
                       </div>
 
-                      <Show when={detail.selector_summary?.trim()}>
-                        <div class="expert-squad-market-preview__selector">
-                          <strong>{t("expert_squad.market_preview_selector")}</strong>
-                          <p>{detail.selector_summary}</p>
-                        </div>
+                      <Show when={expertSquadSelectorSummary(entry, detail.selector_summary)?.trim()}>
+                        {(summary) => (
+                          <div class="expert-squad-market-preview__selector">
+                            <strong>{t("expert_squad.market_preview_selector")}</strong>
+                            <p>{summary()}</p>
+                          </div>
+                        )}
                       </Show>
 
                       <Show when={detail.agents.length > 0}>
@@ -592,6 +599,7 @@ export default function ExpertSquadMarketPanel() {
                             <For each={detail.agents}>
                               {(agent) => {
                                 const visual = squadAgentVisual(agent)
+                                const copy = () => expertSquadAgentCopy(entry, agent)
                                 return (
                                   <div class="expert-squad-market-preview__agent-row">
                                     <span
@@ -602,10 +610,10 @@ export default function ExpertSquadMarketPanel() {
                                     </span>
                                     <div class="expert-squad-market-preview__agent-copy">
                                       <div class="expert-squad-market-preview__agent-title">
-                                        <strong>{agent.label || agent.id}</strong>
+                                        <strong>{copy().label}</strong>
                                       </div>
-                                      <Show when={agent.description}>
-                                        <p>{agent.description}</p>
+                                      <Show when={copy().description}>
+                                        {(description) => <p>{description()}</p>}
                                       </Show>
                                     </div>
                                   </div>

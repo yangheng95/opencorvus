@@ -190,6 +190,9 @@ export function ArtifactSpaceInspector(props: ArtifactSpaceInspectorProps) {
     return parts.filter(Boolean).join(" · ")
   }
 
+  const categoryLabel = () => t(artifactSpaceCategoryLabelKey(props.item.category))
+  const formatBadge = () => artifactSpaceFormatBadge(props.item)
+
   return (
     <aside
       class="artifact-space-inspector"
@@ -233,8 +236,10 @@ export function ArtifactSpaceInspector(props: ArtifactSpaceInspectorProps) {
           </div>
         </div>
         <div class="artifact-space-inspector__meta" title={metaSummary()}>
-          <span class="artifact-space-badge">{t(artifactSpaceCategoryLabelKey(props.item.category))}</span>
-          <span class="artifact-space-badge artifact-space-badge--muted">{artifactSpaceFormatBadge(props.item)}</span>
+          <span class="artifact-space-badge">{categoryLabel()}</span>
+          <Show when={formatBadge() !== categoryLabel()}>
+            <span class="artifact-space-badge artifact-space-badge--muted">{formatBadge()}</span>
+          </Show>
           <Show when={props.item.archived !== null}>
             <span class="artifact-space-badge artifact-space-badge--archived" data-ui="space-inspector-archived-badge">
               {t("space.badge.archived")}

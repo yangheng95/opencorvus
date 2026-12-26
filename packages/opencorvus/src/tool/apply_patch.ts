@@ -220,7 +220,7 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
                   const destPath = change.movePath
                   await taskFileHost.mkdir(path.dirname(destPath), { recursive: true })
                   submittedBytes = Buffer.from(change.newContent, "utf8")
-                  await mutations.create(destPath, submittedBytes)
+                  await mutations.create(destPath, submittedBytes, beforeMode)
                   await mutations.remove(change.filePath, change.oldBytes!)
                   updates.push({ file: change.filePath, event: "unlink" })
                   updates.push({ file: destPath, event: "add" })
@@ -242,6 +242,7 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
               formatting.push(formattingFeedback(edited, change.newContent, committed))
               change.newContent = committed
               FileTime.read(ctx.sessionID, edited, afterBytes, ctx.messageID)
+              const afterMode = (await taskFileHost.stat(edited).catch(() => undefined))?.mode
               if (change.type === "move" && change.movePath) {
                 checkpointEntries.push({
                   filePath: change.filePath,
@@ -251,6 +252,7 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
                 checkpointEntries.push({
                   filePath: change.movePath,
                   existedBefore: false,
+                  afterMode,
                   afterBytes,
                 })
               } else {
@@ -258,6 +260,7 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
                   filePath: edited,
                   existedBefore: change.type !== "add",
                   ...(change.oldBytes ? { beforeMode, beforeBytes: change.oldBytes } : {}),
+                  afterMode,
                   afterBytes,
                 })
               }

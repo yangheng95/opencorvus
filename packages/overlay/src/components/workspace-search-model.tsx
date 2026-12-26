@@ -5,6 +5,7 @@ import { showAppDialog } from "../services/app-dialog"
 import { formatErrorDetails } from "../services/diagnostics"
 import {
   dirtyOpenFilePathsForDirectory,
+  fileWorkbenchRevision,
   openFileEditor,
   openFilePathsForDirectory,
   requestOpenFileDiskCheck,
@@ -311,6 +312,7 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
           combinedGlob(),
           captureApiAuthority().revision,
           boardStore.selectEpoch,
+          fileWorkbenchRevision(),
         ] as const,
       ([, nextQuery]) => {
         const fb = replaceFeedbackState()
