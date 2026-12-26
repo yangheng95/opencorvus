@@ -236,8 +236,8 @@ describe("config service fail-fast writes", () => {
     const authority = captureApiAuthority()
     const controller = new AbortController()
     const payload = {
-      ok: true,
-      usage: { kind: "monetary_balance" as const, currency: "USD", remaining: 12.5, limit: 20, exceeded: false },
+      ok: true as const,
+      usage: { kind: "monetary_balance" as const, currency: "USD" as const, used: 7.5, remaining: 12.5, limit: 20, exceeded: false },
     }
     const seen: TransportRequest[] = []
     __setHostTransportForTest(

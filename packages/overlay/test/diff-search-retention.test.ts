@@ -1,3 +1,4 @@
+import { collectRanges } from "./fixtures/cursor"
 import { expect, test } from "bun:test"
 import { getSearchQuery, search, SearchQuery, setSearchQuery } from "@codemirror/search"
 import { EditorState } from "@codemirror/state"
@@ -50,7 +51,7 @@ test("restored native queries apply their complete options to concrete source ra
     const state = source.update({ effects: setSearchQuery.of(new SearchQuery(query)) }).state
     const restored = getSearchQuery(state)
     expect(codeEditorSearchQuery(restored)).toEqual(query)
-    return Array.from(restored.getCursor(state)).map(({ from, to }) => ({ from, to }))
+    return collectRanges(restored.getCursor(state)).map(({ from, to }) => ({ from, to }))
   }
   expect(restore(original)).toEqual([{ from: 6, to: 11 }, { from: 19, to: 24 }])
   expect(restore(modified)).toEqual([

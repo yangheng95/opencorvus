@@ -62,8 +62,8 @@ test.each([
   }
 })
 
-test("a different snapshot schema reports an identity mismatch", () => {
-  expect(() => resolveArtifactDocumentReference(source, { ...manifest, schema_version: 1 }, "../data/补货%20清单.csv"))
+test("a different snapshot ID reports an identity mismatch", () => {
+  expect(() => resolveArtifactDocumentReference(source, { ...manifest, snapshot_id: "13ff9e2c-aded-5e82-a719-ddb2183e9605" }, "../data/补货%20清单.csv"))
     .toThrow(new ArtifactDocumentReferenceError("SNAPSHOT_MISMATCH", "../data/补货%20清单.csv"))
 })
 

@@ -1,3 +1,4 @@
+import type { BarPrice, UTCTimestamp } from "lightweight-charts"
 import { expect, test } from "bun:test"
 import { artifactCandlestickVolumeData, createArtifactCandlestickPresentation } from "../src/services/artifact-candlestick"
 
@@ -8,10 +9,10 @@ test("candlestick projects optional volume as native whitespace and preserves au
     { time: 3, open: 10, high: 12, low: 8, close: 11, volume: 1.23456789 },
     { time: 4, open: 11, high: 12, low: 8, close: 10, volume: 120 },
   ], { up: "green", down: "red" })).toStrictEqual([
-    { time: 1 },
-    { time: 2, value: 0, color: "red" },
-    { time: 3, value: 1.23456789, color: "green" },
-    { time: 4, value: 120, color: "red" },
+    { time: 1 as UTCTimestamp },
+    { time: 2 as UTCTimestamp, value: 0, color: "red" },
+    { time: 3 as UTCTimestamp, value: 1.23456789, color: "green" },
+    { time: 4 as UTCTimestamp, value: 120, color: "red" },
   ])
 })
 
@@ -27,7 +28,7 @@ test.each([
   const next = createArtifactCandlestickPresentation([
     { time: 1795773900, open: 0.000019, high: 0.000021, low: 0.000017, close: 0.000018 },
   ], locale)
-  expect({ base: next.priceFormat.base, step: next.priceFormat.minMove, price: next.priceFormat.formatter(0.000018), time: next.formatTime(1795773900) })
+  expect({ base: next.priceFormat.base, step: next.priceFormat.minMove, price: next.priceFormat.formatter(0.000018 as BarPrice), time: next.formatTime(1795773900) })
     .toStrictEqual({ base: 1_000_000, step: 0.000001, price: "0.000018", time })
 })
 
@@ -35,7 +36,7 @@ test("candlestick derives a native tick unit from scientific notation", () => {
   const next = createArtifactCandlestickPresentation([
     { time: 1, open: 3.3e-18, high: 4.5e-18, low: 2e-18, close: 4.1e-18 },
   ], "en-US")
-  expect({ base: next.priceFormat.base, step: next.priceFormat.minMove, price: next.priceFormat.formatter(4.1e-18) })
+  expect({ base: next.priceFormat.base, step: next.priceFormat.minMove, price: next.priceFormat.formatter(4.1e-18 as BarPrice) })
     .toStrictEqual({ base: 1e19, step: 1e-19, price: "0.0000000000000000041" })
 })
 
@@ -43,7 +44,7 @@ test("candlestick presents calculated native price ticks at the authored decimal
   const next = createArtifactCandlestickPresentation([
     { time: 1, open: 0.000012, high: 0.000015, low: 0.000011, close: 0.000014 },
   ], "en-US")
-  expect(next.priceFormat.formatter(0.000012000000000000002)).toBe("0.000012")
+  expect(next.priceFormat.formatter(0.000012000000000000002 as BarPrice)).toBe("0.000012")
 })
 
 test("candlestick preserves signed prices with a two-decimal source unit", () => {
@@ -56,13 +57,13 @@ test("candlestick preserves signed prices with a two-decimal source unit", () =>
 
 test("candlestick uses whole-price ticks for an integer source", () => {
   const next = createArtifactCandlestickPresentation([{ time: 1, open: 10, high: 12, low: 8, close: 11 }], "en-US")
-  expect({ base: next.priceFormat.base, step: next.priceFormat.minMove, price: next.priceFormat.formatter(11) })
+  expect({ base: next.priceFormat.base, step: next.priceFormat.minMove, price: next.priceFormat.formatter(11 as BarPrice) })
     .toStrictEqual({ base: 1, step: 1, price: "11" })
 })
 
 test("candlestick keeps a finite native denominator and the subnormal source value", () => {
   const value = Number.MIN_VALUE
   const next = createArtifactCandlestickPresentation([{ time: 1, open: value, high: value, low: value, close: value }], "en-US")
-  expect({ base: next.priceFormat.base, step: next.priceFormat.minMove, price: next.priceFormat.formatter(value) })
+  expect({ base: next.priceFormat.base, step: next.priceFormat.minMove, price: next.priceFormat.formatter(value as BarPrice) })
     .toStrictEqual({ base: 1e308, step: 1e-308, price: `0.${"0".repeat(323)}5` })
 })

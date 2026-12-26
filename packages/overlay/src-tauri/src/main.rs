@@ -19,10 +19,10 @@ mod preview;
 mod process_http;
 mod settings;
 mod supervisor;
-mod update;
-mod window;
 #[cfg(windows)]
 mod trusted_webviews;
+mod update;
+mod window;
 
 #[cfg(target_os = "macos")]
 use crate::menus::{build_macos_application_menu, NATIVE_MENU_EVENT};
@@ -145,7 +145,7 @@ fn main() {
                 // command-line argument. The deep-link plugin's `get_current()` is not a
                 // reliable source for that cold-start argument, so ingest argv through the
                 // same strict handoff parser used by the single-instance callback.
-                for argument in std::env::args().skip(1) {
+                for argument in handoff::unicode_arguments(std::env::args_os().skip(1)) {
                     accept_expert_squad_install_handoff(app.handle(), &argument);
                 }
                 let handle = app.handle().clone();

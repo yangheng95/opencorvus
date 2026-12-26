@@ -1,3 +1,4 @@
+import { HOST_CAPABILITIES } from "../src/services/host-transport"
 import { afterEach, beforeEach, expect, test } from "bun:test"
 
 import { configure } from "../src/services/api"
@@ -14,6 +15,7 @@ function rewindTransport(
 ): HostTransport {
   return {
     kind: "tauri",
+    capabilities: HOST_CAPABILITIES.tauri,
     async request<T>(request: TransportRequest): Promise<TransportResponse<T>> {
       capture(request)
       return response as TransportResponse<T>

@@ -1,3 +1,4 @@
+import { fixtureVcs } from "./fixtures/board"
 import { afterEach, describe, expect, test } from "bun:test"
 import { configure as configureApi, captureApiAuthority, ApiAuthorityChangedError } from "../src/services/api"
 import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
@@ -93,10 +94,10 @@ for (const entry of actions) {
     const successorDirectory = selection === "different-project" ? "D:/successor" : DIRECTORY
     setBoardStore({ selectEpoch: 31, selectedSource: { kind: "session", id: "ses_b", directory: "D:/successor" } })
     const failure = { cause: new Error("successor-owned") }
-    setBoardStore({ selectEpoch: 32, selectedSource: { kind: "session", id: "ses_current", directory: successorDirectory }, path: { directory: successorDirectory }, vcs: { branch: "successor" }, vcsDirectory: successorDirectory, vcsLoading: true, vcsError: failure })
+    setBoardStore({ selectEpoch: 32, selectedSource: { kind: "session", id: "ses_current", directory: successorDirectory }, path: { directory: successorDirectory }, vcs: fixtureVcs({ branch: "successor" }), vcsDirectory: successorDirectory, vcsLoading: true, vcsError: failure })
     pending.resolve(ok(accepted))
     expect(await operation).toBe(entry.result)
-    expect({ path: boardStore.path, vcs: boardStore.vcs, directory: boardStore.vcsDirectory, loading: boardStore.vcsLoading, error: boardStore.vcsError }).toEqual({ path: { directory: successorDirectory }, vcs: { branch: "successor" }, directory: successorDirectory, loading: true, error: failure })
+    expect({ path: boardStore.path, vcs: boardStore.vcs, directory: boardStore.vcsDirectory, loading: boardStore.vcsLoading, error: boardStore.vcsError }).toEqual({ path: { directory: successorDirectory }, vcs: fixtureVcs({ branch: "successor" }), directory: successorDirectory, loading: true, error: failure })
   })
 
   test(`${entry.action} returns the original typed API retirement response receipt`, async () => {
@@ -119,7 +120,7 @@ for (const entry of actions) {
 test("accepted commit metadata failure permits the separately accepted push and its fresh projection", async () => {
   const requests: string[] = []
   let pushed = false
-  const refreshed = { branch: "accepted-branch", ahead: 0 }
+  const refreshed = fixtureVcs({ branch: "accepted-branch", ahead: 0 })
   actionTransport((request) => {
     requests.push(request.path)
     if (request.path === "vcs/commit") return ok(accepted)

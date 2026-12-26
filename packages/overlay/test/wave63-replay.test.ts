@@ -1,3 +1,4 @@
+import type { QuestionInteraction } from "../src/utils/question-interaction"
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test"
 import { parseEventReplay } from "../src/services/conversation"
 import { olderCursor, parseHistoryState } from "../src/services/conversation-history-path"
@@ -68,11 +69,15 @@ test("live reconnect keeps one monotone sequence per epoch until explicit select
 })
 
 test("pending and resolved interactions validate the original identity, time and order domain", () => {
-  const pending = { type: "question", status: "pending", id: "q", time: { created: 2 }, orderKey: testInteractionOrderKey("q", 2) }
+  const pending: QuestionInteraction = {
+    type: "question", status: "pending", id: "q", time: { created: 2 }, orderKey: testInteractionOrderKey("q", 2),
+    sessionID: "ses_wave63", directory: "/project",
+    payload: { questions: [{ header: "Review", question: "Continue?", options: [{ value: "yes", label: "Yes", description: "Proceed" }] }] },
+  }
   expect(interactionToCardSeeds(pending)[0].info).toEqual({
     id: "ctx:interaction:q", orderKey: pending.orderKey, role: "system", time: { created: 2 },
   })
-  const expired = { ...pending, status: "expired", responseOrderKey: testInteractionOrderKey("q", 3),
+  const expired = { ...pending, status: "expired" as const, responseOrderKey: testInteractionOrderKey("q", 3),
     time: { created: 2, resolved: 3 }, response: { origin: "deadline" } }
   expect(interactionToCardSeeds(expired).map(({ info }) => [info.id, info.time.created])).toEqual([
     ["ctx:interaction:q:request", 2], ["ctx:interaction:q:response", 3],
@@ -80,7 +85,7 @@ test("pending and resolved interactions validate the original identity, time and
   for (const item of [{ ...pending, id: undefined }, { ...pending, type: "other" }, { ...pending, time: {} },
     { ...pending, time: { created: "2" } }, { ...pending, orderKey: testPartOrderKey("q", 2) },
     { ...expired, time: { created: 2 } }, { ...expired, response: { origin: "other" } }])
-    expect(() => validateConversationBoardInteractions({ interactions: [item] })).toThrow(/interaction|question/)
+    expect(() => validateConversationBoardInteractions(null, [item as QuestionInteraction])).toThrow(/interaction|question/)
 })
 
 const sessionID = "ses_wave63"
@@ -89,7 +94,7 @@ const partID = "prt_wave63"
 function seedPart() {
   ingestPersistedConversationMessage({
     info: { id: messageID, sessionID, role: "user", author: "user", agent: "mission", channel: "mission",
-      resolvedRole: "user", agentID: "mission", sessionAgentID: "mission", originSource: "mission.operator",
+      model: { providerID: "local", modelID: "mission" }, resolvedRole: "user", agentID: "mission", sessionAgentID: "mission", originSource: "mission.operator",
       time: { created: 100 }, orderKey: testMessageOrderKey(messageID, 100) },
     parts: [{ id: partID, messageID, sessionID, orderKey: testPartOrderKey(partID, 101), type: "text", text: "one" }],
   })

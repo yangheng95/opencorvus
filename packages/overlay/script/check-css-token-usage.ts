@@ -147,19 +147,71 @@ interface DocumentStyleGraph {
   inlineStyles: Array<{ source: string; startLine: number }>
 }
 
+const graphs = new Map<string, DocumentStyleGraph>()
+const configFile = ts.readConfigFile(path.join(OVERLAY_ROOT, "tsconfig.json"), ts.sys.readFile)
+if (configFile.error) throw new Error(ts.flattenDiagnosticMessageText(configFile.error.messageText, "\n"))
+const { options } = ts.parseJsonConfigFileContent(configFile.config, ts.sys, OVERLAY_ROOT)
+const resolutionCache = ts.createModuleResolutionCache(SOURCE_ROOT, name => name, options)
+
 function stylesForEntry(entry: string): DocumentStyleGraph {
+  const cached = graphs.get(entry)
+  if (cached) return cached
   const documentPath = path.join(SOURCE_ROOT, entry)
   const source = fs.readFileSync(documentPath, "utf8")
-  return {
-    files: Array.from(
-      source.matchAll(/<link\s+[^>]*rel=["']stylesheet["'][^>]*href=["']([^"']+\.css)["'][^>]*>/gi),
-      ({ 1: href }) => path.resolve(SOURCE_ROOT, href!),
-    ),
+  const files = new Set<string>()
+  const visited = new Set<string>()
+
+  function follow(owner: string, specifier: string) {
+    if (!/^(?:\.\.?\/|@\/|\/(?!\/))/.test(specifier)) return
+    const ref = specifier.split(/[?#]/, 1)[0]!
+    const local = ref.startsWith("/") ? path.join(SOURCE_ROOT, ref.slice(1)) : ref
+    if (ref.endsWith(".css")) {
+      const file = ref.startsWith("@/") ? path.join(SOURCE_ROOT, ref.slice(2)) : path.resolve(path.dirname(owner), local)
+      if (files.has(file)) return
+      files.add(file)
+      for (const match of cssSource(file).matchAll(/@import\s+(?:url\(\s*)?["']([^"']+\.css)["']/g)) {
+        follow(file, match[1]!.startsWith(".") ? match[1]! : "./" + match[1]!)
+      }
+      return
+    }
+    const resolved = ts.resolveModuleName(local, owner, options, ts.sys, resolutionCache).resolvedModule
+    if (!resolved || resolved.resolvedFileName.endsWith(".d.ts")) return
+    const file = path.normalize(resolved.resolvedFileName)
+    if (visited.has(file) || path.relative(SOURCE_ROOT, file).startsWith("..")) return
+    visited.add(file)
+    const module = ts.createSourceFile(file, fs.readFileSync(file, "utf8"), ts.ScriptTarget.Latest)
+    function visit(node: ts.Node) {
+      if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
+        const typeOnly = ts.isImportDeclaration(node) ? node.importClause?.isTypeOnly : node.isTypeOnly
+        if (!typeOnly && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) follow(file, node.moduleSpecifier.text)
+      } else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+        const [target] = node.arguments
+        if (target && ts.isStringLiteralLike(target)) follow(file, target.text)
+      } else {
+        ts.forEachChild(node, visit)
+      }
+    }
+    visit(module)
+  }
+
+  for (const match of source.matchAll(/<link\s+[^>]*rel=["']stylesheet["'][^>]*href=["']([^"']+\.css)["'][^>]*>/gi)) {
+    follow(documentPath, match[1]!.startsWith("/") ? match[1]! : "./" + match[1]!)
+  }
+  const linked = new Set(files)
+  for (const match of source.matchAll(/<script\s+[^>]*src=["']([^"']+)["']/gi)) {
+    follow(documentPath, match[1]!.startsWith("/") ? match[1]! : "./" + match[1]!)
+  }
+  const imported = [...files].filter(file => !linked.has(file))
+  if (imported.length) console.log(entry + " component styles: " + imported.map(sourceLabel).join(", "))
+  const graph = {
+    files: [...files],
     inlineStyles: Array.from(source.matchAll(/<style(?:\s[^>]*)?>([\s\S]*?)<\/style>/gi), (match) => ({
       source: withoutComments(match[1]!),
       startLine: lineNumberAt(source, match.index + match[0].indexOf(match[1]!)) - 1,
     })),
   }
+  graphs.set(entry, graph)
+  return graph
 }
 
 const sourceByFile = new Map<string, string>()
@@ -180,10 +232,7 @@ function filesRecursively(directory: string, extension: string): string[] {
 }
 
 const applicationCssFiles = filesRecursively(SOURCE_ROOT, ".css")
-const designLanguageCssFiles = applicationCssFiles.filter((file) => {
-  const relative = path.relative(SOURCE_ROOT, file).replaceAll("\\", "/")
-  return !relative.startsWith("components/interactive-artifact/")
-})
+const designLanguageCssFiles = applicationCssFiles.filter(file => !isArtifactSource(file))
 
 function declarationsIn(file: string): Set<string> {
   return new Set(
@@ -440,13 +489,8 @@ const LINE_HEIGHT_VALUES = new Set([
   "0",
 ])
 
-function isArtifactOwnedTypography(file: string, _selector: string): boolean {
-  const relative = path.relative(SOURCE_ROOT, file).replaceAll("\\", "/")
-  return relative.startsWith("components/interactive-artifact/")
-}
-
 function typographyViolation(file: string, declaration: TypographyDeclaration): string | undefined {
-  if (isArtifactOwnedTypography(file, declaration.selector)) return undefined
+  if (isArtifactSource(file)) return undefined
   if (declaration.property === "font-size" && !FONT_SIZE_VALUES.has(declaration.value)) {
     return `font-size must consume a canonical role, received ${declaration.value}`
   }
@@ -702,7 +746,7 @@ const themeSelectors = new Map(
 function checkCollaborationWarning(theme: string, tokens: ReadonlyMap<string, string>) {
   const surface = tokens.get("--surface") ?? ""
   const alias = /^var\((--[\w-]+)\)$/.exec(surface)
-  const base = alias ? tokens.get(alias[1]) ?? "" : surface
+  const base = alias ? tokens.get(alias[1]!) ?? "" : surface
   const tint = /^rgb\((\d+)\s+(\d+)\s+(\d+)\s*\/\s*([\d.]+)\)$/.exec(tokens.get("--warn-dim") ?? "")
   if (!/^#[\da-f]{6}$/i.test(base) || !tint) throw new Error("Expected opaque --surface and translucent --warn-dim")
   const alpha = Number(tint[4])

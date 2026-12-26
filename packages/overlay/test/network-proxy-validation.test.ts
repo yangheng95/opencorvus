@@ -76,7 +76,7 @@ test("testNetworkProxy forwards explicit authority and AbortSignal and rejects w
   const requests: TransportRequest[] = []
   const responseBody = {
     ok: true,
-    status: "ok" as const,
+    status: "connected" as const,
     statusCode: 200,
     targetUrl: "https://example.com",
     durationMs: 42,

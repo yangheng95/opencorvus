@@ -1,3 +1,4 @@
+import { nativeReceipt } from "./fixtures/host"
 import { afterEach, beforeEach, expect, test } from "bun:test"
 import { configure } from "../src/services/api"
 import { applyLocalePreference } from "../src/services/locale-preference"
@@ -30,7 +31,7 @@ beforeEach(async () => {
       return { status: 503, ok: false, headers: {}, body: undefined }
     },
     openStream() { throw new Error("Locale service fixture has no stream transport") },
-    async native(command) {
+    native: nativeReceipt(async command => {
       if (command.kind === "settings.load") return structuredClone(persisted)
       if (command.kind === "menu.refresh") {
         refreshedLocales.push(persisted.locale)
@@ -44,7 +45,7 @@ beforeEach(async () => {
         return command.payload
       }
       throw new Error(`Unexpected locale host command ${command.kind}`)
-    },
+    }),
   } satisfies HostTransport)
   configure({ serverUrl: initial.serverUrl, username: initial.username, password: "" })
   await loadSettings()
@@ -64,7 +65,7 @@ afterEach(async () => {
 
 test("client locale confirms a complete host document and survives a cold settings read", async () => {
   expect(await applyLocalePreference("zh-CN")).toBe(true)
-  const expected = { ...initial, locale: "zh-CN" }
+  const expected = { ...initial, locale: "zh-CN" as const }
   expect(parsePersistedOverlaySettings(persisted)).toEqual(expected)
   expect(refreshedLocales).toEqual(["zh-CN"])
   expect(confirmedPersistedSettingsSnapshot()).toEqual(expected)

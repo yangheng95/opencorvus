@@ -219,7 +219,7 @@ export function assertSchema(database: Database) {
   }
   const expected = new Database(":memory:", { strict: true })
   try {
-    expected.exec(DDL)
+    expected.run(DDL)
     const fingerprint = (source: Database) =>
       source
         .query<
@@ -237,7 +237,7 @@ export function assertSchema(database: Database) {
 export function provisionSchema(database: Database) {
   database
     .transaction(() => {
-      database.exec(
+      database.run(
         `${DDL}\nINSERT INTO registry_schema(version, checksum, applied_at) VALUES (${SCHEMA_VERSION}, ${quoteLiteral(SCHEMA_CHECKSUM)}, ${quoteLiteral(new Date().toISOString())}); INSERT INTO registry_state(singleton, active_publication_id) VALUES (1, NULL); INSERT INTO site_view_summary(singleton, total_views, updated_at) VALUES (1, 0, 0);`,
       )
     })

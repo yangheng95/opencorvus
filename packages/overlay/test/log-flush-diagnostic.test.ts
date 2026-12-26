@@ -1,3 +1,4 @@
+import { fixtureRequest } from "./fixtures/host"
 import { afterEach, expect, test } from "bun:test"
 
 import { HOST_CAPABILITIES } from "../src/services/host-transport"
@@ -13,7 +14,7 @@ function logTransport(
   return {
     kind: "browser",
     capabilities: HOST_CAPABILITIES.browser,
-    request: responder,
+    request: fixtureRequest(responder),
     openStream() {
       throw new Error("not used")
     },

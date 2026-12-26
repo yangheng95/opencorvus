@@ -1,3 +1,4 @@
+import { collectRanges } from "./fixtures/cursor"
 import { expect, test } from "bun:test"
 import { getSearchQuery, search, SearchQuery, setSearchQuery } from "@codemirror/search"
 import { EditorState } from "@codemirror/state"
@@ -30,7 +31,7 @@ test("code search intent returns with complete native options, source identity a
   const native = EditorState.create({ doc, extensions: [search()] })
     .update({ effects: setSearchQuery.of(new SearchQuery(ui.conversationArtifactDisplayState("code-one")!.codeSearch!)) }).state
   expect(codeEditorSearchQuery(getSearchQuery(native))).toEqual(query)
-  expect(Array.from(getSearchQuery(native).getCursor(native)).map(({ from, to }) => ({ from, to }))).toEqual([
+  expect(collectRanges(getSearchQuery(native).getCursor(native)).map(({ from, to }) => ({ from, to }))).toEqual([
     { from: 0, to: 12 }, { from: 40, to: 52 },
   ])
   const cleared = { ...query, search: "" }

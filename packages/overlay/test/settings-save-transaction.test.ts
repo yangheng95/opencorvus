@@ -77,7 +77,7 @@ afterEach(() => {
 })
 
 test("two independently authored preferences both appear in the next saved receipt", async () => {
-  const firstTab = { ...initial, locale: "zh-CN" }
+  const firstTab = { ...initial, locale: "zh-CN" as const }
   persisted = mergeBrowserOverlaySettings(persisted, firstTab, ["locale"])
 
   await saveSettings({ overrides: { theme: "dark" } })
@@ -87,7 +87,7 @@ test("two independently authored preferences both appear in the next saved recei
 })
 
 test("a layout reset clears its optional width, while the latest unrelated preferences are retained", () => {
-  const firstTab = { ...initial, locale: "zh-CN", sidebarWidth: 320 }
+  const firstTab = { ...initial, locale: "zh-CN" as const, sidebarWidth: 320 }
   const secondTab = { ...initial, sidebarCollapsed: false, sidebarWidth: undefined }
 
   const reset = mergeBrowserOverlaySettings(firstTab, secondTab, ["sidebarCollapsed", "sidebarWidth"])

@@ -2,19 +2,20 @@ import { appStore, setAppStore, setConfigSnapshot } from "../src/store/app"
 import { boardStore, setBoardStore } from "../src/store/board"
 import { currentProjectConfigRequestOptions, saveBrowserMode } from "../src/services/config"
 import { resolveDockTargetMode } from "../src/utils/browser-dock"
-import * as nativeTransport from "../src/services/tauri-transport"
+import { browserHost, fixtureRequest, nativeReceipt } from "./fixtures/host"
+import type { EventCallback } from "@tauri-apps/api/event"
 import {
   checkDesktopUpdate, desktopUpdateInfo, desktopUpdateProgress, downloadDesktopUpdate,
   stopDesktopUpdateMonitor,
 } from "../src/services/desktop-update"
-import { afterEach, expect, test, spyOn } from "bun:test"
+import { afterEach, expect, test } from "bun:test"
 import { isHttpBrowserPreviewUrl } from "@opencorvus-ai/transport-protocol"
 import { captureApiAuthority } from "../src/services/api-state"
 import { listenNativeControlChanges } from "../src/services/native-control-events"
 import { normalizeBrowserPreviewNativeUrl } from "../src/services/browser-preview-native"
 import { loadSkillIssues } from "../src/services/extensions"
 import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
-import { HOST_CAPABILITIES, STREAM_RECONNECT_DELAY_MS, type HostTransport, type TransportRequest, type StreamHandlers, type StreamOpenRequest } from "../src/services/host-transport"
+import { HOST_CAPABILITIES, STREAM_RECONNECT_DELAY_MS, type TransportRequest, type StreamHandlers, type StreamOpenRequest } from "../src/services/host-transport"
 import { browserExtensionPortIssue, deriveBrowserExtensionState } from "../src/utils/browser-extension"
 
 afterEach(() => __setHostTransportForTest(undefined))
@@ -41,13 +42,12 @@ test("each relay port synchronization receipt has a distinct disconnected projec
 test("project-scoped controls share only the same owner and reconnect on their original directory", async () => {
   const requests: { input: StreamOpenRequest; handlers: StreamHandlers }[] = []
   const closed: string[] = []
-  __setHostTransportForTest({
-    kind: "browser",
+  __setHostTransportForTest(browserHost({
     openStream(input, handlers) {
       requests.push({ input, handlers })
       return { close: reason => closed.push(reason) }
     },
-  } as HostTransport)
+  }))
   const owner = { authority: captureApiAuthority(), directory: " /a/./ ", sessionID: "ses_shared" }
   const invalidations: string[] = []
   const a = listenNativeControlChanges(owner, { kind: "browser", refresh: () => invalidations.push("browser") })
@@ -68,14 +68,14 @@ test("project-scoped controls share only the same owner and reconnect on their o
 })
 
 test("all nine skill warning kinds preserve source, scope and file identities", async () => {
-  const issues = ["invalid_external_skill", "duplicate_external_skill", "external_skill_shadowed",
+  const issues = (["invalid_external_skill", "duplicate_external_skill", "external_skill_shadowed",
     "external_skill_scan_failed", "invalid_explicit_skill", "duplicate_explicit_skill", "explicit_skill_shadowed",
-    "explicit_skill_scan_failed", "skill_source_failed"].map(kind => ({
+    "explicit_skill_scan_failed", "skill_source_failed"] as const).map(kind => ({
     kind, path: "/Project/原名/SKILL.md", scanScope: "remote", sourceKind: "external", message: "technical detail",
-  }))
-  __setHostTransportForTest({ kind: "browser", async request() {
+  } as const))
+  __setHostTransportForTest(browserHost({ request: fixtureRequest(() => {
     return { ok: true, status: 200, headers: {}, body: issues }
-  } } as HostTransport)
+  }) }))
   expect(await loadSkillIssues({ directory: "/Project" })).toEqual(issues)
 })
 
@@ -85,14 +85,13 @@ test("project mode commits one complete patch and a different selection retires 
   const config = appStore.config
   const requests: TransportRequest[] = []
   const global = Promise.withResolvers<void>()
-  __setHostTransportForTest({
-    kind: "browser", capabilities: HOST_CAPABILITIES.browser,
-    async request(request: TransportRequest) {
+  __setHostTransportForTest(browserHost({
+    request: fixtureRequest(async request => {
       requests.push(request)
       if (request.path === "global/config") await global.promise
       return { ok: true, status: 200, headers: {}, body: { browser: { mode: "extension" } } }
-    },
-  } as HostTransport)
+    }),
+  }))
   try {
     setAppStore("connected", true)
     setBoardStore("selectedSource", { kind: "session", id: "ses_a", directory: "/a" })
@@ -112,14 +111,13 @@ test("project mode commits one complete patch and a different selection retires 
     await expect(change).rejects.toThrow("Browser mode selection changed")
     expect(requests.map(request => request.path)).toEqual(["config", "global/config"])
 
-    __setHostTransportForTest({
-      kind: "browser", capabilities: HOST_CAPABILITIES.browser,
-      async request(request: TransportRequest) {
+    __setHostTransportForTest(browserHost({
+      request: fixtureRequest(async request => {
         requests.push(request)
         if (request.path === "global/config") return { ok: true, status: 200, headers: {}, body: { browser: { mode: "remote_debugging" } } }
         return { ok: false, status: 409, headers: {}, body: { name: "ProjectEnvironmentConflictError" } }
-      },
-    } as HostTransport)
+      }),
+    }))
     setConfigSnapshot({ browser: { mode: "extension" } })
     await expect(saveBrowserMode("remote_debugging", {
       scope: "default", authority: captureApiAuthority(), current: () => true,
@@ -146,28 +144,32 @@ test("active transports retain ownership through missing and competing monitor o
 
 test("only an active download advances progress and only its prepared receipt authorizes installation", async () => {
   const listeners: Array<(payload: unknown) => void> = []
-  const registered = spyOn(nativeTransport, "listenTauriEvent").mockImplementation(async (_name, callback) => {
-    listeners.push(payload => callback({ payload, event: "overlay:desktop-update-progress", id: 1 }))
-    return () => {}
-  })
   const info = { currentVersion: "1", available: true, version: "2" }
   const prepared = Promise.withResolvers<typeof info & { downloadedBytes: number }>()
   const started = Promise.withResolvers<void>()
   let count = 0
   __setHostTransportForTest({
+    ...browserHost(),
     kind: "tauri", capabilities: HOST_CAPABILITIES.tauri,
-    async native(command) {
+    async listen<T>(event: string, callback: EventCallback<T>) {
+      expect(event).toBe("overlay:desktop-update-progress")
+      listeners.push(payload => callback({ payload: payload as T, event, id: 1 }))
+      return () => {}
+    },
+    native: nativeReceipt(command => {
       if (command.kind === "desktopUpdate.check") return info
+      if (command.kind !== "desktopUpdate.download") throw new Error("Unexpected update command " + command.kind)
+      expect(command.expectedVersion).toBe(info.version)
       if (++count === 1) throw new Error("Interrupted download")
       started.resolve()
       return prepared.promise
-    },
-  } as HostTransport)
+    }),
+  })
   try {
     await checkDesktopUpdate()
     await downloadDesktopUpdate()
     const pending = downloadDesktopUpdate()
-    await started.promise
+    await Promise.race([started.promise, pending.then(() => { throw new Error("Download ended before native dispatch") })])
     const progress = (downloadedBytes: number, finished = false, version = "2") => ({ version, downloadedBytes, finished })
     listeners[1](progress(10))
     listeners[0](progress(100, true))
@@ -183,6 +185,5 @@ test("only an active download advances progress and only its prepared receipt au
     expect(desktopUpdateInfo()).toEqual({ ...info, downloadedBytes: 20 })
   } finally {
     stopDesktopUpdateMonitor()
-    registered.mockRestore()
   }
 })

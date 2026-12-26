@@ -9,7 +9,7 @@ import {
 import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
 import { lookupTerminalSession, terminalReceipt } from "../src/services/pty"
 import { acknowledgeProjectMemoryNotice, refreshProjectMemory } from "../src/services/project-memory"
-import { appStore, setAppStore } from "../src/store/app"
+import { appStore, setAppStore, type ProjectMemoryDocument } from "../src/store/app"
 import { settingsStore, setSettingsStore } from "../src/store/settings"
 import { formatNumber, formatPercent, setLocale } from "../src/utils/i18n"
 import { formatCostUSD, formatDetailedCostUSD, formatTokenCount } from "../src/utils/format-usage"
@@ -47,7 +47,9 @@ function install(respond: (request: TransportRequest) => unknown) {
 
 test("a failed session read can retry the same shell and distinguish absence from exit", async () => {
   const error = new Error("disconnected")
-  const session = { id: "shell", status: "running" }
+  const session = {
+    id: "shell", status: "running" as const, title: "Shell", command: "sh", args: [], cwd: "/project", pid: 1234,
+  }
   const lookup = () => lookupTerminalSession("/project", session.id, captureApiAuthority())
   install(() => {
     throw error
@@ -80,7 +82,11 @@ test.each(["rename", "resize", "copy", "paste", "terminate"] as const)(
 
 test("same-revision memory reads retain the acknowledged notice across reverse completion", async () => {
   setSettingsStore("directory", "/project")
-  const doc = (acknowledged: boolean) => ({ revision: 3, notice: { generation: "same", acknowledged } })
+  const doc = (acknowledged: boolean): ProjectMemoryDocument => ({
+    revision: 3, scope: "project", status: "idle", filename: "MEMORY.MD", content: "", tokenCount: 0,
+    pendingCount: 0, droppedPendingCount: 0, rolloutCount: 0, timeCreated: 1, timeUpdated: 2, hasWorkspaceMemory: false,
+    notice: { generation: "same", acknowledged, message: "Memory updated", status: "idle" },
+  })
   const old = Promise.withResolvers<unknown>()
   let reads = 0
   install((request) => (request.method === "POST" ? true : ++reads === 1 ? old.promise : doc(reads >= 3)))
@@ -156,7 +162,10 @@ test("accepted, deferred and refreshing suggestions belong to a single selection
     () => owner,
     () => false,
   )
-  const saved = { locale: "en-US", items: [], stale: true, hasPersonalizationSignal: true }
+  const saved = {
+    locale: "en-US" as const, items: [], stale: true, hasPersonalizationSignal: true,
+    scope: "project" as const, source: "personalized" as const, updatedAt: 1,
+  }
   const refreshed = { ...saved, stale: false, updatedAt: 2 }
   install((request) => (request.method === "GET" ? saved : refreshed))
   await controller.load()
@@ -167,7 +176,7 @@ test("accepted, deferred and refreshing suggestions belong to a single selection
   expect(controller.suggestions()?.loading).toBe(true)
   controller.retire()
   owner = { ...owner, selectionEpoch: 2, directory: "/b", locale: "zh-CN" }
-  const successor = { ...saved, stale: false, locale: "zh-CN" }
+  const successor = { ...saved, stale: false, locale: "zh-CN" as const }
   install(() => successor)
   await controller.load()
   late.resolve(refreshed)

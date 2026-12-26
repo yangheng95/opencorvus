@@ -1,3 +1,4 @@
+import { taskBoard } from "./fixtures/board"
 import { afterEach, expect, test } from "bun:test"
 import { appStore, setAppStore } from "../src/store/app"
 import { boardStore, setBoardStore } from "../src/store/board"
@@ -30,7 +31,7 @@ test("canonical selected Task association owns resolved scope and request identi
   setAppStore("connected", true)
   setBoardStore({
     selectedSource: { kind: "task", id: "tsk_scope_a", directory: "D:/owned/scope" },
-    board: { task: { id: "tsk_scope_a", sessionID: "ses_scope", directory: "D:/owned/scope" } },
+    board: taskBoard("tsk_scope_a", { sessionID: "ses_scope", directory: "D:/owned/scope" }),
     taskSwitching: false,
     tasks: [],
   })

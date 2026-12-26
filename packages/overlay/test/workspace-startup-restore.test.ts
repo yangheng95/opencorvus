@@ -1,3 +1,4 @@
+import { nativeReceipt } from "./fixtures/host"
 import { afterEach, beforeEach, expect, test } from "bun:test"
 import { ApiError, captureApiAuthority, configure } from "../src/services/api"
 import {
@@ -58,7 +59,7 @@ function installTransport() {
     openStream() {
       throw new Error("Unexpected stream in startup restore test")
     },
-    async native(command) {
+    native: nativeReceipt(async command => {
       if (command.kind === "settings.load") return structuredClone(persisted)
       if (command.kind === "settings.save") {
         persisted = structuredClone(command.payload)
@@ -66,7 +67,7 @@ function installTransport() {
         return structuredClone(persisted)
       }
       throw new Error(`Unexpected native command ${command.kind}`)
-    },
+    }),
   } satisfies HostTransport)
 }
 
@@ -111,7 +112,7 @@ beforeEach(async () => {
     connected: true,
     workspaceLocationError: null,
     config: { marker: "ready" },
-    providerCatalog: { all: [], connected: [] },
+    providerCatalog: { all: [], connected: [], default: {}, issues: [], accountUsage: {} },
     providerLoadIssues: [],
   })
   setSettingsStore({ workspaceEpoch: 0, directoryEpoch: 0 })

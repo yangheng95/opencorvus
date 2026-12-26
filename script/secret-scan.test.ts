@@ -11,7 +11,7 @@ const fakeProvider = "sk-" + "FixtureValue".repeat(3)
 const fakeGithub = "ghp_" + "FixtureValue".repeat(3)
 const fakeSlack = "xoxb-" + "FixtureValue".repeat(3)
 
-function fixture(run: (repo: string) => void, objectFormat = "sha1") {
+async function fixture(run: (repo: string) => Promise<void>, objectFormat = "sha1") {
   const parent = path.resolve(os.tmpdir())
   const repo = fs.mkdtempSync(path.join(parent, "opencorvus-secret-scan-"))
   try {
@@ -19,7 +19,7 @@ function fixture(run: (repo: string) => void, objectFormat = "sha1") {
     const remote = path.join(repo, ".git", "scanner-target.git")
     git(repo, ["init", "--bare", `--object-format=${objectFormat}`, remote])
     git(repo, ["remote", "add", "origin", remote])
-    run(repo)
+    await run(repo)
   } finally {
     if (path.dirname(path.resolve(repo)) !== parent || !path.basename(repo).startsWith("opencorvus-secret-scan-")) {
       throw new Error("Scanner fixture cleanup escaped its owned temporary parent")
@@ -70,7 +70,7 @@ function update(localObjectId: string, remoteObjectId: string): PrePushUpdate {
   return { localRef: "refs/heads/scan-fixture", localObjectId, remoteRef: "refs/heads/scan-fixture", remoteObjectId }
 }
 
-function report(hits: ReturnType<typeof scan>) {
+function report({ hits }: Awaited<ReturnType<typeof scan>>) {
   return hits
     .map(({ file, lineNumber, patternId }) => ({ file, lineNumber, patternId }))
     .sort((a, b) => a.file.localeCompare(b.file) || a.patternId.localeCompare(b.patternId))
@@ -100,8 +100,8 @@ test("malformed hook input returns the explicit protocol error", () => {
   )
 })
 
-test("historical versions, shared content paths and the staged snapshot produce their credential reports", () => {
-  fixture((repo) => {
+test("historical versions, shared content paths and the staged snapshot produce their credential reports", async () => {
+  await fixture(async (repo) => {
     write(repo, "a.ts", "export const mode = 'public'")
     write(repo, "b.ts", "export const mode = 'public'")
     const base = commit(repo)
@@ -118,7 +118,7 @@ test("historical versions, shared content paths and the staged snapshot produce 
     const tip = commit(repo)
     write(repo, "staged.ts", fakeSlack)
     fs.writeFileSync(path.join(repo, "staged.ts"), "public working copy\n")
-    expect(report(scan({ repoRoot: repo, targetRemote: "origin", pushUpdates: [update(tip, base)] }))).toEqual([
+    expect(report(await scan({ repoRoot: repo, targetRemote: "origin", pushUpdates: [update(tip, base)] }))).toEqual([
       { file: "a.ts", lineNumber: 1, patternId: "github-pat" },
       { file: "a.ts", lineNumber: 1, patternId: "provider-key" },
       { file: "b.ts", lineNumber: 1, patternId: "provider-key" },
@@ -128,8 +128,8 @@ test("historical versions, shared content paths and the staged snapshot produce 
   })
 })
 
-test("multi-ref publication shares its published boundary and reports new merge snapshots", () => {
-  fixture((repo) => {
+test("multi-ref publication shares its published boundary and reports new merge snapshots", async () => {
+  await fixture(async (repo) => {
     write(repo, "base.ts", "public baseline")
     write(repo, "root.ts", fakeSlack)
     const base = commit(repo)
@@ -146,7 +146,7 @@ test("multi-ref publication shares its published boundary and reports new merge 
     const merge = git(repo, ["commit-tree", mergeTree, "-p", left, "-p", right, "-m", "merged public snapshot"])
     git(repo, ["update-ref", "HEAD", merge])
     expect(
-      report(scan({ repoRoot: repo, targetRemote: "origin", pushUpdates: [update(merge, zero), update(right, base)] })),
+      report(await scan({ repoRoot: repo, targetRemote: "origin", pushUpdates: [update(merge, zero), update(right, base)] })),
     ).toEqual([
       { file: "left.ts", lineNumber: 1, patternId: "provider-key" },
       { file: "right.ts", lineNumber: 1, patternId: "github-pat" },
@@ -154,8 +154,8 @@ test("multi-ref publication shares its published boundary and reports new merge 
   })
 })
 
-test("new tag publication reports new historical and staged credentials beyond the target's published commits", () => {
-  fixture((repo) => {
+test("new tag publication reports new historical and staged credentials beyond the target's published commits", async () => {
+  await fixture(async (repo) => {
     write(repo, "published.ts", fakeProvider)
     commit(repo)
     write(repo, "published.ts", "public baseline")
@@ -168,7 +168,7 @@ test("new tag publication reports new historical and staged credentials beyond t
     write(repo, "staged.ts", fakeSlack)
     expect(
       report(
-        scan({
+        await scan({
           repoRoot: repo,
           targetRemote: "origin",
           pushUpdates: [{ ...update(tip, zero), localRef: "refs/tags/v1", remoteRef: "refs/tags/v1" }],
@@ -181,19 +181,19 @@ test("new tag publication reports new historical and staged credentials beyond t
   })
 })
 
-test("a published credential in the exact release tip still produces its report", () => {
-  fixture((repo) => {
+test("a published credential in the exact release tip still produces its report", async () => {
+  await fixture(async (repo) => {
     write(repo, "tip.ts", fakeProvider)
     const tip = commit(repo)
     git(repo, ["push", "origin", "HEAD:refs/heads/published"])
-    expect(report(scan({ repoRoot: repo, targetRemote: "origin", pushUpdates: [update(tip, zero)] }))).toEqual([
+    expect(report(await scan({ repoRoot: repo, targetRemote: "origin", pushUpdates: [update(tip, zero)] }))).toEqual([
       { file: "tip.ts", lineNumber: 1, patternId: "provider-key" },
     ])
   })
 })
 
-test("a different empty remote receives the complete historical credential report", () => {
-  fixture((repo) => {
+test("a different empty remote receives the complete historical credential report", async () => {
+  await fixture(async (repo) => {
     write(repo, "history.ts", fakeProvider)
     commit(repo)
     write(repo, "history.ts", "public final snapshot")
@@ -201,50 +201,50 @@ test("a different empty remote receives the complete historical credential repor
     git(repo, ["push", "origin", "HEAD:refs/heads/published"])
     const other = path.join(repo, ".git", "other-target.git")
     git(repo, ["init", "--bare", other])
-    expect(report(scan({ repoRoot: repo, targetRemote: other, pushUpdates: [update(tip, zero)] }))).toEqual([
+    expect(report(await scan({ repoRoot: repo, targetRemote: other, pushUpdates: [update(tip, zero)] }))).toEqual([
       { file: "history.ts", lineNumber: 1, patternId: "provider-key" },
     ])
   })
 })
 
-test("a missing target identity returns its explicit pre-push error", () => {
-  fixture((repo) => {
+test("a missing target identity returns its explicit pre-push error", async () => {
+  await fixture(async (repo) => {
     write(repo, "public.ts", "public baseline")
     const tip = commit(repo)
-    expect(() => scan({ repoRoot: repo, pushUpdates: [update(tip, zero)] })).toThrow(
+    await expect(scan({ repoRoot: repo, pushUpdates: [update(tip, zero)] })).rejects.toThrow(
       "Pre-push secret scan requires the target remote",
     )
   })
 })
 
-test("an unavailable target inventory returns its explicit error", () => {
-  fixture((repo) => {
+test("an unavailable target inventory returns its explicit error", async () => {
+  await fixture(async (repo) => {
     write(repo, "public.ts", "public baseline")
     const tip = commit(repo)
-    expect(() =>
+    await expect(
       scan({ repoRoot: repo, targetRemote: path.join(repo, "missing.git"), pushUpdates: [update(tip, zero)] }),
-    ).toThrow("Secret scan remote inventory unavailable:")
+    ).rejects.toThrow("Secret scan remote inventory unavailable:")
   })
 })
 
-test("default HEAD and index scans retain each path of a committed credential blob", () => {
-  fixture((repo) => {
+test("default HEAD and index scans retain each path of a committed credential blob", async () => {
+  await fixture(async (repo) => {
     write(repo, "a.ts", fakeProvider)
     write(repo, "b.ts", fakeProvider)
     commit(repo)
-    expect(scan({ repoRoot: repo })).toEqual([
+    expect((await scan({ repoRoot: repo })).hits).toEqual([
       { file: "a.ts", lineNumber: 1, patternId: "provider-key", description: "Model-provider key (sk-...)" },
       { file: "b.ts", lineNumber: 1, patternId: "provider-key", description: "Model-provider key (sk-...)" },
     ])
-    expect(report(scan({ repoRoot: repo }))).toEqual([
+    expect(report(await scan({ repoRoot: repo }))).toEqual([
       { file: "a.ts", lineNumber: 1, patternId: "provider-key" },
       { file: "b.ts", lineNumber: 1, patternId: "provider-key" },
     ])
   })
 })
 
-test("the real CLI rejects a pushed intermediate credential with an explicit file and pattern", () => {
-  fixture((repo) => {
+test("the real CLI rejects a pushed intermediate credential with an explicit file and pattern", async () => {
+  await fixture(async (repo) => {
     write(repo, "transient.ts", "public baseline")
     const base = commit(repo)
     write(repo, "transient.ts", fakeProvider)
@@ -271,8 +271,8 @@ test("the real CLI rejects a pushed intermediate credential with an explicit fil
 
 for (const format of ["sha1", "sha256"]) {
   for (const index of ["v2", "v3", "v4", "split"]) {
-    test(`${format} ${index} index returns complete staged metadata and its credential report`, () => {
-      fixture((repo) => {
+    test(`${format} ${index} index returns complete staged metadata and its credential report`, async () => {
+      await fixture(async (repo) => {
         write(repo, "base.ts", "public baseline")
         commit(repo)
         const file = "folder with space/凭据.ts"
@@ -292,14 +292,14 @@ for (const format of ["sha1", "sha256"]) {
             size: fakeProvider.length + 1,
           },
         ])
-        expect(report(scan({ repoRoot: repo }))).toEqual([{ file, lineNumber: 1, patternId: "provider-key" }])
+        expect(report(await scan({ repoRoot: repo }))).toEqual([{ file, lineNumber: 1, patternId: "provider-key" }])
       }, format)
     })
   }
 }
 
-test("sparse index supplies the full staged paths and the staged credential report", () => {
-  fixture((repo) => {
+test("sparse index supplies the full staged paths and the staged credential report", async () => {
+  await fixture(async (repo) => {
     write(repo, "inside/public.ts", "inside public")
     write(repo, "outside/public.ts", "outside public")
     commit(repo)
@@ -315,14 +315,14 @@ test("sparse index supplies the full staged paths and the staged credential repo
       stage: 0,
       size: 15,
     })
-    expect(report(scan({ repoRoot: repo }))).toEqual([
+    expect(report(await scan({ repoRoot: repo }))).toEqual([
       { file: "inside/staged.ts", lineNumber: 1, patternId: "provider-key" },
     ])
   })
 })
 
-test("cacheinfo entries report the actual immutable blob size", () => {
-  fixture((repo) => {
+test("cacheinfo entries report the actual immutable blob size", async () => {
+  await fixture(async (repo) => {
     write(repo, "base.ts", "public baseline")
     commit(repo)
     const content = fakeProvider + "\n" + "x".repeat(1024 * 1024 + 17)
@@ -338,8 +338,8 @@ test("cacheinfo entries report the actual immutable blob size", () => {
   })
 })
 
-test("normalized staged content uses its blob size and produces the credential report", () => {
-  fixture((repo) => {
+test("normalized staged content uses its blob size and produces the credential report", async () => {
+  await fixture(async (repo) => {
     git(repo, ["config", "core.autocrlf", "true"])
     write(repo, "base.ts", "public baseline")
     commit(repo)
@@ -353,14 +353,14 @@ test("normalized staged content uses its blob size and produces the credential r
       stage: 0,
       size: fakeProvider.length + 1 + 800000,
     })
-    expect(report(scan({ repoRoot: repo }))).toEqual([
+    expect(report(await scan({ repoRoot: repo }))).toEqual([
       { file: "normalized.ts", lineNumber: 1, patternId: "provider-key" },
     ])
   })
 })
 
-test("relative alternate indexes use Git's repository ownership and staged content", () => {
-  fixture((repo) => {
+test("relative alternate indexes use Git's repository ownership and staged content", async () => {
+  await fixture(async (repo) => {
     write(repo, "base.ts", "public baseline")
     commit(repo)
     const extra = { GIT_INDEX_FILE: "alternate-index" }
@@ -377,7 +377,7 @@ test("relative alternate indexes use Git's repository ownership and staged conte
         stage: 0,
         size: fakeProvider.length + 1,
       })
-      expect(report(scan({ repoRoot: repo }))).toEqual([
+      expect(report(await scan({ repoRoot: repo }))).toEqual([
         { file: "alternate.ts", lineNumber: 1, patternId: "provider-key" },
       ])
     } finally {
@@ -387,8 +387,8 @@ test("relative alternate indexes use Git's repository ownership and staged conte
   })
 })
 
-test("Gitlink metadata and ordinary staged credentials retain their declared types", () => {
-  fixture((repo) => {
+test("Gitlink metadata and ordinary staged credentials retain their declared types", async () => {
+  await fixture(async (repo) => {
     write(repo, "base.ts", "public baseline")
     const objectId = commit(repo)
     git(repo, ["update-index", "--add", "--cacheinfo", "160000", objectId, "subproject"])
@@ -400,15 +400,48 @@ test("Gitlink metadata and ordinary staged credentials retain their declared typ
       stage: 0,
       size: 0,
     })
-    expect(report(scan({ repoRoot: repo }))).toEqual([{ file: "staged.ts", lineNumber: 1, patternId: "provider-key" }])
+    expect(report(await scan({ repoRoot: repo }))).toEqual([{ file: "staged.ts", lineNumber: 1, patternId: "provider-key" }])
   })
 })
 
-test("a corrupt index returns the explicit Git read error", () => {
-  fixture((repo) => {
+test("a corrupt index returns the explicit Git read error", async () => {
+  await fixture(async (repo) => {
     write(repo, "base.ts", "public baseline")
     commit(repo)
     fs.writeFileSync(path.join(repo, ".git", "index"), "invalid index data")
     expect(() => listTrackedEntries(repo)).toThrow(/^git ls-files failed:/)
+  })
+})
+
+test("large text streams preserve split markers, logical lines and snapshot coverage", async () => {
+  await fixture(async repo => {
+    const prefix = " ".repeat(1024 * 1024 - 2)
+    const file = "generated.ts"
+    write(repo, file, prefix + fakeProvider + "\n" + fakeGithub + prefix + " // secret-scan: ignore")
+    write(repo, "asset.bin", "excluded")
+    commit(repo)
+    write(repo, file, prefix + fakeSlack)
+    const direct = await scan({ repoRoot: repo, files: [file, "asset.bin"] })
+    expect(direct.coverage).toEqual({ files: 1, objects: 0, excluded: 1 })
+    expect(report(direct)).toEqual([{ file, lineNumber: 1, patternId: "slack-token" }])
+    const snapshots = await scan({ repoRoot: repo })
+    expect(snapshots.coverage).toEqual({ files: 1, objects: 2, excluded: 1 })
+    expect(report(snapshots)).toEqual([
+      { file, lineNumber: 1, patternId: "provider-key" },
+      { file, lineNumber: 1, patternId: "slack-token" },
+    ])
+  })
+})
+
+test("continuous markers longer than a complete read buffer retain their original line", async () => {
+  await fixture(async repo => {
+    const file = "large.ts"
+    const run = "a".repeat(150_000)
+    const text = ["sk-" + run, "ghp_" + run, "xoxb-" + run, "eyJ" + run + "." + run + "." + run]
+    await Bun.write(path.join(repo, file), text.join("\r\n"))
+    const result = await scan({ repoRoot: repo, files: [file] })
+    expect(result.hits.map(hit => [hit.lineNumber, hit.patternId])).toEqual([
+      [1, "provider-key"], [2, "github-pat"], [3, "slack-token"], [4, "jwt"],
+    ])
   })
 })

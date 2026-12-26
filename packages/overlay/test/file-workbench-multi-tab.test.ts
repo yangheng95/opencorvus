@@ -241,7 +241,7 @@ describe("file-workbench multi-file tabs", () => {
     await openSourceFileEditor("/external/spec.md", { directory: "/repo" })
     const sourceTab = activeFileTabID()!
     await openStoredDocument(
-      { url: "attachment://1", filename: "report.pdf", mime: "application/pdf", size: 128 },
+      { url: "attachment://1", filename: "report.pdf", mime: "application/pdf", size: 128, sha: "a".repeat(64) },
       captureApiAuthority(),
       { isCurrent: () => true, commit: () => {} },
     )

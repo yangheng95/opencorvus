@@ -47,14 +47,14 @@ describe("Expert Squad hosted install handoff contract", () => {
       archiveBytes: bytes.byteLength,
       archiveUrl,
     }
-    const fetcher = (async () => {
+    const fetcher = Object.assign(async () => {
       const response = new Response(bytes, {
         status: 200,
         headers: { "Content-Type": "application/zip", "Content-Length": String(bytes.byteLength) },
       })
       Object.defineProperty(response, "url", { value: archiveUrl })
       return response
-    }) as typeof fetch
+    }, { preconnect: fetch.preconnect })
 
     const downloaded = await downloadExpertSquadInstallArchive(handoff, fetcher)
     expect(new Uint8Array(downloaded)).toEqual(bytes)

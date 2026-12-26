@@ -17,7 +17,7 @@ function transport(request: (input: TransportRequest) => Promise<TransportRespon
       return { close() {} }
     },
     async native() {
-      return true
+      throw new Error("Unexpected native command")
     },
   }
 }

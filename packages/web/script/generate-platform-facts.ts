@@ -2,8 +2,8 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { readFile, writeFile, mkdir } from "node:fs/promises"
 import { READY_CHANNELS, PLANNED_CHANNELS } from "../../channel-runtime/src/registry"
-import { ENGINE_ARTIFACT_KINDS } from "../../opencorvus/src/engine/engine.sql"
-import { GLOBAL_TOOL_IDS } from "../../opencorvus/src/tool/tool-id-catalog"
+import { ENGINE_ARTIFACT_KINDS } from "../../opencorvus/script/website-boundary/src/engine/engine.sql.js"
+import { GLOBAL_TOOL_IDS } from "../../opencorvus/script/website-boundary/src/tool/tool-id-catalog.js"
 
 /**
  * Derives the platform counts the landing page states from the registries that own them.

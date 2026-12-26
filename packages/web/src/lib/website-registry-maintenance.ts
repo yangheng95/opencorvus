@@ -58,7 +58,7 @@ export async function backup(ctx: RegistryConnection, target: string) {
     .get()
   if (!checkpoint || checkpoint.busy !== 0 || checkpoint.log < 0 || checkpoint.log !== checkpoint.checkpointed)
     throw new WebsiteRegistryIntegrityError("Website registry backup checkpoint incomplete")
-  ctx.sqlite.exec(`VACUUM INTO ${quoteLiteral(path.resolve(target))}`)
+  ctx.sqlite.run(`VACUUM INTO ${quoteLiteral(path.resolve(target))}`)
   const snapshot = new RegistryConnection(target, ctx.dataRoot, false)
   try {
     await readiness(snapshot)

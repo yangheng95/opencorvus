@@ -1,3 +1,4 @@
+import { collectRanges } from "./fixtures/cursor"
 import { expect, test } from "bun:test"
 import { readFile } from "node:fs/promises"
 import { getSearchQuery, search, SearchQuery, setSearchQuery } from "@codemirror/search"
@@ -6,7 +7,7 @@ import { unicodeSimpleCaseFold } from "@opencorvus-ai/util/unicode-search"
 
 // Text algorithm contracts: real immutable states and public cursors, without a view or DOM.
 function matches(query: SearchQuery, state: EditorState, start = 0, end = state.doc.length) {
-  return [...query.getCursor(state, start, end)].map(({ from, to, precise }) => ({
+  return collectRanges(query.getCursor(state, start, end)).map(({ from, to, precise }) => ({
     from, to, precise, text: state.sliceDoc(from, to),
   }))
 }

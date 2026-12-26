@@ -25,7 +25,7 @@ test("notification projection without a supplied page establishes a watermark fr
       return { status: 200, ok: true, headers: {}, body: first as T }
     },
     openStream() { return { close() {} } },
-    async native() { return false },
+    async native() { throw new Error("Unexpected native command") },
   }
   __setHostTransportForTest(transport)
   configure({ serverUrl: "http://mailbox-query.test", username: "opencorvus", password: "", directory: "D:/project" })

@@ -21,7 +21,7 @@ const groups: ChangeGroup[] = [
     deletions: 0,
     changes: [
       {
-        file: "report.txt",
+        file: "report.txt", openPath: "report.txt",
         status: "added",
         additions: 1,
         deletions: 0,

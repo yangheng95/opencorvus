@@ -142,7 +142,7 @@ test("deriveFloatingTelemetrySnapshot projects authoritative active context comp
         { key: "tool", tokens: 22_000, chars: 76_000, sharePct: 44, itemCount: 9 },
         { key: "subagent", tokens: 4_000, chars: 13_000, sharePct: 8, itemCount: 2 },
       ],
-      systemDetail: { coreTokens: 6_200, memoryTokens: 1_100, runtimeTokens: 700 },
+      systemDetail: { userPreferenceTokens: 0, coreTokens: 6_200, memoryTokens: 1_100, runtimeTokens: 700 },
       userDetail: { activeMessages: 2, textTokens: 1_400, mediaTokens: 1_600, mediaParts: 1 },
       assistantDetail: { activeSteps: 4, textTokens: 4_200, reasoningTokens: 1_800 },
       skillDetail: {
@@ -456,7 +456,7 @@ test("deriveFloatingTelemetrySnapshot falls back to usableLimitTokens as runtime
       { key: "user" as const, tokens: 5_120, chars: 18_000, sharePct: 20, itemCount: 1 },
       { key: "assistant" as const, tokens: 10_240, chars: 36_000, sharePct: 40, itemCount: 1 },
     ],
-    systemDetail: { coreTokens: 10_240, memoryTokens: 0, runtimeTokens: 0 },
+    systemDetail: { userPreferenceTokens: 0, coreTokens: 10_240, memoryTokens: 0, runtimeTokens: 0 },
     userDetail: { activeMessages: 1, textTokens: 5_120, mediaTokens: 0, mediaParts: 0 },
     assistantDetail: { activeSteps: 1, textTokens: 10_240, reasoningTokens: 0 },
     skillDetail: { mountedSkills: 0, loadedSkillsCount: 0, catalogTokens: 0, schemaTokens: 0, loadedTokens: 0, skills: [] },

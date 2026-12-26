@@ -67,6 +67,39 @@ fn cold_payload_preparation_releases_native_server_operation_scope() {
 }
 
 #[test]
+fn exit_during_payload_preparation_retires_startup_admission() {
+    let server = Arc::new(Server::default());
+    let (entered, preparing) = mpsc::channel();
+    let (release, barrier) = mpsc::channel();
+    let worker = Arc::clone(&server);
+    let startup = thread::spawn(move || {
+        let _worker = worker.worker.acquire()?;
+        with_prepared_server(
+            &worker,
+            &mut (),
+            |_| {
+                entered.send(()).unwrap();
+                barrier.recv_timeout(OBSERVATION_TIMEOUT).unwrap();
+                Ok("prepared")
+            },
+            |_, payload| Ok(payload),
+        )
+    });
+    preparing.recv_timeout(OBSERVATION_TIMEOUT).unwrap();
+    {
+        let _exit = server.shutdown_operation().unwrap();
+        let receipt = stop_with_timeout(&server, StopPolicy::AppExit, Duration::ZERO).unwrap();
+        assert!(matches!(receipt, StopReceipt::Inactive));
+    }
+    release.send(()).unwrap();
+    assert!(server.shutdown_requested());
+    assert_eq!(
+        startup.join().unwrap(),
+        Err("[startup_retired] application exit".into())
+    );
+}
+
+#[test]
 fn ensure_sidecar_cwd_dir_rejects_file_path() {
     let root = unique_sidecar_test_dir("oc-sidecar-cwd-file");
     std::fs::create_dir_all(&root).expect("test root should be created");

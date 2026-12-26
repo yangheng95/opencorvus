@@ -15,6 +15,7 @@ for (const kind of ["browser", "tauri"] as const) {
       id: "atr_completed",
       automationId: "atm_long",
       fireId: "atm_fire",
+      origin: "manual_api",
       targetScope: "global",
       targetProjectId: "prj_result",
       session: {
@@ -52,7 +53,7 @@ for (const kind of ["browser", "tauri"] as const) {
       __setHostTransportForTest(createTauriTransport(kind))
       const runs = await runAutomationNow("atm_long", undefined, receipts)
       expect(received).toMatchObject({ method: "POST", path: "/global/automations/atm_long/run" })
-      expect(received?.requestID).toMatch(/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i)
+      expect(received?.requestID).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i)
       expect(received?.pendingIDs).toEqual([received?.requestID])
       expect(runs).toEqual([receipt])
       expect(Date.now() - startedAt).toBeGreaterThanOrEqual(17_000)

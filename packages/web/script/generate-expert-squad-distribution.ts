@@ -1,9 +1,9 @@
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { mkdir, rm, writeFile } from "node:fs/promises"
-import { shippedDistributionSources } from "../../opencorvus/script/expert-squad-shipped-inventory"
-import { ExpertSquadArchive } from "../../opencorvus/src/expert-squad/archive"
-import type { ExpertSquadRegistry } from "../../opencorvus/src/expert-squad/registry"
+import { shippedDistributionSources } from "../../opencorvus/script/website-boundary/script/expert-squad-shipped-inventory.js"
+import { ExpertSquadArchive } from "../../opencorvus/script/website-boundary/src/expert-squad/archive.js"
+import type { ExpertSquadRegistry } from "../../opencorvus/script/website-boundary/src/expert-squad/registry.js"
 
 const webRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 export const distributionOutputRoot = path.join(webRoot, ".generated", "expert-squads")

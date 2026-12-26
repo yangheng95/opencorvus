@@ -189,7 +189,7 @@ process.exit(child.status??1)"#.replace('\n'," "),
 #[test]
 fn create_process_boundary_preserves_utf16_and_quoted_argv() {
     use super::super::arguments::{validate_command_line, LaunchError};
-    if let Some(value) = env::args().last().filter(|s| s.starts_with("中文 😀")) {
+    if let Some(value) = env::args().next_back().filter(|s| s.starts_with("中文 😀")) {
         println!("argv=[{value}]end");
         return;
     }

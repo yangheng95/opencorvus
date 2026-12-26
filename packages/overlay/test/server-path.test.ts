@@ -143,7 +143,7 @@ test.each([
   ["/repo", "\\dest\\file.md", "relative"],
   ["/repo", "D:/dest/file.md", "relative"],
   ["/repo", " /dest/ File.md ", "relative"],
-])("raw project path syntax for %s / %s is %s", (directory, input, expected) => {
+] as const)("raw project path syntax for %s / %s is %s", (directory, input, expected) => {
   expect(classifyProjectPathInput(input, directory)).toBe(expected)
 })
 

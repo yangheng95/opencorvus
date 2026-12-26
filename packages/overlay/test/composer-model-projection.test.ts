@@ -1,3 +1,5 @@
+import { nativeReceipt } from "./fixtures/host"
+import type { Model } from "@opencorvus-ai/sdk"
 import { currentOpenCorvusVariant } from "../src/services/task"
 import { composerVariantState } from "../src/services/composer-model"
 import { afterEach, beforeEach, expect, test } from "bun:test"
@@ -29,10 +31,29 @@ import enUS from "../src/i18n/en-US.json"
 import zhCN from "../src/i18n/zh-CN.json"
 
 const directory = "C:/fixture/history"
-const reasoningCatalog = {
-  all: [{ id: "local", models: { reasoner: { variants: { high: {}, low: {} } }, plain: { variants: {} } } }],
+function model(id: string, variants: Model["variants"]): Model {
+  const text = { text: true, image: false, audio: false, video: false, pdf: false }
+  return {
+    id, name: id, providerID: "local", variants,
+    api: { id, npm: "@ai-sdk/openai", protocol: "openai-chat" },
+    capabilities: {
+      input: text, output: text, reasoning: id === "reasoner", temperature: true,
+      attachment: false, interleaved: false, toolcall: true,
+    },
+    cost: { available: false, input: 0, output: 0, cache: { read: 0, write: 0 } },
+    limit: { context: 8192, output: 2048 },
+    headers: {}, options: {}, status: "active", release_date: "2026-01-01",
+  }
+}
+
+const reasoningCatalog: NonNullable<typeof appStore.providerCatalog> = {
+  all: [{
+    id: "local", name: "Local", source: "config", env: [], options: {},
+    models: { reasoner: model("reasoner", { high: {}, low: {} }), plain: model("plain", {}) },
+  }],
+  accountUsage: {}, issues: [],
   connected: ["local"], default: { local: "reasoner" },
-} as NonNullable<typeof appStore.providerCatalog>
+}
 const ready = (model: string, variant?: string): TransportResponse => ({
   status: 200,
   ok: true,
@@ -98,10 +119,10 @@ beforeEach(() => {
     openStream() {
       throw new Error("stream is outside this model projection fixture")
     },
-    async native(command) {
+    native: nativeReceipt(async command => {
       if (command.kind === "settings.save") return command.payload
       throw new Error("unexpected native command")
-    },
+    }),
   }
   __setHostTransportForTest(transport)
 })

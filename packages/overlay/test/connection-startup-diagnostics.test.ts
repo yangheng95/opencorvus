@@ -1,3 +1,4 @@
+import { nativeReceipt } from "./fixtures/host"
 import { decodeNativeResult } from "@opencorvus-ai/transport-protocol"
 import { afterEach, beforeEach, describe, expect, test } from "bun:test"
 
@@ -34,10 +35,10 @@ function installTransport(input: {
     openStream() {
       throw new Error("openStream not used")
     },
-    async native(command) {
+    native: nativeReceipt(async command => {
       if (input.native) return input.native(command)
       throw new Error(`native ${command.kind} not configured`)
-    },
+    }),
   }
   __setHostTransportForTest(transport)
 }

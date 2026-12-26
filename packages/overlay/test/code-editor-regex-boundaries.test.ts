@@ -12,7 +12,7 @@ test.each([
 ])("returns the real document range for $pattern", ({ pattern, range }) => {
   const state = EditorState.create({ doc: document })
   const match = new SearchQuery({ search: pattern, regexp: true }).getCursor(state).next().value
-  expect([match.from, match.to]).toEqual(range)
+  expect([match.from, match.to]).toEqual([...range])
 })
 
 test("keeps real lookahead context outside a UTF-16 cursor range", () => {

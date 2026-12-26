@@ -548,10 +548,10 @@ http://127.0.0.1:7878/tasks?directory=D:\repo\my-project
 
 设置了 `OPENCORVUS_SERVER_PASSWORD` 时：
 
-- 用户名默认是 `opencorvus`。
+- 用户名默认为 `opencorvus`，可通过 `OPENCORVUS_SERVER_USERNAME` 覆盖。
 - 密码是 `OPENCORVUS_SERVER_PASSWORD`。
 - SDK 传 `password` 会自动加 Basic Auth。
-- curl 用 `-u "opencorvus:$OPENCORVUS_SERVER_PASSWORD"`。
+- curl 用 `-u "${OPENCORVUS_SERVER_USERNAME-opencorvus}:$OPENCORVUS_SERVER_PASSWORD"`。
 
 ## 常见接入方式
 

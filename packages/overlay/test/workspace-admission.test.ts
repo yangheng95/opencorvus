@@ -1,3 +1,4 @@
+import { sessionBoard, taskBoard } from "./fixtures/board"
 import { afterEach, expect, test } from "bun:test"
 import { boardStore, setBoardStore, type BoardSource } from "../src/store/board"
 import {
@@ -31,7 +32,7 @@ afterEach(async () => {
 async function prepare(confirmLeave: () => Promise<boolean>) {
   setBoardStore({
     selectedSource: { ...sourceA },
-    board: { kind: "session", sessionID: sourceA.id },
+    board: sessionBoard(sourceA.id),
     taskSwitching: false,
   })
   await openFileEditor(file.path, file)
@@ -179,7 +180,7 @@ test("ready Task, Chat and Mission identities include their directory and matchi
   for (const source of [task, chat, sourceA]) {
     setBoardStore({
       selectedSource: { ...source },
-      board: source.kind === "task" ? { task: { id: source.id } } : { kind: "session", sessionID: source.id },
+      board: source.kind === "task" ? taskBoard(source.id, { directory: source.directory }) : sessionBoard(source.id),
     })
     expect(isWorkspaceSelectionReady(source)).toBe(true)
     expect(isWorkspaceSelectionReady({ ...source, directory: "/other" })).toBe(false)
@@ -191,7 +192,7 @@ test("ready Task, Chat and Mission identities include their directory and matchi
   }
   setBoardStore({
     selectedSource: { ...task },
-    board: { task: { id: task.id } },
+    board: taskBoard(task.id, { directory: task.directory }),
     taskSelectionError: { taskID: task.id, directory: "/repo", title: "Retry", details: "Read failed" },
   })
   expect(isWorkspaceSelectionReady(task)).toBe(false)
@@ -223,7 +224,7 @@ test("a prior Task error leaves the ready current Chat and Mission selectable as
     details: "Read failed",
   })
   for (const source of [sourceA, { ...sourceA, sessionKind: "conversation" as const, experience: "work" as const }]) {
-    setBoardStore({ selectedSource: { ...source }, board: { kind: "session", sessionID: source.id } })
+    setBoardStore({ selectedSource: { ...source }, board: sessionBoard(source.id) })
     expect(await requestWorkspaceSelection(source)).toEqual({ kind: "unchanged" })
   }
 })

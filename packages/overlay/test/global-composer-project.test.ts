@@ -1,3 +1,4 @@
+import { sessionBoard } from "./fixtures/board"
 import { afterAll, afterEach, beforeEach, expect, test } from "bun:test"
 import { configure } from "../src/services/api"
 import { HOST_CAPABILITIES, type HostTransport, type TransportRequest } from "../src/services/host-transport"
@@ -306,7 +307,7 @@ test("a live upload follows its own admission epoch and remains current after it
     sessionKind: "conversation" as const,
     experience: "work" as const,
   }
-  setBoardStore({ selectedSource: source, board: { kind: "session", sessionID: source.id } })
+  setBoardStore({ selectedSource: source, board: sessionBoard(source.id) })
   expect(await requestWorkspaceSelection(source)).toEqual({ kind: "unchanged" })
   expect({ count: uploads.count(), current: uploads.isCurrent(token) }).toEqual({ count: 1, current: true })
   uploads.finish(token)

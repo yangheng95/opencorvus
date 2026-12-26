@@ -24,6 +24,24 @@ use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, sync::Mutex};
 use tauri::{AppHandle, Manager, Runtime};
 
+// WKWebView persists named stores by UUID, independently of data_directory.
+// Stable FNV-1a 128 over the native profile path preserves separate runtime homes.
+#[cfg(any(target_os = "macos", test))]
+fn preview_store_identifier(directory: &std::path::Path) -> [u8; 16] {
+    let mut value = 0x6c62272e07bb014262b821756295c58d_u128;
+    for byte in b"opencorvus.preview\0"
+        .iter()
+        .chain(directory.as_os_str().as_encoded_bytes())
+    {
+        value ^= u128::from(*byte);
+        value = value.wrapping_mul(0x0000000001000000000000000000013b);
+    }
+    let mut id = value.to_be_bytes();
+    id[6] = (id[6] & 0x0f) | 0x80;
+    id[8] = (id[8] & 0x3f) | 0x80;
+    id
+}
+
 #[derive(Debug, Clone, Copy, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct BrowserPreviewBounds {
@@ -309,23 +327,28 @@ pub(crate) async fn sync<R: Runtime>(
     let builder = tauri::webview::WebviewBuilder::<R>::new(
         &webview_label,
         tauri::WebviewUrl::External(mount_url),
-    )
-    .data_directory(runtime_paths.preview_webview_dir())
-    .on_page_load(move |_, payload| {
-        if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
-            if let Some(state) = selection.upgrade() {
-                if let Err(error) = state
-                    .lock()
-                    .map_err(|err| err.to_string())
-                    .and_then(|mut state| state.retire_document())
-                {
-                    eprintln!("browser preview document retirement failed: {error}");
+    );
+    let directory = runtime_paths.preview_webview_dir();
+    #[cfg(target_os = "macos")]
+    let builder = builder.data_store_identifier(preview_store_identifier(&directory));
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.data_directory(directory);
+    let builder = builder
+        .on_page_load(move |_, payload| {
+            if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
+                if let Some(state) = selection.upgrade() {
+                    if let Err(error) = state
+                        .lock()
+                        .map_err(|err| err.to_string())
+                        .and_then(|mut state| state.retire_document())
+                    {
+                        eprintln!("browser preview document retirement failed: {error}");
+                    }
                 }
             }
-        }
-    })
-    .on_navigation(|url| validate_destination(url).is_ok())
-    .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny);
+        })
+        .on_navigation(|url| validate_destination(url).is_ok())
+        .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny);
     replace_browser_preview_scope(&surface_id, scope_key, true, |owner, _| {
         let builder = builder.initialization_script_for_all_frames(
             owner.guest_script(BROWSER_PREVIEW_SELECTION_RUNTIME),

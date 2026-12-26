@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { lexer } from "marked"
+import { lexer, type Tokens } from "marked"
 import {
   artifactCSV,
   artifactCopyKind,
@@ -209,9 +209,9 @@ test.each([
   })
   if (!file || !("text" in file)) throw new Error("Presentation Markdown export is unavailable")
   const tokens = lexer(file.text)
-  expect(tokens.filter((token) => token.type === "code").map((token) => ({ language: token.lang, text: token.text })))
+  expect(tokens.filter((token): token is Tokens.Code => token.type === "code").map((token) => ({ language: token.lang, text: token.text })))
     .toEqual([{ language: "text", text: notes }])
-  expect(tokens.filter((token) => token.type === "paragraph").map((token) => token.text)).toEqual(["**Authored Markdown**"])
+  expect(tokens.filter((token): token is Tokens.Paragraph => token.type === "paragraph").map((token) => token.text)).toEqual(["**Authored Markdown**"])
 })
 
 test("Media references retain the first canonical download name for a repeated URL", () => {
@@ -499,14 +499,20 @@ test("MCP exports actual completed result text and data", () => {
   const payload = {
     ...base,
     renderer: "mcp-app@1",
+    resource: {
+      uri: "ui://reports/summary", html: "<main></main>", metadata: {},
+      mimeType: "text/html;profile=mcp-app", sha: "a".repeat(64),
+    },
+    server: { id: "reports", authority: { kind: "configured" }, configDigest: "b".repeat(64) },
     tool: {
+      name: "summary", definition: { name: "summary", inputSchema: { type: "object" } },
       lifecycle: {
         status: "completed",
         input: {},
         result: { content: [{ type: "text", text: "Ready\nTwo files" }], structuredContent: { count: 2 } },
       },
     },
-  } as InteractiveArtifactPayload
+  } satisfies InteractiveArtifactPayload
   expect(artifactExports(payload)).toEqual([
     { filename: "Acceptance.txt", mime: "text/plain", text: "Ready\nTwo files" },
     { filename: "Acceptance.json", mime: "application/json", text: '{\n  "count": 2\n}' },

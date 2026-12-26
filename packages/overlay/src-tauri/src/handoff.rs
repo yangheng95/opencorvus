@@ -27,18 +27,31 @@ impl PendingExpertSquadInstallHandoff {
     }
 }
 
-pub(crate) fn accept_expert_squad_install_handoff<R: Runtime>(app: &AppHandle<R>, raw: &str) {
-    let parsed = match tauri::Url::parse(raw) {
+pub(crate) fn unicode_arguments(
+    arguments: impl IntoIterator<Item = std::ffi::OsString>,
+) -> impl Iterator<Item = String> {
+    arguments
+        .into_iter()
+        .filter_map(|arg| arg.into_string().ok())
+}
+
+fn parse_handoff(raw: &str) -> Option<String> {
+    match tauri::Url::parse(raw) {
         Ok(value)
             if value.scheme() == "opencorvus"
                 && value.host_str() == Some("expert-squad")
                 && value.path() == "/install" =>
         {
-            value
+            Some(value.to_string())
         }
-        _ => return,
+        _ => None,
+    }
+}
+
+pub(crate) fn accept_expert_squad_install_handoff<R: Runtime>(app: &AppHandle<R>, raw: &str) {
+    let Some(raw) = parse_handoff(raw) else {
+        return;
     };
-    let raw = parsed.to_string();
     if let Err(error) = app
         .state::<PendingExpertSquadInstallHandoff>()
         .replace(raw.clone())
@@ -58,6 +71,27 @@ pub(crate) fn accept_expert_squad_install_handoff<R: Runtime>(app: &AppHandle<R>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg(any(unix, windows))]
+    fn cold_start_accepts_a_handoff_after_a_non_unicode_argument() {
+        use std::ffi::OsString;
+        #[cfg(windows)]
+        let invalid = {
+            use std::os::windows::ffi::OsStringExt;
+            OsString::from_wide(&[0xd800])
+        };
+        #[cfg(unix)]
+        let invalid = {
+            use std::os::unix::ffi::OsStringExt;
+            OsString::from_vec(vec![0xff])
+        };
+        let receipt = "opencorvus://expert-squad/install?receipt=valid";
+        let accepted: Vec<_> = unicode_arguments([invalid, OsString::from(receipt)])
+            .filter_map(|arg| parse_handoff(&arg))
+            .collect();
+        assert_eq!(accepted, [receipt]);
+    }
 
     #[test]
     fn expert_squad_install_handoff_acknowledges_the_exact_current_receipt() {

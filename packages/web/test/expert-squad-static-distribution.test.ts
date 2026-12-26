@@ -2,8 +2,8 @@ import { describe, expect, test } from "bun:test"
 import { mkdtemp, readFile, readdir, rm } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
-import { builtInPackageSources } from "../../opencorvus/src/expert-squad/builtin"
-import { payloadPackageSources } from "../../opencorvus/generated/expert-squad-payload"
+import { builtInPackageSources } from "../../opencorvus/script/website-boundary/src/expert-squad/builtin/index.js"
+import { payloadPackageSources } from "../../opencorvus/script/website-boundary/generated/expert-squad-payload.js"
 import { generateExpertSquadDistribution } from "../script/generate-expert-squad-distribution"
 
 async function snapshot(root: string) {

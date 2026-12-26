@@ -1,3 +1,4 @@
+import { usageTokens } from "./fixtures/tokens"
 import { afterEach, beforeAll, describe, expect, test } from "bun:test"
 import { cardTreeStore } from "../src/store/card-tree"
 import { applyEvent, deferConversationTreeProjection, hydrateConversationView, ingestPersistedConversationMessage, resetWriter } from "../src/services/tree-writer"
@@ -38,7 +39,8 @@ function userMessage(id: string, time: number, partID: string, text: string) {
     info: {
       id,
       sessionID: SESSION_ID,
-      role: "user",
+      role: "user" as const,
+      model: { providerID: "openai", modelID: "gpt-6.1-sol" },
       author: "user",
       agent: "mission",
       channel: "mission",
@@ -55,7 +57,7 @@ function userMessage(id: string, time: number, partID: string, text: string) {
         sessionID: SESSION_ID,
         messageID: id,
         orderKey: partOrderKey(time + 1, partID),
-        type: "text",
+        type: "text" as const,
         text,
       },
     ],
@@ -69,7 +71,8 @@ function abortedAssistantInfo(completedAt?: number) {
     sessionID: SESSION_ID,
     parentID: USER_1_ID,
     acceptedInputMessageIDs: [USER_1_ID],
-    role: "assistant",
+    role: "assistant" as const,
+    cost: 0, path: { cwd: "/project", root: "/project" }, tokens: usageTokens(),
     author: "mission",
     agent: "mission",
     channel: "mission",
@@ -85,7 +88,7 @@ function abortedAssistantInfo(completedAt?: number) {
       ? {
           finish: "error",
           error: {
-            name: "MessageAbortedError",
+            name: "MessageAbortedError" as const,
             data: { message: ABORT_REASON },
           },
         }
@@ -101,7 +104,8 @@ function resumedAssistantMessage() {
       sessionID: SESSION_ID,
       parentID: USER_2_ID,
       acceptedInputMessageIDs: [USER_2_ID],
-      role: "assistant",
+      role: "assistant" as const,
+      cost: 0, path: { cwd: "/project", root: "/project" }, tokens: usageTokens(),
       author: "mission",
       agent: "mission",
       channel: "mission",
@@ -121,7 +125,7 @@ function resumedAssistantMessage() {
         sessionID: SESSION_ID,
         messageID: ASST_2_ID,
         orderKey: partOrderKey(1_797_066_831_754, "prt_0004_resumed"),
-        type: "text",
+        type: "text" as const,
         text: "MISSION_RESUMED_OK",
       },
     ],
@@ -218,6 +222,7 @@ describe("tree-writer zero-part aborted assistant turn projection", () => {
     const asst2 = resumedAssistantMessage()
 
     const view = {
+      topLevelSessionIDs: [SESSION_ID],
       topLevelExecutionIDs: [USER_1_ID, USER_2_ID],
       sessions: [
         {
@@ -230,11 +235,11 @@ describe("tree-writer zero-part aborted assistant turn projection", () => {
           lastMessageTime: user1.info.time.created,
           firstObservedAt: user1.info.time.created,
           lastObservedAt: 1_797_066_826_808,
-          status: "skipped",
+          status: "skipped" as const,
           activity: [],
           todos: [],
           todoUpdatedAt: 0,
-          placement: "top_level",
+          placement: "top_level" as const,
           lastDisplayMessageID: ASST_1_ID,
           executionID: USER_1_ID,
           inputMessageID: USER_1_ID,
@@ -250,11 +255,11 @@ describe("tree-writer zero-part aborted assistant turn projection", () => {
           lastMessageTime: user2.info.time.created,
           firstObservedAt: user2.info.time.created,
           lastObservedAt: 1_797_066_832_117,
-          status: "idle",
+          status: "idle" as const,
           activity: asst2.parts,
           todos: [],
           todoUpdatedAt: 0,
-          placement: "top_level",
+          placement: "top_level" as const,
           lastDisplayMessageID: ASST_2_ID,
           executionID: USER_2_ID,
           inputMessageID: USER_2_ID,
@@ -270,7 +275,7 @@ describe("tree-writer zero-part aborted assistant turn projection", () => {
           agentID: "mission",
           stage: "user",
           time: user1.info.time.created,
-          placement: "top_level",
+          placement: "top_level" as const,
         },
         {
           messageID: ASST_1_ID,
@@ -281,7 +286,7 @@ describe("tree-writer zero-part aborted assistant turn projection", () => {
           agentID: "mission",
           stage: "mission",
           time: abortedAsst1.info.time.created,
-          placement: "top_level",
+          placement: "top_level" as const,
         },
         {
           messageID: USER_2_ID,
@@ -292,7 +297,7 @@ describe("tree-writer zero-part aborted assistant turn projection", () => {
           agentID: "mission",
           stage: "user",
           time: user2.info.time.created,
-          placement: "top_level",
+          placement: "top_level" as const,
         },
         {
           messageID: ASST_2_ID,
@@ -303,7 +308,7 @@ describe("tree-writer zero-part aborted assistant turn projection", () => {
           agentID: "mission",
           stage: "mission",
           time: asst2.info.time.created,
-          placement: "top_level",
+          placement: "top_level" as const,
         },
       ],
     }
@@ -335,12 +340,12 @@ describe("tree-writer zero-part aborted assistant turn projection", () => {
 test("recomputes a shared card after zero usage, message deletion and ID reuse", () => {
   resetWriter({ cause: "test-metadata" })
   const answer = resumedAssistantMessage()
-  const first = { ...answer.info, tokens: { input: 10, output: 3 }, cost: 1 }
+  const first = { ...answer.info, tokens: usageTokens(10, 3), cost: 1 }
   const id = "msg_0005_step"
   const created = first.time.created + 5
   const step = {
     ...first, id, time: { created }, orderKey: msgOrderKey(created, id),
-    tokens: { input: 20, output: 4 }, cost: 2, modelID: "second",
+    tokens: usageTokens(20, 4), cost: 2, modelID: "second",
   }
   const card = () => Object.values(cardTreeStore.cards).find((item) => item.messageID === first.id)!
   deferConversationTreeProjection(() => {
@@ -349,7 +354,7 @@ test("recomputes a shared card after zero usage, message deletion and ID reuse",
     ingestPersistedConversationMessage({ info: step, parts: [] })
   })
   expect(card().usage).toMatchObject({ totalTokens: 37, costUSD: 3 })
-  const zero = { ...step, tokens: { input: 0, output: 0 }, cost: 0 }
+  const zero = { ...step, tokens: usageTokens(0, 0), cost: 0 }
   applyEvent({ type: "message.updated", orderKey: step.orderKey, properties: { info: zero } })
   expect(card()).toMatchObject({ usage: { totalTokens: 13, costUSD: 1 }, contextTokens: 10 })
   applyEvent({ type: "message.updated", orderKey: step.orderKey, properties: { info: step } })

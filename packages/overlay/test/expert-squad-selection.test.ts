@@ -75,7 +75,8 @@ test("retained physical key dispatches actual inspection with exact namespace", 
     workflow_count: 0,
     workflows: [],
     next_workflow_cursor: null,
-    id: "selection-squad-021",
+    id: "selection-squad-021", package_digest: "a".repeat(64),
+    agent_count: 0, agents: [], next_agent_cursor: null,
     source: { kind: "installed_package", installation_scope: "project", namespace: "selection-check" },
   }
   __setHostTransportForTest({

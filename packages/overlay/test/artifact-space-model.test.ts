@@ -166,7 +166,7 @@ test.each([
     const page = await readArtifactSpaceWindow({ limit: 40 }, goal, {
       authority: captureApiAuthority(), signal: new AbortController().signal,
     })
-    expect(requests.map(query => [query?.cursorID, query?.limit])).toEqual(expected)
+    expect(requests.map(query => [query?.cursorID, query?.limit])).toEqual(expected.map(pair => [...pair]))
     expect(page.items.map(row => row.id)).toEqual(data.slice(0, goal).map(row => row.id))
     expect(page.nextCursor).toMatchObject({ id: lastID })
   } finally {

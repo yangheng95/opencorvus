@@ -20,7 +20,10 @@ installRealOverlayI18n()
 afterEach(() => __setHostTransportForTest(undefined))
 
 test("provider cleanup retains sibling overrides and independent options", () => {
-  const config = {
+  const config: {
+    provider: { first: { options: { apiKey?: string; timeout: number } }; second: { name: string } }
+    disabled_providers: string[]
+  } = {
     provider: {
       first: { options: { apiKey: "draft", timeout: 300 } },
       second: { name: "local" },

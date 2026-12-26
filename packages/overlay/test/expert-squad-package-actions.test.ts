@@ -9,7 +9,7 @@ describe("expert squad package action availability", () => {
     const configurableBuiltin = {
       built_in: true,
       source: { kind: "built_in" as const },
-      configuration: { schema_version: 1, field_count: 1, required_field_count: 0, secret_field_count: 0 },
+      configuration: { fields: [{ key: "name", label: "Name", type: "text" as const, required: false }] },
     }
     expect(canManageInstalledSquadPackage(configurableBuiltin)).toBe(false)
     expect(hasAvailablePackageActions(configurableBuiltin)).toBe(true)
@@ -24,6 +24,8 @@ describe("expert squad package action availability", () => {
         namespace: "acme",
         package_digest: "sha256:proj",
         root: "/workspace/.opencorvus/expert-squads/acme/audit",
+        manifest_path: "/workspace/.opencorvus/expert-squads/acme/audit/expert-squad.jsonc",
+        readme_path: "/workspace/.opencorvus/expert-squads/acme/audit/README.md",
       },
       configuration: undefined,
     }
@@ -35,6 +37,8 @@ describe("expert squad package action availability", () => {
         namespace: "acme",
         package_digest: "sha256:glob",
         root: "/home/.opencorvus/expert-squads/acme/audit",
+        manifest_path: "/home/.opencorvus/expert-squads/acme/audit/expert-squad.jsonc",
+        readme_path: "/home/.opencorvus/expert-squads/acme/audit/README.md",
       },
       configuration: undefined,
     }

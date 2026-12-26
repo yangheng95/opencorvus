@@ -3,7 +3,7 @@ use super::identity::process_instance_id;
 use super::protocol::{Request, TerminalOutcome};
 use super::receipts::{
     publish_pre_target_settlement_marker, publish_pre_target_settlement_marker_fields,
-    publish_ready_marker, publish_root_exit, publish_settlement_marker,
+    publish_ready_marker, publish_root_exit, publish_settlement_marker, ReadyMarkerSpec,
 };
 use super::settlement::{
     cancellation_reason, settle_suspended_cancellation, settle_target_after_failure,
@@ -106,16 +106,11 @@ pub(super) fn run_request(request: Request, budget_ms: u64) -> Result<u32, Strin
             reason,
         );
     }
-    if let Err(error) = publish_ready_marker(
-        &request.ready_file,
-        &request.request_id,
-        &request.runtime_occurrence_id,
-        target.pid,
-        &target_instance_id,
-        request.terminate_children_on_root_exit,
-        request.sandbox_profile,
-        request.detached,
-    ) {
+    if let Err(error) = publish_ready_marker(ReadyMarkerSpec {
+        request: &request,
+        target_pid: target.pid,
+        target_process_instance_id: &target_instance_id,
+    }) {
         return Err(settle_target_after_failure(
             &budget,
             "ready",

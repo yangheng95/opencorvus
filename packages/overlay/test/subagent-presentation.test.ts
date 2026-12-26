@@ -1,3 +1,4 @@
+import { testPartOrderKey } from "./fixtures/timeline-order"
 import { expect, test } from "bun:test"
 import { loadLocale } from "../src/utils/i18n"
 import {
@@ -10,6 +11,7 @@ import type { AgentActivityRecord } from "../src/utils/agent-activity"
 
 function makeActivityRecord(overrides: Partial<AgentActivityRecord>): AgentActivityRecord {
   return {
+    id: "execution_worker_1", startedAt: 1000, lastObservedAt: 1100, attempts: 1, depth: 1, todoUpdatedAt: 0,
     sessionID: "ses_worker_1",
     parentSessionID: "ses_parent_1",
     agentID: "dynamic-builder",
@@ -27,7 +29,7 @@ test("subagentProgressEvents hides partial streaming raw JSON while pending and 
   const record = makeActivityRecord({
     activity: [
       {
-        id: "prt_pending_write",
+        id: "prt_pending_write", messageID: "msg_worker", orderKey: testPartOrderKey("prt_pending_write", 1030),
         type: "tool",
         tool: "write",
         state: {
@@ -37,7 +39,7 @@ test("subagentProgressEvents hides partial streaming raw JSON while pending and 
         },
       },
       {
-        id: "prt_running_write",
+        id: "prt_running_write", messageID: "msg_worker", orderKey: testPartOrderKey("prt_running_write", 1040),
         type: "tool",
         tool: "write",
         state: {
@@ -49,7 +51,11 @@ test("subagentProgressEvents hides partial streaming raw JSON while pending and 
   })
 
   const events = subagentProgressEvents({ record, directory: "C:\\project" })
-  expect(events.map(({ id, kind, status, detail }) => ({ id, kind, status, detail }))).toEqual([
+  expect(events.map(event => {
+    if (event.kind !== "tool") throw new Error("Expected a tool progress event")
+    const { id, kind, status, detail } = event
+    return { id, kind, status, detail }
+  })).toEqual([
     {
       id: "prt_pending_write",
       kind: "tool",
@@ -68,6 +74,7 @@ test("subagentProgressEvents hides partial streaming raw JSON while pending and 
 test("subagentTaskHeadline prefers Current Implementation Guidance and skips Task request provenance boilerplate", () => {
   const withImplementationGuidance = makeActivityRecord({
     inputPreview: {
+      source: "user_message", observedAt: 1000,
       messageID: "msg_1",
       text: [
         "# Delegation",
@@ -94,6 +101,7 @@ test("subagentTaskHeadline prefers Current Implementation Guidance and skips Tas
 
   const requestOnly = makeActivityRecord({
     inputPreview: {
+      source: "user_message", observedAt: 1000,
       messageID: "msg_2",
       text: [
         "# Request",
@@ -120,7 +128,8 @@ test("buildSubagentConversationItems projects human, assistant, and subagent tim
       author: "user",
       role: "user",
       stage: "user",
-      parts: [{ type: "text", text: "Build the report" }],
+      title: "msg_user_1",
+      parts: [{ id: "prt_1", messageID: "msg_user_1", sessionID: "ses_main", orderKey: testPartOrderKey("prt_1", 1000), type: "text", text: "Build the report" }],
       childIDs: [],
       status: "completed",
       orderKey: "v1:0000000001000:000000:000000:message:msg_user_1",
@@ -134,7 +143,8 @@ test("buildSubagentConversationItems projects human, assistant, and subagent tim
       author: "build",
       role: "assistant",
       stage: "build",
-      parts: [{ type: "text", text: "Completed step 1" }],
+      title: "msg_asst_1",
+      parts: [{ id: "prt_2", messageID: "msg_asst_1", sessionID: "ses_main", orderKey: testPartOrderKey("prt_2", 2000), type: "text", text: "Completed step 1" }],
       childIDs: [],
       status: "completed",
       orderKey: "v1:0000000002000:000000:000000:message:msg_asst_1",
@@ -147,7 +157,8 @@ test("buildSubagentConversationItems projects human, assistant, and subagent tim
       author: "goal-controller",
       role: "user",
       stage: "user",
-      parts: [{ type: "text", text: "The goal controller requested automatic turn 1" }],
+      title: "msg_goal_1",
+      parts: [{ id: "prt_3", messageID: "msg_goal_1", sessionID: "ses_main", orderKey: testPartOrderKey("prt_3", 3000), type: "text", text: "The goal controller requested automatic turn 1" }],
       childIDs: [],
       status: "completed",
       orderKey: "v1:0000000003000:000000:000000:message:msg_goal_1",
@@ -161,7 +172,8 @@ test("buildSubagentConversationItems projects human, assistant, and subagent tim
       author: "build",
       role: "assistant",
       stage: "build",
-      parts: [{ type: "text", text: "Completed step 2" }],
+      title: "msg_asst_2",
+      parts: [{ id: "prt_4", messageID: "msg_asst_2", sessionID: "ses_main", orderKey: testPartOrderKey("prt_4", 4000), type: "text", text: "Completed step 2" }],
       childIDs: [],
       status: "completed",
       orderKey: "v1:0000000004000:000000:000000:message:msg_asst_2",

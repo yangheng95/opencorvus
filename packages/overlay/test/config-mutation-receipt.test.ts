@@ -35,7 +35,7 @@ function configuration() {
   }
 }
 
-describe.each(scopes)("$name", (scope) => {
+for (const scope of scopes) describe(scope.name, () => {
   function receipt(): ConfigMutationReceipt {
     return {
       name: scope.name,

@@ -61,8 +61,9 @@ test("session, authority, resource and version changes reject stale actions with
     { diskRevision: "new" }, { loadGeneration: 3 }, { draftRevision: 4 }, { mode: "base-disk" as const },
   ]) expect(() => decideHunk(review, { ...review.snapshot, ...change }, block, "replace")).toThrow(ReviewConflict)
   for (const side of ["before", "after"] as const) {
-    const invalid = open("left", "right")
-    invalid.snapshot.data[side] = "another value"
+    const original = open("left", "right")
+    const { snapshot } = original
+    const invalid = { ...original, snapshot: { ...snapshot, data: { ...snapshot.data, [side]: "another value" } } }
     expect(() => decide(invalid, 0, "replace")).toThrow(ReviewConflict)
   }
   expect(() => decide(open("base", "disk", "base-disk"), 0, "replace")).toThrow(ReviewConflict)

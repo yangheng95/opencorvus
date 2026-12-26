@@ -3,6 +3,7 @@ import { artifactExports, artifactTableCSV } from "../src/services/artifact-expo
 import type { InteractiveArtifactPayload } from "../src/services/interactive-artifact"
 
 const payload: Extract<InteractiveArtifactPayload, { renderer: "table@1" }> = {
+  schemaVersion: "1",
   renderer: "table@1",
   title: "订单复核",
   columns: [

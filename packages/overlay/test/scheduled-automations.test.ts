@@ -294,6 +294,9 @@ test("automation service sends the full lifecycle through global target-aware HT
     id: "run_accepted",
     automationId: "atm_1",
     fireId: "atm_fire_accepted",
+    origin: "manual_api",
+    disposition: null,
+    closureEventID: null,
     targetScope: "global",
     targetProjectId: null,
     session: { id: "ses_review", title: "Morning review", directory: "/workspace/atlas", kind: "root", experience: "chat", productPillar: "code" },
@@ -334,9 +337,6 @@ test("automation service sends the full lifecycle through global target-aware HT
     },
     async native() {
       throw new Error("not used")
-    },
-    subscribeUiCommand() {
-      return { unsubscribe() {} }
     },
   }
   __setHostTransportForTest(transport)
@@ -393,6 +393,7 @@ test("automation service sends the full lifecycle through global target-aware HT
 })
 
 const pausedDefinition: AutomationView = {
+  pendingState: null,
   targetSession: null,
   id: "atm_original",
   revisionId: "atm_paused",
@@ -601,7 +602,8 @@ test("manual receipts separate principals and migrate an identified legacy recei
     expect(migrated.requestID).toBe("legacy-one")
     configure({ username: "two" })
     const second = await receipts.acquire("atm")
-    expect(second.requestID).toMatch(/^[a-f0-9-]{36}$/i)
+    expect(second.requestID).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i)
+    expect(storage.get(second.key)).toBe(second.requestID)
     expect((await receipts.acquire("atm")).requestID).toBe(second.requestID)
     configure({ username: "one" })
     expect((await receipts.acquire("atm")).requestID).toBe("legacy-one")

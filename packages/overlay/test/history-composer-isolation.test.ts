@@ -1,3 +1,5 @@
+import { taskBoard } from "./fixtures/board"
+import { nativeReceipt } from "./fixtures/host"
 import { afterEach, beforeEach, expect, test } from "bun:test"
 import { ApiError, configure } from "../src/services/api"
 import { selectTask } from "../src/services/task"
@@ -20,7 +22,7 @@ import { boardStore, clearBoard, setBoardStore } from "../src/store/board"
 import { cardTreeStore } from "../src/store/card-tree"
 import { messageStore } from "../src/store/messages"
 import { DEFAULT_SETTINGS, applySettings } from "../src/store/settings"
-import { testMessageOrderKey, testPartOrderKey, testTaskOrderKey } from "./fixtures/timeline-order"
+import { testMessageOrderKey, testPartOrderKey } from "./fixtures/timeline-order"
 import { getLocale, setLocaleData } from "../src/utils/i18n"
 import english from "../src/i18n/en-US.json"
 import chinese from "../src/i18n/zh-CN.json"
@@ -53,19 +55,12 @@ function history() {
   const orderKey = testMessageOrderKey(messageID, 1100)
   return {
     board: {
-      snapshotVersion: "owned-history-version",
       rewindCursor: null,
-      task: {
-        id: taskID,
-        directory,
-        sessionID,
-        title: "Owned history",
-        status: "completed",
-        orderKey: testTaskOrderKey(taskID, 1000),
-        time: { created: 1000 },
-      },
-      interactions: [],
-      goals: [],
+      ...taskBoard(taskID, {
+        directory, sessionID, title: "Owned history", status: "inactive",
+        time: { created: 1000, started: 1000, updated: 1200 },
+      }),
+      snapshotVersion: "owned-history-version",
     },
     transcript: [
       {
@@ -138,7 +133,10 @@ beforeEach(() => {
     selectEpoch: 0,
     taskSwitching: false,
     taskSelectionError: null,
-    tasks: [{ task: history().board.task }],
+    tasks: [{
+      task: history().board.task, owned_prompt_sessions: [], pending_interaction_items: [],
+      pending_interactions: 0, updated_at: 1200,
+    }],
   })
   clearBoard()
   resetConversationProjection({ cause: "history-composer-service-test" })
@@ -195,10 +193,10 @@ function installTransport(failHistory: boolean) {
         },
       }
     },
-    async native(command) {
+    native: nativeReceipt(async command => {
       if (command.kind === "settings.save") return command.payload
       throw new Error(`Unexpected native service ${command.kind}`)
-    },
+    }),
   }
   __setHostTransportForTest(transport)
   return { requests, opens }
@@ -210,7 +208,7 @@ test("actual Task selection retains successful persisted history and SSE when cu
   for (let index = 0; index < 100 && !appStore.composerModelIssue; index++) await Promise.resolve()
   settleFrames()
   expect(boardStore.selectedSource).toEqual({ kind: "task", id: taskID, directory })
-  expect(boardStore.board.task).toMatchObject({ id: taskID, sessionID, status: "completed" })
+  expect(boardStore.board.task).toMatchObject({ id: taskID, sessionID, status: "inactive" })
   expect(
     Object.values(cardTreeStore.cards)
       .flatMap((card) => card.parts)
@@ -294,10 +292,10 @@ test("initial Task selection settles its single session config projection across
         },
       }
     },
-    async native(command) {
+    native: nativeReceipt(async command => {
       if (command.kind === "settings.save") return command.payload
       throw new Error(`Unexpected native service ${command.kind}`)
-    },
+    }),
   }
   __setHostTransportForTest(transport)
 

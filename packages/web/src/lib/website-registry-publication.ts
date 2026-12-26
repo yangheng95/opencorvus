@@ -234,7 +234,7 @@ export async function importValidatedPublication(ctx: RegistryConnection, valida
     return publication.id
   })
   const publicationID = transaction.immediate()
-  ctx.sqlite.exec("PRAGMA wal_checkpoint(PASSIVE)")
+  ctx.sqlite.run("PRAGMA wal_checkpoint(PASSIVE)")
   return publicationID
 }
 

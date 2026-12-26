@@ -1,3 +1,4 @@
+import { browserHost } from "./fixtures/host"
 import { afterEach, expect, test } from "bun:test"
 import { captureApiAuthority, renewApiAuthority, ApiError } from "../src/services/api"
 import { goalEditorConflict } from "../src/services/continuous-goal"
@@ -7,7 +8,7 @@ import { terminalOutputOwner } from "../src/services/pty"
 import { createProviderEdits } from "../src/services/provider-save"
 import { invalidateVcsBranches, loadVcsBranches } from "../src/services/meta"
 import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
-import type { HostTransport, TransportResponse } from "../src/services/host-transport"
+import type { TransportResponse } from "../src/services/host-transport"
 import { ownsWorkspaceSearchRequest, workspaceSearchRequest, requestWorkspaceSearch,
   consumeWorkspaceSearchRequest, workspaceHistoryKey } from "../src/services/workspace-search"
 import { createContextRefreshQueue, formatCacheHitPercent, formatCompactTokens } from "../src/utils/floating-status-telemetry"
@@ -24,10 +25,10 @@ import { buildSplitDiffRows, collapseRichDiffLines, collapseSplitDiffRows, type 
 afterEach(() => __setHostTransportForTest(undefined))
 
 test("goal editor retains the reviewed identity in both conflict states", () => {
-  const reviewed = { id: "A", revision: 3 }
-  const latest = { id: "B", revision: 1 }
+  const reviewed = { id: "A", revision: "3" }
+  const latest = { id: "B", revision: "1" }
   expect(goalEditorConflict(reviewed, latest)).toEqual({ kind: "replaced", reviewed, latest })
-  const revised = { id: "A", revision: 4 }
+  const revised = { id: "A", revision: "4" }
   expect(goalEditorConflict(reviewed, revised)).toEqual({ kind: "revised", reviewed, latest: revised })
 })
 
@@ -68,14 +69,13 @@ test("branch inventory observes a sibling at unchanged HEAD and refreshes an inv
   const first = Promise.withResolvers<void>()
   let names = ["main"]
   let calls = 0
-  __setHostTransportForTest({
-    kind: "browser",
+  __setHostTransportForTest(browserHost({
     async request<T>(): Promise<TransportResponse<T>> {
       const body = names.map(name => ({ name, current: name === "main" }))
       if (++calls === 1) await first.promise
       return { status: 200, ok: true, headers: {}, body: body as T }
     },
-  } as HostTransport)
+  }))
   const old = loadVcsBranches("/repo")
   await Promise.resolve()
   names = ["main", "sibling"]
@@ -198,12 +198,11 @@ test("selection retirement retains both removed and preserved worktree receipts"
   }] }
   const receipts = [removed, preserved]
   let accepted = 0
-  __setHostTransportForTest({
-    kind: "browser",
+  __setHostTransportForTest(browserHost({
     async request<T>(): Promise<TransportResponse<T>> {
       return { status: 200, ok: true, headers: {}, body: receipts[accepted++] as T }
     },
-  } as HostTransport)
+  }))
   const targets = ["a", "b", "c"].map(id => ({ directory: "/work/" + id, occurrenceID: id }))
   await expect(deleteProjectWorktrees("/work", targets, captureApiAuthority(), () => accepted < 2)).rejects.toMatchObject({
     name: "ProjectWorktreeBulkDeleteError", deleted: 2,

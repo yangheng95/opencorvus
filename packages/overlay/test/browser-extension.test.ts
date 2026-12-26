@@ -1,3 +1,4 @@
+import { fixtureRequest } from "./fixtures/host"
 import { afterEach, expect, test } from "bun:test"
 import { captureApiAuthority } from "../src/services/api"
 import { getBrowserExtensionStatus } from "../src/services/browser-extension"
@@ -242,8 +243,10 @@ afterEach(() => {
 test("getBrowserExtensionStatus forwards caller AbortSignal and returns parsed status", async () => {
   const requests: TransportRequest[] = []
   const controller = new AbortController()
-  const payload = {
+  const payload: Awaited<ReturnType<typeof getBrowserExtensionStatus>> = {
     currentMode: "isolated",
+    browserName: null, connectedAt: null, userAgent: null, storeUrl: null,
+    extensionVersion: "", installDir: "", relayUrl: "",
     installed: false,
     connected: false,
     paused: false,
@@ -257,10 +260,10 @@ test("getBrowserExtensionStatus forwards caller AbortSignal and returns parsed s
   __setHostTransportForTest({
     kind: "browser",
     capabilities: HOST_CAPABILITIES.browser,
-    async request(req) {
+    request: fixtureRequest(async req => {
       requests.push(req)
       return { status: 200, ok: true, headers: {}, body: payload }
-    },
+    }),
     openStream() {
       return { close() {} }
     },
@@ -270,7 +273,7 @@ test("getBrowserExtensionStatus forwards caller AbortSignal and returns parsed s
   } satisfies HostTransport)
 
   const status = await getBrowserExtensionStatus(captureApiAuthority(), { signal: controller.signal })
-  expect(status).toEqual(payload as unknown as typeof status)
+  expect(status).toEqual(payload)
   expect(requests).toHaveLength(1)
   expect(requests[0]!.path).toBe("global/browser-extension/status")
   expect(requests[0]!.signal).toBe(controller.signal)

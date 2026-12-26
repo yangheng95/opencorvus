@@ -4,7 +4,15 @@ import { artifactVegaLocale } from "../src/services/artifact-vega-locale"
 
 function nativeLocale(language: Parameters<typeof artifactVegaLocale>[0]) {
   const { number, time } = artifactVegaLocale(language)
-  return vega.locale(number, time)
+  if (!("locale" in vega) || typeof vega.locale !== "function") throw new Error("Vega locale unavailable")
+  const locale: unknown = vega.locale(number, time)
+  if (!locale || typeof locale !== "object" ||
+    !("format" in locale) || typeof locale.format !== "function" ||
+    !("utcFormat" in locale) || typeof locale.utcFormat !== "function") throw new Error("Invalid Vega locale")
+  return locale as {
+    format(pattern: string): (value: number) => string
+    utcFormat(pattern: string): (value: Date) => string
+  }
 }
 
 test("Vega formats Chinese month, weekday and period through its native locale", () => {

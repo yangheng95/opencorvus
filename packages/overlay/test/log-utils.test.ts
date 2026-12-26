@@ -90,7 +90,9 @@ describe("parseServerLogLine", () => {
 
 test("copies complete original clock precision, offset and subject fields through the current formatter", () => {
   const raw = '{"level":"warn","time":"2026-12-01T08:00:00.010+08:00","service":"clock","message":"received","data":{"phase":"received"}}'
-  const entry = { ...parseServerLogLine(raw), source: "server" as const }
+  const parsed = parseServerLogLine(raw)
+  if (parsed.level !== "warn") throw new Error("Expected a warning log entry")
+  const entry = { ...parsed, level: parsed.level, source: "server" as const } as const
   expect(entry.ts).toBe("2026-12-01T08:00:00.010+08:00")
   expect(entry.raw).toBe(raw)
   expect(formatLogText([entry])).toBe('[SERVER] [WARN] 2026-12-01T08:00:00.010+08:00 clock received {"data":{"phase":"received"}}')

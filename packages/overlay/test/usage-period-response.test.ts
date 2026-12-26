@@ -5,7 +5,7 @@ import {
   type TransportResponse,
 } from "../src/services/host-transport"
 import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
-import { loadUsageStatistics, UsagePeriodMismatchError, UsageTimeZoneMismatchError } from "../src/services/usage"
+import { loadUsageStatistics, type UsageStatistics, UsagePeriodMismatchError, UsageTimeZoneMismatchError } from "../src/services/usage"
 
 afterEach(() => __setHostTransportForTest(undefined))
 
@@ -57,8 +57,22 @@ test.each([
   expect(requests).toEqual([{ path: "global/usage", query: { period: "day", timeZone: "Asia/Shanghai" } }])
 })
 
+function dailyUsage(timeZone: string): UsageStatistics {
+  const summary = {
+    averageTokensPerCall: 0, calls: 0, costUSD: 0,
+    billing: { percent: null, pricedTokens: 0, unknownTokens: 0, unpricedTokens: 0 },
+    tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, reasoning: 0, total: 0 },
+  }
+  return {
+    period: "day", timeZone, grain: "hour", buckets: [], models: [], providers: [],
+    current: { start: 1, end: 2, summary }, previous: { start: 0, end: 1, summary },
+    comparison: { callsPercent: null, costPercent: null, tokensPercent: null },
+    official: { fetchedAt: 2, rule: "compare_never_sum", sources: [] },
+  }
+}
+
 test("the normalized requested time-zone identifier preserves a matching usage response", async () => {
-  const accepted = { period: "day", timeZone: "Etc/UTC", buckets: [] }
+  const accepted = dailyUsage("Etc/UTC")
   const requests = usageResponse(accepted)
   expect(await loadUsageStatistics({ period: "day", timeZone: "  Etc/UTC  " })).toEqual(accepted)
   expect(requests).toEqual([{ path: "global/usage", query: { period: "day", timeZone: "Etc/UTC" } }])
@@ -66,7 +80,7 @@ test("the normalized requested time-zone identifier preserves a matching usage r
 
 test("canceling a usage read preserves the caller reason and allows a new read of the same range", async () => {
   const caller = new AbortController()
-  const accepted = { period: "day", timeZone: "Asia/Shanghai", current: { start: 1, end: 2 }, buckets: [] }
+  const accepted = dailyUsage("Asia/Shanghai")
   const requests = usageResponse(accepted, true)
   const scope = { period: "day", timeZone: "Asia/Shanghai" } as const
   const result = loadUsageStatistics({ ...scope, signal: caller.signal })

@@ -2,9 +2,9 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { writeFile } from "node:fs/promises"
 import { createHash } from "node:crypto"
-import { ExpertSquadPackageManager } from "../../opencorvus/src/expert-squad/manager"
-import { ExpertSquadRegistry } from "../../opencorvus/src/expert-squad/registry"
-import { shippedDistributionSources } from "../../opencorvus/script/expert-squad-shipped-inventory"
+import { ExpertSquadPackageManager } from "../../opencorvus/script/website-boundary/src/expert-squad/manager.js"
+import { ExpertSquadRegistry } from "../../opencorvus/script/website-boundary/src/expert-squad/registry.js"
+import { shippedDistributionSources } from "../../opencorvus/script/website-boundary/script/expert-squad-shipped-inventory.js"
 import { projectExpertSquadFacts } from "../src/lib/expert-squad-facts"
 import { projectPublicSquadRecord } from "../src/content/public-market"
 import { squadCompositions } from "../src/content/squad-compositions"
@@ -14,6 +14,11 @@ import { generateExpertSquadDistribution } from "./generate-expert-squad-distrib
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..")
 
 const check = process.argv.includes("--check")
+// The website prebuild and precheck both run this producer before Astro.
+const boundary = Bun.spawnSync([process.execPath, path.join(repoRoot, "packages/opencorvus/script/generate-website-boundary.ts"), "--check"], {
+  stdout: "inherit", stderr: "inherit",
+})
+if (boundary.exitCode !== 0) throw new Error("Website boundary freshness check failed")
 const market = await ExpertSquadPackageManager.payloadMarket({ projectDirectory: process.cwd() })
 const marketByIdentity = new Map(market.map((item) => [`${item.namespace}/${item.id}`, item]))
 const { sources: shippedSources, embeddedIdentities: embeddedIDs } = shippedDistributionSources(repoRoot)

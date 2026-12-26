@@ -1,3 +1,4 @@
+import { nativeReceipt } from "./fixtures/host"
 import { afterEach, beforeEach, expect, test } from "bun:test"
 import { applyZoomPreference } from "../src/services/zoom-preference"
 import { HOST_CAPABILITIES, type HostTransport } from "../src/services/host-transport"
@@ -32,7 +33,7 @@ beforeEach(async () => {
     openStream() {
       throw new Error("Zoom preference test fixture has no stream transport")
     },
-    async native(command) {
+    native: nativeReceipt(async command => {
       if (command.kind === "settings.load") return structuredClone(persisted)
       if (command.kind === "settings.save") {
         const document = structuredClone(command.payload)
@@ -42,7 +43,7 @@ beforeEach(async () => {
         return command.payload
       }
       throw new Error(`Unexpected host command ${command.kind}`)
-    },
+    }),
   } satisfies HostTransport)
   await loadSettings()
 })

@@ -1,3 +1,4 @@
+import { taskBoard } from "./fixtures/board"
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test"
 import { configure, renewApiAuthority } from "../src/services/api"
 import { commitSelectedLiveCursor, selectedLiveReplayQuery } from "../src/services/selected-stream-cursor"
@@ -37,17 +38,11 @@ const task = {
   sessionID,
   directory,
   title: "Replay",
-  status: "running",
+  status: "running" as const,
   orderKey: testTaskOrderKey(taskID, 100),
   time: { created: 100, started: 100, updated: 200 },
 }
-const board = {
-  task,
-  snapshotVersion: "current",
-  executionProjection: { stopBoundaries: [] },
-  interactions: [],
-  goals: [],
-}
+const board = { ...taskBoard(taskID, task), snapshotVersion: "current" }
 const page = (cursor: number) => ({
   events: [{ type: "agent.updated", task_id: taskID, sequence: cursor, emittedAt: cursor * 10 }],
   eventReplay: { cursor, latestSequence: 504, complete: cursor === 504, limit: 500, sinceTimestamp: null },

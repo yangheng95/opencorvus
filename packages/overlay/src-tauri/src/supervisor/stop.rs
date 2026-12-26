@@ -124,7 +124,7 @@ pub(super) fn stop_with_timeout(
 pub(crate) fn stop_server<R: Runtime>(app: &AppHandle<R>) {
     let server = app.state::<Server>();
     if let Err(err) = server
-        .operation()
+        .shutdown_operation()
         .and_then(|_guard| stop_server_state(&server, StopPolicy::AppExit))
     {
         eprintln!("overlay: failed to preserve managed process terminal evidence: {err}");

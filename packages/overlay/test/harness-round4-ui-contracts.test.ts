@@ -1,5 +1,7 @@
+import { browserHost, fixtureRequest } from "./fixtures/host"
+import type { AutomationRunView } from "../src/services/automations"
 import { afterEach, expect, test } from "bun:test"
-import { __setHostTransportForTest, type HostTransport, type TransportRequest } from "../src/services/host-transport-runtime"
+import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
 import { configure, captureApiAuthority } from "../src/services/api-state"
 import { stopChatRequest } from "../src/services/chat"
 import { messageStore, setChatRequest } from "../src/store/messages"
@@ -68,13 +70,12 @@ test("L-01 frontend: stopChatRequest awaits remote confirmation before aborting 
   const remotePromise = new Promise<boolean>((resolve) => {
     resolveRemote = resolve
   })
-  __setHostTransportForTest({
-    kind: "browser",
-    async request(_request: TransportRequest) {
+  __setHostTransportForTest(browserHost({
+    request: fixtureRequest(async () => {
       const body = await remotePromise
       return { ok: true, status: 200, body, headers: {} }
-    },
-  } as HostTransport)
+    }),
+  }))
 
   setChatRequest({
     authority: captureApiAuthority(),
@@ -101,9 +102,8 @@ test("L-02: resumeSessionInbox accepts a valid receipt superseded by concurrent 
   const item = inboxEntry(sessionID, "item_q1")
   applySessionInboxView(inboxView(sessionID, 13, [item], true))
 
-  __setHostTransportForTest({
-    kind: "browser",
-    async request() {
+  __setHostTransportForTest(browserHost({
+    request: fixtureRequest(async () => {
       // Simulate SSE advancing local revision to 16 before HTTP response returns revision 13
       applySessionInboxView(inboxView(sessionID, 16, [], false))
       return {
@@ -116,8 +116,8 @@ test("L-02: resumeSessionInbox accepts a valid receipt superseded by concurrent 
           view: inboxView(sessionID, 13, [item], false),
         },
       }
-    },
-  } as HostTransport)
+    }),
+  }))
 
   const resumed = await resumeSessionInbox({ sessionID, directory: "/repo" })
   expect(resumed.resumed).toBe(true)
@@ -125,9 +125,8 @@ test("L-02: resumeSessionInbox accepts a valid receipt superseded by concurrent 
   expect(sessionInboxView(sessionID)?.revision).toBe(16)
 
   // Genuinely stale receipt older than pre-request baseline (16) still throws InboxReceiptError
-  __setHostTransportForTest({
-    kind: "browser",
-    async request() {
+  __setHostTransportForTest(browserHost({
+    request: fixtureRequest(async () => {
       return {
         ok: true,
         status: 200,
@@ -138,8 +137,8 @@ test("L-02: resumeSessionInbox accepts a valid receipt superseded by concurrent 
           view: inboxView(sessionID, 12, [item], false),
         },
       }
-    },
-  } as HostTransport)
+    }),
+  }))
   await expect(resumeSessionInbox({ sessionID, directory: "/repo" })).rejects.toBeInstanceOf(InboxReceiptError)
 })
 
@@ -161,22 +160,26 @@ test("L-07: reconcilePendingAutomationRun clears a settled manual run receipt af
     path: "/",
   }))
 
+  const run: AutomationRunView = {
+    id: "run_l07", automationId: "atm_l07", fireId: "fire_l07",
+    origin: "manual_api", targetScope: "global", targetProjectId: null, session: null,
+    outcome: "succeeded", startedAt: 1, completedAt: 2, error: null, closureEventID: null, disposition: null,
+  }
   let releaseServer!: () => void
   const serverGate = new Promise<void>((resolve) => {
     releaseServer = resolve
   })
-  __setHostTransportForTest({
-    kind: "browser",
-    async request() {
+  __setHostTransportForTest(browserHost({
+    request: fixtureRequest(async () => {
       await serverGate
       return {
         ok: true,
         status: 200,
         headers: {},
-        body: [{ automationId: "atm_l07", fireId: "fire_l07", id: "run_l07" }],
+        body: [run],
       }
-    },
-  } as HostTransport)
+    }),
+  }))
 
   const controller = new AbortController()
   const running = runAutomationNow("atm_l07", controller.signal, receipts)
@@ -190,7 +193,7 @@ test("L-07: reconcilePendingAutomationRun clears a settled manual run receipt af
 
   // Returning to Scheduled Automations reconciles the exact requestID and retires the warning
   const reconciled = reconcilePendingAutomationRun("atm_l07", receipts)
-  expect(reconciled).toEqual([{ automationId: "atm_l07", fireId: "fire_l07", id: "run_l07" }])
+  expect(reconciled).toEqual([run])
   expect(receipts.pending("atm_l07")).toBe(false)
 })
 

@@ -1,3 +1,4 @@
+import { fixtureVcs } from "./fixtures/board"
 import { afterEach, expect, test } from "bun:test"
 import { createComputed, createRoot } from "solid-js"
 import { loadMeta, refreshActiveProjectMetadata, retireMetaProjection } from "../src/services/meta"
@@ -26,13 +27,13 @@ test("metadata follows the selected session directory and exposes its non-Git fa
   setSettingsStore("directory", "D:/old-repository")
   setBoardStore({
     selectedSource: { kind: "session", id: "session-current", directory: "D:/documents" },
-    vcs: { initialized: true, branch: "old" },
+    vcs: fixtureVcs({ initialized: true, branch: "old" }),
     vcsDirectory: "D:/old-repository",
   })
   const requests: TransportRequest[] = []
   transport((request) => {
     requests.push(request)
-    return request.path === "path" ? { directory: "D:/documents" } : { initialized: false, hasRemote: false }
+    return request.path === "path" ? { directory: "D:/documents" } : fixtureVcs({ initialized: false, hasRemote: false })
   })
   await loadMeta()
   expect(requests.map((request) => [request.path, request.query])).toEqual([
@@ -44,13 +45,13 @@ test("metadata follows the selected session directory and exposes its non-Git fa
     info: boardStore.vcs,
     loading: boardStore.vcsLoading,
     error: boardStore.vcsError,
-  }).toEqual({ directory: "D:/documents", info: { initialized: false, hasRemote: false }, loading: false, error: null })
+  }).toEqual({ directory: "D:/documents", info: fixtureVcs({ initialized: false, hasRemote: false }), loading: false, error: null })
 })
 
 test("checkout notifications refresh the selected session's exact directory and Git facts", async () => {
   const directory = "D:/projects/Current"
   const path = { directory }
-  const vcs = { initialized: true, branch: "review", dirty: true }
+  const vcs = fixtureVcs({ initialized: true, branch: "review", dirty: true })
   setSettingsStore("directory", "D:/projects/previous")
   setBoardStore({ selectedSource: { kind: "session", id: "session-current", directory } })
   const requests: TransportRequest[] = []
@@ -71,8 +72,8 @@ test("checkout notifications refresh the selected session's exact directory and 
 test("connection hydration confirms the active project's Git metadata again", async () => {
   const directory = "D:/projects/current"
   const path = { directory }
-  const original = { initialized: true, branch: "main" }
-  const checkout = { initialized: true, branch: "release", dirty: false }
+  const original = fixtureVcs({ initialized: true, branch: "main" })
+  const checkout = fixtureVcs({ initialized: true, branch: "release", dirty: false })
   setSettingsStore("directory", directory)
   transport((request) => request.path === "path" ? path : original)
   await loadMeta()
@@ -87,7 +88,7 @@ test("connection hydration confirms the active project's Git metadata again", as
 test("opening the environment shares the current project's pending path and Git reads", async () => {
   const directory = "D:/project"
   const path = { directory }
-  const checkout = { initialized: true, branch: "review" }
+  const checkout = fixtureVcs({ initialized: true, branch: "review" })
   const gitRead = Promise.withResolvers<unknown>()
   const requested: string[] = []
   setSettingsStore("directory", directory)
@@ -117,13 +118,13 @@ test("latest metadata request owns the result when an earlier request finishes l
         ? new Promise((resolve) => {
             finishFirst = resolve
           })
-        : { initialized: true, branch: "current" },
+        : fixtureVcs({ initialized: true, branch: "current" }),
   )
   const first = loadMeta()
   await loadMeta()
-  finishFirst({ initialized: true, branch: "previous" })
+  finishFirst(fixtureVcs({ initialized: true, branch: "previous" }))
   await first
-  expect(boardStore.vcs).toEqual({ initialized: true, branch: "current" })
+  expect(boardStore.vcs).toEqual(fixtureVcs({ initialized: true, branch: "current" }))
   expect(boardStore.vcsDirectory).toBe("D:/project")
   expect(boardStore.vcsLoading).toBe(false)
 })
@@ -131,9 +132,9 @@ test("latest metadata request owns the result when an earlier request finishes l
 test.each(["path", "vcs"] as const)("the other metadata read settles while %s is pending and keeps its result when it fails", async (failing) => {
   const directory = "D:/project"
   const initialPath = { directory }
-  const initialVcs = { initialized: true, branch: "main" }
+  const initialVcs = fixtureVcs({ initialized: true, branch: "main" })
   const nextPath = { directory: "D:/project/physical" }
-  const nextVcs = { initialized: true, branch: "next" }
+  const nextVcs = fixtureVcs({ initialized: true, branch: "next" })
   const pathFails = failing === "path"
   const pending = Promise.withResolvers<unknown>()
   const cause = new Error(`${failing} permission denied`)
@@ -199,13 +200,13 @@ test.each(["response", "error"] as const)("selection ABA settles the original me
   await started.promise
   setBoardStore({ selectEpoch: 11, selectedSource: { kind: "session", id: "ses_other", directory: "D:/owned/meta-b" } })
   setBoardStore({ selectEpoch: 12, selectedSource: { kind: "session", id: "ses_current", directory } })
-  transport((request) => request.path === "path" ? { directory } : { branch: "current-view" })
+  transport((request) => request.path === "path" ? { directory } : fixtureVcs({ branch: "current-view" }))
   await loadMeta()
-  if (outcome === "response") pending.resolve({ branch: "old-read" })
+  if (outcome === "response") pending.resolve(fixtureVcs({ branch: "old-read" }))
   else pending.reject(new Error("retired read error"))
   await loading
   expect({ path: boardStore.path, vcs: boardStore.vcs, loading: boardStore.vcsLoading, error: boardStore.vcsError }).toEqual({
-    path: { directory }, vcs: { branch: "current-view" }, loading: false, error: null,
+    path: { directory }, vcs: fixtureVcs({ branch: "current-view" }), loading: false, error: null,
   })
 })
 
@@ -229,18 +230,18 @@ test.each(["response", "error"] as const)("successor metadata retains busy owner
   await started[1].promise
   // A stale explicit refresh must leave the actual B request and its visible state intact.
   await loadMeta("D:/owned/meta-a")
-  if (outcome === "response") first.resolve({ branch: "old" })
+  if (outcome === "response") first.resolve(fixtureVcs({ branch: "old" }))
   else first.reject(new Error("old failure"))
   await previous
   expect({ directory: boardStore.vcsDirectory, loading: boardStore.vcsLoading, error: boardStore.vcsError }).toEqual({ directory: "D:/owned/meta-b", loading: true, error: null })
-  second.resolve({ branch: "b-current" })
+  second.resolve(fixtureVcs({ branch: "b-current" }))
   await current
-  expect({ path: boardStore.path, vcs: boardStore.vcs, loading: boardStore.vcsLoading }).toEqual({ path: { directory: "D:/owned/meta-b" }, vcs: { branch: "b-current" }, loading: false })
+  expect({ path: boardStore.path, vcs: boardStore.vcs, loading: boardStore.vcsLoading }).toEqual({ path: { directory: "D:/owned/meta-b" }, vcs: fixtureVcs({ branch: "b-current" }), loading: false })
 })
 
 test("an empty current scope settles the canonical metadata projection", async () => {
   setSettingsStore("directory", "")
-  setBoardStore({ selectedSource: null, board: null, path: { directory: "D:/old" }, vcs: { branch: "old" }, vcsDirectory: "D:/old", vcsLoading: true, vcsError: { cause: new Error("old failure") } })
+  setBoardStore({ selectedSource: null, board: null, path: { directory: "D:/old" }, vcs: fixtureVcs({ branch: "old" }), vcsDirectory: "D:/old", vcsLoading: true, vcsError: { cause: new Error("old failure") } })
   await loadMeta()
   expect({ path: boardStore.path, vcs: boardStore.vcs, directory: boardStore.vcsDirectory, loading: boardStore.vcsLoading, error: boardStore.vcsError }).toEqual({ path: null, vcs: null, directory: "", loading: false, error: null })
 })
@@ -263,7 +264,7 @@ test("superseded awaitVcs:false metadata read resolves cleanly without leaking A
       }
       return { directory }
     }
-    return { initialized: true, branch: "main" }
+    return fixtureVcs({ initialized: true, branch: "main" })
   })
 
   const superseded = loadMeta(directory, undefined, { awaitVcs: false })
@@ -280,7 +281,7 @@ test("superseded awaitVcs:false metadata read resolves cleanly without leaking A
     vcsError: boardStore.vcsError,
   }).toEqual({
     path: { directory },
-    vcs: { initialized: true, branch: "main" },
+    vcs: fixtureVcs({ initialized: true, branch: "main" }),
     pathError: null,
     vcsError: null,
   })
@@ -289,7 +290,7 @@ test("superseded awaitVcs:false metadata read resolves cleanly without leaking A
   const currentFailure = new Error("directory inaccessible")
   transport((request) => {
     if (request.path === "path") throw currentFailure
-    return { initialized: false, hasRemote: false }
+    return fixtureVcs({ initialized: false, hasRemote: false })
   })
   const error = await loadMeta(directory, undefined, { awaitVcs: false }).catch((cause: unknown) => cause)
   expect(error).toBe(currentFailure)

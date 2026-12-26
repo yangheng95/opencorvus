@@ -681,3 +681,16 @@ fn replacement_documents_each_deliver_their_first_selection_under_one_scope() {
     }
     assert_eq!(receipts, vec![("a".repeat(32), 1), ("b".repeat(32), 1)]);
 }
+
+#[test]
+fn preview_store_identity_is_stable_for_each_runtime_home() {
+    use std::path::Path;
+    assert_eq!(
+        preview_store_identifier(Path::new("/a/preview")),
+        [21, 104, 185, 231, 142, 65, 136, 175, 141, 105, 40, 189, 164, 253, 233, 160]
+    );
+    assert_eq!(
+        preview_store_identifier(Path::new("/b/preview")),
+        [202, 22, 87, 62, 37, 65, 143, 91, 173, 35, 49, 66, 18, 113, 230, 149]
+    );
+}

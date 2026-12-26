@@ -8,8 +8,8 @@ describe("snapshot multi-file HTML preview builder", () => {
     const snapshot = {
       project_id: "prj_demo",
       task_id: "tsk_demo",
-      snapshot_id: "snap_demo",
-      schema_version: "1" as const,
+      snapshot_id: "162296ab-8de3-5f82-8911-9ab55867ae8a", manifest_sha256: "e".repeat(64),
+      schema_version: 2 as const,
     }
     const cssFile = { path: "site/styles.css", media_type: "text/css", bytes: 28, sha256: "b".repeat(64) }
     const jsFile = { path: "site/app.js", media_type: "text/javascript", bytes: 24, sha256: "c".repeat(64) }
@@ -19,10 +19,11 @@ describe("snapshot multi-file HTML preview builder", () => {
 
     const manifest: TaskArtifactSnapshotManifest = {
       ...snapshot,
-      created_at: 1_700_000_000_000,
+      snapshot_kind: "catalog", publication_sequence: 1, created_at_ms: 1_700_000_000_000,
+      producer: { owner_kind: "core", component_id: "preview", operation_id: "publish" },
       trees: {
         output: {
-          files: [htmlFile, cssFile, jsFile, imgFile],
+          files: [jsFile, imgFile, htmlFile, cssFile],
         },
       },
     }

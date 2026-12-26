@@ -1,3 +1,4 @@
+import { fixtureVcs, taskBoard } from "./fixtures/board"
 import { afterEach, beforeEach, expect, test } from "bun:test"
 import { WorkLedgerChatRow } from "@opencorvus-ai/transport-protocol"
 import { ApiAuthorityChangedError, captureApiAuthority, configure } from "../src/services/api"
@@ -112,7 +113,7 @@ test("local transport metadata completes B's same-directory facts after A return
   transport(async (request) => {
     const origin = request.authority?.revision === a.revision ? "a" : "b"
     if (origin === "a") await pending.promise
-    return ok(request.path === "path" ? { directory } : { initialized: true, branch: origin })
+    return ok(request.path === "path" ? { directory } : fixtureVcs({ branch: origin }))
   })
   const old = loadMeta(directory)
   configure({ serverUrl: "http://b.invalid" })
@@ -120,7 +121,7 @@ test("local transport metadata completes B's same-directory facts after A return
   pending.resolve()
   await old
   expect({ vcs: boardStore.vcs, directory: boardStore.vcsDirectory, loading: boardStore.vcsLoading }).toEqual({
-    vcs: { initialized: true, branch: "b" },
+    vcs: fixtureVcs({ branch: "b" }),
     directory,
     loading: false,
   })
@@ -144,7 +145,7 @@ test("local compound GET and mutator capture retain an exact stale continuation 
 })
 
 test("local board pending ownership keeps B loading while the old A finally settles", async () => {
-  setBoardStore({ selectedSource: { kind: "task", id: "tsk_same", directory }, board: { owner: "b" } })
+  setBoardStore({ selectedSource: { kind: "task", id: "tsk_same", directory }, board: taskBoard("tsk_same", { title: "b", directory }) })
   const a = captureApiAuthority()
   const pendingA = deferred<TransportResponse>()
   const pendingB = deferred<TransportResponse>()
@@ -156,10 +157,10 @@ test("local board pending ownership keeps B loading while the old A finally sett
   await Promise.resolve()
   pendingA.resolve({ status: 304, ok: false, headers: {}, body: undefined })
   await old
-  expect({ loading: boardStore.loading, owner: boardStore.board.owner }).toEqual({ loading: true, owner: "b" })
+  expect({ loading: boardStore.loading, owner: boardStore.board.task.title }).toEqual({ loading: true, owner: "b" })
   pendingB.resolve({ status: 304, ok: false, headers: {}, body: undefined })
   await current
-  expect({ loading: boardStore.loading, owner: boardStore.board.owner }).toEqual({ loading: false, owner: "b" })
+  expect({ loading: boardStore.loading, owner: boardStore.board.task.title }).toEqual({ loading: false, owner: "b" })
 })
 
 test("local global Task list uses B's pending owner and retains its exact rows after A", async () => {
@@ -514,7 +515,7 @@ test("stopping dispatched task chat cancels its exact target and releases the re
 })
 
 test("task chat returns the accepted result across a connection change after acceptance", async () => {
-  const result = { user_message: { id: "accepted-a" } }
+  const result = { message: "accepted-a", wake_status: "accepted" as const }
   transport(() => ok(result))
   const accepted = await panelMessage("first", { target: { taskID: "tsk_a", directory } }, {}, undefined, {
     onAccepted: () => {
@@ -605,9 +606,17 @@ test("Mission board keeps the accepted list and original failed page until a ful
     .toEqual({ accepted: true, loading: false, error: undefined, records: [updated] })
 })
 
+function installedSkill(name: string): (typeof appStore.skills)[number] {
+  return {
+    name, description: name, content: name, location: "/owned/" + name, source_type: "external",
+    managed: false, writable: false, trust: "external", policy: "allow", recommended_policy: "allow",
+    risk: { level: "low", has_agents: false, has_references: false, has_scripts: false, has_templates: false },
+  }
+}
+
 test("Skill inventory and mount reads keep their accepted project data in the matching projection", async () => {
   const authority = captureApiAuthority()
-  const installed = [{ name: "project-installed", source_type: "external" }]
+  const installed = [installedSkill("project-installed")]
   const matrix: SkillMountsResponse = {
     scope: "project", active_profile: "review", agents: [], matrix: [], virtual_workflows: {},
     projected_agents: [], projected_tool_ids: [], selector_skill_names: [], unmounted_count: 1,
@@ -653,7 +662,7 @@ test("sequential Skill removal preserves the first accepted A response when its 
     ],
   }).catch((error) => error)
   configure({ serverUrl: "http://b.invalid" })
-  setAppStore("skills", [{ name: "B skill" }])
+  setAppStore("skills", [installedSkill("B skill")])
   first.resolve({ ...ok({ removed: "one" }), headers: { "x-opencorvus-request-id": "remove-a" } })
   const error = await work
   expect(error).toBeInstanceOf(ApiAuthorityChangedError)
@@ -662,7 +671,7 @@ test("sequential Skill removal preserves the first accepted A response when its 
     body: { removed: "one" },
     headers: { "x-opencorvus-request-id": "remove-a" },
   })
-  expect(appStore.skills).toEqual([{ name: "B skill" }])
+  expect(appStore.skills).toEqual([installedSkill("B skill")])
   expect(requests.map((request) => ({ path: request.path, authority: request.authority, body: request.body }))).toEqual(
     [{ path: "skill/remove", authority: a, body: { kind: "json", value: { source: "/owned/one", kind: "path" } } }],
   )

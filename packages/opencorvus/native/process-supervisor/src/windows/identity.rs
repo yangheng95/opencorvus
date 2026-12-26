@@ -56,13 +56,13 @@ pub(super) fn process_parent_pid(process: HANDLE, pid: u32) -> Result<u32, Strin
             unsafe { GetLastError() }
         ));
     }
-    let address = unsafe { GetProcAddress(module, b"NtQueryInformationProcess\0".as_ptr()) }
+    let address = unsafe { GetProcAddress(module, c"NtQueryInformationProcess".as_ptr().cast()) }
         .ok_or_else(|| {
-            format!(
-                "NtQueryInformationProcess is unavailable (win32={})",
-                unsafe { GetLastError() }
-            )
-        })?;
+        format!(
+            "NtQueryInformationProcess is unavailable (win32={})",
+            unsafe { GetLastError() }
+        )
+    })?;
     // The SDK supplies PROCESS_BASIC_INFORMATION; only the documented dynamic
     // entry point needs a function-pointer signature here.
     let query: QueryInformation = unsafe { std::mem::transmute(address) };

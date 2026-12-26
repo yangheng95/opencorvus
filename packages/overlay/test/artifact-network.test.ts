@@ -89,7 +89,7 @@ test("published export retains exact source values while graph data changes", ()
 
 test("native graph imports complete shared node and edge identities with their original endpoints", () => {
   const ids = ["all", "node:all", "edge:all", "中文:节点"]
-  const payload: ArtifactNetworkPayload = {
+  const payload = {
     ...published(),
     nodes: ids.map((id, index) => ({
       id, label: `节点 ${index}`, metadata: { batch: "0007", enabled: false, quantity: 0, note: null },
@@ -97,7 +97,7 @@ test("native graph imports complete shared node and edge identities with their o
     edges: ids.map((id, index) => ({
       id, source: id, target: ids[(index + 1) % ids.length]!, directed: true, weight: index + 1,
     })),
-  }
+  } satisfies ArtifactNetworkPayload
   const graph = cytoscape({ headless: true, elements: artifactNetworkElements(payload), layout: { name: "preset" } })
   try {
     expect({

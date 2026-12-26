@@ -1,3 +1,4 @@
+import { fixtureVcs } from "./fixtures/board"
 import { afterEach, expect, test } from "bun:test"
 import { captureApiAuthority, renewApiAuthority } from "../src/services/api-state"
 import { createRoot } from "solid-js"
@@ -37,7 +38,7 @@ afterEach(() => {
 for (const stageAll of [false, true]) {
   test(`commit sends explicit stageAll=${stageAll} and uses one authority`, async () => {
     const owner = scope(stageAll)
-    const calls = transport(() => ({ commit, info: { branch: "confirmed" } }))
+    const calls = transport(() => ({ commit, info: fixtureVcs({ branch: "confirmed" }) }))
     const result = await executeVcsCommit(owner, "  edited  ", stageAll, () => true)
     expect(result).toEqual({ kind: stageAll ? "pushed" : "committed", commit })
     expect(calls[0]).toMatchObject({ path: "vcs/commit", authority: owner.authority,
@@ -98,7 +99,7 @@ test("confirmed branch and streamed draft survive an intervening edit and only t
   setAppStore("connected", true)
   setBoardStore({
     vcsDirectory: owner.directory, metadataAuthorityRevision: owner.authority.revision,
-    vcs: { branch: "one", dirty: true, staged: 1, initialized: true }, vcsLoading: false, vcsError: null,
+    vcs: fixtureVcs({ branch: "one", dirty: true, staged: 1, initialized: true }), vcsLoading: false, vcsError: null,
   })
   const { git, dispose } = createRoot(dispose => ({
     git: createVcsCommitController({ directory: () => owner.directory, blocked: () => false }),
@@ -111,7 +112,7 @@ test("confirmed branch and streamed draft survive an intervening edit and only t
     git.edit("manual")
     streams[0]!.onEvent(JSON.stringify({ type: "done", message: "late" }))
     expect(git.message()).toBe("manual")
-    setBoardStore("vcs", { branch: "two", staged: 0, dirty: true, initialized: true })
+    setBoardStore("vcs", fixtureVcs({ branch: "two", staged: 0, dirty: true, initialized: true }))
     expect(git.confirmation()).toMatchObject({ expectedBranch: "one", stageAll: false })
     expect(git.branchChanged()).toBe(true)
     expect(git.scopeChanged()).toBe(true)
@@ -120,7 +121,7 @@ test("confirmed branch and streamed draft survive an intervening edit and only t
     streams[1]!.onEvent(JSON.stringify({ type: "done", message: "accepted subject" }))
     const submitting = git.run("commit")
     git.edit("newer draft")
-    pending.resolve({ status: 200, ok: true, headers: {}, body: { commit, info: { branch: "two" } } })
+    pending.resolve({ status: 200, ok: true, headers: {}, body: { commit, info: fixtureVcs({ branch: "two" }) } })
     await submitting
     expect(sent[0]?.body).toEqual({ kind: "json", value: {
       message: "accepted subject", stageAll: true, expectedBranch: "two",
@@ -136,15 +137,15 @@ test("empty form refreshes commit scope after a completed staged commit while pr
   const sent: TransportRequest[] = []
   transport((request) => {
     sent.push(request)
-    if (request.path === "vcs/commit") return { commit, info: { branch: "main", dirty: true, staged: 0, initialized: true } }
-    return { branch: "main", dirty: true, staged: 0, initialized: true }
+    if (request.path === "vcs/commit") return { commit, info: fixtureVcs({ branch: "main", dirty: true, staged: 0, initialized: true }) }
+    return fixtureVcs({ branch: "main", dirty: true, staged: 0, initialized: true })
   })
   const owner = scope(false)
   setAppStore("connected", true)
   setBoardStore({
     vcsDirectory: owner.directory,
     metadataAuthorityRevision: owner.authority.revision,
-    vcs: { branch: "main", dirty: true, staged: 1, initialized: true },
+    vcs: fixtureVcs({ branch: "main", dirty: true, staged: 1, initialized: true }),
     vcsLoading: false,
     vcsError: null,
   })
@@ -163,7 +164,7 @@ test("empty form refreshes commit scope after a completed staged commit while pr
 
     // Remaining unstaged edits shift scope from "staged" -> "all" while textarea is empty:
     // beginning a fresh draft binds cleanly to the new live scope so the user can commit immediately.
-    setBoardStore("vcs", { branch: "main", dirty: true, staged: 0, initialized: true })
+    setBoardStore("vcs", fixtureVcs({ branch: "main", dirty: true, staged: 0, initialized: true }))
     expect(git.scope()).toBe("all")
     git.edit("draft for all changes")
     expect(git.scopeChanged()).toBe(false)
@@ -171,7 +172,7 @@ test("empty form refreshes commit scope after a completed staged commit while pr
     expect(git.canCommit()).toBe(true)
 
     // Once a draft is non-empty, an external scope shift still locks commit until confirmed.
-    setBoardStore("vcs", { branch: "main", dirty: true, staged: 1, initialized: true })
+    setBoardStore("vcs", fixtureVcs({ branch: "main", dirty: true, staged: 1, initialized: true }))
     expect(git.scope()).toBe("staged")
     expect(git.scopeChanged()).toBe(true)
     expect(git.canCommit()).toBe(false)
@@ -190,7 +191,7 @@ test("observedInfo preserves same-scope branch identity during transient vcsLoad
   setBoardStore({
     vcsDirectory: owner.directory,
     metadataAuthorityRevision: owner.authority.revision,
-    vcs: { branch: "feat/r12", commit: "12345678", dirty: true, staged: 0, initialized: true },
+    vcs: fixtureVcs({ branch: "feat/r12", commit: "12345678", dirty: true, staged: 0, initialized: true }),
     vcsLoading: false,
     vcsError: null,
   })
@@ -230,15 +231,15 @@ test("canSaveVcsStash reflects tracked changes and includeUntracked mode", () =>
 test("commit controller signals onActionStart and clearFeedback resets receipts while keeping draft text", async () => {
   let actionStarts = 0
   transport((request) => {
-    if (request.path === "vcs/commit") return { commit, info: { branch: "main", dirty: true, staged: 0, initialized: true } }
-    return { branch: "main", dirty: true, staged: 0, initialized: true }
+    if (request.path === "vcs/commit") return { commit, info: fixtureVcs({ branch: "main", dirty: true, staged: 0, initialized: true }) }
+    return fixtureVcs({ branch: "main", dirty: true, staged: 0, initialized: true })
   })
   const owner = scope(false)
   setAppStore("connected", true)
   setBoardStore({
     vcsDirectory: owner.directory,
     metadataAuthorityRevision: owner.authority.revision,
-    vcs: { branch: "main", dirty: true, staged: 1, initialized: true },
+    vcs: fixtureVcs({ branch: "main", dirty: true, staged: 1, initialized: true }),
     vcsLoading: false,
     vcsError: null,
   })
@@ -320,7 +321,7 @@ test("pendingAction identifies the exact active Git operation and clears cleanly
   setBoardStore({
     vcsDirectory: owner.directory,
     metadataAuthorityRevision: owner.authority.revision,
-    vcs: { branch: "main", commit, dirty: true, staged: 0, hasRemote: true, initialized: true },
+    vcs: fixtureVcs({ branch: "main", commit, dirty: true, staged: 0, hasRemote: true, initialized: true }),
     vcsLoading: false,
     vcsError: null,
   })
@@ -341,7 +342,7 @@ test("pendingAction identifies the exact active Git operation and clears cleanly
     expect(git.staticCanCommit()).toBe(true)
     expect(git.ready()).toBe(false)
     expect(git.canCommit()).toBe(false)
-    pendingCommit.resolve({ status: 200, ok: true, headers: {}, body: { commit, info: { branch: "main" } } })
+    pendingCommit.resolve({ status: 200, ok: true, headers: {}, body: { commit, info: fixtureVcs({ branch: "main" }) } })
     await committing
     expect(git.pendingAction()).toBeUndefined()
     expect(git.busy()).toBe(false)

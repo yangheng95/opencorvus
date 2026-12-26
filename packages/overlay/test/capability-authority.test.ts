@@ -92,13 +92,17 @@ test("local transport directory mutation retains its original accepted response 
 
 test("local capability read and assignment carry one authority and preserve the actual retired assignment receipt", async () => {
   const a = captureApiAuthority()
-  const assignment = { kind: "skill" as const, ref: "owned-skill", assigned: true }
+  const assignment = { kind: "skill" as const, ref: "owned-skill", state: "enabled" as const }
   const initial: ChatCapabilitySettings = {
-    agent_id: "chat", scope, skills: { assigned_refs: [], installed: [] },
-    mcp: { assigned_server_refs: [], configured_server_refs: [] }, tools: { declared: [] },
+    agent_id: "chat", scope, skills: { policy: "explicit", items: [], effective_refs: [], installed: [] },
+    mcp: { policy: "explicit", items: [], effective_server_refs: [], configured_server_refs: [] }, tools: { declared: [] },
   }
-  const accepted = response({ ...initial, skills: { assigned_refs: [assignment.ref], installed: [] } })
-  const work: WorkCapabilitySettings = { ...initial, agent_id: "work", skills: { assigned_refs: [assignment.ref], installed: [] } }
+  const skills: ChatCapabilitySettings["skills"] = {
+    ...initial.skills, effective_refs: [assignment.ref],
+    items: [{ ref: assignment.ref, effective: true, override: assignment.state, source: "explicit_enabled" }],
+  }
+  const accepted = response({ ...initial, skills })
+  const work: WorkCapabilitySettings = { ...initial, agent_id: "work", skills }
   const gate = Promise.withResolvers<TransportResponse>()
   const seen: TransportRequest[] = []
   transport((request) => {
@@ -135,7 +139,7 @@ test("all logical entries preserve explicit stale authority through credential A
     loadMissionSkillSettings(input),
     ensureMissionSkillDirectory(input, "project"),
     loadConversationCapability(scope.directory, "chat", authority),
-    updateConversationCapability(scope.directory, "work", { kind: "skill", ref: "owned-skill", assigned: true }, authority),
+    updateConversationCapability(scope.directory, "work", { kind: "skill", ref: "owned-skill", state: "enabled" as const }, authority),
   ]
   for (const operation of operations) {
     await expect(operation).rejects.toMatchObject({

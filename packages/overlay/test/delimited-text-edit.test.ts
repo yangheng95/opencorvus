@@ -28,7 +28,7 @@ test("TanStack's filtered and sorted second page retains the original row index"
     getSortedRowModel: getSortedRowModel(), getPaginationRowModel: getPaginationRowModel(),
   })
   const row = model.getRowModel().rows[0]
-  expect([row.index, row.getValue("column-0")]).toEqual([19, "019"])
+  expect([row.index, row.getValue<string>("column-0")]).toEqual([19, "019"])
   expect(editDelimitedDocument(data, cell(row.index + 1, 1, "odd", "checked"), owner, owner))
     .toBe(source.replace("019,odd", "019,checked"))
 })

@@ -1,4 +1,4 @@
-import type { ExpertSquadRegistry } from "../../../opencorvus/src/expert-squad/registry"
+import type { ExpertSquadRegistry } from "../../../opencorvus/script/website-boundary/src/expert-squad/registry.js"
 import { CapabilityRefCodec, type CapabilityRef } from "@opencorvus-ai/util/capability-ref"
 
 type FactSource = Pick<

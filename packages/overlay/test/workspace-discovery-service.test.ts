@@ -1,3 +1,4 @@
+import { fixtureRequest } from "./fixtures/host"
 import { afterEach, describe, expect, test } from "bun:test"
 import { configure } from "../src/services/api"
 import { settingsStore, setSettingsStore } from "../src/store/settings"
@@ -12,7 +13,7 @@ function fakeTransport(requests: TransportRequest[], options: { defaultDirectory
   return {
     kind: "browser",
     capabilities: HOST_CAPABILITIES.browser,
-    async request(req) {
+    request: fixtureRequest(async req => {
       requests.push(req)
       if (req.path === "global/projects/discover") {
         return {
@@ -34,7 +35,7 @@ function fakeTransport(requests: TransportRequest[], options: { defaultDirectory
         }
       }
       return { status: 404, ok: false, headers: {}, body: { error: `unhandled ${req.path}` } }
-    },
+    }),
     openStream() {
       return { close() {} }
     },
@@ -134,8 +135,8 @@ describe("workspace discovery service", () => {
       releaseRequest = resolve
     })
     const result = {
-      ok: true,
-      status: "committed",
+      ok: true as const,
+      status: "committed" as const,
       projectID: "project_app",
       directory: "D:/Workspace/App",
       deletedTaskCount: 2,
@@ -144,11 +145,11 @@ describe("workspace discovery service", () => {
     __setHostTransportForTest({
       kind: "browser",
       capabilities: HOST_CAPABILITIES.browser,
-      async request(req) {
+      request: fixtureRequest(async req => {
         requests.push(req)
         await requestGate
         return { status: 200, ok: true, headers: {}, body: result }
-      },
+      }),
       openStream() {
         return { close() {} }
       },
@@ -188,8 +189,8 @@ describe("workspace discovery service", () => {
   test("releases a failed Project deletion operation so a later retry can commit", async () => {
     const requests: TransportRequest[] = []
     const result = {
-      ok: true,
-      status: "committed",
+      ok: true as const,
+      status: "committed" as const,
       projectID: "project_retry",
       directory: "D:/Workspace/Retry",
       deletedTaskCount: 0,
@@ -198,7 +199,7 @@ describe("workspace discovery service", () => {
     __setHostTransportForTest({
       kind: "browser",
       capabilities: HOST_CAPABILITIES.browser,
-      async request(req) {
+      request: fixtureRequest(async req => {
         requests.push(req)
         if (requests.length === 1) {
           return {
@@ -212,7 +213,7 @@ describe("workspace discovery service", () => {
           }
         }
         return { status: 200, ok: true, headers: {}, body: result }
-      },
+      }),
       openStream() {
         return { close() {} }
       },
@@ -245,7 +246,7 @@ describe("workspace discovery service", () => {
     __setHostTransportForTest({
       kind: "browser",
       capabilities: HOST_CAPABILITIES.browser,
-      async request(req) {
+      request: fixtureRequest(async req => {
         requests.push(req)
         await requestGate
         return {
@@ -254,7 +255,7 @@ describe("workspace discovery service", () => {
           headers: {},
           body: { name: "NotFoundError", data: { message: "Project absent" } },
         }
-      },
+      }),
       openStream() {
         return { close() {} }
       },

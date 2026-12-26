@@ -1,3 +1,4 @@
+import { createRequire } from "node:module"
 import { expect, test } from "bun:test"
 import { compile, type TopLevelSpec } from "vega-lite"
 import { vega } from "vega-embed"
@@ -58,7 +59,12 @@ test("artifactVegaResponsiveConfig prevents narrow Vega-Lite charts with long su
 
   const compiled = compile(spec).spec
   const runtime = vega.parse(compiled, undefined, { ast: true })
-  const view = new vega.View(runtime, { renderer: "none", expr: vega.expressionInterpreter })
+  // Resolve the same interpreter that vega-embed loads for AST execution.
+  const interpreter: unknown = createRequire(import.meta.resolve("vega-embed"))("vega-interpreter")
+  if (!interpreter || typeof interpreter !== "object" || !("expressionInterpreter" in interpreter) ||
+    !interpreter.expressionInterpreter || typeof interpreter.expressionInterpreter !== "object")
+    throw new Error("Vega expression interpreter unavailable")
+  const view = new vega.View(runtime, { renderer: "none", expr: interpreter.expressionInterpreter })
   try {
     await view.runAsync()
     expect(view.width()).toBeGreaterThanOrEqual(200)

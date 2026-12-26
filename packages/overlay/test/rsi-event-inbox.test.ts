@@ -12,7 +12,7 @@ function makeEvent(seq: number, overrides: Partial<RsiEvent> = {}): RsiEvent {
   return {
     seq,
     kind: "activate",
-    scope: { scope: "project", scopeKey: "project:alpha", projectID: "alpha" },
+    scope: { scope: "project", projectID: "alpha" },
     effectiveTier: 1,
     operationID: `op-${seq}`,
     correlationID: `corr-${seq}`,
@@ -35,7 +35,7 @@ describe("rsi-event-inbox groupedEvents", () => {
       makeEvent(3, { createdAt: base + 125_000 }), // new group (> 60s from event 1)
       makeEvent(4, { createdAt: base + 65_000 }), // out-of-order: 55s after event 1 AND 60s before event 3 -> matches earliest (event 1)
       makeEvent(5, {
-        scope: { scope: "project", scopeKey: "project:beta", projectID: "beta" },
+        scope: { scope: "project", projectID: "beta" },
         createdAt: base + 15_000,
       }),
       makeEvent(6, { kind: "stage", createdAt: base + 12_000 }), // pinned -> excluded from unpinned groups
@@ -110,9 +110,9 @@ describe("W11 retry-safe RSI mutation idempotency & cross-tab channel", () => {
 
     // Network/5xx errors preserve key; deterministic 4xx releases key
     expect(shouldPreserveIdempotencyKeyOnError(new TypeError("Failed to fetch"))).toBe(true)
-    expect(shouldPreserveIdempotencyKeyOnError(new ApiError(503, "Service Unavailable"))).toBe(true)
-    expect(shouldPreserveIdempotencyKeyOnError(new ApiError(409, "Conflict"))).toBe(false)
-    expect(shouldPreserveIdempotencyKeyOnError(new ApiError(400, "Bad Request"))).toBe(false)
+    expect(shouldPreserveIdempotencyKeyOnError(new ApiError(503, "global/rsi/evolve", { message: "Service Unavailable" }, {}, "POST"))).toBe(true)
+    expect(shouldPreserveIdempotencyKeyOnError(new ApiError(409, "global/rsi/evolve", { message: "Conflict" }, {}, "POST"))).toBe(false)
+    expect(shouldPreserveIdempotencyKeyOnError(new ApiError(400, "global/rsi/evolve", { message: "Bad Request" }, {}, "POST"))).toBe(false)
     expect(RSI_INBOX_BROADCAST_CHANNEL).toBe("opencorvus-rsi-inbox")
   })
 })

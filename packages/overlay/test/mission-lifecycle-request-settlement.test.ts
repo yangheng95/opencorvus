@@ -29,7 +29,7 @@ function recordingTransport(requests: TransportRequest[]): HostTransport {
       return { close() {} }
     },
     async native() {
-      return true
+      throw new Error("Unexpected native command")
     },
   }
 }

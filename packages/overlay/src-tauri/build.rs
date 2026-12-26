@@ -1,12 +1,12 @@
 use std::{
     env,
     fs::{self, File},
-    io,
+    io::{self, Write},
     path::{Path, PathBuf},
     time::UNIX_EPOCH,
 };
 
-use flate2::{write::GzEncoder, Compression};
+use flate2::{read::GzDecoder, write::GzEncoder, Compression};
 use sha2::{Digest, Sha256};
 use tar::{Builder, Header};
 
@@ -98,23 +98,44 @@ struct PayloadIdentity {
     bytes: u64,
 }
 
+fn hash_member(
+    hash: &mut Sha256,
+    name: &str,
+    size: u64,
+    executable: bool,
+    mut input: impl io::Read,
+) -> io::Result<u64> {
+    hash.update(name.as_bytes());
+    hash.update([0]);
+    hash.update(size.to_string().as_bytes());
+    hash.update([0]);
+    hash.update(if executable { b"x" } else { b"-" });
+    hash.update([0]);
+    let copied = io::copy(&mut input, hash)?;
+    if copied != size {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "payload member size changed",
+        ));
+    }
+    hash.update([0]);
+    Ok(copied)
+}
+
 fn payload_identity(source: &Path, files: &[PathBuf]) -> PayloadIdentity {
     let mut hasher = Sha256::new();
     let mut bytes = 0_u64;
     for rel in files {
-        let relative = rel_slash(rel);
-        let source_file = source.join(rel);
-        let payload = fs::read(&source_file).expect("read embedded sidecar file for SHA-256");
-        let executable = payload_file_executable(&source_file);
-        bytes += payload.len() as u64;
-        hasher.update(relative.as_bytes());
-        hasher.update([0]);
-        hasher.update(payload.len().to_string().as_bytes());
-        hasher.update([0]);
-        hasher.update(if executable { b"x" } else { b"-" });
-        hasher.update([0]);
-        hasher.update(&payload);
-        hasher.update([0]);
+        let path = source.join(rel);
+        let input = File::open(&path).expect("read embedded sidecar file for SHA-256");
+        bytes += hash_member(
+            &mut hasher,
+            &rel_slash(rel),
+            input.metadata().expect("stat payload").len(),
+            payload_file_executable(&path),
+            input,
+        )
+        .expect("hash embedded sidecar file");
     }
     PayloadIdentity {
         sha256: format!("{:x}", hasher.finalize()),
@@ -239,8 +260,7 @@ fn collect_plugin_resource_files(root: &Path, files: &[PathBuf], target_os: &str
     result
 }
 
-fn write_payload_archive(source: &Path, files: &[PathBuf], archive_file: &Path) {
-    let archive = File::create(archive_file).expect("create embedded sidecar archive");
+fn write_payload_archive(source: &Path, files: &[PathBuf], archive: &mut File) {
     let encoder = GzEncoder::new(archive, Compression::fast());
     let mut builder = Builder::new(encoder);
 
@@ -274,63 +294,143 @@ fn write_payload_archive(source: &Path, files: &[PathBuf], archive_file: &Path) 
     encoder.finish().expect("finish embedded sidecar gzip");
 }
 
-fn read_stamp(path: &Path) -> Option<String> {
-    fs::read_to_string(path)
-        .ok()
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
+fn verify_archive_inventory(file: &Path, identity: &PayloadIdentity) -> io::Result<()> {
+    let mut archive = tar::Archive::new(GzDecoder::new(File::open(file)?));
+    let mut hash = Sha256::new();
+    let mut bytes = 0;
+    let mut files = 0;
+    for entry in archive.entries()? {
+        let entry = entry?;
+        let mode = entry.header().mode()?;
+        if !entry.header().entry_type().is_file() || !matches!(mode, 0o644 | 0o755) {
+            return Err(io::Error::other("unexpected sidecar archive member"));
+        }
+        let name = rel_slash(&entry.path()?);
+        bytes += hash_member(&mut hash, &name, entry.size(), mode == 0o755, entry)?;
+        files += 1;
+    }
+    // Read through the gzip trailer so truncation and CRC errors are observed.
+    io::copy(&mut archive.into_inner(), &mut io::sink())?;
+    if files != identity.files
+        || bytes != identity.bytes
+        || format!("{:x}", hash.finalize()) != identity.sha256
+    {
+        return Err(io::Error::other(
+            "embedded sidecar archive inventory mismatch",
+        ));
+    }
+    Ok(())
 }
 
-fn copy_if_exists(source: &Path, destination: &Path) -> io::Result<bool> {
-    if !source.is_file() {
-        return Ok(false);
-    }
-    fs::copy(source, destination)?;
-    Ok(true)
+fn archive_sha256(file: &Path) -> io::Result<String> {
+    let mut hash = Sha256::new();
+    io::copy(&mut File::open(file)?, &mut hash)?;
+    Ok(format!("{:x}", hash.finalize()))
 }
 
-fn matching_cached_archive(current_out_dir: &Path, stamp: &str) -> Option<PathBuf> {
-    let build_root = current_out_dir.parent()?.parent()?;
-    let entries = fs::read_dir(build_root).ok()?;
-    for entry in entries.flatten() {
-        let candidate_out = entry.path().join("out");
-        if candidate_out == current_out_dir {
-            continue;
+fn verified_cache(file: &Path, identity: &PayloadIdentity) -> Option<String> {
+    let receipt: serde_json::Value =
+        serde_json::from_slice(&fs::read(file.with_file_name("embedded_sidecar.stamp")).ok()?)
+            .ok()?;
+    if receipt["payload_sha256"] != identity.sha256
+        || receipt["files"] != identity.files
+        || receipt["bytes"] != identity.bytes
+    {
+        return None;
+    }
+    let actual = archive_sha256(file).ok()?;
+    (receipt["archive_sha256"] == actual).then_some(actual)
+}
+
+struct StagedFile(PathBuf);
+
+impl StagedFile {
+    fn create(target: &Path) -> io::Result<(Self, File)> {
+        let mut name = target.as_os_str().to_owned();
+        name.push(format!(".tmp-{}", std::process::id()));
+        for attempt in 0_u32.. {
+            let mut candidate = name.clone();
+            if attempt > 0 {
+                candidate.push(format!("-{attempt}"));
+            }
+            match File::create_new(&candidate) {
+                Ok(file) => return Ok((Self(candidate.into()), file)),
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(error) => return Err(error),
+            }
         }
-        let stamp_file = candidate_out.join("embedded_sidecar.stamp");
-        if read_stamp(&stamp_file).as_deref() != Some(stamp) {
-            continue;
-        }
-        let archive = candidate_out.join("embedded_sidecar.tar.gz");
-        if archive.is_file() {
-            return Some(archive);
+        unreachable!()
+    }
+
+    fn publish(mut self, destination: &Path) -> io::Result<()> {
+        fs::rename(&self.0, destination)?;
+        self.0.clear();
+        Ok(())
+    }
+}
+
+impl Drop for StagedFile {
+    fn drop(&mut self) {
+        if !self.0.as_os_str().is_empty() {
+            let _ = fs::remove_file(&self.0);
         }
     }
-    None
 }
 
 fn ensure_payload_archive(
     source: &Path,
     files: &[PathBuf],
-    archive_file: &Path,
-    stamp_file: &Path,
-    stamp: &str,
-) {
-    if archive_file.is_file() && read_stamp(stamp_file).as_deref() == Some(stamp) {
-        return;
+    archive: &Path,
+    identity: &PayloadIdentity,
+) -> io::Result<()> {
+    if verified_cache(archive, identity).is_some() {
+        return Ok(());
     }
 
-    if let Some(cached) = matching_cached_archive(
-        archive_file
-            .parent()
-            .expect("embedded sidecar archive parent"),
-        stamp,
-    ) {
-        copy_if_exists(&cached, archive_file).expect("copy cached embedded sidecar archive");
+    let out = archive.parent().expect("archive parent");
+    let cached = out
+        .parent()
+        .and_then(Path::parent)
+        .and_then(|root| fs::read_dir(root).ok())
+        .and_then(|dirs| {
+            dirs.flatten().find_map(|dir| {
+                let candidate = dir.path().join("out").join("embedded_sidecar.tar.gz");
+                if candidate == archive {
+                    return None;
+                }
+                verified_cache(&candidate, identity).map(|digest| (candidate, digest))
+            })
+        });
+
+    let (staged, mut writer) = StagedFile::create(archive)?;
+    if let Some((path, _)) = &cached {
+        io::copy(&mut File::open(path)?, &mut writer)?;
     } else {
-        write_payload_archive(source, files, archive_file);
+        write_payload_archive(source, files, &mut writer);
     }
-    fs::write(stamp_file, format!("{stamp}\n")).expect("write embedded sidecar archive stamp");
+    writer.flush()?;
+    writer.sync_all()?;
+    drop(writer);
+    let digest = archive_sha256(&staged.0)?;
+    if let Some((_, expected)) = cached {
+        if digest != expected {
+            return Err(io::Error::other("cached sidecar changed during copy"));
+        }
+    }
+    verify_archive_inventory(&staged.0, identity)?;
+    let receipt = serde_json::json!({
+        "payload_sha256": identity.sha256,
+        "archive_sha256": digest,
+        "files": identity.files,
+        "bytes": identity.bytes,
+    });
+    let receipt_path = archive.with_file_name("embedded_sidecar.stamp");
+    let (staged_receipt, mut writer) = StagedFile::create(&receipt_path)?;
+    writeln!(writer, "{receipt}")?;
+    writer.sync_all()?;
+    drop(writer);
+    staged.publish(archive)?;
+    staged_receipt.publish(&receipt_path)
 }
 
 fn write_embed_module(source: &Path, target_os: &str, out_file: &Path, archive_file: &Path) {
@@ -351,14 +451,14 @@ fn write_embed_module(source: &Path, target_os: &str, out_file: &Path, archive_f
     let files = collect_payload_files(source);
     let identity = payload_identity(root, &files);
     require_payload_stamp(root, &identity);
-    let stamp = identity.sha256;
-    let stamp_file = archive_file.with_file_name("embedded_sidecar.stamp");
+    let stamp = &identity.sha256;
     let plugin_resources = collect_plugin_resource_files(root, &files, target_os);
     let plugin_resource_entries = plugin_resources
         .iter()
         .map(|path| format!("    {path:?},\n"))
         .collect::<String>();
-    ensure_payload_archive(root, &files, archive_file, &stamp_file, &stamp);
+    ensure_payload_archive(root, &files, archive_file, &identity)
+        .expect("publish verified sidecar archive");
     let entries = files
         .iter()
         .map(|rel| {
@@ -457,4 +557,48 @@ fn main() {
     write_server_defaults(&manifest_dir, &defaults_out);
 
     tauri_build::build()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cache_reuse_repairs_damage_and_verifies_copied_payload() {
+        let root = env::temp_dir().join(format!(
+            "sidecar-cache-{}-{:?}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let source = root.join("source");
+        fs::create_dir_all(&source).unwrap();
+        fs::write(source.join("example"), b"verified").unwrap();
+        let files = collect_payload_files(&source);
+        let identity = payload_identity(&source, &files);
+        let first = root.join("first/out/embedded_sidecar.tar.gz");
+        let second = root.join("second/out/embedded_sidecar.tar.gz");
+        for archive in [&first, &second] {
+            fs::create_dir_all(archive.parent().unwrap()).unwrap();
+            ensure_payload_archive(&source, &files, archive, &identity).unwrap();
+            verify_archive_inventory(archive, &identity).unwrap();
+        }
+        let pristine = fs::read(&first).unwrap();
+        assert_eq!(fs::read(&second).unwrap(), pristine);
+        fs::write(&first, b"truncated").unwrap();
+        fs::write(&second, vec![0; pristine.len()]).unwrap();
+        ensure_payload_archive(&source, &files, &first, &identity).unwrap();
+        assert_eq!(fs::read(&first).unwrap(), pristine);
+        assert_eq!(
+            verified_cache(&first, &identity).unwrap(),
+            archive_sha256(&first).unwrap()
+        );
+        fs::write(source.join("example"), b"replaced").unwrap();
+        let changed = payload_identity(&source, &files);
+        ensure_payload_archive(&source, &files, &first, &changed).unwrap();
+        verify_archive_inventory(&first, &changed).unwrap();
+        fs::remove_dir_all(root).unwrap();
+    }
 }

@@ -183,10 +183,14 @@ fn launch_managed<R: Runtime>(
             )
             .into());
     }
-    if intent == StartupIntent::Initial {
+    {
+        // A queued retry or tray request can outlive the window that initiated it.
+        // with_prepared_server reacquires this same admission guard before publication.
         let _operation = server.operation()?;
-        if let Some(info) = observe_server_process(&server).current_server_info()? {
-            return Ok(info);
+        if intent == StartupIntent::Initial {
+            if let Some(info) = observe_server_process(&server).current_server_info()? {
+                return Ok(info);
+            }
         }
     }
     with_prepared_server(
@@ -276,12 +280,12 @@ pub(crate) fn start_configured_server_with_progress(
                 failure.detail
             })
     });
+    // Health probes and payload extraction run outside this lock. If exit
+    // won admission, retire without publishing a failure for the closed window.
+    let _operation = server.operation()?;
     let outcome = result.unwrap_or_else(|mut detail| {
         let recovery = if stage == StartupStage::Health {
-            match server
-                .operation()
-                .and_then(|_guard| stop_server_state(server, StopPolicy::FailedStartup))
-            {
+            match stop_server_state(server, StopPolicy::FailedStartup) {
                 Ok(_) => StartupRecovery::Stopped,
                 Err(detail) => StartupRecovery::Failed { detail },
             }
@@ -554,6 +558,9 @@ pub(crate) fn begin_document_startup<R: Runtime>(
                 .name("overlay-startup".into())
                 .spawn(move || {
                     if let Err(error) = execute_startup(&app, intent, Some(id)) {
+                        if app.state::<Server>().shutdown_requested() {
+                            return;
+                        }
                         eprintln!("overlay: [startup_worker_failed] attempt={id} {error}");
                         if app.state::<StartupSnapshot>().read(id).is_ok() {
                             if let Some(window) = app.get_webview_window("main") {

@@ -1,3 +1,4 @@
+import type { ExpertSquadInspection } from "../src/services/expert-squad"
 import { afterEach, beforeEach, expect, test } from "bun:test"
 import { ApiError, configure } from "../src/services/api"
 import {
@@ -10,7 +11,12 @@ import { __setHostTransportForTest } from "../src/services/host-transport-runtim
 
 const directory = "D:/owned/market-install"
 const item = { id: "deep-research", namespace: "builtin" }
-const inspection = {
+const inspection: ExpertSquadInspection = {
+  name: "Research", label: "Research", display_label: "builtin/Research", built_in: false,
+  product_pillars: ["work"], version: "2026.10.07.1", package_digest: "a".repeat(64),
+  selector: { summary: "Research", selection_guidance: "Research tasks" },
+  workflow_count: 0, workflows: [], next_workflow_cursor: null,
+  agent_count: 0, agents: [], next_agent_cursor: null,
   id: item.id,
   source: { kind: "installed_package", installation_scope: "project", namespace: item.namespace },
 }

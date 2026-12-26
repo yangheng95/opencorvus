@@ -1,3 +1,4 @@
+import { sessionBoard } from "./fixtures/board"
 import { afterEach, expect, test } from "bun:test"
 import { createRoot } from "solid-js"
 import { handleMessageUpdated, resetWriter } from "../src/services/tree/commit"
@@ -68,7 +69,7 @@ test("global guard edits retain the global reviewer and distinguish committed, r
   const authority = captureApiAuthority()
   setSettingsStore("directory", "/project")
   setAppStore("connected", true)
-  const saved = { habit_guard: { mode: "off", max_interceptions: 1, model: "global/reviewer" } }
+  const saved = { habit_guard: { mode: "off" as const, max_interceptions: 1, model: "global/reviewer" } }
   const patches: unknown[] = []
   host(request => {
     expect(request.path).toBe("global/config")
@@ -117,7 +118,7 @@ test("gateway event project resolves independently of the active directory", () 
 test("ledger target and evidence advance the linked conversation preview once per sequence", () => {
   clearBrowserPreviewRevisionCursors()
   setBoardStore({ selectedSource: { kind: "session", id: "ses_a", directory: "/a", sessionKind: "conversation" },
-    board: { selectedTaskID: "t" }, taskSwitching: false })
+    board: { ...sessionBoard("ses_a"), selectedTaskID: "t" }, taskSwitching: false })
   const stream = host()
   const unsubscribe = subscribeWorkLedgerChanges(() => {})
   try {

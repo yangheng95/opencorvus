@@ -90,13 +90,16 @@ test("discovery state follows both directory and authority", () => {
 test("activation awaits one scan and a rejected dismissal retains the receipt and ready item", async () => {
   const original = { connected: appStore.connected, providerAuth: appStore.providerAuth, providerCatalog: appStore.providerCatalog }
   setSettingsStore("directory", "/project")
-  setAppStore({ connected: true, providerAuth: {}, providerCatalog: {} })
+  setAppStore({ connected: true, providerAuth: {}, providerCatalog: { all: [], connected: [], default: {}, accountUsage: {}, issues: [] } })
   const item: ProviderDiscoveryItem = {
     id: "test", providerName: "Example", providerID: "example", status: "activatable",
     sourceKind: "local_runtime", sourceName: "Local", fingerprint: "fp", dismissed: false,
     action: { kind: "activate", targetID: "local", credentialKind: "local" },
   }
-  const ready = { ...item, status: "ready", action: { kind: "use_model", defaultModelID: "m" } }
+  const ready: ProviderDiscoveryItem = {
+    ...item, status: "ready",
+    action: { kind: "use_model", defaultModelID: "m", defaultModelName: "Model", modelCount: 1, sampleModels: [] },
+  }
   const requests: string[] = []
   __setHostTransportForTest({
     kind: "tauri",

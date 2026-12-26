@@ -49,7 +49,7 @@ function moved(previousPath: string, path: string) {
   return {
     previousPath,
     path,
-    node: { name: path.split("/").at(-1), path, absolute: `/repo/${path}`, type: "file" as const, ignored: false },
+    node: { name: path.split("/").at(-1), path, absolute: `/repo/${path}`, type: "file" as const, entryKind: "file" as const, entryIdentity: "observed", ignored: false },
   }
 }
 

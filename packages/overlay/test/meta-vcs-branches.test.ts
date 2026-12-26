@@ -80,7 +80,7 @@ describe("VCS branch service", () => {
   test("switches one exact branch and refreshes the canonical VCS store through loadMeta", async () => {
     const requests: TransportRequest[] = []
     const updated = {
-      initialized: true,
+      initialized: true, hasRemote: false,
       branch: "feature/menu",
       commit: "0123abcd",
       clean: true,

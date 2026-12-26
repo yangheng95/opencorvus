@@ -28,9 +28,9 @@ describe("provider auth cancellation", () => {
     })
     setAppStore({
       providerCatalog: {
-        all: [{ id: "openai-codex", name: "OpenAI Codex" }],
+        all: [{ id: "openai-codex", name: "OpenAI Codex", env: [], models: {}, options: {}, source: "config" }],
         connected: [],
-        default: {},
+        default: {}, accountUsage: {}, issues: [],
       },
       providerAuth: {
         "openai-codex": [{ type: "oauth", label: "ChatGPT Pro/Plus (browser)" }],

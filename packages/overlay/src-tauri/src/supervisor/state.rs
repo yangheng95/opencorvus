@@ -17,10 +17,16 @@ pub(super) struct ServerState {
     pub(super) process_occurrence: Option<ManagedProcessOccurrence>,
 }
 
+#[derive(Default)]
+pub(crate) struct OperationState {
+    shutdown_requested: bool,
+}
+
 pub(crate) struct Server {
     pub(super) state: Mutex<ServerState>,
     pending: Mutex<Vec<(TerminalEvidence, String)>>,
-    operation: Mutex<()>,
+    // Never reset with ServerState: a settled child does not reopen application admission.
+    operation: Mutex<OperationState>,
     pub(crate) worker: StartupWorker,
 }
 
@@ -29,7 +35,7 @@ impl Default for Server {
         Self {
             state: Mutex::new(ServerState::default()),
             pending: Mutex::default(),
-            operation: Mutex::new(()),
+            operation: Mutex::default(),
             worker: StartupWorker::default(),
         }
     }
@@ -97,8 +103,26 @@ impl Server {
         })
     }
 
-    pub(crate) fn operation(&self) -> Result<std::sync::MutexGuard<'_, ()>, String> {
-        crate::lock_state(&self.operation, "managed backend operation")
+    pub(crate) fn operation(&self) -> Result<std::sync::MutexGuard<'_, OperationState>, String> {
+        let guard = crate::lock_state(&self.operation, "managed backend operation")?;
+        if guard.shutdown_requested {
+            return Err("[startup_retired] application exit".into());
+        }
+        Ok(guard)
+    }
+
+    pub(crate) fn shutdown_requested(&self) -> bool {
+        self.operation
+            .lock()
+            .is_ok_and(|state| state.shutdown_requested)
+    }
+
+    pub(super) fn shutdown_operation(
+        &self,
+    ) -> Result<std::sync::MutexGuard<'_, OperationState>, String> {
+        let mut guard = crate::lock_state(&self.operation, "managed backend operation")?;
+        guard.shutdown_requested = true;
+        Ok(guard)
     }
 
     pub(crate) fn record_attempt(&self, attempt: &ManagedServerOutcome) -> Result<(), String> {

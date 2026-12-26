@@ -112,7 +112,23 @@ fn scan(root: &Path, output: impl Write + Send, stderr: impl Write) -> ExitCode 
     }
 }
 
+fn version_response(arg: &OsStr) -> Option<&'static str> {
+    (arg == "--version" || arg == "-V").then_some(concat!(
+        env!("CARGO_PKG_NAME"),
+        " ",
+        env!("CARGO_PKG_VERSION")
+    ))
+}
+
 fn main() -> ExitCode {
+    if let Some(version) = std::env::args_os()
+        .nth(1)
+        .as_deref()
+        .and_then(version_response)
+    {
+        println!("{version}");
+        return ExitCode::SUCCESS;
+    }
     scan(Path::new("."), io::stdout(), io::stderr())
 }
 
@@ -120,6 +136,14 @@ fn main() -> ExitCode {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn version_flags_report_package_identity() {
+        let expected = format!("{} {}", env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"));
+        for flag in ["--version", "-V"] {
+            assert_eq!(version_response(OsStr::new(flag)), Some(expected.as_str()));
+        }
+    }
 
     #[test]
     fn nested_ignore_policy_and_parse_failure() {

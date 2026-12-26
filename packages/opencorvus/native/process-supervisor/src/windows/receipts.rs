@@ -1,5 +1,5 @@
 use super::protocol::{
-    HelperMarker, LaunchRequest, PreTargetSettlementMarker, ReadyMarker, RootExit, SandboxProfile,
+    HelperMarker, LaunchRequest, PreTargetSettlementMarker, ReadyMarker, RootExit,
     SettlementMarker, TerminalOutcome, READY_PROTOCOL,
 };
 use std::fs;
@@ -30,29 +30,26 @@ pub(super) fn publish_helper_marker(
     publish(&helper_file, &marker)
 }
 
-pub(super) fn publish_ready_marker(
-    ready_file: &str,
-    request_id: &str,
-    runtime_occurrence_id: &str,
-    target_pid: u32,
-    target_process_instance_id: &str,
-    terminate_children_on_root_exit: bool,
-    sandbox_profile: Option<SandboxProfile>,
-    detached: bool,
-) -> Result<(), String> {
-    let helper_pid = unsafe { GetCurrentProcessId() };
+pub(super) struct ReadyMarkerSpec<'a> {
+    pub(super) request: &'a LaunchRequest,
+    pub(super) target_pid: u32,
+    pub(super) target_process_instance_id: &'a str,
+}
+
+pub(super) fn publish_ready_marker(spec: ReadyMarkerSpec<'_>) -> Result<(), String> {
+    let request = spec.request;
     let marker = ReadyMarker {
         protocol: READY_PROTOCOL,
-        detached,
-        request_id,
-        helper_pid,
-        target_pid,
-        target_process_instance_id,
-        runtime_occurrence_id,
-        terminate_children_on_root_exit: terminate_children_on_root_exit.then_some(true),
-        sandbox_profile,
+        detached: request.detached,
+        request_id: &request.request_id,
+        helper_pid: unsafe { GetCurrentProcessId() },
+        target_pid: spec.target_pid,
+        target_process_instance_id: spec.target_process_instance_id,
+        runtime_occurrence_id: &request.runtime_occurrence_id,
+        terminate_children_on_root_exit: request.terminate_children_on_root_exit.then_some(true),
+        sandbox_profile: request.sandbox_profile,
     };
-    publish(ready_file, &marker)
+    publish(&request.ready_file, &marker)
 }
 
 pub(super) fn publish_settlement_marker(

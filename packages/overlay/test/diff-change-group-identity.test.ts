@@ -1,3 +1,4 @@
+import { testSessionOrderKey } from "./fixtures/timeline-order"
 import { expect, test } from "bun:test"
 import { ApiAuthorityChangedError, captureApiAuthority, configure } from "../src/services/api"
 import { changeGroupIdentity, immutableBuildChangeGroups, resolveDiff, type ChangeGroup } from "../src/services/diff"
@@ -78,7 +79,7 @@ test("identity encoding retains literal field boundaries", () => {
 test("concurrent build observations over the exact same git interval deduplicate while retaining all receipts", () => {
   const sharedDiff = {
     file: "dist/bastion.svg",
-    status: "added",
+    status: "added" as const,
     is_binary: false,
     before: null,
     after: { oid: "b".repeat(40), bytes: 256 },
@@ -87,7 +88,7 @@ test("concurrent build observations over the exact same git interval deduplicate
   }
   const secondIntervalDiff = {
     file: "src/main.ts",
-    status: "modified",
+    status: "modified" as const,
     is_binary: false,
     before: { oid: "c".repeat(40), bytes: 100 },
     after: { oid: "d".repeat(40), bytes: 120 },
@@ -95,13 +96,12 @@ test("concurrent build observations over the exact same git interval deduplicate
     deletions: 2,
   }
   const groups = immutableBuildChangeGroups({
-    task: { id: "tsk_1" },
     sessionInvocationTopology: {
-      nodes: [
-        { sessionID: "ses_1", agent: "implementation-engineer" },
-        { sessionID: "ses_2", agent: "implementation-engineer" },
-        { sessionID: "ses_3", agent: "implementation-engineer" },
-      ],
+      taskID: "tsk_1", edges: [], topLevelSessionIDs: ["ses_1", "ses_2", "ses_3"],
+      nodes: ["ses_1", "ses_2", "ses_3"].map((sessionID, index) => ({
+        sessionID, agent: "implementation-engineer", kind: "build" as const,
+        time: { created: index + 1, updated: index + 1 }, orderKey: testSessionOrderKey(sessionID, index + 1),
+      })),
     },
     buildObservations: [
       {

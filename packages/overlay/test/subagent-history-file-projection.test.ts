@@ -17,7 +17,7 @@ function messageWithFile(input: {
   url: string
   filename: string
   mime: string
-}): SubagentTranscriptMessage {
+}) {
   return {
     messageID: input.messageID,
     sessionID,
@@ -27,7 +27,7 @@ function messageWithFile(input: {
     orderKey: testMessageOrderKey(input.messageID, input.time),
     info: { role: input.role, author: input.role === "user" ? "user" : "coding" },
     parts: [{
-      type: "file",
+      type: "file" as const,
       id: input.partID,
       messageID: input.messageID,
       sessionID,
@@ -36,7 +36,7 @@ function messageWithFile(input: {
       filename: input.filename,
       mime: input.mime,
     }],
-  }
+  } satisfies SubagentTranscriptMessage
 }
 
 test("member transcript file parts keep their own persisted message role", async () => {

@@ -1,3 +1,4 @@
+import { HOST_CAPABILITIES } from "../src/services/host-transport"
 import { afterEach, describe, expect, test } from "bun:test"
 import { ApiError, captureApiAuthority, configure, renewApiAuthority } from "../src/services/api"
 import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
@@ -33,6 +34,7 @@ const PROJECT_DIR = "C:/Users/example/project"
 function fakeTransport(capture: (req: TransportRequest) => void, body: unknown = {}): HostTransport {
   return {
     kind: "tauri",
+    capabilities: HOST_CAPABILITIES.tauri,
     async request<T>(req: TransportRequest): Promise<TransportResponse<T>> {
       capture(req)
       return { status: 200, ok: true, headers: {}, body: body as T }
@@ -110,7 +112,7 @@ describe("MCP overlay service", () => {
       signIn: { status: "needs_auth" },
       broken: { status: "failed", error: "the protocol process exited" },
       setup: { status: "needs_client_registration", error: "registration is required" },
-    }
+    } as const
     __setHostTransportForTest(fakeTransport(() => {}, body))
     const authority = captureApiAuthority()
 

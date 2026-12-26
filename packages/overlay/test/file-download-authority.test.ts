@@ -41,7 +41,7 @@ test("canonical CSV returns its exact original UTF-8 bytes across unrelated API 
   const pending = artifactExportBlob({ filename: "summary.csv", mime: "text/csv;charset=utf-8", text })
   renewApiAuthority()
   const blob = await pending
-  expect(new Uint8Array(await blob.arrayBuffer())).toEqual(new TextEncoder().encode(text))
+  expect(new Uint8Array(await blob.arrayBuffer())).toEqual(Uint8Array.from(new TextEncoder().encode(text)))
   expect(blob.size).toBe(77)
   expect(blob.type).toBe("text/csv;charset=utf-8")
 })
@@ -49,7 +49,7 @@ test("canonical CSV returns its exact original UTF-8 bytes across unrelated API 
 test("an authored CSV signature is preserved as part of its exact source bytes", async () => {
   const text = '\uFEFF"你好"'
   const blob = await artifactExportBlob({ filename: "signed.csv", mime: "text/csv;charset=utf-8", text })
-  expect(new Uint8Array(await blob.arrayBuffer())).toEqual(new TextEncoder().encode(text))
+  expect(new Uint8Array(await blob.arrayBuffer())).toEqual(Uint8Array.from(new TextEncoder().encode(text)))
 })
 
 test("API resource uses the supplied original authority and returns exact native Blob bytes directly", async () => {

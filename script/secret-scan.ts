@@ -18,7 +18,8 @@
  *   anywhere on the same line are skipped. Use sparingly.
  */
 
-import { spawnSync } from "node:child_process"
+import { once } from "node:events"
+import { spawn, spawnSync } from "node:child_process"
 import * as fs from "node:fs"
 import * as path from "node:path"
 import { fileURLToPath } from "node:url"
@@ -27,9 +28,12 @@ interface SecretPattern {
   id: string
   /** Human description shown on hit. */
   description: string
-  /** Regex applied to each tracked-file LINE. The match itself is
-   *  surfaced in the report (truncated to 16 chars). */
+  /** Only the path, line and pattern identity are reported. */
   pattern: RegExp
+  /** A minimum-length match is conclusive without inspecting the next character. */
+  prefixSufficient?: boolean
+  /** Retain open, unbounded token segments across windows, up to this many components. */
+  openToken?: { prefix: RegExp; separator: RegExp; components: number }
 }
 
 /**
@@ -45,22 +49,28 @@ interface SecretPattern {
  *    embedded user JWTs / opaque service tokens).
  */
 export const SECRET_PATTERNS: ReadonlyArray<SecretPattern> = [
-  { id: "provider-key", description: "Model-provider key (sk-...)", pattern: /sk-[A-Za-z0-9]{20,}/ },
-  { id: "github-pat", description: "GitHub personal access token", pattern: /gh[pos]_[A-Za-z0-9]{30,}/ },
+  { id: "provider-key", prefixSufficient: true, description: "Model-provider key (sk-...)", pattern: /sk-[A-Za-z0-9]{20,}/ },
+  { id: "github-pat", prefixSufficient: true, description: "GitHub personal access token", pattern: /gh[pos]_[A-Za-z0-9]{30,}/ },
   { id: "aws-akid", description: "AWS access key id", pattern: /\bAKIA[A-Z0-9]{16}\b/ },
   { id: "google-api", description: "Google API key", pattern: /\bAIza[A-Za-z0-9_\-]{35,}\b/ },
-  { id: "slack-token", description: "Slack bot/user token", pattern: /\bxox[bp]-[A-Za-z0-9-]{20,}\b/ },
+  {
+    id: "slack-token",
+    description: "Slack bot/user token",
+    pattern: /\bxox[bp]-[A-Za-z0-9-]{20,}\b/,
+    openToken: { prefix: /\bxox[bp]-/, separator: /[^A-Za-z0-9-]/, components: 1 },
+  },
   {
     id: "jwt",
     description: "Embedded JWT",
+    openToken: { prefix: /\beyJ/, separator: /[^A-Za-z0-9_.-]/, components: 3 },
     pattern: /\beyJ[A-Za-z0-9_\-]{20,}\.[A-Za-z0-9_\-]{20,}\.[A-Za-z0-9_\-]{10,}\b/,
   },
 ]
 
 const IGNORE_DIRECTIVE = "secret-scan: ignore"
-const MAX_SCANNED_BYTES = 1024 * 1024
+const CHUNK_BYTES = 64 * 1024
+const OVERLAP = 4096
 const GITLINK_MODE = 0o160000
-const BLOB_BATCH_TARGET_BYTES = 8 * 1024 * 1024
 const TEXT_EXTENSIONS = new Set([
   ".ts",
   ".tsx",
@@ -161,6 +171,10 @@ export function parseGitTreeEntries(data: Buffer): GitIndexEntry[] {
     const parts = header.split(/\s+/)
     if (parts.length !== 4) throw new Error(`git tree record has invalid metadata: ${header}`)
     const [modeText, type, objectId, sizeText] = parts as [string, string, string, string]
+    if (type === "commit") {
+      entries.push({ file, objectId, size: 0, mode: GITLINK_MODE, stage: 0 })
+      continue
+    }
     if (type !== "blob") continue
     const size = Number(sizeText)
     if (!Number.isSafeInteger(size) || size < 0) {
@@ -309,12 +323,10 @@ function listPushedChanges(repoRoot: string, updates: PrePushUpdate[], targetRem
       throw new Error(`invalid git diff-tree record: ${header}`)
     }
     const mode = Number.parseInt(fields[1]!, 8)
-    if (mode === 0 || mode === GITLINK_MODE || !shouldScan(file)) continue
+    if (mode === 0) continue
     entries.push({ file, objectId: fields[3]!, size: 0, mode, stage: 0 })
   }
-  if (entries.length === 0) return []
-  const sizes = readGitObjectSizes(repoRoot, [...new Set(entries.map((entry) => entry.objectId))])
-  return entries.map((entry) => ({ ...entry, size: sizes.get(entry.objectId)! }))
+  return entries
 }
 
 function shouldScan(rel: string): boolean {
@@ -324,48 +336,6 @@ function shouldScan(rel: string): boolean {
   // No extension is fine (e.g. Dockerfile, LICENSE) — scan as text.
   if (!ext) return true
   return TEXT_EXTENSIONS.has(ext)
-}
-
-function scanText(
-  file: string,
-  text: string,
-  patterns: ReadonlyArray<SecretPattern>,
-  hits: SecretHit[],
-  seen: Set<string>,
-) {
-  const lines = text.split(/\r?\n/)
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]!
-    if (line.includes(IGNORE_DIRECTIVE)) continue
-    for (const p of patterns) {
-      const m = p.pattern.exec(line)
-      if (!m) continue
-      const key = `${file}\0${i + 1}\0${p.id}\0${m[0]}`
-      if (seen.has(key)) continue
-      seen.add(key)
-      hits.push({
-        file,
-        lineNumber: i + 1,
-        patternId: p.id,
-        description: p.description,
-      })
-    }
-  }
-}
-
-function* chunkGitEntries(entries: GitIndexEntry[]): Generator<GitIndexEntry[]> {
-  let chunk: GitIndexEntry[] = []
-  let size = 0
-  for (const entry of entries) {
-    if (chunk.length > 0 && size + entry.size > BLOB_BATCH_TARGET_BYTES) {
-      yield chunk
-      chunk = []
-      size = 0
-    }
-    chunk.push(entry)
-    size += entry.size
-  }
-  if (chunk.length > 0) yield chunk
 }
 
 function readGitObjectSizes(repoRoot: string, objectIds: string[]): Map<string, number> {
@@ -397,110 +367,200 @@ function readGitObjectSizes(repoRoot: string, objectIds: string[]): Map<string, 
   return sizes
 }
 
-function* chunkObjectIdsBySize(objectIds: string[], sizes: Map<string, number>) {
-  let chunk: string[] = []
-  let size = 0
-  for (const objectId of objectIds) {
-    const objectSize = sizes.get(objectId)
-    if (objectSize === undefined) throw new Error(`git blob ${objectId} size was not returned`)
-    if (chunk.length > 0 && size + objectSize > BLOB_BATCH_TARGET_BYTES) {
-      yield chunk
-      chunk = []
-      size = 0
-    }
-    chunk.push(objectId)
-    size += objectSize
-  }
-  if (chunk.length > 0) yield chunk
+export interface ScanReport {
+  hits: SecretHit[]
+  coverage: { files: number; objects: number; excluded: number }
 }
 
-function readGitBlobBatch(repoRoot: string, objectIds: string[], sizes: Map<string, number>): Map<string, Buffer> {
-  const input = Buffer.from(objectIds.join("\n") + "\n")
-  const expectedBytes = objectIds.reduce((sum, objectId) => sum + sizes.get(objectId)!, 0) + objectIds.length * 128
-  const result = spawnSync("git", ["-C", repoRoot, "cat-file", "--batch"], {
-    input,
-    maxBuffer: Math.max(expectedBytes + 1024 * 1024, BLOB_BATCH_TARGET_BYTES + 1024 * 1024),
+// Only the length threshold and the final word boundary of each unbounded
+// segment affect future matching. Retain the first possible start in each
+// component: every later start there has the same suffix and fewer characters.
+function openTokenPrefixes(text: string, rule: NonNullable<SecretPattern["openToken"]>): string[] {
+  const parts = text.split(rule.separator).at(-1)!.split(".").slice(-rule.components)
+  const candidates: string[] = []
+  for (const [index, part] of parts.entries()) {
+    const start = part.search(rule.prefix)
+    if (start < 0) continue
+    const segments = [part.slice(start), ...parts.slice(index + 1)]
+    candidates.push(segments.map(token => token.length > 64 ? token.slice(0, 63) + token.slice(-1) : token).join("."))
+  }
+  return candidates
+}
+
+// Delay reporting until the logical line ends: an ignore directive may follow a
+// match in another chunk. Keep only bounded overlap, never the matched secret.
+class TextScanner {
+  private decoder = new TextDecoder()
+  private line = 1
+  private tail = ""
+  private ignored = false
+  private matched = new Set<SecretPattern>()
+  private open = new Map<SecretPattern, string[]>()
+
+  constructor(
+    private file: string,
+    private patterns: readonly SecretPattern[],
+    private hits: SecretHit[],
+  ) {}
+
+  write(bytes: Uint8Array) {
+    for (let offset = 0; offset < bytes.length; offset += CHUNK_BYTES) {
+      const text = this.decoder.decode(bytes.subarray(offset, offset + CHUNK_BYTES), { stream: true })
+      let start = 0
+      for (;;) {
+        const end = text.indexOf("\n", start)
+        if (end === -1) break
+        this.segment(text.slice(start, end), true)
+        start = end + 1
+      }
+      if (start < text.length) this.segment(text.slice(start), false)
+    }
+  }
+
+  finish() {
+    this.segment(this.decoder.decode(), true)
+  }
+
+  private segment(part: string, complete: boolean) {
+    const text = this.tail + part
+    this.ignored ||= text.includes(IGNORE_DIRECTIVE)
+    if (!this.ignored) {
+      for (const pattern of this.patterns) {
+        if (this.matched.has(pattern)) continue
+        const previous = this.open.get(pattern)
+        if (!previous && complete) {
+          pattern.pattern.lastIndex = 0
+          if (pattern.pattern.test(text)) this.matched.add(pattern)
+          continue
+        }
+        const windows = previous ? [...previous.map(prefix => prefix + part), text] : [text]
+        for (const window of windows) {
+          pattern.pattern.lastIndex = 0
+          const match = pattern.pattern.exec(window)
+          if (match && (complete || pattern.prefixSufficient || match.index + match[0].length < window.length)) {
+            this.matched.add(pattern)
+            break
+          }
+        }
+        const rule = pattern.openToken
+        if (!complete && rule && !this.matched.has(pattern) && (previous || text.length > OVERLAP)) {
+          const open = windows.flatMap(window => openTokenPrefixes(window, rule))
+          // One longest candidate per remaining component count is sufficient.
+          const longest = new Map<number, string>()
+          for (const prefix of open) {
+            const count = prefix.split(".").length
+            if (prefix.length > (longest.get(count)?.length ?? 0)) longest.set(count, prefix)
+          }
+          if (longest.size) this.open.set(pattern, [...longest.values()])
+          else this.open.delete(pattern)
+        }
+      }
+    }
+    if (!complete) {
+      // Preserve left word-boundary context if overlap begins inside a token.
+      this.tail = text.length > OVERLAP
+        ? (/\w/.test(text.at(-OVERLAP - 1)!) ? "_" : " ") + text.slice(-OVERLAP)
+        : text
+      return
+    }
+    if (!this.ignored) {
+      for (const { id, description } of this.matched) {
+        this.hits.push({ file: this.file, lineNumber: this.line, patternId: id, description })
+      }
+    }
+    this.tail = ""
+    this.ignored = false
+    this.matched.clear()
+    this.open.clear()
+    this.line++
+  }
+}
+
+// cat-file --batch frames each blob with its actual size followed by one LF.
+// Consume the body incrementally even when a stream chunk spans several blobs.
+async function scanBlobs(repo: string, entries: GitIndexEntry[], patterns: readonly SecretPattern[], hits: SecretHit[]) {
+  if (!entries.length) return
+  const git = spawn("git", ["-C", repo, "cat-file", "--batch"], {
+    stdio: ["pipe", "pipe", "ignore"], windowsHide: true,
   })
-  if (result.error) throw result.error
-  if (result.status !== 0) {
-    const stderr = result.stderr.toString("utf8").trim()
-    throw new Error(`git cat-file --batch failed: ${stderr}`)
-  }
-  const output = result.stdout
-  const blobs = new Map<string, Buffer>()
-  let offset = 0
-  for (const objectId of objectIds) {
-    const headerEnd = output.indexOf(0x0a, offset)
-    if (headerEnd < 0) throw new Error(`git cat-file output for ${objectId} is missing a header terminator`)
-    const header = output.toString("utf8", offset, headerEnd)
-    const parts = header.split(" ")
-    if (parts[1] === "missing") throw new Error(`git blob ${objectId} is missing`)
-    if (parts.length !== 3 || parts[1] !== "blob") {
-      throw new Error(`git object ${objectId} is not a blob: ${header}`)
+  const done = once(git, "close")
+  const written = once(git.stdin, "finish")
+  git.stdin.end(entries.map(entry => entry.objectId + "\n").join(""))
+  async function consume() {
+    let index = 0
+    let header = ""
+    let remaining = 0
+    let scanner: TextScanner | undefined
+    for await (const chunk of git.stdout) {
+      const bytes: Buffer = chunk
+      let offset = 0
+      while (offset < bytes.length) {
+        if (!scanner) {
+          const end = bytes.indexOf(10, offset)
+          header += bytes.toString("ascii", offset, end < 0 ? bytes.length : end)
+          if (header.length > 128) throw new Error("Invalid git blob header")
+          if (end < 0) break
+          const entry = entries[index]
+          const [id, type, length] = header.split(" ")
+          remaining = Number(length)
+          if (!entry || id !== entry.objectId || type !== "blob" || !Number.isSafeInteger(remaining) || remaining < 0)
+            throw new Error("Invalid git blob frame at snapshot " + index)
+          scanner = new TextScanner(entry.file, patterns, hits)
+          header = ""
+          offset = end + 1
+        }
+        const size = Math.min(remaining, bytes.length - offset)
+        scanner.write(bytes.subarray(offset, offset + size))
+        offset += size
+        remaining -= size
+        if (!remaining && offset < bytes.length) {
+          if (bytes[offset++] !== 10) throw new Error("Invalid git blob terminator")
+          scanner.finish()
+          scanner = undefined
+          index++
+        }
+      }
     }
-    const blobSize = Number(parts[2])
-    if (!Number.isSafeInteger(blobSize) || blobSize < 0) {
-      throw new Error(`git blob ${objectId} has invalid size: ${parts[2]}`)
-    }
-    const bodyStart = headerEnd + 1
-    const bodyEnd = bodyStart + blobSize
-    if (bodyEnd > output.length) throw new Error(`git cat-file output for ${objectId} is truncated`)
-    blobs.set(objectId, Buffer.from(output.subarray(bodyStart, bodyEnd)))
-    offset = bodyEnd
-    if (output[offset] !== 0x0a) throw new Error(`git cat-file output for ${objectId} is missing body terminator`)
-    offset++
+    if (index !== entries.length || header) throw new Error("Incomplete git blob stream")
   }
-  return blobs
+  const [[status]] = await Promise.all([done, written, consume()])
+  if (status !== 0) throw new Error("git cat-file --batch failed")
 }
 
-function readGitBlobs(repoRoot: string, entries: GitIndexEntry[]): Map<string, Buffer> {
-  const objectIds = [...new Set(entries.map((entry) => entry.objectId))]
-  const sizes = readGitObjectSizes(repoRoot, objectIds)
-  const blobs = new Map<string, Buffer>()
-  for (const chunk of chunkObjectIdsBySize(objectIds, sizes)) {
-    for (const [objectId, blob] of readGitBlobBatch(repoRoot, chunk, sizes)) {
-      blobs.set(objectId, blob)
-    }
-  }
-  return blobs
-}
-
-export function scan(opts: ScanOptions): SecretHit[] {
+export async function scan(opts: ScanOptions): Promise<ScanReport> {
   const patterns = opts.patterns ?? SECRET_PATTERNS
   const hits: SecretHit[] = []
-  const seen = new Set<string>()
-
+  const coverage = { files: 0, objects: 0, excluded: 0 }
   if (opts.files) {
-    for (const rel of opts.files) {
-      if (!shouldScan(rel)) continue
-      const abs = path.join(opts.repoRoot, rel)
-      const stat = fs.statSync(abs)
-      if (stat.size > MAX_SCANNED_BYTES) continue
-      scanText(rel, fs.readFileSync(abs, "utf8"), patterns, hits, seen)
+    for (const file of new Set(opts.files)) {
+      if (!shouldScan(file)) {
+        coverage.excluded++
+        continue
+      }
+      const scanner = new TextScanner(file, patterns, hits)
+      for await (const bytes of fs.createReadStream(path.join(opts.repoRoot, file), { highWaterMark: CHUNK_BYTES })) {
+        scanner.write(bytes)
+      }
+      scanner.finish()
+      coverage.files++
     }
-    return hits
-  }
-
-  const refEntries = scanTips(opts.repoRoot, opts.pushUpdates).flatMap((ref) => listTreeEntries(opts.repoRoot, ref))
-  const indexEntries = listTrackedEntries(opts.repoRoot)
-  const pushedEntries = opts.pushUpdates ? listPushedChanges(opts.repoRoot, opts.pushUpdates, opts.targetRemote) : []
-  const entries = new Map<string, GitIndexEntry>()
-  for (const entry of [...refEntries, ...indexEntries, ...pushedEntries]) {
-    if (!shouldScan(entry.file) || entry.mode === GITLINK_MODE || entry.size > MAX_SCANNED_BYTES) continue
-    // A Git blob identifies immutable bytes. Keep each path and each version,
-    // while sharing identical tip/index/history snapshots within this scan.
-    const key = `${entry.file}\0${entry.objectId}`
-    if (!entries.has(key)) entries.set(key, entry)
-  }
-  for (const chunk of chunkGitEntries([...entries.values()])) {
-    const blobs = readGitBlobs(opts.repoRoot, chunk)
-    for (const entry of chunk) {
-      const blob = blobs.get(entry.objectId)
-      if (!blob) throw new Error(`git blob ${entry.objectId} for ${entry.file} was not returned by git cat-file`)
-      scanText(entry.file, blob.toString("utf8"), patterns, hits, seen)
+  } else {
+    const tips = scanTips(opts.repoRoot, opts.pushUpdates).flatMap(ref => listTreeEntries(opts.repoRoot, ref))
+    const pushed = opts.pushUpdates ? listPushedChanges(opts.repoRoot, opts.pushUpdates, opts.targetRemote) : []
+    const seen = new Set<string>()
+    const entries: GitIndexEntry[] = []
+    for (const entry of [...tips, ...listTrackedEntries(opts.repoRoot), ...pushed]) {
+      const key = entry.file + "\0" + entry.objectId
+      if (seen.has(key)) continue
+      seen.add(key)
+      if (entry.mode === GITLINK_MODE || !shouldScan(entry.file)) coverage.excluded++
+      else entries.push(entry)
     }
+    await scanBlobs(opts.repoRoot, entries, patterns, hits)
+    coverage.files = new Set(entries.map(entry => entry.file)).size
+    coverage.objects = entries.length
   }
-  return hits
+  return { hits, coverage }
 }
 
 if (import.meta.main) {
@@ -526,9 +586,10 @@ if (import.meta.main) {
       ? "[secret-scan] Checking pushed file snapshots and the index"
       : "[secret-scan] Checking HEAD and index file snapshots",
   )
-  const hits = scan({ repoRoot, pushUpdates, targetRemote })
+  const { hits, coverage } = await scan({ repoRoot, pushUpdates, targetRemote })
+  console.log(`[secret-scan] scanned files=${coverage.files} path/blob objects=${coverage.objects} excluded=${coverage.excluded}`)
   if (hits.length === 0) {
-    console.log(`[secret-scan] OK — 0 hits across tracked sources`)
+    console.log(`[secret-scan] OK — 0 hits in scanned snapshots`)
     process.exit(0)
   }
   console.error(`[secret-scan] FAIL — ${hits.length} hit(s):`)

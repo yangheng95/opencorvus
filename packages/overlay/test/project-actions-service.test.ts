@@ -1,3 +1,4 @@
+import { HOST_CAPABILITIES } from "../src/services/host-transport"
 import { afterEach, beforeEach, expect, test } from "bun:test"
 import { configure } from "../src/services/api"
 import type { HostTransport, TransportRequest, TransportResponse } from "../src/services/host-transport"
@@ -9,6 +10,7 @@ const PROJECT_DIRECTORY = "D:/workspace/opencorvus"
 function transport(body: unknown, capture: (request: TransportRequest) => void): HostTransport {
   return {
     kind: "tauri",
+    capabilities: HOST_CAPABILITIES.tauri,
     async request<T>(request: TransportRequest): Promise<TransportResponse<T>> {
       capture(request)
       return { status: 200, ok: true, headers: {}, body: body as T }

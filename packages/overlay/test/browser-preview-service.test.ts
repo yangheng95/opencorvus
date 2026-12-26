@@ -1,3 +1,4 @@
+import { HOST_CAPABILITIES } from "../src/services/host-transport"
 import { afterEach, beforeEach, expect, test } from "bun:test"
 import { ApiAuthorityChangedError, captureApiAuthority, configure, type ApiAuthority } from "../src/services/api"
 import {
@@ -61,6 +62,7 @@ test.each([
 function fakePreviewTransport(capture: (req: TransportRequest) => void): HostTransport {
   return {
     kind: "tauri",
+    capabilities: HOST_CAPABILITIES.tauri,
     async request<T>(req: TransportRequest): Promise<TransportResponse<T>> {
       capture(req)
       return {

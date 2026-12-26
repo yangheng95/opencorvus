@@ -1,3 +1,4 @@
+import { fixtureVcs } from "./fixtures/board"
 import { afterEach, expect, test } from "bun:test"
 import { ApiAuthorityChangedError, captureApiAuthority, configure, getServerUrl, renewApiAuthority } from "../src/services/api"
 import { createTauriTransport } from "../src/services/tauri-transport"
@@ -92,13 +93,13 @@ test("the current branch follows connected metadata ownership across retirement 
   const connected = appStore.connected
   try {
     setAppStore("connected", true)
-    setBoardStore({ vcsDirectory: directory, vcs: { branch: "main" }, metadataAuthorityRevision: captureApiAuthority().revision })
+    setBoardStore({ vcsDirectory: directory, vcs: fixtureVcs({ branch: "main" }), metadataAuthorityRevision: captureApiAuthority().revision })
     expect(currentProjectVcs(directory)?.branch).toBe("main")
     expect(currentProjectVcs("D:/other")).toBeNull()
     retireMetaProjection(false)
     expect(currentProjectVcs(directory)).toBeNull()
     renewApiAuthority()
-    setBoardStore({ vcs: { branch: "next" }, metadataAuthorityRevision: captureApiAuthority().revision })
+    setBoardStore({ vcs: fixtureVcs({ branch: "next" }), metadataAuthorityRevision: captureApiAuthority().revision })
     expect(currentProjectVcs(directory)?.branch).toBe("next")
     setAppStore("connected", false)
     expect(currentProjectVcs(directory)).toBeNull()

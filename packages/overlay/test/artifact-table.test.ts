@@ -59,10 +59,10 @@ test("declared scalar comparisons retain valid-value order across the full and f
   const orderedBooleans = booleans.toSorted(compareArtifactTableBooleans)
   expect(orderedNumbers).toEqual([-12.5, -2.5, -0.5, 0, 1.25, 2.5, 3.75, 4.5, 10.25, 12.5, "待核对", null, "7"])
   expect(numbers.filter((value) => typeof value === "number").toSorted(compareArtifactTableNumbers))
-    .toEqual(orderedNumbers.slice(0, 10))
+    .toEqual(orderedNumbers.slice(0, 10).filter(value => typeof value === "number"))
   expect(orderedBooleans).toEqual([false, false, false, false, true, true, true, true, true, null, "false", null, "待核对"])
   expect(booleans.filter((value) => typeof value === "boolean").toSorted(compareArtifactTableBooleans))
-    .toEqual(orderedBooleans.slice(0, 9))
+    .toEqual(orderedBooleans.slice(0, 9).filter(value => typeof value === "boolean"))
 })
 
 test("table terms combine the order identity and other cells in the same row", () => {

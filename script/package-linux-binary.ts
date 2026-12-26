@@ -28,7 +28,8 @@ import {
 } from "../packages/opencorvus/script/runtime-executable-contract"
 import { verifyNativeBinaryArchive } from "./package-native-binary"
 import { finalizeWorkArtifactPackage } from "../packages/opencorvus/script/finalize-work-artifact-package"
-import { writeOverlayPayloadStamp } from "../packages/opencorvus/script/build-overlay-payload-stamp"
+import { projectIndexExecutableName, projectIndexSourceDirectory } from "../packages/opencorvus/src/runtime/project-index"
+import { OVERLAY_PAYLOAD_STAMP_FILE, writeOverlayPayloadStamp } from "../packages/opencorvus/script/build-overlay-payload-stamp"
 
 export interface LinuxBinaryTarget {
   distDirName: string
@@ -76,12 +77,13 @@ export function resolveLinuxBinaryArtifacts(repoRoot: string): LinuxBinaryArtifa
       opencorvusDist,
       `opencorvus-overlay-server-${target.distDirName.replace(/^opencorvus-/, "")}`,
     )
+    const bundleDir = path.join(outputDir, target.outputName, "payload")
     return {
       target,
       sourceBundleDir,
       source: path.join(sourceBundleDir, "opencorvus"),
-      output: path.join(outputDir, target.outputName, "opencorvus"),
-      bundleDir: path.join(outputDir, target.outputName),
+      output: path.join(bundleDir, "opencorvus"),
+      bundleDir,
       archive: path.join(outputDir, target.outputName, "opencorvus-bundle.tar.gz"),
     }
   })
@@ -100,7 +102,10 @@ export function resolveEmbeddedOverlayUiModulePath(repoRoot: string): string {
 }
 
 export function resolveObsoleteLinuxBinarySidecarUiDirs(repoRoot: string): string[] {
-  return resolveLinuxBinaryArtifacts(repoRoot).map((artifact) => path.join(artifact.bundleDir, "ui"))
+  return resolveLinuxBinaryArtifacts(repoRoot).flatMap(({ bundleDir, archive }) => [
+    path.join(bundleDir, "ui"),
+    path.join(path.dirname(archive), "ui"),
+  ])
 }
 
 export function linuxBinaryBuildEnv(baseEnv: NodeJS.ProcessEnv, packageVersion: string): NodeJS.ProcessEnv {
@@ -136,23 +141,37 @@ async function readPackageVersion(repoRoot: string): Promise<string> {
 }
 
 export async function copyBinaryArtifact(artifact: LinuxBinaryArtifact): Promise<void> {
-  if (!fs.existsSync(artifact.source)) {
-    if (fs.existsSync(artifact.output)) {
-      await fs.promises.chmod(artifact.output, 0o755)
-      return
-    }
-    throw new Error(`Missing built Linux binary: ${artifact.source}`)
-  }
+  const binary = await fs.promises.lstat(artifact.source).catch(() => undefined)
+  if (!binary?.isFile() || !binary.size) throw new Error(`Missing built Linux binary: ${artifact.source}`)
+  const stamp = await Bun.file(path.join(artifact.sourceBundleDir, OVERLAY_PAYLOAD_STAMP_FILE)).json()
   await fs.promises.rm(artifact.bundleDir, { recursive: true, force: true })
   await fs.promises.mkdir(artifact.bundleDir, { recursive: true })
   await fs.promises.cp(artifact.sourceBundleDir, artifact.bundleDir, { recursive: true, force: true })
+  // Validate the copied source before applying any packaging transformations.
+  await writeOverlayPayloadStamp(artifact.bundleDir)
+  const copied = await Bun.file(path.join(artifact.bundleDir, OVERLAY_PAYLOAD_STAMP_FILE)).json()
+  if (stamp.version !== copied.version || stamp.sha256 !== copied.sha256 ||
+    stamp.files !== copied.files || stamp.bytes !== copied.bytes) {
+    throw new Error("Linux source inventory mismatch: " + artifact.sourceBundleDir)
+  }
   await fs.promises.chmod(artifact.output, 0o755)
 }
 
 async function verifyBinaryArtifact(artifact: LinuxBinaryArtifact): Promise<string> {
+  const manifest = Bun.TOML.parse(await Bun.file(path.join(projectIndexSourceDirectory(), "Cargo.toml")).text())
+  if (!("package" in manifest) || !manifest.package || typeof manifest.package !== "object" ||
+    !("name" in manifest.package) || typeof manifest.package.name !== "string" ||
+    !("version" in manifest.package) || typeof manifest.package.version !== "string") {
+    throw new Error("Invalid project-index Cargo package identity")
+  }
+  const { name, version: indexVersion } = manifest.package
+  const index = path.join(artifact.bundleDir, "bin", projectIndexExecutableName("linux"))
   let openCorvusVersion = ""
   for (const executable of artifactEmbeddedExecutablePaths(artifact.bundleDir, "linux")) {
     const version = (await $`${executable} --version`.text()).trim()
+    if (executable === index && version !== name + " " + indexVersion) {
+      throw new Error("Unexpected project-index version from " + executable + ", expected " + name + " " + indexVersion)
+    }
     if (!version) throw new Error(`Embedded executable did not report a version: ${executable}`)
     if (executable === artifact.output) openCorvusVersion = version
   }
@@ -248,11 +267,16 @@ async function removeObsoleteSidecarUiDirs(repoRoot: string): Promise<void> {
 }
 
 export async function archiveBinaryArtifact(artifact: LinuxBinaryArtifact): Promise<void> {
-  await fs.promises.rm(artifact.archive, { force: true })
-  const tmpArchive = path.join(path.dirname(artifact.bundleDir), `${artifact.target.outputName}.tar.gz.tmp`)
-  await fs.promises.rm(tmpArchive, { force: true })
-  await $`tar -czf ${tmpArchive} -C ${artifact.bundleDir} .`
-  await fs.promises.rename(tmpArchive, artifact.archive)
+  await fs.promises.rm(path.join(artifact.bundleDir, path.basename(artifact.archive)), { force: true })
+  await writeOverlayPayloadStamp(artifact.bundleDir)
+  const tmpArchive = artifact.archive + ".tmp-" + process.pid
+  try {
+    const parent = path.dirname(artifact.archive)
+    await $`tar -czf ${path.basename(tmpArchive)} -C ${path.relative(parent, artifact.bundleDir)} .`.cwd(parent)
+    await fs.promises.rename(tmpArchive, artifact.archive)
+  } finally {
+    await fs.promises.rm(tmpArchive, { force: true })
+  }
 }
 
 export async function packageLinuxBinary(
@@ -280,7 +304,6 @@ export async function packageLinuxBinary(
     await copyBinaryArtifact(artifact)
     await normalizeArtifactExecutablePermissions({ root: artifact.bundleDir, os: "linux" })
     await finalizeWorkArtifactPackage({ root: artifact.bundleDir, target: { os: "linux", arch: "x64" } })
-    await writeOverlayPayloadStamp(artifact.bundleDir)
     const actualVersion = await verifyBinaryArtifact(artifact)
     if (actualVersion !== env.OPENCORVUS_VERSION) {
       throw new Error(`Unexpected ${artifact.output} version: ${actualVersion}; expected ${env.OPENCORVUS_VERSION}`)

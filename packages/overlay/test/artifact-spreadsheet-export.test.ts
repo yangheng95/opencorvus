@@ -1,12 +1,12 @@
 import { expect, test } from "bun:test"
-import { BooleanNumber, CellValueType, LocaleType, Univer, UniverInstanceType, type IWorkbookData } from "@univerjs/core"
+import { BooleanNumber, CellValueType, LocaleType, Univer, UniverInstanceType, type IWorkbookData, type Workbook } from "@univerjs/core"
 import { artifactSpreadsheetExports } from "../src/services/artifact-spreadsheet-export"
 import { SpreadsheetExportLimitError } from "../src/services/artifact-export"
 
 function savedWorkbook(sheets: IWorkbookData["sheets"], sheetOrder = Object.keys(sheets)) {
   const univer = new Univer()
   try {
-    const workbook = univer.createUnit(UniverInstanceType.UNIVER_SHEET, {
+    const workbook = univer.createUnit<IWorkbookData, Workbook>(UniverInstanceType.UNIVER_SHEET, {
       id: "native-export", name: "交接登记", appVersion: "1", locale: LocaleType.ZH_CN, sheetOrder, sheets,
     })
     return structuredClone(workbook.getSnapshot())
@@ -31,11 +31,11 @@ test("saved native rich text exports its user spaces, tabs and final paragraph w
     cellData: {
       0: {
         0: { v: "000123" }, 1: { v: -9.5 }, 2: { v: 0 }, 3: { v: null },
-        4: { v: "earlier scalar", p: { id: "note", body: { dataStream: "首行\r末行  \r\r\n" } } },
+        4: { v: "earlier scalar", p: { documentStyle: {}, id: "note", body: { dataStream: "首行\r末行  \r\r\n" } } },
       },
       1: {
         0: { v: "=A1+1" }, 1: { v: true }, 2: { v: false },
-        3: { p: { id: "space", body: { dataStream: "  \t\u00a0\r\n" } } },
+        3: { p: { documentStyle: {}, id: "space", body: { dataStream: "  \t\u00a0\r\n" } } },
         4: { v: "single line  " },
       },
     },
@@ -76,7 +76,7 @@ test("saved native Boolean numbers export logical values alongside their distinc
       },
       2: {
         0: { t: CellValueType.BOOLEAN, v: true }, 1: { t: CellValueType.BOOLEAN, v: false },
-        2: { t: CellValueType.BOOLEAN, v: 1, p: { id: "literal", body: { dataStream: "TRUE text  \r\n" } } },
+        2: { t: CellValueType.BOOLEAN, v: 1, p: { documentStyle: {}, id: "literal", body: { dataStream: "TRUE text  \r\n" } } },
         3: { v: null }, 4: { v: -1, t: CellValueType.NUMBER },
       },
     },

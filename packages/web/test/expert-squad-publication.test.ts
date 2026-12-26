@@ -1,3 +1,4 @@
+import { rejected } from "./rejected"
 import { describe, expect, test } from "bun:test"
 import {
   createCatalogSignatureMessage,
@@ -106,13 +107,9 @@ function fetcher(fixture: Awaited<ReturnType<typeof publication>>, pointer: unkn
 }
 
 async function expectFailure(promise: Promise<unknown>, message: string) {
-  try {
-    await promise
-    throw new Error("expected promise to fail")
-  } catch (error) {
-    expect(error).toBeInstanceOf(Error)
-    expect((error as Error).message).toContain(message)
-  }
+  const error = await rejected(promise)
+  expect(error).toBeInstanceOf(Error)
+  if (error instanceof Error) expect(error.message).toContain(message)
 }
 
 describe("signed Expert Squad publication resolver", () => {
@@ -196,9 +193,9 @@ describe("signed Expert Squad publication resolver", () => {
       publicationVersion: 1,
       expiresAt: "2030-01-01T00:00:00Z",
     }
-    await expect(
+    expect(await rejected(
       fetchVerifiedExpertSquadBundle({ ...bundle, expiresAt: "2000-01-01T00:00:00Z" }, async () => new Response(bytes)),
-    ).rejects.toBeInstanceOf(PublicationExpired)
+    )).toBeInstanceOf(PublicationExpired)
     await expectFailure(
       fetchVerifiedExpertSquadBundle(bundle, async () => new Response(new Uint8Array(bytes.length))),
       "bundle digest does not match",

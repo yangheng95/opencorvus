@@ -1,7 +1,7 @@
+import { browserHost, nativeReceipt } from "./fixtures/host"
 import { afterEach, beforeEach, expect, test } from "bun:test"
 import { isNativeCommand, isOverlayPersistedSettings } from "@opencorvus-ai/transport-protocol"
 import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
-import type { HostTransport } from "../src/services/host-transport"
 import { mergeBrowserOverlaySettings } from "../src/services/overlay-settings-storage"
 import {
   projectComposerIntent,
@@ -24,9 +24,8 @@ beforeEach(async () => {
   resetCachedComposerIntentsForTest()
   persisted = bootstrapOverlaySettings(DEFAULT_SETTINGS)
   failNextSave = false
-  __setHostTransportForTest({
-    kind: "browser",
-    async native(command) {
+  __setHostTransportForTest(browserHost({
+    native: nativeReceipt(async command => {
       if (command.kind === "settings.load") return structuredClone(persisted)
       if (command.kind === "settings.save") {
         expect(isNativeCommand(command)).toBe(true)
@@ -39,8 +38,8 @@ beforeEach(async () => {
         return structuredClone(persisted)
       }
       throw new Error(`Unexpected native command ${command.kind}`)
-    },
-  } as HostTransport)
+    }),
+  }))
   await loadSettings()
 })
 afterEach(() => __setHostTransportForTest(undefined))

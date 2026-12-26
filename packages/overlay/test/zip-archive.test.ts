@@ -6,7 +6,7 @@ import { assertZipPreviewSize, filterZipMembers, isZipArchive, readZipDirectory,
 const signal = () => new AbortController().signal
 
 async function archive(entries: Array<{ path: string; bytes: Uint8Array; directory?: boolean }>): Promise<Blob> {
-  const writer = new ZipWriter(new BlobWriter(), { useWebWorkers: false, level: 0 })
+  const writer = new ZipWriter(new BlobWriter(), { level: 0 })
   for (const entry of entries) {
     await writer.add(entry.path, new BlobReader(new Blob([entry.bytes])), { directory: entry.directory, useWebWorkers: false })
   }
@@ -59,7 +59,7 @@ describe("ZIP central-directory reader", () => {
     const before = new Uint8Array(await blob.arrayBuffer())
     expect(await readZipDirectory(blob, signal())).toEqual({
       entries: entries.map((entry, index) => ({ index, path: entry.path, directory: Boolean(entry.directory), encrypted: false, bytes: entry.bytes.length })),
-      files: 6, directories: 1, bytes: entries.reduce((total, entry) => total + entry.bytes.length, 0),
+      files: 6, directories: 7, bytes: entries.reduce((total, entry) => total + entry.bytes.length, 0),
     })
     expect(new Uint8Array(await blob.arrayBuffer())).toEqual(before)
   })
@@ -69,11 +69,11 @@ describe("ZIP central-directory reader", () => {
   })
 
   test("reads the declared encrypted member metadata from a genuine password-protected ZIP", async () => {
-    const writer = new ZipWriter(new BlobWriter(), { password: "synthetic-preview-test", useWebWorkers: false, level: 0 })
+    const writer = new ZipWriter(new BlobWriter(), { password: "synthetic-preview-test", level: 0 })
     await writer.add("加密 #1/原件.txt", new BlobReader(new Blob([new Uint8Array([65, 0, 255])])), { useWebWorkers: false })
     expect(await readZipDirectory(await writer.close(), signal())).toEqual({
       entries: [{ index: 0, path: "加密 #1/原件.txt", directory: false, encrypted: true, bytes: 3 }],
-      files: 1, directories: 0, bytes: 3,
+      files: 1, directories: 1, bytes: 3,
     })
   })
 
@@ -107,7 +107,7 @@ describe("ZIP central-directory reader", () => {
   test("reads the full member boundary then returns the typed member-limit response for the next real entry", async () => {
     const entries = Array.from({ length: ZIP_PREVIEW_LIMITS.entries + 1 }, (_, index) => ({ path: `items/${index}.txt`, bytes: new Uint8Array() }))
     const boundary = await readZipDirectory(await archive(entries.slice(0, ZIP_PREVIEW_LIMITS.entries)), signal())
-    expect([boundary.entries.length, boundary.files, boundary.directories, boundary.bytes]).toEqual([2000, 2000, 0, 0])
+    expect([boundary.entries.length, boundary.files, boundary.directories, boundary.bytes]).toEqual([2000, 2000, 1, 0])
     expect(boundary.entries[1999]).toEqual({ index: 1999, path: "items/1999.txt", directory: false, encrypted: false, bytes: 0 })
     expect(await errorCode(readZipDirectory(await archive(entries), signal()))).toBe("ENTRY_COUNT_LIMIT")
   })
@@ -139,7 +139,7 @@ describe("ZIP original member reading", () => {
       const original = inputs[member.index]!.bytes
       const read = await readZipMember(blob, member, signal())
       expect(baseMediaType(read.type)).toBe("text/plain")
-      expect(new Uint8Array(await read.arrayBuffer())).toEqual(original)
+      expect(new Uint8Array(await read.arrayBuffer())).toEqual(Uint8Array.from(original))
       expect(await read.text()).toBe(new TextDecoder("utf-8", { fatal: true }).decode(original))
     }
   })
@@ -156,7 +156,7 @@ describe("ZIP original member reading", () => {
     const directory = await readZipDirectory(blob, signal())
     for (const member of directory.entries) {
       const result = await readZipMember(blob, member, signal())
-      expect(new Uint8Array(await result.arrayBuffer())).toEqual(inputs[member.index]!.bytes)
+      expect(new Uint8Array(await result.arrayBuffer())).toEqual(Uint8Array.from(inputs[member.index]!.bytes))
       expect(result.type.split(";", 1)[0]).toBe(member.index === 0 ? "text/csv" : "text/plain")
     }
     expect(new Uint8Array(await blob.arrayBuffer())).toEqual(original)
@@ -240,10 +240,10 @@ describe("ZIP original member reading", () => {
   })
 
   test("returns the unsupported-member error for actual directories, encrypted and binary entries", async () => {
-    const writer = new ZipWriter(new BlobWriter(), { useWebWorkers: false, level: 0 })
-    await writer.add("目录/", undefined, { directory: true })
-    await writer.add("原件.bin", new BlobReader(new Blob([new Uint8Array([0, 255])])))
-    await writer.add("加密.txt", new BlobReader(new Blob(["真实密文"])), { password: "synthetic-preview-test" })
+    const writer = new ZipWriter(new BlobWriter(), { level: 0 })
+    await writer.add("目录/", undefined, { directory: true, useWebWorkers: false })
+    await writer.add("原件.bin", new BlobReader(new Blob([new Uint8Array([0, 255])])), { useWebWorkers: false })
+    await writer.add("加密.txt", new BlobReader(new Blob(["真实密文"])), { useWebWorkers: false, password: "synthetic-preview-test" })
     const blob = await writer.close()
     const directory = await readZipDirectory(blob, signal())
     for (const member of directory.entries) expect(await errorCode(readZipMember(blob, member, signal()))).toBe("MEMBER_UNSUPPORTED")

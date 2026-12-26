@@ -1,3 +1,5 @@
+import { usageTokens } from "./fixtures/tokens"
+import { sessionBoard } from "./fixtures/board"
 import { afterEach, beforeAll, describe, expect, test } from "bun:test"
 import { createComputed, createRoot } from "solid-js"
 import {
@@ -99,17 +101,13 @@ describe("conversation recorded file change summary for chat sessions", () => {
         sessionKind: "conversation",
         experience: "work",
       },
-      board: {
-        kind: "session",
-        sessionID,
-        status: "idle",
-        changes: [],
-      } as never,
+      board: sessionBoard(sessionID),
     })
 
     ingestPersistedConversationMessage({
       info: {
-        id: "msg_1",
+        id: "msg_1", parentID: "msg_request", providerID: "local", modelID: "code",
+        cost: 0, path: { cwd: directory, root: directory }, tokens: usageTokens(),
         sessionID,
         role: "assistant",
         author: "code",
@@ -132,7 +130,7 @@ describe("conversation recorded file change summary for chat sessions", () => {
           callID: "call_1",
           orderKey: "v1:0000000000001500:0000000000000031:0000000000000000:part:prt_edit_1",
           state: {
-            status: "completed",
+            status: "completed", title: "Edit format.ts",
             input: { filePath: `${directory}/src/format.ts` },
             output: "updated",
             metadata: {

@@ -90,7 +90,7 @@ test("a malformed Mission archive receipt settles from the original persisted Mi
   })
   configure({ serverUrl: server.url.origin })
   try {
-    const provenance = { surface: "overlay.work_ledger", reason: "Operator archived the selected Mission" }
+    const provenance = { surface: "overlay.work_ledger", reason: "Operator archived the selected Mission" } as const
     expect(await setMissionArchived({ missionID, sessionID, directory }, true, provenance)).toBeUndefined()
     expect(operations).toEqual([
       { method: "PATCH", path: `/mission/${missionID}/archive`, directory, body: { archived: true, ...provenance } },
@@ -145,7 +145,7 @@ test.each([200, 404] as const)("Task deletion sends the confirmed directory and 
   })
   configure({ serverUrl: server.url.origin, directory: "D:/projects/other/current-workspace" })
   try {
-    const provenance = { surface: "overlay.archive_panel", reason: "Delete the confirmed archived task" }
+    const provenance = { surface: "overlay.archive_panel", reason: "Delete the confirmed archived task" } as const
     const result = await deleteTask({ taskID, directory }, provenance).catch((cause) => cause)
     if (status === 200) expect(result).toBe(true)
     else {
@@ -192,7 +192,7 @@ test.each([
 test("archive deletes bind the same occurrence across retries and surface server conflicts", async () => {
   const received: unknown[] = []
   const target = { directory, expectedArchivedAt: 81, requestID: crypto.randomUUID() }
-  const provenance = { surface: "overlay.archive_panel", reason: "Confirmed deletion" }
+  const provenance = { surface: "overlay.archive_panel", reason: "Confirmed deletion" } as const
   const server = Bun.serve({
     hostname: "127.0.0.1", port: 0,
     async fetch(request) {

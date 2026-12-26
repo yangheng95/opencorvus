@@ -15,7 +15,7 @@ const row = {
   updated: 2,
   pinned: false,
   status: "idle",
-}
+} as const
 
 let status: number
 let title: string
