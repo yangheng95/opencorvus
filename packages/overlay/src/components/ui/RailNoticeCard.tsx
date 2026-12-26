@@ -121,7 +121,27 @@ export function RailNoticeItem(props: RailNoticeItemProps): JSX.Element {
           data-ui={props.dismissDataUi}
           aria-label={props.dismissAriaLabel}
           title={props.dismissTitle ?? props.dismissAriaLabel}
-          onClick={props.onDismiss}
+          onClick={(event) => {
+            const button = event.currentTarget
+            const doc = button.ownerDocument
+            const item = button.closest<HTMLElement>(".rail-notice-item")
+            const tray = button.closest<HTMLElement>(".rail-notice-tray")
+            const hadFocus = doc.activeElement === button || Boolean(item && doc.activeElement && item.contains(doc.activeElement))
+            props.onDismiss()
+            if (!hadFocus) return
+            queueMicrotask(() => {
+              if (doc.activeElement && doc.activeElement !== doc.body && doc.activeElement.isConnected) return
+              const nextTrigger = tray?.querySelector<HTMLElement>(".rail-notice-item__trigger:not(:disabled)")
+              if (nextTrigger?.isConnected) {
+                nextTrigger.focus()
+                return
+              }
+              const sidebarFallback = doc.querySelector<HTMLElement>(
+                '[data-ui="nav-settings"]:not(:disabled), [data-ui="new-chat"]:not(:disabled), .rail-nav button:not(:disabled)',
+              )
+              sidebarFallback?.focus()
+            })
+          }}
         >
           <Icon name="close" size="compact" />
         </Button>

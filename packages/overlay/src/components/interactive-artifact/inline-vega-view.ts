@@ -119,6 +119,7 @@ export function createInlineVegaView(input: {
   let resize: ResizeObserver | undefined
   let intersection: IntersectionObserver | undefined
   let stopTheme: (() => void) | undefined
+  let stopActionsEscape: (() => void) | undefined
 
   function mountTooltip() {
     const host = input.host()
@@ -282,7 +283,21 @@ export function createInlineVegaView(input: {
       if (entries.some(entry => entry.isIntersecting)) schedule()
     })
     const host = input.host()
-    if (host) intersection.observe(host)
+    if (host) {
+      intersection.observe(host)
+      const doc = host.ownerDocument
+      const onEscape = (event: KeyboardEvent) => {
+        if (event.key !== "Escape" || event.defaultPrevented) return
+        const openDetails = host.querySelector<HTMLDetailsElement>("details[open]")
+        if (!openDetails) return
+        event.preventDefault()
+        event.stopImmediatePropagation()
+        openDetails.open = false
+        openDetails.querySelector<HTMLElement>("summary")?.focus()
+      }
+      doc.addEventListener("keydown", onEscape, true)
+      stopActionsEscape = () => doc.removeEventListener("keydown", onEscape, true)
+    }
   })
   onCleanup(() => {
     disposed = true
@@ -291,6 +306,7 @@ export function createInlineVegaView(input: {
     resize?.disconnect()
     intersection?.disconnect()
     stopTheme?.()
+    stopActionsEscape?.()
     tooltipOwner?.removeEventListener("toggle", mountTooltip)
     if (currentReady && current && source && data) {
       setArtifactVegaPosition(owner.id, { source, data, state: artifactVegaInteractionState(current) }, owner.authority)

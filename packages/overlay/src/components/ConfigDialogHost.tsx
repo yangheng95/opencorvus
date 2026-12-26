@@ -586,45 +586,52 @@ export function ConfigDialogHost(props: ConfigDialogHostProps) {
           />
           <div ref={contentPane} class="config-content" id="configContent">
             <h1 ref={pageTitle} tabIndex={-1} class="config-page-title">{activeConfigTitle()}</h1>
-            <Show when={scheduledMount()} keyed>
-              {(_revision) => (
-                <TabPanel
-                  value="scheduled"
-                  forceMount
-                  hidden={!scheduledVisible()}
-                  class="config-tab-panel"
-                  data-config-panel="scheduled"
-                  id={configPanelID("scheduled")}
-                  aria-labelledby={configTabID("scheduled")}
-                >
-                  <div class="config-section-body" id={activePanelBodyID("scheduled")}>
-                    <ScheduledAutomationsPanel
-                      active={scheduledVisible()}
-                      registerAuthor={registerScheduledAuthor}
-                      onOpenSession={props.onOpenAutomationSession}
-                    />
-                  </div>
-                </TabPanel>
-              )}
-            </Show>
-            <Show when={otherVisibleTab()}>
-              {(active) => (
-                <TabPanel
-                  value={active()}
-                  class="config-tab-panel"
-                  data-config-panel={active()}
-                  id={configPanelID(active())}
-                  aria-labelledby={configTabID(active())}
-                >
-                  <div
-                    classList={{ "config-section-body": true, "about-body": active() === "about" }}
-                    id={activePanelBodyID(active())}
+            <For each={[...CONFIG_NAV_GROUPS.flatMap((group) => group.tabs), ...PRODUCT_INFO_TABS].filter(isConfigTabVisible)}>
+              {(tab) =>
+                tab.id === "scheduled" ? (
+                  <TabPanel
+                    value="scheduled"
+                    forceMount
+                    hidden={!scheduledVisible()}
+                    class="config-tab-panel"
+                    data-config-panel="scheduled"
+                    id={configPanelID("scheduled")}
+                    aria-labelledby={configTabID("scheduled")}
                   >
-                    {renderActivePanel(active())}
-                  </div>
-                </TabPanel>
-              )}
-            </Show>
+                    <Show when={scheduledMount()} keyed>
+                      {(_revision) => (
+                        <div class="config-section-body" id={activePanelBodyID("scheduled")}>
+                          <ScheduledAutomationsPanel
+                            active={scheduledVisible()}
+                            registerAuthor={registerScheduledAuthor}
+                            onOpenSession={props.onOpenAutomationSession}
+                          />
+                        </div>
+                      )}
+                    </Show>
+                  </TabPanel>
+                ) : (
+                  <TabPanel
+                    value={tab.id}
+                    forceMount
+                    hidden={otherVisibleTab() !== tab.id}
+                    class="config-tab-panel"
+                    data-config-panel={tab.id}
+                    id={configPanelID(tab.id)}
+                    aria-labelledby={configTabID(tab.id)}
+                  >
+                    <Show when={otherVisibleTab() === tab.id}>
+                      <div
+                        classList={{ "config-section-body": true, "about-body": tab.id === "about" }}
+                        id={activePanelBodyID(tab.id)}
+                      >
+                        {renderActivePanel(tab.id)}
+                      </div>
+                    </Show>
+                  </TabPanel>
+                )
+              }
+            </For>
           </div>
         </Tabs>
       </section>

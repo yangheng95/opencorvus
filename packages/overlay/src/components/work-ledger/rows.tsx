@@ -107,7 +107,7 @@ export function WorkLedgerRowView(props: {
     return current.kind === "chat" && composerDraftText(workspaceComposerDraftKey("", current.sessionID, "")).trim().length > 0
   })
   const presentationTitle = () => workLedgerConversationTitle(row(), props.conversationOrdinal)
-  const tooltipTitle = () => props.conversationOrdinal === undefined ? row().title.trim() : presentationTitle()
+  const tooltipTitle = () => presentationTitle().trim() || row().title.trim()
   const actionsLabel = () => {
     const title = presentationTitle().trim()
     return title ? t("work_ledger.action.more_for", { title }) : t("work_ledger.action.more")

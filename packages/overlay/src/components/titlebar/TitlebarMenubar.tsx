@@ -646,7 +646,15 @@ export function TitlebarMenubar(props: { onNewChat: () => Promise<void> }) {
               tone="neutral"
               data-ui="titlebar-zoom-reset"
               disabled={zoomPercent() === 100}
-              onClick={() => runTitlebarAction(t("about.shortcut_zoom_reset"), () => setZoomPercent(100))}
+              onClick={(event) => {
+                const resetButton = event.currentTarget
+                const shouldMoveFocus = resetButton.ownerDocument.activeElement === resetButton
+                const rangeInput = resetButton
+                  .closest(".dialog")
+                  ?.querySelector<HTMLInputElement>('[data-testid="titlebar-zoom-range"]')
+                if (shouldMoveFocus && rangeInput?.isConnected) rangeInput.focus()
+                runTitlebarAction(t("about.shortcut_zoom_reset"), () => setZoomPercent(100))
+              }}
             >
               {t("about.shortcut_zoom_reset")}
             </Button>

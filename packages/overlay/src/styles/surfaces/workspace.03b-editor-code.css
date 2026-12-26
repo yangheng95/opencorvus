@@ -168,9 +168,26 @@
   }
 }
 
-@container file-editor-pane (width < 340px) {
+@container file-editor-pane (width < 360px) {
+  .file-editor-language {
+    flex-wrap: wrap;
+    row-gap: var(--ui-gap-3xs);
+    overflow-x: visible;
+  }
+
   .file-editor-language .file-editor-status-eol {
     display: none;
+  }
+
+  .file-editor-language .file-editor-search-feedback {
+    flex: 1 0 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .file-editor-language .file-editor-language-name {
+    flex: 0 0 auto;
+    max-width: 100%;
   }
 }
 
@@ -207,7 +224,6 @@
   min-height: 0;
   background: var(--chat-canvas);
   color: var(--text);
-  font-size: var(--ui-font-code);
 }
 
 .file-editor-code .cm-highlightSpace {

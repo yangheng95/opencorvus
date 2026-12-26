@@ -301,12 +301,13 @@
 .file-editor-body[data-md-split="true"] {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
-  overflow: hidden;
+  grid-template-rows: minmax(calc(128px * var(--ui-scale)), 1fr) minmax(calc(96px * var(--ui-scale)), 1fr);
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 
 .file-editor-body[data-md-split="true"]:has(.cm-search) {
-  grid-template-rows: minmax(calc(210px * var(--ui-scale)), 2fr) minmax(calc(72px * var(--ui-scale)), 1fr);
+  grid-template-rows: minmax(calc(210px * var(--ui-scale)), 2fr) minmax(calc(96px * var(--ui-scale)), 1fr);
 }
 
 .file-editor-body[data-md-split="true"] > .file-editor-markdown-preview {
@@ -318,6 +319,7 @@
   .file-editor-body[data-md-split="true"] {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
+    overflow: hidden;
   }
 
   .file-editor-body[data-md-split="true"] > .file-editor-markdown-preview {

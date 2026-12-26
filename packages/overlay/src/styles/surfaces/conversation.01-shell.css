@@ -231,9 +231,11 @@
   border-radius: var(--oc-radius-pill);
   justify-content: center;
   min-width: 0;
+  max-width: 100%;
   min-height: calc(32px * var(--ui-scale));
   padding-block: var(--ui-gap-xs);
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
   text-align: center;
   line-height: var(--ui-line-height-tight);
   font-weight: var(--ui-font-weight-medium);

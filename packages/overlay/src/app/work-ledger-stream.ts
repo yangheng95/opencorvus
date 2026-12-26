@@ -8,6 +8,7 @@ import {
 import { captureApiAuthority, isApiAuthorityCurrent, assertApiAuthorityCurrent } from "../services/api"
 import { loadConfigInfo } from "../services/config-load"
 import { activeDirectory, beginWorkspaceSelection, ownsWorkspaceSelection } from "../services/workspace"
+import { activeProjectDirectory } from "../services/project-directory"
 import { AppLog } from "../utils/log"
 import { type WorkLedgerStreamEvent } from "../services/sse"
 import { requestOpenFileDiskCheck, observeFileWorkbenchCheckout } from "../services/file-workbench"
@@ -112,7 +113,11 @@ export function handleWorkLedgerStreamEvent(event: WorkLedgerStreamEvent): void 
   const authority = captureApiAuthority()
   const selectedSource = boardStore.selectedSource
   refreshWorkLedgerViews(event.type === "work-ledger.changed" ? event : undefined)
-  if (event.type === "work-ledger.changed" && event.sourceType === "project.memory.notice.changed") {
+  if (
+    event.type === "work-ledger.changed" &&
+    event.sourceType === "project.memory.notice.changed" &&
+    activeProjectDirectory().trim().length > 0
+  ) {
     void refreshProjectMemory({ authority }).catch((error) => {
       if (isApiAuthorityCurrent(authority))
         AppLog.warn("project-memory", "Project MEMORY.MD notice refresh failed", { error: String(error) })

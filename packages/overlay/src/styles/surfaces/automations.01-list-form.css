@@ -176,7 +176,7 @@
 }
 
 .automation-list-item__top strong {
-  flex: 0 1 auto;
+  flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   color: var(--text-strong);
@@ -200,7 +200,11 @@
   color: var(--text-muted);
 }
 
-.automation-list-item__top > span,
+.automation-list-item__top > span {
+  flex: 0 0 auto;
+  max-width: 40%;
+}
+
 .automation-list-item__rule {
   flex: 0 1 auto;
 }
@@ -329,6 +333,7 @@
 
 .automation-detail-view {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--ui-gap-2xl);
 }
 
@@ -425,6 +430,8 @@
 .automation-prompt,
 .automation-history {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: var(--ui-gap-lg);
 }
 

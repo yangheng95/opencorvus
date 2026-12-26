@@ -234,6 +234,7 @@
   gap: calc(var(--ui-gap-xs) * var(--chat-compose-scale));
   flex: 0 0 auto;
   min-width: 0;
+  margin-inline-start: auto;
 }
 
 .composer-attachment-input {
@@ -344,8 +345,9 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: calc(var(--ui-gap-md) * var(--chat-compose-scale));
-  flex-wrap: nowrap;
+  column-gap: calc(var(--ui-gap-md) * var(--chat-compose-scale));
+  row-gap: calc(var(--ui-gap-xs) * var(--chat-compose-scale));
+  flex-wrap: wrap;
   min-width: 0;
   padding: 0;
   border-top: 0 solid transparent;
@@ -357,7 +359,7 @@
   justify-content: flex-start;
   gap: calc((var(--ui-gap-xs) + var(--ui-gap-sm)) / 2 * var(--chat-compose-scale));
   flex: 1 1 auto;
-  min-width: 0;
+  min-width: min-content;
 }
 
 .composer-toolbar-options {

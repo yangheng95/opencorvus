@@ -37,12 +37,14 @@ export function topLayerPortalMount(anchor: Element | undefined): Element | unde
   return fullscreen && anchor && fullscreen.contains(anchor) ? fullscreen : undefined
 }
 
+const workspaceDismissListeners = new WeakMap<HTMLElement, () => void>()
+
 /** Expand the original mounted artifact inside the application viewport. */
 export function openArtifactWorkspace(element: HTMLElement): void {
   const request = { element }
-  const document = element.ownerDocument
+  const doc = element.ownerDocument
   pendingRequests.add(request)
-  document.dispatchEvent(new CustomEvent<ViewportCoverageTransition>(VIEWPORT_COVERAGE_TRANSITION_EVENT, { detail: { beforeRequest: true } }))
+  doc.dispatchEvent(new CustomEvent<ViewportCoverageTransition>(VIEWPORT_COVERAGE_TRANSITION_EVENT, { detail: { beforeRequest: true } }))
   try {
     const slot = element.parentElement
     if (slot?.classList.contains("msg-artifact-slot")) {
@@ -50,16 +52,37 @@ export function openArtifactWorkspace(element: HTMLElement): void {
     }
     element.setAttribute("data-artifact-workspace", "")
     element.setAttribute("tabindex", "-1")
-    element.setAttribute("popover", "auto")
+    element.setAttribute("popover", "manual")
     element.showPopover()
     element.addEventListener("focusout", closeWorkspaceOnFocusOut)
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || hasBlockingModalLayer(doc)) return
+      if (!element.matches(":popover-open")) return
+      event.preventDefault()
+      closeArtifactWorkspace(element)
+    }
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.defaultPrevented || hasBlockingModalLayer(doc)) return
+      if (!element.matches(":popover-open")) return
+      const target = event.target
+      if (target instanceof Node && element.contains(target)) return
+      closeArtifactWorkspace(element)
+    }
+    doc.addEventListener("keydown", onKeyDown)
+    doc.addEventListener("pointerdown", onPointerDown, true)
+    workspaceDismissListeners.set(element, () => {
+      doc.removeEventListener("keydown", onKeyDown)
+      doc.removeEventListener("pointerdown", onPointerDown, true)
+    })
   } finally {
     pendingRequests.delete(request)
-    document.dispatchEvent(new CustomEvent<ViewportCoverageTransition>(VIEWPORT_COVERAGE_TRANSITION_EVENT, { detail: { beforeRequest: false } }))
+    doc.dispatchEvent(new CustomEvent<ViewportCoverageTransition>(VIEWPORT_COVERAGE_TRANSITION_EVENT, { detail: { beforeRequest: false } }))
   }
 }
 
 export function closeArtifactWorkspace(element: HTMLElement): void {
+  workspaceDismissListeners.get(element)?.()
+  workspaceDismissListeners.delete(element)
   element.removeEventListener("focusout", closeWorkspaceOnFocusOut)
   if (element.matches(":popover-open")) element.hidePopover()
   element.removeAttribute("popover")

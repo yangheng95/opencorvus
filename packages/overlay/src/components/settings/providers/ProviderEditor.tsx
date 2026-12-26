@@ -1,7 +1,7 @@
 import { modelLimitMessageKey } from "./fields"
 import { modelLimitFields } from "../../../services/provider-form"
 import { Feedback } from "../../ui/Feedback"
-import { For, Show } from "solid-js"
+import { createSignal, For, Show } from "solid-js"
 import { t, tc } from "../../../utils/i18n"
 import { isFormSubmitShortcut } from "../../../utils/keyboard"
 import { PROVIDER_ENCODINGS, validateProviderFormApi } from "../../../services/provider-form"
@@ -10,6 +10,7 @@ import { Icon } from "../../ui/Icon"
 import { AutoGrowTextarea } from "../../ui/AutoGrowTextarea"
 import { Button } from "../../ui/Button"
 import { Checkbox } from "../../ui/Checkbox"
+import { Dialog } from "../../ui/Dialog"
 import { Disclosure } from "../../ui/Disclosure"
 import { SelectField } from "../../ui/SelectField"
 import { TextField } from "../../ui/TextField"
@@ -116,6 +117,37 @@ export function ProviderEditor(props: { controller: ProvidersController; view: R
     !transportError() &&
     !modelLimitError() &&
     (!editing() || formDirty())
+  const [discardConfirmOpen, setDiscardConfirmOpen] = createSignal(false)
+  const hasUnsavedProviderInput = () => {
+    if (editing()) return formDirty()
+    return Boolean(
+      formDirty() ||
+        formApi().trim() ||
+        formModels().trim() ||
+        formName().trim() ||
+        formApiKey().trim() ||
+        formEnvKey().trim() ||
+        formId().trim(),
+    )
+  }
+  const requestCloseProviderForm = () => {
+    if (saving()) return
+    if (hasUnsavedProviderInput()) {
+      setDiscardConfirmOpen(true)
+      return
+    }
+    closeProviderForm(true)
+  }
+  const keepEditingProviderForm = () => {
+    setDiscardConfirmOpen(false)
+    queueMicrotask(() => {
+      if (refs.providerFormApiInput?.isConnected) refs.providerFormApiInput.focus({ preventScroll: true })
+    })
+  }
+  const confirmDiscardProviderForm = () => {
+    setDiscardConfirmOpen(false)
+    closeProviderForm(true)
+  }
 
 
   return (
@@ -125,7 +157,8 @@ export function ProviderEditor(props: { controller: ProvidersController; view: R
         ref={(element) => { refs.providerForm = element }}
         aria-busy={saving() || undefined}
         onKeyDown={(event) => {
-          if (handleInlineFormEscape(event, () => closeProviderForm(true), saving())) return
+          if (discardConfirmOpen()) return
+          if (handleInlineFormEscape(event, requestCloseProviderForm, saving())) return
           const target = event.target
           if (target instanceof HTMLTextAreaElement) {
             if (isFormSubmitShortcut(event, true)) {
@@ -361,7 +394,7 @@ export function ProviderEditor(props: { controller: ProvidersController; view: R
         <Show when={formError()}>{(messages) => <ProviderMessages messages={messages()} />}</Show>
 
         <div class="dialog-actions compact provider-form-actions">
-          <Button type="button" variant="outline" size="md" tone="neutral" disabled={saving()} onClick={() => closeProviderForm(true)}>
+          <Button type="button" variant="outline" size="md" tone="neutral" disabled={saving()} onClick={requestCloseProviderForm}>
             {t("common.cancel")}
           </Button>
           <Button
@@ -377,6 +410,37 @@ export function ProviderEditor(props: { controller: ProvidersController; view: R
             {saving() ? t("common.saving") : editing() ? t("provider.form.update") : t("provider.form.add")}
           </Button>
         </div>
+        <Dialog
+          open={discardConfirmOpen()}
+          title={t("mission_board.unsaved.title")}
+          onClose={keepEditingProviderForm}
+          footer={(
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                tone="neutral"
+                data-ui="provider-discard-keep"
+                onClick={keepEditingProviderForm}
+              >
+                {t("mission_board.unsaved.keep")}
+              </Button>
+              <Button
+                type="button"
+                variant="solid"
+                size="sm"
+                tone="danger"
+                data-ui="provider-discard-confirm"
+                onClick={confirmDiscardProviderForm}
+              >
+                {t("mission_board.unsaved.discard")}
+              </Button>
+            </>
+          )}
+        >
+          <p>{t("mission_board.unsaved.message")}</p>
+        </Dialog>
       </div>
     </Show>
   )

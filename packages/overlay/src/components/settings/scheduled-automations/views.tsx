@@ -54,6 +54,24 @@ function isAutomationTargetUnavailable(automation: {
   return automation.target.scope === "session" && !automation.targetSession
 }
 
+function formatAutomationFailure(rawError: string): {
+  title?: string
+  summary: string
+  details: string
+} {
+  if (rawError.includes("MissingModelConfigError") || /no model configured/i.test(rawError)) {
+    return {
+      title: t("chat.model_config_failed_title"),
+      summary: t("chat.model_config_failed_inline"),
+      details: rawError,
+    }
+  }
+  return {
+    summary: t("automations.outcome.failed"),
+    details: rawError,
+  }
+}
+
 export function ScheduledAutomationsView(props: { controller: ScheduledAutomationsController }) {
   const controller = props.controller
   const view = createAutomationViewModel(controller)
@@ -513,7 +531,19 @@ export function ScheduledAutomationsView(props: { controller: ScheduledAutomatio
                         <h4>{t("automations.prompt")}</h4>
                         <p>{automation().prompt}</p>
                         <Show when={automation().lastError}>
-                          <Feedback tone="error">{automation().lastError}</Feedback>
+                          {(rawError) => {
+                            const failure = () => formatAutomationFailure(rawError())
+                            return (
+                              <Feedback
+                                tone="error"
+                                title={failure().title}
+                                details={failure().details}
+                                data-ui="automation-last-error"
+                              >
+                                {failure().summary}
+                              </Feedback>
+                            )
+                          }}
                         </Show>
                       </section>
 
@@ -618,7 +648,21 @@ export function ScheduledAutomationsView(props: { controller: ScheduledAutomatio
                                           )}
                                         </Show>
                                         <Show when={run().error}>
-                                          <span class="automation-run-row__error">{run().error}</span>
+                                          {(rawError) => {
+                                            const failure = () => formatAutomationFailure(rawError())
+                                            return (
+                                              <Feedback
+                                                class="automation-run-row__error-feedback"
+                                                tone="error"
+                                                title={failure().title}
+                                                details={failure().details}
+                                                data-ui="automation-run-error"
+                                                data-run-id={runID}
+                                              >
+                                                {failure().summary}
+                                              </Feedback>
+                                            )
+                                          }}
                                         </Show>
                                       </div>
                                     )}

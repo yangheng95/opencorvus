@@ -7,7 +7,7 @@ import {
   type WorkspaceSettingsDismissal, selectTaskWithUILifecycle, selectConversationWithUILifecycle, openMissionSession,
   assertUserNavigationCurrent, focusComposerInput,
 } from "./navigation"
-import { captureApiAuthority, assertApiAuthorityCurrent, isApiAuthorityCurrent, apiJson } from "../services/api"
+import { ApiError, captureApiAuthority, assertApiAuthorityCurrent, isApiAuthorityCurrent, apiJson } from "../services/api"
 import { t, localeTag } from "../utils/i18n"
 import { appStore } from "../store/app"
 import { showAppDialog } from "../services/app-dialog"
@@ -42,7 +42,12 @@ import {
   renameConversationSession,
   setConversationSessionArchived,
 } from "../services/conversation-session"
-import { type SessionForkIsolation, forkConversationSession } from "../services/session-fork"
+import {
+  type SessionForkIsolation,
+  type ForkedSessionResponse,
+  forkConversationSession,
+  listConversationForks,
+} from "../services/session-fork"
 import {
   type ComposerDraftRevision,
   clearComposerDraftRevision, reportDraftFailure,
@@ -468,15 +473,37 @@ export async function forkWorkLedgerChat(
   const focusOrigin = document.activeElement
   const origin = forkSelection()
   const hasExplicitBoundary = Boolean(options.messageID || options.throughMessageID)
-  const forked = await forkConversationSession({
-    sessionID: row.sessionID,
-    directory: row.directory,
-    authority,
-    ...(options.messageID ? { messageID: options.messageID } : {}),
-    ...(options.throughMessageID ? { throughMessageID: options.throughMessageID } : {}),
-    ...(options.isolation ? { isolation: options.isolation } : {}),
-    ...(!hasExplicitBoundary && row.status === "active" ? { settledOnly: true } : {}),
-  })
+  const requestID = crypto.randomUUID()
+  let forked: ForkedSessionResponse
+  try {
+    forked = await forkConversationSession({
+      sessionID: row.sessionID,
+      directory: row.directory,
+      requestID,
+      authority,
+      ...(options.messageID ? { messageID: options.messageID } : {}),
+      ...(options.throughMessageID ? { throughMessageID: options.throughMessageID } : {}),
+      ...(options.isolation ? { isolation: options.isolation } : {}),
+      ...(!hasExplicitBoundary && row.status === "active" ? { settledOnly: true } : {}),
+    })
+  } catch (error) {
+    if (error instanceof ApiError || !isApiAuthorityCurrent(authority)) throw error
+    const existing = await listConversationForks({
+      sessionID: row.sessionID,
+      directory: row.directory,
+      authority,
+    }).catch(() => undefined)
+    const matched = existing?.find((candidate) => {
+      const forkMeta = candidate.metadata?.fork
+      return (
+        typeof forkMeta === "object" &&
+        forkMeta !== null &&
+        (forkMeta as { requestID?: unknown }).requestID === requestID
+      )
+    })
+    if (!matched) throw error
+    forked = matched
+  }
   if (!isApiAuthorityCurrent(authority)) return
   const completion = forkCompletion(forked.id, row.experience, origin, forkSelection())
   refreshWorkLedgerViews(completion.change)

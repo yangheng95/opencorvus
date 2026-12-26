@@ -20,6 +20,7 @@ export type SessionForkIsolation = "shared" | "worktree"
 export interface SessionForkRequest {
   sessionID: string
   directory: string
+  requestID?: string
   messageID?: string
   throughMessageID?: string
   isolation?: SessionForkIsolation
@@ -62,8 +63,10 @@ export function forkConversationSession(input: SessionForkRequest): Promise<Fork
     {
       method: "POST",
       authority: input.authority,
+      timeoutMilliseconds: input.isolation === "worktree" ? null : undefined,
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
+        ...(input.requestID ? { requestID: input.requestID } : {}),
         ...(input.messageID ? { messageID: input.messageID } : {}),
         ...(input.throughMessageID ? { throughMessageID: input.throughMessageID } : {}),
         ...(input.isolation ? { isolation: input.isolation } : {}),
