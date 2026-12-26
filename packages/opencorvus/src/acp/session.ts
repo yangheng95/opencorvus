@@ -89,14 +89,14 @@ export class ACPSessionManager {
       )
       .then((x) => x.data!)
 
-    const resolvedModel = model
-
+    const attached = this.tryGet(sessionId)
     const state: ACPSessionState = {
       id: sessionId,
       cwd,
       mcpServers,
       createdAt: new Date(session.time.created),
-      model: resolvedModel,
+      model: model ?? attached?.model,
+      variant: attached?.variant,
       modeId,
     }
     log.info("loading_session", sessionLogSummary(state))

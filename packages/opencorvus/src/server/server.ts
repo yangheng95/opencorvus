@@ -1,47 +1,25 @@
 import "@/application/composition"
-import {
-  InvalidInitGitParameterError as invalidInitGit,
-  isTaskCreateRequest,
-  parseTaskCreateInitGit,
-  prepareTaskCreateDirectory,
-  validateTaskCreateBodyBeforeDirectoryPrepare,
-} from "./task-create-preflight"
+import * as http from "./http-app"
 import { Log } from "../util/log"
 import { initializeContinuousGoals } from "@/continuous-goal/controller"
-import { generateOpenApi, projectRoutes, routeInventoryApp as buildRouteInventory } from "./openapi"
 import { Hono } from "hono"
-import { cors } from "hono/cors"
-import { basicAuth } from "hono/basic-auth"
-import { NamedError } from "@opencorvus-ai/util/error"
-import { routeRequiresProjectDirectory, STREAM_SOCKET_PATH } from "@opencorvus-ai/transport-protocol"
+import { STREAM_SOCKET_PATH } from "@opencorvus-ai/transport-protocol"
 import { requireServerUrl, setServerUrl } from "./runtime-url"
 import { retainNativeControlPeer } from "./native-control-peer"
-import { Flag } from "../flag/flag"
 import { lazy } from "@opencorvus-ai/util/lazy"
-import { InstanceBootstrap } from "../project/bootstrap"
-import { Instance, InstanceProcessAdmissionClosedError, runOutsideInstanceContext } from "../project/instance"
+import { Instance } from "../project/instance"
 import { createStreamSocketTransport, streamSocketWebSocketHandler, type StreamSocketOwner } from "./stream-socket"
 import { BrowserExtensionRelay, CDP_SOCKET, EXTENSION_SOCKET, localRelayRequest, type RelaySocketOwner } from "@/browser-use/extension-relay"
-import { StreamTransportRoutes } from "./routes/transport"
-import z from "zod"
-import { AuthRoutes } from "./routes/auth"
-import { GlobalRoutes } from "./routes/global"
 import { MDNS } from "./mdns"
 import { muteAISdkWarnings } from "@/runtime/shims"
-import { OverlayUI, freezeDefaultOverlayUiSource, type FrozenOverlayUiSource } from "./overlay-ui"
+import { freezeDefaultOverlayUiSource, type FrozenOverlayUiSource } from "./overlay-ui"
 import { DEFAULT_SERVER_PORT } from "./defaults"
-import { requestID, serverErrorResponse } from "./error-handler"
-import { SkillReadDiagnostics } from "@/skill/read-diagnostics"
 import { Database } from "@/storage/db"
-import { configureCorsOrigins, isAllowedCorsOrigin, isAllowedRequestOrigin } from "./cors"
+import { configureCorsOrigins } from "./cors"
 import { ServeRuntimeMemoryMetrics } from "@/runtime/memory-metrics"
 import { ListenerSettlementError, settleRuntimeAndQuiesceListener } from "./stop"
 import { ProcessSupervisor } from "@/shell/process-supervisor"
-import { selectProjectDirectory } from "./directory"
-import { Filesystem } from "@/util/filesystem"
 import { installInProcessServerApp } from "./in-process-client"
-import { projectRouteContextKind } from "./project-route-context"
-import { PersistedProjectContext } from "@/server/persisted-project-context"
 import { initializeEventProjectRecovery } from "@/engine/host-recovery"
 import { AutomationService } from "@/scheduler/automation-service"
 import { SchedulerMessageDeliveryService } from "@/protocol/scheduler-message"
@@ -143,20 +121,6 @@ export namespace Server {
       quiesce(): Promise<void>
     }
   >()
-  async function enterBoundedProjectRuntime<R>(run: () => Promise<R>): Promise<R> {
-    try {
-      return await run()
-    } finally {
-      try {
-        runOutsideInstanceContext(() =>
-          Instance.scheduleConvergence({ maximumRetained: Flag.OPENCORVUS_PROJECT_RUNTIME_CACHE_LIMIT }),
-        )
-      } catch (error) {
-        if (!(error instanceof InstanceProcessAdmissionClosedError)) throw error
-      }
-    }
-  }
-
   export const installInProcessClient: () => void = lazy(() =>
     installInProcessServerApp({ fetch: (request) => App().fetch(request) }),
   )
@@ -246,7 +210,7 @@ export namespace Server {
     let instanceSettlementGate:
       | (Disposable & { waitForIdle(inactivityTimeoutMilliseconds: number): Promise<void> })
       | undefined
-    let globalSchedulerSettlementGate: (Disposable & { commit(): void }) | undefined
+    let globalSchedulerSettlementGate: ReturnType<typeof Scheduler.acquireGlobalSettlementGate> | undefined
     let eventFireSettlementGate:
       | (Disposable & {
           commit(): void
@@ -449,7 +413,7 @@ export namespace Server {
             attempt(() => settledExecution.releaseHandoff())
             try {
               await awaitRollbackReceipts(
-                [resumeEventFires, resumeBusPublications, reconcileTaskControl],
+                [resumeEventFires, resumeBusPublications, reconcileTaskControl, globalSchedulerSettlementGate?.restored],
                 "Runtime handoff rollback recovery failed",
               )
             } catch (error) {
@@ -478,7 +442,7 @@ export namespace Server {
       attempt(() => terminated?.releaseHandoff())
       try {
         await awaitRollbackReceipts(
-          [resumeEventFires, resumeBusPublications, reconcileTaskControl],
+          [resumeEventFires, resumeBusPublications, reconcileTaskControl, globalSchedulerSettlementGate?.restored],
           "Runtime settlement admission rollback failed",
         )
       } catch (rollbackError) {
@@ -590,191 +554,22 @@ export namespace Server {
    * sidecar was launched in — on darwin .app this is `/`, which made
    * every subsequent project request 500 (rule 7: no fallback).
    */
-  export const DirectoryRequiredError = NamedError.create(
-    "DirectoryRequiredError",
-    z.object({
-      message: z.string(),
-    }),
-  )
-  export const RequestOriginForbiddenError = NamedError.create(
-    "RequestOriginForbiddenError",
-    z.object({
-      message: z.string(),
-      origin: z.string(),
-      host: z.string().optional(),
-    }),
-  )
-  export const InvalidInitGitParameterError = invalidInitGit
-
-  let projectRoutesApp: Hono | undefined
-  let projectRoutesAppPromise: Promise<Hono> | undefined
+  export const DirectoryRequiredError = http.DirectoryRequiredError
+  export const RequestOriginForbiddenError = http.RequestOriginForbiddenError
+  export const InvalidInitGitParameterError = http.InvalidInitGitParameterError
+  export const resetProjectRoutesAppForTest = http.resetProjectRoutesAppForTest
+  export const routeInventoryApp = http.routeInventoryApp
+  export const openapi = http.openapi
 
   export function url(): URL {
     return requireServerUrl()
   }
 
-  async function loadProjectRoutesApp() {
-    if (projectRoutesApp) return projectRoutesApp
-    if (!projectRoutesAppPromise) {
-      projectRoutesAppPromise = import("./routes/app")
-        .then(async (routes) => {
-          projectRoutesApp = await projectRoutes(routes)
-          return projectRoutesApp
-        })
-        .catch((error) => {
-          projectRoutesAppPromise = undefined
-          throw error
-        })
-    }
-    return projectRoutesAppPromise
-  }
-
-  export function resetProjectRoutesAppForTest() {
-    projectRoutesApp = undefined
-    projectRoutesAppPromise = undefined
-  }
-
-  export async function routeInventoryApp(): Promise<Hono> {
-    return buildRouteInventory(await import("./routes/app"))
-  }
-
   export const App: () => Hono = lazy(() => {
     installInProcessClient()
-    const source = bindOverlayUiSource()
-    return (
-      new Hono()
-        .onError(serverErrorResponse)
-        .use((c, next) => {
-          if (c.req.method === "OPTIONS") return next()
-          const password = Flag.OPENCORVUS_SERVER_PASSWORD
-          if (!password) return next()
-          const username = Flag.OPENCORVUS_SERVER_USERNAME ?? "opencorvus"
-          return basicAuth({ username, password })(c, next)
-        })
-        .use(async (c, next) => {
-          await beforeRequestForTest?.(c.req.raw)
-          const skipLogging = c.req.path === "/log" || c.req.path.startsWith("/log/")
-          const id = requestID(c)
-          c.header("x-opencorvus-request-id", id)
-          const started = Date.now()
-          if (!skipLogging) {
-            log.info("request", {
-              requestID: id,
-              method: c.req.method,
-              path: c.req.path,
-              status: "started",
-            })
-          }
-          try {
-            if (skipLogging) await next()
-            else await SkillReadDiagnostics.request(id, next)
-            if (!skipLogging) {
-              log.info("request", {
-                requestID: id,
-                method: c.req.method,
-                path: c.req.path,
-                status: "completed",
-                statusCode: c.res.status,
-                duration: Date.now() - started,
-              })
-            }
-          } catch (error) {
-            if (!skipLogging) {
-              log.error("request", {
-                requestID: id,
-                method: c.req.method,
-                path: c.req.path,
-                status: "failed",
-                duration: Date.now() - started,
-                error,
-              })
-            }
-            throw error
-          }
-        })
-        .use(async (c, next) => {
-          const origin = c.req.header("origin")
-          const host = c.req.header("host")
-          if (isAllowedRequestOrigin(origin, host)) return next()
-          throw new RequestOriginForbiddenError({
-            message: `Request Origin is not allowed: ${origin}`,
-            origin: origin!,
-            host,
-          })
-        })
-        .use(
-          cors({
-            origin(input) {
-              return isAllowedCorsOrigin(input) ? input : undefined
-            },
-            // ETag means Entity Tag, the immutable digest validator for the returned Artifact bytes.
-            exposeHeaders: [
-              "Content-Disposition",
-              "Content-Range",
-              "ETag",
-              "x-opencorvus-request-id",
-              "x-next-cursor-updated",
-              "x-next-cursor-session-id",
-            ],
-          }),
-        )
-        .route("/global/transport", StreamTransportRoutes())
-        .route("/global", GlobalRoutes())
-        .route("/auth", AuthRoutes())
-        .get("/", OverlayUI.redirectRoot)
-        .route("/ui", OverlayUI.routes(source))
-        .use(async (c, next) => {
-          // Control-plane routes must stay available even if project bootstrap is broken.
-          // /favicon.ico is browser-issued before the overlay UI sets the
-          // x-opencorvus-directory header (browsers fetch favicons before
-          // any app JS runs). Without this bypass it throws
-          // DirectoryRequiredError on every page load — noisy in logs and
-          // a real failure for non-Tauri preview windows that have no UI
-          // chance to attach the directory header. Falls through to the
-          // root router; if no handler matches, the request 404s cleanly.
-          const selectedDirectory = selectProjectDirectory({
-            queryDirectory: c.req.query("directory"),
-            headerDirectory: c.req.header("x-opencorvus-directory"),
-          })
-          if (!routeRequiresProjectDirectory(c.req.path, c.req.method)) {
-            return next()
-          }
-          if (!selectedDirectory) {
-            throw new DirectoryRequiredError({
-              message: `Project-scoped route ${c.req.path} requires ?directory= query parameter or x-opencorvus-directory header`,
-            })
-          }
-          const directory = Filesystem.resolve(selectedDirectory)
-          if (isTaskCreateRequest(c.req.path, c.req.method)) {
-            await validateTaskCreateBodyBeforeDirectoryPrepare(c.req.raw)
-            await prepareTaskCreateDirectory({
-              directory,
-              initGit: parseTaskCreateInitGit(c.req.query("init-git")),
-            })
-          }
-          const projectContext = projectRouteContextKind(c.req.path, c.req.method)
-          if (projectContext === "persisted") {
-            return enterBoundedProjectRuntime(() => PersistedProjectContext.provide({ directory, fn: () => next() }))
-          }
-          if (projectContext === "identity") {
-            return enterBoundedProjectRuntime(() => Instance.provideProjectIdentity({ directory, fn: () => next() }))
-          }
-          return enterBoundedProjectRuntime(() =>
-            Instance.provide({ directory, init: InstanceBootstrap, fn: () => next() }),
-          )
-        })
-        .all("*", async (c) => {
-          const projectApp = await loadProjectRoutesApp()
-          const response = await projectApp.fetch(c.req.raw, c.env)
-          response.headers.set("x-opencorvus-request-id", requestID(c))
-          return response
-        }) as unknown as Hono
-    )
+    return http.createHttpApp(bindOverlayUiSource(), log, request => beforeRequestForTest?.(request))
   })
 
-  export async function openapi() {
-    return generateOpenApi(await import("./routes/app"))
-  }
 
   export function initializeGlobalAutomation() {
     AutomationService.initGlobal({ createGlobalConversation: GlobalConversationService.create })

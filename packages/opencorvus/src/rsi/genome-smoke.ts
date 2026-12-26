@@ -1,4 +1,3 @@
-import path from "node:path"
 import Ajv from "ajv"
 import { transform as transformTypeScript } from "sucrase"
 import z from "zod"

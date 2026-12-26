@@ -146,7 +146,7 @@ const ProjectArchiveUnsupportedProjectResponse = z.object({
 type MissionSessionRecord = Awaited<ReturnType<typeof getMissionSessionByDirectory>>
 
 function missionRouteSession(missionID: string): Promise<MissionSessionRecord> {
-  return getMissionSessionByDirectory({ missionID, directory: Instance.directory })
+  return getMissionSessionByDirectory({ projectID: Instance.project.id, missionID, directory: Instance.directory })
 }
 
 function missionWakeBadRequest(c: Context, error: unknown): never {
@@ -545,7 +545,7 @@ export function MissionRoutes() {
           )
           return c.json(true)
         }
-        const session = await getMissionSessionByDirectory({ missionID, directory })
+        const session = await getMissionSessionByDirectory({ projectID: project.id, missionID, directory })
         if (session.projectID !== project.id) throw new NotFoundError({ message: `Mission not found: ${missionID}` })
         const body = c.req.valid("json")
         const query = c.req.valid("query")

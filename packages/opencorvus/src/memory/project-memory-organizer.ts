@@ -1,3 +1,5 @@
+import { memoryPolicy } from "./policy"
+import { storedEnvelope } from "./project/document-store"
 import { Token } from "@/util/token"
 import { replaceExact } from "@/util/replace-exact"
 import type { ModelMessage } from "ai"
@@ -504,6 +506,10 @@ export namespace ProjectMemoryOrganizer {
     // owner, including when only the configured limit or retention changed.
     const memory = (await Config.get()).experimental?.memory
     checkpoint()
+    const disabled = () => ({
+      status: "disabled" as const, revision: Database.use(db => storedEnvelope(db, projectID)?.revision ?? 0),
+    })
+    if (!memoryPolicy(memory).enabled) return disabled()
     const selection = {
       maxRollouts: memory?.max_rollouts_for_consolidation,
       maxUnusedDays: memory?.max_unused_days,
@@ -543,6 +549,10 @@ export namespace ProjectMemoryOrganizer {
             ? organizerOwner(pending[0]!)
             : rolloutOrganizerOwner(projectID, activeRollouts, rolloutDiff)
         config = await EffectiveConfig.effective(owner.scope)
+        if (!memoryPolicy(memory, config.experimental?.memory).enabled) {
+          releaseLease()
+          return disabled()
+        }
         checkpoint()
         helper = await HelperAgentRegistry.get("memory", { config })
         const modelRef = configuredDefaultModelRef(config)
@@ -681,6 +691,14 @@ export namespace ProjectMemoryOrganizer {
       const requestID =
         selected.occurrenceIDs[0] ?? `rollout-consolidate:${projectID}:r${snapshot.revision}`
       const external = input?.abort ?? new AbortController().signal
+      const stillEnabled = async () => memoryPolicy(
+        (await Config.get()).experimental?.memory,
+        (await EffectiveConfig.effective(owner.scope)).experimental?.memory,
+      ).enabled
+      if (!await stillEnabled()) {
+        releaseLease()
+        return disabled()
+      }
       const candidateText = await collectLLMText({
         context: { sessionID, provider: model.providerID, model: model.id },
         external,
@@ -702,6 +720,10 @@ export namespace ProjectMemoryOrganizer {
           }),
       })
       checkpoint()
+      if (!await stillEnabled()) {
+        releaseLease()
+        return disabled()
+      }
       const candidate = parseCandidate(candidateText)
       checkpoint()
       if (

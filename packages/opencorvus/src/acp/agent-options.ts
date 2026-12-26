@@ -1,5 +1,5 @@
 import { RequestError, type SessionConfigOption } from "@agentclientprotocol/sdk"
-import type { ACPConfig } from "./types"
+import type { ACPSessionState } from "./types"
 import { Provider } from "../provider/provider"
 import { Instance } from "@/project/instance"
 import type { VisibleMessage } from "@opencorvus-ai/sdk"
@@ -96,16 +96,18 @@ export function decodeAcpSessionListCursor(cursor: string): AcpSessionListCursor
   return { updated, sessionID }
 }
 
-// R5.1 item 8: the ACP default model has exactly ONE source — the single
-// `resolveConfiguredModelRef` resolver (session overlay > project base).
-// The previous `config.defaultModel` short-circuit was a parallel
-// production model source (rule 8) and is removed (rule 16, no compat).
-export async function defaultModel(_config: ACPConfig, cwd?: string, sessionID?: string) {
-  const directory = cwd ?? process.cwd()
-  const { resolveConfiguredModelRef } = await import("@/agent/model")
+/** State only holds explicit operator overrides. Resolve inherited choices at the point of use. */
+export async function effectiveAcpSelection(state: Pick<ACPSessionState, "id" | "cwd" | "modeId" | "model" | "variant">) {
+  const { configuredAgentVariant, resolveAgentModelRef } = await import("@/agent/model")
+  const { EffectiveConfig } = await import("@/config/effective")
   return Instance.provide({
-    directory,
-    fn: () => resolveConfiguredModelRef({ sessionID }),
+    directory: state.cwd,
+    fn: async () => {
+      const layers = await EffectiveConfig.layers({ sessionID: state.id })
+      const model = await resolveAgentModelRef(state.modeId, { layers, explicitModel: state.model })
+      const variant = state.variant ?? await configuredAgentVariant(state.modeId, layers)
+      return { model, variant }
+    },
   })
 }
 

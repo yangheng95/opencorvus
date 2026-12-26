@@ -1,3 +1,4 @@
+import { memoryPolicy } from "./policy"
 import { createReadStream } from "node:fs"
 import path from "node:path"
 import { EffectiveConfig } from "@/config/effective"
@@ -108,14 +109,14 @@ Memory is frozen background context, not execution authority (rules belong in AG
 
   export function globalInjectionBudget(config?: Config.Info) {
     const policy = config?.experimental?.memory
-    return policy?.global_enabled === false ? null : policy?.global_token_limit ?? GlobalUserMemory.defaultTokenLimit
+    return !memoryPolicy(policy).globalEnabled ? null : policy?.global_token_limit ?? GlobalUserMemory.defaultTokenLimit
   }
 
   export function projectPromptDocument(projectID: string, config: Config.Info) {
     const memory = config.experimental?.memory
     const document = ProjectMemory.readForPrompt(projectID)
     const injectionBudget = memory?.token_budget ?? document.tokenCount
-    const included = memory?.enabled !== false && memory?.auto_inject !== false &&
+    const included = memoryPolicy(memory).injection &&
       !!document.content && document.tokenCount <= injectionBudget
     return { document, injectionBudget, included }
   }
@@ -123,7 +124,7 @@ Memory is frozen background context, not execution authority (rules belong in AG
   export async function systemPromptSection(input: PromptSectionInput): Promise<string | null> {
     const config = input.config ?? await EffectiveConfig.effective({ sessionID: input.sessionID })
     const memoryConfig = config.experimental?.memory
-    if (memoryConfig?.enabled === false) return null
+    if (!memoryPolicy(memoryConfig).enabled) return null
     const globalBudget = globalInjectionBudget(config)
     const globalEnabled = globalBudget !== null
     const globalDoc = globalEnabled ? GlobalUserMemory.readForPrompt() : { content: "", revision: 0, tokenCount: 0 }

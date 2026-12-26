@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto"
-import { Database, DatabaseEffectAdmissionClosedError, eq } from "@/storage/db"
+import { Database, DatabaseEffectAdmissionClosedError } from "@/storage/db"
 import { Instance, InstanceProcessAdmissionClosedError, runInstanceBackgroundWork } from "@/project/instance"
 import { createInstanceState } from "@/project/instance-state"
 import { Project } from "@/project/project"

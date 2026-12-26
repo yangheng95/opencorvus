@@ -5,7 +5,6 @@ import {
   type RecentSessionFact,
   latestAuthenticUserTextInSession,
   cleanSingleLine,
-  stripPathsForGlobalTheme,
 } from "./scope"
 import { type WelcomeSuggestionLocale, PROMPT_VERSION } from "./contracts-and-starters"
 import * as GlobalUserMemory from "../global-user-memory-facts"
@@ -13,13 +12,11 @@ import { sanitizeMemoryText } from "../sanitize-text"
 import { ProjectMemory } from "../project-memory"
 import { sliceUtf16 } from "@/util/utf8"
 import * as SessionRolloutMemory from "../rollout-summary-facts"
-import { Database, sql, and, eq, desc, isNull } from "@/storage/db"
+import { Database, sql } from "@/storage/db"
 import { SessionTable } from "@/session/session.sql"
 import { sessionNotDeletedSql } from "@/session/retention-read"
 import { EngineTaskTable } from "@/engine/engine.sql"
 import { canonicalDigestSource } from "@/util/canonical-digest"
-import { MemoryRolloutSummaryTable } from "../memory.sql"
-import { belongsToRegisteredProject } from "@/project/project.sql"
 
 export function collectWelcomeEvidence(
   resolved: ResolvedSuggestionScope,
@@ -154,72 +151,13 @@ export function collectWelcomeEvidence(
     }
   }
 
-  // Global Welcome Page (no project selected) — strictly abstract workflow themes + personal preferences.
-  const globalHistory = Database.use((db) => {
-    const rollouts = db
-      .select({
-        sessionID: MemoryRolloutSummaryTable.session_id,
-        title: MemoryRolloutSummaryTable.title,
-        outcome: MemoryRolloutSummaryTable.outcome,
-        updatedAt: MemoryRolloutSummaryTable.time_updated,
-      })
-      .from(MemoryRolloutSummaryTable)
-      .where(
-        and(
-          belongsToRegisteredProject(MemoryRolloutSummaryTable.project_id),
-          eq(MemoryRolloutSummaryTable.extraction_status, "ready"),
-          sessionNotDeletedSql(MemoryRolloutSummaryTable.session_id),
-        ),
-      )
-      .orderBy(desc(MemoryRolloutSummaryTable.time_updated))
-      .limit(8)
-      .all()
-
-    const recentRoots = db
-      .select({
-        id: SessionTable.id,
-        kind: SessionTable.kind,
-        title: SessionTable.title,
-        updatedAt: SessionTable.time_updated,
-      })
-      .from(SessionTable)
-      .where(
-        and(
-          isNull(SessionTable.parent_id),
-          belongsToRegisteredProject(SessionTable.project_id),
-          sql`${SessionTable.kind} IN ('assistant', 'root', 'mission')`,
-          sessionNotDeletedSql(SessionTable.id),
-        ),
-      )
-      .orderBy(desc(SessionTable.time_updated))
-      .limit(8)
-      .all()
-
-    return { rollouts, recentRoots }
-  })
-
-  const themeLines: string[] = []
-  for (const r of globalHistory.rollouts) {
-    const cleaned = stripPathsForGlobalTheme(r.title)
-    if (cleaned) themeLines.push(`- [${r.outcome || "recent"}] ${cleaned}`)
-  }
-  if (themeLines.length < 6) {
-    const seen = new Set(globalHistory.rollouts.map((r) => r.sessionID))
-    for (const s of globalHistory.recentRoots) {
-      if (seen.has(s.id)) continue
-      const cleaned = stripPathsForGlobalTheme(s.title)
-      if (cleaned && !/^new\s/i.test(cleaned)) themeLines.push(`- [${s.kind}] ${cleaned}`)
-      if (themeLines.length >= 8) break
-    }
-  }
-
-  const hasPersonalizationSignal = Boolean(safeGlobalPrefs || themeLines.length > 0)
+  // Only explicitly shared preferences have a repository-independent owner.
+  const hasPersonalizationSignal = Boolean(safeGlobalPrefs)
   const sourceDigest = canonicalDigestSource("welcome-suggestions-source", {
     promptVersion: PROMPT_VERSION,
     scopeKey: "global",
     locale,
     globalPrefRevision: globalPrefs.revision,
-    themes: themeLines,
   }).sha256
 
   const lines = [
@@ -229,8 +167,6 @@ export function collectWelcomeEvidence(
     ...(policy.globalEnabled
       ? ["=== USER PERSONAL PREFERENCES ===", safeGlobalPrefs || "(none recorded yet)", ""]
       : []),
-    "=== RECENT WORKFLOW THEMES ACROSS SESSIONS (REPOSITORY-AGNOSTIC) ===",
-    themeLines.length > 0 ? themeLines.join("\n") : "(none)",
   ]
 
   return {
@@ -239,6 +175,6 @@ export function collectWelcomeEvidence(
     hasPersonalizationSignal,
     sourceDigest,
     renderedEvidence: lines.join("\n"),
-    ownerSessionID: globalHistory.recentRoots[0]?.id,
+    ownerSessionID: undefined,
   }
 }

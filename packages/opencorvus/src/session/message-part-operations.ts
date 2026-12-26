@@ -63,6 +63,51 @@ export const removeMessage = fn(
   },
 )
 
+export function removePartInTransaction(
+  db: Database.TxOrDb,
+  input: { sessionID: string; messageID: string; partID: string },
+) {
+  Database.requireActiveTransaction("removePartInTransaction")
+  assertSessionDeletionAdmissionInTransaction(db, input.sessionID)
+  assertMutationOwner(db, input.sessionID, true)
+  const target = db.select({ partID: PartTable.id, toolID: ToolPartRequestTable.id })
+    .from(MessageTable)
+    .leftJoin(PartTable, and(eq(PartTable.id, input.partID), eq(PartTable.message_id, MessageTable.id)))
+    .leftJoin(ToolPartRequestTable, and(
+      eq(ToolPartRequestTable.id, input.partID), eq(ToolPartRequestTable.message_id, MessageTable.id),
+    ))
+    .where(and(eq(MessageTable.id, input.messageID), eq(MessageTable.session_id, input.sessionID))).get()
+  if (!target) throw new NotFoundError({ message: `Message not found: ${input.messageID}` })
+  if (!target.partID && !target.toolID) throw new NotFoundError({ message: `Part not found: ${input.partID}` })
+  assertTaskRootMessageMutable(db, input.messageID)
+  assertCheckpointMutable(db, input)
+  if (target.toolID) throw new ImmutableContentError(`Tool request Part ${input.partID} is immutable`, "immutable_tool_request")
+  const removed = db.delete(PartTable)
+    .where(and(eq(PartTable.id, input.partID), eq(PartTable.message_id, input.messageID)))
+    .returning({
+      type: sql<string>`json_extract(${PartTable.data}, '$.type')`,
+      url: sql<string | null>`json_extract(${PartTable.data}, '$.url')`,
+    })
+    .get()
+  const partType = removed?.type
+  if (!partType) throw new HostProcessingFaultError(`Removed Part ${input.partID} is missing its persisted type`)
+  if (partType === "interactive-artifact") ArtifactSpace.syncMessageInTransaction(db, input.messageID)
+  if (partType === "file") {
+    ArtifactSpace.removeSessionFilePartInTransaction(db, {
+      messageID: input.messageID,
+      partID: input.partID,
+      url: removed.url,
+    })
+  }
+  SessionRolloutMemory.invalidateConversation(db, input.sessionID)
+  Bus.publishOwnedInTransaction(Message.Event.PartRemoved, {
+    sessionID: input.sessionID,
+    messageID: input.messageID,
+    partID: input.partID,
+    partType,
+  })
+}
+
 export const removePart = fn(
   z.object({
     sessionID: Identifier.schema("session"),
@@ -71,44 +116,7 @@ export const removePart = fn(
   }),
   async (input) => {
     withMutationTransaction((db) => {
-      assertSessionDeletionAdmissionInTransaction(db, input.sessionID)
-      assertMutationOwner(db, input.sessionID, true)
-      const target = db.select({ partID: PartTable.id, toolID: ToolPartRequestTable.id })
-        .from(MessageTable)
-        .leftJoin(PartTable, and(eq(PartTable.id, input.partID), eq(PartTable.message_id, MessageTable.id)))
-        .leftJoin(ToolPartRequestTable, and(
-          eq(ToolPartRequestTable.id, input.partID), eq(ToolPartRequestTable.message_id, MessageTable.id),
-        ))
-        .where(and(eq(MessageTable.id, input.messageID), eq(MessageTable.session_id, input.sessionID))).get()
-      if (!target) throw new NotFoundError({ message: `Message not found: ${input.messageID}` })
-      if (!target.partID && !target.toolID) throw new NotFoundError({ message: `Part not found: ${input.partID}` })
-      assertTaskRootMessageMutable(db, input.messageID)
-      assertCheckpointMutable(db, input)
-      if (target.toolID) throw new ImmutableContentError(`Tool request Part ${input.partID} is immutable`, "immutable_tool_request")
-      const removed = db.delete(PartTable)
-        .where(and(eq(PartTable.id, input.partID), eq(PartTable.message_id, input.messageID)))
-        .returning({
-          type: sql<string>`json_extract(${PartTable.data}, '$.type')`,
-          url: sql<string | null>`json_extract(${PartTable.data}, '$.url')`,
-        })
-        .get()
-      const partType = removed?.type
-      if (!partType) throw new HostProcessingFaultError(`Removed Part ${input.partID} is missing its persisted type`)
-      if (partType === "interactive-artifact") ArtifactSpace.syncMessageInTransaction(db, input.messageID)
-      if (partType === "file") {
-        ArtifactSpace.removeSessionFilePartInTransaction(db, {
-          messageID: input.messageID,
-          partID: input.partID,
-          url: removed.url,
-        })
-      }
-      SessionRolloutMemory.invalidateConversation(db, input.sessionID)
-      Bus.publishOwnedInTransaction(Message.Event.PartRemoved, {
-        sessionID: input.sessionID,
-        messageID: input.messageID,
-        partID: input.partID,
-        partType,
-      })
+      removePartInTransaction(db, input)
     })
     return input.partID
   },

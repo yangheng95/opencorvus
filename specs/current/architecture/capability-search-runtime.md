@@ -496,7 +496,7 @@ enforces the identical rule.
   configuration, and definition digests. They also re-read the exact inventory
   before final lifecycle input, the plugin hook, and business `tools/call`.
   Call-time MCP binding drift throws typed `McpCatalogBindingStaleError`
-  (`src/mcp/index.ts`, treated as fatal in `src/session/processor.ts` and
+  (defined in `src/mcp/contracts.ts`, treated as fatal in `src/session/processor-tool-batch.ts` and
   `src/tool/dispatcher.ts`) before those final boundaries. An MCP App
   partial-input participant may already have been published; stale preflight
   settles that existing participant in its error lifecycle with the source

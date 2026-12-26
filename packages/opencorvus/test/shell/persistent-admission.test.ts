@@ -35,6 +35,7 @@ function worker(cwd: string, status = "0") {
     const token = header.split(" ")[1]
     const complete = (dir: string) => {
       stdout.write(`ready\n__OC_OUT_${token}__:${status}:${dir}\0`)
+      if (cmd === "stdout-only") return
       stderr.write(`\n__OC_ERR_${token}__\n`)
     }
     if (cmd === "hold") held.resolve(complete)
@@ -64,10 +65,20 @@ test("the native worker reports its directory across consecutive framed commands
     : "/bin/sh"
   const cwd = path.join(project.path, windows ? " inner space" : " inner\nspace ")
   await mkdir(cwd)
-  const execute = (command: string) => registry.execute({
-    sessionID: "native-frames", shellID: "directory", timeoutMs: 15000, abort: AbortSignal.timeout(20000),
-    command, spawnInput: { shell, cwd, env: process.env, spawn: ProcessSupervisor.spawnHostShell },
-  })
+  let spawnMs: number | undefined
+  const execute = async (command: string) => {
+    const result = await registry.execute({
+      sessionID: "native-frames", shellID: "directory", timeoutMs: 15000, abort: AbortSignal.timeout(20000),
+      command, spawnInput: { shell, cwd, env: process.env, spawn: async options => {
+        const started = performance.now()
+        const handle = await ProcessSupervisor.spawnHostShell(options)
+        spawnMs = performance.now() - started
+        return handle
+      } },
+    })
+    if (result.stopped) throw new Error(JSON.stringify({ spawnMs, stopped: result.stopped }))
+    return result
+  }
   try {
     const first = await execute(windows ? "[Console]::Write('first')" : "printf first")
     const next = await execute(windows ? "[Console]::Write('second')" : "printf second")
@@ -260,4 +271,18 @@ test("a failed pipe reports the original output failure after physical exit", as
   child.output.reject(failure)
   child.exit.resolve(0)
   await expect(completion).rejects.toBe(failure)
+})
+
+test("timeout snapshots the completed stdout frame before termination drains either pipe", async () => {
+  const child = worker(process.cwd())
+  const result = await registry.execute({
+    sessionID: "timing", shellID: "partial", command: "stdout-only", timeoutMs: 100,
+    abort: AbortSignal.timeout(5000),
+    spawnInput: { shell: "bash", cwd: process.cwd(), env: {}, spawn: async () => child.handle },
+  })
+  const stop = result.stopped
+  if (stop?.kind !== "timeout") throw new Error("Expected the incomplete frame to time out")
+  expect([stop.stdoutDone, stop.stderrDone]).toEqual([true, false])
+  expect(stop.firstOutMs).toBeGreaterThanOrEqual(0)
+  expect(stop.elapsedMs).toBeGreaterThanOrEqual(stop.firstOutMs!)
 })

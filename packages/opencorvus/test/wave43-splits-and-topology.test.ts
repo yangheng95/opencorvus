@@ -39,12 +39,15 @@ const prefix = "packages/opencorvus/src/"
 const modulePath = (name: string) => prefix + name + ".ts"
 
 const owners = [
-  ["session/loop", "session/turn-completion"],
+  ["session/loop", "session/loop-active-turn"],
+  ["session/loop-active-turn", "session/turn-completion"],
   ["session/processor", "session/repeated-tool-call"],
   ["session/message", "session/tool-result-projection"],
   ["session/context-diagnostics", "session/context-composition"],
   ["agent/runner", "agent/worker-settlement"],
   ["engine/agent-coordination", "engine/coordination-projection"],
+  ["engine/agent-coordination", "engine/coordination-outcomes"],
+  ["engine/coordination-outcomes", "engine/coordination-projection"],
   ["engine/persist", "engine/goal-graph-integrity"],
   ["bus/index", "bus/outbox-facts"],
   ["expert-squad/manager/import", "expert-squad/package-archive-input"],
@@ -61,7 +64,8 @@ const owners = [
   ["shell/process-supervisor/task-spawn", "engine/task-process-execution"],
   ["config/effective", "session/ownership-reader"],
   ["memory/project/read", "memory/global-user-memory-facts"],
-  ["session/index", "memory/rollout-summary-facts"],
+  ["session/index", "session/message-part-operations"],
+  ["session/message-part-operations", "memory/rollout-summary-facts"],
   ["session/message", "session/compaction-context"],
 ] as const
 

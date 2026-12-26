@@ -49,7 +49,9 @@ export async function executeRecurring(
   const targets = await executionTargets(job, fireID)
   const runIDs = targets.map((target) => deterministicAutomationID("atr", fireID, automationTargetIdentity(target)))
   await runtimeState.beforeRunReservationForTest?.()
-  const terminalAtReservation = Database.immediateTransaction((db) => {
+  const advance = <T>(run: (read: (at: number) => number | null) => T) =>
+    Recurrence.withSuccessor(reschedule ? job.recurrence : null, Math.max(scheduledDue, Date.now()), run)
+  const terminalAtReservation = advance(read => Database.immediateTransaction((db) => {
     const { lease, now } = ownedControlLeaseInTransaction(db, "automation", job.id, owner)
     if (!lease) {
       throw new AutomationRunningConflictError({
@@ -151,7 +153,7 @@ export async function executeRecurring(
         ensureScheduledAutomationFireFrontierInTransaction(
           db,
           latest,
-          Recurrence.nextRun(job.recurrence!, Math.max(scheduledDue, completedAt)),
+          read(Math.max(scheduledDue, completedAt)),
           completedAt,
         )
       } else {
@@ -171,7 +173,7 @@ export async function executeRecurring(
       return true
     }
     return false
-  })
+  }))
   await runtimeState.afterRunReservationForTest?.({ runIDs })
   if (terminalAtReservation) return fireID
   inactivityFence.touch("target occurrences reserved")
@@ -344,13 +346,13 @@ export async function executeRecurring(
   const failures = [...deferred.values()].filter((result) => result.status === "rejected")
   const exhausted = Math.max(job.failure_count + 1, job.attempt_ordinal) >= MAX_FIRE_ATTEMPTS
   inactivityFence.touch("durable fire settlement")
-  const { retryAt, nextRun } = Database.immediateTransaction((tx) => {
+  const { retryAt, nextRun } = advance(read => Database.immediateTransaction((tx) => {
     const { lease, committedAt } = completionLease(tx)
     const retryAt = failures.length && !exhausted ? automationRetryAt(job.failure_count + 1, committedAt) : null
     const nextRun = retryAt
       ? retryAt
       : reschedule
-        ? Recurrence.nextRun(job.recurrence!, Math.max(scheduledDue, committedAt))
+        ? read(Math.max(scheduledDue, committedAt))
         : job.next_run
     if (retryAt) {
       deferAutomationFireFrontierInTransaction(tx, {
@@ -391,7 +393,7 @@ export async function executeRecurring(
     })
     publishAutomationExecutionChange(job.id)
     return { retryAt, nextRun }
-  })
+  }))
   log.info("automation fire completed", {
     jobId: job.id,
     fireID,

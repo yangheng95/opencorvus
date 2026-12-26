@@ -8,8 +8,8 @@ type SessionRow = typeof SessionTable.$inferSelect
 /** The ownerless inbox cursor is internal execution state. Public Session
  * metadata, forks and metadata patches cannot copy or replace it. */
 export function publicSessionMetadata(metadata: Info["metadata"]) {
-  if (!metadata || !Object.hasOwn(metadata, "inboxHandoff")) return metadata
-  const { inboxHandoff: _cursor, ...visible } = metadata
+  if (!metadata || (!Object.hasOwn(metadata, "inboxHandoff") && !Object.hasOwn(metadata, "dynamicMember"))) return metadata
+  const { inboxHandoff: _cursor, dynamicMember: _member, ...visible } = metadata
   return visible
 }
 

@@ -1,3 +1,5 @@
+import { ContextBudget } from "@/session/context-budget"
+import { RequestBudget } from "@/session/request-budget"
 import { memoryDeadline } from "./deadline"
 import * as GlobalFacts from "./global-user-memory-facts"
 import { GlobalMemoryTokenLimit } from "@/config/schema"
@@ -168,6 +170,8 @@ export namespace GlobalUserMemory {
 
     if (!diff.hasChanges && snapshot.status === "idle") return { status: snapshot.status, revision: snapshot.revision }
 
+    let admitted = sources
+    let removed = diff.removed
     const leaseID = randomUUID()
     const occupied = Database.immediateTransaction(db => {
       const current = ensureEnvelopeInTransaction(db)
@@ -202,20 +206,22 @@ export namespace GlobalUserMemory {
         if (document || status === "capacity_reached" || lease.expiresAt <= now) {
           // Reordering alone does not invalidate the evidence already sent.
           const changed = [...live.values()].some(item => latest.live.get(item.sourceKey)?.digest !== item.digest)
-          const restored = diff.removed.some(item => latest.live.has(item.sourceKey))
+          const restored = removed.some(item => latest.live.has(item.sourceKey))
           if (lease.expiresAt <= now || changed || restored) {
             status = diffGlobalSources(current.consolidatedSources, latest).hasChanges ? "retry_wait" : "idle"
             document = undefined
           }
         }
         const revision = current.revision + (document ? 1 : 0)
+        const forgotten = new Set(removed.map(item => item.sourceKey))
+        const replaced = new Set(admitted.map(item => item.sourceKey))
         const retainedManualBaseline = current.manualBaselineSources.filter(
-          item => live.get(item.sourceKey)?.digest === item.digest,
+          item => !forgotten.has(item.sourceKey) && !replaced.has(item.sourceKey),
         )
         const consolidated = new Map(current.consolidatedSources
-          .filter(item => live.has(item.sourceKey))
+          .filter(item => !forgotten.has(item.sourceKey))
           .map(item => [item.sourceKey, item]))
-        for (const item of sources) consolidated.set(item.sourceKey, live.get(item.sourceKey)!)
+        for (const item of admitted) consolidated.set(item.sourceKey, live.get(item.sourceKey)!)
         const consolidatedSources = document ? [...consolidated.values()] : current.consolidatedSources
         const outstanding = diffGlobalSources(consolidatedSources, latest).hasChanges
         if (document && outstanding) status = "retry_wait"
@@ -251,10 +257,11 @@ export namespace GlobalUserMemory {
         : resolvedSessionID
           ? { sessionID: resolvedSessionID }
           : undefined
+      const config = await EffectiveConfig.effective(scope)
       let organizer: Awaited<ReturnType<typeof memoryOrganizer>>
       try {
         // Attribution selects the provider and model, never document policy.
-        organizer = await memoryOrganizer(await EffectiveConfig.effective(scope))
+        organizer = await memoryOrganizer(config)
       } catch (error) {
         if (error instanceof MissingModelConfigError) {
           return settle("unavailable")
@@ -264,45 +271,29 @@ export namespace GlobalUserMemory {
 
       input?.abort?.throwIfAborted()
 
-      const diffLines: string[] = ["GLOBAL PREFERENCE SOURCE DIFF"]
-      if (diff.added.length > 0) {
-        diffLines.push("\nADDED SOURCES:")
-        for (const item of diff.added) {
-          diffLines.push(`- [${item.sourceKey}] ${item.label}`)
-          for (const sig of item.signals) diffLines.push(`  - ${sig}`)
-        }
+      const budget = Math.min(config.experimental?.memory?.organizer_input_token_budget ?? 32_000,
+        ContextBudget.usable({ config, model: organizer.model }) - 2_000)
+      const added = new Set(diff.added)
+      const updated = new Set(diff.updated)
+      const manual = new Map(snapshot.manualBaselineSources.map(item => [item.sourceKey, item.digest]))
+      const evidence = sources.filter(item => manual.get(item.sourceKey) !== item.digest)
+      const countAll = diff.removed.length + evidence.length
+      const sourceWindow = (count: number) => {
+        const removals = diff.removed.slice(0, count)
+        const active = evidence.slice(0, count - removals.length)
+        const changes = active.flatMap(item => added.has(item) ? [`ADDED [${item.sourceKey}]`]
+          : updated.has(item) ? [`UPDATED [${item.sourceKey}]`] : [])
+        return [
+          `GLOBAL PREFERENCE SOURCE DIFF. Active sources: ${live.size}. Omitted entries: ${countAll - count}.`,
+          ...changes,
+          ...(removals.length ? ["REMOVED SOURCES (purge claims supported ONLY by these):"] : []),
+          ...removals.flatMap(item => [`- [${item.sourceKey}] ${item.label}`, ...item.signals.map(signal => `  - ${signal}`)]),
+          active.length === evidence.length ? "ALL CURRENTLY ACTIVE SOURCES:" : "ACTIVE SOURCES IN THIS WINDOW:",
+          ...active.map(item => `- [${item.sourceKey}] ${item.label}: ${item.signals.join(" | ")}`),
+        ].join("\n")
       }
-      if (diff.updated.length > 0) {
-        diffLines.push("\nUPDATED SOURCES:")
-        for (const item of diff.updated) {
-          diffLines.push(`- [${item.sourceKey}] ${item.label}`)
-          for (const sig of item.signals) diffLines.push(`  - ${sig}`)
-        }
-      }
-      if (diff.removed.length > 0) {
-        diffLines.push("\nREMOVED SOURCES (purge claims supported ONLY by these):")
-        for (const item of diff.removed) {
-          diffLines.push(`- [${item.sourceKey}] ${item.label}`)
-          for (const sig of item.signals) diffLines.push(`  - ${sig}`)
-        }
-      }
-      const manualBaselineMap = new Map(
-        (snapshot.manualBaselineSources ?? []).map((item) => [item.sourceKey, item.digest]),
-      )
-      const unabsorbedSources = sources.filter(
-        (item) => manualBaselineMap.get(item.sourceKey) !== item.digest,
-      )
-      diffLines.push("\nALL CURRENTLY ACTIVE SOURCES:")
-      if (unabsorbedSources.length === 0) {
-        diffLines.push("(none)")
-      } else {
-        for (const item of unabsorbedSources) {
-          diffLines.push(`- [${item.sourceKey}] ${item.label}: ${item.signals.join(" | ")}`)
-        }
-      }
-
       const hasManualBaseline = snapshot.manualBaseline || snapshot.manualBaselineSources.length > 0
-      const messages: ModelMessage[] = [
+      const render = (count: number): ModelMessage[] => [
         {
           role: "user",
           content: [
@@ -317,10 +308,24 @@ export namespace GlobalUserMemory {
         },
         {
           role: "user",
-          content: diffLines.join("\n"),
+          content: sourceWindow(count),
         },
       ]
 
+      const fits = (count: number) => RequestBudget.estimate({
+        system: [GLOBAL_CONSOLIDATION_PROMPT], messages: render(count),
+      }).totalTokensEst <= budget
+      if (!fits(Math.min(countAll, 1))) return settle("capacity_reached")
+      let count = 0
+      let upper = Math.min(countAll, 128)
+      while (count < upper) {
+        const middle = Math.ceil((count + upper) / 2)
+        if (fits(middle)) count = middle
+        else upper = middle - 1
+      }
+      removed = diff.removed.slice(0, count)
+      admitted = evidence.slice(0, count - removed.length)
+      const messages = render(count)
       const rawCandidate = await organizer.stream({
         sessionID: resolvedSessionID ?? "global",
         requestID: `global-user-memory:${snapshot.revision}`,

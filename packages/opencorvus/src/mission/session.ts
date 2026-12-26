@@ -449,10 +449,11 @@ export function findExistingMissionSession(input: { missionID: string; directory
 export async function getMissionSessionByDirectory(input: {
   missionID: string
   directory: string
-}): Promise<MissionSession> {
+} & ({ projectID: string } | { sessionID: string })): Promise<MissionSession> {
   const directory = normalizeDirectory(input.directory)
   return Database.use((db) => {
     const row = db.select().from(SessionTable).where(and(
+      "projectID" in input ? eq(SessionTable.project_id, input.projectID) : eq(SessionTable.id, input.sessionID),
       eq(SessionTable.directory, directory),
       eq(SessionTable.kind, "mission"),
       sql`json_extract(${SessionTable.metadata}, '$.mission.id') = ${input.missionID}`,
@@ -494,7 +495,7 @@ type GlobalMissionProcessRecoveryCandidate = {
 
 /**
  * Discover standalone Mission Sessions whose canonical reducer has work:
- * either a delete-retention intent lacks its Session tombstone, the latest
+ * either a delete-retention intent lacks its physical cleanup receipt, the latest
  * execution fact is `closing`, or a process-owned Turn did not settle.
  * Discovery is only a hint; the reconciler re-reads exact facts.
  */
@@ -514,7 +515,6 @@ export function listGlobalMissionProcessRecoveryCandidates(input: {
       .where(
         and(
           eq(SessionTable.kind, "mission"),
-          sessionNotDeletedSql(SessionTable.id),
           belongsToRegisteredProject(SessionTable.project_id),
           input.scopeProjectID ? eq(SessionTable.project_id, input.scopeProjectID) : undefined,
           input.sessionID ? eq(SessionTable.id, input.sessionID) : undefined,
@@ -528,10 +528,18 @@ export function listGlobalMissionProcessRecoveryCandidates(input: {
                 WHERE delete_request.aggregate_type = 'session'
                   AND delete_request.aggregate_id = ${SessionTable.id}
                   AND delete_request.type = 'mission.retention.delete_requested'
+                  AND NOT EXISTS (
+                    SELECT 1 FROM protocol_event AS receipt
+                    WHERE receipt.aggregate_type = 'stream'
+                      AND receipt.aggregate_id = delete_request.correlation_id
+                      AND receipt.type = 'mission.retention.cleanup_completed'
+                      AND receipt.causation_id = delete_request.id
+                  )
               )
             )
             OR (
-              ${SessionTable.time_archived} IS NULL
+              ${sessionNotDeletedSql(SessionTable.id)}
+              AND ${SessionTable.time_archived} IS NULL
               AND (
             EXISTS (
               SELECT 1

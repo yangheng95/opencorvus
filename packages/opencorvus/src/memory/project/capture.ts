@@ -1,3 +1,6 @@
+import { ProjectInstanceContext } from "@/project/instance-context"
+import { stateSource } from "@/config/project"
+import { memoryPolicy } from "../policy"
 import { UserInputProvenance } from "../user-input-provenance"
 import { Database, eq } from "@/storage/db"
 import { Message } from "@/session/message"
@@ -6,6 +9,12 @@ import { owner, insert, safeAttachment, previousContext } from "./evidence"
 import { Entry, sanitizeText, sanitizeJSON } from "../project-memory-entry"
 import { SEMANTIC_VERSION } from "./contracts"
 import z from "zod"
+
+function captureEnabled(projectID: string) {
+  const scope = ProjectInstanceContext.tryUse()
+  if (!scope || scope.project.id !== projectID) return false
+  return memoryPolicy(stateSource.peekResolved(scope.directory)?.config.experimental?.memory).enabled
+}
 
 export const userInputExtra = UserInputProvenance.create
 
@@ -16,6 +25,7 @@ export function captureMessageInTransaction(db: Database.TxOrDb, input: { info: 
     return { classification: "copied_context" as const, messageID: input.info.id }
   const session = db.select().from(SessionTable).where(eq(SessionTable.id, input.info.sessionID)).get()
   if (!session) throw new Error(`Project memory Session not found: ${input.info.sessionID}`)
+  if (!captureEnabled(session.project_id)) return { classification: "disabled" as const, messageID: input.info.id }
   const literal = marker.literalText
   const resolvedOwner = owner(db, { sessionID: session.id, text: literal })
   return insert(
@@ -62,6 +72,7 @@ export function captureOccurrenceInTransaction(
     attachments?: Array<{ url: string; mime: string; filename?: string; size?: number }>
   },
 ) {
+  if (!captureEnabled(input.projectID)) return { classification: "disabled" as const, occurrenceID: input.occurrenceID }
   const resolvedOwner = owner(db, { sessionID: input.sessionID, taskID: input.taskID, text: input.text })
   return insert(
     db,

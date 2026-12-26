@@ -13,7 +13,6 @@ import { canonicalJSONValue } from "@/util/canonical-digest"
 import {
   MissionAcceptanceGapSchema,
   type MissionAcceptanceCriterion,
-  type MissionAcceptanceCriterionResponsibility,
   type MissionAcceptanceGap,
   type MissionAcceptanceOpenCriterion,
 } from "./acceptance-gap"

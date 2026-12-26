@@ -1,3 +1,4 @@
+import { convergeProjectMemory } from "@/memory/project/convergence"
 import { acquireRegistrationAdmissions, capturePhysicalRegistrationAuthority } from "./registration-authority"
 import { ProjectDirectoryAdmission } from "./directory-admission"
 import { ArtifactSpaceChangeTable, ArtifactSpaceEntryTable, ArtifactSpacePinTable } from "@/artifact-space/artifact-space.sql"
@@ -450,6 +451,9 @@ export namespace ProjectIdentityConvergence {
         }
         for (const mapping of MUTABLE_DOMAIN_MAPPINGS) {
           migratedRows[mapping.name] = mapping.referencedRows(db, duplicateProjectIDs)
+        }
+        convergeProjectMemory(db, canonicalProjectID, duplicateProjectIDs)
+        for (const mapping of MUTABLE_DOMAIN_MAPPINGS) {
           mapping.migrate(db, canonicalProjectID, duplicateProjectIDs)
         }
         for (const mapping of EPHEMERAL_CACHE_MAPPINGS) {

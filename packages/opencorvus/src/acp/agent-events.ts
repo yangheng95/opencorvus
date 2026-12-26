@@ -135,17 +135,19 @@ export class AcpEvents {
   protected async handleEvent(event: Event) {
     switch (event.type) {
       case "permission.asked": {
-        this.projectPermissionRequest(event.properties)
+        await this.hydrateActiveSessions()
         return
       }
 
       case "message.part.updated": {
-        log.info("message part updated", { event: event.properties })
         const props = event.properties
         const part = props.part
         const session = this.sessionManager.tryGet(part.sessionID)
         if (!session) return
-        const sessionId = session.id
+        log.info("message part updated", {
+          sessionID: session.id, messageID: part.messageID, partID: part.id, type: part.type,
+          ...(part.type === "tool" && { status: part.state.status }),
+        })
 
         if (part.type === "tool") await this.projectTool(part, session.cwd)
         return
@@ -172,21 +174,25 @@ export class AcpEvents {
     }
   }
 
-  protected projectPermissionRequest(permission: PermissionRequest): void {
+  protected projectPermissionRequest(permission: PermissionRequest, rootID: string): void {
     if (this.projectedPermissionRequests.has(permission.id)) return
-    const session = this.sessionManager.tryGet(permission.sessionID)
-    if (!session) return
+    if (!this.sessionManager.tryGet(rootID)) return
     this.projectedPermissionRequests.add(permission.id)
 
-    const prev = this.permissionQueues.get(permission.sessionID) ?? Promise.resolve()
+    let generation = this.sessionManager.tryGet(rootID)
+    const prev = this.permissionQueues.get(rootID) ?? Promise.resolve()
     const next = prev
       .then(async () => {
+        // A queued request follows the attachment, including replacement during the read.
+        const session = this.sessionManager.tryGet(rootID)
+        generation = session
+        if (!session) return
         const directory = session.cwd
-        const current = (await durablePendingPermissionsForSession({ sdk: this.sdk, sessionID: permission.sessionID, directory, signal: this.eventAbort.signal }))
-          .find(request => request.id === permission.id)
-        if (!current || this.eventAbort.signal.aborted || this.sessionManager.tryGet(current.sessionID) !== session) return
+        const current = (await this.pendingPermissions(rootID, directory))
+          .find(request => request.id === permission.id && request.sessionID === permission.sessionID)
+        if (!current || this.eventAbort.signal.aborted || this.sessionManager.tryGet(rootID) !== session) return
         const res = await this.connection.requestPermission({
-          sessionId: current.sessionID,
+          sessionId: rootID,
           _meta: { requestID: current.id },
           toolCall: {
             toolCallId: current.toolCallID,
@@ -210,7 +216,7 @@ export class AcpEvents {
             } satisfies PermissionOption
           }),
         })
-        if (res.outcome.outcome !== "selected" || this.eventAbort.signal.aborted) return
+        if (res.outcome.outcome !== "selected" || this.eventAbort.signal.aborted || this.sessionManager.tryGet(rootID) !== session) return
         await this.sdk.permission.reply({
           requestID: permission.id,
           decision: res.outcome.optionId as "allow_once" | "allow_task" | "allow_project" | "deny",
@@ -224,17 +230,19 @@ export class AcpEvents {
       .finally(() => {
         // Deduplicate only queued and visible requests. The ledger owns the outcome across reconnects.
         this.projectedPermissionRequests.delete(permission.id)
-        if (this.permissionQueues.get(permission.sessionID) === next) {
-          this.permissionQueues.delete(permission.sessionID)
+        if (!this.eventAbort.signal.aborted && this.sessionManager.tryGet(rootID) !== generation)
+          this.projectPermissionRequest(permission, rootID)
+        if (this.permissionQueues.get(rootID) === next) {
+          this.permissionQueues.delete(rootID)
         }
       })
-    this.permissionQueues.set(permission.sessionID, next)
+    this.permissionQueues.set(rootID, next)
   }
 
-  private async hydrateActiveSessions() {
+  protected async hydrateActiveSessions() {
     await Promise.all(this.sessionManager.active().map(async ({ id, cwd }) => {
       try {
-        for (const permission of await this.pendingPermissions(id, cwd)) this.projectPermissionRequest(permission)
+        for (const permission of await this.pendingPermissions(id, cwd)) this.projectPermissionRequest(permission, id)
       } catch (error) {
         if (!this.eventAbort.signal.aborted) log.error("ACP permission hydration failed", { sessionID: id, error })
       }
@@ -246,7 +254,6 @@ export class AcpEvents {
   }
 
   protected async processMessage(message: SessionMessageResponse, directory: string) {
-    log.debug("process message", message)
     if (message.info.role !== "assistant" && message.info.role !== "user") return
     const sessionId = message.info.sessionID as string
     const messageId = message.info.id

@@ -61,7 +61,7 @@ function history(db: SQLite) {
     files: db.query("SELECT * FROM memory_file").all(),
     chunks: db.query("SELECT * FROM memory_chunk").all(),
     search: db.query("SELECT rowid,* FROM memory_fts WHERE memory_fts MATCH 'needle'").all(),
-    definitions: db.query("SELECT * FROM database_derived_index ORDER BY name").all(),
+    definitions: db.query<{ name: string; definition_version: string; rebuilt_at: number }, []>("SELECT * FROM database_derived_index ORDER BY name").all(),
   }
 }
 
@@ -111,8 +111,12 @@ for (const version of [1, 22] as const) {
       expect(upgraded.query("PRAGMA integrity_check").all()).toEqual([{ integrity_check: "ok" }])
       expect(history(upgraded)).toEqual({
         ...original.history,
-        definitions: [expect.objectContaining({ name: "artifact_space_fts", definition_version: "artifact_space_fts@v1-han-space" }),
-          ...original.history.definitions],
+        definitions: [
+          expect.objectContaining({ name: "artifact_space_fts", definition_version: "artifact_space_fts@v1-han-space" }),
+          ...original.history.definitions.map(entry => entry.name === "memory_fts"
+            ? expect.objectContaining({ name: entry.name, definition_version: "memory_fts@v3-exclude-host-owned" })
+            : entry),
+        ],
       })
       expect(upgraded.query("SELECT id,mcp_tool_call_id FROM interactive_artifact").all())
         .toEqual([{ id: "art_history", mcp_tool_call_id: null }])
@@ -363,10 +367,17 @@ test("fork and Rollout import rebind message and artifact IDs while preserving e
         output: normalizeToolResult({ output: call, content: [{ type: "text", text: call }] }),
       })
     }
-    await handleMcpAppHostRequest({
-      sessionID: owner.sessionID, artifactID: (await trace(owner))[1]!.id,
-      request: { method: "ui/update-model-context", params: { content: [{ type: "text", text: "Selected row" }] } },
+    const [first, second] = await trace(owner)
+    const update = (artifactID: string, text?: string) => handleMcpAppHostRequest({
+      sessionID: owner.sessionID, artifactID,
+      request: { method: "ui/update-model-context", params: { content: text ? [{ type: "text", text }] : [] } },
     })
+    const contexts = async () => (await MessageStore.parts(owner.messageID))
+      .flatMap(part => part.type === "text" && part.source === "mcp_app" ? [part.text] : []).sort()
+    await Promise.all([update(first!.id, "Independent"), update(second!.id, "Opening"), update(second!.id, "Selected row")])
+    expect(await contexts()).toEqual(["[MCP App context: render]\nIndependent", "[MCP App context: render]\nSelected row"])
+    await update(first!.id)
+    expect(await contexts()).toEqual(["[MCP App context: render]\nSelected row"])
     await Session.updateMessage({ ...assistant, finish: "stop", time: { ...assistant.time, completed: Date.now() } })
     const fork = await Session.fork({ sessionID: owner.sessionID })
     const archive = await SessionEventLog.exportJsonl(owner.sessionID)

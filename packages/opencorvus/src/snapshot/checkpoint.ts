@@ -43,6 +43,7 @@ const checkpointEntry = z.object({
   beforeMode: z.number().int().min(0).max(0o777).optional(),
   beforeHash: blobHash.optional(),
   afterHash: blobHash.optional(),
+  executableAfter: z.boolean().optional(),
 }).strict().refine(file => file.existedBefore || file.beforeHash === undefined)
 
 const checkpointManifest = z.array(z.object({
@@ -152,6 +153,7 @@ export type FileCheckpointChange = {
   existedBefore: boolean
   beforeBytes?: Uint8Array
   beforeMode?: number
+  executableAfter?: boolean
 } & ({ afterBytes?: Uint8Array; oversizedAfterHash?: never } | { afterBytes?: never; oversizedAfterHash: string })
 
 interface CheckpointInput {
@@ -179,7 +181,7 @@ async function saveCheckpoint(input: CheckpointInput) {
         existedBefore: file.existedBefore,
         ...(beforeHash && file.beforeMode !== undefined && process.platform !== "win32" ? { beforeMode: file.beforeMode & 0o777 } : {}),
         ...(beforeHash ? { beforeHash } : {}),
-        ...(afterHash ? { afterHash } : {}),
+        ...(afterHash ? { afterHash, executableAfter: file.executableAfter } : {}),
       })
     }
     const record: FileCheckpointRecord = {
@@ -277,14 +279,14 @@ async function revertFiles(
     const prior = changes.get(key)
     const continuous = file.snapshot?.known ?? true
     if (!prior) {
-      changes.set(key, { first: file, after: file.afterHash, continuous, executableAfter: file.snapshot?.executableAfter })
+      changes.set(key, { first: file, after: file.afterHash, continuous, executableAfter: file.snapshot?.executableAfter ?? file.executableAfter })
       continue
     }
     prior.continuous &&= continuous && prior.after === file.beforeHash && file.existedBefore === Boolean(prior.after)
     if (prior.executableAfter !== undefined && file.beforeMode !== undefined) {
       prior.continuous &&= Boolean(file.beforeMode & 0o100) === prior.executableAfter
     }
-    prior.executableAfter = file.snapshot?.executableAfter
+    prior.executableAfter = file.snapshot?.executableAfter ?? file.executableAfter
     prior.after = file.afterHash
   }
 

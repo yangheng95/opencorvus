@@ -127,7 +127,6 @@ function createWorkspace(root: string, configFile: string | undefined, configVer
     getCurrentDirectory: () => root,
     getDefaultLibFileName: (options) =>
       libDir ? path.join(libDir, ts.getDefaultLibFileName(options)) : ts.getDefaultLibFilePath(options),
-    getDefaultLibLocation: () => libDir ?? path.dirname(ts.getDefaultLibFilePath(settings)),
     getScriptFileNames: () => files,
     getScriptVersion: (name) => (buffer?.file === path.normalize(name) ? buffer.version : version(name)),
     getScriptSnapshot(name) {

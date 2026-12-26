@@ -1,6 +1,6 @@
+import { publicSessionMetadata } from "@/session/session-model"
 import { EngineTaskTable } from "@/engine/engine.sql"
 import { resolveTaskDispatchMembers } from "@/engine/team-collaboration"
-import { sessionParentID } from "@/engine/task-session-lineage"
 import { PersistedWorkerTurnDescriptorIncompatibleError } from "@/agent/worker-turn-descriptor-facts"
 import { WorkerTurnDescriptor } from "@/agent/worker-turn-descriptor"
 import { persistedSessionAgentID } from "@/agent/persisted-session-identity"
@@ -176,24 +176,7 @@ function toConversationAgentSessionLedgerRows(
         `conversation agent ledger worker descriptor ${row.workerDescriptorID} uses session kind ${projectedIdentity.sessionKind}, not ${row.stage}`,
       )
     }
-    const metadata = parseLedgerMetadata(row.metadata, row.sessionID)
-    const dynamicMember =
-      metadata?.dynamicMember && typeof metadata.dynamicMember === "object" && !Array.isArray(metadata.dynamicMember)
-        ? (metadata.dynamicMember as Record<string, unknown>)
-        : undefined
-    const memberName =
-      typeof dynamicMember?.name === "string" && dynamicMember.name.trim() ? dynamicMember.name.trim() : undefined
-    const memberResponsibility =
-      typeof dynamicMember?.responsibility === "string" && dynamicMember.responsibility.trim()
-        ? dynamicMember.responsibility.trim()
-        : undefined
-    const memberBoundary =
-      typeof dynamicMember?.boundary === "string" && dynamicMember.boundary.trim()
-        ? dynamicMember.boundary.trim()
-        : undefined
-    const memberOwnedPaths = Array.isArray(dynamicMember?.ownedPaths)
-      ? dynamicMember.ownedPaths.filter((p): p is string => typeof p === "string" && p.trim().length > 0)
-      : undefined
+    const metadata = publicSessionMetadata(parseLedgerMetadata(row.metadata, row.sessionID))
     const agentID = runtimeContractError
       ? row.workerDescriptorAgent!
       : persistedSessionAgentID({
@@ -215,10 +198,6 @@ function toConversationAgentSessionLedgerRows(
         parentSessionID: row.parentSessionID ?? undefined,
         metadata,
         agentID,
-        ...(memberName ? { memberName } : {}),
-        ...(memberResponsibility ? { memberResponsibility } : {}),
-        ...(memberBoundary ? { memberBoundary } : {}),
-        ...(memberOwnedPaths && memberOwnedPaths.length > 0 ? { memberOwnedPaths } : {}),
         timeCreated: row.timeCreated,
         timeUpdated: row.timeUpdated,
         ...(statusType
@@ -377,12 +356,11 @@ export function listTaskConversationAgentSessions(taskID: string): ConversationA
     sessionID: row.sessionID,
     projectID: row.projectID,
   })
-  const needsEnrichment = sessions.some((session) => !session.memberName && isAgentInvocationSession(session))
+  const needsEnrichment = sessions.some((session) => isAgentInvocationSession(session))
   if (!needsEnrichment) return sessions
   const bySessionID = resolveTaskDispatchMembers(taskID).bySessionID
   if (bySessionID.size === 0) return sessions
   return sessions.map((session) => {
-    if (session.memberName) return session
     const member = bySessionID.get(session.sessionID)
     if (!member) return session
     return {

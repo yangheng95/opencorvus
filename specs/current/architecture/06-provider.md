@@ -2,12 +2,12 @@
 
 > 对应代码：`src/provider/` · `src/session/llm.ts` · `src/config/config.ts`
 >
-> 实际目录：`provider/llm.ts` · `provider.ts` · `transform.ts` · `vendor.ts` ·
-> `vendor-headers.ts` · `vendor-messages.ts` · `auth.ts` · `bundled.ts` · `error.ts` ·
-> `models.ts` · `dashscope.ts` · `install.ts` · `discovery.ts`
+> `provider/provider.ts` 是命名空间入口。`provider-state.ts` 合并配置、发现结果和模型目录。
+> `provider-catalog.ts` 负责模型查询与选择，`provider-language.ts` 解析服务地址并构造客户端。
+> `transform.ts` 负责转换请求与响应。
 >
-> `discovery.ts` 发现可用的本地凭据、命令行环境与供应商配置。`provider.ts` 合并配置、
-> 模型目录和发现结果，解析服务地址并创建对应的客户端。`vendor.ts` 提供加载器，
+> `discovery.ts` 发现可用的本地凭据、命令行环境与供应商配置。
+> `vendor.ts` 提供加载器，
 > `vendor-headers.ts` 注入请求头，`vendor-messages.ts` 处理消息适配。
 
 MCP OAuth uses the extension credential owner, not Provider account OAuth. Its persisted tokens and client information retain their authorization-server issuer; pre-registered clients declare `mcp.oauth.issuer`. Legacy unbound MCP credentials require explicit re-authorization. See [04-extensions.md](04-extensions.md) for the single revision/snapshot-bound lifecycle.

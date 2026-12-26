@@ -1,4 +1,5 @@
-import { rrulestr, RRuleSet } from "rrule"
+import { DateTime } from "luxon"
+import { rrulestr, RRuleSet, RRule } from "rrule"
 import { NamedError } from "@opencorvus-ai/util/error"
 import z from "zod"
 
@@ -28,6 +29,8 @@ export namespace Recurrence {
     const normalized = rule.replace(/\r\n?/g, "\n").trim()
     if (!normalized) invalid(rule, "Recurrence rule is required")
     const start = normalized.match(DTSTART_PATTERN)
+    if (normalized.split("\n").filter(line => /^DTSTART[:;]/i.test(line)).length !== 1)
+      invalid(rule, "Recurrence requires exactly one DTSTART")
     if (!start) {
       invalid(rule, "RFC 5545 recurrence requires an anchored DTSTART with TZID or UTC Z suffix")
     }
@@ -41,6 +44,8 @@ export namespace Recurrence {
       }
       if (property === "RRULE" || property === "EXRULE") {
         const fields = new Set<string>()
+        let ordinal = false
+        let frequency = ""
         for (const field of value.toUpperCase().split(";")) {
           const [name, raw, extra] = field.split("=")
           if (!name || !raw || extra !== undefined || fields.has(name)) invalid(rule, "Invalid or duplicate rule part " + field)
@@ -48,6 +53,18 @@ export namespace Recurrence {
           if (name === "FREQ" && !/^(YEARLY|MONTHLY|WEEKLY|DAILY|HOURLY|MINUTELY|SECONDLY)$/.test(raw))
             invalid(rule, "Invalid recurrence frequency " + raw)
           if (name === "UNTIL") assertCalendarDate(rule, raw)
+          if (name === "FREQ") frequency = raw
+          if (name === "BYDAY") {
+            for (const day of raw.split(",")) {
+              const match = /^([+-]?\d{1,2})?(MO|TU|WE|TH|FR|SA|SU)$/.exec(day)
+              if (!match) invalid(rule, "Invalid BYDAY selector " + day)
+              if (match[1]) {
+                ordinal = true
+                const value = Math.abs(Number(match[1]))
+                if (value < 1 || value > 53) invalid(rule, "Invalid BYDAY ordinal " + day)
+              }
+            }
+          }
           const range = selectors.get(name)
           if (range) {
             const [min, max] = range
@@ -64,6 +81,14 @@ export namespace Recurrence {
             }
           }
         }
+        if (ordinal && (frequency !== "MONTHLY" && frequency !== "YEARLY" || fields.has("BYWEEKNO")))
+          invalid(rule, "Ordinal BYDAY requires MONTHLY or YEARLY without BYWEEKNO")
+        if (fields.has("BYWEEKNO") && frequency !== "YEARLY") invalid(rule, "BYWEEKNO requires YEARLY")
+        if (fields.has("BYMONTHDAY") && frequency === "WEEKLY") invalid(rule, "BYMONTHDAY cannot accompany WEEKLY")
+        if (fields.has("BYYEARDAY") && ["DAILY", "WEEKLY", "MONTHLY"].includes(frequency))
+          invalid(rule, "BYYEARDAY conflicts with recurrence frequency")
+        if (fields.has("BYSETPOS") && ![...fields].some(key => key.startsWith("BY") && key !== "BYSETPOS"))
+          invalid(rule, "BYSETPOS requires a selector")
         if (!fields.has("FREQ")) invalid(rule, "A recurrence rule requires one FREQ")
         if (fields.has("COUNT") && fields.has("UNTIL")) invalid(rule, "COUNT and UNTIL are mutually exclusive")
       }
@@ -81,7 +106,62 @@ export namespace Recurrence {
     if (!Number.isFinite(after)) {
       throw new RangeError(`Invalid recurrence cursor timestamp: ${after}`)
     }
-    return parse(rule).after(new Date(after), false)?.getTime() ?? null
+    const parsed = parse(rule)
+    if (!(parsed instanceof RRuleSet)) return seek(parsed, after)?.after(new Date(after), false)?.getTime() ?? null
+    const set = new RRuleSet(true)
+    for (const item of parsed.rrules()) {
+      const candidate = seek(item, after)
+      if (candidate) set.rrule(candidate)
+    }
+    for (const item of parsed.exrules()) {
+      const candidate = seek(item, after)
+      if (candidate) set.exrule(candidate)
+    }
+    for (const date of parsed.rdates()) set.rdate(date)
+    for (const date of parsed.exdates()) set.exdate(date)
+    return set.after(new Date(after), false)?.getTime() ?? null
+  }
+
+  /** Preserve interval phase in the rule's wall clock. The patched iterator owns gaps,
+   * repeated hours, exclusions and selector expansion at the successor. */
+  function seek(rule: RRule, after: number) {
+    const { freq, dtstart, tzid, interval, count } = rule.options
+    const unit = freq === RRule.SECONDLY ? 1000 : freq === RRule.MINUTELY ? 60_000 : freq === RRule.HOURLY ? 3600_000 : 0
+    if (!unit) return rule
+    const origin = dtstart.getTime()
+    const wall = tzid ? DateTime.fromMillis(after, { zone: tzid }).toUTC(0, { keepLocalTime: true }).toMillis() : after
+    const step = interval * unit
+    const skipped = Math.floor((wall - origin) / step)
+    if (skipped <= 0) return rule
+    // A filtered or zoned count measures actual deliveries, not elapsed intervals.
+    if (count && (tzid || Object.keys(rule.origOptions).some(key => key.startsWith("by")))) return rule
+    if (count && skipped >= count) return
+    return new RRule({
+      ...rule.origOptions, dtstart: new Date(origin + skipped * step),
+      count: count ? count - skipped : null,
+    }, true)
+  }
+
+  /** A prepared successor is valid for every cursor before that successor.
+   * If a lease check crosses it, roll back and seek again outside the writer. */
+  export function withSuccessor<T>(
+    rule: string | null, cursor: number, commit: (read: (at: number) => number | null) => T,
+  ): T {
+    const changed = Symbol("recurrence cursor advanced")
+    for (;;) {
+      const successor = rule ? nextRun(rule, cursor) : null
+      try {
+        return commit(at => {
+          if (at < cursor || (successor !== null && at >= successor)) {
+            cursor = at
+            throw changed
+          }
+          return successor
+        })
+      } catch (error) {
+        if (error !== changed) throw error
+      }
+    }
   }
 
   export function describe(rule: string): string {
@@ -103,7 +183,10 @@ export namespace Recurrence {
   }
 
   export function normalize(rule: string): string {
-    return parse(rule).toString()
+    // RRuleSet serializes its shared anchor once per included rule.
+    const lines = parse(rule).toString().split("\n")
+    const first = lines.findIndex(line => DTSTART_PATTERN.test(line))
+    return lines.filter((line, index) => index === first || !DTSTART_PATTERN.test(line)).join("\n")
   }
 
   function assertCalendarDate(rule: string, value: string) {

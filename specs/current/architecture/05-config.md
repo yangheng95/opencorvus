@@ -2,8 +2,8 @@
 
 > 对应代码：`src/config/config.ts` · `src/engine/config.ts` ·
 > `packages/overlay/src/store/` · `src/panel/capability.ts`
-> （注：旧 `src/panel/settings.ts` 和 `src/panel/api.ts` 均已删除；`src/panel/` 当前只剩
-> `capability.ts` — 见 [03-control.md](03-control.md) 对话层 action 白名单）
+> `src/panel/capability.ts` 声明面板能力，`action-ids.ts` 定义操作标识。
+> `task-query.ts` 与 `artifact-query.ts` 分别负责查询任务与产物。参见 [03-control.md](03-control.md)。
 
 ## 统一设计 — 三层分离
 

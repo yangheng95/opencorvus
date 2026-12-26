@@ -1,3 +1,4 @@
+import { regularFileVersion } from "./subagent-worktree-scan"
 import { createHash } from "node:crypto"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -23,7 +24,7 @@ async function image(file: string, digest: string) {
       return { link, stamp: mutationStamp(stat) }
   } else if (stat?.isFile()) {
     const bytes = await fs.readFile(file)
-    if (digest === createHash("sha256").update(bytes).digest("hex")) return { bytes, stamp: mutationStamp(stat) }
+    if (digest === regularFileVersion(createHash("sha256").update(bytes).digest("hex"), Number(stat.mode))) return { bytes, stamp: mutationStamp(stat) }
   }
   throw new Error(`Worktree entry changed during apply: ${file}`)
 }
@@ -57,6 +58,8 @@ export async function commitWorktreeChanges(
     checkpoints.push({
       filePath: file,
       existedBefore: Boolean(before),
+      beforeMode: before?.stamp.mode,
+      executableAfter: after && process.platform !== "win32" ? Boolean(after.stamp.mode & 0o100) : undefined,
       beforeBytes:
         before?.bytes && before.bytes.length <= FileCheckpoints.MAX_SINGLE_FILE_BYTES ? before.bytes : undefined,
       ...(after?.bytes && FileCheckpoints.afterImage(after.bytes)),
@@ -96,10 +99,11 @@ export async function commitWorktreeChanges(
         removed()
       }
       if (before?.bytes && after?.bytes) {
-        await batch.update(file, before.bytes, after.bytes)
+        const mode = (before.stamp.mode & ~0o111) | (after.stamp.mode & 0o111)
+        await batch.update(file, before.bytes, after.bytes, mode)
       } else {
         if (before?.bytes) await batch.remove(file, before.bytes)
-        if (after?.bytes) await batch.create(file, after.bytes)
+        if (after?.bytes) await batch.create(file, after.bytes, after.stamp.mode)
         if (after?.link) {
           owner.signal.throwIfAborted()
           const link = after.link

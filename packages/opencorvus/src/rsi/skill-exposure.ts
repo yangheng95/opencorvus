@@ -12,16 +12,18 @@ export interface SkillExposure {
   uses: string[]
   complete: boolean
 }
-function targets(basis: GenerationBasis) {
+type SkillChanges = Pick<GenerationBasis, "deploymentChangedAssets" | "effectiveChangedAssets">
+
+function targets(basis: SkillChanges) {
   const changes = basis.deploymentChangedAssets ?? basis.effectiveChangedAssets ?? []
   return [...new Set(changes.filter((c) => c.kind === "skill").map((c) => c.key.split("/")[1]!))]
 }
 
 export function skillExposure(
   db: Database.TxOrDb,
-  basis: GenerationBasis,
-  genome: EffectiveGenome.Compiled,
-  sessionID: string,
+  basis: SkillChanges,
+  genome: { skills: ReadonlyMap<string, { bundleKey: string; requiredTools: readonly string[] }> },
+  sessionIDs: string[],
   parts: Message.ToolPart[],
 ): SkillExposure[] {
   const names = targets(basis)
@@ -30,39 +32,44 @@ export function skillExposure(
   // even when an imported history contains later attempts for the same ref.
   const visibleNames = new Set(db.all<{ name: string }>(sql`
     WITH first_delivery AS (
-      SELECT min(seq) AS seq FROM session_event
-      WHERE session_id=${sessionID} AND kind='session_control'
+      SELECT session_id, min(seq) AS seq FROM session_event AS delivery
+      WHERE session_id IN (SELECT value FROM json_each(${JSON.stringify(sessionIDs)})) AND kind='session_control'
         AND json_extract(payload,'$.control_kind')='skill_surface_baseline'
         AND seq > (SELECT coalesce(max(seq),0) FROM session_event
-          WHERE session_id=${sessionID} AND kind='compaction_checkpoint')
-      GROUP BY ref_id
+          WHERE session_id=delivery.session_id AND kind='compaction_checkpoint')
+      GROUP BY session_id, ref_id
     )
     SELECT DISTINCT json_extract(n.value,'$.name') AS name
-    FROM first_delivery f JOIN session_event e ON e.session_id=${sessionID} AND e.seq=f.seq,
+    FROM first_delivery f JOIN session_event e ON e.session_id=f.session_id AND e.seq=f.seq,
       json_each(e.payload,'$.baseline_entries') n`).map(row => row.name))
-  return names.map((name) => {
+  const byID = new Map(parts.map(part => [part.id, part]))
+  const outcomes = db.all<{ sessionID: string; partID: string; seq: number; turn: string }>(sql`
+    SELECT e.session_id sessionID, e.ref_id partID, e.seq, json_extract(m.data,'$.parentID') turn
+    FROM session_event e JOIN tool_part_request q ON q.id=e.ref_id
+    JOIN tool_part_outcome o ON o.request_part_id=q.id
+    JOIN message m ON m.id=q.message_id AND m.session_id=e.session_id
+    WHERE e.session_id IN (SELECT value FROM json_each(${JSON.stringify(sessionIDs)})) AND e.kind='tool_result'
+      AND json_extract(o.data,'$.outcome')='completed' AND json_extract(m.data,'$.role')='assistant'
+    ORDER BY e.session_id, e.seq`).flatMap(row => {
+      const part = byID.get(row.partID)
+      return part?.sessionID === row.sessionID && part.state.status === "completed" ? [{ ...row, part, metadata: part.state.metadata }] : []
+    })
+  return names.map(name => {
     const skill = genome.skills.get(name)
     const visible = visibleNames.has(name)
-    const load = parts.find(
-      (p) =>
-        (p.tool === "skill" || p.tool === "mission_skill") &&
-        p.state.status === "completed" &&
-        p.state.metadata.name === name &&
-        p.state.metadata.genomeBundle === skill?.bundleKey &&
-        p.state.metadata.file === undefined,
-    )
-    const after = load ? parts.slice(parts.indexOf(load) + 1) : []
-    const uses = (skill?.requiredTools ?? []).flatMap((tool) => {
-      const use = after.find((p) => p.tool === tool && p.state.status === "completed")
-      return use ? [use.id] : []
+    const exposures = outcomes.filter(({ part, metadata }) =>
+      (part.tool === "skill" || part.tool === "mission_skill") && metadata.name === name &&
+      metadata.genomeBundle === skill?.bundleKey && metadata.file === undefined,
+    ).map(load => {
+      const uses = (skill?.requiredTools ?? []).flatMap(tool => {
+        const use = outcomes.find(item => item.sessionID === load.sessionID && item.turn === load.turn && item.seq > load.seq && item.part.tool === tool)
+        return use ? [use.partID] : []
+      })
+      return { load: load.partID, uses, complete: !!skill && uses.length === skill.requiredTools.length }
     })
     return {
-      name,
-      bundle: skill?.bundleKey ?? null,
-      visible,
-      load: load?.id,
-      uses,
-      complete: skill ? !!load && uses.length === skill.requiredTools.length : !visible && !load,
+      name, bundle: skill?.bundleKey ?? null, visible,
+      ...(exposures.find(item => item.complete) ?? exposures[0] ?? { uses: [], complete: !skill && !visible }),
     }
   })
 }

@@ -58,7 +58,7 @@ export function ensureAutomationFireInTransaction(
 
 export function reserveAutomationFireAttemptInTransaction(
   db: Database.TxOrDb,
-  input: { job: AutomationRow; fireID: string; owner: string; now: number },
+  input: { job: AutomationRow; fireID: string; owner: string; now: number; read: (at: number) => number | null },
 ): typeof AutomationFireAttemptTable.$inferSelect | undefined {
   const fire = db.select().from(AutomationFireTable).where(eq(AutomationFireTable.id, input.fireID)).get()
   const definition = fire
@@ -104,6 +104,7 @@ export function reserveAutomationFireAttemptInTransaction(
         "Automation attempt budget exhausted after owner expiry: " + latest.owner_occurrence_id,
         null,
         input.now,
+        input.read,
       )
       return undefined
     }

@@ -12,7 +12,6 @@ import {
   type CatalogToolBinding,
   type CatalogMetadataBinding,
   CatalogBindingStaleError,
-  McpRuntimeNameCollisionError,
   hostProcessAuthority,
   mcpRequestOptions,
 } from "./contracts"
@@ -350,20 +349,14 @@ export namespace HostSessionMcpRuntime {
         throw new CatalogBindingStaleError([`mcp.${serverName}.generation`])
       }
     }
-    const runtimeNames = new Map<string, string>()
-    for (const catalog of catalogSnapshots(sessionID)) {
-      for (const binding of Object.values(catalog.tool_bindings)) {
-        const previous = runtimeNames.get(binding.runtime_name)
-        if (previous && previous !== `${binding.server_id}:${binding.tool_name}`) {
-          throw new McpRuntimeNameCollisionError(
-            `host-session:${sessionID}`,
-            binding.runtime_name,
-            Object.freeze([previous, `${binding.server_id}:${binding.tool_name}`].sort(compareCanonicalStrings)),
-          )
-        }
-        runtimeNames.set(binding.runtime_name, `${binding.server_id}:${binding.tool_name}`)
-      }
-    }
+    projectMcpRuntimeNames({
+      ownerRef: `host-session:${sessionID}`,
+      separator: "_",
+      capabilities: catalogSnapshots(sessionID).flatMap(catalog =>
+        Object.values(catalog.tool_bindings).map(binding => ({
+          serverID: binding.server_id, capabilityName: binding.tool_name, value: binding,
+        }))),
+    })
   }
 
   /** Reconcile the complete selected Host Session inventory without constructing Provider Tools. */

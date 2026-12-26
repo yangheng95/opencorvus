@@ -5,7 +5,7 @@ import {
   isRightSidebarConversationSession,
   rightSidebarConversationAgentID,
 } from "@/chat/identity"
-import { Database, and, eq } from "@/storage/db"
+import { Database, eq } from "@/storage/db"
 import { PartTable, SessionTable } from "@/session/session.sql"
 import { MissionID } from "./schema"
 

@@ -6,11 +6,13 @@ export namespace State {
     reset(): Promise<void>
     resetAll(): Promise<void>
     peek(key: string): S | undefined
+    peekResolved(key: string): Awaited<S> | undefined
     inspectAll(): ReadonlyArray<Readonly<{ key: string; state: S }>>
   }
 
   interface Entry {
     state: unknown
+    resolved?: unknown
     dispose?: (state: unknown) => Promise<void>
     label: string
     disposal?: Promise<void>
@@ -165,7 +167,8 @@ export namespace State {
             throw lifecycleError(error, `State ${label} initialization for key ${key}`)
           },
         )
-      }
+        void (entry.state as Promise<unknown>).then(value => { entry.resolved = value }, () => {})
+      } else entry.resolved = initialized
       return entry.state as S
     }) as Accessor<S>
     fn.reset = async () => {
@@ -200,6 +203,10 @@ export namespace State {
       const entry = recordsByKey.get(key)?.get(init)
       if (!entry || entry.disposal || keyDisposals.has(key) || initDisposals.has(init)) return
       return entry.state as S
+    }
+    fn.peekResolved = key => {
+      const entry = recordsByKey.get(key)?.get(init)
+      if (entry && fn.peek(key) !== undefined) return entry.resolved as Awaited<S>
     }
     fn.inspectAll = () => {
       const snapshot: Array<Readonly<{ key: string; state: S }>> = []

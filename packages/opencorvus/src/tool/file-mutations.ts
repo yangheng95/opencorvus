@@ -195,6 +195,9 @@ async function exclusive(
     if (!stat?.isFile()) throw mutationConflict(file)
     publication.staged = mutationStamp(stat)
     await reconcile(files, file, publication)
+    if (mode !== undefined && process.platform !== "win32" && ((publication.staged.mode ^ mode) & 0o100)) {
+      throw new Error(`Executable permission was not preserved for ${file}`)
+    }
     return publication
   } catch (error) {
     return rollback(error, undo)
@@ -301,22 +304,22 @@ export function fileMutations(files: ToolFiles, ctx: Pick<Tool.Context, "session
         await files.rm(candidate, { force: true })
       }
     },
-    async create(file: string, bytes: Uint8Array) {
+    async create(file: string, bytes: Uint8Array, mode?: number) {
       ctx.abort.throwIfAborted()
-      const written = await exclusive(files, file, bytes, undefined, {
+      const written = await exclusive(files, file, bytes, mode, {
         undo,
         signal: ctx.abort,
         onRemove: () => FileTime.forget(ctx.sessionID, file),
       })
       published.set(file, written)
     },
-    async update(file: string, before: Buffer, after: Uint8Array) {
+    async update(file: string, before: Buffer, after: Uint8Array, mode?: number) {
       const entry = await original(file, before, true)
       const written = await replace(files, file, entry, after, {
         undo,
         signal: ctx.abort,
         onRestore: () => FileTime.read(ctx.sessionID, file, entry.bytes, ctx.messageID),
-      })
+      }, mode)
       published.set(file, written)
     },
     async remove(file: string, before: Buffer) {

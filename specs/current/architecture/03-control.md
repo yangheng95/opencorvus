@@ -541,7 +541,7 @@ Turn。Runtime 闭包不是可持久化的续跑协议；历史 terminal executi
 - 关键路由（文件清单以 `src/server/routes/` 为唯一真源）：
   - `routes/channel.ts` — `ChannelIngress.message` HTTP 端点
   - `routes/panel.ts` — `ControlMessage.handle` / `handleStream`（含 panel SSE 流）
-  - `routes/orchestrator.ts` — EngineService.createTask 等 task API（含 task-list change stream 与 task event stream 两条 SSE 主线；`describeRoute` 数量以源码为唯一真源）
+  - `routes/orchestrator.ts` 组合任务路由。`routes/orchestrator-reads.ts` 注册创建任务入口，`routes/task-event-stream.ts` 负责单个任务的事件回放和持续投递。
   - `routes/session.ts` — session mutation
   - `routes/permission.ts` · `routes/project.ts` · `routes/config.ts` · `routes/question.ts` ·
     `routes/provider.ts` · `routes/mcp.ts` · `routes/file.ts` · `routes/skill.ts` ·
@@ -549,11 +549,11 @@ Turn。Runtime 闭包不是可持久化的续跑协议；历史 terminal executi
     `routes/gateway.ts` · `routes/global.ts` · `routes/app.ts` · `routes/attachment.ts` ·
     `routes/auth.ts` · `routes/coding.ts` · `routes/documentation.ts` · `routes/mission.ts` ·
     `routes/plugin.ts` · `routes/experimental.ts` · `routes/export.ts`
-- **SSE 端点**：通过 `server/sse.ts` 的同一传输边界，入口位于
-  `routes/orchestrator.ts`（Task）· `routes/session.ts`（Session/Mission/Side Chat）·
-  `routes/work-ledger.ts` · `routes/panel.ts` · `routes/global.ts` · `routes/app.ts` ·
-  `routes/interactive-artifact.ts` · `routes/pty.ts`。app 同时承载两处流入口。
-  `src/server/event.ts` **不是** SSE 端点，只是一个 7 行的 BusEvent 类型声明文件（`server.connected` / `global.disposed`）。历史文档中"`routes/task-event.ts`"路径不存在；该角色已并入 `routes/orchestrator.ts`。
+- 服务端推送事件（Server-Sent Events，SSE）共用 `server/sse.ts` 的传输边界。具体入口包括
+  `routes/task-event-stream.ts`（Task）和 `routes/session/events.ts`（Session、Mission、Side Chat），
+  以及 `routes/work-ledger.ts`、`routes/panel.ts`、`routes/global-events.ts`、`routes/app.ts`、
+  `routes/interactive-artifact.ts` 和 `routes/pty.ts`。`routes/global.ts` 与 `routes/session.ts` 挂载相应子路由。
+  `src/server/event.ts` 定义连接和释放事件，并构造心跳与事件信封。
 
 ## 关键文件一览
 
@@ -567,8 +567,8 @@ workspace/workspace.ts          多工作区
 control/control.sql.ts          外部控制账号
 bus/bus-event.ts                事件总线
 trace/index.ts                  JSONL + Bus 双写
-server/event.ts                 BusEvent 类型声明（`server.connected` / `global.disposed`，**不是** SSE 端点）
-server/routes/orchestrator.ts   task / task event SSE 主线（`streamSSE`）
+server/event.ts                 连接事件、心跳与事件信封
+server/routes/task-event-stream.ts   Task 事件的回放与实时投递
 server/routes/panel.ts          ControlMessage HTTP 入口 + control stream SSE
 ```
 

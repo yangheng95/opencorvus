@@ -12,6 +12,7 @@ import {
 } from "./connection-cleanup"
 import { effectiveTimeout, mcpRequestOptions, log, Status, BrowserOpenFailed } from "./contracts"
 import {
+  configuredCredentialIdentity,
   assertCredentialIdentity,
   withConfigAdmission,
   admitCredentialRuntimeDefinition,
@@ -405,9 +406,16 @@ export async function supportsOAuth(mcpName: string): Promise<boolean> {
 /**
  * Check if an MCP server has stored OAuth tokens.
  */
-export async function hasStoredTokens(mcpName: string): Promise<boolean> {
+export async function configuredAuthEntry(mcpName: string) {
   await state()
-  const entry = await McpAuth.get(mcpAuthKey(mcpName))
+  const config = (await Config.get()).mcp?.[mcpName]
+  const identity = configuredCredentialIdentity(config)
+  if (!identity || !isMcpConfigured(config) || config.type !== "remote") return
+  return (await McpAuth.readForUrl(mcpAuthKey(mcpName), config.url, identity)).credentials
+}
+
+export async function hasStoredTokens(mcpName: string): Promise<boolean> {
+  const entry = await configuredAuthEntry(mcpName)
   return !!entry?.tokens
 }
 
@@ -427,7 +435,7 @@ export type AuthStatus = "authenticated" | "expired" | "not_authenticated"
  * Get the authentication status for an MCP server.
  */
 export async function getAuthStatus(mcpName: string): Promise<AuthStatus> {
-  await state()
-  const expired = await McpAuth.isTokenExpired(mcpAuthKey(mcpName))
-  return expired === null ? "not_authenticated" : expired ? "expired" : "authenticated"
+  const tokens = (await configuredAuthEntry(mcpName))?.tokens
+  if (!tokens) return "not_authenticated"
+  return tokens.expiresAt !== undefined && tokens.expiresAt <= Date.now() / 1000 ? "expired" : "authenticated"
 }

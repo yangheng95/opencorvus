@@ -1,3 +1,4 @@
+import { Recurrence } from "../recurrence"
 import { Database, eq } from "@/storage/db"
 import { AutomationFireTable, AutomationTable } from "../automation.sql"
 import { SessionPromptOwner } from "@/session/prompt/owner"
@@ -53,7 +54,7 @@ export function claim(
       observedDefinition.session_id
         ? SessionPromptOwner.observeCurrent(observedDefinition.session_id)
         : undefined
-    const result = Database.immediateTransaction((db) => {
+    const result = Recurrence.withSuccessor(observedDefinition?.recurrence ?? null, clock(), read => Database.immediateTransaction((db) => {
       const now = clock()
       const persisted = latestAutomationDefinitionInTransaction(db, id)
       if (persisted?.id !== observedDefinition?.id) return retry
@@ -161,6 +162,7 @@ export function claim(
       }
       const attempt = reserveAutomationFireAttemptInTransaction(db, {
         job: projected,
+        read,
         fireID,
         owner,
         now,
@@ -173,7 +175,7 @@ export function claim(
         lease_owner: acquired.lease.owner_occurrence_id,
         lease_until: acquired.lease.expires_at,
       }
-    })
+    }))
     if (result === retry) continue
     return result
   }

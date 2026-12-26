@@ -284,7 +284,7 @@ export async function prepareWorker<C>(input: RunAgentSessionInput<C>) {
   } else {
     parts = [{ type: "text", text: userText }]
   }
-  if (!existingSessionID && input.teamCharter) {
+  if (input.teamCharter) {
     parts.push({
       type: "text",
       text: renderTeamCharterPrompt(input.teamCharter, {

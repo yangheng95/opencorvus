@@ -31,7 +31,15 @@ export interface PersistentShellBackgroundSettledEvent {
 
 export type BackgroundSettlementHandler = (event: PersistentShellBackgroundSettledEvent) => (() => void) | undefined
 
-type FrameStop = { kind: "timeout" | "exit" } | { kind: "abort"; reason: unknown }
+type TimeoutStop = {
+  kind: "timeout"
+  elapsedMs: number
+  firstOutMs?: number
+  firstErrMs?: number
+  stdoutDone: boolean
+  stderrDone: boolean
+}
+type FrameStop = TimeoutStop | { kind: "exit" } | { kind: "abort"; reason: unknown }
 
 export interface PersistentShellExecuteResult {
   readonly reused?: boolean
@@ -271,6 +279,9 @@ export function startFrameOnEntry(
   let stderrEmittedCursor = 0
   let stdoutScanCursor = 0
   let stderrScanCursor = 0
+  const started = performance.now()
+  let firstOutMs: number | undefined
+  let firstErrMs: number | undefined
   let stdoutDone = false
   let stderrDone = false
   let cleanStdout = ""
@@ -348,7 +359,9 @@ export function startFrameOnEntry(
     const command = entry.lastCommand
     let cancelTimeout: (() => void) | undefined
     let detachTimer: ReturnType<typeof setTimeout> | undefined
-    const expireAfter = (ms: number) => armDeadlineTimer(Date.now() + ms, () => finalize({ kind: "timeout" }), true)
+    const expireAfter = (ms: number) => armDeadlineTimer(Date.now() + ms, () => finalize({
+      kind: "timeout", elapsedMs: performance.now() - started, firstOutMs, firstErrMs, stdoutDone, stderrDone,
+    }), true)
 
     const snapshotEmittedStream = (stream: "stdout" | "stderr"): string => {
       if (stream === "stdout") {
@@ -533,12 +546,14 @@ export function startFrameOnEntry(
     entry.activeFrame = {
       token,
       onStdoutChunk(chunk) {
+        firstOutMs ??= performance.now() - started
         stdoutBuf += chunk
         tryCompleteFromMarkers()
         flushSafeLivePrefix("stdout")
         trimBoundedBuffer("stdout")
       },
       onStderrChunk(chunk) {
+        firstErrMs ??= performance.now() - started
         stderrBuf += chunk
         tryCompleteFromMarkers()
         flushSafeLivePrefix("stderr")

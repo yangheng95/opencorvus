@@ -84,7 +84,6 @@ import { Session } from "@/session"
 import { deriveTitle } from "@/title/derive"
 import { MessageStore } from "@/session/message-store"
 
-import { sessionDynamicMemberMetadataFromCharter } from "@/engine/dispatch-collection-contract"
 
 import {
   materializeUserMessage,
@@ -227,9 +226,6 @@ async function runAgentSessionInner<C>(input: RunAgentSessionInput<C>): Promise<
   if (existingSessionID && input.newSessionID) {
     throw new AgentRunError(kind, "existingSessionID and newSessionID are mutually exclusive")
   }
-  const dynamicMemberMetadata = input.teamCharter
-    ? sessionDynamicMemberMetadataFromCharter(input.teamCharter)
-    : undefined
   const session = existingSessionID
     ? await Session.get(existingSessionID)
     : await Session.prepareNext({
@@ -238,7 +234,6 @@ async function runAgentSessionInner<C>(input: RunAgentSessionInput<C>): Promise<
         parentID: input.parentSessionID,
         title: deriveTitle(input.sessionSubject, `${agentID} (${kind}): `),
         directory: input.sessionDirectory ?? Instance.directory,
-        ...(dynamicMemberMetadata ? { metadata: { dynamicMember: dynamicMemberMetadata } } : {}),
       })
   const disposeLifecycle = () => {
     if (lifecycleDisposed) return

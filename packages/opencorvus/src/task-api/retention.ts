@@ -108,9 +108,9 @@ export function createTaskRetentionService(cancelTask: (taskID: string, options:
       const deadline = Date.now() + (options?.ingressSettleInactivityMs ?? CANCEL_INGRESS_SETTLE_INACTIVITY_MS)
       for (let round = 1; ; round++) {
         const cleanupTarget = taskCleanupTarget(task)
+        await settleTaskCleanupOwners([cleanupTarget])
+        if (options?.projectDeletionAdmission) return true
         try {
-          await settleTaskCleanupOwners([cleanupTarget])
-          if (options?.projectDeletionAdmission) return true
           Database.immediateTransaction((db) => {
             if (taskDeletedInTransaction(db, task.id)) return
             const live = db.select({ archived: EngineTaskTable.time_archived }).from(EngineTaskTable)
@@ -577,10 +577,10 @@ export function createTaskRetentionService(cancelTask: (taskID: string, options:
       while (true) {
         terminalRounds += 1
         await settleRuntime({ allowTreeExpansion: true, deadline: settlementDeadline })
+        cleanupTargets = initialBindings.map(taskCleanupTarget)
+        await settleTaskCleanupOwners(cleanupTargets, signal)
+        await runBeforeRetainedSessionDeletionBoundaryCommitForTest(sessionID)
         try {
-          cleanupTargets = initialBindings.map(taskCleanupTarget)
-          await settleTaskCleanupOwners(cleanupTargets, signal)
-          await runBeforeRetainedSessionDeletionBoundaryCommitForTest(sessionID)
           SessionPromptOwner.settleForDeletion(ids)
           worktrees = Database.immediateTransaction((db) => {
             admit(db)

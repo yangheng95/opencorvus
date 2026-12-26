@@ -64,7 +64,6 @@ export namespace Scheduler {
     coalesced: Set<string>
     lifecycle: AbortController
     disposal?: Promise<void>
-    disposalFailed: boolean
   }
 
   const createEntry = (): Entry => {
@@ -81,7 +80,6 @@ export namespace Scheduler {
       startingAt: new Map(),
       coalesced: new Set(),
       lifecycle: new AbortController(),
-      disposalFailed: false,
     }
   }
 
@@ -140,14 +138,16 @@ export namespace Scheduler {
     if (shared === entry && !globalSettlementGate) shared = createEntry()
   }
 
-  export function acquireGlobalSettlementGate(): Disposable & { commit(): void } {
+  export function acquireGlobalSettlementGate(): Disposable & { commit(): void; restored(): Promise<void> } {
     if (globalSettlementGate) throw new Error("Global scheduler settlement is already in progress")
     const token = Symbol("global-scheduler-settlement")
     const entry = shared
     const registeredTasks = [...entry.tasks.values()]
     let committed = false
+    let restoration = Promise.resolve()
     globalSettlementGate = token
     return {
+      restored: () => restoration,
       commit() {
         if (globalSettlementGate !== token) {
           throw new Error("Global scheduler settlement gate is no longer authoritative")
@@ -165,8 +165,9 @@ export namespace Scheduler {
             for (const task of registeredTasks) install(shared, task, false)
           }
         }
-        if (entry.disposalFailed && !committed) {
-          void entry.disposal!.then(restore).catch((error) => {
+        if (entry.disposal) {
+          restoration = entry.disposal.then(restore)
+          void restoration.catch((error) => {
             log.error("global scheduler rollback could not reach physical idle", { error })
           })
           return
@@ -292,13 +293,10 @@ export namespace Scheduler {
         entry.starting.clear()
         entry.startingAt.clear()
         entry.coalesced.clear()
-        entry.disposalFailed = false
+        entry.disposal = undefined
       })
     }
-    return waitForPhysicalIdle(entry, inactivityTimeoutMilliseconds).catch((error) => {
-      entry.disposalFailed = true
-      throw error
-    })
+    return waitForPhysicalIdle(entry, inactivityTimeoutMilliseconds).then(() => entry.disposal)
   }
 
   async function waitForPhysicalIdle(entry: Entry, inactivityTimeoutMilliseconds?: number): Promise<void> {

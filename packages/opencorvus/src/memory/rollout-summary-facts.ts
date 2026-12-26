@@ -65,6 +65,7 @@ export interface RolloutListItem {
 export interface RolloutSearchHit extends RolloutListItem {
   score: number
   excerpt: string
+  matchField: "title" | "slug" | "body"
   matchOffset: number
 }
 
@@ -314,6 +315,7 @@ export function search(
             0.85 / (1 + exp((1 - abs(bm25(memory_rollout_fts, 1.0, 0.0, 0.0, 2.0))) * 1.5))
             + min(0.15, ln(1.0 + ${summary.usage_count}) * 0.04), 4
           )`.as("hit_score"),
+        highlightedTitle: sql<string>`highlight(memory_rollout_fts, 3, ${markers.start}, ${markers.end})`,
         highlightedBody: sql<string>`highlight(memory_rollout_fts, 0, ${markers.start}, ${markers.end})`,
       })
         .from(summary)
@@ -334,21 +336,22 @@ export function search(
     return hits
   })
 
-  const results = candidates.map(({ row, score, highlightedBody }) => {
+  const results = candidates.map(({ row, score, highlightedBody, highlightedTitle }): RolloutSearchHit => {
     const record = toListItem(row)
-    let excerpt = record.handoffSummary
-    let matchOffset = 0
     if (highlightedBody.includes(markers.start)) {
-      try {
-        const body = buildRolloutFtsBody({ ...record, rolloutSummary: row.rollout_summary })
-        const mapped = memorySourceExcerpt(body, highlightedBody, markers)
-        excerpt = mapped.text
-        matchOffset = mapped.matchOffset
-      } catch {
-        excerpt = record.handoffSummary
-      }
+      const body = buildRolloutFtsBody({ ...record, rolloutSummary: row.rollout_summary })
+      const mapped = memorySourceExcerpt(body, highlightedBody, markers)
+      return { ...record, score, matchField: "body", excerpt: mapped.text, matchOffset: mapped.matchOffset }
     }
-    return { ...record, score, excerpt, matchOffset }
+    const title = buildRolloutFtsTitle(record)
+    const mapped = memorySourceExcerpt(title, highlightedTitle, markers)
+    const slugStart = record.slug ? title.length - record.slug.length : title.length
+    const slug = mapped.matchOffset >= slugStart
+    return {
+      ...record, score, matchField: slug ? "slug" : "title",
+      excerpt: slug ? record.slug : record.title,
+      matchOffset: mapped.matchOffset - (slug ? slugStart : 0),
+    }
   })
   return { query: sanitizedQuery, results }
 }

@@ -1,3 +1,4 @@
+import { memoryPolicy } from "./policy"
 import { ContextBudget } from "@/session/context-budget"
 import { RequestBudget } from "@/session/request-budget"
 import * as RolloutFacts from "./rollout-summary-facts"
@@ -120,7 +121,7 @@ function truncateUtf8(text: string, maxBytes: number): string {
 }
 
 function normalizeSlug(raw: string, fallbackSeed: string): string {
-  const cleaned = raw
+  const cleaned = sanitizeMemoryText(raw)
     .trim()
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
@@ -128,7 +129,7 @@ function normalizeSlug(raw: string, fallbackSeed: string): string {
     .slice(0, 64)
     .replace(/-+$/g, "")
   if (cleaned) return cleaned
-  const fallback = fallbackSeed
+  const fallback = sanitizeMemoryText(fallbackSeed)
     .trim()
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
@@ -165,6 +166,7 @@ export function serializeTieredSessionRollout(input: {
   directory: string
   gitBranch?: string | null
   messages: readonly Message.WithParts[]
+  omittedMessages?: boolean
   tokenBudget: number
   measure?: (rendered: string) => number
 }) {
@@ -273,8 +275,8 @@ export function serializeTieredSessionRollout(input: {
   const measure = input.measure ?? Token.estimate
   const selected = new Set<TieredRow>()
   const render = () => {
-    let omitted = false
-    return rows.map(row => {
+    let omitted = Boolean(input.omittedMessages)
+    return (omitted ? OMITTED_GAP_LINE : "") + rows.map(row => {
       if (selected.has(row)) return row.text
       if (omitted) return ""
       omitted = true
@@ -330,7 +332,8 @@ export function rolloutRequest(input: Omit<Parameters<typeof serializeTieredSess
   const measure = (rendered: string) =>
     RequestBudget.estimate({ system: [input.prompt], messages: messages(rendered) }).totalTokensEst
   const packed = serializeTieredSessionRollout({ ...input, tokenBudget, measure })
-  if (!packed.userTurnCount || !packed.completedAssistantCount) return { status: "noop" as const }
+  if (!packed.userTurnCount || !packed.completedAssistantCount)
+    return input.omittedMessages ? { status: "insufficient_context" as const, tokenBudget } : { status: "noop" as const }
   if (packed.status === "insufficient_context") return { status: packed.status, tokenBudget }
   return { status: packed.status, messages: messages(packed.rendered), tokenBudget }
 }
@@ -352,32 +355,37 @@ export namespace SessionRolloutMemory {
   export const remove = RolloutFacts.remove
   export const recordPassiveCitations = RolloutFacts.recordPassiveCitations
 
-  async function loadRecentChronologicalMessages(
-    sessionID: string,
-    companionSessionID?: string | null,
-  ): Promise<Message.WithParts[]> {
-    const ids = companionSessionID && companionSessionID !== sessionID ? [sessionID, companionSessionID] : [sessionID]
-    if (ids.length === 1) {
-      const newestFirst: Message.WithParts[] = []
-      for await (const message of MessageStore.stream(sessionID)) {
-        newestFirst.push(message)
-        if (newestFirst.length >= MAX_SCANNED_MESSAGES) break
-      }
-      newestFirst.reverse()
-      return newestFirst
-    }
-    const collected = new Map<string, Message.WithParts>()
-    for (const id of ids) {
-      let count = 0
-      for await (const message of MessageStore.stream(id)) {
-        if (!collected.has(message.info.id)) collected.set(message.info.id, message)
-        count += 1
-        if (count >= MAX_SCANNED_MESSAGES) break
-      }
-    }
-    return [...collected.values()]
-      .sort((left, right) => left.info.time.created - right.info.time.created || left.info.id.localeCompare(right.info.id))
-      .slice(-MAX_SCANNED_MESSAGES)
+  function loadRecentChronologicalMessages(sessionID: string, companionSessionID?: string | null) {
+    const ids = companionSessionID ? [sessionID, companionSessionID] : [sessionID]
+    return Database.transaction(db => {
+      const window = db.all<{ sessionID: string; messageID: string }>(sql`
+        WITH history AS (
+          SELECT id, session_id, time_created,
+            CASE WHEN json_extract(data,'$.role')='user' AND json_extract(data,'$.author')='user'
+              AND json_extract(data,'$.copySources') IS NULL AND EXISTS (
+                SELECT 1 FROM part p WHERE p.message_id=message.id AND (
+                  json_extract(p.data,'$.type')='file' OR (
+                    json_extract(p.data,'$.type')='text' AND coalesce(json_extract(p.data,'$.source'),'user')='user'
+                    AND coalesce(json_extract(p.data,'$.kind'),'user_content')='user_content'
+                  )
+                )
+              ) THEN 'request'
+              WHEN json_extract(data,'$.role')='assistant' AND json_extract(data,'$.time.completed') IS NOT NULL
+                AND coalesce(json_extract(data,'$.summary'),0)=0 THEN 'delivery' END AS anchor
+          FROM message WHERE session_id IN (SELECT value FROM json_each(${JSON.stringify(ids)}))
+        ), ranked AS (
+          SELECT *,row_number() OVER (PARTITION BY anchor ORDER BY time_created DESC,id DESC) AS position FROM history
+        )
+        SELECT id messageID,session_id sessionID FROM ranked
+        ORDER BY (anchor IS NOT NULL AND position=1) DESC,time_created DESC,id DESC LIMIT ${MAX_SCANNED_MESSAGES + 1}`)
+      const omittedMessages = window.length > MAX_SCANNED_MESSAGES
+      const selected = window.slice(0, MAX_SCANNED_MESSAGES)
+      const messages = [...new Set(ids)].flatMap(id => MessageStore.matching({
+        sessionID: id, messageIDs: selected.filter(row => row.sessionID === id).map(row => row.messageID),
+      }))
+        .sort((a,b) => a.info.time.created - b.info.time.created || a.info.id.localeCompare(b.info.id))
+      return { messages, omittedMessages }
+    })
   }
 
   async function extractSingleCandidate(
@@ -431,8 +439,8 @@ export namespace SessionRolloutMemory {
         const policies = [config.experimental?.memory, project.experimental?.memory]
         return {
           config,
-          admitted: policies.every(memory => memory?.enabled !== false && memory?.rollout_extraction !== false),
-          globalEnabled: policies.every(memory => memory?.global_enabled !== false),
+          admitted: memoryPolicy(...policies).extraction,
+          globalEnabled: memoryPolicy(...policies).globalEnabled,
         }
       }
       const { config, admitted, globalEnabled } = await Config.withConfigGenerationRead(policy)
@@ -447,7 +455,7 @@ export namespace SessionRolloutMemory {
       const organizer = await memoryOrganizer(config)
       abort?.throwIfAborted()
 
-      const messages = await loadRecentChronologicalMessages(candidate.sessionID, candidate.orchestratorSessionID)
+      const { messages, omittedMessages } = loadRecentChronologicalMessages(candidate.sessionID, candidate.orchestratorSessionID)
       const priorSignalsRaw =
         typeof candidate.existingPreferenceSignals === "string"
           ? (() => {
@@ -472,7 +480,7 @@ export namespace SessionRolloutMemory {
       const prompt = globalEnabled ? STAGE_ONE_SYSTEM_PROMPT : rolloutExtractionPrompt(false)
       const request = rolloutRequest({
         sessionID: candidate.sessionID, sessionTitle: candidate.title, sessionKind: candidate.kind,
-        directory: candidate.directory, messages, model: organizer.model, config, prompt, priorSignalsBlock,
+        directory: candidate.directory, messages, omittedMessages, model: organizer.model, config, prompt, priorSignalsBlock,
       })
       if (request.status === "noop") return finishWithoutSummary()
       if (request.status === "insufficient_context") return finishWithoutSummary(request.status)
@@ -559,7 +567,7 @@ export namespace SessionRolloutMemory {
         }
 
         const slug = normalizeSlug(decision.slug, decision.title || candidate.title)
-        const safeTitle = sanitizeMemoryText(decision.title).replace(/[\r\n\t]+/g, " ").trim() || candidate.title
+        const safeTitle = sanitizeMemoryText(decision.title).replace(/[\r\n\t]+/g, " ").trim() || sanitizeMemoryText(candidate.title)
         const safeHandoff = sanitizeMemoryText(decision.handoffSummary).replace(/[\r\n]+/g, " ").trim()
         const safeSummary = sanitizeMemoryText(decision.rolloutSummary).trim()
         const safeKeywords = [...new Set(decision.keywords.map((k) => sanitizeMemoryText(k).trim()).filter(Boolean))]
@@ -655,7 +663,7 @@ export namespace SessionRolloutMemory {
     const config = await Config.get()
     input?.abort?.throwIfAborted()
     const memCfg = config.experimental?.memory
-    if (memCfg?.enabled === false || memCfg?.rollout_extraction === false) {
+    if (!memoryPolicy(memCfg).extraction) {
       return { claimed: 0, ready: 0, noop: 0, failed: 0, pruned: 0, hasGlobalSignals: false }
     }
     const now = Date.now()

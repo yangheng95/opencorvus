@@ -36,11 +36,15 @@ export async function fail(
   const step = Math.max(job.failure_count + 1, job.attempt_ordinal)
   const msg = err instanceof Error ? err.message : String(err)
 
-  const { finalized, retryAt } = Database.immediateTransaction((tx) => {
-    const now = Date.now()
-    const retryAt = step >= MAX_FIRE_ATTEMPTS ? null : automationRetryAt(step, now)
-    return { finalized: settleFailureInTransaction(tx, job, owner, msg, retryAt, now, executionStartedAt), retryAt }
-  })
+  const { finalized, retryAt } = Recurrence.withSuccessor(
+    step >= MAX_FIRE_ATTEMPTS ? job.recurrence : null,
+    Date.now(),
+    read => Database.immediateTransaction((tx) => {
+      const now = Date.now()
+      const retryAt = step >= MAX_FIRE_ATTEMPTS ? null : automationRetryAt(step, now)
+      return { finalized: settleFailureInTransaction(tx, job, owner, msg, retryAt, now, read, executionStartedAt), retryAt }
+    }),
+  )
   if (!finalized) return false
   log.error("automation execution failed", {
     jobId: job.id,
@@ -58,6 +62,7 @@ export function settleFailureInTransaction(
   msg: string,
   retryAt: number | null,
   now: number,
+  read: (at: number) => number | null,
   executionStartedAt?: number,
 ): boolean {
   const lease = activeControlLeaseInTransaction(tx, "automation", job.id, now)?.lease
@@ -77,7 +82,7 @@ export function settleFailureInTransaction(
       ensureScheduledAutomationFireFrontierInTransaction(
         tx,
         latest,
-        Recurrence.nextRun(job.recurrence, Math.max(fire.scheduled_due_at, now)),
+        read(Math.max(fire.scheduled_due_at, now)),
         now,
       )
     } else if (fire && latest?.id === job.revision_id) {

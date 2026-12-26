@@ -131,7 +131,7 @@ function expandWorkspacePlaceholders(value: string, home: string, projectDir?: s
   return out
 }
 
-function redactCommandPreview(command: readonly string[]): string {
+export function redactCommandPreview(command: readonly string[]): string {
   if (command.length === 0) return ""
   const exe = path.basename(command[0]!) || command[0]!
   const safeArgs: string[] = []
@@ -163,7 +163,7 @@ function redactCommandPreview(command: readonly string[]): string {
   return [exe, ...safeArgs].join(" ")
 }
 
-function redactRemoteUrlSummary(rawUrl: string): string {
+export function redactRemoteUrlSummary(rawUrl: string): string {
   try {
     const cleaned = rawUrl.replace(/\{env:[^}]+\}|\$\{[^}]+\}/g, "REDACTED")
     const parsed = new URL(cleaned)

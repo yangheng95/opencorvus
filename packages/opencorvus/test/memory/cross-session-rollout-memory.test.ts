@@ -1279,7 +1279,8 @@ describe("Codex V2 progressive cross-session memory", () => {
         })
         expect(prepared).toHaveBeenCalledTimes(1)
         const title = SessionRolloutMemory.search(projectID, { query: "Verification missing", limit: 3 }).results
-        expect(title.map(hit => hit.excerpt)).toEqual(Array(3).fill("Review complete"))
+        expect(title.map(({ matchField, excerpt, matchOffset }) => ({ matchField, excerpt, matchOffset })))
+          .toEqual([11, 10, 9].map(index => ({ matchField: "title", excerpt: `Verification ${index}`, matchOffset: 0 })))
         expect(prepared).toHaveBeenCalledTimes(3)
       },
     })
@@ -2028,3 +2029,67 @@ describe("Codex V2 progressive cross-session memory", () => {
     }
   })
 })
+
+test("bounded rollout extraction retains the human anchor and indexes safe slug evidence", async () => {
+  await using project = await memoryProject()
+  const provider = startControlledStreamingProvider({ memoryReply: () => JSON.stringify({
+    slug: "handover password=ExamplePlaceholder", title: "Complete", outcome: "completed",
+    handoffSummary: "Verify the report", rolloutSummary: "Report delivered",
+  }) })
+  try {
+    await configurePermissionProject(project.path, { providerID: "anchor", modelID: "session-prompt-owner-model" }, provider.apiURL)
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const projectID = Instance.project.id
+      const session = await Session.create({ kind: "assistant" })
+      const start = Date.now() - 50000
+      const user = makeUserMessage(session.id, "Inspect the original report", start)
+      await Session.persistMessage(user)
+      Database.immediateTransaction(db => {
+        for (let i = 1; i < 320; i++) {
+          const time = start + i * 100
+          const { id, sessionID, ...data } = makeCompletedAssistantMessage(session.id, user.info.id, project.path, "step", time).info
+          db.insert(MessageTable).values({ id, session_id: sessionID, data, time_created: time, time_updated: time }).run()
+        }
+      })
+      await Session.persistMessage(makeCompletedAssistantMessage(session.id, user.info.id, project.path, "Delivered report", start + 32000))
+      expect(await SessionRolloutMemory.extractEligibleForProject({ projectID, sessionID: session.id, minIdleMs: 0 }))
+        .toMatchObject({ ready: 1 })
+      const request = JSON.stringify(provider.requests[0]!.body)
+      expect(request).toContain("Inspect the original report")
+      expect(request).toContain("intermediate steps omitted")
+      expect(request).toContain("Delivered report")
+      expect(SessionRolloutMemory.search(projectID, { query: "handover" }).results)
+        .toMatchObject([{ matchField: "slug", matchOffset: 0, excerpt: "handover-password-redacted" }])
+    } })
+  } finally {
+    await provider.server.stop(true)
+    await resetMemoryDatabase()
+  }
+}, 60000)
+
+test("global consolidation covers only admitted sources and drains both additions and removals", async () => {
+  await using project = await memoryProject()
+  const provider = startControlledStreamingProvider({ autoRelease: true })
+  try {
+    await configurePermissionProject(project.path, { providerID: "batch", modelID: "session-prompt-owner-model" }, provider.apiURL)
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const sessionID = (await Session.create({ kind: "assistant" })).id
+      const ids = Array.from({ length: 130 }, (_, index) =>
+        GlobalUserMemory.addNote({ content: "Preference number " + index, sourceSessionID: sessionID }).id)
+      const organize = async (revision: number) => {
+        expect(await GlobalUserMemory.organize({ sessionID })).toMatchObject({ status: "retry_wait", revision })
+        await waitFor(() => GlobalUserMemory.read().pendingChanges === 0, "global coverage did not drain", 30000)
+        expect(GlobalUserMemory.read()).toMatchObject({ revision: revision + 1, status: "idle" })
+      }
+      await organize(1)
+      expect(Database.use(db => readStoredEnvelope(db)!.consolidatedSources.length)).toBe(ids.length)
+      for (const id of ids) GlobalUserMemory.removeNote(id)
+      await organize(3)
+      expect(provider.requests.map(request => JSON.stringify(request.body).includes("REMOVED SOURCES (purge")))
+        .toEqual([false, false, true, true])
+    } })
+  } finally {
+    await provider.server.stop(true)
+    await resetMemoryDatabase()
+  }
+}, 90000)

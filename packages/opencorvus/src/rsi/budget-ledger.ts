@@ -242,7 +242,7 @@ export namespace RsiBudgetLedger {
         if (quote.providerID !== f.modelProviderID || quote.modelID !== f.modelID || quote.apiModelID !== f.apiModelID)
           throw new RsiDomainError("model_identity_mismatch")
         if (quote.priceRevision !== f.priceRevision) throw new RsiDomainError("pricing_unavailable")
-        if (totals(db, { planID: plan.id }).committed + cap > plan.cap_micro)
+        if (totals(db, { planID: plan.id }).committed + cap > Math.min(plan.cap_micro, policy.planLimitMicro ?? Infinity))
           throw new RsiDomainError("operation_cost_cap_exceeded")
       }
       const gateway = pointer(db, "global").policy.gatewayDailyLimitMicro
@@ -255,10 +255,7 @@ export namespace RsiBudgetLedger {
         throw new RsiDomainError("genome_budget_exhausted")
       if (
         cap &&
-        ((policy.operationLimitMicro != null && committedForOperation() + cap > policy.operationLimitMicro) ||
-          (policy.planLimitMicro != null &&
-            (runID !== undefined ? totals(db, { operationID, runID }).committed : committedForOperation()) + cap >
-              policy.planLimitMicro))
+        policy.operationLimitMicro != null && committedForOperation() + cap > policy.operationLimitMicro
       )
         throw new RsiDomainError("operation_cost_cap_exceeded")
       const callID = crypto.randomUUID()

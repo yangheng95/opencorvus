@@ -1,3 +1,4 @@
+import { memoryPolicy } from "../policy"
 import path from "node:path"
 import { Filesystem } from "@/util/filesystem"
 import { ImplicitProject } from "@/project/implicit-project"
@@ -84,16 +85,6 @@ export function cleanSingleLine(text: string, maxChars: number): string {
   return `${sliceUtf16(collapsed, 0, Math.max(1, maxChars - 1)).trimEnd()}…`
 }
 
-export function stripPathsForGlobalTheme(text: string): string {
-  return cleanSingleLine(
-    text
-      .replace(/[A-Za-z]:[\\/][^\s,;)"'`]+/g, "")
-      .replace(/(?:^|\s)\/(?:Users|home|var|tmp|etc|opt|mnt|workspace)[^\s,;)"'`]*/g, " ")
-      .replace(/\b[\w.-]+(?:\/[\w.-]+){2,}\b/g, ""),
-    140,
-  )
-}
-
 export function latestAuthenticUserTextInSession(
   db: Database.TxOrDb,
   sessionID: string,
@@ -148,8 +139,6 @@ export async function welcomePolicy(resolved: ResolvedSuggestionScope) {
       ? await Instance.provideProjectIdentity({ directory: resolved.directory, fn: () => Config.get() })
       : await Config.getGlobal()
   const memory = config.experimental?.memory
-  return {
-    enabled: memory?.enabled !== false,
-    globalEnabled: memory?.global_enabled !== false,
-  }
+  const { enabled, globalEnabled } = memoryPolicy(memory)
+  return { enabled, globalEnabled }
 }

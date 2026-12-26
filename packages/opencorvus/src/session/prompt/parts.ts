@@ -25,9 +25,7 @@ import { ReadTool } from "../../tool/read"
 import { FileTime } from "../../file/time"
 import { EffectiveConfig } from "../../config/effective"
 import type { Config } from "../../config/config"
-import { CapabilityRules } from "@/capability/rules"
 import { Tool } from "@/tool/tool"
-import { iife } from "@/util/iife"
 import { joinAll } from "@/util/queue"
 import { defer } from "../../util/defer"
 import { setSessionTitleFromFirstUserMessage } from "../first-message-title"
@@ -402,7 +400,7 @@ export async function materializeUserMessage(
     ? consumePreparedUserMessage(input, persistence.prepared)
     : await prepareUserMessage(input)
   const { identity } = prepared
-  const { agentID, runtime: agent } = identity
+  const { agentID } = identity
   const { model, variant } = prepared
   const runtimeOwner = runtimeExecutionOwner(preparedRuntimeContracts.get(prepared)?.identity)
   const authorityResolution = persistence.executionAuthorityResolution
@@ -463,7 +461,7 @@ export async function materializeUserMessage(
             // before checking the protocol we check if this is an mcp resource because it needs special handling
             if (part.source?.type === "resource") {
               const { clientName, uri } = part.source
-              log.info("mcp resource", { clientName, uri, mime: part.mime })
+              log.info("mcp resource", { clientName, mime: part.mime })
 
               const resourceContent = await MCP.readResource(clientName, uri, signal)
               signal.throwIfAborted()
@@ -472,6 +470,13 @@ export async function materializeUserMessage(
               }
 
               const owner = { messageID: info.id, sessionID: input.sessionID }
+              const context = {
+                ...owner,
+                type: "text" as const,
+                kind: "context" as const,
+                source: "system" as const,
+                metadata: { synthetic: true, resource: { clientName } },
+              }
               const pieces: Draft<Message.Part>[] = []
               // Only the first file can reuse the caller's part identity.
               let fileID = part.id
@@ -481,7 +486,7 @@ export async function materializeUserMessage(
                   throw new Error(`MCP resource content for ${clientName}/${uri} must be an object`)
                 }
                 if ("text" in content && typeof content.text === "string") {
-                  pieces.push({ ...owner, type: "text", text: content.text })
+                  pieces.push({ ...context, text: content.text })
                 } else if ("blob" in content && typeof content.blob === "string") {
                   const mimeType =
                     "mimeType" in content && typeof content.mimeType === "string" && content.mimeType
@@ -494,7 +499,7 @@ export async function materializeUserMessage(
                     part.filename,
                     signal,
                   )
-                  pieces.push({ ...owner, type: "text", text: `[Binary content: ${mimeType}]` })
+                  pieces.push({ ...context, text: `[Binary content: ${mimeType}]` })
                   pieces.push({
                     ...part,
                     ...owner,
@@ -512,7 +517,7 @@ export async function materializeUserMessage(
               }
 
               return [
-                { ...owner, type: "text", text: `Reading MCP resource: ${part.filename} (${uri})` },
+                { ...context, text: `Reading MCP resource: ${part.filename} (${uri})` },
                 ...pieces,
               ]
             }

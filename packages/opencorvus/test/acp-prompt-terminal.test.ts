@@ -257,11 +257,12 @@ test("ACP Permission queue presents the current complete pending set through off
           requests.set(properties.toolCallID, properties)
           if (requests.size === 3) allAsked.resolve()
         })
-        const run = (name: string) => {
+        const child = await Session.create({ kind: "assistant", parentID: sessionID })
+        const run = (name: string, owner = sessionID) => {
           const operation = PermissionAuthority.authorizeAndExecute(
             {
               projectID: Instance.project.id,
-              sessionID,
+              sessionID: owner,
               messageID: Identifier.ascending("message"),
               toolCallID: name,
               providerKind: "builtin",
@@ -279,8 +280,9 @@ test("ACP Permission queue presents the current complete pending set through off
           const first = run("queue-first")
           await withTimeout(firstShown.promise, 10000, "official ACP first Permission request")
           const second = run("queue-settled"),
-            third = run("queue-current")
+            third = run("queue-current", child.id)
           await withTimeout(allAsked.promise, 10000, "three original Asked facts")
+          expect(requests.get("queue-current")).toMatchObject({ sessionID: child.id })
           const settled = requests.get("queue-settled")!
           const resolution = await PermissionAuthority.reply({
             requestID: settled.id,

@@ -55,7 +55,7 @@ export function isMcpConfigured(entry: McpEntry | undefined): entry is Config.Mc
   return typeof entry === "object" && entry !== null && "type" in entry
 }
 
-export function isMcpDisabledOverride(entry: McpEntry) {
+export function isMcpDisabledOverride(entry: McpEntry): entry is { enabled: false } {
   return (
     typeof entry === "object" &&
     entry !== null &&

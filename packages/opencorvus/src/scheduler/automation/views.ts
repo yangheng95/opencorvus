@@ -314,6 +314,7 @@ export function targetForRevision(
 export function definitionReceiptInTransaction(
   db: Database.TxOrDb,
   row: typeof AutomationTable.$inferSelect,
+  firstEligibleAt?: number | null,
 ): AutomationDefinitionReceipt {
   if (row.kind !== "recurring" || !row.recurrence) {
     throw new Error(`Automation revision ${row.id} is not a public recurring definition`)
@@ -331,7 +332,7 @@ export function definitionReceiptInTransaction(
     reasoningEffort: row.reasoning_effort ?? null,
     prompt: row.prompt,
     status: row.status,
-    firstEligibleAt: Recurrence.nextRun(row.recurrence, row.time_created),
+    firstEligibleAt: firstEligibleAt === undefined ? Recurrence.nextRun(row.recurrence, row.time_created) : firstEligibleAt,
   }
 }
 

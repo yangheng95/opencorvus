@@ -1707,6 +1707,8 @@ writer 则在写入前被拒。Project deletion cleanup 是唯一不走该 ordin
 OAuth callback 和 dynamic-client 日志只投影 correlation/presence 等固定字段；connection failure 只投影 endpoint presence，不记录 URL、
 userinfo/query、provider query error、client id、token SDK error 或 broker proof material。已向远端披露 stored refresh token 后的
 `UnauthorizedError` 属于固定 failed connection，不重新解释为首次 interactive `needs_auth`。
+The registration command validates pre-registered clients against the OAuth schema, records the issuer, and writes `oauth: false` for explicit opt-out. Dynamic registration uses an empty OAuth object. Diagnostic connections use the configured transport and credential identity.
+
 MCP OAuth credentials bind their authorization-server `issuer` independently of the MCP resource URL. The single
 `mcp.oauth.issuer` configuration is required for pre-registered clients and participates in credential identity.
 Tokens, dynamic-client information and token-bound client snapshots retain the SDK-provided issuer. New writes
@@ -1909,6 +1911,8 @@ ACP 的主助手可运行集合来自完整的单一 Primary 注册表，普通�
 普通派生先读取实际目标的身份和历史；它保留历史角色，按目标是否拥有固定身份决定可选目录，
 不假定复制源网页的元数据。公共 Task、Mission 和 Control 入口权限继续由其当前领域/执行身份合同校验。
 身份读取失败使用实际 HTTP 命名错误生成带 `sessionID` 与 `error` 的 ACP 请求错误，不默认替换角色或继续提示。
+代理客户端协议（Agent Client Protocol，ACP）只在操作者明确选择后保存模型覆盖值。新建、恢复、切换角色和发送消息时，按当前角色与会话配置解析模型和变体。权限展示按挂接根会话的对话树读取，回复使用原始权限请求标识。
+
 模型及 variant 由会话返回的 `configOptions` 中唯一 `model` select 选项声明，
 通过 `setSessionConfigOption` 更新并返回完整当前选项；值须属于实际投影的模型目录。
 加载和恢复以目标会话身份读取唯一模型解析器，派生以源会话身份读取其根配置覆盖。

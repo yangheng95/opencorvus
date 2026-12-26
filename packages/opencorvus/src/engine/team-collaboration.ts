@@ -1,15 +1,12 @@
+import { dispatchMembers, currentWorkerDispatch, type DynamicDispatchMemberInfo } from "./dispatch-members"
+export type { DynamicDispatchMemberInfo } from "./dispatch-members"
 import { reduceBoardEvents, TeamBoardReplayConflictError } from "./team-board-reducer"
 import { isDeepStrictEqual } from "node:util"
 import { type EvidenceLocator } from "@opencorvus-ai/plugin/artifact-catalog"
-import { Database, and, asc, desc, eq, gt, inArray, lt, lte, sql } from "@/storage/db"
+import { Database, and, asc, desc, eq, gt, lt, lte, sql } from "@/storage/db"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
 import { ProtocolStore } from "@/protocol/store"
-import { ToolPartRequestTable } from "@/session/session.sql"
 import { EngineArtifactTable } from "./engine.sql"
-import {
-  PersistedDispatchAgentsInputSchema,
-  type DispatchJoinMode,
-} from "./dispatch-collection-contract"
 import { dispatchLineageRow } from "./dispatch-lineage-facts"
 import { parseDispatchSettlementPayload } from "./dispatch-settlement"
 import { Event } from "./model"
@@ -33,7 +30,6 @@ import {
   type TeamMessageItem,
   type TeamRosterMember,
 } from "./team-collaboration-event"
-import z from "zod"
 
 export {
   TEAM_BOARD_EVENT_TYPE,
@@ -124,24 +120,6 @@ export class TeamMessageTargetError extends Error {
   }
 }
 
-export interface DynamicDispatchMemberInfo {
-  dispatchID: string
-  dispatchArtifactID: string
-  sessionID: string
-  memberName: string
-  targetAgentID: string
-  responsibility: string
-  boundary: string
-  expectedResult: string
-  dependsOn: string[]
-  ownedPaths: string[]
-  model?: string
-  maxSteps?: number
-  joinMode: DispatchJoinMode
-  memberIndex: number
-  memberCount: number
-  timeCreated: number
-}
 
 function settlementMemberStatus(
   outcome: ReturnType<typeof parseDispatchSettlementPayload>["outcome"] | undefined,
@@ -173,28 +151,6 @@ function resolveTaskDispatchMembersInTx(db: Database.TxOrDb, taskID: string) {
     .all()
     .map(dispatchLineageRow)
 
-  const collectionPartIDs = [
-    ...new Set(
-      lineageRows
-        .filter((row) => row.payload.tool_name === "dispatch_agents")
-        .map((row) => row.payload.tool_part_id),
-    ),
-  ]
-
-  const parsedInputByPartID = new Map<string, z.output<typeof PersistedDispatchAgentsInputSchema>>()
-  if (collectionPartIDs.length > 0) {
-    const requestRows = db
-      .select({ id: ToolPartRequestTable.id, data: ToolPartRequestTable.data })
-      .from(ToolPartRequestTable)
-      .where(inArray(ToolPartRequestTable.id, collectionPartIDs))
-      .all()
-    for (const row of requestRows) {
-      const data = row.data as { input?: unknown } | null
-      const parsed = PersistedDispatchAgentsInputSchema.safeParse(data?.input)
-      if (parsed.success) parsedInputByPartID.set(row.id, parsed.data)
-    }
-  }
-
   const settlementRows = db
     .select()
     .from(EngineArtifactTable)
@@ -210,36 +166,16 @@ function resolveTaskDispatchMembersInTx(db: Database.TxOrDb, taskID: string) {
     settlementByDispatchID.set(payload.dispatch_id, { outcome: payload.outcome, timeCreated: row.time_created })
   }
 
-  const byDispatchID = new Map<string, DynamicDispatchMemberInfo>()
+  const byDispatchID = dispatchMembers(db, lineageRows)
   const bySessionID = new Map<string, DynamicDispatchMemberInfo>()
   const rosterBySessionID = new Map<string, TeamRosterMember>()
 
   for (const row of lineageRows) {
     const payload = row.payload
-    if (payload.tool_name !== "dispatch_agents" || payload.collection_member_index === undefined) continue
-    const collectionInput = parsedInputByPartID.get(payload.tool_part_id)
-    const teamMember = collectionInput?.team[payload.collection_member_index]
-    if (!teamMember) continue
-    const joinMode: DispatchJoinMode = collectionInput?.join_mode ?? "all"
-    const info: DynamicDispatchMemberInfo = {
-      dispatchID: row.dispatchID,
-      dispatchArtifactID: row.artifactID,
-      sessionID: payload.child_session_id,
-      memberName: teamMember.name,
-      targetAgentID: payload.target_agent_id,
-      responsibility: teamMember.responsibility,
-      boundary: teamMember.boundary,
-      expectedResult: teamMember.expected_result,
-      dependsOn: [...teamMember.depends_on],
-      ownedPaths: [...(teamMember.owned_paths ?? [])],
-      model: teamMember.model,
-      maxSteps: teamMember.max_steps,
-      joinMode,
-      memberIndex: payload.collection_member_index,
-      memberCount: payload.collection_member_count ?? collectionInput.team.length,
-      timeCreated: row.timeCreated,
-    }
-    byDispatchID.set(row.dispatchID, info)
+    const info = byDispatchID.get(row.dispatchID)
+    if (!info) continue
+    const turn = currentWorkerDispatch(db, info.sessionID)
+    if (turn && (turn.taskID !== taskID || turn.dispatchID !== row.dispatchID)) continue
     bySessionID.set(payload.child_session_id, info)
 
     const settlement = settlementByDispatchID.get(row.dispatchID)

@@ -257,6 +257,10 @@ or rejection wakes the waiter to read the current owners and restart its
 inactivity deadline. A rollback receipt stays pending until it succeeds.
 Rejections retain their original value, including `undefined`, and the next
 handoff retries the failed receipts before acquiring new settlement authority.
+The scheduler gate retains the physical disposal promise even if execution
+termination fails before the inactivity deadline. Rollback joins that receipt.
+Only after the old generation has settled may the registry restore the captured
+registrations and install timers for a new generation.
 
 The CLI retains its original 5000ms failed-process boundary: an uncooperative
 listener causes the same process to synchronously record failure and exit 1.

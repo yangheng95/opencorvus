@@ -148,11 +148,12 @@ async function createAutomation(
   if (accepted) return accepted
   const projects = await assertPublicInput(input)
   const recurrence = Recurrence.normalize(input.recurrence)
+  const now = Date.now()
+  const firstEligibleAt = Recurrence.nextRun(recurrence, now)
   return Database.immediateTransaction((tx) => {
     const accepted = readAccepted(tx)
     if (accepted) return accepted
     for (const project of projects) assertSchedulerProjectOwner(tx, { ...project, occurrenceID: id }, false)
-    const now = Date.now()
     tx.insert(AutomationTable)
       .values({
         id,
@@ -187,9 +188,9 @@ async function createAutomation(
         .run()
     }
     const inserted = tx.select().from(AutomationTable).where(eq(AutomationTable.id, id)).get()!
-    ensureScheduledAutomationFireFrontierInTransaction(tx, inserted, Recurrence.nextRun(recurrence, now), now)
+    ensureScheduledAutomationFireFrontierInTransaction(tx, inserted, firstEligibleAt, now)
     publishAutomationDefinitionChange({ automationID: id, change: "created" })
-    return definitionReceiptInTransaction(tx, inserted)
+    return definitionReceiptInTransaction(tx, inserted, firstEligibleAt)
   })
 }
 
@@ -286,8 +287,9 @@ async function updateAutomation(
   const { status: _status, ...merged } = next
   const projects = await assertPublicInput(CreateAutomationBody.parse(merged))
   const recurrence = Recurrence.normalize(next.recurrence)
+  const committedAt = Date.now()
+  const firstEligibleAt = next.status === "active" ? Recurrence.nextRun(recurrence, committedAt) : null
   return Database.immediateTransaction((tx) => {
-    const committedAt = Date.now()
     const accepted = readAccepted(tx)
     if (accepted) return accepted
     for (const project of projects) assertSchedulerProjectOwner(tx, { ...project, occurrenceID: revisionID }, false)
@@ -330,7 +332,7 @@ async function updateAutomation(
       ensureScheduledAutomationFireFrontierInTransaction(
         tx,
         inserted,
-        Recurrence.nextRun(inserted.recurrence!, committedAt),
+        firstEligibleAt,
         committedAt,
       )
     } else {

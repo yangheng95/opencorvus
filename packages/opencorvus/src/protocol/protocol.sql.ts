@@ -1,7 +1,7 @@
 import { check, integer, index, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core"
 import { and, eq, or, sql } from "drizzle-orm"
 import { Identifier } from "@/id/id"
-import type { ProtocolAggregate, ProtocolDeliveryReceipt, ProtocolInboxStatus, ProtocolKind } from "./schema"
+import type { ProtocolAggregate, ProtocolDeliveryReceipt, ProtocolKind } from "./schema"
 
 type ProtocolPayload = Record<string, unknown>
 

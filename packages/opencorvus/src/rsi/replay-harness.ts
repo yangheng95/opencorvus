@@ -242,15 +242,21 @@ export namespace ReplayHarness {
                     }
                   }
                 }
-                const transcript = await Session.messages({ sessionID: sessionID })
-                const tools = transcript.flatMap((m) => m.parts.filter((p): p is Message.ToolPart => p.type === "tool"))
+                const sessionIDs = Database.use(db => db.all<{ id: string }>(sql`${EvaluationPlan.sessionIDs(row.id)} ORDER BY id`).map(s => s.id))
+                if (!sessionIDs.includes(sessionID)) throw new RsiDomainError("evaluation_incomplete")
+                const transcript = await Session.messages({ sessionID })
+                const tools: Message.ToolPart[] = []
+                for (const id of sessionIDs) {
+                  const messages = id === sessionID ? transcript : await Session.messages({ sessionID: id })
+                  for (const message of messages) for (const part of message.parts) if (part.type === "tool") tools.push(part)
+                }
                 const final = await workspace.finish()
                 const evidence = {
                   executionSessionID: sessionID,
                   transcriptRef: sessionID,
                   toolOutcomeRefs: tools.map((t) => t.id),
                   microTools: microToolExposure(plan.basis, genome, tools),
-                  skills: Database.use((db) => skillExposure(db, plan.basis, genome, sessionID, tools)),
+                  skills: Database.use((db) => skillExposure(db, plan.basis, genome, sessionIDs, tools)),
                   coordination,
                   ...final,
                 }

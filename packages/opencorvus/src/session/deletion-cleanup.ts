@@ -526,7 +526,9 @@ export async function rollbackSessionDeletionCleanup(
   if (authority.operationID !== plan.manifest.operationID) {
     throw new Error(`Session deletion rollback authority does not match ${plan.manifest.operationID}`)
   }
-  Database.use((db) => assertSessionDeletionAuthorityInTransaction(db, authority))
+  if (deletionMembership(plan.manifest, authority) !== "live") {
+    throw new Error(`Cannot roll back committed deletion ${authority.operationID}`)
+  }
   for (const target of plan.manifest.targets.toReversed()) {
     const [source, quarantine] = await Promise.all([pathState(target.source), pathState(target.quarantine)])
     if (!target.sourcePresent) {
@@ -576,7 +578,7 @@ export async function cleanupCommittedSessionDeletion(
   if (authority.operationID !== plan.manifest.operationID) {
     throw new Error(`Session deletion cleanup authority does not match ${plan.manifest.operationID}`)
   }
-  Database.use((db) => assertSessionDeletionAuthorityInTransaction(db, authority))
+  assertCommittedDatabaseState(plan.manifest, authority)
   const residue = await FileCheckpoints.clearDeletedSessions(plan.manifest.sessionIDs)
   for (const target of plan.manifest.targets) {
     try {
@@ -645,8 +647,9 @@ type SessionDeletionCleanupReconcileResult =
       residue: SessionDeletionCleanupResidue[]
     }
 
-function readDatabaseState(manifest: SessionDeletionCleanupManifest) {
-  return Database.use((db) => {
+function deletionMembership(manifest: SessionDeletionCleanupManifest, authority?: SessionDeletionCleanupAuthority) {
+  return Database.immediateTransaction((db) => {
+    if (authority) assertSessionDeletionAuthorityInTransaction(db, authority)
     const rows = rowsForSessionIDs(manifest.sessionIDs, (page) =>
       db
         .select({ id: SessionTable.id, projectID: SessionTable.project_id })
@@ -656,25 +659,29 @@ function readDatabaseState(manifest: SessionDeletionCleanupManifest) {
     )
     const deleted = rowsForSessionIDs(manifest.sessionIDs, (page) =>
       db
-        .select({ sessionID: ProtocolEventTable.aggregate_id })
+        .select({
+          sessionID: ProtocolEventTable.aggregate_id,
+          operationID: sql<string | null>`json_extract(${ProtocolEventTable.payload}, '$.cleanupOperationID')`,
+        })
         .from(ProtocolEventTable)
         .where(
           and(
             eq(ProtocolEventTable.aggregate_type, "session"),
             eq(ProtocolEventTable.type, "session.deleted"),
-            sql`json_extract(${ProtocolEventTable.payload}, '$.cleanupOperationID') = ${manifest.operationID}`,
             inArray(ProtocolEventTable.aggregate_id, page),
           ),
         )
         .all(),
     )
-    return { rows, deleted }
+    if (rows.length === manifest.sessionIDs.length && rows.every(row => row.projectID === manifest.projectID) && !deleted.length) return "live"
+    if (!rows.length && deleted.every(row => row.operationID === manifest.operationID) &&
+      new Set(deleted.map(row => row.sessionID)).size === manifest.sessionIDs.length) return "committed"
+    throw new Error(`Session deletion cleanup ${manifest.operationID} has ambiguous database evidence`)
   })
 }
 
-function assertCommittedDatabaseState(manifest: SessionDeletionCleanupManifest): void {
-  const state = readDatabaseState(manifest)
-  if (state.rows.length !== 0 || state.deleted.length !== manifest.sessionIDs.length) {
+function assertCommittedDatabaseState(manifest: SessionDeletionCleanupManifest, authority?: SessionDeletionCleanupAuthority): void {
+  if (deletionMembership(manifest, authority) !== "committed") {
     throw new Error(
       `Completed Session deletion cleanup ${manifest.operationID} does not match canonical database facts`,
     )
@@ -701,58 +708,24 @@ async function reconcileManifest(
       `Session deletion cleanup ${manifest.operationID} belongs to database ${manifest.databaseInstanceID}`,
     )
   }
-  const state = readDatabaseState(manifest)
-  if (
-    state.rows.length === manifest.sessionIDs.length &&
-    state.rows.every((row) => row.projectID === manifest.projectID) &&
-    state.deleted.length === 0
-  ) {
-    const claim = claimSessionDeletionCleanup({ manifest, manifestPath }, Date.now(), observeProcessOccurrence)
-    if (!claim.acquired) {
-      return {
-        status: "in_progress",
-        operationID: manifest.operationID,
-        projectID: manifest.projectID,
-        rootIdentity: manifest.rootIdentity,
-        ownerOccurrenceID: claim.ownerOccurrenceID,
-      }
-    }
-    try {
-      await rollbackSessionDeletionCleanup({ manifest, manifestPath }, claim.authority)
+  const plan = { manifest, manifestPath }
+  const claim = claimSessionDeletionCleanup(plan, Date.now(), observeProcessOccurrence)
+  const identity = { operationID: manifest.operationID, projectID: manifest.projectID, rootIdentity: manifest.rootIdentity }
+  if (!claim.acquired) return { status: "in_progress", ...identity, ownerOccurrenceID: claim.ownerOccurrenceID }
+  try {
+    if (deletionMembership(manifest, claim.authority) === "live") {
+      await rollbackSessionDeletionCleanup(plan, claim.authority)
       return { status: "rolled_back" }
-    } finally {
-      closeSessionDeletionAuthority(claim.authority)
-    }
-  }
-  if (state.rows.length === 0 && state.deleted.length === manifest.sessionIDs.length) {
-    const claim = claimSessionDeletionCleanup({ manifest, manifestPath }, Date.now(), observeProcessOccurrence)
-    if (!claim.acquired) {
-      return {
-        status: "in_progress",
-        operationID: manifest.operationID,
-        projectID: manifest.projectID,
-        rootIdentity: manifest.rootIdentity,
-        ownerOccurrenceID: claim.ownerOccurrenceID,
-      }
     }
     try {
-      const residue = await cleanupCommittedSessionDeletion({ manifest, manifestPath }, claim.authority)
-      return {
-        status: "committed",
-        operationID: manifest.operationID,
-        projectID: manifest.projectID,
-        rootIdentity: manifest.rootIdentity,
-        residue,
-      }
+      const residue = await cleanupCommittedSessionDeletion(plan, claim.authority)
+      return { status: "committed", ...identity, residue }
     } finally {
-      try {
-        Database.immediateTransaction((db) => releaseSessionDeletionAuthorityInTransaction(db, claim.authority))
-      } finally {
-        closeSessionDeletionAuthority(claim.authority)
-      }
+      Database.immediateTransaction((db) => releaseSessionDeletionAuthorityInTransaction(db, claim.authority))
     }
+  } finally {
+    closeSessionDeletionAuthority(claim.authority)
   }
-  throw new Error(`Session deletion cleanup ${manifest.operationID} has ambiguous database evidence`)
 }
 
 export async function resumeSessionDeletionCleanup(

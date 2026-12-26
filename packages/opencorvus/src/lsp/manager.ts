@@ -73,15 +73,21 @@ const DEFAULT_DIAGNOSTICS_TIMEOUT_MS = 400
 // A cold project load can take seconds before the first editor diagnostic is published.
 const DEFAULT_EDITOR_DIAGNOSTICS_TIMEOUT_MS = 5_000
 
-type ManagedClient = { client: LspClient; definition: LspServerSpec; idleTimeoutMs: number; closing: boolean }
+type ManagedClient = { client: LspClient; definition: LspServerSpec; idleTimeoutMs: number; retirement?: Promise<void> | "retry" }
 const activeClients = new Map<string, ManagedClient>()
 const workspaceLocks = new Map<string, Promise<unknown>>()
 
 async function retireClient(key: string, entry: ManagedClient) {
-  entry.closing = true
-  await entry.client.dispose()
-  if (activeClients.get(key) === entry) activeClients.delete(key)
-  if (activeClients.size === 0) stopIdleSweep()
+  if (entry.retirement && entry.retirement !== "retry") return entry.retirement
+  entry.retirement = Promise.resolve().then(() => entry.client.dispose()).then(() => {
+    if (activeClients.get(key) === entry) activeClients.delete(key)
+    if (activeClients.size === 0) stopIdleSweep()
+  }).catch(error => {
+    entry.retirement = "retry"
+    ensureIdleSweep()
+    throw error
+  })
+  return entry.retirement
 }
 
 async function settleWorkspaces(roots: Iterable<string>) {
@@ -203,8 +209,8 @@ function ensureIdleSweep() {
   sweepTimer = setInterval(() => {
     for (const [key, entry] of activeClients.entries()) {
       const idleMs = entry.client.idleMs
-      if (entry.client.isClosed || (idleMs !== undefined && idleMs >= entry.idleTimeoutMs)) {
-        if (!entry.closing) void retireClient(key, entry).catch(error => log.warn("LSP idle release pending", { error }))
+      if (entry.retirement === "retry" || entry.client.isClosed || (idleMs !== undefined && idleMs >= entry.idleTimeoutMs)) {
+        if (!entry.retirement || entry.retirement === "retry") void retireClient(key, entry).catch(error => log.warn("LSP idle release pending", { error }))
       }
     }
     if (activeClients.size === 0) {
@@ -234,7 +240,7 @@ async function getOrStartClient(input: {
   const startup = withKeyedLock(workspaceLocks, root, async () => {
     const existing = activeClients.get(key)
     if (existing) {
-      if (!existing.closing && !existing.client.isClosed && isDeepStrictEqual(existing.definition, definition)) {
+      if (!existing.retirement && !existing.client.isClosed && isDeepStrictEqual(existing.definition, definition)) {
         existing.idleTimeoutMs = idleTimeoutMs
         ensureIdleSweep()
         return existing.client
@@ -248,7 +254,7 @@ async function getOrStartClient(input: {
       env: definition.env,
       initializationOptions: definition.initializationOptions,
     })
-    const entry = { client, definition, idleTimeoutMs, closing: false }
+    const entry = { client, definition, idleTimeoutMs }
     activeClients.set(key, entry)
     try {
       await client.ready()
@@ -268,7 +274,7 @@ async function getOrStartClient(input: {
 async function workspaceClient(workspaceRoot: string, config?: LspConfigInput | false) {
   for (const spec of resolveServerCatalog(config)) {
     const entry = activeClients.get(clientKey(workspaceRoot, spec.id))
-    if (!entry || entry.closing) continue
+    if (!entry || entry.retirement) continue
     const executable = resolveExecutable(spec.command, which)
     if (!executable) continue
     return getOrStartClient({ workspaceRoot, config, filePath: "", resolvedSpec: {

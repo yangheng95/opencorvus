@@ -50,7 +50,7 @@ export async function get(input?: {
   )
 
   const storedItems = cached ? parseStoredSuggestions(cached.suggestions) : []
-  if (cached && storedItems.length >= 3 && (policy.globalEnabled || cached.source_digest === evidence.sourceDigest)) {
+  if (cached && storedItems.length >= 3 && ((resolved.scope === "project" && policy.globalEnabled) || cached.source_digest === evidence.sourceDigest)) {
     const stale = cached.source_digest !== evidence.sourceDigest
     return {
       scope: resolved.scope,
@@ -180,7 +180,7 @@ export async function refresh(input?: {
         ])
 
         const generationConfig = () =>
-          EffectiveConfig.effective(evidence.ownerSessionID ? { sessionID: evidence.ownerSessionID } : undefined)
+          resolved.scope === "global" ? Config.getGlobal() : EffectiveConfig.effective(evidence.ownerSessionID ? { sessionID: evidence.ownerSessionID } : undefined)
         const permitsEvidence = (config: Config.Info) =>
           config.experimental?.memory?.enabled !== false &&
           (!policy.globalEnabled || config.experimental?.memory?.global_enabled !== false)

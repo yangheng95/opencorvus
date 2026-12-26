@@ -1,6 +1,5 @@
 import { commands } from "../command-info"
 import type { Argv } from "yargs"
-import type { Session } from "../../session"
 import { cmd } from "./cmd"
 import { EOL } from "os"
 

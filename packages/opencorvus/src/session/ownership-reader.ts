@@ -1,3 +1,4 @@
+import { currentSessionMember } from "@/engine/dispatch-members"
 import z from "zod"
 import { Identifier } from "../id/id"
 import { Database, NotFoundError, eq, and, sql } from "../storage/db"
@@ -53,7 +54,10 @@ export function readLiveInTransaction(db: Database.TxOrDb, input: { sessionID: s
     sessionNotDeletedSql(SessionTable.id),
   )).get()
   if (!row) throw new NotFoundError({ message: `Session not found: ${sessionID}` })
-  return fromRow(row)
+  const session = fromRow(row)
+  const member = row.parent_id && currentSessionMember(db, sessionID)
+  if (member) session.metadata = { ...session.metadata, dynamicMember: member }
+  return session
 }
 
 export const getInProject = fn(SessionProjectInput, async (input) =>

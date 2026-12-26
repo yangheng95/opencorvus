@@ -6,8 +6,9 @@ export async function durablePendingPermissionsForSession(input: {
   directory?: string
   signal?: AbortSignal
 }): Promise<PermissionRequest[]> {
-  const pending = await input.sdk.permission
-    .list({ directory: input.directory }, { throwOnError: true, signal: input.signal })
-    .then((response) => response.data ?? [])
-  return pending.filter((request) => request.sessionID === input.sessionID)
+  const { data } = await input.sdk.session.conversation(
+    { sessionID: input.sessionID, directory: input.directory },
+    { throwOnError: true, signal: input.signal },
+  )
+  return data.pendingPermissions.map(({ orderKey: _order, ...request }) => request)
 }

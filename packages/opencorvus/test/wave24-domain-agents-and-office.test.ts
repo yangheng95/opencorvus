@@ -270,13 +270,8 @@ test("five frontend-replica specialists send member-scoped streaming requests an
             )
           }
           expect(steps).toBe(member.max_steps)
-          expect((await Session.get(newSessionID)).metadata?.dynamicMember).toMatchObject({
-            name: member.name,
-            target: member.target,
-            responsibility: member.responsibility,
-            ownedPaths: member.owned_paths,
-            maxSteps: member.max_steps,
-            model: member.model,
+          expect(WorkerTurnDescriptor.latestForSession(newSessionID)?.payload.dispatchTurn).toMatchObject({
+            current_dispatch_id: origin.dispatchID,
           })
         }
       },

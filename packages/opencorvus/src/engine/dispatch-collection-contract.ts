@@ -189,35 +189,6 @@ export interface DynamicTeamMemberCharter {
   readonly ownershipOverlaps: readonly OwnedPathOverlap[]
 }
 
-export interface SessionDynamicMemberMetadata {
-  name: string
-  target: string
-  responsibility: string
-  boundary: string
-  expectedResult: string
-  dependsOn: string[]
-  ownedPaths: string[]
-  model?: string
-  maxSteps?: number
-}
-
-export function sessionDynamicMemberMetadataFromCharter(
-  charter: DynamicTeamMemberCharter,
-): SessionDynamicMemberMetadata {
-  const { member } = charter
-  return {
-    name: member.name,
-    target: member.target,
-    responsibility: member.responsibility,
-    boundary: member.boundary,
-    expectedResult: member.expected_result,
-    dependsOn: [...member.depends_on],
-    ownedPaths: [...(member.owned_paths ?? [])],
-    ...(member.model ? { model: member.model } : {}),
-    ...(member.max_steps !== undefined ? { maxSteps: member.max_steps } : {}),
-  }
-}
-
 export function renderTeamCharterPrompt(
   charter: DynamicTeamMemberCharter,
   options?: { hasTeamCollab?: boolean },

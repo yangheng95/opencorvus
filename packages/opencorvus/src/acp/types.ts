@@ -16,10 +16,4 @@ export interface ACPSessionState {
 
 export interface ACPConfig {
   sdk: OpenCorvusClient
-  // R5.1 item 8: there is intentionally NO `defaultModel` here. The ACP
-  // default model is resolved exclusively through `resolveConfiguredModelRef`
-  // (session overlay > project base); an injected default would be a parallel
-  // production model source (rule 8). An explicit ACP model selection flows
-  // only as the resolver's `explicitModel` and never pollutes the
-  // project/session overlay.
 }

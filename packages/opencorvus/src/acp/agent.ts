@@ -16,7 +16,7 @@ import { LoadAPIKeyError } from "ai"
 import type { OpenCorvusClient, SessionMessageResponse } from "@opencorvus-ai/sdk"
 import { decodeMcpResourceBlob } from "@/mcp/resource-content"
 import { log, sendUsageUpdate } from "./agent-usage"
-import { defaultModel, resolveAcpPrimaryMode, resolvePersistedAcpPrimaryMode, decodeAcpSessionListCursor, type AcpSessionListCursor, type AcpPrimarySurface, buildAvailableModels, modelVariants, selectableAcpModes, modelConfigOptions, buildVariantMeta } from "./agent-options"
+import { effectiveAcpSelection, resolveAcpPrimaryMode, resolvePersistedAcpPrimaryMode, decodeAcpSessionListCursor, type AcpSessionListCursor, type AcpPrimarySurface, buildAvailableModels, modelVariants, selectableAcpModes, modelConfigOptions, buildVariantMeta } from "./agent-options"
 import { parseUri, isHttpUri } from "./agent-content"
 import { AcpEvents } from "./agent-events"
 
@@ -95,16 +95,13 @@ export namespace ACP {
       const directory = params.cwd
       let sessionId: string | undefined
       try {
-        const [model, primarySurface] = await Promise.all([
-          defaultModel(this.config, directory),
-          this.loadPrimarySurface(directory),
-        ])
+        const primarySurface = await this.loadPrimarySurface(directory)
         const modeId = resolveAcpPrimaryMode({
           availableModes: primarySurface.availableModes,
           defaultModeID: primarySurface.defaultModeID,
         })
 
-        const state = await this.sessionManager.prepareCreate(params.cwd, params.mcpServers, model, modeId)
+        const state = await this.sessionManager.prepareCreate(params.cwd, params.mcpServers, undefined, modeId)
         sessionId = state.id
 
         log.info("creating_session", { sessionId, mcpServers: params.mcpServers.length })
@@ -115,7 +112,7 @@ export namespace ACP {
             mcpServers: params.mcpServers,
             sessionId,
           },
-          { model, primarySurface, state },
+          { primarySurface, state },
         )
 
         return {
@@ -139,14 +136,11 @@ export namespace ACP {
       const sessionId = params.sessionId
 
       try {
-        const [model, messages] = await Promise.all([
-          defaultModel(this.config, directory, sessionId),
-          this.loadSessionHistory(directory, sessionId),
-        ])
+        const messages = await this.loadSessionHistory(directory, sessionId)
         const primarySurface = await this.loadPrimarySurface(directory, sessionId, messages)
         const modeId = resolvePersistedAcpPrimaryMode({ ...primarySurface, messages })
 
-        const state = await this.sessionManager.prepareLoad(sessionId, params.cwd, params.mcpServers, model, modeId)
+        const state = await this.sessionManager.prepareLoad(sessionId, params.cwd, params.mcpServers, undefined, modeId)
 
         log.info("load_session", { sessionId, mcpServers: params.mcpServers.length })
 
@@ -156,7 +150,7 @@ export namespace ACP {
             mcpServers: params.mcpServers,
             sessionId,
           },
-          { model, primarySurface, state, messages, replay: true },
+          { primarySurface, state, messages, replay: true },
         )
 
         return result
@@ -215,7 +209,6 @@ export namespace ACP {
       let sessionId: string | undefined
 
       try {
-        const model = await defaultModel(this.config, directory, params.sessionId)
 
         const forked = await this.sdk.session
           .fork(
@@ -236,7 +229,7 @@ export namespace ACP {
         const messages = await this.loadSessionHistory(directory, sessionId)
         const primarySurface = await this.loadPrimarySurface(directory, sessionId, messages)
         const modeId = resolvePersistedAcpPrimaryMode({ ...primarySurface, messages })
-        const state = await this.sessionManager.prepareLoad(sessionId, directory, mcpServers, model, modeId)
+        const state = await this.sessionManager.prepareLoad(sessionId, directory, mcpServers, undefined, modeId)
 
         log.info("fork_session", { sessionId, mcpServers: mcpServers.length })
 
@@ -246,7 +239,7 @@ export namespace ACP {
             mcpServers,
             sessionId,
           },
-          { model, primarySurface, state, messages, replay: true },
+          { primarySurface, state, messages, replay: true },
         )
 
         return mode
@@ -266,13 +259,10 @@ export namespace ACP {
       const mcpServers = params.mcpServers ?? []
 
       try {
-        const [model, messages] = await Promise.all([
-          defaultModel(this.config, directory, sessionId),
-          this.loadSessionHistory(directory, sessionId),
-        ])
+        const messages = await this.loadSessionHistory(directory, sessionId)
         const primarySurface = await this.loadPrimarySurface(directory, sessionId, messages)
         const modeId = resolvePersistedAcpPrimaryMode({ ...primarySurface, messages })
-        const state = await this.sessionManager.prepareLoad(sessionId, directory, mcpServers, model, modeId)
+        const state = await this.sessionManager.prepareLoad(sessionId, directory, mcpServers, undefined, modeId)
 
         log.info("resume_session", { sessionId, mcpServers: mcpServers.length })
 
@@ -282,7 +272,7 @@ export namespace ACP {
             mcpServers,
             sessionId,
           },
-          { model, primarySurface, state, messages },
+          { primarySurface, state, messages },
         )
 
         return result
@@ -360,7 +350,6 @@ export namespace ACP {
     private async loadSessionMode(
       params: LoadSessionRequest,
       input: {
-        model: { providerID: string; modelID: string }
         primarySurface: AcpPrimarySurface
         state: ACPSessionState
         messages?: SessionMessageResponse[]
@@ -368,13 +357,13 @@ export namespace ACP {
       },
     ) {
       const directory = params.cwd
-      const model = input.model
+      const { model, variant: inherited } = await effectiveAcpSelection(input.state)
       const sessionId = params.sessionId
 
       const providers = await this.sdk.config.providers({ directory }).then((x) => x.data!.providers)
       const availableModels = buildAvailableModels(providers)
       const availableVariants = modelVariants(availableModels, model)
-      let variant = input.state.variant
+      let variant = inherited
       if (variant && !availableVariants.includes(variant)) {
         variant = undefined
         input.state.variant = undefined
@@ -444,7 +433,8 @@ export namespace ACP {
           return (detach) => {
             this.sessionManager.commit(input.state)
             this.serverAttachments.set(sessionId, detach)
-            for (const permission of pending) this.projectPermissionRequest(permission)
+            for (const permission of pending) this.projectPermissionRequest(permission, sessionId)
+            void this.hydrateActiveSessions()
             const availableCommandsTimer = setTimeout(() => {
               if (this.eventAbort.signal.aborted || this.serverAttachments.get(sessionId) !== detach) return
               void this.connection
@@ -547,7 +537,16 @@ export namespace ACP {
         currentModeID: params.modeId,
         defaultModeID: primarySurface.defaultModeID,
       })
+      const { model, variant } = await effectiveAcpSelection({ ...session, modeId })
+      const providers = await this.sdk.config.providers({ directory: session.cwd }, { throwOnError: true })
+      const models = buildAvailableModels(providers.data.providers)
+      const options = modelVariants(models, model)
+      const base = `${model.providerID}/${model.modelID}`
       this.sessionManager.setMode(params.sessionId, modeId)
+      await this.connection.sessionUpdate({ sessionId: session.id, update: {
+        sessionUpdate: "config_option_update",
+        configOptions: modelConfigOptions(variant && options.includes(variant) ? `${base}/${variant}` : base, models),
+      } })
     }
 
     private readonly prompts = new Map<string, PromptOccurrence>()
@@ -578,12 +577,8 @@ export namespace ACP {
       const sessionID = params.sessionId
       const { inputMessageID } = occurrence
       signal.throwIfAborted()
-      const { cwd: directory, model: current, variant, modeId } = this.sessionManager.get(sessionID)
-      const model = current ?? (await defaultModel(this.config, directory, sessionID))
-      signal.throwIfAborted()
-      if (!current) {
-        this.sessionManager.setModel(sessionID, model)
-      }
+      const state = this.sessionManager.get(sessionID)
+      const { cwd: directory, modeId, variant } = state
       if (typeof modeId !== "string" || modeId.length === 0) {
         throw new Error(`ACP session ${sessionID} has no initialized primary assistant mode`)
       }
@@ -615,6 +610,7 @@ export namespace ACP {
         }
         signal.throwIfAborted()
         occurrence.directory = directory
+        const { model } = await effectiveAcpSelection({ ...state, modeId: agent })
         occurrence.compactionRequest = crypto.randomUUID()
         const response = await this.config.sdk.session.summarize({
           sessionID,
@@ -721,9 +717,9 @@ export namespace ACP {
             command: cmd.name,
             arguments: cmd.args,
             ...(parts.length ? { parts } : {}),
-            model: model.providerID + "/" + model.modelID,
+            model: state.model && state.model.providerID + "/" + state.model.modelID,
           }, { signal: this.eventAbort.signal })
-        : await this.sdk.session.prompt({ ...selection, model, parts }, { signal: this.eventAbort.signal })
+        : await this.sdk.session.prompt({ ...selection, model: state.model, parts }, { signal: this.eventAbort.signal })
       occurrence.done.abort()
       await occurrence.cancellation
       if (cmd && response.error) {

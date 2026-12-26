@@ -1,3 +1,5 @@
+import { removePartInTransaction } from "@/session/message-part-operations"
+import { Database } from "@/storage/db"
 import { collectMcpToolPages } from "@/mcp/pagination"
 import {
   McpUiUpdateModelContextRequestSchema,
@@ -234,32 +236,25 @@ async function updateModelContext(
   params: z.infer<typeof McpUiUpdateModelContextRequestSchema>["params"],
 ): Promise<Record<string, never>> {
   const metadata = { origin: "mcp-app-context", artifactID: artifact.id, mcpToolCallID: artifact.mcpToolCallID }
-  const existing = (await MessageStore.parts(artifact.messageID)).find(
-    (part) =>
-      part.type === "text" && part.metadata?.origin === metadata.origin && part.metadata?.artifactID === artifact.id,
-  )
   const text = appContextText(artifact, params)
-  if (!text) {
-    if (existing) {
-      await Session.removePart({
-        sessionID: artifact.sessionID,
-        messageID: artifact.messageID,
-        partID: existing.id,
-      })
+  const owner = { sessionID: artifact.sessionID, messageID: artifact.messageID }
+  const id = Identifier.deterministic("part", JSON.stringify([metadata.origin, owner.sessionID, owner.messageID, artifact.id]))
+  return Database.immediateTransaction(db => {
+    const current = requireMcpApp({ sessionID: owner.sessionID, artifactID: artifact.id })
+    if (current.messageID !== owner.messageID || current.mcpToolCallID !== metadata.mcpToolCallID)
+      forbidden("MCP App context ownership changed")
+    for (const part of MessageStore.getInTransaction(db, owner).parts) {
+      const matches = part.type === "text" && part.metadata?.origin === metadata.origin && part.metadata.artifactID === artifact.id
+      if (!matches && part.id !== id) continue
+      if (!matches || part.kind !== "context" || part.source !== "mcp_app" || part.metadata?.mcpToolCallID !== metadata.mcpToolCallID)
+        forbidden("MCP App context identity conflict")
+      if (!text || part.id !== id) removePartInTransaction(db, { ...owner, partID: part.id })
     }
+    if (text) Session.writePartInTransaction(db, {
+      ...owner, id, type: "text", text, kind: "context", source: "mcp_app", metadata,
+    })
     return {}
-  }
-  await Session.updatePart({
-    id: existing?.id ?? Identifier.ascending("part"),
-    sessionID: artifact.sessionID,
-    messageID: artifact.messageID,
-    type: "text",
-    text,
-    kind: "context",
-    source: "mcp_app",
-    metadata,
   })
-  return {}
 }
 
 async function callTool(input: {

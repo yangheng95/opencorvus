@@ -1,3 +1,8 @@
+import { isMcpConfigured, isMcpDisabledOverride } from "@/mcp/identity"
+import { redactRemoteUrlSummary, redactCommandPreview } from "@/mcp/discovery-candidate"
+import { McpConfigSchema } from "@/config/mcp-schema"
+import { decodeMcpInitialization } from "./mcp-initialize"
+export { decodeMcpInitialization }
 import { splitCommandArgs } from "../argv"
 import { ExitCode } from "../exit"
 import { local, number, language, stateLabel, t } from "../interactive/i18n"
@@ -46,15 +51,7 @@ export function mcpDebugClientInformationLine(clientInfo: { client_id: string } 
 type McpEntry = NonNullable<Config.Info["mcp"]>[string]
 
 type McpConfigured = Config.Mcp
-function isMcpConfigured(config: McpEntry): config is McpConfigured {
-  return typeof config === "object" && config !== null && "type" in config
-}
-
 type McpDisabled = { enabled: false }
-function isMcpDisabledOverride(config: McpEntry): config is McpDisabled {
-  return typeof config === "object" && config !== null && !("type" in config) && config.enabled === false
-}
-
 type McpRemote = Extract<McpConfigured, { type: "remote" }>
 type McpRemoteTransport = NonNullable<McpRemote["transport"]>
 function isMcpRemote(config: McpEntry): config is McpRemote {
@@ -107,7 +104,7 @@ const McpListCommand = cmd({
 
         for (const [name, serverConfig] of servers) {
           const status = statuses[name]
-          const hasOAuth = isMcpRemote(serverConfig) && !!serverConfig.oauth
+          const hasOAuth = isMcpRemote(serverConfig) && serverConfig.oauth !== false
           const hasStoredTokens = await MCP.hasStoredTokens(name)
 
           let statusIcon: string
@@ -141,18 +138,16 @@ const McpListCommand = cmd({
           } else if (status.status === "needs_client_registration") {
             statusIcon = "✗"
             statusText = stateLabel(status.status)
-            hint = "\n    " + status.error
           } else {
             statusIcon = "✗"
             statusText = stateLabel(status.status)
-            hint = "\n    " + status.error
           }
 
           const typeHint = isMcpDisabledOverride(serverConfig)
             ? local("disabled by config", "配置已禁用")
             : serverConfig.type === "remote"
-              ? serverConfig.url
-              : serverConfig.command.join(" ")
+              ? redactRemoteUrlSummary(serverConfig.url)
+              : redactCommandPreview(serverConfig.command)
           prompts.log.info(
             `${statusIcon} ${name} ${UI.Style.TEXT_DIM}${statusText}${hint}\n    ${UI.Style.TEXT_DIM}${typeHint}`,
           )
@@ -218,7 +213,7 @@ const McpAuthCommand = cmd({
               const authStatus = await MCP.getAuthStatus(name)
               const icon = getAuthStatusIcon(authStatus)
               const statusText = getAuthStatusText(authStatus)
-              const url = cfg.url
+              const url = redactRemoteUrlSummary(cfg.url)
               return {
                 label: `${icon} ${name} (${statusText})`,
                 value: name,
@@ -291,9 +286,10 @@ const McpAuthCommand = cmd({
   "mcp": {
     "${serverName}": {
       "type": "remote",
-      "url": "${serverConfig.url}",
+      "url": "${redactRemoteUrlSummary(serverConfig.url)}",
       "transport": "${serverConfig.transport}",
       "oauth": {
+        "issuer": "https://auth.example.com",
         "clientId": "your-client-id",
         "clientSecret": "your-client-secret"
       }
@@ -352,7 +348,7 @@ const McpAuthListCommand = cmd({
           const authStatus = await MCP.getAuthStatus(name)
           const icon = getAuthStatusIcon(authStatus)
           const statusText = getAuthStatusText(authStatus)
-          const url = serverConfig.url
+          const url = redactRemoteUrlSummary(serverConfig.url)
 
           prompts.log.info(`${icon} ${name} ${UI.Style.TEXT_DIM}${statusText}\n    ${UI.Style.TEXT_DIM}${url}`)
         }
@@ -533,7 +529,7 @@ const McpAddCommand = cmd({
             command: splitMcpCommand(command),
           }
 
-          await Config.writeMcpConfigEntry(name, mcpConfig, configPath)
+          await Config.writeMcpConfigEntry(name, McpConfigSchema.Mcp.parse(mcpConfig), configPath)
           prompts.log.success([local("Added MCP server", "已添加 MCP 服务器"), name, configPath].join(" · "))
           prompts.outro(local("MCP server added successfully", "已成功添加 MCP 服务器"))
           return
@@ -591,6 +587,12 @@ const McpAddCommand = cmd({
               })
               if (prompts.isCancel(clientId)) throw new UI.CancelledError()
 
+              const issuer = await prompts.text({
+                message: local("Authorization server issuer URL", "授权服务器签发者地址"),
+                validate: value => McpConfigSchema.McpOAuth.safeParse({ clientId, issuer: value }).success
+                  ? undefined : local("Enter a valid issuer URL", "请输入有效的签发者地址"),
+              })
+              if (prompts.isCancel(issuer)) throw new UI.CancelledError()
               const hasSecret = await prompts.confirm({
                 message: local("Do you have a client secret?", "是否有客户端密钥？"),
                 initialValue: false,
@@ -611,6 +613,7 @@ const McpAddCommand = cmd({
                 url,
                 transport,
                 oauth: {
+                  issuer,
                   clientId,
                   ...(clientSecret && { clientSecret }),
                 },
@@ -628,10 +631,11 @@ const McpAddCommand = cmd({
               type: "remote",
               url,
               transport,
+              oauth: false,
             }
           }
 
-          await Config.writeMcpConfigEntry(name, mcpConfig, configPath)
+          await Config.writeMcpConfigEntry(name, McpConfigSchema.Mcp.parse(mcpConfig), configPath)
           prompts.log.success([local("Added MCP server", "已添加 MCP 服务器"), name, configPath].join(" · "))
         }
 
@@ -640,53 +644,6 @@ const McpAddCommand = cmd({
     })
   },
 })
-
-/** Decode one initialize receipt, including on a persistent event stream.
- * The fetch deadline bounds silence and the byte limit bounds busy peers. */
-export async function decodeMcpInitialization(response: Response) {
-  const { InitializeResultSchema, JSONRPCResponseSchema, JSONRPCNotificationSchema } = await import(
-    "@modelcontextprotocol/sdk/types.js"
-  )
-  const { createParser } = await import("eventsource-parser")
-  const invalid = () => new TypeError(local("Invalid MCP initialize response", "MCP 初始化响应无效"))
-  const media = response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase()
-  const reader = response.body?.getReader()
-  if (!reader) throw invalid()
-  try {
-    if (media !== "application/json" && media !== "text/event-stream") throw invalid()
-    let result: ReturnType<typeof InitializeResultSchema.parse> | undefined
-    function decode(data: string) {
-      if (result || !data.trim()) return
-      const value = JSON.parse(data)
-      if (media === "text/event-stream" && JSONRPCNotificationSchema.safeParse(value).success) return
-      const parsed = JSONRPCResponseSchema.safeParse(value)
-      if (!parsed.success || parsed.data.id !== 1) throw invalid()
-      if ("error" in parsed.data) throw new Error(parsed.data.error.message)
-      result = InitializeResultSchema.parse(parsed.data.result)
-    }
-    const parser = media === "text/event-stream" ? createParser({ onEvent: (event) => decode(event.data) }) : undefined
-    const decoder = new TextDecoder("utf-8", { fatal: true })
-    let bytes = 0
-    let body = ""
-    while (!result) {
-      const { done, value } = await reader.read()
-      bytes += value?.byteLength ?? 0
-      if (bytes > 1024 * 1024) throw invalid()
-      const text = decoder.decode(value, { stream: !done })
-      if (parser) parser.feed(text)
-      else body += text
-      if (done) {
-        if (!parser) decode(body)
-        break
-      }
-    }
-    if (!result) throw invalid()
-    return result
-  } finally {
-    void reader.cancel().catch(() => {})
-    reader.releaseLock()
-  }
-}
 
 export const McpDebugCommand = cmd({
   command: "debug <name>",
@@ -702,7 +659,6 @@ export const McpDebugCommand = cmd({
     const { MCP } = await import("../../mcp")
     const { Config } = await import("../../config/config")
     const { Instance } = await import("../../project/instance")
-    const { VERSION } = await import("../../installation/version")
     await Instance.provide({
       directory: process.cwd(),
       async fn() {
@@ -728,15 +684,8 @@ export const McpDebugCommand = cmd({
           return
         }
 
-        if (serverConfig.oauth === false) {
-          process.exitCode = ExitCode.FAILURE
-          prompts.log.error(t("mcpNoOAuth", { name: serverName }))
-          prompts.outro(t("mcpFailed"))
-          return
-        }
-
         prompts.log.info(t("mcpServer", { name: serverName }))
-        prompts.log.info(t("scopeUrl") + " · " + serverConfig.url)
+        prompts.log.info(t("scopeUrl") + " · " + redactRemoteUrlSummary(serverConfig.url))
 
         // Check stored auth status
         const authStatus = await MCP.getAuthStatus(serverName)
@@ -744,7 +693,7 @@ export const McpDebugCommand = cmd({
           t("mcpAuthTitle") + " · " + getAuthStatusIcon(authStatus) + " " + getAuthStatusText(authStatus),
         )
 
-        const entry = (await MCP.projectAuthEntries()).get(serverName)
+        const entry = await (await import("@/mcp/oauth")).configuredAuthEntry(serverName)
         if (entry?.tokens) {
           const credentialStatus = mcpDebugCredentialStatus(entry)
           prompts.log.info(t("mcpAccess") + " · " + t(credentialStatus.accessToken))
@@ -772,67 +721,18 @@ export const McpDebugCommand = cmd({
 
         const spinner = prompts.spinner()
         spinner.start(t("mcpTesting"))
-        const debugTimeout = MCP.effectiveTimeout(serverConfig, config.experimental?.mcp_timeout)
-
-        // Test basic HTTP connectivity first
         try {
-          const response = await fetch(serverConfig.url, {
-            method: "POST",
-            ...MCP.mcpFetchRequestInit(debugTimeout),
-            headers: {
-              "Content-Type": "application/json",
-              Accept: "application/json, text/event-stream",
-            },
-            body: JSON.stringify({
-              jsonrpc: "2.0",
-              method: "initialize",
-              params: {
-                protocolVersion: "2024-11-05",
-                capabilities: {},
-                clientInfo: { name: "opencorvus-debug", version: VERSION },
-              },
-              id: 1,
-            }),
-          })
-
-          spinner.stop("HTTP " + response.status + " " + response.statusText)
-
-          // Check for WWW-Authenticate header
-          const wwwAuth = response.headers.get("www-authenticate")
-          if (wwwAuth) {
-            prompts.log.info(`WWW-Authenticate: ${wwwAuth}`)
-          }
-
-          if (response.status === 401) {
-            void response.body?.cancel().catch(() => {})
-            prompts.log.warn(t("mcpUnauthorized"))
-
-            prompts.log.info(t("mcpProbe"))
-            try {
-              const probe = await MCP.debugAuthProbe(serverName)
-              if (probe.status === "already_authenticated") {
-                prompts.log.success(t("mcpConnected"))
-              } else {
-                prompts.log.info(t("mcpRequired"))
-                prompts.log.info(mcpDebugClientInformationLine(probe.clientInformation))
-              }
-            } catch (error) {
-              process.exitCode = ExitCode.FAILURE
-              prompts.log.error(t("error", { message: error instanceof Error ? error.message : String(error) }))
-            }
-          } else if (response.status >= 200 && response.status < 300) {
-            const initialized = await decodeMcpInitialization(response)
-            prompts.log.info(t("mcpInfo") + " · " + JSON.stringify(initialized.serverInfo))
-            prompts.log.success(t("mcpResponded"))
+          if (serverConfig.enabled === false) {
+            spinner.stop(stateLabel("disabled"))
           } else {
-            process.exitCode = ExitCode.FAILURE
-            prompts.log.error(t("mcpStatus", { status: response.status }))
-            void response.body?.cancel().catch(() => {})
+            await MCP.connect(serverName)
+            spinner.stop(t("mcpConnected"))
           }
-        } catch (error) {
+        } catch {
+          const status = (await MCP.status())[serverName]
           process.exitCode = ExitCode.FAILURE
           spinner.stop(t("mcpConnectFailed"), 1)
-          prompts.log.error(t("error", { message: error instanceof Error ? error.message : String(error) }))
+          if (status) prompts.log.error(stateLabel(status.status))
         }
 
         prompts.outro(process.exitCode === ExitCode.FAILURE ? t("mcpFailed") : t("done"))
