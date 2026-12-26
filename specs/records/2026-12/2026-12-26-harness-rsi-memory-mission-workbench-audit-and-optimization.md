@@ -83,7 +83,7 @@
 
 | 阶段 | 提交 SHA | 覆盖项 | 门禁与实机复验状态 |
 | --- | --- | --- | --- |
-| **Spec 落盘** | 待回填 | Slices K–L 24 项实机取证与 20 项零冲突根因整改蓝图 | 待验证 |
-| **Batch A（后端与 SDK 根治）** | 待回填 | `K-01`, `K-02`, `K-03`, `K-04`, `K-05`, `K-07`, `K-08`, `K-10`, `L-06`(后端) | 待执行 |
-| **Batch B（Overlay 前端根治）** | 待回填 | `L-01`, `L-02`, `L-03`, `L-04`, `L-05`, `L-06`, `L-07`, `L-08`, `L-09`, `L-10`, `L-12`, `L-14` | 待执行 |
-| **终局实机复验与推送** | 待回填 | 隔离服务端 `17955` + 有头可见 Chromium 双语双主题人工逐图复核 | 待执行 |
+| **Spec 落盘** | `7255b7c8e` | Slices K–L 24 项实机取证与 20 项零冲突根因整改蓝图 | 已完成（同步登记至 `specs/README.md` 与 `specs/records/2026-12/README.md`） |
+| **Batch A（后端与 SDK 根治）** | `60c89a8aa` | `K-01`, `K-02`, `K-03`, `K-04`, `K-05`, `K-07`, `K-08`, `K-10`, `L-06`(后端) | 26/26 正向契约测试通过（166 assertions：`harness-rsi-memory-mission-remediation.test.ts` 9/9、`wave12-rsi.test.ts` 7/7、`personal-preferences-and-welcome-suggestions.test.ts` 10/10）；`opencorvus` / `sdk/js` typecheck 与构建通过；隔离实机接口 `K-04`(200) / `K-05`(400) / `K-07`(200) / `K-08`(400 `invalid_request`) 通过 |
+| **Batch B（Overlay 前端根治）** | `7a01b4a95` | `L-01`, `L-02`, `L-03`, `L-04`, `L-05`, `L-06`, `L-07`, `L-08`, `L-09`, `L-10`, `L-12`, `L-14` | `overlay` `typecheck` / `check:i18n` / `check:css-tokens` / `build:vite` 全通过；全仓 `check:package-topology` / `check:module-topology` (0/0/0 cycles) / `check:architecture-index` / `check:dead-code` (Knip 0) 全通过 |
+| **终局实机复验与台账收口** | 本次提交 | 隔离端口 `17955` + Node.js Playwright 有头可见 Chromium（`headless: false`）双语双主题 11 张高分辨率截图人工逐图复核 | `kl01`–`kl11` 全数人工复核通过（`zh-CN` 浅色 + `en-US` 深色，0 页面异常、0 残留监听）；注：`K-06`/`K-09`/`L-11`/`L-13` 涉及并行轨道脏文件，按围栏留待后续波次收敛 |
