@@ -1,3 +1,4 @@
+import { eligibleRecurringRevisions } from "../automation-projection-core"
 import { Recurrence } from "../recurrence"
 import { Database, eq } from "@/storage/db"
 import { AutomationFireTable, AutomationTable } from "../automation.sql"
@@ -90,7 +91,9 @@ export function claim(
         !force &&
         (!exactScheduledFire ||
           exactScheduledFire.automation_revision_id !== persisted.id ||
-          projected.scheduled_due_at === null)
+          // A committed Fire still owes its final target_deleted receipt even
+          // after the definition has lost eligibility for a successor.
+          (projected.scheduled_due_at === null && eligibleRecurringRevisions(db, [persisted]).has(persisted.id)))
       ) {
         throw new Error(`Automation due Fire ${frontier!.fire_id} has no current scheduled frontier`)
       }

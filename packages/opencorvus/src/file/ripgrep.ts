@@ -370,15 +370,17 @@ export namespace Ripgrep {
       const stderrText = stderrBuffer.toString().trim()
       const empty = code === 1 && (action === "search" || !sawOutput) && !stderrText
       if (code !== 0 && !empty) {
+        const message = ripgrepFailure(action === "raw" ? "search" : action, code, stderrBuffer)
         if (code === 2 && stderrText) {
-          if (/error parsing glob/i.test(stderrText)) {
-            throw new InvalidQueryError({ kind: "glob", message: stderrText })
-          }
-          if (/regex parse error/i.test(stderrText)) {
-            throw new InvalidQueryError({ kind: "regex", message: stderrText })
+          const kind = /error parsing glob/i.test(stderrText) ? "glob" : /regex parse error/i.test(stderrText) ? "regex" : undefined
+          if (kind) {
+            const error = new InvalidQueryError({ kind, message })
+            // Command consumers expose the native diagnostic verbatim.
+            error.message = message
+            throw error
           }
         }
-        throw new Error(ripgrepFailure(action === "raw" ? "search" : action, code, stderrBuffer))
+        throw new Error(message)
       }
       if (inputError) throw inputError
       completed = true

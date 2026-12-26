@@ -490,12 +490,14 @@ export function syncEngineArtifactInTransaction(
 
 // Only the keys cross batch boundaries. Payloads are decoded one occurrence at a time.
 export function* spaceKeys(db: Database.TxOrDb, source: SQL) {
-  let after = 0
+  let after: string | undefined
   for (;;) {
-    const page: { key: number; id: string }[] = db.all(sql`
-      SELECT key, id FROM (${source}) WHERE key > ${after} ORDER BY key LIMIT 128`)
+    const page: { cursor: string; id: string }[] = db.all(sql`
+      SELECT CAST(key AS TEXT) cursor, id FROM (${source})
+      ${after === undefined ? sql`` : sql`WHERE key > CAST(${after} AS INTEGER)`}
+      ORDER BY key LIMIT 128`)
     for (const row of page) {
-      after = row.key
+      after = row.cursor
       yield row.id
     }
     if (page.length < 128) break

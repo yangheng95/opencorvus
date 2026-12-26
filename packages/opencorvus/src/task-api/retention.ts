@@ -37,7 +37,8 @@ import {
 } from "@/session/deletion-cleanup"
 import { sessionNotDeletedSql } from "@/session/retention-read"
 import { rightSidebarConversationExperience } from "@/chat/identity"
-import { Database, NotFoundError, and, eq, inArray, sql } from "@/storage/db"
+import { missionTaskConditions } from "@/engine/task-scope"
+import { Database, NotFoundError, and, eq, inArray, or, sql } from "@/storage/db"
 import { MissionSessionAuthorityError } from "@/mission/public-session-authority"
 import { EngineTaskTable } from "@/engine/engine.sql"
 import { assertBuildObservationCleanupsCompleteInTransaction, BuildObservationCleanupPendingError } from "@/engine/build-observation-cleanup"
@@ -233,7 +234,6 @@ export function createTaskRetentionService(cancelTask: (taskID: string, options:
     sessionIDs: readonly string[],
   ): Array<typeof EngineTaskTable.$inferSelect> {
     const byID = new Map<string, typeof EngineTaskTable.$inferSelect>()
-    const missionIDs = new Set<string>()
     for (let offset = 0; offset < sessionIDs.length; offset += 64) {
       const slice = sessionIDs.slice(offset, offset + 64)
       for (const row of db
@@ -243,46 +243,19 @@ export function createTaskRetentionService(cancelTask: (taskID: string, options:
         .all()) {
         byID.set(row.id, row)
       }
-      for (const session of db
-        .select({ metadata: SessionTable.metadata })
+      const bindings = db
+        .select({ sessionID: SessionTable.id, metadata: SessionTable.metadata })
         .from(SessionTable)
-        .where(and(eq(SessionTable.project_id, projectID), inArray(SessionTable.id, slice)))
-        .all()) {
-        const mission = (session.metadata as { mission?: { id?: unknown } } | null | undefined)?.mission
-        if (typeof mission?.id === "string" && mission.id.length > 0) missionIDs.add(mission.id)
-      }
-      const sliceJson = JSON.stringify(slice)
-      for (const row of db
-        .select()
-        .from(EngineTaskTable)
-        .where(
-          and(
-            eq(EngineTaskTable.project_id, projectID),
-            eq(EngineTaskTable.source, "mission"),
-            sql`json_extract(${EngineTaskTable.metadata}, '$.actor') = 'mission'`,
-            sql`json_extract(${EngineTaskTable.metadata}, '$.mission.session_id') IN (SELECT value FROM json_each(${sliceJson}))`,
-          ),
-        )
-        .all()) {
-        byID.set(row.id, row)
-      }
-    }
-    const missionIDList = [...missionIDs]
-    for (let offset = 0; offset < missionIDList.length; offset += 64) {
-      const sliceJson = JSON.stringify(missionIDList.slice(offset, offset + 64))
-      for (const row of db
-        .select()
-        .from(EngineTaskTable)
-        .where(
-          and(
-            eq(EngineTaskTable.project_id, projectID),
-            eq(EngineTaskTable.source, "mission"),
-            sql`json_extract(${EngineTaskTable.metadata}, '$.actor') = 'mission'`,
-            sql`json_extract(${EngineTaskTable.metadata}, '$.mission.id') IN (SELECT value FROM json_each(${sliceJson}))`,
-          ),
-        )
-        .all()) {
-        byID.set(row.id, row)
+        .where(and(eq(SessionTable.project_id, projectID), eq(SessionTable.kind, "mission"), inArray(SessionTable.id, slice)))
+        .all()
+        .flatMap(({ sessionID, metadata }) => {
+          const missionID = (metadata as { mission?: { id?: unknown } } | null)?.mission?.id
+          return typeof missionID === "string" && missionID
+            ? [and(...missionTaskConditions({ projectID, sessionID, missionID }))]
+            : []
+        })
+      if (bindings.length) {
+        for (const row of db.select().from(EngineTaskTable).where(or(...bindings)).all()) byID.set(row.id, row)
       }
     }
     return [...byID.values()]

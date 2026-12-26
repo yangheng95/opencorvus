@@ -830,15 +830,15 @@ test("two coexisting projects bind identical attachment bytes to their own accep
   })
 }, 60_000)
 
-test("an empty data URL retains the explicit nonempty upload decoder error", async () => {
-  await scope(async ({ errors, send, body }) => {
+test("an empty data URL returns the public request validation error", async () => {
+  await scope(async ({ send, body }) => {
     const response = await send(
       body([{ type: "file", mime: "text/csv", filename: "empty.csv", url: "data:text/csv;base64," }]),
     )
-    expect(response.status).toBe(500)
-    expect(errors.at(-1)?.message).toBe(
-      "SessionPrompt.createUserMessage data URL file part empty.csv: expected non-empty base64 payload",
-    )
+    expect(response.status).toBe(400)
+    expect(await response.json()).toMatchObject({
+      data: { message: "session.prompt file part: expected non-empty base64 payload" },
+    })
   })
 }, 60_000)
 

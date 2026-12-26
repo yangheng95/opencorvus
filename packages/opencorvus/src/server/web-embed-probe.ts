@@ -1,3 +1,4 @@
+import { awaitWithAbort } from "@/util/abort"
 import { lookup as dnsLookup } from "node:dns/promises"
 import net from "node:net"
 import z from "zod"
@@ -83,8 +84,9 @@ async function assertWebEmbedTargetAllowed(
   target: URL,
   options: {
     selfOrigin?: string
+    signal: AbortSignal
     skipDnsLookup?: boolean
-    lookup?: (hostname: string) => Promise<readonly ResolvedHostAddress[]>
+    lookup?: (hostname: string, signal: AbortSignal) => Promise<readonly ResolvedHostAddress[]>
   },
 ): Promise<void> {
   if (isSelfServerTarget(target, options.selfOrigin)) {
@@ -107,10 +109,11 @@ async function assertWebEmbedTargetAllowed(
     })
   let resolved: readonly ResolvedHostAddress[]
   try {
-    resolved = await lookupFn(normalizedHost)
-  } catch {
-    // Let fetch produce the canonical unreachable diagnostic if DNS fails to resolve.
-    return
+    options.signal.throwIfAborted()
+    resolved = await awaitWithAbort(lookupFn(normalizedHost, options.signal), options.signal)
+  } catch (error) {
+    options.signal.throwIfAborted()
+    throw error
   }
   for (const candidate of resolved) {
     if (isNonLoopbackBlockedAddress(candidate.address)) {
@@ -420,12 +423,11 @@ export async function probeWebEmbedUrl(input: {
   selfOrigin?: string
   signal?: AbortSignal
   fetchImpl?: typeof fetch
-  lookup?: (hostname: string) => Promise<readonly ResolvedHostAddress[]>
+  lookup?: (hostname: string, signal: AbortSignal) => Promise<readonly ResolvedHostAddress[]>
 }): Promise<WebEmbedProbeResult> {
   const parsed = validateWebEmbedUrl(input.url)
   const selfOrigin = input.selfOrigin
   const skipDnsLookup = Boolean(input.fetchImpl && !input.lookup)
-  await assertWebEmbedTargetAllowed(parsed, { selfOrigin, skipDnsLookup, lookup: input.lookup })
   const fetchFn = input.fetchImpl ?? fetch
   const timeoutSignal = AbortSignal.timeout(PROBE_TIMEOUT_MS)
   const combinedSignal = input.signal ? AbortSignal.any([input.signal, timeoutSignal]) : timeoutSignal
@@ -435,6 +437,8 @@ export async function probeWebEmbedUrl(input: {
   try {
     let hops = 0
     while (true) {
+      combinedSignal.throwIfAborted()
+      await assertWebEmbedTargetAllowed(currentUrl, { selfOrigin, skipDnsLookup, lookup: input.lookup, signal: combinedSignal })
       response = await fetchFn(currentUrl.toString(), {
         method: "GET",
         redirect: "manual",
@@ -458,7 +462,6 @@ export async function probeWebEmbedUrl(input: {
             }
           }
           const nextUrl = validateWebEmbedUrl(new URL(location, currentUrl).toString())
-          await assertWebEmbedTargetAllowed(nextUrl, { selfOrigin, skipDnsLookup, lookup: input.lookup })
           currentUrl = nextUrl
           hops += 1
           continue
@@ -490,9 +493,10 @@ export async function probeWebEmbedUrl(input: {
   const mediaType = contentType?.split(";", 1)[0]?.trim().toLowerCase()
   if (!mediaType || mediaType === "text/html" || mediaType === "application/xhtml+xml") {
     try {
-      const snippet = await readBoundedText(response, MAX_HTML_SNIFF_BYTES)
+      const snippet = await awaitWithAbort(readBoundedText(response, MAX_HTML_SNIFF_BYTES), combinedSignal)
       metadata = extractHtmlMetadata(snippet)
     } catch {
+      input.signal?.throwIfAborted()
       // Preserve header verdict if body streaming fails.
     }
   } else {

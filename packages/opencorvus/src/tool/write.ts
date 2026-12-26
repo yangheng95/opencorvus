@@ -153,7 +153,7 @@ export const WriteTool = Tool.define("write", {
         ...textChange,
       }
       FileTime.read(ctx.sessionID, filepath, committedBytes, ctx.messageID)
-      const afterMode = (await files.stat(filepath).catch(() => undefined))?.mode
+      const afterMode = mutations.publicationMode(filepath)
       const checkpointWarning = await FileCheckpoints.recordCommitted({
         sessionID: ctx.sessionID,
         messageID: ctx.messageID,

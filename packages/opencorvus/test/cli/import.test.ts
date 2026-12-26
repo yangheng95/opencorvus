@@ -178,7 +178,7 @@ test("a snapshot keeps distinct messages and diagnoses a repeated identity befor
   ])
   const exported = await runSnapshot(project.path, "export", info.id)
   expect(exported.exit, exported.stderr).toBe(0)
-  expect(JSON.parse(exported.stdout)).toEqual(JSON.parse(JSON.stringify({ info, messages })))
+  expect(JSON.parse(exported.stdout)).toEqual(JSON.parse(JSON.stringify({ schemaVersion: 1, info, messages })))
 }, 120_000)
 
 test("session export distinguishes an invalid identifier from an unavailable session", async () => {

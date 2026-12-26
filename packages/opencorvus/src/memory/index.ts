@@ -81,36 +81,18 @@ export namespace Memory {
     }
     const rawSections = markdown.split(/(?=^## )/m).filter((part) => part.length > 0)
     const chunks: string[] = []
-    for (let sIndex = 0; sIndex < rawSections.length; sIndex++) {
-      let section = rawSections[sIndex]!
-      if (!section.trim()) continue
-      // Strip only an exact canonical two-newline separator before the next section so
-      // per-section search snippets stay clean while readFileInProject reconstructs the exact original.
-      const hasNextSection = sIndex < rawSections.length - 1
-      if (hasNextSection && section.endsWith("\n\n") && !section.endsWith("\n\n\n")) {
-        section = section.slice(0, -2)
-      }
-      if (Token.estimate(section) <= maxTokens) {
-        chunks.push(section)
-        continue
-      }
-      const pieces = section.split(/(\n\n+)/)
-      const paragraphs: Array<{ body: string; sep: string }> = []
-      for (let i = 0; i < pieces.length; i += 2) {
-        const body = pieces[i] ?? ""
-        const sep = pieces[i + 1] ?? ""
-        if (body || sep) paragraphs.push({ body, sep })
-      }
+    if (rawSections.length > 1 && !rawSections[0]!.trim()) {
+      rawSections.splice(0, 2, rawSections[0]! + rawSections[1]!)
+    }
+    for (const section of rawSections) {
+      // Keep every separator on its preceding paragraph, including trailing blank lines.
       let current = ""
-      for (const para of paragraphs) {
-        const piece = para.sep === "\n\n" ? para.body : para.body + para.sep
-        const next = current ? (current.endsWith("\n") ? current + piece : current + "\n\n" + piece) : piece
-        if (Token.estimate(next) > maxTokens && current) {
+      for (const piece of section.split(/(?<=\n\r?\n)(?!\r?\n)/)) {
+        if (current.trim() && Token.estimate(current + piece) > maxTokens) {
           chunks.push(current)
-          current = piece
-          continue
+          current = ""
         }
-        current = next
+        current += piece
       }
       if (current) chunks.push(current)
     }
@@ -574,7 +556,7 @@ export namespace Memory {
       let content = ""
       for (const chunk of chunks) {
         if (!content) content = chunk.content
-        else if (content.endsWith("\n") || chunk.content.startsWith("\n")) content += chunk.content
+        else if (/[\r\n]$/.test(content) || chunk.content.startsWith("\n")) content += chunk.content
         else content += "\n\n" + chunk.content
       }
       return { file, chunks, content }

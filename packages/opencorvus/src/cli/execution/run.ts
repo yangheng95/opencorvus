@@ -15,7 +15,7 @@ import { local } from "../interactive/i18n"
 import { resolveReview, reviewSummary, type Review } from "./review"
 import { validateSubmission, type Policy } from "./actions"
 import { sessionAgent, sessionTitle, selectSession, type Selection } from "./session"
-import { attachments, prepareInput } from "./attachments"
+import { attachments, inspectAttachments, prepareInput, references } from "./attachments"
 import { stallTimeout, turn } from "./turn"
 
 export type Options = Selection &
@@ -129,12 +129,15 @@ export async function run(args: Options) {
         const signal = ms ? AbortSignal.any([controller.signal, AbortSignal.timeout(ms)]) : controller.signal
         const continuationOnly =
           Boolean(args.continuation) && !text.trim() && !args.file?.length && !args.image?.length && !args.command
-        const extra = continuationOnly
-          ? []
-          : await attachments(initial, args.file ?? [], args.image ?? [], controller.signal)
-        const prepared = continuationOnly ? undefined : await prepareInput(initial, prompt, extra, piped)
-        const { target, session } = await selectSession(initial, { ...args, title, requestId: messageID }, signal)
+        const { target, session } = await selectSession(initial, { ...args, title, requestId: messageID }, signal,
+          async candidate => {
+            if (continuationOnly) return
+            await references(candidate, prompt)
+            await inspectAttachments(candidate, args.file ?? [], args.image ?? [], signal)
+          })
         sessionID = session.id
+        const extra = continuationOnly ? [] : await attachments(target, args.file ?? [], args.image ?? [], signal)
+        const prepared = continuationOnly ? undefined : await prepareInput(target, prompt, extra, piped)
         if (continuationOnly || !prepared) {
           return {
             kind: "session" as const,

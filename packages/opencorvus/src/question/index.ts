@@ -1,15 +1,13 @@
+import * as publication from "./publication"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { armDeadlineTimer } from "@/util/deadline-timer"
 import { Bus } from "@/bus"
-import { BusEvent } from "@/bus/bus-event"
-import { BusPublicationOutboxTable } from "@/bus/bus.sql"
 import { Config } from "@/config/config"
 import { Identifier } from "@/id/id"
 import { Instance, reenterActiveInstance, type ProjectDeletionAdmission } from "@/project/instance"
 import { Project } from "@/project/project"
 import { createInstanceState } from "@/project/instance-state"
-import { Database, NotFoundError, and, eq, sql } from "@/storage/db"
-import { inArray } from "drizzle-orm"
+import { Database, NotFoundError } from "@/storage/db"
 import { Log } from "@/util/log"
 import z from "zod"
 import { values as objectValues } from "@/util/object"
@@ -68,176 +66,11 @@ export namespace Question {
   })
   export type Reply = z.infer<typeof Reply>
 
-  export const Event = {
-    Asked: BusEvent.define("question.asked", Request),
-    Replied: BusEvent.define(
-      "question.replied",
-      z.object({
-        sessionID: z.string(),
-        requestID: z.string(),
-        answers: z.array(Answer),
-        timeResolved: z.number().int().positive(),
-        automatic: z.boolean().optional(),
-        userInput: InteractionUserInput.optional(),
-      }),
-    ),
-    Rejected: BusEvent.define(
-      "question.rejected",
-      z.object({
-        sessionID: z.string(),
-        requestID: z.string(),
-        origin: z.literal("operator"),
-        timeResolved: z.number().int().positive(),
-        userInput: InteractionUserInput.optional(),
-      }),
-    ),
-    Expired: BusEvent.define(
-      "question.expired",
-      z.object({
-        sessionID: z.string(),
-        requestID: z.string(),
-        origin: z.literal("deadline"),
-        timeExpires: z.number().int().positive(),
-        timeResolved: z.number().int().positive(),
-      }),
-    ),
-    Abandoned: BusEvent.define(
-      "question.abandoned",
-      z.object({
-        sessionID: z.string(),
-        requestID: z.string(),
-        origin: z.literal("infrastructure"),
-        timeResolved: z.number().int().positive(),
-      }),
-    ),
-  }
-
-  export type TerminalPublication =
-    | { type: "question.replied"; occurrenceID: string; properties: z.output<typeof Event.Replied.properties> }
-    | { type: "question.rejected"; occurrenceID: string; properties: z.output<typeof Event.Rejected.properties> }
-    | { type: "question.expired"; occurrenceID: string; properties: z.output<typeof Event.Expired.properties> }
-    | { type: "question.abandoned"; occurrenceID: string; properties: z.output<typeof Event.Abandoned.properties> }
-
-  export type PublicationFacts = { request: Request; askedOccurrenceID: string; terminal?: TerminalPublication }
-
-  /** Original publication identities for this exact admitted Session set. */
-  export function publicationHistory(input: { projectID: string; sessionIDs: readonly string[] }): PublicationFacts[] {
-    return publishedQuestions(input).map(({ facts }) => facts)
-  }
-
-  const terminalTypes = [Event.Replied.type, Event.Rejected.type, Event.Expired.type, Event.Abandoned.type]
-
-  function parseTerminal(row: typeof BusPublicationOutboxTable.$inferSelect): TerminalPublication {
-    const occurrenceID = row.occurrence_id
-    switch (row.event_type) {
-      case Event.Replied.type:
-        return { type: Event.Replied.type, occurrenceID, properties: Event.Replied.properties.parse(row.properties) }
-      case Event.Rejected.type:
-        return { type: Event.Rejected.type, occurrenceID, properties: Event.Rejected.properties.parse(row.properties) }
-      case Event.Expired.type:
-        return { type: Event.Expired.type, occurrenceID, properties: Event.Expired.properties.parse(row.properties) }
-      case Event.Abandoned.type:
-        return { type: Event.Abandoned.type, occurrenceID, properties: Event.Abandoned.properties.parse(row.properties) }
-      default:
-        throw new Error(`Unsupported Question terminal event ${row.event_type}`)
-    }
-  }
-
-  function publishedQuestions(input: { projectID: string; sessionIDs: readonly string[] }) {
-    if (input.sessionIDs.length === 0) return []
-    // One statement gives every request and terminal the same read boundary,
-    // independent of event delivery order or the size of the Session tree.
-    const rows = Database.use((db) =>
-      db.select().from(BusPublicationOutboxTable).where(and(
-        eq(BusPublicationOutboxTable.project_id, input.projectID),
-        inArray(BusPublicationOutboxTable.event_type, [Event.Asked.type, ...terminalTypes]),
-        sql`json_extract(${BusPublicationOutboxTable.properties}, '$.sessionID') IN (SELECT value FROM json_each(${JSON.stringify(input.sessionIDs)}))`,
-      )).all(),
-    )
-    const asked: { facts: PublicationFacts; directory: string }[] = []
-    const terminals = new Map<string, TerminalPublication>()
-    const key = (sessionID: string, requestID: string) => `${sessionID}\0${requestID}`
-    for (const row of rows) {
-      if (row.event_type === Event.Asked.type) {
-        const request = Request.parse(row.properties)
-        asked.push({ facts: { request, askedOccurrenceID: row.occurrence_id }, directory: row.directory })
-        continue
-      }
-      const terminal = parseTerminal(row)
-      const { sessionID, requestID } = terminal.properties
-      const id = key(sessionID, requestID)
-      if (terminals.has(id)) throw new Error(`Question ${requestID} has conflicting terminal publication identities`)
-      terminals.set(id, terminal)
-    }
-    for (const { facts } of asked) {
-      const terminal = terminals.get(key(facts.request.sessionID, facts.request.id))
-      if (terminal) facts.terminal = terminal
-    }
-    return asked
-  }
-
-  /** Read the original publication facts, including terminal-first delivery.
-   * The physical waiter map is not an independent terminal authority. */
-  export function publicationFacts(input: {
-    projectID: string
-    sessionID: string
-    requestID: string
-    askedOccurrenceID?: string
-    terminalOccurrenceID?: string
-  }): PublicationFacts {
-    return Database.use((db) => {
-      const asked = db
-        .select()
-        .from(BusPublicationOutboxTable)
-        .where(
-          input.askedOccurrenceID
-            ? eq(BusPublicationOutboxTable.occurrence_id, input.askedOccurrenceID)
-            : and(
-                eq(BusPublicationOutboxTable.project_id, input.projectID),
-                eq(BusPublicationOutboxTable.event_type, Event.Asked.type),
-                sql`json_extract(${BusPublicationOutboxTable.properties}, '$.id') = ${input.requestID}`,
-                sql`json_extract(${BusPublicationOutboxTable.properties}, '$.sessionID') = ${input.sessionID}`,
-              ),
-        )
-        .limit(2)
-        .all()
-      if (asked.length !== 1)
-        throw new Error(`Question ${input.requestID} requires one original Asked publication; found ${asked.length}`)
-      const source = asked[0]!
-      if (source.project_id !== input.projectID || source.event_type !== Event.Asked.type) {
-        throw new Error(`Question ${input.requestID} Asked publication has a different Project or event owner`)
-      }
-      const request = Request.parse(source.properties)
-      if (request.id !== input.requestID || request.sessionID !== input.sessionID) {
-        throw new Error(`Question ${input.requestID} Asked publication has a different Request or Session owner`)
-      }
-      const terminals = db
-        .select()
-        .from(BusPublicationOutboxTable)
-        .where(
-          and(
-            eq(BusPublicationOutboxTable.project_id, input.projectID),
-            inArray(BusPublicationOutboxTable.event_type, terminalTypes),
-            sql`json_extract(${BusPublicationOutboxTable.properties}, '$.requestID') = ${input.requestID}`,
-            sql`json_extract(${BusPublicationOutboxTable.properties}, '$.sessionID') = ${input.sessionID}`,
-          ),
-        )
-        .limit(2)
-        .all()
-      if (terminals.length > 1)
-        throw new Error(`Question ${input.requestID} has conflicting terminal publication identities`)
-      const row = terminals[0]
-      if (!row) {
-        if (input.terminalOccurrenceID)
-          throw new Error(`Question ${input.requestID} terminal publication ${input.terminalOccurrenceID} is missing`)
-        return { request, askedOccurrenceID: source.occurrence_id }
-      }
-      if (input.terminalOccurrenceID && row.occurrence_id !== input.terminalOccurrenceID) {
-        throw new Error(`Question ${input.requestID} terminal publication differs from its actual occurrence`)
-      }
-      return { request, askedOccurrenceID: source.occurrence_id, terminal: parseTerminal(row) }
-    })
-  }
+  export const Event = publication.Event
+  export type TerminalPublication = publication.TerminalPublication
+  export type PublicationFacts = publication.PublicationFacts
+  export const publicationHistory = publication.publicationHistory
+  export const publicationFacts = publication.publicationFacts
 
   type QuestionWaiter = {
     resolve: (answers: Answer[]) => void
@@ -429,9 +262,28 @@ export namespace Question {
     })
   }
 
+  function deadlinePublication(request: Request, timeResolved: number) {
+    const { sessionID, id: requestID, automatic, expiry } = request
+    const deadline = automatic ?? expiry
+    if (!deadline || timeResolved < deadline.timeExpires) return
+    const base = { sessionID, requestID, timeResolved }
+    const terminal = { ...base, timeExpires: deadline.timeExpires }
+    const slot = terminalOccurrenceID(requestID)
+    const publication = automatic
+      ? Bus.publishOwnedExactInTransaction(Event.Replied, { ...base, automatic: true, answers: automatic.answers }, slot)
+      : Bus.publishOwnedExactInTransaction(Event.Expired, { ...terminal, origin: expiry!.origin }, slot)
+    return { publication, terminal, timeResolved }
+  }
+
+  function expiredDecision(requestID: string, timeExpires: number) {
+    return new AnswerValidationError({
+      questionNumber: 1, reason: "expired", message: `Question ${requestID} expired at ${timeExpires}`,
+    })
+  }
+
   function armPending(pending: Record<string, PendingQuestion>, entry: PendingQuestion, signal?: AbortSignal) {
     const directory = Instance.directory
-    const { id, sessionID, automatic, expiry } = entry.info
+    const { id, automatic, expiry } = entry.info
 
     // Both timers and cancellation can outlive the request that created or
     // restored this question. Re-enter its active owner, never the abort caller.
@@ -466,27 +318,11 @@ export namespace Question {
     function scheduleExpiry() {
       if (!deadline) return
       entry.cancelTimer = armDeadlineTimer(deadline.timeExpires, () => finish(async (timeResolved) => {
-        if (automatic) {
-          const publication = Bus.publishOwnedExact(Event.Replied, {
-            sessionID,
-            requestID: id,
-            answers: automatic.answers,
-            timeResolved,
-            automatic: true,
-          }, terminalOccurrenceID(id))
-          await publication.retry()
-          for (const waiter of entry.waiters) waiter.resolve(automatic.answers)
-          log.info("replied", { requestID: id, answerCount: automatic.answers.length, source: "automatic", outcome: "published" })
-        } else if (expiry) {
-          const terminal = { requestID: id, timeExpires: expiry.timeExpires, timeResolved }
-          const publication = Bus.publishOwnedExact(Event.Expired, {
-            sessionID,
-            origin: expiry.origin,
-            ...terminal,
-          }, terminalOccurrenceID(id))
-          await publication.retry()
-          rejectWaiters(entry, new ExpiredError(terminal))
-        }
+        const result = Database.immediateTransaction(() => deadlinePublication(entry.info, timeResolved))
+        if (!result) throw new Error(`Question ${id} deadline changed during publication`)
+        await result.publication.retry()
+        if (automatic) for (const waiter of entry.waiters) waiter.resolve(automatic.answers)
+        else rejectWaiters(entry, new ExpiredError(result.terminal))
       }, true))
     }
     scheduleExpiry()
@@ -642,87 +478,51 @@ export namespace Question {
     answers: Answer[]
     userInput?: InteractionUserInput
   }): Promise<void> {
-    const s = await state()
-    const pending = s.pending[input.requestID]
-    if (!pending) {
-      log.warn("reply for unknown request", { requestID: input.requestID })
-      throw new NotFoundError({ message: `Question request not found: ${input.requestID}` })
-    }
-    validateAnswers(pending.info.questions, input.answers, false)
-    const resolution = { requestID: input.requestID, answerCount: input.answers.length, source: "user" }
-    const timeResolved = Date.now()
-    let existing: PendingQuestion | undefined
-    try {
-      let publication: Bus.Publication | undefined
-      if (input.userInput) {
-        publication = Bus.publishOwnedExact(Event.Replied, {
-          sessionID: pending.info.sessionID,
-          requestID: pending.info.id,
-          answers: input.answers,
-          timeResolved,
-          userInput: input.userInput,
-        }, terminalOccurrenceID(pending.info.id))
-        afterUserOutboxCommitForTest?.()
-      } else {
-        publication = Bus.publishOwnedExact(Event.Replied, {
-          sessionID: pending.info.sessionID,
-          requestID: pending.info.id,
-          answers: input.answers,
-          timeResolved,
-        }, terminalOccurrenceID(pending.info.id))
-      }
-      // Do not claim the in-memory question until the user-authored terminal
-      // occurrence is durably committed. A failed source transaction therefore
-      // leaves the original waiter, deadline, and retry target intact.
-      existing = takePending(s.pending, input.requestID)
-      if (!existing) throw new Error(`Question request ${input.requestID} changed during reply commit`)
-      if (publication) await publication.retry()
-      for (const waiter of existing.waiters) waiter.resolve(input.answers)
-      log.info("replied", { ...resolution, outcome: "published" })
-    } catch (error) {
-      log.warn("reply failed", { ...resolution, outcome: "failed" })
-      if (existing) rejectWaiters(existing, error)
-      throw error
-    }
+    return decide(input.requestID, input.answers, input.userInput)
   }
 
   export async function reject(requestID: string, userInput?: InteractionUserInput): Promise<void> {
-    const s = await state()
-    const pending = s.pending[requestID]
-    if (!pending) {
-      log.warn("reject for unknown request", { requestID })
+    return decide(requestID, undefined, userInput)
+  }
+
+  async function decide(requestID: string, answers?: Answer[], userInput?: InteractionUserInput) {
+    const { pending } = await state()
+    const entry = pending[requestID]
+    const slot = terminalOccurrenceID(requestID)
+    if (!entry) {
+      // A timer or simultaneous reply may already have won this exact slot.
+      const expires = publication.expiredAt(Instance.project.id, slot)
+      if (expires !== undefined) throw expiredDecision(requestID, expires)
       throw new NotFoundError({ message: `Question request not found: ${requestID}` })
     }
-    log.info("rejected", { requestID })
-    const timeResolved = Date.now()
-    let existing: PendingQuestion | undefined
+    const { sessionID, automatic } = entry.info
+    const result = Database.immediateTransaction(() => {
+      const timeResolved = Date.now()
+      const base = { sessionID, requestID, timeResolved }
+      const expired = deadlinePublication(entry.info, timeResolved)
+      if (expired) return expired
+      if (answers) validateAnswers(entry.info.questions, answers, false)
+      const decision = { ...base, ...(userInput && { userInput }) }
+      const publication = answers
+        ? Bus.publishOwnedExactInTransaction(Event.Replied, { ...decision, answers }, slot)
+        : Bus.publishOwnedExactInTransaction(Event.Rejected, { ...decision, origin: "operator" }, slot)
+      return { publication, timeResolved }
+    })
+    if (!("terminal" in result) && userInput) afterUserOutboxCommitForTest?.()
+    takePending(pending, requestID)
     try {
-      let publication: Bus.Publication | undefined
-      if (userInput) {
-        publication = Bus.publishOwnedExact(Event.Rejected, {
-          sessionID: pending.info.sessionID,
-          requestID: pending.info.id,
-          origin: "operator",
-          timeResolved,
-          userInput,
-        }, terminalOccurrenceID(pending.info.id))
-        afterUserOutboxCommitForTest?.()
-      } else {
-        publication = Bus.publishOwnedExact(Event.Rejected, {
-          sessionID: pending.info.sessionID,
-          requestID: pending.info.id,
-          origin: "operator",
-          timeResolved,
-        }, terminalOccurrenceID(pending.info.id))
-      }
-      existing = takePending(s.pending, requestID)
-      if (!existing) throw new Error(`Question request ${requestID} changed during reject commit`)
-      if (publication) await publication.retry()
-      rejectWaiters(existing, new RejectedError({ requestID: existing.info.id, timeResolved }))
+      await result.publication.retry()
     } catch (error) {
-      if (existing) rejectWaiters(existing, error)
+      rejectWaiters(entry, error)
       throw error
     }
+    if ("terminal" in result) {
+      if (automatic) for (const waiter of entry.waiters) waiter.resolve(automatic.answers)
+      else rejectWaiters(entry, new ExpiredError(result.terminal))
+      throw expiredDecision(requestID, result.terminal.timeExpires)
+    }
+    if (answers) for (const waiter of entry.waiters) waiter.resolve(answers)
+    else rejectWaiters(entry, new RejectedError({ requestID, timeResolved: result.timeResolved }))
   }
 
   export class UnavailableError extends Error {
@@ -771,7 +571,7 @@ export namespace Question {
     reason: string
     projectDeletionAdmission?: ProjectDeletionAdmission
   }): Promise<void> {
-    const byDirectory = Map.groupBy(publishedQuestions(input), (item) => item.directory)
+    const byDirectory = Map.groupBy(publication.publishedQuestions(input), (item) => item.directory)
     for (const [directory, questions] of byDirectory) {
       const active = await Instance.tryProvideActive({
         directory,

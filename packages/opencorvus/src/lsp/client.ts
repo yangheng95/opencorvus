@@ -19,7 +19,7 @@ export interface LspRange {
 }
 
 type SyncedDocument = { uri: string; version: number }
-type DiagnosticStatus = "received" | "timeout" | "superseded" | "closed"
+type DiagnosticStatus = "received" | "unversioned" | "timeout" | "superseded" | "closed"
 
 export interface LspDiagnostic {
   range: LspRange
@@ -115,7 +115,7 @@ export class LspClient {
   private writeQueue: Promise<void> = Promise.resolve()
   private readonly documentQueue = new Map<string, Promise<unknown>>()
   private documentVersions = new Map<string, number>()
-  private diagnosticsByUri = new Map<string, { version: number; diagnostics: LspDiagnostic[]; versioned: boolean }>()
+  private diagnosticsByUri = new Map<string, { version?: number; diagnostics: LspDiagnostic[] }>()
   private diagnosticWaiters = new Map<string, Set<() => void>>()
   private closed = false
   private exited = false
@@ -397,23 +397,11 @@ export class LspClient {
         if (typeof params.uri === "string" && Array.isArray(params.diagnostics)) {
           const uri = canonicalDocumentUri(params.uri)
           const openVersion = this.documentVersions.get(uri) ?? 0
-          const hasExplicitVersion = params.version !== undefined
-          // Compliant LSP servers such as typescript-language-server may omit
-          // the optional publishDiagnostics.version field. Associate unversioned
-          // reports with the currently synchronized open version while still
-          // rejecting explicitly older version numbers and keeping versioned
-          // reports authoritative when both arrive for the same revision.
-          const version = hasExplicitVersion ? params.version! : openVersion
-          if (!Number.isSafeInteger(version) || version < openVersion) return
-          const existing = this.diagnosticsByUri.get(uri)
-          if (
-            existing &&
-            (version < existing.version ||
-              (!hasExplicitVersion && existing.versioned && version === existing.version))
-          ) {
-            return
-          }
-          this.diagnosticsByUri.set(uri, { version, diagnostics: params.diagnostics, versioned: hasExplicitVersion })
+          const version = params.version
+          const known = this.diagnosticsByUri.get(uri)?.version
+          if (version !== undefined && (!Number.isSafeInteger(version) || version < openVersion)) return
+          if (known !== undefined && (version === undefined || version < known)) return
+          this.diagnosticsByUri.set(uri, { version, diagnostics: params.diagnostics })
           for (const notify of this.diagnosticWaiters.get(uri) ?? []) notify()
         }
       }
@@ -491,7 +479,8 @@ export class LspClient {
     const status = (): DiagnosticStatus | undefined => {
       if (this.closed) return "closed"
       if (this.documentVersions.get(uri) !== version) return "superseded"
-      if ((this.diagnosticsByUri.get(uri)?.version ?? -1) >= version) return "received"
+      const report = this.diagnosticsByUri.get(uri)
+      if (report) return report.version === undefined ? "unversioned" : "received"
     }
     const result = status() ?? await new Promise<DiagnosticStatus>((resolve, reject) => {
       const waiters = this.diagnosticWaiters.get(uri) ?? new Set<() => void>()
@@ -531,8 +520,8 @@ export class LspClient {
     }
     signal?.throwIfAborted()
     const finalStatus = result === "received" ? status() ?? "superseded" : result
-    const cached = finalStatus === "received" ? this.diagnosticsByUri.get(uri) : undefined
-    return { status: finalStatus, version: cached?.version ?? version, diagnostics: cached?.diagnostics ?? [] }
+    const cached = finalStatus === "received" || finalStatus === "unversioned" ? this.diagnosticsByUri.get(uri) : undefined
+    return { status: finalStatus, version: cached ? cached.version : version, diagnostics: cached?.diagnostics ?? [] }
   }
 
   getCachedDiagnostics(filePath: string): LspDiagnostic[] {

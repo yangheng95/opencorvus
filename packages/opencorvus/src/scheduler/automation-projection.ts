@@ -9,6 +9,7 @@ import {
   type AutomationRow,
   pendingFireCondition,
   reduceAutomationDefinition,
+  eligibleRecurringRevisions,
   type AutomationFrontierAttemptFact,
   type AutomationLeaseFrontier,
   type AutomationFrontierQueryObserver,
@@ -360,6 +361,7 @@ export function automationFrontierEntriesForDefinitionsInTransaction(
   const result: Array<{ row: AutomationRow; lease: AutomationLeaseFrontier | undefined }> = []
   for (let offset = 0; offset < definitions.length; offset += AUTOMATION_FRONTIER_PAGE_SIZE) {
     const page = definitions.slice(offset, offset + AUTOMATION_FRONTIER_PAGE_SIZE)
+    const eligible = eligibleRecurringRevisions(db, page)
     const { states, roles } = batchedAutomationFireStatesInTransaction(db, page, observe)
     const leases = currentAutomationLeaseFrontiersInTransaction(
       db,
@@ -385,6 +387,7 @@ export function automationFrontierEntriesForDefinitionsInTransaction(
           attemptFailureCount: fire.attemptFailureCount,
           memberFailureCounts: [states.get(fire.id)!.reservedTargetFailures],
         }),
+        eligible.has(row.id),
       )
       result.push({ row: projected, lease: leases.get(row.definition_id) })
     }

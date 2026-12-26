@@ -20,18 +20,6 @@ function requireInteractionInCurrentProject(interactionID: string): InteractionR
   return row
 }
 
-function assertQuestionNotExpired(row: InteractionRow, interactionID: string): void {
-  const payload = row.payload as { expiry?: { timeExpires?: unknown } } | null | undefined
-  const timeExpires = payload?.expiry?.timeExpires
-  if (typeof timeExpires === "number" && Number.isFinite(timeExpires) && Date.now() >= timeExpires) {
-    throw new Question.AnswerValidationError({
-      questionNumber: 1,
-      reason: "expired",
-      message: `Question interaction ${interactionID} expired at ${timeExpires}`,
-    })
-  }
-}
-
 function requireExplicitPermissionDecision<T extends string>(decision: T | undefined, interactionID: string): T {
   if (!decision) {
     throw new ConfigCandidateValidationError({
@@ -55,7 +43,6 @@ export async function replyInteraction(interactionID: string, raw: z.input<typeo
     })
   }
   if (row.request_type === "question") {
-    assertQuestionNotExpired(row, interactionID)
     const answers = input.answers ?? answersFromMessage(input.message)
     if (!answers) {
       throw new Question.AnswerValidationError({
@@ -140,7 +127,6 @@ export async function replyUserInteraction(interactionID: string, raw: z.input<t
     })
   }
   if (row.request_type === "question") {
-    assertQuestionNotExpired(row, interactionID)
     const answers = input.answers ?? answersFromMessage(input.message)
     if (!answers) {
       throw new Question.AnswerValidationError({

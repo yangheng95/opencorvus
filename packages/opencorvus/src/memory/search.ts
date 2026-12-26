@@ -143,24 +143,27 @@ export namespace MemorySearch {
     `
     const fileResults = input.resultUnit === "file"
     const excerptMarkers = fileResults || input.passageExcerpts ? memoryExcerptMarkers() : undefined
-    const passages = fileResults
-      ? sql`
-          WITH matches AS MATERIALIZED (${matches}), ranked AS (
-            SELECT *, ROW_NUMBER() OVER (
-              PARTITION BY file_id ORDER BY exact_match DESC, rank, time_created DESC, chunk_id
-            ) AS file_position
-            FROM matches
-          )
-          SELECT * FROM ranked WHERE file_position = 1
-        `
-      : matches
-    // Rank narrow rows first. Exact punctuation-sensitive technical hits outrank folded tokens before LIMIT.
-    const candidateWindow = sql`
-      SELECT chunk_id, fts_rowid, importance, confidence, time_created, exact_match,
-        1.0 / (1.0 + exp((1.0 - abs(rank)) * 1.5)) * kind_weight
+    // Eligibility applies before both the per-file winner and the global
+    // prefix. Materialize FTS rank while its MATCH cursor is still available.
+    const eligible = sql`
+      WITH matches AS MATERIALIZED (${matches}), scored AS (
+        SELECT *, 1.0 / (1.0 + exp((1.0 - abs(rank)) * 1.5)) * kind_weight
           * (0.8 + importance / 200.0) * (0.85 + confidence / 250.0) ${decay} AS score
+        FROM matches
+      )
+      SELECT * FROM scored WHERE score >= ${minScore}
+    `
+    const order = sql`exact_match DESC, score DESC, time_created DESC, chunk_id`
+    const passages = fileResults
+      ? sql`SELECT * FROM (
+          SELECT *, ROW_NUMBER() OVER (PARTITION BY file_id ORDER BY ${order}) AS file_position
+          FROM (${eligible})
+        ) WHERE file_position = 1`
+      : eligible
+    const candidateWindow = sql`
+      SELECT chunk_id, fts_rowid, importance, confidence, time_created, exact_match, score
       FROM (${passages})
-      ORDER BY exact_match DESC, score DESC, time_created DESC, chunk_id
+      ORDER BY ${order}
       LIMIT ${limit}
     `
     const excerptColumn = excerptMarkers
@@ -199,7 +202,6 @@ export namespace MemorySearch {
         FROM (${candidateWindow}) candidate
         JOIN memory_chunk mc ON mc.id = candidate.chunk_id
         JOIN memory_file mf ON mf.id = mc.file_id
-        WHERE candidate.score >= ${minScore}
         ORDER BY candidate.exact_match DESC, candidate.score DESC, candidate.time_created DESC, candidate.chunk_id
       `),
     )

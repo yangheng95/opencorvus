@@ -2,6 +2,7 @@ import { currentControlLeaseInTransaction } from "@/engine/control-lease"
 import { Database, and, asc, desc, eq, inArray, sql } from "@/storage/db"
 import {
   AutomationDefinitionTombstoneTable,
+  AutomationProjectTargetTable,
   AutomationFireAttemptReceiptTable,
   AutomationFireAttemptTable,
   AutomationFireTable,
@@ -10,8 +11,33 @@ import {
   AutomationTable,
 } from "./automation.sql"
 import { Recurrence } from "./recurrence"
+import { ProjectTable } from "@/project/project.sql"
+import { SessionTable } from "@/session/session.sql"
+import { sessionNotDeletedSql } from "@/session/retention-read"
 import { deterministicAutomationID } from "./automation-identity"
 import { schedulerMissionReservationReader } from "./mission-reservation"
+
+/** Immutable target membership is retained for replay. Only future occurrences
+ * require a surviving target. Temporary Mission closure never removes one. */
+export function eligibleRecurringRevisions(db: Database.TxOrDb, rows: readonly (typeof AutomationTable.$inferSelect)[]) {
+  const ids = rows.filter(row => row.kind === "recurring" && row.scope !== "global").map(row => row.id)
+  const eligible = new Set(rows.filter(row => row.kind !== "recurring" || row.scope === "global").map(row => row.id))
+  if (ids.length) {
+    const target = AutomationProjectTargetTable
+    const live = db.select({ id: AutomationTable.id }).from(AutomationTable).where(and(
+      inArray(AutomationTable.id, ids),
+      sql`CASE WHEN ${AutomationTable.scope} = 'session' THEN EXISTS (
+        SELECT 1 FROM ${SessionTable} WHERE ${SessionTable.id} = ${AutomationTable.session_id}
+          AND ${sessionNotDeletedSql(SessionTable.id)}
+      ) ELSE EXISTS (
+        SELECT 1 FROM ${target} JOIN ${ProjectTable} ON ${ProjectTable.id} = ${target.project_id}
+        WHERE ${target.automation_revision_id} = ${AutomationTable.id}
+      ) END`,
+    )).all()
+    for (const row of live) eligible.add(row.id)
+  }
+  return eligible
+}
 
 export function latestAutomationDefinitionInTransaction(db: Database.TxOrDb, definitionID: string) {
   const row = db
@@ -535,6 +561,7 @@ export function reduceAutomationDefinition(
   lease: Pick<AutomationLeaseFrontier, "expires_at" | "owner_occurrence_id"> | undefined,
   attemptID: string | undefined,
   failureCount: (fire: DefinitionFire) => number,
+  eligible: boolean,
 ): AutomationRow {
   if (pending && pending.automationRevisionID !== row.id) {
     throw new Error(`Automation ${row.definition_id} pending fire ${pending.id} belongs to another definition revision`)
@@ -551,12 +578,12 @@ export function reduceAutomationDefinition(
     lease_owner: lease?.owner_occurrence_id ?? null,
     next_run: pending
       ? (pending.retryAt ?? pending.scheduledDueAt)
-      : row.kind === "delay"
+      : !eligible ? null : row.kind === "delay"
         ? (row.due_at ?? row.time_created)
         : (scheduledDueAt ?? Recurrence.nextRun(row.recurrence!, Math.max(row.time_created, latest?.completedAt ?? 0))),
     pending_fire_id: pending?.id ?? null,
     pending_state: pendingState(pending),
-    scheduled_due_at: pending?.scheduledDueAt ?? scheduledDueAt ?? null,
+    scheduled_due_at: pending?.scheduledDueAt ?? (eligible ? scheduledDueAt : null) ?? null,
     attempt_id: attemptID ?? null,
     attempt_ordinal: pending?.attemptCount ?? 0,
   }
@@ -576,7 +603,7 @@ function projectDefinition(
     .limit(1).get()
   return reduceAutomationDefinition(
     row, latest, pending, scheduledDueAt, currentControlLeaseInTransaction(db, "automation", row.definition_id),
-    attempt?.id, (fire) => projectedFailureCount(db, fire),
+    attempt?.id, (fire) => projectedFailureCount(db, fire), eligibleRecurringRevisions(db, [row]).has(row.id),
   )
 }
 

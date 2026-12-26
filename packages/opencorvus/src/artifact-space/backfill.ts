@@ -55,23 +55,17 @@ export function backfillArtifactSpaceSqlite(sqlite: SQLite): void {
 
 export function populateArtifactSpaceFtsSqlite(sqlite: SQLite): void {
   if (!queryAllFinalized(sqlite, "SELECT 1 FROM sqlite_master WHERE name='artifact_space_entry'").length) return
-  const page = sqlite.query<{ rowid: number; id: string; project_id: string; title: string; subtitle: string | null;
-        owner_title: string; search_text: string }, [number]>(`SELECT rowid, id, project_id, title, subtitle, owner_title, search_text
-     FROM artifact_space_entry WHERE rowid > ? ORDER BY rowid LIMIT 128`)
+  const page = sqlite.query<{ rowid: string; id: string; project_id: string; title: string; subtitle: string | null;
+        owner_title: string; search_text: string }, []>(`SELECT CAST(rowid AS TEXT) rowid, id, project_id, title, subtitle, owner_title, search_text
+     FROM artifact_space_entry ORDER BY artifact_space_entry.rowid`)
   const insert = sqlite.query(
     `INSERT INTO artifact_space_fts(rowid, title, subtitle, owner_title, search_text, entry_id, project_id)
      VALUES(?, ?, ?, ?, ?, ?, ?)`,
   )
   try {
-    let after = 0
-    for (;;) {
-      const rows = page.all(after)
-      for (const row of rows) {
-        insert.run(row.rowid, memoryIndexTextV1(row.title), memoryIndexTextV1(row.subtitle ?? ""),
-          memoryIndexTextV1(row.owner_title), memoryIndexTextV1(row.search_text), row.id, row.project_id)
-        after = row.rowid
-      }
-      if (rows.length < 128) break
+    for (const row of page.iterate()) {
+      insert.run(row.rowid, memoryIndexTextV1(row.title), memoryIndexTextV1(row.subtitle ?? ""),
+        memoryIndexTextV1(row.owner_title), memoryIndexTextV1(row.search_text), row.id, row.project_id)
     }
   } finally {
     page.finalize()

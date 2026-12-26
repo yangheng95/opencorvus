@@ -1,3 +1,4 @@
+import { mergeDeep } from "remeda"
 import { isResponses, protocolCapabilities } from "./protocol-resolver"
 import type { JSONSchema7 } from "@ai-sdk/provider"
 import type { JSONSchema } from "zod/v4/core"
@@ -57,6 +58,10 @@ export function compactionContinuationMetadata(model: ProviderModel) {
  *  allows the entire static system prompt to enter the KV prefix cache (~98-99% hit rate). */
 export const OPENAI_OAUTH_BASE_INSTRUCTIONS =
   "You are OpenCorvus. Follow the developer instructions provided in the conversation input."
+
+export function modelOptions(input: Parameters<typeof options>[0]) {
+  return mergeDeep(options(input), input.model.options)
+}
 
 export function options(input: {
   model: ProviderModel

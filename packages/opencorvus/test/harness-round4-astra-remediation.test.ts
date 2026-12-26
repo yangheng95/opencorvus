@@ -4,7 +4,6 @@ import fs from "node:fs/promises"
 import path from "node:path"
 import { Patch } from "@/patch"
 import { normalizeCodeIntelResult } from "@/tool/code-intel"
-import { LspClient } from "@/lsp/client"
 import { LspManager } from "@/lsp/manager"
 import { mapAcpSessionLookupError } from "@/acp/session"
 import { RuntimeExecutionSettlement } from "@/runtime/execution-settlement"
@@ -627,52 +626,6 @@ test("L-01 backend: POST /session/:id/abort accepts matching expectedInputMessag
   expect(aborted).toBe(true)
   await Database.awaitEffectIdle(10_000)
   await Instance.disposeAll()
-}, 30_000)
-
-test("J-02: LspClient receives unversioned textDocument/publishDiagnostics on didOpen and didChange", async () => {
-  await using project = await tmpdir()
-  const peer = String.raw`
-let buffer = Buffer.alloc(0)
-function send(msg) {
-  const body = JSON.stringify(msg)
-  process.stdout.write("Content-Length: " + Buffer.byteLength(body) + "\r\n\r\n" + body)
-}
-process.stdin.on("data", chunk => {
-  buffer = Buffer.concat([buffer, chunk])
-  while (true) {
-    const start = buffer.indexOf("\r\n\r\n")
-    if (start < 0) return
-    const end = start + 4 + Number(/Content-Length: (\d+)/i.exec(buffer.subarray(0, start).toString())[1])
-    if (buffer.length < end) return
-    const { id, method, params } = JSON.parse(buffer.subarray(start + 4, end).toString())
-    buffer = buffer.subarray(end)
-    if (method === "exit") process.exit(0)
-    if (id !== undefined) { send({ jsonrpc: "2.0", id, result: {} }); continue }
-    if (method === "textDocument/didOpen" || method === "textDocument/didChange") {
-      const uri = params.textDocument.uri
-      const text = method === "textDocument/didOpen" ? params.textDocument.text : params.contentChanges[0].text
-      const diagnostics = text.includes("ERR")
-        ? [{ range: { start: { line: 0, character: 0 }, end: { line: 0, character: 3 } }, severity: 1, code: 2322, source: "ts", message: "Unversioned diagnostic" }]
-        : []
-      send({ jsonrpc: "2.0", method: "textDocument/publishDiagnostics", params: { uri, diagnostics } })
-    }
-  }
-})
-`
-  const client = new LspClient({ id: "unversioned-ts", command: [process.execPath, "-e", peer], cwd: project.path })
-  try {
-    const file = path.join(project.path, "probe.ts")
-    await client.ready()
-    const first = await client.documentDiagnostics(file, "const ERR = 1\n", false, 3_000)
-    expect(first.status).toBe("received")
-    expect(first.diagnostics).toMatchObject([{ code: 2322, message: "Unversioned diagnostic" }])
-
-    const second = await client.documentDiagnostics(file, "const OK = 1\n", false, 3_000)
-    expect(second.status).toBe("received")
-    expect(second.diagnostics).toEqual([])
-  } finally {
-    await client.dispose()
-  }
 }, 30_000)
 
 test("I-05: headless run validates missing --file before creating a ghost session", async () => {

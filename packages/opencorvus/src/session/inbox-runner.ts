@@ -256,18 +256,29 @@ export namespace SessionInboxRunner {
     origin: ExecutionCancellationOrigin
     clearInbox?: boolean
     stopBackground?: boolean
-  }): Promise<{ aborted: true; interrupted: boolean; view: SessionInbox.View }> {
+    expectedInputMessageID?: string
+  }): Promise<{ aborted: boolean; interrupted: boolean; view: SessionInbox.View }> {
     // Freeze this stop's scope before cancellation can synchronously accept another turn.
-    const starting = [...(turns.get(input.session.id) ?? [])].filter((turn) => turn.directory === input.session.directory)
+    const { session, expectedInputMessageID: expected } = input
+    const starting = [...(turns.get(session.id) ?? [])].filter(turn =>
+      turn.directory === session.directory && (expected === undefined || (turn.kind === "preparing" && turn.messageID === expected)))
+    if (expected !== undefined && !SessionPromptState.ownsExecutingInput(session.id, session.directory, expected)) {
+      for (const turn of starting) {
+        if (turn.kind === "preparing") turn.cancel(new ExecutionCancellationError({
+          source: "dispatch_preparation", sessionID: session.id, message: input.origin.reason, origin: input.origin,
+        }))
+      }
+      return { aborted: starting.length > 0, interrupted: starting.length > 0, view: SessionInbox.view(session.id) }
+    }
     const running = starting.filter(turn => turn.kind !== "preparing")
     for (const turn of running) turn.retryThrough = undefined
-    SessionPromptOwner.stopHandoff(input.session.id)
     const generation = SessionPromptState.localOwnerGeneration(input.session.id, input.session.directory)
+    if (!generation) SessionPromptOwner.stopHandoff(input.session.id)
     if (generation && SessionPromptState.promptPhase(input.session.id, input.session.directory) === "closing") {
       // A repeated stop can join a retained cancellation receipt without aborting again.
       SessionPromptOwner.beginInboxClose(input.session.id, generation, "stop")
     }
-    if (input.clearInbox === true) {
+    if (expected === undefined && input.clearInbox === true) {
       SessionInbox.clear({
         sessionID: input.session.id,
         reason: "abort_clear_inbox",
@@ -276,7 +287,7 @@ export namespace SessionInboxRunner {
     }
     const cancellation = cancelSessionPromptInScope({
       session: input.session,
-      origin: input.origin,
+      origin: expected === undefined ? input.origin : { ...input.origin, messageID: expected },
       settleBeforeReuse: true,
     })
     if (starting.length) {
@@ -293,7 +304,7 @@ export namespace SessionInboxRunner {
       handle: "session.abort",
     })
     if (!cancellation) await Promise.all(running.map((turn) => turn.done))
-    if (input.stopBackground === true) {
+    if (expected === undefined && input.stopBackground === true) {
       await Promise.all([
         BackgroundProcessRegistry.disposeSession(input.session.id, input.session.directory),
         PersistentShellRegistry.disposeSession(input.session.id, "session aborted", input.session.directory),

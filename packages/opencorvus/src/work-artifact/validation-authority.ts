@@ -43,6 +43,8 @@ async function requireWorkArtifactValidationAuthorityFromFacts(input: {
   receiptUrl: string
   receiptSha: string
 }) {
+  let evidenceFailure: unknown
+  let malformed: unknown
   for (const message of input.messages) {
     for (const part of message.parts) {
       if (part.type !== "tool" || part.tool !== WORK_ARTIFACT_VALIDATE_TOOL_ID) continue
@@ -55,22 +57,37 @@ async function requireWorkArtifactValidationAuthorityFromFacts(input: {
             ? rawToolResultOutput(resolved.output, part.state.metadata)
             : resolved.output
         decoded = JSON.parse(raw)
-      } catch {
+      } catch (error) {
+        if (error instanceof SyntaxError) malformed ??= error
+        else evidenceFailure ??= error
         continue
       }
       const authority = AuthorityOutput.safeParse(decoded)
-      if (!authority.success) continue
+      if (!authority.success) {
+        if (decoded && typeof decoded === "object" && "validation_receipt" in decoded) malformed ??= authority.error
+        continue
+      }
       if (
         authority.data.validation_receipt.url === input.receiptUrl &&
         authority.data.validation_receipt.sha === input.receiptSha
       ) {
         const payload = authority.data.validation_receipt_payload
-        const source = OfficeSourceInput.parse(part.state.input)
+        const parsed = OfficeSourceInput.safeParse(part.state.input)
+        if (!parsed.success) {
+          malformed ??= parsed.error
+          continue
+        }
+        const source = parsed.data
         if (source.source_url !== payload.source_url || source.profile !== payload.profile) continue
         return { payload, sourceFilename: source.source_filename }
       }
     }
   }
+  if (evidenceFailure) throw evidenceFailure
+  if (malformed) throw new WorkArtifactReceiptSourceError({
+    receiptUrl: input.receiptUrl, receiptSha: input.receiptSha,
+    message: "Malformed authoritative validation receipt output.",
+  }, { cause: malformed })
   throw new WorkArtifactReceiptSourceError({
     receiptUrl: input.receiptUrl,
     receiptSha: input.receiptSha,

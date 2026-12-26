@@ -339,7 +339,10 @@ export async function resolveLanguageRoute(
     options: Object.freeze({ ...provider.options }),
     models: Object.freeze({ ...provider.models, [route.id]: route }),
   })
-  const key = JSON.stringify([route.providerID, route.id, route.api.id, route.api.url, route.api.protocol, route.api.npm])
+  const key = canonicalDigestSource("opencorvus.provider.language.v1", {
+    providerID: route.providerID, modelID: route.id, api: [route.api.id, route.api.url ?? null, route.api.protocol, route.api.npm],
+    headers: mergeProviderHeaders(boundProvider.options.headers, route.headers) ?? {},
+  }).sha256
   return Object.freeze({ model: route, provider: boundProvider, language })
 
   async function language(caller?: PhysicalRequestContext): Promise<LanguageModel> {

@@ -142,7 +142,7 @@ export namespace SessionStatus {
   }
   const executionOccurrences: Record<string, ExecutionOccurrence> = {}
   const activityMonitors: Record<string, StreamActivityMonitor> = {}
-  const promptGenerationOwners: Record<string, AbortSignal> = {}
+  const promptGenerationOwners: Record<string, { signal: AbortSignal; bindInput?: (id: string) => void }> = {}
   // The live owner above keeps its signal. A status receipt only needs to
   // recognize a caller that still holds that exact generation.
   const finishedPromptGenerationOwners: Record<string, WeakRef<AbortSignal>> = {}
@@ -250,11 +250,11 @@ export namespace SessionStatus {
    * late writes from the owner that produced that terminal, but it must not
    * seal a reusable Mission or scheduled session forever.
    */
-  export function beginPromptGeneration(sessionID: string, owner: AbortSignal): void {
+  export function beginPromptGeneration(sessionID: string, owner: AbortSignal, bindInput?: (id: string) => void): void {
     settledSessionOrder.delete(sessionID)
     delete finishedPromptGenerationOwners[sessionID]
     delete continuingPromptOwners[sessionID]
-    promptGenerationOwners[sessionID] = owner
+    promptGenerationOwners[sessionID] = { signal: owner, bindInput }
   }
 
   /**
@@ -264,7 +264,7 @@ export namespace SessionStatus {
    * occurrence streams, enters standby, terminates, or finishes.
    */
   export function markContinuingPromptGeneration(sessionID: string, owner: AbortSignal): void {
-    if (promptGenerationOwners[sessionID] !== owner || owner.aborted) return
+    if (promptGenerationOwners[sessionID]?.signal !== owner || owner.aborted) return
     continuingPromptOwners[sessionID] = owner
   }
 
@@ -281,15 +281,21 @@ export namespace SessionStatus {
   export function isActive(sessionID: string): boolean {
     if (isExecuting(get(sessionID))) return true
     const continuing = continuingPromptOwners[sessionID]
-    return Boolean(continuing && continuing === promptGenerationOwners[sessionID] && !continuing.aborted)
+    return Boolean(continuing && continuing === promptGenerationOwners[sessionID]?.signal && !continuing.aborted)
   }
 
   export function beginExecutionOccurrence(sessionID: string, inputMessageID: string, owner?: AbortSignal): void {
     settledSessionOrder.delete(sessionID)
     const current = executionOccurrences[sessionID]
     const ref = owner && generationRef(owner)
+    const generation = promptGenerationOwners[sessionID]
+    const bind = owner && generation?.signal === owner ? generation.bindInput : undefined
+    const orderKey = bind ? Database.immediateTransaction(() => {
+      const key = verifyExecutionInput(sessionID, inputMessageID)
+      bind(inputMessageID)
+      return key
+    }) : verifyExecutionInput(sessionID, inputMessageID)
     if (current?.inputMessageID === inputMessageID && current.owner === ref) return
-    const orderKey = verifyExecutionInput(sessionID, inputMessageID)
     executionOccurrences[sessionID] = { inputMessageID, owner: ref, orderKey }
     delete activityMonitors[sessionID]
     notifySettlementWaiters(sessionID)
@@ -362,7 +368,7 @@ export namespace SessionStatus {
 
   export function finishPromptGeneration(sessionID: string, owner: AbortSignal): void {
     if (continuingPromptOwners[sessionID] === owner) delete continuingPromptOwners[sessionID]
-    if (promptGenerationOwners[sessionID] !== owner) return
+    if (promptGenerationOwners[sessionID]?.signal !== owner) return
     delete promptGenerationOwners[sessionID]
     finishedPromptGenerationOwners[sessionID] = generationRef(owner)
     clearReleasedActivity(sessionID)
@@ -471,7 +477,7 @@ export namespace SessionStatus {
     options?: PublishOptions,
     readTerminal?: () => Terminal | undefined,
   ): { status: Info; completion?: Promise<void> } | undefined {
-    const promptOwner = promptGenerationOwners[sessionID]
+    const promptOwner = promptGenerationOwners[sessionID]?.signal
     if (
       !readTerminal &&
       ((promptOwner && options?.promptGenerationOwner !== promptOwner) ||

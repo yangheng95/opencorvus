@@ -898,7 +898,7 @@ describe("Next-Gen Native Browser Use contract", () => {
         }
         if (method === "session" && params.action === "close") return { closed: true }
         if (method === "observe") return {
-          session_id: "bs_a", tab_id: "first", active: true, url: "https://example.org",
+          session_id: "bs_a", tab_id: "first", active: true, url: "https://example.org/frame", top_level_url: "https://example.org",
           snapshot_status: "captured", snapshot_id: "s1", snapshot_kind: "full", aria: "document",
         }
         return { streaming: true }

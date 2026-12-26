@@ -392,6 +392,7 @@ export class AcpEvents {
                   sessionUpdate: messageChunk,
                   messageId,
                   content: { type: "resource", resource },
+                  ...provenanceMeta,
                 },
               })
               .catch((err) => {

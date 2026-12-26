@@ -377,7 +377,9 @@ export namespace SessionInbox {
                   message: `Inbox request ${input.requestID} was already accepted with different content`,
                 })
               }
-              const current = materialize(db, readPositions(db, input.sessionID, events))
+              const queue = positionsForUpdate(db, input.sessionID, events)
+              reclaimInTransaction(db, queue, observed)
+              const current = materialize(db, queue)
               const liveEntry =
                 current.nextTurn.find((entry) => entry.id === id) ??
                 current.nextStep.find((entry) => entry.id === id) ??
@@ -647,11 +649,6 @@ export namespace SessionInbox {
     return retireDeletedChildWakes(db, replayPositions(parentID, readEvents(db, parentID)))
   }
 
-  function restoreClaim(db: Database.TxOrDb, queue: Queue, claimID: string, reason: string) {
-    appendEvent(db, queue, "returned", { claimID, reason })
-    retireDeletedChildWakes(db, queue)
-  }
-
   function reclaimInTransaction(
     db: Database.TxOrDb,
     queue: Queue,
@@ -662,10 +659,10 @@ export namespace SessionInbox {
     if (!claim) return false
     const interrupted = claim.ownerGeneration === interruptGeneration
     const owner = SessionPromptOwner.currentInTransaction(db, queue.sessionID)
-    const confirmedDead = observed?.authority.generation === claim.ownerGeneration && observed.observation === "dead_or_reused"
-    if (!interrupted && owner?.generation === claim.ownerGeneration && !confirmedDead) return false
-    restoreClaim(db, queue, claim.claimID, interrupted ? "abort_clear_inbox" : "dead_owner_recovery")
-    return true
+    const confirmedDead = observed?.observation === "dead_or_reused" &&
+      SessionPromptOwner.sameAuthority(owner, observed.authority)
+    return replay.reclaimInTransaction(db, queue, confirmedDead || interrupted ? undefined : owner?.generation,
+      interrupted ? "abort_clear_inbox" : "dead_owner_recovery")
   }
 
   export function clear(input: {
@@ -785,7 +782,7 @@ export namespace SessionInbox {
     const viewAfter = Database.immediateTransaction((db) => {
       const current = positionsForUpdate(db, input.sessionID)
       if (current.activeClaim?.claimID !== input.claimID) return undefined
-      restoreClaim(db, current, input.claimID, input.reason)
+      replay.reclaimInTransaction(db, current, undefined, input.reason)
       return buildViewInTransaction(db, materialize(db, current), active)
     })
     if (viewAfter) publishView(viewAfter)

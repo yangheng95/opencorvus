@@ -255,6 +255,7 @@ export namespace SessionHarnessDriver {
               origin,
               clearInbox: op.clearInbox === true,
               stopBackground: op.stopBackground === true,
+              expectedInputMessageID: op.expectedInputMessageID,
             })
             return {
               submissionID,
@@ -263,7 +264,7 @@ export namespace SessionHarnessDriver {
               acceptedAt,
               latestSeq: SessionEventLog.latestSeq(sessionID),
               detail: {
-                interrupted: wasActive || aborted.interrupted,
+                interrupted: (!op.expectedInputMessageID && wasActive) || aborted.interrupted,
                 aborted: aborted.aborted,
                 inboxRevision: aborted.view.revision,
               },

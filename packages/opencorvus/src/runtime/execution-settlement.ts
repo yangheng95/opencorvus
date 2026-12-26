@@ -41,6 +41,7 @@ export class RuntimeExecutionSettlementInactivityError extends Error {
 const MAX_TIMER_DELAY_MS = 2_147_483_647
 
 export async function waitForRuntimeSettlementIdle(input: {
+  signal?: AbortSignal
   snapshot(): Array<{ label: string; settled: Promise<void> }>
   inactivityTimeoutMilliseconds: number
   inactivityError(labels: string[]): Error
@@ -54,10 +55,12 @@ export async function waitForRuntimeSettlementIdle(input: {
   }
   // A snapshot can keep returning the same physical owner while its siblings
   // finish. Subscribe once and wake the current wait on either outcome.
+  const signal = input.signal && AbortSignal.any([input.signal])
   const observed = new WeakSet<Promise<void>>()
   let notify: () => void
   const progress = () => notify()
   for (;;) {
+    signal?.throwIfAborted()
     const pending = input.snapshot()
     if (pending.length === 0) return
     const wake = Promise.withResolvers<void>()
@@ -67,12 +70,16 @@ export async function waitForRuntimeSettlementIdle(input: {
       observed.add(settled)
       void settled.then(progress, progress)
     }
+    const abort = () => wake.reject(signal?.reason)
+    signal?.addEventListener("abort", abort, { once: true })
     const timer = setTimeout(() => {
-      wake.reject(input.inactivityError(input.snapshot().map(({ label }) => label)))
+      wake.reject(input.inactivityError(pending.map(({ label }) => label)))
     }, input.inactivityTimeoutMilliseconds)
     try {
+      signal?.throwIfAborted()
       await wake.promise
     } finally {
+      signal?.removeEventListener("abort", abort)
       clearTimeout(timer)
     }
   }
@@ -144,29 +151,22 @@ export namespace RuntimeExecutionSettlement {
     const matchesTask = (entry: Entry) =>
       entry.kind === "task_control_activation" &&
       (entry.activation?.taskID === input.taskID || entry.label.startsWith(labelPrefix))
-    const cancelMatching = () => {
-      const failures: unknown[] = []
-      for (const entry of entries) {
-        if (!matchesTask(entry)) continue
-        try {
-          entry.requestCancellation(input.reason)
-        } catch (error) {
-          failures.push(error)
-        }
-      }
-      if (failures.length > 0) {
-        throw new AggregateError(failures, `Task activation cancellation failed for ${input.taskID}`)
-      }
-    }
     input.signal?.throwIfAborted()
-    cancelMatching()
-    const snapshot = () => {
-      cancelMatching()
-      return [...entries].filter(matchesTask).map(({ label, settled }) => ({ label, settled }))
+    // Freeze this wave before cancellation callbacks can admit successors.
+    const wave = [...entries].filter(matchesTask)
+    const failures: unknown[] = []
+    for (const entry of wave) {
+      input.signal?.throwIfAborted()
+      try {
+        entry.requestCancellation(input.reason)
+      } catch (error) {
+        failures.push(error)
+      }
     }
-    if (snapshot().length === 0) return
-    const wait = waitForRuntimeSettlementIdle({
-      snapshot,
+    if (failures.length) throw new AggregateError(failures, `Task activation cancellation failed for ${input.taskID}`)
+    return waitForRuntimeSettlementIdle({
+      signal: input.signal,
+      snapshot: () => wave.filter(entry => entries.has(entry)),
       inactivityTimeoutMilliseconds: input.inactivityTimeoutMilliseconds,
       inactivityError: (labels) =>
         new RuntimeExecutionSettlementInactivityError(
@@ -174,25 +174,6 @@ export namespace RuntimeExecutionSettlement {
           labels,
           input.inactivityTimeoutMilliseconds,
         ),
-    })
-    if (!input.signal) return wait
-    return new Promise<void>((resolve, reject) => {
-      const onAbort = () => reject(input.signal!.reason)
-      if (input.signal!.aborted) {
-        onAbort()
-        return
-      }
-      input.signal!.addEventListener("abort", onAbort, { once: true })
-      wait.then(
-        () => {
-          input.signal!.removeEventListener("abort", onAbort)
-          resolve()
-        },
-        (error) => {
-          input.signal!.removeEventListener("abort", onAbort)
-          reject(error)
-        },
-      )
     })
   }
 

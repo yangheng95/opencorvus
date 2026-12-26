@@ -1,4 +1,8 @@
 import crypto from "node:crypto"
+import path from "node:path"
+import { recordedFiles } from "./rollout-resources"
+import { interactiveArtifactAttachments, validateInteractiveArtifact } from "@/interactive-artifact/persist"
+import type { InteractiveArtifactRecord } from "@/interactive-artifact/schema"
 import z from "zod"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { AttachmentStore } from "@/storage/attachment-store"
@@ -21,7 +25,9 @@ export type SnapshotAttachmentReference = {
   url: string
   projectID: string
   name: string
-  mime: string
+  mime?: string
+  size?: number
+  sha?: string
   filename?: string
 }
 
@@ -52,54 +58,93 @@ export function assertSupportedSnapshotSchemaVersion(schemaVersion: unknown): vo
   })
 }
 
-export function collectSnapshotAttachmentReferences(messages: readonly Message.WithParts[]): SnapshotAttachmentReference[] {
+function invalid(url: string, reason: string): never {
+  throw new SessionSnapshotAttachmentError({ missingUrls: [], invalidUrls: [url], message: `${reason}: ${url}` })
+}
+
+export function collectSnapshotAttachmentReferences(
+  messages: readonly Message.WithParts[], projectID: string, artifacts: readonly InteractiveArtifactRecord[] = [],
+) {
   const byUrl = new Map<string, SnapshotAttachmentReference>()
-  const add = (candidate: { url?: string; mime?: string; filename?: string }) => {
-    if (!candidate.url || !candidate.mime) return
+  const ownedArtifacts = new Map(artifacts.map(item => [item.id, item]))
+  const add = (candidate: { url: string; mime?: string; filename?: string; sha?: string; size?: number }) => {
     const located = AttachmentStore.nameFromUrl(candidate.url)
-    if (!located || byUrl.has(candidate.url)) return
+    if (!located) return
+    if (located.projectID !== projectID) invalid(candidate.url, "Attachment belongs to another project")
+    const existing = byUrl.get(candidate.url)
+    for (const key of ["mime", "sha", "size"] as const) {
+      if (existing?.[key] !== undefined && candidate[key] !== undefined && existing[key] !== candidate[key])
+        invalid(candidate.url, `Conflicting attachment ${key}`)
+    }
     byUrl.set(candidate.url, {
-      url: candidate.url,
-      projectID: located.projectID,
-      name: located.name,
-      mime: candidate.mime,
-      ...(candidate.filename ? { filename: candidate.filename } : {}),
+      ...located, url: candidate.url, mime: candidate.mime ?? existing?.mime, size: candidate.size ?? existing?.size,
+      sha: candidate.sha ?? existing?.sha, filename: existing?.filename ?? candidate.filename,
     })
   }
   for (const message of messages) {
     for (const part of message.parts) {
-      if (part.type === "file") {
-        add({ url: part.url, mime: part.mime, filename: part.filename })
-        continue
+      if (part.type === "file") add(part)
+      if (part.type === "tool") {
+        if (part.state.status === "completed") part.state.attachments?.forEach(add)
+        if ("metadata" in part.state && part.state.metadata) recordedFiles(part.tool, part.state.metadata).forEach(add)
+        if (part.metadata) recordedFiles(part.tool, part.metadata).forEach(add)
       }
-      if (part.type === "tool" && part.state.status === "completed" && part.state.attachments) {
-        for (const attachment of part.state.attachments) {
-          add({ url: attachment.url, mime: attachment.mime, filename: attachment.filename })
-        }
+      if (part.type === "source-file" && part.origin === "attachment") {
+        if (!path.win32.isAbsolute(part.path)) invalid(part.path, "Expected absolute attachment citation")
+        const name = path.win32.basename(part.path)
+        const url = `${AttachmentStore.ROUTE_PREFIX}/${projectID}/${name}`
+        if (!AttachmentStore.nameFromUrl(url)) invalid(part.path, "Invalid attachment citation")
+        add({ url })
+      }
+      if (part.type === "interactive-artifact") {
+        const artifact = ownedArtifacts.get(part.artifactID)
+        if (!artifact || artifact.messageID !== message.info.id || artifact.sessionID !== message.info.sessionID)
+          invalid(part.artifactID, "Missing or mismatched artifact owner")
+        interactiveArtifactAttachments(artifact.payload).forEach(add)
+        ownedArtifacts.delete(artifact.id)
       }
     }
   }
+  if (ownedArtifacts.size || new Set(artifacts.map(item => item.id)).size !== artifacts.length)
+    invalid("artifacts", "Duplicate or unreferenced artifact")
   return Array.from(byUrl.values())
+}
+
+export function assertSnapshotReference(ref: SnapshotAttachmentReference, file: { mime: string; sha: string; size: number }) {
+  if ((ref.mime !== undefined && ref.mime !== file.mime) || (ref.size !== undefined && ref.size !== file.size) ||
+      (ref.sha !== undefined && ref.sha !== file.sha) || !ref.name.startsWith(file.sha + "."))
+    invalid(ref.url, "Attachment media type, size or content identity mismatch")
 }
 
 function decodeSnapshotBase64(encoded: string): Buffer | undefined {
   const trimmed = encoded.trim()
-  if (!trimmed) return Buffer.alloc(0)
+  if (encoded === "") return Buffer.alloc(0)
   if (trimmed.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(trimmed)) return undefined
-  return Buffer.from(trimmed, "base64")
+  const decoded = Buffer.from(trimmed, "base64")
+  return decoded.toString("base64") === encoded ? decoded : undefined
 }
 
 export async function materializeSnapshotAttachments(input: {
   projectID: string
   messages: readonly Message.WithParts[]
   attachments?: readonly SessionSnapshotAttachment[]
-}): Promise<void> {
-  const references = collectSnapshotAttachmentReferences(input.messages)
-  if (references.length === 0) return
+  artifacts?: readonly InteractiveArtifactRecord[]
+}, commit: (publish: () => void) => void): Promise<void> {
+  const references = collectSnapshotAttachmentReferences(input.messages, input.projectID, input.artifacts)
+  const inventory = new Set(references.map(ref => ref.url))
+  // Rebind portable citations to the verified destination store. Never read
+  // from the archived absolute path supplied by an importer.
+  for (const message of input.messages) for (const part of message.parts) {
+    if (part.type !== "source-file" || part.origin !== "attachment") continue
+    const absolute = AttachmentStore.resolveAbsolute(input.projectID, path.win32.basename(part.path))
+    if (!absolute) invalid(part.path, "Cannot resolve attachment citation")
+    part.path = absolute
+  }
 
   const bundledByUrl = new Map<string, SessionSnapshotAttachment>()
   const invalidUrls: string[] = []
   for (const item of input.attachments ?? []) {
+    if (!inventory.has(item.url)) invalid(item.url, "Unreferenced attachment")
     const existing = bundledByUrl.get(item.url)
     if (existing) {
       if (
@@ -116,11 +161,7 @@ export async function materializeSnapshotAttachments(input: {
   }
 
   const missingUrls: string[] = []
-  const toRestore: Array<{
-    reference: SnapshotAttachmentReference
-    bundle: SessionSnapshotAttachment
-    bytes: Buffer
-  }> = []
+  const resources = new Map<string, { name: string; reference: AttachmentStore.Reference; data: Buffer }>()
 
   for (const ref of references) {
     if (ref.projectID !== input.projectID) {
@@ -139,7 +180,9 @@ export async function materializeSnapshotAttachments(input: {
         invalidUrls.push(ref.url)
         continue
       }
-      toRestore.push({ reference: ref, bundle: bundled, bytes })
+      assertSnapshotReference(ref, bundled)
+      const { base64: _encoded, ...reference } = bundled
+      resources.set(ref.url, { name: ref.name, reference, data: bytes })
       continue
     }
     const existing = await AttachmentStore.readVerifiedReference({
@@ -147,6 +190,10 @@ export async function materializeSnapshotAttachments(input: {
       url: ref.url,
     }).catch(() => undefined)
     if (!existing) missingUrls.push(ref.url)
+    else {
+      assertSnapshotReference(ref, existing.reference)
+      resources.set(ref.url, { name: ref.name, reference: existing.reference, data: existing.bytes })
+    }
   }
 
   if (missingUrls.length > 0 || invalidUrls.length > 0) {
@@ -160,22 +207,13 @@ export async function materializeSnapshotAttachments(input: {
     })
   }
 
-  for (const { reference, bundle, bytes } of toRestore) {
-    const restored = await AttachmentStore.restoreReference(
-      input.projectID,
-      {
-        url: reference.url,
-        mime: bundle.mime,
-        filename: bundle.filename ?? reference.filename,
-      },
-      bytes,
-    )
-    if (!restored) {
-      throw new SessionSnapshotAttachmentError({
-        missingUrls: [],
-        invalidUrls: [reference.url],
-        message: `Session snapshot attachment could not be materialized into AttachmentStore: ${reference.url}`,
-      })
-    }
+  for (const artifact of input.artifacts ?? []) {
+    await validateInteractiveArtifact(artifact.payload, async ({ url }) => {
+      const item = resources.get(url)
+      if (!item) invalid(url, "Missing artifact resource")
+      return { reference: item.reference, bytes: item.data }
+    })
   }
+  if (resources.size === 0) return commit(() => {})
+  await AttachmentStore.restoreSnapshot(input.projectID, [...resources.values()], commit)
 }

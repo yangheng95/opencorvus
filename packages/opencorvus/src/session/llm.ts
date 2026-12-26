@@ -262,8 +262,8 @@ export namespace LLM {
     const variant =
       !input.small && input.model.variants && input.user?.variant ? input.model.variants[input.user.variant] : {}
     const base = input.small
-      ? ProviderTransform.smallOptions(input.model)
-      : ProviderTransform.options({
+      ? mergeDeep(ProviderTransform.smallOptions(input.model), input.model.options)
+      : ProviderTransform.modelOptions({
           model: input.model,
           sessionID: cacheSessionID,
           providerOptions: provider.options,
@@ -273,7 +273,7 @@ export namespace LLM {
       text: systemText,
       parts: system,
       oauth: auth?.type === "oauth" && !isChatGptTokenSharingCredential(auth),
-      options: pipe(base, mergeDeep(input.model.options), mergeDeep(agent.options), mergeDeep(variant)),
+      options: pipe(base, mergeDeep(agent.options), mergeDeep(variant)),
     })
 
     const maxOutputTokens = ProviderTransform.maxOutputTokens(input.model, config)

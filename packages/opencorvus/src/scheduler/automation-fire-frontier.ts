@@ -2,6 +2,7 @@ import { createHash } from "node:crypto"
 import { Database, and, desc, eq, sql } from "@/storage/db"
 import { AutomationFireFrontierTable, AutomationFireTable, AutomationTable } from "./automation.sql"
 import { projectAutomationFireInTransaction } from "./automation-projection"
+import { eligibleRecurringRevisions } from "./automation-projection-core"
 import { Recurrence } from "./recurrence"
 
 export function scheduledAutomationFireID(revisionID: string, scheduledDueAt: number): string {
@@ -101,7 +102,7 @@ export function ensureScheduledAutomationFireFrontierInTransaction(
   scheduledDueAt: number | null,
   now: number,
 ): typeof AutomationFireTable.$inferSelect | undefined {
-  if (scheduledDueAt === null) {
+  if (scheduledDueAt === null || !eligibleRecurringRevisions(db, [definition]).has(definition.id)) {
     clearAutomationFireFrontierInTransaction(db, definition.definition_id)
     return undefined
   }
@@ -142,7 +143,7 @@ export function restoreScheduledAutomationFireFrontierInTransaction(
   if (definition.kind !== "recurring") {
     throw new Error(`Automation revision ${definition.id} cannot restore a scheduled Fire frontier`)
   }
-  if (definition.status === "paused") {
+  if (definition.status === "paused" || !eligibleRecurringRevisions(db, [definition]).has(definition.id)) {
     clearAutomationFireFrontierInTransaction(db, definition.definition_id)
     return undefined
   }

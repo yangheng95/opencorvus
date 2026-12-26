@@ -1,10 +1,12 @@
 import crypto from "node:crypto"
 import { joinServerBaseUrl } from "@opencorvus-ai/transport-protocol"
 import { Flag } from "../../flag/flag"
+import { InteractiveArtifactRecord } from "@/interactive-artifact/schema"
 import { AttachmentStore } from "../../storage/attachment-store"
 import {
   SESSION_SNAPSHOT_SCHEMA_VERSION,
   collectSnapshotAttachmentReferences,
+  assertSnapshotReference,
   type SessionSnapshotAttachment,
 } from "../../session/snapshot-transfer"
 import { runRequest } from "../cmd/run-client"
@@ -16,18 +18,21 @@ import type { Target } from "./target"
 async function exportSnapshotAttachments(
   target: Target,
   messages: Parameters<typeof collectSnapshotAttachmentReferences>[0],
+  projectID: string,
+  artifacts: InteractiveArtifactRecord[],
   signal?: AbortSignal,
 ): Promise<SessionSnapshotAttachment[]> {
-  const references = collectSnapshotAttachmentReferences(messages)
+  const references = collectSnapshotAttachmentReferences(messages, projectID, artifacts)
   if (references.length === 0) return []
   const attachments: SessionSnapshotAttachment[] = []
   for (const ref of references) {
     if (!target.remote) {
       const { reference, bytes } = await AttachmentStore.readVerifiedReference({
-        projectID: ref.projectID,
+        projectID, mime: ref.mime,
         url: ref.url,
         signal,
       })
+      assertSnapshotReference(ref, reference)
       attachments.push({
         url: reference.url,
         mime: reference.mime,
@@ -57,9 +62,12 @@ async function exportSnapshotAttachments(
     if (!ref.name.startsWith(`${sha}.`)) {
       throw new Error(`Exported attachment bytes failed content digest check: ${ref.url}`)
     }
+    const mime = response.headers.get("content-type")?.split(";")[0]?.trim()
+    if (!mime) throw new Error(`Missing attachment media type: ${ref.url}`)
+    assertSnapshotReference(ref, { mime, size: bytes.length, sha })
     attachments.push({
       url: ref.url,
-      mime: ref.mime,
+      mime,
       size: bytes.byteLength,
       sha,
       ...(ref.filename ? { filename: ref.filename } : {}),
@@ -90,12 +98,22 @@ export async function exportSession(
   const jsonPayload =
     format === "json"
       ? await (async () => {
-          const attachments = await exportSnapshotAttachments(target, messages as Parameters<typeof collectSnapshotAttachmentReferences>[0], signal)
+          const snapshot = messages as Parameters<typeof collectSnapshotAttachmentReferences>[0]
+          const artifacts: InteractiveArtifactRecord[] = []
+          for (const { parts } of snapshot) {
+            for (const part of parts) {
+              if (part.type !== "interactive-artifact") continue
+              artifacts.push(InteractiveArtifactRecord.parse(await runRequest("interactiveArtifact.readSessionArtifact",
+                target.sdk.interactiveArtifact.readSessionArtifact({ sessionID, artifactID: part.artifactID }, { signal }))))
+            }
+          }
+          const attachments = await exportSnapshotAttachments(target, snapshot, info.projectID, artifacts, signal)
           return {
             schemaVersion: SESSION_SNAPSHOT_SCHEMA_VERSION,
             info,
             messages,
             ...(attachments.length > 0 ? { attachments } : {}),
+            ...(artifacts.length > 0 ? { artifacts } : {}),
           }
         })()
       : undefined

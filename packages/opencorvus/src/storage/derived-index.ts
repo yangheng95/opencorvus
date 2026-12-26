@@ -5,7 +5,7 @@ import { backfillArtifactSpaceSqlite, populateArtifactSpaceFtsSqlite } from "@/a
 import { quoteIdentifier, readSchemaObjects, SchemaMigrationError, type SchemaObject } from "./schema-contract"
 import { queryAllFinalized } from "./sqlite-statement"
 
-const CONVERSATION_BACKFILL_BATCH_SIZE = 500
+
 
 export type DerivedIndexDefinition = {
   readonly name: string
@@ -85,24 +85,21 @@ function populateMemoryFts(sqlite: SQLite): void {
 }
 
 type ConversationBackfillRow = {
-  part_rowid: number
+  part_rowid: string
   part_id: string
   message_id: string
   text: string
 }
 
-function populateConversationUserFts(sqlite: SQLite): void {
-  const selectBatch = sqlite.query<ConversationBackfillRow, [number, number]>(
-    `SELECT
-      p.rowid AS part_rowid,
+const conversationRows = `SELECT
+      CAST(p.rowid AS TEXT) AS part_rowid,
       p.id AS part_id,
       p.message_id AS message_id,
       json_extract(p.data, '$.text') AS text
      FROM part p
      JOIN message m ON m.id = p.message_id
      JOIN session s ON s.id = m.session_id
-     WHERE p.rowid > ?
-       AND s.kind != 'system'
+     WHERE s.kind != 'system'
        AND NOT EXISTS (
          SELECT 1 FROM protocol_event pe
          WHERE pe.aggregate_type = 'session'
@@ -116,24 +113,17 @@ function populateConversationUserFts(sqlite: SQLite): void {
        AND json_type(p.data, '$.text') = 'text'
        AND (json_extract(p.data, '$.kind') IS NULL OR json_extract(p.data, '$.kind') = 'user_content')
        AND (json_extract(p.data, '$.source') IS NULL OR json_extract(p.data, '$.source') = 'user')
-     ORDER BY p.rowid ASC
-     LIMIT ?`,
-  )
+     ORDER BY p.rowid ASC`
+
+function populateConversationUserFts(sqlite: SQLite): void {
+  const selectBatch = sqlite.query<ConversationBackfillRow, []>(conversationRows)
   const insert = sqlite.query(
     "INSERT INTO conversation_user_fts(rowid, content, part_id, message_id) VALUES(?, ?, ?, ?)",
   )
   try {
-    let lastRowid = 0
-    while (true) {
-      const batch = selectBatch.all(lastRowid, CONVERSATION_BACKFILL_BATCH_SIZE)
-      if (batch.length === 0) break
-      for (const row of batch) {
-        lastRowid = row.part_rowid
-        const sanitized = sanitizeConversationSearchText(row.text)
-        if (!sanitized.trim()) continue
-        insert.run(row.part_rowid, memoryIndexTextV1(sanitized), row.part_id, row.message_id)
-      }
-      if (batch.length < CONVERSATION_BACKFILL_BATCH_SIZE) break
+    for (const row of selectBatch.iterate()) {
+      const sanitized = sanitizeConversationSearchText(row.text)
+      if (sanitized.trim()) insert.run(row.part_rowid, memoryIndexTextV1(sanitized), row.part_id, row.message_id)
     }
   } finally {
     selectBatch.finalize()
@@ -153,16 +143,7 @@ function populateMemoryRolloutFts(sqlite: SQLite): void {
     "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'memory_rollout_summary' LIMIT 1",
   )
   if (tableExists.length === 0) return
-  const rows = queryAllFinalized<{
-    session_id: string
-    project_id: string
-    slug: string
-    title: string
-    handoff_summary: string
-    rollout_summary: string
-    keywords: string
-    pointers: string
-  }>(
+  const rows = queryAllFinalized<RolloutRow>(
     sqlite,
     `SELECT
        session_id,
@@ -183,16 +164,8 @@ function populateMemoryRolloutFts(sqlite: SQLite): void {
   )
   try {
     for (const row of rows) {
-      const keywordsText = parseStringArrayJson(row.keywords).join(" ")
-      const pointersText = parseStringArrayJson(row.pointers).join(" ")
-      const body = [row.handoff_summary, row.rollout_summary, keywordsText, pointersText].filter(Boolean).join("\n")
-      const heading = [row.title, row.slug].filter(Boolean).join(" ")
-      insert.run(
-        memoryIndexTextV1(sanitizeConversationSearchText(body)),
-        row.session_id,
-        row.project_id,
-        memoryIndexTextV1(sanitizeConversationSearchText(heading)),
-      )
+      const { content, title } = rolloutIndexText(row)
+      insert.run(content, row.session_id, row.project_id, title)
     }
   } finally {
     insert.finalize()
@@ -209,57 +182,76 @@ function parseStringArrayJson(raw: string): string[] {
   }
 }
 
-function inspectMemoryFtsConsistency(sqlite: SQLite): string[] {
-  const rows = queryAllFinalized<{ problem: string }>(
-    sqlite,
-    `SELECT 'memory_fts missing eligible memory_chunk identity' AS problem WHERE EXISTS (
-       SELECT 1 FROM memory_chunk mc
-       JOIN memory_file mf ON mf.id = mc.file_id AND mf.project_id = mc.project_id
-       WHERE mf.kind NOT IN ('user_message', 'project_context')
-         AND NOT EXISTS (
-           SELECT 1 FROM memory_fts f WHERE f.chunk_id = mc.id AND f.project_id = mc.project_id
-         )
-       LIMIT 1
-     )
-     UNION ALL
-     SELECT 'memory_fts extra or ineligible search identity' AS problem WHERE EXISTS (
-       SELECT 1 FROM memory_fts f
-       LEFT JOIN memory_chunk mc ON mc.id = f.chunk_id AND mc.project_id = f.project_id
-       LEFT JOIN memory_file mf ON mf.id = mc.file_id AND mf.project_id = mc.project_id
-       WHERE mc.id IS NULL OR mf.id IS NULL OR mf.kind IN ('user_message', 'project_context')
-       LIMIT 1
-     )`,
-  )
-  return rows.map((row) => row.problem)
+type RolloutRow = {
+    session_id: string
+    project_id: string
+    slug: string
+    title: string
+    handoff_summary: string
+    rollout_summary: string
+    keywords: string
+    pointers: string
+  }
+
+function rolloutIndexText(row: RolloutRow) {
+  const keywordsText = parseStringArrayJson(row.keywords).join(" ")
+  const pointersText = parseStringArrayJson(row.pointers).join(" ")
+  const body = [row.handoff_summary, row.rollout_summary, keywordsText, pointersText].filter(Boolean).join("\n")
+  const heading = [row.title, row.slug].filter(Boolean).join(" ")
+  return {
+    content: memoryIndexTextV1(sanitizeConversationSearchText(body)),
+    title: memoryIndexTextV1(sanitizeConversationSearchText(heading)),
+  }
 }
 
-function inspectMemoryRolloutFtsConsistency(sqlite: SQLite): string[] {
-  const tableExists = queryAllFinalized<{ name: string }>(
-    sqlite,
-    "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'memory_rollout_summary' LIMIT 1",
-  )
-  if (tableExists.length === 0) return []
-  const rows = queryAllFinalized<{ problem: string }>(
-    sqlite,
-    `SELECT 'memory_rollout_fts missing ready rollout identity' AS problem WHERE EXISTS (
-       SELECT 1 FROM memory_rollout_summary s
-       WHERE s.extraction_status = 'ready'
-         AND NOT EXISTS (
-           SELECT 1 FROM memory_rollout_fts f
-           WHERE f.session_id = s.session_id AND f.project_id = s.project_id
-         )
-       LIMIT 1
-     )
-     UNION ALL
-     SELECT 'memory_rollout_fts extra or stale rollout identity' AS problem WHERE EXISTS (
-       SELECT 1 FROM memory_rollout_fts f
-       LEFT JOIN memory_rollout_summary s
-         ON s.session_id = f.session_id AND s.project_id = f.project_id AND s.extraction_status = 'ready'
-       WHERE s.session_id IS NULL
-       LIMIT 1
-     )`,
-  )
-  return rows.map((row) => row.problem)
+// Stream a single set-oriented join. The count detects omitted identities
+// without running a correlated virtual-table scan for every source row.
+function inspectTextIndex<T extends { project_id: string }>(
+  sqlite: SQLite, name: "memory_fts" | "memory_rollout_fts", key: "chunk_id" | "session_id",
+  source: string, expected: (row: T) => { title: string; content: string }, missing: string, extra: string,
+) {
+  const query = sqlite.query<T & {
+    identity: string; indexed_text: string; heading: string; matched: string | null
+  }, []>(`SELECT s.*, f.${key} identity, f.content indexed_text, f.title heading, s.${key} matched
+    FROM ${name} f LEFT JOIN (${source}) s ON s.${key} = f.${key} AND s.project_id = f.project_id
+    ORDER BY f.${key}, f.project_id`)
+  const problems = new Set<string>()
+  let previous: string | undefined
+  let count = 0
+  try {
+    for (const row of query.iterate()) {
+      if (row.matched === null) {
+        problems.add(extra)
+        continue
+      }
+      if (row.identity === previous) problems.add(`${name} duplicate identity`)
+      else count++
+      previous = row.identity
+      const text = expected(row)
+      if (text.content !== row.indexed_text || text.title !== row.heading) problems.add(`${name} stale indexed content`)
+    }
+  } finally {
+    query.finalize()
+  }
+  const total = queryAllFinalized<{ n: number }>(sqlite, `SELECT COUNT(*) n FROM (${source})`)[0]!.n
+  if (count !== total) problems.add(missing)
+  return [...problems]
+}
+
+function inspectMemoryFtsConsistency(sqlite: SQLite) {
+  return inspectTextIndex<{ project_id: string; title: string; content: string }>(sqlite, "memory_fts", "chunk_id",
+    `SELECT mc.id chunk_id, mc.project_id, mc.content, mf.title FROM memory_chunk mc
+      JOIN memory_file mf ON mf.id=mc.file_id AND mf.project_id=mc.project_id
+      WHERE mf.kind NOT IN ('user_message','project_context')`,
+    row => ({ content: memoryIndexTextV1(row.content), title: memoryIndexTextV1(row.title) }),
+    "memory_fts missing eligible memory_chunk identity", "memory_fts extra or ineligible search identity")
+}
+
+function inspectMemoryRolloutFtsConsistency(sqlite: SQLite) {
+  if (!queryAllFinalized(sqlite, "SELECT 1 FROM sqlite_master WHERE name='memory_rollout_summary'").length) return []
+  return inspectTextIndex<RolloutRow>(sqlite, "memory_rollout_fts", "session_id",
+    "SELECT * FROM memory_rollout_summary WHERE extraction_status='ready'", rolloutIndexText,
+    "memory_rollout_fts missing ready rollout identity", "memory_rollout_fts extra or stale rollout identity")
 }
 
 function inspectConversationUserFtsConsistency(sqlite: SQLite): string[] {
@@ -292,51 +284,21 @@ function inspectConversationUserFtsConsistency(sqlite: SQLite): string[] {
   )
   if (extra.length > 0) problems.push("conversation_user_fts extra or mismatched search identity")
 
-  const selectMissing = sqlite.query<ConversationBackfillRow, [number, number]>(
-    `SELECT
-      p.rowid AS part_rowid,
-      p.id AS part_id,
-      p.message_id AS message_id,
-      json_extract(p.data, '$.text') AS text
-     FROM part p
-     JOIN message m ON m.id = p.message_id
-     JOIN session s ON s.id = m.session_id
-     LEFT JOIN conversation_user_fts f ON f.rowid = p.rowid
-     WHERE p.rowid > ?
-       AND (f.rowid IS NULL OR f.part_id IS NOT p.id OR f.message_id IS NOT p.message_id)
-       AND s.kind != 'system'
-       AND NOT EXISTS (
-         SELECT 1 FROM protocol_event pe
-         WHERE pe.aggregate_type = 'session'
-           AND pe.aggregate_id = s.id
-           AND pe.type = 'session.deleted'
-       )
-       AND json_extract(m.data, '$.role') = 'user'
-       AND json_extract(m.data, '$.author') = 'user'
-       AND json_extract(m.data, '$.copySources') IS NULL
-       AND json_extract(p.data, '$.type') = 'text'
-       AND json_type(p.data, '$.text') = 'text'
-       AND (json_extract(p.data, '$.kind') IS NULL OR json_extract(p.data, '$.kind') = 'user_content')
-       AND (json_extract(p.data, '$.source') IS NULL OR json_extract(p.data, '$.source') = 'user')
-     ORDER BY p.rowid ASC
-     LIMIT ?`,
+  const rows = sqlite.query<ConversationBackfillRow & { indexed_text: string | null }, []>(
+    `SELECT source.*, f.content indexed_text FROM (${conversationRows}) source
+      LEFT JOIN conversation_user_fts f ON f.rowid = CAST(source.part_rowid AS INTEGER)`,
   )
   try {
-    let lastRowid = 0
-    while (true) {
-      const batch = selectMissing.all(lastRowid, CONVERSATION_BACKFILL_BATCH_SIZE)
-      if (batch.length === 0) break
-      for (const row of batch) {
-        lastRowid = row.part_rowid
-        if (sanitizeConversationSearchText(row.text).trim()) {
-          problems.push("conversation_user_fts missing eligible user message search identity")
-          return problems
-        }
+    for (const row of rows.iterate()) {
+      const content = sanitizeConversationSearchText(row.text)
+      if (content.trim() ? memoryIndexTextV1(content) !== row.indexed_text : row.indexed_text !== null) {
+        problems.push(row.indexed_text === null ? "conversation_user_fts missing eligible user message search identity"
+          : "conversation_user_fts stale indexed content")
+        break
       }
-      if (batch.length < CONVERSATION_BACKFILL_BATCH_SIZE) break
     }
   } finally {
-    selectMissing.finalize()
+    rows.finalize()
   }
   return problems
 }
@@ -364,7 +326,22 @@ function inspectArtifactSpaceFtsConsistency(sqlite: SQLite): string[] {
        WHERE e.project_id IS NOT p.project_id LIMIT 1
      )`,
   )
-  return rows.map((row) => row.problem)
+  const problems = rows.map(row => row.problem)
+  const text = sqlite.query<Record<string, string>, []>(`SELECT e.title, e.subtitle, e.owner_title, e.search_text,
+    f.title ft, f.subtitle fs, f.owner_title fo, f.search_text fx FROM artifact_space_fts f
+    JOIN artifact_space_entry e ON e.rowid=f.rowid AND e.id=f.entry_id AND e.project_id=f.project_id`)
+  try {
+    for (const row of text.iterate()) {
+      if (memoryIndexTextV1(row.title) !== row.ft || memoryIndexTextV1(row.subtitle ?? "") !== row.fs ||
+          memoryIndexTextV1(row.owner_title) !== row.fo || memoryIndexTextV1(row.search_text) !== row.fx) {
+        problems.push("artifact_space_fts stale indexed content")
+        break
+      }
+    }
+  } finally {
+    text.finalize()
+  }
+  return problems
 }
 
 export const DERIVED_INDEX_DEFINITIONS: readonly DerivedIndexDefinition[] = Object.freeze([
@@ -470,6 +447,7 @@ export function reconcileDerivedIndexesInTransaction(
   options?: {
     definitions?: readonly DerivedIndexDefinition[]
     forceNames?: ReadonlySet<string>
+    inspect?: boolean
   },
 ): { rebuilt: string[] } {
   const definitions = options?.definitions ?? DERIVED_INDEX_DEFINITIONS
@@ -490,7 +468,8 @@ export function reconcileDerivedIndexesInTransaction(
   const rebuilt: string[] = []
   for (const def of definitions) {
     const force = forceNames !== undefined && (forceNames.size === 0 || forceNames.has(def.name))
-    if (!force && !missing.has(def.name) && recorded.get(def.name) === def.definitionVersion) continue
+    if (!force && !missing.has(def.name) && recorded.get(def.name) === def.definitionVersion &&
+        !(options?.inspect && def.inspectConsistency?.(sqlite).length)) continue
     if (force && def.name === "artifact_space_fts") {
       // Entry deletion triggers require the virtual table even when repair
       // is recovering a physically missing index.

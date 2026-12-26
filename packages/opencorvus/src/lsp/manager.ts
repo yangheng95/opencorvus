@@ -373,7 +373,9 @@ async function postEditDiagnostics(input: DiagnosticDocument): Promise<string> {
     server.client.getOtherFileErrorDiagnostics(server.uri, 5, 3),
     input.workspaceRoot,
   )
-  const warning = server && server.status !== "received"
+  const warning = server?.status === "unversioned"
+    ? `Language server diagnostics for ${input.filePath} have no document version.`
+    : server && server.status !== "received"
     ? `Language server diagnostics for ${input.filePath} version ${server.version}: ${server.status}.` : ""
   return [primary, crossFile, warning].filter(Boolean).join("\n")
 }

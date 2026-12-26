@@ -14,8 +14,7 @@ import { AsyncLocalStorage } from "node:async_hooks"
 import { WorktreeOwnershipCriticalSection } from "@/worktree/ownership-critical-section"
 import { awaitWithAbort } from "@/util/abort"
 import { SessionPromptOwner } from "./owner"
-import { MessageTable } from "../session.sql"
-import { Database, and, eq, sql } from "@/storage/db"
+import { Database } from "@/storage/db"
 import type { RuntimeExecutionReservation } from "@/runtime/execution-settlement"
 
 export class SessionPromptReplyError extends Error {
@@ -223,7 +222,12 @@ export namespace SessionPromptState {
     sessionDirectoryIndex.set(sessionID, key)
     const match = s[sessionID]!
     try {
-      SessionStatus.beginPromptGeneration(sessionID, controller.signal)
+      SessionStatus.beginPromptGeneration(sessionID, controller.signal, inputID => {
+        controller.signal.throwIfAborted()
+        if (match.terminating) throw new SessionPromptLoopFinishedError(sessionID)
+        SessionPromptOwner.setExecutionInput(match.durableOwner, inputID)
+        match.standby = undefined
+      })
       match.ownerLifecycle = capture?.lifecycle?.(controller.signal)
       publishPromptOwnerCapture(sessionID, match, true)
     } catch (error) {
@@ -380,15 +384,6 @@ export namespace SessionPromptState {
     owner.throwIfAborted()
     const match = existingStateEntryByAbort(sessionID, owner)?.promptState[sessionID]
     if (!match || match.terminating) throw new SessionPromptLoopFinishedError(sessionID)
-    Database.immediateTransaction(db => {
-      if (!db.select({ id: MessageTable.id }).from(MessageTable)
-        .where(and(eq(MessageTable.id, inputMessageID), eq(MessageTable.session_id, sessionID),
-          sql`json_extract(${MessageTable.data}, '$.role') = 'user'`)).get()) {
-        throw new Error(`Execution occurrence ${sessionID}/${inputMessageID} is not its durable user message`)
-      }
-      SessionPromptOwner.setExecutionInput(match.durableOwner, inputMessageID)
-    })
-    match.standby = undefined
     SessionStatus.beginExecutionOccurrence(sessionID, inputMessageID, owner)
   }
 
@@ -641,6 +636,17 @@ export namespace SessionPromptState {
 
   export function localOwnerGeneration(sessionID: string, directory: string) {
     return existingStateEntryForSession(sessionID, directory).promptState?.[sessionID]?.durableOwner.generation
+  }
+
+  export function ownsExecutingInput(sessionID: string, directory: string, expectedInputMessageID: string) {
+    const match = existingStateEntryForSession(sessionID, directory).promptState?.[sessionID]
+    if (!match || match.terminating || match.abort.signal.aborted) return false
+    const durable = SessionPromptOwner.current(sessionID)
+    const occurrence = SessionStatus.executionOccurrence(sessionID)
+    return SessionPromptOwner.sameAuthority(match.durableOwner, durable) &&
+      durable?.active_input_message_id === expectedInputMessageID &&
+      occurrence?.owner === match.abort.signal && occurrence.inputMessageID === expectedInputMessageID &&
+      (!occurrence.status || SessionStatus.isExecuting(occurrence.status))
   }
 
   export function promptPhase(sessionID: string, directory?: string): "absent" | "open" | "closing" {

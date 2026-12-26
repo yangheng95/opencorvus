@@ -1,9 +1,9 @@
 import { Database as SQLite } from "bun:sqlite"
-import { mkdirSync } from "node:fs"
+import { mkdirSync, lstatSync } from "node:fs"
 import path from "node:path"
 import { Context } from "../util/context"
 import { Log } from "../util/log"
-import { DatabaseEffectAdmissionClosedError } from "./db-errors"
+import { DatabaseUnavailableError, DatabaseEffectAdmissionClosedError } from "./db-errors"
 import type { TxOrDb } from "./db-types"
 
 export const ctx = Context.create<{
@@ -393,6 +393,16 @@ export function hasActiveContext() {
 export function hasActiveTransaction() {
   const active = ctx.tryUse()
   return active !== undefined && !active.closed && active.transactionDepth > 0
+}
+
+export function assertArchiveComplete(file: string) {
+  const pending = path.join(path.dirname(file), "recovery-backups", "pending.json")
+  if (lstatSync(pending, { throwIfNoEntry: false })) {
+    throw new DatabaseUnavailableError({
+      code: "DATABASE_ARCHIVE_PENDING", path: file, operation: "Database.open",
+      message: `Finish desktop database archive recovery before opening ${file}. Pending receipt: ${pending}`,
+    })
+  }
 }
 
 // Keep one stable lock inode outside the reset family. SQLite's rollback-mode

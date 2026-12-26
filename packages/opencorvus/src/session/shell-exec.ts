@@ -26,6 +26,7 @@ import { gitCeilingEnvForWorktree } from "@/worktree/git-ceiling"
 import { SessionContext } from "./context"
 import { ConfigCandidateValidationError } from "@/config/candidate-error"
 import { EffectiveConfig } from "@/config/effective"
+import { PermissionAuthority } from "@/permission/authority"
 import { PermissionPolicyRules } from "@/permission/policy-rules"
 import { Sandbox } from "@/sandbox"
 import { SessionRuntimeContractStore } from "./runtime-contract"
@@ -352,12 +353,14 @@ export namespace SessionShell {
         message: "Direct session shell execution is blocked while read-only security preset or read-only sandbox is active.",
       })
     }
+    let requiresApproval = false
     if (config.permission_rules) {
       const ruleOutcome = await PermissionPolicyRules.evaluatePermissionRules(config.permission_rules, {
         toolName: "bash",
         args: { command: input.command },
         workspaceRoot: Instance.directory,
       })
+      requiresApproval = ruleOutcome.decision === "ask"
       if (ruleOutcome.decision === "deny") {
         throw new ConfigCandidateValidationError({
           message: ruleOutcome.reason ?? "Direct session shell execution is denied by permission_rules.",
@@ -517,175 +520,183 @@ export namespace SessionShell {
           promptGenerationOwner: abort,
           inputMessageID: msg.parentID,
         })
-        const shellBin = Shell.preferred()
-        const shellName = (
-          process.platform === "win32" ? path.win32.basename(shellBin, ".exe") : path.basename(shellBin)
-        ).toLowerCase()
+        const execute = async () => {
+          const shellBin = Shell.preferred()
+          const shellName = (
+            process.platform === "win32" ? path.win32.basename(shellBin, ".exe") : path.basename(shellBin)
+          ).toLowerCase()
 
-        const localEnvironment = await LocalEnvironment.projectShellCommand(input.command)
-        const startupLines: Partial<Record<string, string[]>> = {
-          zsh: [
-            "[[ -f ~/.zshenv ]] && source ~/.zshenv >/dev/null 2>&1 || true",
-            '[[ -f "${ZDOTDIR:-$HOME}/.zshrc" ]] && source "${ZDOTDIR:-$HOME}/.zshrc" >/dev/null 2>&1 || true',
-          ],
-          bash: [
-            "shopt -s expand_aliases",
-            "[[ -f ~/.bashrc ]] && source ~/.bashrc >/dev/null 2>&1 || true",
-            ...(process.platform === "win32" ? [WINDOWS_POSIX_UTF8] : []),
-          ],
-        }
-        const supervisedCommand = [...(startupLines[shellName] ?? []), localEnvironment.command].join("\n")
-
-        const cwd = Instance.directory
-        const shellEnv = await Plugin.trigger(
-          "shell.env",
-          { cwd, sessionID: input.sessionID, callID: part.callID },
-          { env: {} },
-        )
-        const guardEnv = await PidGuard.env(shellBin)
-        const commandEnvironment = { ...process.env, ...shellEnv.env, ...localEnvironment.variables }
-        const processOptions = {
-          command: supervisedCommand,
-          terminateChildrenOnRootExit: true,
-          shell: shellBin,
-          owner: `session-shell:${input.sessionID}:${msg.id}`,
-          env: sanitizeShellEnvironment(
-            process.env,
-            shellEnv.env,
-            localEnvironment.variables,
-            { TERM: "dumb" },
-            windowsShellInteropEnv(shellBin, commandEnvironment),
-            gitCeilingEnvForWorktree(cwd, commandEnvironment),
-            guardEnv,
-          ),
-        }
-        executionAbort.throwIfAborted()
-        let processProgressMetadata: Record<string, unknown> = {}
-        const progress = new ToolLiveMetadataSink<Record<string, unknown>>(async (metadata) => {
-          await Session.appendToolProgress({
-            sessionID: part.sessionID, messageID: part.messageID, partID: part.id,
-            metadata: { ...processProgressMetadata, ...metadata },
-          })
-        })
-        const admitChild = async (handle: ProcessSupervisor.Handle) => {
-          executionAbort.throwIfAborted()
-          const childProcess = observedProcessOccurrence(handle.pid)
-          if (!childProcess) {
-            throw new Error(`Session shell ${part.id} could not establish its exact gated child occurrence`)
+          const localEnvironment = await LocalEnvironment.projectShellCommand(input.command)
+          const startupLines: Partial<Record<string, string[]>> = {
+            zsh: [
+              "[[ -f ~/.zshenv ]] && source ~/.zshenv >/dev/null 2>&1 || true",
+              '[[ -f "${ZDOTDIR:-$HOME}/.zshrc" ]] && source "${ZDOTDIR:-$HOME}/.zshrc" >/dev/null 2>&1 || true',
+            ],
+            bash: [
+              "shopt -s expand_aliases",
+              "[[ -f ~/.bashrc ]] && source ~/.bashrc >/dev/null 2>&1 || true",
+              ...(process.platform === "win32" ? [WINDOWS_POSIX_UTF8] : []),
+            ],
           }
-          processProgressMetadata = processChildOwnershipMetadata(childProcess)
-          const admitted = await Session.appendToolProgressWithCommit(
-            {
-              sessionID: part.sessionID,
-              messageID: part.messageID,
-              partID: part.id,
-              metadata: processProgressMetadata,
-            },
-            (db) => {
-              assertControlLeaseInTransaction(db, {
-                target: "session_shell",
-                targetID: part.id,
-                leaseID: ownership.leaseID,
-                ownerOccurrenceID: ownership.leaseOwnerOccurrenceID,
-                now: Date.now(),
-              })
-            },
+          const supervisedCommand = [...(startupLines[shellName] ?? []), localEnvironment.command].join("\n")
+
+          const cwd = Instance.directory
+          const shellEnv = await Plugin.trigger(
+            "shell.env",
+            { cwd, sessionID: input.sessionID, callID: part.callID },
+            { env: {} },
           )
-          if (!admitted.persisted) {
-            throw new ControlLeaseFenceLostError(
-              `Session shell ${part.id} could not publish its exact child before start admission`,
-            )
+          const guardEnv = await PidGuard.env(shellBin)
+          const commandEnvironment = { ...process.env, ...shellEnv.env, ...localEnvironment.variables }
+          const processOptions = {
+            command: supervisedCommand,
+            terminateChildrenOnRootExit: true,
+            shell: shellBin,
+            owner: `session-shell:${input.sessionID}:${msg.id}`,
+            env: sanitizeShellEnvironment(
+              process.env,
+              shellEnv.env,
+              localEnvironment.variables,
+              { TERM: "dumb" },
+              windowsShellInteropEnv(shellBin, commandEnvironment),
+              gitCeilingEnvForWorktree(cwd, commandEnvironment),
+              guardEnv,
+            ),
           }
           executionAbort.throwIfAborted()
-        }
-        const supervisor =
-          executionAuthority.kind === "task"
-            ? await ProcessSupervisor.spawnTaskShellGated(
-                { taskID: executionAuthority.taskID, cwd },
-                { ...processOptions, signal: executionAbort },
-                admitChild,
+          let processProgressMetadata: Record<string, unknown> = {}
+          const progress = new ToolLiveMetadataSink<Record<string, unknown>>(async (metadata) => {
+            await Session.appendToolProgress({
+              sessionID: part.sessionID, messageID: part.messageID, partID: part.id,
+              metadata: { ...processProgressMetadata, ...metadata },
+            })
+          })
+          const admitChild = async (handle: ProcessSupervisor.Handle) => {
+            executionAbort.throwIfAborted()
+            const childProcess = observedProcessOccurrence(handle.pid)
+            if (!childProcess) {
+              throw new Error(`Session shell ${part.id} could not establish its exact gated child occurrence`)
+            }
+            processProgressMetadata = processChildOwnershipMetadata(childProcess)
+            const admitted = await Session.appendToolProgressWithCommit(
+              {
+                sessionID: part.sessionID,
+                messageID: part.messageID,
+                partID: part.id,
+                metadata: processProgressMetadata,
+              },
+              (db) => {
+                assertControlLeaseInTransaction(db, {
+                  target: "session_shell",
+                  targetID: part.id,
+                  leaseID: ownership.leaseID,
+                  ownerOccurrenceID: ownership.leaseOwnerOccurrenceID,
+                  now: Date.now(),
+                })
+              },
+            )
+            if (!admitted.persisted) {
+              throw new ControlLeaseFenceLostError(
+                `Session shell ${part.id} could not publish its exact child before start admission`,
               )
-            : await ProcessSupervisor.spawnHostShellGated(
-                { ...processOptions, cwd, signal: executionAbort },
-                admitChild,
-              )
-
-        const capturedOutput = new ShellOutputAccumulator()
-        const append = (stream: "stdout" | "stderr", chunk: Buffer) => {
-          if (!capturedOutput.append(stream, chunk)) return
-          const sample = capturedOutput.takeProgress("")
-          if (sample) progress.update(sample)
-        }
-        supervisor.stdout?.on("data", (chunk) => append("stdout", chunk))
-        supervisor.stderr?.on("data", (chunk) => append("stderr", chunk))
-
-        let terminationPromise: Promise<number> | undefined
-        const terminationRequested = Promise.withResolvers<number>()
-        const abortHandler = () => {
-          const reason = leaseAbort.signal.aborted ? "lease loss" : "abort"
-          terminationPromise = ProcessSupervisor.terminateAndWaitForExit(supervisor, `session shell ${reason}`)
-          terminationRequested.resolve(terminationPromise)
-        }
-
-        executionAbort.addEventListener("abort", abortHandler, { once: true })
-
-        let exitCode: number | null = null
-        const failures: unknown[] = []
-        try {
-          if (executionAbort.aborted) abortHandler()
-          exitCode = await Promise.race([supervisor.exited, terminationRequested.promise])
-          if (terminationPromise) {
-            exitCode = await terminationPromise
+            }
+            executionAbort.throwIfAborted()
           }
-        } catch (error) {
-          failures.push(error)
-        } finally {
-          executionAbort.removeEventListener("abort", abortHandler)
+          const supervisor =
+            executionAuthority.kind === "task"
+              ? await ProcessSupervisor.spawnTaskShellGated(
+                  { taskID: executionAuthority.taskID, cwd },
+                  { ...processOptions, signal: executionAbort },
+                  admitChild,
+                )
+              : await ProcessSupervisor.spawnHostShellGated(
+                  { ...processOptions, cwd, signal: executionAbort },
+                  admitChild,
+                )
+
+          const capturedOutput = new ShellOutputAccumulator()
+          const append = (stream: "stdout" | "stderr", chunk: Buffer) => {
+            if (!capturedOutput.append(stream, chunk)) return
+            const sample = capturedOutput.takeProgress("")
+            if (sample) progress.update(sample)
+          }
+          supervisor.stdout?.on("data", (chunk) => append("stdout", chunk))
+          supervisor.stderr?.on("data", (chunk) => append("stderr", chunk))
+
+          let terminationPromise: Promise<number> | undefined
+          const terminationRequested = Promise.withResolvers<number>()
+          const abortHandler = () => {
+            const reason = leaseAbort.signal.aborted ? "lease loss" : "abort"
+            terminationPromise = ProcessSupervisor.terminateAndWaitForExit(supervisor, `session shell ${reason}`)
+            terminationRequested.resolve(terminationPromise)
+          }
+
+          executionAbort.addEventListener("abort", abortHandler, { once: true })
+
+          let exitCode: number | null = null
+          const failures: unknown[] = []
           try {
-            await ProcessSupervisor.disposeAndWaitForExit(supervisor, "session shell")
-            capturedOutput.end()
-            progress.update({ ...capturedOutput.metadata(""), exit: exitCode })
+            if (executionAbort.aborted) abortHandler()
+            exitCode = await Promise.race([supervisor.exited, terminationRequested.promise])
+            if (terminationPromise) {
+              exitCode = await terminationPromise
+            }
           } catch (error) {
             failures.push(error)
+          } finally {
+            executionAbort.removeEventListener("abort", abortHandler)
+            try {
+              await ProcessSupervisor.disposeAndWaitForExit(supervisor, "session shell")
+              capturedOutput.end()
+              progress.update({ ...capturedOutput.metadata(""), exit: exitCode })
+            } catch (error) {
+              failures.push(error)
+            }
+            await progress.closeDiagnostics(log, { sessionID: part.sessionID, callID: part.callID, tool: part.tool })
+            if (leaseAbort.signal.aborted) failures.push(leaseAbort.signal.reason)
+            if (failures.length > 0) {
+              throw ProcessSupervisor.combineFailures("Session shell execution or disposal failed", failures)
+            }
           }
-          await progress.closeDiagnostics(log, { sessionID: part.sessionID, callID: part.callID, tool: part.tool })
-          if (leaseAbort.signal.aborted) failures.push(leaseAbort.signal.reason)
-          if (failures.length > 0) {
-            throw ProcessSupervisor.combineFailures("Session shell execution or disposal failed", failures)
-          }
-        }
 
-        abort.throwIfAborted()
-        const { output, attachments } = await materializeToolResultInlineAttachments({
-          projectID: session.projectID,
-          owner: part,
-          value: { output: shellResultOutput(capturedOutput.result, exitCode), attachments: [] as Message.FilePart[] },
-        })
-        executionAbort.throwIfAborted()
-        const time = Message.completedToolTime(part.state.time.start)
-        const completedPart: Message.ToolPart = {
-          ...part,
-          state: {
-            status: "completed",
-            time,
-            input: part.state.input,
-            title: "",
-            metadata: {
-              output: shellMetadataOutput(output),
-              output_bytes: capturedOutput.outputBytes,
-              exit: exitCode,
-              description: "",
+          abort.throwIfAborted()
+          const { output, attachments } = await materializeToolResultInlineAttachments({
+            projectID: session.projectID,
+            owner: part,
+            value: { output: shellResultOutput(capturedOutput.result, exitCode), attachments: [] as Message.FilePart[] },
+          })
+          executionAbort.throwIfAborted()
+          const time = Message.completedToolTime(part.state.time.start)
+          const completedPart: Message.ToolPart = {
+            ...part,
+            state: {
+              status: "completed",
+              time,
+              input: part.state.input,
+              title: "",
+              metadata: {
+                output: shellMetadataOutput(output),
+                output_bytes: capturedOutput.outputBytes,
+                exit: exitCode,
+                description: "",
+              },
+              output,
+              ...(attachments.length ? { attachments } : {}),
             },
-            output,
-            ...(attachments.length ? { attachments } : {}),
-          },
+          }
+          const completedMessage: Message.Assistant = {
+            ...msg,
+            finish: "stop",
+            time: { ...msg.time, completed: time.end },
+          }
+          return settleOwnedTerminal({ message: completedMessage, part: completedPart, ownership })
         }
-        const completedMessage: Message.Assistant = {
-          ...msg,
-          finish: "stop",
-          time: { ...msg.time, completed: time.end },
-        }
-        return settleOwnedTerminal({ message: completedMessage, part: completedPart, ownership })
+        if (!requiresApproval) return execute()
+        return PermissionAuthority.authorizeAndExecute({
+          projectID: session.projectID, sessionID: session.id, messageID: msg.id,
+          toolPartID: part.id, toolCallID: part.callID, providerKind: "builtin",
+          providerID: part.tool, toolName: part.tool, args: part.state.input,
+        }, execute, executionAbort)
       })().catch(async (error) => {
         if (error instanceof ControlLeaseFenceLostError) {
           return terminalizeInterruptedOccurrence({ sessionID: msg.sessionID, assistantMessageID: msg.id })

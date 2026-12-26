@@ -5,6 +5,7 @@ import { Identifier } from "@/id/id"
 import { currentRuntimeProcessOccurrence, observeRuntimeProcessOccurrence } from "@/runtime/process-occurrence"
 import { Database, and, desc, eq, exists, gt, inArray, isNotNull, or, sql, type SQL } from "@/storage/db"
 import { Filesystem } from "@/util/filesystem"
+import { positionsForUpdate, reclaimInTransaction } from "../inbox-replay"
 import { assistantAcceptsInputSql } from "../completed-reply"
 import { compactionControlKinds, MessageTable, SessionControlRecordTable, SessionPromptOwnerTable, SessionTable, unfinishedLocalAssistantSql } from "../session.sql"
 import { readActionableMissionProcessRecoveryWake } from "@/mission/process-recovery-facts"
@@ -88,10 +89,11 @@ export namespace SessionPromptOwner {
   }
 
   // The wake cursor advances within a generation and is not part of its identity.
-  function sameAuthority(left: Authority | undefined, right: Authority | undefined): boolean {
+  export function sameAuthority(left: Authority | undefined, right: Authority | undefined): boolean {
     if (!left || !right) return left === right
     return (
       left.session_id === right.session_id &&
+      left.project_id === right.project_id && left.directory === right.directory &&
       left.generation === right.generation &&
       left.owner_pid === right.owner_pid &&
       left.owner_process_instance_id === right.owner_process_instance_id &&
@@ -269,9 +271,32 @@ export namespace SessionPromptOwner {
     }
   }
 
-  export function stopHandoff(sessionID: string) {
-    Database.immediateTransaction(db => {
-      if (pendingHandoff(sessionID)) transferWake(db, sessionID, 0)
+  function retireWake(db: Database.TxOrDb, sessionID: string, generation?: string) {
+    if (pendingHandoffInTransaction(db, sessionID)) transferWake(db, sessionID, 0)
+    if (generation) {
+      const table = SessionPromptOwnerTable
+      db.update(table).set({ inbox_wake_seq: 0, inbox_closing: true })
+        .where(and(eq(table.session_id, sessionID), eq(table.generation, generation))).run()
+    }
+    reclaimInTransaction(db, positionsForUpdate(db, sessionID), undefined, "stop")
+  }
+
+  /** Observe outside the writer. Never follow a superseded observation into a later generation. */
+  export function stopHandoff(
+    sessionID: string,
+    observed = observeCurrent(sessionID),
+    assertReleased?: (db: Database.TxOrDb) => void,
+  ) {
+    return Database.immediateTransaction(db => {
+      const current = currentInTransaction(db, sessionID)
+      if (!sameAuthority(current, observed?.authority)) return false
+      if (current && observed?.observation !== "dead_or_reused") return false
+      retireWake(db, sessionID, current?.generation)
+      if (assertReleased && observed) releaseDeadInTransaction(db, { observed })
+      // Mission settlement requires an empty prompt slot. Failure rolls back
+      // both the generation retirement and the returned claim.
+      assertReleased?.(db)
+      return true
     })
   }
 
@@ -540,14 +565,13 @@ export namespace SessionPromptOwner {
   ) {
     const table = SessionPromptOwnerTable
     Database.immediateTransaction((db) => {
-      if (onExecutingInput) {
-        const owner = currentInTransaction(db, sessionID)
-        if (owner?.generation === generation && owner.active_input_message_id &&
-          ownedByProcess(owner, currentRuntimeProcessOccurrence())) {
-          onExecutingInput(db, owner.active_input_message_id)
-        }
+      const owner = currentInTransaction(db, sessionID)
+      if (owner?.generation !== generation) return
+      if (mode === "stop") retireWake(db, sessionID, generation)
+      if (onExecutingInput && owner.active_input_message_id && ownedByProcess(owner, currentRuntimeProcessOccurrence())) {
+        onExecutingInput(db, owner.active_input_message_id)
       }
-      db.update(table).set({ inbox_closing: true, ...(mode === "stop" && { inbox_wake_seq: 0 }), active_input_message_id: null })
+      db.update(table).set({ inbox_closing: true, active_input_message_id: null })
         .where(and(eq(table.session_id, sessionID), eq(table.generation, generation))).run()
     })
   }

@@ -135,6 +135,11 @@ try {
   const model = await wait(Provider.getModelGlobal("openai", modelID, config))
   if (model.api.id !== modelID) throw new Error("projected_request_model_mismatch")
   const language = await wait(Provider.getLanguageGlobal(model, config))
+  const { ProviderTransform } = await wait<typeof import("../../packages/opencorvus/src/provider/transform")>(
+    import(path.join(runtime, "packages/opencorvus/src/provider/transform.ts")),
+  )
+  const provider = await wait(Provider.getProviderGlobal(model.providerID, config))
+  const defaults = ProviderTransform.modelOptions({ model, sessionID: "native-automationbench", providerOptions: provider.options })
   failureStage = "official_world"
   activity()
   const child = spawn(
@@ -249,7 +254,7 @@ try {
     stopWhen: isStepCount(maxResponseSteps),
     maxRetries: 0,
     abortSignal: abort.signal,
-    providerOptions: { openai: { store: false, instructions: system, reasoningEffort: effort } },
+    providerOptions: ProviderTransform.providerOptions(model, { ...defaults, store: false, instructions: system, reasoningEffort: effort }),
     onStepEnd: async (step) => {
       const request = typeof step.request.body === "string" ? JSON.parse(step.request.body) : step.request.body
       await append("steps.jsonl", {

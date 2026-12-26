@@ -382,6 +382,17 @@ export function readPositions(db: Database.TxOrDb, sessionID: string, events = r
   return queue
 }
 
+/** A claim remains exclusive only while its exact physical generation owns it. */
+export function reclaimInTransaction(
+  db: Database.TxOrDb, queue: Queue, retainedGeneration?: string, reason = "dead_owner_recovery",
+) {
+  const claim = queue.activeClaim
+  if (!claim || claim.ownerGeneration === retainedGeneration) return false
+  appendEvent(db, queue, "returned", { claimID: claim.claimID, reason })
+  retireDeletedChildWakes(db, queue)
+  return true
+}
+
 export function readOriginals(db: Database.TxOrDb, queue: Queue) {
   const { sessionID, nextTurn, nextStep, activeClaim } = queue
   const ids = [...nextTurn, ...nextStep, ...(activeClaim?.items ?? [])].map((entry) => entry.id)

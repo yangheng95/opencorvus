@@ -101,6 +101,7 @@ export const HarnessOpSchema = z
         reason: z.string().min(1).optional(),
         clearInbox: z.boolean().optional(),
         stopBackground: z.boolean().optional(),
+        expectedInputMessageID: z.string().min(1).optional(),
         surface: z.string().min(1).optional(),
       })
       .strict(),

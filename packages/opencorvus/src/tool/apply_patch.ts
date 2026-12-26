@@ -242,7 +242,7 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
               formatting.push(formattingFeedback(edited, change.newContent, committed))
               change.newContent = committed
               FileTime.read(ctx.sessionID, edited, afterBytes, ctx.messageID)
-              const afterMode = (await taskFileHost.stat(edited).catch(() => undefined))?.mode
+              const afterMode = mutations.publicationMode(edited)
               if (change.type === "move" && change.movePath) {
                 checkpointEntries.push({
                   filePath: change.filePath,

@@ -37,7 +37,7 @@ type ClosingSession = ClosingInput & {
 
 async function settleMissionPrompt(input: ClosingSession): Promise<void> {
   const { session, origin } = input
-  cancelSessionPromptInScope({
+  const local = cancelSessionPromptInScope({
     session,
     handle: input.closure.source,
     origin,
@@ -53,12 +53,16 @@ async function settleMissionPrompt(input: ClosingSession): Promise<void> {
   while (true) {
     input.signal.throwIfAborted()
     const owner = SessionPromptOwner.current(session.id)
-    if (!owner) return
+    if (!owner) {
+      // A local cancellation has already retired its own wake range.
+      if (!local) SessionPromptOwner.stopHandoff(session.id, undefined, input.assertOwner)
+      return
+    }
     const observation = SessionPromptOwner.observation(owner)
     if (observation === "dead_or_reused") {
       await sessionExecution.get().terminalize(session.id, input.signal)
       input.signal.throwIfAborted()
-      if (!SessionPromptOwner.release(owner)) {
+      if (!SessionPromptOwner.stopHandoff(session.id, { authority: owner, observation }, input.assertOwner)) {
         throw createTaskCancellationIncomplete({
           handle: input.closure.source,
           cause: new Error(`Mission ${input.closure.missionID} Prompt owner changed during dead-owner settlement`),

@@ -202,10 +202,12 @@ export async function selectSession(
       "session.create",
       target.sdk.session.create({ kind: "assistant", title: options.title }, { signal }),
     )
-    return { target, session }
+    return { target: target.at(session.directory), session }
   }
   if (source.directory !== target.directory) target = target.at(source.directory)
   if (!options.fork && !options.worktree) return { target, session: source }
+  await beforeCreate?.(target)
+  signal?.throwIfAborted()
   const session = await runRequest(
     "session.fork",
     target.sdk.session.fork(

@@ -31,6 +31,7 @@ import {
   migrateSchema,
   reconcileCurrentSchema,
   assertForeignKeys,
+  assertQuickCheck,
   schemaVersion,
   schemaApplicationId,
   reportSchemaProgress,
@@ -39,7 +40,7 @@ import {
   type SchemaMigrationProgress,
 } from "./schema-migration"
 import { DATABASE_MIGRATIONS } from "./migrations"
-import { reconcileDerivedIndexesInTransaction } from "./derived-index"
+import { DERIVED_INDEX_DEFINITIONS, reconcileDerivedIndexesInTransaction } from "./derived-index"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import {
   type DatabaseUnavailableErrorData,
@@ -268,6 +269,7 @@ export namespace Database {
 
   function openOwnedSqlite(dbPath: string) {
     state.guard = lifecycle.acquireDatabaseGuard(dbPath, !!maintenance)
+    lifecycle.assertArchiveComplete(dbPath)
     const sqlite = new BunDatabase(dbPath, { create: true })
     state.sqlite = sqlite
     state.connectionEpoch += 1
@@ -398,6 +400,7 @@ export namespace Database {
     if (process.platform !== "win32") fsSync.chmodSync(dbDir, 0o700)
 
     try {
+      lifecycle.assertArchiveComplete(dbPath)
       const existed = fsSync.existsSync(dbPath)
       const sqlite = openOwnedSqlite(dbPath)
       state.retentionAfter = 0
@@ -415,20 +418,34 @@ export namespace Database {
           skipRegistryReplay: true,
           applicationId: DATABASE_APPLICATION_ID,
           rebuildLegacy: true,
-          reconcileDerivedIndexes: (txSqlite) =>
-            reconcileDerivedIndexesInTransaction(txSqlite, {
+          reconcileDerivedIndexes: (txSqlite) => {
+            if (maintenance) {
+              assertQuickCheck(txSqlite)
+              assertForeignKeys(txSqlite)
+            }
+            return reconcileDerivedIndexesInTransaction(txSqlite, {
+              inspect: !!maintenance,
               forceNames: maintenance?.rebuildFts
                 ? new Set<string>()
                 : maintenance?.rebuildDerivedIndexes?.length
                   ? new Set(maintenance.rebuildDerivedIndexes)
                   : undefined,
-            }),
-          validate: () =>
-            provideDatabaseContext(
+            })
+          },
+          validate: () => {
+            if (maintenance) {
+              assertQuickCheck(sqlite)
+              for (const def of DERIVED_INDEX_DEFINITIONS) {
+                const drift = def.inspectConsistency?.(sqlite)
+                if (drift?.length) throw new SchemaMigrationError("DATA_INTEGRITY_ERROR", drift.join(", "))
+              }
+            }
+            return provideDatabaseContext(
               { effects: [], tx: integrityDB, closed: false, transactionDepth: 0 },
               "Database.Client.dataIntegrity",
               () => assertCurrentDataIntegrity(sqlite, integrityDB, dbPath),
-            ),
+            )
+          },
         })
         state.lastSchemaReceipt = migration
       } catch (cause) {

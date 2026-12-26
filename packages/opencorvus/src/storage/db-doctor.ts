@@ -6,8 +6,9 @@ import {
   removeManagedDirectoryTreeSync,
 } from "@opencorvus-ai/util/runtime-directories"
 import { Global } from "../global"
-import { Database } from "./db"
+import { Database, DatabaseUnavailableError } from "./db"
 import { extractDatabaseFailureDiagnostics, stringField } from "./db-errors"
+import { assertArchiveComplete } from "./db-lifecycle"
 import { SCHEMA_DDL } from "./ddl"
 import { DERIVED_INDEX_DEFINITIONS, inspectDerivedOwnership } from "./derived-index"
 import { DATABASE_MIGRATIONS } from "./migrations"
@@ -279,6 +280,7 @@ export function inspectDatabaseHealth(
     recommendation: { ...recommendations.missing },
   }
   try {
+    assertArchiveComplete(file)
     const main = fs.statSync(file, { throwIfNoEntry: false })
     report.exists = !!main
     report.sizeBytes = main?.size ?? 0
@@ -334,14 +336,20 @@ export type DatabaseRepairReceipt = {
 }
 
 export function repairDatabase(options?: { rebuildFts?: boolean }): DatabaseRepairReceipt {
-  const staleDerivedIndexes = options?.rebuildFts ? [] : inspectDatabaseHealth().staleDerivedIndexes
+  const report = inspectDatabaseHealth()
+  if (report.status === "integrity_error") {
+    throw new DatabaseUnavailableError({
+      code: report.errorCode ?? "DATA_INTEGRITY_ERROR", path: report.path,
+      operation: "Database.repair", message: report.errorMessage ?? report.recommendation.en,
+    })
+  }
+  const staleDerivedIndexes = report.staleDerivedIndexes
   Database.prepareClient(undefined, {
     rebuildFts: options?.rebuildFts,
     rebuildDerivedIndexes: staleDerivedIndexes,
   })
   const receipt = Database.lastSchemaReceipt()
   if (!receipt) throw new Error("Database opened without a schema receipt.")
-  const rebuiltDerivedIndexes =
-    options?.rebuildFts || staleDerivedIndexes.length > 0 ? receipt.rebuiltDerivedIndexes : undefined
+  const { rebuiltDerivedIndexes } = receipt
   return { path: Database.Path(), receipt, ...(rebuiltDerivedIndexes ? { rebuiltDerivedIndexes } : {}) }
 }

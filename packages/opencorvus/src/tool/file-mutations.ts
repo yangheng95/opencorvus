@@ -272,6 +272,9 @@ export function fileMutations(files: ToolFiles, ctx: Pick<Tool.Context, "session
   }
   return {
     observe,
+    publicationMode(file: string) {
+      return published.get(file)?.verified?.stamp.mode
+    },
     intent(file: string, restore: Undo["restore"]) {
       return intent(undo, file, restore)
     },

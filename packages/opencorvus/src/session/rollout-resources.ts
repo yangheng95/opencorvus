@@ -80,7 +80,7 @@ type FileRef = { url: string; mime: string; sha?: string; size?: number }
 
 // Only the structured observations owned by these tools identify originals.
 // A crop may be the only delivered media and a replacement may have none.
-function recordedFiles(tool: string, metadata: Record<string, unknown>) {
+export function recordedFiles(tool: string, metadata: Record<string, unknown>) {
   const refs: FileRef[] = []
   function add(value: unknown) {
     if (recordedAttachmentEndpoint(value)) refs.push(value as FileRef)

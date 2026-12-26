@@ -543,6 +543,7 @@ export function createTaskCancellationService(claimLifecycleLease: ClaimLifecycl
         ingressSettleInactivityMs,
         convergenceOwner.signal,
       ).catch((err) => onAbortFailure("Task root ingress idle before stop settlement", err, {}))
+      convergenceOwner.assertActive()
       await RuntimeExecutionSettlement.cancelAndWaitTaskActivations({
         taskID,
         reason: new ExecutionCancellationError({

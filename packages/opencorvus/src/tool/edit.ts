@@ -130,7 +130,7 @@ export const EditTool = Tool.define("edit", {
         }
         formatting = [formatting, formattingFeedback(filePath, creationContent, contentNew)].filter(Boolean).join("\n")
         FileTime.read(ctx.sessionID, filePath, afterBytes, ctx.messageID)
-        const afterMode = (await files.stat(filePath).catch(() => undefined))?.mode
+        const afterMode = mutations.publicationMode(filePath)
         const warning = await FileCheckpoints.recordCommitted({
           sessionID: ctx.sessionID,
           messageID: ctx.messageID,
@@ -180,7 +180,7 @@ export const EditTool = Tool.define("edit", {
       }
       formatting = [formatting, formattingFeedback(filePath, submitted, contentNew)].filter(Boolean).join("\n")
       FileTime.read(ctx.sessionID, filePath, afterBytes, ctx.messageID)
-      const afterMode = (await files.stat(filePath).catch(() => undefined))?.mode
+      const afterMode = mutations.publicationMode(filePath)
       const warning = await FileCheckpoints.recordCommitted({
         sessionID: ctx.sessionID,
         messageID: ctx.messageID,

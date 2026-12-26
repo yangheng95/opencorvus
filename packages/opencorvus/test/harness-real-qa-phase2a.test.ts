@@ -8,7 +8,7 @@ import { recordTaskInfrastructureErrorInTransaction } from "@/engine/persist"
 import { EngineArtifactTable, EngineTaskRootIngressTable, EngineTaskTable } from "@/engine/engine.sql"
 import { acceptTaskRootIngressInTransaction } from "@/engine/task-root-fact-store"
 import { recordTaskRootIngressDispositionInTransaction } from "@/engine/task-root-ingress-disposition"
-import { listGlobalTasks, listProjectTasks, projectTaskActivityCounts } from "@/engine/store"
+import { taskDeletedInTransaction, listGlobalTasks, listProjectTasks, projectTaskActivityCounts } from "@/engine/store"
 import { Identifier } from "@/id/id"
 import { createMissionDraft } from "@/mission/session"
 import { settleOrchestratorExecutionFailure } from "@/orchestrator/invocation-failure"
@@ -390,7 +390,7 @@ describe("Harness Real-Machine QA Phase 2A positive contract regressions", () =>
 
         expect(projectIDs()).toEqual(initialProject)
         expect(count()).toBe(initialProject.length)
-        expect(listGlobalTasks({ taskID }).map(row => row.task.id)).toEqual([taskID])
+        expect(Database.use(db => taskDeletedInTransaction(db, taskID))).toBe(true)
         expect(globalIDs()).toEqual(initialGlobal)
         const retained = Database.use((db) =>
           db.select({ id: EngineTaskTable.id }).from(EngineTaskTable).where(eq(EngineTaskTable.id, taskID)).get(),

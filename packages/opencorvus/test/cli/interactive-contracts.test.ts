@@ -560,7 +560,7 @@ test("reviewed rewind binds later messages and separates fork from file restore"
   const preview = async () =>
     (await sdk.session.rewind({ ...target, applyFiles: false, forkConversation: false }, strict)).data
   const previous = await preview()
-  expect(previous.affectedFiles).toEqual([filePath])
+  expect(previous.affectedFiles).toEqual(["review.txt"])
   await h.submit()
   const stale = await sdk.session.rewind({ ...target, applyFiles: true, expectedPreviewToken: previous.previewToken })
   expect([stale.response?.status, stale.error]).toMatchObject([409, { name: "RewindPreviewStaleError" }])
@@ -575,7 +575,7 @@ test("reviewed rewind binds later messages and separates fork from file restore"
     { ...target, expectedPreviewToken, applyFiles: true, forkConversation: false },
     strict,
   )
-  expect(restored.data).toMatchObject({ filesReverted: true, affectedFiles: [filePath] })
+  expect(restored.data).toMatchObject({ filesReverted: true, affectedFiles: ["review.txt"] })
   expect(await fs.readFile(filePath, "utf8")).toBe("original")
 }, 90000)
 

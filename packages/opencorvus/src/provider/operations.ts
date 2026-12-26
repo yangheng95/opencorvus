@@ -464,7 +464,7 @@ export async function testProviderConnection(
     const auth = await Auth.get(providerID)
     const isCodexOauth = providerID === "openai" && auth?.type === "oauth" && !isChatGptTokenSharingCredential(auth)
     scope.signal?.throwIfAborted()
-    const defaults = ProviderTransform.options({
+    const defaults = ProviderTransform.modelOptions({
       model,
       sessionID: "provider-connectivity",
       providerOptions: route.provider.options,

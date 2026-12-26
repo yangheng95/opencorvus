@@ -217,8 +217,13 @@ function cancelMatch(
   if (options.settlementRequired) match.cancellationSettlementRequired = true
   const generation = match.durableOwner.generation
   // Commit the instruction before an abort listener can release the owner.
-  const stop = isOperatorSessionStop(error.origin, sessionID) || isTaskWideCancellationReason(error)
+  // An interrupt scoped to one input leaves unrelated accepted wakes intact.
+  const targeted = error.origin.source === "session.abort" && error.origin.messageID !== undefined
+  const stop = (!targeted && isOperatorSessionStop(error.origin, sessionID)) || isTaskWideCancellationReason(error)
   SessionPromptOwner.beginInboxClose(sessionID, generation, stop ? "stop" : "finish", (db, executingID) => {
+    const occurrence = SessionStatus.executionOccurrence(sessionID)
+    if (occurrence?.owner === match.abort.signal && occurrence.inputMessageID === executingID &&
+        occurrence.status && !SessionStatus.isExecuting(occurrence.status)) return
     inputMessageID = executingID
     recordOperatorInputStop(db, sessionID, executingID, generation, error.origin)
   })

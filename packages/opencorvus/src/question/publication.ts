@@ -1,0 +1,186 @@
+import { BusEvent } from "@/bus/bus-event"
+import { BusPublicationOutboxTable } from "@/bus/bus.sql"
+import { Database, and, eq, sql } from "@/storage/db"
+import { inArray } from "drizzle-orm"
+import z from "zod"
+import { InteractionUserInput } from "@/memory/interaction-user-input"
+import { Request, Answer } from "./types"
+export const Event = {
+  Asked: BusEvent.define("question.asked", Request),
+  Replied: BusEvent.define(
+    "question.replied",
+    z.object({
+      sessionID: z.string(),
+      requestID: z.string(),
+      answers: z.array(Answer),
+      timeResolved: z.number().int().positive(),
+      automatic: z.boolean().optional(),
+      userInput: InteractionUserInput.optional(),
+    }),
+  ),
+  Rejected: BusEvent.define(
+    "question.rejected",
+    z.object({
+      sessionID: z.string(),
+      requestID: z.string(),
+      origin: z.literal("operator"),
+      timeResolved: z.number().int().positive(),
+      userInput: InteractionUserInput.optional(),
+    }),
+  ),
+  Expired: BusEvent.define(
+    "question.expired",
+    z.object({
+      sessionID: z.string(),
+      requestID: z.string(),
+      origin: z.literal("deadline"),
+      timeExpires: z.number().int().positive(),
+      timeResolved: z.number().int().positive(),
+    }),
+  ),
+  Abandoned: BusEvent.define(
+    "question.abandoned",
+    z.object({
+      sessionID: z.string(),
+      requestID: z.string(),
+      origin: z.literal("infrastructure"),
+      timeResolved: z.number().int().positive(),
+    }),
+  ),
+}
+
+export type TerminalPublication =
+  | { type: "question.replied"; occurrenceID: string; properties: z.output<typeof Event.Replied.properties> }
+  | { type: "question.rejected"; occurrenceID: string; properties: z.output<typeof Event.Rejected.properties> }
+  | { type: "question.expired"; occurrenceID: string; properties: z.output<typeof Event.Expired.properties> }
+  | { type: "question.abandoned"; occurrenceID: string; properties: z.output<typeof Event.Abandoned.properties> }
+
+export type PublicationFacts = { request: Request; askedOccurrenceID: string; terminal?: TerminalPublication }
+
+/** Original publication identities for this exact admitted Session set. */
+export function publicationHistory(input: { projectID: string; sessionIDs: readonly string[] }): PublicationFacts[] {
+  return publishedQuestions(input).map(({ facts }) => facts)
+}
+
+const terminalTypes = [Event.Replied.type, Event.Rejected.type, Event.Expired.type, Event.Abandoned.type]
+
+function parseTerminal(row: typeof BusPublicationOutboxTable.$inferSelect): TerminalPublication {
+  const occurrenceID = row.occurrence_id
+  switch (row.event_type) {
+    case Event.Replied.type:
+      return { type: Event.Replied.type, occurrenceID, properties: Event.Replied.properties.parse(row.properties) }
+    case Event.Rejected.type:
+      return { type: Event.Rejected.type, occurrenceID, properties: Event.Rejected.properties.parse(row.properties) }
+    case Event.Expired.type:
+      return { type: Event.Expired.type, occurrenceID, properties: Event.Expired.properties.parse(row.properties) }
+    case Event.Abandoned.type:
+      return { type: Event.Abandoned.type, occurrenceID, properties: Event.Abandoned.properties.parse(row.properties) }
+    default:
+      throw new Error(`Unsupported Question terminal event ${row.event_type}`)
+  }
+}
+
+export function publishedQuestions(input: { projectID: string; sessionIDs: readonly string[] }) {
+  if (input.sessionIDs.length === 0) return []
+  // One statement gives every request and terminal the same read boundary,
+  // independent of event delivery order or the size of the Session tree.
+  const rows = Database.use((db) =>
+    db.select().from(BusPublicationOutboxTable).where(and(
+      eq(BusPublicationOutboxTable.project_id, input.projectID),
+      inArray(BusPublicationOutboxTable.event_type, [Event.Asked.type, ...terminalTypes]),
+      sql`json_extract(${BusPublicationOutboxTable.properties}, '$.sessionID') IN (SELECT value FROM json_each(${JSON.stringify(input.sessionIDs)}))`,
+    )).all(),
+  )
+  const asked: { facts: PublicationFacts; directory: string }[] = []
+  const terminals = new Map<string, TerminalPublication>()
+  const key = (sessionID: string, requestID: string) => `${sessionID}\0${requestID}`
+  for (const row of rows) {
+    if (row.event_type === Event.Asked.type) {
+      const request = Request.parse(row.properties)
+      asked.push({ facts: { request, askedOccurrenceID: row.occurrence_id }, directory: row.directory })
+      continue
+    }
+    const terminal = parseTerminal(row)
+    const { sessionID, requestID } = terminal.properties
+    const id = key(sessionID, requestID)
+    if (terminals.has(id)) throw new Error(`Question ${requestID} has conflicting terminal publication identities`)
+    terminals.set(id, terminal)
+  }
+  for (const { facts } of asked) {
+    const terminal = terminals.get(key(facts.request.sessionID, facts.request.id))
+    if (terminal) facts.terminal = terminal
+  }
+  return asked
+}
+
+/** Read the original publication facts, including terminal-first delivery.
+ * The physical waiter map is not an independent terminal authority. */
+export function expiredAt(projectID: string, slot: string) {
+  const row = Database.use(db => db.select().from(BusPublicationOutboxTable).where(and(
+    eq(BusPublicationOutboxTable.project_id, projectID),
+    eq(BusPublicationOutboxTable.occurrence_id, slot),
+    eq(BusPublicationOutboxTable.event_type, Event.Expired.type),
+  )).get())
+  return row && Event.Expired.properties.parse(row.properties).timeExpires
+}
+
+export function publicationFacts(input: {
+  projectID: string
+  sessionID: string
+  requestID: string
+  askedOccurrenceID?: string
+  terminalOccurrenceID?: string
+}): PublicationFacts {
+  return Database.use((db) => {
+    const asked = db
+      .select()
+      .from(BusPublicationOutboxTable)
+      .where(
+        input.askedOccurrenceID
+          ? eq(BusPublicationOutboxTable.occurrence_id, input.askedOccurrenceID)
+          : and(
+              eq(BusPublicationOutboxTable.project_id, input.projectID),
+              eq(BusPublicationOutboxTable.event_type, Event.Asked.type),
+              sql`json_extract(${BusPublicationOutboxTable.properties}, '$.id') = ${input.requestID}`,
+              sql`json_extract(${BusPublicationOutboxTable.properties}, '$.sessionID') = ${input.sessionID}`,
+            ),
+      )
+      .limit(2)
+      .all()
+    if (asked.length !== 1)
+      throw new Error(`Question ${input.requestID} requires one original Asked publication; found ${asked.length}`)
+    const source = asked[0]!
+    if (source.project_id !== input.projectID || source.event_type !== Event.Asked.type) {
+      throw new Error(`Question ${input.requestID} Asked publication has a different Project or event owner`)
+    }
+    const request = Request.parse(source.properties)
+    if (request.id !== input.requestID || request.sessionID !== input.sessionID) {
+      throw new Error(`Question ${input.requestID} Asked publication has a different Request or Session owner`)
+    }
+    const terminals = db
+      .select()
+      .from(BusPublicationOutboxTable)
+      .where(
+        and(
+          eq(BusPublicationOutboxTable.project_id, input.projectID),
+          inArray(BusPublicationOutboxTable.event_type, terminalTypes),
+          sql`json_extract(${BusPublicationOutboxTable.properties}, '$.requestID') = ${input.requestID}`,
+          sql`json_extract(${BusPublicationOutboxTable.properties}, '$.sessionID') = ${input.sessionID}`,
+        ),
+      )
+      .limit(2)
+      .all()
+    if (terminals.length > 1)
+      throw new Error(`Question ${input.requestID} has conflicting terminal publication identities`)
+    const row = terminals[0]
+    if (!row) {
+      if (input.terminalOccurrenceID)
+        throw new Error(`Question ${input.requestID} terminal publication ${input.terminalOccurrenceID} is missing`)
+      return { request, askedOccurrenceID: source.occurrence_id }
+    }
+    if (input.terminalOccurrenceID && row.occurrence_id !== input.terminalOccurrenceID) {
+      throw new Error(`Question ${input.requestID} terminal publication differs from its actual occurrence`)
+    }
+    return { request, askedOccurrenceID: source.occurrence_id, terminal: parseTerminal(row) }
+  })
+}

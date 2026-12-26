@@ -9,6 +9,7 @@ export {
   compactionContinuationMetadata,
   OPENAI_OAUTH_BASE_INSTRUCTIONS,
   options,
+  modelOptions,
   smallOptions,
   instructionOptions,
   providerOptions,

@@ -415,7 +415,8 @@ export function SessionMessageRoutes() {
           applyFiles: body.applyFiles === true,
           forkConversation: body.forkConversation === true,
         })
-        return c.json(result)
+        // Coverage details belong to internal callers until the wire contract includes them.
+        return c.json(SessionRewind.ResultSchema.parse(result))
       },
     )
 }

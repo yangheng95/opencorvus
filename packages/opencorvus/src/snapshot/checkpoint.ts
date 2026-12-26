@@ -51,6 +51,8 @@ const checkpointEvictionSchema = z.object({
   evictedCount: z.number().int().nonnegative(),
   earliestRetainedCreatedAt: z.number().int().nonnegative().optional(),
   lastEvictedAt: z.number().int().nonnegative(),
+  lastEvictedMessageID: z.string().min(1).optional(),
+  lastEvictedCheckpointID: z.string().min(1).optional(),
 }).strict()
 export type FileCheckpointEviction = z.infer<typeof checkpointEvictionSchema>
 
@@ -61,6 +63,7 @@ const checkpointManifest = z.array(z.object({
   tool: z.string().min(1),
   createdAt: z.number().int().nonnegative(),
   files: z.array(checkpointEntry).min(1),
+  incomplete: z.literal(true).optional(),
 }).strict())
 
 type FileCheckpointEntry = z.infer<typeof checkpointEntry>
@@ -105,17 +108,23 @@ function manifestPath(sessionID: string): string {
   return path.join(sessionCheckpointRoot(sessionID), "manifest.json")
 }
 
-function evictionPath(sessionID: string): string {
-  return path.join(sessionCheckpointRoot(sessionID), "eviction.json")
-}
+const manifestV2 = z.object({
+  version: z.literal(2),
+  records: checkpointManifest,
+  eviction: checkpointEvictionSchema.optional(),
+}).strict()
 
-async function readEviction(sessionID: string): Promise<FileCheckpointEviction | undefined> {
-  try {
-    return checkpointEvictionSchema.parse(await Filesystem.readJson<unknown>(evictionPath(sessionID)))
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined
-    return undefined
-  }
+async function migrateManifest(sessionID: string, records: FileCheckpointRecord[]) {
+  const legacy = path.join(sessionCheckpointRoot(sessionID), "eviction.json")
+  const eviction = await Filesystem.readJson<unknown>(legacy).then(value => checkpointEvictionSchema.parse(value))
+    .catch(error => {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
+      return undefined
+    })
+  const migrated = { version: 2 as const, records, eviction }
+  await Filesystem.writeAtomic(manifestPath(sessionID), JSON.stringify(migrated))
+  if (eviction) await rm(legacy, { force: true })
+  return migrated
 }
 
 /** Undefined is absence. Null marks an entry that is not an eligible regular file. */
@@ -137,14 +146,20 @@ async function storeBlob(sessionID: string, bytes: Uint8Array): Promise<string |
   return hash
 }
 
-async function readManifest(sessionID: string): Promise<FileCheckpointRecord[]> {
+async function readManifest(sessionID: string): Promise<z.infer<typeof manifestV2>> {
+  let raw: unknown
   try {
-    return validatedRecords(sessionID, await Filesystem.readJson<unknown>(manifestPath(sessionID)))
+    raw = await Filesystem.readJson<unknown>(manifestPath(sessionID))
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return []
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { version: 2, records: [] }
     if (error instanceof SyntaxError) throw new FileCheckpointIntegrityError(`Invalid checkpoint manifest for ${sessionID}`)
     throw error
   }
+  if (Array.isArray(raw)) return migrateManifest(sessionID, validatedRecords(sessionID, raw))
+  const parsed = manifestV2.safeParse(raw)
+  if (!parsed.success) throw new FileCheckpointIntegrityError(`Invalid checkpoint manifest for ${sessionID}`)
+  validatedRecords(sessionID, parsed.data.records)
+  return parsed.data
 }
 
 async function pruneUnreferencedBlobs(sessionID: string, records: readonly FileCheckpointRecord[]): Promise<void> {
@@ -188,7 +203,7 @@ interface CheckpointInput {
 async function saveCheckpoint(input: CheckpointInput) {
   if (!input.sessionID || !input.messageID || input.files.length === 0) return undefined
   return withSessionWriteLock(input.sessionID, async () => {
-    const existing = await readManifest(input.sessionID)
+    const { records: existing, eviction: priorEviction } = await readManifest(input.sessionID)
     const entries: FileCheckpointEntry[] = []
     let incomplete = false
     for (const file of input.files) {
@@ -197,7 +212,8 @@ async function saveCheckpoint(input: CheckpointInput) {
         file.existedBefore && file.beforeBytes ? await storeBlob(input.sessionID, file.beforeBytes) : undefined
       const after = file.afterBytes ? afterImage(file.afterBytes) : file
       const afterHash = after.afterBytes ? await storeBlob(input.sessionID, after.afterBytes) : after.oversizedAfterHash
-      if ((file.existedBefore && !beforeHash) || after.oversizedAfterHash) incomplete = true
+      if ((file.existedBefore && !beforeHash) || after.oversizedAfterHash ||
+        (process.platform !== "win32" && afterHash && file.afterMode === undefined && file.executableAfter === undefined)) incomplete = true
       entries.push({
         filePath: absPath,
         existedBefore: file.existedBefore,
@@ -214,24 +230,23 @@ async function saveCheckpoint(input: CheckpointInput) {
       tool: input.tool,
       createdAt: Date.now(),
       files: entries,
+      ...(incomplete && { incomplete: true as const }),
     }
     existing.push(...validatedRecords(input.sessionID, [record]))
     const prunedCount = Math.max(0, existing.length - MAX_CHECKPOINTS_PER_SESSION)
     const pruned = prunedCount > 0
     const bounded = pruned ? existing.slice(existing.length - MAX_CHECKPOINTS_PER_SESSION) : existing
-    await Filesystem.writeAtomic(manifestPath(input.sessionID), JSON.stringify(bounded))
-    let totalEvictedCount = 0
-    if (pruned) {
-      const priorEviction = await readEviction(input.sessionID)
-      totalEvictedCount = (priorEviction?.evictedCount ?? 0) + prunedCount
-      const eviction: FileCheckpointEviction = {
-        evictedCount: totalEvictedCount,
-        ...(bounded[0] ? { earliestRetainedCreatedAt: bounded[0].createdAt } : {}),
-        lastEvictedAt: Date.now(),
-      }
-      await Filesystem.writeAtomic(evictionPath(input.sessionID), JSON.stringify(eviction))
-      await pruneUnreferencedBlobs(input.sessionID, bounded)
-    }
+    const totalEvictedCount = (priorEviction?.evictedCount ?? 0) + prunedCount
+    const last = existing[prunedCount - 1]
+    const eviction = last ? {
+      evictedCount: totalEvictedCount,
+      earliestRetainedCreatedAt: bounded[0]?.createdAt,
+      lastEvictedAt: Date.now(),
+      lastEvictedMessageID: last.messageID,
+      lastEvictedCheckpointID: last.id,
+    } : priorEviction
+    await Filesystem.writeAtomic(manifestPath(input.sessionID), JSON.stringify({ version: 2, records: bounded, eviction }))
+    if (pruned) await pruneUnreferencedBlobs(input.sessionID, bounded)
     return { record, incomplete, prunedCount, totalEvictedCount }
   })
 }
@@ -263,7 +278,7 @@ async function recordCommitted(input: CheckpointInput, changedFiles = input.file
 }
 
 async function listSessionCheckpoints(sessionID: string): Promise<FileCheckpointRecord[]> {
-  return withSessionWriteLock(sessionID, () => readManifest(sessionID))
+  return withSessionWriteLock(sessionID, async () => (await readManifest(sessionID)).records)
 }
 
 async function checkpointsForMessages(
@@ -430,7 +445,8 @@ export const FileCheckpoints = {
   record: recordFileCheckpoint,
   recordCommitted,
   list: listSessionCheckpoints,
-  eviction: (sessionID: string) => withSessionWriteLock(sessionID, () => readEviction(sessionID)),
+  eviction: (sessionID: string) => withSessionWriteLock(sessionID, async () => (await readManifest(sessionID)).eviction),
+  coverage: (sessionID: string) => withSessionWriteLock(sessionID, () => readManifest(sessionID)),
   forMessages: checkpointsForMessages,
   revert: revertCheckpoints,
   revertFiles,

@@ -48,11 +48,19 @@ export async function references(target: Target, text: string): Promise<FilePart
 }
 
 export async function attachments(
+  target: Target, files: string[], images: string[], signal: AbortSignal,
+): Promise<FilePartInput[]> {
+  const { parts, uploads } = await inspectAttachments(target, files, images, signal)
+  return [...parts, ...await uploadBufferAttachments(target, uploads, signal)]
+}
+
+export async function inspectAttachments(
   target: Target,
   files: string[],
   images: string[],
   signal: AbortSignal,
-): Promise<FilePartInput[]> {
+) {
+  const uploads: Upload[] = []
   const parts: FilePartInput[] = []
   for (const name of [...files, ...images]) {
     signal.throwIfAborted()
@@ -67,15 +75,9 @@ export async function attachments(
       continue
     }
     if (!entry.isFile()) throw new Error(t("uploadFile", { path: name }))
-    parts.push(
-      ...(await uploadBufferAttachments(
-        target,
-        [{ filename, mime, bytes: await readFile(source, { signal }) }],
-        signal,
-      )),
-    )
+    uploads.push({ filename, mime, bytes: await readFile(source, { signal }) })
   }
-  return parts
+  return { parts, uploads }
 }
 
 type Upload = { filename: string; mime: string; bytes: Uint8Array }

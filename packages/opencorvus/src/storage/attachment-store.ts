@@ -9,6 +9,7 @@ import {
 } from "./attachment-names"
 import crypto, { randomUUID } from "node:crypto"
 import fs from "node:fs/promises"
+import { renameSync } from "node:fs"
 import { setImmediate } from "node:timers/promises"
 import path from "node:path"
 import { Filesystem } from "@/util/filesystem"
@@ -246,7 +247,7 @@ export namespace AttachmentStore {
     metadataAbs: string
     sha: string
     size: number
-  }): Promise<{ reference?: Reference; intact: boolean }> {
+  }): Promise<{ reference?: Reference; intact: boolean; verifiedBytes: boolean; hadBlob: boolean; hadMetadata: boolean }> {
     const read = (file: string) =>
       fs.readFile(file).catch((error) => {
         if (hasNodeErrorCode(error, "ENOENT") || hasNodeErrorCode(error, "ENOTDIR")) return undefined
@@ -262,12 +263,8 @@ export namespace AttachmentStore {
         // An incomplete or malformed receipt retains the existing staging repair contract.
       }
     }
-    return {
-      reference,
-      intact:
-        reference !== undefined && bytes !== undefined && bytes.byteLength === input.size &&
-        (await prepareContent(bytes)).sha === input.sha,
-    }
+    const verifiedBytes = bytes !== undefined && bytes.byteLength === input.size && (await prepareContent(bytes)).sha === input.sha
+    return { reference, verifiedBytes, intact: !!reference && verifiedBytes, hadBlob: !!bytes, hadMetadata: !!metadata }
   }
 
   /**
@@ -321,58 +318,108 @@ export namespace AttachmentStore {
     return true
   }
 
-  async function publish(projectID: string, name: string, reference: Reference, data: Buffer, signal?: AbortSignal): Promise<Reference> {
-    const project = Project.get(projectID)
-    if (!project) throw new Error(`AttachmentStore.write: unknown project ${projectID}`)
-    const { sha, mime } = reference
-    const dir = storageDir(project.worktree)
-    await fs.mkdir(dir, { recursive: true, mode: 0o700 })
-    if (process.platform !== "win32") await fs.chmod(dir, 0o700)
-    const abs = path.join(dir, name)
-    const metadataAbs = metadataPath(abs)
-    // Cancellation ends the wait for ownership. Once admitted, settle the
-    // entire publication or its cleanup before releasing the pair.
-    return await withAttachmentPairLock(abs, async () => {
-      const published = await inspectPublishedPair({ projectID, name, abs, metadataAbs, sha, size: data.byteLength })
-      if (published.reference && published.reference.mime !== mime) {
-        throw new MediaTypeConflictError({
-          url: reference.url,
-          publishedMime: published.reference.mime,
-          requestedMime: mime,
-          message: `Attachment ${reference.url} is already published as ${published.reference.mime}; requested ${mime}.`,
-        })
-      }
-      if (published.intact) return reference
-      const publication = published.reference ?? reference
+  type Move = { staging: string; target: string; existed: boolean; installed?: boolean }
+  type Resource = { name: string; reference: Reference; data: Buffer }
 
-      const stagingKey = `.${name}.staging-${randomUUID()}`
-      const stagingBlob = path.join(dir, stagingKey)
-      const stagingMetadata = `${stagingBlob}.metadata.json`
-      const cleanupTargets = [stagingBlob, stagingMetadata, abs, metadataAbs]
-      try {
-        const removals = await Promise.allSettled([fs.rm(abs, { force: true }), fs.rm(metadataAbs, { force: true })])
-        const failures = removals.flatMap(result => result.status === "rejected" ? [result.reason] : [])
-        if (failures.length === 1) throw failures[0]
-        if (failures.length) throw new AggregateError(failures, "Attachment pair removal failed")
-        await fs.writeFile(stagingBlob, data, { flag: "wx", mode: 0o600 })
-        await fs.writeFile(stagingMetadata, JSON.stringify(publication, null, 2), { flag: "wx", mode: 0o600 })
-        const staged = await inspectPublishedPair({
-          projectID, name, abs: stagingBlob, metadataAbs: stagingMetadata, sha, size: data.byteLength,
-        })
-        if (!staged.intact || staged.reference?.mime !== mime) {
-          throw new Error(`AttachmentStore.write: staged pair failed integrity validation for ${projectID}/${name}`)
-        }
-        await fs.rename(stagingBlob, abs)
-        await fs.rename(stagingMetadata, metadataAbs)
-        const committed = await inspectPublishedPair({ projectID, name, abs, metadataAbs, sha, size: data.byteLength })
-        if (!committed.intact || committed.reference?.mime !== mime) {
-          throw new Error(`AttachmentStore.write: published pair failed integrity validation for ${projectID}/${name}`)
-        }
-        return reference
-      } catch (cause) {
-        return await cleanupPublication(cleanupTargets, cause)
+  async function publish(projectID: string, name: string, reference: Reference, data: Buffer, signal?: AbortSignal) {
+    await withStagedResources(projectID, [{ name, reference, data }], async moves => {
+      for (const move of moves) {
+        await fs.rename(move.staging, move.target)
+        move.installed = true
       }
     }, signal)
+    return reference
+  }
+
+  /** Hold all pair locks through the database commit, always in canonical path order.
+   * The writer calls publish only after admitting all immutable Message and Part facts. */
+  export async function restoreSnapshot(projectID: string, resources: Resource[], commit: (publish: () => void) => void) {
+    await withStagedResources(projectID, resources, async moves => {
+      commit(() => {
+        Database.requireActiveTransaction("AttachmentStore.restoreSnapshot")
+        for (const move of moves) {
+          renameSync(move.staging, move.target)
+          move.installed = true
+        }
+      })
+    })
+  }
+
+  async function withStagedResources(projectID: string, resources: Resource[],
+    commit: (moves: Move[]) => Promise<void>, signal?: AbortSignal) {
+    const owner = Project.occurrence(projectID)
+    if (!owner) throw new Error(`AttachmentStore.write: unknown project ${projectID}`)
+    const dir = storageDir(owner.project.worktree)
+    await fs.mkdir(dir, { recursive: true, mode: 0o700 })
+    if (process.platform !== "win32") await fs.chmod(dir, 0o700)
+    const moves: Move[] = []
+    if (new Set(resources.map(item => item.name)).size !== resources.length) throw new Error("Duplicate attachment target")
+    resources.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)
+    async function stage(index: number): Promise<void> {
+      const item = resources[index]
+      if (!item) {
+        const current = Project.occurrence(projectID)
+        if (current?.generation !== owner?.generation || current?.project.worktree !== owner?.project.worktree)
+          throw new Error("Attachment project changed during publication")
+        return commit(moves)
+      }
+      const { name, reference, data } = item
+      const { sha, mime } = reference
+      const target = nameFromUrl(reference.url)
+      if (target?.projectID !== projectID || target.name !== name || !name.startsWith(sha + ".") ||
+          (!SAFE_EXTENSION_RE.test(name.slice(sha.length + 1)) && name.slice(sha.length + 1) !== extensionFor(mime)))
+        throw new Error("Invalid attachment resource identity")
+      const abs = path.join(dir, name)
+      const metadataAbs = metadataPath(abs)
+      return withAttachmentPairLock(abs, async () => {
+        const published = await inspectPublishedPair({ projectID, name, abs, metadataAbs, sha, size: data.byteLength })
+        if (published.reference && published.reference.mime !== mime) {
+          throw new MediaTypeConflictError({
+            url: reference.url,
+            publishedMime: published.reference.mime,
+            requestedMime: mime,
+            message: `Attachment ${reference.url} is already published as ${published.reference.mime}; requested ${mime}.`,
+          })
+        }
+        if (published.intact) return stage(index + 1)
+        const publication = published.reference ?? reference
+
+        const stagingKey = `.${name}.staging-${randomUUID()}`
+        const stagingBlob = path.join(dir, stagingKey)
+        const stagingMetadata = `${stagingBlob}.metadata.json`
+        const cleanupTargets: string[] = []
+        async function prepare(staging: string, target: string, existed: boolean, bytes: Buffer | string) {
+          const handle = await fs.open(staging, "wx", 0o600)
+          cleanupTargets.push(staging)
+          try {
+            await handle.writeFile(bytes)
+          } finally {
+            await handle.close()
+          }
+          moves.push({ staging, target, existed })
+        }
+        try {
+          if (!published.verifiedBytes) await prepare(stagingBlob, abs, published.hadBlob, data)
+          if (!published.reference) await prepare(stagingMetadata, metadataAbs, published.hadMetadata, JSON.stringify(publication, null, 2))
+          const staged = await inspectPublishedPair({
+            projectID, name, abs: published.verifiedBytes ? abs : stagingBlob,
+            metadataAbs: published.reference ? metadataAbs : stagingMetadata, sha, size: data.byteLength,
+          })
+          if (!staged.intact || staged.reference?.mime !== mime) {
+            throw new Error(`AttachmentStore.write: staged pair failed integrity validation for ${projectID}/${name}`)
+          }
+          await stage(index + 1)
+        } catch (cause) {
+          // Never unlink a path which existed at admission. A successful repair
+          // of shared bytes remains valid even if another resource failed.
+          for (const move of moves) {
+            if (move.installed && !move.existed && cleanupTargets.includes(move.staging)) cleanupTargets.push(move.target)
+          }
+          return cleanupPublication(cleanupTargets, cause)
+        }
+      }, signal)
+    }
+    await stage(0)
   }
 
   async function readAttachmentBytes(source: string | fs.FileHandle, signal?: AbortSignal): Promise<Buffer> {
