@@ -7,6 +7,7 @@ import { Memory } from "@/memory"
 import { envelopeInTransaction, writeEnvelope } from "@/memory/project/document-store"
 import { Database, sql } from "@/storage/db"
 import { reconcileDerivedIndexesInTransaction } from "@/storage/derived-index"
+import { evaluateHabitGuardEligibility, foreignTurnEntityReferences } from "@/session/habit-guard"
 import { tmpdir } from "./fixture/fixture"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
@@ -94,5 +95,45 @@ describe("Phase 2D real-machine QA remediation contracts", () => {
         expect(afterRebuild).toEqual(beforeRebuild)
       },
     })
+  })
+
+  test("R2-02: habit-guard skips already-accepted Mission turns and rejects flags referencing foreign Mission/Message IDs", () => {
+    expect(
+      evaluateHabitGuardEligibility({
+        mode: "enforce",
+        session: { kind: "mission", parentID: null },
+        message: { error: undefined, summary: undefined, finish: "stop" },
+        aborted: false,
+        isLastStep: false,
+        committedToolControl: false,
+        replyText: "Mission M1 accepted with all criteria verified.",
+        isReplay: false,
+        waitingQuestion: false,
+        missionAccepted: true,
+        toolCount: 3,
+        priorHabitBlocks: 0,
+        hasHabits: true,
+      }),
+    ).toBe("mission_accepted")
+
+    const foreign = foreignTurnEntityReferences(
+      {
+        summary: "Missing 500-word Chinese review requested in msg_hOyLOjkForeignM2",
+        evidence: "Shared project memory mentions msg_hOyLOjkForeignM2 and tsk_foreignTask999",
+        actionableFix: "Create a task for msg_hOyLOjkForeignM2",
+      },
+      new Set(["ses_currentM1", "msg_hHso0cpCurrentM1", "mis_currentM1"]),
+    )
+    expect(foreign).toEqual(["msg_hOyLOjkForeignM2", "tsk_foreignTask999"])
+
+    const own = foreignTurnEntityReferences(
+      {
+        summary: "Current message msg_hHso0cpCurrentM1 is missing verification output",
+        evidence: "Reply for ses_currentM1 omitted test run",
+        actionableFix: "Run verification for msg_hHso0cpCurrentM1",
+      },
+      new Set(["ses_currentM1", "msg_hHso0cpCurrentM1", "mis_currentM1"]),
+    )
+    expect(own).toEqual([])
   })
 })
