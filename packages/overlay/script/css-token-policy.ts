@@ -1,4 +1,5 @@
 import { generate, parse, walk } from "css-tree"
+import { resolveTerminalTheme, terminalSearchDecorations } from "../src/services/theme"
 
 export function tokenValues(body: string): Map<string, string> {
   const tokens = new Map<string, string>()
@@ -37,6 +38,39 @@ function channelContrast(foreground: number[], background: number[]) {
   return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
 }
 
+function terminalBackground(value: string, inset: string): string {
+  if (value.startsWith("#")) return value
+  const tint = /^rgb\((\d+)\s+(\d+)\s+(\d+)\s*\/\s*([\d.]+)(%?)\)$/.exec(value)
+  if (!tint) throw new Error(`Unsupported terminal background: ${value}`)
+  const alpha = Number(tint[4]) / (tint[5] ? 100 : 1)
+  if (!(alpha >= 0 && alpha <= 1)) throw new Error(`Invalid terminal alpha: ${value}`)
+  const base = channels(inset)
+  return "#" + tint.slice(1, 4).map((channel, i) =>
+    Math.round(Number(channel) * alpha + base[i] * 255 * (1 - alpha)).toString(16).padStart(2, "0"),
+  ).join("")
+}
+
+function terminalContrast(theme: "dark" | "light", resolve: (token: string) => string) {
+  const inset = resolve("--surface-inset")
+  const source = { scheme: theme, color: (token: string) => terminalBackground(resolve(token), inset) }
+  const { background: base, selectionBackground, cursor, cursorAccent, foreground, ...ansi } = resolveTerminalTheme(source)
+  const { matchBackground, activeMatchBackground } = terminalSearchDecorations(source)
+  const palette = Object.entries(ansi)
+  if (palette.length !== 16) throw new Error(`${theme}: expected 16 terminal ANSI colors`)
+  const backgrounds = { background: base, selectionBackground, matchBackground, activeMatchBackground }
+  return Object.entries(backgrounds).flatMap(([role, color]) => {
+    const background = `${role} (${color})`
+    return palette.map(([name, value]) => {
+      const foreground = `ANSI ${name}`
+      const ratio = contrastRatio(value, color)
+      if (ratio < 4.5) {
+        throw new Error(`${theme}: ${foreground} on ${background} has contrast ${ratio}:1, requires at least 4.5:1`)
+      }
+      return { foreground, background, ratio }
+    })
+  })
+}
+
 const contrastPairs = [
   ["--text-on-danger", "--danger-fill"],
   ["--text-on-danger", "--danger-fill-hover"],
@@ -71,7 +105,8 @@ export function checkThemeContrast(theme: string, tokens: ReadonlyMap<string, st
   const ratio = channelContrast(bad, tint)
   const background = "8% --bad over --surface-elevated"
   if (ratio < 4.5) throw new Error(`${theme}: --bad on ${background} has contrast ${ratio}:1, requires at least 4.5:1`)
-  return [...pairs, { foreground: "--bad", background, ratio }]
+  const terminal = theme === "dark" || theme === "light" ? terminalContrast(theme, resolve) : []
+  return [...pairs, { foreground: "--bad", background, ratio }, ...terminal]
 }
 
 // Only library layers can own a literal stack position. Application controls

@@ -1,7 +1,8 @@
-import { batch, createEffect, createMemo, createResource, createSignal, onCleanup, Show, untrack } from "solid-js"
+import { batch, createEffect, createMemo, createResource, createSignal, on, onCleanup, Show, untrack } from "solid-js"
+import { boardStore } from "../../store/board"
 import { appStore } from "../../store/app"
 import { currentProjectConfigRequestOptions, saveBrowserMode, projectConfigWriteEvidence } from "../../services/config"
-import { captureApiAuthority, isApiAuthorityCurrent } from "../../services/api"
+import { captureApiAuthority, isApiAuthorityCurrent, onAuthChange } from "../../services/api"
 import { getComputerHealth, summarizeComputerHealth } from "../../services/computer"
 import { activeProjectDirectory } from "../../services/project-directory"
 import { t } from "../../utils/i18n"
@@ -35,6 +36,7 @@ type EphemeralBrowserComputerDraft = ReturnType<typeof parseBrowserComputerDraft
 
 // Keep unsaved Browser & Desktop drafts in memory only across Settings tab switches.
 const ephemeralBrowserComputerDrafts = new Map<string, EphemeralBrowserComputerDraft>()
+onAuthChange(() => ephemeralBrowserComputerDrafts.clear())
 
 export default function BrowserComputerPanel() {
   const directory = createMemo(() => activeProjectDirectory().trim())
@@ -76,9 +78,10 @@ export default function BrowserComputerPanel() {
     abortHealthRead()
   })
   let hasLocalEdits = false
-  const scope = createMemo(() => {
-    return directory() ? Object.freeze(currentProjectConfigRequestOptions()) : undefined
-  })
+  const scope = createMemo(on(
+    [directory, () => boardStore.selectEpoch, () => captureApiAuthority().revision],
+    ([dir]) => dir ? Object.freeze(currentProjectConfigRequestOptions()) : undefined,
+  ))
   const draftScopeKey = () => {
     const dir = directory()
     return dir ? `${dir}\0${captureApiAuthority().revision}` : undefined
@@ -136,16 +139,14 @@ export default function BrowserComputerPanel() {
     setAgentCursor(saved.agentCursor)
     setAppDenylist(saved.appDenylist)
   }
-  createEffect(() => {
-    const currentScope = scope()
+  createEffect(on(scope, (currentScope) => {
     const key = draftScopeKey()
     const cached = key ? ephemeralBrowserComputerDrafts.get(key) : undefined
-    editRevision++
     setSaving(false)
     setSaveError(null)
     setCdpEndpointError(null)
     setSaveNotice("")
-    if (cached && currentScope && isBrowserComputerDraftDirty(cached, savedDraft())) {
+    if (cached && currentScope && (!appStore.config || isBrowserComputerDraftDirty(cached, savedDraft()))) {
       hasLocalEdits = true
       draftOwner = currentScope
       setModeDraft(cached.browserMode)
@@ -154,8 +155,9 @@ export default function BrowserComputerPanel() {
       hasLocalEdits = false
       draftOwner = undefined
       setModeDraft(undefined)
+      clearEphemeralDraft(key)
     }
-  })
+  }))
   const dirty = createMemo(() =>
     isBrowserComputerDraftDirty(
       currentDraftSnapshot(),
@@ -206,8 +208,10 @@ export default function BrowserComputerPanel() {
   createEffect(() => {
     scope()
     const saved = savedDraft()
-    if (hasLocalEdits && untrack(dirty)) return
+    if (hasLocalEdits && (!appStore.config || untrack(dirty))) return
     hasLocalEdits = false
+    draftOwner = undefined
+    setModeDraft(undefined)
     applySavedDraft(saved)
   })
 
@@ -262,12 +266,21 @@ export default function BrowserComputerPanel() {
   async function saveChanges() {
     const owner = draftOwner
     if (!owner || scope() !== owner || !ready() || saving() || extension()?.busy()) return
+    const key = draftScopeKey()
+    const token = key && ephemeralBrowserComputerDrafts.get(key)
     const revision = editRevision
+    const current = () => mounted && scope() === owner
     const accepted = () => {
-      if (revision !== editRevision) return
+      // A restored snapshot keeps its identity across tab switches. Each edit
+      // produces a new snapshot, even when it returns to the submitted values.
+      const cached = key && ephemeralBrowserComputerDrafts.get(key)
+      if (key && token && cached === token) clearEphemeralDraft(key)
+      if (!current() || revision !== editRevision || (cached && cached !== token)) return false
       hasLocalEdits = false
+      draftOwner = undefined
       setModeDraft(undefined)
-      clearEphemeralDraft()
+      applySavedDraft()
+      return true
     }
     setSaving(true)
     setSaveNotice("")
@@ -303,21 +316,20 @@ export default function BrowserComputerPanel() {
           },
         },
       })
-      if (!mounted || scope() !== owner) return
-      accepted()
-      setSaveNotice(revision === editRevision ? "automation.saved" : "settings.earlier_saved")
+      const savedCurrent = accepted()
+      if (current()) setSaveNotice(savedCurrent ? "automation.saved" : "settings.earlier_saved")
     } catch (error) {
-      if (!mounted || scope() !== owner) return
       const warning = projectConfigWriteEvidence(error).kind === "committed"
-      if (warning) accepted()
+      const savedCurrent = warning && accepted()
+      if (!current()) return
       setSaveError({
         warning,
-        key: warning ? revision === editRevision ? "channel.config_saved_with_issues" : "settings.earlier_saved_warning" : "automation.save_failed",
+        key: warning ? savedCurrent ? "channel.config_saved_with_issues" : "settings.earlier_saved_warning" : "automation.save_failed",
         error: formatErrorSummary(error),
         details: formatErrorDetails(error),
       })
     } finally {
-      if (mounted && scope() === owner) setSaving(false)
+      if (current()) setSaving(false)
     }
   }
 

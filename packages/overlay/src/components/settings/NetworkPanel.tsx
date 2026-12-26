@@ -31,6 +31,10 @@ import { createSettingsProjectFolderPicker, SettingsProjectFolderButton } from "
 import { createProxyDraftCache, proxyDraftKey } from "./network-proxy-draft"
 import { SettingsProjectScope } from "./SettingsProjectScope"
 
+// Only a password edit can supply a value to the wire. The cache uses the
+// server's reserved marker for an untouched field, including across tab switches.
+const REDACTED = "<redacted>"
+
 function configuredProxy(): {
   llmProvider: boolean
   webResearch: boolean
@@ -45,15 +49,14 @@ function configuredProxy(): {
     webResearch: proxy?.webResearch === true,
     url,
     username: typeof proxy?.username === "string" ? proxy.username : "",
-    password: typeof proxy?.password === "string" ? proxy.password : "",
+    password: proxy?.password ? REDACTED : "",
   }
 }
 
 interface ProxyInput {
   proxyUrl: string
   proxyUsername: string
-  proxyPassword: string
-  proxyEnabled: boolean
+  proxyPassword?: string
 }
 
 interface NetworkOperationOwner {
@@ -83,7 +86,8 @@ export default function NetworkPanel() {
   const [webResearch, setWebResearch] = createSignal(false)
   const [url, setUrl] = createSignal("")
   const [username, setUsername] = createSignal("")
-  const [password, setPassword] = createSignal("")
+  const [password, setPassword] = createSignal(REDACTED)
+  const passwordConfigured = () => password() === REDACTED && !!configuredProxy().password
   const [write, setWrite] = createSignal<"save" | "delete">()
   const [proxyReload, setProxyReload] = createSignal<NetworkOperationOwner>()
   const [testing, setTesting] = createSignal(false)
@@ -101,7 +105,7 @@ export default function NetworkPanel() {
         webResearch: webResearch(),
         url: url(),
         username: username(),
-        password: password(),
+        password: password() === REDACTED ? configuredProxy().password : password(),
       },
       configuredProxy(),
     ),
@@ -150,7 +154,9 @@ export default function NetworkPanel() {
     const proxy = configuredProxy()
     if (scopeChanged) {
       const cached = proxyDrafts.read()?.draft
-      if (cached && isNetworkProxyDraftDirty(cached, proxy)) {
+      if (cached && isNetworkProxyDraftDirty({
+        ...cached, password: cached.password === REDACTED ? proxy.password : cached.password,
+      }, proxy)) {
         draftGeneration += 1
         setLlmProvider(cached.llmProvider)
         setWebResearch(cached.webResearch)
@@ -168,7 +174,7 @@ export default function NetworkPanel() {
     setWebResearch(proxy.webResearch)
     setUrl(proxy.url)
     setUsername(proxy.username)
-    setPassword(proxy.password)
+    setPassword(REDACTED)
     setTestResult(null)
   })
 
@@ -287,7 +293,7 @@ export default function NetworkPanel() {
     setWebResearch(saved.webResearch)
     setUrl(saved.url)
     setUsername(saved.username)
-    setPassword(saved.password)
+    setPassword(REDACTED)
     clearFeedback()
   }
 
@@ -305,9 +311,8 @@ export default function NetworkPanel() {
   function readProxyInput(): ProxyInput {
     const proxyUrl = url().trim()
     const proxyUsername = username()
-    const proxyPassword = password()
-    const proxyEnabled = llmProvider() || webResearch()
-    return { proxyUrl, proxyUsername, proxyPassword, proxyEnabled }
+    const proxyPassword = password() === REDACTED ? undefined : password()
+    return { proxyUrl, proxyUsername, proxyPassword }
   }
 
   function validateProxyInput(input: ProxyInput, requireUrl: boolean): boolean {
@@ -315,7 +320,7 @@ export default function NetworkPanel() {
       {
         url: input.proxyUrl,
         username: input.proxyUsername,
-        password: input.proxyPassword,
+        password: input.proxyPassword ?? configuredProxy().password,
         llmProvider: llmProvider(),
         webResearch: webResearch(),
       },
@@ -368,7 +373,7 @@ export default function NetworkPanel() {
         ? {
             ...proxyDraft(input),
             username: input.proxyUsername || null,
-            password: input.proxyPassword || null,
+            ...(input.proxyPassword === "" ? { password: null } : {}),
           }
         : null
       const savedConfig = await patchConfig({ network: { proxy: nextProxy } }, { ...currentProjectConfigRequestOptions(), authority: owner.authority })
@@ -585,7 +590,20 @@ export default function NetworkPanel() {
             </TextField.Root>
           </SettingsRow>
 
-          <SettingsRow>
+          <SettingsRow
+            actions={
+              <Show when={passwordConfigured()}>
+                <Button type="button" variant="outline" size="sm" tone="neutral" disabled={busy()}
+                  aria-label={t("common.clear") + " " + t("network.proxy.password_label")}
+                  onClick={() => {
+                    setPassword("")
+                    editDraft()
+                  }}>
+                  {t("common.clear")}
+                </Button>
+              </Show>
+            }
+          >
             <TextField.Root as="label">
               <TextField.Label>{t("network.proxy.password_label")}</TextField.Label>
               <TextField.Input
@@ -593,8 +611,9 @@ export default function NetworkPanel() {
                 data-ui="network-proxy-password"
                 spellcheck={false}
                 readOnly={busy()}
-                value={password()}
-                autocomplete="current-password"
+                value={password() === REDACTED ? "" : password()}
+                placeholder={passwordConfigured() ? t("channel.status.configured") : undefined}
+                autocomplete="new-password"
                 onInput={(e) => {
                   setPassword(e.currentTarget.value)
                   editDraft()

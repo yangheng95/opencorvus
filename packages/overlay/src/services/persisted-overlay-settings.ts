@@ -8,6 +8,12 @@ import { projectDirectoryKey } from "../utils/project-directory"
 export type PersistedOverlaySettings = OverlayPersistedSettings
 
 export function parsePersistedOverlaySettings(value: unknown): PersistedOverlaySettings {
+  // v4 upgrades the two legacy locale IDs before validating the entire record.
+  if (value && typeof value === "object" && !Array.isArray(value) && "locale" in value) {
+    if (value.locale === "en" || value.locale === "zh") {
+      value = { ...value, locale: value.locale === "en" ? "en-US" : "zh-CN" }
+    }
+  }
   // v3 retires the unused preference. Never overwrite the actual launcher choice.
   if (value && typeof value === "object" && !Array.isArray(value) && "preferredProjectEditor" in value) {
     const { preferredProjectEditor: _retired, ...current } = value

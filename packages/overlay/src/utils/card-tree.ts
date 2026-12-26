@@ -11,12 +11,14 @@ import { cardTreeStore } from "../store/card-tree"
 import type {
   CardNode,
   CardStatus,
+  TodoActivityHit,
   ActivityCounts as StoreActivityCounts,
 } from "../store/card-tree"
 import { toolNameKey, toolHitText, isAgentDispatchTool, TODO_TOOLS } from "./tool"
-import { summarizeTodos, type TodoItem, type TodoSummary } from "./todos"
+import { summarizeTodos, type TodoSummary } from "./todos"
 import { isGoalControllerMessage, normalizeAgentRole } from "./message"
-import { activityHitTime, extractTodoList } from "./card-activity"
+import { activityHitTime } from "./card-activity"
+import { cardTodoHit, latestCardTodo } from "../store/card-tree-stats"
 import { partitionCardMessageRuns } from "./card-message-run"
 
 export type { CardNode, CardKind, CardStatus } from "../store/card-tree"
@@ -357,55 +359,25 @@ export function collectActivityCounts(node: CardNode): ActivityCounts {
 // ── Todo summary (collapsed header) ──
 // Walks the subtree to find the most recent todo/UpdatePlan tool part
 // and reports counts + the in-progress (or last completed) item title.
-// Returns null when no todo tool calls exist anywhere in the subtree —
+// Returns null for an absent or explicitly cleared latest snapshot —
 // the header then skips the third row entirely.
 
 export type { TodoSummary } from "./todos"
 
-interface TodoHit {
-  time: number
-  index: number
-  todos: TodoItem[]
-}
-
-function gatherTodos(node: CardNode, hits: TodoHit[]): void {
-  if (!node) return
-  const baseTime = typeof node.time === "number" ? node.time : 0
-  // kind="tool" cards carry the tool part on `toolPart` (parts[] is empty
-  // because the tool was promoted into its own card).
-  if (node.kind === "tool" && node.toolPart) {
-    const todos = extractTodoList(node.toolPart)
-    if (todos && todos.length > 0) hits.push({ time: baseTime, index: 0, todos })
+function gatherTodos(node: CardNode): TodoActivityHit | undefined {
+  if (shouldUseCachedStats(node)) return node.subtreeTodoHit
+  let latest = node.kind === "tool" && node.toolPart ? cardTodoHit(node.toolPart, 0) : undefined
+  for (const [index, part] of node.parts.entries()) {
+    latest = latestCardTodo(latest, cardTodoHit(part, index))
   }
-  const parts = node.parts || []
-  for (let i = 0; i < parts.length; i++) {
-    const todos = extractTodoList(parts[i])
-    if (todos && todos.length > 0) hits.push({ time: baseTime, index: i, todos })
+  for (const id of node.childIDs ?? []) {
+    const child = cardTreeStore.cards[id]
+    if (child) latest = latestCardTodo(latest, gatherTodos(child))
   }
-  for (const cid of node.childIDs || []) {
-    const child = cardTreeStore.cards[cid]
-    if (child) gatherTodos(child as unknown as CardNode, hits)
-  }
+  return latest
 }
 
 export function collectTodoSummary(node: CardNode): TodoSummary | null {
-  if (!node) return null
-  let best: TodoHit | undefined
-  if (shouldUseCachedStats(node)) {
-    const cached = node.subtreeTodoHit
-    if (!cached || !Array.isArray(cached.todos) || cached.todos.length === 0) return null
-    best = { time: cached.time, index: cached.index, todos: cached.todos }
-  } else {
-    const hits: TodoHit[] = []
-    gatherTodos(node, hits)
-    if (hits.length === 0) return null
-    best = hits[0]
-    for (let i = 1; i < hits.length; i++) {
-      const h = hits[i]
-      if (h.time > best.time || (h.time === best.time && h.index > best.index)) {
-        best = h
-      }
-    }
-  }
-  return summarizeTodos(best.todos)
+  const latest = node && gatherTodos(node)
+  return latest?.todos.length ? summarizeTodos(latest.todos) : null
 }

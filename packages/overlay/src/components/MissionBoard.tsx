@@ -79,7 +79,8 @@ export function MissionBoard(props: MissionBoardProps) {
     null,
   )
   const [actionError, setActionError] = createSignal("")
-  const [retryingRead, setRetryingRead] = createSignal(false)
+  const [retryOwner, setRetryOwner] = createSignal<ApiAuthority>()
+  const retryingRead = () => Boolean(retryOwner())
   const [editingDraft, setEditingDraft] = createSignal<MissionDraftEditTarget | null>(null)
   let titleHeading: HTMLHeadingElement | undefined
   let createButton: HTMLButtonElement | undefined
@@ -244,10 +245,10 @@ export function MissionBoard(props: MissionBoardProps) {
   async function retryRead(trigger: HTMLButtonElement): Promise<void> {
     if (readBusy()) return
     const authority = captureApiAuthority()
-    setRetryingRead(true)
+    setRetryOwner(authority)
     try {
       if (
-        (await reloadMissionBoard()) &&
+        (await reloadMissionBoard(authority)) &&
         mounted &&
         isApiAuthorityCurrent(authority) &&
         appStore.connected &&
@@ -257,7 +258,7 @@ export function MissionBoard(props: MissionBoardProps) {
         titleHeading.focus({ preventScroll: true })
       }
     } finally {
-      if (mounted && isApiAuthorityCurrent(authority)) setRetryingRead(false)
+      if (mounted && retryOwner() === authority) setRetryOwner(undefined)
     }
   }
 
@@ -295,12 +296,21 @@ export function MissionBoard(props: MissionBoardProps) {
         setActionError(formatErrorDetails(nextError))
       }
     } finally {
-      if (owns()) setPendingAction(null)
+      if (mounted && generation === actionGeneration) setPendingAction(null)
     }
   }
 
   let deletion: AbortController | undefined
   onCleanup(() => deletion?.abort())
+  createComputed(on(() => captureApiAuthority().revision, () => {
+    // Retire the lock immediately, even if the old request never settles.
+    actionGeneration++
+    deletion?.abort()
+    deletion = undefined
+    setRetryOwner(undefined)
+    setPendingAction(null)
+    setActionError("")
+  }, { defer: true }))
 
   async function deleteMission(mission: MissionRecord, opener: HTMLButtonElement | undefined): Promise<void> {
     if (pendingAction() || deletion) return

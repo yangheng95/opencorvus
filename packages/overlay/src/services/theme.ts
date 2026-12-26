@@ -191,67 +191,81 @@ function terminalColor(host: HTMLElement, token: `--${string}`) {
   return "#" + [red, green, blue].map(channel => channel.toString(16).padStart(2, "0")).join("")
 }
 
-export function terminalSearchDecorations(host: HTMLElement) {
-  const accent = terminalColor(host, "--accent")
+// Both the host and the contrast checker resolve the same palette roles.
+type TerminalColors = {
+  scheme: "dark" | "light"
+  color: (token: `--${string}`, transparent?: boolean) => string
+}
+
+function terminalColors(source: HTMLElement | TerminalColors): TerminalColors {
+  if ("scheme" in source) return source
   return {
-    matchOverviewRuler: terminalColor(host, "--text-muted"),
-    activeMatchColorOverviewRuler: accent,
-    matchBackground: terminalColor(host, "--warn-dim"),
-    activeMatchBackground: accent,
+    scheme: appliedColorScheme(),
+    color: (token, transparent) => transparent ? themeColor(source, token) : terminalColor(source, token),
   }
 }
 
-export function resolveTerminalTheme(host: HTMLElement) {
-  const isDark = appliedColorScheme() === "dark"
-  const background = terminalColor(host, "--surface-inset")
-  const foreground = terminalColor(host, "--text")
-  const cursor = terminalColor(host, "--accent")
-  const selectionBackground = themeColor(host, "--terminal-selection")
-  return isDark
-    ? {
-        background,
-        foreground,
-        cursor,
-        cursorAccent: background,
-        selectionBackground,
-        black: "#1e1e22",
-        red: "#f87171",
-        green: "#4ade80",
-        yellow: "#facc15",
-        blue: "#60a5fa",
-        magenta: "#c084fc",
-        cyan: "#22d3ee",
-        white: "#e4e4e7",
-        brightBlack: "#71717a",
-        brightRed: "#fca5a5",
-        brightGreen: "#86efac",
-        brightYellow: "#fde047",
-        brightBlue: "#93c5fd",
-        brightMagenta: "#d8b4fe",
-        brightCyan: "#67e8f9",
-        brightWhite: "#fafafa",
-      }
-    : {
-        background,
-        foreground,
-        cursor,
-        cursorAccent: background,
-        selectionBackground,
-        black: "#18181b",
-        red: "#9f1212",
-        green: "#0e5e2c",
-        yellow: "#8f3e05",
-        blue: "#1a42b8",
-        magenta: "#6d1db5",
-        cyan: "#07576e",
-        white: "#3f3f46",
-        brightBlack: "#47474f",
-        brightRed: "#9f1212",
-        brightGreen: "#0e5e2c",
-        brightYellow: "#8f3e05",
-        brightBlue: "#1a42b8",
-        brightMagenta: "#6d1db5",
-        brightCyan: "#07576e",
-        brightWhite: "#27272a",
-      }
+// American National Standards Institute (ANSI) terminal foreground colors.
+const terminalAnsi = {
+  dark: {
+    black: "#c4c4ce",
+    red: "#ffb0ab",
+    green: "#4ade80",
+    yellow: "#facc15",
+    blue: "#9ac9ff",
+    magenta: "#d9b6ff",
+    cyan: "#22d7f2",
+    white: "#e4e4e7",
+    brightBlack: "#d4d4dc",
+    brightRed: "#ffc6c6",
+    brightGreen: "#86efac",
+    brightYellow: "#fde047",
+    brightBlue: "#badcff",
+    brightMagenta: "#e9ceff",
+    brightCyan: "#67e8f9",
+    brightWhite: "#fafafa",
+  },
+  light: {
+    black: "#18181b",
+    red: "#9f1212",
+    green: "#0e5e2c",
+    yellow: "#8f3e05",
+    blue: "#1a42b8",
+    magenta: "#6d1db5",
+    cyan: "#07576e",
+    white: "#3f3f46",
+    brightBlack: "#47474f",
+    brightRed: "#9f1212",
+    brightGreen: "#0e5e2c",
+    brightYellow: "#8f3e05",
+    brightBlue: "#1a42b8",
+    brightMagenta: "#6d1db5",
+    brightCyan: "#07576e",
+    brightWhite: "#27272a",
+  },
+} as const
+
+export function terminalSearchDecorations(source: HTMLElement | TerminalColors) {
+  const { color } = terminalColors(source)
+  const accent = color("--accent")
+  return {
+    matchOverviewRuler: color("--text-muted"),
+    activeMatchColorOverviewRuler: accent,
+    matchBackground: color("--warn-dim"),
+    activeMatchBackground: color("--accent-dim"),
+    activeMatchBorder: accent,
+  }
+}
+
+export function resolveTerminalTheme(source: HTMLElement | TerminalColors) {
+  const { scheme, color } = terminalColors(source)
+  const background = color("--surface-inset")
+  return {
+    background,
+    foreground: color("--text"),
+    cursor: color("--accent"),
+    cursorAccent: background,
+    selectionBackground: color("--terminal-selection", true),
+    ...terminalAnsi[scheme],
+  }
 }

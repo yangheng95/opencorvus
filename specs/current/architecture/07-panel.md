@@ -4014,9 +4014,13 @@ New pages have independent launcher identities, even for the same Project.
 On reload, the page resumes its identity from session storage. IndexedDB holds
 the draft itself. From an empty launcher the author can explicitly move an
 unchanged draft from another page of the same Project, or between two global
-launchers. This moves the whole record in one transaction. Attachments stay
-local to the original page. Once a Session or Task owns the draft, every page
-viewing that owner shares the same draft again.
+launchers. A single transaction checks both drafts and moves the prose and
+quotation. An unchanged complete draft keeps its retry identity. If attachments
+are present, they remain on the original page and the split text starts with
+a new request identity on submission. Attachment-only drafts appear in the
+list with their attachment count and cannot be moved between pages. Once a
+Session or Task owns the draft, every page viewing that owner shares the same
+draft again.
 Each mutation reads and changes the current owning
 scope in one database transaction. Multiple tabs can author different drafts
 independently. Tabs learn of a committed write and read the database again.
@@ -7305,7 +7309,7 @@ size synchronization within the same lease does not reapply the URL. Explicit
 operator URL navigation and history back/forward/reload own subsequent live-tab
 navigation.
 
-The live Browser page is an operating-system child WebView, so Cascading Style
+On desktop the Browser page is an operating-system child WebView, so Cascading Style
 Sheets (CSS) elevation in host Hypertext Markup Language (HTML) cannot cover it.
 The Browser ellipsis, Right Dock add and overflow controls, and Environment
 Local and branch selectors therefore share one transparent, undecorated Tauri
@@ -7344,24 +7348,25 @@ One active request and owner cover both mutually exclusive physical surfaces,
 and closing removes the owned presentation before delivering its real action.
 Native window resets remain local to native-menu.html, while both hosts import
 one shared menu card stylesheet.
-Submitting the address field with Enter navigates the live embedded WebView.
+On desktop, pressing Enter in the address field navigates the embedded WebView.
 The trailing arrow is a separate operating-system `open-url` action:
 it opens a nonblank normalized address in the computer's default browser
 application without retargeting the embedded WebView.
 
 The Browser page meets its stage without a decorative host frame or inset.
-The ordinary Web UI explains its existing capability when embedded navigation
-is unavailable: an empty stage presents the external-browser action, and the
-address placeholder describes that available action. Canonical target/evidence
-loading, saved evidence and real errors keep their existing priority. Desktop
-empty tabs retain their native new-tab presentation. Enter continues to request
-embedded navigation and reports its real unavailable result; an external page
-opens only through the separate explicit operator action. The external action
-keeps its normalized address as the current edited draft; it does not retarget
-the embedded surface or reset the draft from an unrelated empty target. Its
-context menu, stationary-pointer annotation hint, Document Object Model (DOM)
-hit-testing, selection outline, and comment panel are one injected guest
-interaction runtime inside the child WebView. Right-click `Annotate node` and
+In the browser-served workbench (`/ui/`), the Browser tab checks the requested
+address against the viewer origin. The accepted probe for the current address,
+navigation and connection determines the embedded view. An embeddable final
+address loads in an inline frame (`iframe`). A site that blocks framing gets
+an explanatory card. A failed probe reports an unreachable address on the
+same card, with details when available. The operator can copy the address,
+retry the check or explicitly choose **Open in new tab**. External opening is
+a separate action and leaves the embedded tab and Task target intact.
+Task target and evidence loading and errors keep their existing priority.
+
+On desktop, the native Browser's context menu, stationary-pointer annotation
+hint, Document Object Model (DOM) hit-testing, selection outline and comment
+panel share one interaction runtime injected into the child WebView. Right-click `Annotate node` and
 the Browser menu's annotation toggle therefore converge on the same selected
 node/comment result and composer handoff; the host does not render a second
 context overlay above the native child. The runtime mounts its annotation
@@ -7398,8 +7403,8 @@ remain the canonical Task Preview input and evidence facts. Selecting or
 publishing a new ready Task target must mount its URL in the existing browser
 tab, even when evidence already exists. Subsequent manual browsing belongs to
 the tab and does not mutate the Task artifact or get overwritten by layout
-sync. No hidden Task, Session target, local URL signal, query override, iframe,
-or second renderer is created to bridge these scopes.
+sync. The browser workbench's frame renders the active tab. It creates no
+additional Task, Session target or parallel source of preview evidence.
 
 The Screenshot Browser derives every card from the canonical card-tree
 screenshot index. Its `ResizeObserver` content width determines how many
@@ -9324,8 +9329,12 @@ authority remain current. The connection row reports the independently
 observed server state after the callback.
 The OpenCorvus callback page uses the language requested by the settings page
 when authorization began. The external provider presents its own consent page.
-The connection list reports project servers. Chat and Work settings own
-session and task assignments independently of the project connection status.
+The connection list publishes project servers and tool discovery together
+for one directory, connection authority and read generation. A discovery
+failure shows an error alongside the connection states. Only a successful
+inventory can report zero tools. A scope change clears expanded server rows.
+Chat and Work settings own session and task assignments independently of the
+project connection status.
 When a mutation reply needs readback, the notice names any received HTTP
 status before reporting the separately observed project state. A reply that
 cannot confirm the operation uses the shared localized summary.
@@ -9344,9 +9353,12 @@ The add-server draft belongs to the selected project and connection. An
 accepted add reply clears the form when it still matches the submitted draft.
 The Add MCP disclosure exposes its expanded state and links to the mounted
 form. Opening focuses the name input while the project, connection and initiating
-focus remain current. Manual dismissal returns focus to the disclosure and keeps
-the same draft. While a connection action is pending, the disclosure stays
-focusable and reports its unavailable state.
+focus remain current. Collapsing the disclosure or switching settings tabs
+retains the in-memory draft. Cancel and Escape return focus to the disclosure
+and discard the complete draft, including credentials. A confirmed save
+retires only the submitted form revision, even after tab departure. While a
+connection action is pending, the disclosure stays focusable and reports its
+unavailable state.
 The form submits the authored name verbatim. When the name has leading or
 trailing whitespace, the field explains that those characters will be saved
 and describes the current Chat and Work assignment requirement.

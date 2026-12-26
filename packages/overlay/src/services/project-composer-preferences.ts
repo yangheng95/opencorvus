@@ -10,7 +10,10 @@ import { projectComposerIntentKey, replaceProjectComposerIntent } from "./persis
 const LAST_COMPOSER_INTENT_STORAGE_PREFIX = "opencorvus.overlay.lastComposerIntent.v1:"
 
 const pendingPreferences = new Map<string, symbol>()
-const latestServerCacheOperations = new Map<string, symbol>()
+// Project writes settle in settings queue order. A global choice or a storage
+// notification supersedes all queued cache publications for that server.
+const serverCacheEpochs = new Map<string, symbol>()
+let storageListenerAttached = false
 const memoryCachedIntents = new Map<string, ComposerIntent>()
 const [cachedIntentVersion, setCachedIntentVersion] = createSignal(0)
 
@@ -49,10 +52,30 @@ function defaultStorage(): Pick<Storage, "getItem" | "setItem" | "removeItem"> |
   }
 }
 
+function ensureStorageListener() {
+  if (storageListenerAttached || typeof globalThis.addEventListener !== "function") return
+  storageListenerAttached = true
+  globalThis.addEventListener("storage", (event) => {
+    if (event.storageArea && event.storageArea !== defaultStorage()) return
+    if (event.key === null) {
+      memoryCachedIntents.clear()
+      serverCacheEpochs.clear()
+    } else {
+      if (!event.key.startsWith(LAST_COMPOSER_INTENT_STORAGE_PREFIX)) return
+      const serverKey = event.key.slice(LAST_COMPOSER_INTENT_STORAGE_PREFIX.length)
+      memoryCachedIntents.delete(serverKey)
+      serverCacheEpochs.delete(serverKey)
+    }
+    // Re-read storage on demand so a queued event cannot publish an older value.
+    setCachedIntentVersion(value => value + 1)
+  })
+}
+
 export function readCachedComposerIntent(
   serverUrl: string,
   storage: Pick<Storage, "getItem"> | undefined = defaultStorage(),
 ): ComposerIntent | null {
+  ensureStorageListener()
   cachedIntentVersion()
   const serverKey = normalizeServerKey(serverUrl)
   const inMemory = memoryCachedIntents.get(serverKey)
@@ -72,32 +95,15 @@ export function readCachedComposerIntent(
 
 function writeCachedComposerIntent(
   serverUrl: string,
-  intent: ComposerIntent | null,
-  storage: Pick<Storage, "setItem" | "removeItem"> | undefined = defaultStorage(),
+  intent: ComposerIntent,
 ): void {
   const serverKey = normalizeServerKey(serverUrl)
-  if (intent) {
-    const copy: ComposerIntent = {
-      productPillar: intent.productPillar,
-      conversationTarget: intent.conversationTarget,
-    }
-    memoryCachedIntents.set(serverKey, copy)
-    if (storage) {
-      try {
-        storage.setItem(cachedIntentStorageKey(serverUrl), JSON.stringify(copy))
-      } catch {
-        // Ignore storage quota or restricted-mode errors; in-memory cache still holds the latest choice.
-      }
-    }
-  } else {
-    memoryCachedIntents.delete(serverKey)
-    if (storage) {
-      try {
-        storage.removeItem(cachedIntentStorageKey(serverUrl))
-      } catch {
-        // Ignore restricted-mode storage errors.
-      }
-    }
+  const copy = { productPillar: intent.productPillar, conversationTarget: intent.conversationTarget }
+  memoryCachedIntents.set(serverKey, copy)
+  try {
+    defaultStorage()?.setItem(cachedIntentStorageKey(serverUrl), JSON.stringify(copy))
+  } catch {
+    // A restricted browser can still use the last confirmed choice in memory.
   }
   setCachedIntentVersion((value) => value + 1)
 }
@@ -115,7 +121,7 @@ export function resetCachedComposerIntentsForTest(
     }
   }
   memoryCachedIntents.clear()
-  latestServerCacheOperations.clear()
+  serverCacheEpochs.clear()
   pendingPreferences.clear()
   setCachedIntentVersion((value) => value + 1)
 }
@@ -135,13 +141,15 @@ export function projectComposerIntent(serverUrl: string, directory: string): Com
 export async function rememberProjectComposerIntent(directory: string, intent: ComposerIntent): Promise<void> {
   const serverUrl = settingsStore.serverUrl
   const serverKey = normalizeServerKey(serverUrl)
-  const previousCached = readCachedComposerIntent(serverUrl)
-  const cacheOperation = Symbol()
-  latestServerCacheOperations.set(serverKey, cacheOperation)
-  writeCachedComposerIntent(serverUrl, intent)
-
+  ensureStorageListener()
   const trimmed = directory.trim()
-  if (!trimmed) return
+  if (!trimmed) {
+    serverCacheEpochs.delete(serverKey)
+    writeCachedComposerIntent(serverUrl, intent)
+    return
+  }
+  const epoch = serverCacheEpochs.get(serverKey) ?? Symbol()
+  serverCacheEpochs.set(serverKey, epoch)
 
   const entry: ProjectComposerIntent = {
     serverUrl,
@@ -158,6 +166,7 @@ export async function rememberProjectComposerIntent(directory: string, intent: C
   await saveSettings({
     projectComposerIntent: entry,
     onConfirmed(confirmed) {
+      if (serverCacheEpochs.get(serverKey) === epoch) writeCachedComposerIntent(serverUrl, entry)
       if (pendingPreferences.get(key) === operation) pendingPreferences.delete(key)
       setSettingsStore("projectComposerIntents", (entries) => [
         ...(confirmed.projectComposerIntents ?? []).filter((candidate) => !pending(candidate)),
@@ -173,14 +182,6 @@ export async function rememberProjectComposerIntent(directory: string, intent: C
         ...entries.filter((candidate) => !belongs(candidate)),
         ...(saved ? [saved] : []),
       ])
-      if (latestServerCacheOperations.get(serverKey) === cacheOperation) {
-        writeCachedComposerIntent(
-          serverUrl,
-          saved
-            ? { productPillar: saved.productPillar, conversationTarget: saved.conversationTarget }
-            : previousCached,
-        )
-      }
     },
   })
 }

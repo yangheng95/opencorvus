@@ -1,4 +1,4 @@
-import { createSignal, createMemo, createEffect, onCleanup } from "solid-js"
+import { createSignal, createMemo, createEffect, onCleanup, untrack } from "solid-js"
 import { t } from "../utils/i18n"
 import { formatErrorDetails } from "../services/diagnostics"
 import { messageStore, setChatAttachments } from "../store/messages"
@@ -57,15 +57,15 @@ export function createComposerAttachments(props: ChatComposerProps, catalog: Ret
   }
   const [dragover, setDragover] = createSignal(false)
 
-  // Hydrate persisted draft attachments whenever the active draft scope or storage readiness updates.
+  // Hydrate only the active owner's attachments. An unrelated page's transfer
+  // must not replay the staged list as an authored edit.
   createEffect(() => {
     const key = normalizeComposerDraftKey(props.draftKey)
     composerDraftsReady()
-    if (!key) return
     const persisted = composerDraftAttachments(key) as ChatAttachment[]
-    if (!sameAttachmentReferences(persisted, attachments())) {
-      setChatAttachments(persisted)
-    }
+    untrack(() => {
+      if (!sameAttachmentReferences(persisted, attachments())) setChatAttachments(persisted)
+    })
   })
 
   const uploads = createComposerUploadLifetime()

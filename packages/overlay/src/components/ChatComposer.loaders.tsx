@@ -2,12 +2,12 @@ import { createSignal, createEffect, For, Show } from "solid-js"
 import type { JSX } from "solid-js"
 import { DropdownMenu } from "./ui/DropdownMenu"
 import { Slider } from "./ui/Slider"
-import { formatNumber, localeTag, t } from "../utils/i18n"
+import { formatNumber, localeTag, t, tc } from "../utils/i18n"
 import { formatErrorDetails } from "../services/diagnostics"
 import { Icon } from "./ui/Icon"
 import { Feedback } from "./ui/Feedback"
 import { Button } from "./ui/Button"
-import { type ComposerDraftRevision, otherLauncherDrafts, takeLauncherDraft } from "../services/composer-draft"
+import { type ComposerDraftRevision, launcherDraftTransfer, otherLauncherDrafts, takeLauncherDraft } from "../services/composer-draft"
 import { getHostTransport } from "../services/host-transport-runtime"
 import { showComposerMessage, SUPPORTED_COMPOSER_FILE_ACCEPT } from "./ChatComposer.shared"
 
@@ -210,15 +210,19 @@ export function ComposerAttachmentLoaders(props: ComposerAttachmentLoadersProps)
                 <DropdownMenu.Portal>
                   <DropdownMenu.SubContent class="composer-draft-menu">
                     <For each={otherDrafts()}>
-                      {(draft) => (
-                        <DropdownMenu.Item class="composer-draft-menu-item" onSelect={() => void takeDraft(draft)}>
-                          <span>{draft.entry.text.trim() || draft.entry.quotation?.text}</span>
-                          <time>{new Date(draft.entry.updated).toLocaleString(localeTag(), {
-                            dateStyle: "medium",
-                            timeStyle: "short",
-                          })}</time>
-                        </DropdownMenu.Item>
-                      )}
+                      {(draft) => {
+                        const transfer = launcherDraftTransfer(draft.entry)
+                        return (
+                          <DropdownMenu.Item class="composer-draft-menu-item" disabled={!transfer.movable}
+                            onSelect={() => void takeDraft(draft)}>
+                            <span>{transfer.preview || tc("queue.attachments_count", transfer.attachmentCount)}</span>
+                            <time>{new Date(draft.entry.updated).toLocaleString(localeTag(), {
+                              dateStyle: "medium",
+                              timeStyle: "short",
+                            })}</time>
+                          </DropdownMenu.Item>
+                        )
+                      }}
                     </For>
                   </DropdownMenu.SubContent>
                 </DropdownMenu.Portal>

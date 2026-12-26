@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createResource, createSignal, For, lazy, onCleanup, Show, Suspense, untrack } from "solid-js"
+import { createEffect, createMemo, createResource, createSignal, For, lazy, on, onCleanup, Show, Suspense, untrack } from "solid-js"
 import { assertZipPreviewSize, filterZipMembers, readZipDirectory, readZipMember, zipMemberPreviewMime, ZIP_PREVIEW_LIMITS, ZipPreviewError, type ZipDirectory, type ZipMember } from "../services/zip-archive"
 import { formatErrorDetails } from "../utils/error-details"
 import { localeTag, t } from "../utils/i18n"
@@ -41,15 +41,13 @@ export function ZipPreview(props: { name: string; source: ZipPreviewSource; defa
   let members: HTMLDivElement | undefined
   let trigger: HTMLElement | undefined
   const retire = () => { controller?.abort(); controller = undefined; setLoading(false); setMemberOpen(false); setSelected(undefined); setArchive(undefined) }
-  createEffect(() => {
-    props.source
-    const startOpen = Boolean(props.defaultOpen)
+  createEffect(on([() => props.source, () => Boolean(props.defaultOpen)], ([, startOpen]) => {
     retire()
     setFailure(undefined)
     setOpen(startOpen)
     setQuery("")
-    if (startOpen) void read()
-  })
+    if (startOpen) untrack(() => void read())
+  }))
   onCleanup(retire)
   const bytes = (value: number) => new Intl.NumberFormat(localeTag(), { style: "unit", unit: "byte", unitDisplay: "long" }).format(value)
   const count = (value: number) => new Intl.NumberFormat(localeTag()).format(value)

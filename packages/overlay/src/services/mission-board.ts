@@ -1,4 +1,5 @@
 import { batch } from "solid-js"
+import { onAuthChange } from "./api-state"
 import { createStore, reconcile } from "solid-js/store"
 import { loadMissions, type MissionRecord } from "./mission"
 import { captureApiAuthority, isApiAuthorityCurrent, assertApiAuthorityCurrent } from "./api"
@@ -36,6 +37,10 @@ export function cancelMissionBoardLoad(connecting = false): void {
   controller = undefined
   setMissionBoardStore({ loading: connecting, error: undefined })
 }
+
+onAuthChange(() => {
+  if (controller) cancelMissionBoardLoad()
+})
 
 export function retireMissionBoardProjection(clear = true): void {
   batch(() => {
@@ -82,7 +87,7 @@ export async function reloadMissionBoard(authority = captureApiAuthority()): Pro
     }
     return false
   } finally {
-    if (owns()) {
+    if (controller === nextController) {
       controller = undefined
       setMissionBoardStore("loading", false)
     }

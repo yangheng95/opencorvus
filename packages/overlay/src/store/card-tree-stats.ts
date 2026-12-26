@@ -111,6 +111,18 @@ function pickLater<T extends { time: number; index: number }>(a: T | undefined, 
   return a
 }
 
+// An empty list is a clearing snapshot. Compare the part clock, since a
+// parent card can receive an update after one of its children was created.
+export function cardTodoHit(part: CardPart, index: number): TodoActivityHit | undefined {
+  const todos = extractTodoList(part)
+  return todos === null ? undefined : { time: activityHitTime(part, "card checklist"), index, todos }
+}
+
+export function latestCardTodo(a: TodoActivityHit | undefined, b: TodoActivityHit | undefined) {
+  // On an exact tie the later snapshot in traversal order wins.
+  return pickLater(b, a)
+}
+
 /** Compute a single card's OWN-LEVEL contributions (parts + toolPart only,
  *  no recursion). Returns a tuple ready to be combined with cached child
  *  aggregates. */
@@ -123,7 +135,6 @@ function ownLevelStats(card: CardNode): {
   const counts: ActivityCounts = { messages: 0, tools: 0, agents: 0, skills: 0 }
   let latestHit: LatestActivityHit | undefined
   let todoHit: TodoActivityHit | undefined
-  const baseTime = typeof card.time === "number" ? card.time : 0
 
   if (card.kind === "tool" && card.toolPart) {
     bumpForPart(card.toolPart, counts)
@@ -135,10 +146,7 @@ function ownLevelStats(card: CardNode): {
         text: t,
       })
     }
-    const todos = extractTodoList(card.toolPart)
-    if (todos && todos.length > 0) {
-      todoHit = pickLater(todoHit, { time: baseTime, index: 0, todos })
-    }
+    todoHit = cardTodoHit(card.toolPart, 0)
   }
   const parts = card.parts || []
   for (let i = 0; i < parts.length; i++) {
@@ -161,10 +169,7 @@ function ownLevelStats(card: CardNode): {
         })
       }
     }
-    const todos = extractTodoList(part)
-    if (todos && todos.length > 0) {
-      todoHit = pickLater(todoHit, { time: baseTime, index: i, todos })
-    }
+    todoHit = latestCardTodo(todoHit, cardTodoHit(part, i))
   }
   return { counts, latestHit, todoHit, screenshotItems: collectScreenshotBrowserItemsFromCard(card) }
 }
@@ -189,9 +194,12 @@ function equalTodoHit(a: TodoActivityHit | undefined, b: TodoActivityHit | undef
   if (a === b) return true
   if (!a || !b) return false
   if (a.time !== b.time || a.index !== b.index) return false
-  // Object identity is enough: we only ever store the original tool-call's
-  // todos array; a new hit means a new tool call with a fresh array.
-  return a.todos === b.todos
+  // extractTodoList normalizes into a fresh array on every read.
+  return a.todos.length === b.todos.length && a.todos.every((todo, index) => {
+    const other = b.todos[index]
+    return todo.content === other.content && todo.status === other.status &&
+      todo.priority === other.priority && todo.activeForm === other.activeForm
+  })
 }
 
 function equalScreenshotItem(a: ScreenshotBrowserItem | undefined, b: ScreenshotBrowserItem | undefined): boolean {
@@ -586,7 +594,7 @@ export function markCardStatsRemoved(cardID: string): void {
   removeCardUsageAggregate(cardID)
 }
 
-/** Maintain the back-pointer used by `bubbleStatsFromCard`. Tree-writer
+/** Maintain the back-pointer used by `flushCardStats`. Tree-writer
  *  calls this whenever a cardID is placed into a parent's childIDs. */
 export function linkChildToParent(parentID: string, childID: string): void {
   if (!childID) return
@@ -634,7 +642,7 @@ function recomputeNodeStats(cardID: string): boolean {
       }
     }
     latestHit = pickLater(latestHit, child.subtreeLatestHit)
-    todoHit = pickLater(todoHit, child.subtreeTodoHit)
+    todoHit = latestCardTodo(todoHit, child.subtreeTodoHit)
     if (child.subtreeScreenshotItems) screenshotItemSets.push(child.subtreeScreenshotItems)
     if (child.subtreeUsageAggregate) {
       usageAggregate = combineUsageAggregates([usageAggregate, child.subtreeUsageAggregate])
@@ -666,31 +674,30 @@ function recomputeNodeStats(cardID: string): boolean {
   return changed
 }
 
-/** Walk up the ancestor chain via `parentID`, recomputing each ancestor's
- *  cached aggregates. Stops early when an ancestor's aggregate doesn't
- *  change (transitively all further ancestors stay the same). */
-function bubbleStatsFromCard(cardID: string, seen: Set<string>): void {
-  let current: string | undefined = cardID
-  while (current && !seen.has(current)) {
-    seen.add(current)
-    const changed = recomputeNodeStats(current)
-    if (!changed) return
-    current = cardTreeStore.cards[current]?.parentID
-  }
-}
-
-/** Drain the dirty queue. Each entry's ancestor chain is recomputed once;
- *  ancestors visited via a prior entry are skipped. Safe to call when the
- *  queue is empty (no-op). */
+/** Settle each affected child before its parent, even when a batch dirties
+ * the parent first or changes several siblings. Walk only their ancestor paths. */
 export function flushCardStats(): void {
   if (dirtyCardIDs.size > 0) {
-    const toFlush = [...dirtyCardIDs]
+    const dirty = new Set(dirtyCardIDs)
     dirtyCardIDs.clear()
-    const seen = new Set<string>()
-    // Re-seeding seen from scratch each flush is correct: a card touched in
-    // a prior flush has its cache already settled relative to its descendants;
-    // a new flush only needs to revisit ancestors of cards dirtied THIS round.
-    for (const id of toFlush) bubbleStatsFromCard(id, seen)
+    const affected = new Set(dirty)
+    const pending = new Map<string, number>()
+    // Set iteration also visits newly added ancestors, once per card.
+    for (const id of affected) {
+      const parent = cardTreeStore.cards[id]?.parentID
+      if (!parent) continue
+      affected.add(parent)
+      pending.set(parent, (pending.get(parent) ?? 0) + 1)
+    }
+    const ready = [...affected].filter(id => !pending.has(id))
+    for (const id of ready) {
+      const parent = cardTreeStore.cards[id]?.parentID
+      if (dirty.has(id) && recomputeNodeStats(id) && parent) dirty.add(parent)
+      if (!parent) continue
+      const remaining = pending.get(parent)! - 1
+      if (remaining === 0) ready.push(parent)
+      else pending.set(parent, remaining)
+    }
   }
   flushTopLevelScreenshotItems()
   flushUsageAggregate()

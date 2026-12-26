@@ -498,8 +498,10 @@ export function moveComposerDraft(sourceKey: string, targetKey: string): void {
   void mutateComposerDrafts(source, (records) => {
     const entry = records[source]
     const destination = records[target]
-    if (!entry || destination?.text || destination?.quotation || destination?.attachments?.length)
+    // Cross-page moves require an explicit choice and its captured revision.
+    if (launcherPrefix(source) && launcherPrefix(target) && source.split(":").at(-1) !== target.split(":").at(-1))
       return { records, value: undefined }
+    if (!entry || destination) return { records, value: undefined }
     const next = {
       ...records,
       [target]: {
@@ -570,14 +572,33 @@ function launcherPrefix(key: string): string | undefined {
   return key.startsWith("launcher:new:") ? key.slice(0, key.lastIndexOf(":") + 1) : undefined
 }
 
+/** Only unchanged, complete payloads keep their retry identity. A split
+ * leaves local attachments with their author and moves just prose and quote. */
+export function launcherDraftTransfer(entry: ComposerDraftEntry) {
+  const attachmentCount = entry.attachments?.length ?? 0
+  const preview = entry.text.trim() || entry.quotation?.text
+  const movable = preview
+    ? attachmentCount
+      ? { text: entry.text, ...(entry.quotation ? { quotation: entry.quotation } : {}), updated: entry.updated }
+      : entry
+    : undefined
+  const retained = attachmentCount
+    ? { text: "", attachments: entry.attachments, updated: entry.updated }
+    : undefined
+  return { preview, movable, retained, attachmentCount }
+}
+
 /** Other pages' unsent drafts are available by explicit choice within this launcher only. */
 export function otherLauncherDrafts(target: string): ComposerDraftRevision[] {
   const prefix = launcherPrefix(target)
   if (!prefix || composerDraftStore.drafts[target]) return []
   return Object.keys(composerDraftStore.drafts)
-    .filter((key) => key !== target && key.startsWith(prefix))
+    .filter((key) => key !== target && launcherPrefix(key) === prefix)
     .map((key) => captureComposerDraftRevision(key)!)
-    .filter(({ entry }) => entry.text.trim() || entry.quotation)
+    .filter(({ entry }) => {
+      const { movable, retained } = launcherDraftTransfer(entry)
+      return movable || retained
+    })
     .sort((a, b) => b.entry.updated - a.entry.updated)
 }
 
@@ -589,8 +610,11 @@ export function takeLauncherDraft(source: ComposerDraftRevision, target: string)
     if (records[target] || !current || !sameComposerDraftRevision(source, { key: source.key, entry: current })) {
       return { records, value: false }
     }
-    const next = { ...records, [target]: current }
-    delete next[source.key]
+    const { movable, retained } = launcherDraftTransfer(current)
+    if (!movable) return { records, value: false }
+    const next: ComposerDraftRecords = { ...records, [target]: movable }
+    if (retained) next[source.key] = retained
+    else delete next[source.key]
     return { records: next, value: true }
   })
 }

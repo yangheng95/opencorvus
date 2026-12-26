@@ -37,5 +37,5 @@ Below is the actual finished application served locally from `node server.mjs` a
 ## Honest boundaries
 
 - Telemetry numbers displayed inside Pulse Studio are clearly labeled simulated demo data, not live production metrics.
-- In browser-served Web UI mode (`/ui/`), the Right Dock Browser tab opens external addresses in your system browser; embedded live WebView preview requires the native OpenCorvus desktop application.
+- In the browser workbench (`/ui/`), enter an address in the Right Dock **Browser** tab. If the site allows embedding, you can use it directly in an inline frame (`iframe`). If the site blocks framing or cannot be reached, a card explains why and offers a retry. Choose **Open in new tab** to visit the site outside the workbench. The desktop app uses a native WebView for embedded browsing.
 - This page documents one recorded run on `openai/gpt-6.1-sol`; timing and visual polish vary with model choice, prompt detail, and project constraints.

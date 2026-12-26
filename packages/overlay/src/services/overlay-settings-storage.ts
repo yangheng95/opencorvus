@@ -23,7 +23,7 @@ function browserSettingsRecord(): Promise<BrowserRecord<PersistedOverlaySettings
     key: "overlay",
     initialValue: () => null,
     upgrade: {
-      version: 3,
+      version: 4,
       migrate: (saved) => (saved === null ? null : parsePersistedOverlaySettings(saved)),
     },
   })

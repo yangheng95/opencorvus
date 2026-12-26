@@ -51,7 +51,7 @@ export function McpServers(input: { model: McpModel }) {
     mcpCredentialOptions,
     mcpStatusCurrent,
     mcpEntries,
-    mcpDiscoveredTools,
+    mcpDiscovery,
     expandedMcpToolServers,
     toggleMcpToolsExpanded,
     canBrowseMcpActions,
@@ -76,6 +76,10 @@ export function McpServers(input: { model: McpModel }) {
     toggleMcpAddForm,
     handleAddMcp,
   } = input.model
+  const discoveryFailure = () => {
+    const discovery = mcpDiscovery()
+    return discovery?.status === "failed" ? discovery : undefined
+  }
   return (
     <Show
       when={mcpPanelActive() && selectedDirectory()}
@@ -223,7 +227,7 @@ export function McpServers(input: { model: McpModel }) {
                   autocomplete="off"
                   autocapitalize="off"
                   readOnly={loading()}
-                  value={mcpForm.name}
+                  value={mcpForm().name}
                   placeholder="exa"
                   onInput={(e) => {
                     if (mcpDuplicateNameError()) setMcpDraftError(undefined)
@@ -237,14 +241,14 @@ export function McpServers(input: { model: McpModel }) {
                     </TextField.ErrorMessage>
                   )}
                 </Show>
-                <Show when={mcpForm.name.trim() && mcpForm.name !== mcpForm.name.trim()}>
+                <Show when={mcpForm().name.trim() && mcpForm().name !== mcpForm().name.trim()}>
                   <TextField.Description>{t("mcp.name_whitespace_hint")}</TextField.Description>
                 </Show>
               </TextField.Root>
               <TextField.Root>
                 <TextField.Label>{t("mcp.type")}</TextField.Label>
                 <SelectField<FormSelectOption>
-                  value={mcpForm.type}
+                  value={mcpForm().type}
                   options={mcpTypeOptions()}
                   disabled={loading()}
                   ariaLabel={t("mcp.type")}
@@ -255,11 +259,11 @@ export function McpServers(input: { model: McpModel }) {
                   optionData={(option) => ({ "data-value": option.value })}
                 />
               </TextField.Root>
-              <Show when={mcpForm.type === "remote"}>
+              <Show when={mcpForm().type === "remote"}>
                 <TextField.Root>
                   <TextField.Label>{t("mcp.transport")}</TextField.Label>
                   <SelectField<FormSelectOption>
-                    value={mcpForm.transport}
+                    value={mcpForm().transport}
                     options={mcpTransportOptions()}
                     disabled={loading()}
                     ariaLabel={t("mcp.transport")}
@@ -280,7 +284,7 @@ export function McpServers(input: { model: McpModel }) {
                     autocomplete="off"
                     autocapitalize="off"
                     readOnly={loading()}
-                    value={mcpForm.url}
+                    value={mcpForm().url}
                     placeholder="https://example.com/mcp"
                     onInput={(e) => {
                       setMcpDraftError(undefined)
@@ -294,7 +298,7 @@ export function McpServers(input: { model: McpModel }) {
                 <TextField.Root>
                   <TextField.Label>{t("mcp.credential.type")}</TextField.Label>
                   <SelectField<FormSelectOption>
-                    value={mcpForm.credentialType}
+                    value={mcpForm().credentialType}
                     options={mcpCredentialOptions()}
                     disabled={loading()}
                     ariaLabel={t("mcp.credential.type")}
@@ -302,7 +306,7 @@ export function McpServers(input: { model: McpModel }) {
                     optionData={(option) => ({ "data-value": option.value })}
                   />
                 </TextField.Root>
-                <Show when={mcpForm.credentialType === "query" || mcpForm.credentialType === "header"}>
+                <Show when={mcpForm().credentialType === "query" || mcpForm().credentialType === "header"}>
                   <TextField.Root as="label">
                     <TextField.Label>{t("mcp.credential.name")}</TextField.Label>
                     <TextField.Input
@@ -311,20 +315,20 @@ export function McpServers(input: { model: McpModel }) {
                       autocomplete="off"
                       autocapitalize="off"
                       readOnly={loading()}
-                      value={mcpForm.credentialName}
-                      placeholder={mcpForm.credentialType === "query" ? "token" : "X-API-Key"}
+                      value={mcpForm().credentialName}
+                      placeholder={mcpForm().credentialType === "query" ? "token" : "X-API-Key"}
                       onInput={(event) => setMcpForm("credentialName", event.currentTarget.value)}
                     />
                   </TextField.Root>
                 </Show>
-                <Show when={mcpForm.credentialType !== "none"}>
+                <Show when={mcpForm().credentialType !== "none"}>
                   <TextField.Root as="label">
                     <TextField.Label>{t("mcp.credential.secret")}</TextField.Label>
                     <TextField.Input
                       class="mcp-mono-input"
                       type="password"
                       readOnly={loading()}
-                      value={mcpForm.credentialSecret}
+                      value={mcpForm().credentialSecret}
                       autocomplete="off"
                       placeholder={t("mcp.credential.secret_placeholder")}
                       onInput={(event) => setMcpForm("credentialSecret", event.currentTarget.value)}
@@ -332,7 +336,7 @@ export function McpServers(input: { model: McpModel }) {
                   </TextField.Root>
                 </Show>
               </Show>
-              <Show when={mcpForm.type === "local"}>
+              <Show when={mcpForm().type === "local"}>
                 <TextField.Root as="label">
                   <TextField.Label>{t("mcp.command")}</TextField.Label>
                   {/* Fixed command example. */}
@@ -343,7 +347,7 @@ export function McpServers(input: { model: McpModel }) {
                     autocomplete="off"
                     autocapitalize="off"
                     readOnly={loading()}
-                    value={mcpForm.command}
+                    value={mcpForm().command}
                     placeholder="npx"
                     onInput={(e) => setMcpForm("command", e.currentTarget.value)}
                   />
@@ -361,7 +365,7 @@ export function McpServers(input: { model: McpModel }) {
                     autocomplete="off"
                     autocapitalize="off"
                     readOnly={loading()}
-                    value={mcpForm.args}
+                    value={mcpForm().args}
                     placeholder="-y @modelcontextprotocol/server-filesystem C:\repo"
                     onInput={(e) => {
                       setMcpDraftError(undefined)
@@ -571,6 +575,13 @@ export function McpServers(input: { model: McpModel }) {
                 </Feedback>
               )}
             </Show>
+            <Show when={discoveryFailure()}>
+              {(failure) => (
+                <Feedback tone="error" details={formatErrorDetails(failure().error)}>
+                  {t("file.load_failed", { name: t("project_runtime.category_tools") })}
+                </Feedback>
+              )}
+            </Show>
             <div
               id="mcpList"
               ref={(node) => {
@@ -596,8 +607,12 @@ export function McpServers(input: { model: McpModel }) {
                       const value = connection()
                       return value && "error" in value ? formatMcpConnectionError(value.error) : undefined
                     }
-                    const discoveredTools = () => (status() === "connected" ? (mcpDiscoveredTools()[name()] ?? []) : [])
-                    const toolsExpanded = () => status() === "connected" && expandedMcpToolServers().has(name())
+                    const discoveredTools = () => {
+                      const discovery = mcpDiscovery()
+                      if (status() !== "connected" || discovery?.status !== "ready") return undefined
+                      return Object.hasOwn(discovery.tools, name()) ? discovery.tools[name()] : []
+                    }
+                    const toolsExpanded = () => !!discoveredTools() && expandedMcpToolServers().has(name())
                     return (
                       <div class="mcp-connection-entry" data-ui="mcp-connection-entry" data-mcp-name={name()}>
                         <SettingsRow
@@ -607,7 +622,7 @@ export function McpServers(input: { model: McpModel }) {
                           interactive
                           actions={
                             <>
-                              <Show when={status() === "connected"}>
+                              <Show when={discoveredTools()}>
                                 <Button
                                   type="button"
                                   variant="ghost"
@@ -619,7 +634,7 @@ export function McpServers(input: { model: McpModel }) {
                                 >
                                   <Icon name={toolsExpanded() ? "chevron-down" : "chevron"} size="compact" />
                                   {t("mcp.discovered_tools_count", {
-                                    count: marketNumber(discoveredTools().length),
+                                    count: marketNumber(discoveredTools()!.length),
                                   })}
                                 </Button>
                               </Show>
@@ -657,7 +672,7 @@ export function McpServers(input: { model: McpModel }) {
                         <Show when={toolsExpanded()}>
                           <div class="mcp-discovered-tools" data-ui="mcp-discovered-tools-list">
                             <Show
-                              when={discoveredTools().length > 0}
+                              when={discoveredTools()!.length > 0}
                               fallback={<div class="empty-hint">{t("mcp.discovered_tools_empty")}</div>}
                             >
                               <ul class="mcp-discovered-tools__list">
