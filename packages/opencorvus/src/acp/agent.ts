@@ -637,9 +637,11 @@ export namespace ACP {
           throw RequestError.invalidParams({ command: cmd.name }, `Unknown command: ${cmd.name}`)
         }
         signal.throwIfAborted()
-        occurrence.directory = directory
+        const compactionRequest = crypto.randomUUID()
         const { model } = await effectiveAcpSelection({ ...state, modeId: agent })
-        occurrence.compactionRequest = crypto.randomUUID()
+        signal.throwIfAborted()
+        occurrence.compactionRequest = compactionRequest
+        occurrence.directory = directory
         const response = await this.config.sdk.session.summarize({
           sessionID,
           focus: cmd.args || undefined,
@@ -648,7 +650,7 @@ export namespace ACP {
           modelID: model.modelID,
         }, {
           signal: this.eventAbort.signal,
-          headers: { "x-opencorvus-compaction-request": occurrence.compactionRequest },
+          headers: { "x-opencorvus-compaction-request": compactionRequest },
         })
         occurrence.done.abort()
         const cancellation = await occurrence.cancellation
@@ -749,7 +751,16 @@ export namespace ACP {
           }, { signal: this.eventAbort.signal })
         : await this.sdk.session.prompt({ ...selection, model: state.model, parts }, { signal: this.eventAbort.signal })
       occurrence.done.abort()
-      await occurrence.cancellation
+      const cancellation = await occurrence.cancellation
+      // Admission can be withdrawn before an assistant exists. Only the
+      // acknowledged interrupt for this same input can settle that conflict.
+      if (
+        cancellation === "cancelled" &&
+        response.error && "name" in response.error &&
+        response.error.name === "PublicSessionPromptIdentityConflictError" &&
+        response.error.data.sessionID === sessionID &&
+        response.error.data.messageID === inputMessageID
+      ) return { stopReason: "cancelled" as const, _meta: {} }
       if (cmd && response.error) {
         const invalidArguments = Command.ArgumentsError.Schema.safeParse(response.error)
         if (invalidArguments.success) {

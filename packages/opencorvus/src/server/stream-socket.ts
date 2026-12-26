@@ -8,6 +8,7 @@ import {
   type StreamSocketControl,
 } from "@opencorvus-ai/transport-protocol"
 import { baseMediaType } from "@opencorvus-ai/util/mime"
+import { abortAfterAny } from "@/util/abort"
 import { isAllowedRequestOrigin } from "./cors"
 
 function isEventStreamContentType(value: string | null): boolean {
@@ -26,6 +27,7 @@ interface SocketChannel {
 
 interface Ticket {
   request: Request
+  bytes: number
   origin: string | null
   controller: AbortController
   timer: ReturnType<typeof setTimeout>
@@ -43,17 +45,67 @@ function failure(status: number, code: string, message: string) {
 }
 
 const MAX_PENDING_TICKETS = 256
+const MAX_TICKET_BYTES = 1024 * 1024
+const MAX_PENDING_BYTES = 8 * 1024 * 1024
+const MAX_ERROR_BYTES = 64 * 1024
+
+async function readTicketBody(request: Request, limit: number, signal: AbortSignal) {
+  if (!request.body) return new Uint8Array()
+  const reader = request.body.getReader()
+  const cancel = () => { void reader.cancel().catch(() => {}) }
+  signal.addEventListener("abort", cancel, { once: true })
+  try {
+    signal.throwIfAborted()
+    const bytes = new Uint8Array(limit)
+    let size = 0
+    while (true) {
+      const { done, value } = await reader.read()
+      signal.throwIfAborted()
+      if (done) return bytes.subarray(0, size)
+      if (size + value.byteLength > limit) {
+        cancel()
+        return
+      }
+      bytes.set(value, size)
+      size += value.byteLength
+    }
+  } finally {
+    signal.removeEventListener("abort", cancel)
+    reader.releaseLock()
+  }
+}
+
+async function readErrorText(reader: ReadableStreamDefaultReader<Uint8Array>) {
+  const decoder = new TextDecoder()
+  let remaining = MAX_ERROR_BYTES
+  let message = ""
+  while (remaining > 0) {
+    const { done, value } = await reader.read()
+    if (done) break
+    const chunk = value.subarray(0, remaining)
+    message += decoder.decode(chunk, { stream: true })
+    remaining -= chunk.byteLength
+  }
+  return message + decoder.decode()
+}
 
 /** One listener's temporary admissions and response readers, never a business event source. */
 export function createStreamSocketTransport(dispatch: (request: Request) => Promise<Response> | Response) {
   let disposed = false
   const unavailable = () => failure(503, "listener-required", "A WebSocket listener is required")
   const tickets = new Map<string, Ticket>()
+  const preparing = new Set<AbortController>()
+  let pendingBytes = 0
   const owners = new Set<StreamSocketOwner>()
 
-  function retireTicket(token: string, ticket: Ticket) {
-    tickets.delete(token)
+  function releaseTicket(token: string, ticket: Ticket) {
+    if (!tickets.delete(token)) return
+    pendingBytes -= ticket.bytes
     clearTimeout(ticket.timer)
+  }
+
+  function retireTicket(token: string, ticket: Ticket) {
+    releaseTicket(token, ticket)
     ticket.controller.abort()
   }
 
@@ -82,39 +134,59 @@ export function createStreamSocketTransport(dispatch: (request: Request) => Prom
       target.pathname.replace(/\/+$/, "") === STREAM_SOCKET_PATH
     )
       return failure(400, "invalid-target", "The stream target must belong to this server")
-    const body = await request.arrayBuffer()
-    if (disposed) return unavailable()
-    if (method === "GET" && body.byteLength)
-      return failure(400, "invalid-body", "GET streams require an empty request body")
+    const length = request.headers.get("content-length")
+    if (length !== null && !/^\d+$/.test(length))
+      return failure(400, "invalid-body", "Invalid stream request length")
+    const declared = length === null ? undefined : Number(length)
+    if (declared !== undefined && declared > MAX_TICKET_BYTES)
+      return failure(413, "body-too-large", "Stream request exceeds the ticket byte limit")
+    // Unknown-length uploads reserve their full allowance before the first read.
+    const reserved = declared ?? (request.body ? MAX_TICKET_BYTES : 0)
     evictExpiredTickets()
-    if (tickets.size >= MAX_PENDING_TICKETS)
+    if (tickets.size + preparing.size >= MAX_PENDING_TICKETS || pendingBytes + reserved > MAX_PENDING_BYTES)
       return failure(429, "too-many-tickets", "Too many pending stream tickets; retry shortly")
-    const headers = new Headers(request.headers)
-    for (const name of [STREAM_SOCKET_METHOD_HEADER, STREAM_SOCKET_TARGET_HEADER, "content-length", "connection"])
-      headers.delete(name)
-    // The bridge sends the canonical uncompressed SSE bytes; browsers decode WS frames directly.
-    headers.set("accept-encoding", "identity")
-    headers.set("accept", "text/event-stream")
     const controller = new AbortController()
-    const token = crypto.randomUUID()
-    const timer = setTimeout(() => {
-      tickets.delete(token)
-      controller.abort()
-    }, STREAM_SOCKET_OPEN_TIMEOUT_MS)
-    timer.unref?.()
-    tickets.set(token, {
-      request: new Request(target, {
-        method,
-        headers,
-        body: method === "POST" ? body : undefined,
-        signal: controller.signal,
-      }),
-      origin: request.headers.get("origin"),
-      controller,
-      timer,
-      expiresAt: Date.now() + STREAM_SOCKET_OPEN_TIMEOUT_MS,
-    })
-    return Response.json({ ticket: token }, { headers: { "Cache-Control": "no-store" } })
+    const upload = abortAfterAny(STREAM_SOCKET_OPEN_TIMEOUT_MS, controller.signal, request.signal)
+    preparing.add(controller)
+    pendingBytes += reserved
+    try {
+      const body = await readTicketBody(request, reserved, upload.signal)
+      if (disposed) return unavailable()
+      upload.signal.throwIfAborted()
+      if (!body) return failure(413, "body-too-large", "Stream request exceeds its reserved byte limit")
+      if (declared !== undefined && body.byteLength !== declared)
+        return failure(400, "invalid-body", "Stream request length mismatch")
+      if (method === "GET" && body.byteLength)
+        return failure(400, "invalid-body", "GET streams require an empty request body")
+      const headers = new Headers(request.headers)
+      for (const name of [STREAM_SOCKET_METHOD_HEADER, STREAM_SOCKET_TARGET_HEADER, "content-length", "connection"])
+        headers.delete(name)
+      headers.set("accept-encoding", "identity")
+      headers.set("accept", "text/event-stream")
+      const token = crypto.randomUUID()
+      const response = Response.json({ ticket: token }, { headers: { "Cache-Control": "no-store" } })
+      const forwarded = new Request(target, {
+        method, headers, body: method === "POST" ? body.slice() : undefined, signal: controller.signal,
+      })
+      const timer = setTimeout(() => {
+        const current = tickets.get(token)
+        if (current) retireTicket(token, current)
+      }, STREAM_SOCKET_OPEN_TIMEOUT_MS)
+      timer.unref?.()
+      tickets.set(token, {
+        request: forwarded, bytes: body.byteLength, origin: request.headers.get("origin"),
+        controller, timer, expiresAt: Date.now() + STREAM_SOCKET_OPEN_TIMEOUT_MS,
+      })
+      pendingBytes += body.byteLength
+      return response
+    } catch {
+      if (disposed) return unavailable()
+      return failure(400, "invalid-body", "Could not read the stream request body")
+    } finally {
+      upload.clearTimeout()
+      preparing.delete(controller)
+      pendingBytes -= reserved
+    }
   }
 
   function upgrade(
@@ -140,8 +212,7 @@ export function createStreamSocketTransport(dispatch: (request: Request) => Prom
     if (expired) retireTicket(token!, ticket)
     if (!protocols.includes(STREAM_SOCKET_PROTOCOL) || !ticket || expired || ticket.origin !== origin)
       return failure(401, "ticket-required", "A current stream ticket from the same Origin is required")
-    tickets.delete(token!)
-    clearTimeout(ticket.timer)
+    releaseTicket(token!, ticket)
     let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
     let cancelPromise: Promise<void> | undefined
     let socket: SocketChannel | undefined
@@ -190,13 +261,14 @@ export function createStreamSocketTransport(dispatch: (request: Request) => Prom
             }
             const streaming =
               response.ok && !!response.body && isEventStreamContentType(response.headers.get("content-type"))
+            reader = response.body?.getReader()
             await control({ type: "response", status: response.status, statusText: response.statusText, streaming })
             if (!streaming) {
-              await control({ type: "error", message: (await response.text()) || `Stream response ${response.status}` })
+              const message = reader ? await readErrorText(reader) : ""
+              await control({ type: "error", message: message || `Stream response ${response.status}` })
               return
             }
-            reader = response.body!.getReader()
-            while (!closed) {
+            while (reader && !closed) {
               const { done, value } = await reader.read()
               if (done) break
               await send(value)
@@ -240,11 +312,8 @@ export function createStreamSocketTransport(dispatch: (request: Request) => Prom
     upgrade,
     dispose() {
       disposed = true
-      for (const ticket of tickets.values()) {
-        clearTimeout(ticket.timer)
-        ticket.controller.abort()
-      }
-      tickets.clear()
+      for (const controller of preparing) controller.abort()
+      for (const [token, ticket] of tickets) retireTicket(token, ticket)
       for (const owner of [...owners]) owner.close()
     },
   }

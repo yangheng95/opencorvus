@@ -138,6 +138,7 @@ const NAMED_ERROR_STATUS: ReadonlyMap<string, ContentfulStatusCode> = new Map<st
   ["MissionSessionAuthorityError", 409],
   ["RootSessionExecutionAuthorityError", 409],
   ["PublicSessionKindAuthorityError", 400],
+  ["EmptySessionCompactionError", 400],
   ["TaskBoundSessionDeletionError", 409],
   ["TaskPackageRevisionBindingError", 409],
   ["TaskExpectedPackageDigestConflictError", 409],

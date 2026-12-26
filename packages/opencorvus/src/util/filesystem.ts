@@ -217,21 +217,48 @@ export namespace Filesystem {
     content: string | Buffer | Uint8Array,
     mode?: number,
   ): Promise<void> {
+    await publishDurableFile(p, content, mode, "replace")
+  }
+
+  async function publishDurableFile(
+    p: string,
+    content: string | Buffer | Uint8Array,
+    mode: number | undefined,
+    publication: "replace" | "create",
+  ): Promise<boolean> {
     const dir = dirname(p)
     await mkdirDurable(dir)
-    const tmp = temporaryPath(p, "durable-replace")
+    const tmp = temporaryPath(p, `durable-${publication}`)
+    const failures: unknown[] = []
+    let published = false
+    let closed = false
     const handle = await open(tmp, "wx", mode)
     try {
       await handle.writeFile(content)
       await handle.sync()
-    } finally {
       await handle.close()
-    }
-    try {
-      await nativeRenameReplaceWriteThrough(tmp, p)
+      closed = true
+      if (publication === "create") {
+        try {
+          await nativeRenameNoReplaceWriteThrough(tmp, p)
+        } catch (error) {
+          if (isEexist(error)) return false
+          throw error
+        }
+      } else {
+        await nativeRenameReplaceWriteThrough(tmp, p)
+      }
+      published = true
       await syncDirectoryMetadata(dir)
+      return true
+    } catch (error) {
+      failures.push(error)
+      throw error
     } finally {
-      await rm(tmp, { force: true }).catch(() => {})
+      if (!closed) await handle.close().catch(error => failures.push(error))
+      if (!published) await rm(tmp, { force: true }).catch(error => failures.push(error))
+      if (failures.length > 1) throw new AggregateError(failures, `Durable publication and cleanup failed for ${p}`, { cause: failures[0] })
+      if (failures.length === 1) throw failures[0]
     }
   }
 
@@ -315,25 +342,7 @@ export namespace Filesystem {
     content: string | Buffer | Uint8Array,
     mode?: number,
   ): Promise<boolean> {
-    const dir = dirname(p)
-    await mkdirDurable(dir)
-    const tmp = temporaryPath(p, "durable-create")
-    const handle = await open(tmp, "wx", mode)
-    try {
-      await handle.writeFile(content)
-      await handle.sync()
-    } finally {
-      await handle.close()
-    }
-    try {
-      await renameDurableNoReplace(tmp, p)
-      return true
-    } catch (error) {
-      if (isEexist(error)) return false
-      throw error
-    } finally {
-      await rm(tmp, { force: true }).catch(() => {})
-    }
+    return publishDurableFile(p, content, mode, "create")
   }
 
   /** Perform one atomic platform rename that never replaces its destination. */

@@ -5,6 +5,8 @@ import { createInstanceState } from "@/project/instance-state"
 import { Project } from "@/project/project"
 import { runWithInitializedIndependentProject } from "@/project/independent-project-execution"
 import { Scheduler } from "@/scheduler"
+import { TaskExecutionIneligibleError } from "@/engine/task"
+import { TaskDeletedError } from "@/engine/store"
 import { Log } from "@/util/log"
 import type { SessionWake } from "@/session/wake"
 import type { EngineService } from "@/task-api"
@@ -49,6 +51,9 @@ import { awaitWithAbort } from "@/util/abort"
 
 const DELIVERY_LEASE_MS = 120_000
 const MAX_DELIVERY_ATTEMPTS = 5
+function deliveryRetryDelay(attempt: number) {
+  return Math.min(30_000, 500 * 2 ** Math.max(0, attempt - 1))
+}
 const DELIVERY_POLL_INTERVAL_MS = 1_000
 const DELIVERY_RECIPIENT_PAGE_SIZE = 32
 const DELIVERY_PROJECT_PAGE_SIZE = 32
@@ -311,12 +316,11 @@ async function drainMissionRecipient(sessionID: string, signal: AbortSignal): Pr
         deadLetterSchedulerDelivery({ inboxID: current.id, ownerID, error })
         continue
       }
-      const delay = Math.min(30_000, 500 * 2 ** Math.max(0, current.attempt - 1))
       rescheduleSchedulerDelivery({
         inboxID: current.id,
         ownerID,
         error,
-        visibleAt: Date.now() + delay,
+        visibleAt: Date.now() + deliveryRetryDelay(current.attempt),
       })
       return
     }
@@ -351,17 +355,19 @@ async function drainTaskRecipient(taskID: string, signal?: AbortSignal): Promise
       if (current.status !== "leased" || current.leaseOwner !== ownerID) continue
       if (
         current.attempt >= MAX_DELIVERY_ATTEMPTS ||
-        /after its active root changed/.test(String(error))
+        (error instanceof TaskExecutionIneligibleError && error.taskID === taskID) ||
+        (error instanceof TaskDeletedError && error.taskID === taskID) ||
+        (error instanceof Error && error.message ===
+          `Scheduler delivery ${current.id} cannot materialize into Task ${taskID} after its root changed or was deleted.`)
       ) {
         deadLetterSchedulerDelivery({ inboxID: current.id, ownerID, error })
         continue
       }
-      const delay = Math.min(30_000, 500 * 2 ** Math.max(0, current.attempt - 1))
       rescheduleSchedulerDelivery({
         inboxID: current.id,
         ownerID,
         error,
-        visibleAt: Date.now() + delay,
+        visibleAt: Date.now() + deliveryRetryDelay(current.attempt),
       })
       return
     }

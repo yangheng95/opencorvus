@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto"
+import { NamedError } from "@opencorvus-ai/util/error"
+import z from "zod"
 import { Bus } from "@/bus"
 import { clearRewindCursorForSession } from "@/engine/rewind"
 import { PermissionAuthority } from "@/permission/authority"
@@ -47,6 +49,10 @@ import { SessionWakeHub } from "./wake-hub"
 
 const log = Log.create({ service: "session.harness-driver" })
 const REPLAY_PAGE_SIZE = 128
+const EmptySessionCompactionError = NamedError.create(
+  "EmptySessionCompactionError",
+  z.object({ sessionID: z.string(), message: z.string() }),
+)
 
 /**
  * Transport-agnostic bidirectional Harness Session Driver implementing
@@ -278,7 +284,10 @@ export namespace SessionHarnessDriver {
               (item): item is Message.WithParts & { info: Message.User } => item.info.role === "user",
             )
             if (!lastUser) {
-              throw new Error(`Cannot compact session ${sessionID}: no real user message found`)
+              throw new EmptySessionCompactionError({
+                sessionID,
+                message: `Cannot compact session ${sessionID}: no real user message found`,
+              })
             }
             const control = await SessionCompaction.create({
               sessionID,

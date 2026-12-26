@@ -4,7 +4,6 @@ import { validator } from "@/server/validator"
 import z from "zod"
 import { badRequestBody, errors, namedErrorResponse } from "../error"
 import { GlobalUserMemory } from "@/memory/global-user-memory"
-import { errorMessage } from "./global-route-common"
 
 const GlobalUserMemoryNoteSchema = z
   .object({
@@ -127,7 +126,7 @@ export function GlobalMemoryRoutes() {
               400,
             )
           }
-          return c.json(badRequestBody(errorMessage(error)), 400)
+          throw error
         }
       },
     )
@@ -159,16 +158,8 @@ export function GlobalMemoryRoutes() {
       validator("json", z.object({ content: z.string().trim().min(1).max(4000) }).strict()),
       async (c) => {
         const { content } = c.req.valid("json")
-        let note: GlobalUserMemory.GlobalNoteRecord
-        try {
-          note = GlobalUserMemory.addNote({ content })
-        } catch (error) {
-          return c.json(badRequestBody(errorMessage(error)), 400)
-        }
-        const organize = await GlobalUserMemory.organize().catch(() => ({
-          status: "retry_wait",
-          revision: GlobalUserMemory.read().revision,
-        }))
+        const note = GlobalUserMemory.addNote({ content })
+        const organize = await GlobalUserMemory.organize()
         return c.json({
           note,
           organize,
@@ -205,10 +196,7 @@ export function GlobalMemoryRoutes() {
         const { noteID } = c.req.valid("param")
         const deleted = GlobalUserMemory.removeNote(noteID)
         const organize = deleted
-          ? await GlobalUserMemory.organize().catch(() => ({
-              status: "retry_wait",
-              revision: GlobalUserMemory.read().revision,
-            }))
+          ? await GlobalUserMemory.organize()
           : { status: GlobalUserMemory.read().status, revision: GlobalUserMemory.read().revision }
         return c.json({
           deleted,

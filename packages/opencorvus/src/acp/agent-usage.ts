@@ -2,30 +2,38 @@ import { type AgentSideConnection } from "@agentclientprotocol/sdk"
 import { Log } from "../util/log"
 import type { OpenCorvusClient, SessionMessageResponse } from "@opencorvus-ai/sdk"
 import { type AssistantMessage } from "./agent-options"
+import { ContextBudget } from "@/session/context-budget"
+import { Config } from "@/config/config"
+import { Provider } from "@/provider/provider"
 
 export const log = Log.create({ service: "acp-agent" })
 
 async function getContextLimit(
   sdk: OpenCorvusClient,
+  sessionID: string,
   providerID: string,
   modelID: string,
   directory: string,
 ): Promise<number | null> {
-  const providers = await sdk.config
-    .providers({ directory })
-    .then((x) => x.data?.providers ?? [])
-    .catch((error) => {
-      log.error("failed to get providers for context limit", { error })
-      return []
-    })
-
-  const provider = providers.find((p) => p.id === providerID)
-  const model = provider?.models[modelID]
-  return model?.limit.context ?? null
+  try {
+    const [catalog, settings] = await Promise.all([
+      sdk.config.providers({ directory }, { throwOnError: true }),
+      sdk.session.config.get({ sessionID, directory }, { throwOnError: true }),
+    ])
+    const model = catalog.data.providers.find(p => p.id === providerID)?.models[modelID]
+    if (!model) return null
+    return ContextBudget.capacity({
+      model: Provider.Model.parse(model),
+      config: Config.Info.parse(settings.data.config),
+    }).tokens
+  } catch (error) {
+    log.error("failed to resolve session context capacity", { error })
+    return null
+  }
 }
 
 export async function sendUsageUpdate(
-  connection: AgentSideConnection,
+  connection: Pick<AgentSideConnection, "sessionUpdate">,
   sdk: OpenCorvusClient,
   sessionID: string,
   directory: string,
@@ -47,18 +55,20 @@ export async function sendUsageUpdate(
     (m): m is { info: AssistantMessage; parts: SessionMessageResponse["parts"] } => m.info.role === "assistant",
   )
 
-  const lastAssistant = assistantMessages[assistantMessages.length - 1]
-  if (!lastAssistant) return
-
+  // One assistant may span several requests. Only a settled step measures
+  // occupancy, whereas cost is cumulative across the entire conversation.
+  const lastAssistant = assistantMessages.findLast(m => m.parts.some(part => part.type === "step-finish"))
+  const lastRequest = lastAssistant?.parts.findLast(part => part.type === "step-finish")
+  if (!lastAssistant || !lastRequest) return
   const msg = lastAssistant.info
-  const size = await getContextLimit(sdk, msg.providerID, msg.modelID, directory)
+  const size = await getContextLimit(sdk, sessionID, msg.providerID, msg.modelID, directory)
 
   if (!size) {
     // Cannot calculate usage without known context size
     return
   }
 
-  const used = msg.tokens.input + (msg.tokens.cache?.read ?? 0)
+  const used = ContextBudget.usageCount(lastRequest.tokens)
   const totalCost = assistantMessages.reduce((sum, m) => sum + m.info.cost, 0)
 
   await connection

@@ -7,6 +7,8 @@ import { SessionPrompt } from "./prompt/execution"
 import { SessionPromptReplyError, SessionPromptState } from "./prompt/state"
 import { SessionContext } from "./context"
 import { EffectiveConfig } from "@/config/effective"
+import { MissingModelConfigError } from "@/config/model-resolution-error"
+import { ModelNotFoundError } from "@/provider/provider-declarations"
 import { resolveSessionMessageIdentity } from "./message-identity"
 import type { UserMessagePersistenceHooks } from "./prompt/parts"
 import { preflightUserMessageModel, preparedUserMessageFromPreflight } from "./prompt/parts"
@@ -104,7 +106,23 @@ export namespace SessionWake {
     userAuthored?: boolean
   }
 
-  export type WakeCompletion = { ok: true } | { ok: false; error: string; cancellation?: ExecutionCancellationOrigin }
+  export type WakeCompletion =
+    | { ok: true }
+    | { ok: false; error: string; retryable?: boolean; cancellation?: ExecutionCancellationOrigin }
+
+  /** Only authoritative failures override the scheduler's bounded retry policy. */
+  export function failureRetryability(error: unknown): boolean | undefined {
+    const failure = error instanceof SessionPromptReplyError ? error.assistantError : error
+    if (Message.APIError.isInstance(failure)) return failure.data.isRetryable
+    if (Message.AuthError.isInstance(failure) || MissingModelConfigError.isInstance(failure) ||
+      ModelNotFoundError.isInstance(failure) || Message.PromptBudgetOverflowError.isInstance(failure) ||
+      Message.ToolSchemaBudgetError.isInstance(failure)) return false
+  }
+
+  function failureDetails(error: unknown) {
+    const retryable = failureRetryability(error)
+    return retryable === undefined ? {} : { retryable }
+  }
   export type WakeActivation = { owner: AbortSignal } | { replyMessageID: string }
   export type WakeReceipt = {
     sessionID: string
@@ -252,6 +270,7 @@ export namespace SessionWake {
       reply.resolve({
         ok: false,
         error: err instanceof Error ? err.message : String(err),
+        ...failureDetails(err),
         ...(isExecutionCancellationError(err) ? { cancellation: err.origin } : {}),
       })
     })
@@ -274,6 +293,9 @@ export namespace SessionWake {
           const prior = await completedReplyToUserMessage(input.sessionID, input.messageID, true)
           throwIfOperatorStoppedInput(input.sessionID, input.messageID, prior)
           input.signal.throwIfAborted()
+          if (prior?.info.role === "assistant" && failureRetryability(prior.info.error) === false) {
+            throw new SessionPromptReplyError(input.sessionID, prior.info.id, prior.info.error)
+          }
         }
         let localOwner: AbortSignal | undefined
         let startedOwner = false
@@ -308,6 +330,7 @@ export namespace SessionWake {
           input.replySettled({
             ok: false,
             error: failure?.data.message ?? failure?.name ?? `Session ${input.sessionID} failed to answer ${input.messageID}`,
+            ...failureDetails(failure),
             ...(cancellation ? { cancellation } : {}),
           })
         }

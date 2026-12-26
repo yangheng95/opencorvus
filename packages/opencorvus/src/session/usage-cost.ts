@@ -60,13 +60,12 @@ export const getUsage = fn(
       const usage = input.metadata?.[provider]?.usage
       if (usage && typeof usage === "object" && !Array.isArray(usage)) return usage[field]
     }
-    const cacheWriteInputTokens = safe(
-      (input.usage.inputTokenDetails?.cacheWriteTokens ??
+    const reportedWrites = input.usage.inputTokenDetails?.cacheWriteTokens ??
         input.metadata?.["anthropic"]?.["cacheCreationInputTokens"] ??
         providerUsage("bedrock", "cacheWriteInputTokens") ??
         providerUsage("venice", "cacheCreationInputTokens") ??
-        0) as number,
-    )
+        0
+    const cacheWriteInputTokens = safe(reportedWrites as number)
 
     // Gemini Interactions reports tool-use prompt tokens in usage.raw.total_tool_use_tokens
     // separately from total_input_tokens; include them once when omitted from normalized input.
@@ -79,48 +78,31 @@ export const getUsage = fn(
       return 0
     })
 
-    // AI SDK 7 owns the provider-specific input convention and exposes the
-    // normalized non-cache count. Only fall back to subtraction for adapters
-    // that do not supply that detail.
-    const adjustedInputTokens =
-      safe(input.usage.inputTokenDetails?.noCacheTokens ?? inputTokens - cacheReadInputTokens - cacheWriteInputTokens) +
-      interactionsToolUseTokens
-
-    const parentChildConsistent =
-      reasoningTokens <= outputTokens &&
-      textOutputTokens + reasoningTokens <= outputTokens &&
-      cacheReadInputTokens <= inputTokens + cacheReadInputTokens &&
-      (input.usage.inputTokenDetails?.noCacheTokens === undefined
-        ? cacheReadInputTokens + cacheWriteInputTokens <= inputTokens ||
-          // Some adapters supply inputTokens without cache write tokens (e.g. Anthropic metadata fallback)
-          input.usage.inputTokenDetails?.cacheWriteTokens === undefined
-        : input.usage.inputTokenDetails.noCacheTokens >= 0) &&
-      (input.usage.inputTokenDetails?.cacheReadTokens === undefined ||
-        input.usage.inputTokenDetails.cacheReadTokens <= inputTokens) &&
-      (input.usage.inputTokenDetails?.cacheWriteTokens === undefined ||
-        input.usage.inputTokenDetails.cacheWriteTokens <= inputTokens)
-
-    const measured = baseMeasured && rawCountsValid && parentChildConsistent
-
     const isAnthropicFamily =
       input.model.api.npm === "@ai-sdk/anthropic" ||
       input.model.api.npm === "@ai-sdk/amazon-bedrock" ||
       input.model.api.npm === "@ai-sdk/google-vertex/anthropic"
 
-    const componentTotal =
-      adjustedInputTokens + textOutputTokens + reasoningTokens + cacheReadInputTokens + cacheWriteInputTokens
-
-    const total = iife(() => {
-      // Anthropic doesn't provide total_tokens, also ai sdk will vastly undercount if we
-      // don't compute from components
-      if (isAnthropicFamily || interactionsToolUseTokens > 0) {
-        return componentTotal
-      }
-      if (input.usage.totalTokens === undefined || input.usage.totalTokens === null) {
-        return componentTotal
-      }
-      return safe(input.usage.totalTokens)
-    })
+    // Normalized input includes cache reads. Metadata-only writes can sit
+    // outside that parent, as can writes explicitly separated by Anthropic.
+    const details = input.usage.inputTokenDetails
+    const metadataWrites = details?.cacheWriteTokens == null && cacheWriteInputTokens > 0
+    const reportedTotal = input.usage.totalTokens
+    const separateWrites = (isAnthropicFamily || metadataWrites) && (
+      details?.noCacheTokens != null
+        ? details.noCacheTokens + cacheReadInputTokens === inputTokens
+        : reportedTotal === inputTokens + cacheWriteInputTokens + outputTokens ||
+          (reportedTotal == null && (metadataWrites || cacheReadInputTokens + cacheWriteInputTokens > inputTokens))
+    )
+    const normalizedInput = inputTokens + (separateWrites ? cacheWriteInputTokens : 0)
+    const uncached = safe(details?.noCacheTokens ?? normalizedInput - cacheReadInputTokens - cacheWriteInputTokens)
+    const adjustedInputTokens = uncached + interactionsToolUseTokens
+    const total = adjustedInputTokens + cacheReadInputTokens + cacheWriteInputTokens + textOutputTokens + reasoningTokens
+    const measured = baseMeasured && rawCountsValid && validOptionalCount(reportedWrites) &&
+      uncached + cacheReadInputTokens + cacheWriteInputTokens === normalizedInput &&
+      textOutputTokens + reasoningTokens === outputTokens &&
+      (reportedTotal == null || reportedTotal === total ||
+        (interactionsToolUseTokens > 0 && reportedTotal + interactionsToolUseTokens === total))
 
     const cacheWrite1hInputTokens = iife(() => {
       if (!isAnthropicFamily || cacheWriteInputTokens <= 0) return 0

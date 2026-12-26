@@ -110,6 +110,18 @@ export function operatorStoppedTarget(error: unknown, sessionID: string | null):
   return !!sessionID && isExecutionCancellationError(error) && isOperatorSessionStop(error.origin, sessionID)
 }
 
+class AutomationWakeFailure extends Error {
+  constructor(readonly completion: Extract<SessionWake.WakeCompletion, { ok: false }>) {
+    super(`Scheduled Automation Session wake failed: ${completion.error}`)
+  }
+}
+
+export function isPermanentWakeFailure(error: unknown): boolean {
+  return error instanceof AutomationWakeFailure
+    ? error.completion.retryable === false
+    : SessionWake.failureRetryability(error) === false
+}
+
 function assertWakeCompleted(completion: SessionWake.WakeCompletion): void {
   if (completion.ok) return
   if (completion.cancellation) {
@@ -120,7 +132,7 @@ function assertWakeCompleted(completion: SessionWake.WakeCompletion): void {
       origin: completion.cancellation,
     })
   }
-  throw new Error(`Scheduled Automation Session wake failed: ${completion.error}`)
+  throw new AutomationWakeFailure(completion)
 }
 
 function findExactAutomationWake(input: {

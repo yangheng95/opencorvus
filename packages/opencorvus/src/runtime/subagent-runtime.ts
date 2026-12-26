@@ -846,15 +846,16 @@ export namespace SubagentRuntime {
       if (entry.status === "running") throw new Session.BusyError(input.sessionID)
       return { snapshot: entry, cancelled: false }
     }
-    const cancelled = entry.status === "running"
-    if (cancelled) {
+    const requested = entry.status === "running" && !entry.handle.signal.aborted
+    if (entry.status === "running") {
       const reason = input.reason ?? `Cancelled by parent session ${input.parentSessionID}`
-      await entry.handle.cancel({ reason })
+      if (requested) await entry.handle.cancel({ reason })
       if (entry.status === "running") {
         using local = observeSettlements(store, [entry])
         await local.promise
       }
     }
-    return { snapshot: snapshotsOf([entry])[0]!, cancelled }
+    const snapshot = snapshotsOf([entry])[0]!
+    return { snapshot, cancelled: requested && snapshot.status === "aborted" && entry.handle.cancellationReason !== undefined }
   }
 }

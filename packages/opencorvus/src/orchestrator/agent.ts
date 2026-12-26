@@ -262,11 +262,11 @@ export namespace Orchestrator {
       //    Message so the provider and transcript share the same current input.
       //    A wake can span multiple model turns while dispatch_agent waits for
       //    a child, so the contract resolves DB-backed task context per turn.
+      const sessionModel = { providerID: model.providerID, modelID: model.id }
       const orchestratorGenomePin = ensureSessionGenomePin({
         sessionID: agentSession.id,
         projectID: task.project_id,
-        providerID: model.providerID,
-        modelID: model.id,
+        ...sessionModel,
         apiModelID: model.api.id,
         catalogFamily: model.family,
         configRevision: canonicalWireSha256("rsi-config", schedulerConfig),
@@ -278,7 +278,7 @@ export namespace Orchestrator {
           schedulerCapability,
           schedulerDispatchAgents,
           schedulerProjectDirectory,
-          agentSession.id, { providerID: model.providerID, modelID: model.id },
+          agentSession.id, sessionModel,
         ),
       )
       const stableSystemPrefix = systemContext.parts.slice(0, 2)
@@ -509,7 +509,7 @@ export namespace Orchestrator {
               input: {
                 sessionID: agentSession.id,
                 author: taskCreator.actor,
-                model: { providerID: model.providerID, modelID: model.api.id },
+                model: sessionModel,
                 agent: "orchestrator",
                 byteMaterializationProjectID: agentSession.projectID,
                 noReply: true,
@@ -522,7 +522,7 @@ export namespace Orchestrator {
             {
               input: orchestratorControlPromptInput({
                 session: agentSession,
-                model: { providerID: model.providerID, modelID: model.api.id },
+                model: sessionModel,
                 control: currentControlMessage,
               }),
               hooks: {
@@ -540,7 +540,7 @@ export namespace Orchestrator {
         if (currentControlMessage && !materializeCreatorBeforeTypedControl) {
           const materialized = await materializeOrReuseCurrentOrchestratorControlMessage({
             session: agentSession,
-            model: { providerID: model.providerID, modelID: model.api.id },
+            model: sessionModel,
             control: currentControlMessage,
             commitParticipantDelivery,
             beforeVisibilityEffects: () =>
@@ -624,7 +624,7 @@ export namespace Orchestrator {
                     ? ((await SessionPrompt.prompt({
                         sessionID: agentSession.id,
                         author: taskCreator.actor,
-                        model: { providerID: model.providerID, modelID: model.api.id },
+                        model: sessionModel,
                         agent: "orchestrator",
                         byteMaterializationProjectID: agentSession.projectID,
                         parts: partsWithIds,

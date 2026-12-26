@@ -329,14 +329,53 @@ export function createTaskRetentionService(cancelTask: (taskID: string, options:
     }
   }
 
+  type RuntimeOwner = Pick<Session.Info, "id" | "directory">
+
+  async function disposeSessionRuntimes(
+    owners: RuntimeOwner[],
+    signal?: AbortSignal,
+    residue = new Map<string, { path: string; message: string }>(),
+  ) {
+    signal?.throwIfAborted()
+    await joinAll([...Map.groupBy(owners, owner => owner.directory)].map(([directory, sessions]) =>
+      Instance.tryProvideActive({
+        directory,
+        signal,
+        fn: async () => {
+          const [{ getBrowserUseService }, { getComputerUseService }] = await Promise.all([
+            import("@/browser-use/service"),
+            import("@/computer-use/service"),
+          ])
+          signal?.throwIfAborted()
+          await joinAll(sessions.map(async ({ id }) => {
+            const releases = [
+              ["mcp", () => HostSessionMcpRuntime.dispose(id)],
+              ["browser", () => getBrowserUseService().disposeConversation(id)],
+              ["computer", () => getComputerUseService().disposeConversation(id)],
+            ] as const
+            const results = await Promise.allSettled(releases.map(async ([, dispose]) => dispose()))
+            for (const [index, result] of results.entries()) {
+              const path = `session/${id}/${releases[index]![0]}`
+              if (result.status === "fulfilled") residue.delete(path)
+              else residue.set(path, { path, message: String(result.reason) || "Resource release failed" })
+            }
+          }))
+        },
+      }),
+    ))
+    return [...residue.values()]
+  }
+
   async function replaySessionDeletion(
     sessionID: string,
     input: {
       projectID?: string
+      signal?: AbortSignal
       authority: SessionDeletionReplayAuthority
     },
   ): Promise<SessionDeleteResult | undefined> {
     const current = Instance.current()
+    let physicalOwners: RuntimeOwner[] = []
     const resumedCleanup = await resumeSessionDeletionCleanup(sessionID, (manifest) => {
       if (
         (input.projectID && input.projectID !== manifest.projectID) ||
@@ -345,6 +384,7 @@ export function createTaskRetentionService(cancelTask: (taskID: string, options:
         throw new NotFoundError({ message: `Session not found: ${sessionID}` })
       }
       assertSessionDeletionReplayAuthority(sessionID, manifest.rootIdentity, input.authority)
+      physicalOwners = manifest.targets.map(({ sessionID: id, directory }) => ({ id, directory }))
     })
     if (resumedCleanup?.status === "in_progress") {
       throw new SessionDeletionInProgressError({
@@ -355,14 +395,15 @@ export function createTaskRetentionService(cancelTask: (taskID: string, options:
       })
     }
     if (resumedCleanup?.status === "committed") {
+      const residue = [...await disposeSessionRuntimes(physicalOwners, input.signal), ...resumedCleanup.residue]
       return SessionDeleteResult.parse({
         ok: true,
-        status: resumedCleanup.residue.length > 0 ? "physically_deleted_with_residue" : "physically_deleted",
+        status: residue.length > 0 ? "physically_deleted_with_residue" : "physically_deleted",
         sessionID,
         sessionHistoryRetained: false,
         authorizationAuditRetained: true,
         cleanupOperationID: resumedCleanup.operationID,
-        residue: resumedCleanup.residue,
+        residue,
       })
     }
     const retainedRetry = Database.use((db) => {
@@ -386,9 +427,18 @@ export function createTaskRetentionService(cancelTask: (taskID: string, options:
           taskIDs: active.map((task) => task.id),
         })
       }
-      return { tasks: tasks.map(taskCleanupTarget), worktrees: sessionDeletionWorktrees(db, retainedRoot.project_id, sessionIDs) }
+      // Prompt selection excludes tombstones. Retained rows still identify every runtime owner.
+      const owners: RuntimeOwner[] = []
+      for (let offset = 0; offset < sessionIDs.length; offset += 64) {
+        owners.push(...db.select({ id: SessionTable.id, directory: SessionTable.directory })
+          .from(SessionTable)
+          .where(and(eq(SessionTable.project_id, retainedRoot.project_id), inArray(SessionTable.id, sessionIDs.slice(offset, offset + 64))))
+          .all())
+      }
+      return { owners, tasks: tasks.map(taskCleanupTarget), worktrees: sessionDeletionWorktrees(db, retainedRoot.project_id, sessionIDs) }
     })
     if (!retainedRetry) return
+    const runtimeResidue = await disposeSessionRuntimes(retainedRetry.owners, input.signal)
     await removeTombstonedTaskProjections(retainedRetry.tasks)
     return SessionDeleteResult.parse({
       ok: true,
@@ -396,7 +446,7 @@ export function createTaskRetentionService(cancelTask: (taskID: string, options:
       sessionID,
       sessionHistoryRetained: true,
       authorizationAuditRetained: true,
-      residue: await cleanupSessionWorktrees(retainedRetry.worktrees.values()),
+      residue: [...runtimeResidue, ...await cleanupSessionWorktrees(retainedRetry.worktrees.values())],
     })
   }
 
@@ -422,6 +472,7 @@ export function createTaskRetentionService(cancelTask: (taskID: string, options:
     signal?.throwIfAborted()
     const current = Instance.current()
     const replay = await replaySessionDeletion(sessionID, {
+      signal,
       projectID: input?.projectID,
       authority: { surface: "internal" },
     })
@@ -483,7 +534,6 @@ export function createTaskRetentionService(cancelTask: (taskID: string, options:
       if (!options.allowTreeExpansion && cancellation.promptSessions.length !== ids.length) {
         throw new SessionDeletionRuntimeNotSettledError(`Session tree ${sessionID} gained retained history before physical deletion`)
       }
-      const sessionsByDirectory = Map.groupBy(cancellation.promptSessions, session => session.directory)
       const reason = `Session tree ${sessionID} deleted before the Tool invocation ran`
       signal?.throwIfAborted()
       await PermissionAuthority.cancelPendingForSessions(ids, reason, "system", {
@@ -519,37 +569,7 @@ export function createTaskRetentionService(cancelTask: (taskID: string, options:
         ...(options.allowTreeExpansion ? { maxBatchesPerPage: 1 } : {}),
       })
       signal?.throwIfAborted()
-      await joinAll(
-        [...sessionsByDirectory].map(([directory, sessions]) =>
-          Instance.tryProvideActive({
-            directory,
-            signal,
-            fn: async () => {
-              signal?.throwIfAborted()
-              await joinAll(
-                sessions.map(async ({ id }) => {
-                  const [{ getBrowserUseService }, { getComputerUseService }] = await Promise.all([
-                    import("@/browser-use/service"),
-                    import("@/computer-use/service"),
-                  ])
-                  signal?.throwIfAborted()
-                  const releases = [
-                    ["mcp", () => HostSessionMcpRuntime.dispose(id)],
-                    ["browser", () => getBrowserUseService().disposeConversation(id)],
-                    ["computer", () => getComputerUseService().disposeConversation(id)],
-                  ] as const
-                  const results = await Promise.allSettled(releases.map(async ([, dispose]) => dispose()))
-                  for (const [index, result] of results.entries()) {
-                    const path = `session/${id}/${releases[index]![0]}`
-                    if (result.status === "fulfilled") runtimeResidue.delete(path)
-                    else runtimeResidue.set(path, { path, message: String(result.reason) || "Resource release failed" })
-                  }
-                }),
-              )
-            },
-          }),
-        ),
-      )
+      await disposeSessionRuntimes(cancellation.promptSessions, signal, runtimeResidue)
     }
     const rootMetadata = root.metadata as Record<string, unknown> | undefined
     if (
@@ -682,6 +702,7 @@ export function createTaskRetentionService(cancelTask: (taskID: string, options:
     const claim = claimSessionDeletionCleanup(cleanupPlan)
     if (!claim.acquired) {
       const joined = await replaySessionDeletion(sessionID, {
+        signal,
         projectID: root.projectID,
         authority: { surface: "internal" },
       })
@@ -781,6 +802,7 @@ export function createTaskRetentionService(cancelTask: (taskID: string, options:
         reconciliationError = failure
       }
       if (winner?.status === "committed") {
+        await disposeSessionRuntimes(deletionSessions, signal, runtimeResidue)
         return SessionDeleteResult.parse({
           ok: true,
           status: runtimeResidue.size + winner.residue.length > 0 ? "physically_deleted_with_residue" : "physically_deleted",

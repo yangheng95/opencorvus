@@ -31,6 +31,7 @@ import {
   findAutomationWake,
   resumeAutomationWake,
   executePublicWake,
+  isPermanentWakeFailure,
   operatorStoppedTarget,
 } from "./wake"
 import { settledWork } from "@/util/queue"
@@ -188,6 +189,7 @@ export async function executeRecurring(
     ).map((run) => [run.id, run] as const),
   )
   type TargetResult =
+    | { kind: "already_failed" }
     | { kind: "succeeded"; sessionID: string }
     | { kind: "target_deleted" }
     | { kind: "owner_unresolved" }
@@ -217,6 +219,7 @@ export async function executeRecurring(
     const prior = projectAutomationRunInTransaction(tx, persisted)
     if (prior.outcome !== "running" && prior.outcome !== "retry_wait") return
     const value = result.status === "fulfilled" ? result.value : undefined
+    if (value?.kind === "already_failed") throw new Error(`Automation run ${runID} lost its terminal receipt`)
     if (value?.kind === "succeeded") assertAutomationRunProjectOwner(tx, prior, false)
     tx.insert(AutomationRunReceiptTable)
       .values({
@@ -275,6 +278,7 @@ export async function executeRecurring(
         targetFence.touch("wake admission")
         const reserved = reservedRuns.get(runIDs[index]!)
         try {
+          if (reserved?.outcome === "failed") return { kind: "already_failed" as const }
           if (reserved?.outcome === "succeeded") {
             if (!reserved.session_id)
               throw new Error(`Succeeded Automation run ${reserved.id} has no Session authority`)
@@ -344,11 +348,12 @@ export async function executeRecurring(
     }),
   )
   const failures = [...deferred.values()].filter((result) => result.status === "rejected")
+  const retryable = new Set(failures.filter(result => !isPermanentWakeFailure(result.reason)))
   const exhausted = Math.max(job.failure_count + 1, job.attempt_ordinal) >= MAX_FIRE_ATTEMPTS
   inactivityFence.touch("durable fire settlement")
   const { retryAt, nextRun } = advance(read => Database.immediateTransaction((tx) => {
     const { lease, committedAt } = completionLease(tx)
-    const retryAt = failures.length && !exhausted ? automationRetryAt(job.failure_count + 1, committedAt) : null
+    const retryAt = retryable.size && !exhausted ? automationRetryAt(job.failure_count + 1, committedAt) : null
     const nextRun = retryAt
       ? retryAt
       : reschedule
@@ -379,7 +384,8 @@ export async function executeRecurring(
       }
       restoreScheduledAutomationFireFrontierInTransaction(tx, latest)
     }
-    deferred.forEach((result, index) => recordResult(tx, index, result, committedAt, retryAt))
+    deferred.forEach((result, index) => recordResult(tx, index, result, committedAt,
+      result.status === "rejected" && retryable.has(result) ? retryAt : null))
     // This fire is settled. Its lease ends with the receipts that settle
     // it, so the recorded retry time — or the next recurrence — is the
     // only thing deferring the target, and an immediately following

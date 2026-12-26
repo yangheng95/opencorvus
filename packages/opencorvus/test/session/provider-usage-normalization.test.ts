@@ -324,6 +324,7 @@ describe("Provider-neutral usage normalization", () => {
         model: novaModel,
         usage: usage({
           inputTokens: 2048,
+          totalTokens: 2058,
           inputTokenDetails: { noCacheTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 2048 },
           outputTokens: 10,
           outputTokenDetails: { textTokens: 10, reasoningTokens: 0 },
@@ -338,6 +339,7 @@ describe("Provider-neutral usage normalization", () => {
         model: explicitZeroModel,
         usage: usage({
           inputTokens: 2048,
+          totalTokens: 2058,
           inputTokenDetails: { noCacheTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 2048 },
           outputTokens: 10,
           outputTokenDetails: { textTokens: 10, reasoningTokens: 0 },

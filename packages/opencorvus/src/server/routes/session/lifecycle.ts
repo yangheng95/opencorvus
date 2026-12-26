@@ -4,7 +4,7 @@ import { SideChatSourceError } from "@/chat/side-chat-identity"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
 import z from "zod"
-import { Session, SessionStatus } from "@/session"
+import { Session } from "@/session"
 import { Plugin } from "@/plugin"
 import { Todo } from "@/session/todo"
 import { TodoStore } from "@/session/todo-store"
@@ -31,7 +31,6 @@ import { SessionControl } from "@/session/control"
 import { currentControlLease } from "@/engine/control-lease"
 import { SessionPromptOwner } from "@/session/prompt/owner"
 import { SessionPromptState } from "@/session/prompt/state"
-import { SessionInboxRunner } from "@/session/inbox-runner"
 import { Question } from "@/question"
 import { awaitSessionPromptFinishedInScope, cancelSessionPromptInScope } from "@/engine/cancellation-scope"
 import { createExecutionCancellationOrigin } from "@/session/prompt/cancellation"
@@ -469,27 +468,16 @@ export function SessionLifecycleRoutes() {
             owner.generation !== SessionPromptState.localOwnerGeneration(sessionID, session.directory)
           ) return c.json(false)
         }
-        if (expectedInputMessageID !== undefined) {
-          const current = SessionStatus.executionOccurrence(session.id)
-          const executingCurrent =
-            current?.inputMessageID === expectedInputMessageID &&
-            Boolean(current.status && SessionStatus.isExecuting(current.status))
-          const preparingOrTracked = SessionInboxRunner.hasLocalTurnForInput(
-            session.id,
-            session.directory,
-            expectedInputMessageID,
-          )
-          if (!executingCurrent && !preparingOrTracked) return c.json(false)
-        }
-        await port.submit({
+        const receipt = await port.submit({
           type: "interrupt",
           submissionID: resolveRequestID(c),
           surface: "session",
           reason: "session aborted",
+          expectedInputMessageID,
           clearInbox: clearInbox === true,
           ...(stopBackground === true ? { stopBackground: true } : {}),
         })
-        return c.json(true)
+        return c.json(receipt.detail?.aborted === true)
       },
     )
 
