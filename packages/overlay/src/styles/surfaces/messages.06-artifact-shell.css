@@ -185,7 +185,12 @@
 }
 
 .msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Chart"] .msg-artifact-vega {
-  padding: var(--ui-gap-xl) var(--ui-gap-2xl);
+  padding-block: var(--ui-gap-xl);
+  padding-inline-start: var(--ui-gap-2xl);
+}
+
+.msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Chart"] .msg-artifact-vega.vega-embed.has-actions {
+  padding-inline-end: calc(38px * var(--ui-scale) + var(--ui-gap-2xl));
 }
 
 .msg-artifact[data-artifact-workspace]:popover-open .msg-artifact__body {
@@ -213,9 +218,12 @@
 }
 
 .msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Table"] .msg-artifact__body,
-.msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Network"] .msg-artifact__body,
-.msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Diff"] .msg-artifact__body {
+.msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Network"] .msg-artifact__body {
   grid-template-rows: auto minmax(0, 1fr) auto;
+}
+
+.msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Diff"] .msg-artifact__body {
+  grid-template-rows: minmax(0, 1fr) auto;
 }
 
 .msg-artifact[data-artifact-workspace]:popover-open[data-artifact-renderer="Terminal"] .msg-artifact__body {

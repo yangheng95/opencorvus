@@ -221,10 +221,37 @@
   border-bottom: var(--oc-border-width) solid var(--border);
 }
 
-.msg-artifact-code,
-.msg-artifact-diff {
+.msg-artifact-code {
   min-height: calc(220px * var(--ui-scale));
   max-height: calc(560px * var(--ui-scale));
+  background: var(--surface);
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--session-scrollbar-track);
+}
+
+.msg-artifact-diff__viewport {
+  position: relative;
+  min-height: calc(220px * var(--ui-scale));
+  max-height: calc(560px * var(--ui-scale));
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--session-scrollbar-track);
+  background: var(--surface);
+}
+
+.msg-artifact-diff__surface {
+  display: flex;
+  flex-direction: column;
+  min-width: max(100%, calc(560px * var(--ui-scale)));
+  min-height: 100%;
+}
+
+.msg-artifact-diff {
+  flex: 1 1 auto;
+  min-height: calc(180px * var(--ui-scale));
+  max-height: none;
+  overflow: visible;
   background: var(--surface);
 }
 
@@ -235,26 +262,14 @@
   background: transparent;
 }
 
-.msg-artifact-code {
-  overflow: auto;
-  scrollbar-width: thin;
-  scrollbar-color: var(--scrollbar-thumb) var(--session-scrollbar-track);
-}
-
-.msg-artifact-diff {
-  overflow: hidden;
-}
-
 .msg-artifact-diff > .cm-mergeView {
   height: 100%;
-  max-height: inherit;
-  overflow: auto;
-  scrollbar-width: thin;
-  scrollbar-color: var(--scrollbar-thumb) var(--session-scrollbar-track);
+  max-height: none;
+  overflow: visible;
 }
 
 .msg-artifact-diff .cm-mergeViewEditors {
-  min-width: max(100%, calc(560px * var(--ui-scale)));
+  min-width: 100%;
 }
 
 .msg-artifact-diff .cm-mergeViewEditor {
@@ -312,8 +327,12 @@
 }
 
 .msg-artifact-diff__labels {
+  position: sticky;
+  top: 0;
+  z-index: var(--ui-z-sticky);
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  background: var(--surface);
   border-bottom: var(--oc-border-width) solid var(--border);
 }
 

@@ -151,9 +151,11 @@ export function RenderableCardPart(props: {
       </Match>
       <Match when={variant("interactive-artifact")}>
         {(part) => (
-          <ViewportContent estimate={128}>
-            <InteractiveArtifactPart part={part()} />
-          </ViewportContent>
+          <div class="msg-artifact-anchor" data-artifact-anchor={part().artifactID}>
+            <ViewportContent estimate={128}>
+              <InteractiveArtifactPart part={part()} />
+            </ViewportContent>
+          </div>
         )}
       </Match>
       <Match

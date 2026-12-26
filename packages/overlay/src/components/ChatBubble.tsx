@@ -1,4 +1,4 @@
-import { For, Match, Show, Switch, createMemo } from "solid-js"
+import { For, Match, Show, Switch, createMemo, createSignal } from "solid-js"
 
 import type { CardNode } from "../store/card-tree"
 import { rootTaskSessionID, activeTaskID } from "../store/board"
@@ -15,6 +15,7 @@ import { agentIdentityLabel, isGoalControllerMessage, normalizeAgentRole, userMe
 import { cardDurationMs } from "../utils/card-timing"
 import { formatDuration } from "../utils/time"
 import { sendOperatorSteer, type OperatorSteerResult } from "../services/task"
+import { currentTraceDirectory } from "../services/trace-directory"
 import { localeTag, t } from "../utils/i18n"
 import { OperatorSteerBox, OperatorSteerForm, createOperatorSteerController } from "./OperatorSteerBox"
 import { Avatar } from "./Avatar"
@@ -22,6 +23,7 @@ import { CardErrorReasonIndicator } from "./CardHeaderChrome"
 import { Card } from "./Card"
 import { CardParts } from "./CardParts"
 import { ReviewStreamSection } from "./ReviewStreamSection"
+import { TracePanel } from "./TracePanel"
 import { storeCardNode } from "./StoreCardNode"
 import { Button } from "./ui/Button"
 import { Badge } from "./ui/Badge"
@@ -255,6 +257,16 @@ export function ChatBubble(props: { node: CardNode; depth: number; collapsible?:
     setExpanded(!expanded())
   }
 
+  const traceSessionID = createMemo(() =>
+    activeTaskID() && props.node.kind === "agent" ? props.node.sessionID : undefined,
+  )
+  const [traceOpen, setTraceOpen] = createSignal(false)
+  const onTraceToggle = () => {
+    if (!traceSessionID()) return
+    if (!expanded()) setExpanded(true)
+    setTraceOpen((value) => !value)
+  }
+
   const steerTargetSessionID = createMemo(() => workerSteerTargetSessionID(props.node, rootTaskSessionID()))
 
   const onOperatorSteer = async (sessionID: string, requestID: string, message: string) => {
@@ -379,6 +391,13 @@ export function ChatBubble(props: { node: CardNode; depth: number; collapsible?:
           <Show when={expanded()}>
             <div class="chat-bubble__body">
               <div class="chat-bubble__body-inner">
+                <Show when={traceOpen() && traceSessionID()}>
+                  <TracePanel
+                    sessionID={traceSessionID()!}
+                    directory={currentTraceDirectory()}
+                    onClose={() => setTraceOpen(false)}
+                  />
+                </Show>
                 <Show
                   when={hookReview(props.node)}
                   fallback={<Show when={props.node.parts.length > 0 || props.node.structuredResponses?.length}>{renderBodyParts()}</Show>}
@@ -416,10 +435,12 @@ export function ChatBubble(props: { node: CardNode; depth: number; collapsible?:
             </div>
           </Show>
         </div>
-        <Show when={hasFinalTurnOutput() || steerTargetSessionID() || Boolean(turnForkBoundary())}>
+        <Show when={hasFinalTurnOutput() || steerTargetSessionID() || Boolean(traceSessionID()) || Boolean(turnForkBoundary())}>
           <ConversationTurnControl
             node={props.node}
             copyText={hasFinalTurnOutput() ? answerText() : undefined}
+            traceOpen={traceOpen()}
+            onTraceToggle={traceSessionID() ? onTraceToggle : undefined}
             agentSteerOpen={steerController.open()}
             onAgentSteerToggle={steerTargetSessionID() ? onAgentSteerToggle : undefined}
             forkTurnMode={turnForkBoundary()?.mode}

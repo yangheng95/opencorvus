@@ -63,7 +63,8 @@ export function FilePreviewArtifact(props: {
     <ArtifactFrame
       payload={published(props.payload) ? props.payload : undefined}
       title={props.payload.title}
-      kind={t("artifact.kind.file-preview@1")}
+      kind="File"
+      kindLabel={t("artifact.kind.file-preview@1")}
       downloads={props.downloads}
       headerActions={headerActions()}
     >

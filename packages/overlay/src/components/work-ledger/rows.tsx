@@ -108,9 +108,10 @@ export function WorkLedgerRowView(props: {
   })
   const presentationTitle = () => workLedgerConversationTitle(row(), props.conversationOrdinal)
   const tooltipTitle = () => props.conversationOrdinal === undefined ? row().title.trim() : presentationTitle()
-  const actionsLabel = () => props.conversationOrdinal === undefined
-    ? t("work_ledger.action.more")
-    : t("work_ledger.action.more_for", { title: presentationTitle() })
+  const actionsLabel = () => {
+    const title = presentationTitle().trim()
+    return title ? t("work_ledger.action.more_for", { title }) : t("work_ledger.action.more")
+  }
   const tooltipFolderName = () => {
     const directory = row().directory.trim()
     return directory ? projectDirectoryLabel(directory, "").name.trim() : ""

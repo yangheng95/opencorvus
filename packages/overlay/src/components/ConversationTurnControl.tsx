@@ -24,6 +24,8 @@ function formatInteger(value: number): string {
 export interface ConversationTurnControlProps {
   node: CardNode
   copyText?: string
+  traceOpen?: boolean
+  onTraceToggle?: () => void
   agentSteerOpen?: boolean
   onAgentSteerToggle?: () => void
   forkTurnMode?: "before_message" | "through_message"
@@ -165,6 +167,23 @@ export function ConversationTurnControl(props: ConversationTurnControlProps) {
             onClick={() => void forkTurn()}
           >
             <Icon name={forking() ? "loading" : "git-fork"} />
+          </Button>
+        </Show>
+        <Show when={props.onTraceToggle}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            tone="neutral"
+            class="conversation-turn-control__trace"
+            data-chrome="icon-action"
+            data-ui="conversation-turn-trace"
+            data-state={props.traceOpen ? "open" : "closed"}
+            aria-expanded={props.traceOpen}
+            aria-label={t("card.inspect_agent_trace")}
+            onClick={() => props.onTraceToggle?.()}
+          >
+            <Icon name="log-lines" />
           </Button>
         </Show>
         <Show when={props.onAgentSteerToggle}>

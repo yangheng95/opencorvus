@@ -170,6 +170,45 @@ function focusWorkspaceSearchField(view: HTMLElement, selectQuery = false): bool
   return true
 }
 
+let terminalFocusGeneration = 0
+
+function focusTerminalInput(view: HTMLElement): boolean {
+  const focusedPane = view.querySelector<HTMLElement>('.terminal-panel__pane[data-focused="true"]') ?? view
+  const input = focusedPane.querySelector<HTMLTextAreaElement>("textarea.xterm-helper-textarea")
+  if (!input?.isConnected || input.disabled) return false
+  input.focus({ preventScroll: true })
+  return input.ownerDocument.activeElement === input
+}
+
+function scheduleTerminalFocus(tabID: string): void {
+  const generation = ++terminalFocusGeneration
+  const origin = document.activeElement
+  const authority = captureApiAuthority()
+  const epoch = boardStore.selectEpoch
+  const directory = activeDirectory()
+  const canFocus = () =>
+    generation === terminalFocusGeneration &&
+    isApiAuthorityCurrent(authority) &&
+    ownsWorkspaceSelection(epoch) &&
+    activeDirectory() === directory &&
+    rightDockOpen() &&
+    (rightDockActiveTabID() === tabID || rightDockSplitTabID() === tabID) &&
+    (document.activeElement === origin ||
+      document.activeElement === document.body ||
+      document.activeElement === null ||
+      Boolean(rightDockViewElement(tabID)?.contains(document.activeElement)))
+
+  const attempt = (remaining: number) => {
+    if (!canFocus()) return
+    const view = rightDockViewElement(tabID)
+    if (view && focusTerminalInput(view)) return
+    if (remaining <= 0) return
+    requestAnimationFrame(() => attempt(remaining - 1))
+  }
+
+  scheduleRightDockReveal(tabID, () => attempt(20))
+}
+
 export function handleRightDockTextShortcut(
   event: KeyboardEvent & { currentTarget: HTMLDivElement },
   fileShortcuts: FileEditorTextShortcuts | undefined,
@@ -319,7 +358,7 @@ export function openNewTerminalTab(
     },
     { reveal: options?.reveal ?? true },
   )
-  if (options?.reveal !== false) scheduleRightDockReveal(tabID)
+  if (options?.reveal !== false) scheduleTerminalFocus(tabID)
 }
 
 export function openOrFocusTerminalTab(): void {
@@ -327,7 +366,7 @@ export function openOrFocusTerminalTab(): void {
   if (existing) {
     showRightDockForExplicitAction()
     selectRightDockTab(existing.id)
-    scheduleRightDockReveal(existing.id)
+    scheduleTerminalFocus(existing.id)
     return
   }
   openNewTerminalTab()

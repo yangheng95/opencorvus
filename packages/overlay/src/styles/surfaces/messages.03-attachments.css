@@ -123,6 +123,7 @@
 .msg-artifact-notebook__code > .msg-artifact-code > .file-editor-view,
 .msg-artifact[data-artifact-renderer="File"]:not(:popover-open) > .msg-artifact__body > .resource-text-preview .file-editor-view,
 .msg-artifact[data-artifact-renderer="Code"]:not(:popover-open) > .msg-artifact__body > .msg-artifact-code[data-read-only="true"] > .file-editor-view {
+  display: block;
   flex: initial;
 }
 
@@ -130,6 +131,7 @@
 .msg-artifact-notebook__code > .msg-artifact-code .cm-editor,
 .msg-artifact[data-artifact-renderer="File"]:not(:popover-open) > .msg-artifact__body > .resource-text-preview .cm-editor,
 .msg-artifact[data-artifact-renderer="Code"]:not(:popover-open) > .msg-artifact__body > .msg-artifact-code[data-read-only="true"] .cm-editor {
+  flex: initial;
   height: auto;
 }
 
@@ -137,6 +139,8 @@
 .msg-artifact-notebook__code > .msg-artifact-code .cm-scroller,
 .msg-artifact[data-artifact-renderer="File"]:not(:popover-open) > .msg-artifact__body > .resource-text-preview .cm-scroller,
 .msg-artifact[data-artifact-renderer="Code"]:not(:popover-open) > .msg-artifact__body > .msg-artifact-code[data-read-only="true"] .cm-scroller {
+  flex: initial;
+  min-height: 0;
   max-height: min(50vh, calc(560px * var(--ui-scale)));
   overscroll-behavior: contain;
 }

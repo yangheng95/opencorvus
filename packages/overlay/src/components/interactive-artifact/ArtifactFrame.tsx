@@ -28,6 +28,7 @@ export const InteractiveArtifactDockContext = createContext<InteractiveArtifactD
 export function ArtifactFrame(props: {
   title: string
   kind: string
+  kindLabel?: string
   payload?: InteractiveArtifactPayload
   downloads?: InteractiveArtifact["downloads"]
   exportFiles?: () => ArtifactExport[]
@@ -41,6 +42,9 @@ export function ArtifactFrame(props: {
   children: JSX.Element
 }) {
   let frame: HTMLElement | undefined
+  let expandButton: HTMLButtonElement | undefined
+  let wasImmersive = false
+  let focusRestoreFrame: number | undefined
   const dock = useContext(InteractiveArtifactDockContext)
   const [immersive, setImmersive] = createSignal(false)
   const [actionError, setActionError] = createSignal<{ cause: unknown }>()
@@ -59,8 +63,27 @@ export function ArtifactFrame(props: {
   const syncWorkspace = () => {
     if (!frame) return
     const open = frame.matches(":popover-open")
-    setImmersive(open && frame.hasAttribute("data-artifact-workspace"))
-    if (!open) closeArtifactWorkspace(frame)
+    const nextImmersive = open && frame.hasAttribute("data-artifact-workspace")
+    setImmersive(nextImmersive)
+    if (!open) {
+      closeArtifactWorkspace(frame)
+      if (wasImmersive) {
+        const active = document.activeElement
+        const shouldRestore = !active || active === document.body || frame.contains(active)
+        if (shouldRestore) {
+          if (focusRestoreFrame !== undefined) cancelAnimationFrame(focusRestoreFrame)
+          focusRestoreFrame = requestAnimationFrame(() => {
+            focusRestoreFrame = undefined
+            if (!expandButton?.isConnected) return
+            const currentActive = document.activeElement
+            if (currentActive && currentActive !== document.body && !frame?.contains(currentActive)) return
+            expandButton.scrollIntoView({ block: "nearest", inline: "nearest" })
+            expandButton.focus({ preventScroll: true })
+          })
+        }
+      }
+    }
+    wasImmersive = nextImmersive
   }
   const immersiveLabel = () =>
     immersive()
@@ -89,6 +112,7 @@ export function ArtifactFrame(props: {
 
   onMount(() => frame?.addEventListener("toggle", syncWorkspace))
   onCleanup(() => {
+    if (focusRestoreFrame !== undefined) cancelAnimationFrame(focusRestoreFrame)
     frame?.removeEventListener("toggle", syncWorkspace)
     if (frame) closeArtifactWorkspace(frame)
   })
@@ -110,7 +134,7 @@ export function ArtifactFrame(props: {
         <header class="msg-artifact__header">
           <div class="msg-artifact__identity">
             <span class="msg-artifact__kind">
-              {props.payload ? t(`artifact.kind.${props.payload.renderer}`) : props.kind}
+              {props.payload ? t(`artifact.kind.${props.payload.renderer}`) : (props.kindLabel ?? props.kind)}
             </span>
             <h3 class="msg-artifact__title oc-section-heading">
               <Show
@@ -178,6 +202,9 @@ export function ArtifactFrame(props: {
             </Show>
             {expandable() && (
               <Button
+                ref={(element: HTMLButtonElement) => {
+                  expandButton = element
+                }}
                 type="button"
                 class="msg-artifact__immersive-action"
                 variant="ghost"

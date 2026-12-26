@@ -121,6 +121,29 @@
   }
 }
 
+@container terminal-panel (width < 400px) {
+  .terminal-panel__toolbar {
+    flex-wrap: wrap;
+    row-gap: var(--ui-gap-3xs);
+  }
+
+  .terminal-panel__identity {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
+  .terminal-panel__profile-select {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .terminal-panel__actions {
+    flex-wrap: wrap;
+    margin-inline-start: auto;
+  }
+}
+
 .terminal-panel__cwd {
   min-width: 0;
   overflow: hidden;

@@ -344,12 +344,12 @@ export function TitlebarMenubar(props: { onNewChat: () => Promise<void> }) {
       if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
         const id = menuIDForAccessKey(event.key)
         altPressedOnly = false
-        event.preventDefault()
         if (id) {
+          event.preventDefault()
           openFromKeyboard(id)
           return
         }
-        closeMenu()
+        if (openMenu()) closeMenu()
         return
       } else if (event.key !== "Alt") {
         altPressedOnly = false

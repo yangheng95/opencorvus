@@ -26,6 +26,7 @@ type DiffPayload = Extract<InteractiveArtifactPayload, { renderer: "diff@1" }>
 export function DiffArtifact(props: { stateKey: string; payload: DiffPayload }) {
   const owner = { id: props.stateKey, authority: captureApiAuthority() }
   const initialPosition = artifactDiffPosition(owner.id, owner.authority)
+  let viewport: HTMLDivElement | undefined
   let host: HTMLDivElement | undefined
   let merge: MergeView | undefined
   let changes: ChangeDesc | undefined
@@ -75,11 +76,12 @@ export function DiffArtifact(props: { stateKey: string; payload: DiffPayload }) 
   const find = (side: "original" | "modified") => {
     takeOver()
     const current = merge
+    const scrollContainer = viewport
     const editor = side === "original" ? current?.a : current?.b
-    if (!current || !editor) return
+    if (!current || !scrollContainer || !editor) return
     openSearchPanel(editor)
-    if (current.dom.scrollWidth > current.dom.clientWidth) {
-      current.dom.scrollLeft = side === "modified" ? current.dom.scrollWidth - current.dom.clientWidth : 0
+    if (scrollContainer.scrollWidth > scrollContainer.clientWidth) {
+      scrollContainer.scrollLeft = side === "modified" ? scrollContainer.scrollWidth - scrollContainer.clientWidth : 0
     }
   }
   const language = () => editorLanguage(artifactCodeFilename(props.payload.language))
@@ -144,23 +146,24 @@ export function DiffArtifact(props: { stateKey: string; payload: DiffPayload }) 
       }
     }
     const lifetime = new AbortController()
+    const scrollContainer = viewport ?? current.dom
     const saveRootPosition = () => {
-      if (restoring || !current.dom.isConnected || !current.dom.clientWidth || !current.dom.clientHeight) return
-      rootPosition = { left: current.dom.scrollLeft, top: current.dom.scrollTop }
+      if (restoring || !scrollContainer.isConnected || !scrollContainer.clientWidth || !scrollContainer.clientHeight) return
+      rootPosition = { left: scrollContainer.scrollLeft, top: scrollContainer.scrollTop }
     }
     restore = createAnimationFrameScheduler(() => {
-      if (!restoring || !initialPosition || !current.dom.isConnected || !current.dom.clientWidth || !current.dom.clientHeight) return
-      current.dom.scrollLeft = initialPosition.scroll.left
-      current.dom.scrollTop = initialPosition.scroll.top
+      if (!restoring || !initialPosition || !scrollContainer.isConnected || !scrollContainer.clientWidth || !scrollContainer.clientHeight) return
+      scrollContainer.scrollLeft = initialPosition.scroll.left
+      scrollContainer.scrollTop = initialPosition.scroll.top
     })
     observer = new ResizeObserver(restore.schedule)
     if (initialPosition) {
-      for (const element of [current.dom, current.a.dom, current.b.dom]) observer.observe(element)
+      for (const element of [scrollContainer, current.dom, current.a.dom, current.b.dom]) observer.observe(element)
       restore.schedule()
     }
-    current.dom.addEventListener("scroll", saveRootPosition, { signal: lifetime.signal })
+    scrollContainer.addEventListener("scroll", saveRootPosition, { signal: lifetime.signal })
     for (const name of ["pointerdown", "wheel", "keydown"] as const)
-      current.dom.addEventListener(name, takeOver, { capture: true, passive: true, signal: lifetime.signal })
+      scrollContainer.addEventListener(name, takeOver, { capture: true, passive: true, signal: lifetime.signal })
     onCleanup(() => {
       // Keep the last live root position when removing the reader collapses its layout.
       saveRootPosition()
@@ -191,30 +194,39 @@ export function DiffArtifact(props: { stateKey: string; payload: DiffPayload }) 
   return (
     <ArtifactFrame payload={props.payload} title={props.payload.title} kind="Diff"
       headerActions={<CodeEditorWrappingButton wrapping={wrapping} />}>
-      <div class="msg-artifact-diff__labels">
-        <div class="msg-artifact-diff__side">
-          <span>{props.payload.originalLabel ?? t("artifact.diff.original")}</span>
-          <Button type="button" variant="ghost" tone="neutral" size="sm"
-            aria-label={`${t("code_editor.find")}: ${editorLabel("original")}`}
-            onClick={() => find("original")}>
-            {t("code_editor.find")}
-          </Button>
-        </div>
-        <div class="msg-artifact-diff__side">
-          <span>{props.payload.modifiedLabel ?? t("artifact.diff.modified")}</span>
-          <Button type="button" variant="ghost" tone="neutral" size="sm"
-            aria-label={`${t("code_editor.find")}: ${editorLabel("modified")}`}
-            onClick={() => find("modified")}>
-            {t("code_editor.find")}
-          </Button>
+      <div
+        class="msg-artifact-diff__viewport"
+        ref={(element) => {
+          viewport = element
+        }}
+      >
+        <div class="msg-artifact-diff__surface">
+          <div class="msg-artifact-diff__labels">
+            <div class="msg-artifact-diff__side">
+              <span>{props.payload.originalLabel ?? t("artifact.diff.original")}</span>
+              <Button type="button" variant="ghost" tone="neutral" size="sm"
+                aria-label={`${t("code_editor.find")}: ${editorLabel("original")}`}
+                onClick={() => find("original")}>
+                {t("code_editor.find")}
+              </Button>
+            </div>
+            <div class="msg-artifact-diff__side">
+              <span>{props.payload.modifiedLabel ?? t("artifact.diff.modified")}</span>
+              <Button type="button" variant="ghost" tone="neutral" size="sm"
+                aria-label={`${t("code_editor.find")}: ${editorLabel("modified")}`}
+                onClick={() => find("modified")}>
+                {t("code_editor.find")}
+              </Button>
+            </div>
+          </div>
+          <div
+            class="msg-artifact-diff"
+            ref={(element) => {
+              host = element
+            }}
+          />
         </div>
       </div>
-      <div
-        class="msg-artifact-diff"
-        ref={(element) => {
-          host = element
-        }}
-      />
       <Show when={originalSearch.message() || modifiedSearch.message()}>
         <div class="msg-artifact-diff__search-feedback">
           <div>

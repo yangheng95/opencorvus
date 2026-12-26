@@ -35,12 +35,17 @@ export function conversationNavigationTarget(
   expandFoldedTurnProcessIfNeeded(container, request)
   if (request.artifactID) {
     const artifactID = request.artifactID
+    const escaped = CSS.escape(artifactID)
     return () => {
       if (!container.isConnected) return null
-      // A lazy renderer can mount after the surrounding message. Keep the
-      // request pending until its own frame or docked placeholder is present.
+      // A lazy renderer can mount after the surrounding message. Prefer the
+      // mounted artifact frame, and fall back to its persistent viewport
+      // anchor so off-screen jumps can scroll into view and trigger mounting.
       expandFoldedTurnProcessIfNeeded(container, request)
-      return container.querySelector<HTMLElement>(`[data-artifact-id="${CSS.escape(artifactID)}"]`)
+      return (
+        container.querySelector<HTMLElement>(`[data-artifact-id="${escaped}"]`) ??
+        container.querySelector<HTMLElement>(`[data-artifact-anchor="${escaped}"]`)
+      )
     }
   }
   if (request.payloadIdentity) {
