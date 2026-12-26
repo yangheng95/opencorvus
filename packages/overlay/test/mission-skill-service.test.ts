@@ -149,5 +149,63 @@ describe.serial("Mission Skill service request ownership", () => {
         { path: `mission-skill/${kind}`, directory: scope.directory },
       ])
     })
+
+    test(`preserves shared ${kind} read while any consumer stays active and aborts transport once all consumers abort`, async () => {
+      setAppStore({ connected: true })
+      const firstGate = deferred<void>()
+      const secondGate = deferred<void>()
+      const signals: Array<AbortSignal | undefined> = []
+      const payload = kind === "settings"
+        ? {
+            issues: [],
+            roots: { global: "D:/global/mission-skills", project: "D:/project/.opencorvus/mission-skills" },
+            mission_skills: [],
+          }
+        : { issues: [], mission_skills: [] }
+      __setHostTransportForTest(
+        transport(async (request) => {
+          signals.push(request.signal)
+          const index = signals.length
+          if (index === 1) {
+            await firstGate.promise
+            return { status: 200, ok: true, headers: {}, body: payload }
+          }
+          if (index === 2) {
+            return await new Promise<TransportResponse<unknown>>((_resolve, reject) => {
+              request.signal?.addEventListener(
+                "abort",
+                () => reject(request.signal?.reason ?? new DOMException("Aborted", "AbortError")),
+                { once: true },
+              )
+            })
+          }
+          await secondGate.promise
+          return { status: 200, ok: true, headers: {}, body: payload }
+        }),
+      )
+
+      const scope = { kind: "project" as const, directory: "D:/project" }
+      const abortFirst = new AbortController()
+      const first = load(scope, { signal: abortFirst.signal })
+      const survivor = load(scope)
+      const cancelReason = new DOMException("First tab closed", "AbortError")
+      abortFirst.abort(cancelReason)
+      await expect(first).rejects.toBe(cancelReason)
+      expect(signals[0]?.aborted).toBe(false)
+      firstGate.resolve()
+      await expect(survivor).resolves.toEqual(payload)
+
+      const abortSole = new AbortController()
+      const sole = load(scope, { signal: abortSole.signal })
+      const soleReason = new DOMException("Panel unmounted", "AbortError")
+      abortSole.abort(soleReason)
+      await expect(sole).rejects.toBe(soleReason)
+      expect(signals[1]?.aborted).toBe(true)
+
+      const fresh = load(scope)
+      secondGate.resolve()
+      await expect(fresh).resolves.toEqual(payload)
+      expect(signals).toHaveLength(3)
+    })
   }
 })

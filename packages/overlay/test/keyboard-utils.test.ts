@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { matchesHotkey } from "../src/solid/hotkey"
 import {
+  containDismissableLayerEscape,
   guardModifiedMenuTriggerKey,
   guardModifiedSearchEscape,
   guardNativeFormEnter,
@@ -146,5 +147,21 @@ describe("keyboard event helpers", () => {
     expect(guardModifiedMenuTriggerKey({ key: "ArrowDown", stopPropagation }, true)).toBe(false)
     expect(guardModifiedMenuTriggerKey({ key: "f", altKey: true, stopPropagation }, true)).toBe(false)
     expect(stopped).toBe(5)
+  })
+
+  test("containDismissableLayerEscape stops plain Escape propagation without preventing default for Kobalte document dismissal", () => {
+    let stopped = 0
+    const stopPropagation = () => { stopped++ }
+
+    expect(containDismissableLayerEscape({ key: "Escape", stopPropagation })).toBe(true)
+    expect(stopped).toBe(1)
+
+    expect(containDismissableLayerEscape({ key: "Escape", defaultPrevented: true, stopPropagation })).toBe(false)
+    expect(containDismissableLayerEscape({ key: "Escape", ctrlKey: true, stopPropagation })).toBe(false)
+    expect(containDismissableLayerEscape({ key: "Escape", shiftKey: true, stopPropagation })).toBe(false)
+    expect(containDismissableLayerEscape({ key: "Escape", isComposing: true, stopPropagation })).toBe(false)
+    expect(containDismissableLayerEscape({ key: "Escape", keyCode: 229, stopPropagation })).toBe(false)
+    expect(containDismissableLayerEscape({ key: "Enter", stopPropagation })).toBe(false)
+    expect(stopped).toBe(1)
   })
 })

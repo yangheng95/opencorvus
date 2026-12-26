@@ -210,3 +210,36 @@ export function guardModifiedMenuTriggerKey(
   event.stopPropagation()
   return true
 }
+
+export interface DismissableLayerEscapeEventLike {
+  key: string
+  keyCode?: number
+  defaultPrevented?: boolean
+  isComposing?: boolean
+  altKey?: boolean
+  ctrlKey?: boolean
+  metaKey?: boolean
+  shiftKey?: boolean
+  stopPropagation(): void
+}
+
+/**
+ * Stops SolidJS's delegated `keydown` walk at a portaled Kobalte
+ * `DismissableLayer` (`Popover.Content`, `Select.Content`,
+ * `DropdownMenu.Content`, `ContextMenu.Content`, `Menubar.Content`) on plain
+ * `Escape` without calling `preventDefault()`.
+ *
+ * SolidJS registers its delegated `document` `keydown` listener at boot—before
+ * Kobalte's dynamic `createEscapeKeyDown` listener—and traverses `<Portal>`
+ * boundaries (`_$host`) up to JSX ancestors such as inline Settings forms
+ * (`handleInlineFormEscape`). Calling `stopPropagation()` halts SolidJS's
+ * ancestor walk while still letting Kobalte's sibling `document` listener
+ * dismiss the popup cleanly.
+ */
+export function containDismissableLayerEscape(
+  event: DismissableLayerEscapeEventLike,
+): boolean {
+  if (event.defaultPrevented || !isPlainEscapeKey(event)) return false
+  event.stopPropagation()
+  return true
+}

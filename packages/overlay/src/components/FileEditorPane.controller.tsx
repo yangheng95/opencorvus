@@ -51,16 +51,24 @@ export function createFileEditorPaneController(props: FileEditorPaneProps) {
 
   const saveComparisonAction = () => needsDiskComparison() ? (
       <Button type="button" variant="outline" size="sm" tone="neutral"
-        disabled={!resourceReady() || fileEditorReserved()} aria-disabled={comparisonUnavailable() || undefined}
-        onClick={() => void compareWithDisk()}>
+        disabled={!resourceReady() || fileEditorReserved()}
+        aria-disabled={comparisonUnavailable() || undefined}
+        aria-busy={comparisonReading() || undefined}
+        onClick={() => {
+          if (!comparisonUnavailable()) void compareWithDisk()
+        }}>
         {t("file_editor.compare")}
       </Button>
   ) : undefined
 
   const saveDraftCopyAction = () => canSaveDraftCopy() ? (
       <Button type="button" variant="outline" size="sm" tone="neutral"
-        disabled={!resourceReady() || fileEditorReserved()} aria-disabled={isBusy() || undefined}
-        onClick={(event) => void saveDraftCopy(event.currentTarget)}>
+        disabled={!resourceReady() || fileEditorReserved()}
+        aria-disabled={isBusy() || undefined}
+        aria-busy={isBusy() || undefined}
+        onClick={(event) => {
+          if (!isBusy()) void saveDraftCopy(event.currentTarget)
+        }}>
         {t("file_editor.save_draft_copy")}
       </Button>
   ) : undefined

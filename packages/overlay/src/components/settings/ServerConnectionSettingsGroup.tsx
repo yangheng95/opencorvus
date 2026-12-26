@@ -53,6 +53,7 @@ export function ServerConnectionSettingsGroup() {
   const [saving, setSaving] = createSignal(false)
   const [referencesRetired, setReferencesRetired] = createSignal(false)
   const addressErrorID = createUniqueId()
+  const canSubmit = createMemo(() => canSaveServerConnection(draft(), savedSnapshot(), appStore.connected, false))
   const canSave = createMemo(() => canSaveServerConnection(draft(), savedSnapshot(), appStore.connected, saving()))
   const addressInvalid = () => {
     const failure = error()
@@ -253,7 +254,8 @@ export function ServerConnectionSettingsGroup() {
               size="md"
               tone="accent"
               data-ui="settings-server-save"
-              disabled={!canSave()}
+              disabled={!canSubmit()}
+              aria-disabled={saving() || undefined}
               aria-busy={saving() || undefined}
             >
               {saving() ? t("common.saving") : saved() ? t("common.saved") : t("common.save")}

@@ -130,6 +130,20 @@ export function MemoryPanel(props: MemoryPanelProps) {
   let sourceGeneration = 0
   let listElement: HTMLDivElement | undefined
   let searchInput: HTMLInputElement | undefined
+  let deleteFocusFrame = 0
+  let disposed = false
+
+  const cancelDeleteFocusFrame = () => {
+    if (deleteFocusFrame) {
+      window.cancelAnimationFrame(deleteFocusFrame)
+      deleteFocusFrame = 0
+    }
+  }
+
+  onCleanup(() => {
+    disposed = true
+    cancelDeleteFocusFrame()
+  })
 
   const abortListRequest = () => {
     listController?.abort()
@@ -346,11 +360,14 @@ export function MemoryPanel(props: MemoryPanelProps) {
         },
         () => sourceMatches(source),
       )
-      requestAnimationFrame(() => {
-        if (!sourceMatches(source)) return
-        listElement
-          ?.querySelector<HTMLButtonElement>(`[data-action="delete-memory"][data-id="${CSS.escape(fileId)}"]`)
-          ?.focus()
+      cancelDeleteFocusFrame()
+      deleteFocusFrame = window.requestAnimationFrame(() => {
+        deleteFocusFrame = 0
+        if (disposed || !sourceMatches(source)) return
+        const target = listElement?.querySelector<HTMLButtonElement>(
+          `[data-action="delete-memory"][data-id="${CSS.escape(fileId)}"]`,
+        )
+        if (target?.isConnected && !target.disabled) target.focus()
       })
     } finally {
       if (!sourceMatches(source)) return
@@ -442,6 +459,7 @@ export function MemoryPanel(props: MemoryPanelProps) {
     onCleanup(() => {
       sourceGeneration += 1
       memoryLoadOwner = null
+      cancelDeleteFocusFrame()
       abortListRequest()
       abortDetailRequests()
     })
@@ -662,7 +680,9 @@ export function MemoryPanel(props: MemoryPanelProps) {
                                 aria-busy={failure().status === "retrying" || undefined}
                                 onClick={(event) => void loadMemoryDetail(f.id, {
                                   trigger: event.currentTarget,
-                                  focusContent: () => originalContent?.focus(),
+                                  focusContent: () => {
+                                    if (originalContent?.isConnected) originalContent.focus()
+                                  },
                                 })}
                               >
                                 <Icon name="refresh" />

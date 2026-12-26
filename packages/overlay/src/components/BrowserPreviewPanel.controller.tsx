@@ -37,7 +37,8 @@ export function createBrowserPreviewPanelController(
     fallbackToIsolated, fallbackToExtensionSetup, dismissLiveError, webZoomFactor, activePorts,
     quickUrlEntries, selectViewportPreset, adjustWebZoom, resetWebZoom, webZoomPercentLabel, webCardUrlCopy,
     stageKind, canNavigateBack, canNavigateForward, navigatePreview, pageTitle, displayedAddress,
-    chromeUrlCopy, addressNavigationSupported, addressActionBusy, addressInputAvailable,
+    chromeUrlCopy, addressNavigationSupported, addressExternalOpenSupported, addressActionBusy,
+    addressInputSupported, addressNavigationReady, addressInputAvailable,
     addressNavigationAvailable, addressExternalOpenAvailable, readAddressInput, requestAddressNavigation,
     openExternalUrl, openAddressInDefaultBrowser, openModeMenu, openBrowserMenu,
   } = navigation
@@ -63,7 +64,8 @@ export function createBrowserPreviewPanelController(
     navigation: {
       unsent, setUnsent, applyGuestNodeComment, nativePreviewNavigationReady, bindNativePreviewElement,
       clearNodeSelection, canNavigateBack, canNavigateForward, navigatePreview, pageTitle, displayedAddress,
-      chromeUrlCopy, addressNavigationSupported, addressActionBusy, addressInputAvailable,
+      chromeUrlCopy, addressNavigationSupported, addressExternalOpenSupported, addressActionBusy,
+      addressInputSupported, addressNavigationReady, addressInputAvailable,
       addressNavigationAvailable, addressExternalOpenAvailable, readAddressInput, requestAddressNavigation,
       openExternalUrl, openAddressInDefaultBrowser, openModeMenu, openBrowserMenu,
     },

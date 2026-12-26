@@ -252,6 +252,7 @@ export function AssetEditor(input: { model: GenomeModel }) {
                             )}
                           </pre>
                           <Button
+                            type="button"
                             size="sm"
                             variant="outline"
                             tone="neutral"
@@ -282,6 +283,7 @@ export function AssetEditor(input: { model: GenomeModel }) {
                           })
                         }
                         data-ui="rsi-commit-asset"
+                        aria-busy={Boolean(saving()) || undefined}
                         onClick={() => void runAction("commit-asset", () => saveAsset(asset(), false))}
                       >
                         {t("rsi.assets.commit_override")}
@@ -294,6 +296,7 @@ export function AssetEditor(input: { model: GenomeModel }) {
                           variant="outline"
                           tone="neutral"
                           disabled={!!busyAction() || !!saving() || !!conflict()}
+                          aria-busy={Boolean(saving()) || undefined}
                           onClick={() => void runAction("reset-asset", () => saveAsset(asset(), true))}
                         >
                           {t("rsi.assets.restore_lower")}

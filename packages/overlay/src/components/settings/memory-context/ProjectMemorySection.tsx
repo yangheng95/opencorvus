@@ -45,7 +45,7 @@ type ProjectDocumentState =
 
 type RolloutDetailState =
   | { status: "loading" }
-  | { status: "error"; cause: unknown }
+  | { status: "error" | "retrying"; cause: unknown }
   | { status: "ready"; detail: ProjectRolloutDetail }
 
 function projectName(project: MemoryProjectOption): string {
@@ -231,7 +231,7 @@ export function ProjectMemorySection(props: { refreshGlobal: () => void; number:
         })
         if (retryTrigger && retryTrigger.ownerDocument.activeElement === retryTrigger) {
           const destination = options.length ? projectInput : projectGroup
-          destination?.focus({ preventScroll: true })
+          if (destination?.isConnected) destination.focus({ preventScroll: true })
         }
         retryTrigger = undefined
         setProjectLoadError(undefined)
@@ -290,7 +290,7 @@ export function ProjectMemorySection(props: { refreshGlobal: () => void; number:
       if (signal.aborted || !ownsLoad()) return
       const restoreFocus = retry && retry.trigger.ownerDocument.activeElement === retry.trigger
       setDocumentState({ status: "ready", value })
-      if (restoreFocus) documentGroup?.focus({ preventScroll: true })
+      if (restoreFocus && documentGroup?.isConnected) documentGroup.focus({ preventScroll: true })
     }
     retryDocument = (trigger) => {
       const state = documentState()
@@ -392,8 +392,12 @@ export function ProjectMemorySection(props: { refreshGlobal: () => void; number:
     onCleanup(() => detailRead?.abort())
   })
 
-  async function loadRolloutDetail(sessionID: string) {
-    if (disposed || rolloutDetails()[sessionID]?.status === "loading") return
+  async function loadRolloutDetail(
+    sessionID: string,
+    retry?: { trigger: HTMLButtonElement; focusContent: () => void },
+  ) {
+    const current = rolloutDetails()[sessionID]
+    if (disposed || current?.status === "loading" || current?.status === "retrying") return
     const owner = rolloutOwner()
     if (!rollouts().some(item => item.sessionID === sessionID)) return
     const { directory } = owner
@@ -402,11 +406,18 @@ export function ProjectMemorySection(props: { refreshGlobal: () => void; number:
     detailRead?.abort()
     const controller = new AbortController()
     detailRead = controller
-    setRolloutDetails((prev) => ({ ...prev, [sessionID]: { status: "loading" } }))
+    const pending: RolloutDetailState =
+      retry && current?.status === "error"
+        ? { status: "retrying", cause: current.cause }
+        : { status: "loading" }
+    setRolloutDetails((prev) => ({ ...prev, [sessionID]: pending }))
     try {
       const detail = await readProjectRollout(sessionID, { authority, directory, signal: controller.signal })
       if (disposed || controller.signal.aborted || !isApiAuthorityCurrent(authority) || rolloutOwner() !== owner) return
+      const restoreFocus =
+        retry && expandedRolloutID() === sessionID && retry.trigger.ownerDocument.activeElement === retry.trigger
       setRolloutDetails((prev) => ({ ...prev, [sessionID]: { status: "ready", detail } }))
+      if (restoreFocus) retry.focusContent()
     } catch (cause) {
       if (disposed || controller.signal.aborted || !isApiAuthorityCurrent(authority) || rolloutOwner() !== owner) return
       setRolloutDetails((prev) => ({ ...prev, [sessionID]: { status: "error", cause } }))
@@ -564,7 +575,8 @@ export function ProjectMemorySection(props: { refreshGlobal: () => void; number:
               size="sm"
               tone="neutral"
               data-ui="project-memory-organize"
-              disabled={organizingProject() || documentState()?.status === "loading"}
+              disabled={documentState()?.status === "loading"}
+              aria-disabled={organizingProject() || undefined}
               aria-busy={organizingProject() || undefined}
               onClick={() => void handleOrganizeProject()}
             >
@@ -732,11 +744,16 @@ export function ProjectMemorySection(props: { refreshGlobal: () => void; number:
                   {(item) => {
                     const expanded = () => expandedRolloutID() === item.sessionID
                     const detailState = () => rolloutDetails()[item.sessionID]
+                    const detailFailure = () => {
+                      const state = detailState()
+                      return state?.status === "error" || state?.status === "retrying" ? state : undefined
+                    }
                     const detail = () => {
                       const state = detailState()
                       return state?.status === "ready" ? state.detail : undefined
                     }
                     const detailId = () => `rollout-detail-${item.sessionID.replace(/[^A-Za-z0-9_-]/g, "-")}`
+                    let rolloutContentRef: HTMLPreElement | undefined
 
                     return (
                       <div
@@ -802,24 +819,32 @@ export function ProjectMemorySection(props: { refreshGlobal: () => void; number:
                             <Show when={detailState()?.status === "loading"}>
                               <div class="loading-hint">{t("common.loading")}</div>
                             </Show>
-                            <Show when={detailState()?.status === "error" ? detailState() : undefined}>
+                            <Show when={detailFailure()}>
                               {(errState) => (
                                 <Feedback
                                   tone="error"
-                                  details={
-                                    errState().status === "error"
-                                      ? formatErrorDetails((errState() as { status: "error"; cause: unknown }).cause)
-                                      : undefined
-                                  }
+                                  details={formatErrorDetails(errState().cause)}
                                   actions={(
                                     <Button
                                       type="button"
                                       variant="outline"
                                       size="sm"
                                       tone="neutral"
-                                      onClick={() => void loadRolloutDetail(item.sessionID)}
+                                      data-ui="rollout-detail-retry"
+                                      aria-disabled={errState().status === "retrying" || undefined}
+                                      aria-busy={errState().status === "retrying" || undefined}
+                                      onClick={(event) => {
+                                        if (errState().status === "retrying") return
+                                        void loadRolloutDetail(item.sessionID, {
+                                          trigger: event.currentTarget,
+                                          focusContent: () => {
+                                            if (rolloutContentRef?.isConnected) rolloutContentRef.focus()
+                                          },
+                                        })
+                                      }}
                                     >
-                                      <Icon name="refresh" />{t("common.retry")}
+                                      <Icon name="refresh" />
+                                      {t(errState().status === "retrying" ? "common.retrying" : "common.retry")}
                                     </Button>
                                   )}
                                 >
@@ -847,6 +872,9 @@ export function ProjectMemorySection(props: { refreshGlobal: () => void; number:
                                     </div>
                                   </Show>
                                   <pre
+                                    ref={(element) => {
+                                      rolloutContentRef = element
+                                    }}
                                     class="memory-detail-content"
                                     role="region"
                                     aria-label={t("memory.original_content_label", { title: d().title })}

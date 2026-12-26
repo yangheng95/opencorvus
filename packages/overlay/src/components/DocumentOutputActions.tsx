@@ -14,6 +14,7 @@ import "./DocumentTools.css"
 export function DocumentOutputActions(props: {
   source: DocumentOutputSource
   disabled: boolean
+  busy?: boolean
   run: (action: (controller: AbortController) => Promise<void>) => void
 }) {
   let trigger: HTMLButtonElement | undefined
@@ -24,14 +25,20 @@ export function DocumentOutputActions(props: {
   }))
   const [feedback, setFeedback] = createSignal<{ key: string; retry?: OutputAction; images?: OutputImageError["resources"] }>()
   const [pending, setPending] = createSignal(false)
+  const [menuOpen, setMenuOpen] = createSignal(false)
+  const isBusy = () => Boolean(props.busy) || pending()
   createEffect(() => {
     owner()
     setFeedback(undefined)
     setPending(false)
+    setMenuOpen(false)
     onCleanup(() => { current?.abort(); current = undefined })
   })
+  createEffect(() => {
+    if ((props.disabled || isBusy()) && menuOpen()) setMenuOpen(false)
+  })
   function start(action: OutputAction, altOnly = false) {
-    if (props.disabled || pending()) return
+    if (props.disabled || isBusy()) return
     const snapshot = owner()
     props.run(async controller => {
       current?.abort()
@@ -57,9 +64,28 @@ export function DocumentOutputActions(props: {
     })
   }
   return <>
-    <DropdownMenu.Root placement="bottom-end" gutter={4} fitViewport>
-      <DropdownMenu.Trigger as={Button} ref={trigger} variant="ghost" size="sm" tone="neutral"
-        disabled={props.disabled || pending()} aria-busy={pending()} data-ui="document-output-toggle">
+    <DropdownMenu.Root
+      open={!props.disabled && !isBusy() && menuOpen()}
+      onOpenChange={(next) => {
+        if (props.disabled || isBusy()) setMenuOpen(false)
+        else setMenuOpen(next)
+      }}
+      placement="bottom-end"
+      gutter={4}
+      fitViewport
+    >
+      <DropdownMenu.Trigger
+        as={Button}
+        type="button"
+        ref={trigger}
+        variant="ghost"
+        size="sm"
+        tone="neutral"
+        disabled={props.disabled}
+        aria-disabled={isBusy() || props.disabled || undefined}
+        aria-busy={isBusy() || undefined}
+        data-ui="document-output-toggle"
+      >
         {t(pending() ? "common.loading" : "output.title")}
         <Icon name="chevron-down" size="compact" />
       </DropdownMenu.Trigger>
@@ -82,15 +108,47 @@ export function DocumentOutputActions(props: {
         <span>{t(message.key)} {message.images?.map(({ name, number }) =>
           t("output.resource", { number: number.toLocaleString(localeTag()), name })).join(" · ")}</span>
         <Show when={message.retry}>
-          <Button type="button" size="sm" variant="outline" tone="neutral" data-ui="document-output-retry"
-            onClick={() => start(message.retry!)}>{t("common.retry")}</Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            tone="neutral"
+            data-ui="document-output-retry"
+            disabled={props.disabled}
+            aria-disabled={isBusy() || undefined}
+            aria-busy={pending() || undefined}
+            onClick={() => start(message.retry!)}
+          >
+            {t("common.retry")}
+          </Button>
           <Show when={message.images}>
-            <Button type="button" size="sm" variant="outline" tone="accent" data-ui="document-output-alt-only"
-              onClick={() => start(message.retry!, true)}>{t("output.alt")}</Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              tone="accent"
+              data-ui="document-output-alt-only"
+              disabled={props.disabled}
+              aria-disabled={isBusy() || undefined}
+              aria-busy={pending() || undefined}
+              onClick={() => start(message.retry!, true)}
+            >
+              {t("output.alt")}
+            </Button>
           </Show>
         </Show>
-        <Button type="button" size="sm" variant="ghost" tone="neutral"
-          onClick={() => { setFeedback(undefined); trigger?.focus() }}>{t("common.close")}</Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          tone="neutral"
+          onClick={() => {
+            setFeedback(undefined)
+            if (trigger?.isConnected) trigger.focus()
+          }}
+        >
+          {t("common.close")}
+        </Button>
       </div>
     }</Show>
   </>

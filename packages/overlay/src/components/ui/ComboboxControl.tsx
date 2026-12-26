@@ -48,6 +48,8 @@ export interface ComboboxControlProps<T extends object> {
   ariaLabel?: string
   ariaDescribedBy?: string
   disabled?: boolean
+  readOnly?: boolean
+  ariaBusy?: boolean
   inputTitle?: string
   inputDataUI?: string
   spellcheck?: boolean
@@ -111,6 +113,7 @@ const COMBOBOX_NAVIGATION_KEYS = new Set(["ArrowDown", "ArrowUp", "Home", "End",
 
 function ComboboxClearButton(props: {
   disabled?: boolean
+  readOnly?: boolean
   dataUI?: string
   onClear?: () => void
 }): JSX.Element {
@@ -125,9 +128,11 @@ function ComboboxClearButton(props: {
         data-chrome="icon-action"
         data-ui={props.dataUI}
         disabled={props.disabled}
+        aria-disabled={props.readOnly || undefined}
         title={t("common.clear")}
         aria-label={t("common.clear")}
         onClick={() => {
+          if (props.readOnly) return
           context.setInputValue("")
           props.onClear?.()
         }}
@@ -327,6 +332,7 @@ export function ComboboxControl<T extends object>(props: ComboboxControlProps<T>
       }}
       class={popupClass("oc-select", props.class)}
       disabled={props.disabled}
+      readOnly={props.readOnly}
       sameWidth={popup() ? true : undefined}
       gutter={popup() ? 4 : undefined}
       options={props.options}
@@ -384,6 +390,7 @@ export function ComboboxControl<T extends object>(props: ComboboxControlProps<T>
           data-ui={props.inputDataUI}
           spellcheck={props.spellcheck}
           aria-label={props.ariaLabel}
+          aria-busy={props.ariaBusy || undefined}
           aria-describedby={props.ariaDescribedBy ?? textFieldControl.describedBy()}
           aria-invalid={textFieldControl.invalid() ? "true" : undefined}
           aria-errormessage={textFieldControl.errorMessageID()}
@@ -404,6 +411,7 @@ export function ComboboxControl<T extends object>(props: ComboboxControlProps<T>
             if (
               props.clearable &&
               !props.disabled &&
+              !props.readOnly &&
               !popup() &&
               isPlainEscapeKey(event) &&
               resolveClearableSearchEscape(comboboxContext?.inputValue() ?? "") === "clear"
@@ -434,6 +442,7 @@ export function ComboboxControl<T extends object>(props: ComboboxControlProps<T>
         <Show when={props.clearable}>
           <ComboboxClearButton
             disabled={props.disabled}
+            readOnly={props.readOnly}
             dataUI={props.clearDataUI}
             onClear={() => {
               props.onInputChange?.("")

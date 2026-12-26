@@ -300,17 +300,19 @@ export function createRsiControl(projectDirectory: () => string, enabled: () => 
   ): Promise<RsiEvolveResponse | undefined> {
     if (busyAction()) return
     const action = ++actionSequence
+    const authority = captureApiAuthority()
+    const owns = () => action === actionSequence && isApiAuthorityCurrent(authority)
     setTrackedID(undefined)
     setBusyAction(label)
     setActionBanner(null)
     try {
       const outcome = await task()
-      if (action !== actionSequence) return
+      if (!owns()) return
       if (outcome) showOperation(outcome)
       refresh()
       return outcome || undefined
     } catch (error) {
-      if (action !== actionSequence) return
+      if (!owns()) return
       if (error instanceof ApiError && error.status === 409) refresh()
       setActionBanner({
         tone: "error",

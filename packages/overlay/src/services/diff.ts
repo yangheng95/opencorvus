@@ -306,7 +306,9 @@ export class DiffSelectionError extends Error {
 export async function resolveDiff(
   target: DiffTarget,
   groups: readonly ChangeGroup[] = currentChangeGroups(),
+  options?: { authority?: ApiAuthority; signal?: AbortSignal },
 ): Promise<FileChange | null> {
+  options?.signal?.throwIfAborted()
   const matching = groups.filter((group) =>
     target.groupID
       ? group.id === target.groupID
@@ -325,13 +327,15 @@ export async function resolveDiff(
   if (group?.observationKind === "tool_interval" && change.evidence.receipts.length === 1) {
     const receipt = change.evidence.receipts[0]
     if ("partID" in receipt && receipt.directory && receipt.deferredState) {
-      const authority = captureApiAuthority()
+      const authority = options?.authority ?? captureApiAuthority()
+      assertApiAuthorityCurrent(authority)
       const loaded = await readToolPart({
         ...receipt,
         integrity: receipt.deferredState,
         directory: receipt.directory,
         authority,
       })
+      options?.signal?.throwIfAborted()
       assertApiAuthorityCurrent(authority)
       const original = toolFileChangesFromState(loaded.state, receipt.directory, {
         sessionID: receipt.sessionID,
@@ -370,7 +374,8 @@ export async function resolveDiff(
       deletions: null,
       evidence: { kind: "incomplete", reason: "unknown_resource", receipts: change.evidence.receipts },
     }
-  const authority = captureApiAuthority()
+  const authority = options?.authority ?? captureApiAuthority()
+  assertApiAuthorityCurrent(authority)
   const directory = taskOwningDirectory(group.taskID)
   const [before, after] = await Promise.all(
     ["before", "after"].map((side) =>
@@ -382,9 +387,11 @@ export async function resolveDiff(
         object: (side === "before" ? change.beforeObject : change.afterObject)!,
         authority,
         directory,
+        signal: options?.signal,
       }),
     ),
   )
+  options?.signal?.throwIfAborted()
   assertApiAuthorityCurrent(authority)
   return { ...change, before, after }
 }
@@ -408,12 +415,14 @@ async function readObservedTextSide(input: {
   object: { oid: string; bytes: number } | null
   authority: ApiAuthority
   directory: string
+  signal?: AbortSignal
 }): Promise<string> {
   if (input.object === null) return ""
   const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
   const textChunks: string[] = []
   let offset = 0
   while (offset < input.object.bytes) {
+    input.signal?.throwIfAborted()
     const length = Math.min(BUILD_OBSERVATION_CONTENT_CHUNK_BYTES, input.object.bytes - offset)
     const query = new URLSearchParams({
       file: input.file,
@@ -427,7 +436,12 @@ async function readObservedTextSide(input: {
       `/build-observation/${encodeURIComponent(input.artifactID)}/content?${query.toString()}`,
     )
     const method = "GET" as const
-    const response = await apiRequest<Uint8Array>(path, { method, responseKind: "binary", authority: input.authority })
+    const response = await apiRequest<Uint8Array>(path, {
+      method,
+      responseKind: "binary",
+      authority: input.authority,
+      signal: input.signal,
+    })
     if (!response.ok) throw new ApiError(response.status, path, response.body, response.headers, method)
     const bytes = response.body
     textChunks.push(decoder.decode(bytes, { stream: offset + bytes.byteLength < input.object.bytes }))

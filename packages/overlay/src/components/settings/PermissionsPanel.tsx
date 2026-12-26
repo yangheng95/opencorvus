@@ -252,6 +252,8 @@ export function PermissionsSettingsGroup() {
   })
   const [recordRead, setRecordRead] = createSignal<PermissionRecordRead>()
   let recordsRefreshButton: HTMLButtonElement | undefined
+  let grantsSection: HTMLDetailsElement | undefined
+  let grantsTrigger: HTMLElement | undefined
   let recordFeedback: HTMLDivElement | undefined
   let recordsController: AbortController | undefined
   let readSequence = 0
@@ -347,9 +349,10 @@ export function PermissionsSettingsGroup() {
   const owners = createMemo(() => new Map(operations().map((operation) => [operation.id, operation.owner])))
   const title = (owner: PermissionLedgerEvent | undefined) =>
     owner?.tool_name || owner?.summary || t("permissions.unknown_operation")
-  const revoke = async (grantID: string) => {
+  const revoke = async (grantID: string, origin?: HTMLButtonElement) => {
     const scope = recordsScope()
     if (!scope || revoking() || currentRecordRead()?.kind !== "ready") return
+    const hadFocus = origin !== undefined && document.activeElement === origin
     const generation = ++revokeGeneration
     const ownsRevoke = () =>
       modeMounted &&
@@ -363,7 +366,20 @@ export function PermissionsSettingsGroup() {
         method: "POST",
         authority: scope.authority,
       })
-      if (ownsRevoke()) await refreshRecords(scope, true)
+      if (ownsRevoke()) {
+        await refreshRecords(scope, true)
+        if (ownsRevoke() && hadFocus && (!origin?.isConnected || document.activeElement === document.body)) {
+          const nextRevoke = grantsSection?.querySelector<HTMLButtonElement>('button[data-ui="permissions-grant-revoke"]:enabled')
+          const target = nextRevoke?.isConnected
+            ? nextRevoke
+            : grantsTrigger?.isConnected
+              ? grantsTrigger
+              : recordsRefreshButton?.isConnected
+                ? recordsRefreshButton
+                : undefined
+          target?.focus({ preventScroll: true })
+        }
+      }
     } catch (error) {
       if (ownsRevoke()) setRevokeError(formatErrorSummary(error))
     } finally {
@@ -462,6 +478,7 @@ export function PermissionsSettingsGroup() {
                 size="sm"
                 variant="outline"
                 tone="neutral"
+                data-ui="permissions-records-refresh"
                 disabled={!recordsScope()}
                 aria-disabled={recordsBusy() || undefined}
                 aria-busy={recordsBusy() || undefined}
@@ -489,8 +506,8 @@ export function PermissionsSettingsGroup() {
               )}
             </Show>
             <Show when={currentRecords()}>
-              <Disclosure.Root class="permission-grants">
-                <Disclosure.Trigger indicatorPosition="end">
+              <Disclosure.Root class="permission-grants" ref={grantsSection}>
+                <Disclosure.Trigger indicatorPosition="end" ref={(element) => (grantsTrigger = element)}>
                   <span>{t("permissions.active_grants")}</span>
                   <Badge size="sm">{formatNumber(currentRecords()?.grants.length ?? 0)}</Badge>
                 </Disclosure.Trigger>
@@ -516,9 +533,14 @@ export function PermissionsSettingsGroup() {
                               variant="outline"
                               size="sm"
                               tone="danger"
-                              disabled={!!revoking() || currentRecordRead()?.kind !== "ready"}
+                              data-ui="permissions-grant-revoke"
+                              aria-disabled={(!!revoking() || currentRecordRead()?.kind !== "ready") || undefined}
                               aria-busy={revoking() === grant.id || undefined}
-                              onClick={() => void revoke(grant.id)}
+                              onClick={(event) => {
+                                if (!revoking() && currentRecordRead()?.kind === "ready") {
+                                  void revoke(grant.id, event.currentTarget)
+                                }
+                              }}
                             >
                               {revoking() === grant.id ? t("permissions.revoking") : t("permissions.revoke")}
                             </Button>
@@ -656,7 +678,7 @@ export function PermissionsSettingsGroup() {
                     tone="neutral"
                     onClick={() => setVisibleCount((count) => count + 6)}
                   >
-                    {t("permissions.show_more", { count: operations().length - visibleCount() })}
+                    {t("permissions.show_more", { count: formatNumber(operations().length - visibleCount()) })}
                   </Button>
                 </Show>
               </Show>

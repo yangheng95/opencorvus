@@ -279,7 +279,8 @@ export default function GeneralPanel() {
           actions={
             <Switch
               inputID="settings-predictions"
-              disabled={!appStore.connected || !appStore.config || savingPrediction()}
+              disabled={!appStore.connected || !appStore.config}
+              readOnly={savingPrediction()}
               aria-busy={savingPrediction() || undefined}
               checked={appStore.config?.composer_predictions?.enabled === true}
               onChange={changePredictions}

@@ -19,6 +19,13 @@ import {
   startMcpAuthorization,
 } from "../src/services/mcp"
 import { appStore, setAppStore } from "../src/store/app"
+import { setSettingsStore } from "../src/store/settings"
+import {
+  currentExternalMcpDiscoveryReport,
+  externalMcpScanError,
+  isExternalMcpScanning,
+  scanExternalMcp,
+} from "../src/services/external-mcp-discovery"
 import { loadMcpStatus, loadProjectMcpStatus } from "../src/services/extensions"
 
 const PROJECT_DIR = "C:/Users/example/project"
@@ -43,7 +50,8 @@ describe("MCP overlay service", () => {
   afterEach(() => {
     __setHostTransportForTest(undefined)
     configure({ directory: "" })
-    setAppStore("mcp", { project: null, effective: null })
+    setSettingsStore("directory", "")
+    setAppStore({ connected: false, mcp: { project: null, effective: null } })
   })
 
   test("publishes each MCP status map with its actual read scope", async () => {
@@ -465,5 +473,40 @@ describe("MCP overlay service", () => {
     expect(isValidRemoteMcpUrl("http://")).toBe(false)
     expect(isValidRemoteMcpUrl("mcp.example.com/api")).toBe(false)
     expect(isValidRemoteMcpUrl("   ")).toBe(false)
+  })
+
+  test("scanExternalMcp aborts superseded in-flight scans and publishes only the latest scan report", async () => {
+    const requests: TransportRequest[] = []
+    const first = Promise.withResolvers<TransportResponse<unknown>>()
+    const secondReport = { scannedAt: 200, scope: "project" as const, items: [], issues: [] }
+    let call = 0
+    __setHostTransportForTest({
+      ...fakeTransport(() => {}),
+      async request<T>(request: TransportRequest): Promise<TransportResponse<T>> {
+        requests.push(request)
+        call += 1
+        if (call === 1) return (await first.promise) as TransportResponse<T>
+        return { status: 200, ok: true, headers: {}, body: secondReport as T }
+      },
+    })
+    setAppStore("connected", true)
+    setSettingsStore("directory", PROJECT_DIR)
+    configure({ directory: PROJECT_DIR })
+    const authority = captureApiAuthority()
+
+    const firstScan = scanExternalMcp({ directory: PROJECT_DIR, authority })
+    const secondScan = scanExternalMcp({ refresh: true, directory: PROJECT_DIR, authority })
+
+    expect(requests).toHaveLength(2)
+    expect(requests[0]?.signal?.aborted).toBe(true)
+    expect(requests[1]?.signal?.aborted).toBe(false)
+    expect(requests[1]?.authority).toBe(authority)
+
+    first.reject(new DOMException("Aborted", "AbortError"))
+    expect(await firstScan).toBeNull()
+    expect(await secondScan).toEqual(secondReport)
+    expect(currentExternalMcpDiscoveryReport(PROJECT_DIR)).toEqual(secondReport)
+    expect(externalMcpScanError()).toBeNull()
+    expect(isExternalMcpScanning()).toBe(false)
   })
 })

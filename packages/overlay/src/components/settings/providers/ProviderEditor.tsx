@@ -297,13 +297,16 @@ export function ProviderEditor(props: { controller: ProvidersController; view: R
                       variant="outline"
                       size="sm"
                       tone="neutral"
-                      disabled={saving() || !controller.canTestModel(id) || testing().has(editing())}
-                      aria-busy={testing().get(editing()) === id || undefined}
+                      disabled={saving() || !controller.canTestModel(id) || testing().has(editing() ?? "")}
+                      aria-busy={testing().get(editing() ?? "") === id || undefined}
                       title={t(controller.canTestModel(id) ? "provider.test.button_title" : "provider.form.save_before_test")}
                       aria-label={t("provider.form.model_test", { id })}
-                      onClick={() => void handleTest(editing(), id)}
+                      onClick={() => {
+                        const providerID = editing()
+                        if (providerID) void handleTest(providerID, id)
+                      }}
                     >
-                      {t(testing().get(editing()) === id ? "provider.test.testing" : "provider.test.button")}
+                      {t(testing().get(editing() ?? "") === id ? "provider.test.testing" : "provider.test.button")}
                     </Button>
                     <Button
                       type="button"

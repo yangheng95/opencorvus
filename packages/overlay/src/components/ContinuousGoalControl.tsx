@@ -25,7 +25,7 @@ export function ContinuousGoalControl(props: ContinuousGoalControlProps) {
     refs, reviewCurrentRevision, retryProjection, isHud, formID, source, projection, goal, mode, setMode, guideReturn,
     setGuideReturn, editing, objective, tokens, turns, budgetOptionsOpen, setObjective, setTokens, setTurns,
     setBudgetOptionsOpen, reason, setReason, resume, setResume, busy, validation, setValidation, objectiveError,
-    completionInvalid, notice, currentReason, initialLoading, editorConflict, disabled, submitDisabled, pendingComposerContext,
+    completionInvalid, notice, currentReason, initialLoading, editorConflict, staticDisabled, disabled, staticSubmitDisabled, submitDisabled, pendingComposerContext,
     hasForm, open, changeStatus, save, error, saveFailed, canReviewCurrentRevision,
   } = createGoalEditor(props)
 
@@ -142,9 +142,9 @@ export function ContinuousGoalControl(props: ContinuousGoalControlProps) {
                 required
                 maxLength={OBJECTIVE_MAX_LENGTH}
                 rows={3}
-                disabled={busy()}
                 placeholder={t("continuous_goal.objective_placeholder")}
-                readOnly={props.readOnly}
+                readOnly={props.readOnly || busy()}
+                aria-busy={busy() || undefined}
               />
               <Show when={objectiveError()}>
                 {(key) => (
@@ -158,7 +158,7 @@ export function ContinuousGoalControl(props: ContinuousGoalControlProps) {
           <Show
             when={mode() === "complete"}
             fallback={renderGoalBudgets({
-              editing, isHud, disabled, busy, notice, budgetOptionsOpen, setBudgetOptionsOpen,
+              editing, isHud, staticDisabled, disabled, busy, notice, budgetOptionsOpen, setBudgetOptionsOpen,
               tokens, setTokens, turns, setTurns, resume, setResume, setValidation, changeStatus,
               readOnly: () => props.readOnly,
               creating: () => mode() === "create",
@@ -186,7 +186,8 @@ export function ContinuousGoalControl(props: ContinuousGoalControlProps) {
                 required
                 maxLength={4000}
                 rows={4}
-                disabled={busy()}
+                readOnly={busy()}
+                aria-busy={busy() || undefined}
                 placeholder={t("continuous_goal.evidence_placeholder")}
               />
               <Show when={completionInvalid()}>
@@ -215,9 +216,11 @@ export function ContinuousGoalControl(props: ContinuousGoalControlProps) {
                     variant="outline"
                     size="sm"
                     tone="neutral"
-                    disabled={busy() || projection.loading}
-                    aria-busy={projection.loading || undefined}
-                    onClick={reviewCurrentRevision}
+                    aria-disabled={(busy() || projection.loading) || undefined}
+                    aria-busy={(busy() || projection.loading) || undefined}
+                    onClick={() => {
+                      if (!busy() && !projection.loading) reviewCurrentRevision()
+                    }}
                   >
                     {t("continuous_goal.review_current")}
                   </Button>
@@ -276,8 +279,12 @@ export function ContinuousGoalControl(props: ContinuousGoalControlProps) {
                         variant="outline"
                         size="sm"
                         tone="neutral"
-                        disabled={disabled()}
-                        onClick={() => changeStatus(current().status === "active" ? "paused" : "active")}
+                        disabled={staticDisabled()}
+                        aria-disabled={busy() || undefined}
+                        aria-busy={busy() || undefined}
+                        onClick={() => {
+                          if (!disabled()) changeStatus(current().status === "active" ? "paused" : "active")
+                        }}
                       >
                         {t(
                           current().status === "active"
@@ -323,9 +330,11 @@ export function ContinuousGoalControl(props: ContinuousGoalControlProps) {
                   variant="outline"
                   size="sm"
                   tone="neutral"
-                  disabled={busy() || initialLoading() || !source() || (!saveFailed() && projection.loading)}
+                  disabled={initialLoading() || !source()}
+                  aria-disabled={(busy() || (!saveFailed() && projection.loading)) || undefined}
                   aria-busy={(!saveFailed() && projection.loading) || undefined}
                   onClick={() => {
+                    if (busy() || initialLoading() || !source() || (!saveFailed() && projection.loading)) return
                     if (saveFailed()) {
                       open(goal() ? "details" : "create")
                       return
@@ -362,8 +371,10 @@ export function ContinuousGoalControl(props: ContinuousGoalControlProps) {
                     size="sm"
                     tone="neutral"
                     class="continuous-goal__footer-guide"
-                    disabled={busy()}
-                    onClick={() => open("about")}
+                    aria-disabled={busy() || undefined}
+                    onClick={() => {
+                      if (!busy()) open("about")
+                    }}
                   >
                     {t("continuous_goal.learn")}
                   </Button>
@@ -375,8 +386,10 @@ export function ContinuousGoalControl(props: ContinuousGoalControlProps) {
                     size="sm"
                     tone="neutral"
                     class="continuous-goal__footer-guide"
-                    disabled={busy()}
-                    onClick={() => open(guideReturn()!)}
+                    aria-disabled={busy() || undefined}
+                    onClick={() => {
+                      if (!busy()) open(guideReturn()!)
+                    }}
                   >
                     {t("continuous_goal.back_to_form")}
                   </Button>
@@ -386,8 +399,9 @@ export function ContinuousGoalControl(props: ContinuousGoalControlProps) {
                   variant="outline"
                   size="sm"
                   tone="neutral"
-                  disabled={busy()}
+                  aria-disabled={busy() || undefined}
                   onClick={() => {
+                    if (busy()) return
                     setMode(null)
                     setGuideReturn(undefined)
                   }}
@@ -396,15 +410,24 @@ export function ContinuousGoalControl(props: ContinuousGoalControlProps) {
                   {t("common.close")}
                 </Button>
                 <Show when={!props.readOnly && hasForm() && mode() === "details" && editing()?.status === "complete"}>
-                  <Button type="button" variant="solid" size="sm" tone="accent" disabled={busy()}
-                    onClick={() => open("create")}>
+                  <Button
+                    type="button"
+                    variant="solid"
+                    size="sm"
+                    tone="accent"
+                    aria-disabled={busy() || undefined}
+                    onClick={() => {
+                      if (!busy()) open("create")
+                    }}
+                  >
                     {t("continuous_goal.new")}
                   </Button>
                 </Show>
                 <Show when={!props.readOnly && hasForm() && source() && (editing()?.status !== "complete" || mode() === "create")}>
                   <Button type="submit" form={formID} variant="solid" size="sm" tone="accent"
                     data-ui="continuous-goal-submit"
-                    disabled={submitDisabled()}
+                    disabled={staticSubmitDisabled()}
+                    aria-disabled={busy() || undefined}
                     aria-busy={busy() || undefined}>
                     {t(
                       busy()
@@ -528,21 +551,24 @@ export function ContinuousGoalControl(props: ContinuousGoalControlProps) {
                     <button
                       type="button"
                       class="oc-goal-popover__icon-btn"
-                      disabled={busy()}
+                      aria-disabled={busy() || undefined}
                       aria-pressed={mode() === "about"}
                       aria-label={mode() === "about" && guideReturn() ? t("continuous_goal.back_to_form") : t("continuous_goal.learn")}
                       title={mode() === "about" && guideReturn() ? t("continuous_goal.back_to_form") : t("continuous_goal.learn")}
-                      onClick={() => open(mode() === "about" && guideReturn() ? guideReturn()! : "about")}
+                      onClick={() => {
+                        if (!busy()) open(mode() === "about" && guideReturn() ? guideReturn()! : "about")
+                      }}
                     >
                       <Icon name="info-circle" size="compact" />
                     </button>
                     <button
                       type="button"
                       class="oc-goal-popover__icon-btn"
-                      disabled={busy()}
+                      aria-disabled={busy() || undefined}
                       aria-label={t("common.close")}
                       title={t("common.close")}
                       onClick={() => {
+                        if (busy()) return
                         setMode(null)
                         setGuideReturn(undefined)
                       }}
@@ -567,9 +593,14 @@ export function ContinuousGoalControl(props: ContinuousGoalControlProps) {
                             size="sm"
                             tone="neutral"
                             data-ui="continuous-goal-retry"
-                            disabled={busy() || initialLoading() || projection.loading || !source()}
+                            disabled={initialLoading() || !source()}
+                            aria-disabled={(busy() || projection.loading) || undefined}
                             aria-busy={projection.loading || undefined}
-                            onClick={() => retryProjection({ reopenHud: true })}
+                            onClick={() => {
+                              if (!busy() && !initialLoading() && !projection.loading && source()) {
+                                retryProjection({ reopenHud: true })
+                              }
+                            }}
                           >
                             {t(projection.loading ? "common.retrying" : "common.retry")}
                           </Button>
@@ -590,8 +621,10 @@ export function ContinuousGoalControl(props: ContinuousGoalControlProps) {
                         variant="ghost"
                         size="sm"
                         tone="neutral"
-                        disabled={busy()}
-                        onClick={() => open(guideReturn()!)}
+                        aria-disabled={busy() || undefined}
+                        onClick={() => {
+                          if (!busy()) open(guideReturn()!)
+                        }}
                       >
                         {t("continuous_goal.back_to_form")}
                       </Button>
@@ -602,8 +635,10 @@ export function ContinuousGoalControl(props: ContinuousGoalControlProps) {
                         variant="ghost"
                         size="sm"
                         tone="neutral"
-                        disabled={busy()}
-                        onClick={() => open("details")}
+                        aria-disabled={busy() || undefined}
+                        onClick={() => {
+                          if (!busy()) open("details")
+                        }}
                       >
                         {t("floating_hud.goal_back")}
                       </Button>
@@ -614,8 +649,11 @@ export function ContinuousGoalControl(props: ContinuousGoalControlProps) {
                         variant="ghost"
                         size="sm"
                         tone="neutral"
-                        disabled={disabled()}
-                        onClick={() => open("complete")}
+                        disabled={staticDisabled()}
+                        aria-disabled={busy() || undefined}
+                        onClick={() => {
+                          if (!disabled()) open("complete")
+                        }}
                       >
                         {t("continuous_goal.mark_complete")}
                       </Button>
@@ -627,8 +665,9 @@ export function ContinuousGoalControl(props: ContinuousGoalControlProps) {
                       variant="outline"
                       size="sm"
                       tone="neutral"
-                      disabled={busy()}
+                      aria-disabled={busy() || undefined}
                       onClick={() => {
+                        if (busy()) return
                         setMode(null)
                         setGuideReturn(undefined)
                       }}
@@ -636,15 +675,24 @@ export function ContinuousGoalControl(props: ContinuousGoalControlProps) {
                       {t("common.close")}
                     </Button>
                     <Show when={!props.readOnly && !hudLoadError() && hasForm() && mode() === "details" && editing()?.status === "complete"}>
-                      <Button type="button" variant="solid" size="sm" tone="accent" disabled={busy()}
-                        onClick={() => open("create")}>
+                      <Button
+                        type="button"
+                        variant="solid"
+                        size="sm"
+                        tone="accent"
+                        aria-disabled={busy() || undefined}
+                        onClick={() => {
+                          if (!busy()) open("create")
+                        }}
+                      >
                         {t("continuous_goal.new")}
                       </Button>
                     </Show>
                     <Show when={!props.readOnly && !hudLoadError() && hasForm() && source() && (editing()?.status !== "complete" || mode() === "create")}>
                       <Button type="submit" form={formID} variant="solid" size="sm" tone="accent"
                         data-ui="continuous-goal-submit"
-                        disabled={submitDisabled()}
+                        disabled={staticSubmitDisabled()}
+                        aria-disabled={busy() || undefined}
                         aria-busy={busy() || undefined}>
                         {t(
                           busy()

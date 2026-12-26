@@ -5,10 +5,17 @@ import type {
 } from "@opencorvus-ai/sdk"
 import { appStore } from "../store/app"
 import { apiJson, assertApiAuthorityCurrent, captureApiAuthority, type ApiAuthority } from "./api"
+import { resourceAbortReason, shareResourceRead, type SharedResourceRead } from "./shared-resource-read"
 import type { ExpertSquadCatalogScope } from "./expert-squad"
 
-const pendingMissionSkillCatalogLoads = new Map<string, { authority: ApiAuthority; promise: Promise<MissionSkillCatalogResponse> }>()
-const pendingMissionSkillSettingsLoads = new Map<string, { authority: ApiAuthority; promise: Promise<MissionSkillSettingsResponse> }>()
+const pendingMissionSkillCatalogLoads = new Map<
+  string,
+  { authority: ApiAuthority; shared: SharedResourceRead<MissionSkillCatalogResponse> }
+>()
+const pendingMissionSkillSettingsLoads = new Map<
+  string,
+  { authority: ApiAuthority; shared: SharedResourceRead<MissionSkillSettingsResponse> }
+>()
 
 function missionSkillPath(scope: ExpertSquadCatalogScope, endpoint: "catalog" | "settings" | "directory"): string {
   const directory = scope.directory.trim()
@@ -34,38 +41,46 @@ export function missionSkillDirectoryPath(scope: ExpertSquadCatalogScope): strin
   return missionSkillPath(scope, "directory")
 }
 
-export async function loadMissionSkillCatalog(scope: ExpertSquadCatalogScope): Promise<MissionSkillCatalogResponse> {
+function readSharedMissionSkill<T>(
+  pendingLoads: Map<string, { authority: ApiAuthority; shared: SharedResourceRead<T> }>,
+  path: string,
+  authority: ApiAuthority,
+  signal?: AbortSignal,
+): Promise<T> {
+  if (signal?.aborted) return Promise.reject(resourceAbortReason(signal))
+  const pending = pendingLoads.get(path)
+  if (pending?.authority.revision === authority.revision && !pending.shared.signal.aborted) {
+    return pending.shared.read(signal)
+  }
+  const shared = shareResourceRead((sharedSignal) => apiJson<T>(path, { authority, signal: sharedSignal }))
+  const entry = { authority, shared }
+  pendingLoads.set(path, entry)
+  const cleanup = () => {
+    if (pendingLoads.get(path) === entry) pendingLoads.delete(path)
+  }
+  shared.promise.then(cleanup, cleanup)
+  shared.signal.addEventListener("abort", cleanup, { once: true })
+  return shared.read(signal)
+}
+
+export async function loadMissionSkillCatalog(
+  scope: ExpertSquadCatalogScope,
+  options?: { signal?: AbortSignal },
+): Promise<MissionSkillCatalogResponse> {
   const authority = scope.authority ?? captureApiAuthority()
   assertApiAuthorityCurrent(authority)
   if (!appStore.connected) throw new Error("Cannot load Mission Skills while disconnected")
-  const path = missionSkillCatalogPath(scope)
-  const pending = pendingMissionSkillCatalogLoads.get(path)
-  if (pending?.authority.revision === authority.revision) return await pending.promise
-  const promise = apiJson<MissionSkillCatalogResponse>(path, { authority })
-  const entry = { authority, promise }
-  pendingMissionSkillCatalogLoads.set(path, entry)
-  try {
-    return await promise
-  } finally {
-    if (pendingMissionSkillCatalogLoads.get(path) === entry) pendingMissionSkillCatalogLoads.delete(path)
-  }
+  return await readSharedMissionSkill(pendingMissionSkillCatalogLoads, missionSkillCatalogPath(scope), authority, options?.signal)
 }
 
-export async function loadMissionSkillSettings(scope: ExpertSquadCatalogScope): Promise<MissionSkillSettingsResponse> {
+export async function loadMissionSkillSettings(
+  scope: ExpertSquadCatalogScope,
+  options?: { signal?: AbortSignal },
+): Promise<MissionSkillSettingsResponse> {
   const authority = scope.authority ?? captureApiAuthority()
   assertApiAuthorityCurrent(authority)
   if (!appStore.connected) throw new Error("Cannot load Mission Skill Settings while disconnected")
-  const path = missionSkillSettingsPath(scope)
-  const pending = pendingMissionSkillSettingsLoads.get(path)
-  if (pending?.authority.revision === authority.revision) return await pending.promise
-  const promise = apiJson<MissionSkillSettingsResponse>(path, { authority })
-  const entry = { authority, promise }
-  pendingMissionSkillSettingsLoads.set(path, entry)
-  try {
-    return await promise
-  } finally {
-    if (pendingMissionSkillSettingsLoads.get(path) === entry) pendingMissionSkillSettingsLoads.delete(path)
-  }
+  return await readSharedMissionSkill(pendingMissionSkillSettingsLoads, missionSkillSettingsPath(scope), authority, options?.signal)
 }
 
 export async function ensureMissionSkillDirectory(

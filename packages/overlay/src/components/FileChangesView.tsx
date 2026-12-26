@@ -1,7 +1,7 @@
 import { ListboxRoot } from "./ui/Listbox"
 import { createMemo, For, Show } from "solid-js"
 import { Virtualizer } from "virtua/solid"
-import { localeTag, t, tc } from "../utils/i18n"
+import { formatNumber, localeTag, t, tc } from "../utils/i18n"
 import { isImeKeyboardEvent } from "../utils/keyboard"
 import { ChangeLineStats } from "./DiffView"
 import { Icon } from "./ui/Icon"
@@ -377,7 +377,7 @@ export function FileChangesView(props: FileChangesViewProps) {
                                                   {shortCommit(entry().group.commitRef)}
                                                 </span>
                                               </Show>
-                                              <span>{entry().rows.length}</span>
+                                              <span>{formatNumber(entry().rows.length)}</span>
                                             </span>
                                           </div>
                                         </Show>
@@ -390,10 +390,14 @@ export function FileChangesView(props: FileChangesViewProps) {
                                               {t(scope() === "staged" ? "git_review.staged" : "git_review.changes",
                                                 { count: entry().group.changes.length.toLocaleString(localeTag()) })}
                                             </button>
-                                            <button type="button" disabled={props.git?.busy || !entry().group.changes.length}
+                                            <button type="button" disabled={!entry().group.changes.length}
+                                              aria-disabled={props.git?.busy || undefined}
+                                              aria-busy={props.git?.busy || undefined}
                                               data-ui={scope() === "staged" ? "git-unstage-all" : "git-stage-all"}
                                               onKeyDown={event => event.stopPropagation()}
-                                              onClick={() => props.git?.index(scope(), { paths: entry().group.changes.map(item => item.file) })}>
+                                              onClick={() => {
+                                                if (!props.git?.busy) props.git?.index(scope(), { paths: entry().group.changes.map(item => item.file) })
+                                              }}>
                                               {t(scope() === "staged" ? "git_review.unstage_all" : "git_review.stage_all")}
                                             </button>
                                           </div>

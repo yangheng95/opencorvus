@@ -4,6 +4,7 @@ import { appStore, dismissProviderAuth } from "../store/app"
 import { boardStore, activeSessionID, rootTaskSessionID } from "../store/board"
 import { settingsStore } from "../store/settings"
 import {
+  ApiAuthorityChangedError,
   apiJson,
   assertApiAuthorityCurrent,
   captureApiAuthority,
@@ -220,6 +221,7 @@ const [discoveryError, setDiscoveryError] = discoverySignal<LocalizedFeedback | 
 const [activationReceipts, setActivationReceipts] = discoverySignal<Map<string, ProviderActivationReceipt>>(new Map())
 
 let scanSequence = 0
+let scanController: AbortController | undefined
 let mutationSubscriptionInstalled = false
 
 function discoveryScopedPath(subpath: string, directory: string): string {
@@ -307,14 +309,17 @@ export async function scanLocalProviders(options?: {
   if (!ownsScope()) return null
   const sequence = ++scanSequence
   const owns = () => sequence === scanSequence && ownsScope()
+  scanController?.abort()
+  const controller = new AbortController()
+  scanController = controller
 
   setScanningDiscovery(true)
   try {
     const base = discoveryScopedPath("discovery", directory)
     const separator = base.includes("?") ? "&" : "?"
     const path = options?.refresh ? `${base}${separator}refresh=true` : base
-    const report = (await apiJson(path, { authority })) as ProviderDiscoveryReport
-    if (!owns()) return null
+    const report = (await apiJson(path, { authority, signal: controller.signal })) as ProviderDiscoveryReport
+    if (!owns() || controller.signal.aborted) return null
 
     batch(() => {
       setDiscoverySnapshot({
@@ -337,13 +342,19 @@ export async function scanLocalProviders(options?: {
 
     return report
   } catch (error) {
-    if (owns()) {
+    if (
+      owns() &&
+      !controller.signal.aborted &&
+      !(error instanceof ApiAuthorityChangedError) &&
+      !(error instanceof DOMException && error.name === "AbortError")
+    ) {
       AppLog.warn("provider-discovery", "local provider scan failed", {
         error: formatErrorDetails(error),
       })
     }
     return null
   } finally {
+    if (scanController === controller) scanController = undefined
     if (owns()) setScanningDiscovery(false)
   }
 }

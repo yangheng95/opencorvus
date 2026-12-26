@@ -337,10 +337,15 @@ test("pendingAction identifies the exact active Git operation and clears cleanly
     const committing = git.run("commit")
     expect(git.pendingAction()).toBe("commit")
     expect(git.busy()).toBe(true)
+    expect(git.staticReady()).toBe(true)
+    expect(git.staticCanCommit()).toBe(true)
+    expect(git.ready()).toBe(false)
+    expect(git.canCommit()).toBe(false)
     pendingCommit.resolve({ status: 200, ok: true, headers: {}, body: { commit, info: { branch: "main" } } })
     await committing
     expect(git.pendingAction()).toBeUndefined()
     expect(git.busy()).toBe(false)
+    expect(git.ready()).toBe(true)
 
     const pushing = git.run("push")
     expect(git.pendingAction()).toBe("push")

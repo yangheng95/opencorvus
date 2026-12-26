@@ -343,7 +343,7 @@ export function ComposerReferenceSelector(props: ComposerReferenceSelectorProps)
       }
     }
     if (next === props.text) return
-    if (removesFocusedRetainedSquad) searchInputRef?.focus()
+    if (removesFocusedRetainedSquad && searchInputRef?.isConnected) searchInputRef.focus()
     props.onTextChange(next)
   }
 

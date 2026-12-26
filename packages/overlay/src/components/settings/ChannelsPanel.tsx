@@ -408,7 +408,7 @@ export default function ChannelsPanel(props: { directory: string }) {
     if (!configurationReady() || !input || savePending("public-url") || !publicUrlDirty()) return
     if (!validatePublicUrl(localPublicUrl())) {
       if (noticeFormIdentity() === "public-url") clearNotice()
-      input.focus({ preventScroll: true })
+      if (input.isConnected) input.focus({ preventScroll: true })
       return
     }
     if (noticeFormIdentity() === "public-url") clearNotice()
@@ -633,8 +633,9 @@ export default function ChannelsPanel(props: { directory: string }) {
                     variant="solid"
                     size="md"
                     tone="accent"
-                    onClick={handleSavePublicUrl}
-                    disabled={savePending("public-url") || !publicUrlDirty()}
+                    onClick={() => void handleSavePublicUrl()}
+                    disabled={!publicUrlDirty()}
+                    aria-disabled={savePending("public-url") || undefined}
                     aria-busy={savePending("public-url") || undefined}
                   >
                     {t(savePending("public-url") ? "common.saving" : "common.save")}
@@ -694,8 +695,9 @@ export default function ChannelsPanel(props: { directory: string }) {
                               tone="neutral"
                               title={t("channel.tutorial_action", { name: item.name })}
                               aria-label={t("channel.tutorial_action", { name: item.name })}
-                              disabled={
-                                tutorialOwner()?.target === tutorial(item) && tutorialOwner()?.formIdentity === "catalog"
+                              aria-disabled={
+                                (tutorialOwner()?.target === tutorial(item) && tutorialOwner()?.formIdentity === "catalog") ||
+                                undefined
                               }
                               aria-busy={
                                 (tutorialOwner()?.target === tutorial(item) && tutorialOwner()?.formIdentity === "catalog") || undefined
@@ -771,8 +773,9 @@ export default function ChannelsPanel(props: { directory: string }) {
                   size="md"
                   tone="accent"
                   data-ui="channel-edit-save"
-                  onClick={handleSaveChannel}
-                  disabled={savePending("channel", entry().id) || !channelDraftDirty()}
+                  onClick={() => void handleSaveChannel()}
+                  disabled={!channelDraftDirty()}
+                  aria-disabled={savePending("channel", entry().id) || undefined}
                   aria-busy={savePending("channel", entry().id) || undefined}
                 >
                   {savePending("channel", entry().id) ? t("common.saving") : t("common.save")}
@@ -801,9 +804,10 @@ export default function ChannelsPanel(props: { directory: string }) {
                     tone="neutral"
                     title={t("channel.tutorial_action", { name: entry().name })}
                     aria-label={t("channel.tutorial_action", { name: entry().name })}
-                    disabled={
-                      tutorialOwner()?.target === tutorial(entry()) &&
-                      tutorialOwner()?.formIdentity === `channel:${entry().id}`
+                    aria-disabled={
+                      (tutorialOwner()?.target === tutorial(entry()) &&
+                        tutorialOwner()?.formIdentity === `channel:${entry().id}`) ||
+                      undefined
                     }
                     aria-busy={
                       (tutorialOwner()?.target === tutorial(entry()) &&

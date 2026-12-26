@@ -45,7 +45,7 @@
     transform var(--ui-duration-fast) var(--ui-timing-spring);
 }
 
-.oc-checkbox:not([data-disabled]):hover .oc-checkbox-control:not([data-checked]):not([data-indeterminate]) {
+.oc-checkbox:not([data-disabled]):not([data-readonly]):hover .oc-checkbox-control:not([data-checked]):not([data-indeterminate]) {
   border-color: color-mix(in srgb, var(--accent) 52%, var(--border-hover));
   background: var(--surface-hover);
 }
@@ -77,7 +77,7 @@
     box-shadow var(--ui-duration-fast);
 }
 
-.oc-radio:not([data-disabled]):hover .oc-radio-control:not([data-checked]) {
+.oc-radio:not([data-disabled]):not([data-readonly]):hover .oc-radio-control:not([data-checked]) {
   border-color: color-mix(in srgb, var(--accent) 52%, var(--border-hover));
   background: var(--surface-hover);
 }
@@ -146,6 +146,7 @@
  * disables the inner input without marking the wrapper, so the control kept
  * full contrast and looked clickable while its clicks did nothing. */
 :is(.oc-checkbox, .oc-switch, .oc-radio)[data-disabled],
+:is(.oc-checkbox, .oc-switch, .oc-radio)[data-readonly],
 :is(.oc-checkbox, .oc-switch, .oc-radio):has(.oc-selection-input:disabled) {
   cursor: default;
   opacity: var(--ui-opacity-disabled);

@@ -1,6 +1,6 @@
 import { createEffect, createMemo, createSignal, onCleanup, Show } from "solid-js"
 import { appStore } from "../../store/app"
-import { captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../../services/api"
+import { ApiAuthorityChangedError, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../../services/api"
 import { boardStore, activeTaskID } from "../../store/board"
 import {
   currentProjectConfigRequestOptions,
@@ -111,6 +111,7 @@ export default function NetworkPanel() {
   let projectScopeTrigger: HTMLElement | undefined
   let urlInput: HTMLInputElement | undefined
   let usernameInput: HTMLInputElement | undefined
+  let testController: AbortController | undefined
   let feedbackTimer: ReturnType<typeof setTimeout> | undefined
   const projectPicker = createSettingsProjectFolderPicker({
     directory,
@@ -130,6 +131,8 @@ export default function NetworkPanel() {
     if (scopeChanged) {
       scopeIdentity = nextScopeIdentity
       operationGeneration += 1
+      testController?.abort()
+      testController = undefined
       setWrite(undefined)
       setProxyReload(undefined)
       adoptedDraftGeneration = draftGeneration
@@ -216,6 +219,8 @@ export default function NetworkPanel() {
 
   onCleanup(() => {
     operationGeneration += 1
+    testController?.abort()
+    testController = undefined
     if (feedbackTimer) clearTimeout(feedbackTimer)
     feedbackTimer = undefined
   })
@@ -290,7 +295,8 @@ export default function NetworkPanel() {
     )
     if (issue) {
       setError(issue)
-      ;(issue.field === "url" ? urlInput : usernameInput)?.focus()
+      const target = issue.field === "url" ? urlInput : usernameInput
+      if (target?.isConnected) target.focus()
       return false
     }
     return true
@@ -378,12 +384,22 @@ export default function NetworkPanel() {
     const input = readProxyInput()
     if (!validateProxyInput(input, true)) return
     const owner = captureOwner()
+    testController?.abort()
+    const controller = new AbortController()
+    testController = controller
 
     setTesting(true)
     try {
-      const result = await testNetworkProxy(proxyDraft(input), owner.authority)
-      if (ownsCurrentDraft(owner)) setTestResult(result)
+      const result = await testNetworkProxy(proxyDraft(input), owner.authority, controller.signal)
+      if (!controller.signal.aborted && ownsCurrentDraft(owner)) setTestResult(result)
     } catch (err) {
+      if (
+        controller.signal.aborted ||
+        err instanceof ApiAuthorityChangedError ||
+        (err instanceof DOMException && err.name === "AbortError")
+      ) {
+        return
+      }
       if (ownsCurrentDraft(owner)) {
         setTestResult({
           ok: false,
@@ -394,6 +410,7 @@ export default function NetworkPanel() {
         })
       }
     } finally {
+      if (testController === controller) testController = undefined
       if (ownsScope(owner)) setTesting(false)
     }
   }
@@ -594,7 +611,8 @@ export default function NetworkPanel() {
                   tone="neutral"
                   data-ui="network-proxy-test"
                   onClick={() => void testProxy()}
-                  disabled={busy() || !url().trim()}
+                  disabled={!url().trim()}
+                  aria-disabled={busy() || undefined}
                   aria-busy={testing() || undefined}
                   title={t("network.proxy.test_button_title")}
                 >
@@ -606,7 +624,8 @@ export default function NetworkPanel() {
                   size="md"
                   tone="danger"
                   onClick={() => void deleteProxy()}
-                  disabled={busy() || !proxyConfigured()}
+                  disabled={!proxyConfigured()}
+                  aria-disabled={busy() || undefined}
                   aria-busy={deleting() || undefined}
                   title={t("network.proxy.delete_button_title")}
                   aria-label={t("network.proxy.delete_button_title")}
@@ -622,7 +641,8 @@ export default function NetworkPanel() {
                   tone="accent"
                   data-ui="network-proxy-save"
                   onClick={() => void saveProxy()}
-                  disabled={busy() || !proxyDirty()}
+                  disabled={!proxyDirty()}
+                  aria-disabled={busy() || undefined}
                   aria-busy={saving() || undefined}
                 >
                   {saving() ? t("common.saving") : commit() === "saved" ? t("common.saved") : t("common.save")}

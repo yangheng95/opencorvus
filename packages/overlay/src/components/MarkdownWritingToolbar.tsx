@@ -1,4 +1,4 @@
-import { createSignal, For, Show } from "solid-js"
+import { createEffect, createSignal, For, Show } from "solid-js"
 import { Bold, Italic, Code, CodeXml, Link, ImagePlus, List, ListOrdered, ListChecks, Table, Quote } from "lucide-solid"
 import { t } from "../utils/i18n"
 import { isFormSubmitShortcut, isPlainEscapeKey } from "../utils/keyboard"
@@ -39,9 +39,13 @@ export function MarkdownWritingToolbar(props: {
 }) {
   let picker!: HTMLInputElement
   let headingTrigger: HTMLButtonElement | undefined
+  const [headingOpen, setHeadingOpen] = createSignal(false)
   const [link, setLink] = createSignal<string>()
   const [invalid, setInvalid] = createSignal(false)
   let linkTrigger: HTMLButtonElement | undefined
+  createEffect(() => {
+    if (props.disabled) setHeadingOpen(false)
+  })
   const cancelLink = (event: Event) => {
     event.preventDefault()
     event.stopPropagation()
@@ -60,7 +64,13 @@ export function MarkdownWritingToolbar(props: {
   }
   return <>
     <div class="document-tools markdown-writing" role="group" aria-label={t("markdown.writing")} data-ui="markdown-writing-toolbar">
-      <DropdownMenu.Root placement="bottom-start" gutter={4} fitViewport>
+      <DropdownMenu.Root
+        open={headingOpen()}
+        onOpenChange={(next) => setHeadingOpen(props.disabled ? false : next)}
+        placement="bottom-start"
+        gutter={4}
+        fitViewport
+      >
         <DropdownMenu.Trigger
           as={Button}
           ref={headingTrigger}
@@ -105,7 +115,8 @@ export function MarkdownWritingToolbar(props: {
               aria-expanded={kind === "link" ? link() !== undefined : undefined}
               title={t("markdown." + kind)}
               aria-label={t("markdown." + kind)}
-              disabled={props.disabled || (kind === "image" && props.uploading)}
+              disabled={props.disabled}
+              aria-disabled={(kind === "image" && props.uploading) || undefined}
               aria-busy={kind === "image" && props.uploading ? true : undefined}
               onClick={(event) => {
                 if (kind === "link") {
@@ -117,8 +128,9 @@ export function MarkdownWritingToolbar(props: {
                   linkTrigger = event.currentTarget
                   setInvalid(false)
                   setLink("")
-                } else if (kind === "image") picker.click()
-                else props.apply({ kind })
+                } else if (kind === "image") {
+                  if (!props.uploading) picker.click()
+                } else props.apply({ kind })
               }}
             >
               <Glyph size="1em" aria-hidden="true" />
@@ -146,7 +158,7 @@ export function MarkdownWritingToolbar(props: {
       >
         <TextField.Root size="sm" class="document-tools__field" invalid={invalid()}>
           <TextField.Input
-            ref={el => queueMicrotask(() => el.focus())}
+            ref={el => queueMicrotask(() => { if (el.isConnected) el.focus() })}
             data-ui="markdown-link-input"
             spellcheck={false}
             autocomplete="off"

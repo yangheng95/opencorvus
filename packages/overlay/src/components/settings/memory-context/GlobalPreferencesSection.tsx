@@ -263,7 +263,8 @@ export function GlobalPreferencesSection(props: {
             size="sm"
             tone="neutral"
             data-ui="global-memory-organize"
-            disabled={organizingGlobal() || savingGlobalEdit() || editingGlobal() || globalState().status === "loading"}
+            disabled={savingGlobalEdit() || editingGlobal() || globalState().status === "loading"}
+            aria-disabled={organizingGlobal() || undefined}
             aria-busy={organizingGlobal() || undefined}
             onClick={() => void handleOrganizeGlobal()}
           >
@@ -399,7 +400,8 @@ export function GlobalPreferencesSection(props: {
                     size="sm"
                     tone="accent"
                     data-ui="global-memory-edit-save"
-                    disabled={savingGlobalEdit() || !globalEditDirty()}
+                    disabled={!globalEditDirty()}
+                    aria-disabled={savingGlobalEdit() || undefined}
                     aria-busy={savingGlobalEdit() || undefined}
                   >
                     <Icon name="check" />
@@ -445,7 +447,8 @@ export function GlobalPreferencesSection(props: {
                   size="sm"
                   tone="neutral"
                   data-ui="global-memory-note-add"
-                  disabled={addingGlobalNote() || !globalNoteDraft().trim()}
+                  disabled={!globalNoteDraft().trim()}
+                  aria-disabled={addingGlobalNote() || undefined}
                   aria-busy={addingGlobalNote() || undefined}
                 >
                   <Icon name="plus" />

@@ -170,6 +170,7 @@ export function ArtifactActions(props: {
   return (
     <div class="msg-artifact__actions">
       <Button
+        type="button"
         variant="ghost"
         size="icon"
         tone="neutral"
@@ -190,6 +191,7 @@ export function ArtifactActions(props: {
       >
         <DropdownMenu.Trigger
           as={Button}
+          type="button"
           ref={trigger}
           variant="ghost"
           size="sm"
@@ -224,7 +226,7 @@ export function ArtifactActions(props: {
         </DropdownMenu.Portal>
       </DropdownMenu.Root>
       <Show when={props.documentOutput}>{source =>
-        <DocumentOutputActions source={source()} disabled={!!operation() || !!props.disabled}
+        <DocumentOutputActions source={source()} disabled={!!props.disabled} busy={!!operation()}
           run={action => void run(entry => action(entry.controller))} />
       }</Show>
       <span class="msg-artifact__action-status" role="status">

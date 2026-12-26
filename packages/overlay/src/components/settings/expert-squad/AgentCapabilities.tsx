@@ -1,5 +1,5 @@
 import { For, Show } from "solid-js"
-import { t } from "../../../utils/i18n"
+import { formatNumber, t } from "../../../utils/i18n"
 import { type ExpertSquadDetail } from "../../../services/expert-squad"
 import { Icon, type IconName } from "../../ui/Icon"
 import { CapabilityRefCodec, type CapabilityKind } from "@opencorvus-ai/util/capability-ref"
@@ -90,7 +90,7 @@ export function AgentCapabilityGroup(props: {
           <Icon name={props.icon} size="medium" />
         </span>
         <h3>{props.title}</h3>
-        <span class="expert-squad-capability-count">{props.items.length}</span>
+        <span class="expert-squad-capability-count">{formatNumber(props.items.length)}</span>
       </header>
       <div class="expert-squad-capability-list">
         <Show

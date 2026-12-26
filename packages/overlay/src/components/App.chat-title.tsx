@@ -137,8 +137,10 @@ export function ChatViewTitle(props: {
     run: (event) => {
       if (event.defaultPrevented) return
       event.preventDefault()
-      if (searchOpen()) document.getElementById("conversationSearchInput")?.focus()
-      else openConversationSearch()
+      if (searchOpen()) {
+        const input = document.getElementById("conversationSearchInput")
+        if (input instanceof HTMLElement && input.isConnected) input.focus()
+      } else openConversationSearch()
     },
   })
 
@@ -174,8 +176,10 @@ export function ChatViewTitle(props: {
         details,
         kind: "error",
         openingGuard: ownsAction,
-        returnFocusTarget: () => ownsAction() ? searchMenuTrigger ?? null : null,
-      }).catch((cause) => reportError({ title: t("common.error"), details: formatErrorDetails(cause) }))
+        returnFocusTarget: () => (ownsAction() && searchMenuTrigger?.isConnected ? searchMenuTrigger : null),
+      }).catch((cause) => {
+        if (ownsAction()) reportError({ title: t("common.error"), details: formatErrorDetails(cause) })
+      })
     } finally {
       if (ownsAction()) setItemActionBusy(false)
     }
@@ -452,7 +456,15 @@ export function ChatViewTitle(props: {
           </Popover.Portal>
         </Popover.Root>
       )}</Show>
-      <ConversationSearchDialog open={searchOpen()} onClose={() => setSearchOpen(false)} returnFocusTarget={() => searchReturnFocus} target={() => {
+      <ConversationSearchDialog
+        open={searchOpen()}
+        onClose={() => setSearchOpen(false)}
+        returnFocusTarget={() =>
+          searchReturnFocus?.isConnected
+            ? searchReturnFocus
+            : (searchMenuTrigger?.isConnected ? searchMenuTrigger : null)
+        }
+        target={() => {
         const row = props.item()
         return row ? {
           kind: row.kind === "task" ? "task" : "session",

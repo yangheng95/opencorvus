@@ -81,10 +81,11 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
         title={localEnvironmentActionLabel()}
         overlayClass="project-runtime-local-environment-dialog-overlay"
         formClass="project-runtime-local-environment-dialog-form"
+        backdropClose={!localEnvironmentBusy()}
         draggable={false}
         onOpenAutoFocus={(event) => {
           event.preventDefault()
-          bindings.localEnvironmentNameInput?.focus()
+          if (bindings.localEnvironmentNameInput?.isConnected) bindings.localEnvironmentNameInput.focus()
         }}
         returnFocusTarget={() => (props.anchorVisible ? bindings.runtimePanelTrigger : undefined)}
         onClose={() => closeLocalEnvironmentEditor()}
@@ -103,12 +104,14 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
                         variant="outline"
                         size="sm"
                         tone="neutral"
-                        disabled={localEnvironmentBusy()}
+                        aria-disabled={localEnvironmentBusy() || undefined}
                         aria-busy={localEnvironmentPending() === "checking" || undefined}
                         ref={(element) => {
                           bindings.localEnvironmentCheckControl = element
                         }}
-                        onClick={() => void checkSavedLocalEnvironment()}
+                        onClick={() => {
+                          if (!localEnvironmentBusy()) void checkSavedLocalEnvironment()
+                        }}
                       >
                         {t(
                           localEnvironmentPending() === "checking"
@@ -129,7 +132,7 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
                 variant="outline"
                 size="md"
                 tone="neutral"
-                disabled={localEnvironmentBusy()}
+                aria-disabled={localEnvironmentBusy() || undefined}
                 onClick={closeLocalEnvironmentEditor}
               >
                 {t("common.cancel")}
@@ -145,9 +148,13 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
               ref={(element) => {
                 bindings.localEnvironmentPrimaryControl = element
               }}
-              disabled={localEnvironmentBusy()}
+              aria-disabled={localEnvironmentBusy() || undefined}
               aria-busy={localEnvironmentPending() === "saving" || undefined}
               onClick={(event) => {
+                if (localEnvironmentBusy()) {
+                  event.preventDefault()
+                  return
+                }
                 if (!localEnvironmentFinished()) return
                 event.preventDefault()
                 closeLocalEnvironmentEditor()
@@ -190,8 +197,9 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
               }}
               value={localEnvironmentName()}
               placeholder={t("project_runtime.local_environment_default_name")}
-              disabled={localEnvironmentBusy()}
+              readOnly={localEnvironmentBusy()}
               onInput={(event) => {
+                if (localEnvironmentBusy()) return
                 setLocalEnvironmentName(event.currentTarget.value)
                 setLocalEnvironmentFeedback(undefined)
               }}
@@ -206,8 +214,10 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
                 size="sm"
                 tone="neutral"
                 data-ui="project-runtime-local-environment-add-variable"
-                disabled={localEnvironmentBusy()}
-                onClick={addLocalEnvironmentVariable}
+                aria-disabled={localEnvironmentBusy() || undefined}
+                onClick={() => {
+                  if (!localEnvironmentBusy()) addLocalEnvironmentVariable()
+                }}
               >
                 <Icon name="plus" size="compact" />
                 <span>{t("project_runtime.local_environment_add_variable")}</span>
@@ -233,7 +243,7 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
                           autocomplete="off"
                           autocapitalize="off"
                           value={variable.key}
-                          disabled={localEnvironmentBusy()}
+                          readOnly={localEnvironmentBusy()}
                           onInput={(event) =>
                             updateLocalEnvironmentVariable(variable.id, "key", event.currentTarget.value)
                           }
@@ -247,7 +257,7 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
                           autocomplete="off"
                           autocapitalize="off"
                           value={variable.value}
-                          disabled={localEnvironmentBusy()}
+                          readOnly={localEnvironmentBusy()}
                           onInput={(event) =>
                             updateLocalEnvironmentVariable(variable.id, "value", event.currentTarget.value)
                           }
@@ -261,8 +271,10 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
                         data-ui="project-runtime-local-environment-remove-variable"
                         title={t("project_runtime.local_environment_remove_variable")}
                         aria-label={t("project_runtime.local_environment_remove_variable")}
-                        disabled={localEnvironmentBusy()}
-                        onClick={() => removeLocalEnvironmentVariable(variable.id)}
+                        aria-disabled={localEnvironmentBusy() || undefined}
+                        onClick={() => {
+                          if (!localEnvironmentBusy()) removeLocalEnvironmentVariable(variable.id)
+                        }}
                       >
                         <Icon name="delete" size="compact" />
                       </Button>
@@ -281,8 +293,9 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
               autocomplete="off"
               autocapitalize="off"
               value={localEnvironmentSetupScript()}
-              disabled={localEnvironmentBusy()}
+              readOnly={localEnvironmentBusy()}
               onInput={(event) => {
+                if (localEnvironmentBusy()) return
                 setLocalEnvironmentSetupScript(event.currentTarget.value)
                 setLocalEnvironmentFeedback(undefined)
               }}
@@ -326,6 +339,7 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
           event.preventDefault()
           focusGitAction()
         }}
+        returnFocusTarget={() => (props.anchorVisible ? bindings.runtimePanelTrigger : undefined)}
         onClose={() => closeGitAction()}
       >
         <div class="project-runtime-git-dialog-body" data-ui="project-runtime-git-dialog">

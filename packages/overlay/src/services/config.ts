@@ -248,7 +248,11 @@ export async function patchSessionConfig(input: SessionConfigPatchRequest): Prom
 export async function getProviderAccountUsage(input: {
   providerID: string
   directory?: string
+  authority?: ApiAuthority
+  signal?: AbortSignal
 }): Promise<ProviderAccountUsageResponse> {
+  const authority = input.authority ?? captureApiAuthority()
+  assertApiAuthorityCurrent(authority)
   if (!appStore.connected) {
     throw new Error("Cannot load Provider account usage while disconnected")
   }
@@ -261,7 +265,7 @@ export async function getProviderAccountUsage(input: {
         "getProviderAccountUsage",
       )
     : `global/providers/${encodeURIComponent(providerID)}/account-usage`
-  return await apiJson(path)
+  return await apiJson(path, { authority, signal: input.signal })
 }
 
 export function isNetworkProxyDraftDirty(
@@ -365,13 +369,18 @@ export function isChannelFieldsDraftDirty(
   return false
 }
 
-export async function testNetworkProxy(proxy: NetworkProxyDraft, authority = captureApiAuthority()): Promise<NetworkProxyTestResult> {
+export async function testNetworkProxy(
+  proxy: NetworkProxyDraft,
+  authority = captureApiAuthority(),
+  signal?: AbortSignal,
+): Promise<NetworkProxyTestResult> {
   assertApiAuthorityCurrent(authority)
   if (!appStore.connected) {
     throw new Error("Cannot test network proxy while disconnected")
   }
   return await apiJson("config/proxy/test", {
     authority,
+    signal,
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ proxy }),

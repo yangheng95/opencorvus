@@ -28,7 +28,7 @@ import {
   isExternalMcpTargetBusy,
   selectBannerExternalMcpSummary,
 } from "../services/external-mcp-discovery"
-import { t, tc } from "../utils/i18n"
+import { formatNumber, t, tc } from "../utils/i18n"
 import { Badge } from "./ui/Badge"
 import { Button } from "./ui/Button"
 import { Feedback } from "./ui/Feedback"
@@ -174,7 +174,7 @@ export function ProviderDiscoveryBanner() {
     if (combinedError() && !hasEntries()) {
       return t("discovery.error.action_failed")
     }
-    return t("discovery.trigger.aria_label", { count: String(totalBannerCount()) })
+    return t("discovery.trigger.aria_label", { count: formatNumber(totalBannerCount()) })
   })
 
   const bubbleText = createMemo(() => {
@@ -223,7 +223,7 @@ export function ProviderDiscoveryBanner() {
         tone={triggerTone()}
         icon="inspect"
         label={bubbleText()}
-        badge={totalBannerCount() > 0 && !justActivatedEntry() ? totalBannerCount() : undefined}
+        badge={totalBannerCount() > 0 && !justActivatedEntry() ? formatNumber(totalBannerCount()) : undefined}
         triggerAriaLabel={triggerLabel()}
         triggerTitle={triggerLabel()}
         dismissAriaLabel={t("discovery.banner.dismiss_all")}
@@ -231,7 +231,7 @@ export function ProviderDiscoveryBanner() {
         regionAriaLabel={t("discovery.banner.aria_label")}
         popoverAriaLabel={t("discovery.banner.aria_label")}
         popoverTitle={t("discovery.banner.title")}
-        popoverBadge={totalBannerCount() > 0 ? { label: totalBannerCount(), tone: "neutral" } : undefined}
+        popoverBadge={totalBannerCount() > 0 ? { label: formatNumber(totalBannerCount()), tone: "neutral" } : undefined}
         hostDataUi="provider-discovery-bubble-host"
         triggerDataUi="provider-discovery-trigger"
         dismissDataUi="provider-discovery-bubble-dismiss"
@@ -247,10 +247,10 @@ export function ProviderDiscoveryBanner() {
                 data-ui="provider-discovery-view-all"
                 onClick={() => {
                   setOpen(false)
-                  openConfigDialog("providers")
+                  void openConfigDialog("providers")
                 }}
               >
-                {t("discovery.banner.view_all", { count: String(bannerView().totalCount) })}
+                {t("discovery.banner.view_all", { count: formatNumber(bannerView().totalCount) })}
               </Button>
             </Show>
             <Show when={hasEntries()}>
@@ -344,15 +344,17 @@ export function ProviderDiscoveryBanner() {
                           variant="solid"
                           size="sm"
                           tone="accent"
-                          disabled={busy()}
+                          aria-disabled={busy() || undefined}
+                          aria-busy={busy() || undefined}
                           data-ui="provider-discovery-use-model"
-                          onClick={() =>
+                          onClick={() => {
+                            if (busy()) return
                             void useDiscoveredModel({
                               providerID: entry.providerID,
                               modelID: entry.defaultModelID,
                               fingerprint: entry.fingerprint,
                             })
-                          }
+                          }}
                         >
                           <Icon name={busy() ? "loading" : "check"} size="compact" />
                           {t("discovery.action.use_model", { model: entry.defaultModelName })}
@@ -363,10 +365,11 @@ export function ProviderDiscoveryBanner() {
                           variant="outline"
                           size="sm"
                           tone="neutral"
-                          disabled={busy()}
+                          aria-disabled={busy() || undefined}
+                          aria-busy={busy() || undefined}
                           data-ui="provider-discovery-use-model"
                           onClick={() => {
-                            if (entry.item.action.kind !== "use_model") return
+                            if (busy() || entry.item.action.kind !== "use_model") return
                             void useDiscoveredModel({
                               providerID: entry.item.providerID,
                               modelID: entry.item.action.defaultModelID,
@@ -385,9 +388,13 @@ export function ProviderDiscoveryBanner() {
                           variant="solid"
                           size="sm"
                           tone="accent"
-                          disabled={busy()}
+                          aria-disabled={busy() || undefined}
+                          aria-busy={busy() || undefined}
                           data-ui="provider-discovery-activate"
-                          onClick={() => void activateDiscoveredProvider(entry.item)}
+                          onClick={() => {
+                            if (busy()) return
+                            void activateDiscoveredProvider(entry.item)
+                          }}
                         >
                           <Icon name={busy() ? "loading" : "plus"} size="compact" />
                           {busy()
@@ -402,9 +409,11 @@ export function ProviderDiscoveryBanner() {
                           variant="outline"
                           size="sm"
                           tone="neutral"
-                          disabled={busy()}
+                          aria-disabled={busy() || undefined}
+                          aria-busy={busy() || undefined}
                           data-ui="provider-discovery-auth"
                           onClick={() => {
+                            if (busy()) return
                             setOpen(false)
                             void authenticateDiscoveredProvider(entry.item)
                           }}
@@ -421,6 +430,7 @@ export function ProviderDiscoveryBanner() {
                         tone="neutral"
                         data-chrome="icon-action"
                         data-ui="provider-discovery-dismiss-item"
+                        aria-disabled={busy() || undefined}
                         aria-label={t("discovery.action.dismiss_item", {
                           provider:
                             entry.entryKind === "just_activated"
@@ -429,6 +439,7 @@ export function ProviderDiscoveryBanner() {
                         })}
                         title={t("discovery.action.dismiss")}
                         onClick={() => {
+                          if (busy()) return
                           if (entry.entryKind === "just_activated") {
                             void dismissDiscoveryFingerprints(
                               entry.fingerprint ? [entry.fingerprint] : [],
@@ -467,7 +478,7 @@ export function ProviderDiscoveryBanner() {
                             {t("discovery.mcp.banner_title", { ecosystems: mcp().ecosystemsLabel })}
                           </strong>
                           <Badge tone="accent">
-                            {t("discovery.mcp.banner_badge", { count: mcp().items.length })}
+                            {t("discovery.mcp.banner_badge", { count: formatNumber(mcp().items.length) })}
                           </Badge>
                         </div>
                         <span class="rail-notice-row__detail">
@@ -482,9 +493,11 @@ export function ProviderDiscoveryBanner() {
                         variant="solid"
                         size="sm"
                         tone="accent"
-                        disabled={busy()}
+                        aria-disabled={busy() || undefined}
+                        aria-busy={busy() || undefined}
                         data-ui="external-mcp-discovery-import-all"
-                        onClick={() =>
+                        onClick={() => {
+                          if (busy()) return
                           void importDiscoveredExternalMcp({
                             items: mcp().items.map((item) => ({
                               targetID: item.id,
@@ -493,12 +506,12 @@ export function ProviderDiscoveryBanner() {
                                 : {}),
                             })),
                           })
-                        }
+                        }}
                       >
                         <Icon name={busy() ? "loading" : "plus"} size="compact" />
                         {busy()
                           ? t("discovery.mcp.action_importing")
-                          : t("discovery.mcp.action_import_all", { count: mcp().items.length })}
+                          : t("discovery.mcp.action_import_all", { count: formatNumber(mcp().items.length) })}
                       </Button>
 
                       <Button
@@ -506,9 +519,10 @@ export function ProviderDiscoveryBanner() {
                         variant="outline"
                         size="sm"
                         tone="neutral"
-                        disabled={busy()}
+                        aria-disabled={busy() || undefined}
                         data-ui="external-mcp-discovery-manage"
                         onClick={() => {
+                          if (busy()) return
                           setOpen(false)
                           void openConfigDialog("mcp")
                         }}
@@ -523,9 +537,13 @@ export function ProviderDiscoveryBanner() {
                         tone="neutral"
                         data-chrome="icon-action"
                         data-ui="external-mcp-discovery-dismiss"
+                        aria-disabled={busy() || undefined}
                         aria-label={t("discovery.mcp.action_dismiss")}
                         title={t("discovery.action.dismiss")}
-                        onClick={() => void dismissExternalMcpFingerprints(mcp().fingerprints)}
+                        onClick={() => {
+                          if (busy()) return
+                          void dismissExternalMcpFingerprints(mcp().fingerprints)
+                        }}
                       >
                         <Icon name="close" size="compact" />
                       </Button>

@@ -5,7 +5,7 @@ import { t } from "../utils/i18n"
 
 import { LruCache } from "@opencorvus-ai/util/lru-cache"
 import { apiJson } from "./api"
-import { captureApiAuthority, isApiAuthorityCurrent, onAuthChange } from "./api-state"
+import { captureApiAuthority, isApiAuthorityCurrent, onAuthChange, type ApiAuthority } from "./api-state"
 import { projectDirectoryKey } from "../utils/project-directory"
 
 export interface TraceEvent {
@@ -83,35 +83,61 @@ function tracePath(kind: "session" | "task", id: string, directory: string): str
 
 type TraceKind = "session" | "task"
 
-onAuthChange(() => traces.clear())
-
-export function traceCacheKey(kind: TraceKind, directory: string, id: string) {
-  return JSON.stringify([captureApiAuthority().revision, kind, projectDirectoryKey(directory.trim()), id])
+export interface TraceFetchOptions {
+  force?: boolean
+  signal?: AbortSignal
+  authority?: ApiAuthority
 }
 
-async function fetchTrace(kind: TraceKind, directory: string, id: string, force = false): Promise<TraceFetchResult> {
+onAuthChange(() => traces.clear())
+
+function isAbortError(error: unknown): boolean {
+  return (error instanceof DOMException || error instanceof Error) && error.name === "AbortError"
+}
+
+export function traceCacheKey(
+  kind: TraceKind,
+  directory: string,
+  id: string,
+  authority: ApiAuthority = captureApiAuthority(),
+) {
+  return JSON.stringify([authority.revision, kind, projectDirectoryKey(directory.trim()), id])
+}
+
+async function fetchTrace(
+  kind: TraceKind,
+  directory: string,
+  id: string,
+  opts?: TraceFetchOptions,
+): Promise<TraceFetchResult> {
   if (!id) return EMPTY_RESULT
-  const authority = captureApiAuthority()
-  const cacheKey = traceCacheKey(kind, directory, id)
-  if (!force) {
+  if (opts?.signal?.aborted) {
+    throw opts.signal.reason ?? new DOMException("Trace request aborted", "AbortError")
+  }
+  const authority = opts?.authority ?? captureApiAuthority()
+  const cacheKey = traceCacheKey(kind, directory, id, authority)
+  if (!opts?.force) {
     const cached = traces.get(cacheKey)
     if (cached) return cached
   }
   try {
-    const result = normaliseResult(await apiJson(tracePath(kind, id, directory), { authority }))
+    const result = normaliseResult(
+      await apiJson(tracePath(kind, id, directory), { authority, signal: opts?.signal }),
+    )
     if (result.ok && isApiAuthorityCurrent(authority)) traces.set(cacheKey, result)
     return result
   } catch (err) {
+    if (opts?.signal?.aborted || isAbortError(err)) throw err
     return traceFetchError(err, `${kind} ${id}`)
   }
 }
 
-export function fetchSessionTrace(input: { sessionID: string; directory: string }, opts?: { force?: boolean }) {
-  return fetchTrace("session", input.directory, input.sessionID, opts?.force)
+export function fetchSessionTrace(input: { sessionID: string; directory: string }, opts?: TraceFetchOptions) {
+  return fetchTrace("session", input.directory, input.sessionID, opts)
 }
 
-export function fetchTaskTrace(input: { taskID: string; directory: string }, opts?: { force?: boolean }) {
-  return fetchTrace("task", input.directory, input.taskID, opts?.force)
+export function fetchTaskTrace(input: { taskID: string; directory: string }, opts?: TraceFetchOptions) {
+  return fetchTrace("task", input.directory, input.taskID, opts)
 }
 
 export function invalidateTraceCache(scope?: { directory?: string; sessionID?: string; taskID?: string }) {

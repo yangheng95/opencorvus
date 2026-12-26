@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { configure } from "../src/services/api"
-import { type ConfigMutator, patchConfig, patchGlobalConfig, patchSessionConfig, updateConfig, updateGlobalConfig } from "../src/services/config"
+import { ApiAuthorityChangedError, captureApiAuthority, configure } from "../src/services/api"
+import { type ConfigMutator, getProviderAccountUsage, patchConfig, patchGlobalConfig, patchSessionConfig, updateConfig, updateGlobalConfig } from "../src/services/config"
 import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
 import { HOST_CAPABILITIES, type HostTransport, type TransportRequest, type TransportResponse } from "../src/services/host-transport"
 import { appStore, setAppStore, setConfigSnapshot } from "../src/store/app"
@@ -227,5 +227,50 @@ describe("config service fail-fast writes", () => {
 
     await expect(patchConfig({ model: "openai/new" })).rejects.toThrow("runtime projection did not fully settle")
     expect(appStore.config).toEqual({ model: "openai/new" })
+  })
+
+  test("getProviderAccountUsage forwards explicit authority, directory, and AbortSignal and rejects on retired authority", async () => {
+    const directory = "C:/Users/example/project"
+    configure({ serverUrl: "http://127.0.0.1:7878", directory })
+    setAppStore({ connected: true })
+    const authority = captureApiAuthority()
+    const controller = new AbortController()
+    const payload = {
+      ok: true,
+      usage: { kind: "monetary_balance" as const, currency: "USD", remaining: 12.5, limit: 20, exceeded: false },
+    }
+    const seen: TransportRequest[] = []
+    __setHostTransportForTest(
+      fakeTransport((req) => {
+        seen.push(req)
+        return { status: 200, ok: true, headers: {}, body: payload }
+      }),
+    )
+
+    expect(
+      await getProviderAccountUsage({
+        providerID: "openai",
+        directory,
+        authority,
+        signal: controller.signal,
+      }),
+    ).toEqual(payload)
+    expect(seen).toHaveLength(1)
+    expect(seen[0]).toMatchObject({
+      method: "GET",
+      path: "provider/openai/account-usage",
+      query: { directory },
+      authority,
+      signal: controller.signal,
+    })
+
+    configure({ serverUrl: "http://127.0.0.1:7979", directory })
+    await expect(
+      getProviderAccountUsage({
+        providerID: "openai",
+        directory,
+        authority,
+      }),
+    ).rejects.toBeInstanceOf(ApiAuthorityChangedError)
   })
 })

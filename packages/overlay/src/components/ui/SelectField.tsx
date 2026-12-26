@@ -13,6 +13,8 @@ export interface SelectFieldProps<T extends SelectFieldOption> {
   ariaLabel: string
   onChange: (next: string) => void
   disabled?: boolean
+  readOnly?: boolean
+  ariaBusy?: boolean
   placeholder?: string
   testid?: string
   class?: string
@@ -39,6 +41,8 @@ export function SelectField<T extends SelectFieldOption>(props: SelectFieldProps
       optionValue="value"
       optionTextValue="label"
       disabled={props.disabled}
+      readOnly={props.readOnly}
+      ariaBusy={props.ariaBusy}
       disallowEmptySelection
       triggerTestID={props.testid}
       ariaLabel={props.ariaLabel}

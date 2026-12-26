@@ -1,4 +1,5 @@
-import { createEffect, createMemo, createSignal, For, onCleanup, Show, untrack } from "solid-js"
+import { createEffect, createMemo, createSignal, For, on, onCleanup, Show, untrack } from "solid-js"
+import { ApiAuthorityChangedError, captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
 import { openFileTabs } from "../services/file-workbench"
 import {
   diagnosticScope,
@@ -48,9 +49,23 @@ export function ProblemsPanel(props: {
     },
   )
 
+  createEffect(
+    on(
+      () => [directory(), captureApiAuthority().revision] as const,
+      (_next, previous) => {
+        setLoadError(undefined)
+        if (previous !== undefined) {
+          setFilter("all")
+          setQuery("")
+        }
+      },
+    ),
+  )
+
   createEffect(() => {
     const dir = directory()
-    const scope = diagnosticScope(dir)
+    const authority = captureApiAuthority()
+    const scope = diagnosticScope(dir, authority)
     if (!dir) {
       setLoading(false)
       setLoadError(undefined)
@@ -62,6 +77,7 @@ export function ProblemsPanel(props: {
     }
     refresh()
     const controller = new AbortController()
+    const owns = () => !controller.signal.aborted && isApiAuthorityCurrent(authority)
     const paths = untrack(openFileTabs)
       .flatMap(({ target }) =>
         target.directory === dir && !target.attachment && !target.sourceAbsolutePath ? [target.path] : [],
@@ -69,15 +85,22 @@ export function ProblemsPanel(props: {
       .slice(0, 200)
     setLoading(true)
     setLoadError(undefined)
-    void fetchWorkspaceProblems(dir, { paths }, controller.signal)
+    void fetchWorkspaceProblems(dir, { paths }, controller.signal, authority)
       .then((result) => {
-        if (!controller.signal.aborted) publishWorkspaceProblems(scope, result)
+        if (owns()) publishWorkspaceProblems(scope, result)
       })
       .catch((error) => {
-        if (!controller.signal.aborted) setLoadError(error)
+        if (
+          !owns() ||
+          error instanceof ApiAuthorityChangedError ||
+          (error instanceof DOMException && error.name === "AbortError")
+        ) {
+          return
+        }
+        setLoadError(error)
       })
       .finally(() => {
-        if (!controller.signal.aborted) setLoading(false)
+        if (owns()) setLoading(false)
       })
     onCleanup(() => {
       controller.abort()
@@ -111,8 +134,11 @@ export function ProblemsPanel(props: {
             variant="ghost"
             size="icon"
             data-ui="problems-refresh"
-            onClick={() => setRefresh((n) => n + 1)}
-            disabled={loading() || !directory()}
+            onClick={() => {
+              if (!loading() && directory()) setRefresh((n) => n + 1)
+            }}
+            disabled={!directory()}
+            aria-disabled={loading() || undefined}
             aria-busy={loading() || undefined}
             title={t("common.refresh")}
             aria-label={t("common.refresh")}
@@ -164,10 +190,15 @@ export function ProblemsPanel(props: {
                 variant="outline"
                 size="sm"
                 tone="neutral"
-                disabled={loading() || !directory()}
-                onClick={() => setRefresh((n) => n + 1)}
+                data-ui="problems-load-retry"
+                disabled={!directory()}
+                aria-disabled={loading() || undefined}
+                aria-busy={loading() || undefined}
+                onClick={() => {
+                  if (!loading() && directory()) setRefresh((n) => n + 1)
+                }}
               >
-                {t("common.retry")}
+                {t(loading() ? "common.retrying" : "common.retry")}
               </Button>
             }
           >

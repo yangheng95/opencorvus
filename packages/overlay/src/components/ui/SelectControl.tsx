@@ -1,9 +1,9 @@
 import * as Select from "@kobalte/core/select"
-import { Show, type JSX } from "solid-js"
+import { createEffect, createSignal, Show, type JSX } from "solid-js"
 import { Icon } from "./Icon"
 import { Tooltip } from "./Tooltip"
 import { useTextFieldControlProps } from "./TextField"
-import { isImeKeyboardEvent, isPlainEscapeKey } from "../../utils/keyboard"
+import { containDismissableLayerEscape, isImeKeyboardEvent, isPlainEscapeKey } from "../../utils/keyboard"
 import { topLayerPortalMount } from "../../utils/top-layer"
 
 type SelectDataAttributes = Record<string, string | undefined>
@@ -34,6 +34,8 @@ export interface SelectControlProps<T extends object> {
   invalid?: boolean
   errorMessageID?: string
   disabled?: boolean
+  readOnly?: boolean
+  ariaBusy?: boolean
   disallowEmptySelection?: boolean
   gutter?: number
   sameWidth?: boolean
@@ -45,12 +47,17 @@ function withClass(base: string, extra?: string): string {
 
 export function SelectControl<T extends object>(props: SelectControlProps<T>): JSX.Element {
   let trigger: HTMLButtonElement | undefined
+  const [open, setOpen] = createSignal(false)
   const variant = () => props.variant ?? "control"
   const textFieldControl = useTextFieldControlProps()
   const ariaDescribedBy = () => props.ariaDescribedBy ?? textFieldControl.describedBy()
   const invalid = () => props.invalid ?? textFieldControl.invalid()
   const errorMessageID = () => props.errorMessageID ?? textFieldControl.errorMessageID()
   const shouldWrapOptionCopy = () => !!props.renderOptionDescription
+
+  createEffect(() => {
+    if (props.readOnly && open()) setOpen(false)
+  })
 
   function SelectControlItem(itemProps: Select.SelectRootItemComponentProps<T>): JSX.Element {
     const selectionContext = Select.useSelectContext()
@@ -126,11 +133,22 @@ export function SelectControl<T extends object>(props: SelectControlProps<T>): J
       optionValue={props.optionValue}
       optionTextValue={props.optionTextValue}
       value={props.value}
-      onChange={props.onChange}
+      open={!props.readOnly && open()}
+      onOpenChange={(next) => {
+        if (props.readOnly) {
+          setOpen(false)
+          return
+        }
+        setOpen(next)
+      }}
+      onChange={(next) => {
+        if (!props.readOnly) props.onChange(next)
+      }}
       allowDuplicateSelectionEvents={false}
       placeholder={props.renderValue(null)}
       itemComponent={SelectControlItem}
       disabled={props.disabled}
+      readOnly={props.readOnly}
       disallowEmptySelection={props.disallowEmptySelection}
       gutter={props.gutter ?? 4}
       sameWidth={props.sameWidth ?? true}
@@ -147,6 +165,8 @@ export function SelectControl<T extends object>(props: SelectControlProps<T>): J
         aria-describedby={ariaDescribedBy()}
         aria-invalid={invalid() ? "true" : undefined}
         aria-errormessage={invalid() ? errorMessageID() : undefined}
+        aria-disabled={props.readOnly || undefined}
+        aria-busy={props.ariaBusy || undefined}
         on:keydown={(event) => {
           if (event.key === "Escape" && !isPlainEscapeKey(event)) event.stopPropagation()
         }}
@@ -164,6 +184,9 @@ export function SelectControl<T extends object>(props: SelectControlProps<T>): J
         <Select.Content
           class="oc-select-content"
           data-variant={variant()}
+          onKeyDown={(event) => {
+            containDismissableLayerEscape(event)
+          }}
           on:keydown={(event) => {
             if (event.key === "Escape" && !isPlainEscapeKey(event)) event.stopPropagation()
           }}

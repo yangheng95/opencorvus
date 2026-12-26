@@ -130,6 +130,7 @@ export function createGenomeController() {
   let assetRequestSeq = 0
   let assetRead: AbortController | undefined
   let diffRead: AbortController | undefined
+  let disposed = false
 
   function switchScope(next: RsiScope) {
     if (next === effectiveScope()) return
@@ -156,10 +157,12 @@ export function createGenomeController() {
   }
 
   onCleanup(() => {
+    disposed = true
     assetRead?.abort()
     ++assetRequestSeq
     diffRead?.abort()
     ++diffRequestSeq
+    logsController?.abort()
     ++logsSequence
   })
 
@@ -225,7 +228,7 @@ export function createGenomeController() {
     }
   }
   function current(expected: RsiViewIdentity, sequence: number) {
-    if (!activePointer()) return false
+    if (disposed || !activePointer()) return false
     const v = view(sequence)
     return (
       v.gatewayInstanceID === expected.gatewayInstanceID &&
@@ -240,7 +243,7 @@ export function createGenomeController() {
 
   async function loadLogs(cursor?: number) {
     const pointer = activePointer()
-    if (!pointer) return
+    if (!pointer || (cursor !== undefined && logsBusy())) return
     const filter = logActionFilter()
     logsController?.abort()
     const controller = (logsController = new AbortController())
@@ -263,7 +266,7 @@ export function createGenomeController() {
     } catch (cause) {
       if (current(request, logsSequence)) setLogError(cause)
     } finally {
-      if (request.requestSequence === logsSequence) setLogsBusy(false)
+      if (!disposed && request.requestSequence === logsSequence) setLogsBusy(false)
     }
   }
 
@@ -318,7 +321,7 @@ export function createGenomeController() {
       setDiffState({ status: "loading", commitSha })
     })
     queueMicrotask(() => {
-      if (!controller.signal.aborted && refs.panelRoot?.isConnected && current(request, diffRequestSeq)) {
+      if (!disposed && !controller.signal.aborted && refs.panelRoot?.isConnected && current(request, diffRequestSeq)) {
         refs.panelRoot.querySelector('[data-ui="rsi-diff-viewer"]')?.scrollIntoView({ block: "start" })
       }
     })
@@ -359,6 +362,7 @@ export function createGenomeController() {
   })
 
   function openAssetEditor(path: string) {
+    if (!activePointer()) return
     assetRead?.abort()
     const controller = (assetRead = new AbortController())
     const activeScope = effectiveScope()
@@ -605,7 +609,7 @@ export function createGenomeController() {
     })
     const section = route.view === "main" ? route.section : route.devTool
     queueMicrotask(() => {
-      if (!refs.panelRoot?.isConnected || rsiDockNavigation() !== nav || !activePointer()) return
+      if (disposed || !refs.panelRoot?.isConnected || rsiDockNavigation() !== nav || !activePointer()) return
       const destination = section ? refs.panelRoot.querySelector(`#rsi-section-${section}`) : null
       const target = destination ?? refs.panelRoot
       target.scrollIntoView({ block: "start" })

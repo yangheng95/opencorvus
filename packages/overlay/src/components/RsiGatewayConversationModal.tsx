@@ -329,9 +329,10 @@ export function RsiGatewayConversationModal() {
               renderOptionDescription={historyDetail}
               ariaLabel={t("rsi.chat.history")}
               disallowEmptySelection
-              disabled={busy()}
+              readOnly={busy()}
+              ariaBusy={busy()}
               onChange={(item) => {
-                if (item && item.correlationID !== selected()?.correlationID)
+                if (!busy() && item && item.correlationID !== selected()?.correlationID)
                   selectRsiGatewayConversation(item.correlationID)
               }}
             />
@@ -394,8 +395,12 @@ export function RsiGatewayConversationModal() {
                         variant="outline"
                         tone="neutral"
                         data-ui="rsi-gw-cancel"
-                        disabled={busy() || !data().activeOperationID || data().latestOperation?.state === "cancelling"}
-                        onClick={() => void act("cancel")}
+                        disabled={!data().activeOperationID || data().latestOperation?.state === "cancelling"}
+                        aria-disabled={busy() || undefined}
+                        aria-busy={busy() || undefined}
+                        onClick={() => {
+                          if (!busy()) void act("cancel")
+                        }}
                       >
                         {t("rsi.chat.stop")}
                       </Button>
@@ -410,8 +415,11 @@ export function RsiGatewayConversationModal() {
                           variant="solid"
                           tone="accent"
                           data-ui="rsi-gw-approve"
-                          disabled={busy()}
-                          onClick={() => void act("approve")}
+                          aria-disabled={busy() || undefined}
+                          aria-busy={busy() || undefined}
+                          onClick={() => {
+                            if (!busy()) void act("approve")
+                          }}
                         >
                           {t("rsi.staged.approve_promote")}
                         </Button>
@@ -423,6 +431,7 @@ export function RsiGatewayConversationModal() {
                         tone="neutral"
                         data-ui="rsi-gw-diff"
                         aria-expanded={!!diff()}
+                        aria-busy={diff()?.loading || undefined}
                         onClick={() => (diff() ? closeDiff() : void viewDiff())}
                       >
                         {t(diff() ? "rsi.bubble.hide_changes" : "rsi.generation.view_diff")}
@@ -434,8 +443,11 @@ export function RsiGatewayConversationModal() {
                           variant="ghost"
                           tone="neutral"
                           data-ui="rsi-gw-reject"
-                          disabled={busy()}
-                          onClick={() => void act("reject")}
+                          aria-disabled={busy() || undefined}
+                          aria-busy={busy() || undefined}
+                          onClick={() => {
+                            if (!busy()) void act("reject")
+                          }}
                         >
                           {t("rsi.event.reject")}
                         </Button>
@@ -447,8 +459,11 @@ export function RsiGatewayConversationModal() {
                           variant="outline"
                           tone="neutral"
                           data-ui="rsi-gw-rollback"
-                          disabled={busy()}
-                          onClick={() => void act("rollback")}
+                          aria-disabled={busy() || undefined}
+                          aria-busy={busy() || undefined}
+                          onClick={() => {
+                            if (!busy()) void act("rollback")
+                          }}
                         >
                           {t("rsi.bubble.rollback_prev")}
                         </Button>
@@ -460,7 +475,7 @@ export function RsiGatewayConversationModal() {
                       class="rsi-gw-row rsi-gw-composer"
                       onSubmit={(event) => {
                         event.preventDefault()
-                        void act("start")
+                        if (!busy()) void act("start")
                       }}
                     >
                       <TextField.Root size="sm">
@@ -470,8 +485,11 @@ export function RsiGatewayConversationModal() {
                           autocomplete="off"
                           maxLength={1000}
                           value={note()}
-                          disabled={busy()}
-                          onInput={(event) => setNote(event.currentTarget.value)}
+                          readOnly={busy()}
+                          aria-busy={busy() || undefined}
+                          onInput={(event) => {
+                            if (!busy()) setNote(event.currentTarget.value)
+                          }}
                           onKeyDown={(event) => {
                             guardNativeFormEnter(event)
                           }}
@@ -483,7 +501,7 @@ export function RsiGatewayConversationModal() {
                         variant="solid"
                         tone="accent"
                         data-ui="rsi-gw-followup"
-                        disabled={busy()}
+                        aria-disabled={busy() || undefined}
                         aria-busy={busy() || undefined}
                       >
                         <Icon name="send" size="compact" />
@@ -538,8 +556,11 @@ export function RsiGatewayConversationModal() {
                 size="sm"
                 variant="solid"
                 tone="accent"
-                disabled={busy()}
-                onClick={() => void act("start")}
+                aria-disabled={busy() || undefined}
+                aria-busy={busy() || undefined}
+                onClick={() => {
+                  if (!busy()) void act("start")
+                }}
               >
                 {t("rsi.chat.request.start")}
               </Button>

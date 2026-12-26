@@ -9,6 +9,7 @@ import { SettingsEmpty } from "../layout"
 import { TextField } from "../../ui/TextField"
 import { Switch } from "../../ui/Switch"
 import { type ExpertSquadModel } from "./actions"
+import { canSaveSquadConfiguration } from "./configuration-draft"
 
 export function ConfigurationEditor(input: { model: ExpertSquadModel }) {
   const {
@@ -108,8 +109,10 @@ export function ConfigurationEditor(input: { model: ExpertSquadModel }) {
                             variant="outline"
                             size="sm"
                             tone={clearing() ? "accent" : "neutral"}
-                            disabled={configurationBusy()}
-                            onClick={() => toggleConfigurationClear(field.key)}
+                            aria-disabled={configurationBusy() || undefined}
+                            onClick={() => {
+                              if (!configurationBusy()) toggleConfigurationClear(field.key)
+                            }}
                           >
                             {clearing() ? t("expert_squad.configuration_keep") : t("expert_squad.configuration_clear")}
                           </Button>
@@ -149,7 +152,10 @@ export function ConfigurationEditor(input: { model: ExpertSquadModel }) {
               variant="outline"
               size="md"
               tone="neutral"
-              onClick={() => void openConfiguration()}
+              data-ui="expert-squad-configuration-reload"
+              onClick={() => {
+                if (!configurationBusy()) void openConfiguration()
+              }}
               aria-disabled={configurationBusy() || undefined}
               aria-busy={configurationLoading() || undefined}
             >
@@ -161,8 +167,11 @@ export function ConfigurationEditor(input: { model: ExpertSquadModel }) {
               size="md"
               tone="accent"
               data-ui="expert-squad-configuration-save"
-              onClick={() => void saveConfiguration()}
-              disabled={!canSaveConfiguration()}
+              onClick={() => {
+                if (canSaveConfiguration()) void saveConfiguration()
+              }}
+              disabled={!canSaveSquadConfiguration(configuration(), configurationValues(), configurationClears(), false)}
+              aria-disabled={configurationBusy() || undefined}
               aria-busy={configurationSaving() || undefined}
             >
               {t(configurationSaving() ? "common.saving" : "common.save")}

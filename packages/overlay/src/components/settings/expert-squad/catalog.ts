@@ -150,7 +150,7 @@ export function createSquadCatalog() {
           if (document.activeElement !== origin && document.activeElement !== document.body) return
           const row = refs.diagnosticDisclosure.querySelector<HTMLElement>(`[data-diagnostic-index="${firstNewIndex}"]`)
           const target = row?.querySelector<HTMLElement>("summary") ?? row
-          target?.focus()
+          if (target?.isConnected) target.focus()
         })
       }
     } catch (error) {
@@ -189,7 +189,7 @@ export function createSquadCatalog() {
     const target = refs.diagnosticDisclosure?.isConnected
       ? refs.diagnosticDisclosure.querySelector<HTMLElement>("summary")
       : selectedInstalledFilter()
-    target?.focus()
+    if (target?.isConnected) target.focus()
   }
 
   async function reloadCatalog() {

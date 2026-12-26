@@ -43,8 +43,8 @@ export function sideChatPath(target: SideChatSource, suffix: string): string {
 export function listSideChats(source: SideChatSource, signal: AbortSignal): Promise<SideChatSession[]> {
   return apiJson(sideChatPath(source, "/side-chat"), { authority: source.authority, signal })
 }
-export function createSideChat(source: SideChatSource): Promise<SideChatSession> {
-  return apiJson(sideChatPath(source, "/side-chat"), { method: "POST", authority: source.authority })
+export function createSideChat(source: SideChatSource, signal?: AbortSignal): Promise<SideChatSession> {
+  return apiJson(sideChatPath(source, "/side-chat"), { method: "POST", authority: source.authority, signal })
 }
 
 /** Owns only this Session's stream. Its ordered connection snapshot repairs reconnect gaps. */

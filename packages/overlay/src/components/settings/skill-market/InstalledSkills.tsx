@@ -548,9 +548,11 @@ export function InstalledSkills(input: { model: SkillModel }) {
                                       size="sm"
                                       tone="neutral"
                                       data-ui="skill-update-builtin"
-                                      disabled={loading()}
+                                      aria-disabled={loading() || undefined}
                                       aria-busy={loading() || undefined}
-                                      onClick={() => void handleUpdateSkill(item, "builtin")}
+                                      onClick={() => {
+                                        if (!loading()) void handleUpdateSkill(item, "builtin")
+                                      }}
                                     >
                                       {t("skill.update_builtin")}
                                     </Button>
@@ -562,9 +564,11 @@ export function InstalledSkills(input: { model: SkillModel }) {
                                       size="sm"
                                       tone="neutral"
                                       data-ui="skill-update-server"
-                                      disabled={loading()}
+                                      aria-disabled={loading() || undefined}
                                       aria-busy={loading() || undefined}
-                                      onClick={() => void handleUpdateSkill(item, "server")}
+                                      onClick={() => {
+                                        if (!loading()) void handleUpdateSkill(item, "server")
+                                      }}
                                     >
                                       {t("skill.update_server")}
                                     </Button>

@@ -120,7 +120,9 @@ export function ProvidersView(props: { controller: ProvidersController }) {
                 data-ui="provider-local-scan"
                 aria-disabled={isDiscoveryScanning() || undefined}
                 aria-busy={isDiscoveryScanning() || undefined}
-                onClick={() => void scanLocalProviders({ refresh: true })}
+                onClick={() => {
+                  if (!isDiscoveryScanning()) void scanLocalProviders({ refresh: true, directory: activeDirectory().trim() })
+                }}
               >
                 <Icon name={isDiscoveryScanning() ? "loading" : "inspect"} />
                 {t(isDiscoveryScanning() ? "discovery.settings.scanning" : "discovery.settings.scan_button")}

@@ -202,8 +202,8 @@ export function QuickOpenDialog() {
 
   function scrollActiveIntoView(index: number) {
     queueMicrotask(() => {
-      if (disposed || !disclosure.open()) return
-      const row = listRef?.querySelector<HTMLElement>(`[data-quick-open-index="${index}"]`)
+      if (disposed || !disclosure.open() || selectedIndex() !== index || !listRef?.isConnected) return
+      const row = listRef.querySelector<HTMLElement>(`[data-quick-open-index="${index}"]`)
       row?.scrollIntoView({ block: "nearest" })
     })
   }
@@ -243,7 +243,7 @@ export function QuickOpenDialog() {
       onClose={close}
       onOpenAutoFocus={(event) => {
         event.preventDefault()
-        inputRef?.focus()
+        if (inputRef?.isConnected) inputRef.focus()
       }}
       onCloseAutoFocus={(event) => {
         event.preventDefault()

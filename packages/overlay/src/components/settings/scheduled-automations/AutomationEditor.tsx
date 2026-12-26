@@ -36,6 +36,19 @@ export function AutomationEditor(props: { controller: ScheduledAutomationsContro
     selectedModelOption, selectModel, reasoningEffort, edit,
   } = controller
   let projectListElement: HTMLUListElement | undefined
+  const busy = () => Boolean(busyAction())
+  const staticCanSubmit = () =>
+    canSubmitAutomationDraft({
+      busy: false,
+      name: name(),
+      prompt: prompt(),
+      scope: scope(),
+      sessionTargetID: sessionTargetID(),
+      selectedProjectCount: selectedProjectTargets().length,
+      preset: preset(),
+      advancedRule: advancedRule().text,
+      dirty: creating() || editDirty(),
+    })
 
   return (
     <form
@@ -44,7 +57,7 @@ export function AutomationEditor(props: { controller: ScheduledAutomationsContro
       noValidate
       onKeyDown={(event) => {
         if (guardNativeFormEnter(event)) return
-        handleInlineFormEscape(event, cancelForm, Boolean(busyAction()))
+        handleInlineFormEscape(event, cancelForm, busy())
       }}
       onSubmit={(event) => void submitForm(event)}
     >
@@ -54,8 +67,11 @@ export function AutomationEditor(props: { controller: ScheduledAutomationsContro
       variant="outline"
       size="sm"
       tone="neutral"
-      disabled={Boolean(busyAction())}
-      onClick={() => returnToList()}
+      aria-disabled={busy() || undefined}
+      aria-busy={saving() || undefined}
+      onClick={() => {
+        if (!busy()) returnToList()
+      }}
     >
       <Icon name="nav-back" />
       {t("automations.back")}
@@ -71,8 +87,11 @@ export function AutomationEditor(props: { controller: ScheduledAutomationsContro
           variant="outline"
           size="md"
           tone="neutral"
-          disabled={Boolean(busyAction())}
-          onClick={cancelForm}
+          aria-disabled={busy() || undefined}
+          aria-busy={saving() || undefined}
+          onClick={() => {
+            if (!busy()) cancelForm()
+          }}
         >
           {t("common.cancel")}
         </Button>
@@ -82,36 +101,29 @@ export function AutomationEditor(props: { controller: ScheduledAutomationsContro
           size="md"
           tone="accent"
           data-ui="automation-form-save"
+          aria-disabled={busy() || undefined}
           aria-busy={saving() || undefined}
-          disabled={
-            !canSubmitAutomationDraft({
-              busy: Boolean(busyAction()),
-              name: name(),
-              prompt: prompt(),
-              scope: scope(),
-              sessionTargetID: sessionTargetID(),
-              selectedProjectCount: selectedProjectTargets().length,
-              preset: preset(),
-              advancedRule: advancedRule().text,
-              dirty: creating() || editDirty(),
-            })
-          }
+          disabled={!staticCanSubmit()}
         >
           {saving() ? t("common.saving") : t("common.save")}
         </Button>
       </div>
     </div>
 
-    <fieldset class="automation-form-grid" disabled={Boolean(busyAction())}>
+    <fieldset class="automation-form-grid" aria-busy={busy() || undefined}>
       <TextField.Root as="label" class="automation-field-wide">
         <TextField.Label>{t("automations.name")}</TextField.Label>
         <TextField.Input
           ref={(element) => { refs.formNameInput = element }}
           data-ui="automation-name"
           autocomplete="off"
+          readOnly={busy()}
+          aria-busy={saving() || undefined}
           value={name()}
           required
-          onInput={(event) => edit.name(event.currentTarget.value)}
+          onInput={(event) => {
+            if (!busy()) edit.name(event.currentTarget.value)
+          }}
         />
       </TextField.Root>
 
@@ -120,10 +132,14 @@ export function AutomationEditor(props: { controller: ScheduledAutomationsContro
         <SelectControl
           options={scopeOptions()}
           value={selectOption(scopeOptions(), scope())}
-          onChange={(option) => option && selectScope(option.value)}
+          onChange={(option) => {
+            if (option && !busy()) selectScope(option.value)
+          }}
           optionValue="value"
           optionTextValue="label"
           disallowEmptySelection
+          readOnly={busy()}
+          ariaBusy={saving()}
           triggerDataUI="automation-scope"
           ariaLabel={t("automations.scope")}
           renderValue={(option) => <span>{option?.label}</span>}
@@ -161,8 +177,10 @@ export function AutomationEditor(props: { controller: ScheduledAutomationsContro
             clearDataUI="automation-project-search-clear"
             ariaKeyShortcuts={visibleProjects().length > 0 ? "ArrowUp ArrowDown" : undefined}
             placeholder={t("automations.project_search")}
-            onValueChange={setProjectSearch}
-            disabled={Boolean(busyAction())}
+            onValueChange={(value) => {
+              if (!busy()) setProjectSearch(value)
+            }}
+            readOnly={busy()}
             onKeyDown={(event) => {
               if (
                 (event.key !== "ArrowDown" && event.key !== "ArrowUp") ||
@@ -202,6 +220,7 @@ export function AutomationEditor(props: { controller: ScheduledAutomationsContro
             class="automation-project-target-list"
             density="rich"
             aria-label={t("automations.project_targets")}
+            aria-disabled={busy() || undefined}
             options={visibleProjects()}
             optionValue={(option) => option.key}
             optionTextValue={projectChoiceLabel}
@@ -211,12 +230,14 @@ export function AutomationEditor(props: { controller: ScheduledAutomationsContro
             onKeyDown={(event) => {
               if (event.defaultPrevented || !isPlainEscapeKey(event)) return
               const searchInput = refs.projectSearchInput
-              if (!searchInput?.isConnected || searchInput.disabled) return
+              if (!searchInput?.isConnected || searchInput.disabled || searchInput.readOnly) return
               event.preventDefault()
               event.stopPropagation()
               searchInput.focus()
             }}
-            onChange={applyProjectSelection}
+            onChange={(keys) => {
+              if (!busy()) applyProjectSelection(keys)
+            }}
             renderItem={(node) => {
               const option = node.rawValue
               return (
@@ -246,12 +267,14 @@ export function AutomationEditor(props: { controller: ScheduledAutomationsContro
             options={executionOptions()}
             value={selectOption(executionOptions(), executionMode())}
             onChange={(option) => {
-              if (!option) return
+              if (!option || busy()) return
               edit.executionMode(option.value)
             }}
             optionValue="value"
             optionTextValue="label"
             disallowEmptySelection
+            readOnly={busy()}
+            ariaBusy={saving()}
             triggerDataUI="automation-execution"
             ariaLabel={t("automations.execution")}
             renderValue={(option) => <span>{option?.label}</span>}
@@ -265,10 +288,14 @@ export function AutomationEditor(props: { controller: ScheduledAutomationsContro
         <SelectControl
           options={recurrenceOptions()}
           value={selectOption(recurrenceOptions(), preset())}
-          onChange={(option) => option && selectRecurrencePreset(option.value)}
+          onChange={(option) => {
+            if (option && !busy()) selectRecurrencePreset(option.value)
+          }}
           optionValue="value"
           optionTextValue="label"
           disallowEmptySelection
+          readOnly={busy()}
+          ariaBusy={saving()}
           triggerDataUI="automation-recurrence"
           ariaLabel={t("automations.recurrence")}
           renderValue={(option) => <span>{option?.label}</span>}
@@ -282,8 +309,11 @@ export function AutomationEditor(props: { controller: ScheduledAutomationsContro
             kind="date"
             value={startDate()}
             timeZone={timeZone()}
-            disabled={Boolean(busyAction())}
-            onChange={edit.startDate}
+            readOnly={busy()}
+            ariaBusy={saving()}
+            onChange={(next) => {
+              if (!busy()) edit.startDate(next)
+            }}
             registerValidation={(check) => { refs.isStartDateComplete = check }}
           />
           <Show when={preset() === "weekly"}>
@@ -295,13 +325,15 @@ export function AutomationEditor(props: { controller: ScheduledAutomationsContro
                 )}
                 value={{ value: weekday(), label: t(`automations.weekday.${weekday()}`) }}
                 onChange={(option) => {
-                  if (option) {
+                  if (option && !busy()) {
                     edit.weekday(option.value)
                   }
                 }}
                 optionValue="value"
                 optionTextValue="label"
                 disallowEmptySelection
+                readOnly={busy()}
+                ariaBusy={saving()}
                 ariaLabel={t("automations.weekday")}
                 renderValue={(option) => option?.label}
                 renderOptionLabel={(option) => option.label}
@@ -312,8 +344,11 @@ export function AutomationEditor(props: { controller: ScheduledAutomationsContro
             kind="time"
             value={time()}
             timeZone={timeZone()}
-            disabled={Boolean(busyAction())}
-            onChange={edit.time}
+            readOnly={busy()}
+            ariaBusy={saving()}
+            onChange={(next) => {
+              if (!busy()) edit.time(next)
+            }}
             registerValidation={(check) => { refs.isTimeComplete = check }}
           />
           <TextField.Root class={preset() === "weekly" ? undefined : "automation-field-wide"}>
@@ -323,11 +358,16 @@ export function AutomationEditor(props: { controller: ScheduledAutomationsContro
               options={timeZoneOptions()}
               value={selectedTimeZoneOption()}
               onChange={(option) => {
-                if (!option) return
+                if (!option || busy()) return
                 edit.timeZone(option.value)
               }}
-              open={timeZoneOpen()}
-              onOpenChange={setTimeZoneOpen}
+              open={!busy() && timeZoneOpen()}
+              onOpenChange={(nextOpen) => {
+                if (!busy()) setTimeZoneOpen(nextOpen)
+                else setTimeZoneOpen(false)
+              }}
+              readOnly={busy()}
+              ariaBusy={saving()}
               optionValue="value"
               optionTextValue="label"
               optionLabel="label"
@@ -358,12 +398,14 @@ export function AutomationEditor(props: { controller: ScheduledAutomationsContro
             spellcheck={false}
             autocomplete="off"
             autocapitalize="off"
+            readOnly={busy()}
+            aria-busy={saving() || undefined}
             value={advancedRule().text}
             data-ui="automation-advanced-rule"
             required
             placeholder={"DTSTART;TZID=Asia/Singapore:20260727T090000\nRRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR"}
             onInput={(event) => {
-              edit.advancedRule({ text: event.currentTarget.value, authored: true })
+              if (!busy()) edit.advancedRule({ text: event.currentTarget.value, authored: true })
             }}
           />
           <TextField.Description>{t("automations.advanced_help")}</TextField.Description>
@@ -377,8 +419,10 @@ export function AutomationEditor(props: { controller: ScheduledAutomationsContro
           options={modelOptions()}
           value={selectedModelOption()}
           onChange={(option) => {
-            if (option) selectModel(option)
+            if (option && !busy()) selectModel(option)
           }}
+          readOnly={busy()}
+          ariaBusy={saving()}
           optionValue={(option) => `model:${option.value}`}
           optionTextValue={modelOptionLabel}
           optionLabel={modelOptionLabel}
@@ -413,12 +457,14 @@ export function AutomationEditor(props: { controller: ScheduledAutomationsContro
           options={reasoningOptions()}
           value={selectedReasoningOption()}
           onChange={(option) => {
-            edit.reasoningEffort(option?.value ?? "")
+            if (!busy()) edit.reasoningEffort(option?.value ?? "")
           }}
           optionValue={(option) => `reasoning:${option.value}`}
           optionTextValue="label"
           disallowEmptySelection
           disabled={selectedModelOption().defaultModel || reasoningOptions().length === 1}
+          readOnly={busy()}
+          ariaBusy={saving()}
           triggerDataUI="automation-reasoning"
           ariaLabel={t("automations.reasoning")}
           renderValue={(option) => <span>{option?.label}</span>}
@@ -446,11 +492,15 @@ export function AutomationEditor(props: { controller: ScheduledAutomationsContro
         <AutoGrowTextarea
           rows={6}
           maxLines={12}
+          readOnly={busy()}
+          aria-busy={saving() || undefined}
           value={prompt()}
           data-ui="automation-prompt"
           required
           placeholder={t("automations.prompt_placeholder")}
-          onInput={(event) => edit.prompt(event.currentTarget.value)}
+          onInput={(event) => {
+            if (!busy()) edit.prompt(event.currentTarget.value)
+          }}
           onKeyDown={(event) => {
             if (!isFormSubmitShortcut(event, true)) return
             if (

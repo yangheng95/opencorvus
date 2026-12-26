@@ -133,8 +133,8 @@ export function createMcpController(scope: ResourceScope) {
         isCurrentDirectory: (candidate) => candidate === directory && current(),
       })
       if (!current()) return
-      if (mcpReadFailure() && refs.mcpReadFeedback?.contains(document.activeElement)) {
-        refs.mcpStatusHeading?.focus({ preventScroll: true })
+      if (mcpReadFailure() && refs.mcpReadFeedback?.contains(document.activeElement) && refs.mcpStatusHeading?.isConnected) {
+        refs.mcpStatusHeading.focus({ preventScroll: true })
       }
       setMcpStatusRead({ ...owner, status: "ready" })
       return status
@@ -298,8 +298,8 @@ export function createMcpController(scope: ResourceScope) {
           })
         }
       }
-      if (status && Object.keys(status).length === 0 && document.activeElement === trigger) {
-        refs.mcpStatusHeading?.focus({ preventScroll: true })
+      if (status && Object.keys(status).length === 0 && document.activeElement === trigger && refs.mcpStatusHeading?.isConnected) {
+        refs.mcpStatusHeading.focus({ preventScroll: true })
       }
       if (!receiptFailure || status) notifyResourceChange()
     } catch (e) {
@@ -434,6 +434,7 @@ export function createMcpController(scope: ResourceScope) {
       interval.dispose()
       mcpReadRequest = undefined
       mcpActionRequest = undefined
+      setLoading(false)
     })
   })
 
@@ -479,7 +480,7 @@ export function createMcpController(scope: ResourceScope) {
   }
 
   function dismissMcpAddForm() {
-    refs.mcpAddTrigger?.focus()
+    if (refs.mcpAddTrigger?.isConnected) refs.mcpAddTrigger.focus()
     setMcpDraftError(undefined)
     setShowAddMcp(false)
   }
@@ -520,7 +521,7 @@ export function createMcpController(scope: ResourceScope) {
     if (loading() || mcpActionRequest || !mcpDraftValid()) return
     if (mcpForm.type === "remote" && !isValidRemoteMcpUrl(mcpForm.url)) {
       setMcpDraftError({ field: "remote-url" })
-      refs.mcpRemoteUrlInput?.focus()
+      if (refs.mcpRemoteUrlInput?.isConnected) refs.mcpRemoteUrlInput.focus()
       return
     }
     const directory = currentDirectory()
@@ -608,7 +609,7 @@ export function createMcpController(scope: ResourceScope) {
       if (!current()) return
       if (e instanceof McpArgumentQuoteError) {
         setMcpDraftError({ field: "args", quote: e.quote })
-        refs.mcpArgumentsInput?.focus()
+        if (refs.mcpArgumentsInput?.isConnected) refs.mcpArgumentsInput.focus()
       } else {
         const key = isMcpConfigurationProjectionError(e) ? "mcp.configuration_projection_changed" : undefined
         setPanelError(e, key, noticeOwner)

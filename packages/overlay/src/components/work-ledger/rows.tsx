@@ -306,11 +306,11 @@ export function WorkLedgerRowView(props: {
                     data-ui="work-row-attention"
                     data-count={String(pendingInteractionCount(row()))}
                     role="img"
-                    aria-label={`${t("detail.pending_interactions")}: ${pendingInteractionCount(row())}`}
-                    title={`${t("detail.pending_interactions")}: ${pendingInteractionCount(row())}`}
+                    aria-label={`${t("detail.pending_interactions")}: ${formatNumber(pendingInteractionCount(row()))}`}
+                    title={`${t("detail.pending_interactions")}: ${formatNumber(pendingInteractionCount(row()))}`}
                   >
                     <Icon name="interaction-question" size="compact" />
-                    <span>{pendingInteractionCount(row())}</span>
+                    <span>{formatNumber(pendingInteractionCount(row()))}</span>
                   </Badge>
                 </Show>
               </div>

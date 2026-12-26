@@ -245,7 +245,8 @@ export default function ArchivePanel(props: { onOpenItem: (row: WorkLedgerItemRo
       const nextAction = nextRowElement?.querySelector<HTMLElement>(
         '[data-archive-action="restore"]:not([disabled]), [data-archive-action="delete"]:not([disabled])',
       )
-      ;(nextAction ?? headingElement)?.focus({ preventScroll: true })
+      const destination = nextAction ?? headingElement
+      if (destination?.isConnected) destination.focus({ preventScroll: true })
     })
   }
 
@@ -285,8 +286,8 @@ export default function ArchivePanel(props: { onOpenItem: (row: WorkLedgerItemRo
       const nextFocus = hadContinuationFocus && continuationButton === document.activeElement
         ? result.rows[0] ?? (!result.nextCursor ? rows().at(-1) : undefined)
         : undefined
-      if (hadRetryFocus && retryTrigger === document.activeElement) {
-        headingElement?.focus({ preventScroll: true })
+      if (hadRetryFocus && retryTrigger === document.activeElement && headingElement?.isConnected) {
+        headingElement.focus({ preventScroll: true })
       }
       if (background) rowFocus = focusedArchiveAction() ?? rowFocus
       setRows((current) => (append ? [...current, ...result.rows] : result.rows))
@@ -313,7 +314,7 @@ export default function ArchivePanel(props: { onOpenItem: (row: WorkLedgerItemRo
           const row = findArchiveRow(archiveRowKey(focusRow))
           const action = row?.querySelector<HTMLButtonElement>(ARCHIVE_OPEN_ACTION_SELECTOR)
           const viewport = archiveViewport()
-          if (row && action && viewport) {
+          if (row && action?.isConnected && viewport) {
             action.focus({ preventScroll: true })
             revealRenderedListRow(row, viewport)
           }
@@ -327,9 +328,10 @@ export default function ArchivePanel(props: { onOpenItem: (row: WorkLedgerItemRo
               (document.activeElement !== button && document.activeElement !== document.body)) return
             const row = findArchiveRow(rowKey)
             const target = row?.querySelector<HTMLButtonElement>(`[data-archive-action="${action}"]:enabled`)
-            ;(target ?? searchInput)?.focus({ preventScroll: true })
+            const destination = target ?? searchInput
+            if (destination?.isConnected) destination.focus({ preventScroll: true })
             const viewport = archiveViewport()
-            if (row && target && viewport) revealRenderedListRow(row, viewport)
+            if (row && target?.isConnected && viewport) revealRenderedListRow(row, viewport)
           })
         }
       }

@@ -22,7 +22,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
     currentDirectory, hasQuery, hasFilters, visibleGroups, resultsCopy, allCollapsed, runSearch, toggleFileGroup,
     dismissFileGroup, dismissSingleMatch, toggleAllGroups, openMatch, quoteMatch, sendVisibleResultsToChat,
     stepSearchHistory, matchNavigation, preview, previewLines, previewError, executeReplaceForPaths,
-    replaceAllVisible, summaryText,
+    replaceAllVisible, summaryText, focusSearchInput,
   } = createWorkspaceSearchModel(props)
 
   return (
@@ -140,6 +140,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
               data-ui="workspace-search-filter-toggle"
               data-has-filters={hasFilters() ? "true" : undefined}
               aria-pressed={filtersOpen()}
+              aria-expanded={filtersOpen()}
               title={t("workspace_search.toggle_files_filter")}
               aria-label={t("workspace_search.toggle_files_filter")}
               onClick={() => setFiltersOpen((value) => !value)}
@@ -167,7 +168,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
                       event.stopPropagation()
                       if (!replacing()) {
                         setReplaceOpen(false)
-                        queueMicrotask(() => refs.searchInput?.focus())
+                        focusSearchInput()
                       }
                       return
                     }
@@ -226,7 +227,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
                       event.preventDefault()
                       event.stopPropagation()
                       setFiltersOpen(false)
-                      queueMicrotask(() => refs.searchInput?.focus())
+                      focusSearchInput()
                       return
                     }
                     if (isFormSubmitShortcut(event, false)) {
@@ -251,7 +252,7 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
                       event.preventDefault()
                       event.stopPropagation()
                       setFiltersOpen(false)
-                      queueMicrotask(() => refs.searchInput?.focus())
+                      focusSearchInput()
                       return
                     }
                     if (isFormSubmitShortcut(event, false)) {
@@ -295,11 +296,13 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
                   size="icon"
                   tone="neutral"
                   data-ui="workspace-search-refresh"
-                  disabled={loading() || replacing()}
+                  aria-disabled={loading() || replacing() || undefined}
                   aria-busy={loading() || undefined}
                   title={t("common.refresh")}
                   aria-label={t("common.refresh")}
-                  onClick={() => void runSearch(true)}
+                  onClick={() => {
+                    if (!loading() && !replacing()) void runSearch(true)
+                  }}
                 >
                   <Icon name={loading() ? "loading" : "refresh"} size="compact" />
                 </Button>
@@ -390,9 +393,11 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
                     size="sm"
                     tone="neutral"
                     data-ui="workspace-search-retry"
-                    disabled={loading()}
+                    aria-disabled={loading() || undefined}
                     aria-busy={loading() || undefined}
-                    onClick={() => void runSearch(true)}
+                    onClick={() => {
+                      if (!loading()) void runSearch(true)
+                    }}
                   >
                     {t(loading() ? "common.retrying" : "common.retry")}
                   </Button>

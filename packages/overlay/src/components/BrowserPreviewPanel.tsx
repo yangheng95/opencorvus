@@ -57,7 +57,8 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
     navigation: {
       unsent, setUnsent, applyGuestNodeComment, nativePreviewNavigationReady, bindNativePreviewElement,
       clearNodeSelection, canNavigateBack, canNavigateForward, navigatePreview, displayedAddress,
-      chromeUrlCopy, addressNavigationSupported, addressActionBusy, addressInputAvailable, addressNavigationAvailable,
+      chromeUrlCopy, addressNavigationSupported, addressExternalOpenSupported, addressActionBusy,
+      addressInputSupported, addressNavigationReady, addressInputAvailable, addressNavigationAvailable,
       addressExternalOpenAvailable, readAddressInput, requestAddressNavigation, openExternalUrl, openModeMenu,
       openBrowserMenu,
     },
@@ -191,7 +192,7 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
             <TextField.Root
               class="browser-preview-address-field"
               size="sm"
-              disabled={!addressInputAvailable()}
+              disabled={!addressInputSupported()}
               invalid={Boolean(addressFeedback() && addressFeedback()?.key !== "use_external")}
             >
               <TextField.Input
@@ -203,7 +204,9 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
                 spellcheck={false}
                 autocomplete="off"
                 autocapitalize="off"
-                disabled={!addressInputAvailable()}
+                disabled={!addressInputSupported()}
+                readOnly={addressActionBusy()}
+                aria-busy={addressActionBusy() || undefined}
                 placeholder={t(addressNavigationSupported() ? "browser_preview.address.placeholder" : "browser_preview.address.external_placeholder")}
                 aria-label={t("browser_preview.address.label")}
                 value={addressDraft()}
@@ -222,6 +225,7 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
                   }
                 }}
                 onInput={(event) => {
+                  if (addressActionBusy()) return
                   setAddressFeedback(undefined)
                   setAddressDirty(true)
                   setAddressDraft(event.currentTarget.value)
@@ -238,7 +242,8 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
               size="icon"
               tone="neutral"
               data-ui="browser-preview-address-submit"
-              disabled={!addressNavigationAvailable() || !addressDraft().trim()}
+              disabled={!addressNavigationReady() || !addressDraft().trim()}
+              aria-disabled={addressActionBusy() || undefined}
               aria-busy={addressSubmitting() || undefined}
               title={t("browser_preview.address.navigate")}
               aria-label={t("browser_preview.address.navigate")}
@@ -686,7 +691,8 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
                         </Button>
                         <Button type="button" variant="outline" size="sm" tone="neutral"
                           data-ui="browser-preview-web-open-new-tab"
-                          disabled={!addressExternalOpenAvailable()}
+                          disabled={!addressExternalOpenSupported()}
+                          aria-disabled={addressActionBusy() || undefined}
                           aria-busy={addressExternalOpening() || undefined}
                           onClick={() => void openExternalUrl(probe().finalUrl)}
                         >

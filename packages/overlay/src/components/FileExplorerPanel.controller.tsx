@@ -1,4 +1,4 @@
-import { createEffect } from "solid-js"
+import { createEffect, onCleanup } from "solid-js"
 import { type CustomItemComponentProps } from "virtua/solid"
 import { type FileExplorerPanelProps } from "./FileExplorerPanel.contract"
 import { createExplorerListing } from "./FileExplorerPanel.listing"
@@ -50,7 +50,13 @@ export function createFileExplorerPanelController(props: FileExplorerPanelProps)
       // Virtua hides newly mounted items until their real size is measured.
       // Its style publication, not mounting alone, makes that row focusable.
       props.style
-      queueMicrotask(settleRowFocus)
+      let cancelled = false
+      onCleanup(() => {
+        cancelled = true
+      })
+      queueMicrotask(() => {
+        if (!cancelled) settleRowFocus()
+      })
     })
     return (
       <div ref={setRef} class="file-explorer-virtual-item" style={props.style}>

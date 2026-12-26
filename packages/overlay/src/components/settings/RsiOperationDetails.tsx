@@ -1,5 +1,5 @@
 import { Key } from "@solid-primitives/keyed"
-import { For, Show, createResource, createSignal } from "solid-js"
+import { For, Show, createEffect, createResource, createSignal, onCleanup } from "solid-js"
 import { fetchRsiOperation, type RsiEvolveResponse, type RsiOverviewResponse } from "../../services/rsi-genome"
 import { captureApiAuthority } from "../../services/api"
 import { localeTag, t } from "../../utils/i18n"
@@ -13,16 +13,39 @@ export default function RsiOperationDetails(props: {
   planID?: string
 }) {
   const [open, setOpen] = createSignal(false)
+  let activeFetch: AbortController | undefined
+  function abortActiveFetch() {
+    activeFetch?.abort(new DOMException("RSI operation details request aborted", "AbortError"))
+    activeFetch = undefined
+  }
+  onCleanup(abortActiveFetch)
+  createEffect(() => {
+    if (!open()) abortActiveFetch()
+  })
   const [data] = createResource(
     () => (open() ? { id: props.id, authority: captureApiAuthority(), revision: props.revision } : null),
-    (req) => fetchRsiOperation(req.id, req.authority),
+    async (req) => {
+      abortActiveFetch()
+      const controller = new AbortController()
+      activeFetch = controller
+      try {
+        return await fetchRsiOperation(req.id, req.authority, controller.signal)
+      } catch (error) {
+        if (controller.signal.aborted || (error instanceof DOMException && error.name === "AbortError")) {
+          return undefined
+        }
+        throw error
+      } finally {
+        if (activeFetch === controller) activeFetch = undefined
+      }
+    },
   )
   const status = (s: string) =>
     s === "queued" ? t("rsi.operation.queued") : s === "pass" || s === "fail" ? t(`rsi.trace.${s}`) : t(`rsi.plan.${s}`)
   const micro = (n: number) => t("rsi.trace.micro", { amount: n.toLocaleString(localeTag()) })
   return (
     <div class="rsi-operation-details">
-      <Button size="sm" variant="ghost" tone="neutral" aria-expanded={open()} onClick={() => setOpen((v) => !v)}>
+      <Button type="button" size="sm" variant="ghost" tone="neutral" aria-expanded={open()} onClick={() => setOpen((v) => !v)}>
         {open() ? t("rsi.logs.hide_details") : t("rsi.trace.title")}
       </Button>
       <Show when={open()}>

@@ -17,11 +17,11 @@ export function ComposerReasoningSelector(props: { disclosure: Disclosure; disab
     ? t("reasoning.hint.default_inherited", { level: reasoningEffortLabel(state().inheritedDefault) })
     : reasoningEffortHint(value)
   createEffect(() => {
-    if (!state().availableVariants.length) props.disclosure.close()
+    if ((props.disabled || !state().availableVariants.length) && props.disclosure.open()) props.disclosure.close()
   })
 
   function pick(value: string) {
-    if (value === selected()) return
+    if (props.disabled || value === selected()) return
     void selectComposerVariant(value).catch(error => reportError({
       id: "composer-reasoning:selection",
       title: t("reasoning.label"),
@@ -33,7 +33,16 @@ export function ComposerReasoningSelector(props: { disclosure: Disclosure; disab
   return (
     <Show when={state().availableVariants.length > 0}>
       <div class="composer-reasoning-selector" data-ui="composer-reasoning-selector">
-        <DropdownMenu.Root open={props.disclosure.open()} onOpenChange={props.disclosure.set} placement="top-end" gutter={6} fitViewport>
+        <DropdownMenu.Root
+          open={!props.disabled && props.disclosure.open()}
+          onOpenChange={(next) => {
+            if (props.disabled) props.disclosure.close()
+            else props.disclosure.set(next)
+          }}
+          placement="top-end"
+          gutter={6}
+          fitViewport
+        >
           <DropdownMenu.Trigger
             as={Button}
             variant="outline"

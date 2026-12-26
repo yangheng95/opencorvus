@@ -715,8 +715,18 @@ export function SubagentConversationPanel(props: {
                 </div>
               }
               actions={
-                <Button type="button" variant="outline" size="sm" tone="neutral" onClick={() => void refetch()}>
-                  {t("common.retry")}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  tone="neutral"
+                  aria-disabled={conversation.loading || undefined}
+                  aria-busy={conversation.loading || undefined}
+                  onClick={() => {
+                    if (!conversation.loading) void refetch()
+                  }}
+                >
+                  {t(conversation.loading ? "common.retrying" : "common.retry")}
                 </Button>
               }
             >
@@ -753,7 +763,7 @@ export function SubagentConversationPanel(props: {
       <Show when={showingList()}>
         <div class="subagent-conversation-panel__list" aria-label={t("right_dock.tool.subagent")}>
           <div class="subagent-conversation-panel__list-heading">
-            <span>{t("subagent.conversation.all_agents", { count: sessionRows().length })}</span>
+            <span>{t("subagent.conversation.all_agents", { count: formatNumber(sessionRows().length) })}</span>
             <span class="subagent-conversation-panel__list-summary">
               <Show when={statusCounts().running > 0}>
                 <span data-status="running">
@@ -777,7 +787,7 @@ export function SubagentConversationPanel(props: {
               </Show>
               <Show when={statusCounts().skipped > 0}>
                 <span data-status="skipped">
-                  {statusCounts().skipped} {t("agent_rail.status.skipped")}
+                  {formatNumber(statusCounts().skipped)} {t("agent_rail.status.skipped")}
                 </span>
               </Show>
             </span>

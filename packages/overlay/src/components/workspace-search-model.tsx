@@ -181,6 +181,10 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
       setReplaceText("")
       setIncludeGlob("")
       setExcludeGlob("")
+      setOpenEditorsOnly(false)
+      setCollapsedFiles(new Set<string>())
+      setDismissedFiles(new Set<string>())
+      setDismissedMatchKeys(new Set<string>())
       setReplaceFeedbackState(null)
     }
   }))
@@ -510,6 +514,14 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
     })
   })
 
+  function focusSearchInput() {
+    queueMicrotask(() => {
+      if (!disposed && refs.searchInput?.isConnected && !refs.searchInput.disabled) {
+        refs.searchInput.focus({ preventScroll: true })
+      }
+    })
+  }
+
   return {
     refs, query, setQuery, replaceText, setReplaceText, replaceOpen, setReplaceOpen, caseSensitive, setCaseSensitive,
     wholeWord, setWholeWord, regex, setRegex, preserveCase, setPreserveCase, searchHistory, setHistoryCursor,
@@ -518,6 +530,6 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
     currentDirectory, hasQuery, hasFilters, visibleGroups, resultsCopy, allCollapsed, runSearch, toggleFileGroup,
     dismissFileGroup, dismissSingleMatch, toggleAllGroups, openMatch, quoteMatch, sendVisibleResultsToChat,
     stepSearchHistory, matchNavigation, preview, previewLines, previewError, executeReplaceForPaths,
-    replaceAllVisible, summaryText,
+    replaceAllVisible, summaryText, focusSearchInput,
   }
 }

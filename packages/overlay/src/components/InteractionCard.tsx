@@ -203,7 +203,13 @@ export function InteractionCard(props: InteractionCardProps) {
       if (!owns()) return
       setError(formatErrorSummary(err) || String(err))
       queueMicrotask(() => {
-        if (owns()) (errorElement ?? cardElement)?.focus()
+        if (!owns()) return
+        const target = errorElement?.isConnected
+          ? errorElement
+          : cardElement?.isConnected
+            ? cardElement
+            : undefined
+        target?.focus()
       })
     } finally {
       if (owns()) setBusy(false)
@@ -311,13 +317,20 @@ export function InteractionCard(props: InteractionCardProps) {
                         tone="neutral"
                         aria-describedby={questionID()}
                         aria-label={t("interaction.clear_answer_title")}
-                        disabled={busy() || (getSelected(qIdx()).length === 0 && !customText()[qIdx()])}
+                        disabled={getSelected(qIdx()).length === 0 && !customText()[qIdx()]}
+                        aria-disabled={busy() || undefined}
                         onClick={() => {
+                          if (busy()) return
                           clearAnswer(qIdx())
                           const input = questionElement?.querySelector<HTMLInputElement | HTMLTextAreaElement>(
                             "input:enabled, textarea:enabled",
                           )
-                          ;(input ?? cardElement)?.focus()
+                          const target = input?.isConnected
+                            ? input
+                            : cardElement?.isConnected
+                              ? cardElement
+                              : undefined
+                          target?.focus()
                         }}
                       >
                         {t("interaction.clear_answer")}
@@ -371,7 +384,8 @@ export function InteractionCard(props: InteractionCardProps) {
                                   class="interaction-card__option"
                                   name={`iq-${domIDPrefix()}-${qIdx()}`}
                                   checked={getSelected(qIdx()).includes(opt.value)}
-                                  disabled={busy() || opt.disabled === true}
+                                  disabled={opt.disabled === true}
+                                  readOnly={busy()}
                                   data-selected={getSelected(qIdx()).includes(opt.value) ? "true" : undefined}
                                   description={opt.description}
                                   onChange={() => toggleOption(qIdx(), opt.value, true)}
@@ -391,7 +405,8 @@ export function InteractionCard(props: InteractionCardProps) {
                         placeholder={t("interaction.custom_placeholder")}
                         rows={opts.length > 0 ? 1 : 3}
                         maxLines={6}
-                        disabled={busy()}
+                        readOnly={busy()}
+                        aria-busy={busy() || undefined}
                         value={customText()[qIdx()] ?? ""}
                         onKeyDown={(event) => {
                           if (!isFormSubmitShortcut(event, true)) return
@@ -439,8 +454,12 @@ export function InteractionCard(props: InteractionCardProps) {
                 size="md"
                 tone="accent"
                 data-action="answer"
-                disabled={busy() || automaticExpired() || incompleteQuestions()}
-                onClick={submitAnswers}
+                disabled={automaticExpired() || incompleteQuestions()}
+                aria-disabled={busy() || undefined}
+                aria-busy={busy() || undefined}
+                onClick={() => {
+                  if (!busy() && !automaticExpired() && !incompleteQuestions()) void submitAnswers()
+                }}
               >
                 {t("interaction.answer")}
               </Button>
@@ -450,8 +469,12 @@ export function InteractionCard(props: InteractionCardProps) {
                 size="md"
                 tone="neutral"
                 data-action="skip"
-                disabled={busy() || automaticExpired()}
-                onClick={reject}
+                disabled={automaticExpired()}
+                aria-disabled={busy() || undefined}
+                aria-busy={busy() || undefined}
+                onClick={() => {
+                  if (!busy() && !automaticExpired()) void reject()
+                }}
               >
                 {t("interaction.skip")}
               </Button>
@@ -466,7 +489,8 @@ export function InteractionCard(props: InteractionCardProps) {
                 size="md"
                 tone={index() === 0 ? "accent" : "neutral"}
                 data-action={decision}
-                disabled={busy()}
+                aria-disabled={busy() || undefined}
+                aria-busy={busy() || undefined}
                 onClick={() => resolvePermission(decision)}
               >
                 {t(`interaction.${decision}`)}
@@ -479,7 +503,8 @@ export function InteractionCard(props: InteractionCardProps) {
             size="md"
             tone="danger"
             data-action="reject"
-            disabled={busy()}
+            aria-disabled={busy() || undefined}
+            aria-busy={busy() || undefined}
             onClick={reject}
           >
             {t("interaction.reject")}

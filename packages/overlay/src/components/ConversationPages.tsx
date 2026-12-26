@@ -12,11 +12,35 @@ export function ConversationPages(props: {
 }) {
   return <Show when={props.path.length || props.older}>
     <div class="conversation-delivery-pages">
-      <Button type="button" variant="ghost" tone="neutral" size="mini" disabled={props.busy || !props.path.length}
-        onClick={() => props.change(props.path.slice(0, -1))}>{t("artifact.file.previous")}</Button>
+      <Button
+        type="button"
+        variant="ghost"
+        tone="neutral"
+        size="mini"
+        disabled={!props.path.length}
+        aria-disabled={props.busy || undefined}
+        aria-busy={props.busy || undefined}
+        onClick={() => {
+          if (!props.busy && props.path.length) props.change(props.path.slice(0, -1))
+        }}
+      >
+        {t("artifact.file.previous")}
+      </Button>
       <span>{(props.path.length + 1).toLocaleString(localeTag())}</span>
-      <Button type="button" variant="ghost" tone="neutral" size="mini" disabled={props.busy || !props.older}
-        onClick={() => props.older && props.change([...props.path, props.older])}>{t("artifact.file.next")}</Button>
+      <Button
+        type="button"
+        variant="ghost"
+        tone="neutral"
+        size="mini"
+        disabled={!props.older}
+        aria-disabled={props.busy || undefined}
+        aria-busy={props.busy || undefined}
+        onClick={() => {
+          if (!props.busy && props.older) props.change([...props.path, props.older])
+        }}
+      >
+        {t("artifact.file.next")}
+      </Button>
     </div>
   </Show>
 }

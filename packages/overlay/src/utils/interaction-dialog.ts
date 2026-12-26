@@ -44,3 +44,18 @@ export function pickDialogInteraction<T extends DialogInteractionCandidate>(
   }
   return null
 }
+
+export function pruneDismissedInteractions<T extends DialogInteractionCandidate>(
+  dismissed: ReadonlySet<string>,
+  interactions: readonly T[] | null | undefined,
+): ReadonlySet<string> {
+  if (dismissed.size === 0) return dismissed
+  const stillPending = new Set<string>()
+  if (Array.isArray(interactions)) {
+    for (const it of interactions) {
+      if (it?.status === "pending" && dismissed.has(it.id)) stillPending.add(it.id)
+    }
+  }
+  if (stillPending.size === dismissed.size) return dismissed
+  return stillPending
+}

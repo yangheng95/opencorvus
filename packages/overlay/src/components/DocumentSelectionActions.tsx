@@ -25,7 +25,14 @@ export function createDocumentSelection(owner: () => unknown) {
     setCommenting(false)
     setComment("")
     setError("")
-    if (restore && previous) (previous.origin.isConnected ? previous.origin : previous.region).focus({ preventScroll: true })
+    if (restore && previous) {
+      const target = previous.origin.isConnected
+        ? previous.origin
+        : previous.region.isConnected
+          ? previous.region
+          : undefined
+      target?.focus({ preventScroll: true })
+    }
   }
   createEffect(() => {
     const current = scope()
@@ -117,7 +124,19 @@ export function DocumentSelectionActions(props: { controller: DocumentSelectionC
   const state = props.controller
   return <Show when={state.snapshot() || state.error()}>
     <div class="document-selection-anchor">
-      <div class="document-tools document-selection-actions" ref={state.bind} onFocusIn={state.lock} onPointerDown={state.lock}>
+      <div
+        class="document-tools document-selection-actions"
+        ref={state.bind}
+        onFocusIn={state.lock}
+        onPointerDown={state.lock}
+        onKeyDown={(event) => {
+          if (!event.defaultPrevented && !isImeKeyboardEvent(event) && isPlainEscapeKey(event)) {
+            event.preventDefault()
+            event.stopPropagation()
+            state.clear(true)
+          }
+        }}
+      >
         <Show when={state.snapshot()}>
           <Show when={state.commenting()} fallback={<>
             <Button type="button" variant="ghost" size="sm" tone="neutral" class="document-selection-actions__primary" data-ui="document-selection-quote"

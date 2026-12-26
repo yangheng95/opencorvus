@@ -1,4 +1,5 @@
 import { createResource, createSignal, For, onCleanup, Show } from "solid-js"
+import { captureApiAuthority } from "../services/api"
 import { applyVcsStash, dropVcsStash, loadVcsLog, loadVcsStashes, pushVcsStash } from "../services/meta"
 import { canSaveVcsStash } from "../services/vcs-commit-controller"
 import { formatErrorDetails } from "../utils/error-details"
@@ -27,15 +28,29 @@ export function GitDrawers(props: {
   const [include, setInclude] = createSignal(false)
   const triggerRefs: Partial<Record<"history" | "stash", HTMLButtonElement>> = {}
   let stashInputRef: HTMLInputElement | undefined
+  let logController: AbortController | undefined
+  let stashController: AbortController | undefined
   let focusFrame = 0
   let disposed = false
   onCleanup(() => {
     disposed = true
     if (focusFrame) window.cancelAnimationFrame(focusFrame)
     focusFrame = 0
+    logController?.abort()
+    logController = undefined
+    stashController?.abort()
+    stashController = undefined
   })
   const toggleDrawer = (kind: "history" | "stash") => {
     const next = drawer() === kind ? undefined : kind
+    if (next !== "history") {
+      logController?.abort()
+      logController = undefined
+    }
+    if (next !== "stash") {
+      stashController?.abort()
+      stashController = undefined
+    }
     setDrawer(next)
     if (focusFrame) {
       window.cancelAnimationFrame(focusFrame)
@@ -51,6 +66,10 @@ export function GitDrawers(props: {
   const closeDrawerAndRestoreFocus = () => {
     const active = drawer()
     if (!active) return
+    logController?.abort()
+    logController = undefined
+    stashController?.abort()
+    stashController = undefined
     setDrawer(undefined)
     if (focusFrame) {
       window.cancelAnimationFrame(focusFrame)
@@ -64,23 +83,58 @@ export function GitDrawers(props: {
     })
   }
   const canSave = () => !props.busy && canSaveVcsStash(props.status, include())
-  const key = (kind: string) => drawer() === kind && JSON.stringify([props.directory, props.revision])
+  const key = (kind: string) =>
+    drawer() === kind && JSON.stringify([captureApiAuthority().revision, props.directory, props.revision])
   const [log, { refetch: refetchLog }] = createResource(
     () => key("history"),
-    async () => ({ directory: props.directory, items: await loadVcsLog(props.directory) }),
+    async () => {
+      const directory = props.directory
+      const authority = captureApiAuthority()
+      logController?.abort()
+      const controller = new AbortController()
+      logController = controller
+      try {
+        return {
+          directory,
+          authorityRevision: authority.revision,
+          items: await loadVcsLog(directory, controller.signal, authority),
+        }
+      } finally {
+        if (logController === controller) logController = undefined
+      }
+    },
   )
   const [stashes, { refetch: refetchStashes }] = createResource(
     () => key("stash"),
-    async () => ({ directory: props.directory, items: await loadVcsStashes(props.directory) }),
+    async () => {
+      const directory = props.directory
+      const authority = captureApiAuthority()
+      stashController?.abort()
+      const controller = new AbortController()
+      stashController = controller
+      try {
+        return {
+          directory,
+          authorityRevision: authority.revision,
+          items: await loadVcsStashes(directory, controller.signal, authority),
+        }
+      } finally {
+        if (stashController === controller) stashController = undefined
+      }
+    },
   )
   const date = (stamp: string) => formatGitTimestamp(stamp, localeTag())
   const logItems = () => {
     const data = log.error ? undefined : log.latest
-    return data?.directory === props.directory ? data.items : undefined
+    return data?.directory === props.directory && data.authorityRevision === captureApiAuthority().revision
+      ? data.items
+      : undefined
   }
   const stashItems = () => {
     const data = stashes.error ? undefined : stashes.latest
-    return data?.directory === props.directory ? data.items : undefined
+    return data?.directory === props.directory && data.authorityRevision === captureApiAuthority().revision
+      ? data.items
+      : undefined
   }
   const failed = () => (drawer() === "stash" ? stashes.error : log.error)
   const drawerBusy = () => (drawer() === "stash" ? stashes.loading : log.loading)
@@ -193,7 +247,7 @@ export function GitDrawers(props: {
                         size="sm"
                         tone="neutral"
                         data-ui="git-drawer-retry"
-                        disabled={props.busy || drawerBusy()}
+                        aria-disabled={props.busy || drawerBusy() || undefined}
                         aria-busy={drawerBusy() || undefined}
                         onClick={retryActiveDrawer}
                       >

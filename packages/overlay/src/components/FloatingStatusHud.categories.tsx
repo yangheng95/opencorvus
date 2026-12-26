@@ -90,7 +90,7 @@ export function createCategoryRenderer(options: {
                 aria-label={t("floating_hud.ctx.sub.system_preferences_open")}
                 onClick={() => {
                   closePill()
-                  void openConfigDialog("personal-preferences")
+                  void openConfigDialog("personal-preferences").catch(() => {})
                 }}
               >
                 <span class="oc-ctx-subrow__label">
@@ -172,7 +172,7 @@ export function createCategoryRenderer(options: {
                   <span class="oc-ctx-subrow__label">
                     <span class="oc-ctx-subrow__code">{sk.name}</span>
                     <span class="oc-ctx-subrow__meta">
-                      {`${sk.calls}×`}
+                      {`${formatNumber(sk.calls)}×`}
                       <Show when={sk.filesLoaded > 0}>
                         {` · ${tc("floating_hud.ctx.sub.skill_files", sk.filesLoaded, {
                           count: sk.filesLoaded.toLocaleString(loc),

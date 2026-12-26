@@ -1,7 +1,7 @@
 import * as KobalteContextMenu from "@kobalte/core/context-menu"
 import type { PolymorphicProps } from "@kobalte/core/polymorphic"
 import { createContext, createSignal, onCleanup, splitProps, useContext, type ComponentProps, type JSX, type ValidComponent } from "solid-js"
-import { isPlainEscapeKey } from "../../utils/keyboard"
+import { containDismissableLayerEscape, isPlainEscapeKey } from "../../utils/keyboard"
 
 function createMenuElements() {
   const [trigger, setTrigger] = createSignal<HTMLElement>()
@@ -38,12 +38,17 @@ function classes(base: string, feature?: string): string {
 
 function ContextMenuContent(props: ComponentProps<typeof KobalteContextMenu.Content>): JSX.Element {
   const elements = menuElements()
-  const [local, rest] = splitProps(props, ["class", "ref", "onEscapeKeyDown"])
+  const [local, rest] = splitProps(props, ["class", "ref", "onEscapeKeyDown", "onKeyDown"])
   onCleanup(() => elements.setContent(undefined))
   return (
     <KobalteContextMenu.Content
       {...rest}
       aria-labelledby={elements.trigger()?.id}
+      onKeyDown={(event) => {
+        if (typeof local.onKeyDown === "function") local.onKeyDown(event)
+        else if (Array.isArray(local.onKeyDown)) local.onKeyDown[0](local.onKeyDown[1], event)
+        containDismissableLayerEscape(event)
+      }}
       onEscapeKeyDown={(event) => {
         if (!isPlainEscapeKey(event)) {
           event.preventDefault()

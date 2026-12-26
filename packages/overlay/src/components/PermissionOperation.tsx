@@ -1,4 +1,4 @@
-import { createResource, Show } from "solid-js"
+import { createMemo, createResource, onCleanup, Show } from "solid-js"
 import type { Part } from "@opencorvus-ai/sdk"
 import { apiJson, type ApiAuthority } from "../services/api"
 import { directoryScopedPath } from "../services/task-path"
@@ -16,6 +16,10 @@ export type PermissionOperationSource = {
   scope?: Record<string, unknown> | null
 }
 
+function isAbortError(error: unknown): boolean {
+  return (error instanceof DOMException || error instanceof Error) && error.name === "AbortError"
+}
+
 /** Approval and retained history read the same original Tool input. */
 export function PermissionOperation(props: { source: PermissionOperationSource }) {
   const escalationReason = () => {
@@ -26,29 +30,46 @@ export function PermissionOperation(props: { source: PermissionOperationSource }
       return resource.justification
     }
   }
+  const requestKey = createMemo(() => {
+    const { authority, directory, sessionID, messageID, callID, toolName } = props.source
+    return JSON.stringify([authority.revision, directory, sessionID ?? "", messageID ?? "", callID ?? "", toolName ?? ""])
+  })
+  let activeRequest: AbortController | undefined
+  onCleanup(() => activeRequest?.abort(new DOMException("Permission operation view unmounted", "AbortError")))
   const [operation, { refetch }] = createResource(
-    () => props.source,
-    async (source) => {
+    requestKey,
+    async () => {
+      activeRequest?.abort(new DOMException("Permission operation read superseded", "AbortError"))
+      const controller = new AbortController()
+      activeRequest = controller
+      const source = props.source
       const { sessionID, directory, messageID, callID } = source
       if (!sessionID || !directory || !messageID || !callID) throw new Error("Missing original permission Tool identity")
-      const message = await apiJson<{ info: { id: string; sessionID: string }; parts: Part[] }>(
-        directoryScopedPath(
-          `session/${encodeURIComponent(sessionID)}/message/${encodeURIComponent(messageID)}`,
-          directory,
-        ),
-        { authority: source.authority },
-      )
-      const matches = message.parts.filter((part) => part.type === "tool" && part.callID === callID)
-      const part = matches[0]
-      if (message.info.id !== messageID || message.info.sessionID !== sessionID || matches.length !== 1 ||
-          part?.type !== "tool" || part.sessionID !== sessionID || part.messageID !== messageID ||
-          part.tool !== source.toolName) throw new Error("Permission Tool identity conflict")
-      const input = part.state.input
-      if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("Missing original Tool input")
-      const args = input as Record<string, unknown>
-      if (source.toolName === "bash" && typeof args.command === "string") return args.command
-      if (source.toolName === "apply_patch" && typeof args.patchText === "string") return args.patchText
-      return JSON.stringify(input, null, 2)
+      try {
+        const message = await apiJson<{ info: { id: string; sessionID: string }; parts: Part[] }>(
+          directoryScopedPath(
+            `session/${encodeURIComponent(sessionID)}/message/${encodeURIComponent(messageID)}`,
+            directory,
+          ),
+          { authority: source.authority, signal: controller.signal },
+        )
+        const matches = message.parts.filter((part) => part.type === "tool" && part.callID === callID)
+        const part = matches[0]
+        if (message.info.id !== messageID || message.info.sessionID !== sessionID || matches.length !== 1 ||
+            part?.type !== "tool" || part.sessionID !== sessionID || part.messageID !== messageID ||
+            part.tool !== source.toolName) throw new Error("Permission Tool identity conflict")
+        const input = part.state.input
+        if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("Missing original Tool input")
+        const args = input as Record<string, unknown>
+        if (source.toolName === "bash" && typeof args.command === "string") return args.command
+        if (source.toolName === "apply_patch" && typeof args.patchText === "string") return args.patchText
+        return JSON.stringify(input, null, 2)
+      } catch (error) {
+        if (controller.signal.aborted || isAbortError(error)) return undefined
+        throw error
+      } finally {
+        if (activeRequest === controller) activeRequest = undefined
+      }
     },
   )
   return (
@@ -64,7 +85,24 @@ export function PermissionOperation(props: { source: PermissionOperationSource }
       <div class="permission-request__label">{t("permission.requested_operation")}</div>
       <Show when={!operation.loading} fallback={<p role="status">{t("common.loading")}</p>}>
         <Show when={!operation.error} fallback={
-          <Feedback tone="error" actions={<Button variant="outline" tone="neutral" size="mini" onClick={() => void refetch()}>{t("common.retry")}</Button>}>
+          <Feedback
+            tone="error"
+            actions={
+              <Button
+                type="button"
+                variant="outline"
+                tone="neutral"
+                size="mini"
+                aria-disabled={operation.loading || undefined}
+                aria-busy={operation.loading || undefined}
+                onClick={() => {
+                  if (!operation.loading) void refetch()
+                }}
+              >
+                {t("common.retry")}
+              </Button>
+            }
+          >
             {t("permission.operation_unavailable")}
           </Feedback>
         }>

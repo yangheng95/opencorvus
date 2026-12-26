@@ -3,7 +3,7 @@ import {
   FILE_EXPLORER_ROW_ICON_WIDTH_PX, FILE_EXPLORER_ROW_GAP_PX, FILE_EXPLORER_ROW_PADDING_START_PX,
   FILE_EXPLORER_ROW_PADDING_END_PX,
 } from "./FileExplorerPanel.contract"
-import { createMemo, For, Show, untrack, type Accessor } from "solid-js"
+import { createEffect, createMemo, createSignal, For, Show, untrack, type Accessor } from "solid-js"
 import { filePathLabel } from "@opencorvus-ai/util/file-path-label"
 import { fileIconName } from "../utils/file-icon"
 import { ContextMenu } from "./ui/ContextMenu"
@@ -57,6 +57,10 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
     },
     refs,
   }: FileExplorerPanelController = createFileExplorerPanelController(props)
+  const [newMenuOpen, setNewMenuOpen] = createSignal(false)
+  createEffect(() => {
+    if (projectCommandsDisabled() && newMenuOpen()) setNewMenuOpen(false)
+  })
   const explorerPanelStyle = () => ({
     "--file-explorer-row-height": `calc(${FILE_EXPLORER_ROW_HEIGHT_PX}px * var(--ui-scale))`,
     "--file-explorer-row-indent": `calc(${FILE_EXPLORER_ROW_INDENT_PX}px * var(--ui-scale))`,
@@ -517,10 +521,13 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
                 size="icon"
                 tone="neutral"
                 data-ui="file-explorer-locate-active"
-                disabled={!directory() || commandBusy()}
+                disabled={!directory()}
+                aria-disabled={commandBusy() || undefined}
                 title={t("explorer.locate_active")}
                 aria-label={t("explorer.locate_active")}
-                onClick={(event) => void locateActiveFile(event.currentTarget)}
+                onClick={(event) => {
+                  if (!commandBusy()) void locateActiveFile(event.currentTarget)
+                }}
               >
                 <Icon name="locate-current" size="compact" />
               </Button>
@@ -555,7 +562,15 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
             >
               <Icon name={refreshingExplorer() ? "loading" : "refresh"} size="compact" />
             </Button>
-            <DropdownMenu.Root placement="bottom-end" fitViewport>
+            <DropdownMenu.Root
+              placement="bottom-end"
+              fitViewport
+              open={!projectCommandsDisabled() && newMenuOpen()}
+              onOpenChange={(nextOpen) => {
+                if (projectCommandsDisabled()) setNewMenuOpen(false)
+                else setNewMenuOpen(nextOpen)
+              }}
+            >
               <DropdownMenu.Trigger
                 as={Button}
                 type="button"
@@ -563,7 +578,9 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
                 size="sm"
                 tone="neutral"
                 class="file-explorer-new"
-                disabled={projectCommandsDisabled()}
+                disabled={!directory()}
+                aria-disabled={commandBusy() || undefined}
+                aria-busy={refreshingExplorer() || undefined}
                 title={t("explorer.create_in", {
                   target: explorerDirectoryDisplayPath(contextTargetDirectory(selectedItemList()[0] ?? null)),
                 })}
@@ -618,10 +635,11 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
               variant="ghost"
               size="sm"
               tone="neutral"
-              disabled={commandBusy()}
-              aria-disabled={searchResults.loading || undefined}
+              aria-disabled={commandBusy() || searchResults.loading || undefined}
               aria-busy={searchResults.loading || undefined}
-              onClick={deselectOutsideSearchResults}
+              onClick={() => {
+                if (!commandBusy() && !searchResults.loading) deselectOutsideSearchResults()
+              }}
             >
               {t("explorer.deselect_outside_results")}
             </Button>

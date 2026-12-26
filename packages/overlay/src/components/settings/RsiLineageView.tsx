@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createSignal } from "solid-js"
+import { For, Show, createEffect, createSignal, onCleanup } from "solid-js"
 import { ApiError, captureApiAuthority, isApiAuthorityCurrent } from "../../services/api"
 import { revertRsiGeneration, type RsiOverviewResponse, type RsiPointerSummary } from "../../services/rsi-genome"
 import { localeTag, t } from "../../utils/i18n"
@@ -14,8 +14,13 @@ export default function RsiLineageView(props: {
   refresh: () => void
   focus?: string
 }) {
-  const [pending, setPending] = createSignal(false)
+  const [revertingID, setRevertingID] = createSignal<string>()
+  const pending = () => Boolean(revertingID())
   const [message, setMessage] = createSignal<{ text: string; detail?: string; error?: boolean }>()
+  let mounted = true
+  onCleanup(() => {
+    mounted = false
+  })
   createEffect(() => {
     props.pointer.scopeKey
     captureApiAuthority()
@@ -27,10 +32,11 @@ export default function RsiLineageView(props: {
       : props.lineage
 
   async function revert(id: string) {
+    if (pending()) return
     const authority = captureApiAuthority(),
       target = props.pointer
-    const current = () => isApiAuthorityCurrent(authority) && props.pointer.scopeKey === target.scopeKey
-    setPending(true)
+    const current = () => mounted && isApiAuthorityCurrent(authority) && props.pointer.scopeKey === target.scopeKey
+    setRevertingID(id)
     setMessage()
     try {
       const op = await revertRsiGeneration({
@@ -64,7 +70,7 @@ export default function RsiLineageView(props: {
       })
       props.refresh()
     } finally {
-      setPending(false)
+      if (mounted) setRevertingID()
     }
   }
 
@@ -111,6 +117,7 @@ export default function RsiLineageView(props: {
                   <Show when={a.priorCommit}>
                     {(base) => (
                       <Button
+                        type="button"
                         size="sm"
                         variant="ghost"
                         tone="neutral"
@@ -122,11 +129,15 @@ export default function RsiLineageView(props: {
                   </Show>
                   <Show when={a.priorID && a.priorCommit !== a.commitSha && !active()}>
                     <Button
+                      type="button"
                       size="sm"
                       variant="outline"
                       tone="neutral"
-                      disabled={pending()}
-                      onClick={() => void revert(a.id)}
+                      aria-disabled={pending() || undefined}
+                      aria-busy={revertingID() === a.id || undefined}
+                      onClick={() => {
+                        if (!pending()) void revert(a.id)
+                      }}
                     >
                       {t("rsi.lineage.revert")}
                     </Button>

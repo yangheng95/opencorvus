@@ -183,8 +183,11 @@ export function AuditLog(input: { model: GenomeModel }) {
                   variant="outline"
                   tone="neutral"
                   data-ui="rsi-logs-retry"
-                  disabled={logsBusy()}
-                  onClick={() => void loadLogs(filteredLogs().length > 0 ? (beforeSeq() ?? undefined) : undefined)}
+                  aria-disabled={logsBusy() || undefined}
+                  aria-busy={logsBusy() || undefined}
+                  onClick={() => {
+                    if (!logsBusy()) void loadLogs(filteredLogs().length > 0 ? (beforeSeq() ?? undefined) : undefined)
+                  }}
                 >
                   {t(logsBusy() ? "common.retrying" : "common.retry")}
                 </Button>
@@ -198,13 +201,17 @@ export function AuditLog(input: { model: GenomeModel }) {
         <Show when={beforeSeq()}>
           {(seq) => (
             <Button
+              type="button"
               size="sm"
               variant="outline"
               tone="neutral"
-              disabled={logsBusy()}
-              onClick={() => void loadLogs(seq())}
+              aria-disabled={logsBusy() || undefined}
+              aria-busy={logsBusy() || undefined}
+              onClick={() => {
+                if (!logsBusy()) void loadLogs(seq())
+              }}
             >
-              {t("rsi.logs.older")}
+              {logsBusy() ? t("common.loading") : t("rsi.logs.older")}
             </Button>
           )}
         </Show>

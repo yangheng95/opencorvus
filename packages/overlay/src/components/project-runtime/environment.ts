@@ -86,6 +86,7 @@ export function createLocalEnvironment(options: {
   }
 
   function addLocalEnvironmentVariable(): void {
+    if (localEnvironmentBusy()) return
     setLocalEnvironmentVariables(localEnvironmentVariables.length, {
       id: ++localEnvironmentVariableID,
       key: "",
@@ -95,11 +96,13 @@ export function createLocalEnvironment(options: {
   }
 
   function updateLocalEnvironmentVariable(id: number, field: "key" | "value", value: string): void {
+    if (localEnvironmentBusy()) return
     setLocalEnvironmentVariables((item) => item.id === id, field, value)
     setLocalEnvironmentFeedback(undefined)
   }
 
   function removeLocalEnvironmentVariable(id: number): void {
+    if (localEnvironmentBusy()) return
     setLocalEnvironmentVariables(reconcile(localEnvironmentVariables.filter((item) => item.id !== id)))
     setLocalEnvironmentFeedback(undefined)
   }

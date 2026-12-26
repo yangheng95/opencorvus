@@ -1,7 +1,7 @@
 // The toolbar controls label visibility as its available width changes.
 // The glyph and accessible name preserve the confirmed mode or its availability.
 
-import { createMemo, For, Show } from "solid-js"
+import { createEffect, createMemo, For, Show } from "solid-js"
 import type { JSX } from "solid-js"
 import type { Disclosure } from "../solid/disclosure"
 import { DropdownMenu } from "./ui/DropdownMenu"
@@ -61,8 +61,12 @@ export function ComposerPermissionControl(props: ComposerPermissionControlProps)
     return confirmedMode ? MODE_ICON[confirmedMode] : "interaction-question"
   })
 
+  createEffect(() => {
+    if (props.disabled && props.disclosure.open()) props.disclosure.close()
+  })
+
   function pickMode(value: string): void {
-    if (!mode()) return
+    if (props.disabled || !mode()) return
     if (value !== "ask" && value !== "workspace_auto" && value !== "full_access") return
     if (value === mode()) return
     setPermissionMode(value)
@@ -80,7 +84,16 @@ export function ComposerPermissionControl(props: ComposerPermissionControlProps)
   }
 
   return (
-    <DropdownMenu.Root open={props.disclosure.open()} onOpenChange={props.disclosure.set} placement="top-start" gutter={6} fitViewport>
+    <DropdownMenu.Root
+      open={!props.disabled && props.disclosure.open()}
+      onOpenChange={(next) => {
+        if (props.disabled) props.disclosure.close()
+        else props.disclosure.set(next)
+      }}
+      placement="top-start"
+      gutter={6}
+      fitViewport
+    >
       <DropdownMenu.Trigger
         as={Button}
         variant="outline"

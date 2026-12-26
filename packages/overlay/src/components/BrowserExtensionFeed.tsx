@@ -23,15 +23,23 @@ function extensionFeed(authority: ApiAuthority) {
     return current ? deriveBrowserExtensionState(current) : undefined
   }
   let timer: ReturnType<typeof setTimeout> | undefined
+  let statusController: AbortController | undefined
   let revision = 0
   let reading = false
   const pausePollers = new Set<() => boolean>()
   const current = () => shared === feed && isApiAuthorityCurrent(authority)
+  const pageHidden = () => typeof document !== "undefined" && document.visibilityState === "hidden"
   const pollingPaused = () => {
+    if (pageHidden()) return true
     for (const check of pausePollers) {
       if (check()) return true
     }
     return false
+  }
+
+  function abortStatusRead() {
+    statusController?.abort()
+    statusController = undefined
   }
 
   function clearInstallFeedback() {
@@ -43,7 +51,8 @@ function extensionFeed(authority: ApiAuthority) {
 
   function schedule() {
     clearTimeout(timer)
-    if (!current()) return
+    timer = undefined
+    if (!current() || pageHidden()) return
     if (pollingPaused()) {
       timer = setTimeout(schedule, 1000)
       return
@@ -61,6 +70,7 @@ function extensionFeed(authority: ApiAuthority) {
 
   function publish(next: BrowserExtensionStatus) {
     if (!current()) return
+    abortStatusRead()
     revision++
     reading = false
     batch(() => {
@@ -116,17 +126,22 @@ function extensionFeed(authority: ApiAuthority) {
     if (reading || !current()) return
     reading = true
     const request = ++revision
+    abortStatusRead()
+    const controller = new AbortController()
+    statusController = controller
     let next: BrowserExtensionStatus
     try {
-      next = await getBrowserExtensionStatus(authority)
+      next = await getBrowserExtensionStatus(authority, { signal: controller.signal })
     } catch (error) {
-      if (request !== revision || !current()) return
+      if (statusController === controller) statusController = undefined
+      if (controller.signal.aborted || request !== revision || !current()) return
       reading = false
       observe(previous => ({ kind: "failed", confirmed: previous.confirmed, error }))
       if (current()) schedule()
       return
     }
-    if (request !== revision || !current()) return
+    if (statusController === controller) statusController = undefined
+    if (controller.signal.aborted || request !== revision || !current()) return
     // Another window can install or remove the plugin. Re-read the
     // effective project config only on a change, preserving its overrides.
     const previous = observation().confirmed?.currentMode ?? appStore.config?.browser?.mode ?? "isolated"
@@ -138,20 +153,40 @@ function extensionFeed(authority: ApiAuthority) {
     }
   }
 
+  const handleVisibilityChange = () => {
+    if (!current()) return
+    if (pageHidden()) {
+      clearTimeout(timer)
+      timer = undefined
+      return
+    }
+    void refresh()
+  }
+
   const feed = {
     authority, status, state, failed, configFailed, syncMode, busy, setBusy, install,
     installNotice, installError, clearInstallFeedback, publish, refresh, current, subscribers: 0,
     pausePollers,
     refreshAfterChange({ observeModeChange = false } = {}) {
+      abortStatusRead()
       reading = false
       return readStatus(observeModeChange)
     },
     dispose() {
       clearTimeout(timer)
+      timer = undefined
+      abortStatusRead()
+      reading = false
       window.removeEventListener("focus", refresh)
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", handleVisibilityChange)
+      }
     },
   }
   window.addEventListener("focus", refresh)
+  if (typeof document !== "undefined") {
+    document.addEventListener("visibilitychange", handleVisibilityChange)
+  }
   return feed
 }
 

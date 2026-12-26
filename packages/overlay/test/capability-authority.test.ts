@@ -146,3 +146,25 @@ test("all logical entries preserve explicit stale authority through credential A
     })
   }
 })
+
+test("loadConversationCapability forwards AbortSignal to transport and surfaces caller cancellation", async () => {
+  const authority = captureApiAuthority()
+  const controller = new AbortController()
+  let seenSignal: AbortSignal | undefined
+  transport((request) => {
+    seenSignal = request.signal
+    return new Promise((_resolve, reject) => {
+      request.signal?.addEventListener(
+        "abort",
+        () => reject(request.signal?.reason ?? new DOMException("Aborted", "AbortError")),
+        { once: true },
+      )
+    })
+  })
+  const pending = loadConversationCapability(scope.directory, "chat", authority, controller.signal)
+  const reason = new DOMException("Switched capability tab", "AbortError")
+  controller.abort(reason)
+  await expect(pending).rejects.toBe(reason)
+  expect(seenSignal).toBe(controller.signal)
+  expect(seenSignal?.aborted).toBe(true)
+})

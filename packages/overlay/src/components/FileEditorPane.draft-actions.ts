@@ -185,7 +185,7 @@ export function createFileDraftActions(
       const closed = props.onCloseTab ? await props.onCloseTab() : await closeFileTab(props.tabID)
       if (closed && origin && dock) {
         requestAnimationFrame(() => {
-          if (isApiAuthorityCurrent(authority)) restoreRightDockFocus(dock, origin)
+          if (dock.isConnected && isApiAuthorityCurrent(authority)) restoreRightDockFocus(dock, origin)
         })
       }
     } catch (cause) {

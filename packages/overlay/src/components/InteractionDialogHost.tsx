@@ -20,9 +20,13 @@
 //     re-asserting itself for the same prompt.
 //     Moving focus outside this non-modal dialog keeps the pending prompt visible.
 
-import { createMemo, createSignal, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, Show, untrack } from "solid-js"
 import { cardTreeStore } from "../store/card-tree"
-import { collectDialogInteractions, pickDialogInteraction } from "../utils/interaction-dialog"
+import {
+  collectDialogInteractions,
+  pickDialogInteraction,
+  pruneDismissedInteractions,
+} from "../utils/interaction-dialog"
 import { t } from "../utils/i18n"
 import { InteractionCard, type InteractionData } from "./InteractionCard"
 import { Dialog } from "./ui/Dialog"
@@ -30,14 +34,18 @@ import { Dialog } from "./ui/Dialog"
 export function InteractionDialogHost(props: { deferred: boolean }) {
   const [dismissed, setDismissed] = createSignal<ReadonlySet<string>>(new Set())
 
-  const current = createMemo<InteractionData | null>(() => {
-    const list = collectDialogInteractions(cardTreeStore.cards) as InteractionData[]
-    const it = pickDialogInteraction(list, dismissed())
-    if (!it) return null
-    const pruned = pruneDismissed(dismissed(), list)
-    if (pruned !== dismissed()) setDismissed(pruned)
-    return it
+  const interactions = createMemo<InteractionData[]>(
+    () => collectDialogInteractions(cardTreeStore.cards) as InteractionData[],
+  )
+
+  createEffect(() => {
+    const list = interactions()
+    const currentDismissed = untrack(dismissed)
+    const pruned = pruneDismissedInteractions(currentDismissed, list)
+    if (pruned !== currentDismissed) setDismissed(pruned)
   })
+
+  const current = createMemo<InteractionData | null>(() => pickDialogInteraction(interactions(), dismissed()))
 
   const titleText = (it: InteractionData) => {
     return it.type === "permission" ? t("interaction.icon.permission") : t("interaction.icon.question")
@@ -69,14 +77,4 @@ export function InteractionDialogHost(props: { deferred: boolean }) {
       )}
     </Show>
   )
-}
-
-function pruneDismissed(dismissed: ReadonlySet<string>, interactions: InteractionData[]): ReadonlySet<string> {
-  if (dismissed.size === 0) return dismissed
-  const stillPending = new Set<string>()
-  for (const it of interactions) {
-    if (it?.status === "pending" && dismissed.has(it.id)) stillPending.add(it.id)
-  }
-  if (stillPending.size === dismissed.size) return dismissed
-  return stillPending
 }

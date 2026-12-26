@@ -67,7 +67,11 @@ export function MarkdownPreviewFind(props: {
       origin = focus instanceof HTMLElement && props.region?.contains(focus) ? focus : props.region
     }
     setOpened(true)
-    queueMicrotask(() => { input?.focus(); input?.select() })
+    queueMicrotask(() => {
+      if (!input?.isConnected) return
+      input.focus()
+      input.select()
+    })
   }
   const close = () => {
     setOpened(false)

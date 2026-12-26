@@ -161,12 +161,16 @@ export function BrowserExtensionInstallPrompt() {
               variant="ghost"
               size="icon"
               tone="neutral"
-              disabled={busy()}
+              data-ui="browser-extension-prompt-refresh"
+              aria-disabled={busy() || undefined}
+              aria-busy={busy() || undefined}
               aria-label={t("common.refresh")}
               title={t("common.refresh")}
-              onClick={() => void monitor()?.refresh()}
+              onClick={() => {
+                if (!busy()) void monitor()?.refresh()
+              }}
             >
-              <Icon name="refresh" size="compact" />
+              <Icon name={busy() ? "loading" : "refresh"} size="compact" />
             </Button>
             <Button
               type="button"

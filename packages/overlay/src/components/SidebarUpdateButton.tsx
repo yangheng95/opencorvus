@@ -68,7 +68,7 @@ export function SidebarUpdateButton() {
         class="sidebar-update"
         data-ui="sidebar-update"
         data-busy={String(busy())}
-        disabled={busy()}
+        aria-disabled={busy() || undefined}
         aria-busy={busy() || undefined}
         title={title()}
         aria-label={title()}

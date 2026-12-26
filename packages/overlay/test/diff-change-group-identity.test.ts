@@ -1,7 +1,11 @@
 import { expect, test } from "bun:test"
 import enUS from "../src/i18n/en-US.json"
 import zhCN from "../src/i18n/zh-CN.json"
-import { changeGroupIdentity, immutableBuildChangeGroups, type ChangeGroup } from "../src/services/diff"
+import { ApiAuthorityChangedError, captureApiAuthority, configure } from "../src/services/api"
+import { changeGroupIdentity, immutableBuildChangeGroups, resolveDiff, type ChangeGroup } from "../src/services/diff"
+import { HOST_CAPABILITIES, type TransportRequest, type TransportResponse } from "../src/services/host-transport"
+import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
+import { setBoardStore } from "../src/store/board"
 import { changeGroupLabel, mergeChangeGroups } from "../src/utils/file-change-summary"
 import { getLocale, setLocale, setLocaleData } from "../src/utils/i18n"
 
@@ -168,5 +172,90 @@ test("changeGroupLabel localizes built-in agent roles and preserves custom squad
     )
   } finally {
     await setLocale(previousLocale)
+  }
+})
+
+test("resolveDiff forwards explicit ApiAuthority and AbortSignal for build observation reads and rejects on cancellation or retired authority", async () => {
+  const directory = "D:/projects/diff-cancel"
+  const group: ChangeGroup = {
+    id: "build-obs-1",
+    observationKind: "immutable_build_interval",
+    taskID: "tsk_diff",
+    artifactID: "art_obs_cancel",
+    additions: 1,
+    deletions: 0,
+    changes: [
+      {
+        file: "src/app.ts",
+        openPath: "src/app.ts",
+        status: "added",
+        isText: true,
+        additions: 1,
+        deletions: 0,
+        beforeObject: null,
+        afterObject: { oid: "a".repeat(40), bytes: 11 },
+        evidence: { kind: "complete", receipts: [{ artifactID: "art_obs_cancel", fileIndex: 0 }] },
+      },
+    ],
+  }
+  const seen: TransportRequest[] = []
+  const encoder = new TextEncoder()
+  configure({ serverUrl: "http://127.0.0.1:7878", directory })
+  setBoardStore({ tasks: [], board: null, selectedSource: { kind: "task", id: "tsk_diff", directory } })
+  try {
+    const authority = captureApiAuthority()
+    const controller = new AbortController()
+    __setHostTransportForTest({
+      kind: "browser",
+      capabilities: HOST_CAPABILITIES.browser,
+      async request<T>(request: TransportRequest): Promise<TransportResponse<T>> {
+        seen.push(request)
+        return {
+          status: 200,
+          ok: true,
+          headers: {},
+          body: encoder.encode("export {}\r\n") as unknown as T,
+        }
+      },
+      openStream() {
+        throw new Error("stream not used")
+      },
+      async native() {
+        throw new Error("native not used")
+      },
+    })
+
+    const resolved = await resolveDiff({ filePath: "src/app.ts", groupID: "build-obs-1" }, [group], {
+      authority,
+      signal: controller.signal,
+    })
+    expect(resolved?.after).toBe("export {}\r\n")
+    expect(seen).toHaveLength(1)
+    expect(seen[0]).toMatchObject({
+      method: "GET",
+      authority,
+      signal: controller.signal,
+    })
+
+    const cancelled = new AbortController()
+    const reason = new DOMException("Switched diff file", "AbortError")
+    cancelled.abort(reason)
+    await expect(
+      resolveDiff({ filePath: "src/app.ts", groupID: "build-obs-1" }, [group], {
+        authority,
+        signal: cancelled.signal,
+      }),
+    ).rejects.toBe(reason)
+
+    configure({ serverUrl: "http://127.0.0.1:7979", directory })
+    await expect(
+      resolveDiff({ filePath: "src/app.ts", groupID: "build-obs-1" }, [group], {
+        authority,
+      }),
+    ).rejects.toBeInstanceOf(ApiAuthorityChangedError)
+  } finally {
+    __setHostTransportForTest(undefined)
+    configure({ serverUrl: "http://127.0.0.1:7878", directory: "" })
+    setBoardStore({ tasks: [], board: null, selectedSource: null })
   }
 })

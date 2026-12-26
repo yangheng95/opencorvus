@@ -16,7 +16,9 @@ interface ScheduledCalendarFieldProps {
   kind: "date" | "time"
   value: string
   timeZone: string
-  disabled: boolean
+  disabled?: boolean
+  readOnly?: boolean
+  ariaBusy?: boolean
   onChange: (value: string) => void
   registerValidation: (isComplete: () => boolean) => void
 }
@@ -68,13 +70,19 @@ export function ScheduledCalendarField(props: ScheduledCalendarFieldProps): JSX.
   props.registerValidation(isComplete)
 
   function applyPickerValue(value: string) {
+    if (props.readOnly || props.disabled) return
     props.onChange(value)
     // An explicit choice replaces the keyboard draft, even when the committed value is unchanged.
     replaceSegments((instance) => instance + 1)
   }
 
   return (
-    <div class="oc-text-field" data-disabled={props.disabled || undefined}>
+    <div
+      class="oc-text-field"
+      data-disabled={props.disabled || undefined}
+      data-readonly={props.readOnly || undefined}
+      aria-busy={props.ariaBusy || undefined}
+    >
       <span id={`${id}-label`} class="oc-text-field__label" onClick={() => segments()?.focus()}>
         {t(isDate() ? "automations.start_date" : "automations.time")}
       </span>
@@ -85,15 +93,19 @@ export function ScheduledCalendarField(props: ScheduledCalendarFieldProps): JSX.
             value={isDate() ? date() : clock()}
             labelId={`${id}-label`}
             descriptionId={isDate() ? `${id}-description` : undefined}
-            disabled={props.disabled}
-            onChange={props.onChange}
+            disabled={Boolean(props.disabled)}
+            readOnly={Boolean(props.readOnly)}
+            onChange={(next) => {
+              if (!props.readOnly && !props.disabled) props.onChange(next)
+            }}
             onConnect={setSegments}
           />
         </Show>
         <Show when={isDate()} fallback={
           <ScheduledClockPicker
             readChoice={() => segments()?.readClockChoice() ?? {}}
-            disabled={props.disabled}
+            disabled={Boolean(props.disabled)}
+            readOnly={Boolean(props.readOnly)}
             onChange={applyPickerValue}
           />
         }>
@@ -101,7 +113,8 @@ export function ScheduledCalendarField(props: ScheduledCalendarFieldProps): JSX.
             value={isComplete() ? date() : undefined}
             focusDate={date()}
             timeZone={props.timeZone}
-            disabled={props.disabled}
+            disabled={Boolean(props.disabled)}
+            readOnly={Boolean(props.readOnly)}
             onChange={applyPickerValue}
           />
         </Show>
@@ -119,6 +132,7 @@ function ScheduledTemporalSegments(props: {
   labelId: string
   descriptionId?: string
   disabled: boolean
+  readOnly: boolean
   onChange: (value: string) => void
   onConnect: (controls: TemporalSegmentControls) => void
 }): JSX.Element {
@@ -136,8 +150,10 @@ function ScheduledTemporalSegments(props: {
     shouldForceLeadingZeros: true,
     required: true,
     disabled: props.disabled,
+    readOnly: props.readOnly,
     value: props.value ? [props.value] : [],
     onValueChange({ value: [next] }) {
+      if (props.readOnly || props.disabled) return
       if (isDate()) props.onChange(next?.toString() ?? "")
       else props.onChange(next && "hour" in next ? formatClockValue(next.hour, next.minute) : "")
     },
@@ -189,6 +205,7 @@ interface ClockChoiceOption {
 function ScheduledClockPicker(props: {
   readChoice: () => ClockChoice
   disabled: boolean
+  readOnly: boolean
   onChange: (value: string) => void
 }): JSX.Element {
   const id = createUniqueId()
@@ -210,8 +227,16 @@ function ScheduledClockPicker(props: {
     list?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: "center", inline: "nearest" })
   }
 
+  createEffect(() => {
+    if (props.readOnly && open()) setOpen(false)
+  })
+
   return (
-    <Popover.Root placement="bottom-end" gutter={8} fitViewport open={open()} onOpenChange={(nextOpen) => {
+    <Popover.Root placement="bottom-end" gutter={8} fitViewport open={!props.readOnly && open()} onOpenChange={(nextOpen) => {
+      if (props.readOnly) {
+        setOpen(false)
+        return
+      }
       if (nextOpen) {
         const choice = props.readChoice()
         setHour(choice.hour)
@@ -224,7 +249,8 @@ function ScheduledClockPicker(props: {
       setOpen(nextOpen)
     }}>
       <Popover.Trigger as={Button} type="button" variant="ghost" size="icon" tone="neutral"
-        disabled={props.disabled} aria-label={t("automations.clock.open")} title={t("automations.clock.open")}>
+        disabled={props.disabled} aria-disabled={props.readOnly || undefined}
+        aria-label={t("automations.clock.open")} title={t("automations.clock.open")}>
         <Icon name="scheduled" size="compact" />
       </Popover.Trigger>
       <Popover.Portal>
@@ -315,6 +341,7 @@ function ScheduledCalendarPicker(props: {
   focusDate: datePicker.DateValue | undefined
   timeZone: string
   disabled: boolean
+  readOnly: boolean
   onChange: (value: string) => void
 }): JSX.Element {
   const id = createUniqueId()
@@ -325,9 +352,10 @@ function ScheduledCalendarPicker(props: {
     locale: localeTag(),
     timeZone: props.timeZone,
     disabled: props.disabled,
+    readOnly: props.readOnly,
     value: props.value ? [props.value] : [],
     onValueChange: ({ value: [next] }) => {
-      if (next) props.onChange(next.toString())
+      if (next && !props.readOnly && !props.disabled) props.onChange(next.toString())
     },
     onOpenChange: ({ open, value }) => {
       // A date may guide navigation while an unfinished draft has no selected day.
@@ -346,6 +374,10 @@ function ScheduledCalendarPicker(props: {
   const picker = createMemo(() => datePicker.connect(machine, normalizeProps))
 
   createEffect(() => {
+    if (props.readOnly && picker().open) picker().setOpen(false)
+  })
+
+  createEffect(() => {
     if (!picker().open) return
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape" && !isPlainEscapeKey(event)) {
@@ -359,7 +391,13 @@ function ScheduledCalendarPicker(props: {
   return (
     <div {...picker().getRootProps()}>
       <div {...picker().getControlProps()}>
-        <Button {...picker().getTriggerProps()} variant="ghost" size="icon" tone="neutral">
+        <Button
+          {...picker().getTriggerProps()}
+          aria-disabled={props.readOnly || undefined}
+          variant="ghost"
+          size="icon"
+          tone="neutral"
+        >
           <Icon name="calendar" size="compact" />
         </Button>
       </div>

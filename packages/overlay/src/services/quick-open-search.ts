@@ -106,6 +106,8 @@ export function createQuickOpenFileSearch(options: {
         disposed ||
         seq !== searchSequence ||
         controller.signal.aborted ||
+        !isApiAuthorityCurrent(authority) ||
+        scope !== projectScope() ||
         error instanceof ApiAuthorityChangedError ||
         (error instanceof DOMException && error.name === "AbortError")
       ) {
@@ -114,9 +116,9 @@ export function createQuickOpenFileSearch(options: {
       setErrorDetails(formatErrorDetails(error))
       setAccepted(undefined)
     } finally {
+      if (activeController === controller) activeController = undefined
       if (!disposed && seq === searchSequence && !controller.signal.aborted) {
         setLoading(false)
-        if (activeController === controller) activeController = undefined
       }
     }
   }

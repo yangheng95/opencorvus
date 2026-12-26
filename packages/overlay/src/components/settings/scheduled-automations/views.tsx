@@ -208,8 +208,10 @@ export function ScheduledAutomationsView(props: { controller: ScheduledAutomatio
                       size="sm"
                       tone="neutral"
                       class="automation-suggestion oc-action-tile"
-                      disabled={loading() || Boolean(busyAction())}
-                      onClick={() => beginSuggestion(suggestion)}
+                      aria-disabled={loading() || Boolean(busyAction()) || undefined}
+                      onClick={() => {
+                        if (!loading() && !busyAction()) beginSuggestion(suggestion)
+                      }}
                     >
                       <Icon name={suggestion.icon} />
                       <span>
@@ -243,8 +245,10 @@ export function ScheduledAutomationsView(props: { controller: ScheduledAutomatio
                         variant="solid"
                         size="md"
                         tone="accent"
-                        disabled={loading() || Boolean(busyAction())}
-                        onClick={beginCreate}
+                        aria-disabled={loading() || Boolean(busyAction()) || undefined}
+                        onClick={() => {
+                          if (!loading() && !busyAction()) beginCreate()
+                        }}
                       >
                         {t("automations.new")}
                       </Button>
@@ -271,8 +275,11 @@ export function ScheduledAutomationsView(props: { controller: ScheduledAutomatio
                           variant="outline"
                           size="sm"
                           tone="neutral"
-                          disabled={Boolean(busyAction()) || checkingStatus()}
-                          onClick={() => returnToList(automation().id)}
+                          aria-disabled={Boolean(busyAction()) || checkingStatus() || undefined}
+                          aria-busy={checkingStatus() || undefined}
+                          onClick={() => {
+                            if (!busyAction() && !checkingStatus()) returnToList(automation().id)
+                          }}
                         >
                           <Icon name="nav-back" />
                           {t("automations.back")}
@@ -296,11 +303,14 @@ export function ScheduledAutomationsView(props: { controller: ScheduledAutomatio
                             size="sm"
                             tone="neutral"
                             data-ui="automation-run-now"
-                            disabled={Boolean(busyAction()) || checkingStatus() || deletionNeedsRetry(automation().id) ||
+                            disabled={deletionNeedsRetry(automation().id) ||
                               (selectedPending() && !hasUnconfirmedRun(automation().id))}
+                            aria-disabled={Boolean(busyAction()) || checkingStatus() || undefined}
                             aria-busy={runningAutomationID() === automation().id || undefined}
                             title={hasUnconfirmedRun(automation().id) ? t("automations.retry_run_hint") : undefined}
-                            onClick={() => void performRun(automation().id)}
+                            onClick={() => {
+                              if (!busyAction() && !checkingStatus()) void performRun(automation().id)
+                            }}
                           >
                             <Icon name={runningAutomationID() === automation().id ? "loading" : "run"} />
                             {t(runningAutomationID() === automation().id ? "automations.running" : hasUnconfirmedRun(automation().id)
@@ -312,8 +322,11 @@ export function ScheduledAutomationsView(props: { controller: ScheduledAutomatio
                             size="sm"
                             tone="neutral"
                             data-ui="automation-edit"
-                            disabled={Boolean(busyAction()) || selectedPending() || checkingStatus() || deletionNeedsRetry(automation().id)}
-                            onClick={beginEdit}
+                            disabled={selectedPending() || deletionNeedsRetry(automation().id)}
+                            aria-disabled={Boolean(busyAction()) || checkingStatus() || undefined}
+                            onClick={() => {
+                              if (!busyAction() && !checkingStatus()) beginEdit()
+                            }}
                           >
                             <Icon name="edit" />
                             {t("common.edit")}
@@ -324,8 +337,12 @@ export function ScheduledAutomationsView(props: { controller: ScheduledAutomatio
                             size="sm"
                             tone="neutral"
                             data-ui="automation-status"
-                            disabled={Boolean(busyAction()) || selectedPending() || statusNeedsCheck() || deletionNeedsRetry(automation().id)}
-                            onClick={() => void performStatusChange(automation())}
+                            disabled={selectedPending() || statusNeedsCheck() || deletionNeedsRetry(automation().id)}
+                            aria-disabled={Boolean(busyAction()) || undefined}
+                            aria-busy={busyAction() === automation().id || undefined}
+                            onClick={() => {
+                              if (!busyAction()) void performStatusChange(automation())
+                            }}
                           >
                             {automation().status === "active" ? t("automations.pause") : t("automations.resume")}
                           </Button>
@@ -334,8 +351,11 @@ export function ScheduledAutomationsView(props: { controller: ScheduledAutomatio
                             variant="outline"
                             size="sm"
                             tone="danger"
-                            disabled={Boolean(busyAction()) || selectedPending() || checkingStatus() || deletionNeedsRetry(automation().id)}
-                            onClick={() => void confirmRemoveAutomation(automation())}
+                            disabled={selectedPending() || deletionNeedsRetry(automation().id)}
+                            aria-disabled={Boolean(busyAction()) || checkingStatus() || undefined}
+                            onClick={() => {
+                              if (!busyAction() && !checkingStatus()) void confirmRemoveAutomation(automation())
+                            }}
                           >
                             <Icon name="delete" />
                             {t("automations.delete")}
@@ -505,8 +525,12 @@ export function ScheduledAutomationsView(props: { controller: ScheduledAutomatio
                                               size="mini"
                                               tone="neutral"
                                               data-ui="automation-open-session"
-                                              disabled={Boolean(busyAction()) && runningAutomationID() !== automation().id}
-                                              onClick={() => void openRunSession(session())}
+                                              aria-disabled={(Boolean(busyAction()) && runningAutomationID() !== automation().id) || undefined}
+                                              onClick={() => {
+                                                if (!busyAction() || runningAutomationID() === automation().id) {
+                                                  void openRunSession(session())
+                                                }
+                                              }}
                                             >
                                               <Icon name="message" />
                                               <span class="automation-run-row__session-label">

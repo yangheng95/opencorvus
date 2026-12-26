@@ -137,8 +137,11 @@ export function ImagePreviewHost() {
             aria-label={t(downloadInFlight() ? "file.downloading" : "file.download")}
             disabled={!previewSource()}
             aria-disabled={downloadInFlight() || undefined}
+            aria-busy={downloadInFlight() || undefined}
             ref={(element) => { refs.downloadButtonRef = element }}
-            onClick={() => void downloadPreviewImage()}
+            onClick={() => {
+              if (!downloadInFlight()) void downloadPreviewImage()
+            }}
           >
             <Icon name="download" />
           </Button>
@@ -172,9 +175,12 @@ export function ImagePreviewHost() {
                 size="sm"
                 tone="neutral"
                 aria-disabled={downloadInFlight() || undefined}
+                aria-busy={downloadInFlight() || undefined}
                 aria-label={`${t("file.retry_download")}: ${imagePreviewState().alt || t("image_preview.title")}`}
                 ref={(element) => { refs.downloadRetryRef = element }}
-                onClick={() => void downloadPreviewImage()}
+                onClick={() => {
+                  if (!downloadInFlight()) void downloadPreviewImage()
+                }}
               >
                 {t(downloadInFlight() ? "common.retrying" : "file.retry_download")}
               </Button>
@@ -236,8 +242,11 @@ export function ImagePreviewHost() {
                         size="sm"
                         tone="neutral"
                         aria-disabled={resource.loading || undefined}
+                        aria-busy={resource.loading || undefined}
                         aria-label={`${t("file.retry_preview")}: ${imagePreviewState().alt || t("image_preview.title")}`}
-                        onClick={(event) => void retryPreview(event)}
+                        onClick={(event) => {
+                          if (!resource.loading) void retryPreview(event)
+                        }}
                       >
                         {t(resource.loading ? "common.retrying" : "file.retry_preview")}
                       </Button>

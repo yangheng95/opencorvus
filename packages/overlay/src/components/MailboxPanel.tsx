@@ -113,7 +113,8 @@ export function MailboxPanel(props: MailboxPanelProps) {
                 data-ui="mailbox-select-visible"
                 checked={allVisibleSelected()}
                 indeterminate={someVisibleSelected() && !allVisibleSelected()}
-                disabled={visibleMessageIDs().length === 0 || loading() || deletePending()}
+                disabled={visibleMessageIDs().length === 0}
+                readOnly={loading() || deletePending()}
                 aria-label={allVisibleSelected() ? t("mailbox.clear_selection") : t("mailbox.select_visible")}
                 onChange={setVisibleMessagesSelected}
               />
@@ -135,9 +136,12 @@ export function MailboxPanel(props: MailboxPanelProps) {
                   data-ui="mailbox-delete-selected"
                   aria-label={t("mailbox.delete_selected", { count: selectedCount().toLocaleString(localeTag()) })}
                   title={t("mailbox.delete_selected", { count: selectedCount().toLocaleString(localeTag()) })}
-                  disabled={deletePending() || loading() || !appStore.connected}
+                  disabled={!appStore.connected}
+                  aria-disabled={(deletePending() || loading()) || undefined}
                   aria-busy={deletePending() || undefined}
-                  onClick={deleteSelectedMessages}
+                  onClick={() => {
+                    if (!deletePending() && !loading() && appStore.connected) deleteSelectedMessages()
+                  }}
                 >
                   <Icon name="delete" size="compact" />
                 </Button>
@@ -150,9 +154,14 @@ export function MailboxPanel(props: MailboxPanelProps) {
                 data-ui="mailbox-mark-all-read"
                 aria-label={t("mailbox.mark_all_read")}
                 title={t("mailbox.mark_all_read")}
-                disabled={counts().unread === 0 || markAllReadPending() || loading() || !appStore.connected}
+                disabled={counts().unread === 0 || !appStore.connected}
+                aria-disabled={(markAllReadPending() || loading()) || undefined}
                 aria-busy={markAllReadPending() || undefined}
-                onClick={() => void markAllAsRead()}
+                onClick={() => {
+                  if (!markAllReadPending() && !loading() && counts().unread > 0 && appStore.connected) {
+                    void markAllAsRead()
+                  }
+                }}
               >
                 <Icon name="mail-check" />
               </Button>
@@ -295,7 +304,7 @@ export function MailboxPanel(props: MailboxPanelProps) {
                                     class="mailbox-item__select"
                                     data-ui="mailbox-select-item"
                                     checked={selectedMessageIDs().has(item().id)}
-                                    disabled={deletePending()}
+                                    readOnly={deletePending()}
                                     aria-label={t("mailbox.select_message", { subject: item().subject })}
                                     onChange={(selected) => setMessageSelected(item().id, selected)}
                                   />
@@ -374,10 +383,11 @@ export function MailboxPanel(props: MailboxPanelProps) {
                                       tone="neutral"
                                       class="mailbox-item__open-task"
                                       data-ui="mailbox-open-task"
-                                      disabled={
-                                        openingMessageID() !== null ||
-                                        mailboxActionPending(item().id, "read") ||
-                                        deletePending()
+                                      aria-disabled={
+                                        (openingMessageID() !== null ||
+                                          mailboxActionPending(item().id, "read") ||
+                                          deletePending()) ||
+                                        undefined
                                       }
                                       aria-busy={
                                         (openingMessageID() === item().id || mailboxActionPending(item().id, "read")) ||
@@ -385,7 +395,11 @@ export function MailboxPanel(props: MailboxPanelProps) {
                                       }
                                       title={t("mailbox.open_task")}
                                       aria-label={t("mailbox.open_task")}
-                                      onClick={() => runOpenTask(item())}
+                                      onClick={() => {
+                                        if (openingMessageID() === null && !mailboxActionPending(item().id, "read") && !deletePending()) {
+                                          runOpenTask(item())
+                                        }
+                                      }}
                                     >
                                       <Icon name="nav-forward" />
                                     </Button>
@@ -396,15 +410,20 @@ export function MailboxPanel(props: MailboxPanelProps) {
                                       tone="danger"
                                       class="mailbox-item__delete"
                                       data-ui="mailbox-delete"
-                                      disabled={
-                                        deletePending() ||
-                                        openingMessageID() === item().id ||
-                                        mailboxActionPending(item().id, "read")
+                                      aria-disabled={
+                                        (deletePending() ||
+                                          openingMessageID() === item().id ||
+                                          mailboxActionPending(item().id, "read")) ||
+                                        undefined
                                       }
                                       aria-busy={deletingMessageIDs().has(item().id) || undefined}
                                       title={t("mailbox.delete")}
                                       aria-label={t("mailbox.delete")}
-                                      onClick={() => void confirmDeleteMessages([item()])}
+                                      onClick={() => {
+                                        if (!deletePending() && openingMessageID() !== item().id && !mailboxActionPending(item().id, "read")) {
+                                          void confirmDeleteMessages([item()])
+                                        }
+                                      }}
                                     >
                                       <Icon name="delete" />
                                     </Button>

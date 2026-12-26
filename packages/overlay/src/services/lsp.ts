@@ -9,7 +9,7 @@ import type {
   LspDefinitionResponse,
   LspProblemsData,
 } from "@opencorvus-ai/sdk"
-import { apiJson, captureApiAuthority } from "./api"
+import { apiJson, captureApiAuthority, type ApiAuthority } from "./api"
 import { projectScopedPath } from "./project-directory"
 import { countDiagnosticSeverities } from "../utils/lsp-diagnostics"
 
@@ -17,9 +17,15 @@ export type EditorLocation = { path: string; line: number; character: number }
 type Document = LspDiagnosticsData["body"]
 type Position = LspHoverData["body"]
 
-function request<T>(directory: string, operation: string, data: object, signal?: AbortSignal) {
+function request<T>(
+  directory: string,
+  operation: string,
+  data: object,
+  signal?: AbortSignal,
+  authority: ApiAuthority = captureApiAuthority(),
+) {
   return apiJson<T>(projectScopedPath("lsp/" + operation, directory), {
-    authority: captureApiAuthority(),
+    authority,
     method: "POST",
     signal,
     headers: { "Content-Type": "application/json" },
@@ -27,21 +33,25 @@ function request<T>(directory: string, operation: string, data: object, signal?:
   })
 }
 
-export const fetchLspDiagnostics = (directory: string, input: Document, signal?: AbortSignal) =>
-  request<LspDiagnosticsResponse>(directory, "diagnostics", input, signal)
-export const fetchLspHover = (directory: string, input: Position, signal?: AbortSignal) =>
-  request<LspHoverResponse>(directory, "hover", input, signal)
-export const fetchLspDefinition = (directory: string, input: Position, signal?: AbortSignal) =>
-  request<LspDefinitionResponse>(directory, "definition", input, signal)
-export const fetchWorkspaceProblems = (directory: string, input: LspProblemsData["body"], signal?: AbortSignal) =>
-  request<WorkspaceProblems>(directory, "problems", input, signal)
+export const fetchLspDiagnostics = (directory: string, input: Document, signal?: AbortSignal, authority?: ApiAuthority) =>
+  request<LspDiagnosticsResponse>(directory, "diagnostics", input, signal, authority)
+export const fetchLspHover = (directory: string, input: Position, signal?: AbortSignal, authority?: ApiAuthority) =>
+  request<LspHoverResponse>(directory, "hover", input, signal, authority)
+export const fetchLspDefinition = (directory: string, input: Position, signal?: AbortSignal, authority?: ApiAuthority) =>
+  request<LspDefinitionResponse>(directory, "definition", input, signal, authority)
+export const fetchWorkspaceProblems = (
+  directory: string,
+  input: LspProblemsData["body"],
+  signal?: AbortSignal,
+  authority?: ApiAuthority,
+) => request<WorkspaceProblems>(directory, "problems", input, signal, authority)
 
 // One record per path. A live buffer owns its slot even when it has zero issues.
 type Entry = WorkspaceProblems["files"][number] & { owner?: symbol }
 const [workspace, setWorkspace] = createSignal({ scope: "", entries: new Map<string, Entry>() })
 
-export function diagnosticScope(directory: string) {
-  return JSON.stringify([captureApiAuthority().revision, directory])
+export function diagnosticScope(directory: string, authority: ApiAuthority = captureApiAuthority()) {
+  return JSON.stringify([authority.revision, directory])
 }
 
 function update(scope: string, fn: (entries: Map<string, Entry>) => void) {

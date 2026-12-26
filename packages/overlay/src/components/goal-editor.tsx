@@ -20,6 +20,7 @@ import {
   composerQuotation,
 } from "../services/composer-draft"
 import { randomUUID } from "../utils/random-id"
+import { createVisibilityInterval } from "../utils/visibility-interval"
 import { continuousGoalReasonLabel } from "../utils/continuous-goal-presentation"
 import {
   canSubmitContinuousGoal,
@@ -142,9 +143,10 @@ export function createGoalEditor(props: ContinuousGoalControlProps) {
       return goalEditorConflict(reviewed, goal())
     }
   })
-  const disabled = () => !!editorConflict() || !!props.readOnly || busy() || initialLoading() || !source() || !!projection.error
-  const submitDisabled = () =>
-    disabled() ||
+  const staticDisabled = () => !!editorConflict() || !!props.readOnly || initialLoading() || !source() || !!projection.error
+  const disabled = () => staticDisabled() || busy()
+  const staticSubmitDisabled = () =>
+    staticDisabled() ||
     !canSubmitContinuousGoal({
       mode: mode(),
       editing: editing(),
@@ -154,6 +156,7 @@ export function createGoalEditor(props: ContinuousGoalControlProps) {
       reason: reason(),
       resume: resume(),
     })
+  const submitDisabled = () => staticSubmitDisabled() || busy()
   const pendingComposerContext = () => !!props.hasStagedAttachments || !!composerQuotation(props.composerDraftKey)
   const hasForm = () => mode() !== "about" && !!props.owner
 
@@ -206,7 +209,8 @@ export function createGoalEditor(props: ContinuousGoalControlProps) {
       const mutating = busy()
       if (!loading && !mutating) flushRefresh()
     })
-    const timer = window.setInterval(refresh, REFRESH_MS)
+    const interval = createVisibilityInterval(refresh, REFRESH_MS, { onVisible: refresh })
+    interval.start()
     let refreshQueued = false
     const stopRefresh = listenContinuousGoalRefresh(current.target, current.authority, () => {
       if (refreshQueued) return
@@ -217,13 +221,11 @@ export function createGoalEditor(props: ContinuousGoalControlProps) {
       })
     })
     window.addEventListener("focus", refresh)
-    document.addEventListener("visibilitychange", refresh)
     onCleanup(() => {
       refreshPending = false
-      window.clearInterval(timer)
+      interval.dispose()
       stopRefresh()
       window.removeEventListener("focus", refresh)
-      document.removeEventListener("visibilitychange", refresh)
     })
   })
 
@@ -468,7 +470,7 @@ export function createGoalEditor(props: ContinuousGoalControlProps) {
     refs, reviewCurrentRevision, retryProjection, isHud, formID, source, projection, goal, mode, setMode, guideReturn,
     setGuideReturn, editing, objective, tokens, turns, budgetOptionsOpen, setObjective, setTokens, setTurns,
     setBudgetOptionsOpen, reason, setReason, resume, setResume, busy, validation, setValidation, objectiveError,
-    completionInvalid, notice, currentReason, initialLoading, editorConflict, disabled, submitDisabled, pendingComposerContext,
+    completionInvalid, notice, currentReason, initialLoading, editorConflict, staticDisabled, disabled, staticSubmitDisabled, submitDisabled, pendingComposerContext,
     hasForm, open, changeStatus, save, error, saveFailed, canReviewCurrentRevision,
   }
 }

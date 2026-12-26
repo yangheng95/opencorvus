@@ -9,6 +9,7 @@ import {
   discoveryAuthMethodLabel,
   dismissDiscoveryFingerprints,
   isDiscoveryProviderBusy,
+  scanLocalProviders,
   type ProviderDiscoveryItem,
 } from "../src/services/provider-discovery"
 import { GOOGLE_AI_PLAN } from "../src/services/llm"
@@ -224,5 +225,65 @@ test("discoveryAuthMethodLabel localizes structured auth method types across en-
     })).toBe(enUS["discovery.auth_method.oauth"])
   } finally {
     await setLocale("en-US")
+  }
+})
+
+test("scanLocalProviders aborts superseded in-flight scans and publishes the latest report", async () => {
+  const prevConnected = appStore.connected
+  setAppStore("connected", true)
+  setSettingsStore("directory", "D:/workspace/discovery-abort")
+  const signals: Array<AbortSignal | undefined> = []
+  let releaseFirst!: () => void
+  const firstPending = new Promise<void>((resolve) => {
+    releaseFirst = resolve
+  })
+  let callCount = 0
+
+  __setHostTransportForTest({
+    kind: "browser",
+    capabilities: { nativeCommands: {} },
+    async request(req: TransportRequest) {
+      signals.push(req.signal)
+      const index = ++callCount
+      if (index === 1) {
+        await firstPending
+        return {
+          status: 200,
+          ok: true,
+          headers: {},
+          body: { scannedAt: 100, scope: "project", items: [], issues: [] },
+        }
+      }
+      return {
+        status: 200,
+        ok: true,
+        headers: {},
+        body: { scannedAt: 200, scope: "project", items: [], issues: [] },
+      }
+    },
+    openStream() {
+      return { close() {} }
+    },
+    async native() {
+      throw new Error("native not used")
+    },
+  } as unknown as HostTransport)
+
+  try {
+    const authority = captureApiAuthority()
+    const first = scanLocalProviders({ directory: "D:/workspace/discovery-abort", authority })
+    const second = scanLocalProviders({ directory: "D:/workspace/discovery-abort", refresh: true, authority })
+
+    expect(signals).toHaveLength(2)
+    expect(signals[0]?.aborted).toBe(true)
+    expect(signals[1]?.aborted).toBe(false)
+
+    releaseFirst()
+    const [firstReport, secondReport] = await Promise.all([first, second])
+    expect(firstReport).toBeNull()
+    expect(secondReport?.scannedAt).toBe(200)
+    expect(currentDiscoveryReport()?.scannedAt).toBe(200)
+  } finally {
+    setAppStore("connected", prevConnected)
   }
 })

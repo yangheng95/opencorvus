@@ -334,7 +334,7 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
                       ? runningCountText()
                       : snapshot().totalAgentCount > 0
                         ? tc("floating_hud.meta.agents_idle", snapshot().totalAgentCount, {
-                            count: snapshot().totalAgentCount,
+                            count: formatNumber(snapshot().totalAgentCount),
                           })
                         : t("floating_hud.meta.idle")}
                   </span>

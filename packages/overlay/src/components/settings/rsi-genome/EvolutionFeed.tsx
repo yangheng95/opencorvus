@@ -198,8 +198,10 @@ export function EvolutionFeed(input: { model: GenomeModel }) {
                           size="sm"
                           variant={action === "archive" ? "ghost" : "outline"}
                           tone={action === "promote_global" ? "accent" : "neutral"}
-                          disabled={Boolean(busyAction())}
-                          onClick={() =>
+                          aria-disabled={Boolean(busyAction()) || undefined}
+                          aria-busy={busyAction() === `skill-${action}-${item.skillName}` || undefined}
+                          onClick={() => {
+                            if (busyAction()) return
                             void runAction(`skill-${action}-${item.skillName}`, () =>
                               applyRsiSkillAction({
                                 ...(action === "promote_global"
@@ -209,7 +211,7 @@ export function EvolutionFeed(input: { model: GenomeModel }) {
                                 action,
                               }),
                             )
-                          }
+                          }}
                         >
                           {item.lifecycle === "prune_candidate" ? t("rsi.skill.clean_up") : t(`rsi.skill.${action}`)}
                         </Button>
@@ -307,7 +309,7 @@ export function EvolutionFeed(input: { model: GenomeModel }) {
                         variant="outline"
                         tone="neutral"
                         data-ui={`rsi-squad-open-catalog-${squad.id}`}
-                        onClick={() => void openConfigDialog("expert-squad")}
+                        onClick={() => void openConfigDialog("expert-squad").catch(() => {})}
                       >
                         {t("rsi.expert_squad.open_catalog")}
                       </Button>
@@ -331,8 +333,10 @@ export function EvolutionFeed(input: { model: GenomeModel }) {
                   variant="outline"
                   tone="neutral"
                   data-ui="rsi-rollback-previous"
-                  disabled={!!busyAction()}
-                  onClick={() =>
+                  aria-disabled={Boolean(busyAction()) || undefined}
+                  aria-busy={busyAction() === "rollback-previous" || undefined}
+                  onClick={() => {
+                    if (busyAction()) return
                     void runAction("rollback-previous", () =>
                       rollbackRsiGenome({
                         ...identity(),
@@ -340,7 +344,7 @@ export function EvolutionFeed(input: { model: GenomeModel }) {
                         reason: t("rsi.lineage.reason", { id: pointer().deployment.activationID }),
                       }),
                     )
-                  }
+                  }}
                 >
                   {t("rsi.bubble.rollback_prev")}
                 </Button>
@@ -460,8 +464,11 @@ export function EvolutionFeed(input: { model: GenomeModel }) {
                           size="sm"
                           variant="solid"
                           tone="accent"
-                          disabled={Boolean(busyAction())}
-                          onClick={() => approveStaged(gen.commitSha)}
+                          aria-disabled={Boolean(busyAction()) || undefined}
+                          aria-busy={busyAction() === "approve" || undefined}
+                          onClick={() => {
+                            if (!busyAction()) approveStaged(gen.commitSha)
+                          }}
                         >
                           {t("rsi.staged.approve_promote")}
                         </Button>
@@ -473,9 +480,11 @@ export function EvolutionFeed(input: { model: GenomeModel }) {
                           size="sm"
                           variant="ghost"
                           tone="neutral"
-                          disabled={Boolean(busyAction())}
+                          aria-disabled={Boolean(busyAction()) || undefined}
+                          aria-busy={busyAction() === `switch-${gen.commitSha}` || undefined}
                           data-ui={`rsi-rollback-commit-${gen.commitSha.slice(0, 8)}`}
-                          onClick={() =>
+                          onClick={() => {
+                            if (busyAction()) return
                             void runAction(`switch-${gen.commitSha}`, () =>
                               rollbackRsiGenome({
                                 ...identity(),
@@ -483,7 +492,7 @@ export function EvolutionFeed(input: { model: GenomeModel }) {
                                 reason: t("rsi.generation.restore", { version: shortSha(gen.commitSha) }),
                               }),
                             )
-                          }
+                          }}
                         >
                           {t("rsi.generation.switch_to")}
                         </Button>

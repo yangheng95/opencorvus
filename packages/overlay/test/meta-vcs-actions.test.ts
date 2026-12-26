@@ -9,7 +9,16 @@ import type {
   TransportRequest,
   TransportResponse,
 } from "../src/services/host-transport"
-import { commitVcsChanges, pushVcsBranch, switchVcsBranch, retireMetaProjection, streamVcsCommitMessage } from "../src/services/meta"
+import {
+  commitVcsChanges,
+  loadVcsLog,
+  loadVcsStashes,
+  loadVcsStatus,
+  pushVcsBranch,
+  switchVcsBranch,
+  retireMetaProjection,
+  streamVcsCommitMessage,
+} from "../src/services/meta"
 import { boardStore, setBoardStore } from "../src/store/board"
 import { AppLog } from "../src/utils/log"
 import { applySettings, DEFAULT_SETTINGS, setSettingsStore } from "../src/store/settings"
@@ -308,5 +317,37 @@ describe("VCS action service", () => {
       timeoutMilliseconds: null,
     })
     expect(boardStore.vcs).toEqual(refreshed)
+  })
+
+  test("VCS status, log, and stash readers bind explicit API authority and signal", async () => {
+    const requests: TransportRequest[] = []
+    actionTransport((request) => {
+      requests.push(request)
+      return ok([])
+    })
+    const authority = captureApiAuthority()
+    const controller = new AbortController()
+
+    expect(await loadVcsStatus(DIRECTORY, controller.signal, authority)).toEqual([])
+    expect(await loadVcsLog(DIRECTORY, controller.signal, authority)).toEqual([])
+    expect(await loadVcsStashes(DIRECTORY, controller.signal, authority)).toEqual([])
+
+    expect(
+      requests.map((request) => ({
+        path: request.path,
+        directory: request.query?.directory,
+        authority: request.authority,
+        signal: request.signal,
+      })),
+    ).toEqual([
+      { path: "vcs/status", directory: DIRECTORY, authority, signal: controller.signal },
+      { path: "vcs/log", directory: DIRECTORY, authority, signal: controller.signal },
+      { path: "vcs/stash", directory: DIRECTORY, authority, signal: controller.signal },
+    ])
+
+    configureApi({ serverUrl: "http://retired-vcs-read.invalid" })
+    const retired = await loadVcsStatus(DIRECTORY, controller.signal, authority).catch((error: unknown) => error)
+    expect(retired).toBeInstanceOf(ApiAuthorityChangedError)
+    expect((retired as ApiAuthorityChangedError).expectedRevision).toBe(authority.revision)
   })
 })

@@ -11,7 +11,7 @@ import {
 } from "../../../services/project-memory"
 import { formatErrorSummary } from "../../../utils/error-details"
 import { habitGuardReadiness, normalizeHabitGuardConfig, type HabitGuardMode } from "../../../utils/habit-guard"
-import { t } from "../../../utils/i18n"
+import { formatNumber, t } from "../../../utils/i18n"
 import { Button } from "../../ui/Button"
 import { Icon } from "../../ui/Icon"
 import { SegmentedControl } from "../../ui/SegmentedControl"
@@ -33,7 +33,8 @@ export function HabitGuardSection(props: { globalValue: () => GlobalUserMemoryDo
   onCleanup(() => {
     disposed = true
   })
-  const guardDisabled = () => !appStore.connected || !globalGuard() || savingGuard()
+  const guardUnavailable = () => !appStore.connected || !globalGuard()
+  const guardDisabled = () => guardUnavailable() || savingGuard()
   const guardRetrying = () => loadingGuard() || loadingSource()
   const readiness = createMemo(() => {
     if (!appStore.config) return
@@ -97,12 +98,12 @@ export function HabitGuardSection(props: { globalValue: () => GlobalUserMemoryDo
   const guardModes = (["intercept", "advisory", "off"] as const).map((value) => ({
     value,
     get label() { return t(`habit_guard.settings.mode.${value}`) },
-    get disabled() { return guardDisabled() },
+    get disabled() { return guardUnavailable() },
   }))
   const guardLimits = ["1", "2", "3"].map((value) => ({
     value,
     get label() { return t(`habit_guard.settings.limit.${value}`) },
-    get disabled() { return guardDisabled() },
+    get disabled() { return guardUnavailable() },
   }))
 
   async function changeGuard(change: GuardEdit) {
@@ -160,6 +161,8 @@ export function HabitGuardSection(props: { globalValue: () => GlobalUserMemoryDo
                 ariaLabel={t("habit_guard.settings.mode")}
                 value={guard().mode}
                 options={guardModes}
+                readOnly={savingGuard()}
+                ariaBusy={savingGuard()}
                 onChange={(mode) => void changeGuard({ mode })}
               />
             </div>
@@ -177,6 +180,8 @@ export function HabitGuardSection(props: { globalValue: () => GlobalUserMemoryDo
                   ariaLabel={t("habit_guard.settings.limit")}
                   value={String(guard().max_interceptions)}
                   options={guardLimits}
+                  readOnly={savingGuard()}
+                  ariaBusy={savingGuard()}
                   onChange={(value) => void changeGuard({ max_interceptions: Number(value) })}
                 />
               </div>
@@ -186,7 +191,7 @@ export function HabitGuardSection(props: { globalValue: () => GlobalUserMemoryDo
         <Show when={overridden()}>
           <SettingsRow title={t("habit_guard.settings.effective")} desc={t("habit_guard.settings.policy", {
             mode: t(`habit_guard.settings.mode.${effective().mode}`),
-            limit: effective().max_interceptions,
+            limit: formatNumber(effective().max_interceptions),
             model: effective().model ?? t("habit_guard.settings.default_model"),
           })} />
         </Show>

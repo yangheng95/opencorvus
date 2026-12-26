@@ -54,8 +54,8 @@
   flex: none;
 }
 
-.oc-select-trigger:hover:not([data-disabled]):not(:disabled),
-.oc-combobox-control:hover:not([data-disabled]) {
+.oc-select-trigger:hover:not([data-disabled]):not([data-readonly]):not(:disabled),
+.oc-combobox-control:hover:not([data-disabled]):not([data-readonly]) {
   border-color: var(--oc-select-border-hover);
   background: var(--surface-hover);
 }
@@ -68,8 +68,10 @@
 }
 
 .oc-select-trigger[data-disabled],
+.oc-select-trigger[data-readonly],
 .oc-select-trigger:disabled,
-.oc-combobox-control[data-disabled] {
+.oc-combobox-control[data-disabled],
+.oc-combobox-control[data-readonly] {
   cursor: default;
   opacity: var(--ui-opacity-disabled);
 }

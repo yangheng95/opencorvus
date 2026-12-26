@@ -107,7 +107,7 @@ export function ConnectionBanner() {
           variant="outline"
           size="sm"
           tone="neutral"
-          onClick={() => openConfigDialog("network")}
+          onClick={() => void openConfigDialog("network").catch(() => {})}
           title={t("titlebar.connection_diagnostics")}
           data-ui="connection-banner-setup"
           data-testid="connection-banner-setup"

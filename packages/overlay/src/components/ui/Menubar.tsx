@@ -1,7 +1,7 @@
 import * as KobalteMenubar from "@kobalte/core/menubar"
 import type { PolymorphicProps } from "@kobalte/core/polymorphic"
 import { onCleanup, splitProps, type ComponentProps, type JSX, type ValidComponent } from "solid-js"
-import { guardModifiedMenuTriggerKey, isPlainEscapeKey } from "../../utils/keyboard"
+import { containDismissableLayerEscape, guardModifiedMenuTriggerKey, isPlainEscapeKey } from "../../utils/keyboard"
 
 function classes(base: string, feature?: string): string {
   return feature ? `${base} ${feature}` : base
@@ -34,10 +34,15 @@ function MenubarTrigger<T extends ValidComponent = "button">(
 }
 
 function MenubarContent(props: ComponentProps<typeof KobalteMenubar.Content>): JSX.Element {
-  const [local, rest] = splitProps(props, ["class", "onEscapeKeyDown"])
+  const [local, rest] = splitProps(props, ["class", "onEscapeKeyDown", "onKeyDown"])
   return (
     <KobalteMenubar.Content
       {...rest}
+      onKeyDown={(event) => {
+        if (typeof local.onKeyDown === "function") local.onKeyDown(event)
+        else if (Array.isArray(local.onKeyDown)) local.onKeyDown[0](local.onKeyDown[1], event)
+        containDismissableLayerEscape(event)
+      }}
       onEscapeKeyDown={(event) => {
         if (!isPlainEscapeKey(event)) {
           event.preventDefault()

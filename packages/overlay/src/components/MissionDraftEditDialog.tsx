@@ -61,6 +61,7 @@ export function MissionDraftEditDialog(props: {
   let savedRequestInput: HTMLTextAreaElement | undefined
   let reviewRequest: AbortController | undefined
   let generation = 0
+  let disposed = false
 
   const connectionChanged = () => {
     const authority = openingAuthority()
@@ -79,6 +80,14 @@ export function MissionDraftEditDialog(props: {
     const current = savedReview()
     return current?.kind === "confirmed" ? current.text : props.target?.expectedRequest
   }
+  const staticSaveDisabled = () =>
+    !canSaveMissionDraftEdit({
+      request: request(),
+      expectedRequest: expectedRequest(),
+      saving: false,
+      connectionChanged: connectionChanged(),
+      requiresReview: requiresReview(),
+    })
   const saveDisabled = () =>
     !canSaveMissionDraftEdit({
       request: request(),
@@ -104,6 +113,7 @@ export function MissionDraftEditDialog(props: {
     ),
   )
   onCleanup(() => {
+    disposed = true
     generation += 1
     reviewRequest?.abort()
   })
@@ -111,7 +121,10 @@ export function MissionDraftEditDialog(props: {
   function focusAfter(origin: Element | null, owned: () => boolean, target: () => HTMLElement | undefined) {
     queueMicrotask(() => {
       const active = document.activeElement
-      if (owned() && (active === origin || active === document.body)) target()?.focus()
+      const next = target()
+      if (!disposed && owned() && (active === origin || active === document.body) && next?.isConnected) {
+        next.focus()
+      }
     })
   }
 
@@ -144,21 +157,26 @@ export function MissionDraftEditDialog(props: {
     const current = review()
     if (connectionChanged() || current?.kind !== "ready") return
     setReview({ kind: "confirmed", text: current.text })
-    requestInput?.focus()
+    if (requestInput?.isConnected) requestInput.focus()
   }
 
   const keepEditing = () => {
+    const currentGeneration = generation
     setLeaving(false)
-    queueMicrotask(() => requestInput?.focus())
+    queueMicrotask(() => {
+      if (!disposed && generation === currentGeneration && requestInput?.isConnected) requestInput.focus()
+    })
   }
   const close = () => {
     if (saving()) return
     if (leaving()) return keepEditing()
     if (!isMissionDraftEditDirty(request(), expectedRequest())) return props.onClose()
+    const currentGeneration = generation
     setLeaving(true)
     queueMicrotask(() => {
-      leaveFeedback?.scrollIntoView({ block: "nearest" })
-      leaveFeedback?.focus({ preventScroll: true })
+      if (disposed || generation !== currentGeneration || !leaveFeedback?.isConnected) return
+      leaveFeedback.scrollIntoView({ block: "nearest" })
+      leaveFeedback.focus({ preventScroll: true })
     })
   }
   async function submit(event: SubmitEvent): Promise<void> {
@@ -216,11 +234,29 @@ export function MissionDraftEditDialog(props: {
       }}
       footer={
         <>
-          <Button type="button" variant="outline" size="md" tone="neutral" disabled={saving()} onClick={close}>
+          <Button
+            type="button"
+            variant="outline"
+            size="md"
+            tone="neutral"
+            aria-disabled={saving() || undefined}
+            aria-busy={saving() || undefined}
+            onClick={close}
+          >
             {leaving() ? t("mission_board.unsaved.keep") : t("common.cancel")}
           </Button>
           <Show when={leaving()}>
-            <Button type="button" variant="outline" size="md" tone="danger" disabled={saving()} onClick={props.onClose}>
+            <Button
+              type="button"
+              variant="outline"
+              size="md"
+              tone="danger"
+              aria-disabled={saving() || undefined}
+              aria-busy={saving() || undefined}
+              onClick={() => {
+                if (!saving()) props.onClose()
+              }}
+            >
               {t("mission_board.unsaved.discard")}
             </Button>
           </Show>
@@ -231,7 +267,8 @@ export function MissionDraftEditDialog(props: {
             size="md"
             tone="accent"
             data-ui="mission-draft-edit-submit"
-            disabled={saveDisabled()}
+            disabled={staticSaveDisabled()}
+            aria-disabled={saving() || undefined}
             aria-busy={saving() || undefined}
           >
             {saving() ? t("common.saving") : t("mission_board.edit.save")}
@@ -270,8 +307,11 @@ export function MissionDraftEditDialog(props: {
             maxLines={14}
             maxlength={MISSION_DRAFT_MAX_LENGTH}
             required
-            disabled={saving()}
-            onInput={(event) => setRequest(event.currentTarget.value)}
+            readOnly={saving()}
+            aria-busy={saving() || undefined}
+            onInput={(event) => {
+              if (!saving()) setRequest(event.currentTarget.value)
+            }}
             onKeyDown={(event) => {
               if (isFormSubmitShortcut(event, true) && !saveDisabled()) {
                 event.preventDefault()

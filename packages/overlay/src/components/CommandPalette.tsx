@@ -595,8 +595,8 @@ export function CommandPalette(props: {
         if (mode === "initial") setInitialLedgerPending(false)
         if (search.refreshPending) void loadLedger(search, "refresh")
         else setLedgerLoading(false)
-        if (action && !action.isConnected && document.activeElement === document.body) {
-          inputRef?.focus({ preventScroll: true })
+        if (action && !action.isConnected && document.activeElement === document.body && inputRef?.isConnected) {
+          inputRef.focus({ preventScroll: true })
         }
       }
     }
@@ -629,6 +629,7 @@ export function CommandPalette(props: {
         onCleanup(() => {
           clearTimeout(timer)
           search.controller.abort()
+          if (ledgerSearch === search) ledgerSearch = undefined
         })
       },
       { defer: true },
@@ -759,7 +760,7 @@ export function CommandPalette(props: {
       }}
       onOpenAutoFocus={(event) => {
         event.preventDefault()
-        inputRef?.focus()
+        if (inputRef?.isConnected) inputRef.focus()
       }}
       onCloseAutoFocus={(event) => {
         const restore = !event.defaultPrevented

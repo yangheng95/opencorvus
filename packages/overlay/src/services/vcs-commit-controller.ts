@@ -82,8 +82,9 @@ export function createVcsCommitController(options: {
   const generating = () => draft() !== undefined
   const branchChanged = () => !!confirmation() && !!info() && confirmation()!.expectedBranch !== (info()!.branch ?? null)
   const current = (owner: Confirmation) => !disposed && confirmation() === owner && ownsCommitScope(owner, directory())
-  const ready = () => open() && !!info()?.initialized && !!confirmation() && current(confirmation()!) &&
-    !branchChanged() && !busy() && !options.blocked()
+  const staticReady = () => open() && !!info()?.initialized && !!confirmation() && current(confirmation()!) &&
+    !branchChanged() && !options.blocked()
+  const ready = () => staticReady() && !busy()
   function scope() {
     if (options.reviewScope) return options.reviewScope()
     const vcs = info()
@@ -91,6 +92,7 @@ export function createVcsCommitController(options: {
     return vcs.staged > 0 ? "staged" : "all"
   }
   const scopeChanged = () => !!scope() && confirmation()?.stageAll !== (scope() === "all")
+  const staticCanCommit = () => staticReady() && !!scope() && !scopeChanged() && !!message().trim()
   const canCommit = () => ready() && !!scope() && !scopeChanged() && !generating() && !!message().trim()
 
   function stop() {
@@ -245,5 +247,5 @@ export function createVcsCommitController(options: {
     }
   }
   return { info, observedInfo, confirmation, branchChanged, confirm, open, show, close, clearFeedback, message, draft, edit,
-    generating, generate, stop, generationError, result, pushResult, ready, canCommit, scope, scopeChanged, busy, pendingAction, run }
+    generating, generate, stop, generationError, result, pushResult, staticReady, ready, staticCanCommit, canCommit, scope, scopeChanged, busy, pendingAction, run }
 }

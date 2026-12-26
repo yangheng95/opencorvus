@@ -1,6 +1,6 @@
 import { Feedback } from "../ui/Feedback"
 import type { MissionSkillSettingsResponse } from "@opencorvus-ai/sdk"
-import { For, Show, batch, createEffect, createMemo, createSignal, onCleanup, untrack } from "solid-js"
+import { For, Show, batch, createEffect, createMemo, createSignal, createUniqueId, onCleanup, untrack } from "solid-js"
 import { captureApiAuthority, isApiAuthorityCurrent } from "../../services/api"
 import { expertSquadSettingsScope, type ExpertSquadCatalogScopeState } from "../../services/expert-squad-scope"
 import { ensureMissionSkillDirectory, loadMissionSkillSettings } from "../../services/mission-skill"
@@ -117,10 +117,15 @@ export default function MissionSkillPanel() {
   let loadSequence = 0
   let operationGeneration = 0
   let focusGeneration = 0
+  let refreshController: AbortController | undefined
   let panel: HTMLDivElement | undefined
   let detailSurface: HTMLDivElement | undefined
   let detailHeading: HTMLHeadingElement | undefined
   let searchInput: HTMLInputElement | undefined
+  const abortRefresh = () => {
+    refreshController?.abort()
+    refreshController = undefined
+  }
   const projectPicker = createSettingsProjectFolderPicker({
     directory,
     projectScopeTrigger: () => searchInput,
@@ -130,6 +135,7 @@ export default function MissionSkillPanel() {
     loadSequence++
     operationGeneration++
     focusGeneration++
+    abortRefresh()
   })
 
   const scopedCatalog = createMemo(() => (catalogIdentity() === currentScopeIdentity() ? catalog() : null))
@@ -212,6 +218,7 @@ export default function MissionSkillPanel() {
     const scope = currentScope()
     const expectedIdentity = currentScopeIdentity()
     const authority = captureApiAuthority()
+    abortRefresh()
     if (scope.kind === "unavailable") {
       loadSequence++
       setCatalog(null)
@@ -220,13 +227,16 @@ export default function MissionSkillPanel() {
       setReadFailure(undefined)
       return
     }
+    const controller = new AbortController()
+    refreshController = controller
     const sequence = ++loadSequence
     const owns = () =>
       !disposed &&
+      !controller.signal.aborted &&
       sequence === loadSequence && currentScopeIdentity() === expectedIdentity && isApiAuthorityCurrent(authority)
     setLoading(true)
     try {
-      const next = await loadMissionSkillSettings({ ...scope, authority })
+      const next = await loadMissionSkillSettings({ ...scope, authority }, { signal: controller.signal })
       if (!owns()) return
       const accept = () =>
         batch(() => {
@@ -246,6 +256,7 @@ export default function MissionSkillPanel() {
     } catch (cause) {
       if (owns()) setReadFailure({ cause })
     } finally {
+      if (refreshController === controller) refreshController = undefined
       if (owns()) setLoading(false)
     }
   }
@@ -253,6 +264,7 @@ export default function MissionSkillPanel() {
   createEffect<string>((previousIdentity) => {
     const identity = currentScopeIdentity()
     if (identity === previousIdentity) return previousIdentity
+    abortRefresh()
     setSelectedName(undefined)
     setReadFailure(undefined)
     operationGeneration += 1
@@ -337,7 +349,7 @@ export default function MissionSkillPanel() {
     returnToSearch: () => searchInput,
     pageViewport: (action) => action.closest<HTMLElement>(".config-content"),
   })
-  const searchKeyboardHintID = "mission-skill-search-keyboard-hint"
+  const searchKeyboardHintID = `mission-skill-search-keyboard-hint-${createUniqueId()}`
   const refreshBusy = () => !scopeUnavailable() && loading()
   const scopeStatus = createMemo(() => {
     if (!scopeUnavailable()) return ""
@@ -591,7 +603,7 @@ export default function MissionSkillPanel() {
                           size="sm"
                           tone="neutral"
                           data-ui="mission-skill-copy"
-                          disabled={busyAction() !== null}
+                          aria-disabled={busyAction() !== null || undefined}
                           aria-busy={busyAction() === "invocation" || undefined}
                           onClick={() => void copyInvocation(skill())}
                         >
@@ -619,7 +631,7 @@ export default function MissionSkillPanel() {
                               size="sm"
                               tone="neutral"
                               data-ui="mission-skill-open-source"
-                              disabled={busyAction() !== null}
+                              aria-disabled={busyAction() !== null || undefined}
                               aria-busy={busyAction() === "source" || undefined}
                               onClick={() => void openPath(location(), skill().name)}
                             >
@@ -655,7 +667,7 @@ export default function MissionSkillPanel() {
                       size="sm"
                       tone="neutral"
                       data-ui="mission-skill-open-project-root"
-                      disabled={busyAction() !== null}
+                      aria-disabled={busyAction() !== null || undefined}
                       aria-busy={busyAction() === "project-root" || undefined}
                       onClick={() => void openRoot("project")}
                     >
@@ -675,7 +687,7 @@ export default function MissionSkillPanel() {
                       size="sm"
                       tone="neutral"
                       data-ui="mission-skill-open-global-root"
-                      disabled={busyAction() !== null}
+                      aria-disabled={busyAction() !== null || undefined}
                       aria-busy={busyAction() === "global-root" || undefined}
                       onClick={() => void openRoot("global")}
                     >

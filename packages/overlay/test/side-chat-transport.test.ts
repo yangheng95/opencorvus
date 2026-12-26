@@ -8,7 +8,7 @@ import type {
   TransportResponse,
 } from "../src/services/host-transport"
 import { replyInteraction, rejectInteraction } from "../src/services/interaction-reply"
-import { connectSideChat } from "../src/services/side-chat"
+import { connectSideChat, createSideChat } from "../src/services/side-chat"
 import type { SubagentConversationTranscript } from "../src/services/subagent-conversation"
 import type { InteractionData } from "../src/components/InteractionCard"
 import {
@@ -610,4 +610,30 @@ test("cold resolved Question facts and terminal-first delivery retain the origin
   } finally {
     connection.close()
   }
+})
+
+test("createSideChat forwards caller AbortSignal and returns the created SideChatSession", async () => {
+  const requests: TransportRequest[] = []
+  const controller = new AbortController()
+  const created = {
+    id: "ses_side_created",
+    title: "Side chat 1",
+    metadata: { sideChat: { sourceSessionID: "ses_main", inheritedMessageIDs: ["msg_1"] } },
+  }
+  __setHostTransportForTest({
+    request: async (request: TransportRequest) => {
+      requests.push(request)
+      return { status: 200, ok: true, headers: {}, body: created }
+    },
+  } as unknown as HostTransport)
+
+  const session = await createSideChat(
+    { sessionID: "ses_main", directory: "D:/project-side" },
+    controller.signal,
+  )
+  expect(session).toEqual(created)
+  expect(requests).toHaveLength(1)
+  expect(requests[0]!.method).toBe("POST")
+  expect(requests[0]!.path).toBe("session/ses_main/side-chat")
+  expect(requests[0]!.signal).toBe(controller.signal)
 })

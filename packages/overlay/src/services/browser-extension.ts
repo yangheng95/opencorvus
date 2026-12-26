@@ -12,8 +12,15 @@ import { apiJson, apiUrl, assertApiAuthorityCurrent, captureApiAuthority, type A
 
 const base = "global/browser-extension/"
 
-export function getBrowserExtensionStatus(authority = captureApiAuthority()) {
-  return apiJson<BrowserExtensionStatus>(base + "status", { method: "GET", authority })
+export function getBrowserExtensionStatus(
+  authority = captureApiAuthority(),
+  options?: { signal?: AbortSignal },
+) {
+  return apiJson<BrowserExtensionStatus>(base + "status", {
+    method: "GET",
+    authority,
+    signal: options?.signal,
+  })
 }
 
 function post<T>(action: string, authority: ApiAuthority, input?: object) {

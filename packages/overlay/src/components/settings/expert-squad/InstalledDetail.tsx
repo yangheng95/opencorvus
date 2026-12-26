@@ -1,7 +1,7 @@
 import { formatErrorDetails } from "../../../services/diagnostics"
 import { Feedback } from "../../ui/Feedback"
-import { For, Show } from "solid-js"
-import { t } from "../../../utils/i18n"
+import { createEffect, createSignal, For, Show } from "solid-js"
+import { formatNumber, localeTag, t } from "../../../utils/i18n"
 import { expertSquadDescription } from "../../../utils/expert-squad-description"
 import { squadAgentVisual } from "../../../utils/squad-visual"
 import { Button } from "../../ui/Button"
@@ -69,6 +69,10 @@ export function InstalledDetail(input: { model: ExpertSquadModel }) {
     uninstallCurrent,
     selectInstalledSquadSection,
   } = input.model
+  const [packageMenuOpen, setPackageMenuOpen] = createSignal(false)
+  createEffect(() => {
+    if (activeBusy() || !detailOpen()) setPackageMenuOpen(false)
+  })
   return (
     <Show when={detailOpen()}>
       <Button
@@ -144,7 +148,13 @@ export function InstalledDetail(input: { model: ExpertSquadModel }) {
                   </Show>
                 </div>
               </div>
-              <DropdownMenu.Root placement="bottom-end" gutter={6} fitViewport>
+              <DropdownMenu.Root
+                open={packageMenuOpen()}
+                onOpenChange={(next) => setPackageMenuOpen(activeBusy() ? false : next)}
+                placement="bottom-end"
+                gutter={6}
+                fitViewport
+              >
                 <DropdownMenu.Trigger
                   as={Button}
                   type="button"
@@ -153,7 +163,9 @@ export function InstalledDetail(input: { model: ExpertSquadModel }) {
                   tone="neutral"
                   class="expert-squad-package-menu-trigger"
                   data-ui="expert-squad-package-actions"
-                  disabled={!writableScopeAvailable() || !!activeBusy() || !hasAvailablePackageActions(squad)}
+                  disabled={!writableScopeAvailable() || !hasAvailablePackageActions(squad)}
+                  aria-disabled={Boolean(activeBusy()) || undefined}
+                  aria-busy={Boolean(activeBusy()) || undefined}
                 >
                   <span>{t("expert_squad.package_actions")}</span>
                   <Icon name="chevron-down" size="compact" />
@@ -258,8 +270,17 @@ export function InstalledDetail(input: { model: ExpertSquadModel }) {
                   size="md"
                   tone="neutral"
                   data-ui="expert-squad-activate-project"
-                  disabled={!canActivateProject()}
-                  onClick={activateProject}
+                  disabled={
+                    !scopedCatalog() ||
+                    !writableScopeAvailable() ||
+                    !isSelectableInstallation(squad) ||
+                    projectActiveID() === squad.id
+                  }
+                  aria-disabled={Boolean(activeBusy()) || undefined}
+                  aria-busy={activeBusy() === "activate-project" || undefined}
+                  onClick={() => {
+                    if (canActivateProject()) void activateProject()
+                  }}
                 >
                   <Icon name={isProjectActiveInstallation(squad) ? "check" : "folder"} />
                   <span>
@@ -277,8 +298,19 @@ export function InstalledDetail(input: { model: ExpertSquadModel }) {
                     size="md"
                     tone="neutral"
                     data-ui="expert-squad-activate-session"
-                    disabled={!canActivateSession()}
-                    onClick={activateSession}
+                    disabled={
+                      !scopedCatalog() ||
+                      !currentScopeSessionID() ||
+                      Boolean(fixedTaskID()) ||
+                      !writableScopeAvailable() ||
+                      !isSelectableInstallation(squad) ||
+                      sessionOverrideID() === squad.id
+                    }
+                    aria-disabled={Boolean(activeBusy()) || undefined}
+                    aria-busy={activeBusy() === "activate-session" || undefined}
+                    onClick={() => {
+                      if (canActivateSession()) void activateSession()
+                    }}
                   >
                     <Icon name={isSessionOverrideInstallation(squad) ? "check" : "message"} />
                     <span>
@@ -295,8 +327,17 @@ export function InstalledDetail(input: { model: ExpertSquadModel }) {
                     size="md"
                     tone="neutral"
                     data-ui="expert-squad-clear-session-override"
-                    disabled={!canClearSessionOverride()}
-                    onClick={clearSessionOverride}
+                    disabled={
+                      !currentScopeSessionID() ||
+                      Boolean(fixedTaskID()) ||
+                      !writableScopeAvailable() ||
+                      !sessionOverrideID()
+                    }
+                    aria-disabled={Boolean(activeBusy()) || undefined}
+                    aria-busy={activeBusy() === "clear-session-override" || undefined}
+                    onClick={() => {
+                      if (canClearSessionOverride()) void clearSessionOverride()
+                    }}
                   >
                     <Icon name="rewind" />
                     <span>{t("expert_squad.clear_session_override")}</span>
@@ -486,7 +527,14 @@ export function InstalledDetail(input: { model: ExpertSquadModel }) {
                           </div>
                           <div>
                             <span class="expert-squad-technical-label">{t("expert_squad.generated_at")}</span>
-                            <time dateTime={generation.generated_at}>{generation.generated_at}</time>
+                            <time dateTime={generation.generated_at} title={generation.generated_at}>
+                              {(() => {
+                                const parsed = new Date(generation.generated_at)
+                                return Number.isNaN(parsed.getTime())
+                                  ? generation.generated_at
+                                  : parsed.toLocaleString(localeTag())
+                              })()}
+                            </time>
                           </div>
                           <div>
                             <span class="expert-squad-technical-label">{t("expert_squad.generation_task")}</span>
@@ -533,7 +581,7 @@ export function InstalledDetail(input: { model: ExpertSquadModel }) {
                       <h3>{t("expert_squad.scheduler_capability_declarations")}</h3>
                       <span class="expert-squad-section-meta">
                         {t("expert_squad.capability_reference_count", {
-                          count: squad.capability_projection.scheduler.capability_refs.length,
+                          count: formatNumber(squad.capability_projection.scheduler.capability_refs.length),
                         })}
                       </span>
                     </div>

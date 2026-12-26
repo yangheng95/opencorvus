@@ -1,4 +1,4 @@
-import { createEffect } from "solid-js"
+import { createEffect, onCleanup } from "solid-js"
 import type { CustomContainerComponentProps, CustomItemComponentProps } from "virtua/solid"
 
 export const VIRTUAL_CHANGE_ROW_THRESHOLD = 32
@@ -21,7 +21,14 @@ export function ChangesVirtualItem(props: CustomItemComponentProps & { onLayout:
     if (typeof props.ref === "function") props.ref(node)
   }
   createEffect(() => {
-    if (props.style.visibility !== "hidden") queueMicrotask(props.onLayout)
+    if (props.style.visibility === "hidden") return
+    let cancelled = false
+    onCleanup(() => {
+      cancelled = true
+    })
+    queueMicrotask(() => {
+      if (!cancelled) props.onLayout()
+    })
   })
   return (
     <div ref={setRef} class="changes-list-virtual-item" style={props.style}>

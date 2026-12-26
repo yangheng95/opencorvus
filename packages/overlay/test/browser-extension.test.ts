@@ -1,4 +1,8 @@
-import { expect, test } from "bun:test"
+import { afterEach, expect, test } from "bun:test"
+import { captureApiAuthority } from "../src/services/api"
+import { getBrowserExtensionStatus } from "../src/services/browser-extension"
+import { HOST_CAPABILITIES, type HostTransport, type TransportRequest } from "../src/services/host-transport"
+import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
 import {
   BROWSER_EXTENSION_PROMPT_DISMISSED_KEY,
   browserExtensionNoticePresentation,
@@ -259,4 +263,45 @@ test("projects native remote debugging readiness and active mode state", () => {
   expect(isNativeRemoteDebuggingActive(available)).toBe(false)
   expect(isNativeRemoteDebuggingActive({ ...available, currentMode: "remote_debugging" })).toBe(true)
   expect(isNativeRemoteDebuggingActive({ ...unavailable, currentMode: "remote_debugging" })).toBe(false)
+})
+
+afterEach(() => {
+  __setHostTransportForTest(undefined)
+})
+
+test("getBrowserExtensionStatus forwards caller AbortSignal and returns parsed status", async () => {
+  const requests: TransportRequest[] = []
+  const controller = new AbortController()
+  const payload = {
+    currentMode: "isolated",
+    installed: false,
+    connected: false,
+    paused: false,
+    portSync: "not_installed",
+    tabCount: 0,
+    attachedTabCount: 0,
+    tabs: [],
+    detectedBrowsers: [],
+    nativeRemoteDebugging: { available: false, activeBrowser: null, browsers: [] },
+  }
+  __setHostTransportForTest({
+    kind: "browser",
+    capabilities: HOST_CAPABILITIES.browser,
+    async request(req) {
+      requests.push(req)
+      return { status: 200, ok: true, headers: {}, body: payload }
+    },
+    openStream() {
+      return { close() {} }
+    },
+    async native() {
+      throw new Error("native not used")
+    },
+  } satisfies HostTransport)
+
+  const status = await getBrowserExtensionStatus(captureApiAuthority(), { signal: controller.signal })
+  expect(status).toEqual(payload as unknown as typeof status)
+  expect(requests).toHaveLength(1)
+  expect(requests[0]!.path).toBe("global/browser-extension/status")
+  expect(requests[0]!.signal).toBe(controller.signal)
 })

@@ -229,9 +229,12 @@ export default function ExpertSquadMarketPanel() {
                           tone={installedInTargetScope() ? "neutral" : "accent"}
                           data-ui="expert-squad-market-install"
                           data-squad-id={entry.id}
-                          disabled={!scopeAvailable() || busyAction() !== null || installedInTargetScope()}
+                          disabled={!scopeAvailable() || installedInTargetScope()}
+                          aria-disabled={busyAction() !== null || undefined}
                           aria-busy={busy() || undefined}
-                          onClick={() => void installMarketEntry(entry)}
+                          onClick={() => {
+                            if (busyAction() === null) void installMarketEntry(entry)
+                          }}
                         >
                           {busy()
                             ? t("expert_squad.installing")
@@ -302,8 +305,11 @@ export default function ExpertSquadMarketPanel() {
                 size="md"
                 tone="neutral"
                 data-ui="expert-squad-import-folder"
-                onClick={() => void importFolder()}
-                disabled={!scopeAvailable() || getHostTransport().kind !== "tauri" || busyAction() !== null}
+                onClick={() => {
+                  if (busyAction() === null) void importFolder()
+                }}
+                disabled={!scopeAvailable() || getHostTransport().kind !== "tauri"}
+                aria-disabled={busyAction() !== null || undefined}
                 aria-busy={busyAction() === "import-folder" || undefined}
               >
                 {busyAction() === "import-folder"
@@ -323,8 +329,11 @@ export default function ExpertSquadMarketPanel() {
                 size="md"
                 tone="neutral"
                 data-ui="expert-squad-import-archive"
-                onClick={openArchivePicker}
-                disabled={!scopeAvailable() || busyAction() !== null}
+                onClick={() => {
+                  if (busyAction() === null) openArchivePicker()
+                }}
+                disabled={!scopeAvailable()}
+                aria-disabled={busyAction() !== null || undefined}
                 aria-busy={busyAction() === "import-archive" || undefined}
               >
                 {busyAction() === "import-archive"
@@ -365,8 +374,11 @@ export default function ExpertSquadMarketPanel() {
                   variant="solid"
                   size="md"
                   tone="accent"
-                  onClick={() => void installHostedHandoff("project")}
-                  disabled={!scopeAvailable() || busyAction() !== null}
+                  onClick={() => {
+                    if (busyAction() === null) void installHostedHandoff("project")
+                  }}
+                  disabled={!scopeAvailable()}
+                  aria-disabled={busyAction() !== null || undefined}
                   aria-busy={busyAction() === "handoff:project" || undefined}
                 >
                   {busyAction() === "handoff:project"
@@ -378,8 +390,11 @@ export default function ExpertSquadMarketPanel() {
                   variant="outline"
                   size="md"
                   tone="neutral"
-                  onClick={() => void installHostedHandoff("global")}
-                  disabled={!scopeAvailable() || busyAction() !== null}
+                  onClick={() => {
+                    if (busyAction() === null) void installHostedHandoff("global")
+                  }}
+                  disabled={!scopeAvailable()}
+                  aria-disabled={busyAction() !== null || undefined}
                   aria-busy={busyAction() === "handoff:global" || undefined}
                 >
                   {busyAction() === "handoff:global" ? t("expert_squad.installing") : t("expert_squad.install_global")}
@@ -389,8 +404,10 @@ export default function ExpertSquadMarketPanel() {
                   variant="outline"
                   size="md"
                   tone="neutral"
-                  onClick={() => clearExpertSquadInstallHandoff(handoff)}
-                  disabled={busyAction() !== null}
+                  onClick={() => {
+                    if (busyAction() === null) clearExpertSquadInstallHandoff(handoff)
+                  }}
+                  aria-disabled={busyAction() !== null || undefined}
                 >
                   {t("common.cancel")}
                 </Button>
@@ -400,40 +417,42 @@ export default function ExpertSquadMarketPanel() {
         )}
       </Show>
 
-      <Show when={previewEntry()} keyed>
-        {(entry) => {
-          const latestEntry = () =>
-            marketEntries().find((item) => item.id === entry.id && item.namespace === entry.namespace) ?? entry
-          const installed = () => latestEntry().installation_scopes.length > 0
-          const installedInTargetScope = () => isMarketEntryInstalledInScope(latestEntry(), installationScope())
-          const busy = () => busyAction() === `market:${entry.id}`
-          const detailState = () => currentPreviewDetail()
-          return (
-            <Dialog
-              id="expertSquadMarketPreviewDialog"
-              open={true}
-              wide
-              class="expert-squad-market-preview-dialog"
-              returnFocusTarget={() => refs.previewReturnFocus}
-              onClose={closeMarketPreview}
-              title={
-                <div class="expert-squad-market-preview__head">
-                  <span
-                    class="expert-squad-market-card__mark"
-                    style={{ "--squad-mark-accent": squadMarkAccent(entry.id) }}
-                    aria-hidden="true"
-                  >
-                    {squadMonogram(entry.name || entry.label || entry.id)}
-                  </span>
-                  <div class="expert-squad-market-preview__identity">
-                    <span>{entry.name || entry.label}</span>
-                    <code>
-                      {entry.namespace}/{entry.id} · v{entry.version}
-                    </code>
-                  </div>
+      <Dialog
+        id="expertSquadMarketPreviewDialog"
+        open={previewEntry() !== null}
+        wide
+        class="expert-squad-market-preview-dialog"
+        returnFocusTarget={() => refs.previewReturnFocus}
+        onClose={closeMarketPreview}
+        title={
+          <Show when={previewEntry()} keyed>
+            {(entry) => (
+              <div class="expert-squad-market-preview__head">
+                <span
+                  class="expert-squad-market-card__mark"
+                  style={{ "--squad-mark-accent": squadMarkAccent(entry.id) }}
+                  aria-hidden="true"
+                >
+                  {squadMonogram(entry.name || entry.label || entry.id)}
+                </span>
+                <div class="expert-squad-market-preview__identity">
+                  <span>{entry.name || entry.label}</span>
+                  <code>
+                    {entry.namespace}/{entry.id} · v{entry.version}
+                  </code>
                 </div>
-              }
-              footer={
+              </div>
+            )}
+          </Show>
+        }
+        footer={
+          <Show when={previewEntry()} keyed>
+            {(entry) => {
+              const latestEntry = () =>
+                marketEntries().find((item) => item.id === entry.id && item.namespace === entry.namespace) ?? entry
+              const installedInTargetScope = () => isMarketEntryInstalledInScope(latestEntry(), installationScope())
+              const busy = () => busyAction() === `market:${entry.id}`
+              return (
                 <div class="expert-squad-market-preview__footer">
                   <LinkButton
                     variant="outline"
@@ -460,9 +479,12 @@ export default function ExpertSquadMarketPanel() {
                       size="md"
                       tone={installedInTargetScope() ? "neutral" : "accent"}
                       data-ui="expert-squad-market-preview-install"
-                      disabled={!scopeAvailable() || busyAction() !== null || installedInTargetScope()}
+                      disabled={!scopeAvailable() || installedInTargetScope()}
+                      aria-disabled={busyAction() !== null || undefined}
                       aria-busy={busy() || undefined}
-                      onClick={() => void installMarketEntry(latestEntry())}
+                      onClick={() => {
+                        if (busyAction() === null) void installMarketEntry(latestEntry())
+                      }}
                     >
                       {busy()
                         ? t("expert_squad.installing")
@@ -472,8 +494,18 @@ export default function ExpertSquadMarketPanel() {
                     </Button>
                   </div>
                 </div>
-              }
-            >
+              )
+            }}
+          </Show>
+        }
+      >
+        <Show when={previewEntry()} keyed>
+          {(entry) => {
+            const latestEntry = () =>
+              marketEntries().find((item) => item.id === entry.id && item.namespace === entry.namespace) ?? entry
+            const installed = () => latestEntry().installation_scopes.length > 0
+            const detailState = () => currentPreviewDetail()
+            return (
               <div class="expert-squad-market-preview__body" data-ui="expert-squad-market-preview-body">
                 <div class="expert-squad-market-preview__badges">
                   <For each={entry.product_pillars}>
@@ -587,10 +619,10 @@ export default function ExpertSquadMarketPanel() {
                   )}
                 </Show>
               </div>
-            </Dialog>
-          )
-        }}
-      </Show>
+            )
+          }}
+        </Show>
+      </Dialog>
     </SettingsPanel>
   )
 }

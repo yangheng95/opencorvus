@@ -11,6 +11,7 @@
 // direct child-session reply.
 
 import { acquireOperatorSteer } from "../store/operator-steer"
+import { ApiAuthorityChangedError, captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
 import { createMemo, createUniqueId, onCleanup, Show, type Accessor } from "solid-js"
 import { t } from "../utils/i18n"
 import { isFormSubmitShortcut } from "../utils/keyboard"
@@ -98,6 +99,7 @@ export function createOperatorSteerController(
   const submit = async (event: SubmitEvent | KeyboardEvent) => {
     event.preventDefault()
     if (!canSend()) return
+    const authority = captureApiAuthority()
     const state = stateForTarget()
     const retry = state.request()
     const message = state.text().trim()
@@ -111,10 +113,12 @@ export function createOperatorSteerController(
     state.begin(request)
     try {
       const receipt = await onSend(request.requestID, message)
+      if (!isApiAuthorityCurrent(authority)) return
       // Only clear the textarea on success — failed sends should keep
       // the operator's text so they don't have to retype after a retry.
       state.accept(request, receipt.request_id)
     } catch (e) {
+      if (!isApiAuthorityCurrent(authority) || e instanceof ApiAuthorityChangedError) return
       const info = pickErrorInfo(e)
       const defaultMessage = e instanceof Error ? e.message : String(e)
       state.setError(messageForError(info, defaultMessage))
@@ -161,6 +165,7 @@ export function OperatorSteerTrigger(props: { controller: OperatorSteerControlle
 
 export function OperatorSteerForm(props: { controller: OperatorSteerController }) {
   const helpID = createUniqueId()
+  let inputRef: HTMLTextAreaElement | undefined
   return (
     <Show when={props.controller.open()}>
       <form
@@ -174,6 +179,9 @@ export function OperatorSteerForm(props: { controller: OperatorSteerController }
         </p>
         <div class="card__agent-reply-field">
           <AutoGrowTextarea
+            ref={(element) => {
+              inputRef = element
+            }}
             class="card__agent-reply-input"
             value={props.controller.text()}
             rows={2}
@@ -181,7 +189,8 @@ export function OperatorSteerForm(props: { controller: OperatorSteerController }
             placeholder={t("card.agent_reply_placeholder")}
             aria-label={t("card.agent_reply_toggle")}
             aria-describedby={helpID}
-            disabled={props.controller.sending()}
+            readOnly={props.controller.sending()}
+            aria-busy={props.controller.sending() || undefined}
             onInput={(event) => props.controller.setText(event.currentTarget.value)}
             onKeyDown={(event) => {
               if (isFormSubmitShortcut(event, false)) {
@@ -196,7 +205,8 @@ export function OperatorSteerForm(props: { controller: OperatorSteerController }
             size="sm"
             tone="accent"
             data-ui="agent-reply-send"
-            disabled={!props.controller.canSend()}
+            disabled={!props.controller.text().trim()}
+            aria-disabled={props.controller.sending() || undefined}
             aria-busy={props.controller.sending() || undefined}
             aria-label={props.controller.sending() ? t("card.agent_reply_sending") : t("card.agent_reply_send")}
           >
@@ -225,7 +235,10 @@ export function OperatorSteerForm(props: { controller: OperatorSteerController }
               tone="danger"
               data-ui="agent-reply-error-dismiss"
               data-chrome="icon-action"
-              onClick={() => props.controller.setError("")}
+              onClick={() => {
+                props.controller.setError("")
+                if (inputRef?.isConnected) inputRef.focus({ preventScroll: true })
+              }}
               aria-label={t("common.clear")}
             >
               <Icon name="close" />

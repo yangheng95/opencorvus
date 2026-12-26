@@ -65,7 +65,9 @@ export function BrowserExtensionCard(props: CardProps) {
 function ExtensionControls(props: CardProps & { feed: BrowserExtensionFeed }) {
   const feed = props.feed
   const { status, state, authority } = feed
-  const disabled = () => props.disabled || feed.busy() || !status()
+  const busy = () => feed.busy()
+  const staticDisabled = () => Boolean(props.disabled) || !status()
+  const disabled = () => staticDisabled() || busy()
   const [token, setToken] = createSignal("")
   const [notice, setNotice] = createSignal("")
   const [error, setError] = createSignal("")
@@ -134,7 +136,7 @@ function ExtensionControls(props: CardProps & { feed: BrowserExtensionFeed }) {
     } catch {
       if (active()) setError("browser_extension.action_failed")
     } finally {
-      feed.setBusy(false)
+      if (feed.current()) feed.setBusy(false)
     }
   }
 
@@ -297,9 +299,10 @@ function ExtensionControls(props: CardProps & { feed: BrowserExtensionFeed }) {
                 </Button>
               )}
             </Show>
-            <Button type="button" variant="ghost" size="icon" tone="neutral" disabled={props.disabled || feed.busy()}
-              aria-label={t("common.refresh")} title={t("common.refresh")} onClick={() => void feed.refresh()}>
-              <Icon name="refresh" size="compact" />
+            <Button type="button" variant="ghost" size="icon" tone="neutral" disabled={props.disabled}
+              aria-disabled={busy() || undefined} aria-busy={busy() || undefined}
+              aria-label={t("common.refresh")} title={t("common.refresh")} onClick={() => { if (!props.disabled && !busy()) void feed.refresh() }}>
+              <Icon name={busy() ? "loading" : "refresh"} size="compact" />
             </Button>
           </div>
         </div>
@@ -315,7 +318,8 @@ function ExtensionControls(props: CardProps & { feed: BrowserExtensionFeed }) {
           <Show when={activeMethod() === "extension" && browserExtensionPortIssue(info())}>{issue => <>
             <span class="browser-extension__warning" role="status">{t(`browser_extension.help.${issue().kind}`)}</span>
             <Show when={issue().canRegenerate}>
-              <Button type="button" size="sm" variant="outline" tone="neutral" disabled={disabled()} onClick={() => void install(false)}>
+              <Button type="button" size="sm" variant="outline" tone="neutral" disabled={staticDisabled()}
+                aria-disabled={busy() || undefined} aria-busy={busy() || undefined} onClick={() => void install(false)}>
                 {t("browser_extension.update")}
               </Button>
             </Show>
@@ -339,7 +343,9 @@ function ExtensionControls(props: CardProps & { feed: BrowserExtensionFeed }) {
                         variant="solid"
                         size="sm"
                         tone="accent"
-                        disabled={disabled()}
+                        disabled={staticDisabled()}
+                        aria-disabled={busy() || undefined}
+                        aria-busy={busy() || undefined}
                         data-ui="browser-native-enable-btn"
                         onClick={() => void run(enableNativeRemoteDebugging)}
                       >
@@ -372,7 +378,9 @@ function ExtensionControls(props: CardProps & { feed: BrowserExtensionFeed }) {
                     variant="solid"
                     size="sm"
                     tone="accent"
-                    disabled={disabled()}
+                    disabled={staticDisabled()}
+                    aria-disabled={busy() || undefined}
+                    aria-busy={busy() || undefined}
                     data-ui="browser-native-connect-live-btn"
                     onClick={() => void connectNativeInOneClick()}
                   >
@@ -386,9 +394,12 @@ function ExtensionControls(props: CardProps & { feed: BrowserExtensionFeed }) {
                         variant="outline"
                         size="sm"
                         tone="neutral"
-                        disabled={disabled()}
+                        disabled={staticDisabled()}
+                        aria-disabled={busy() || undefined}
                         data-ui="browser-fallback-isolated-btn"
-                        onClick={() => fallbackIsolated()()}
+                        onClick={() => {
+                          if (!disabled()) fallbackIsolated()()
+                        }}
                       >
                         {t("browser_extension.fallback_isolated")}
                       </Button>
@@ -407,9 +418,16 @@ function ExtensionControls(props: CardProps & { feed: BrowserExtensionFeed }) {
                   <SegmentedControl<BrowserExtensionBrowserId>
                     size="sm"
                     value={selectedBrowser().id}
+                    readOnly={busy()}
+                    ariaBusy={busy()}
                     ariaLabel={t("browser_extension.picker_label")}
-                    options={browserTargets().map((item) => ({ value: item.id, label: item.name }))}
+                    options={browserTargets().map((item) => ({
+                      value: item.id,
+                      label: item.name,
+                      disabled: staticDisabled(),
+                    }))}
                     onChange={(next) => {
+                      if (disabled()) return
                       setSelectedBrowserId(next)
                       setNativeInspectCopiedUrl("")
                     }}
@@ -446,7 +464,9 @@ function ExtensionControls(props: CardProps & { feed: BrowserExtensionFeed }) {
                         size="sm"
                         variant="solid"
                         tone="accent"
-                        disabled={disabled()}
+                        disabled={staticDisabled()}
+                        aria-disabled={busy() || undefined}
+                        aria-busy={busy() || undefined}
                         data-ui="browser-native-open-btn"
                         aria-label={t("browser_extension.copy_page", { url: selectedBrowser().inspectUrl })}
                         onClick={() => void openOrCopy("inspectUrl")}
@@ -499,7 +519,8 @@ function ExtensionControls(props: CardProps & { feed: BrowserExtensionFeed }) {
                   <div class="browser-extension__hero-actions">
                     <Show when={info().storeUrl}>
                       {(url) => (
-                        <Button type="button" variant="solid" size="sm" tone="accent" disabled={disabled()}
+                        <Button type="button" variant="solid" size="sm" tone="accent" disabled={staticDisabled()}
+                          aria-disabled={busy() || undefined} aria-busy={busy() || undefined}
                           onClick={() => void run(async () => {
                             if (!await nativeOpen(url())) setError("browser_extension.action_failed")
                           })}>
@@ -512,7 +533,9 @@ function ExtensionControls(props: CardProps & { feed: BrowserExtensionFeed }) {
                       variant={info().storeUrl ? "outline" : "solid"}
                       size="sm"
                       tone={info().storeUrl ? "neutral" : "accent"}
-                      disabled={disabled()}
+                      disabled={staticDisabled()}
+                      aria-disabled={busy() || undefined}
+                      aria-busy={busy() || undefined}
                       data-ui="browser-extension-install-btn"
                       onClick={() => void install(true)}
                     >
@@ -536,7 +559,8 @@ function ExtensionControls(props: CardProps & { feed: BrowserExtensionFeed }) {
                   </div>
                 </div>
                 <div class="rail-notice-row__actions">
-                  <Button type="button" variant="solid" size="sm" tone="accent" disabled={disabled()}
+                  <Button type="button" variant="solid" size="sm" tone="accent" disabled={staticDisabled()}
+                    aria-disabled={busy() || undefined} aria-busy={busy() || undefined}
                     data-ui="browser-extension-install-btn" onClick={() => void install(true)}>
                     <Icon name={feed.busy() ? "loading" : "download"} size="compact" />
                     {feed.busy() ? t("browser_extension.prompt.badge_installing") : t("browser_extension.install")}
@@ -559,9 +583,16 @@ function ExtensionControls(props: CardProps & { feed: BrowserExtensionFeed }) {
                 <SegmentedControl<BrowserExtensionBrowserId>
                   size="sm"
                   value={selectedBrowser().id}
+                  readOnly={busy()}
+                  ariaBusy={busy()}
                   ariaLabel={t("browser_extension.picker_label")}
-                  options={browserTargets().map((item) => ({ value: item.id, label: item.name }))}
+                  options={browserTargets().map((item) => ({
+                    value: item.id,
+                    label: item.name,
+                    disabled: staticDisabled(),
+                  }))}
                   onChange={(next) => {
+                    if (disabled()) return
                     setSelectedBrowserId(next)
                     setStep1CopiedUrl("")
                   }}
@@ -594,7 +625,9 @@ function ExtensionControls(props: CardProps & { feed: BrowserExtensionFeed }) {
                         size="sm"
                         variant="outline"
                         tone="neutral"
-                        disabled={disabled()}
+                        disabled={staticDisabled()}
+                        aria-disabled={busy() || undefined}
+                        aria-busy={busy() || undefined}
                         data-ui="browser-extension-step-open-btn"
                         aria-label={t("browser_extension.copy_page", { url: selectedBrowser().extensionsUrl })}
                         onClick={() => void openOrCopy("extensionsUrl")}
@@ -659,7 +692,8 @@ function ExtensionControls(props: CardProps & { feed: BrowserExtensionFeed }) {
                         size="sm"
                         variant="solid"
                         tone="accent"
-                        disabled={disabled()}
+                        disabled={staticDisabled()}
+                        aria-disabled={busy() || undefined}
                         data-ui="browser-extension-copy-path-btn"
                         onClick={() => void handleStep3CopyPath()}
                       >
@@ -672,7 +706,9 @@ function ExtensionControls(props: CardProps & { feed: BrowserExtensionFeed }) {
                           size="sm"
                           variant="outline"
                           tone="neutral"
-                          disabled={disabled()}
+                          disabled={staticDisabled()}
+                          aria-disabled={busy() || undefined}
+                          aria-busy={busy() || undefined}
                           data-ui="browser-extension-reveal-btn"
                           onClick={() => void handleStep3RevealFolder()}
                         >
@@ -720,15 +756,17 @@ function ExtensionControls(props: CardProps & { feed: BrowserExtensionFeed }) {
                     </span>
                   </div>
                   <Show when={info().currentMode !== "extension"}>
-                    <Button type="button" variant="solid" size="sm" tone="accent" disabled={disabled()}
+                    <Button type="button" variant="solid" size="sm" tone="accent" disabled={staticDisabled()}
+                      aria-disabled={busy() || undefined} aria-busy={busy() || undefined}
                       onClick={() => void run(switchMode)}>{t("browser_extension.switch")}</Button>
                   </Show>
                 </div>
               }
             >
               <div class="browser-extension__row">
-                <Button type="button" variant="solid" size="sm" tone="accent" disabled={disabled()}
-                  data-ui="browser-extension-connect-live-btn" onClick={() => props.onConnect?.()}>
+                <Button type="button" variant="solid" size="sm" tone="accent" disabled={staticDisabled()}
+                  aria-disabled={busy() || undefined}
+                  data-ui="browser-extension-connect-live-btn" onClick={() => { if (!disabled()) props.onConnect?.() }}>
                   <Icon name="web-search" size="compact" />{t("browser_extension.connect")}
                 </Button>
                 <span class="browser-extension__hint">
@@ -744,9 +782,10 @@ function ExtensionControls(props: CardProps & { feed: BrowserExtensionFeed }) {
                 {(tab) => <li data-active={tab().active} data-attached={tab().attached}>
                   <Show when={props.variant === "dock" && props.onConnectTab} fallback={<BrowserExtensionTabContent tab={tab()} />}>
                     <button type="button" class="browser-extension__tab-btn" data-ui="browser-extension-tab-btn"
-                      data-browser-tab-id={tab().id} disabled={disabled()}
+                      data-browser-tab-id={tab().id} disabled={staticDisabled()}
+                      aria-disabled={busy() || undefined}
                       aria-label={t("browser_extension.connect_tab", { title: tab().title })}
-                      onClick={() => props.onConnectTab?.(tab().id)}>
+                      onClick={() => { if (!disabled()) props.onConnectTab?.(tab().id) }}>
                       <BrowserExtensionTabContent tab={tab()} />
                     </button>
                   </Show>
@@ -772,33 +811,39 @@ function ExtensionControls(props: CardProps & { feed: BrowserExtensionFeed }) {
               <Disclosure.Content>
                 <div class="browser-extension__row">
                   <Show when={state() !== "synced" && info().installed}>
-                    <Button type="button" size="sm" variant="outline" tone="neutral" disabled={disabled()}
+                    <Button type="button" size="sm" variant="outline" tone="neutral" disabled={staticDisabled()}
+                      aria-disabled={busy() || undefined} aria-busy={busy() || undefined}
                       data-ui="browser-extension-reveal-btn" onClick={() => void run(() => revealBrowserExtensionFolder(authority))}>
                       <Icon name="folder-open" size="compact" />{t("browser_extension.reveal")}
                     </Button>
                   </Show>
-                  <Button type="button" size="sm" variant="outline" tone="neutral" disabled={disabled()}
+                  <Button type="button" size="sm" variant="outline" tone="neutral" disabled={staticDisabled()}
+                    aria-disabled={busy() || undefined} aria-busy={busy() || undefined}
                     data-ui="browser-extension-download-btn"
                     onClick={() => void run(() => downloadZipArchive({ path: browserExtensionDownloadUrl(authority) }))}>
                     <Icon name="download" size="compact" />{t("browser_extension.download")}
                   </Button>
                   <Show when={info().storeUrl}>
-                    {(url) => <Button type="button" size="sm" variant="outline" tone="neutral" disabled={disabled()}
+                    {(url) => <Button type="button" size="sm" variant="outline" tone="neutral" disabled={staticDisabled()}
+                      aria-disabled={busy() || undefined} aria-busy={busy() || undefined}
                       onClick={() => void run(async () => {
                         if (!await nativeOpen(url())) setError("browser_extension.action_failed")
                       })}>
                       <Icon name="open-external" size="compact" />{t("browser_extension.store")}
                     </Button>}
                   </Show>
-                  <Button type="button" size="sm" variant="outline" tone="neutral" disabled={disabled()}
+                  <Button type="button" size="sm" variant="outline" tone="neutral" disabled={staticDisabled()}
+                    aria-disabled={busy() || undefined} aria-busy={busy() || undefined}
                     onClick={() => void install(false)}>{t("browser_extension.update")}</Button>
                 </div>
                 <div class="browser-extension__row browser-extension__manage">
-                  <Button type="button" size="sm" variant="ghost" tone="neutral" disabled={disabled()}
-                    aria-expanded={!!token()} onClick={() => token() ? setToken("") : void run(() => pairing(false))}>
+                  <Button type="button" size="sm" variant="ghost" tone="neutral" disabled={staticDisabled()}
+                    aria-disabled={busy() || undefined} aria-busy={busy() || undefined}
+                    aria-expanded={!!token()} onClick={() => { if (!disabled()) { if (token()) setToken(""); else void run(() => pairing(false)) } }}>
                     {t("browser_extension.pairing")}<Icon name={token() ? "chevron-up" : "chevron-down"} size="compact" />
                   </Button>
-                  <Button type="button" size="sm" variant="ghost" tone="danger" disabled={disabled()}
+                  <Button type="button" size="sm" variant="ghost" tone="danger" disabled={staticDisabled()}
+                    aria-disabled={busy() || undefined} aria-busy={busy() || undefined}
                     data-ui="browser-extension-uninstall-btn" onClick={() => void run(uninstall)}>
                     {t("browser_extension.uninstall")}
                   </Button>
@@ -807,11 +852,13 @@ function ExtensionControls(props: CardProps & { feed: BrowserExtensionFeed }) {
                   <span class="browser-extension__hint">{t("browser_extension.private")}</span>
                   <div class="browser-extension__value">
                     <code dir="ltr">{token()}</code>
-                    <Button type="button" size="icon" variant="ghost" tone="neutral" disabled={disabled()}
+                    <Button type="button" size="icon" variant="ghost" tone="neutral" disabled={staticDisabled()}
+                      aria-disabled={busy() || undefined} aria-busy={busy() || undefined}
                       aria-label={t("browser_extension.copy_token")} title={t("browser_extension.copy_token")}
                       onClick={() => void run(() => copy(token()))}><Icon name="copy" size="compact" /></Button>
                   </div>
-                  <Button type="button" size="sm" variant="outline" tone="danger" disabled={disabled()}
+                  <Button type="button" size="sm" variant="outline" tone="danger" disabled={staticDisabled()}
+                    aria-disabled={busy() || undefined} aria-busy={busy() || undefined}
                     onClick={() => void run(() => pairing(true))}>{t("browser_extension.rotate")}</Button>
                 </Show>
               </Disclosure.Content>

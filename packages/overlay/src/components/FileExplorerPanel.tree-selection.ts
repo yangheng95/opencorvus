@@ -56,6 +56,10 @@ export function createExplorerTreeSelection(
   let virtualizer: VirtualizerHandle | undefined
   let pendingFocus: { key: string; origin: Element; scope: ExplorerOperationScope; waitingForScroll: boolean } | undefined
 
+  onCleanup(() => {
+    pendingFocus = undefined
+  })
+
   createEffect(() => {
     observeScope()
     active()

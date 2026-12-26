@@ -116,11 +116,14 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
   let creationAttempt: { input: string; requestID: string } | undefined
   let expertSquadRequestSequence = 0
   let installLifecycleSequence = 0
+  let disposed = false
   onCleanup(() => {
+    disposed = true
     ++dialogGeneration
     ++expertSquadRequestSequence
     ++installLifecycleSequence
     submissionOwner = undefined
+    leaveAction = undefined
   })
 
   function cancelLeave(): void {
@@ -132,7 +135,7 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
     const generation = dialogGeneration
     cancelLeave()
     queueMicrotask(() => {
-      if (props.open && generation === dialogGeneration && refs.requestRef?.isConnected) refs.requestRef.focus()
+      if (!disposed && props.open && generation === dialogGeneration && refs.requestRef?.isConnected) refs.requestRef.focus()
     })
   }
 
@@ -143,7 +146,7 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
     leaveAction = action
     setLeaving(true)
     queueMicrotask(() => {
-      if (!props.open || generation !== dialogGeneration || !leaving() || !refs.leaveFeedback?.isConnected) return
+      if (disposed || !props.open || generation !== dialogGeneration || !leaving() || !refs.leaveFeedback?.isConnected) return
       refs.leaveFeedback.scrollIntoView({ block: "nearest" })
       refs.leaveFeedback.focus({ preventScroll: true })
     })
@@ -165,8 +168,8 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
   createEffect(on([mode, projectDirectory, productPillar, expertSquadIDs], cancelLeave, { defer: true }))
 
   const modeOptions = createMemo<SegmentedControlOption<MissionCreateMode>[]>(() => [
-    { value: "ai", label: t("mission_board.create.ai"), disabled: submitting() },
-    { value: "manual", label: t("mission_board.create.manual"), disabled: submitting() },
+    { value: "ai", label: t("mission_board.create.ai") },
+    { value: "manual", label: t("mission_board.create.manual") },
   ])
   const missionTypeOptions = createMemo<SegmentedControlOption<MissionTypeSelection>[]>(() => [
     {
@@ -262,9 +265,10 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
   const requestInvalid = createMemo(() => submitAttempted() && !request().trim())
 
   function updateExpertSquadSelection(id: string, checked: boolean): void {
+    if (submitting() || expertSquadLoading()) return
     if (!isCurrentSquadCandidate(id)) {
       if (checked) return
-      refs.expertSquadSearchRef?.focus()
+      if (refs.expertSquadSearchRef?.isConnected) refs.expertSquadSearchRef.focus()
     }
     setExpertSquadIDs((current) => {
       if (!checked) return current.filter((selected) => selected !== id)
@@ -272,11 +276,19 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
     })
   }
 
-  function ownsSquadRequest(generation: number, sequence: number, directory: string, pillar: ProductPillar): boolean {
+  function ownsSquadRequest(
+    generation: number,
+    sequence: number,
+    directory: string,
+    pillar: ProductPillar,
+    authority?: ApiAuthority,
+  ): boolean {
     return (
+      !disposed &&
       props.open &&
       generation === dialogGeneration &&
       sequence === expertSquadRequestSequence &&
+      (!authority || isApiAuthorityCurrent(authority)) &&
       targetAvailable() && directory === projectDirectory() &&
       pillar === productPillar()
     )
@@ -296,16 +308,17 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
   ): Promise<void> {
     const generation = dialogGeneration
     const sequence = ++expertSquadRequestSequence
+    const authority = captureApiAuthority()
     setExpertSquadIDs([])
     setExpertSquadResult({ options: [], matchingIDs: [] })
     setExpertSquadLoading(true)
     if (!retryTrigger) setExpertSquadError(undefined)
     try {
       const [catalog, page] = await Promise.all([
-        loadExpertSquadCatalog({ kind: "project", directory }),
-        searchExpertSquads({ directory, productPillar: pillar, limit: 20 }),
+        loadExpertSquadCatalog({ kind: "project", directory, authority }),
+        searchExpertSquads({ directory, productPillar: pillar, limit: 20, authority }),
       ])
-      if (!ownsSquadRequest(generation, sequence, directory, pillar)) return
+      if (!ownsSquadRequest(generation, sequence, directory, pillar, authority)) return
       const squads = page.entries
       const activeID = squads.some((squad) => squad.id === catalog.active.effective)
         ? catalog.active.effective
@@ -314,10 +327,10 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
       setExpertSquadIDs(activeID ? [activeID] : [])
       acceptExpertSquadRead(retryTrigger)
     } catch (nextError) {
-      if (!ownsSquadRequest(generation, sequence, directory, pillar)) return
+      if (!ownsSquadRequest(generation, sequence, directory, pillar, authority)) return
       setExpertSquadError({ operation: "context", cause: nextError })
     } finally {
-      if (ownsSquadRequest(generation, sequence, directory, pillar)) setExpertSquadLoading(false)
+      if (ownsSquadRequest(generation, sequence, directory, pillar, authority)) setExpertSquadLoading(false)
     }
   }
 
@@ -327,19 +340,20 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
     if (!targetAvailable() || !directory || !pillar) return
     const generation = dialogGeneration
     const sequence = ++expertSquadRequestSequence
+    const authority = captureApiAuthority()
     setExpertSquadLoading(true)
     if (!retryTrigger) setExpertSquadError(undefined)
     try {
-      const page = await searchExpertSquads({ directory, productPillar: pillar, query, limit: 20 })
-      if (!ownsSquadRequest(generation, sequence, directory, pillar)) return
+      const page = await searchExpertSquads({ directory, productPillar: pillar, query, limit: 20, authority })
+      if (!ownsSquadRequest(generation, sequence, directory, pillar, authority)) return
       const squads = mergeSquadOptions(page.entries, expertSquads(), expertSquadIDs())
       setExpertSquadResult({ options: squads, matchingIDs: page.entries.map((squad) => squad.id) })
       acceptExpertSquadRead(retryTrigger)
     } catch (nextError) {
-      if (!ownsSquadRequest(generation, sequence, directory, pillar)) return
+      if (!ownsSquadRequest(generation, sequence, directory, pillar, authority)) return
       setExpertSquadError({ operation: "search", cause: nextError })
     } finally {
-      if (ownsSquadRequest(generation, sequence, directory, pillar)) setExpertSquadLoading(false)
+      if (ownsSquadRequest(generation, sequence, directory, pillar, authority)) setExpertSquadLoading(false)
     }
   }
 
@@ -383,6 +397,7 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
   }
 
   function changeProject(directory: string): void {
+    if (submitting()) return
     expertSquadRequestSequence += 1
     creationAttempt = undefined
     setDraftAuthority(captureApiAuthority())
@@ -398,6 +413,7 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
   }
 
   function changeMissionType(pillar: ProductPillar): void {
+    if (submitting()) return
     setProductPillar(pillar)
     setExpertSquadQuery("")
     setError(undefined)
@@ -451,7 +467,9 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
         setSubmitAttempted(false)
         const generation = dialogGeneration
         queueMicrotask(() => {
-          if (props.open && dialogGeneration === generation) refs.requestRef?.focus()
+          if (!disposed && props.open && dialogGeneration === generation && refs.requestRef?.isConnected) {
+            refs.requestRef.focus()
+          }
         })
       },
     ),
@@ -534,7 +552,7 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
   }
 
   async function openMarketExpertSquad(item: ExpertSquadMarketIndexItem): Promise<void> {
-    if (!props.onOpenMarketExpertSquad) return
+    if (!props.onOpenMarketExpertSquad || submitting() || marketInstallingID()) return
     const generation = dialogGeneration
     const authority = captureApiAuthority()
     setMarketActionError("")
@@ -550,7 +568,7 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
   async function submit(): Promise<void> {
     if (!props.open || submitting()) return
     const owner = { generation: dialogGeneration, authority: captureApiAuthority() }
-    const current = () => props.open && dialogGeneration === owner.generation &&
+    const current = () => !disposed && props.open && dialogGeneration === owner.generation &&
       isApiAuthorityCurrent(owner.authority)
     const owns = () => current() && submissionOwner === owner && targetAvailable()
     const pillar = productPillar()
@@ -559,10 +577,10 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
       queueMicrotask(() => {
         if (!current() || submitting()) return
         if (mode() === "manual" && !title().trim()) {
-          refs.titleRef?.focus()
+          if (refs.titleRef?.isConnected) refs.titleRef.focus()
           return
         }
-        if (!request().trim()) refs.requestRef?.focus()
+        if (!request().trim() && refs.requestRef?.isConnected) refs.requestRef.focus()
       })
       return
     }
@@ -593,7 +611,9 @@ export function createMissionDialogModel(props: MissionCreateDialogProps) {
       const failure = { mode: createMode, cause: nextError }
       setError(failure)
       queueMicrotask(() => {
-        if (current() && targetAvailable() && error() === failure) refs.submitFeedback?.focus()
+        if (current() && targetAvailable() && error() === failure && refs.submitFeedback?.isConnected) {
+          refs.submitFeedback.focus()
+        }
       })
     } finally {
       if (owns()) {

@@ -50,6 +50,7 @@ export default function ConversationCapabilityPanel(props: {
   let disposed = false
   let loadGeneration = 0
   let mutationGeneration = 0
+  let loadController: AbortController | undefined
   let scopeTrigger: HTMLElement | undefined
   let checkButton: HTMLButtonElement | undefined
   let assignmentsElement: HTMLDivElement | undefined
@@ -57,10 +58,15 @@ export default function ConversationCapabilityPanel(props: {
   let skillSearchInput: HTMLInputElement | undefined
   let skillResults: HTMLDivElement | undefined
   const skillSearchHintID = `capability-skill-search-hint-${createUniqueId()}`
+  const abortLoad = () => {
+    loadController?.abort()
+    loadController = undefined
+  }
   onCleanup(() => {
     disposed = true
     loadGeneration++
     mutationGeneration++
+    abortLoad()
   })
 
   const productLabel = () => t(props.experience === "chat" ? "settings.section.code" : "settings.section.work")
@@ -119,11 +125,14 @@ export default function ConversationCapabilityPanel(props: {
 
   async function readCapability(scope: CapabilityScope): Promise<void> {
     if (!scope.directory) return
+    abortLoad()
+    const controller = new AbortController()
+    loadController = controller
     const requestGeneration = ++loadGeneration
-    const owns = () => requestGeneration === loadGeneration && ownsScope(scope)
+    const owns = () => requestGeneration === loadGeneration && !controller.signal.aborted && ownsScope(scope)
     setLoading(true)
     try {
-      const next = await loadConversationCapability(scope.directory, scope.experience, scope.authority)
+      const next = await loadConversationCapability(scope.directory, scope.experience, scope.authority, controller.signal)
       if (!owns()) return
       const hadCheckFocus = document.activeElement === checkButton
       batch(() => {
@@ -138,6 +147,7 @@ export default function ConversationCapabilityPanel(props: {
           : { operation: "load", cause })
       }
     } finally {
+      if (loadController === controller) loadController = undefined
       if (owns()) setLoading(false)
     }
   }
@@ -145,6 +155,7 @@ export default function ConversationCapabilityPanel(props: {
   createEffect(on(currentScope, (scope) => {
     loadGeneration++
     mutationGeneration++
+    abortLoad()
     batch(() => {
       setSettings(null)
       setSkillQuery("")
@@ -155,18 +166,29 @@ export default function ConversationCapabilityPanel(props: {
     if (scope.directory) void readCapability(scope)
   }))
 
-  async function mutateAssignment(next: ConversationCapabilityAssignment) {
+  async function mutateAssignment(next: ConversationCapabilityAssignment, origin?: HTMLElement) {
     if (!settings() || assignmentLocked()) return
     const scope = currentScope()
     const requestGeneration = ++mutationGeneration
     const owns = () => requestGeneration === mutationGeneration && ownsScope(scope)
     const active = document.activeElement
-    const hadAssignmentFocus = active instanceof HTMLInputElement && active.type === "checkbox" && assignmentsElement?.contains(active)
+    const hadAssignmentFocus = active instanceof HTMLElement && Boolean(assignmentsElement?.contains(active))
+    const fallbackCheckbox =
+      origin?.closest<HTMLElement>(".s-row")?.querySelector<HTMLInputElement>('input[type="checkbox"]') ?? undefined
     setSaving(true)
     try {
       const response = await updateConversationCapability(scope.directory, scope.experience, next, scope.authority)
       if (!owns()) return
       setSettings(response)
+      if (
+        hadAssignmentFocus &&
+        origin &&
+        !origin.isConnected &&
+        document.activeElement === document.body &&
+        fallbackCheckbox?.isConnected
+      ) {
+        fallbackCheckbox.focus({ preventScroll: true })
+      }
     } catch (cause) {
       if (owns()) {
         setIssue({ operation: "save", cause })
@@ -191,12 +213,12 @@ export default function ConversationCapabilityPanel(props: {
     })
   }
 
-  function resetSkill(name: string) {
+  function resetSkill(name: string, origin?: HTMLElement) {
     void mutateAssignment({
       kind: "skill",
       ref: name,
       state: "inherit",
-    })
+    }, origin)
   }
 
   function toggleMcp(serverID: string, checked: boolean) {
@@ -207,12 +229,12 @@ export default function ConversationCapabilityPanel(props: {
     })
   }
 
-  function resetMcp(serverID: string) {
+  function resetMcp(serverID: string, origin?: HTMLElement) {
     void mutateAssignment({
       kind: "mcp_server",
       ref: serverID,
       state: "inherit",
-    })
+    }, origin)
   }
 
   function setDomainPolicy(domain: "skills" | "mcp_servers", policy: "auto" | "explicit") {
@@ -347,10 +369,12 @@ export default function ConversationCapabilityPanel(props: {
                         <SegmentedControl
                           size="sm"
                           value={current().skills.policy}
+                          readOnly={assignmentLocked()}
+                          ariaBusy={saving()}
                           ariaLabel={t("settings.product.policy_skills_aria", { product: productLabel() })}
                           options={[
-                            { value: "auto", label: t("settings.product.policy_auto"), disabled: assignmentLocked() },
-                            { value: "explicit", label: t("settings.product.policy_explicit"), disabled: assignmentLocked() },
+                            { value: "auto", label: t("settings.product.policy_auto") },
+                            { value: "explicit", label: t("settings.product.policy_explicit") },
                           ]}
                           onChange={(policy) => setDomainPolicy("skills", policy)}
                         />
@@ -429,9 +453,12 @@ export default function ConversationCapabilityPanel(props: {
                                         variant="ghost"
                                         tone="neutral"
                                         size="sm"
-                                        disabled={assignmentLocked()}
+                                        aria-disabled={assignmentLocked() || undefined}
+                                        aria-busy={saving() || undefined}
                                         aria-label={t("settings.product.reset_default_aria", { name: skill().name })}
-                                        onClick={() => resetSkill(skill().name)}
+                                        onClick={(event) => {
+                                          if (!assignmentLocked()) resetSkill(skill().name, event.currentTarget)
+                                        }}
                                       >
                                         {t("settings.product.reset_default")}
                                       </Button>
@@ -478,10 +505,12 @@ export default function ConversationCapabilityPanel(props: {
                       <SegmentedControl
                         size="sm"
                         value={current().mcp.policy}
+                        readOnly={assignmentLocked()}
+                        ariaBusy={saving()}
                         ariaLabel={t("settings.product.policy_mcp_aria", { product: productLabel() })}
                         options={[
-                          { value: "auto", label: t("settings.product.policy_auto"), disabled: assignmentLocked() },
-                          { value: "explicit", label: t("settings.product.policy_explicit"), disabled: assignmentLocked() },
+                          { value: "auto", label: t("settings.product.policy_auto") },
+                          { value: "explicit", label: t("settings.product.policy_explicit") },
                         ]}
                         onChange={(policy) => setDomainPolicy("mcp_servers", policy)}
                       />
@@ -521,9 +550,12 @@ export default function ConversationCapabilityPanel(props: {
                                         variant="ghost"
                                         tone="neutral"
                                         size="sm"
-                                        disabled={assignmentLocked()}
+                                        aria-disabled={assignmentLocked() || undefined}
+                                        aria-busy={saving() || undefined}
                                         aria-label={t("settings.product.reset_default_aria", { name })}
-                                        onClick={() => resetMcp(serverID)}
+                                        onClick={(event) => {
+                                          if (!assignmentLocked()) resetMcp(serverID, event.currentTarget)
+                                        }}
                                       >
                                         {t("settings.product.reset_default")}
                                       </Button>

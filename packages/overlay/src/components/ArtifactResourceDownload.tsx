@@ -69,12 +69,12 @@ export function ArtifactResourceDownload(props: { taskID: string; locator: Artif
       variant="ghost"
       tone="neutral"
       size="icon"
-      disabled={Boolean(operation())}
+      aria-disabled={Boolean(operation()) || undefined}
       aria-busy={Boolean(operation()) || undefined}
       aria-label={`${t("chat.artifacts.download")}: ${props.filename}`}
       onClick={() => void download()}
     >
-      <Icon name={operation() ? "refresh" : "download"} size="compact" />
+      <Icon name={operation() ? "loading" : "download"} size="compact" />
     </Button>
   )
 }

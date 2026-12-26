@@ -51,10 +51,14 @@ export function Preferences(input: { model: GenomeModel }) {
           actions={
             <Switch
               checked={pointer().autoEvolveEnabled}
-              disabled={!!busyAction() || pointer().factoryMode}
+              disabled={pointer().factoryMode}
+              readOnly={Boolean(busyAction())}
+              aria-busy={Boolean(busyAction()) || undefined}
               data-ui="rsi-toggle-auto"
               aria-label={t("rsi.policy.auto_evolve_label")}
-              onChange={(checked) => void setLearning(checked)}
+              onChange={(checked) => {
+                if (!busyAction()) void setLearning(checked)
+              }}
             />
           }
         />
@@ -99,13 +103,16 @@ export function Preferences(input: { model: GenomeModel }) {
             actions={
               <Switch
                 checked={pointer().projectAutoActivation}
-                disabled={!!busyAction() || !pointer().autoEvolveEnabled}
+                disabled={!pointer().autoEvolveEnabled}
+                readOnly={Boolean(busyAction())}
+                aria-busy={busyAction() === "project-activation" || undefined}
                 aria-label={t("rsi.policy.projectActivation")}
-                onChange={(checked) =>
+                onChange={(checked) => {
+                  if (busyAction()) return
                   void runAction("project-activation", () =>
                     updateRsiPolicy({ ...identity("project"), projectAutoActivation: checked }),
                   )
-                }
+                }}
               />
             }
           />
@@ -118,14 +125,16 @@ export function Preferences(input: { model: GenomeModel }) {
           actions={
             <Switch
               checked={pointer().allowBuiltinToolEvolution}
-              disabled={Boolean(busyAction())}
+              readOnly={Boolean(busyAction())}
+              aria-busy={busyAction() === "toggle-builtin-tools" || undefined}
               data-ui="rsi-toggle-builtin-tools"
               aria-label={t("rsi.policy.builtin_tools_label")}
-              onChange={(checked) =>
+              onChange={(checked) => {
+                if (busyAction()) return
                 void runAction("toggle-builtin-tools", () =>
                   updateRsiPolicy({ ...identity(), allowBuiltinToolEvolution: checked }),
                 )
-              }
+              }}
             />
           }
         />
@@ -160,10 +169,14 @@ export function Preferences(input: { model: GenomeModel }) {
                     spellcheck={false}
                     autocomplete="off"
                     data-ui="rsi-budget-input"
-                    disabled={busyAction() === "save-budget"}
+                    readOnly={busyAction() === "save-budget"}
+                    aria-busy={busyAction() === "save-budget" || undefined}
                     value={budgets[budgetKey()] ?? String(pointer().dailyBudgetUsd)}
                     aria-label={t("rsi.settings.budget_label")}
-                    onInput={(e) => setBudget(budgetKey(), e.currentTarget.value)}
+                    onInput={(e) => {
+                      if (busyAction() === "save-budget") return
+                      setBudget(budgetKey(), e.currentTarget.value)
+                    }}
                     onKeyDown={(event) => {
                       if (isFormSubmitShortcut(event, false)) {
                         event.preventDefault()
@@ -183,7 +196,8 @@ export function Preferences(input: { model: GenomeModel }) {
                   size="sm"
                   variant="outline"
                   tone="neutral"
-                  disabled={Boolean(busyAction()) || !budgetDirty()}
+                  disabled={!budgetDirty()}
+                  aria-disabled={Boolean(busyAction()) || undefined}
                   aria-busy={busyAction() === "save-budget" || undefined}
                   data-ui="rsi-save-budget"
                   onClick={saveBudget}
@@ -210,9 +224,12 @@ export function Preferences(input: { model: GenomeModel }) {
                 variant="outline"
                 tone="neutral"
                 size="sm"
-                disabled={!!busyAction() || pointer().activeCommit === pointer().lastKnownGoodCommit}
+                disabled={pointer().activeCommit === pointer().lastKnownGoodCommit}
+                aria-disabled={Boolean(busyAction()) || undefined}
+                aria-busy={busyAction() === "rollback-lkg" || undefined}
                 data-ui="rsi-rollback-lkg"
-                onClick={() =>
+                onClick={() => {
+                  if (busyAction()) return
                   void runAction("rollback-lkg", () =>
                     rollbackRsiGenome({
                       ...identity(),
@@ -220,7 +237,7 @@ export function Preferences(input: { model: GenomeModel }) {
                       reason: t("rsi.rollback.to_lkg"),
                     }),
                   )
-                }
+                }}
               >
                 {t("rsi.rollback.to_lkg")}
               </Button>
@@ -229,9 +246,12 @@ export function Preferences(input: { model: GenomeModel }) {
                 variant="ghost"
                 tone="neutral"
                 size="sm"
-                disabled={!!busyAction() || pointer().activeCommit === "factory"}
+                disabled={pointer().activeCommit === "factory"}
+                aria-disabled={Boolean(busyAction()) || undefined}
+                aria-busy={busyAction() === "rollback-factory" || undefined}
                 data-ui="rsi-rollback-factory"
-                onClick={() =>
+                onClick={() => {
+                  if (busyAction()) return
                   void runAction("rollback-factory", () =>
                     rollbackRsiGenome({
                       ...identity(),
@@ -239,7 +259,7 @@ export function Preferences(input: { model: GenomeModel }) {
                       reason: t("rsi.rollback.to_factory"),
                     }),
                   )
-                }
+                }}
               >
                 {t("rsi.rollback.to_factory")}
               </Button>

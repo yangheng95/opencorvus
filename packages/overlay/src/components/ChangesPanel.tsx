@@ -85,13 +85,28 @@ export function ChangesPanel(props: ChangesPanelProps) {
     details?: string
   } | null>(null)
   let branchAbortController: AbortController | undefined
+  let vcsAbortController: AbortController | undefined
+  let commitFocusFrame = 0
   let commitToggleButton: HTMLButtonElement | undefined
   let commitInput: HTMLTextAreaElement | undefined
   let disposed = false
+  const scheduleCommitFocus = (callback: () => void) => {
+    if (commitFocusFrame) window.cancelAnimationFrame(commitFocusFrame)
+    commitFocusFrame = window.requestAnimationFrame(() => {
+      commitFocusFrame = 0
+      if (!disposed) callback()
+    })
+  }
   onCleanup(() => {
     disposed = true
+    if (commitFocusFrame) {
+      window.cancelAnimationFrame(commitFocusFrame)
+      commitFocusFrame = 0
+    }
     branchAbortController?.abort()
     branchAbortController = undefined
+    vcsAbortController?.abort()
+    vcsAbortController = undefined
     setActiveReviewTabBadge(undefined)
   })
 
@@ -115,6 +130,8 @@ export function ChangesPanel(props: ChangesPanelProps) {
     setWriting(false)
     branchAbortController?.abort()
     branchAbortController = undefined
+    vcsAbortController?.abort()
+    vcsAbortController = undefined
     setBranchMenuOpen(false)
     setBranches([])
     setBranchName("")
@@ -194,17 +211,27 @@ export function ChangesPanel(props: ChangesPanelProps) {
     const mode = scopeMode() as VcsDiffMode
     const directory = projectDirectory()
     const authority = captureApiAuthority()
-    if (mode !== "git") {
-      return { key, scopeKey, groups: await loadVcsDiffChangeGroups({ directory, mode, authority }), status: [] }
+    vcsAbortController?.abort()
+    const controller = new AbortController()
+    vcsAbortController = controller
+    try {
+      if (mode !== "git") {
+        return { key, scopeKey, groups: await loadVcsDiffChangeGroups({ directory, mode, authority, signal: controller.signal }), status: [] }
+      }
+      const status = await loadVcsStatus(directory, controller.signal, authority)
+      if (controller.signal.aborted || !isApiAuthorityCurrent(authority)) {
+        return { key, scopeKey, groups: [], status: [] }
+      }
+      const grouped = await Promise.all((["staged", "unstaged"] as const).map(async scope => {
+        const selected = new Map(status.filter(entry => entry[scope]).map(entry => [entry.path, entry]))
+        if (!selected.size) return vcsDiffToChangeGroups([], scope, directory)
+        const result = await loadVcsDiffChangeGroups({ directory, mode: scope, authority, signal: controller.signal })
+        return result.map(group => ({ ...group, reviewedFiles: selected, changes: group.changes.filter(item => selected.has(item.file)) }))
+      }))
+      return { key, scopeKey, groups: grouped.flat(), status }
+    } finally {
+      if (vcsAbortController === controller) vcsAbortController = undefined
     }
-    const status = await loadVcsStatus(directory)
-    const grouped = await Promise.all((["staged", "unstaged"] as const).map(async scope => {
-      const selected = new Map(status.filter(entry => entry[scope]).map(entry => [entry.path, entry]))
-      if (!selected.size) return vcsDiffToChangeGroups([], scope, directory)
-      const result = await loadVcsDiffChangeGroups({ directory, mode: scope, authority })
-      return result.map(group => ({ ...group, reviewedFiles: selected, changes: group.changes.filter(item => selected.has(item.file)) }))
-    }))
-    return { key, scopeKey, groups: grouped.flat(), status }
   })
 
   const groups = createMemo<ChangeGroup[]>(() => {
@@ -551,11 +578,11 @@ export function ChangesPanel(props: ChangesPanelProps) {
                               variant="outline"
                               tone="neutral"
                               data-ui="changes-branch-retry"
-                              disabled={branchesLoading() || busy()}
+                              aria-disabled={branchesLoading() || busy() || undefined}
                               aria-busy={branchesLoading() || undefined}
                               onClick={(event) => {
                                 event.stopPropagation()
-                                void fetchBranches()
+                                if (!branchesLoading() && !busy()) void fetchBranches()
                               }}
                             >
                               {t(branchesLoading() ? "common.retrying" : "common.retry")}
@@ -614,8 +641,8 @@ export function ChangesPanel(props: ChangesPanelProps) {
                   return
                 }
                 git.show()
-                window.requestAnimationFrame(() => {
-                  if (!disposed && git.open() && commitInput?.isConnected) commitInput.focus()
+                scheduleCommitFocus(() => {
+                  if (git.open() && commitInput?.isConnected) commitInput.focus()
                 })
               }}
             >
@@ -630,11 +657,13 @@ export function ChangesPanel(props: ChangesPanelProps) {
               size="icon"
               tone="neutral"
               data-ui="changes-vcs-refresh"
-              disabled={resolvedVcsGroups.loading}
+              aria-disabled={resolvedVcsGroups.loading || undefined}
               aria-busy={resolvedVcsGroups.loading || undefined}
               title={t("common.refresh")}
               aria-label={t("common.refresh")}
-              onClick={() => setVcsRefreshToken((value) => value + 1)}
+              onClick={() => {
+                if (!resolvedVcsGroups.loading) setVcsRefreshToken((value) => value + 1)
+              }}
             >
               <Icon name={resolvedVcsGroups.loading ? "loading" : "refresh"} size="compact" />
             </Button>
@@ -675,8 +704,8 @@ export function ChangesPanel(props: ChangesPanelProps) {
             event.stopPropagation()
             if (git.busy()) return
             git.close()
-            window.requestAnimationFrame(() => {
-              if (!disposed && commitToggleButton?.isConnected && !commitToggleButton.disabled) commitToggleButton.focus()
+            scheduleCommitFocus(() => {
+              if (commitToggleButton?.isConnected && !commitToggleButton.disabled) commitToggleButton.focus()
             })
           }}
         >
@@ -713,9 +742,13 @@ export function ChangesPanel(props: ChangesPanelProps) {
               size="sm"
               tone="neutral"
               data-ui="changes-load-retry"
-              disabled={isLoading()}
+              aria-disabled={isLoading() || undefined}
               aria-busy={isLoading() || undefined}
-              onClick={() => (scopeMode() === "session" ? refetchSession() : refetchVcs())}
+              onClick={() => {
+                if (isLoading()) return
+                if (scopeMode() === "session") void refetchSession()
+                else void refetchVcs()
+              }}
             >
               {t(isLoading() ? "common.retrying" : "common.retry")}
             </Button>

@@ -133,7 +133,7 @@ export function createBrowserDevTools(input: {
   async function clear() {
     const current = scope()
     const selected = tab()
-    if (!current || (selected !== "network" && selected !== "console")) return
+    if (!current || evaluating() || (selected !== "network" && selected !== "console")) return
     setError("")
     try {
       const result = await clearBrowserDevTools(current.connection, { tabId: current.id, scope: selected })
@@ -189,9 +189,18 @@ export function createBrowserDevTools(input: {
   }
 }
 
-function ToolAction(props: { id?: string; label: string; icon: IconName; action: () => void; disabled?: boolean }) {
+function ToolAction(props: {
+  id?: string
+  label: string
+  icon: IconName
+  action: () => void
+  disabled?: boolean
+  ariaDisabled?: boolean
+  ariaBusy?: boolean
+}) {
   return <Button type="button" variant="ghost" tone="neutral" size="icon" data-ui={props.id} title={props.label}
-    aria-label={props.label} onClick={() => props.action()} disabled={props.disabled}>
+    aria-label={props.label} onClick={() => { if (!props.ariaDisabled) props.action() }} disabled={props.disabled}
+    aria-disabled={props.ariaDisabled || undefined} aria-busy={props.ariaBusy || undefined}>
     <Icon name={props.icon} size="compact" />
   </Button>
 }
@@ -240,7 +249,7 @@ function ConsolePanel({ tools }: { tools: Tools }) {
   let follow = true
   createEffect(() => {
     items()
-    if (follow) queueMicrotask(() => { feed.scrollTop = feed.scrollHeight })
+    if (follow) queueMicrotask(() => { if (feed?.isConnected) feed.scrollTop = feed.scrollHeight })
   })
   return <>
     <Filters options={["all", "error", "warning", "log"] as const} selected={filter()} select={setFilter}
@@ -294,7 +303,7 @@ function ConsolePanel({ tools }: { tools: Tools }) {
           index = Math.min(history().length, Math.max(0, index + (event.key === "ArrowUp" ? 1 : -1)))
           setExpression(index ? history()[history().length - index] : draft)
         }} />
-      <Button type="submit" variant="ghost" tone="neutral" size="mini" disabled={tools.evaluating() || !expression().trim()} aria-busy={tools.evaluating() || undefined}>
+      <Button type="submit" variant="ghost" tone="neutral" size="mini" disabled={!expression().trim()} aria-disabled={tools.evaluating() || undefined} aria-busy={tools.evaluating() || undefined}>
         {t("browser_devtools.run")}
       </Button>
     </form>
@@ -357,7 +366,7 @@ function ElementPanel({ tools }: { tools: Tools }) {
       </Button>
       <input data-ui="browser-devtools-selector-input" value={selector()} aria-label={t("browser_devtools.selector")}
         placeholder={t("browser_devtools.selector")} spellcheck={false} autocomplete="off" autocapitalize="off" onInput={(event) => setSelector(event.currentTarget.value)} />
-      <ToolAction icon={copy.copied() ? "check" : "copy"} label={copy.label()} action={copy.copy} disabled={!selected() || copy.pending()} />
+      <ToolAction icon={copy.copied() ? "check" : "copy"} label={copy.label()} action={copy.copy} disabled={!selected()} ariaDisabled={copy.pending()} ariaBusy={copy.pending()} />
     </form>
     <Show when={copy.failure()}>
       {(failure) => <Feedback tone="error" details={failure().details}>{failure().message}</Feedback>}
@@ -447,7 +456,7 @@ export function BrowserDevToolsDrawer({ tools }: { tools: Tools }) {
       </div>
       <ToolAction id="browser-devtools-refresh" label={t("common.refresh")} icon="refresh" action={tools.sync} />
       <ToolAction id="browser-devtools-clear" label={t("common.clear")} icon="delete" action={tools.clear}
-        disabled={tools.evaluating() || (tools.tab() !== "console" && tools.tab() !== "network")} />
+        disabled={tools.tab() !== "console" && tools.tab() !== "network"} ariaDisabled={tools.evaluating()} ariaBusy={tools.evaluating()} />
       <ToolAction id="browser-devtools-close" label={t("common.close")} icon="close" action={tools.toggle} />
     </div>
     <Show when={tools.error()}>{(error) => <div class="bd-error" role="alert">{t("browser_preview.live.failure", { error: error() })}</div>}</Show>

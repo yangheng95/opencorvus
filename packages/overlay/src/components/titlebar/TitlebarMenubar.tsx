@@ -181,11 +181,15 @@ export function TitlebarMenubar(props: { onNewChat: () => Promise<void> }) {
   const [openMenu, setOpenMenu] = createSignal<MenuID | null>(null)
   const [autoFocusMenu, setAutoFocusMenu] = createSignal(false)
   const [zoomOpen, setZoomOpen] = createSignal(false)
+  let disposed = false
   let pointerDriftInProgress = false
   let explicitActivationInProgress = false
   let explicitActivationTimer: ReturnType<typeof setTimeout> | undefined
+  let docsFocusFrame: number | undefined
   onCleanup(() => {
+    disposed = true
     if (explicitActivationTimer !== undefined) clearTimeout(explicitActivationTimer)
+    if (docsFocusFrame !== undefined) cancelAnimationFrame(docsFocusFrame)
   })
   let altPressedOnly = false
   const hostTransport = getHostTransport()
@@ -256,24 +260,20 @@ export function TitlebarMenubar(props: { onNewChat: () => Promise<void> }) {
     closeMenu()
   }
 
-  function menuTrigger(id: MenuID): HTMLButtonElement {
+  function findMenuTrigger(id: MenuID): HTMLButtonElement | null {
     const trigger = document.querySelector<HTMLButtonElement>(`[data-menu-trigger="${id}"]`)
-    if (!trigger) {
-      throw new Error(`Missing titlebar menu trigger: ${id}`)
-    }
-    return trigger
+    return trigger?.isConnected ? trigger : null
   }
 
   function focusTrigger(id: MenuID) {
-    menuTrigger(id).focus()
+    findMenuTrigger(id)?.focus()
   }
 
   function focusInitialMenuItem(id: MenuID) {
     queueMicrotask(() => {
+      if (disposed || openMenu() !== id) return
       const menu = document.getElementById(`titlebar-menu-${id}`)
-      if (!menu) {
-        throw new Error(`Missing titlebar menu content: ${id}`)
-      }
+      if (!menu?.isConnected) return
       const checkedRadio = menu.querySelector<HTMLElement>(
         '[role="menuitemradio"][aria-checked="true"]:not([aria-disabled="true"])',
       )
@@ -282,10 +282,7 @@ export function TitlebarMenubar(props: { onNewChat: () => Promise<void> }) {
         menu.querySelector<HTMLElement>(
           '[role="menuitemradio"]:not([aria-disabled="true"]), [role="menuitem"]:not([aria-disabled="true"])',
         )
-      if (!firstItem) {
-        throw new Error(`Missing focusable titlebar menu item: ${id}`)
-      }
-      firstItem.focus()
+      if (firstItem?.isConnected) firstItem.focus()
     })
   }
 
@@ -295,9 +292,9 @@ export function TitlebarMenubar(props: { onNewChat: () => Promise<void> }) {
     focusInitialMenuItem(id)
   }
 
-  function openConfig(section: string) {
-    openConfigDialog(section)
+  function openConfig(section: string): Promise<void> {
     closeMenu()
+    return openConfigDialog(section)
   }
 
   async function openDocumentation(id: "quickstart" | "sdk") {
@@ -312,10 +309,14 @@ export function TitlebarMenubar(props: { onNewChat: () => Promise<void> }) {
         details: formatErrorDetails(error),
       })
     } finally {
-      closeMenu()
-      requestAnimationFrame(() => {
-        document.querySelector<HTMLButtonElement>('[data-menu-trigger="help"]')?.focus()
-      })
+      if (!disposed) {
+        closeMenu()
+        if (docsFocusFrame !== undefined) cancelAnimationFrame(docsFocusFrame)
+        docsFocusFrame = requestAnimationFrame(() => {
+          docsFocusFrame = undefined
+          if (!disposed) findMenuTrigger("help")?.focus()
+        })
+      }
     }
   }
 
@@ -784,7 +785,7 @@ export function TitlebarMenubar(props: { onNewChat: () => Promise<void> }) {
       <Dialog
         open={zoomOpen()}
         title={t("titlebar.zoom")}
-        returnFocusTarget={() => menuTrigger("view")}
+        returnFocusTarget={() => findMenuTrigger("view")}
         onClose={() => setZoomOpen(false)}
         footer={(
           <>

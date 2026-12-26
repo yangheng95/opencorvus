@@ -50,13 +50,17 @@ export function SessionForkLineagePill(props: {
   const [children, setChildren] = createSignal<ForkedSessionResponse[]>([])
   const [loadError, setLoadError] = createSignal("")
   let activeFetch: AbortController | undefined
+  let disposed = false
 
   function cancelFetch() {
     activeFetch?.abort()
     activeFetch = undefined
   }
 
-  onCleanup(cancelFetch)
+  onCleanup(() => {
+    disposed = true
+    cancelFetch()
+  })
 
   createEffect(
     on(
@@ -87,15 +91,15 @@ export function SessionForkLineagePill(props: {
         authority,
         signal: controller.signal,
       })
-      if (controller.signal.aborted || !isApiAuthorityCurrent(authority)) return
+      if (disposed || controller.signal.aborted || !isApiAuthorityCurrent(authority)) return
       setChildren(list)
     } catch (error) {
-      if (controller.signal.aborted || !isApiAuthorityCurrent(authority)) return
+      if (disposed || controller.signal.aborted || !isApiAuthorityCurrent(authority)) return
       setLoadError(formatErrorSummary(error))
     } finally {
       if (activeFetch === controller) {
         activeFetch = undefined
-        setLoading(false)
+        if (!disposed) setLoading(false)
       }
     }
   }
@@ -127,6 +131,7 @@ export function SessionForkLineagePill(props: {
                     fallback={
                       <Tooltip.Trigger
                         as="span"
+                        tabIndex={0}
                         class="session-fork-lineage__pill"
                         data-ui="session-fork-parent-link"
                         data-available="false"
@@ -220,21 +225,34 @@ export function SessionForkLineagePill(props: {
             <DropdownMenu.Portal>
               <DropdownMenu.Content class="session-fork-children-menu" data-ui="session-fork-children-menu">
                 <Show when={loading()}>
-                  <div class="session-fork-children-menu__status">
+                  <div class="session-fork-children-menu__status" role="status">
                     <Icon name="loading" size="compact" />
                     <span>{t("fork.lineage.loading_children")}</span>
                   </div>
                 </Show>
                 <Show when={!loading() && loadError()}>
-                  <div class="session-fork-children-menu__status" data-tone="error">
+                  <div class="session-fork-children-menu__status" data-tone="error" role="alert">
                     <span>{loadError()}</span>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="mini"
+                      tone="neutral"
+                      aria-disabled={loading() || undefined}
+                      aria-busy={loading() || undefined}
+                      onClick={() => {
+                        if (!loading()) void loadForks()
+                      }}
+                    >
+                      {t("common.retry")}
+                    </Button>
                   </div>
                 </Show>
                 <Show when={!loading() && !loadError()}>
                   <For
                     each={children()}
                     fallback={
-                      <div class="session-fork-children-menu__status" data-ui="session-fork-children-empty">
+                      <div class="session-fork-children-menu__status" data-ui="session-fork-children-empty" role="status">
                         <span>{t("fork.lineage.no_children")}</span>
                       </div>
                     }

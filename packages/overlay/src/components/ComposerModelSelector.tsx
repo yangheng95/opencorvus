@@ -16,11 +16,12 @@ import {
   type ProviderRateLimitsUsage,
 } from "../services/config"
 import { loadProviderInfo } from "../services/config-load"
-import { captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
+import { ApiAuthorityChangedError, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../services/api"
 import { openConfigDialog } from "../services/config-dialog-control"
 import { activeDirectory } from "../services/workspace"
 import { formatErrorDetails, reportError } from "../services/diagnostics"
 import { formatErrorSummary } from "../utils/error-details"
+import { createVisibilityInterval } from "../utils/visibility-interval"
 import { connectedModelOptions, providerAccountUsageCapability, providerLabel } from "../services/llm"
 import { localeTag, t, tc } from "../utils/i18n"
 import { Button } from "./ui/Button"
@@ -280,15 +281,30 @@ function ProviderAccountUsageTooltip(props: {
 
 function createProviderAccountUsageState(model: () => string, taskID: () => string) {
   const [refreshTick, setRefreshTick] = createSignal(0)
+  let usageController: AbortController | undefined
+  let activeAuthority: ApiAuthority | undefined
+  const abortUsage = () => {
+    usageController?.abort()
+    usageController = undefined
+  }
+  onCleanup(abortUsage)
   const capability = createMemo(() => providerAccountUsageCapability(splitModelID(model()).provider))
   const eligible = createMemo(() => !!capability())
   const baseKey = createMemo(() => {
-    if (!appStore.connected) return null
+    if (!appStore.connected) {
+      activeAuthority = undefined
+      return null
+    }
     const parts = splitModelID(model())
     const currentCapability = capability()
-    if (!currentCapability || !parts.provider || !parts.name) return null
+    if (!currentCapability || !parts.provider || !parts.name) {
+      activeAuthority = undefined
+      return null
+    }
+    const authority = captureApiAuthority()
+    activeAuthority = authority
     return encodeProviderAccountUsageBaseKey({
-      authorityRevision: captureApiAuthority().revision,
+      authorityRevision: authority.revision,
       capability: currentCapability,
       directory: activeDirectory().trim(),
       model: parts.name,
@@ -299,12 +315,17 @@ function createProviderAccountUsageState(model: () => string, taskID: () => stri
     })
   })
   createEffect(() => {
-    if (!baseKey()) return
-    const timer = window.setInterval(
+    if (!baseKey()) {
+      abortUsage()
+      return
+    }
+    const interval = createVisibilityInterval(
       () => setRefreshTick((value) => value + 1),
       PROVIDER_ACCOUNT_USAGE_REFRESH_MILLISECONDS,
+      { onVisible: () => setRefreshTick((value) => value + 1) },
     )
-    onCleanup(() => window.clearInterval(timer))
+    interval.start()
+    onCleanup(() => interval.dispose())
   })
   const key = createMemo(() => {
     const current = baseKey()
@@ -313,8 +334,30 @@ function createProviderAccountUsageState(model: () => string, taskID: () => stri
       : null
   })
   const [accountUsage] = createResource(key, async (currentKey) => {
+    abortUsage()
     const parsed = parseProviderAccountUsageKey(currentKey)
-    return await getProviderAccountUsage({ providerID: parsed.providerID, directory: parsed.directory })
+    const authority = activeAuthority?.revision === parsed.authorityRevision ? activeAuthority : captureApiAuthority()
+    const controller = new AbortController()
+    usageController = controller
+    try {
+      return await getProviderAccountUsage({
+        providerID: parsed.providerID,
+        directory: parsed.directory,
+        authority,
+        signal: controller.signal,
+      })
+    } catch (error) {
+      if (
+        controller.signal.aborted ||
+        error instanceof ApiAuthorityChangedError ||
+        (error instanceof DOMException && error.name === "AbortError")
+      ) {
+        return undefined
+      }
+      throw error
+    } finally {
+      if (usageController === controller) usageController = undefined
+    }
   })
   const loading = createMemo(() => eligible() && (!key() || accountUsage.loading))
   return { eligible, key, accountUsage, loading }
@@ -467,7 +510,9 @@ export function ComposerModelSelector(props: { disclosure: Disclosure; disabled?
     try {
       await readProviderInfo(true)
       if (owns() && disclosure.open() && appStore.providerCatalog && !catalogIssue()
-        && document.activeElement === retry.trigger) searchInputRef?.focus({ preventScroll: true })
+        && document.activeElement === retry.trigger && searchInputRef?.isConnected) {
+        searchInputRef.focus({ preventScroll: true })
+      }
     } finally {
       if (!disposed && catalogRetry() === retry) setCatalogRetry(undefined)
     }
@@ -507,7 +552,7 @@ export function ComposerModelSelector(props: { disclosure: Disclosure; disabled?
 
   function configureProvider() {
     close()
-    openConfigDialog("providers")
+    runModelSelectorAction("configure-provider", () => openConfigDialog("providers"))
   }
 
   return (

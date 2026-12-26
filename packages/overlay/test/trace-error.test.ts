@@ -1,7 +1,7 @@
 import { setLocale } from "../src/utils/i18n"
 await setLocale("en-US")
 import { afterEach, expect, test } from "bun:test"
-import { renewApiAuthority } from "../src/services/api-state"
+import { captureApiAuthority, renewApiAuthority } from "../src/services/api-state"
 import { fetchSessionTrace, fetchTaskTrace, invalidateTraceCache } from "../src/services/trace"
 import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
 import type { HostTransport, TransportRequest, TransportResponse } from "../src/services/host-transport"
@@ -72,4 +72,39 @@ test("trace reads share canonical paths within one connection and rotate with it
   expect((await task()).traceDir).toBe("trace-4")
   for (let i = 0; i < 8; i++) await task(DIRECTORY, "task-" + i)
   expect((await task()).traceDir).toBe("trace-13")
+})
+
+test("trace reads forward explicit authority and AbortSignal and propagate AbortError", async () => {
+  invalidateTraceCache()
+  const controller = new AbortController()
+  const authority = captureApiAuthority()
+  let captured: TransportRequest | undefined
+  __setHostTransportForTest(
+    fakeTransport((req) => {
+      captured = req
+      return {
+        status: 200,
+        ok: true,
+        headers: {},
+        body: { events: [], traceDir: "trace-explicit", enabled: true },
+      }
+    }),
+  )
+
+  const ok = await fetchSessionTrace(
+    { sessionID: "ses_explicit", directory: DIRECTORY },
+    { force: true, authority, signal: controller.signal },
+  )
+  expect(ok.ok).toBe(true)
+  expect(ok.traceDir).toBe("trace-explicit")
+  expect(captured?.path).toBe("session/ses_explicit/trace")
+  expect(captured?.signal).toBe(controller.signal)
+
+  controller.abort(new DOMException("trace cancelled", "AbortError"))
+  await expect(
+    fetchTaskTrace(
+      { taskID: "task_aborted", directory: DIRECTORY },
+      { force: true, authority, signal: controller.signal },
+    ),
+  ).rejects.toMatchObject({ name: "AbortError" })
 })

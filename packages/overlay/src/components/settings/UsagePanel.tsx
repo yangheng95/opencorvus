@@ -231,6 +231,7 @@ export default function UsagePanel() {
               variant="outline"
               size="icon"
               tone="neutral"
+              data-ui="usage-refresh"
               aria-label={t(loading() ? "usage.cancel_read" : "usage.refresh")}
               title={t(loading() ? "usage.cancel_read" : "usage.refresh")}
               onClick={() => loading() ? cancelUsage() : refreshUsage()}
@@ -375,8 +376,9 @@ export default function UsagePanel() {
                       variant="outline"
                       size="sm"
                       tone="neutral"
+                      data-ui="usage-export-models"
                       title={t("usage.export_models_description")}
-                      disabled={exporting()}
+                      aria-disabled={exporting() || undefined}
                       aria-busy={exporting() || undefined}
                       onClick={() => {
                         if (exporting()) return

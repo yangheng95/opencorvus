@@ -162,6 +162,7 @@ export function ArtifactFrame(props: {
             {props.headerActions}
             <Show when={dock && !dock.inRightDock() && !immersive()}>
               <Button
+                type="button"
                 class="msg-artifact__dock-action"
                 data-ui="artifact-open-right-dock"
                 variant="ghost"
@@ -176,6 +177,7 @@ export function ArtifactFrame(props: {
             </Show>
             {expandable() && (
               <Button
+                type="button"
                 class="msg-artifact__immersive-action"
                 variant="ghost"
                 size="sm"

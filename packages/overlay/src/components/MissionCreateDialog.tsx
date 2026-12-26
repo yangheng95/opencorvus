@@ -63,13 +63,22 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
             variant="outline"
             size="md"
             tone="neutral"
-            disabled={submitting()}
+            aria-disabled={submitting() || undefined}
+            aria-busy={submitting() || undefined}
             onClick={close}
           >
             {leaving() ? t("mission_board.unsaved.keep") : t("common.cancel")}
           </Button>
           <Show when={leaving()}>
-            <Button type="button" variant="outline" size="md" tone="danger" disabled={submitting()} onClick={discardInput}>
+            <Button
+              type="button"
+              variant="outline"
+              size="md"
+              tone="danger"
+              aria-disabled={submitting() || undefined}
+              aria-busy={submitting() || undefined}
+              onClick={discardInput}
+            >
               {t("mission_board.unsaved.discard")}
             </Button>
           </Show>
@@ -81,7 +90,8 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
             tone="accent"
             data-ui="mission-create-submit"
             aria-describedby={modeHelpID}
-            disabled={Boolean(prerequisiteMessage()) || submitting()}
+            disabled={Boolean(prerequisiteMessage())}
+            aria-disabled={submitting() || undefined}
             aria-busy={submitting() || undefined}
             title={prerequisiteMessage() || undefined}
           >
@@ -120,6 +130,8 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
           <SegmentedControl
             value={mode()}
             options={modeOptions()}
+            readOnly={submitting()}
+            ariaBusy={submitting()}
             ariaLabel={t("mission_board.create.mode")}
             onChange={(nextMode) => {
               if (submitting()) return
@@ -142,12 +154,15 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
               }}
               value={title()}
               maxlength={200}
-              disabled={submitting()}
+              readOnly={submitting()}
+              aria-busy={submitting() || undefined}
               required
               aria-required="true"
               placeholder={t("mission_board.create.title_placeholder")}
               data-ui="mission-create-title"
-              onInput={(event) => setTitle(event.currentTarget.value)}
+              onInput={(event) => {
+                if (!submitting()) setTitle(event.currentTarget.value)
+              }}
             />
             <Show when={titleInvalid()}>
               <TextField.ErrorMessage role="alert">{t("mission_board.create.enter_title")}</TextField.ErrorMessage>
@@ -166,13 +181,16 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
             rows={7}
             maxLines={16}
             maxlength={32_000}
-            disabled={submitting()}
+            readOnly={submitting()}
+            aria-busy={submitting() || undefined}
             required
             aria-required="true"
             value={request()}
             placeholder={t("mission_board.create.description_placeholder")}
             data-ui="mission-create-request"
-            onInput={(event) => setRequest(event.currentTarget.value)}
+            onInput={(event) => {
+              if (!submitting()) setRequest(event.currentTarget.value)
+            }}
             onKeyDown={(event) => {
               if (isFormSubmitShortcut(event, true) && !submitting() && !prerequisiteMessage()) {
                 event.preventDefault()
@@ -185,7 +203,7 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
           </Show>
         </TextField.Root>
 
-        <fieldset class="mission-create-form__context" disabled={submitting()}>
+        <fieldset class="mission-create-form__context" aria-busy={submitting() || undefined}>
           <legend>{t("mission_board.create.execution_context")}</legend>
           <div class="mission-create-form__context-grid">
             <TextField.Root>
@@ -213,7 +231,8 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
                 closeOnSelection
                 emptyContent={t("project_picker.no_matches")}
                 disallowEmptySelection
-                disabled={submitting()}
+                readOnly={submitting()}
+                ariaBusy={submitting()}
                 ariaLabel={t("mission_board.create.project")}
                 inputDataUI="mission-create-project"
                 renderOptionLabel={(option) => (
@@ -243,9 +262,11 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
               <SegmentedControl<MissionTypeSelection>
                 value={productPillar()}
                 options={missionTypeOptions()}
+                readOnly={submitting()}
+                ariaBusy={submitting()}
                 ariaLabel={t("mission_board.create.mission_type")}
                 onChange={(value) => {
-                  if (value) changeMissionType(value)
+                  if (value && !submitting()) changeMissionType(value)
                 }}
               />
             </TextField.Root>
@@ -269,9 +290,11 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
               inputRef={(element) => { refs.expertSquadSearchRef = element }}
               value={expertSquadQuery()}
               disabled={!targetAvailable() || !productPillar()}
+              readOnly={submitting()}
               ariaDescribedBy={canFocusSquadMatch() ? squadSearchHelpID : undefined}
               ariaKeyShortcuts={canFocusSquadMatch() ? "ArrowUp ArrowDown" : undefined}
               onValueChange={(value) => {
+                if (submitting()) return
                 setExpertSquadQuery(value)
                 void searchSquads(value)
               }}
@@ -347,7 +370,8 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
                 {(squad) => (
                   <Checkbox
                     checked={selectedExpertSquadIDs().has(squad.id)}
-                    disabled={submitting() || expertSquadLoading()}
+                    readOnly={submitting() || expertSquadLoading()}
+                    aria-busy={expertSquadLoading() || undefined}
                     aria-keyshortcuts={canFocusSquadMatch() && isCurrentSquadCandidate(squad.id)
                       ? (hasSquadSearch() ? "ArrowUp ArrowDown PageUp PageDown Escape" : "ArrowUp ArrowDown PageUp PageDown")
                       : undefined}
@@ -378,8 +402,10 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
                     size="sm"
                     tone="accent"
                     data-ui="mission-create-install-more-squads"
-                    disabled={submitting() || expertSquadLoading()}
+                    aria-disabled={(submitting() || expertSquadLoading()) || undefined}
+                    aria-busy={expertSquadLoading() || undefined}
                     onClick={() => {
+                      if (submitting() || expertSquadLoading()) return
                       const target = directory()
                       requestLeave(() => {
                         props.onClose()
@@ -438,7 +464,8 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
                         variant="ghost"
                         size="sm"
                         tone="neutral"
-                        disabled={!props.canOpenMarketWebPage || Boolean(marketInstallingID())}
+                        disabled={!props.canOpenMarketWebPage}
+                        aria-disabled={(submitting() || Boolean(marketInstallingID())) || undefined}
                         onClick={() => void openMarketExpertSquad(item)}
                       >
                         <Icon name="web-search" size="compact" />
@@ -449,8 +476,7 @@ export function MissionCreateDialog(props: MissionCreateDialogProps) {
                         variant="outline"
                         size="sm"
                         tone="accent"
-                        disabled={submitting()}
-                        aria-disabled={Boolean(marketInstallingID()) || undefined}
+                        aria-disabled={(submitting() || Boolean(marketInstallingID())) || undefined}
                         aria-busy={marketInstallingID() === item.id || undefined}
                         onClick={(event) => void installMarketExpertSquad(item, event.currentTarget)}
                       >

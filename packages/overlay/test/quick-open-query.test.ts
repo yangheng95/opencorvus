@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { createMemo, createRoot, createSignal } from "solid-js"
-import { captureApiAuthority } from "../src/services/api"
+import { captureApiAuthority, renewApiAuthority } from "../src/services/api"
 import { createQuickOpenFileSearch } from "../src/services/quick-open-search"
 import {
   mergeQuickOpenWorkspacePaths,
@@ -264,6 +264,52 @@ describe("quick open query parser and ranker", () => {
       await Promise.resolve()
       await Promise.resolve()
       expect(search.workspacePaths()).toEqual(["src/recovered.ts"])
+    } finally {
+      dispose()
+    }
+  })
+
+  test("createQuickOpenFileSearch retains active-authority results when a retired authority request settles with a non-abort error", async () => {
+    const first = Promise.withResolvers<string[]>()
+    const [directory] = createSignal("/repo-auth")
+    const [open, setOpen] = createSignal(false)
+    const [rawQuery, setRawQuery] = createSignal("")
+    let calls = 0
+
+    const { search, dispose } = createRoot((disposeRoot) => {
+      const parsedQuery = createMemo(() => parseQuickOpenQuery(rawQuery()))
+      const search = createQuickOpenFileSearch({
+        directory,
+        authority: captureApiAuthority,
+        open,
+        parsedQuery,
+        debounceMs: 10,
+        fetchPaths: async () => {
+          calls += 1
+          if (calls === 1) return await first.promise
+          return ["src/current-authority.ts"]
+        },
+      })
+      return { search, dispose: disposeRoot }
+    })
+
+    try {
+      setOpen(true)
+      await Promise.resolve()
+      expect(calls).toBe(1)
+
+      renewApiAuthority()
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(search.workspacePaths()).toEqual(["src/current-authority.ts"])
+      expect(search.errorDetails()).toBe("")
+
+      first.reject(new Error("late failure from retired authority"))
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(search.workspacePaths()).toEqual(["src/current-authority.ts"])
+      expect(search.errorDetails()).toBe("")
+      expect(search.loading()).toBe(false)
     } finally {
       dispose()
     }

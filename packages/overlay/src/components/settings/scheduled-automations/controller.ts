@@ -93,6 +93,8 @@ export function createScheduledAutomationsController(
   })
   let projectLoadSequence = 0
   let disposed = false
+  let deleteConfirmOpen = false
+  let openingSession = false
   const selected = createMemo(() => automationsByID().get(selectedID()) ?? null)
   const selectedRunState = createMemo(() => {
     const state = runState()
@@ -522,11 +524,11 @@ export function createScheduledAutomationsController(
     setError(null)
     try {
       await runAutomationNow(id, controller.signal)
-      if (runWait !== controller || !isApiAuthorityCurrent(authority)) return
-      await load(id)
-      if (runWait === controller && isApiAuthorityCurrent(authority)) await loadRuns(id)
+      if (disposed || runWait !== controller || !isApiAuthorityCurrent(authority)) return
+      await load(id, { authority })
+      if (!disposed && runWait === controller && isApiAuthorityCurrent(authority)) await loadRuns(id)
     } catch (cause) {
-      if (runWait !== controller || !isApiAuthorityCurrent(authority)) return
+      if (disposed || runWait !== controller || !isApiAuthorityCurrent(authority)) return
       const failure = manualRunFailure(cause)
       if (failure === "conflict") {
         setError(automationFailure(cause, "automations.error.run_conflict"))
@@ -585,6 +587,7 @@ export function createScheduledAutomationsController(
   }
 
   async function confirmRemoveAutomation(automation: AutomationView): Promise<void> {
+    if (deleteConfirmOpen || busyAction() || loading()) return
     const authority = captureApiAuthority()
     const owns = () => !disposed && props.active && !busyAction() && isApiAuthorityCurrent(authority)
     let message = t("automations.delete_confirm", { name: automation.name })
@@ -605,6 +608,8 @@ export function createScheduledAutomationsController(
       ].filter(Boolean)
       message = `${message}\n\n${targetLines.join("\n")}`
     }
+    deleteConfirmOpen = true
+    let confirmed = false
     try {
       const decision = await showAppDialog({
         title: t("automations.delete"),
@@ -615,10 +620,13 @@ export function createScheduledAutomationsController(
         okLabel: t("automations.delete"),
         openingGuard: owns,
       })
-      if (decision.confirmed && owns()) await removeAutomation(automation, randomUUID(), authority)
+      confirmed = decision.confirmed && owns()
     } catch (cause) {
       if (owns()) setError(automationFailure(cause, "automations.error.delete_failed"))
+    } finally {
+      deleteConfirmOpen = false
     }
+    if (confirmed && owns()) await removeAutomation(automation, randomUUID(), authority)
   }
 
   async function removeAutomation(
@@ -727,12 +735,19 @@ export function createScheduledAutomationsController(
   }
 
   async function openRunSession(session: AutomationRunSession): Promise<void> {
+    if (openingSession || disposed) return
+    const authority = captureApiAuthority()
+    openingSession = true
     try {
       await props.onOpenSession(session)
-      closeConfigDialog()
+      if (!disposed && props.active && isApiAuthorityCurrent(authority)) closeConfigDialog()
     } catch (cause) {
       if (cause instanceof DOMException && cause.name === "AbortError") return
-      setError(automationFailure(cause, "automations.error.session_open_failed"))
+      if (!disposed && isApiAuthorityCurrent(authority)) {
+        setError(automationFailure(cause, "automations.error.session_open_failed"))
+      }
+    } finally {
+      openingSession = false
     }
   }
 
@@ -809,7 +824,7 @@ export function createScheduledAutomationsController(
     dueRefreshTimer = setTimeout(
       () => {
         dueRefreshTimer = undefined
-        void refreshScheduledAutomations({ kind: "due" })
+        if (!disposed && props.active) void refreshScheduledAutomations({ kind: "due" })
       },
       Math.min(delay, MAX_BROWSER_TIMER_DELAY_MS),
     )
@@ -825,6 +840,9 @@ export function createScheduledAutomationsController(
     unsubscribeScheduledChanges()
     projectLoadSequence += 1
     if (dueRefreshTimer) clearTimeout(dueRefreshTimer)
+    dueRefreshTimer = undefined
+    listReturnFocusElement = undefined
+    detailReturnFocusElement = undefined
     listRequest?.abort()
     runRequest?.abort()
   })

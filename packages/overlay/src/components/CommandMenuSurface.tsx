@@ -29,10 +29,17 @@ export function CommandMenuSurface(props: CommandMenuSurfaceProps) {
     buttons[next].focus()
   }
 
+  function moveFocusEdge(edge: "first" | "last", scope: ParentNode = surfaceElement): void {
+    const buttons = Array.from(scope.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"))
+    if (buttons.length === 0) return
+    ;(edge === "first" ? buttons[0] : buttons[buttons.length - 1]).focus()
+  }
+
   createEffect(() => {
     const current = props.model
     if (!current) return
     const frame = requestAnimationFrame(() => {
+      if (!surfaceElement?.isConnected) return
       const bounds = surfaceElement.getBoundingClientRect()
       props.onMeasure?.({ requestID: current.requestID, width: Math.ceil(bounds.width), height: Math.ceil(bounds.height) })
       ;(surfaceElement.querySelector<HTMLButtonElement>("button:not(:disabled)") ?? surfaceElement).focus()
@@ -68,6 +75,14 @@ export function CommandMenuSurface(props: CommandMenuSurfaceProps) {
         if (event.key === "ArrowUp") {
           event.preventDefault()
           moveFocus(-1)
+        }
+        if (event.key === "Home") {
+          event.preventDefault()
+          moveFocusEdge("first")
+        }
+        if (event.key === "End") {
+          event.preventDefault()
+          moveFocusEdge("last")
         }
         if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
           const toolbar = (event.target as Element | null)?.closest<HTMLElement>(

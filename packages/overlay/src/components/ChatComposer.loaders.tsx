@@ -2,7 +2,7 @@ import { createSignal, createEffect, For, Show } from "solid-js"
 import type { JSX } from "solid-js"
 import { DropdownMenu } from "./ui/DropdownMenu"
 import { Slider } from "./ui/Slider"
-import { localeTag, t } from "../utils/i18n"
+import { formatNumber, localeTag, t } from "../utils/i18n"
 import { formatErrorDetails } from "../services/diagnostics"
 import { Icon } from "./ui/Icon"
 import { Feedback } from "./ui/Feedback"
@@ -258,7 +258,7 @@ export function ComposerAttachmentLoaders(props: ComposerAttachmentLoadersProps)
                 <Icon class="composer-runtime-menu-icon" name="workflow" size="medium" />
                 <span>{t("chat.parallelism")}</span>
                 <output class="composer-runtime-menu-value" aria-live="polite">
-                  {props.parallelism ?? "—"}
+                  {props.parallelism !== null ? formatNumber(props.parallelism) : "—"}
                 </output>
                 <Icon class="composer-runtime-menu-chevron" name="chevron" />
               </DropdownMenu.SubTrigger>
@@ -266,7 +266,7 @@ export function ComposerAttachmentLoaders(props: ComposerAttachmentLoadersProps)
                 <DropdownMenu.SubContent
                   class="composer-parallelism-menu"
                   onFocus={(event) => {
-                    if (event.target === event.currentTarget) parallelismThumb?.focus()
+                    if (event.target === event.currentTarget && parallelismThumb?.isConnected) parallelismThumb.focus()
                   }}
                 >
                   <div
@@ -283,7 +283,7 @@ export function ComposerAttachmentLoaders(props: ComposerAttachmentLoadersProps)
                         maxValue={(props.parallelism ?? 1) * 2}
                         step={1}
                         aria-busy={props.runControlBusy}
-                        getValueLabel={({ values }) => String(values[0] ?? props.parallelism)}
+                        getValueLabel={({ values }) => formatNumber(values[0] ?? props.parallelism ?? 1)}
                         onChange={(values) => {
                           if (!props.runControlBusy) setParallelismDraft(values[0] ?? props.parallelism ?? 1)
                         }}
@@ -325,8 +325,12 @@ export function ComposerAttachmentLoaders(props: ComposerAttachmentLoadersProps)
               class="composer-attachment-menu-item composer-runtime-menu-item"
               data-ui="composer-unattended-control"
               checked={props.unattended === true}
-              disabled={props.unattended === null || props.runControlBusy}
-              onChange={props.onUnattendedChange}
+              disabled={props.unattended === null}
+              aria-disabled={props.runControlBusy || undefined}
+              aria-busy={props.runControlBusy || undefined}
+              onChange={(checked) => {
+                if (!props.runControlBusy) props.onUnattendedChange(checked)
+              }}
               textValue={t("chat.unattended")}
               title={t("chat.unattended_hint")}
             >

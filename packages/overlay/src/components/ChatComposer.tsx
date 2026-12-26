@@ -156,8 +156,11 @@ export function ChatComposer(props: ChatComposerProps) {
                 variant="ghost"
                 size="sm"
                 tone="neutral"
-                disabled={issue().retrying}
-                onClick={() => void refreshActiveComposerModelFromSession()}
+                aria-disabled={issue().retrying || undefined}
+                aria-busy={issue().retrying || undefined}
+                onClick={() => {
+                  if (!issue().retrying) void refreshActiveComposerModelFromSession()
+                }}
               >
                 {t(issue().retrying ? "common.retrying" : "common.retry")}
               </Button>
@@ -574,11 +577,12 @@ export function ChatComposer(props: ChatComposerProps) {
                   type="button"
                   data-ui="composer-active-stop"
                   data-busy="true"
-                  disabled={stopping()}
+                  aria-disabled={stopping() || undefined}
+                  aria-busy={stopping() || undefined}
                   aria-label={stopLabel()}
                   onClick={(event) => {
                     event.preventDefault()
-                    props.stopAction?.run()
+                    if (!stopping()) props.stopAction?.run()
                   }}
                 >
                   <span class="chat-send-icon" aria-hidden="true">
@@ -603,13 +607,15 @@ export function ChatComposer(props: ChatComposerProps) {
                 data-ui={props.sendDataUI}
                 data-busy={stopMode() ? "true" : undefined}
                 data-mode={primaryAction()}
-                disabled={sendDisabled()}
+                disabled={!stopMode() && sendDisabled()}
+                aria-disabled={(stopMode() && stopping()) || undefined}
+                aria-busy={(stopMode() && stopping()) || undefined}
                 title={sendTitle()}
                 aria-label={sendAriaLabel()}
                 onClick={(e) => {
                   if (stopMode()) {
                     e.preventDefault()
-                    props.stopAction?.run()
+                    if (!stopping()) props.stopAction?.run()
                   }
                 }}
               >

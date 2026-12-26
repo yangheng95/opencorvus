@@ -1,4 +1,4 @@
-import { For, Show } from "solid-js"
+import { For, onCleanup, Show } from "solid-js"
 import { fileEditorNavigationBlocked, fileEditorReserved, requestFileExplorerFolder } from "../services/file-workbench"
 import { DocumentSelectionActions } from "./DocumentSelectionActions"
 import { DocumentOutputActions } from "./DocumentOutputActions"
@@ -129,6 +129,7 @@ export function FileEditorPane(props: FileEditorPaneProps) {
       ref={(frame) => {
         refs.readerFrame = frame
         frame.addEventListener("toggle", syncExpanded)
+        onCleanup(() => frame.removeEventListener("toggle", syncExpanded))
       }}
       role={expanded() ? "dialog" : undefined}
       aria-label={expanded() ? fileTitle() : t("file_editor.title")}
@@ -219,6 +220,7 @@ export function FileEditorPane(props: FileEditorPaneProps) {
                     event.preventDefault()
                     event.stopPropagation()
                     setOutlineOpen(false)
+                    editorNavigation()?.focus()
                   } else if (isFormSubmitShortcut(event, false)) {
                     const first = filteredDocumentSymbols()[0]
                     if (first) {
@@ -380,8 +382,11 @@ export function FileEditorPane(props: FileEditorPaneProps) {
             actions={<>
               <Show when={writable()}>
                 <Button type="button" variant="outline" size="sm" tone="neutral"
-                  disabled={isBusy() || fileEditorReserved()} aria-disabled={comparisonUnavailable() || undefined}
-                  onClick={() => void compareWithDisk()}>
+                  disabled={fileEditorReserved()}
+                  aria-disabled={comparisonUnavailable() || undefined}
+                  onClick={() => {
+                    if (!comparisonUnavailable()) void compareWithDisk()
+                  }}>
                   {t("file_editor.compare")}
                 </Button>
               </Show>

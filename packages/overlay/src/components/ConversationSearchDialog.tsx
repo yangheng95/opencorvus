@@ -118,7 +118,9 @@ export function ConversationSearchDialog(props: {
         reportError({ title: t("chat.search_failed"), details })
       }
     } finally {
-      if (!disposed && controller === request && read().kind === "loading") setRead({ kind: "idle" })
+      const stillCurrent = controller === request
+      if (stillCurrent) controller = undefined
+      if (!disposed && stillCurrent && read().kind === "loading") setRead({ kind: "idle" })
     }
   }
 
@@ -198,7 +200,10 @@ export function ConversationSearchDialog(props: {
   return <Dialog open={props.open} title={t("chat.search_action")} class="cmdk-dialog conversation-search-dialog"
     overlayClass="cmdk-backdrop" formClass="cmdk-panel" onClose={props.onClose}
     returnFocusTarget={props.returnFocusTarget}
-    onOpenAutoFocus={(event) => { event.preventDefault(); input?.focus() }}>
+    onOpenAutoFocus={(event) => {
+      event.preventDefault()
+      if (input?.isConnected) input.focus()
+    }}>
     <ComboboxControl<ConversationSearchHit> class="cmdk-combobox" controlClass="cmdk-control" inputClass="cmdk-input"
       leadingIcon="search"
       clearable

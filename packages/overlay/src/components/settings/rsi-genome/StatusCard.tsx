@@ -80,9 +80,13 @@ export function StatusCard(input: { model: GenomeModel }) {
                   size="sm"
                   variant="solid"
                   tone="accent"
-                  disabled={!!busyAction() || !pointer().stagedOperationID}
+                  disabled={!pointer().stagedOperationID}
+                  aria-disabled={Boolean(busyAction()) || undefined}
+                  aria-busy={busyAction() === "approve" || undefined}
                   data-ui="rsi-promote-staged"
-                  onClick={() => approveStaged(stagedSha())}
+                  onClick={() => {
+                    if (!busyAction()) approveStaged(stagedSha())
+                  }}
                 >
                   {t("rsi.staged.approve_promote")}
                 </Button>
@@ -110,10 +114,12 @@ export function StatusCard(input: { model: GenomeModel }) {
                   size="sm"
                   variant="ghost"
                   tone="neutral"
-                  disabled={!!busyAction() || !pointer().stagedOperationID}
+                  disabled={!pointer().stagedOperationID}
+                  aria-disabled={Boolean(busyAction()) || undefined}
+                  aria-busy={busyAction() === "reject" || undefined}
                   onClick={() => {
                     const id = pointer().stagedOperationID
-                    if (id) void runAction("reject", () => cancelRsiOperation(id, identity()))
+                    if (!busyAction() && id) void runAction("reject", () => cancelRsiOperation(id, identity()))
                   }}
                 >
                   {t("rsi.event.reject")}
@@ -140,8 +146,12 @@ export function StatusCard(input: { model: GenomeModel }) {
                 size="sm"
                 variant="outline"
                 tone="neutral"
-                disabled={!!busyAction() || !["queued", "running"].includes(op().state)}
-                onClick={() => void runAction("cancel", () => cancelRsiOperation(op().operationID, identity()))}
+                disabled={!["queued", "running"].includes(op().state)}
+                aria-disabled={Boolean(busyAction()) || undefined}
+                aria-busy={busyAction() === "cancel" || undefined}
+                onClick={() => {
+                  if (!busyAction()) void runAction("cancel", () => cancelRsiOperation(op().operationID, identity()))
+                }}
               >
                 {t("rsi.chat.stop_short")}
               </Button>
@@ -153,9 +163,12 @@ export function StatusCard(input: { model: GenomeModel }) {
               size="sm"
               variant={readiness().primaryAction === "evolve" ? "solid" : "outline"}
               tone={readiness().primaryAction === "evolve" ? "accent" : "neutral"}
-              disabled={Boolean(busyAction())}
+              aria-disabled={Boolean(busyAction()) || undefined}
+              aria-busy={Boolean(busyAction()) || undefined}
               data-ui="rsi-confirm-evolve"
-              onClick={() => void confirmEvolution()}
+              onClick={() => {
+                if (!busyAction()) void confirmEvolution()
+              }}
             >
               {readiness().primaryAction === "evolve" ? t("rsi.action.optimize_now") : t("rsi.action.check_now")}
             </Button>
@@ -165,9 +178,12 @@ export function StatusCard(input: { model: GenomeModel }) {
                 size="sm"
                 variant="ghost"
                 tone="neutral"
-                disabled={!!busyAction()}
+                aria-disabled={Boolean(busyAction()) || undefined}
+                aria-busy={Boolean(busyAction()) || undefined}
                 data-ui="rsi-enable-auto"
-                onClick={() => void setLearning(true)}
+                onClick={() => {
+                  if (!busyAction()) void setLearning(true)
+                }}
               >
                 {t("rsi.action.enable_auto")}
               </Button>

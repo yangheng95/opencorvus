@@ -1,7 +1,7 @@
 import * as KobalteDropdownMenu from "@kobalte/core/dropdown-menu"
 import type { PolymorphicProps } from "@kobalte/core/polymorphic"
 import { onCleanup, splitProps, type ComponentProps, type JSX, type ValidComponent } from "solid-js"
-import { guardModifiedMenuTriggerKey, isPlainEscapeKey } from "../../utils/keyboard"
+import { containDismissableLayerEscape, guardModifiedMenuTriggerKey, isPlainEscapeKey } from "../../utils/keyboard"
 
 function classes(base: string, feature?: string): string {
   return feature ? `${base} ${feature}` : base
@@ -44,10 +44,15 @@ function MenuTrigger<T extends ValidComponent = "button">(
 }
 
 function MenuContent(props: ComponentProps<typeof KobalteDropdownMenu.Content>): JSX.Element {
-  const [local, rest] = splitProps(props, ["class", "onEscapeKeyDown"])
+  const [local, rest] = splitProps(props, ["class", "onEscapeKeyDown", "onKeyDown"])
   return (
     <KobalteDropdownMenu.Content
       {...rest}
+      onKeyDown={(event) => {
+        if (typeof local.onKeyDown === "function") local.onKeyDown(event)
+        else if (Array.isArray(local.onKeyDown)) local.onKeyDown[0](local.onKeyDown[1], event)
+        containDismissableLayerEscape(event)
+      }}
       onEscapeKeyDown={(event) => {
         if (!isPlainEscapeKey(event)) {
           event.preventDefault()
@@ -61,10 +66,15 @@ function MenuContent(props: ComponentProps<typeof KobalteDropdownMenu.Content>):
 }
 
 function MenuSubContent(props: ComponentProps<typeof KobalteDropdownMenu.SubContent>): JSX.Element {
-  const [local, rest] = splitProps(props, ["class", "onEscapeKeyDown"])
+  const [local, rest] = splitProps(props, ["class", "onEscapeKeyDown", "onKeyDown"])
   return (
     <KobalteDropdownMenu.SubContent
       {...rest}
+      onKeyDown={(event) => {
+        if (typeof local.onKeyDown === "function") local.onKeyDown(event)
+        else if (Array.isArray(local.onKeyDown)) local.onKeyDown[0](local.onKeyDown[1], event)
+        containDismissableLayerEscape(event)
+      }}
       onEscapeKeyDown={(event) => {
         if (!isPlainEscapeKey(event)) {
           event.preventDefault()

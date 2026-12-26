@@ -137,8 +137,8 @@ export function createSkillController(scope: ResourceScope) {
     const current = () => skillReadRequest === owner && ownsSkillScope(owner)
     const options = { ...owner, isCurrentDirectory: (candidate: string) => candidate === directory && current() }
     const returnFocus = (feedback?: HTMLDivElement) => {
-      if (feedback?.isConnected && feedback.contains(document.activeElement)) {
-        refs.skillReloadButton?.focus({ preventScroll: true })
+      if (feedback?.isConnected && feedback.contains(document.activeElement) && refs.skillReloadButton?.isConnected) {
+        refs.skillReloadButton.focus({ preventScroll: true })
       }
     }
     const inventory = async () => {
@@ -234,6 +234,7 @@ export function createSkillController(scope: ResourceScope) {
 
   onCleanup(() => {
     disposed = true
+    skillReadRequest = undefined
   })
   const skillOwner = createMemo(() =>
     skillPanelActive()
@@ -429,7 +430,7 @@ export function createSkillController(scope: ResourceScope) {
   async function handleMarketSearch() {
     const owner = skillScope()
     const query = marketQuery().trim()
-    if (!owner || query.length < 2) return
+    if (!owner || marketLoading() || query.length < 2) return
     resetMarket()
     const sequence = searchSequence
     const owns = () => sequence === searchSequence && skillScope() === owner
@@ -520,7 +521,7 @@ export function createSkillController(scope: ResourceScope) {
     if (!value) return
     if (skillForm.type === "url" && !isHttpUrl(value)) {
       setSkillUrlError(true)
-      refs.skillInstallValueInput?.focus()
+      if (refs.skillInstallValueInput?.isConnected) refs.skillInstallValueInput.focus()
       return
     }
     setSkillUrlError(false)

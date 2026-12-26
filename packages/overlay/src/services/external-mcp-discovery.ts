@@ -3,6 +3,7 @@ import { batch, createSignal } from "solid-js"
 import { appStore } from "../store/app"
 import { settingsStore } from "../store/settings"
 import {
+  ApiAuthorityChangedError,
   apiJson,
   captureApiAuthority,
   type ApiAuthority,
@@ -76,6 +77,7 @@ const [externalMcpScanError, setExternalMcpScanError] = discoverySignal<string |
 export { externalMcpScanError }
 
 let mcpScanSequence = 0
+let mcpScanController: AbortController | undefined
 
 function mcpDiscoveryScopedPath(subpath: string, directory: string): string {
   const trimmed = directory.trim()
@@ -167,14 +169,17 @@ export async function scanExternalMcp(options?: {
   if (!ownsScope()) return null
   const sequence = ++mcpScanSequence
   const owns = () => sequence === mcpScanSequence && ownsScope()
+  mcpScanController?.abort()
+  const controller = new AbortController()
+  mcpScanController = controller
 
   setScanningExternalMcp(true)
   try {
     const base = mcpDiscoveryScopedPath("discovery", directory)
     const separator = base.includes("?") ? "&" : "?"
     const urlPath = options?.refresh ? `${base}${separator}refresh=true` : base
-    const report = (await apiJson(urlPath, { authority })) as ExternalMcpDiscoveryReport
-    if (!owns()) return null
+    const report = (await apiJson(urlPath, { authority, signal: controller.signal })) as ExternalMcpDiscoveryReport
+    if (!owns() || controller.signal.aborted) return null
 
     batch(() => {
       setMcpDiscoverySnapshot({
@@ -187,7 +192,12 @@ export async function scanExternalMcp(options?: {
     })
     return report
   } catch (error) {
-    if (owns()) {
+    if (
+      owns() &&
+      !controller.signal.aborted &&
+      !(error instanceof ApiAuthorityChangedError) &&
+      !(error instanceof DOMException && error.name === "AbortError")
+    ) {
       setExternalMcpScanError(formatErrorDetails(error))
       AppLog.warn("external-mcp-discovery", "external MCP scan failed", {
         error: formatErrorDetails(error),
@@ -195,6 +205,7 @@ export async function scanExternalMcp(options?: {
     }
     return null
   } finally {
+    if (mcpScanController === controller) mcpScanController = undefined
     if (owns()) setScanningExternalMcp(false)
   }
 }

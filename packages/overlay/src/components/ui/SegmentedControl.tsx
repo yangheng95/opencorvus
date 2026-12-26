@@ -26,6 +26,8 @@ export interface SegmentedControlProps<T extends string> {
   size?: SegmentedControlSize
   class?: string
   itemClass?: string
+  readOnly?: boolean
+  ariaBusy?: boolean
   onChange?: (next: T) => void
   onActivate?: (value: T) => void
   itemAttributes?: (option: SegmentedControlOption<T>) => Record<string, string | number | boolean | undefined>
@@ -40,7 +42,7 @@ function onItemKeyDown(event: KeyboardEvent & { currentTarget: HTMLInputElement 
   if (event.defaultPrevented || isImeKeyboardEvent(event) || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
   if (event.key === "Enter") {
     event.preventDefault()
-    event.currentTarget.click()
+    if (!event.currentTarget.readOnly) event.currentTarget.click()
     return
   }
   if (event.key !== "Home" && event.key !== "End") return
@@ -53,6 +55,7 @@ function onItemKeyDown(event: KeyboardEvent & { currentTarget: HTMLInputElement 
 
 export function SegmentedControl<T extends string>(props: SegmentedControlProps<T>): JSX.Element {
   function handleChange(next: string) {
+    if (props.readOnly) return
     if (next && next !== props.value) props.onChange?.(next as T)
   }
 
@@ -60,6 +63,8 @@ export function SegmentedControl<T extends string>(props: SegmentedControlProps<
     <KobalteSegmentedRoot
       class={classes("oc-segmented", props.class)}
       value={props.value}
+      readOnly={props.readOnly}
+      aria-busy={props.ariaBusy || undefined}
       onChange={handleChange}
       aria-label={props.ariaLabel}
       data-size={props.size ?? "md"}
@@ -78,7 +83,9 @@ export function SegmentedControl<T extends string>(props: SegmentedControlProps<
             <KobalteSegmentedInput
               class="oc-segmented__input"
               title={option.title}
-              onClick={() => props.onActivate?.(option.value)}
+              onClick={() => {
+                if (!props.readOnly) props.onActivate?.(option.value)
+              }}
               onKeyDown={onItemKeyDown}
             />
             <KobalteSegmentedLabel class="oc-segmented__label">

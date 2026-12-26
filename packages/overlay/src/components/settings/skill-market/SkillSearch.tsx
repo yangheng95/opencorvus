@@ -88,7 +88,8 @@ export function SkillSearch(input: { model: SkillModel }) {
                 size="md"
                 tone="accent"
                 data-ui="skill-market-search-submit"
-                disabled={marketLoading() || marketQuery().trim().length < 2}
+                disabled={marketQuery().trim().length < 2}
+                aria-disabled={marketLoading() || undefined}
                 aria-busy={marketLoading() || undefined}
               >
                 {marketLoading() ? t("common.loading") : t("common.search")}
@@ -153,8 +154,10 @@ export function SkillSearch(input: { model: SkillModel }) {
                     variant="outline"
                     size="md"
                     tone="neutral"
-                    disabled={marketLoading()}
-                    onClick={() => setMarketDetail(undefined)}
+                    aria-disabled={marketLoading() || undefined}
+                    onClick={() => {
+                      if (!marketLoading()) setMarketDetail(undefined)
+                    }}
                   >
                     {t("common.close")}
                   </Button>
@@ -163,9 +166,12 @@ export function SkillSearch(input: { model: SkillModel }) {
                     variant="solid"
                     size="md"
                     tone="accent"
-                    disabled={marketLoading() || selected().installed}
+                    disabled={selected().installed}
+                    aria-disabled={marketLoading() || undefined}
                     aria-busy={marketLoading() || undefined}
-                    onClick={() => void handleMarketInstall(selected())}
+                    onClick={() => {
+                      if (!marketLoading() && !selected().installed) void handleMarketInstall(selected())
+                    }}
                   >
                     {selected().installed ? t("common.loaded") : t("skill.market_install")}
                   </Button>
@@ -216,11 +222,15 @@ export function SkillSearch(input: { model: SkillModel }) {
                             variant="outline"
                             size="sm"
                             tone="neutral"
-                            disabled={marketLoading() || candidate.source_type === "well-known"}
+                            disabled={candidate.source_type === "well-known"}
+                            aria-disabled={marketLoading() || undefined}
+                            aria-busy={marketLoading() || undefined}
                             title={
                               candidate.source_type === "well-known" ? t("skill.market_review_unavailable") : undefined
                             }
-                            onClick={() => void handleMarketInspect(candidate)}
+                            onClick={() => {
+                              if (!marketLoading()) void handleMarketInspect(candidate)
+                            }}
                           >
                             {t("skill.market_review")}
                           </Button>

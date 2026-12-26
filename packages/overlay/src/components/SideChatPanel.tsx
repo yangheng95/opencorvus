@@ -131,6 +131,7 @@ export function SideChatPanel(props: {
   const [tracking, setTracking] = createSignal(true)
   let generation = 0
   let listRead: AbortController | undefined
+  let createRead: AbortController | undefined
   let listRefreshPending = false
   let attemptedRequest: SideChatRequest | undefined
   let scroll!: HTMLDivElement
@@ -184,6 +185,8 @@ export function SideChatPanel(props: {
     generation++
     listRead?.abort()
     listRead = undefined
+    createRead?.abort()
+    createRead = undefined
   })
 
   function flushListRefresh() {
@@ -204,6 +207,8 @@ export function SideChatPanel(props: {
       generation++
       listRead?.abort()
       listRead = undefined
+      createRead?.abort()
+      createRead = undefined
       listRefreshPending = false
       batch(() => {
         setSessionListState(source ? "loading" : "idle")
@@ -230,7 +235,7 @@ export function SideChatPanel(props: {
         setListRefreshError(undefined)
         setSessionListState("ready")
       })
-      if (retryFocused && document.activeElement === document.body) listTrigger?.focus()
+      if (retryFocused && document.activeElement === document.body && listTrigger?.isConnected) listTrigger.focus()
     } catch (error) {
       if (!owns()) return
       if (mode === "refresh") setListRefreshError(() => error)
@@ -271,7 +276,10 @@ export function SideChatPanel(props: {
     const current = generation
     const authority = captureApiAuthority()
     if (source.authority && !isApiAuthorityCurrent(source.authority)) return
-    const owns = () => current === generation && isApiAuthorityCurrent(authority)
+    createRead?.abort()
+    const controller = new AbortController()
+    createRead = controller
+    const owns = () => current === generation && createRead === controller && !controller.signal.aborted && isApiAuthorityCurrent(authority)
     setCreating(true)
     if (listRead) {
       listRead.abort()
@@ -280,7 +288,7 @@ export function SideChatPanel(props: {
     }
     setError("")
     try {
-      const created = await createSideChat({ ...source, authority })
+      const created = await createSideChat({ ...source, authority }, controller.signal)
       if (!owns()) return
       setSessions((items) => [created, ...items.filter((item) => item.id !== created.id)])
       setSelected(created.id)
@@ -288,7 +296,7 @@ export function SideChatPanel(props: {
       if (request?.prompt) setComposerDraft(key(), request.prompt)
       if (request) props.consumeRequest(currentDraftRequest(request))
       queueMicrotask(() => {
-        if (owns()) textarea?.focus()
+        if (owns() && textarea?.isConnected) textarea.focus()
       })
     } catch (error) {
       if (owns()) {
@@ -296,7 +304,8 @@ export function SideChatPanel(props: {
         report(error)
       }
     } finally {
-      if (owns()) {
+      if (createRead === controller) createRead = undefined
+      if (current === generation && isApiAuthorityCurrent(authority)) {
         setCreating(false)
         flushListRefresh()
       }
@@ -320,7 +329,7 @@ export function SideChatPanel(props: {
       const current = generation
       props.consumeRequest(request)
       queueMicrotask(() => {
-        if (current === generation && !fileEditorReserved()) textarea?.focus()
+        if (current === generation && !fileEditorReserved() && textarea?.isConnected) textarea.focus()
       })
       return
     }
@@ -415,7 +424,7 @@ export function SideChatPanel(props: {
     const authority = captureApiAuthority()
     setComposerQuotation(key(), quotation)
     queueMicrotask(() => {
-      if (current === generation && isApiAuthorityCurrent(authority)) textarea?.focus()
+      if (current === generation && isApiAuthorityCurrent(authority) && textarea?.isConnected) textarea.focus()
     })
   }
   function scrollToLatest() {
@@ -433,7 +442,7 @@ export function SideChatPanel(props: {
     const command = parseComposerCommand(text)
     if (command.kind === "goal") {
       setComposerDraft(key(), command.text)
-      textarea?.focus()
+      if (textarea?.isConnected) textarea.focus()
       setGoalOpenRequest((value) => value + 1)
       return
     }
@@ -474,7 +483,7 @@ export function SideChatPanel(props: {
     }
   }
   async function stop() {
-    if (!props.source || !selected()) return
+    if (!props.source || !selected() || stopping()) return
     const authority = captureApiAuthority()
     const current = generation
     const sessionID = selected()
@@ -503,7 +512,9 @@ export function SideChatPanel(props: {
           onChange={(item) => {
             if (!fileEditorReserved() && !creating() && item) setSelected(item.id)
           }}
-          disabled={fileEditorReserved() || creating()}
+          disabled={fileEditorReserved()}
+          readOnly={creating()}
+          ariaBusy={creating()}
           optionValue="id"
           optionTextValue={sessionLabel}
           ariaLabel={t("side_chat.choose")}
@@ -521,12 +532,15 @@ export function SideChatPanel(props: {
           variant="outline"
           size="icon"
           tone="neutral"
-          disabled={fileEditorReserved() || creating() || sessionListState() !== "ready" || !props.source}
+          data-ui="side-chat-new"
+          disabled={fileEditorReserved() || !props.source || sessionListState() === "error"}
+          aria-disabled={(creating() || sessionListState() === "loading") || undefined}
+          aria-busy={(creating() || sessionListState() === "loading") || undefined}
           onClick={() => void create()}
           title={t("side_chat.new")}
           aria-label={t("side_chat.new")}
         >
-          <Icon name="plus" />
+          <Icon name={creating() ? "loading" : "plus"} />
         </Button>
       </div>
       <p class="side-chat-panel__hint">{t("side_chat.description")}</p>
@@ -561,8 +575,11 @@ export function SideChatPanel(props: {
                   variant="outline"
                   size="sm"
                   tone="neutral"
-                  disabled={fileEditorReserved() || sessionListState() === "loading"}
+                  disabled={fileEditorReserved()}
+                  aria-disabled={sessionListState() === "loading" || undefined}
+                  aria-busy={sessionListState() === "loading" || undefined}
                   onClick={() => {
+                    if (fileEditorReserved() || sessionListState() === "loading") return
                     if (sessionListState() === "error") void loadSessions()
                     else void create(props.request)
                   }}
@@ -665,7 +682,7 @@ export function SideChatPanel(props: {
                       onClick={() => {
                         if (fileEditorReserved()) return
                         setComposerDraft(key(), t(label))
-                        textarea?.focus()
+                        if (textarea?.isConnected) textarea.focus()
                       }}
                     >
                       {t(label)}
@@ -719,11 +736,13 @@ export function SideChatPanel(props: {
               ref={(element) => (textarea = element)}
               value={composerDraftText(key())}
               surface="composer"
-              disabled={creating() || sending() || fileEditorReserved()}
+              disabled={fileEditorReserved()}
+              readOnly={creating() || sending()}
+              aria-busy={sending() || undefined}
               aria-label={t("side_chat.placeholder")}
               placeholder={t("side_chat.placeholder")}
               onInput={(event) => {
-                if (!fileEditorReserved() && !creating()) setComposerDraft(key(), event.currentTarget.value)
+                if (!fileEditorReserved() && !creating() && !sending()) setComposerDraft(key(), event.currentTarget.value)
               }}
               onKeyDown={(event) => {
                 if (isFormSubmitShortcut(event, false)) {
@@ -741,7 +760,8 @@ export function SideChatPanel(props: {
                 variant="ghost"
                 size="icon"
                 tone="neutral"
-                disabled={fileEditorReserved() || creating() || !connected()}
+                disabled={fileEditorReserved() || !connected()}
+                aria-disabled={creating() || undefined}
                 aria-label={t("chat.composer_more")}
                 title={t("chat.composer_more")}
               >
@@ -776,7 +796,8 @@ export function SideChatPanel(props: {
                   size="icon"
                   class="side-chat-composer__send"
                   data-ui="side-chat-send"
-                  disabled={fileEditorReserved() || creating() || sending() || !connected() || !composerDraftText(key()).trim()}
+                  disabled={fileEditorReserved() || !connected() || !composerDraftText(key()).trim()}
+                  aria-disabled={(creating() || sending()) || undefined}
                   aria-busy={creating() || sending() || undefined}
                   aria-label={t(goalCommand() ? "continuous_goal.open" : "side_chat.send")}
                   title={goalCommand() ? t("continuous_goal.open") : undefined}
@@ -790,7 +811,8 @@ export function SideChatPanel(props: {
                 variant="outline"
                 tone="neutral"
                 size="icon"
-                disabled={stopping()}
+                aria-disabled={stopping() || undefined}
+                aria-busy={stopping() || undefined}
                 aria-label={t("side_chat.stop")}
                 onClick={() => void stop()}
               >

@@ -16,7 +16,7 @@ import {
   type ChangeGroup,
   type DiffTarget,
 } from "../services/diff"
-import { captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
+import { ApiAuthorityChangedError, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../services/api"
 import { fileEditorReserved, openFileReference } from "../services/file-workbench"
 import {
   formatDiffContextForChat,
@@ -62,7 +62,12 @@ export interface DiffPreviewPanelProps {
   onNextFile?: () => void
 }
 
-type DiffPreviewRequest = { scopeKey: string; target: DiffTarget; groups?: readonly ChangeGroup[] }
+type DiffPreviewRequest = {
+  authority: ApiAuthority
+  scopeKey: string
+  target: DiffTarget
+  groups?: readonly ChangeGroup[]
+}
 
 export function DiffPreviewPanel(props: DiffPreviewPanelProps) {
   const request = createMemo<{ key: string; value: DiffPreviewRequest } | null>(
@@ -71,7 +76,9 @@ export function DiffPreviewPanel(props: DiffPreviewPanelProps) {
       const scopeKey = props.scopeKey.trim()
       const groups = props.groups
       if (!target?.filePath || (!scopeKey && !groups)) return null
+      const authority = captureApiAuthority()
       const value: DiffPreviewRequest = {
+        authority,
         scopeKey,
         target: {
           filePath: target.filePath,
@@ -83,7 +90,7 @@ export function DiffPreviewPanel(props: DiffPreviewPanelProps) {
       }
       return {
         key: JSON.stringify([
-          captureApiAuthority().revision,
+          authority.revision,
           scopeKey,
           value.target,
           groups === undefined ? null : changeGroupsRevisionKey(groups),
@@ -94,11 +101,35 @@ export function DiffPreviewPanel(props: DiffPreviewPanelProps) {
     null,
     { equals: (previous, current) => previous?.key === current?.key },
   )
+  let activeDiffController: AbortController | undefined
+  const abortDiffRead = () => {
+    activeDiffController?.abort()
+    activeDiffController = undefined
+  }
   const [change, { refetch }] = createResource<FileChange | null, DiffPreviewRequest | null>(
     () => request()?.value ?? null,
-    async (request) => {
-      if (!request) return null
-      return resolveDiff(request.target, request.groups)
+    async (nextRequest) => {
+      abortDiffRead()
+      if (!nextRequest) return null
+      const controller = new AbortController()
+      activeDiffController = controller
+      try {
+        return await resolveDiff(nextRequest.target, nextRequest.groups, {
+          authority: nextRequest.authority,
+          signal: controller.signal,
+        })
+      } catch (error) {
+        if (
+          controller.signal.aborted ||
+          error instanceof ApiAuthorityChangedError ||
+          (error instanceof DOMException && error.name === "AbortError")
+        ) {
+          return null
+        }
+        throw error
+      } finally {
+        if (activeDiffController === controller) activeDiffController = undefined
+      }
     },
   )
 
@@ -117,6 +148,7 @@ export function DiffPreviewPanel(props: DiffPreviewPanelProps) {
   onCleanup(() => {
     disposed = true
     focusInDiffBody = false
+    abortDiffRead()
   })
   createEffect(
     on(
@@ -232,11 +264,13 @@ export function DiffPreviewPanel(props: DiffPreviewPanelProps) {
                 class="diff-preview-copy-path"
                 data-ui="diff-preview-copy-path"
                 data-copied={pathClipboard.copied() ? "true" : undefined}
-                disabled={pathClipboard.pending()}
+                aria-disabled={pathClipboard.pending() || undefined}
                 aria-busy={pathClipboard.pending() || undefined}
                 title={pathClipboard.copied() ? t("common.copied") : t("explorer.copy_relative_path")}
                 aria-label={pathClipboard.copied() ? t("common.copied") : t("explorer.copy_relative_path")}
-                onClick={() => void pathClipboard.copy()}
+                onClick={() => {
+                  if (!pathClipboard.pending()) void pathClipboard.copy()
+                }}
               >
                 <Icon name={pathClipboard.copied() ? "check" : "copy"} size="compact" />
               </Button>
@@ -327,10 +361,13 @@ export function DiffPreviewPanel(props: DiffPreviewPanelProps) {
             tone={patchClipboard.copied() ? "accent" : "neutral"}
             data-ui="diff-preview-copy-patch"
             data-copied={patchClipboard.copied() ? "true" : undefined}
-            disabled={!canCopyPatch() || patchClipboard.pending()}
+            disabled={!canCopyPatch()}
+            aria-disabled={patchClipboard.pending() || undefined}
             aria-busy={patchClipboard.pending() || undefined}
             title={patchClipboard.copied() ? t("diff.patch_copied") : t("diff.copy_patch_hint")}
-            onClick={() => void patchClipboard.copy()}
+            onClick={() => {
+              if (canCopyPatch() && !patchClipboard.pending()) void patchClipboard.copy()
+            }}
           >
             <Icon name={patchClipboard.copied() ? "check" : "copy"} size="compact" />
             {t(patchClipboard.copied() ? "diff.patch_copied" : "diff.copy_patch")}
@@ -341,7 +378,8 @@ export function DiffPreviewPanel(props: DiffPreviewPanelProps) {
             variant="outline"
             size="sm"
             tone="accent"
-            disabled={!props.currentFilePath || !props.directory.trim() || opening() || fileEditorReserved()}
+            disabled={!props.currentFilePath || !props.directory.trim() || fileEditorReserved()}
+            aria-disabled={opening() || undefined}
             aria-busy={opening() || undefined}
             aria-label={
               props.currentFilePath
@@ -349,7 +387,9 @@ export function DiffPreviewPanel(props: DiffPreviewPanelProps) {
                 : t("diff.open_current_file")
             }
             title={t("diff.open_current_file_split_hint")}
-            onClick={(event) => void openCurrentFile(undefined, event.altKey)}
+            onClick={(event) => {
+              if (!opening()) void openCurrentFile(undefined, event.altKey)
+            }}
           >
             <Icon name={opening() ? "loading" : fileIconName(props.currentFilePath)} />
             {t("diff.open_current_file")}
@@ -431,7 +471,7 @@ export function DiffPreviewPanel(props: DiffPreviewPanelProps) {
                       size="sm"
                       tone="neutral"
                       data-ui="diff-preview-retry"
-                      disabled={change.loading}
+                      aria-disabled={change.loading || undefined}
                       aria-busy={change.loading || undefined}
                       onClick={() => {
                         if (!change.loading) void refetch()

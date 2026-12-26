@@ -485,7 +485,8 @@ export function LogViewer(props: LogViewerProps) {
             title={t(pathRevealLabelKey())}
             aria-label={t(pathRevealLabelKey())}
             onClick={handleOpenLogFile}
-            disabled={refreshPending() || openFileAction.pending() || !currentServerLogPath()}
+            disabled={!currentServerLogPath()}
+            aria-disabled={(refreshPending() || openFileAction.pending()) || undefined}
             aria-busy={openFileAction.pending() || undefined}
           >
             <Icon name="folder-open" size="compact" />
@@ -499,7 +500,8 @@ export function LogViewer(props: LogViewerProps) {
             size="sm"
             tone="neutral"
             onClick={() => void handleCopy()}
-            disabled={refreshPending() || copyPending() || entries().length === 0}
+            disabled={entries().length === 0}
+            aria-disabled={(refreshPending() || copyPending()) || undefined}
             aria-busy={copyPending() || undefined}
           >
             <Icon name="copy" size="compact" />
@@ -511,7 +513,9 @@ export function LogViewer(props: LogViewerProps) {
             variant="ghost"
             size="sm"
             tone="danger"
-            disabled={refreshPending() || copyPending() || openFileAction.pending() || !hasClearableLogs()}
+            disabled={!hasClearableLogs()}
+            aria-disabled={(refreshPending() || copyPending() || openFileAction.pending()) || undefined}
+            aria-busy={(refreshPending() || copyPending() || openFileAction.pending()) || undefined}
             onClick={handleClear}
           >
             <Icon name="delete" size="compact" />

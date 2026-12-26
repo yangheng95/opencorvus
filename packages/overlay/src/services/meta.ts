@@ -210,12 +210,21 @@ type DiscardRequest = Pick<VcsDiscardData["body"], "includeUntracked"> & {
   entries: { path: string; expectedRevision: string; expectedEntryIdentity: string }[]
 }
 
-export const loadVcsStatus = (directory: string, signal?: AbortSignal) =>
-  apiJson<ReviewedFile[]>(projectScopedPath("vcs/status", directory), { signal })
-export const loadVcsLog = (directory: string, signal?: AbortSignal) =>
-  apiJson<VcsCommitLogEntry[]>(projectScopedPath("vcs/log", directory), { signal })
-export const loadVcsStashes = (directory: string, signal?: AbortSignal) =>
-  apiJson<(VcsStashEntry & { oid: string })[]>(projectScopedPath("vcs/stash", directory), { signal })
+export const loadVcsStatus = (
+  directory: string,
+  signal?: AbortSignal,
+  authority = captureApiAuthority(),
+) => apiJson<ReviewedFile[]>(projectScopedPath("vcs/status", directory), { authority, signal })
+export const loadVcsLog = (
+  directory: string,
+  signal?: AbortSignal,
+  authority = captureApiAuthority(),
+) => apiJson<VcsCommitLogEntry[]>(projectScopedPath("vcs/log", directory), { authority, signal })
+export const loadVcsStashes = (
+  directory: string,
+  signal?: AbortSignal,
+  authority = captureApiAuthority(),
+) => apiJson<(VcsStashEntry & { oid: string })[]>(projectScopedPath("vcs/stash", directory), { authority, signal })
 
 async function gitWrite(directory: string, operation: string, input: object) {
   const authority = captureApiAuthority()

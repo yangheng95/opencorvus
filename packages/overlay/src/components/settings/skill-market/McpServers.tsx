@@ -409,9 +409,11 @@ export function McpServers(input: { model: McpModel }) {
                     size="sm"
                     tone="accent"
                     data-ui="mcp-discovery-import-all"
-                    disabled={isExternalMcpTargetBusy()}
+                    aria-disabled={isExternalMcpTargetBusy() || undefined}
                     aria-busy={isExternalMcpTargetBusy() || undefined}
-                    onClick={() => void handleImportDiscoveredMcp(actionableExternalMcpItems())}
+                    onClick={() => {
+                      if (!isExternalMcpTargetBusy()) void handleImportDiscoveredMcp(actionableExternalMcpItems())
+                    }}
                   >
                     <Icon name={isExternalMcpTargetBusy() ? "loading" : "plus"} size="compact" />
                     {isExternalMcpTargetBusy()
@@ -479,10 +481,12 @@ export function McpServers(input: { model: McpModel }) {
                                 variant={item.status === "importable" ? "solid" : "outline"}
                                 size="sm"
                                 tone={item.status === "importable" ? "accent" : "neutral"}
-                                disabled={busy()}
+                                aria-disabled={busy() || undefined}
                                 aria-busy={busy() || undefined}
                                 data-ui="mcp-discovery-import-item"
-                                onClick={() => void handleImportDiscoveredMcp([item])}
+                                onClick={() => {
+                                  if (!busy()) void handleImportDiscoveredMcp([item])
+                                }}
                               >
                                 <Icon name={busy() ? "loading" : "plus"} size="compact" />
                                 {busy()

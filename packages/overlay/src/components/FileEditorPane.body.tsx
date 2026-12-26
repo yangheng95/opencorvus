@@ -151,10 +151,12 @@ export function renderFileEditorBody(controller: FileEditorPaneController, props
                   size="sm"
                   tone="neutral"
                   ref={refs.loadRetryButton}
-                  disabled={!resourceReady() || fileEditorReserved()}
+                  disabled={!resourceReady()}
                   aria-disabled={isBusy() || fileEditorReserved() || undefined}
                   aria-busy={reloading() || undefined}
-                  onClick={() => void reload()}
+                  onClick={() => {
+                    if (!isBusy() && !fileEditorReserved()) void reload()
+                  }}
                 >
                   {reloading() ? t("common.loading") : t("common.retry")}
                 </Button>
@@ -178,10 +180,12 @@ export function renderFileEditorBody(controller: FileEditorPaneController, props
                   size="sm"
                   tone="neutral"
                   ref={refs.binaryDownloadButton}
-                  disabled={!resourceReady() || fileEditorReserved()}
+                  disabled={!resourceReady()}
                   aria-disabled={isBusy() || fileEditorReserved() || downloading() || undefined}
                   aria-busy={downloading() || undefined}
-                  onClick={() => void downloadCurrentFile()}
+                  onClick={() => {
+                    if (!isBusy() && !fileEditorReserved() && !downloading()) void downloadCurrentFile()
+                  }}
                 >
                   {t(downloading() ? "file.downloading" : originalDownloadFailure() ? "file_editor.retry_download" : "file.download")}
                 </Button>

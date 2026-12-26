@@ -90,6 +90,7 @@ export function MissionBoard(props: MissionBoardProps) {
   onCleanup(() => {
     mounted = false
     actionGeneration++
+    createReturnFocus = undefined
   })
   const projectContextID = createUniqueId()
   const searchHintID = createUniqueId()
@@ -188,6 +189,7 @@ export function MissionBoard(props: MissionBoardProps) {
       const authority = captureApiAuthority()
       queueMicrotask(() => {
         if (
+          !mounted ||
           owner.activeElement !== owner.body ||
           lanesElement !== viewport ||
           !control.isConnected ||
@@ -250,9 +252,10 @@ export function MissionBoard(props: MissionBoardProps) {
         mounted &&
         isApiAuthorityCurrent(authority) &&
         appStore.connected &&
-        trigger === trigger.ownerDocument.activeElement
+        trigger === trigger.ownerDocument.activeElement &&
+        titleHeading?.isConnected
       ) {
-        titleHeading?.focus({ preventScroll: true })
+        titleHeading.focus({ preventScroll: true })
       }
     } finally {
       if (mounted && isApiAuthorityCurrent(authority)) setRetryingRead(false)
@@ -261,7 +264,9 @@ export function MissionBoard(props: MissionBoardProps) {
 
   function changeLayout(next: "list" | "board"): void {
     setLayout(next)
-    queueMicrotask(() => lanesElement?.scrollTo({ top: 0, left: 0 }))
+    queueMicrotask(() => {
+      if (mounted && lanesElement?.isConnected) lanesElement.scrollTo({ top: 0, left: 0 })
+    })
   }
 
   function jumpToLane(lane: MissionBoardLane): void {
@@ -506,7 +511,7 @@ export function MissionBoard(props: MissionBoardProps) {
               aria-busy={readBusy() || undefined}
               onClick={(event) => void retryRead(event.currentTarget)}
             >
-              {t(readBusy() ? "common.loading" : "common.retry")}
+              {t(readBusy() ? "common.retrying" : "common.retry")}
             </Button>
           }
         >

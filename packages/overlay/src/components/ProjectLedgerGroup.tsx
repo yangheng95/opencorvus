@@ -71,6 +71,7 @@ export function ProjectLedgerGroup(props: ProjectLedgerGroupProps) {
   const bodyElementID = createUniqueId()
   let groupHeadRef!: HTMLDivElement
   const [pendingAction, setPendingAction] = createSignal<"select" | "menu" | "new-chat">()
+  const [menuOpen, setMenuOpen] = createSignal(false)
   const busy = () => pendingAction() !== undefined
   let disposed = false
   let actionGeneration = 0
@@ -79,6 +80,7 @@ export function ProjectLedgerGroup(props: ProjectLedgerGroupProps) {
     props.directory
     actionGeneration += 1
     setPendingAction(undefined)
+    setMenuOpen(false)
   })
   onCleanup(() => {
     disposed = true
@@ -99,8 +101,11 @@ export function ProjectLedgerGroup(props: ProjectLedgerGroupProps) {
       !disposed && generation === actionGeneration && isApiAuthorityCurrent(authority) && props.directory === directory
     const presentation: ProjectActionPresentation = {
       openingGuard: ownsAction,
-      returnFocusTarget: () =>
-        ownsAction() ? groupHeadRef?.querySelector<HTMLButtonElement>('[data-ui="project-group-select"]') ?? null : null,
+      returnFocusTarget: () => {
+        if (!ownsAction()) return null
+        const target = groupHeadRef?.querySelector<HTMLButtonElement>('[data-ui="project-group-select"]')
+        return target?.isConnected ? target : null
+      },
     }
     setPendingAction(source)
     try {
@@ -195,7 +200,7 @@ export function ProjectLedgerGroup(props: ProjectLedgerGroupProps) {
           size="mini"
           tone="neutral"
           data-ui="project-group-toggle"
-          disabled={busy()}
+          aria-disabled={busy() || undefined}
           aria-expanded={props.collapsed ? "false" : "true"}
           aria-controls={props.collapsed ? undefined : bodyElementID}
           aria-label={t(props.collapsed ? "task.project.expand" : "task.project.collapse", { name: accessibleName() })}
@@ -296,7 +301,16 @@ export function ProjectLedgerGroup(props: ProjectLedgerGroupProps) {
         </Show>
         <div class="project-group-actions">
           <Show when={canManageProject()}>
-            <DropdownMenu.Root placement="bottom-start" gutter={6} fitViewport>
+            <DropdownMenu.Root
+              placement="bottom-start"
+              gutter={6}
+              fitViewport
+              open={menuOpen()}
+              onOpenChange={(open) => {
+                if (!open) setMenuOpen(false)
+                else if (!busy()) setMenuOpen(true)
+              }}
+            >
               <DropdownMenu.Trigger
                 as={Button}
                 type="button"
@@ -305,7 +319,7 @@ export function ProjectLedgerGroup(props: ProjectLedgerGroupProps) {
                 tone="neutral"
                 data-chrome="icon-action"
                 data-ui="project-group-more"
-                disabled={busy()}
+                aria-disabled={busy() || undefined}
                 aria-busy={pendingAction() === "menu" || undefined}
                 title={projectActionsLabel()}
                 aria-label={projectActionsLabel()}
@@ -413,14 +427,16 @@ export function ProjectLedgerGroup(props: ProjectLedgerGroupProps) {
                 tone="neutral"
                 data-chrome="icon-action"
                 data-ui="project-group-new-chat"
-                disabled={busy()}
+                aria-disabled={busy() || undefined}
                 aria-busy={pendingAction() === "new-chat" || undefined}
                 data-project-new-chat={props.directory}
                 aria-label={startProjectWorkLabel()}
                 onPointerEnter={props.tooltipInput.trackPointer}
                 onClick={(event) => {
                   event.stopPropagation()
-                  void runProjectAction("new-chat", `new-chat:${props.directory}`, () => props.onCreateChat?.(props.directory))
+                  if (!busy()) {
+                    void runProjectAction("new-chat", `new-chat:${props.directory}`, () => props.onCreateChat?.(props.directory))
+                  }
                 }}
               >
                 <Icon name="plus" />

@@ -174,7 +174,14 @@ export function showAppDialog(options: AppDialogOpenOptions = {}): Promise<AppDi
 
 export async function nativeMessage(
   message: string,
-  options: { title?: string; kind?: string; okLabel?: string; link?: AppDialogOptions["link"]; details?: string } = {},
+  options: {
+    title?: string
+    kind?: string
+    okLabel?: string
+    link?: AppDialogOptions["link"]
+    details?: string
+    openingGuard?: () => boolean
+  } = {},
 ): Promise<AppDialogResult> {
   return showAppDialog({
     title: options.title,
@@ -183,6 +190,7 @@ export async function nativeMessage(
     kind: options.kind,
     okLabel: options.okLabel,
     link: options.link,
+    openingGuard: options.openingGuard,
   })
 }
 

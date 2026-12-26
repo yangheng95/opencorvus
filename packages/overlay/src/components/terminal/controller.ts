@@ -172,7 +172,7 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
       if (mod && !event.altKey && !event.shiftKey && key === "f") {
         event.preventDefault()
         if (!search.searchOpen()) search.toggleSearch()
-        else pane.searchInputRef?.focus({ preventScroll: true })
+        else if (pane.searchInputRef?.isConnected) pane.searchInputRef.focus({ preventScroll: true })
         return false
       }
 
@@ -243,7 +243,13 @@ export function createTerminalPaneController(props: TerminalPaneProps) {
     if (props.active() && props.focused) {
       fitScheduler.schedule()
       const owns = captureFocusOwner()
-      queueMicrotask(() => restoreTerminalFocus(owns))
+      let cancelled = false
+      onCleanup(() => {
+        cancelled = true
+      })
+      queueMicrotask(() => {
+        if (!cancelled) restoreTerminalFocus(owns)
+      })
     } else {
       setHistoryOpen(false)
     }

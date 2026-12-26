@@ -35,11 +35,14 @@ export interface ConversationTurnControlProps {
  * mount both surfaces. */
 export function ConversationTurnControl(props: ConversationTurnControlProps) {
   const [copyState, setCopyState] = createSignal<"idle" | "copied">("idle")
+  const [copying, setCopying] = createSignal(false)
   const [forking, setForking] = createSignal(false)
   const [selectedModelKey, setSelectedModelKey] = createSignal(ALL_MODELS)
   let copyFeedbackTimer: number | undefined
+  let disposed = false
 
   onCleanup(() => {
+    disposed = true
     if (copyFeedbackTimer !== undefined) window.clearTimeout(copyFeedbackTimer)
   })
 
@@ -79,23 +82,30 @@ export function ConversationTurnControl(props: ConversationTurnControlProps) {
   }
 
   async function copyTurn(): Promise<void> {
+    if (copying()) return
     const text = props.copyText?.trim() || ""
     if (!text) return
     if (copyFeedbackTimer !== undefined) window.clearTimeout(copyFeedbackTimer)
+    setCopying(true)
     try {
       await copyText(text)
+      if (disposed) return
       setCopyState("copied")
       copyFeedbackTimer = window.setTimeout(() => {
+        if (disposed) return
         setCopyState("idle")
         copyFeedbackTimer = undefined
       }, 1200)
     } catch (error) {
+      if (disposed) return
       reportError({
         id: `chat-message-copy:${props.node.id}`,
         title: t("common.error"),
         message: t("chat.message_copy_failed"),
         details: formatErrorDetails(error),
       })
+    } finally {
+      if (!disposed) setCopying(false)
     }
   }
 
@@ -105,6 +115,7 @@ export function ConversationTurnControl(props: ConversationTurnControlProps) {
     try {
       await props.onForkTurn()
     } catch (error) {
+      if (disposed) return
       reportError({
         id: `chat-turn-fork:${props.node.id}`,
         title: t("common.error"),
@@ -112,7 +123,7 @@ export function ConversationTurnControl(props: ConversationTurnControlProps) {
         details: formatErrorDetails(error),
       })
     } finally {
-      setForking(false)
+      if (!disposed) setForking(false)
     }
   }
 
@@ -132,6 +143,8 @@ export function ConversationTurnControl(props: ConversationTurnControlProps) {
             data-ui="conversation-turn-copy"
             data-state={copyState()}
             aria-label={t(copyState() === "copied" ? "chat.message_copied" : "chat.message_copy")}
+            aria-disabled={copying() || undefined}
+            aria-busy={copying() || undefined}
             onClick={() => void copyTurn()}
           >
             <Icon name={copyState() === "copied" ? "check" : "copy"} />
@@ -146,7 +159,8 @@ export function ConversationTurnControl(props: ConversationTurnControlProps) {
             data-chrome="icon-action"
             data-ui="conversation-turn-fork"
             data-fork-mode={props.forkTurnMode}
-            disabled={forking()}
+            aria-disabled={forking() || undefined}
+            aria-busy={forking() || undefined}
             aria-label={forkLabel()}
             onClick={() => void forkTurn()}
           >

@@ -44,8 +44,9 @@ export function DeveloperOptions(input: { model: GenomeModel }) {
   } = input.model
   const unavailable = () => {
     const state = currentReadiness()?.state
-    return !!busyAction() || state === "locked" || state === "staged" || state === "running"
+    return state === "locked" || state === "staged" || state === "running"
   }
+  const busy = () => Boolean(busyAction())
   const saveTriggerPolicy = () => {
     if (Boolean(busyAction()) || !triggerDirty()) return
     void runAction("save-trigger-policy", async () => {
@@ -84,8 +85,11 @@ export function DeveloperOptions(input: { model: GenomeModel }) {
               tone="neutral"
               size="sm"
               disabled={unavailable()}
+              aria-disabled={busy() || undefined}
+              aria-busy={busyAction() === "evolve" || undefined}
               data-ui="rsi-trigger-evolve"
-              onClick={() =>
+              onClick={() => {
+                if (busy()) return
                 void runAction("evolve", () =>
                   triggerRsiEvolution({
                     ...identity(),
@@ -94,7 +98,7 @@ export function DeveloperOptions(input: { model: GenomeModel }) {
                     targetModules: targetModules(),
                   }),
                 )
-              }
+              }}
             >
               {t("rsi.action.evolve")}
             </Button>
@@ -105,10 +109,13 @@ export function DeveloperOptions(input: { model: GenomeModel }) {
                 tone="neutral"
                 size="sm"
                 disabled={unavailable()}
+                aria-disabled={busy() || undefined}
+                aria-busy={busyAction() === "crystallize" || undefined}
                 data-ui="rsi-trigger-crystallize"
-                onClick={() =>
+                onClick={() => {
+                  if (busy()) return
                   void runAction("crystallize", () => triggerRsiEvolution({ ...identity(), mode: "crystallize" }))
-                }
+                }}
               >
                 {t("rsi.action.crystallize")}
               </Button>
@@ -119,8 +126,13 @@ export function DeveloperOptions(input: { model: GenomeModel }) {
               tone="neutral"
               size="sm"
               disabled={unavailable()}
+              aria-disabled={busy() || undefined}
+              aria-busy={busyAction() === "prune" || undefined}
               data-ui="rsi-trigger-prune"
-              onClick={() => void runAction("prune", () => triggerRsiEvolution({ ...identity(), mode: "prune" }))}
+              onClick={() => {
+                if (busy()) return
+                void runAction("prune", () => triggerRsiEvolution({ ...identity(), mode: "prune" }))
+              }}
             >
               {t("rsi.action.prune")}
             </Button>
@@ -185,11 +197,15 @@ export function DeveloperOptions(input: { model: GenomeModel }) {
                       inputMode="numeric"
                       spellcheck={false}
                       autocomplete="off"
-                      disabled={busyAction() === "save-trigger-policy"}
+                      readOnly={busyAction() === "save-trigger-policy"}
+                      aria-busy={busyAction() === "save-trigger-policy" || undefined}
                       value={triggerText(field.key)}
                       aria-label={t(field.label)}
                       data-ui={field.control}
-                      onInput={(e) => setTriggerDrafts(triggerKey(), { [field.key]: e.currentTarget.value })}
+                      onInput={(e) => {
+                        if (busyAction() === "save-trigger-policy") return
+                        setTriggerDrafts(triggerKey(), { [field.key]: e.currentTarget.value })
+                      }}
                       onKeyDown={(event) => {
                         if (isFormSubmitShortcut(event, false)) {
                           event.preventDefault()
@@ -215,7 +231,8 @@ export function DeveloperOptions(input: { model: GenomeModel }) {
               size="sm"
               variant="outline"
               tone="neutral"
-              disabled={Boolean(busyAction()) || !triggerDirty()}
+              disabled={!triggerDirty()}
+              aria-disabled={busy() || undefined}
               aria-busy={busyAction() === "save-trigger-policy" || undefined}
               data-ui="rsi-save-trigger-policy"
               onClick={saveTriggerPolicy}

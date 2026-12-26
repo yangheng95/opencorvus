@@ -49,6 +49,7 @@ export function renderGoalBudgets(form: {
   editing: () => ContinuousGoal | undefined
   isHud: () => boolean
   readOnly: () => boolean
+  staticDisabled: () => boolean
   disabled: () => boolean
   busy: () => boolean
   creating: () => boolean
@@ -66,7 +67,7 @@ export function renderGoalBudgets(form: {
   openCompletion: () => void
 }) {
   const {
-    editing, isHud, readOnly, disabled, busy, creating, notice, budgetOptionsOpen, setBudgetOptionsOpen,
+    editing, isHud, readOnly, staticDisabled, disabled, busy, creating, notice, budgetOptionsOpen, setBudgetOptionsOpen,
     tokens, setTokens, turns, setTurns, resume, setResume, setValidation, changeStatus, openCompletion,
   } = form
   const requireAboveUsed = () => {
@@ -137,8 +138,11 @@ export function renderGoalBudgets(form: {
                   variant="outline"
                   size="sm"
                   tone="neutral"
-                  disabled={disabled()}
+                  disabled={staticDisabled()}
+                  aria-disabled={busy() || undefined}
+                  aria-busy={busy() || undefined}
                   onClick={() => {
+                    if (disabled()) return
                     const current = active()
                     changeStatus(current.status === "active" ? "paused" : "active", { keepOpen: true })
                   }}
@@ -193,7 +197,8 @@ export function renderGoalBudgets(form: {
                 step="1"
                 required={editing()?.tokenBudget !== undefined}
                 value={tokens()}
-                disabled={readOnly() || busy() || editing()?.status === "complete"}
+                disabled={readOnly() || editing()?.status === "complete"}
+                readOnly={busy()}
                 onInvalid={(e) => {
                   setBudgetOptionsOpen(true)
                   e.currentTarget.setCustomValidity(t(
@@ -239,7 +244,8 @@ export function renderGoalBudgets(form: {
                 step="1"
                 required={editing()?.turnBudget !== undefined}
                 value={turns()}
-                disabled={readOnly() || busy() || editing()?.status === "complete"}
+                disabled={readOnly() || editing()?.status === "complete"}
+                readOnly={busy()}
                 onInvalid={(e) => {
                   setBudgetOptionsOpen(true)
                   e.currentTarget.setCustomValidity(t(
@@ -282,7 +288,7 @@ export function renderGoalBudgets(form: {
         </Disclosure.Content>
       </Disclosure.Root>
       <Show when={!readOnly() && editing() && ["paused", "blocked", "budget_limited"].includes(editing()!.status)}>
-        <Checkbox checked={resume()} onChange={setResume} disabled={busy()}>
+        <Checkbox checked={resume()} onChange={setResume} readOnly={busy()}>
           {t("continuous_goal.resume_on_save")}
         </Checkbox>
       </Show>
@@ -293,8 +299,11 @@ export function renderGoalBudgets(form: {
             variant="outline"
             size="sm"
             tone="neutral"
-            disabled={disabled()}
-            onClick={openCompletion}
+            disabled={staticDisabled()}
+            aria-disabled={busy() || undefined}
+            onClick={() => {
+              if (!disabled()) openCompletion()
+            }}
           >
             {t("continuous_goal.mark_complete")}
           </Button>

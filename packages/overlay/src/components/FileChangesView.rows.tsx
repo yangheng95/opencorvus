@@ -165,18 +165,23 @@ export function ChangeRow(props: {
             onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>
             <Show when={scope() === "unstaged" && props.row.group.reviewedFiles?.get(props.row.item.file)}>
               {entry => (
-              <button type="button" disabled={props.git?.busy || entry().conflicted} data-ui="git-discard-file"
+              <button type="button" disabled={entry().conflicted}
+                aria-disabled={props.git?.busy || undefined}
+                aria-busy={props.git?.busy || undefined}
+                data-ui="git-discard-file"
                 aria-label={t("git_review.discard_file", { file: props.row.pathLabel })} title={t("git_review.discard")}
-                onClick={() => props.git?.discard(entry())}>
+                onClick={() => { if (!props.git?.busy) props.git?.discard(entry()) }}>
                 <Icon name="rewind" size="compact" />
               </button>
               )}
             </Show>
-            <button type="button" disabled={props.git?.busy}
+            <button type="button"
+              aria-disabled={props.git?.busy || undefined}
+              aria-busy={props.git?.busy || undefined}
               data-ui={scope() === "staged" ? "git-unstage-file" : "git-stage-file"}
               title={t(scope() === "staged" ? "git_review.unstage" : "git_review.stage")}
               aria-label={t(scope() === "staged" ? "git_review.unstage_file" : "git_review.stage_file", { file: props.row.pathLabel })}
-              onClick={() => props.git?.index(scope(), { paths: [props.row.item.file] })}>
+              onClick={() => { if (!props.git?.busy) props.git?.index(scope(), { paths: [props.row.item.file] }) }}>
               <Icon name={scope() === "staged" ? "minimize" : "plus"} size="compact" />
             </button>
           </span>

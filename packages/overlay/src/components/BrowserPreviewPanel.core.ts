@@ -265,7 +265,7 @@ export function createBrowserCore(
     setBrowserEngine(next)
     if (next === "embed") live.disconnect()
     else if (url && (targetMode() === "isolated" || explicitUrl)) requestAddressNavigation(url)
-    else evidence.refs.addressInput?.focus()
+    else if (evidence.refs.addressInput?.isConnected) evidence.refs.addressInput.focus()
   }
   function selectDockMode(next: BrowserDockMode) {
     const currentUrl = displayedAddress()
@@ -284,7 +284,7 @@ export function createBrowserCore(
     setBrowserEngine("live")
     if (next === "isolated") {
       if (currentUrl) requestAddressNavigation(currentUrl)
-      else evidence.refs.addressInput?.focus()
+      else if (evidence.refs.addressInput?.isConnected) evidence.refs.addressInput.focus()
     }
   }
   function attachAgent(agent: { sessionId: string; mode?: string }) {
@@ -357,7 +357,7 @@ export function createBrowserCore(
     setChosenBucket("isolated")
     setBrowserEngine("live")
     if (url) requestAddressNavigation(url)
-    else evidence.refs.addressInput?.focus()
+    else if (evidence.refs.addressInput?.isConnected) evidence.refs.addressInput.focus()
   }
   function fallbackToExtensionSetup() {
     live.disconnect()
@@ -636,11 +636,17 @@ export function createBrowserCore(
     () => getHostTransport().capabilities.nativeCommands["open-url"],
   )
   const addressActionBusy = createMemo(() => addressSubmitting() || addressExternalOpening())
+  const addressInputSupported = createMemo(
+    () => addressNavigationSupported() || addressExternalOpenSupported(),
+  )
+  const addressNavigationReady = createMemo(() =>
+    addressNavigationSupported() && (!isLive() || liveEnabled()),
+  )
   const addressInputAvailable = createMemo(
-    () => (addressNavigationSupported() || addressExternalOpenSupported()) && !addressActionBusy(),
+    () => addressInputSupported() && !addressActionBusy(),
   )
   const addressNavigationAvailable = createMemo(() =>
-    addressNavigationSupported() && !addressActionBusy() && (!isLive() || liveEnabled()),
+    addressNavigationReady() && !addressActionBusy(),
   )
   const addressExternalOpenAvailable = createMemo(() => addressExternalOpenSupported() && !addressActionBusy())
   function readAddressInput(raw: string): string | undefined {
@@ -789,7 +795,8 @@ export function createBrowserCore(
     fallbackToIsolated, fallbackToExtensionSetup, dismissLiveError, webZoomFactor, activePorts,
     quickUrlEntries, selectViewportPreset, adjustWebZoom, resetWebZoom, webZoomPercentLabel, webCardUrlCopy,
     stageKind, canNavigateBack, canNavigateForward, navigatePreview, pageTitle, displayedAddress,
-    chromeUrlCopy, addressNavigationSupported, addressActionBusy, addressInputAvailable,
+    chromeUrlCopy, addressNavigationSupported, addressExternalOpenSupported, addressActionBusy,
+    addressInputSupported, addressNavigationReady, addressInputAvailable,
     addressNavigationAvailable, addressExternalOpenAvailable, readAddressInput, requestAddressNavigation,
     openExternalUrl, openAddressInDefaultBrowser, refs,
   }

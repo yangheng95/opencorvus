@@ -23,6 +23,7 @@ import {
   resolveConversationContextSessionTarget, resolveHudConversationSource,
   type HudSurfaceVariant, type TelemetryScope,
 } from "../utils/floating-status-telemetry"
+import { createVisibilityInterval } from "../utils/visibility-interval"
 
 const GLOBAL_USAGE_SOFT_DEBOUNCE_MS = 12_000
 const SESSION_CONTEXT_OPEN_SOFT_DEBOUNCE_MS = 4_000
@@ -90,12 +91,12 @@ export function createHudReadings(variant: () => HudSurfaceVariant = () => "comp
   createEffect(() => {
     const live = targetThroughputState().live
     if (!live?.active || live.firstDeltaAt === null) return
-    setLiveClockMs(performance.now())
-    const timer = window.setInterval(() => {
-      setLiveClockMs(performance.now())
-    }, LIVE_THROUGHPUT_TICK_MS)
+    const tick = () => setLiveClockMs(performance.now())
+    tick()
+    const interval = createVisibilityInterval(tick, LIVE_THROUGHPUT_TICK_MS, { onVisible: tick })
+    interval.start()
     onCleanup(() => {
-      window.clearInterval(timer)
+      interval.dispose()
     })
   })
 

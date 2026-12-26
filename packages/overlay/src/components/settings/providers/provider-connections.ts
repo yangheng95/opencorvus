@@ -112,6 +112,7 @@ export function createProviderConnections() {
       authority,
       directory,
       isCurrentDirectory: (candidate: string) =>
+        !disposed &&
         isApiAuthorityCurrent(authority) &&
         boardStore.selectEpoch === selectionEpoch &&
         scopeGeneration === providerTestScopeGeneration &&
@@ -180,7 +181,7 @@ export function createProviderConnections() {
 
   onCleanup(
     onProviderMutation((mutation) => {
-      if (!isApiAuthorityCurrent(mutation.authority)) return
+      if (disposed || !isApiAuthorityCurrent(mutation.authority)) return
       if (mutation.scope.kind === "project" && mutation.scope.directory !== activeDirectory().trim()) return
       if (mutation.providerIDs === "all") retireAllProviderTests()
       else for (const providerID of mutation.providerIDs) retireProviderTest(providerID)
@@ -382,12 +383,12 @@ export function createProviderConnections() {
           label: item.hint ? `${item.label} - ${item.hint}` : item.label,
         })),
       }),
-    nativeConfirm: (message, opts) => nativeConfirm(message, opts),
+    nativeConfirm: (message, opts) => nativeConfirm(message, { ...opts, openingGuard: owns }),
     nativeOpen,
     externalUrlNeedsUserGesture: getHostTransport().capabilities.ui.externalUrlNeedsUserGesture,
     showLlmNotice: (message, tone = "info", _duration, link) => {
       if (!owns()) return
-      void nativeMessage(message, { title: t("llm.title"), kind: tone, link }).catch((error) => {
+      void nativeMessage(message, { title: t("llm.title"), kind: tone, link, openingGuard: owns }).catch((error) => {
         if (owns()) setFormError(feedback("provider.auth.failed", formatErrorDetails(error)))
       })
     },
@@ -417,6 +418,7 @@ export function createProviderConnections() {
           await nativeMessage(t("llm.status.connected"), {
             title: t("llm.title"),
             kind: "success",
+            openingGuard: owns,
           })
         } catch (error) {
           if (owns()) setFormError(feedback("provider.auth.completed_with_issues", formatErrorDetails(error)))
@@ -464,6 +466,7 @@ export function createProviderConnections() {
         await nativeMessage(t("llm.auth_disconnected"), {
           title: t("llm.title"),
           kind: "success",
+          openingGuard: owns,
         })
       } catch (error) {
         if (owns()) setFormError(feedback("provider.form.error.reload_failed", formatErrorDetails(error)))
@@ -503,6 +506,7 @@ export function createProviderConnections() {
 
   onCleanup(() => {
     formOccurrence += 1
+    providerFormTrigger = undefined
     discoveryRequest?.abort()
     discoveryRevision += 1
     providerTestScopeGeneration += 1

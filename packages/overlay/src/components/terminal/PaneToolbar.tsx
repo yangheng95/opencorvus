@@ -322,6 +322,7 @@ export function PaneToolbar(input: {
               tone="neutral"
               data-ui="terminal-search-toggle"
               aria-pressed={searchOpen()}
+              aria-expanded={searchOpen()}
               title={`${t("terminal.search")} (Ctrl/Cmd+F)`}
               aria-label={t("terminal.search")}
               onClick={toggleSearch}

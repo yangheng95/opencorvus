@@ -124,7 +124,7 @@ export function RsiRightDock() {
                       variant="outline"
                       size="sm"
                       tone="neutral"
-                      disabled={panel.loading}
+                      aria-disabled={panel.loading || undefined}
                       aria-busy={panel.loading || undefined}
                       onClick={() => {
                         if (panel.loading) return

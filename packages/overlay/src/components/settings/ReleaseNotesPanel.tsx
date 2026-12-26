@@ -1,4 +1,4 @@
-import { For, Show, createMemo, createSignal, onCleanup } from "solid-js"
+import { For, Show, createMemo, createSignal, createUniqueId, onCleanup } from "solid-js"
 import { parseChangelog, requireReleaseNotes, standaloneReleaseNotes, type ChangelogEntry } from "@opencorvus-ai/util/changelog"
 import changelog from "../../../../../CHANGELOG.md?raw"
 import { matchesSearchParts, matchesSearchTerms, splitSearchTerms } from "../../services/text-search"
@@ -39,6 +39,7 @@ export default function ReleaseNotesPanel() {
   let versionHeading: HTMLHeadingElement | undefined
   let historySearchInput: HTMLInputElement | undefined
   let focusGeneration = 0
+  const searchKeyboardHintID = `release-notes-search-keyboard-hint-${createUniqueId()}`
   onCleanup(() => {
     focusGeneration += 1
   })
@@ -64,7 +65,7 @@ export default function ReleaseNotesPanel() {
       let target: HTMLElement | undefined
       if (entry) target = versionHeading
       else target = (previous && releaseRow(previous.version)) ?? historySearchInput
-      if (target?.isConnected) target.focus()
+      if (target?.isConnected) target.focus({ preventScroll: Boolean(entry) })
     })
   }
   const summary = (entry: ChangelogEntry, notes: ReturnType<typeof markdownListPreviewItems>) => {
@@ -106,7 +107,7 @@ export default function ReleaseNotesPanel() {
                 inputRef={(element) => (historySearchInput = element)}
                 value={query()}
                 placeholder={t("releases.search")}
-                ariaDescribedBy={hasVersions() ? "release-notes-search-keyboard-hint" : undefined}
+                ariaDescribedBy={hasVersions() ? searchKeyboardHintID : undefined}
                 ariaKeyShortcuts={hasVersions() ? "ArrowUp ArrowDown" : undefined}
                 onValueChange={setQuery}
                 resultFocusTarget={historyNavigation.resultFocusTarget}
@@ -119,7 +120,7 @@ export default function ReleaseNotesPanel() {
             <div class="release-notes-search-status">
               <span>{tc("releases.count", filteredHistory().length)}</span>
               <Show when={hasVersions()}>
-                <span id="release-notes-search-keyboard-hint">{t("releases.search_page_navigation")}</span>
+                <span id={searchKeyboardHintID}>{t("releases.search_page_navigation")}</span>
               </Show>
             </div>
             <SettingsSurface class="release-notes-list">

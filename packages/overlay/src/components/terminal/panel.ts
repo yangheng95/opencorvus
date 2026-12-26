@@ -69,7 +69,9 @@ export function createTerminalPanelController(props: TerminalPanelProps) {
 
   function observePanes(element: HTMLDivElement) {
     panes = element
-    const observer = new ResizeObserver(([entry]) => setWide(entry.contentRect.width >= 640))
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) setWide(entry.contentRect.width >= 640)
+    })
     observer.observe(element)
     onCleanup(() => observer.disconnect())
   }
@@ -86,7 +88,7 @@ export function createTerminalPanelController(props: TerminalPanelProps) {
         onCleanup(() => controller.abort())
         void loadProjectPackageScripts(dir, authority, controller.signal)
           .then((parsed) => {
-            if (controller.signal.aborted || !isApiAuthorityCurrent(authority)) return
+            if (disposed || controller.signal.aborted || !isApiAuthorityCurrent(authority)) return
             if (parsed) setProject(parsed)
           })
           .catch(() => {

@@ -74,21 +74,30 @@ export function renderFileEditorHeader(controller: FileEditorPaneController) {
       <Show when={detachedDraft() && !loading()}>
         <Feedback tone="warning" actions={<>
           <Button type="button" size="sm" tone="neutral" variant="outline"
-            disabled={isBusy() || downloading() || fileEditorReserved()}
+            disabled={fileEditorReserved()}
+            aria-disabled={(isBusy() || downloading()) || undefined}
             aria-busy={downloading() || undefined}
-            onClick={() => void downloadCurrentFile()}>{t("file_editor.download_draft")}</Button>
+            onClick={() => { if (!isBusy() && !downloading() && !fileEditorReserved()) void downloadCurrentFile() }}>
+            {t("file_editor.download_draft")}
+          </Button>
           <Button type="button" size="sm" tone="accent" variant="outline"
-            disabled={isBusy() || !!pendingCell() || fileEditorReserved()}
-            onClick={() => void rebindDraft()}>{t("file_editor.rebind_draft")}</Button>
+            disabled={fileEditorReserved() || !!pendingCell()}
+            aria-disabled={isBusy() || undefined}
+            aria-busy={isBusy() || undefined}
+            onClick={() => { if (!isBusy() && !pendingCell() && !fileEditorReserved()) void rebindDraft() }}>
+            {t("file_editor.rebind_draft")}
+          </Button>
         </>}>{t("file_editor.connection_changed")}</Feedback>
       </Show>
       <div class="file-editor-header-top">
         <div class="file-editor-identity">
           <Show when={target()?.previousDocument}>
             <Button type="button" variant="ghost" size="icon" tone="neutral"
-              disabled={isBusy() || fileEditorReserved()}
+              disabled={fileEditorReserved()}
+              aria-disabled={isBusy() || undefined}
+              aria-busy={isBusy() || undefined}
               title={t("file_editor.return_to_document")} aria-label={t("file_editor.return_to_document")}
-              onClick={() => void returnToPreviousDocument()}>
+              onClick={() => { if (!isBusy() && !fileEditorReserved()) void returnToPreviousDocument() }}>
               <Icon name="nav-back" />
             </Button>
           </Show>
@@ -118,10 +127,14 @@ export function renderFileEditorHeader(controller: FileEditorPaneController) {
                     tone="neutral"
                     class="file-editor-revert"
                     data-ui="file-editor-revert"
-                    disabled={isBusy() || fileEditorReserved()}
+                    disabled={fileEditorReserved()}
+                    aria-disabled={isBusy() || undefined}
+                    aria-busy={isBusy() || undefined}
                     title={t("file_editor.revert_hint")}
                     aria-label={t("file_editor.revert")}
-                    onClick={(event) => void revertDraft(event.currentTarget)}
+                    onClick={(event) => {
+                      if (!isBusy() && !fileEditorReserved()) void revertDraft(event.currentTarget)
+                    }}
                   >
                     <Icon name="rewind" size="compact" />
                     <span>{t("file_editor.revert")}</span>

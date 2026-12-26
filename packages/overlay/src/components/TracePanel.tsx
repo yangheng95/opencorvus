@@ -19,7 +19,8 @@
 // (see Board.tsx for the rationale). Operators wanting cross-session
 // context dump JSON via the per-session Copy button instead.
 
-import { Index, Show, createMemo, createResource, createSignal, onCleanup } from "solid-js"
+import { Index, Show, createEffect, createMemo, createResource, createSignal, onCleanup } from "solid-js"
+import { captureApiAuthority } from "../services/api"
 import {
   fetchSessionTrace,
   fetchTaskTrace,
@@ -146,16 +147,38 @@ function TraceEventRow(props: { event: TraceEvent; defaultOpen?: boolean }) {
   )
 }
 
+function isAbortError(error: unknown): boolean {
+  return (error instanceof DOMException || error instanceof Error) && error.name === "AbortError"
+}
+
 export function TracePanel(props: TracePanelProps) {
   const cacheKey = createMemo(() => props.sessionID
     ? traceCacheKey("session", props.directory, props.sessionID)
     : traceCacheKey("task", props.directory, props.taskID ?? ""))
-  const [resource, { refetch }] = createResource(cacheKey, async (key) => ({
-    key,
-    result: props.sessionID
-      ? await fetchSessionTrace({ sessionID: props.sessionID, directory: props.directory })
-      : await fetchTaskTrace({ taskID: props.taskID ?? "", directory: props.directory }),
-  }))
+  let activeRequest: AbortController | undefined
+  const [resource, { refetch }] = createResource(cacheKey, async (key) => {
+    activeRequest?.abort(new DOMException("Trace fetch superseded", "AbortError"))
+    const controller = new AbortController()
+    activeRequest = controller
+    const authority = captureApiAuthority()
+    try {
+      const result = props.sessionID
+        ? await fetchSessionTrace(
+            { sessionID: props.sessionID, directory: props.directory },
+            { signal: controller.signal, authority },
+          )
+        : await fetchTaskTrace(
+            { taskID: props.taskID ?? "", directory: props.directory },
+            { signal: controller.signal, authority },
+          )
+      return { key, result }
+    } catch (error) {
+      if (controller.signal.aborted || isAbortError(error)) return undefined
+      throw error
+    } finally {
+      if (activeRequest === controller) activeRequest = undefined
+    }
+  })
   const data = () => resource()?.key === cacheKey() ? resource()?.result : undefined
   const events = createMemo<TraceEvent[]>(() => data()?.events ?? [])
   const traceError = createMemo(() => {
@@ -220,8 +243,12 @@ export function TracePanel(props: TracePanelProps) {
       },
     },
   )
-  if (hasTarget()) polling.start()
+  createEffect(() => {
+    if (hasTarget()) polling.start()
+    else polling.stop()
+  })
   onCleanup(() => {
+    activeRequest?.abort(new DOMException("Trace panel unmounted", "AbortError"))
     polling.dispose()
   })
 
@@ -248,8 +275,12 @@ export function TracePanel(props: TracePanelProps) {
               size="icon"
               tone="neutral"
               data-ui="trace-copy"
-              onClick={() => void traceCopy.copy()}
+              onClick={() => {
+                if (!traceCopy.pending()) void traceCopy.copy()
+              }}
               disabled={!hasTarget() || (events().length === 0 && !data())}
+              aria-disabled={traceCopy.pending() || undefined}
+              aria-busy={traceCopy.pending() || undefined}
               data-state={copyState()}
               aria-label={
                 copyState() === "ok"
@@ -267,7 +298,11 @@ export function TracePanel(props: TracePanelProps) {
               size="icon"
               tone="neutral"
               data-ui="trace-refresh"
-              onClick={refresh}
+              aria-disabled={resource.loading || undefined}
+              aria-busy={resource.loading || undefined}
+              onClick={() => {
+                if (!resource.loading) refresh()
+              }}
               aria-label={t("trace.refresh_title")}
             >
               <Icon name="refresh" />
@@ -292,18 +327,18 @@ export function TracePanel(props: TracePanelProps) {
       <Show when={!hasTarget()}>
         <div class="trace-panel-empty">{t("trace.empty_select_task")}</div>
       </Show>
-      <Show when={hasTarget() && resource.loading}>
+      <Show when={hasTarget() && resource.loading && !data()}>
         <div class="trace-panel-empty" role="status" aria-live="polite" aria-busy="true">
           {t("trace.loading")}
         </div>
       </Show>
-      <Show when={hasTarget() && !resource.loading && traceError()}>
+      <Show when={hasTarget() && Boolean(traceError())}>
         <div class="trace-panel-empty trace-panel-empty--error">
           <p>{t("trace.fetch_failed")}</p>
           <p>{traceError()}</p>
         </div>
       </Show>
-      <Show when={hasTarget() && !resource.loading && data()?.ok !== false && events().length === 0}>
+      <Show when={hasTarget() && Boolean(data()) && data()?.ok !== false && events().length === 0}>
         <div class="trace-panel-empty">
           <p>{t("trace.empty_no_events")}</p>
           <Show when={data()?.enabled === false}>

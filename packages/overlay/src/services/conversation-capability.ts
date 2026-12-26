@@ -24,10 +24,11 @@ export async function loadConversationCapability<Experience extends Conversation
   directory: string,
   experience: Experience,
   authority = captureApiAuthority(),
+  signal?: AbortSignal,
 ): Promise<SettingsByExperience[Experience]> {
   assertApiAuthorityCurrent(authority)
   if (!appStore.connected) throw new Error(`Cannot load ${experience} capabilities while disconnected`)
-  return await apiJson<SettingsByExperience[Experience]>(path(directory, experience), { authority })
+  return await apiJson<SettingsByExperience[Experience]>(path(directory, experience), { authority, signal })
 }
 
 export async function updateConversationCapability<Experience extends ConversationExperience>(

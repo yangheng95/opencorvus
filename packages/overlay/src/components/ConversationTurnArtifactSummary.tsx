@@ -41,7 +41,9 @@ function artifactTypeLabel(entry: Entry): string {
 
 function artifactResourceLabel(entry: Entry): string {
   return entry.resource_count > 0
-    ? tc("chat.artifacts.resource_count", entry.resource_count)
+    ? tc("chat.artifacts.resource_count", entry.resource_count, {
+        count: entry.resource_count.toLocaleString(localeTag()),
+      })
     : t(entry.source === "engine_artifact" ? "chat.artifacts.structured" : "chat.artifacts.snapshot")
 }
 
@@ -101,7 +103,21 @@ export function ConversationTurnArtifactSummary(props: { summary: TurnReceipt; o
         <Show when={expanded()}>
           <Show when={!catalog.error} fallback={
             <Feedback tone="error" title={t("chat.artifacts.read_failed")} details={formatErrorDetails(catalog.error)}
-              actions={<Button variant="outline" tone="neutral" size="sm" onClick={() => void refetch()}>{t("common.retry")}</Button>}>
+              actions={
+                <Button
+                  type="button"
+                  variant="outline"
+                  tone="neutral"
+                  size="sm"
+                  aria-disabled={catalog.loading || undefined}
+                  aria-busy={catalog.loading || undefined}
+                  onClick={() => {
+                    if (!catalog.loading) void refetch()
+                  }}
+                >
+                  {t(catalog.loading ? "common.retrying" : "common.retry")}
+                </Button>
+              }>
               {t("chat.artifacts.read_failed_hint")}
             </Feedback>
           }>
@@ -212,13 +228,16 @@ function TurnContents(props: { summary: Summary; onContentChanged?: () => void }
                           <Icon name="panel-right" size="compact" />
                         </Button>
                         <Button
+                          type="button"
                           variant="ghost"
                           tone="neutral"
                           size="icon"
                           aria-label={clipboard.label()}
                           aria-disabled={clipboard.pending() || undefined}
                           aria-busy={clipboard.pending() || undefined}
-                          onClick={() => void clipboard.copy()}
+                          onClick={() => {
+                            if (!clipboard.pending()) void clipboard.copy()
+                          }}
                         >
                           <Icon name={clipboard.copied() ? "check" : "copy"} size="compact" />
                         </Button>

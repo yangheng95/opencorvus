@@ -4,6 +4,7 @@ import { DropdownMenu } from "../ui/DropdownMenu"
 import { createUniqueId, For, Show, type Accessor } from "solid-js"
 import type { WorkLedgerOrganization, WorkLedgerSort } from "@opencorvus-ai/transport-protocol"
 import { openConfigDialog } from "../../services/config-dialog-control"
+import { formatErrorDetails, reportError } from "../../services/diagnostics"
 import { dialogStore } from "../../store/dialog"
 import { activeProjectDirectory } from "../../services/project-directory"
 import { browseDirectory } from "../../services/workspace"
@@ -134,7 +135,7 @@ export function WorkLedgerView(props: WorkLedgerProps & {
           label={t("automations.menu")}
           description={t("work_ledger.tooltip.automations")}
           active={dialogStore.config.open && dialogStore.config.activeTab === "scheduled"}
-          onClick={() => openConfigDialog("scheduled")}
+          onClick={() => void openConfigDialog("scheduled").catch(() => {})}
         />
         <WorkLedgerNavigationAction
           data-ui="work-ledger-expert-squads"
@@ -144,7 +145,7 @@ export function WorkLedgerView(props: WorkLedgerProps & {
           active={
             dialogStore.config.open && ["expert-squad-install", "expert-squad"].includes(dialogStore.config.activeTab)
           }
-          onClick={() => openConfigDialog("expert-squad-install")}
+          onClick={() => void openConfigDialog("expert-squad-install").catch(() => {})}
         />
         <SidebarEvolution />
         <DropdownMenu.Root placement="bottom-start" fitViewport>
@@ -163,7 +164,7 @@ export function WorkLedgerView(props: WorkLedgerProps & {
           </DropdownMenu.Trigger>
           <DropdownMenu.Portal>
             <DropdownMenu.Content>
-              <DropdownMenu.Item as="button" type="button" onSelect={() => openConfigDialog("archive")}>
+              <DropdownMenu.Item as="button" type="button" onSelect={() => void openConfigDialog("archive").catch(() => {})}>
                 <Icon name="archive" />
                 {t("archive.title")}
               </DropdownMenu.Item>
@@ -176,11 +177,11 @@ export function WorkLedgerView(props: WorkLedgerProps & {
                 <Icon name="download" />
                 {t("multica_import.sidebar_action")}
               </DropdownMenu.Item>
-              <DropdownMenu.Item as="button" type="button" onSelect={() => openConfigDialog("channel")}>
+              <DropdownMenu.Item as="button" type="button" onSelect={() => void openConfigDialog("channel").catch(() => {})}>
                 <Icon name="config-channel" />
                 {t("channel.title")}
               </DropdownMenu.Item>
-              <DropdownMenu.Item as="button" type="button" onSelect={() => openConfigDialog("about")}>
+              <DropdownMenu.Item as="button" type="button" onSelect={() => void openConfigDialog("about").catch(() => {})}>
                 <Icon name="interaction-question" />
                 {t("about.title")}
               </DropdownMenu.Item>
@@ -198,7 +199,7 @@ export function WorkLedgerView(props: WorkLedgerProps & {
             dialogStore.config.open &&
             !["scheduled", "expert-squad-install", "expert-squad"].includes(dialogStore.config.activeTab)
           }
-          onClick={() => openConfigDialog("general")}
+          onClick={() => void openConfigDialog("general").catch(() => {})}
         />
       </nav>
       <div
@@ -242,7 +243,9 @@ export function WorkLedgerView(props: WorkLedgerProps & {
               data-ui="work-ledger-locate-current"
               title={t(canLocate() ? "work_ledger.locate_current" : "work_ledger.locate_unavailable")}
               aria-label={t("work_ledger.locate_current")}
-              disabled={loading() || Boolean(error()) || !canLocate()}
+              disabled={Boolean(error()) || !canLocate()}
+              aria-disabled={loading() || undefined}
+              aria-busy={loading() || undefined}
               onClick={(event) => locateCurrentWork(event.currentTarget)}
             >
               <Icon name="locate-current" />
@@ -421,7 +424,16 @@ export function WorkLedgerView(props: WorkLedgerProps & {
                       type="button"
                       class="work-ledger-toolbar-menu-item"
                       data-ui="work-ledger-use-existing-folder"
-                      onSelect={() => void browseDirectory()}
+                      onSelect={() => {
+                        void browseDirectory().catch((cause) => {
+                          reportError({
+                            id: "work-ledger:browse-directory",
+                            title: t("common.error"),
+                            message: cause instanceof Error ? cause.message : String(cause),
+                            details: formatErrorDetails(cause),
+                          })
+                        })
+                      }}
                     >
                       <Icon name="folder" size="medium" />
                       <span>{t("work_ledger.create.existing_folder")}</span>

@@ -204,8 +204,11 @@ export function createRuntimeShell(props: ProjectRuntimeStatusPanelProps) {
                         tone="accent"
                         data-ui="project-init-git"
                         data-busy={gitBusy() ? "true" : "false"}
-                        disabled={gitBusy()}
-                        onClick={(event) => void handleInitGit(event)}
+                        aria-disabled={gitBusy() || undefined}
+                        aria-busy={gitBusy() || undefined}
+                        onClick={(event) => {
+                          if (!gitBusy()) void handleInitGit(event)
+                        }}
                       >
                         <span>{gitBusy() ? t("common.loading") : t("git.init")}</span>
                       </Button>
@@ -478,10 +481,14 @@ export function createRuntimeShell(props: ProjectRuntimeStatusPanelProps) {
                           data-chrome="icon-action"
                           data-ui="project-worktree-delete-all"
                           data-busy={bulkDeleteBusy() ? "true" : "false"}
-                          disabled={!canDeleteAll()}
+                          disabled={!visibleWorktrees().some((item) => item.removable)}
+                          aria-disabled={!canDeleteAll() || undefined}
+                          aria-busy={bulkDeleteBusy() || undefined}
                           title={bulkDeleteBusy() ? t("common.loading") : t("worktree.delete_all")}
                           aria-label={bulkDeleteBusy() ? t("common.loading") : t("worktree.delete_all")}
-                          onClick={(event) => void deleteAllWorktrees(event)}
+                          onClick={(event) => {
+                            if (canDeleteAll()) void deleteAllWorktrees(event)
+                          }}
                         >
                           <Icon name={bulkDeleteBusy() ? "refresh" : "delete"} />
                         </Button>
@@ -517,9 +524,14 @@ export function createRuntimeShell(props: ProjectRuntimeStatusPanelProps) {
                               size="mini"
                               tone="neutral"
                               class="project-worktree-item"
-                              aria-busy={deletingWorktrees().has(item.directory) ? "true" : "false"}
+                              aria-disabled={deletingWorktrees().has(item.directory) || bulkDeleteBusy() || undefined}
+                              aria-busy={deletingWorktrees().has(item.directory) || undefined}
                               title={item.directory}
-                              onClick={() => void openDirectory(item.directory)}
+                              onClick={() => {
+                                if (!deletingWorktrees().has(item.directory) && !bulkDeleteBusy()) {
+                                  void openDirectory(item.directory)
+                                }
+                              }}
                             >
                               <Icon name="git-branch" aria-hidden="true" />
                               <span class="project-worktree-name" title={item.directory}>
@@ -548,12 +560,14 @@ export function createRuntimeShell(props: ProjectRuntimeStatusPanelProps) {
                                     ? t("worktree.in_use")
                                     : t("worktree.delete")
                               }
-                              disabled={
+                              disabled={!item.removable}
+                              aria-disabled={
                                 !gitMetadataFresh() ||
-                                !item.removable ||
                                 deletingWorktrees().has(item.directory) ||
-                                bulkDeleteBusy()
+                                bulkDeleteBusy() ||
+                                undefined
                               }
+                              aria-busy={deletingWorktrees().has(item.directory) || undefined}
                               onClick={(event) => void removeWorktree(item, event)}
                             >
                               <Icon

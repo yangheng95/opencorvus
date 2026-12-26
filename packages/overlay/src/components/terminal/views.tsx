@@ -197,7 +197,7 @@ function TerminalPane(props: TerminalPaneProps) {
           event.preventDefault()
           event.stopPropagation()
           if (!searchOpen()) toggleSearch()
-          else bindings.searchInputRef?.focus({ preventScroll: true })
+          else if (bindings.searchInputRef?.isConnected) bindings.searchInputRef.focus({ preventScroll: true })
         }
       }}
     >
@@ -362,11 +362,14 @@ function TerminalPane(props: TerminalPaneProps) {
                 variant="outline"
                 size="sm"
                 tone="neutral"
-                disabled={status() === "starting"}
+                data-ui="terminal-error-retry"
+                aria-disabled={status() === "starting" || undefined}
                 aria-busy={status() === "starting" || undefined}
-                onClick={() => status() === "missing"
-                  ? void startSession(selectedProfileID() || undefined, { kind: "create" })
-                  : void retrySession()}
+                onClick={() => {
+                  if (status() === "starting") return
+                  if (status() === "missing") void startSession(selectedProfileID() || undefined, { kind: "create" })
+                  else void retrySession()
+                }}
               >
                 {t(status() === "missing" ? "terminal.create" : status() === "disconnected" ? "terminal.reconnect" : "common.retry")}
               </Button>

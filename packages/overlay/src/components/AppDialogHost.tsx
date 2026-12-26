@@ -57,16 +57,17 @@ export function AppDialogHost() {
   const selectOptions = () => (dialogStore.app.selectOptions || []) as AppDialogSelectOption[]
   const selectedOption = () => selectOptions().find((item) => item.value === dialogStore.app.selectValue) ?? null
   const setSelectOption = (option: AppDialogSelectOption | null) => {
-    if (!option) return
+    if (!option || dialogStore.app.submitting) return
     setDialogStore("app", "selectValue", option.value)
     setDialogStore("app", { submitError: "", submitErrorDetails: "" })
   }
   const hasBody = () => Boolean(dialogStore.app.message || dialogStore.app.details || dialogStore.app.submitError)
   const confirm = async () => {
+    if (dialogStore.app.submitting) return
     const epoch = dialogStore.app.epoch
     const settled = await settleAppDialog(true, epoch)
     if (!settled && dialogStore.app.open && dialogStore.app.epoch === epoch && !dialogStore.app.submitting) {
-      inputRef?.focus()
+      if (inputRef?.isConnected) inputRef.focus()
     }
   }
 
@@ -99,8 +100,10 @@ export function AppDialogHost() {
                 variant="outline"
                 size="md"
                 tone="accent"
-                disabled={dialogStore.app.submitting}
+                aria-disabled={dialogStore.app.submitting || undefined}
+                aria-busy={dialogStore.app.submitting || undefined}
                 onClick={() => {
+                  if (dialogStore.app.submitting) return
                   // Synchronous on purpose. The browser transport reaches
                   // window.open before its first await, so this call still
                   // holds the activation from this very click — which is the
@@ -124,8 +127,10 @@ export function AppDialogHost() {
               variant="outline"
               size="md"
               tone="neutral"
-              disabled={dialogStore.app.submitting && !dialogStore.app.cancelWhileSubmitting}
+              aria-disabled={(dialogStore.app.submitting && !dialogStore.app.cancelWhileSubmitting) || undefined}
+              aria-busy={(dialogStore.app.submitting && !dialogStore.app.cancelWhileSubmitting) || undefined}
               onClick={() => {
+                if (dialogStore.app.submitting && !dialogStore.app.cancelWhileSubmitting) return
                 void settleAppDialog(false, dialogStore.app.epoch)
               }}
             >
@@ -139,10 +144,10 @@ export function AppDialogHost() {
             variant="solid"
             size="md"
             tone={dialogStore.app.okTone || "accent"}
-            disabled={dialogStore.app.submitting}
+            aria-disabled={dialogStore.app.submitting || undefined}
             aria-busy={dialogStore.app.submitting || undefined}
             onClick={() => {
-              void confirm()
+              if (!dialogStore.app.submitting) void confirm()
             }}
           >
             {dialogStore.app.submitting
@@ -178,7 +183,6 @@ export function AppDialogHost() {
         classList={{ hidden: dialogStore.app.input !== true }}
         id="appDialogInputField"
         invalid={Boolean(dialogStore.app.inputError)}
-        disabled={dialogStore.app.submitting}
       >
         <TextField.Label id="appDialogInputLabel">
           {dialogStore.app.inputLabel || t("dialog.input")}
@@ -189,13 +193,15 @@ export function AppDialogHost() {
           aria-labelledby="appDialogInputLabel"
           type={dialogStore.app.inputType === "password" ? "password" : "text"}
           autocomplete="off"
-          disabled={dialogStore.app.submitting}
+          readOnly={dialogStore.app.submitting}
+          aria-busy={dialogStore.app.submitting || undefined}
           placeholder={dialogStore.app.inputPlaceholder || ""}
           value={dialogStore.app.inputValue || ""}
           ref={(el) => {
             inputRef = el
           }}
           onInput={(event) => {
+            if (dialogStore.app.submitting) return
             setDialogStore("app", "inputValue", event.currentTarget.value)
             if (dialogStore.app.inputError) setDialogStore("app", "inputError", "")
             if (dialogStore.app.submitError) setDialogStore("app", { submitError: "", submitErrorDetails: "" })
@@ -222,7 +228,8 @@ export function AppDialogHost() {
           optionValue="value"
           optionTextValue="label"
           disallowEmptySelection
-          disabled={dialogStore.app.submitting}
+          readOnly={dialogStore.app.submitting}
+          ariaBusy={dialogStore.app.submitting}
           gutter={4}
           sameWidth
           triggerID="appDialogSelect"

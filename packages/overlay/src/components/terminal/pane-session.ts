@@ -80,6 +80,7 @@ export function createPaneSession(props: TerminalPaneProps) {
     if (primary) clearTerminalTabState(props.tabID)
   }
   let outputStream: StreamHandle | undefined
+  let startController: AbortController | undefined
   let resizeTimer: ReturnType<typeof setTimeout> | undefined
   let copyFeedbackTimer: ReturnType<typeof setTimeout> | undefined
   let sessionGeneration = 0
@@ -300,6 +301,8 @@ export function createPaneSession(props: TerminalPaneProps) {
   function teardownActiveSession(terminateRemote: boolean) {
     ++renameGeneration
     setRenaming(false)
+    startController?.abort()
+    startController = undefined
     resetTerminalOutput()
     clearPorts()
     if (resizeTimer) {
@@ -334,8 +337,10 @@ export function createPaneSession(props: TerminalPaneProps) {
     const owns = captureFocusOwner()
     queueMicrotask(() => {
       if (!owns() || generation !== renameGeneration || !renaming()) return
-      pane.renameInputRef?.focus({ preventScroll: true })
-      pane.renameInputRef?.select()
+      if (pane.renameInputRef?.isConnected) {
+        pane.renameInputRef.focus({ preventScroll: true })
+        pane.renameInputRef.select()
+      }
     })
   }
 
@@ -482,11 +487,14 @@ export function createPaneSession(props: TerminalPaneProps) {
       isApiAuthorityCurrent(authority) &&
       currentDirectory() === directory
     if (reconnect) {
+      startController?.abort()
       resetTerminalOutput()
       outputStream?.close("consumer-dispose")
       outputStream = undefined
       resetInput()
     } else teardownActiveSession(true)
+    const controller = new AbortController()
+    startController = controller
     setStatus("starting")
     setExitCode(null)
     setErrorKey("")
@@ -498,8 +506,8 @@ export function createPaneSession(props: TerminalPaneProps) {
       let availableProfiles = profiles()
       let defaultProfileID = selectedProfileID()
       if (availableProfiles.length === 0 || !defaultProfileID) {
-        const listed = await loadTerminalProfiles(directory, { authority })
-        if (!owns()) return
+        const listed = await loadTerminalProfiles(directory, { authority, signal: controller.signal })
+        if (!owns() || controller.signal.aborted) return
         availableProfiles = listed.profiles
         setProfiles(listed.profiles)
         defaultProfileID =
@@ -674,13 +682,22 @@ export function createPaneSession(props: TerminalPaneProps) {
       })
       return sessionRef
     } catch (error) {
-      if (!owns() || error instanceof ApiAuthorityChangedError) return
+      if (
+        !owns() ||
+        controller.signal.aborted ||
+        error instanceof ApiAuthorityChangedError ||
+        (error instanceof DOMException && error.name === "AbortError")
+      ) {
+        return
+      }
       resetTerminalOutput()
       const next = activeSessionRef ? "disconnected" : "error"
       setStatus(next)
       setErrorKey(next === "disconnected" ? "terminal.stream_error" : "terminal.start_failed")
       setErrorDetails(formatErrorDetails(error))
       publishTabState(next)
+    } finally {
+      if (startController === controller) startController = undefined
     }
   }
 

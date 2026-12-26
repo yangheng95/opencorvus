@@ -1,4 +1,4 @@
-import { For, Show } from "solid-js"
+import { For, onCleanup, Show } from "solid-js"
 import { localeTag, t, tc } from "../../utils/i18n"
 import { isFormSubmitShortcut, isPlainEscapeKey } from "../../utils/keyboard"
 import { Icon } from "../ui/Icon"
@@ -25,16 +25,29 @@ export function renderDockOverflow(controller: DockController, props: RightDockP
     tabLabel,
     bindings,
   } = controller
+  let focusFilterTimer: ReturnType<typeof setTimeout> | undefined
+  const clearFocusFilterTimer = () => {
+    if (focusFilterTimer !== undefined) {
+      clearTimeout(focusFilterTimer)
+      focusFilterTimer = undefined
+    }
+  }
+  onCleanup(clearFocusFilterTimer)
+  const focusTabSwitcherFilter = () => {
+    if (props.overflowMenuOpen() && bindings.tabSwitcherInputEl?.isConnected) {
+      bindings.tabSwitcherInputEl.focus({ preventScroll: true })
+    }
+  }
   return (
     <div class="right-dock-more-wrap" data-show={String(showTabSwitcherButton())}>
       <DropdownMenu.Root
         open={props.overflowMenuOpen()}
         onOpenChange={(open) => {
+          clearFocusFilterTimer()
           if (open) {
             bindings.overflowActivation = undefined
             props.onAddMenuOpenChange(false)
             setTabSwitcherQuery("")
-            queueMicrotask(() => bindings.tabSwitcherInputEl?.focus({ preventScroll: true }))
           }
           props.onOverflowMenuOpenChange(open)
         }}
@@ -74,9 +87,25 @@ export function renderDockOverflow(controller: DockController, props: RightDockP
           <DropdownMenu.Content
             class="right-dock-menu right-dock-overflow-menu"
             data-ui="right-dock-overflow-menu"
+            onOpenAutoFocus={(event) => {
+              if (!bindings.tabSwitcherInputEl?.isConnected) return
+              event.preventDefault()
+              focusTabSwitcherFilter()
+              clearFocusFilterTimer()
+              // Kobalte's MenuContentBase schedules `createSelectableList` deferAutoFocus
+              // in an earlier `onMount` `setTimeout(..., 0)` which steals focus to the first
+              // item; queuing our timer inside `onOpenAutoFocus` runs strictly after it.
+              focusFilterTimer = setTimeout(() => {
+                focusFilterTimer = undefined
+                focusTabSwitcherFilter()
+              }, 0)
+            }}
             onCloseAutoFocus={onOverflowMenuCloseAutoFocus}
           >
-            <div class="right-dock-overflow-search">
+            <div
+              class="right-dock-overflow-search"
+              onFocusIn={(event) => event.stopPropagation()}
+            >
               <SearchField
                 size="sm"
                 clearable

@@ -100,10 +100,13 @@ export function OperationHistory(input: { model: GenomeModel }) {
                             tone="neutral"
                             size="sm"
                             variant="outline"
-                            disabled={!!busyAction()}
-                            onClick={() =>
-                              void runAction("cancel", () => cancelRsiOperation(operation().operationID, identity()))
-                            }
+                            aria-disabled={Boolean(busyAction()) || undefined}
+                            aria-busy={busyAction() === "cancel" || undefined}
+                            onClick={() => {
+                              if (!busyAction()) {
+                                void runAction("cancel", () => cancelRsiOperation(operation().operationID, identity()))
+                              }
+                            }}
                           >
                             {t("rsi.operation.cancel")}
                           </Button>

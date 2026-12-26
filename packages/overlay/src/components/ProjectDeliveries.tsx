@@ -206,8 +206,12 @@ export function ProjectDeliveriesPanel() {
     summaryAbort?.abort()
     const controller = new AbortController()
     summaryAbort = controller
-    const summaries = await resolveInteractiveArtifactSummaries(lookup, controller.signal)
-    return { source: lookup, summaries }
+    try {
+      const summaries = await resolveInteractiveArtifactSummaries(lookup, controller.signal)
+      return { source: lookup, summaries }
+    } finally {
+      if (summaryAbort === controller) summaryAbort = undefined
+    }
   })
   const deliveries = createMemo(() => {
     const directory = activeProjectDirectory().trim()

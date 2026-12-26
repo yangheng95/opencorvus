@@ -222,9 +222,11 @@ export function TextDiffView(props: {
           <code>{hunk().header}</code>
           <Show when={props.gitScope}>
             {scope => (
-              <Button type="button" variant="outline" tone="neutral" size="sm" disabled={props.git?.busy}
+              <Button type="button" variant="outline" tone="neutral" size="sm"
+                aria-disabled={props.git?.busy || undefined}
+                aria-busy={props.git?.busy || undefined}
                 data-ui={scope() === "staged" ? "git-unstage-hunk" : "git-stage-hunk"}
-                onClick={() => props.git?.index(scope(), { patch: buildSingleHunkPatch(props.path!, hunk()) })}>
+                onClick={() => { if (!props.git?.busy) props.git?.index(scope(), { patch: buildSingleHunkPatch(props.path!, hunk()) }) }}>
                 {t(scope() === "staged" ? "git_review.unstage_hunk" : "git_review.stage_hunk")}
               </Button>
             )}

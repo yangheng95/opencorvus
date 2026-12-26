@@ -102,12 +102,14 @@ export default function RsiQualification(props: {
       },
     }
   })
+  const qualifyBusy = () => submitting() || props.busyAction === "qualify"
+  const busy = () => Boolean(props.busyAction) || submitting()
   return (
     <Disclosure.Root class="rsi-sub-disclosure" variant="surface" size="sm" data-ui="rsi-qualification">
       <Disclosure.Trigger indicatorPosition="end">
         <span>{t("rsi.qualify.title")}</span>
       </Disclosure.Trigger>
-      <Disclosure.Content class="rsi-sub-disclosure__body" inert={props.busyAction === "qualify"}>
+      <Disclosure.Content class="rsi-sub-disclosure__body" aria-busy={qualifyBusy() || undefined}>
         <Show when={props.replayIsolation && !props.replayIsolation.available}>
           <Feedback tone="warning" data-ui="rsi-replay-isolation-notice">
             {t("rsi.qualify.isolation_unavailable", {
@@ -123,6 +125,7 @@ export default function RsiQualification(props: {
             ariaLabel={t("rsi.qualify.source")}
             placeholder={t("rsi.qualify.source")}
             onChange={(value) => {
+              if (qualifyBusy()) return
               setSubmitted()
               select(value)
               setFile("")
@@ -144,6 +147,7 @@ export default function RsiQualification(props: {
                       spellcheck={false}
                       autocomplete="off"
                       autocapitalize="off"
+                      readOnly={qualifyBusy()}
                       value={family()}
                       onInput={(e) => setFamily(e.currentTarget.value)}
                     />
@@ -155,6 +159,7 @@ export default function RsiQualification(props: {
                       value={bucket()}
                       ariaLabel={t("rsi.qualify.use")}
                       onChange={(value) => {
+                        if (qualifyBusy()) return
                         const option = buckets().find((b) => b.value === value)
                         if (option) setBucket(option.value)
                       }}
@@ -166,6 +171,7 @@ export default function RsiQualification(props: {
                       spellcheck={false}
                       autocomplete="off"
                       autocapitalize="off"
+                      readOnly={qualifyBusy()}
                       value={file()}
                       onInput={(e) => setFile(e.currentTarget.value)}
                     />
@@ -182,7 +188,10 @@ export default function RsiQualification(props: {
                       ]}
                       value={format()}
                       ariaLabel={t("rsi.qualify.format")}
-                      onChange={setFormat}
+                      onChange={(value) => {
+                        if (qualifyBusy()) return
+                        setFormat(value)
+                      }}
                     />
                   </div>
                 </div>
@@ -191,6 +200,7 @@ export default function RsiQualification(props: {
                   <TextField.TextArea
                     rows={4}
                     spellcheck={false}
+                    readOnly={qualifyBusy()}
                     value={expected()}
                     onInput={(e) => setExpected(e.currentTarget.value)}
                   />
@@ -202,7 +212,10 @@ export default function RsiQualification(props: {
                   <Checkbox
                     class="rsi-qualify-memory"
                     checked={includeInitialSessionMemory()}
-                    onChange={setIncludeInitialSessionMemory}
+                    onChange={(checked) => {
+                      if (qualifyBusy()) return
+                      setIncludeInitialSessionMemory(checked)
+                    }}
                     description={t("rsi.qualify.include_memory_help")}
                   >
                     {t("rsi.qualify.include_memory")}
@@ -215,11 +228,12 @@ export default function RsiQualification(props: {
                     size="sm"
                     variant="solid"
                     tone="accent"
-                    disabled={!!props.busyAction || submitting() || !request()}
-                    aria-busy={submitting() || props.busyAction === "qualify" || undefined}
+                    disabled={!request()}
+                    aria-disabled={busy() || undefined}
+                    aria-busy={qualifyBusy() || undefined}
                     onClick={async () => {
                       const input = request()
-                      if (!input || submitting()) return
+                      if (!input || busy()) return
                       const submittedSource = selected()
                       setSubmitting(true)
                       try {

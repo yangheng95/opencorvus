@@ -23,8 +23,13 @@ function createControl(identity: ComputerOwner) {
   const [operation, setOperation] = createSignal<"takeover" | "return">()
   const [operationError, setOperationError] = createSignal("")
   let refreshPending = false
+  let disposed = false
+  onCleanup(() => {
+    disposed = true
+  })
 
   function invalidate() {
+    if (disposed) return
     if (operation()) refreshPending = true
     else if (ownership() !== null) void refetch()
   }
@@ -37,15 +42,16 @@ function createControl(identity: ComputerOwner) {
   ))
 
   async function run(kind: "takeover" | "return") {
-    if (operation() || status.loading || !ownership()) return
+    if (disposed || operation() || status.loading || !ownership()) return
     setOperation(kind)
     setOperationError("")
     try {
       const result = await (kind === "takeover" ? takeOverComputer(identity) : returnComputerControl(identity))
-      mutate(result)
+      if (!disposed) mutate(result)
     } catch (error) {
-      setOperationError(message(error))
+      if (!disposed) setOperationError(message(error))
     } finally {
+      if (disposed) return
       setOperation()
       if (refreshPending) {
         refreshPending = false
@@ -55,6 +61,7 @@ function createControl(identity: ComputerOwner) {
   }
 
   function refresh() {
+    if (disposed || status.loading || operation()) return
     setOperationError("")
     void refetch()
   }
@@ -162,7 +169,9 @@ export function ComputerControlSurface(props: ComputerIdentity) {
                 variant="solid"
                 size="sm"
                 tone="accent"
-                disabled={Boolean(control().operation()) || control().status.loading || !ownership()}
+                disabled={!ownership()}
+                aria-disabled={Boolean(control().operation()) || control().status.loading || undefined}
+                aria-busy={control().operation() === "takeover" || undefined}
                 onClick={() => control().run("takeover")}
               >
                 {control().operation() === "takeover" ? t("computer.control.switching") : t("computer.control.takeover")}
@@ -174,7 +183,9 @@ export function ComputerControlSurface(props: ComputerIdentity) {
               variant="solid"
               size="sm"
               tone="accent"
-              disabled={Boolean(control().operation()) || control().status.loading || !ownership()}
+              disabled={!ownership()}
+              aria-disabled={Boolean(control().operation()) || control().status.loading || undefined}
+              aria-busy={control().operation() === "return" || undefined}
               onClick={() => control().run("return")}
             >
               {control().operation() === "return" ? t("computer.control.switching") : t("computer.control.return")}
@@ -185,7 +196,8 @@ export function ComputerControlSurface(props: ComputerIdentity) {
             variant="outline"
             size="sm"
             tone="neutral"
-            disabled={control().status.loading || Boolean(control().operation())}
+            aria-disabled={control().status.loading || Boolean(control().operation()) || undefined}
+            aria-busy={control().status.loading || undefined}
             onClick={() => control().refresh()}
           >
             {t("common.refresh")}

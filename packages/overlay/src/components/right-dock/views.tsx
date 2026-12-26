@@ -42,8 +42,11 @@ export function RightDock(props: RightDockProps): JSX.Element {
               title={t("file_editor.save_all_hint", {
                 count: (props.dirtyFileCount?.() ?? 0).toLocaleString(localeTag()),
               })}
-              disabled={saving()}
-              onClick={() => void saveAll()}
+              aria-disabled={saving() || undefined}
+              aria-busy={saving() || undefined}
+              onClick={() => {
+                if (!saving()) void saveAll()
+              }}
             >
               <Icon name="check" size="compact" />
               <span>

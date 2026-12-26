@@ -32,8 +32,16 @@ export function VcsCommitForm(props: {
         <Feedback
           tone="warning"
           actions={
-            <Button type="button" variant="outline" size="sm" tone="neutral" disabled={!git.info() || git.busy()}
-              onClick={git.confirm}>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              tone="neutral"
+              disabled={!git.info()}
+              aria-disabled={git.busy() || undefined}
+              aria-busy={git.busy() || undefined}
+              onClick={git.confirm}
+            >
               {t("project_runtime.git_use_current_branch", { branch: props.branchLabel })}
             </Button>
           }
@@ -47,13 +55,23 @@ export function VcsCommitForm(props: {
             <Show when={git.scopeChanged() && !git.branchChanged()} fallback={
               <span class="changes-commit-drawer__title">{scopeLabel()}</span>
             }>
-              <Button type="button" variant="outline" tone="neutral" size="sm" disabled={git.busy()}
-                onClick={git.confirm}>{scopeLabel()}</Button>
+              <Button
+                type="button"
+                variant="outline"
+                tone="neutral"
+                size="sm"
+                aria-disabled={git.busy() || undefined}
+                aria-busy={git.busy() || undefined}
+                onClick={git.confirm}
+              >
+                {scopeLabel()}
+              </Button>
             </Show>
           </Show>
           <Button type="button" variant="ghost" tone="neutral" size="sm"
             data-ui={drawer ? "changes-commit-generate" : "project-runtime-regenerate-commit-message"}
-            disabled={!git.generating() && (!git.ready() || !git.scope() || git.scopeChanged())}
+            disabled={!git.generating() && (!git.staticReady() || !git.scope() || git.scopeChanged())}
+            aria-disabled={(!git.generating() && git.busy()) || undefined}
             aria-busy={git.generating() || undefined}
             onClick={git.generate}>
             <Icon name={git.generating() ? "loading" : "refresh"} size="compact" />
@@ -89,7 +107,8 @@ export function VcsCommitForm(props: {
             tone={drawer ? "accent" : "neutral"}
             class={drawer ? undefined : "project-runtime-git-dialog-action"}
             data-ui={drawer ? "changes-commit-submit" : "project-runtime-commit"}
-            disabled={!git.canCommit()}
+            disabled={!git.staticCanCommit()}
+            aria-disabled={(git.busy() || git.generating()) || undefined}
             aria-busy={pending("commit") || undefined}
             onClick={() => void git.run("commit")}
           >
@@ -105,7 +124,8 @@ export function VcsCommitForm(props: {
               tone="neutral"
               class={drawer ? undefined : "project-runtime-git-dialog-action"}
               data-ui={drawer ? "changes-commit-push" : "project-runtime-commit-and-push"}
-              disabled={!git.canCommit()}
+              disabled={!git.staticCanCommit()}
+              aria-disabled={(git.busy() || git.generating()) || undefined}
               aria-busy={pending("commitAndPush") || undefined}
               onClick={() => void git.run("commitAndPush")}
             >
@@ -122,7 +142,8 @@ export function VcsCommitForm(props: {
             tone="neutral"
             class={drawer ? undefined : "project-runtime-git-dialog-action"}
             data-ui="project-runtime-push"
-            disabled={!git.ready() || git.generating()}
+            disabled={!git.staticReady()}
+            aria-disabled={(git.busy() || git.generating()) || undefined}
             aria-busy={pending("push") || undefined}
             onClick={() => void git.run("push")}
           >

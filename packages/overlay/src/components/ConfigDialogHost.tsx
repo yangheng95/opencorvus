@@ -386,7 +386,7 @@ export function ConfigDialogHost(props: ConfigDialogHostProps) {
       // Dismissable layers on document own the first Escape inside a popup.
       if (event.defaultPrevented || !(event.target instanceof Node) || !page?.contains(event.target)) return
       event.preventDefault()
-      void closeSettings()
+      void closeSettings().catch(() => {})
     },
   })
   createEffect(
@@ -524,7 +524,7 @@ export function ConfigDialogHost(props: ConfigDialogHostProps) {
               tone="neutral"
               class="config-back-button oc-navigation-row"
               data-ui="config-back-to-app"
-              onClick={closeSettings}
+              onClick={() => void closeSettings().catch(() => {})}
             >
               <Icon name="nav-back" size="medium" />
               <span>{t("settings.back_to_app")}</span>

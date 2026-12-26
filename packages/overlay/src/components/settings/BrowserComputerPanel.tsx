@@ -240,7 +240,7 @@ export default function BrowserComputerPanel() {
     if (endpointIssue) {
       setCdpEndpointError(endpointIssue)
       setSaving(false)
-      cdpEndpointInput?.focus()
+      if (cdpEndpointInput?.isConnected) cdpEndpointInput.focus()
       return
     }
 
@@ -547,7 +547,8 @@ export default function BrowserComputerPanel() {
                 size="sm"
                 tone="neutral"
                 data-ui="settings-computer-health-recheck"
-                disabled={health.loading || !appStore.connected || !directory()}
+                disabled={!appStore.connected || !directory()}
+                aria-disabled={health.loading || undefined}
                 aria-busy={health.loading || undefined}
                 onClick={() => {
                   if (!health.loading && healthSource()) void refetchHealth()
@@ -601,8 +602,11 @@ export default function BrowserComputerPanel() {
           size="sm"
           tone="neutral"
           data-ui="settings-automation-reset"
-          disabled={!dirty() || saving()}
-          onClick={resetDraft}
+          disabled={!dirty()}
+          aria-disabled={saving() || undefined}
+          onClick={() => {
+            if (!saving()) resetDraft()
+          }}
         >
           {t("automation.reset")}
         </Button>
@@ -612,9 +616,12 @@ export default function BrowserComputerPanel() {
           size="sm"
           tone="accent"
           data-ui="settings-automation-save"
-          disabled={!canSave()}
+          disabled={!ready() || !dirty()}
+          aria-disabled={saving() || Boolean(extension()?.busy()) || undefined}
           aria-busy={saving() || undefined}
-          onClick={() => void saveChanges()}
+          onClick={() => {
+            if (canSave()) void saveChanges()
+          }}
         >
           {saving() ? t("common.saving") : t("common.save")}
         </Button>

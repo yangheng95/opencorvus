@@ -20,22 +20,34 @@ function stopMetaClick(event: MouseEvent): void {
 export function CardErrorReasonIndicator(props: { reason: string; details?: string; cancelled?: boolean }) {
   const display = () => assistantFailureDisplay(props.reason, props.details)
   const [copyFeedback, setCopyFeedback] = createSignal<"copied" | "failed" | null>(null)
+  const [copying, setCopying] = createSignal(false)
   let copyFeedbackTimer: number | undefined
+  let disposed = false
 
   onCleanup(() => {
+    disposed = true
     if (copyFeedbackTimer !== undefined) window.clearTimeout(copyFeedbackTimer)
   })
 
   async function copyReason(): Promise<void> {
-    if (copyFeedbackTimer !== undefined) window.clearTimeout(copyFeedbackTimer)
+    if (copying() || disposed) return
+    if (copyFeedbackTimer !== undefined) {
+      window.clearTimeout(copyFeedbackTimer)
+      copyFeedbackTimer = undefined
+    }
+    setCopying(true)
     try {
       await copyText([props.reason, props.details].filter(Boolean).join("\n\n"))
+      if (disposed) return
       setCopyFeedback("copied")
     } catch {
+      if (disposed) return
       setCopyFeedback("failed")
+    } finally {
+      if (!disposed) setCopying(false)
     }
     copyFeedbackTimer = window.setTimeout(() => {
-      setCopyFeedback(null)
+      if (!disposed) setCopyFeedback(null)
       copyFeedbackTimer = undefined
     }, 1400)
   }
@@ -58,10 +70,12 @@ export function CardErrorReasonIndicator(props: { reason: string; details?: stri
         data-chrome="icon-action"
         data-ui="card-error-reason"
         data-copy-feedback={copyFeedback() ?? undefined}
+        aria-disabled={copying() || undefined}
+        aria-busy={copying() || undefined}
         aria-label={feedbackText()}
         onClick={(event: MouseEvent) => {
           event.stopPropagation()
-          void copyReason()
+          if (!copying()) void copyReason()
         }}
       >
         <Icon name={copyFeedback() === "copied" ? "check" : props.cancelled ? "copy" : "error-reason"} size="medium" />

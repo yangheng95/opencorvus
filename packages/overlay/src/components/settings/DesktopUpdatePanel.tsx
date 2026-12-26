@@ -44,9 +44,11 @@ export default function DesktopUpdatePanel() {
                 variant="outline"
                 size="sm"
                 tone="neutral"
-                disabled={updateBusy()}
+                aria-disabled={updateBusy() || undefined}
                 aria-busy={desktopUpdateChecking() || undefined}
-                onClick={() => void checkDesktopUpdate()}
+                onClick={() => {
+                  if (!updateBusy()) void checkDesktopUpdate()
+                }}
               >
                 {desktopUpdateChecking() ? t("about.update_checking") : t("about.update_check")}
               </Button>
@@ -79,9 +81,11 @@ export default function DesktopUpdatePanel() {
                       variant="solid"
                       size="sm"
                       tone="accent"
-                      disabled={updateBusy()}
+                      aria-disabled={updateBusy() || undefined}
                       aria-busy={desktopUpdateInstalling() || undefined}
-                      onClick={() => void confirmAndInstallDesktopUpdate()}
+                      onClick={() => {
+                        if (!updateBusy()) void confirmAndInstallDesktopUpdate()
+                      }}
                     >
                       {t("about.update_restart")}
                     </Button>
@@ -91,9 +95,11 @@ export default function DesktopUpdatePanel() {
                       variant="solid"
                       size="sm"
                       tone="accent"
-                      disabled={updateBusy()}
+                      aria-disabled={updateBusy() || undefined}
                       aria-busy={desktopUpdateDownloading() || undefined}
-                      onClick={() => void downloadDesktopUpdate()}
+                      onClick={() => {
+                        if (!updateBusy()) void downloadDesktopUpdate()
+                      }}
                     >
                       {t("about.update_download")}
                     </Button>

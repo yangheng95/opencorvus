@@ -124,19 +124,16 @@ export default function AppearancePanel() {
       value: "0.9",
       label: t("settings.scale.compact"),
       title: formatPercent(90, 0),
-      disabled: isPending("zoom"),
     },
     {
       value: "1",
       label: t("settings.scale.standard"),
       title: formatPercent(100, 0),
-      disabled: isPending("zoom"),
     },
     {
       value: "1.1",
       label: t("settings.scale.comfortable"),
       title: formatPercent(110, 0),
-      disabled: isPending("zoom"),
     },
   ])
 
@@ -173,8 +170,17 @@ export default function AppearancePanel() {
                       name={themeGroupName}
                       value={theme.id}
                       checked={selected()}
-                      disabled={isPending("theme")}
-                      onChange={() => void handleThemeChange(theme.id)}
+                      aria-disabled={isPending("theme") || undefined}
+                      onClick={(event) => {
+                        if (isPending("theme")) event.preventDefault()
+                      }}
+                      onChange={(event) => {
+                        if (isPending("theme")) {
+                          event.currentTarget.checked = selected()
+                          return
+                        }
+                        void handleThemeChange(theme.id)
+                      }}
                     />
                     <span class="appearance-theme-card__stage" aria-hidden="true">
                       <span class="appearance-theme-card__rail">
@@ -211,7 +217,8 @@ export default function AppearancePanel() {
               value={settingsStore.locale}
               ariaLabel={t("settings.language")}
               testid="settings-appearance-locale"
-              disabled={isPending("locale")}
+              readOnly={isPending("locale")}
+              ariaBusy={isPending("locale")}
               onChange={(value) => void handleLocaleChange(value)}
             />
           }
@@ -226,6 +233,8 @@ export default function AppearancePanel() {
               size="sm"
               options={scaleOptions()}
               value={zoomPresetValue(settingsStore.zoom) as ScalePresetValue}
+              readOnly={isPending("zoom")}
+              ariaBusy={isPending("zoom")}
               ariaLabel={t("settings.scale")}
               onChange={(value) => void handleZoomChange(value)}
             />

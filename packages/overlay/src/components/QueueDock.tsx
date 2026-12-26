@@ -1,5 +1,5 @@
 import { createEffect, createMemo, createSignal, createUniqueId, For, onCleanup, Show } from "solid-js"
-import { ApiError, captureApiAuthority } from "../services/api"
+import { ApiAuthorityChangedError, ApiError, captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
 import {
   clearSessionInbox,
   editSessionInboxItem,
@@ -69,6 +69,10 @@ export function QueueDock(props: QueueDockProps) {
   const [mutatingID, setMutatingID] = createSignal<string | null>(null)
   const [bulkBusy, setBulkBusy] = createSignal<"resume" | "clear" | null>(null)
   const [errorMessage, setErrorMessage] = createSignal<string | null>(null)
+  let disposed = false
+  onCleanup(() => {
+    disposed = true
+  })
 
   const view = createMemo(() => sessionInboxView(props.sessionID))
   const nextStep = createMemo(() => view()?.nextStep ?? [])
@@ -145,26 +149,29 @@ export function QueueDock(props: QueueDockProps) {
   ): Promise<boolean> {
     if (!canMutate()) return false
     const sessionID = props.sessionID
+    const directory = props.directory
+    const authority = captureApiAuthority()
+    const owns = () => !disposed && props.sessionID === sessionID && isApiAuthorityCurrent(authority)
     setMutatingID(itemID)
     setErrorMessage(null)
     try {
       await fn()
-      return true
+      return owns()
     } catch (error) {
-      if (props.sessionID !== sessionID) return false
+      if (!owns() || error instanceof ApiAuthorityChangedError) return false
       if (error instanceof ApiError && error.status === 409) {
         try {
-          await getSessionInbox({ sessionID, directory: props.directory })
+          await getSessionInbox({ sessionID, directory, authority })
           // The refreshed row presents the actual versions for comparison.
           if (inboxConflictName(error) === "SessionInboxEditConflictError") return false
         } catch {
           // Keep the draft and report that the latest version could not be read.
         }
       }
-      if (props.sessionID === sessionID) setErrorMessage(describeInboxError(error, fallbackError))
+      if (owns()) setErrorMessage(describeInboxError(error, fallbackError))
       return false
     } finally {
-      setMutatingID((current) => (current === itemID ? null : current))
+      if (!disposed) setMutatingID((current) => (current === itemID ? null : current))
     }
   }
 
@@ -191,35 +198,45 @@ export function QueueDock(props: QueueDockProps) {
 
   async function handleResumeAll() {
     if (!canMutate() || resumeDisabled()) return
+    const sessionID = props.sessionID
+    const authority = captureApiAuthority()
+    const owns = () => !disposed && props.sessionID === sessionID && isApiAuthorityCurrent(authority)
     setBulkBusy("resume")
     setErrorMessage(null)
     try {
       await resumeSessionInbox({
-        sessionID: props.sessionID,
+        sessionID,
         directory: props.directory,
-        authority: captureApiAuthority(),
+        authority,
       })
     } catch (error) {
-      setErrorMessage(describeInboxError(error, t("queue.error_resume_failed")))
+      if (owns() && !(error instanceof ApiAuthorityChangedError)) {
+        setErrorMessage(describeInboxError(error, t("queue.error_resume_failed")))
+      }
     } finally {
-      setBulkBusy(null)
+      if (!disposed) setBulkBusy((current) => (current === "resume" ? null : current))
     }
   }
 
   async function handleClearAll() {
     if (!canMutate() || anyActionBusy()) return
+    const sessionID = props.sessionID
+    const authority = captureApiAuthority()
+    const owns = () => !disposed && props.sessionID === sessionID && isApiAuthorityCurrent(authority)
     setBulkBusy("clear")
     setErrorMessage(null)
     try {
       await clearSessionInbox({
-        sessionID: props.sessionID,
+        sessionID,
         directory: props.directory,
-        authority: captureApiAuthority(),
+        authority,
       })
     } catch (error) {
-      setErrorMessage(describeInboxError(error, t("queue.error_clear_failed")))
+      if (owns() && !(error instanceof ApiAuthorityChangedError)) {
+        setErrorMessage(describeInboxError(error, t("queue.error_clear_failed")))
+      }
     } finally {
-      setBulkBusy(null)
+      if (!disposed) setBulkBusy((current) => (current === "clear" ? null : current))
     }
   }
 
@@ -231,16 +248,19 @@ export function QueueDock(props: QueueDockProps) {
     hint?: string
     title?: string
     accent?: boolean
-    disabled: boolean
+    disabled?: boolean
+    busy?: boolean
     onClick: () => void
   }) {
+    const unavailable = () => Boolean(action.disabled)
+    const busy = () => Boolean(action.busy)
     return (
       <Tooltip.Root
         openDelay={320}
         placement="top"
         gutter={6}
         fitViewport
-        disabled={action.disabled}
+        disabled={unavailable() || busy()}
         triggerOnFocusOnly={tooltipInput.focusOnly()}
       >
         <Tooltip.Trigger
@@ -253,9 +273,13 @@ export function QueueDock(props: QueueDockProps) {
           data-ui={action.id}
           aria-label={action.label}
           title={action.title}
-          disabled={action.disabled}
+          disabled={unavailable()}
+          aria-disabled={busy() || undefined}
+          aria-busy={busy() || undefined}
           onPointerEnter={tooltipInput.trackPointer}
-          onClick={action.onClick}
+          onClick={() => {
+            if (!unavailable() && !busy()) action.onClick()
+          }}
         >
           <Icon name={action.icon} size="compact" />
         </Tooltip.Trigger>
@@ -398,7 +422,17 @@ export function QueueDock(props: QueueDockProps) {
                 <div class="oc-queue-dock__comparison-heading">
                   <span role="status">{t("queue.edit_conflict")}</span>
                   <div class="oc-queue-dock__choices">
-                    <Button type="button" variant="ghost" size="mini" tone="neutral" disabled={anyActionBusy()} onClick={cancelEdit}>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="mini"
+                      tone="neutral"
+                      aria-disabled={anyActionBusy() || undefined}
+                      aria-busy={anyActionBusy() || undefined}
+                      onClick={() => {
+                        if (!anyActionBusy()) cancelEdit()
+                      }}
+                    >
                       {t("queue.keep_saved")}
                     </Button>
                     <Button
@@ -406,8 +440,12 @@ export function QueueDock(props: QueueDockProps) {
                       variant="ghost"
                       size="mini"
                       tone="accent"
-                      disabled={anyActionBusy() || !editing()?.text.trim()}
-                      onClick={() => void saveEdit(editing(), entryEditableText(entry))}
+                      disabled={!editing()?.text.trim()}
+                      aria-disabled={anyActionBusy() || undefined}
+                      aria-busy={mutatingID() === entry.id || undefined}
+                      onClick={() => {
+                        if (!anyActionBusy() && editing()?.text.trim()) void saveEdit(editing(), entryEditableText(entry))
+                      }}
                     >
                       {t("queue.save_mine")}
                     </Button>
@@ -423,7 +461,8 @@ export function QueueDock(props: QueueDockProps) {
               data-ui="queue-dock-inline-editor"
               aria-label={t("queue.edit_input_aria")}
               value={editing()?.text ?? ""}
-              disabled={anyActionBusy()}
+              readOnly={anyActionBusy()}
+              aria-busy={mutatingID() === entry.id || undefined}
               ref={(el) => {
                 queueMicrotask(() => {
                   if (!el.isConnected) return
@@ -464,14 +503,16 @@ export function QueueDock(props: QueueDockProps) {
                       id="queue-dock-move-up"
                       icon="chevron-up"
                       label={t("queue.move_up")}
-                      disabled={anyActionBusy() || moveIndex() === 0}
+                      disabled={moveIndex() === 0}
+                      busy={anyActionBusy()}
                       onClick={() => moveBy(-1)}
                     />
                     <RowAction
                       id="queue-dock-move-down"
                       icon="chevron-down"
                       label={t("queue.move_down")}
-                      disabled={anyActionBusy() || moveIndex() >= movable().length - 1}
+                      disabled={moveIndex() >= movable().length - 1}
+                      busy={anyActionBusy()}
                       onClick={() => moveBy(1)}
                     />
                   </Show>
@@ -482,7 +523,8 @@ export function QueueDock(props: QueueDockProps) {
                       icon="edit"
                       label={t("queue.edit")}
                       title={!entry.editable ? t("queue.edit_unsupported") : undefined}
-                      disabled={anyActionBusy() || !entry.editable}
+                      disabled={!entry.editable}
+                      busy={anyActionBusy()}
                       onClick={() => {
                         if (entry.editable) {
                           focusEditorID = entry.id
@@ -499,7 +541,7 @@ export function QueueDock(props: QueueDockProps) {
                       label={t(notice() ? "queue.steer_notice" : "queue.steer_now")}
                       hint={t(notice() ? "queue.steer_notice_hint" : "queue.steer_now_hint")}
                       accent
-                      disabled={anyActionBusy()}
+                      busy={anyActionBusy()}
                       onClick={() =>
                         void runRowAction(
                           entry.id,
@@ -522,7 +564,8 @@ export function QueueDock(props: QueueDockProps) {
                       icon="run"
                       label={t(totalCount() > 1 ? "queue.send_now_hint" : "queue.send_now")}
                       accent
-                      disabled={resumeDisabled()}
+                      disabled={props.parkedEditPending}
+                      busy={anyActionBusy()}
                       onClick={() =>
                         void runRowAction(
                           entry.id,
@@ -543,7 +586,7 @@ export function QueueDock(props: QueueDockProps) {
                     id="queue-dock-remove"
                     icon="delete"
                     label={t(notice() ? "queue.remove_notice" : "queue.remove")}
-                    disabled={anyActionBusy()}
+                    busy={anyActionBusy()}
                     onClick={() =>
                       void runRowAction(
                         entry.id,
@@ -566,14 +609,15 @@ export function QueueDock(props: QueueDockProps) {
                 icon="check"
                 label={t("queue.save_edit")}
                 accent
-                disabled={anyActionBusy() || !(editing()?.text.trim())}
+                disabled={!(editing()?.text.trim())}
+                busy={anyActionBusy()}
                 onClick={() => void saveEdit(editing())}
               />
               <RowAction
                 id="queue-dock-edit-cancel"
                 icon="close"
                 label={t("queue.cancel_edit")}
-                disabled={anyActionBusy()}
+                busy={anyActionBusy()}
                 onClick={cancelEdit}
               />
             </Show>
@@ -645,7 +689,9 @@ export function QueueDock(props: QueueDockProps) {
                     size="mini"
                     tone="accent"
                     data-ui="queue-dock-resume-all"
-                    disabled={resumeDisabled()}
+                    disabled={props.parkedEditPending}
+                    aria-disabled={anyActionBusy() || undefined}
+                    aria-busy={bulkBusy() === "resume" || undefined}
                     onClick={() => void handleResumeAll()}
                   >
                     <Icon name="run" size="compact" />
@@ -657,7 +703,8 @@ export function QueueDock(props: QueueDockProps) {
                     size="mini"
                     tone="neutral"
                     data-ui="queue-dock-clear-all"
-                    disabled={anyActionBusy()}
+                    aria-disabled={anyActionBusy() || undefined}
+                    aria-busy={bulkBusy() === "clear" || undefined}
                     onClick={() => void handleClearAll()}
                   >
                     <span>{t("queue.clear_all")}</span>
@@ -717,8 +764,11 @@ export function QueueDock(props: QueueDockProps) {
                         variant="ghost"
                         size="sm"
                         tone="neutral"
-                        disabled={clipboard.pending()}
-                        onClick={() => void clipboard.copy()}
+                        aria-disabled={clipboard.pending() || undefined}
+                        aria-busy={clipboard.pending() || undefined}
+                        onClick={() => {
+                          if (!clipboard.pending()) void clipboard.copy()
+                        }}
                       >
                         {clipboard.copied() ? t("common.copied") : t("common.copy")}
                       </Button>

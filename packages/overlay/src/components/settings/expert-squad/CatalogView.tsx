@@ -236,15 +236,17 @@ export function CatalogView(input: { model: ExpertSquadModel }) {
                         tone="neutral"
                         data-ui="expert-squad-catalog-update"
                         data-market-id={item.id}
-                        disabled={
-                          !writableScopeAvailable() ||
-                          isMarketInstallationBusy(item.id, installation.installation_scope)
-                        }
+                        disabled={!writableScopeAvailable()}
+                        aria-disabled={isMarketInstallationBusy(item.id, installation.installation_scope) || undefined}
                         aria-busy={
                           isMarketActionBusy(`update-market:${item.id}:${installation.installation_scope}`) || undefined
                         }
                         data-installation-scope={installation.installation_scope}
-                        onClick={() => void updateMarketItem(item, installation)}
+                        onClick={() => {
+                          if (!isMarketInstallationBusy(item.id, installation.installation_scope)) {
+                            void updateMarketItem(item, installation)
+                          }
+                        }}
                       >
                         {isMarketActionBusy(`update-market:${item.id}:${installation.installation_scope}`)
                           ? t("expert_squad.updating")

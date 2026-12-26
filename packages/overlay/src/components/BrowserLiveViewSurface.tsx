@@ -7,7 +7,7 @@ import {
   takeOverBrowser,
   type BrowserOwnership,
 } from "../services/browser"
-import { t } from "../utils/i18n"
+import { formatNumber, t } from "../utils/i18n"
 import { Badge } from "./ui/Badge"
 import { Button } from "./ui/Button"
 
@@ -175,8 +175,11 @@ export function BrowserLiveViewSurface(props: BrowserLiveViewProps) {
           variant={liveEnabled() ? "outline" : "solid"}
           size="sm"
           tone="neutral"
-          disabled={!sessionActive() || sessions().loading()}
-          onClick={() => setLiveEnabled((prev) => !prev)}
+          disabled={!sessionActive()}
+          aria-disabled={sessions().loading() || undefined}
+          onClick={() => {
+            if (!sessions().loading()) setLiveEnabled((prev) => !prev)
+          }}
         >
           {liveEnabled() ? t("browser.live.stop_stream") : t("browser.live.start_stream")}
         </Button>
@@ -190,8 +193,11 @@ export function BrowserLiveViewSurface(props: BrowserLiveViewProps) {
                 variant="solid"
                 size="sm"
                 tone="accent"
-                disabled={Boolean(operation()) || sessions().loading()}
-                onClick={() => run("takeover", takeOverBrowser)}
+                aria-disabled={Boolean(operation()) || sessions().loading() || undefined}
+                aria-busy={operation() === "takeover" || undefined}
+                onClick={() => {
+                  if (!operation() && !sessions().loading()) void run("takeover", takeOverBrowser)
+                }}
               >
                 {operation() === "takeover" ? t("browser.live.switching") : t("browser.live.takeover")}
               </Button>
@@ -202,8 +208,11 @@ export function BrowserLiveViewSurface(props: BrowserLiveViewProps) {
               variant="solid"
               size="sm"
               tone="accent"
-              disabled={Boolean(operation()) || sessions().loading()}
-              onClick={() => run("return", returnBrowserControl)}
+              aria-disabled={Boolean(operation()) || sessions().loading() || undefined}
+              aria-busy={operation() === "return" || undefined}
+              onClick={() => {
+                if (!operation() && !sessions().loading()) void run("return", returnBrowserControl)
+              }}
             >
               {operation() === "return" ? t("browser.live.switching") : t("browser.live.return")}
             </Button>
@@ -215,8 +224,11 @@ export function BrowserLiveViewSurface(props: BrowserLiveViewProps) {
           variant="outline"
           size="sm"
           tone="neutral"
-          disabled={sessions().loading()}
-          onClick={() => void refetch()}
+          aria-disabled={sessions().loading() || undefined}
+          aria-busy={sessions().loading() || undefined}
+          onClick={() => {
+            if (!sessions().loading()) void refetch()
+          }}
         >
           {t("common.refresh")}
         </Button>
@@ -243,7 +255,7 @@ export function BrowserLiveViewSurface(props: BrowserLiveViewProps) {
                 />
                 <Show when={frame().width > 0 && frame().height > 0}>
                   <div class="browser-live-surface__resolution">
-                    {frame().width}×{frame().height}
+                    {formatNumber(frame().width)}×{formatNumber(frame().height)}
                   </div>
                 </Show>
               </>

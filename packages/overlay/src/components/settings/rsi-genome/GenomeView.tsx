@@ -134,8 +134,18 @@ export function GenomeView(input: { model: GenomeModel }) {
               tone="error"
               details={formatErrorDetails(failed().error)}
               actions={
-                <Button type="button" size="sm" variant="outline" tone="neutral" onClick={refresh}>
-                  {t("common.retry")}
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  tone="neutral"
+                  aria-disabled={overviewState().status === "refreshing" || undefined}
+                  aria-busy={overviewState().status === "refreshing" || undefined}
+                  onClick={() => {
+                    if (overviewState().status !== "refreshing") refresh()
+                  }}
+                >
+                  {t(overviewState().status === "refreshing" ? "common.retrying" : "common.retry")}
                 </Button>
               }
             >

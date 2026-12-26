@@ -108,21 +108,28 @@ function ProactiveBubbleCard(props: { opportunity: RsiProactiveOpportunity }) {
   const { exiting, dismiss, bind } = createBubbleDismissal()
   const [busy, setBusy] = createSignal(false)
   const [errorText, setErrorText] = createSignal<BubbleFailure>()
+  let disposed = false
+  onCleanup(() => { disposed = true })
 
   const spec = createMemo(() => proactiveScenarioSpec(props.opportunity.id))
 
   function finishDismiss() {
+    if (busy()) return
     dismiss(() => dismissProactiveOpportunity(props.opportunity))
   }
 
   function openInDock(showDetails = false) {
+    if (busy()) return
     const opp = props.opportunity
     void openRsiDock({
       projectID: opp.projectID,
       scope: opp.scope,
       projectDirectory: opp.projectDirectory || undefined,
       subTab: showDetails ? spec().targetSubTab : undefined,
-    }).then(() => dismissProactiveOpportunity(opp), error => setErrorText(bubbleFailure(error)))
+    }).then(
+      () => { if (!disposed) dismissProactiveOpportunity(opp) },
+      (error) => { if (!disposed) setErrorText(bubbleFailure(error)) },
+    )
   }
 
   async function runPrimaryAction() {
@@ -139,7 +146,7 @@ function ProactiveBubbleCard(props: { opportunity: RsiProactiveOpportunity }) {
         authority,
       })
       const pointer = opp.scope === "project" ? overview.project : overview.global
-      const owns = () => isApiAuthorityCurrent(authority) && activeProactiveOpportunity()?.signature === opp.signature
+      const owns = () => !disposed && isApiAuthorityCurrent(authority) && activeProactiveOpportunity()?.signature === opp.signature
       if (!owns()) return
       const current = scopedOpportunities(overview, opp.scope, opp.projectDirectory, authority.revision)
       if (!pointer || !current.some(candidate => candidate.signature === opp.signature)) {
@@ -163,9 +170,9 @@ function ProactiveBubbleCard(props: { opportunity: RsiProactiveOpportunity }) {
         projectDirectory: opp.projectDirectory || undefined,
       })
     } catch (error) {
-      setErrorText(bubbleFailure(error))
+      if (!disposed) setErrorText(bubbleFailure(error))
     } finally {
-      setBusy(false)
+      if (!disposed) setBusy(false)
     }
   }
 
@@ -209,7 +216,7 @@ function ProactiveBubbleCard(props: { opportunity: RsiProactiveOpportunity }) {
               size="sm"
               variant="ghost"
               tone="neutral"
-              disabled={busy()}
+              aria-disabled={busy() || undefined}
               data-ui="rsi-proactive-dismiss"
               onClick={finishDismiss}
             >
@@ -231,7 +238,7 @@ function ProactiveBubbleCard(props: { opportunity: RsiProactiveOpportunity }) {
               size="sm"
               variant="ghost"
               tone="neutral"
-              disabled={busy()}
+              aria-disabled={busy() || undefined}
               data-ui="rsi-proactive-open-dock"
               onClick={() => openInDock(true)}
             >
@@ -242,9 +249,12 @@ function ProactiveBubbleCard(props: { opportunity: RsiProactiveOpportunity }) {
               size="sm"
               variant="solid"
               tone="accent"
-              disabled={busy()}
+              aria-disabled={busy() || undefined}
+              aria-busy={busy() || undefined}
               data-ui="rsi-proactive-primary-action"
-              onClick={() => void runPrimaryAction()}
+              onClick={() => {
+                if (!busy()) void runPrimaryAction()
+              }}
             >
               {t(spec().primaryActionKey)}
             </Button>
@@ -269,13 +279,34 @@ function EvolutionBubbleCard(props: { items: RsiEvent[] }) {
     dismiss(() => dismissRsiEvents(events))
   }
 
+  let overviewRequest: AbortController | undefined
+  let diffRequest: AbortController | undefined
+  onCleanup(() => {
+    overviewRequest?.abort()
+    diffRequest?.abort()
+  })
+
   const [overview, { refetch }] = createResource(
     () => {
       const event = item()
       if (!history() && event.kind !== "activate") return null
       return { scope: event.scope, revision: rsiRevision() }
     },
-    (e) => fetchRsiOverview({ ...e.scope, authority: captureApiAuthority() }),
+    async (e) => {
+      overviewRequest?.abort()
+      const controller = new AbortController()
+      overviewRequest = controller
+      try {
+        return await fetchRsiOverview({ ...e.scope, authority: captureApiAuthority(), signal: controller.signal })
+      } catch (error) {
+        if (controller.signal.aborted || ((error instanceof DOMException || error instanceof Error) && error.name === "AbortError")) {
+          return undefined
+        }
+        throw error
+      } finally {
+        if (overviewRequest === controller) overviewRequest = undefined
+      }
+    },
   )
   const undoTarget = () => {
     const event = item()
@@ -291,10 +322,27 @@ function EvolutionBubbleCard(props: { items: RsiEvent[] }) {
       event.kind === "stage" ? event.generationCommit : (event.deploymentAfter?.commitSha ?? event.generationCommit)
     return comparison() ?? (baseCommitSha && commitSha ? { baseCommitSha, commitSha } : null)
   })
-  const [diff] = createResource(() => {
-    const pair = changePair()
-    return changesOpen() && pair ? { ...item().scope, ...pair, authority: captureApiAuthority() } : null
-  }, fetchRsiGenerationDiff)
+  const [diff] = createResource(
+    () => {
+      const pair = changePair()
+      return changesOpen() && pair ? { ...item().scope, ...pair, authority: captureApiAuthority() } : null
+    },
+    async (request) => {
+      diffRequest?.abort()
+      const controller = new AbortController()
+      diffRequest = controller
+      try {
+        return await fetchRsiGenerationDiff({ ...request, signal: controller.signal })
+      } catch (error) {
+        if (controller.signal.aborted || ((error instanceof DOMException || error instanceof Error) && error.name === "AbortError")) {
+          return undefined
+        }
+        throw error
+      } finally {
+        if (diffRequest === controller) diffRequest = undefined
+      }
+    },
+  )
   const label = () =>
     item().reasonCode === "quote_overrun" ? t("rsi.operation.overrun") : t(`rsi.event.${item().kind}`)
   const title = () => {
@@ -384,7 +432,7 @@ function EvolutionBubbleCard(props: { items: RsiEvent[] }) {
           />
         </div>
         <Show when={item().kind !== "stage"}>
-          <Button size="sm" variant="ghost" tone="neutral" onClick={() => animatedDismiss(props.items)}>
+          <Button type="button" size="sm" variant="ghost" tone="neutral" onClick={() => animatedDismiss(props.items)}>
             {pinned(item()) ? t("rsi.event.ack") : t("common.close")}
           </Button>
         </Show>
@@ -395,6 +443,7 @@ function EvolutionBubbleCard(props: { items: RsiEvent[] }) {
           <For each={props.items}>
             {(event, i) => (
               <Button
+                type="button"
                 size="sm"
                 variant="ghost"
                 tone="neutral"
@@ -464,21 +513,28 @@ function EvolutionBubbleCard(props: { items: RsiEvent[] }) {
         </Show>
         <Show when={item().kind === "stage"}>
           <Button
+            type="button"
             size="sm"
             variant="solid"
             tone="accent"
-            disabled={busy() || !item().deploymentBefore || !item().generationCommit || !item().operationID}
-            onClick={() => void act("approve")}
+            disabled={!item().deploymentBefore || !item().generationCommit || !item().operationID}
+            aria-disabled={busy() || undefined}
+            aria-busy={busy() || undefined}
+            onClick={() => {
+              if (!busy()) void act("approve")
+            }}
           >
             {t("rsi.staged.approve_promote")}
           </Button>
         </Show>
         <Show when={changePair()}>
           <Button
+            type="button"
             size="sm"
             variant="outline"
             tone="neutral"
             aria-expanded={changesOpen()}
+            aria-busy={diff.loading || undefined}
             onClick={() => {
               setChangesOpen(!changesOpen())
               if (!changesOpen()) setComparison()
@@ -489,27 +545,43 @@ function EvolutionBubbleCard(props: { items: RsiEvent[] }) {
         </Show>
         <Show when={item().kind === "stage"}>
           <Button
+            type="button"
             size="sm"
             variant="ghost"
             tone="neutral"
-            disabled={busy() || !item().deploymentBefore || !item().operationID}
-            onClick={() => void act("reject")}
+            disabled={!item().deploymentBefore || !item().operationID}
+            aria-disabled={busy() || undefined}
+            aria-busy={busy() || undefined}
+            onClick={() => {
+              if (!busy()) void act("reject")
+            }}
           >
             {t("rsi.event.reject")}
           </Button>
         </Show>
         <Show when={undoTarget()}>
-          <Button size="sm" variant="outline" tone="neutral" disabled={busy()} onClick={() => void act("rollback")}>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            tone="neutral"
+            aria-disabled={busy() || undefined}
+            aria-busy={busy() || undefined}
+            onClick={() => {
+              if (!busy()) void act("rollback")
+            }}
+          >
             {t("rsi.bubble.rollback_prev")}
           </Button>
         </Show>
         <Show when={item().kind !== "stage"}>
           <Show when={item().deploymentAfter}>
-            <Button size="sm" variant="ghost" tone="neutral" onClick={() => setHistory(!history())}>
+            <Button type="button" size="sm" variant="ghost" tone="neutral" onClick={() => setHistory(!history())}>
               {t("rsi.lineage.title")}
             </Button>
           </Show>
           <Button
+            type="button"
             size="sm"
             variant="ghost"
             tone="neutral"
@@ -626,12 +698,13 @@ export function RsiEvolutionBubbleHost() {
                   ]}
                 />
                 <Button
+                  type="button"
                   size="sm"
                   variant="solid"
                   tone="accent"
                   onClick={() => {
                     acknowledgeGap()
-                    void openRsiDock({ scope: "global", subTab: "generations" })
+                    void openRsiDock({ scope: "global", subTab: "generations" }).catch(() => {})
                   }}
                 >
                   {t("rsi.bubble.open_genome")}
