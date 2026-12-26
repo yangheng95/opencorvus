@@ -11648,7 +11648,7 @@
             "type": "boolean"
           },
           "verificationToken": {
-            "description": "Optional Feishu or Lark webhook verification token",
+            "description": "Feishu or Lark webhook verification token",
             "type": "string"
           },
           "webhookHost": {

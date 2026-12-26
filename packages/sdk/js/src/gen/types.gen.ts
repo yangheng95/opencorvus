@@ -3179,7 +3179,7 @@ export type FeishuChannelConfig = {
    */
   enabled?: boolean
   /**
-   * Optional Feishu or Lark webhook verification token
+   * Feishu or Lark webhook verification token
    */
   verificationToken?: string
   /**
