@@ -1,3 +1,4 @@
+import type { QueueDockProps } from "./QueueDock"
 import type { panelMessage } from "../services/chat"
 import type { ComposerExpertSquadPackage, ComposerExpertSquadSearch } from "../services/composer-expert-squad-catalog"
 import type { JSX } from "solid-js"
@@ -192,5 +193,5 @@ export interface ChatComposerProps {
   activeComposerContext?: { kind: WorkLedgerKind; productPillar?: ProductPillar }
   onComposerIntentChange: (intent: ComposerIntent) => void
   /** Active interactive Session supporting durable QueueDock & busy queue/steer lanes. */
-  sessionInbox?: { sessionID: string; directory: string }
+  sessionInbox?: Pick<QueueDockProps, "sessionID" | "directory">
 }

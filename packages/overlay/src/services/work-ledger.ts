@@ -262,8 +262,21 @@ export async function loadWorkLedger(input: WorkLedgerPageInput = {}): Promise<W
   return WorkLedgerListSchema.parse(await readWorkLedgerPage("work-ledger", input))
 }
 
+export class ArchiveCursorError extends Error {
+  override readonly name = "ArchiveCursorError"
+}
+
+export function archiveCursorPrecedes(left: WorkLedgerCursor, right: WorkLedgerCursor): boolean {
+  if (left.pinned !== right.pinned) return left.pinned
+  if (left.updated !== right.updated) return left.updated > right.updated
+  return left.rowKey > right.rowKey
+}
+
 export async function loadArchivedWorkLedger(input: WorkLedgerPageInput = {}): Promise<WorkLedgerArchiveList> {
-  return WorkLedgerArchiveListSchema.parse(await readWorkLedgerPage("work-ledger/archive", input))
+  const page = WorkLedgerArchiveListSchema.parse(await readWorkLedgerPage("work-ledger/archive", input))
+  if (input.cursor && page.nextCursor && !archiveCursorPrecedes(input.cursor, page.nextCursor))
+    throw new ArchiveCursorError("Archive cursor did not advance")
+  return page
 }
 
 type WorkLedgerSelectionTarget = {
@@ -289,6 +302,12 @@ export class ArchiveDeletionTargetChangedError extends Error {
   }
 }
 
+export function archiveDeletionChanged(cause: unknown): boolean {
+  return cause instanceof ArchiveDeletionTargetChangedError ||
+    (cause instanceof ApiError && cause.status === 409 &&
+      (cause.body as { name?: unknown } | null)?.name === "ArchiveTargetChangedError")
+}
+
 export async function requireCurrentArchiveDeletionTarget(
   row: WorkLedgerItemRow,
   { authority, signal }: { authority: ApiAuthority; signal?: AbortSignal },
@@ -306,8 +325,11 @@ export async function requireCurrentArchiveDeletionTarget(
   const sameOwner = current.kind === row.kind && current.id === row.id &&
     projectDirectoryKey(current.directory) === projectDirectoryKey(row.directory) &&
     (row.kind === "task" || (current.kind !== "task" && current.sessionID === row.sessionID)) &&
+    (row.kind !== "mission" || (current.kind === "mission" && current.missionID === row.missionID)) &&
     (row.kind !== "chat" || (current.kind === "chat" && current.experience === row.experience))
-  if (!sameOwner) throw new Error("The archive confirmation read returned a different Work Ledger identity.")
+  if (!sameOwner) throw new ArchiveDeletionTargetChangedError(
+    new Error("The archive confirmation read returned a different Work Ledger identity."),
+  )
   if (row.archived === undefined || current.archived !== row.archived) throw new ArchiveDeletionTargetChangedError()
 }
 

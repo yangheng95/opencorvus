@@ -695,6 +695,7 @@ function ruleBody(source: string, selector: string): string {
 }
 
 const rootValues = tokenValues(designLanguageRoot)
+const bodyValues = tokenValues(ruleBody(designLanguageSource, "\nbody {"))
 const themeSelectors = new Map(
   OVERLAY_THEME_IDS.filter((theme) => theme !== "system").map((theme) => [theme, `:root[data-theme="${theme}"]`]),
 )
@@ -719,10 +720,9 @@ function checkCollaborationWarning(theme: string, tokens: ReadonlyMap<string, st
 const themeTokenSets = [...themeSelectors].map(([name, selector]) => {
   const file = path.join(SOURCE_ROOT, "styles", "cascade", `${name}.css`)
   const palette = tokenValues(ruleBody(cssSource(file), selector))
-  const tokens = new Map([...rootValues, ...palette])
+  const tokens = new Map([...rootValues, ...palette, ...bodyValues])
   checkCollaborationWarning(name, tokens)
-  const pairs = checkThemeContrast(name, tokens)
-  for (const { foreground, background, ratio } of pairs) {
+  for (const { foreground, background, ratio } of checkThemeContrast(name, tokens)) {
     console.log(`${name}: ${foreground} on ${background} = ${ratio}:1`)
   }
   return [name, new Set(palette.keys())] as const

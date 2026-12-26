@@ -1,0 +1,179 @@
+.usage-insights {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ui-gap-4xl);
+}
+
+.usage-insight {
+  min-width: 0;
+  overflow: hidden;
+  padding: var(--ui-gap-2xl);
+  border: 0;
+  border-radius: var(--oc-radius-large);
+  background: var(--subtle-1);
+  box-shadow: none;
+}
+
+.usage-insight > .usage-section__head {
+  padding: 0 0 var(--ui-gap-lg);
+}
+
+.usage-composition {
+  padding: var(--ui-gap-md) 0 var(--ui-gap-lg);
+}
+
+.usage-composition__rail {
+  display: flex;
+  height: calc(7px * var(--ui-scale));
+  margin-bottom: var(--ui-gap-xl);
+  overflow: hidden;
+  border-radius: var(--oc-radius-pill);
+  background: var(--surface-inset);
+}
+
+.usage-composition__segment--input,
+.usage-composition__swatch--input {
+  background: var(--usage-input);
+}
+.usage-composition__segment--output,
+.usage-composition__swatch--output {
+  background: var(--usage-output);
+}
+.usage-composition__segment--reasoning,
+.usage-composition__swatch--reasoning {
+  background: var(--usage-reasoning);
+}
+.usage-composition__segment--cache,
+.usage-composition__swatch--cache {
+  background: var(--usage-cache);
+}
+
+.usage-composition__legend {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ui-gap-lg) var(--ui-gap-lg);
+}
+
+.usage-composition__item {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: var(--ui-gap-md);
+  min-width: 0;
+  color: var(--text-muted);
+  font: var(--ui-font-weight-body) var(--ui-font-caption) / var(--ui-line-height-tight) var(--font);
+}
+
+.usage-composition__item strong {
+  color: var(--text-strong);
+  font-weight: var(--ui-font-weight-medium);
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-composition__swatch,
+.usage-dot {
+  width: calc(8px * var(--ui-scale));
+  height: calc(8px * var(--ui-scale));
+  border-radius: 50%;
+}
+
+.usage-provider-list {
+  padding-top: var(--ui-gap-3xs);
+}
+
+.usage-provider-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--ui-gap-sm) var(--ui-gap-md);
+  padding: var(--ui-gap-md) 0;
+}
+
+.usage-provider-row__identity,
+.usage-provider-row__measure {
+  display: flex;
+  align-items: baseline;
+  gap: var(--ui-gap-md);
+}
+
+.usage-provider-row__identity strong {
+  color: var(--text-strong);
+  font: var(--ui-font-weight-medium) var(--ui-font-body) / var(--ui-line-height-tight) var(--font);
+}
+
+.usage-provider-row__identity span,
+.usage-provider-row__measure {
+  color: var(--text-muted);
+  font: var(--ui-font-weight-body) var(--ui-font-caption) / var(--ui-line-height-tight) var(--font);
+}
+
+.usage-provider-row__measure {
+  justify-content: flex-end;
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-provider-row__measure span:first-child {
+  color: var(--text-soft);
+  font-weight: var(--ui-font-weight-medium);
+}
+
+.usage-provider-row__bar {
+  grid-column: 1 / -1;
+  height: calc(3px * var(--ui-scale));
+  overflow: hidden;
+  border-radius: var(--oc-radius-pill);
+  background: var(--surface-inset);
+}
+
+.usage-provider-row__bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+}
+
+.usage-coverage-list {
+  margin: var(--ui-gap-sm) 0 0;
+  padding: var(--ui-gap-md) 0 0;
+  border-top: var(--oc-border-width) solid var(--divider-soft);
+}
+
+.usage-coverage-list > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-gap-md);
+  padding: var(--ui-gap-md) 0;
+}
+
+.usage-coverage-list dt {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-gap-md);
+  color: var(--text-muted);
+  font: var(--ui-font-weight-body) var(--ui-font-caption) / var(--ui-line-height-tight) var(--font);
+}
+
+.usage-coverage-list dd {
+  margin: 0;
+  color: var(--text-strong);
+  font: var(--ui-font-weight-medium) var(--ui-font-body) / var(--ui-line-height-tight) var(--font);
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-dot--priced {
+  background: var(--good);
+}
+.usage-dot--unpriced {
+  background: var(--warn);
+}
+.usage-dot--unknown {
+  background: var(--text-muted);
+}
+
+.usage-coverage-note {
+  margin: 0;
+  padding-inline: var(--ui-gap-xs);
+  color: var(--text-muted);
+  font: var(--ui-font-weight-body) var(--ui-font-body) / var(--ui-line-height-normal) var(--font);
+}
+

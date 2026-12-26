@@ -1,5 +1,5 @@
 import { reportError as reportDiagnostic, formatErrorDetails } from "../services/diagnostics"
-import { feedbackText, t, type LocalizedFeedback } from "../utils/i18n"
+import { feedbackText, formatPercent, t, type LocalizedFeedback } from "../utils/i18n"
 import { createEffect, createMemo, createSignal, onCleanup, untrack } from "solid-js"
 import { type BrowserPreviewViewportID } from "../services/browser-preview"
 import {
@@ -15,7 +15,7 @@ import type {
   BrowserPreviewNativeSelectionPresentation,
 } from "../services/host-transport"
 import { registerNativeSurfaceOcclusionHooks } from "../services/native-surface-occlusion"
-import { observeAppliedTheme } from "../services/theme"
+import { observeAppliedTheme, zoomIntent } from "../services/theme"
 import { createAnimationFrameScheduler } from "../utils/animation-frame"
 import { documentChatTarget, sendContextToChat } from "../services/right-dock-chat-bridge"
 import { currentBrowserHistoryUrl } from "../utils/browser-history"
@@ -103,7 +103,7 @@ export function createBrowserNativeLease(
   const effectiveZoom = createMemo(() => clampBrowserPreviewZoom(viewportBaseZoom() * zoomFactor()))
   // Percent shown in the toolbar reflects the user-facing manual zoom, not the
   // viewport-fit base (which is an implicit "fit" the user did not request).
-  const zoomPercentLabel = createMemo(() => `${Math.round(zoomFactor() * 100)}%`)
+  const zoomPercentLabel = createMemo(() => formatPercent(zoomFactor() * 100, 0))
 
   const nativePreviewScope = createMemo<BrowserPreviewNativeScope | undefined>(
     () => {
@@ -451,12 +451,6 @@ export function createBrowserNativeLease(
       setNativePreviewError({ key: "browser_preview.empty.native_unsupported" })
       return
     }
-    const bounds = browserPreviewNativeElementBounds(element)
-    if (!bounds) {
-      lastNativePreviewSyncKey = ""
-      return
-    }
-    setNativeSurfaceWidth(bounds.width)
     await awaitNativeTransitions()
     if (nativePanelDisposed || scope !== nativePreviewScope() || nativeSurfaceOccluded) return
     const transitionFailure = nativeLeaseTransitionFailure()
@@ -479,8 +473,15 @@ export function createBrowserNativeLease(
       lease = undefined
     }
     if (nativePanelDisposed || scope !== nativePreviewScope() || nativeSurfaceOccluded) return
+    const currentBounds = () => nativeSurfaceElement?.isConnected && !nativeSurfaceOccluded && scope === nativePreviewScope()
+      ? browserPreviewNativeElementBounds(nativeSurfaceElement) : undefined
+    const bounds = currentBounds()
+    if (!bounds) {
+      lastNativePreviewSyncKey = ""
+      return
+    }
     if (!lease) lease = createNativeLease(scope)
-    const syncKey = `${lease.key}:${browserPreviewNativeBoundsKey(bounds)}`
+    let syncKey = `${lease.key}:${browserPreviewNativeBoundsKey(bounds)}`
     if (lastNativePreviewSyncKey === syncKey) return
     const sequence = ++nativePreviewSyncSequence
     setNativePreviewSyncing(true)
@@ -488,16 +489,23 @@ export function createBrowserNativeLease(
     const result = runNativeLeaseCommand(
       lease,
       "sync",
-      () =>
-        syncBrowserPreviewNativeSurface({
+      async () => {
+        const latest = currentBounds()
+        if (!latest) return false
+        syncKey = `${lease.key}:${browserPreviewNativeBoundsKey(latest)}`
+        setNativeSurfaceWidth(latest.width)
+        await syncBrowserPreviewNativeSurface({
           surfaceID: lease.scope.tabID,
           scopeKey: lease.key,
           mountGeneration,
           mountUrl: scope.mountUrl,
-          bounds,
-        }),
+          bounds: latest,
+        })
+        return true
+      },
       {
-        success: () => {
+        success: (synced) => {
+          if (!synced) return
           if (sequence !== nativePreviewSyncSequence) return
           lastNativePreviewSyncKey = syncKey
           setNativePreviewMounted(true)
@@ -745,30 +753,25 @@ export function createBrowserNativeLease(
     createEffect(() => {
       if (typeof window === "undefined") return
       if (!panelActive() || !nativePreviewZoomActive()) return
+      const panel = panelElement
       const onKeyDown = (event: KeyboardEvent) => {
         if (!panelElement?.contains(event.target as Node | null)) return
-        if (!event.ctrlKey && !event.metaKey) return
-        if (event.key === "+" || event.key === "=") {
-          event.preventDefault()
-          adjustZoom(BROWSER_PREVIEW_ZOOM_STEP)
-        } else if (event.key === "-" || event.key === "_") {
-          event.preventDefault()
-          adjustZoom(-BROWSER_PREVIEW_ZOOM_STEP)
-        } else if (event.key === "0") {
-          event.preventDefault()
-          resetZoom()
-        }
+        const intent = zoomIntent(event)
+        if (!intent) return
+        event.preventDefault()
+        if (intent === "reset") resetZoom()
+        else adjustZoom(intent === "in" ? BROWSER_PREVIEW_ZOOM_STEP : -BROWSER_PREVIEW_ZOOM_STEP)
       }
       const onWheel = (event: WheelEvent) => {
         if (!panelElement?.contains(event.target as Node | null)) return
-        if (!event.ctrlKey && !event.metaKey) return
+        if (event.defaultPrevented || event.altKey || (!event.ctrlKey && !event.metaKey)) return
         event.preventDefault()
         adjustZoom(event.deltaY < 0 ? BROWSER_PREVIEW_ZOOM_STEP : -BROWSER_PREVIEW_ZOOM_STEP)
       }
-      window.addEventListener("keydown", onKeyDown)
+      panel?.addEventListener("keydown", onKeyDown)
       window.addEventListener("wheel", onWheel, { passive: false })
       onCleanup(() => {
-        window.removeEventListener("keydown", onKeyDown)
+        panel?.removeEventListener("keydown", onKeyDown)
         window.removeEventListener("wheel", onWheel)
       })
     })

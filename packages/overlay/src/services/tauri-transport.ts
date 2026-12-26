@@ -134,14 +134,12 @@ async function webRequestNotificationPermission(): Promise<"granted" | "denied" 
   return Notification.requestPermission()
 }
 
-function webSendNotification(title: string, body?: string, tag?: string): boolean {
-  if (!webNotificationApiAvailable() || Notification.permission !== "granted") return false
+function webSendNotification({ title, body, tag }: { title: string; body?: string; tag?: string }): void {
   const notification = new Notification(title, { body, tag })
   notification.onclick = () => {
     if (typeof window.focus === "function") window.focus()
     if (typeof notification.close === "function") notification.close()
   }
-  return true
 }
 
 function buildUrl(path: string, query?: TransportRequest["query"], baseUrl?: string): URL {
@@ -407,11 +405,41 @@ function ensureAuthChangeSubscribed(): void {
   })
 }
 
-export function createTauriTransport(kind: Extract<HostKind, "tauri" | "browser"> = "tauri"): HostTransport {
+export interface BrowserHostOperations {
+  openExternal(href: string, target: "_blank", features: "noopener,noreferrer"): void
+  writeClipboard(text: string): Promise<void>
+  notificationPermission: typeof webNotificationPermission
+  requestNotificationPermission: typeof webRequestNotificationPermission
+  deliverNotification: typeof webSendNotification
+}
+
+export interface NativeHostOperations {
+  invoke: typeof invokeTauri
+  listen: typeof listenTauriEvent
+}
+
+const browserOperations: BrowserHostOperations = {
+  openExternal: (href, target, features) => { window.open(href, target, features) },
+  writeClipboard(text) {
+    if (!navigator.clipboard?.writeText) throw new Error(secureContextFailure("secure_context.subject.clipboard"))
+    return navigator.clipboard.writeText(text)
+  },
+  notificationPermission: webNotificationPermission,
+  requestNotificationPermission: webRequestNotificationPermission,
+  deliverNotification: webSendNotification,
+}
+
+export function createTauriTransport(
+  kind: Extract<HostKind, "tauri" | "browser"> = "tauri",
+  operations: { browser?: Partial<BrowserHostOperations>; native?: Partial<NativeHostOperations> } = {},
+): HostTransport & Pick<NativeHostOperations, "listen"> {
+  const browser = { ...browserOperations, ...operations.browser }
+  const native = { invoke: invokeTauri, listen: listenTauriEvent, ...operations.native }
   ensureAuthChangeSubscribed()
   return {
     kind,
     capabilities: HOST_CAPABILITIES[kind],
+    listen: native.listen,
     async request<T = unknown>(input: TransportRequest): Promise<TransportResponse<T>> {
       const authority = input.authority ?? captureApiAuthority()
       assertApiAuthorityCurrent(authority)
@@ -501,13 +529,15 @@ export function createTauriTransport(kind: Extract<HostKind, "tauri" | "browser"
       const capabilities = HOST_CAPABILITIES[kind]
       if (!capabilities.nativeCommands[command.kind]) return nativeUnsupported(kind, command)
       parseNativeCommand(command, capabilities.ui)
-      return decodeNativeResult(command.kind, await dispatchNative(kind, command))
+      return decodeNativeResult(command.kind, await dispatchNative(kind, command, browser, native))
     },
   }
 }
 
 // Only this wire boundary handles untrusted host return values.
-async function dispatchNative(kind: HostKind, command: NativeCommand): Promise<unknown> {
+async function dispatchNative(
+  kind: HostKind, command: NativeCommand, browser: BrowserHostOperations, native: NativeHostOperations,
+): Promise<unknown> {
   if (kind === "browser") {
     switch (command.kind) {
       case "settings.load":
@@ -523,39 +553,38 @@ async function dispatchNative(kind: HostKind, command: NativeCommand): Promise<u
         // success as much as on failure — so it cannot distinguish an
         // opened tab from a blocked one, and treating null as failure
         // would report every successful open as an error.
-        window.open(externalUrl(command.url).href, "_blank", "noopener,noreferrer")
+        browser.openExternal(externalUrl(command.url).href, "_blank", "noopener,noreferrer")
         return true
       }
       case "clipboard.writeText":
-        if (!navigator.clipboard?.writeText) {
-          throw new Error(secureContextFailure("secure_context.subject.clipboard"))
-        }
-        return navigator.clipboard.writeText(command.text)
+        return browser.writeClipboard(command.text)
       case "notification.permission":
-        return webNotificationPermission()
+        return browser.notificationPermission()
       case "notification.requestPermission":
-        return webRequestNotificationPermission()
+        return browser.requestNotificationPermission()
       case "notification.send":
-        return webSendNotification(command.title, command.body, command.tag)
+        if (browser.notificationPermission() !== "granted") return false
+        browser.deliverNotification({ title: command.title, body: command.body, tag: command.tag })
+        return true
       default:
         return nativeUnsupported("browser", command)
     }
   }
   switch (command.kind) {
     case "expertSquadInstallHandoff.current":
-      return invokeTauri("overlay_expert_squad_install_handoff_current")
+      return native.invoke("overlay_expert_squad_install_handoff_current")
     case "expertSquadInstallHandoff.acknowledge":
-      return invokeTauri("overlay_expert_squad_install_handoff_acknowledge", { raw: command.raw })
+      return native.invoke("overlay_expert_squad_install_handoff_acknowledge", { raw: command.raw })
     case "open-url":
-      return invokeTauri("overlay_open_url", { url: externalUrl(command.url).href })
+      return native.invoke("overlay_open_url", { url: externalUrl(command.url).href })
     case "open-path":
-      return invokeTauri("overlay_open_path", { path: command.path })
+      return native.invoke("overlay_open_path", { path: command.path })
     case "file.save":
-      return invokeTauri("overlay_save_file", command.bytes, {
+      return native.invoke("overlay_save_file", command.bytes, {
         headers: { "x-opencorvus-filename": encodeURIComponent(command.filename) },
       })
     case "browserPreview.sync":
-      return invokeTauri("overlay_browser_preview_sync", {
+      return native.invoke("overlay_browser_preview_sync", {
         surfaceId: command.surfaceID,
         scopeKey: command.scopeKey,
         mountGeneration: command.mountGeneration,
@@ -563,94 +592,94 @@ async function dispatchNative(kind: HostKind, command: NativeCommand): Promise<u
         bounds: command.bounds,
       })
     case "browserPreview.navigate":
-      return invokeTauri("overlay_browser_preview_navigate", {
+      return native.invoke("overlay_browser_preview_navigate", {
         surfaceId: command.surfaceID,
         scopeKey: command.scopeKey,
         action: command.action,
       })
     case "browserPreview.navigateUrl":
-      return invokeTauri("overlay_browser_preview_navigate_url", {
+      return native.invoke("overlay_browser_preview_navigate_url", {
         surfaceId: command.surfaceID,
         scopeKey: command.scopeKey,
         url: command.url,
       })
     case "browserPreview.close":
-      return invokeTauri("overlay_browser_preview_close", {
+      return native.invoke("overlay_browser_preview_close", {
         surfaceId: command.surfaceID,
         scopeKey: command.scopeKey,
       })
     case "browserPreview.destroy":
-      return invokeTauri("overlay_browser_preview_destroy", { surfaceId: command.surfaceID, mountGeneration: command.mountGeneration })
+      return native.invoke("overlay_browser_preview_destroy", { surfaceId: command.surfaceID, mountGeneration: command.mountGeneration })
     case "browserPreview.selection.setEnabled":
-      return invokeTauri("overlay_browser_preview_selection_set_enabled", {
+      return native.invoke("overlay_browser_preview_selection_set_enabled", {
         surfaceId: command.surfaceID,
         scopeKey: command.scopeKey,
         enabled: command.enabled,
         presentation: command.presentation ?? null,
       })
     case "browserPreview.selection.take":
-      return invokeTauri("overlay_browser_preview_selection_take", {
+      return native.invoke("overlay_browser_preview_selection_take", {
         surfaceId: command.surfaceID,
         scopeKey: command.scopeKey,
       })
     case "browserPreview.currentPage":
-      return invokeTauri("overlay_browser_preview_current_page", {
+      return native.invoke("overlay_browser_preview_current_page", {
         surfaceId: command.surfaceID,
         scopeKey: command.scopeKey,
       })
     case "browserPreview.setZoom":
-      return invokeTauri("overlay_browser_preview_set_zoom", {
+      return native.invoke("overlay_browser_preview_set_zoom", {
         surfaceId: command.surfaceID,
         scopeKey: command.scopeKey,
         factor: command.factor,
       })
     case "clipboard.readText":
-      return invokeTauri("overlay_clipboard_read_text")
+      return native.invoke("overlay_clipboard_read_text")
     case "clipboard.writeText":
-      return invokeTauri("overlay_clipboard_write_text", { text: command.text })
+      return native.invoke("overlay_clipboard_write_text", { text: command.text })
     case "settings.load":
-      return invokeTauri("overlay_settings_load")
+      return native.invoke("overlay_settings_load")
     case "settings.save": {
       const { payload, fields, projectComposerIntent } = command
       try {
-        return await invokeTauri("overlay_settings_save", { mutation: { payload, fields, projectComposerIntent } })
+        return await native.invoke("overlay_settings_save", { mutation: { payload, fields, projectComposerIntent } })
       } catch (error) {
         if (error === "settings.concurrent_connection_changed") throw concurrentConnectionChange()
         throw error
       }
     }
     case "menu.refresh":
-      return invokeTauri("overlay_menu_refresh")
+      return native.invoke("overlay_menu_refresh")
     case "server.info":
-      return invokeTauri("overlay_server_info")
+      return native.invoke("overlay_server_info")
     case "server.restart":
-      return invokeTauri("overlay_server_restart")
+      return native.invoke("overlay_server_restart")
     case "devtools.toggle":
-      return invokeTauri("overlay_toggle_devtools")
+      return native.invoke("overlay_toggle_devtools")
     case "desktopUpdate.check":
-      return invokeTauri("overlay_desktop_update_check")
+      return native.invoke("overlay_desktop_update_check")
     case "desktopUpdate.download":
-      return invokeTauri("overlay_desktop_update_download", { expectedVersion: command.expectedVersion })
+      return native.invoke("overlay_desktop_update_download", { expectedVersion: command.expectedVersion })
     case "desktopUpdate.install":
-      return invokeTauri("overlay_desktop_update_install", { expectedVersion: command.expectedVersion })
+      return native.invoke("overlay_desktop_update_install", { expectedVersion: command.expectedVersion })
     case "window.quit":
-      return invokeTauri("overlay_quit")
+      return native.invoke("overlay_quit")
     case "workspace.pickDir":
-      return invokeTauri("overlay_pick_dir", { start: command.start || undefined })
+      return native.invoke("overlay_pick_dir", { start: command.start || undefined })
     case "workspace.openProjectEditor":
-      return invokeTauri("overlay_open_project_editor", {
+      return native.invoke("overlay_open_project_editor", {
         editor: command.editor,
         path: command.path,
         line: command.line,
         column: command.column,
       })
     case "notification.permission":
-      return invokeTauri("overlay_notification_permission")
+      return native.invoke("overlay_notification_permission")
     case "notification.requestPermission":
-      return invokeTauri("overlay_notification_request_permission")
+      return native.invoke("overlay_notification_request_permission")
     case "notification.send": {
-      if ((await invokeTauri("overlay_notification_permission")) !== "granted") return false
-      return invokeTauri("overlay_notification_send", { title: command.title, body: command.body })
+      if ((await native.invoke("overlay_notification_permission")) !== "granted") return false
+      return native.invoke("overlay_notification_send", { title: command.title, body: command.body })
     }
     default: {
       // Exhaustiveness — TypeScript narrows `command` to `never` here.

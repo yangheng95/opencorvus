@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import { emptyUsageAggregate } from "../src/utils/format-usage"
 import {
-  deriveFloatingTelemetrySnapshot,
+  deriveFloatingTelemetrySnapshot, computeKvCacheMetrics,
   resolveModelContextLimit, computeContextWindowMetrics,
   disambiguateSubagentCompositionRows,
   latestPromptForSessionCards,
@@ -549,4 +549,12 @@ test("deriveFloatingTelemetrySnapshot falls back to usableLimitTokens as runtime
   expect(configuredBudgetSnapshot.context.limitSource).toBe("runtime_budget")
   expect(configuredBudgetSnapshot.context.occupancyPct).toBe(20)
   expect(configuredBudgetSnapshot.context.freeTokens).toBe(102_400)
+})
+
+test("cache health uses the underlying ratio across the rounded 70 percent boundary", () => {
+  const readings = [696, 700].map(cacheReadTokens => computeKvCacheMetrics({
+    totalTokens: 1000, cacheReadTokens, inputTokens: 1000 - cacheReadTokens,
+    outputTokens: 0, reasoningTokens: 0, cacheWriteTokens: 0,
+  }))
+  expect(readings.map(row => row.healthy)).toEqual([false, true])
 })

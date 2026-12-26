@@ -4,7 +4,6 @@ import {
   apiJson,
   assertApiAuthorityCurrent,
   captureApiAuthority,
-  isApiAuthorityCurrent,
   type ApiAuthority,
 } from "./api"
 import { directoryScopedPath } from "./task-path"
@@ -49,6 +48,20 @@ function previewText(text: string): string {
   return text.replace(/\s+/g, " ").trim().slice(0, 240)
 }
 
+export class InboxReceiptError extends Error {
+  override readonly name = "InboxReceiptError"
+}
+
+function commitView(sessionID: string, view: SessionInboxView): void {
+  if (!isSessionInboxView(view) || view.sessionID !== sessionID || !applySessionInboxView(view))
+    throw new InboxReceiptError("Invalid or stale Session inbox view")
+}
+
+function acceptMutation(sessionID: string, result: { accepted: true; view: SessionInboxView }) {
+  if (result?.accepted !== true) throw new InboxReceiptError("Missing Session inbox acceptance")
+  commitView(sessionID, result.view)
+}
+
 export async function getSessionInbox(input: {
   sessionID: string
   directory: string
@@ -60,9 +73,7 @@ export async function getSessionInbox(input: {
     directoryScopedPath(`session/${encodeURIComponent(input.sessionID)}/inbox`, input.directory, "get session inbox"),
     { authority },
   )
-  if (isApiAuthorityCurrent(authority) && isSessionInboxView(view)) {
-    applySessionInboxView(view)
-  }
+  commitView(input.sessionID, view)
   return view
 }
 
@@ -163,9 +174,7 @@ export async function enqueueSessionInbox(input: InboxPrompt & {
         body: JSON.stringify({ requestID, ...body }),
       },
     )
-    if (isApiAuthorityCurrent(authority) && isSessionInboxView(result?.view)) {
-      applySessionInboxView(result.view)
-    }
+    acceptMutation(input.sessionID, result)
     input.onAccepted?.()
     return result
   } finally {
@@ -199,9 +208,7 @@ async function patchSessionInboxItem(input: {
       body: JSON.stringify(input.body),
     },
   )
-  if (isApiAuthorityCurrent(authority) && isSessionInboxView(result?.view)) {
-    applySessionInboxView(result.view)
-  }
+  acceptMutation(input.sessionID, result)
   return result.view
 }
 
@@ -267,9 +274,7 @@ export async function removeSessionInboxItem(input: {
       method: "DELETE",
     },
   )
-  if (isApiAuthorityCurrent(authority) && isSessionInboxView(result?.view)) {
-    applySessionInboxView(result.view)
-  }
+  acceptMutation(input.sessionID, result)
   return result.view
 }
 
@@ -287,9 +292,7 @@ export async function clearSessionInbox(input: {
       method: "DELETE",
     },
   )
-  if (isApiAuthorityCurrent(authority) && isSessionInboxView(result?.view)) {
-    applySessionInboxView(result.view)
-  }
+  acceptMutation(input.sessionID, result)
   return { removedCount: result.removedCount, view: result.view }
 }
 
@@ -307,8 +310,6 @@ export async function resumeSessionInbox(input: {
       method: "POST",
     },
   )
-  if (isApiAuthorityCurrent(authority) && isSessionInboxView(result?.view)) {
-    applySessionInboxView(result.view)
-  }
+  acceptMutation(input.sessionID, result)
   return { resumed: result.resumed, view: result.view }
 }

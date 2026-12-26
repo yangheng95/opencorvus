@@ -575,7 +575,7 @@ body .sidebar-header.oc-surface-header {
 }
 
 .project-group[data-project-actions="true"]:hover .project-group-actions,
-.project-group[data-project-actions="true"]:has(.project-group-actions :focus-visible) .project-group-actions,
+.project-group[data-project-actions="true"] > .project-group-head:focus-within .project-group-actions,
 .project-group:has(.oc-button[data-ui="project-group-more"][aria-expanded="true"]) .project-group-actions {
   opacity: var(--ui-opacity-full);
   visibility: visible;
@@ -617,10 +617,10 @@ body .sidebar-header.oc-surface-header {
 }
 
 .project-group[data-project-actions="true"]:hover .project-group-loading-icon,
-.project-group[data-project-actions="true"]:has(.project-group-actions :focus-visible) .project-group-loading-icon,
+.project-group[data-project-actions="true"] > .project-group-head:focus-within .project-group-loading-icon,
 .project-group:has(.oc-button[data-ui="project-group-more"][aria-expanded="true"]) .project-group-loading-icon,
 .project-group[data-project-actions="true"]:hover .project-group-unread-dot,
-.project-group[data-project-actions="true"]:has(.project-group-actions :focus-visible) .project-group-unread-dot,
+.project-group[data-project-actions="true"] > .project-group-head:focus-within .project-group-unread-dot,
 .project-group:has(.oc-button[data-ui="project-group-more"][aria-expanded="true"]) .project-group-unread-dot {
   opacity: var(--ui-opacity-hidden);
   pointer-events: none;

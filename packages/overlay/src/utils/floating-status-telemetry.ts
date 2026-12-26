@@ -65,6 +65,7 @@ export interface KvCacheMetrics {
   reasoningTokens: number
   /** Compact honest percentage string (integer unless rounding hits 100 on partial hit), or null when no billed input exists. */
   hitRateCompact: string | null
+  healthy: boolean
   /** Detailed honest percentage string (up to 1 decimal place, extending precision on near-100 partial hits), or null. */
   hitRateDetailed: string | null
 }
@@ -446,6 +447,7 @@ export function computeKvCacheMetrics(buckets: TokenBucketSnapshot): KvCacheMetr
     uncachedInputTokens,
     outputTokens,
     reasoningTokens,
+    healthy: billedInputTokens > 0 && cacheReadTokens / billedInputTokens >= 0.7,
     hitRateCompact: formatCacheHitPercent(cacheReadTokens, billedInputTokens, 0),
     hitRateDetailed: formatCacheHitPercent(cacheReadTokens, billedInputTokens, 1),
   }

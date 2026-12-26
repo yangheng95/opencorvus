@@ -32,21 +32,14 @@ function unchangedDraft(def = baseDefinition): AutomationEditDraftSnapshot {
 }
 
 describe("scheduled automation edit dirty tracking", () => {
-  test("reports clean when all fields match saved automation or differ only by surrounding whitespace", () => {
-    const clean = unchangedDraft()
-    expect(isAutomationEditDirty(baseDefinition, clean)).toBe(false)
-    expect(
-      isAutomationEditDirty(baseDefinition, {
-        ...clean,
-        name: "  Daily Status Brief  ",
-        prompt: "\nSummarize project changes  ",
-        projectTargets: [
-          { kind: "project", projectID: "proj_beta" },
-          { kind: "project", projectID: "proj_alpha" },
-        ],
-        reasoningEffort: " medium ",
-      }),
-    ).toBe(false)
+  test("a changed prompt survives normalization of whitespace and project order", () => {
+    const draft = unchangedDraft()
+    const reordered = {
+      ...draft, name: "  Daily Status Brief  ", reasoningEffort: " medium ",
+      projectTargets: [...draft.projectTargets].reverse(),
+    }
+    const prompts = [" Summarize project changes ", " Summarize test results "]
+    expect(prompts.map(prompt => isAutomationEditDirty(baseDefinition, { ...reordered, prompt }))).toEqual([false, true])
   })
 
   test("detects edits to name, prompt, scope, project targets, execution mode, model, reasoning, and recurrence", () => {

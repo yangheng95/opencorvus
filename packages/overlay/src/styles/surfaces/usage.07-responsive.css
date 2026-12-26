@@ -1,0 +1,29 @@
+@container settings-content (max-width: 640px) {
+  .usage-hero__controls {
+    align-self: flex-start;
+    overflow-x: auto;
+  }
+
+  .usage-metrics,
+  .usage-insights {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .usage-metric + .usage-metric::before {
+    display: none;
+  }
+
+  .usage-metric + .usage-metric {
+    border-top: var(--oc-border-width) solid var(--border);
+  }
+}
+
+.usage-period-control .oc-segmented__item {
+  color: var(--text-muted);
+  font-weight: var(--ui-font-weight-body);
+}
+
+.usage-period-control .oc-segmented__item[data-checked] {
+  color: var(--text-strong);
+  font-weight: var(--ui-font-weight-strong);
+}

@@ -16,7 +16,7 @@ import {
 
 import { apiJson, ApiError, serverSettledRequest } from "./api"
 import { captureApiAuthority, isApiAuthorityCurrent, assertApiAuthorityCurrent, type ApiAuthority } from "./api"
-import { settleArchiveState } from "./archive-state"
+import { settleArchiveState, requestDeletion, type ArchiveDeletionOptions } from "./archive-state"
 import { isSelectedTaskSSEConnected, startSSE, stopSSE } from "./sse"
 import { retireChatRequestProjection, setChatAttachments, messageStore } from "../store/messages"
 import { clearConversationUiState, loadConversationUiStateForSource } from "../store/conversation-ui"
@@ -420,7 +420,7 @@ function isCommittedTaskDeletion(error: unknown, taskID: string): error is ApiEr
  * Delete the confirmed task in its owning project.
  * Returns true on a committed server receipt, including deletion replay.
  */
-export async function deleteTask(target: TaskRecordTarget, provenance: TaskCancellationRequestBodyValue): Promise<boolean> {
+export async function deleteTask(target: TaskRecordTarget & ArchiveDeletionOptions, provenance: TaskCancellationRequestBodyValue): Promise<boolean> {
   const authority = target.authority ?? captureApiAuthority()
   assertApiAuthorityCurrent(authority)
   const taskID = target.taskID.trim()
@@ -428,15 +428,7 @@ export async function deleteTask(target: TaskRecordTarget, provenance: TaskCance
   if (!taskID || !directory) throw new Error("deleteTask: taskID and directory are required")
   const body = TaskCancellationRequestBody.parse(provenance)
   try {
-    const receipt = await apiJson<unknown>(
-      taskScopedPath(taskID, directory),
-      serverSettledRequest({
-        authority,
-        method: "DELETE",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      }),
-    )
+    const receipt = await requestDeletion(taskScopedPath(taskID, directory), authority, target, body)
     if (receipt !== true) throw new Error("The Task deletion receipt is invalid.")
   } catch (error) {
     if (!isApiAuthorityCurrent(authority) || !isCommittedTaskDeletion(error, taskID)) throw error

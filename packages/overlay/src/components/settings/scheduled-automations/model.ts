@@ -61,9 +61,7 @@ export type AutomationRunState = {
   error?: AutomationError
 }
 
-export type AutomationRefreshRequest =
-  | { kind: "definition" | "reconnect" }
-  | { kind: "execution"; automationID: string }
+export type { AutomationRefreshRequest } from "../../../services/automation-refresh"
 
 type BasicAutomationRecurrence = Exclude<AutomationRecurrencePreset, "custom">
 

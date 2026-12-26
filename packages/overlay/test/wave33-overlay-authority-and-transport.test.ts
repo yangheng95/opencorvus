@@ -1,3 +1,4 @@
+import { manualRunStorage } from "./manual-run-storage"
 import { uploadDroppedFiles } from "../src/services/file-workbench"
 import { loadLocale } from "../src/utils/i18n"
 import { afterEach, expect, test } from "bun:test"
@@ -103,43 +104,30 @@ test("managed rotation preserves reader identity until a new endpoint takes owne
 })
 
 test("canceling the wait preserves the exact manual run for recovery", async () => {
-  const storage = new Map<string, string>()
-  const previous = Object.getOwnPropertyDescriptor(globalThis, "window")
+  const { storage, receipts } = manualRunStorage()
   const requests: string[] = []
   let release!: () => void
   const response = new Promise<void>(resolve => { release = resolve })
   const controller = new AbortController()
-  try {
-    Object.defineProperty(globalThis, "window", { configurable: true, value: {
-      sessionStorage: {
-        getItem: (key: string) => storage.get(key) ?? null,
-        setItem: (key: string, value: string) => storage.set(key, value),
-        removeItem: (key: string) => storage.delete(key),
-      },
-    } })
-    __setHostTransportForTest({
-      kind: "browser",
-      async request(input: TransportRequest) {
-        if (input.body?.kind !== "json") throw new Error("Expected a run request")
-        requests.push((input.body.value as { requestID: string }).requestID)
-        if (requests.length === 1) await response
-        return { ok: true, status: 200, headers: {}, body: [{ automationId: "atm_a", fireId: "fire_a", id: "run_a" }] }
-      },
-    } as HostTransport)
-    const first = runAutomationNow("atm_a", controller.signal)
-    controller.abort()
-    await expect(first).rejects.toMatchObject({ name: "AbortError" })
-    release()
-    await Bun.sleep(0)
-    const [pending] = storage.values()
-    expect(typeof pending).toBe("string")
-    expect(await runAutomationNow("atm_a")).toMatchObject([{ fireId: "fire_a" }])
-    expect(requests).toEqual([pending, pending])
-    expect(storage.size).toBe(0)
-  } finally {
-    if (previous) Object.defineProperty(globalThis, "window", previous)
-    else Reflect.deleteProperty(globalThis, "window")
-  }
+  __setHostTransportForTest({
+    kind: "browser",
+    async request(input: TransportRequest) {
+      if (input.body?.kind !== "json") throw new Error("Expected a run request")
+      requests.push((input.body.value as { requestID: string }).requestID)
+      if (requests.length === 1) await response
+      return { ok: true, status: 200, headers: {}, body: [{ automationId: "atm_a", fireId: "fire_a", id: "run_a" }] }
+    },
+  } as HostTransport)
+  const first = runAutomationNow("atm_a", controller.signal, receipts)
+  controller.abort()
+  await expect(first).rejects.toMatchObject({ name: "AbortError" })
+  release()
+  await Bun.sleep(0)
+  const [pending] = storage.values()
+  expect(typeof pending).toBe("string")
+  expect(await runAutomationNow("atm_a", undefined, receipts)).toMatchObject([{ fireId: "fire_a" }])
+  expect(requests).toEqual([pending, pending])
+  expect(storage.size).toBe(0)
 })
 
 test("delayed upload preparation rechecks the captured project before dispatch", async () => {

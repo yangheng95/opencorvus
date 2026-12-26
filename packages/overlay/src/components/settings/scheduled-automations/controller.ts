@@ -9,10 +9,11 @@ import {
 } from "../../../services/automation-recurrence"
 import {
   AutomationWriteUnconfirmedError, AutomationStatusUnconfirmedError, changeAutomationStatus,
-  createAutomation, deleteAutomation, editAutomation, hasPendingAutomationRun, listAutomationRuns,
+  automationDefinitionSubmission, deleteAutomation, hasPendingAutomationRun, listAutomationRuns,
   listAutomations, automationErrorName, manualRunFailure, runAutomationNow, type AutomationTarget,
   type AutomationRunSession, type AutomationView,
 } from "../../../services/automations"
+import { createAutomationRefresh } from "../../../services/automation-refresh"
 import { resolveAutomationProjectTargets } from "../../../services/automation-project-targets"
 import { loadDiscoveredProjects } from "../../../services/workspace"
 import { showAppDialog } from "../../../services/app-dialog"
@@ -32,15 +33,12 @@ import { createAutomationDraft, isAutomationEditDirty } from "./draft"
 import { createAutomationListProjection } from "./list-projection"
 
 const DUE_REFRESH_GRACE_MS = 1_500
-const DUE_REFRESH_RETRY_MS = 1_000
-const MAX_BROWSER_TIMER_DELAY_MS = 2_147_483_647
 
 export function createScheduledAutomationsController(
   props: ScheduledAutomationsPanelProps,
 ): ScheduledAutomationsController {
   const [automations, setAutomations] = createSignal<AutomationView[]>([])
   const automationsByID = createMemo(() => new Map(automations().map((automation) => [automation.id, automation])))
-  const [requestedRefresh, setRequestedRefresh] = createSignal<AutomationRefreshRequest>()
   const [selectedID, setSelectedID] = createSignal("")
   const [manualRunRevision, setManualRunRevision] = createSignal(0)
   const hasUnconfirmedRun = (id: string) => {
@@ -58,10 +56,9 @@ export function createScheduledAutomationsController(
     return owner?.kind === "action" && owner.operation === "run" ? owner.id : ""
   })
   const [error, setError] = createSignal<AutomationError | null>(null)
-  const [editOwner, setEditOwner] = createSignal<{ definition: AutomationView; requestID: string } | null>(null)
+  const [editOwner, setEditOwner] = createSignal<{ definition: AutomationView } | null>(null)
   const editing = () => editOwner() !== null
-  const [creationRequestID, setCreationRequestID] = createSignal<string>()
-  const creating = () => creationRequestID() !== undefined
+  const [creating, setCreating] = createSignal(false)
   const [projectRead, setProjectRead] = createSignal<AutomationProjectRead>({ status: "reading" })
   const [projectRefreshRequested, setProjectRefreshRequested] = createSignal(false)
   const projects = () => projectRead().projects ?? []
@@ -83,7 +80,7 @@ export function createScheduledAutomationsController(
 
   let listRequest: AbortController | undefined
   let runRequest: AbortController | undefined
-  let dueRefreshTimer: ReturnType<typeof setTimeout> | undefined
+  let projectRequest: AbortController | undefined
   let listReturnFocusElement: HTMLElement | undefined
   let detailReturnFocusElement: HTMLElement | undefined
   const refs: ScheduledAutomationsController["refs"] = {}
@@ -307,7 +304,7 @@ export function createScheduledAutomationsController(
     invalidateListNavigation()
     rememberListFocus()
     setSelectedID(id)
-    setCreationRequestID(undefined)
+    setCreating(false)
     setEditOwner(null)
     setError(null)
     void loadRuns(id)
@@ -325,7 +322,7 @@ export function createScheduledAutomationsController(
     rememberListFocus()
     resetForm()
     setSelectedID("")
-    setCreationRequestID(randomUUID())
+    setCreating(true)
     setEditOwner(null)
     focusAfterRender(() => refs.formNameInput)
   }
@@ -336,7 +333,7 @@ export function createScheduledAutomationsController(
     rememberListFocus()
     applySuggestion(suggestion)
     setSelectedID("")
-    setCreationRequestID(randomUUID())
+    setCreating(true)
     setEditOwner(null)
     focusAfterRender(() => refs.formNameInput)
   }
@@ -345,7 +342,7 @@ export function createScheduledAutomationsController(
     if (busyAction()) return
     invalidateListNavigation()
     setSelectedID("")
-    setCreationRequestID(undefined)
+    setCreating(false)
     setEditOwner(null)
     setError(null)
     if (returnFocusID) {
@@ -365,8 +362,8 @@ export function createScheduledAutomationsController(
     const active = document.activeElement
     if (active instanceof HTMLElement) detailReturnFocusElement = active
     resetForm(automation)
-    setEditOwner({ definition: automation, requestID: randomUUID() })
-    setCreationRequestID(undefined)
+    setEditOwner({ definition: automation })
+    setCreating(false)
     focusAfterRender(() => refs.formNameInput)
   }
 
@@ -388,13 +385,17 @@ export function createScheduledAutomationsController(
     setError(null)
     const edit = editOwner()
     const current = edit?.definition
-    const requestID = creationRequestID()
-    if (current && !automations().some((item) => item.id === current.id)) {
+    const creatingAtSubmit = creating()
+    const form = snapshot(sessionTargetID())
+    const draft = JSON.stringify([current?.id, current?.revisionId, form])
+    const pending = automationDefinitionSubmission.pending()
+    const replay = pending?.draft === draft ? pending.write : undefined
+    if (!replay && current && !automations().some((item) => item.id === current.id)) {
       showFormError({ messageKey: "automations.error.edit_target_missing" })
       return
     }
     if (current && !editDirty()) return
-    if (!current && !requestID) {
+    if (!current && !creatingAtSubmit) {
       showFormError({ messageKey: "automations.error.edit_target_missing" })
       return
     }
@@ -402,7 +403,6 @@ export function createScheduledAutomationsController(
       showFormError({ messageKey: "automations.error.calendar_fields_required" })
       return
     }
-    const form = snapshot(sessionTargetID())
     if (form.scope === "session" && !form.sessionID) {
       showFormError({ messageKey: "automations.error.session_required" })
       return
@@ -430,44 +430,47 @@ export function createScheduledAutomationsController(
     const currentSurface = () => !disposed && activeSurface() === surface && isApiAuthorityCurrent(authority)
     const owns = () => currentSurface() && mutationOwner() === owner
     const ownsForm = () => owns() && selectedID() === selectedBeforeSave &&
-      editOwner() === edit && creationRequestID() === requestID
+      editOwner() === edit && creating() === creatingAtSubmit
     setMutationOwner(owner)
     try {
-      const target: AutomationTarget =
-        form.scope === "session"
-          ? { scope: "session", sessionId: form.sessionID! }
-          : form.scope === "project"
-            ? {
-                scope: "project",
-                projectIds: await resolveAutomationProjectTargets(form.projectTargets),
-              }
-            : { scope: "global" }
-      if (!ownsForm()) return
-      const base = {
-        name: form.name,
-        target,
-        ...(recurrence !== undefined ? { recurrence } : {}),
-        executionMode: form.scope === "session" ? ("local" as const) : form.executionMode,
-        prompt: form.prompt,
-        ...(form.model ? { model: form.model } : {}),
-        ...(form.reasoningEffort ? { reasoningEffort: form.reasoningEffort } : {}),
+      let write = replay
+      if (!write) {
+        if (pending) {
+          const result = await showAppDialog({
+            title: t("automations.replace_title"), message: t("automations.replace_detail"),
+            kind: "warning", cancel: true, okLabel: t("automations.replace_action"), openingGuard: ownsForm,
+          })
+          if (!result.confirmed || !ownsForm()) return
+        }
+        const target: AutomationTarget =
+          form.scope === "session"
+            ? { scope: "session", sessionId: form.sessionID! }
+            : form.scope === "project"
+              ? {
+                  scope: "project",
+                  projectIds: await resolveAutomationProjectTargets(form.projectTargets),
+                }
+              : { scope: "global" }
+        if (!ownsForm()) return
+        const base = {
+          name: form.name,
+          target,
+          ...(recurrence !== undefined ? { recurrence } : {}),
+          executionMode: form.scope === "session" ? ("local" as const) : form.executionMode,
+          prompt: form.prompt,
+          ...(form.model ? { model: form.model } : {}),
+          ...(form.reasoningEffort ? { reasoningEffort: form.reasoningEffort } : {}),
+        }
+        const requestID = randomUUID()
+        write = edit ? {
+          kind: "edit", id: edit.definition.id,
+          input: { ...base, expectedRevisionId: edit.definition.revisionId, requestID,
+            model: form.model ?? null, reasoningEffort: form.reasoningEffort || null },
+        } : { kind: "create", input: { ...base, recurrence: recurrence!, requestID } }
       }
-      let preferredID: string
-      if (edit) {
-        await editAutomation(edit.definition.id, {
-          ...base,
-          expectedRevisionId: edit.definition.revisionId,
-          requestID: edit.requestID,
-          model: form.model ?? null,
-          reasoningEffort: form.reasoningEffort || null,
-        }, authority)
-        preferredID = edit.definition.id
-      } else {
-        const created = await createAutomation({ ...base, recurrence: recurrence!, requestID }, authority)
-        preferredID = created.id
-      }
+      const preferredID = await automationDefinitionSubmission.submit({ authority, draft, write }, pending)
       if (!ownsForm()) return
-      setCreationRequestID(undefined)
+      setCreating(false)
       setEditOwner(null)
       const loaded = await load(preferredID, {
         authority,
@@ -523,12 +526,19 @@ export function createScheduledAutomationsController(
     setMutationOwner(owner)
     setError(null)
     try {
-      await runAutomationNow(id, controller.signal)
+      await runAutomationNow(id, controller.signal, undefined, async () => {
+        const result = await showAppDialog({
+          title: t("automations.recover_title"), message: t("automations.recover_detail"),
+          cancel: true, kind: "warning", signal: controller.signal,
+        })
+        return result.confirmed && runWait === controller && isApiAuthorityCurrent(authority)
+      })
       if (disposed || runWait !== controller || !isApiAuthorityCurrent(authority)) return
       await load(id, { authority })
       if (!disposed && runWait === controller && isApiAuthorityCurrent(authority)) await loadRuns(id)
     } catch (cause) {
       if (disposed || runWait !== controller || !isApiAuthorityCurrent(authority)) return
+      if (cause instanceof DOMException && cause.name === "AbortError") return
       const failure = manualRunFailure(cause)
       if (failure === "conflict") {
         setError(automationFailure(cause, "automations.error.run_conflict"))
@@ -692,6 +702,8 @@ export function createScheduledAutomationsController(
     setProjectRefreshRequested(false)
     const issue = projectReadIssue()
     const afterSave = options.afterSave || issue?.afterSave || false
+    projectRequest?.abort()
+    const request = projectRequest = new AbortController()
     const sequence = ++projectLoadSequence
     const authority = captureApiAuthority()
     const owns = () => !disposed && sequence === projectLoadSequence && isApiAuthorityCurrent(authority) &&
@@ -700,7 +712,7 @@ export function createScheduledAutomationsController(
       ? { ...issue, status: "retrying", afterSave }
       : { status: "reading", projects: previous.projects })
     try {
-      const discovery = await loadDiscoveredProjects(authority)
+      const discovery = await loadDiscoveredProjects(authority, request.signal)
       if (!owns()) return
       const returnFocus = options.trigger?.isConnected && document.activeElement === options.trigger
       setProjectRead({ status: "ready", projects: discovery.projects })
@@ -712,6 +724,7 @@ export function createScheduledAutomationsController(
     } catch (cause) {
       if (owns()) setProjectRead({ status: "failed", projects: previous.projects, cause, afterSave })
     } finally {
+      if (projectRequest === request) projectRequest = undefined
       if (options.current && !disposed && sequence === projectLoadSequence && !options.current()) {
         setProjectRead(previous)
         setProjectRefreshRequested(true)
@@ -751,16 +764,17 @@ export function createScheduledAutomationsController(
     }
   }
 
-  async function refreshScheduledAutomations(request: AutomationRefreshRequest | { kind: "due" }): Promise<void> {
+  const refresh = createAutomationRefresh(async (request) => {
     const preferredID = selectedID()
     const authority = captureApiAuthority()
-    await load(preferredID, { background: true, authority })
+    if (!await load(preferredID, { background: true, authority })) return false
     const refreshHistory = request.kind === "reconnect" || request.kind === "due" ||
       (request.kind === "execution" && request.automationID === preferredID)
     if (refreshHistory && preferredID && selectedID() === preferredID && isApiAuthorityCurrent(authority)) {
       await loadRuns(preferredID, { skipPending: request.kind === "due" })
     }
-  }
+    return true
+  })
 
   createEffect(() => {
     const state = runState()
@@ -771,9 +785,10 @@ export function createScheduledAutomationsController(
     if (!props.active) fields.setTimeZoneOpen(false)
   })
 
+  const invalidate: (request: AutomationRefreshRequest) => void = refresh.invalidate
   const unsubscribeScheduledChanges = subscribeWorkLedgerChanges((event) => {
     if (event.type === "work-ledger.connected") {
-      setRequestedRefresh({ kind: "reconnect" })
+      invalidate({ kind: "reconnect" })
       setProjectRefreshRequested(true)
       return
     }
@@ -782,21 +797,12 @@ export function createScheduledAutomationsController(
     if (executionChanged || event.sourceType === "automation.definition.changed" ||
       (event.titleChanged && automations().some(({ target }) => target.scope === "session" && target.sessionId === event.sessionID))) {
       const automationID = event.automationID
-      setRequestedRefresh((current) => {
-        if (current?.kind === "reconnect") return current
-        if (executionChanged && automationID && automationID === selectedID()) return { kind: "execution", automationID }
-        return current ?? { kind: "definition" }
-      })
+      invalidate(executionChanged && automationID && automationID === selectedID()
+        ? { kind: "execution", automationID } : { kind: "definition" })
     }
     if (event.sourceType === "project.updated") {
       setProjectRefreshRequested(true)
     }
-  })
-  createEffect(() => {
-    const request = requestedRefresh()
-    if (!props.active || !request || loading() || busyAction()) return
-    setRequestedRefresh(undefined)
-    untrack(() => void refreshScheduledAutomations(request))
   })
   createEffect(() => {
     if (!props.active || !projectRefreshRequested() || busyAction()) return
@@ -806,41 +812,33 @@ export function createScheduledAutomationsController(
   })
 
   createEffect(() => {
-    if (dueRefreshTimer) clearTimeout(dueRefreshTimer)
-    dueRefreshTimer = undefined
-    if (!props.active) return
-    const dueTimes = automations()
-      .filter((automation) => automation.status === "active" || automation.pendingState === "retry_wait")
-      .map((automation) => automation.nextRun)
-      .filter((instant): instant is number => instant !== null)
-    const manualRunPending = Boolean(runningAutomationID())
-    const running = manualRunPending || automations().some((item) => item.pendingState === "running")
-    if ((!dueTimes.length && !running) || loading() || saving() ||
-      (busyAction() && !manualRunPending) || showForm()) return
-    const nextRun = Math.min(...dueTimes)
-    const now = Date.now()
-    const delay = !running && nextRun > now
-      ? nextRun - now + DUE_REFRESH_GRACE_MS : DUE_REFRESH_RETRY_MS
-    dueRefreshTimer = setTimeout(
-      () => {
-        dueRefreshTimer = undefined
-        if (!disposed && props.active) void refreshScheduledAutomations({ kind: "due" })
-      },
-      Math.min(delay, MAX_BROWSER_TIMER_DELAY_MS),
-    )
+    const manual = Boolean(runningAutomationID())
+    const enabled = props.active && !loading() && (!busyAction() || manual) && !showForm()
+    const running = manual || automations().some(item => item.pendingState === "running")
+    const next = Math.min(...automations()
+      .filter(item => item.status === "active" || item.pendingState === "retry_wait")
+      .map(item => item.nextRun ?? Infinity))
+    refresh.update(enabled, running ? 0 : Number.isFinite(next) ? next + DUE_REFRESH_GRACE_MS : undefined)
+  })
+
+  createEffect(() => {
+    captureApiAuthority()
+    onCleanup(() => {
+      projectRequest?.abort()
+      projectLoadSequence++
+    })
+    untrack(() => void loadProjectChoices())
   })
 
   onMount(() => {
     void load()
-    void loadProjectChoices()
     void initializeProviders()
   })
   onCleanup(() => {
     disposed = true
     unsubscribeScheduledChanges()
     projectLoadSequence += 1
-    if (dueRefreshTimer) clearTimeout(dueRefreshTimer)
-    dueRefreshTimer = undefined
+    refresh.dispose()
     listReturnFocusElement = undefined
     detailReturnFocusElement = undefined
     listRequest?.abort()

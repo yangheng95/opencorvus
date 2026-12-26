@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 
-import { mcpAppContentSecurityPolicy, mcpAppDownloadBytes } from "../src/services/mcp-app-payload"
+import { resolveMcpDownloadManifest, MCP_APP_MAX_DOWNLOAD_BYTES, mcpAppContentSecurityPolicy, mcpAppDownloadBytes } from "../src/services/mcp-app-payload"
 
 test("MCP App content security policy materializes declared capability domains", () => {
   const defaultPolicy = mcpAppContentSecurityPolicy(undefined)
@@ -21,4 +21,16 @@ test("MCP App downloads materialize valid bytes and explicit size errors", () =>
   expect(() => mcpAppDownloadBytes({ text: "é" }, 1)).toThrow("exceeds")
   expect(() => mcpAppDownloadBytes({ blob: btoa("abc") }, 2)).toThrow("exceeds")
   expect(() => mcpAppDownloadBytes({}, 20)).toThrow("no text or blob")
+})
+
+test("linked downloads count resolved files and decoded bytes before delivery", async () => {
+  const link = { type: "resource_link", name: "set", uri: "file:///set" } as const
+  const resources = [{ uri: "file:///one", text: "é" }, { uri: "file:///two", blob: btoa("two") }]
+  const files = await resolveMcpDownloadManifest([link], async () => resources)
+  expect(files.map(file => [file.name, file.blob.size])).toEqual([["file:///one", 2], ["file:///two", 3]])
+  await expect(resolveMcpDownloadManifest([link, link], async () => Array(11).fill(resources[0])))
+    .rejects.toMatchObject({ limit: "files" })
+  await expect(resolveMcpDownloadManifest([link], async () => [
+    { uri: "file:///one", text: "é".repeat(MCP_APP_MAX_DOWNLOAD_BYTES / 2) }, resources[1],
+  ])).rejects.toMatchObject({ limit: "bytes" })
 })

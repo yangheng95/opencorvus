@@ -4,64 +4,30 @@ import type {
   TaskConversationHistoryResponse, VisibleMessageWithParts,
 } from "@opencorvus-ai/sdk"
 import { projectDirectoryKey } from "../utils/project-directory"
-import { eventTaskID, type ConversationEvent } from "./tree/event-identity"
+import { type ConversationEvent } from "./tree/event-identity"
 import { t } from "../utils/i18n"
 import { batch, createSignal } from "solid-js"
 import {
-  apiJson,
-  ApiAuthorityChangedError,
-  captureApiAuthority,
-  isApiAuthorityCurrent,
-  assertApiAuthorityCurrent,
-  type ApiAuthority,
+  apiJson, captureApiAuthority, isApiAuthorityCurrent, assertApiAuthorityCurrent, type ApiAuthority,
 } from "./api"
 import {
-  applyEvent as replayTaskEventToTree,
-  applyConversationTurnArtifacts,
-  commitPreparedConversationView,
-  commitStandalonePermissionInteractions,
-  commitStandaloneQuestionInteractions,
-  deferConversationTreeProjection,
-  prepareConversationView,
-  replaceStandaloneInteractions,
-  resetWriter,
-  validateConversationBoardInteractions,
+  applyConversationTurnArtifacts, commitPreparedConversationView, commitStandalonePermissionInteractions,
+  commitStandaloneQuestionInteractions, deferConversationTreeProjection, prepareConversationView,
+  replaceStandaloneInteractions, resetWriter, validateConversationBoardInteractions,
 } from "./tree-writer"
 import {
-  type TaskBoard,
-  boardStore,
-  setBoardStore,
-  setBoardData,
-  setTaskSequence,
-  activeTaskID,
-  activeSessionID,
-  type BoardSource,
+  boardStore, setBoardStore, setBoardData, setTaskSequence, activeTaskID, type BoardSource,
   validateBoardData,
 } from "../store/board"
 import { cardTreeStore, publishedCardTreeVersion, setHydratedRewindCursor } from "../store/card-tree"
 import {
-  clearConversationAgentRenderedTargets,
-  conversationAgentRecordsForSource,
-  hydrateConversationAgentView,
-  mergeConversationAgentHistory,
-  resetConversationAgentView,
-  type ConversationAgentView,
-  validateConversationAgentView,
+  clearConversationAgentRenderedTargets, conversationAgentRecordsForSource, hydrateConversationAgentView,
+  mergeConversationAgentHistory, type ConversationAgentView, validateConversationAgentView,
 } from "../store/conversation-agents"
-import {
-  recordSelectedTaskSseEventActivity,
-  recordSelectedTaskSseSnapshot,
-} from "./task-runtime-activity"
-import { formatErrorDetails } from "./diagnostics"
-import { AppLog } from "../utils/log"
 import { isSubagentActivityRecord } from "../utils/subagent-presentation"
 import { applySessionInboxView, isSessionInboxView } from "../store/session-inbox"
-import { conversationEventOwner } from "./event-policy"
 import {
-  conversationHistoryPath,
-  parseHistoryState,
-  requireNonnegativeInteger,
-  type HistoryState,
+  conversationHistoryPath, parseHistoryState, requireNonnegativeInteger, type HistoryState,
   CONVERSATION_HISTORY_PAGE_LIMIT,
 } from "./conversation-history-path"
 import { captureMainReadingPosition } from "../store/conversation-ui"
@@ -71,8 +37,15 @@ import { prepareQuestionSnapshot } from "../utils/question-interaction"
 import { publishSubagentConversationUpdate } from "./subagent-conversation"
 import {
   type EventReplay, parseEventReplay, requireArray, requireObject, parseConversationTurnArtifacts,
-  readConversationTurnArtifacts, parseRewindCursor, transcriptActivityTimestamp,
+  readConversationTurnArtifacts, parseRewindCursor,
 } from "./conversation-decode"
+import {
+  logConversationAsyncError, recordHydratedSelectedTaskActivity, rollbackConversationProjection,
+  commitConversationEvents, sourceKey, requireDirectory, activeSourceMatches, sourceMatches,
+  conversationHydratePath, conversationRequestDirectory, linkedReplayController, waitForReplayTurn,
+  readTaskWatermark, decodeSnapshotIdentity,
+} from "./conversation-projection"
+export { resetConversationProjection } from "./conversation-projection"
 
 export { parseEventReplay } from "./conversation-decode"
 
@@ -106,21 +79,6 @@ export function selectedConversationHasVisibleItems(): boolean {
   )
 }
 
-function logConversationAsyncError(
-  context: string,
-  error: unknown,
-  extra: { taskID?: string; sessionID?: string; source?: string } = {},
-): void {
-  AppLog.error("conversation", context, {
-    ...extra,
-    error: formatErrorDetails(error),
-    diagnosticID: `conversation:${context}:${extra.taskID || extra.sessionID || "global"}`,
-    diagnosticTitle: t("stream.update"),
-    diagnosticMessage: context,
-    diagnosticDetails: formatErrorDetails(error),
-  })
-}
-
 export function cancelConversationReplay(): void {
   captureMainReadingPosition()
   replayEpoch += 1
@@ -138,12 +96,18 @@ export function cancelConversationHistoryPage(): void {
   historyLoading = false
 }
 
-let artifactGeneration = 0
+let artifactRead: {
+  controller: AbortController
+  key: string
+  pending: boolean
+  completion: Promise<void>
+} | undefined
 
 export function retireConversationSource(): void {
   cancelConversationReplay()
   cancelConversationHistoryPage()
-  artifactGeneration++
+  artifactRead?.controller.abort()
+  artifactRead = undefined
   sourceDirectory = undefined
   historySource = null
   historyAuthority = null
@@ -156,14 +120,6 @@ export function retireConversationSource(): void {
   })
 }
 
-export function resetConversationProjection(options: { scrollIntent?: "preserve" | "bottom"; cause?: string }): void {
-  captureMainReadingPosition()
-  batch(() => {
-    resetConversationAgentView()
-    resetWriter(options)
-  })
-}
-
 export async function refreshConversationTurnArtifacts(): Promise<void> {
   const authority = captureApiAuthority()
   const epoch = boardStore.selectEpoch
@@ -171,78 +127,32 @@ export async function refreshConversationTurnArtifacts(): Promise<void> {
   const directory = String(source?.directory || (source && optionalConversationSourceDirectory(source)) || boardStore.board?.task?.directory || "").trim()
   if (!source || !directory) return
   if (source.kind === "session" && source.sessionKind !== "mission") return
-  const generation = ++artifactGeneration
-  const summaries = await readConversationTurnArtifacts(source, directory, authority)
-  if (generation !== artifactGeneration) return
-  if (!isApiAuthorityCurrent(authority) || epoch !== boardStore.selectEpoch || !activeSourceMatches(source)) return
-  batch(() => applyConversationTurnArtifacts(summaries))
-}
-
-function recordHydratedSelectedTaskActivity(input: {
-  board: TaskBoard
-  transcript: VisibleMessageWithParts[]
-  taskID: string
-}): void {
-  const task = input.board.task
-  recordSelectedTaskSseSnapshot({
-    task,
-    taskID: input.taskID,
-    active: task.status === "running",
-    activityAt: transcriptActivityTimestamp(input.transcript),
-  })
-}
-
-function rollbackConversationProjection(cause: string, scrollIntent: "preserve" | "bottom" = "preserve"): void {
-  setBoardStore("board", null)
-  setTaskSequence(0)
-  resetConversationProjection({ scrollIntent, cause })
-}
-
-function commitConversationEvents(input: {
-  events: ConversationEvent[]
-  cause: string
-  taskID?: string
-  assertActive?: () => void
-}): void {
-  const accepted: ConversationEvent[] = []
-  batch(() => {
+  const key = JSON.stringify([authority.revision, epoch, sourceKey(source), projectDirectoryKey(directory)])
+  if (artifactRead?.key === key) {
+    artifactRead.pending = true
+    return artifactRead.completion
+  }
+  artifactRead?.controller.abort()
+  const owner = { controller: new AbortController(), key, pending: false, completion: Promise.resolve() }
+  artifactRead = owner
+  const current = () => artifactRead === owner && isApiAuthorityCurrent(authority) &&
+    epoch === boardStore.selectEpoch && activeSourceMatches(source)
+  owner.completion = (async () => {
     try {
-      deferConversationTreeProjection(() => {
-        for (const event of input.events) {
-          input.assertActive?.()
-          const owner = eventTaskID(event)
-          if (input.taskID && owner && owner !== input.taskID) throw new Error("conversation replay task identity mismatch")
-          if (conversationEventOwner(event.type) === "tree-writer" && replayTaskEventToTree(event) === false) continue
-          if (input.taskID) accepted.push(event)
+      do {
+        owner.pending = false
+        try {
+          const summaries = await readConversationTurnArtifacts(source, directory, authority, owner.controller.signal)
+          if (current() && !owner.pending) batch(() => applyConversationTurnArtifacts(summaries))
+        } catch (error) {
+          if (current() && !owner.pending) throw error
         }
-      })
-      input.assertActive?.()
-      const task = boardStore.board?.task
-      if (task?.time?.started && input.taskID) {
-        for (const event of accepted) recordSelectedTaskSseEventActivity({
-          event, task, taskID: input.taskID,
-        })
-      }
-    } catch (error) {
-      if (
-        !(error instanceof ApiAuthorityChangedError) &&
-        !(error instanceof DOMException && error.name === "AbortError")
-      ) {
-        rollbackConversationProjection(`${input.cause}-rollback`)
-      }
-      throw error
+      } while (current() && owner.pending)
+    } finally {
+      if (artifactRead === owner) artifactRead = undefined
     }
-  })
-}
-
-function sourceKey(source: BoardSource): string {
-  return `${source.kind}:${source.id}`
-}
-
-function requireDirectory(directory: string | undefined, label: string): string {
-  const trimmed = String(directory || "").trim()
-  if (!trimmed) throw new Error(`${label} requires a project directory`)
-  return trimmed
+  })()
+  return owner.completion
 }
 
 export function registerConversationSourceDirectory(source: BoardSource, directory: string): string {
@@ -320,57 +230,6 @@ export function mergeSessionConnectionSnapshot(
   }
 }
 
-function activeSourceMatches(source: BoardSource): boolean {
-  return source.kind === "task" ? activeTaskID() === source.id : activeSessionID() === source.id
-}
-
-function sourceMatches(left: BoardSource | null, right: BoardSource | null): boolean {
-  return !!left && !!right && left.kind === right.kind && left.id === right.id
-}
-
-function conversationHydratePath(source: BoardSource, tailLimit: number, directory: string): string {
-  const prefix = source.kind === "task" ? "task" : "session"
-  const params = new URLSearchParams({ tail_limit: String(tailLimit) })
-  const trimmed = String(directory || "").trim()
-  if (trimmed) params.set("directory", trimmed)
-  return `${prefix}/${encodeURIComponent(source.id)}/conversation?${params.toString()}`
-}
-
-function conversationRequestDirectory(source: BoardSource, directory: string | undefined): string {
-  const trimmed = String(directory || "").trim()
-  if (source.kind === "session") return requireDirectory(trimmed, "hydrateConversation")
-  return trimmed
-}
-
-function hydratedTaskDirectory(board: Record<string, unknown>, taskID: string): string {
-  const task = board.task
-  if (!task || typeof task !== "object") throw new Error(`task ${taskID} conversation board missing task`)
-  const directory = (task as Record<string, unknown>).directory
-  return requireDirectory(typeof directory === "string" ? directory : "", `task ${taskID} conversation board`)
-}
-
-function hydratedConversationRootSessionID(source: BoardSource, board: Record<string, unknown>): string {
-  if (source.kind === "session") {
-    const kind = String(board.kind || "").trim()
-    const sessionID = String(board.sessionID || "").trim()
-    if (kind !== "session" || sessionID !== source.id) {
-      throw new Error(
-        `session ${source.id} conversation board identity mismatch: ${JSON.stringify({ kind, sessionID })}`,
-      )
-    }
-    return sessionID
-  }
-  const task = board.task
-  if (!task || typeof task !== "object") throw new Error(`task ${source.id} conversation board missing task`)
-  const taskID = String((task as Record<string, unknown>).id || "").trim()
-  if (taskID !== source.id) {
-    throw new Error(`task ${source.id} conversation board identity mismatch: ${JSON.stringify({ taskID })}`)
-  }
-  const sessionID = String((task as Record<string, unknown>).sessionID || "").trim()
-  if (!sessionID) throw new Error(`task ${source.id} conversation board missing root sessionID`)
-  return sessionID
-}
-
 function assertActiveReplay(source: BoardSource, epoch: number, signal: AbortSignal, authority: ApiAuthority): void {
   assertApiAuthorityCurrent(authority)
   if (signal.aborted) throw signal.reason ?? new DOMException("Conversation replay aborted", "AbortError")
@@ -392,31 +251,6 @@ function assertActiveTailMerge(taskID: string, epoch: number, signal: AbortSigna
   if (signal.aborted) throw signal.reason ?? new DOMException("Conversation tail merge aborted", "AbortError")
   if (epoch !== tailMergeEpoch) throw new DOMException("Conversation tail merge superseded", "AbortError")
   if (activeTaskID() !== taskID) throw new DOMException("Conversation tail merge task changed", "AbortError")
-}
-
-function linkedReplayController(parent?: AbortSignal) {
-  const controller = new AbortController()
-  const abort = () => controller.abort(parent.reason)
-  if (parent?.aborted) abort()
-  else parent?.addEventListener("abort", abort, { once: true })
-  return { controller, release: () => parent?.removeEventListener("abort", abort) }
-}
-
-function waitForReplayTurn(signal: AbortSignal): Promise<void> {
-  if (signal.aborted) throw signal.reason ?? new DOMException("Conversation replay aborted", "AbortError")
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(done, 0)
-    function done() {
-      signal.removeEventListener("abort", abort)
-      resolve()
-    }
-    function abort() {
-      clearTimeout(timer)
-      signal.removeEventListener("abort", abort)
-      reject(signal.reason ?? new DOMException("Conversation replay aborted", "AbortError"))
-    }
-    signal.addEventListener("abort", abort, { once: true })
-  })
 }
 
 async function continueConversationReplay(
@@ -462,51 +296,31 @@ async function continueConversationReplay(
   return replay
 }
 
-function readTaskWatermark(data: object) {
-  const sequence = requireNonnegativeInteger("lastLiveSequence" in data ? data.lastLiveSequence : undefined, "lastLiveSequence")
-  const epoch = requireNonnegativeInteger("liveEpoch" in data ? data.liveEpoch : undefined, "liveEpoch")
-  if (!epoch) throw new Error("Task conversation requires a positive live epoch")
-  return { sequence, epoch }
+type HydrationOptions = {
+  authority?: ApiAuthority
+  signal?: AbortSignal
+  scrollIntent?: "preserve" | "bottom"
+  resetCause?: string
+  tailLimit?: number
+  directory?: string
 }
-
 export async function hydrateTaskConversation(
   taskID: string,
-  options: {
-    authority?: ApiAuthority
-    signal?: AbortSignal
-    scrollIntent?: "preserve" | "bottom"
-    resetCause?: string
-    tailLimit?: number
-    directory?: string
-  } = {},
+  options: HydrationOptions = {},
 ): Promise<number> {
   return hydrateConversation({ kind: "task", id: taskID }, options)
 }
 
 export async function loadConversation(
   source: BoardSource,
-  options: {
-    authority?: ApiAuthority
-    signal?: AbortSignal
-    scrollIntent?: "preserve" | "bottom"
-    resetCause?: string
-    tailLimit?: number
-    directory?: string
-  } = {},
+  options: HydrationOptions = {},
 ): Promise<number> {
   return hydrateConversation(source, options)
 }
 
 export async function hydrateConversation(
   source: BoardSource,
-  options: {
-    authority?: ApiAuthority
-    signal?: AbortSignal
-    scrollIntent?: "preserve" | "bottom"
-    resetCause?: string
-    tailLimit?: number
-    directory?: string
-  } = {},
+  options: HydrationOptions = {},
 ): Promise<number> {
   const authority = options.authority ?? captureApiAuthority()
   assertApiAuthorityCurrent(authority)
@@ -526,13 +340,11 @@ export async function hydrateConversation(
       Math.floor(Number(options.tailLimit ?? INITIAL_CONVERSATION_TAIL_LIMIT) || INITIAL_CONVERSATION_TAIL_LIMIT),
     )
     const requestDirectory = conversationRequestDirectory(source, options.directory)
-    if (requestDirectory) registerConversationSourceDirectory(source, requestDirectory)
     const data = await apiJson<TaskConversationResponse | SessionConversationResponse>(conversationHydratePath(source, tailLimit, requestDirectory), { signal, authority })
     assertActive()
     requireObject(data?.board, "board")
     const board = data.board
-    const rootSessionID = hydratedConversationRootSessionID(source, board)
-    const responseDirectory = source.kind === "task" ? hydratedTaskDirectory(board, source.id) : requestDirectory
+    const { rootSessionID, responseDirectory } = decodeSnapshotIdentity(source, board, requestDirectory)
     const transcript = requireArray<VisibleMessageWithParts>(data?.transcript, "transcript")
     const session = "pendingQuestions" in data ? data : undefined
     const pendingQuestions = source.kind === "session" ? requireArray(session?.pendingQuestions, "pendingQuestions") : []
@@ -592,11 +404,10 @@ export async function hydrateConversation(
             assertActive,
           })
         })
-        artifactGeneration++
+        if (artifactRead) artifactRead.pending = true
         applyConversationTurnArtifacts(turnArtifacts)
         assertActive()
         setTaskSequence(replay.cursor)
-        if (watermark) commitSelectedLiveCursor(watermark)
       } catch (error) {
         if (isApiAuthorityCurrent(authority) && epoch === replayEpoch)
           rollbackConversationProjection(`${hydrateCause}-rollback`, options.scrollIntent ?? "preserve")
@@ -606,7 +417,7 @@ export async function hydrateConversation(
     historySource = source
     historyAuthority = authority
     setHistoryState(history)
-    publishSubagentConversationUpdate({ kind: "snapshot", transcript, source })
+    publishSubagentConversationUpdate({ kind: "snapshot", transcript, source, watermark })
     if (source.kind === "task") {
       recordHydratedSelectedTaskActivity({
         board: taskBoard,
@@ -620,6 +431,7 @@ export async function hydrateConversation(
         ? await continueConversationReplay(source.id, directory, replay, assertActive, signal, authority)
         : replay
     assertActive()
+    if (watermark) commitSelectedLiveCursor(watermark)
     return finalReplay.cursor
   } finally {
     release()
@@ -674,14 +486,11 @@ export async function mergeLatestConversationTail(
     const rewindCursor = parseRewindCursor("rewindCursor" in board ? board.rewindCursor : undefined)
     const watermark = readTaskWatermark(data)
     requireNonnegativeInteger(data?.lastSequence, "lastSequence")
-    if (projectDirectoryKey(hydratedTaskDirectory(board, selectedTaskID)) !== projectDirectoryKey(directory))
-      throw new Error("Conversation tail directory mismatch")
+    const { rootSessionID } = decodeSnapshotIdentity({ kind: "task", id: selectedTaskID }, board, directory)
     const preparedConversation = prepareConversationView(view, transcript)
     validateConversationBoardInteractions(board)
     validateBoardData(board)
-    validateConversationAgentView(agentView, {
-      rootSessionID: hydratedConversationRootSessionID({ kind: "task", id: selectedTaskID }, board),
-    })
+    validateConversationAgentView(agentView, { rootSessionID })
 
     cancelConversationHistoryPage()
     batch(() => {
@@ -703,11 +512,10 @@ export async function mergeLatestConversationTail(
             assertActive,
           })
         })
-        artifactGeneration++
+        if (artifactRead) artifactRead.pending = true
         applyConversationTurnArtifacts(turnArtifacts)
         assertActive()
         setTaskSequence(replay.cursor)
-        commitSelectedLiveCursor(watermark)
       } catch (error) {
         if (isApiAuthorityCurrent(authority) && epoch === tailMergeEpoch)
           rollbackConversationProjection("conversation-tail-merge-rollback")
@@ -723,10 +531,10 @@ export async function mergeLatestConversationTail(
       transcript,
       taskID: selectedTaskID,
     })
-    publishSubagentConversationUpdate({ kind: "snapshot", transcript, source: { kind: "task", id: selectedTaskID } })
+    publishSubagentConversationUpdate({ kind: "snapshot", transcript, source: { kind: "task", id: selectedTaskID }, watermark })
     await continueConversationReplay(selectedTaskID, directory, replay, assertActive, signal, authority)
     assertActive()
-    // Advance the stream only once the entire bounded snapshot has committed.
+    commitSelectedLiveCursor(watermark)
   } finally {
     release()
     if (tailMergeAbort === controller) tailMergeAbort = null
@@ -838,7 +646,6 @@ async function loadOlderConversationHistoryPage(
         // Reachability is defined by the committed hierarchy. A deferred
         // prepend still exposes the old root order inside the writer.
         mergeConversationAgentHistory(sourceKey(source), page.agentView)
-        artifactGeneration++
         applyConversationTurnArtifacts(turnArtifacts)
       } catch (error) {
         if (isApiAuthorityCurrent(authority) && epoch === historyEpoch)

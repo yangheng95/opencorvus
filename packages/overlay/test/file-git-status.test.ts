@@ -3,7 +3,6 @@ import { HOST_CAPABILITIES, type HostTransport, type TransportRequest, type Tran
 import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
 import {
   EMPTY_PROJECT_GIT_STATUS,
-  fileGitStatusLabelKey,
   fileGitStatusLetter,
   indexProjectGitStatus,
   loadProjectGitStatus,
@@ -82,17 +81,13 @@ describe("file-git-status service", () => {
     })
   })
 
-  test("returns empty index for empty entries and maps letters and i18n keys", () => {
+  test("returns empty index for empty entries and maps status letters", () => {
     expect(indexProjectGitStatus([], "/repo")).toBe(EMPTY_PROJECT_GIT_STATUS)
     expect(lookupExplorerGitStatus(EMPTY_PROJECT_GIT_STATUS, "src/index.ts", false, "/repo")).toBeUndefined()
 
     expect(fileGitStatusLetter("added")).toBe("A")
     expect(fileGitStatusLetter("modified")).toBe("M")
     expect(fileGitStatusLetter("deleted")).toBe("D")
-
-    expect(fileGitStatusLabelKey("added")).toBe("files.status.added")
-    expect(fileGitStatusLabelKey("modified")).toBe("files.status.modified")
-    expect(fileGitStatusLabelKey("deleted")).toBe("files.status.deleted")
   })
 
   test("fetches project-scoped GET /file/status and filters valid entries", async () => {

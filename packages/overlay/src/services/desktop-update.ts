@@ -10,7 +10,6 @@ import { captureApiAuthority } from "./api-state"
 import { publishManagedServerOutcome } from "./connection"
 import { showAppDialog } from "./app-dialog"
 import { getHostTransport } from "./host-transport-runtime"
-import { listenTauriEvent } from "./tauri-transport"
 import { createVisibilityInterval, type VisibilityInterval } from "../utils/visibility-interval"
 import { formatNumber, t } from "../utils/i18n"
 
@@ -115,10 +114,12 @@ export async function downloadDesktopUpdate(): Promise<void> {
   setDesktopUpdateProgress({ version, downloadedBytes: 0, finished: false })
   setOperationError(undefined)
   try {
-    const unlisten = await listenTauriEvent<unknown>("overlay:desktop-update-progress", event => observeProgress(id, event.payload))
+    const host = getHostTransport()
+    if (!host.listen) throw new Error("Desktop update progress listener unavailable")
+    const unlisten = await host.listen<unknown>("overlay:desktop-update-progress", event => observeProgress(id, event.payload))
     if (activeDownload()?.id !== id) return unlisten()
     owner.unlisten = unlisten
-    const response = await getHostTransport().native({ kind: "desktopUpdate.download", expectedVersion: version })
+    const response = await host.native({ kind: "desktopUpdate.download", expectedVersion: version })
     if (activeDownload()?.id !== id) return
     if (response.version !== version || !response.available || response.downloadedBytes === undefined)
       throw new DesktopUpdatePayloadError("prepared update")

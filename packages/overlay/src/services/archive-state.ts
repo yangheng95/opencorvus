@@ -1,4 +1,4 @@
-import type { ApiAuthority } from "./api"
+import { apiJson, serverSettledRequest, type ApiAuthority } from "./api"
 import { settleMutationReceipt } from "./mutation-receipt"
 
 export class ArchiveStateUnconfirmedError extends AggregateError {
@@ -22,4 +22,28 @@ export function settleArchiveState<T>(input: {
     ...input,
     UnconfirmedError: ArchiveStateUnconfirmedError,
   })
+}
+
+export type ArchiveDeletionOptions = { expectedArchivedAt?: number; requestID?: string }
+
+/** All deletion routes already carry a project query. Only Task and Mission accept provenance. */
+export function requestDeletion(
+  path: string,
+  authority: ApiAuthority,
+  { expectedArchivedAt, requestID }: ArchiveDeletionOptions,
+  provenance?: object,
+) {
+  if (expectedArchivedAt !== undefined) {
+    if (!Number.isSafeInteger(expectedArchivedAt) || expectedArchivedAt < 0) throw new Error("Invalid archive timestamp")
+    path += `&expectedArchivedAt=${expectedArchivedAt}`
+  }
+  return apiJson<unknown>(path, serverSettledRequest({
+    authority,
+    method: "DELETE",
+    headers: {
+      ...(provenance ? { "Content-Type": "application/json" } : {}),
+      ...(requestID ? { "x-opencorvus-request-id": requestID } : {}),
+    },
+    body: provenance ? JSON.stringify({ ...provenance, expectedArchivedAt }) : undefined,
+  }))
 }

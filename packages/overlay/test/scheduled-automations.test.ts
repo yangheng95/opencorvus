@@ -1,3 +1,5 @@
+import { appStore, setAppStore } from "../src/store/app"
+import { manualRunStorage } from "./manual-run-storage"
 import { afterEach, expect, test } from "bun:test"
 import {
   automationTimeZoneOptions,
@@ -9,7 +11,7 @@ import {
   type AutomationRecurrenceInput,
 } from "../src/services/automation-recurrence"
 import {
-  AutomationWriteUnconfirmedError,
+  automationDefinitionSubmission, AutomationWriteUnconfirmedError,
   AutomationStatusUnconfirmedError,
   changeAutomationStatus,
   createAutomation,
@@ -22,18 +24,15 @@ import {
   type AutomationRunView,
   type AutomationView,
 } from "../src/services/automations"
-import { ApiError, configure } from "../src/services/api"
+import { createAutomationRefresh } from "../src/services/automation-refresh"
+import { ApiError, configure, captureApiAuthority } from "../src/services/api"
 import type { HostTransport, TransportRequest, TransportResponse } from "../src/services/host-transport"
 import { HOST_CAPABILITIES } from "../src/services/host-transport"
 import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
 
-const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window")
-
 afterEach(() => {
   __setHostTransportForTest(undefined)
   configure({ directory: "", serverUrl: "http://127.0.0.1:7878" })
-  if (originalWindow) Object.defineProperty(globalThis, "window", originalWindow)
-  else Reflect.deleteProperty(globalThis, "window")
 })
 
 test("recurrence presets emit one anchored RFC 5545 schedule with an explicit IANA time zone", () => {
@@ -290,17 +289,7 @@ test("calendar validation returns explicit errors and accepts a leap-day anchor"
 })
 
 test("automation service sends the full lifecycle through global target-aware HTTP routes", async () => {
-  const storage = new Map<string, string>()
-  Object.defineProperty(globalThis, "window", {
-    configurable: true,
-    value: {
-      sessionStorage: {
-        getItem: (key: string) => storage.get(key) ?? null,
-        setItem: (key: string, value: string) => storage.set(key, value),
-        removeItem: (key: string) => storage.delete(key),
-      },
-    },
-  })
+  const { receipts } = manualRunStorage()
   const run: AutomationRunView = {
     id: "run_accepted",
     automationId: "atm_1",
@@ -369,7 +358,7 @@ test("automation service sends the full lifecycle through global target-aware HT
     .toMatchObject({ id: "atm_1", status: "paused", revisionId: "atm_revision_paused" })
   expect(await changeAutomationStatus("atm_1", "atm_revision_paused", "active"))
     .toMatchObject({ id: "atm_1", status: "active", revisionId: "atm_revision_resumed" })
-  expect(await runAutomationNow("atm_1")).toEqual([run])
+  expect(await runAutomationNow("atm_1", undefined, receipts)).toEqual([run])
   expect(await listAutomationRuns("atm_1")).toEqual([run])
   expect(await deleteAutomation({ id: "atm_1", revisionId: "atm_revision_resumed", name: input.name }, "confirmed-delete"))
     .toEqual({ id: "atm_1", name: input.name })
@@ -446,11 +435,19 @@ test("repeating a scheduled save carries its original request ID and accepts the
   })
   configure({ serverUrl: server.url.origin })
   try {
-    const error = await createAutomation(input).catch((cause) => cause)
+    const draft = JSON.stringify(input)
+    const original = { ...input }
+    const authority = captureApiAuthority()
+    const error = await automationDefinitionSubmission.submit({
+      authority, draft, write: { kind: "create", input },
+    }, undefined).catch((cause) => cause)
     expect(error).toBeInstanceOf(AutomationWriteUnconfirmedError)
     expect(error.errors).toEqual([expect.objectContaining({ status: 503, requestID: "create-interrupted" })])
-    expect(await createAutomation(input)).toEqual(receipt)
-    expect(requests).toEqual([input, input])
+    input.name = "Edited after response loss"
+    const pending = automationDefinitionSubmission.pending()!
+    expect(pending.write.input).toEqual(original)
+    expect(await automationDefinitionSubmission.submit(pending, pending)).toBe(receipt.id)
+    expect(requests).toEqual([original, original])
   } finally {
     await server.stop(true)
   }
@@ -591,5 +588,63 @@ test("a definitive scheduled revision conflict preserves the original error", as
     expect(error).toMatchObject({ status: 409, requestID: "status-conflict", body: conflict })
   } finally {
     await server.stop(true)
+  }
+})
+
+test("manual receipts separate principals and migrate an identified legacy receipt", async () => {
+  const { storage, receipts } = manualRunStorage()
+  const origin = "http://127.0.0.1:7878"
+  configure({ serverUrl: origin, username: "one" })
+  try {
+    storage.set(JSON.stringify(["opencorvus.automation-manual-run.v1", origin, "/", "atm"]), "legacy-one")
+    const migrated = await receipts.acquire("atm", async () => true)
+    expect(migrated.requestID).toBe("legacy-one")
+    configure({ username: "two" })
+    const second = await receipts.acquire("atm")
+    expect(second.requestID).toMatch(/^[a-f0-9-]{36}$/i)
+    expect((await receipts.acquire("atm")).requestID).toBe(second.requestID)
+    configure({ username: "one" })
+    expect((await receipts.acquire("atm")).requestID).toBe("legacy-one")
+    second.retire()
+    expect([...storage.values()]).toEqual(["legacy-one"])
+  } finally {
+    configure({ username: "opencorvus" })
+  }
+})
+
+test("failed due reads retry and coalesce pending invalidations into a single trailing read", async () => {
+  const attempts: string[] = []
+  const settled = Promise.withResolvers<void>()
+  const refresh = createAutomationRefresh(async request => {
+    attempts.push(request.kind)
+    if (attempts.length === 1) return false
+    if (attempts.length === 2) {
+      refresh.invalidate({ kind: "definition" })
+      refresh.invalidate({ kind: "reconnect" })
+    } else settled.resolve()
+    return true
+  }, 1)
+  try {
+    refresh.update(true, Date.now())
+    await settled.promise
+    expect(attempts).toEqual(["due", "due", "reconnect"])
+  } finally { refresh.dispose() }
+})
+
+test("manual receipts follow managed port rotation and separate different server databases", async () => {
+  const { receipts } = manualRunStorage()
+  const previous = { serverPid: appStore.serverPid, enginePaths: appStore.enginePaths && { ...appStore.enginePaths } }
+  const paths = { home: "/local", data: "/data", database: "/data/one" }
+  try {
+    setAppStore({ serverPid: 1, enginePaths: { ...paths } })
+    const first = await receipts.acquire("atm")
+    configure({ managedRotation: true, serverUrl: "http://127.0.0.1:28901" })
+    setAppStore("serverPid", 2)
+    expect((await receipts.acquire("atm")).requestID).toBe(first.requestID)
+    setAppStore("enginePaths", "database", "/data/two")
+    const second = await receipts.acquire("atm")
+    expect(new Set([first.requestID, second.requestID]).size).toBe(2)
+  } finally {
+    setAppStore(previous)
   }
 })

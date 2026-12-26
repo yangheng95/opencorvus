@@ -1,429 +1,29 @@
 import type { Part } from "@opencorvus-ai/sdk"
-import { eventProperties, eventTaskID, isRecord } from "./tree/event-identity"
-import { conversationHistoryPath, CONVERSATION_HISTORY_PAGE_LIMIT, olderCursor, type ConversationCursor } from "./conversation-history-path"
+import { isRecord } from "./tree/event-identity"
+import {
+  conversationHistoryPath, CONVERSATION_HISTORY_PAGE_LIMIT, olderCursor, type ConversationCursor,
+} from "./conversation-history-path"
 import type { BoardSource } from "../store/board"
 import type { CardNode } from "../store/card-tree"
 import type { AgentActivityRecord } from "../utils/agent-activity"
+import { messageContextKind } from "../utils/message-origin"
 import {
-  conversationMessageDisplayStage,
-  messageContextKind,
-} from "../utils/message-origin"
-import {
-  assistantMessageFailure,
-  conversationMessageHasDisplayContent,
-  countPendingUserInputs,
+  assistantMessageFailure, conversationMessageHasDisplayContent, countPendingUserInputs,
   isCardBodyMessagePart,
 } from "../utils/message-part"
 import { isGoalControllerMessage, orderedMessageParts, roleLabel } from "../utils/message"
 import { compareTimelineOrderKeys, requireTimelineOrderKeyDomain } from "../utils/timeline-order"
 import { apiJson, assertApiAuthorityCurrent, captureApiAuthority, type ApiAuthority } from "./api"
-
-export interface SubagentTranscriptMessage {
-  messageID: string
-  sessionID: string
-  agentID: string
-  stage: string
-  parentSessionID?: string
-  time: number
-  orderKey: string
-  info: Record<string, unknown>
-  parts: Part[]
-}
-
-export interface SubagentConversationTranscript {
-  older?: ConversationCursor
-  targetKey: string
-  sessionID: string
-  messages: SubagentTranscriptMessage[]
-  lastLiveSequence: number
-  liveEpoch: number
-  transcriptMode: "snapshot" | "delta"
-  removedMessageIDs: string[]
-  /** Sparse exclusions derived from prior authoritative reads of this target. */
-  removedPartIDs?: Record<string, string[]>
-}
-
-export interface SubagentConversationLiveProjection {
-  sessionID: string
-  messageInfos: Record<string, Record<string, unknown>>
-  parts: Record<
-    string,
-    {
-      messageID: string
-      partID: string
-      snapshot?: Part
-      fields: Record<string, string>
-      removed?: boolean
-    }
-  >
-  removedMessages: Record<string, unknown>
-}
-
-export type SubagentConversationUpdate =
-  | { kind: "live"; source?: BoardSource; event: unknown }
-  | { kind: "snapshot"; source: BoardSource; transcript: readonly Pick<SubagentTranscriptMessage, "info" | "parts">[] }
-
-type SubagentConversationListener = (update: SubagentConversationUpdate) => void
-
-const subagentConversationListeners = new Set<SubagentConversationListener>()
-
-export function publishSubagentConversationUpdate(update: SubagentConversationUpdate): void {
-  for (const listener of subagentConversationListeners) listener(update)
-}
-
-export function listenSubagentConversationUpdates(listener: SubagentConversationListener): () => void {
-  subagentConversationListeners.add(listener)
-  return () => subagentConversationListeners.delete(listener)
-}
-
-/** Local tools arrive as live parts. A peer commit replaces the selected
- * transcript tail. In either case the host owns the actual control state. */
-export function listenCompletedConversationTools(sessionID: string, tools: readonly string[], notify: () => void): () => void {
-  const receipts = new Set<string>()
-  function accept(source: BoardSource, messageID: string, part: Part): boolean {
-    if (part?.type !== "tool" || part.state?.status !== "completed" || !tools.includes(part.tool)) return false
-    if (!messageID || !part.id || (part.sessionID && part.sessionID !== sessionID) ||
-        (part.messageID && part.messageID !== messageID)) return false
-    const key = JSON.stringify([source.kind, source.id, sessionID, messageID, part.id])
-    if (receipts.has(key)) return false
-    receipts.add(key)
-    return true
-  }
-  const unsubscribe = listenSubagentConversationUpdates((update) => {
-    if (update.kind === "snapshot") {
-      let changed = false
-      for (const message of update.transcript) {
-        if (message.info?.sessionID !== sessionID) continue
-        for (const part of message.parts) {
-          if (accept(update.source, String(message.info.id || part.messageID || ""), part)) changed = true
-        }
-      }
-      if (changed) notify()
-      return
-    }
-    if (liveEventType(update.event) !== "message.part.updated") return
-    const identity = liveEventIdentity(update.event)
-    const task = eventTaskID(update.event)
-    const source = update.source ?? (task ? { kind: "task" as const, id: task } : { kind: "session" as const, id: sessionID })
-    if (identity.sessionID === sessionID && accept(source, identity.messageID, identity.properties.part)) notify()
-  })
-  return () => {
-    unsubscribe()
-    receipts.clear()
-  }
-}
-
-export function createSubagentConversationLiveProjection(sessionID: string): SubagentConversationLiveProjection {
-  return {
-    sessionID: sessionID.trim(),
-    messageInfos: {},
-    parts: {},
-    removedMessages: {},
-  }
-}
-
-function liveEventType(event: unknown): string {
-  return event && typeof event === "object" && !Array.isArray(event)
-    ? String((event as Record<string, unknown>).type || "")
-    : ""
-}
-
-function liveEventIdentity(event: unknown) {
-  const properties = eventProperties(event)
-  return {
-    sessionID: String(properties.sessionID || properties.info?.sessionID || properties.part?.sessionID || ""),
-    messageID: String(properties.messageID || properties.info?.id || properties.part?.messageID || ""),
-    partID: String(properties.partID || properties.part?.id || ""),
-    properties,
-  }
-}
-
-function livePartKey(messageID: string, partID: string): string {
-  return JSON.stringify([messageID, partID])
-}
-
-/**
- * Compact exact selected-Session message events into an overlay for the
- * persisted transcript. Full snapshots supersede older field values; each
- * subsequent delta supplies its complete field independently of that prefix.
- */
-export function observeSubagentConversationLiveEvent(
-  current: SubagentConversationLiveProjection,
-  event: unknown,
-): SubagentConversationLiveProjection {
-  const type = liveEventType(event)
-  const identity = liveEventIdentity(event)
-  if (type === "message.moved" && current.sessionID) {
-    const { sourceSessionID, info, parts: incomingParts } = identity.properties
-    if (!sourceSessionID || !info?.id || !info.sessionID || !Array.isArray(incomingParts) || sourceSessionID === info.sessionID) {
-      throw new Error("member conversation Move requires original source and complete target bundle")
-    }
-    if (current.sessionID === sourceSessionID) {
-      return { ...current, removedMessages: { ...current.removedMessages, [info.id]: event } }
-    }
-    if (current.sessionID !== info.sessionID) return current
-    const parts = Object.fromEntries(Object.entries(current.parts).filter(([, part]) => part.messageID !== info.id))
-    for (const part of incomingParts) {
-      if (!part?.id || part.messageID !== info.id || part.sessionID !== info.sessionID) {
-        throw new Error("member conversation Move Part ownership mismatch")
-      }
-      parts[livePartKey(info.id, part.id)] = {
-        messageID: info.id, partID: part.id, snapshot: { ...part }, fields: {},
-      }
-    }
-    const removedMessages = { ...current.removedMessages }
-    delete removedMessages[info.id]
-    return { ...current, messageInfos: { ...current.messageInfos, [info.id]: { ...info } }, parts, removedMessages }
-  }
-  if (!current.sessionID || identity.sessionID !== current.sessionID || !identity.messageID) return current
-
-  if (type === "message.updated") {
-    const info = identity.properties.info
-    if (!info || typeof info !== "object" || Array.isArray(info)) return current
-    const removedMessages = { ...current.removedMessages }
-    delete removedMessages[identity.messageID]
-    return {
-      ...current,
-      messageInfos: { ...current.messageInfos, [identity.messageID]: { ...info } },
-      removedMessages,
-    }
-  }
-
-  if (type === "message.removed") {
-    return { ...current, removedMessages: { ...current.removedMessages, [identity.messageID]: event } }
-  }
-
-  if (!identity.partID) return current
-  const key = livePartKey(identity.messageID, identity.partID)
-  const previous = current.parts[key]
-
-  if (type === "message.part.updated") {
-    const part = identity.properties.part
-    if (!part || typeof part !== "object" || Array.isArray(part)) return current
-    return {
-      ...current,
-      parts: {
-        ...current.parts,
-        [key]: {
-          messageID: identity.messageID,
-          partID: identity.partID,
-          snapshot: { ...part },
-          fields: {},
-        },
-      },
-    }
-  }
-
-  if (type === "message.part.delta") {
-    const field = String(identity.properties.field || "")
-    const value = identity.properties.value
-    if (field !== "text" || typeof value !== "string")
-      throw new Error("message.part.delta requires text field and complete value")
-    return {
-      ...current,
-      parts: {
-        ...current.parts,
-        [key]: {
-          messageID: identity.messageID,
-          partID: identity.partID,
-          snapshot: previous?.snapshot,
-          fields: { ...(previous?.fields ?? {}), [field]: value },
-        },
-      },
-    }
-  }
-
-  if (type === "message.part.removed") {
-    return {
-      ...current,
-      parts: {
-        ...current.parts,
-        [key]: {
-          messageID: identity.messageID,
-          partID: identity.partID,
-          fields: {},
-          removed: true,
-        },
-      },
-    }
-  }
-
-  return current
-}
-
-/** A read can retire durable observations received before it started, but
- * cannot acknowledge unpersisted text fields or events received during it. */
-export function reconcileSubagentConversationLive(
-  incoming: SubagentConversationTranscript,
-  observed: SubagentConversationLiveProjection,
-  current: SubagentConversationLiveProjection,
-): SubagentConversationLiveProjection {
-  if (incoming.sessionID !== current.sessionID || observed.sessionID !== current.sessionID) return current
-  const messages = new Map(incoming.messages.map((message) => [message.messageID, message]))
-  const removed = new Set(incoming.removedMessageIDs)
-  const covers = (id: string) => incoming.transcriptMode === "snapshot" || messages.has(id) || removed.has(id)
-  let messageInfos = current.messageInfos
-  let parts = current.parts
-  let removedMessages = current.removedMessages
-  for (const [id, info] of Object.entries(observed.messageInfos)) {
-    if (!covers(id) || current.messageInfos[id] !== info) continue
-    if (messageInfos === current.messageInfos) messageInfos = { ...messageInfos }
-    delete messageInfos[id]
-  }
-  for (const [key, change] of Object.entries(observed.parts)) {
-    if (!covers(change.messageID) || current.parts[key] !== change) continue
-    const message = messages.get(change.messageID)
-    const persisted = message?.parts.some((part) => part.id === change.partID)
-    const hasFields = Object.keys(change.fields).length > 0
-    if (message && !persisted && !change.removed) {
-      // Reasoning is omitted from the presented transcript; empty text is not.
-      // Pending Tool input is explicitly ephemeral until validation commits it.
-      if (change.snapshot?.type === "reasoning" || (!change.snapshot && hasFields)) continue
-      if (change.snapshot?.type === "tool" && (change.snapshot.state as { status?: string })?.status === "pending") continue
-    }
-    if (message && persisted && hasFields && !change.removed) {
-      if (!change.snapshot) continue
-      if (parts === current.parts) parts = { ...parts }
-      parts[key] = { messageID: change.messageID, partID: change.partID, fields: change.fields }
-      continue
-    }
-    if (parts === current.parts) parts = { ...parts }
-    delete parts[key]
-  }
-  for (const [id, event] of Object.entries(observed.removedMessages)) {
-    if (!covers(id) || current.removedMessages[id] !== event) continue
-    if (removedMessages === current.removedMessages) removedMessages = { ...removedMessages }
-    delete removedMessages[id]
-  }
-  if (messageInfos === current.messageInfos && parts === current.parts && removedMessages === current.removedMessages) return current
-  return { ...current, messageInfos, parts, removedMessages }
-}
-
-function liveMessageFromInfo(
-  sessionID: string,
-  messageID: string,
-  info: Record<string, unknown>,
-  parts: Part[],
-): SubagentTranscriptMessage {
-  const ownerSessionID = String(info.sessionID || "")
-  const agentID = String(info.agentID || "")
-  const role = String(info.role || "")
-  const author = String(info.author || "")
-  const channel = String(info.channel || "")
-  // The message bridge represents an absent origin marker as an empty string.
-  // The persisted conversation view accepts that value too; only the field's
-  // type is required for live messages.
-  const source = info.originSource
-  const time = Number((info.time as Record<string, unknown> | undefined)?.created || 0)
-  if (
-    ownerSessionID !== sessionID ||
-    !agentID ||
-    !role ||
-    !author ||
-    !channel ||
-    typeof source !== "string" ||
-    !(time > 0)
-  ) {
-    throw new Error(`subagent conversation ${sessionID} live message ${messageID} has incomplete identity`)
-  }
-  return {
-    messageID,
-    sessionID: ownerSessionID,
-    agentID,
-    stage: conversationMessageDisplayStage({ role, author, channel, source }),
-    parentSessionID: String(info.parentSessionID || "") || undefined,
-    time,
-    orderKey: requireTimelineOrderKeyDomain(
-      info.orderKey,
-      `subagent conversation ${sessionID} live message ${messageID}`,
-      "message",
-    ),
-    info,
-    parts,
-  }
-}
-
-export function projectSubagentConversationLive(
-  base: SubagentConversationTranscript,
-  live: SubagentConversationLiveProjection,
-): SubagentConversationTranscript {
-  if (base.sessionID !== live.sessionID) return base
-  if (
-    Object.keys(live.removedMessages).length === 0 &&
-    Object.keys(live.messageInfos).length === 0 &&
-    Object.keys(live.parts).length === 0
-  ) {
-    return base
-  }
-  const removedMessageIDs = new Set([...base.removedMessageIDs, ...Object.keys(live.removedMessages)])
-  const changesByMessageID = new Map<string, SubagentConversationLiveProjection["parts"][string][]>()
-  for (const change of Object.values(live.parts)) {
-    const changes = changesByMessageID.get(change.messageID) ?? []
-    changes.push(change)
-    changesByMessageID.set(change.messageID, changes)
-  }
-  const projectParts = (messageID: string, persistedParts: Part[], completedAssistant = false) => {
-    const changes = changesByMessageID.get(messageID) ?? []
-    const removedPartIDs = new Set(base.removedPartIDs?.[messageID])
-    const parts = [...persistedParts]
-    for (const change of changes) {
-      if (removedPartIDs.has(change.partID)) continue
-      const index = parts.findIndex((part) => String(part?.id || "") === change.partID)
-      if (change.removed) {
-        if (index >= 0) parts.splice(index, 1)
-        continue
-      }
-      const persisted = index >= 0 ? parts[index] : undefined
-      const source = change.snapshot ?? persisted
-      if (!source || typeof source !== "object" || Array.isArray(source)) continue
-      // Assistant completion seals ordinary Part content. A retained live
-      // prefix cannot undo the completed canonical value or revive a draft.
-      // Tool outcomes and appended compaction checkpoints have separate facts.
-      const type = persisted?.type ?? source.type
-      if (completedAssistant && type !== "tool") {
-        if (persisted || type !== "compaction") continue
-      }
-      if (
-        persisted?.type === "tool" &&
-        (persisted.state?.status === "completed" || persisted.state?.status === "error")
-      ) continue
-      if (completedAssistant && type === "tool" && !persisted) continue
-      const next = { ...source }
-      for (const [field, value] of Object.entries(change.fields)) {
-        next[field] = value
-      }
-      if (index >= 0) parts[index] = next
-      else parts.push(next)
-    }
-    // Replay keeps publication order: a later revision of an earlier Part can
-    // follow a newer Part. Match the canonical transcript's Part order.
-    return parts.sort((left, right) =>
-      compareTimelineOrderKeys(left.orderKey, right.orderKey, `subagent conversation ${messageID} live parts`),
-    )
-  }
-  const messages = base.messages
-    .filter((message) => !removedMessageIDs.has(message.messageID))
-    .map((message) => {
-      const changes = changesByMessageID.get(message.messageID) ?? []
-      if (!live.messageInfos[message.messageID] && changes.length === 0) return message
-      const time = message.info.time as { completed?: unknown } | undefined
-      const completedAssistant = message.info.role === "assistant" && typeof time?.completed === "number"
-      return {
-        ...message,
-        info: completedAssistant ? message.info : live.messageInfos[message.messageID] ?? message.info,
-        parts: projectParts(message.messageID, message.parts, completedAssistant),
-      }
-    })
-  const persistedMessageIDs = new Set(messages.map((message) => message.messageID))
-  for (const [messageID, info] of Object.entries(live.messageInfos)) {
-    if (persistedMessageIDs.has(messageID) || removedMessageIDs.has(messageID)) continue
-    messages.push(liveMessageFromInfo(base.sessionID, messageID, info, projectParts(messageID, [])))
-  }
-  messages.sort((left, right) =>
-    compareTimelineOrderKeys(left.orderKey, right.orderKey, `subagent conversation ${base.sessionID} live projection`),
-  )
-  return { ...base, messages }
-}
+import {
+  type SubagentTranscriptMessage, type SubagentConversationTranscript, liveMessageFromInfo,
+} from "./subagent-conversation-live"
+export {
+  type SubagentTranscriptMessage, type SubagentConversationTranscript,
+  type SubagentConversationLiveProjection, type SubagentConversationUpdate,
+  publishSubagentConversationUpdate, listenSubagentConversationUpdates, listenCompletedConversationTools,
+  createSubagentConversationLiveProjection, observeSubagentConversationLiveEvent,
+  reconcileSubagentConversationLive, projectSubagentConversationLive,
+} from "./subagent-conversation-live"
 
 export interface SubagentConversationTarget {
   cursor?: ConversationCursor
@@ -485,7 +85,7 @@ export function createSubagentTranscriptRefreshController(
         if (disposed || scheduledGeneration !== generation || !target) return
         inFlight = true
         pending = false
-        void Promise.resolve(refresh())
+        void Promise.resolve().then(refresh)
           .catch(() => undefined)
           .finally(() => {
             if (disposed || scheduledGeneration !== generation) return
@@ -788,9 +388,15 @@ export function mergeSubagentConversation(
   delta: SubagentConversationTranscript,
 ): SubagentConversationTranscript {
   if (current.targetKey !== delta.targetKey) return delta
-  const removedMessageIDs = new Set([...current.removedMessageIDs, ...delta.removedMessageIDs])
+  const replacesMembership =
+    delta.transcriptMode === "snapshot" ||
+    current.liveEpoch !== delta.liveEpoch ||
+    delta.lastLiveSequence < current.lastLiveSequence
+  // A snapshot or a new stream epoch supersedes the preceding exclusion window.
+  // Retain the immediately displaced tail for racing live updates.
+  const removedMessageIDs = new Set([...(replacesMembership ? [] : current.removedMessageIDs), ...delta.removedMessageIDs])
   const removedParts = new Map<string, Set<string>>()
-  for (const transcript of [current, delta]) {
+  for (const transcript of replacesMembership ? [delta] : [current, delta]) {
     for (const [messageID, partIDs] of Object.entries(transcript.removedPartIDs ?? {})) {
       const removed = removedParts.get(messageID) ?? new Set<string>()
       for (const partID of partIDs) removed.add(partID)
@@ -803,10 +409,6 @@ export function mergeSubagentConversation(
     for (const part of message.parts) removed.add(part.id)
     removedParts.set(message.messageID, removed)
   }
-  const replacesMembership =
-    delta.transcriptMode === "snapshot" ||
-    current.liveEpoch !== delta.liveEpoch ||
-    delta.lastLiveSequence < current.lastLiveSequence
   if (replacesMembership) {
     // A refreshed snapshot owns membership. Retain exclusions for known prior
     // members so an older live Info cannot reintroduce them after this read.
@@ -838,6 +440,8 @@ export function mergeSubagentConversation(
   const overflow = messages.length - CONVERSATION_HISTORY_PAGE_LIMIT
   if (overflow > 0) messages.splice(0, overflow)
   const first = messages[0]
+  const retained = new Set(messages.map(message => message.messageID))
+  const exclusionLimit = CONVERSATION_HISTORY_PAGE_LIMIT
   return {
     targetKey: current.targetKey,
     older: overflow > 0 && first
@@ -848,7 +452,9 @@ export function mergeSubagentConversation(
     lastLiveSequence: delta.lastLiveSequence,
     liveEpoch: delta.liveEpoch,
     transcriptMode: delta.transcriptMode,
-    removedMessageIDs: [...removedMessageIDs],
-    removedPartIDs: Object.fromEntries([...removedParts].filter(([, ids]) => ids.size > 0).map(([id, ids]) => [id, [...ids]])),
+    removedMessageIDs: [...removedMessageIDs].slice(-exclusionLimit),
+    removedPartIDs: Object.fromEntries([...removedParts]
+      .filter(([id, ids]) => retained.has(id) && ids.size > 0)
+      .map(([id, ids]) => [id, [...ids].slice(-exclusionLimit)])),
   }
 }

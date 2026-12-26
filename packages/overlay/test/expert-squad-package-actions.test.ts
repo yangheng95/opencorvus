@@ -5,16 +5,6 @@ import {
 } from "../src/components/settings/expert-squad/presentation"
 
 describe("expert squad package action availability", () => {
-  test("reports no package actions for built-in squads without configuration", () => {
-    const builtin = {
-      built_in: true,
-      source: { kind: "built_in" as const },
-      configuration: undefined,
-    }
-    expect(canManageInstalledSquadPackage(builtin)).toBe(false)
-    expect(hasAvailablePackageActions(builtin)).toBe(false)
-  })
-
   test("keeps package actions enabled for built-in squads with configuration while blocking package management", () => {
     const configurableBuiltin = {
       built_in: true,

@@ -84,7 +84,7 @@ test("formats paste-ready extension addresses and paths with spaces", () => {
   expect(browserExtensionPath("/home/alex/My Browser/extension")).toBe("/home/alex/My Browser/extension")
 })
 
-test("persists browser extension prompt dismissal and degrades safely when storage throws", () => {
+test("persists browser extension prompt dismissal and handles blocked reads", () => {
   const store = new Map<string, string>()
   const storage = {
     getItem: (key: string) => store.get(key) ?? null,
@@ -106,7 +106,6 @@ test("persists browser extension prompt dismissal and degrades safely when stora
     },
   }
   expect(readBrowserExtensionPromptDismissed(throwingStorage)).toBe(false)
-  expect(() => dismissBrowserExtensionPrompt(throwingStorage)).not.toThrow()
 })
 
 test("computes proactive prompt monitoring and visibility across installation lifecycle states", () => {

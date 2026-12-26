@@ -1,4 +1,4 @@
-import type { McpUiResourceCsp } from "@modelcontextprotocol/ext-apps/app-bridge"
+import type { McpUiDownloadFileRequest, McpUiResourceCsp } from "@modelcontextprotocol/ext-apps/app-bridge"
 
 export const MCP_APP_MAX_DOWNLOAD_BYTES = 20 * 1024 * 1024
 
@@ -35,18 +35,49 @@ export function mcpAppDownloadBytes(resource: { text?: unknown; blob?: unknown }
   let payload: Uint8Array | undefined
   if (typeof resource.text === "string") {
     if (resource.text.length > remainingBytes) {
-      throw new Error(`MCP App download exceeds ${MCP_APP_MAX_DOWNLOAD_BYTES} bytes`)
+      throw new McpDownloadLimitError("bytes")
     }
     payload = new TextEncoder().encode(resource.text)
   } else if (typeof resource.blob === "string") {
     if (resource.blob.length > Math.ceil(remainingBytes / 3) * 4 + 4) {
-      throw new Error(`MCP App download exceeds ${MCP_APP_MAX_DOWNLOAD_BYTES} bytes`)
+      throw new McpDownloadLimitError("bytes")
     }
     payload = bytesFromBase64(resource.blob)
   }
   if (!payload) throw new Error("MCP App download resource has no text or blob content")
   if (payload.byteLength > remainingBytes) {
-    throw new Error(`MCP App download exceeds ${MCP_APP_MAX_DOWNLOAD_BYTES} bytes`)
+    throw new McpDownloadLimitError("bytes")
   }
   return payload
+}
+
+export const MCP_APP_MAX_DOWNLOAD_FILES = 20
+
+export class McpDownloadLimitError extends Error {
+  constructor(readonly limit: "bytes" | "files") {
+    super(limit === "bytes" ? `MCP App download exceeds ${MCP_APP_MAX_DOWNLOAD_BYTES} bytes` : "Invalid download file count")
+  }
+}
+
+export async function resolveMcpDownloadManifest(
+  contents: McpUiDownloadFileRequest["params"]["contents"],
+  read: (uri: string) => Promise<readonly { uri: string; mimeType?: string; text?: unknown; blob?: unknown }[]>,
+) {
+  const files: { name: string; blob: Blob }[] = []
+  let remaining = MCP_APP_MAX_DOWNLOAD_BYTES
+  if (!contents.length || contents.length > MCP_APP_MAX_DOWNLOAD_FILES) throw new McpDownloadLimitError("files")
+  for (const item of contents) {
+    const resources = item.type === "resource_link" ? await read(item.uri) : [item.resource]
+    if (!resources.length || files.length + resources.length > MCP_APP_MAX_DOWNLOAD_FILES)
+      throw new McpDownloadLimitError("files")
+    for (const resource of resources) {
+      const bytes = mcpAppDownloadBytes(resource, remaining)
+      remaining -= bytes.byteLength
+      files.push({
+        name: item.type === "resource_link" && resources.length === 1 ? item.name : resource.uri,
+        blob: new Blob([new Uint8Array(bytes)], { type: resource.mimeType || "application/octet-stream" }),
+      })
+    }
+  }
+  return files
 }

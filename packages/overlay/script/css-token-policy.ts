@@ -12,19 +12,26 @@ export function tokenValues(body: string): Map<string, string> {
 }
 
 // Web Content Accessibility Guidelines (WCAG) relative luminance for opaque sRGB.
-function luminance(hex: string): number {
+function channels(hex: string): number[] {
   if (!/^#(?:[\da-f]{3}|[\da-f]{6})$/i.test(hex)) {
     throw new Error(`Expected an opaque sRGB hex color, received ${hex}`)
   }
   const rgb = hex.length === 4 ? hex.slice(1).replace(/./g, "$&$&") : hex.slice(1)
-  const linear = (offset: number) => {
-    const channel = Number.parseInt(rgb.slice(offset, offset + 2), 16) / 255
+  return [0, 2, 4].map(offset => Number.parseInt(rgb.slice(offset, offset + 2), 16) / 255)
+}
+
+function luminance(rgb: number[]): number {
+  const linear = (channel: number) => {
     return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
   }
-  return 0.2126 * linear(0) + 0.7152 * linear(2) + 0.0722 * linear(4)
+  return 0.2126 * linear(rgb[0]) + 0.7152 * linear(rgb[1]) + 0.0722 * linear(rgb[2])
 }
 
 export function contrastRatio(foreground: string, background: string): number {
+  return channelContrast(channels(foreground), channels(background))
+}
+
+function channelContrast(foreground: number[], background: number[]) {
   const a = luminance(foreground)
   const b = luminance(background)
   return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
@@ -51,13 +58,20 @@ export function checkThemeContrast(theme: string, tokens: ReadonlyMap<string, st
     return alias ? resolve(alias[1]!, [...path, token]) : value
   }
 
-  return contrastPairs.map(([foreground, background]) => {
+  const pairs = contrastPairs.map(([foreground, background]) => {
     const ratio = contrastRatio(resolve(foreground), resolve(background))
     if (ratio < 4.69) {
       throw new Error(`${theme}: ${foreground} on ${background} has contrast ${ratio}:1, requires at least 4.69:1`)
     }
     return { foreground, background, ratio }
   })
+  const bad = channels(resolve("--bad"))
+  const elevated = channels(resolve("--surface-elevated"))
+  const tint = elevated.map((base, i) => bad[i] * 0.08 + base * 0.92)
+  const ratio = channelContrast(bad, tint)
+  const background = "8% --bad over --surface-elevated"
+  if (ratio < 4.5) throw new Error(`${theme}: --bad on ${background} has contrast ${ratio}:1, requires at least 4.5:1`)
+  return [...pairs, { foreground: "--bad", background, ratio }]
 }
 
 // Only library layers can own a literal stack position. Application controls

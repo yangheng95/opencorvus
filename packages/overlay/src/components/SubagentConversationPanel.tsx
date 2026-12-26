@@ -12,7 +12,8 @@ import {
   observeSubagentConversationLiveEvent, projectSubagentConversationLive,
   reconcileSubagentConversationLive, subagentConversationTargetKey,
   subagentConversationTranscriptRevision, type SubagentConversationTranscript,
-  type SubagentConversationTarget,
+  type SubagentConversationTarget, type SubagentConversationUpdate, type SubagentConversationLiveProjection,
+  type SubagentTranscriptRefreshController, SUBAGENT_TRANSCRIPT_REFRESH_INTERVAL_MS,
 } from "../services/subagent-conversation"
 import { captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
 import { formatErrorDetails } from "../services/diagnostics"
@@ -148,7 +149,7 @@ export function SubagentConversationPanel(props: {
     transcriptAbort?.abort()
   })
   const [liveProjection, setLiveProjection] = createSignal(createSubagentConversationLiveProjection(props.sessionID()))
-  let pendingLiveProjection: ReturnType<typeof createSubagentConversationLiveProjection> | undefined
+  let pendingLiveProjection: SubagentConversationLiveProjection | undefined
   const flushLiveProjection = createAnimationFrameScheduler(() => {
     if (!pendingLiveProjection) return
     setLiveProjection(pendingLiveProjection)
@@ -157,7 +158,7 @@ export function SubagentConversationPanel(props: {
   type ConversationRead = {
     transcript: SubagentConversationTranscript
     received: SubagentConversationTranscript
-    observedLive: ReturnType<typeof createSubagentConversationLiveProjection>
+    observedLive: SubagentConversationLiveProjection
   }
   // Share the resource's own storage with presentation. Its accessor throws on
   // failed refreshes, while the last accepted value is still valid for this target.
@@ -201,8 +202,10 @@ export function SubagentConversationPanel(props: {
       setLiveProjection(createSubagentConversationLiveProjection(sessionID))
     }),
   )
-  const transcriptRefresh = createSubagentTranscriptRefreshController(() => refetch())
-  const stopConversationUpdates = listenSubagentConversationUpdates((update) => {
+  const transcriptRefresh: SubagentTranscriptRefreshController = createSubagentTranscriptRefreshController(
+    () => refetch(), SUBAGENT_TRANSCRIPT_REFRESH_INTERVAL_MS,
+  )
+  const stopConversationUpdates = listenSubagentConversationUpdates((update: SubagentConversationUpdate) => {
     const target = requestKey()
     if (!target || pages().length) return
     if (update.kind === "snapshot") {

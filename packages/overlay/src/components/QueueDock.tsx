@@ -194,23 +194,23 @@ export function QueueDock(props: QueueDockProps) {
   async function saveEdit(current: InboxEdit | undefined, expectedText = current?.original) {
     if (!current || expectedText === undefined || anyActionBusy()) return
     const sessionID = props.sessionID
-    const text = current.text
+    const { id, text } = current
     if (!text.trim()) return
     const owner = occurrence()
     const ok = await runRowAction(
-      current.id,
+      id,
       () =>
         editSessionInboxItem({
           sessionID,
           directory: props.directory,
-          itemID: current.id,
+          itemID: id,
           expectedText,
           text,
           authority: captureApiAuthority(),
         }),
       "queue.error_edit_failed",
     )
-    if (ok && !disposed && owner === occurrence()) discardInboxEdit(sessionID, { id: current.id, text })
+    if (ok && !disposed && owner === occurrence()) discardInboxEdit(sessionID, { id, text })
   }
 
   async function handleResumeAll() {

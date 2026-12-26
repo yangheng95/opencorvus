@@ -1,24 +1,14 @@
 import { Feedback } from "../ui/Feedback"
-import { For, Show, batch, createEffect, createMemo, createSignal, on, onCleanup, type JSX } from "solid-js"
+import { For, Show, batch, createEffect, createMemo, createSignal, on, onCleanup } from "solid-js"
 import {
-  ApiAuthorityChangedError,
-  captureApiAuthority,
-  isApiAuthorityCurrent,
-  mergeAbortSignals,
+  ApiAuthorityChangedError, captureApiAuthority, isApiAuthorityCurrent, mergeAbortSignals,
   type ApiAuthority,
 } from "../../services/api"
 import {
-  WORK_LEDGER_SEARCH_DELAY_MS,
-  ArchiveDeletionTargetChangedError,
-  loadArchivedWorkLedger,
-  normalizeWorkLedgerSearch,
-  requireCurrentArchiveDeletionTarget,
-  workLedgerProject,
-  type WorkLedgerCursor,
-  type WorkLedgerItemRow,
+  WORK_LEDGER_SEARCH_DELAY_MS, archiveDeletionChanged, normalizeWorkLedgerSearch,
+  requireCurrentArchiveDeletionTarget, type WorkLedgerCursor, type WorkLedgerItemRow,
 } from "../../services/work-ledger"
 import { archiveRowKey } from "../../services/archive-row-key"
-import { ArchiveStateUnconfirmedError } from "../../services/archive-state"
 import { showAppDialog } from "../../services/app-dialog"
 import { isUncertainMutationReceipt } from "../../services/mutation-receipt"
 import { restoreArchivedWork } from "../../services/restore-archived-work"
@@ -26,89 +16,21 @@ import { deleteMission } from "../../services/mission"
 import { deleteTask } from "../../services/task"
 import { deleteConversationSession } from "../../services/conversation-session"
 import { subscribeWorkLedgerChanges, type WorkLedgerStreamEvent } from "../../services/sse"
-import { conversationExperienceIcon, conversationExperienceLabel } from "../../services/conversation-experience"
-import { formatErrorDetails, reportError, reportSuccess, runPostCommitUiEffect } from "../../services/diagnostics"
-import { formatErrorSummary } from "../../utils/error-details"
+import { formatErrorDetails, reportSuccess, runPostCommitUiEffect } from "../../services/diagnostics"
 import { detailStamp } from "../../utils/time"
 import { localeTag, t } from "../../utils/i18n"
-import { projectLedgerDisplayName } from "../../utils/project-directory"
 import { revealRenderedListRow } from "../../utils/rendered-list-navigation"
 import { Badge } from "../ui/Badge"
 import { Button } from "../ui/Button"
-import { Icon, type IconName } from "../ui/Icon"
+import { Icon } from "../ui/Icon"
 import { createSearchResultNavigation, SearchField } from "../ui/SearchField"
 import { SettingsDetailSection, SettingsEmpty, SettingsPanel, SettingsRow } from "./layout"
-
-const ARCHIVE_PAGE_SIZE = 100
-const ARCHIVE_ROW_SELECTOR = "[data-archive-row-key]"
-const ARCHIVE_OPEN_ACTION_SELECTOR = 'button[data-archive-action="open"]:enabled'
-const ARCHIVE_CHANGE_SOURCES = new Set(["session.deleted", "task.updated", "task.archived", "task.deleted", "project.updated"])
-
-type ArchiveRead = "initial" | "append" | "refresh"
-type ArchiveReadPhase = ArchiveRead | "background"
-
-type ArchiveFailure = {
-  operation: ArchiveRead | "restore" | "delete"
-  cause: unknown
-}
-
-type UnconfirmedDeletion = { row: WorkLedgerItemRow; authority: ApiAuthority; cause: unknown }
-
-function archiveFailureSummary({ operation, cause }: ArchiveFailure): string {
-  if (cause instanceof ArchiveStateUnconfirmedError) return t("archive.restore_unconfirmed")
-  if (cause instanceof ArchiveDeletionTargetChangedError) return t("archive.delete_confirmation_changed")
-  if (operation === "restore") return t("archive.restore_failed")
-  if (operation === "delete") return t("archive.delete_failed")
-  if (operation === "refresh") return t("archive.refresh_failed")
-  return t("archive.load_failed")
-}
-
-function ArchiveFailureFeedback(props: { failure: ArchiveFailure; actions?: JSX.Element }) {
-  return (
-    <Feedback tone="error" details={formatErrorDetails(props.failure.cause)} actions={props.actions}>
-      {archiveFailureSummary(props.failure)}
-    </Feedback>
-  )
-}
-
-function kindIcon(row: WorkLedgerItemRow): IconName {
-  if (row.kind === "mission") return "mission"
-  if (row.kind === "chat") return conversationExperienceIcon(row.experience)
-  return "tasks"
-}
-
-function kindLabel(row: WorkLedgerItemRow): string {
-  if (row.kind === "mission") return t("work_ledger.kind.mission")
-  if (row.kind === "chat") return conversationExperienceLabel(row.experience)
-  return t("work_ledger.kind.task")
-}
-
-function archiveProjectName(row: WorkLedgerItemRow): string {
-  return projectLedgerDisplayName({
-    directory: row.directory,
-    customName: workLedgerProject(row.directory)?.title,
-    unknownName: t("task.project.unknown"),
-    implicitProjectName: t("work_ledger.implicit_project"),
-  })
-}
-
-function archiveProjectContext(row: WorkLedgerItemRow): string {
-  const name = archiveProjectName(row)
-  return row.directory
-    ? t("archive.action_project_directory", { project: name, directory: row.directory })
-    : name
-}
-
-function archiveActionText(key: "archive.open_item" | "archive.restore" | "archive.delete_permanently", row: WorkLedgerItemRow): string {
-  return t(key, { title: row.title || row.id, project: archiveProjectContext(row) })
-}
-
-function archivedAt(row: WorkLedgerItemRow): number {
-  if (typeof row.archived !== "number") {
-    throw new Error(`Archived ${row.kind} row is missing its archive timestamp: ${row.id}`)
-  }
-  return row.archived
-}
+import {
+  ARCHIVE_ROW_SELECTOR, ARCHIVE_OPEN_ACTION_SELECTOR, ARCHIVE_CHANGE_SOURCES, type ArchiveRead,
+  type ArchiveReadPhase, type ArchiveFailure, type UnconfirmedDeletion, archiveFailureSummary,
+  ArchiveFailureFeedback, kindIcon, kindLabel, archiveProjectName, archiveProjectContext, archiveActionText,
+  archivedAt, reportArchiveError, createArchiveRows,
+} from "./ArchivePanel.rows"
 
 export default function ArchivePanel(props: { onOpenItem: (row: WorkLedgerItemRow, trigger: HTMLButtonElement) => Promise<void> }) {
   const [search, setSearch] = createSignal("")
@@ -159,97 +81,14 @@ export default function ArchivePanel(props: { onOpenItem: (row: WorkLedgerItemRo
     pageRow: (action) => action.closest<HTMLElement>(ARCHIVE_ROW_SELECTOR),
   })
 
-  const reportArchiveError = (id: string, title: string, cause: unknown) => {
-    reportError({
-      id,
-      title,
-      message: formatErrorSummary(cause),
-      details: formatErrorDetails(cause),
-    })
-  }
-
   const recordFailure = (id: string, operation: ArchiveFailure["operation"], cause: unknown) => {
     const failure = { operation, cause }
     setFailure(failure)
     reportArchiveError(id, archiveFailureSummary(failure), cause)
   }
 
-  const readPages = async (input: {
-    cursor: WorkLedgerCursor | null
-    retainedTail?: WorkLedgerItemRow
-    search: string
-    signal: AbortSignal
-    generation: number
-    authority: ApiAuthority
-  }) => {
-    let cursor = input.cursor
-    const refreshed: WorkLedgerItemRow[] = []
-    do {
-      const page = await loadArchivedWorkLedger({
-        search: input.search,
-        limit: ARCHIVE_PAGE_SIZE,
-        cursor,
-        signal: input.signal,
-        authority: input.authority,
-      })
-      if (!ownsRequest(input.generation, input.authority)) return
-      refreshed.push(...page.rows)
-      cursor = page.nextCursor
-      const tail = input.retainedTail
-      // Follow the public pinned/updated/kind:id cursor through the accepted read window.
-      const beforeTail = cursor && tail && (
-        Number(cursor.pinned) > Number(tail.pinned) ||
-        (cursor.pinned === tail.pinned && (
-          cursor.updated > tail.updated ||
-          (cursor.updated === tail.updated && cursor.rowKey > `${tail.kind}:${tail.id}`)
-        ))
-      )
-      if (!beforeTail) return { rows: refreshed, nextCursor: cursor }
-    } while (true)
-  }
-
-  const findArchiveRow = (rowKey: string) =>
-    Array.from(panelElement?.querySelectorAll<HTMLElement>(ARCHIVE_ROW_SELECTOR) ?? [])
-      .find((element) => element.dataset.archiveRowKey === rowKey)
-
-  const focusedArchiveAction = () => {
-    const button = document.activeElement
-    if (!(button instanceof HTMLButtonElement) || !panelElement?.contains(button)) return
-    const rowKey = button.closest<HTMLElement>(ARCHIVE_ROW_SELECTOR)?.dataset.archiveRowKey
-    const action = button.dataset.archiveAction
-    if (rowKey && action) return { button, rowKey, action }
-  }
-
-  const focusAfterAction = (
-    rowKey: string,
-    previousIndex: number,
-    previousFocus: HTMLElement | null,
-    committed: boolean,
-    ownsAction: () => boolean,
-    failureFocus?: () => HTMLElement | undefined,
-  ) => {
-    queueMicrotask(() => {
-      if (!ownsAction()) return
-      const active = document.activeElement
-      if (active !== previousFocus && active !== document.body) return
-      if (!committed) {
-        const target = failureFocus?.() ?? previousFocus
-        if (target?.isConnected) {
-          target.focus({ preventScroll: true })
-          return
-        }
-      }
-      const currentRows = rows()
-      const nextRow = currentRows[Math.min(previousIndex, Math.max(0, currentRows.length - 1))]
-      const nextRowElement = findArchiveRow(nextRow ? archiveRowKey(nextRow) : rowKey)
-      const nextAction = nextRowElement?.querySelector<HTMLElement>(
-        '[data-archive-action="restore"]:not([disabled]), [data-archive-action="delete"]:not([disabled])',
-      )
-      const destination = nextAction ?? headingElement
-      if (destination?.isConnected) destination.focus({ preventScroll: true })
-    })
-  }
-
+  const { readPages, findArchiveRow, focusedArchiveAction, focusAfterAction } =
+    createArchiveRows(ownsRequest, rows, () => panelElement, () => headingElement)
   const load = async (operation: ArchiveRead, retryTrigger?: HTMLButtonElement) => {
     if (loading() || busyID()) return
     const append = operation === "append"
@@ -397,6 +236,15 @@ export default function ArchivePanel(props: { onOpenItem: (row: WorkLedgerItemRo
     if (busyID() || loading() || deletionConfirmation || !isApiAuthorityCurrent(authority)) return
     const rowKey = archiveRowKey(row)
     const pending = unconfirmedDeletions().get(rowKey)
+    const deletion = action === "delete" ? {
+      expectedArchivedAt: pending?.expectedArchivedAt ?? archivedAt(row),
+      requestID: pending?.requestID ?? crypto.randomUUID(),
+    } : undefined
+    const retirePending = () => setUnconfirmedDeletions(current => {
+      const next = new Map(current)
+      next.delete(rowKey)
+      return next
+    })
     const previousIndex = Math.max(
       0,
       rows().findIndex((item) => archiveRowKey(item) === rowKey),
@@ -412,11 +260,18 @@ export default function ArchivePanel(props: { onOpenItem: (row: WorkLedgerItemRo
     setCommittedAction(undefined)
     let committed = false
     try {
+      if (pending) {
+        const recheck = new AbortController()
+        controller = recheck
+        await requireCurrentArchiveDeletionTarget(pending.row, { authority, signal: recheck.signal })
+        if (!ownsAction()) return
+        controller = undefined
+      }
       if (action === "restore") {
         await restoreArchivedWork(row, authority)
       } else if (row.kind === "mission") {
         await deleteMission(
-          { missionID: row.missionID, directory: row.directory, authority },
+          { missionID: row.missionID, directory: row.directory, authority, ...deletion },
           {
             surface: "overlay.archive_panel",
             reason: "Operator deleted the archived Mission from Archive",
@@ -427,11 +282,12 @@ export default function ArchivePanel(props: { onOpenItem: (row: WorkLedgerItemRo
           sessionID: row.sessionID,
           directory: row.directory,
           experience: row.experience,
+          ...deletion,
           authority,
         })
       } else {
         await deleteTask(
-          { taskID: row.id, directory: row.directory, authority },
+          { taskID: row.id, directory: row.directory, authority, ...deletion },
           {
             surface: "overlay.archive_panel",
             reason: "Operator deleted the archived task from Archive",
@@ -443,10 +299,15 @@ export default function ArchivePanel(props: { onOpenItem: (row: WorkLedgerItemRo
     } catch (cause) {
       if (!ownsAction() || cause instanceof ApiAuthorityChangedError) return
       const id = `settings:archive:${action}:${row.kind}:${row.id}`
-      const uncertain = action === "delete" && (pending || isUncertainMutationReceipt(cause))
+      const changed = deletion && archiveDeletionChanged(cause)
+      if (changed) {
+        retirePending()
+        refreshRequested = true
+      }
+      const uncertain = deletion && !changed && (pending || isUncertainMutationReceipt(cause))
       if (uncertain) {
         const diagnostic = pending ? new AggregateError([pending.cause, cause], "Archive deletion retry failed") : cause
-        setUnconfirmedDeletions((current) => new Map(current).set(rowKey, { row, authority, cause: diagnostic }))
+        setUnconfirmedDeletions((current) => new Map(current).set(rowKey, { row, authority, ...deletion, cause: diagnostic }))
         reportArchiveError(id, t("archive.delete_unconfirmed"), diagnostic)
       } else {
         recordFailure(id, action, cause)
@@ -464,13 +325,7 @@ export default function ArchivePanel(props: { onOpenItem: (row: WorkLedgerItemRo
         title: "Archive row reconciliation after committed mutation",
       },
       () => {
-        if (pending) {
-          setUnconfirmedDeletions((current) => {
-            const next = new Map(current)
-            next.delete(rowKey)
-            return next
-          })
-        }
+        if (pending) retirePending()
         setCommittedAction({ action, title: row.title || row.id })
         setRows((current) => current.filter((item) => archiveRowKey(item) !== rowKey))
       },
@@ -517,7 +372,8 @@ export default function ArchivePanel(props: { onOpenItem: (row: WorkLedgerItemRo
     }
   }
 
-  const confirmRowDeletion = async (row: WorkLedgerItemRow, trigger: HTMLButtonElement) => {
+  const confirmRowDeletion = async (target: WorkLedgerItemRow, trigger: HTMLButtonElement) => {
+    const row = { ...target }
     if (deletionConfirmation || loading() || busyID() || deletionUnconfirmed(row)) return
     const authority = captureApiAuthority()
     const generation = requestGeneration
@@ -532,7 +388,8 @@ export default function ArchivePanel(props: { onOpenItem: (row: WorkLedgerItemRo
         await requireCurrentArchiveDeletionTarget(row, { authority, signal })
       } catch (cause) {
         if (!ownsConfirmation() || signal.aborted) return
-        if (!(cause instanceof ArchiveDeletionTargetChangedError)) throw cause
+        if (!archiveDeletionChanged(cause)) throw cause
+        refreshRequested = true
         recordFailure(failureID, "delete", cause)
         lifetime.abort()
       }

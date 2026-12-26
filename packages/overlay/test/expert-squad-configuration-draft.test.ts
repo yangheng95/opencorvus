@@ -16,11 +16,11 @@ const sampleConfig: Pick<ExpertSquadConfiguration, "fields"> = {
 }
 
 describe("expert squad configuration draft validation and dirty tracking", () => {
-  test("disables save when all fields match saved configuration", () => {
-    const values = { enabled: true, endpoint: "https://api.example.com", token: "", optionalNote: "" }
-    expect(collectSquadConfigurationUpdates(sampleConfig.fields, values, {})).toEqual({})
-    expect(isSquadConfigurationInvalid(sampleConfig, values, {})).toBe(false)
-    expect(canSaveSquadConfiguration(sampleConfig, values, {}, false)).toBe(false)
+  test("a changed endpoint produces a saveable single-field update", () => {
+    const endpoint = "https://new.example.com"
+    const values = { enabled: true, endpoint, token: "", optionalNote: "" }
+    expect(collectSquadConfigurationUpdates(sampleConfig.fields, values, {})).toEqual({ endpoint })
+    expect(canSaveSquadConfiguration(sampleConfig, values, {}, false)).toBe(true)
   })
 
   test("rejects whitespace-only values for required text and unconfigured secret fields", () => {

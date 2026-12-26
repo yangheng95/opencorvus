@@ -1,4 +1,4 @@
-import { type JSX, For, Show, batch, createMemo, createSignal, onCleanup, onMount } from "solid-js"
+import { For, Show, batch, createMemo, createSignal, onCleanup, onMount } from "solid-js"
 import { Portal } from "solid-js/web"
 import { settingsStore, setSettingsStore, saveSettings } from "../../store/settings"
 import { setRightDockExpanded } from "../../store/right-dock"
@@ -22,163 +22,20 @@ import { Dialog } from "../ui/Dialog"
 import { Icon } from "../ui/Icon"
 import { Menubar } from "../ui/Menubar"
 import { Slider } from "../ui/Slider"
-
-type MenuID = "file" | "edit" | "view" | "help"
-type FileShortcutID = "new-window" | "new-chat" | "quick-chat" | "open-folder" | "close" | "settings" | "exit"
-
-type MenuDef = {
-  id: MenuID
-  label: string
-  compact: string
-  accessKey: string
-}
-
-const MENU_IDS: MenuID[] = ["file", "edit", "view", "help"]
-const MENU_ACCESS_KEYS: Record<MenuID, string> = {
-  file: "f",
-  edit: "e",
-  view: "v",
-  help: "h",
-}
-
-interface FileShortcutDefinition {
-  key: string
-  ctrl: boolean
-  alt: boolean
-  shift: boolean
-  display: string
-  aria: string
-}
-
-const FILE_SHORTCUTS: Record<FileShortcutID, FileShortcutDefinition> = {
-  "new-window": { key: "n", ctrl: true, alt: false, shift: true, display: "Ctrl+Shift+N", aria: "Control+Shift+N" },
-  "new-chat": { key: "n", ctrl: true, alt: false, shift: false, display: "Ctrl+N", aria: "Control+N" },
-  "quick-chat": { key: "n", ctrl: true, alt: true, shift: false, display: "Alt+Ctrl+N", aria: "Alt+Control+N" },
-  "open-folder": { key: "o", ctrl: true, alt: false, shift: false, display: "Ctrl+O", aria: "Control+O" },
-  close: { key: "w", ctrl: true, alt: false, shift: false, display: "Ctrl+W", aria: "Control+W" },
-  settings: { key: ",", ctrl: true, alt: false, shift: false, display: "Ctrl+,", aria: "Control+," },
-  exit: { key: "q", ctrl: true, alt: false, shift: false, display: "Ctrl+Q", aria: "Control+Q" },
-}
-
-/* The macOS build keeps AppKit's application menu, and that menu owns the real
- * accelerators. The in-window menubar mirrors this build's own Ctrl bindings
- * everywhere else, so on macOS it has to quote the Command bindings AppKit
- * actually installs instead. */
-const MACOS_FILE_SHORTCUTS: Record<FileShortcutID, { display: string; aria: string }> = {
-  "new-window": { display: "⇧⌘N", aria: "Meta+Shift+N" },
-  "new-chat": { display: "⌘N", aria: "Meta+N" },
-  "quick-chat": { display: "⌥⌘N", aria: "Alt+Meta+N" },
-  "open-folder": { display: "⌘O", aria: "Meta+O" },
-  close: { display: "⌘W", aria: "Meta+W" },
-  settings: { display: "⌘,", aria: "Meta+," },
-  exit: { display: "⌘Q", aria: "Meta+Q" },
-}
-
-const SEARCH_SHORTCUT = { key: "g", display: "Ctrl+G", aria: "Control+G" }
-const MACOS_SEARCH_SHORTCUT = { display: "⌘G", aria: "Meta+G" }
-const ZOOM_STEP_PERCENT = 5
-
-function fileShortcutIDForEvent(event: KeyboardEvent): FileShortcutID | null {
-  const key = event.key.toLowerCase()
-  const entry = (Object.entries(FILE_SHORTCUTS) as Array<[FileShortcutID, FileShortcutDefinition]>).find(
-    ([, shortcut]) =>
-      shortcut.key === key &&
-      shortcut.ctrl === event.ctrlKey &&
-      shortcut.alt === event.altKey &&
-      shortcut.shift === event.shiftKey &&
-      !event.metaKey,
-  )
-  return entry?.[0] ?? null
-}
-
-function menuIDForAccessKey(key: string): MenuID | null {
-  const normalized = key.toLowerCase()
-  return MENU_IDS.find((id) => MENU_ACCESS_KEYS[id] === normalized) ?? null
-}
-
-function menuActionErrorMessage(error: unknown): string {
-  return formatErrorSummary(error)
-}
-
-function hasForegroundDialog(): boolean {
-  // The command palette owns global navigation; other dialogs own their form input.
-  return document.querySelector(".dialog:not(#commandPaletteDialog)") !== null
-}
-
-function runTitlebarAction(label: string, action: () => void | Promise<void>): void {
-  try {
-    void Promise.resolve(action()).catch((error) => {
-      if (error instanceof DOMException && error.name === "AbortError") return
-      reportError({
-        id: `titlebar-menu:${label}`,
-        title: t("common.error"),
-        message: menuActionErrorMessage(error),
-        details: formatErrorDetails(error),
-      })
-    })
-  } catch (error) {
-    if (error instanceof DOMException && error.name === "AbortError") return
-    reportError({
-      id: `titlebar-menu:${label}`,
-      title: t("common.error"),
-      message: menuActionErrorMessage(error),
-      details: formatErrorDetails(error),
-    })
-  }
-}
-
-function runTitlebarMenuAction(label: string, action: () => void | Promise<void>): void {
-  if (!hasForegroundDialog()) runTitlebarAction(label, action)
-}
-
-function MenuItem(props: {
-  children: JSX.Element
-  onClick: () => void | Promise<void>
-  meta?: string
-  ariaLabel?: string
-  disabled?: boolean
-  testid?: string
-  ariaKeyShortcuts?: string
-  opensDialog?: boolean
-}) {
-  const childrenTitle = () => (typeof props.children === "string" ? props.children : undefined)
-  const accessibleLabel = () => props.ariaLabel || childrenTitle() || props.meta
-  return (
-    <Menubar.Item
-      as="button"
-      type="button"
-      class="titlebar-menubar-item"
-      disabled={props.disabled}
-      closeOnSelect={!props.opensDialog}
-      data-testid={props.testid}
-      aria-label={accessibleLabel()}
-      aria-keyshortcuts={props.ariaKeyShortcuts}
-      aria-haspopup={props.opensDialog ? "dialog" : undefined}
-      onSelect={() => runTitlebarMenuAction(accessibleLabel() || "menu-item", props.onClick)}
-    >
-      <span class="titlebar-menubar-item-title">{props.children}</span>
-      <Show when={props.meta}>
-        <span class="titlebar-menubar-item-meta">{props.meta}</span>
-      </Show>
-    </Menubar.Item>
-  )
-}
-
-function MenuGroup(props: { title: string; children: JSX.Element }) {
-  return (
-    <Menubar.Group class="titlebar-menubar-group">
-      <Menubar.GroupLabel class="titlebar-menubar-group-title oc-section-heading">{props.title}</Menubar.GroupLabel>
-      {props.children}
-    </Menubar.Group>
-  )
-}
-
-function MenuSeparator() {
-  return <Menubar.Separator />
-}
+import {
+  type MenuID, type FileShortcutID, type MenuDef, MENU_IDS, MENU_ACCESS_KEYS, FILE_SHORTCUTS,
+  MACOS_FILE_SHORTCUTS, SEARCH_SHORTCUT, MACOS_SEARCH_SHORTCUT, ZOOM_STEP_PERCENT, fileShortcutIDForEvent,
+  menuIDForAccessKey, menuActionErrorMessage, hasForegroundDialog, runTitlebarAction, runTitlebarMenuAction,
+  MenuItem, MenuGroup, MenuSeparator,
+} from "./TitlebarMenubar.items"
 
 export function TitlebarMenubar(props: { onNewChat: () => Promise<void> }) {
-  const [openMenu, setOpenMenu] = createSignal<MenuID | null>(null)
+  const [openMenu, updateMenu] = createSignal<MenuID | null>(null)
+  let menuOccurrence = 0
+  function setOpenMenu(id: MenuID | null) {
+    menuOccurrence++
+    updateMenu(id)
+  }
   const [autoFocusMenu, setAutoFocusMenu] = createSignal(false)
   const [zoomOpen, setZoomOpen] = createSignal(false)
   let disposed = false
@@ -298,6 +155,8 @@ export function TitlebarMenubar(props: { onNewChat: () => Promise<void> }) {
   }
 
   async function openDocumentation(id: "quickstart" | "sdk") {
+    const occurrence = ++menuOccurrence
+    const focus = document.activeElement
     try {
       const opened = await openDocumentationEntry(id, settingsStore.locale)
       if (!opened) throw new Error(`Host did not open documentation entry: ${id}`)
@@ -309,12 +168,14 @@ export function TitlebarMenubar(props: { onNewChat: () => Promise<void> }) {
         details: formatErrorDetails(error),
       })
     } finally {
-      if (!disposed) {
+      if (!disposed && occurrence === menuOccurrence && openMenu() === "help" && document.activeElement === focus) {
         closeMenu()
+        const closed = menuOccurrence
         if (docsFocusFrame !== undefined) cancelAnimationFrame(docsFocusFrame)
         docsFocusFrame = requestAnimationFrame(() => {
           docsFocusFrame = undefined
-          if (!disposed) findMenuTrigger("help")?.focus()
+          if (!disposed && closed === menuOccurrence && (document.activeElement === focus || document.activeElement === document.body))
+            findMenuTrigger("help")?.focus()
         })
       }
     }

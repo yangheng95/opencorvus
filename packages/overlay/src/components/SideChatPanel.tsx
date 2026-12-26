@@ -41,7 +41,7 @@ import { suppressMessageNativeTooltips } from "../utils/message-native-tooltip"
 import { captureConversationReadingAnchor, resolveConversationReadingTop } from "../utils/conversation-reading-anchor"
 import { assistantMessageFailure, conversationMessageHasDisplayContent, countPendingUserInputs, isCardBodyMessagePart, isMessageAbortedError } from "../utils/message-part"
 import { isGoalControllerMessage } from "../utils/message"
-import { localeTag, t } from "../utils/i18n"
+import { feedbackText, localeTag, t, type LocalizedFeedback } from "../utils/i18n"
 import { ConversationCard } from "./ConversationCard"
 import { QuotationSelection } from "./QuotationSelection"
 import { QuotationChip } from "./QuotationChip"
@@ -110,7 +110,15 @@ export function SideChatPanel(props: {
   onQuoteInMain: (quotation: Quotation) => void
 }) {
   const [sessions, setSessions] = createSignal<SideChatSession[]>([])
-  const [selected, setSelected] = createSignal("")
+  const [selection, updateSelection] = createSignal({ id: "" })
+  const selected = () => selection().id
+  function setSelected(id: string) {
+    if (untrack(selected) === id) return
+    batch(() => {
+      setError("")
+      updateSelection({ id })
+    })
+  }
   const [goalOpenRequest, setGoalOpenRequest] = createSignal(0)
   const [transcript, setTranscript] = createSignal<SubagentConversationTranscript>()
   const [connected, setConnected] = createSignal(false)
@@ -132,6 +140,7 @@ export function SideChatPanel(props: {
   })
   const [tracking, setTracking] = createSignal(true)
   let generation = 0
+  let disposed = false
   let listRead: AbortController | undefined
   let createRead: AbortController | undefined
   let listRefreshPending = false
@@ -141,8 +150,16 @@ export function SideChatPanel(props: {
   let listTrigger: HTMLButtonElement | undefined
   let listRetry: HTMLButtonElement | undefined
   let follow: AutoScrollController | undefined
-  let reader: { key: string; sourceKey: string; sessionID: string; authority: ApiAuthority; epoch: number; controller: AutoScrollController; restoring: boolean } | undefined
+  let reader: {
+    token: ReturnType<typeof occurrence>
+    key: string
+    authority: ApiAuthority
+    epoch: number
+    controller: AutoScrollController
+    restoring: boolean
+  } | undefined
   const sourceKey = () => `${captureApiAuthority().revision}\0${JSON.stringify(props.source)}`
+  const occurrence = createMemo(() => ({ source: sourceKey(), selection: selection() }))
   const historyKey = () => `side-history:${JSON.stringify([sourceKey(), selected()])}`
   const historyExpanded = () => conversationDisclosureExpanded(historyKey(), false)
   const session = createMemo(() => sessions().find((item) => item.id === selected()))
@@ -171,10 +188,11 @@ export function SideChatPanel(props: {
     return messages().some((message) => message.messageID === submission.messageID && message.info.role === "user")
   })
   const preparing = () => creating() || sessionListState() === "loading"
+  const sourceRequired: LocalizedFeedback = { key: "side_chat.source_required" }
   const report = (error: unknown) => setError(() => error)
   const rememberReadingPosition = () => {
     const owner = reader
-    if (!owner || owner.restoring || !owner.controller.canCaptureReading() || !isApiAuthorityCurrent(owner.authority) || boardStore.selectEpoch !== owner.epoch || selected() !== owner.sessionID || sourceKey() !== owner.sourceKey) return
+    if (!owner || owner.token !== occurrence() || owner.restoring || !owner.controller.canCaptureReading() || !isApiAuthorityCurrent(owner.authority) || boardStore.selectEpoch !== owner.epoch) return
     if (!scroll?.isConnected || scroll.clientHeight <= 0 || scroll.closest("[inert], [hidden]")) return
     if (owner.controller.hasViewportResize() && !owner.controller.hasScrollInput()) return
     setSideChatReadingPosition(owner.key, { ...owner.controller.readingPosition(), anchor: captureConversationReadingAnchor(scroll, sideChatReadingPosition(owner.key)?.anchor) })
@@ -184,6 +202,7 @@ export function SideChatPanel(props: {
     onCleanup(stopNativeTooltips)
   })
   onCleanup(() => {
+    disposed = true
     generation++
     listRead?.abort()
     listRead = undefined
@@ -233,7 +252,7 @@ export function SideChatPanel(props: {
       const retryFocused = document.activeElement === listRetry
       batch(() => {
         setSessions(items)
-        setSelected((current) => items.some((item) => item.id === current) ? current : items[0]?.id ?? "")
+        if (!items.some(item => item.id === selected())) setSelected(items[0]?.id ?? "")
         setListRefreshError(undefined)
         setSessionListState("ready")
       })
@@ -297,8 +316,9 @@ export function SideChatPanel(props: {
       if (request?.quotation) setComposerQuotation(key(), request.quotation)
       if (request?.prompt) setComposerDraft(key(), request.prompt)
       if (request) props.consumeRequest(currentDraftRequest(request))
+      const token = occurrence()
       queueMicrotask(() => {
-        if (current === generation && selected() === created.id && isApiAuthorityCurrent(authority) &&
+        if (token === occurrence() && current === generation && selected() === created.id && isApiAuthorityCurrent(authority) &&
           !fileEditorReserved() && textarea?.isConnected && !textarea.disabled && !textarea.readOnly) textarea.focus()
       })
     } catch (error) {
@@ -334,14 +354,14 @@ export function SideChatPanel(props: {
           (request.source.authority && !isApiAuthorityCurrent(request.source.authority))) return
       const target = sessions().find(item => item.id === request.targetSessionID)
       if (target) setSelected(target.id)
-      else report(new Error(t("side_chat.source_required")))
+      else report(sourceRequired)
       return
     }
     if (request.intent === "open" && session()) {
-      const current = generation
+      const current = occurrence()
       props.consumeRequest(request)
       queueMicrotask(() => {
-        if (current === generation && !fileEditorReserved() && textarea?.isConnected) textarea.focus()
+        if (!disposed && current === occurrence() && !fileEditorReserved() && textarea?.isConnected) textarea.focus()
       })
       return
     }
@@ -349,7 +369,7 @@ export function SideChatPanel(props: {
   })
   createEffect(
     on(
-      () => `${sourceKey()}\0${selected()}`,
+      occurrence,
       () => {
         setTranscript(undefined)
         setConnected(false)
@@ -360,7 +380,7 @@ export function SideChatPanel(props: {
         const source = props.source
         if (!source || !selected()) return
         const authority = captureApiAuthority()
-        const current = generation
+        const current = occurrence()
         const sessionID = selected()
         const readingSource = sourceKey()
         const readingKey = JSON.stringify([readingSource, sessionID])
@@ -374,7 +394,7 @@ export function SideChatPanel(props: {
             ? () => scroll.scrollHeight
             : position.anchor ? () => resolveConversationReadingTop(scroll, position.anchor!) : undefined,
           onRestoreSettled: () => {
-            if (reader?.controller !== controller) return
+            if (current !== occurrence() || reader?.controller !== controller) return
             reader.restoring = false
             rememberReadingPosition()
           },
@@ -382,7 +402,7 @@ export function SideChatPanel(props: {
         const controller = setupAutoScroll(scroll, {
           initialPosition: position && !position.following ? restorePosition(position) : { kind: "bottom" },
           onViewportResize: () => {
-            if (reader?.controller !== controller) return
+            if (current !== occurrence() || reader?.controller !== controller) return
             const position = sideChatReadingPosition(readingKey)
             if (!position || position.following) return
             reader.restoring = true
@@ -394,13 +414,13 @@ export function SideChatPanel(props: {
           onPositionRestored: rememberReadingPosition,
         })
         follow = controller
-        reader = { key: readingKey, sourceKey: readingSource, sessionID, authority, epoch: boardStore.selectEpoch, controller, restoring: Boolean(position && !position.following) }
+        reader = { token: current, key: readingKey, authority, epoch: boardStore.selectEpoch, controller, restoring: Boolean(position && !position.following) }
         onCleanup(() => {
           if (reader?.controller === controller) reader = undefined
           controller.cleanup()
           if (follow === controller) follow = undefined
         })
-        const owns = () => current === generation && selected() === sessionID && isApiAuthorityCurrent(authority)
+        const owns = () => !disposed && current === occurrence() && selected() === sessionID && isApiAuthorityCurrent(authority)
         const dispose = connectSideChat(
           { ...source, sessionID, authority },
           {
@@ -432,16 +452,16 @@ export function SideChatPanel(props: {
   })
   function quote(quotation: Quotation) {
     if (fileEditorReserved() || creating()) return
-    const current = generation
+    const current = occurrence()
     const authority = captureApiAuthority()
     setComposerQuotation(key(), quotation)
     queueMicrotask(() => {
-      if (current === generation && isApiAuthorityCurrent(authority) && textarea?.isConnected) textarea.focus()
+      if (!disposed && current === occurrence() && isApiAuthorityCurrent(authority) && textarea?.isConnected) textarea.focus()
     })
   }
   function scrollToLatest() {
     const owner = reader
-    if (!owner || owner.controller !== follow || !isApiAuthorityCurrent(owner.authority) || boardStore.selectEpoch !== owner.epoch || selected() !== owner.sessionID || sourceKey() !== owner.sourceKey) return
+    if (!owner || owner.token !== occurrence() || owner.controller !== follow || !isApiAuthorityCurrent(owner.authority) || boardStore.selectEpoch !== owner.epoch) return
     setTracking(true)
     owner.controller.scrollToBottom()
     rememberReadingPosition()
@@ -460,8 +480,8 @@ export function SideChatPanel(props: {
     }
     const target = { ...source, sessionID: selected() }
     const authority = captureApiAuthority()
-    const current = generation
-    const owns = () => current === generation && selected() === target.sessionID && isApiAuthorityCurrent(authority)
+    const current = occurrence()
+    const owns = () => !disposed && current === occurrence() && selected() === target.sessionID && isApiAuthorityCurrent(authority)
     const draftKey = key()
     const quoted = composerQuotation(draftKey)
     setSending(true)
@@ -497,9 +517,9 @@ export function SideChatPanel(props: {
   async function stop() {
     if (!props.source || !selected() || stopping()) return
     const authority = captureApiAuthority()
-    const current = generation
+    const current = occurrence()
     const sessionID = selected()
-    const owns = () => current === generation && selected() === sessionID && isApiAuthorityCurrent(authority)
+    const owns = () => !disposed && current === occurrence() && selected() === sessionID && isApiAuthorityCurrent(authority)
     const followStop = captureTranscriptActionFollow(scroll)
     setStopping(true)
     try {
@@ -578,7 +598,7 @@ export function SideChatPanel(props: {
       <Show when={error()}>
         <Feedback
           tone={errorCancelled() ? "neutral" : "error"}
-          details={formatErrorDetails(error())}
+          details={error() === sourceRequired ? feedbackText(sourceRequired) : formatErrorDetails(error())}
           actions={
             <>
               <Show when={(sessionListState() === "error" || props.request) && !preparing()}>

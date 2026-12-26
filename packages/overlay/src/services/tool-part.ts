@@ -34,6 +34,8 @@ function toolPartCacheKey(source: ToolPartSource): string {
     source.messageID,
     source.partID,
     source.integrity?.stateSha256 ?? "terminal",
+    source.integrity?.stateBytes,
+    source.integrity?.outputBytes,
   ].join("\u0000")
 }
 

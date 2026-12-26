@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test"
-import { renewApiAuthority } from "../src/services/api-state"
+import { editSessionInboxItem, InboxReceiptError } from "../src/services/session-inbox"
+import { configure, renewApiAuthority } from "../src/services/api-state"
 import {
   applySessionInboxView,
   clearSessionInboxState,
@@ -116,4 +117,33 @@ test("a claim retains changed prose, and a late snapshot keeps the newer queue r
   editInboxDraft(replacement, "new server")
   expect(sessionInboxView("north")!.nextTurn.map((item) => item.id)).toEqual(["D"])
   expect(sessionInboxEdits("north")).toEqual([{ id: "D", original: "D", text: "new server" }])
+})
+
+test("only accepted, current edits for the exact Session can settle the local draft", async () => {
+  const sessionID = "ses_edit"
+  const item = entry(sessionID, "item_one")
+  const current = view(sessionID, 7, [item])
+  let receipt: unknown
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => Response.json(receipt) })
+  configure({ serverUrl: server.url.origin })
+  try {
+    applySessionInboxView(current)
+    editInboxDraft(item, "retained")
+    const edit = () => editSessionInboxItem({
+      sessionID, directory: "/repo", itemID: item.id, expectedText: item.id, text: "retained",
+    })
+    for (receipt of [
+      { accepted: false, view: current },
+      ...[view("other", 8, []), view(sessionID, 6, []), view(sessionID, 8.2, []),
+        { ...current, capabilities: {} }, { ...current, nextTurn: [null] }].map(view => ({ accepted: true, view })),
+    ]) {
+      await expect(edit()).rejects.toBeInstanceOf(InboxReceiptError)
+      expect(sessionInboxEdits(sessionID)[0]?.text).toBe("retained")
+    }
+    receipt = { accepted: true, view: view(sessionID, 8, []) }
+    expect(await edit()).toMatchObject({ sessionID, revision: 8 })
+  } finally {
+    await server.stop(true)
+    configure({ serverUrl: "http://127.0.0.1:7878" })
+  }
 })

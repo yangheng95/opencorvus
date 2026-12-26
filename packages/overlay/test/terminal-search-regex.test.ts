@@ -3,15 +3,14 @@ import { validateTerminalSearchRegex } from "../src/components/terminal/search"
 import { resolveClearableSearchEscape } from "../src/utils/keyboard"
 
 describe("terminal search regex validation", () => {
-  test("accepts empty queries and literal queries containing regex metacharacters", () => {
-    expect(validateTerminalSearchRegex("", true)).toBeNull()
-    expect(validateTerminalSearchRegex("[unclosed", false)).toBeNull()
-    expect(validateTerminalSearchRegex("(unclosed", false, true)).toBeNull()
-  })
-
-  test("accepts valid regular expressions across case sensitivity modes", () => {
-    expect(validateTerminalSearchRegex("error:\\s+\\d+", true, false)).toBeNull()
-    expect(validateTerminalSearchRegex("^PASS|FAIL$", true, true)).toBeNull()
+  test.each([
+    { query: "[unclosed", regex: false, text: "literal [unclosed", match: "[unclosed" },
+    { query: "error:\\s+\\d+", regex: true, text: "ERROR: 42", match: "ERROR: 42" },
+    { query: "^PASS|FAIL$", regex: true, text: "PASS", match: "PASS" },
+  ])("accepts $query for matching", ({ query, regex, text, match }) => {
+    const diagnostic = validateTerminalSearchRegex(query, regex)
+    if (diagnostic) throw new Error(diagnostic)
+    expect(regex ? text.match(new RegExp(query, "gi"))?.[0] : text.slice(text.indexOf(query))).toBe(match)
   })
 
   test("returns a diagnostic message for syntactically invalid regular expressions", () => {

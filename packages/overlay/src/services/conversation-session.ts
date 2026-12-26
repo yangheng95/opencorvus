@@ -14,7 +14,7 @@ import { startSSE, stopSSE } from "./sse"
 import { resetSelectedLiveCursor } from "./selected-stream-cursor"
 import { loadConversationUiStateForSource } from "../store/conversation-ui"
 import { apiJson, ApiError, serverSettledRequest } from "./api"
-import { matchesArchiveState, settleArchiveState } from "./archive-state"
+import { matchesArchiveState, settleArchiveState, requestDeletion, type ArchiveDeletionOptions } from "./archive-state"
 import {
   ApiAuthorityChangedError,
   captureApiAuthority,
@@ -449,7 +449,7 @@ export async function stopConversationSession(target: ConversationStopTarget & {
   }
 }
 
-export async function deleteConversationSession(target: ConversationSessionActionTarget): Promise<boolean> {
+export async function deleteConversationSession(target: ConversationSessionActionTarget & ArchiveDeletionOptions): Promise<boolean> {
   const authority = target.authority ?? captureApiAuthority()
   assertApiAuthorityCurrent(authority)
   const id = target.sessionID.trim()
@@ -461,7 +461,7 @@ export async function deleteConversationSession(target: ConversationSessionActio
   const wasSelected = isConversationSource() && boardStore.selectedSource?.id === id
   try {
     try {
-      await apiJson(conversationSessionPath(target), serverSettledRequest({ method: "DELETE", authority }))
+      await requestDeletion(conversationSessionPath(target), authority, target)
     } catch (error) {
       if (!(error instanceof ApiError && error.status === 404)) throw error
     }

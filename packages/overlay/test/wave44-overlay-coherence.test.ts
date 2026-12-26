@@ -30,7 +30,7 @@ import { rsiOverviewState, setRsiOverviewState, type RsiDockProjection } from ".
 import { createRsiControl } from "../src/components/settings/rsi-control"
 import { fetchRsiAssetContent, fetchRsiGenerationDiff, type RsiConversationSnapshot } from "../src/services/rsi-genome"
 import { applyRsiConversationStreamEvent, connectRsiConversationStream } from "../src/services/rsi-gateway-conversation"
-import { mcpActionLabels, mcpConnectionAction } from "../src/components/settings/skill-market/presentation"
+import { mcpConnectionAction } from "../src/components/settings/skill-market/presentation"
 import { assertTranslationDomain } from "../script/check-i18n"
 import { feedbackText, fillTemplate, formatNumber, getLocale, setLocale, setLocaleData, tc } from "../src/utils/i18n"
 import { installRealOverlayI18n } from "./fixtures/i18n"
@@ -271,13 +271,14 @@ test.each(["activated", "cancelled"] as const)("accepted %s snapshot disposes a 
 test("MCP connection states map to complete parameterized action domains", () => {
   const actions = ["connected", "disabled", "disconnected", "failed", "needs_auth"].map(status =>
     mcpConnectionAction({ status } as Parameters<typeof mcpConnectionAction>[0])!)
-  expect(actions.map(action => mcpActionLabels[action])).toEqual([
-    "mcp.disconnect_server", "mcp.connect_server", "mcp.connect_server", "mcp.connect_server", "mcp.authorize_server",
-  ])
-  const domain = Object.values(mcpActionLabels)
+  expect(actions).toEqual(["mcp.disconnect", "mcp.connect", "mcp.connect", "mcp.connect", "mcp.authorize"])
+})
+
+test("translation domains require every parameterized entry", () => {
+  const domain = ["sample.action"]
   const catalog = Object.fromEntries(domain.map(key => [key, "{{name}}"]))
   assertTranslationDomain("synthetic", catalog, domain, ["name"])
-  expect(() => assertTranslationDomain("synthetic", {}, domain, ["name"])).toThrow("mcp.connect_server")
+  expect(() => assertTranslationDomain("synthetic", {}, domain, ["name"])).toThrow("sample.action")
 })
 
 test("feedback facts survive locale changes and count owns plural selection and formatting", async () => {

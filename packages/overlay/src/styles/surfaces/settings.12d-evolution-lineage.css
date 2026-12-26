@@ -1,0 +1,94 @@
+.rsi-subsection,
+.rsi-lineage-section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ui-gap-sm);
+}
+
+.rsi-subsection {
+  padding-top: var(--ui-gap-md);
+  scroll-margin-top: var(--ui-gap-md);
+}
+
+.rsi-genome-card-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ui-gap-sm);
+}
+
+.rsi-clean-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ui-gap-xs);
+  padding: var(--ui-gap-md);
+  border: 0;
+  border-radius: var(--oc-radius-medium);
+  background: var(--subtle-1);
+}
+
+.rsi-clean-item__meta {
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-gap-xs);
+  flex-shrink: 0;
+}
+
+#rsi-section-history .rsi-genome-card-list {
+  margin-inline-start: var(--ui-gap-xs);
+  padding-inline-start: var(--ui-gap-lg);
+  border-inline-start: var(--oc-border-width) solid var(--border);
+}
+
+#rsi-section-history .rsi-clean-item {
+  position: relative;
+  border: none;
+  background: transparent;
+  padding: var(--ui-gap-sm) 0;
+}
+
+#rsi-section-history .rsi-clean-item::before {
+  content: "";
+  position: absolute;
+  inset-block-start: var(--ui-gap-lg);
+  inset-inline-start: calc(-1 * var(--ui-gap-xl));
+  width: var(--ui-gap-md);
+  height: var(--ui-gap-md);
+  border-radius: var(--oc-radius-pill);
+  background: var(--border-strong);
+}
+
+.rsi-lineage-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--ui-gap-sm);
+  padding: var(--ui-gap-sm) var(--ui-gap-md);
+  border: 0;
+  border-radius: var(--oc-radius-soft);
+  background: var(--subtle-1);
+}
+
+.rsi-lineage-row__main {
+  display: grid;
+  gap: var(--ui-gap-3xs);
+  min-width: 0;
+}
+
+.rsi-lineage-time {
+  color: var(--text-strong);
+  font-size: var(--ui-font-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.rsi-clean-item .rsi-genome-item-head {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+
+.rsi-clean-item .rsi-genome-item-title {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+

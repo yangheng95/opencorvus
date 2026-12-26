@@ -143,12 +143,17 @@ export function isSessionInboxView(value: unknown): value is SessionInboxView {
     typeof record.sessionID === "string" &&
     record.sessionID.length > 0 &&
     typeof record.revision === "number" &&
-    Number.isFinite(record.revision) &&
+    Number.isSafeInteger(record.revision) && record.revision >= 0 &&
     Array.isArray(record.nextTurn) &&
     Array.isArray(record.nextStep) &&
     typeof record.parked === "boolean" &&
     !!record.capabilities &&
-    typeof record.capabilities === "object"
+    typeof record.capabilities === "object" &&
+    ["enqueue", "edit", "remove", "reorder", "steer", "resume", "clear"]
+      .every(key => typeof record.capabilities[key] === "boolean") &&
+    [record.nextTurn, record.nextStep].every((entries, index) => entries.every(entry =>
+      entry?.sessionID === record.sessionID && typeof entry.id === "string" && entry.id.length > 0 &&
+      entry.lane === (index ? "next_step" : "next_turn") && Array.isArray(entry.parts)))
   )
 }
 

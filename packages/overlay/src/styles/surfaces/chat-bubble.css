@@ -83,8 +83,7 @@
   box-shadow: none;
 }
 
-/* DSH MessageIconActions recency-gated reveal: earlier turns reveal actions on hover/focus;
-   the latest conversation turn remains subtly visible without cluttering mid-stream. */
+/* Earlier turns reveal actions on hover or focus. Keep the latest metadata at full contrast. */
 @media (hover: hover) {
   .conversation-virtual-item[data-is-last="false"] .conversation-turn-control {
     opacity: var(--ui-opacity-hidden);
@@ -92,15 +91,6 @@
   }
 
   .conversation-virtual-item[data-is-last="false"]:is(:hover, :focus-within) .conversation-turn-control {
-    opacity: var(--ui-opacity-full);
-  }
-
-  .conversation-virtual-item[data-is-last="true"] .conversation-turn-control {
-    opacity: var(--ui-opacity-dim);
-    transition: opacity var(--ui-duration-fast) ease;
-  }
-
-  .conversation-virtual-item[data-is-last="true"]:is(:hover, :focus-within) .conversation-turn-control {
     opacity: var(--ui-opacity-full);
   }
 }

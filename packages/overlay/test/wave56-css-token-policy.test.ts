@@ -24,6 +24,12 @@ function palette() {
     --accent: var(--ink);
     --bad: var(--ink);
     --good: var(--ink);
+    --info: var(--ink);
+    --surface: var(--paper);
+    --surface-elevated: var(--surface);
+    --warn: var(--ink);
+    --warn-dim: rgb(0 0 0 / 0.1);
+    --bad-dim: rgb(0 0 0 / 0.09);
   `)
 }
 
@@ -37,6 +43,8 @@ test("the theme policy resolves aliases and measures rest, hover/focus and inset
     { foreground: "--text-muted", background: "--surface-hover", ratio: 21 },
     { foreground: "--bad", background: "--surface-inset", ratio: 21 },
     { foreground: "--good", background: "--surface-inset", ratio: 21 },
+    { foreground: "--info", background: "--surface-inset", ratio: 21 },
+    { foreground: "--bad", background: "8% --bad over --surface-elevated", ratio: expect.closeTo(17.550, 2) },
   ])
 })
 
@@ -47,6 +55,7 @@ test("contrast failures identify the theme and pair before display rounding", ()
     ["--text-muted", "--text-muted on --surface-inset", "4.496"],
     ["--dialog-inset", "--text-muted on --dialog-inset", "4.670"],
     ["--accent", "--text-on-accent on --accent", "4.496"],
+    ["--info", "--info on --surface-inset", "4.496"],
     ["--bad", "--bad on --surface-inset", "4.496"],
     ["--good", "--good on --surface-inset", "4.496"],
   ] as const) {
@@ -54,6 +63,11 @@ test("contrast failures identify the theme and pair before display rounding", ()
       `sample: ${pair} has contrast ${expectedContrast}`,
     )
   }
+})
+
+test("usage badge contrast rejects an elevated surface too close to the error color", () => {
+  expect(() => checkThemeContrast("sample", palette().set("--surface-elevated", "#555")))
+    .toThrow("sample: --bad on 8% --bad over --surface-elevated has contrast")
 })
 
 test("missing, translucent and cyclic color roles produce explicit policy errors", () => {

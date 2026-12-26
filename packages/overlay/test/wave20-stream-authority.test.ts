@@ -164,7 +164,7 @@ afterAll(() => {
 })
 beforeEach(() => {
   configure({ directory })
-  setBoardStore({ selectedSource: source, board: { ...board }, taskSequence: 4, boardEtag: "", taskSwitching: false })
+  setBoardStore({ selectedSource: { ...source }, board: { ...board }, taskSequence: 4, boardEtag: "", taskSwitching: false })
 })
 afterEach(() => {
   stopSSE()
@@ -319,23 +319,69 @@ test("late terminal events leave the newest occurrence running and its timestamp
   expect(conversationAgentRecordsForSource(source).at(-1)).toMatchObject({ status: "completed", completedAt: 4010 })
 })
 
-test("the last accepted delivery refresh owns the summary after an older empty response", async () => {
-  ingestPersistedConversationMessage(message("msg_summary", 1000))
-  const slow = deferred<TransportResponse>()
-  const receipt: TaskTurnArtifactsResponse[number] = {
+function terminalReceipt(): TaskTurnArtifactsResponse[number] {
+  return {
     task: { id: taskID, status: "settled", title: "Summary" },
     scope: "task",
     settlementEventID: "evt_latest",
     messageID: "msg_summary",
     userMessageID: "msg_summary",
   }
+}
+
+test("the last accepted delivery refresh owns the summary after an older empty response", async () => {
+  ingestPersistedConversationMessage(message("msg_summary", 1000))
+  const slow = deferred<TransportResponse>()
+  const receipt = terminalReceipt()
   let reads = 0
   transport(() => (++reads === 1 ? slow.promise : ok([receipt])))
   const first = refreshConversationTurnArtifacts()
-  await refreshConversationTurnArtifacts()
+  const second = refreshConversationTurnArtifacts()
+  const third = refreshConversationTurnArtifacts()
   slow.resolve(ok([]))
-  await first
+  await Promise.all([first, second, third])
+  expect(reads).toBe(2)
   expect(cardTreeStore.cards[cardTreeStore.order[0]!]!.turnArtifacts).toEqual([receipt])
+})
+
+test.each(["history", "artifacts"])("terminal delivery survives when %s settles first during prepend", async first => {
+  const artifacts = deferred<TransportResponse>()
+  const older = deferred<TransportResponse>()
+  transport(({ path }) => path.endsWith("/turn-artifacts") ? artifacts.promise
+    : path.endsWith("/history") ? older.promise : ok(snapshot()))
+  await mergeLatestConversationTail(taskID, { directory })
+  ingestPersistedConversationMessage(message("msg_summary", 1000))
+  const receipt = terminalReceipt()
+  const refresh = refreshConversationTurnArtifacts()
+  const prepend = loadOlderConversationHistory()
+  const page = { ...snapshot(), events: [{ type: "agent.updated", task_id: taskID, sequence: 1 }] }
+  if (first === "history") {
+    older.resolve(ok(page))
+    expect(await prepend).toBe(true)
+    artifacts.resolve(ok([receipt]))
+    await refresh
+  } else {
+    artifacts.resolve(ok([receipt]))
+    await refresh
+    older.resolve(ok(page))
+    expect(await prepend).toBe(true)
+  }
+  expect(cardTreeStore.cards[cardTreeStore.order[0]!]!.turnArtifacts).toEqual([receipt])
+})
+
+test("retirement aborts the selected Mission artifact read", async () => {
+  setBoardStore("selectedSource", { kind: "session", id: sessionID, sessionKind: "mission", directory })
+  const pending = deferred<TransportResponse>()
+  let signal: AbortSignal | undefined
+  transport(request => {
+    signal = request.signal
+    return pending.promise
+  })
+  const refresh = refreshConversationTurnArtifacts()
+  retireConversationSource()
+  pending.resolve(ok([]))
+  await refresh
+  expect(signal?.aborted).toBe(true)
 })
 
 test("stop completion only retires its exact target and generation", () => {

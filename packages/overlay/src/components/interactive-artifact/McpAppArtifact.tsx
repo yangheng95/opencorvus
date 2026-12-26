@@ -1,31 +1,17 @@
 import {
-  AppBridge,
-  PostMessageTransport,
-  buildAllowAttribute,
-  type McpUiDisplayMode,
+  AppBridge, PostMessageTransport, buildAllowAttribute, type McpUiDisplayMode,
   type McpUiDownloadFileRequest,
-  type McpUiHostContext,
-  type McpUiResourceCsp,
-  type McpUiStyles,
 } from "@modelcontextprotocol/ext-apps/app-bridge"
 import {
-  ListToolsRequestSchema, ListToolsResultSchema, ListResourcesResultSchema, ListResourceTemplatesResultSchema,
-  ReadResourceResultSchema, ListPromptsResultSchema, ToolSchema, type CallToolResult,
+  ListToolsRequestSchema, ListToolsResultSchema, ListResourcesResultSchema,
+  ListResourceTemplatesResultSchema, ReadResourceResultSchema, ListPromptsResultSchema, ToolSchema,
+  type CallToolResult,
 } from "@modelcontextprotocol/sdk/types.js"
 import { createEffect, createUniqueId, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js"
 import { createLifecycleRefresh } from "./lifecycle-refresh"
-import type { InteractiveArtifactPayload } from "../../services/interactive-artifact"
+import { loadSessionInteractiveArtifact, openMcpAppHostEventStream } from "../../services/interactive-artifact"
 import {
-  loadSessionInteractiveArtifact,
-  openMcpAppHostEventStream,
-  requestMcpApp,
-} from "../../services/interactive-artifact"
-import {
-  ApiError,
-  assertApiAuthorityCurrent,
-  captureApiAuthority,
-  isApiAuthorityCurrent,
-  type ApiAuthority,
+  assertApiAuthorityCurrent, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority,
 } from "../../services/api"
 import type { StreamHandle } from "../../services/host-transport"
 import { getHostTransport } from "../../services/host-transport-runtime"
@@ -33,91 +19,21 @@ import { promptSessionMessage } from "../../services/chat"
 import { appliedColorScheme, observeAppliedTheme } from "../../services/theme"
 import { AppLog } from "../../utils/log"
 import { closeArtifactWorkspace, openArtifactWorkspace } from "../../utils/top-layer"
-import { formatNumber, getLocale, localeTag, t } from "../../utils/i18n"
+import { formatNumber, getLocale, t } from "../../utils/i18n"
 import { isPlainEscapeKey } from "../../utils/keyboard"
 import { OVERLAY_VERSION } from "../../utils/version"
 import { Button } from "../ui/Button"
 import { ArtifactFrame } from "./ArtifactFrame"
 import { externalUrl } from "../../utils/external-url"
-import { downloadBlob } from "../../services/file-download"
 import { Icon } from "../ui/Icon"
 import { DropdownMenu } from "../ui/DropdownMenu"
 import { artifactFilename } from "../../services/artifact-export"
 import {
-  MCP_APP_MAX_DOWNLOAD_BYTES,
-  mcpAppContentSecurityPolicy,
-  mcpAppDownloadBytes,
-} from "../../services/mcp-app-payload"
-
-type McpAppPayload = Extract<InteractiveArtifactPayload, { renderer: "mcp-app@1" }>
-
-const MCP_APP_MIN_HEIGHT = 180
-const MCP_APP_DEFAULT_MAX_HEIGHT = 720
-const MCP_APP_MAX_DOWNLOAD_FILES = 20
-const MCP_APP_TEARDOWN_TIMEOUT_MS = 1_000
-const DISPLAY_MODES: McpUiDisplayMode[] = ["inline", "fullscreen", "pip"]
-
-export function secureMcpAppHtml(html: string, csp?: McpUiResourceCsp): string {
-  const documentNode = new DOMParser().parseFromString(html, "text/html")
-  documentNode.head
-    .querySelectorAll('meta[http-equiv="Content-Security-Policy" i]')
-    .forEach((element) => element.remove())
-  const policy = documentNode.createElement("meta")
-  policy.httpEquiv = "Content-Security-Policy"
-  policy.content = mcpAppContentSecurityPolicy(csp)
-  documentNode.head.prepend(policy)
-  return `<!doctype html>${documentNode.documentElement.outerHTML}`
-}
-
-function hostErrorDetail(error: unknown): string {
-  if (!(error instanceof ApiError)) return error instanceof Error ? error.message : String(error)
-  const body = error.body
-  if (body && typeof body === "object" && !Array.isArray(body)) {
-    const value = body as Record<string, unknown>
-    if (typeof value.message === "string" && value.message.trim()) return value.message.trim()
-    const data = value.data
-    if (data && typeof data === "object" && !Array.isArray(data)) {
-      const message = (data as Record<string, unknown>).message
-      if (typeof message === "string" && message.trim()) return message.trim()
-    }
-  }
-  return t("artifact.mcp_app.http_failed", { status: String(error.status) })
-}
-
-function hostStyleContext(): McpUiHostContext["styles"] {
-  const styles = getComputedStyle(document.documentElement)
-  const token = (name: string) => styles.getPropertyValue(name).trim()
-  const variables: Partial<McpUiStyles> = {
-    "--color-background-primary": token("--surface"),
-    "--color-background-secondary": token("--surface-inset"),
-    "--color-text-primary": token("--text"),
-    "--color-text-secondary": token("--text-soft"),
-    "--color-border-primary": token("--border"),
-    "--color-ring-primary": token("--accent"),
-    "--font-sans": token("--font"),
-    "--font-mono": token("--mono"),
-    "--border-radius-md": token("--oc-radius-soft"),
-  }
-  return {
-    // ext-apps models the finite key record as required keys whose values may
-    // be undefined; a Host intentionally supplies only the tokens it owns.
-    variables: variables as McpUiStyles,
-  }
-}
-
-type Confirmation = {
-  kind: "link" | "download"
-  title: string
-  detail: string
-  resolve: (approved: boolean) => void
-}
-
-interface McpAppArtifactProps {
-  payload: McpAppPayload
-  sessionID: string
-  artifactID: string
-  directory: string
-}
+  UnsupportedLinksError, type McpAppPayload, MCP_APP_MIN_HEIGHT, MCP_APP_DEFAULT_MAX_HEIGHT, DISPLAY_MODES,
+  secureMcpAppHtml, hostErrorDetail, hostStyleContext, type ConfirmationInput, type Confirmation,
+  confirmationTitle, confirmationDetail, type McpAppArtifactProps, createMcpHost, closeBridge,
+} from "./McpAppArtifact.host"
+export { secureMcpAppHtml } from "./McpAppArtifact.host"
 
 export function McpAppArtifact(props: McpAppArtifactProps) {
   const scope = createMemo(() => ({
@@ -172,7 +88,9 @@ function McpAppInstance(props: McpAppArtifactProps & { authority: ApiAuthority }
   const descriptionID = createUniqueId()
   let cancelButton: HTMLButtonElement | undefined
   let returnFocus: HTMLElement | undefined
-  const [hostError, setHostError] = createSignal("")
+  const [hostError, setHostError] = createSignal<{ cause: unknown }>()
+  const lifetime = new AbortController()
+  let lifecycleRead: AbortController | undefined
   const [hostTheme, setHostTheme] = createSignal<"light" | "dark">(appliedColorScheme())
 
   const setBridgeHostContext = (context: Parameters<AppBridge["sendHostContextChange"]>[0]) => {
@@ -181,7 +99,7 @@ function McpAppInstance(props: McpAppArtifactProps & { authority: ApiAuthority }
       bridge?.sendHostContextChange(context)
     } catch (error) {
       if (!owns() || teardownPromise) return
-      setHostError(hostErrorDetail(error))
+      setHostError({ cause: error })
       AppLog.warn("mcp-app", "Host context delivery failed", {
         artifactID: props.artifactID,
         error: String(error),
@@ -189,37 +107,7 @@ function McpAppInstance(props: McpAppArtifactProps & { authority: ApiAuthority }
     }
   }
 
-  const hostRequest = async <T,>(
-    method:
-      | "tools/list"
-      | "tools/call"
-      | "resources/list"
-      | "resources/templates/list"
-      | "resources/read"
-      | "prompts/list"
-      | "ui/update-model-context",
-    params: Record<string, unknown> | undefined,
-    signal?: AbortSignal,
-  ) => {
-    assertCurrent()
-    try {
-      const result = await requestMcpApp<T>({
-        sessionID: props.sessionID,
-        artifactID: props.artifactID,
-        directory: props.directory,
-        request: { method, ...(params ? { params } : {}) },
-        signal,
-        authority,
-      })
-      if (owns()) setHostError("")
-      return result
-    } catch (error) {
-      if (owns()) setHostError(hostErrorDetail(error))
-      throw error
-    }
-  }
-
-  const askConfirmation = (input: Omit<Confirmation, "resolve">): Promise<boolean> => {
+  const askConfirmation = (input: ConfirmationInput): Promise<boolean> => {
     assertCurrent()
     if (confirmation()) return Promise.resolve(false)
     returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : frame
@@ -245,8 +133,10 @@ function McpAppInstance(props: McpAppArtifactProps & { authority: ApiAuthority }
     })
   })
 
-  const leaveTopLayer = async () => {
-    closeArtifactWorkspace(shell)
+  const { hostRequest, download } = createMcpHost(props, assertCurrent, owns, setHostError, askConfirmation, lifetime.signal)
+  const leaveTopLayer = () => {
+    if (shell) closeArtifactWorkspace(shell)
+    setDisplayMode("inline")
   }
 
   const applyDisplayMode = async (requested: McpUiDisplayMode): Promise<McpUiDisplayMode> => {
@@ -255,29 +145,29 @@ function McpAppInstance(props: McpAppArtifactProps & { authority: ApiAuthority }
     const mode = DISPLAY_MODES.includes(requested) && supported.includes(requested) ? requested : "inline"
     try {
       if (mode === "fullscreen") {
-        await leaveTopLayer()
+        leaveTopLayer()
         openArtifactWorkspace(shell)
         if (!owns() || teardownPromise) {
-          await leaveTopLayer()
+          leaveTopLayer()
           return "inline"
         }
       } else if (mode === "pip") {
-        await leaveTopLayer()
+        leaveTopLayer()
         assertCurrent()
         setDisplayMode("pip")
         shell.setAttribute("popover", "manual")
         shell.showPopover()
       } else {
-        await leaveTopLayer()
+        leaveTopLayer()
       }
       assertCurrent()
       setDisplayMode(mode)
       return mode
     } catch (error) {
-      await leaveTopLayer()
+      leaveTopLayer()
       if (!owns()) return "inline"
       setDisplayMode("inline")
-      setHostError(hostErrorDetail(error))
+      setHostError({ cause: error })
       return "inline"
     }
   }
@@ -328,72 +218,36 @@ function McpAppInstance(props: McpAppArtifactProps & { authority: ApiAuthority }
   }
 
   const teardown = (): Promise<void> => {
-    teardownPromise ??= (async () => {
-      setBridgeConnected(false)
-      answerConfirmation(false)
-      resizeObserver?.disconnect()
-      eventStream?.close("consumer-dispose")
-      await lifecycleQueue
-      if (bridge) {
-        await bridge.teardownResource({}, { timeout: MCP_APP_TEARDOWN_TIMEOUT_MS }).catch((error) => {
-          AppLog.warn("mcp-app", "View teardown request failed", {
-            artifactID: props.artifactID,
-            error: String(error),
-          })
-        })
-        await bridge.close().catch((error) => {
-          AppLog.debug("mcp-app", "Bridge was already disconnected during teardown", {
-            artifactID: props.artifactID,
-            error: String(error),
-          })
-        })
+    if (teardownPromise) return teardownPromise
+    disposed = true
+    // Keep the frame attached through the bounded guest teardown handshake.
+    teardownPromise = Promise.resolve()
+      .then(() => closeBridge(bridge, appInitialized, props.artifactID))
+      .finally(() => setClosed(true))
+    lifetime.abort()
+    lifecycleRead?.abort()
+    setBridgeConnected(false)
+    answerConfirmation(false)
+    for (const release of [
+      () => resizeObserver?.disconnect(), stopThemeObserver, leaveTopLayer,
+      () => eventStream?.close("consumer-dispose"),
+    ]) {
+      try {
+        release?.()
+      } catch (error) {
+        AppLog.warn("mcp-app", "Resource cleanup failed", { artifactID: props.artifactID, error: String(error) })
       }
-      if (owns()) setClosed(true)
-    })()
+    }
     return teardownPromise
   }
 
-  const download = async (contents: McpUiDownloadFileRequest["params"]["contents"]): Promise<void> => {
-    assertCurrent()
-    if (contents.length === 0 || contents.length > MCP_APP_MAX_DOWNLOAD_FILES) {
-      throw new Error(t("artifact.mcp_app.download_count", { limit: MCP_APP_MAX_DOWNLOAD_FILES }))
-    }
-    const approved = await askConfirmation({
-      kind: "download",
-      title: t("artifact.mcp_app.confirm_download_title"),
-      detail: t("artifact.mcp_app.confirm_download_detail", { count: contents.length.toLocaleString(localeTag()) }),
-    })
-    if (!approved) throw new DOMException(t("artifact.mcp_app.download_rejected"), "AbortError")
-    assertCurrent()
-
-    let totalBytes = 0
-    for (const content of contents) {
-      const resources =
-        content.type === "resource_link"
-          ? (
-              await hostRequest<{ contents: Array<Record<string, unknown>> }>("resources/read", {
-                uri: content.uri,
-              })
-            ).contents
-          : [content.resource as unknown as Record<string, unknown>]
-      for (const resource of resources) {
-        assertCurrent()
-        const uri = typeof resource.uri === "string" ? resource.uri : "mcp-app-download"
-        const mimeType = typeof resource.mimeType === "string" ? resource.mimeType : "application/octet-stream"
-        const payload = mcpAppDownloadBytes(resource, MCP_APP_MAX_DOWNLOAD_BYTES - totalBytes)
-        totalBytes += payload.byteLength
-        if (totalBytes > MCP_APP_MAX_DOWNLOAD_BYTES) {
-          throw new Error(t("artifact.mcp_app.download_limit", { limit: MCP_APP_MAX_DOWNLOAD_BYTES.toLocaleString(localeTag()) }))
-        }
-        await downloadBlob(
-          new Blob([new Uint8Array(payload).buffer], { type: mimeType }),
-          content.type === "resource_link" ? content.name : uri,
-        )
-      }
-    }
+  onCleanup(() => { void teardown() })
+  const failInitialization = (cause: unknown) => {
+    if (!owns()) return
+    setHostError({ cause })
+    void teardown()
   }
-
-  onMount(() => {
+  const initialize = () => {
     stopThemeObserver = observeAppliedTheme(() => setHostTheme(appliedColorScheme()))
     const csp = props.payload.resource.metadata.csp
     const permissions = props.payload.resource.metadata.permissions
@@ -488,12 +342,11 @@ function McpAppInstance(props: McpAppArtifactProps & { authority: ApiAuthority }
     bridge.onopenlink = async ({ url }) => {
       try {
         assertCurrent()
-        if (!canOpenLinks) throw new Error(t("artifact.mcp_app.links_unsupported"))
+        if (!canOpenLinks) throw new UnsupportedLinksError()
         const parsed = externalUrl(url)
         const approved = await askConfirmation({
           kind: "link",
-          title: t("artifact.mcp_app.confirm_link_title"),
-          detail: parsed.href,
+          href: parsed.href,
         })
         if (!approved) return { isError: true }
         assertCurrent()
@@ -501,7 +354,7 @@ function McpAppInstance(props: McpAppArtifactProps & { authority: ApiAuthority }
         return {}
       } catch (error) {
         if (!owns()) return { isError: true }
-        setHostError(hostErrorDetail(error))
+        setHostError({ cause: error })
         AppLog.warn("mcp-app", "Open-link request rejected", {
           artifactID: props.artifactID,
           error: String(error),
@@ -515,7 +368,7 @@ function McpAppInstance(props: McpAppArtifactProps & { authority: ApiAuthority }
         return {}
       } catch (error) {
         if (!owns()) return { isError: true }
-        if (!(error instanceof DOMException && error.name === "AbortError")) setHostError(hostErrorDetail(error))
+        if (!(error instanceof DOMException && error.name === "AbortError")) setHostError({ cause: error })
         AppLog.warn("mcp-app", "Download request rejected", {
           artifactID: props.artifactID,
           error: String(error),
@@ -546,14 +399,7 @@ function McpAppInstance(props: McpAppArtifactProps & { authority: ApiAuthority }
     }
 
     const appTransport = new PostMessageTransport(frame.contentWindow!, frame.contentWindow!)
-    void bridge.connect(appTransport).catch((error) => {
-      if (!owns() || teardownPromise) return
-      setHostError(hostErrorDetail(error))
-      AppLog.warn("mcp-app", "App bridge connection failed", {
-        artifactID: props.artifactID,
-        error: String(error),
-      })
-    })
+    void bridge.connect(appTransport).catch(failInitialization)
     frame.srcdoc = sourceDocument
     frame.allow = buildAllowAttribute(permissions)
     const owner = { authority, sessionID: props.sessionID, artifactID: props.artifactID, directory: props.directory }
@@ -563,8 +409,11 @@ function McpAppInstance(props: McpAppArtifactProps & { authority: ApiAuthority }
         if (!owns() || teardownPromise) return
         if (event.type === "mcp-app.connected" || event.type === "mcp-app.lifecycle_changed") {
           if (event.type === "mcp-app.lifecycle_changed" && event.artifactID !== owner.artifactID) return
+          lifecycleRead?.abort()
+          const read = new AbortController()
+          lifecycleRead = read
           void refreshLifecycle(
-            () => loadSessionInteractiveArtifact(owner),
+            () => loadSessionInteractiveArtifact({ ...owner, signal: read.signal }),
             (artifact) => {
               if (artifact.payload.renderer === "mcp-app@1") {
                 setRefreshError(undefined)
@@ -601,7 +450,7 @@ function McpAppInstance(props: McpAppArtifactProps & { authority: ApiAuthority }
       },
       onError(error) {
         if (!owns() || teardownPromise) return
-        setHostError(hostErrorDetail(error))
+        setHostError({ cause: error })
         AppLog.warn("mcp-app", "Capability event stream failed", {
           artifactID: props.artifactID,
           error: String(error),
@@ -622,23 +471,17 @@ function McpAppInstance(props: McpAppArtifactProps & { authority: ApiAuthority }
     const syncTopLayer = () => {
       if (!owns()) return
       if (!shell.matches(":popover-open") && displayMode() !== "inline") {
-        closeArtifactWorkspace(shell)
-        setDisplayMode("inline")
+        leaveTopLayer()
       }
     }
-    shell.addEventListener("toggle", syncTopLayer)
-    onCleanup(() => {
-      disposed = true
-      shell.removeEventListener("toggle", syncTopLayer)
-      void leaveTopLayer()
-      stopThemeObserver?.()
-      void teardown().catch((error) => {
-        AppLog.warn("mcp-app", "View cleanup failed", {
-          artifactID: props.artifactID,
-          error: String(error),
-        })
-      })
-    })
+    shell.addEventListener("toggle", syncTopLayer, { signal: lifetime.signal })
+  }
+  onMount(() => {
+    try {
+      initialize()
+    } catch (error) {
+      failInitialization(error)
+    }
   })
 
   createEffect(() => {
@@ -687,7 +530,8 @@ function McpAppInstance(props: McpAppArtifactProps & { authority: ApiAuthority }
                             <DropdownMenu.Item
                               onSelect={() =>
                                 void download([resource]).catch((error) => {
-                                  if (owns()) setHostError(hostErrorDetail(error))
+                                  if (owns() && !(error instanceof DOMException && error.name === "AbortError"))
+                                    setHostError({ cause: error })
                                 })
                               }
                             >
@@ -742,13 +586,21 @@ function McpAppInstance(props: McpAppArtifactProps & { authority: ApiAuthority }
         </Show>
       }
     >
+      <Show when={hostError()}>
+        {(issue) => (
+          <div class="msg-artifact-app__error" role="alert">
+            <strong>{t("artifact.mcp_app.request_failed")}</strong>
+            <span>{hostErrorDetail(issue().cause)}</span>
+          </div>
+        )}
+      </Show>
       <Show when={!closed()} fallback={<div class="msg-artifact-state">{t("artifact.mcp_app.closed")}</div>}>
         <Show when={confirmation()}>
           {(pending) => (
             <div
               class="msg-artifact-app__confirmation"
               role="alertdialog"
-              aria-label={pending().title}
+              aria-label={confirmationTitle(pending())}
               aria-describedby={descriptionID}
               onKeyDown={(event) => {
                 if (event.defaultPrevented || !isPlainEscapeKey(event)) return
@@ -758,8 +610,8 @@ function McpAppInstance(props: McpAppArtifactProps & { authority: ApiAuthority }
               }}
             >
               <div>
-                <strong>{pending().title}</strong>
-                <p id={descriptionID}>{pending().detail}</p>
+                <strong>{confirmationTitle(pending())}</strong>
+                <p id={descriptionID}>{confirmationDetail(pending())}</p>
               </div>
               <div class="msg-artifact-app__confirmation-actions">
                 <Button ref={cancelButton} variant="ghost" size="sm" tone="neutral" onClick={() => answerConfirmation(false)}>
@@ -796,12 +648,6 @@ function McpAppInstance(props: McpAppArtifactProps & { authority: ApiAuthority }
               </Button>
             </div>
           )}
-        </Show>
-        <Show when={hostError()}>
-          <div class="msg-artifact-app__error" role="alert">
-            <strong>{t("artifact.mcp_app.request_failed")}</strong>
-            <span>{hostError()}</span>
-          </div>
         </Show>
         <iframe
           ref={frame}

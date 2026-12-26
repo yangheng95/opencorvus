@@ -153,30 +153,20 @@ export function stepZoom(delta: number): number {
 // ── handleZoomHotkey ──
 // Handle Ctrl/Cmd +/−/0 keyboard shortcuts.
 
+export function zoomIntent(event: KeyboardEvent): "in" | "out" | "reset" | undefined {
+  if (event.defaultPrevented || isImeKeyboardEvent(event) || !(event.ctrlKey || event.metaKey) || event.altKey) return
+  if (event.code === "Equal" || event.code === "NumpadAdd" || event.key === "+" || event.key === "=") return "in"
+  if (event.code === "Minus" || event.code === "NumpadSubtract" || event.key === "-" || event.key === "_") return "out"
+  if (event.code === "Digit0" || event.code === "Numpad0" || event.key === "0") return "reset"
+}
+
 export function handleZoomHotkey(event: KeyboardEvent): void {
-  if (typeof window === "undefined") return
-  // Only intercept Ctrl/Cmd +/−/0 when the active host owns overlay zoom.
-  const ownsZoomHotkeys = getHostTransport().capabilities.ui.overlayZoomHotkeys
-  if (!ownsZoomHotkeys || event.defaultPrevented || isImeKeyboardEvent(event) || !(event.ctrlKey || event.metaKey) || event.altKey) return
-
-  const plus = event.code === "Equal" || event.code === "NumpadAdd" || event.key === "+" || event.key === "="
-  if (plus) {
-    event.preventDefault()
-    stepZoom(ZOOM_STEP)
-    return
-  }
-
-  const minus = event.code === "Minus" || event.code === "NumpadSubtract" || event.key === "-" || event.key === "_"
-  if (minus) {
-    event.preventDefault()
-    stepZoom(-ZOOM_STEP)
-    return
-  }
-
-  const reset = event.code === "Digit0" || event.code === "Numpad0" || event.key === "0"
-  if (!reset) return
+  if (typeof window === "undefined" || !getHostTransport().capabilities.ui.overlayZoomHotkeys) return
+  const intent = zoomIntent(event)
+  if (!intent) return
   event.preventDefault()
-  setZoom(1)
+  if (intent === "reset") setZoom(1)
+  else stepZoom(intent === "in" ? ZOOM_STEP : -ZOOM_STEP)
 }
 
 /**

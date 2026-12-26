@@ -98,13 +98,17 @@ export function createGenomeController() {
   const [assetFilter, setAssetFilter] = createSignal("")
   const [assetState, setAssetState] = createSignal<AssetEditorState>({ status: "idle" })
   const [assetDraftContent, setAssetDraftContent] = createSignal("")
-  const [assetCommitTitle, setAssetCommitTitle] = createSignal("")
+  const [authoredTitle, setAssetCommitTitle] = createSignal<string>()
+  const assetCommitTitle = () => {
+    const state = assetState()
+    return authoredTitle() ?? (state.status === "ready" ? t("rsi.assets.default_commit_title", { path: state.asset.path }) : "")
+  }
   const drafts = new Map<
     string,
     {
       asset: RsiAssetContentResponse
       content: string
-      title: string
+      title?: string
       edits: ReturnType<typeof createRevision>
       submission?: AssetSubmission
     }
@@ -116,12 +120,12 @@ export function createGenomeController() {
     if (!editorView) return
     const key = draftKey(editorView, asset.path)
     const content = assetDraftContent()
-    const title = assetCommitTitle()
+    const title = authoredTitle()
     if (
       !submission &&
       !earlierSaved() &&
       content === asset.content &&
-      title === t("rsi.assets.default_commit_title", { path: asset.path })
+      title === undefined
     )
       drafts.delete(key)
     else drafts.set(key, { asset, content, title, edits, submission })
@@ -143,7 +147,7 @@ export function createGenomeController() {
       setDiffState({ status: "idle" })
       setAssetState({ status: "idle" })
       setAssetDraftContent("")
-      setAssetCommitTitle("")
+      setAssetCommitTitle(undefined)
     })
   }
 
@@ -169,7 +173,14 @@ export function createGenomeController() {
   createEffect(() => {
     projectDirectory()
     effectiveScope()
-    captureApiAuthority()
+    const revision = captureApiAuthority().revision
+    untrack(() => {
+      const retired = (key: string) => JSON.parse(key)[1] !== revision
+      for (const key of drafts.keys()) if (retired(key)) drafts.delete(key)
+      for (const key of Object.keys(budgets)) if (retired(key)) setBudget(key, undefined)
+      for (const key of Object.keys(triggerDrafts)) if (retired(key)) setTriggerDrafts(key, undefined)
+    })
+    setAssetCommitTitle(undefined)
     setConversations([])
     setHistoryError(null)
     setLogError(null)
@@ -386,7 +397,7 @@ export function createGenomeController() {
           const original = draft?.asset ?? asset
           setAssetState({ status: "ready", asset: original })
           setAssetDraftContent(draft?.content ?? asset.content)
-          setAssetCommitTitle(draft?.title ?? t("rsi.assets.default_commit_title", { path: asset.path }))
+          setAssetCommitTitle(draft?.title)
           edits = draft?.edits ?? createRevision()
           setEarlierSaved(false)
           setSaving(draft?.submission)

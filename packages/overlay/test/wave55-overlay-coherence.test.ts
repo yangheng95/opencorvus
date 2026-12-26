@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test"
 import { configure, renewApiAuthority } from "../src/services/api"
-import { selectedLiveReplayQuery } from "../src/services/selected-stream-cursor"
+import { commitSelectedLiveCursor, selectedLiveReplayQuery } from "../src/services/selected-stream-cursor"
 import { loadConversation, mergeLatestConversationTail } from "../src/services/conversation"
 import { handleTaskListNotification, routeSSEEvent } from "../src/services/events"
 import { HOST_CAPABILITIES, type TransportRequest, type TransportResponse } from "../src/services/host-transport"
@@ -149,7 +149,11 @@ test("a failed continuation leaves the committed initial page available to strea
     if (path.endsWith("/conversation")) return snapshot()
     throw new Error("continuation interrupted")
   })
+  commitSelectedLiveCursor({ sequence: 91, epoch: 4 })
   await expect(loadConversation(source, { directory })).rejects.toThrow("continuation interrupted")
+  expect(selectedLiveReplayQuery()).toEqual({ after_live: "91", after_live_epoch: "4" })
+  await expect(mergeLatestConversationTail(taskID, { directory })).rejects.toThrow("continuation interrupted")
+  expect(selectedLiveReplayQuery()).toEqual({ after_live: "91", after_live_epoch: "4" })
   const restarts: number[] = []
   await recoverSelectedTaskConversation("selected task sequence gap", taskID, (_, after) => {
     restarts.push(after)
@@ -386,4 +390,43 @@ test("final teardown aborts board and continuation readers and retires timer own
   await Bun.sleep(30)
   expect(signals.map((signal) => signal.aborted)).toEqual([true, true])
   expect(boardStore.loading).toBe(false)
+})
+
+test("initial and tail hydration reject a different project, Task or root Session before projection", async () => {
+  setBoardStore("board", board)
+  for (const [patch, reason] of [
+    [{ directory: "D:/wave55/other" }, "directory mismatch"],
+    [{ id: "tsk_other" }, "identity mismatch"],
+    [{ sessionID: "ses_other" }, "root session mismatch"],
+  ] as const) {
+    transport(() => ({ ...snapshot(), board: { ...board, task: { ...task, ...patch } } }))
+    await expect(loadConversation(source, { directory })).rejects.toThrow(reason)
+    await expect(mergeLatestConversationTail(taskID, { directory })).rejects.toThrow(reason)
+    expect(boardStore.board?.task).toMatchObject({ id: taskID, directory, sessionID })
+  }
+})
+
+test("snapshot watermarks cover old completed tools beyond the live receipt window", () => {
+  const part = {
+    id: "prt_done", sessionID, messageID: "msg_done", type: "tool", tool: "browser_session",
+    callID: "call", orderKey: testPartOrderKey("prt_done", 100),
+    state: { status: "completed", input: {}, output: "", title: "", metadata: {}, time: { start: 100, end: 110 } },
+  } as const
+  let count = 0
+  const stop = listenCompletedConversationTools(sessionID, [part.tool], () => { count++ })
+  try {
+    publishSubagentConversationUpdate({ kind: "snapshot", source, watermark: { epoch: 1, sequence: 100 },
+      transcript: [{ info: { id: part.messageID, sessionID }, parts: [part] }] })
+    for (let i = 101; i <= 200; i++) {
+      publishSubagentConversationUpdate({ kind: "live", source, event: {
+        type: "message.part.updated", session_id: sessionID, task_id: taskID, live_epoch: 1, live_sequence: i,
+        payload: { part: { ...part, id: "prt_" + i } },
+      } })
+    }
+    publishSubagentConversationUpdate({ kind: "live", source, event: {
+      type: "message.part.updated", session_id: sessionID, task_id: taskID,
+      live_epoch: 1, live_sequence: 100, payload: { part },
+    } })
+    expect(count).toBe(101)
+  } finally { stop() }
 })

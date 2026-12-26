@@ -22,14 +22,12 @@ import {
   stopDesktopUpdateMonitor,
 } from "../src/services/desktop-update"
 
-const original = Object.getOwnPropertyDescriptor(globalThis, "window")
 const serverUrl = "http://127.0.0.1:27887"
 function nativeBridge(invoke: (command: string, args: { mutation?: OverlaySettingsMutation }) => Promise<unknown>, listen?: () => Promise<() => void>) {
-  Object.defineProperty(globalThis, "window", {
-    configurable: true,
-    value: { __TAURI__: { core: { invoke }, event: { listen } } },
-  })
-  __setHostTransportForTest(createTauriTransport())
+  __setHostTransportForTest(createTauriTransport("tauri", { native: {
+    invoke: (command, args) => invoke(command, args as { mutation?: OverlaySettingsMutation }),
+    ...(listen ? { listen } : {}),
+  } }))
   applySettings({ ...DEFAULT_SETTINGS, autoServer: true, serverUrl })
   configure({ serverUrl })
 }
@@ -37,8 +35,6 @@ function nativeBridge(invoke: (command: string, args: { mutation?: OverlaySettin
 afterEach(() => {
   stopDesktopUpdateMonitor()
   __setHostTransportForTest(undefined)
-  if (original) Object.defineProperty(globalThis, "window", original)
-  else Reflect.deleteProperty(globalThis, "window")
   applySettings(DEFAULT_SETTINGS)
   configure({ serverUrl: DEFAULT_SETTINGS.serverUrl })
   setAppStore("serverPid", undefined)

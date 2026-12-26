@@ -1,50 +1,26 @@
 import { createDocumentSelection, DocumentSelectionActions } from "./DocumentSelectionActions"
 import { DeliveryRows } from "./DeliveryRows"
 import {
-  ErrorBoundary,
-  Match,
-  Show,
-  Switch,
-  createEffect,
-  createMemo,
-  createResource,
-  createSignal,
-  lazy,
-  onCleanup,
+  ErrorBoundary, Match, Show, Switch, createEffect, createMemo, createResource, createSignal, onCleanup,
   untrack,
 } from "solid-js"
 import type {
-  TaskArtifactRef,
-  TaskArtifactSnapshotIdentity,
-  TaskArtifactSnapshotFile,
-  TaskArtifactSnapshotManifest,
+  TaskArtifactRef, TaskArtifactSnapshotIdentity, TaskArtifactSnapshotManifest,
 } from "@opencorvus-ai/plugin/task-artifact"
 import {
-  artifactReadLocatorKey,
-  type ArtifactReadLocator as CanonicalArtifactReadLocator,
+  artifactReadLocatorKey, type ArtifactReadLocator as CanonicalArtifactReadLocator,
 } from "@opencorvus-ai/plugin/artifact-read-locator-key"
-import type { InteractiveArtifactPayload } from "../services/interactive-artifact"
-import {
-  loadConversationArtifactContent,
-  type ArtifactReadLocator,
-  type ConversationArtifactContent,
-} from "../services/conversation-artifact"
+import { type ArtifactReadLocator, type ConversationArtifactContent } from "../services/conversation-artifact"
 import { localeTag, t, tc } from "../utils/i18n"
 import { ArtifactFrame } from "./interactive-artifact/ArtifactFrame"
-import type { ArtifactCodeLanguage } from "./interactive-artifact/CodeArtifact"
 import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
 import { fileIconName } from "../utils/file-icon"
 import { SearchField } from "./ui/SearchField"
 import { SegmentedControl } from "./ui/SegmentedControl"
-import { Disclosure } from "./ui/Disclosure"
 import { Dialog } from "./ui/Dialog"
-import { Feedback } from "./ui/Feedback"
-import { formatErrorDetails } from "../utils/error-details"
-import { captureApiAuthority, type ApiAuthority } from "../services/api"
 import { reportError } from "../services/diagnostics"
 import { downloadBlob } from "../services/file-download"
-import { activeProjectDirectory } from "../services/project-directory"
 import { delimitedTextFormat } from "@opencorvus-ai/util/mime"
 import { delimitedArtifactTable, delimitedCellComparator } from "../services/delimited-text-table"
 import { jsonArtifactTree } from "../services/json-artifact"
@@ -57,200 +33,18 @@ import { isZipArchive } from "../services/zip-archive"
 import { buildSnapshotHtmlPreviewDocument } from "../services/snapshot-html"
 import { officeFormat } from "../utils/office-file"
 import { OfficePreview } from "./OfficePreview"
-import { conversationArtifactDisplayState, setConversationArtifactDisplayState, type ConversationArtifactDisplayState } from "../store/conversation-ui"
+import {
+  conversationArtifactDisplayState, setConversationArtifactDisplayState,
+  type ConversationArtifactDisplayState,
+} from "../store/conversation-ui"
 import { ZipPreview, type ZipPreviewSource } from "./ZipPreview"
-
-// Loaded with the artifact the inspector is actually opening; keeping these
-// static held CodeMirror and its grammars in the startup bundle.
-const CodeArtifact = lazy(async () => ({
-  default: (await import("./interactive-artifact/CodeArtifact")).CodeArtifact,
-}))
-const DocumentArtifact = lazy(async () => ({
-  default: (await import("./interactive-artifact/DocumentArtifact")).DocumentArtifact,
-}))
-const MediaArtifact = lazy(async () => ({
-  default: (await import("./interactive-artifact/MediaArtifact")).MediaArtifact,
-}))
-const FilePreviewArtifact = lazy(async () => ({
-  default: (await import("./interactive-artifact/FilePreviewArtifact")).FilePreviewArtifact,
-}))
-const TreeArtifact = lazy(async () => ({
-  default: (await import("./interactive-artifact/TreeArtifact")).TreeArtifact,
-}))
-const TableArtifact = lazy(async () => ({
-  default: (await import("./interactive-artifact/TableArtifact")).TableArtifact,
-}))
-
-type CodePayload = Extract<InteractiveArtifactPayload, { renderer: "code@1" }>
-type DocumentPayload = Extract<InteractiveArtifactPayload, { renderer: "document@1" }>
-type MediaPayload = Extract<InteractiveArtifactPayload, { renderer: "media@1" }>
-type FilePreviewPayload = Extract<InteractiveArtifactPayload, { renderer: "file-preview@1" }>
-
-type ResourceSelection = {
-  tree: string
-  file: TaskArtifactSnapshotFile
-  locator: ArtifactReadLocator
-}
-
-type ArtifactContentRequest = {
-  taskID: string
-  title: string
-  locator: ArtifactReadLocator
-  scope?: ArtifactReadScope
-}
-
-type ArtifactReadScope = { authority: ApiAuthority; directory: string }
-
-function codeLanguage(mediaType: string): ArtifactCodeLanguage | undefined {
-  const normalized = mediaType.toLowerCase()
-  if (normalized === "text/css") return "css"
-  if (normalized === "text/html") return "html"
-  if (normalized === "text/javascript" || normalized === "application/javascript") return "javascript"
-  if (normalized === "text/typescript" || normalized === "application/typescript") return "typescript"
-  if (normalized === "text/x-python") return "python"
-  if (normalized.startsWith("text/")) return "plaintext"
-  return undefined
-}
-
-function createArtifactContentResource(source: () => ArtifactContentRequest | undefined) {
-  const request = createMemo(
-    () => {
-      const input = source()
-      if (!input) return undefined
-      const scope = input.scope ?? { authority: captureApiAuthority(), directory: activeProjectDirectory() }
-      const locatorKey = artifactReadLocatorKey(input.locator as CanonicalArtifactReadLocator)
-      return {
-        key: JSON.stringify([scope.authority.revision, scope.directory, input.taskID, locatorKey, input.title]),
-        input: { ...input, locator: JSON.parse(locatorKey) as ArtifactReadLocator },
-        scope,
-      }
-    },
-    undefined,
-    { equals: (previous, current) => previous?.key === current?.key },
-  )
-  let activeController: AbortController | undefined
-  const [resource, { refetch }] = createResource(request, async (current) => {
-    activeController?.abort()
-    const controller = new AbortController()
-    activeController = controller
-    try {
-      const content = await loadConversationArtifactContent({
-        taskID: current.input.taskID,
-        locator: current.input.locator,
-        ...current.scope,
-        signal: controller.signal,
-      })
-      return { request: current, content }
-    } finally {
-      if (activeController === controller) activeController = undefined
-    }
-  })
-  const ready = createMemo(() => {
-    const current = request()
-    if (!current || resource.loading || resource.error) return undefined
-    const resolved = resource()
-    return resolved?.request.key === current.key ? resolved : undefined
-  })
-  const error = createMemo(() => (request() && !resource.loading ? resource.error : undefined))
-  createEffect(() => {
-    if (!request()) activeController?.abort()
-  })
-  onCleanup(() => activeController?.abort())
-  return [resource, ready, error, refetch] as const
-}
-
-function ArtifactReadFailure(props: { error: unknown; loading?: boolean; retry: () => unknown }) {
-  return (
-    <Feedback
-      tone="error"
-      title={t("chat.artifacts.read_failed")}
-      details={formatErrorDetails(props.error)}
-      actions={
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          tone="neutral"
-          aria-disabled={props.loading || undefined}
-          aria-busy={props.loading || undefined}
-          onClick={() => {
-            if (!props.loading) void props.retry()
-          }}
-        >
-          {t(props.loading ? "common.retrying" : "common.retry")}
-        </Button>
-      }
-    >
-      {t("chat.artifacts.read_failed_hint")}
-    </Feedback>
-  )
-}
-
-function ArtifactRenderFailure(props: { error: unknown }) {
-  return (
-    <Feedback tone="error" title={t("chat.artifacts.render_failed")} details={formatErrorDetails(props.error)}>
-      {t("chat.artifacts.render_failed_hint")}
-    </Feedback>
-  )
-}
-
-function useObjectURL(content: () => ConversationArtifactContent): () => string {
-  const [url, setURL] = createSignal("")
-  createEffect(() => {
-    const value = content()
-    const next = URL.createObjectURL(new Blob([new Uint8Array(value.bytes).buffer], { type: value.mediaType }))
-    setURL(next)
-    onCleanup(() => URL.revokeObjectURL(next))
-  })
-  return url
-}
-
-export function artifactByteCount(bytes: number): string {
-  return t("chat.artifacts.byte_count", { count: new Intl.NumberFormat(localeTag()).format(bytes) })
-}
-
-function ArtifactFileInformation(props: { content: ConversationArtifactContent; onBrowseSnapshot?: () => void }) {
-  const snapshotID = () => {
-    const locator = props.content.locator as CanonicalArtifactReadLocator
-    if (locator.source === "task_artifact_resource") return locator.ref.snapshot.snapshot_id
-    if (locator.source === "task_artifact_snapshot") return locator.snapshot.snapshot_id
-    return undefined
-  }
-  return (
-    <Disclosure.Root class="conversation-artifact-inspector__file-information" size="sm">
-      <Disclosure.Trigger>{t("chat.artifacts.file_information")}</Disclosure.Trigger>
-      <Disclosure.Content>
-        <dl class="conversation-artifact-inspector__file-facts">
-          <Show when={snapshotID()}>
-            {(snapshotID) => (
-              <div>
-                <dt>{t("chat.artifacts.snapshot_id")}</dt>
-                <dd><code>{snapshotID()}</code></dd>
-              </div>
-            )}
-          </Show>
-          <div>
-            <dt>{t("chat.artifacts.media_type")}</dt>
-            <dd>{props.content.mediaType}</dd>
-          </div>
-          <div>
-            <dt>{t("chat.artifacts.file_size")}</dt>
-            <dd>{artifactByteCount(props.content.totalBytes)}</dd>
-          </div>
-          <div>
-            <dt>{t("chat.artifacts.checksum")}</dt>
-            <dd><code>{props.content.sha256}</code></dd>
-          </div>
-        </dl>
-        <Show when={props.onBrowseSnapshot}>
-          <Button type="button" variant="outline" size="sm" tone="neutral" onClick={() => props.onBrowseSnapshot?.()}>
-            {t("chat.artifacts.browse_snapshot")}
-          </Button>
-        </Show>
-      </Disclosure.Content>
-    </Disclosure.Root>
-  )
-}
+import {
+  CodeArtifact, DocumentArtifact, MediaArtifact, FilePreviewArtifact, TreeArtifact, TableArtifact,
+  type CodePayload, type DocumentPayload, type MediaPayload, type FilePreviewPayload,
+  type ResourceSelection, type ArtifactReadScope, codeLanguage, createArtifactContentResource,
+  ArtifactReadFailure, ArtifactRenderFailure, useObjectURL, artifactByteCount, ArtifactFileInformation,
+} from "./ConversationArtifactInspector.content"
+export { artifactByteCount } from "./ConversationArtifactInspector.content"
 
 type DocumentLinkIntent = { source: TaskArtifactRef; reference: string }
 
@@ -279,12 +73,7 @@ function ArtifactContentRenderer(props: ArtifactContentViewProps) {
   const [htmlViewMode, setHtmlViewMode] = createSignal<"preview" | "source">("preview")
   const [downloading, setDownloading] = createSignal(false)
   let disposed = false
-  let snapshotHtmlAbort: AbortController | undefined
-  onCleanup(() => {
-    disposed = true
-    snapshotHtmlAbort?.abort()
-    snapshotHtmlAbort = undefined
-  })
+  onCleanup(() => { disposed = true })
   const openDocumentLink: MarkdownFileLinkHandler = (reference, trigger) => {
     const content = props.content
     const locator = content.locator as CanonicalArtifactReadLocator
@@ -348,7 +137,10 @@ function ArtifactContentRenderer(props: ArtifactContentViewProps) {
     if (!isHtmlPreviewable() || htmlViewMode() !== "preview") return undefined
     const locator = props.content.locator as CanonicalArtifactReadLocator
     if (locator.source !== "task_artifact_resource") return undefined
+    const controller = new AbortController()
+    onCleanup(() => controller.abort())
     return {
+      signal: controller.signal,
       html: props.content.text!,
       source: locator.ref,
       taskID: props.taskID,
@@ -357,18 +149,13 @@ function ArtifactContentRenderer(props: ArtifactContentViewProps) {
     }
   })
   const [snapshotHtmlDocument] = createResource(snapshotHtmlSource, async (input) => {
-    snapshotHtmlAbort?.abort()
-    const controller = new AbortController()
-    snapshotHtmlAbort = controller
     try {
-      return await buildSnapshotHtmlPreviewDocument({ ...input, signal: controller.signal })
+      return await buildSnapshotHtmlPreviewDocument(input)
     } catch (error) {
-      if (controller.signal.aborted || (error instanceof DOMException && error.name === "AbortError")) {
+      if (input.signal.aborted || (error instanceof DOMException && error.name === "AbortError")) {
         return undefined
       }
       throw error
-    } finally {
-      if (snapshotHtmlAbort === controller) snapshotHtmlAbort = undefined
     }
   })
   const filename = () => props.content.filename ?? props.title

@@ -59,7 +59,9 @@ describe("workspace discovery service", () => {
     __setHostTransportForTest(fakeTransport(requests))
     configure({ directory: "D:/active/project" })
 
-    const discovery = await loadDiscoveredProjects()
+    const owner = new AbortController()
+    const discovery = await loadDiscoveredProjects(undefined, owner.signal)
+    expect(requests[0]?.signal).toBe(owner.signal)
 
     expect(discovery).toEqual({
       root: "D:/workspace",

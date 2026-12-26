@@ -1,3 +1,5 @@
+import { apiPrincipal, sameConnectionIdentity } from "./api-state"
+import { appStore } from "../store/app"
 import {
   ApiError,
   apiJson,
@@ -150,15 +152,67 @@ export function manualRunFailure(error: unknown): "pending" | "conflict" | "unco
   return isUncertainMutationReceipt(error) ? "unconfirmed" : "failed"
 }
 
-function manualRunStorageKey(id: string): string {
-  const server = new URL(getServerUrl())
-  return JSON.stringify(["opencorvus.automation-manual-run.v1", server.origin, server.pathname, id])
+interface ManualRunStorage {
+  getItem(key: string): string | null
+  setItem(key: string, value: string): void
+  removeItem(key: string): void
+}
+
+function manualRunIdentity() {
+  captureApiAuthority()
+  const url = new URL(getServerUrl())
+  const database = appStore.enginePaths?.database
+  const server = appStore.serverPid && database ? ["managed", database] : [url.origin, url.pathname, database]
+  return { server, principal: apiPrincipal(), origin: url.origin, path: url.pathname }
+}
+
+export function createManualRunReceipts(storage: ManualRunStorage, identity = manualRunIdentity) {
+  function keys(id: string) {
+    const { server, principal, origin, path } = identity()
+    return {
+      current: JSON.stringify(["opencorvus.automation-manual-run.v2", server, principal, id]),
+      legacy: JSON.stringify(["opencorvus.automation-manual-run.v1", origin, path, id]),
+    }
+  }
+  return {
+    pending(id: string) {
+      return storage.getItem(keys(id).current) !== null
+    },
+    async acquire(id: string, confirmOwner?: () => Promise<boolean>) {
+      const { current, legacy } = keys(id)
+      let requestID = storage.getItem(current)
+      // v1 did not record a principal. Only migrate on explicit ownership confirmation.
+      const previous = storage.getItem(legacy)
+      if (!requestID && previous) {
+        if (!confirmOwner || !await confirmOwner() || keys(id).current !== current ||
+            storage.getItem(legacy) !== previous || storage.getItem(current) !== null)
+          throw new DOMException("Manual receipt ownership unconfirmed", "AbortError")
+        requestID = previous
+        storage.setItem(current, previous)
+        storage.removeItem(legacy)
+      }
+      if (!requestID) {
+        requestID = randomUUID()
+        storage.setItem(current, requestID)
+      }
+      const receipt = requestID
+      return {
+        requestID: receipt,
+        retire() {
+          if (storage.getItem(current) === receipt) storage.removeItem(current)
+        },
+      }
+    },
+  }
+}
+
+function manualReceipts() {
+  return createManualRunReceipts(window.sessionStorage)
 }
 
 export function hasPendingAutomationRun(id: string): boolean {
-  captureApiAuthority()
   try {
-    return window.sessionStorage.getItem(manualRunStorageKey(id)) !== null
+    return manualReceipts().pending(id)
   } catch {
     return false
   }
@@ -176,16 +230,15 @@ function waitForManualReceipt<T>(response: Promise<T>, signal?: AbortSignal): Pr
   })
 }
 
-export async function runAutomationNow(id: string, signal?: AbortSignal): Promise<AutomationRunView[]> {
+export async function runAutomationNow(
+  id: string,
+  signal?: AbortSignal,
+  receipts = manualReceipts(),
+  confirmOwner?: () => Promise<boolean>,
+): Promise<AutomationRunView[]> {
   const authority = captureApiAuthority()
   signal?.throwIfAborted()
-  const storage = window.sessionStorage
-  const storageKey = manualRunStorageKey(id)
-  const requestID = storage.getItem(storageKey) ?? randomUUID()
-  storage.setItem(storageKey, requestID)
-  const retire = () => {
-    if (storage.getItem(storageKey) === requestID) storage.removeItem(storageKey)
-  }
+  const { requestID, retire } = await receipts.acquire(id, confirmOwner)
   try {
     const response = apiJson<AutomationRunView[]>(automationPath(`/${encodeURIComponent(id)}/run`), serverSettledRequest({
       authority,
@@ -232,4 +285,39 @@ export function deleteAutomation(
 export async function resolveAutomationProjectID(directory: string): Promise<string> {
   const project = await apiJson<{ id: string }>(directoryScopedPath("project/current", directory, "automationProject"))
   return project.id
+}
+
+type PendingDefinition = {
+  authority: ApiAuthority
+  draft: string
+  write: { kind: "create"; input: AutomationInput } |
+    { kind: "edit"; id: string; input: AutomationUpdate & { requestID: string } }
+}
+
+// The unresolved occurrence outlives the editor. Replacement must name the exact
+// occurrence that was presented for confirmation, even after an async target read.
+let unresolved: PendingDefinition | undefined
+
+export const automationDefinitionSubmission = {
+  pending() {
+    if (unresolved && !sameConnectionIdentity(unresolved.authority)) unresolved = undefined
+    return unresolved
+  },
+  async submit(next: PendingDefinition, expected: PendingDefinition | undefined) {
+    if (automationDefinitionSubmission.pending() !== expected) throw new Error("The pending scheduled task changed during preparation")
+    const occurrence: PendingDefinition = { ...next, write: structuredClone(next.write) }
+    const { write, authority } = occurrence
+    unresolved = occurrence
+    try {
+      const receipt = write.kind === "edit"
+        ? await editAutomation(write.id, write.input, authority)
+        : await createAutomation(write.input, authority)
+      if (unresolved === occurrence) unresolved = undefined
+      return receipt.id
+    } catch (cause) {
+      if (unresolved === occurrence && !(cause instanceof AutomationWriteUnconfirmedError) &&
+          isApiAuthorityCurrent(authority)) unresolved = undefined
+      throw cause
+    }
+  },
 }

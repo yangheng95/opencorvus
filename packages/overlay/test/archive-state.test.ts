@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test"
 import { ApiError, captureApiAuthority, configure } from "../src/services/api"
 import { ArchiveStateUnconfirmedError, settleArchiveState } from "../src/services/archive-state"
-import { setMissionArchived } from "../src/services/mission"
+import { deleteConversationSession } from "../src/services/conversation-session"
+import { deleteMission, setMissionArchived } from "../src/services/mission"
 import { deleteTask } from "../src/services/task"
-import { ArchiveDeletionTargetChangedError, requireCurrentArchiveDeletionTarget, verifyWorkLedgerArchiveState } from "../src/services/work-ledger"
+import { archiveDeletionChanged, ArchiveCursorError, loadArchivedWorkLedger, ArchiveDeletionTargetChangedError, requireCurrentArchiveDeletionTarget, verifyWorkLedgerArchiveState } from "../src/services/work-ledger"
 import { formatErrorDetails } from "../src/utils/error-details"
 
 const directory = "D:/projects/one/archive-receipt"
@@ -185,5 +186,56 @@ test.each([
   } finally {
     await server.stop(true)
     configure({ serverUrl: "http://127.0.0.1:7878", directory: "" })
+  }
+})
+
+test("archive deletes bind the same occurrence across retries and surface server conflicts", async () => {
+  const received: unknown[] = []
+  const target = { directory, expectedArchivedAt: 81, requestID: crypto.randomUUID() }
+  const provenance = { surface: "overlay.archive_panel", reason: "Confirmed deletion" }
+  const server = Bun.serve({
+    hostname: "127.0.0.1", port: 0,
+    async fetch(request) {
+      const url = new URL(request.url)
+      const body = await request.text()
+      received.push([url.pathname, url.searchParams.get("expectedArchivedAt"),
+        request.headers.get("x-opencorvus-request-id"), body ? JSON.parse(body) : null])
+      return Response.json({ name: "ArchiveTargetChangedError" }, { status: 409 })
+    },
+  })
+  configure({ serverUrl: server.url.origin })
+  try {
+    const authority = captureApiAuthority()
+    const task = () => deleteTask({ ...target, taskID, authority }, provenance)
+    for (const remove of [task, task,
+      () => deleteMission({ ...target, authority, missionID: "mis_one" }, provenance),
+      () => deleteConversationSession({ ...target, authority, sessionID: "ses_one", experience: "chat" }),
+    ]) {
+      const result = await remove().catch((cause: unknown) => cause)
+      expect(archiveDeletionChanged(result)).toBe(true)
+    }
+    const body = { ...provenance, expectedArchivedAt: 81 }
+    expect(received).toEqual([
+      ["/task/task_original", "81", target.requestID, body],
+      ["/task/task_original", "81", target.requestID, body],
+      ["/mission/mis_one", "81", target.requestID, body],
+      ["/coding/chat/session/ses_one", "81", target.requestID, null],
+    ])
+  } finally {
+    await server.stop(true)
+    configure({ serverUrl: "http://127.0.0.1:7878" })
+  }
+})
+
+test("retained archive pagination reports a repeated cursor as a protocol error", async () => {
+  const cursor = { pinned: false, updated: 12, rowKey: "task:task_original" }
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () =>
+    Response.json({ rows: [{ ...restoredTask, archived: 8 }], nextCursor: cursor }) })
+  configure({ serverUrl: server.url.origin })
+  try {
+    await expect(loadArchivedWorkLedger({ cursor })).rejects.toBeInstanceOf(ArchiveCursorError)
+  } finally {
+    await server.stop(true)
+    configure({ serverUrl: "http://127.0.0.1:7878" })
   }
 })

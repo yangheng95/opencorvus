@@ -4,10 +4,7 @@ import {
   expertSquadInstallHandoff,
   installExpertSquadInstallHandoffBridge,
 } from "../src/services/expert-squad-install-handoff"
-import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
-import { createTauriTransport } from "../src/services/tauri-transport"
-
-const originalWindow = globalThis.window
+import { createHostTransport } from "../src/services/host-transport-runtime"
 
 function pendingHandoffURL(id = "startup-review"): string {
   const pending = new URL("opencorvus://expert-squad/install")
@@ -24,19 +21,11 @@ function pendingHandoffURL(id = "startup-review"): string {
 afterEach(() => {
   const handoff = expertSquadInstallHandoff()
   if (handoff) clearExpertSquadInstallHandoff(handoff)
-  __setHostTransportForTest(undefined)
-  if (originalWindow === undefined) {
-    delete (globalThis as { window?: Window }).window
-  } else {
-    globalThis.window = originalWindow
-  }
 })
 
 describe("Expert Squad install handoff bridge", () => {
   test("browser hosts receive an immediate inert cleanup handle", () => {
-    __setHostTransportForTest(createTauriTransport("browser"))
-
-    const cleanup = installExpertSquadInstallHandoffBridge()
+    const cleanup = installExpertSquadInstallHandoffBridge(createHostTransport("browser"))
 
     expect(cleanup).toBeTypeOf("function")
     expect(cleanup()).toBeUndefined()
@@ -48,31 +37,25 @@ describe("Expert Squad install handoff bridge", () => {
     const commands: string[] = []
     let resolveListener: ((unlisten: () => void) => void) | undefined
     let unlistenCount = 0
-    globalThis.window = {
-      __TAURI__: {
-        core: {
-          invoke: async (command: string, args?: { raw?: string }) => {
-            commands.push(command)
-            if (command === "overlay_expert_squad_install_handoff_current") return pending
-            if (command === "overlay_expert_squad_install_handoff_acknowledge") {
-              expect(args?.raw).toBe(pending)
-              expect(expertSquadInstallHandoff()?.id).toBe("startup-review")
-              return true
-            }
-            throw new Error(`Unexpected native command ${command}`)
-          },
-        },
-        event: {
-          listen: () =>
-            new Promise<() => void>((resolve) => {
-              resolveListener = resolve
-            }),
-        },
+    const host = createHostTransport("tauri", { native: {
+      invoke: async (command, input) => {
+        const args = input as { raw?: string } | undefined
+        commands.push(command)
+        if (command === "overlay_expert_squad_install_handoff_current") return pending
+        if (command === "overlay_expert_squad_install_handoff_acknowledge") {
+          expect(args?.raw).toBe(pending)
+          expect(expertSquadInstallHandoff()?.id).toBe("startup-review")
+          return true
+        }
+        throw new Error(`Unexpected native command ${command}`)
       },
-    } as unknown as Window & typeof globalThis
-    __setHostTransportForTest(createTauriTransport())
-
-    const cleanup = installExpertSquadInstallHandoffBridge()
+      listen: () =>
+        new Promise<() => void>((resolve) => {
+          resolveListener = resolve
+        }),
+    } })
+    const present = async () => {}
+    const cleanup = installExpertSquadInstallHandoffBridge(host, present)
     expect(cleanup).toBeTypeOf("function")
 
     resolveListener?.(() => {
@@ -94,19 +77,15 @@ describe("Expert Squad install handoff bridge", () => {
   test("Tauri hosts dispose a listener that finishes registration after teardown", async () => {
     let resolveListener: ((unlisten: () => void) => void) | undefined
     let unlistenCount = 0
-    globalThis.window = {
-      __TAURI__: {
-        event: {
-          listen: () =>
-            new Promise<() => void>((resolve) => {
-              resolveListener = resolve
-            }),
-        },
-      },
-    } as unknown as Window & typeof globalThis
-    __setHostTransportForTest(createTauriTransport())
+    const host = createHostTransport("tauri", { native: {
 
-    const cleanup = installExpertSquadInstallHandoffBridge()
+      listen: () =>
+        new Promise<() => void>((resolve) => {
+          resolveListener = resolve
+        }),
+    } })
+    const present = async () => {}
+    const cleanup = installExpertSquadInstallHandoffBridge(host, present)
     cleanup()
     resolveListener?.(() => {
       unlistenCount += 1
@@ -126,39 +105,27 @@ describe("Expert Squad install handoff bridge", () => {
     const completed = new Promise<void>((resolve) => {
       completionObserved = resolve
     })
-    globalThis.window = {
-      __TAURI__: {
-        core: {
-          invoke: async (command: string, args?: { raw?: string }) => {
-            commands.push(command)
-            if (command === "overlay_expert_squad_install_handoff_current") {
-              currentReadCount += 1
-              return currentReadCount === 1 ? firstPending : latestPending
-            }
-            if (command === "overlay_expert_squad_install_handoff_acknowledge") {
-              const acknowledged = args?.raw === latestPending
-              if (acknowledged) completionObserved?.()
-              return acknowledged
-            }
-            throw new Error(`Unexpected native command ${command}`)
-          },
-        },
-        event: {
-          listen: async () => () => undefined,
-        },
-        window: {
-          getCurrentWindow: () => ({
-            show: async () => {
-              presentedHandoffs.push(expertSquadInstallHandoff()?.id ?? "missing")
-            },
-            setFocus: async () => undefined,
-          }),
-        },
+    const host = createHostTransport("tauri", { native: {
+      invoke: async (command, input) => {
+        const args = input as { raw?: string } | undefined
+        commands.push(command)
+        if (command === "overlay_expert_squad_install_handoff_current") {
+          currentReadCount += 1
+          return currentReadCount === 1 ? firstPending : latestPending
+        }
+        if (command === "overlay_expert_squad_install_handoff_acknowledge") {
+          const acknowledged = args?.raw === latestPending
+          if (acknowledged) completionObserved?.()
+          return acknowledged
+        }
+        throw new Error(`Unexpected native command ${command}`)
       },
-    } as unknown as Window & typeof globalThis
-    __setHostTransportForTest(createTauriTransport())
-
-    const cleanup = installExpertSquadInstallHandoffBridge()
+      listen: async () => () => undefined,
+    } })
+    const present = async () => {
+      presentedHandoffs.push(expertSquadInstallHandoff()?.id ?? "missing")
+    }
+    const cleanup = installExpertSquadInstallHandoffBridge(host, present)
     await completed
 
     expect(commands).toEqual([
@@ -188,41 +155,28 @@ describe("Expert Squad install handoff bridge", () => {
       completionObserved = resolve
     })
     const reportedError = spyOn(console, "error").mockImplementation(() => undefined)
-    globalThis.window = {
-      __TAURI__: {
-        core: {
-          invoke: async (command: string) => {
-            commands.push(command)
-            if (command === "overlay_expert_squad_install_handoff_current") return pending
-            if (command === "overlay_expert_squad_install_handoff_acknowledge") {
-              completionObserved?.()
-              return true
-            }
-            throw new Error(`Unexpected native command ${command}`)
-          },
-        },
-        event: {
-          listen: async (_event: string, handler: () => void) => {
-            eventHandler = handler
-            return () => undefined
-          },
-        },
-        window: {
-          getCurrentWindow: () => ({
-            show: async () => {
-              windowShowCount += 1
-              if (!failWindowShow) return
-              firstAttemptObserved?.()
-              throw new Error("controlled first surface failure")
-            },
-            setFocus: async () => undefined,
-          }),
-        },
+    const host = createHostTransport("tauri", { native: {
+      invoke: async (command: string) => {
+        commands.push(command)
+        if (command === "overlay_expert_squad_install_handoff_current") return pending
+        if (command === "overlay_expert_squad_install_handoff_acknowledge") {
+          completionObserved?.()
+          return true
+        }
+        throw new Error(`Unexpected native command ${command}`)
       },
-    } as unknown as Window & typeof globalThis
-    __setHostTransportForTest(createTauriTransport())
-
-    const cleanup = installExpertSquadInstallHandoffBridge()
+      listen: async (event, handler) => {
+        eventHandler = () => handler({ event, id: 1, payload: undefined })
+        return () => undefined
+      },
+    } })
+    const present = async () => {
+      windowShowCount += 1
+      if (!failWindowShow) return
+      firstAttemptObserved?.()
+      throw new Error("controlled first surface failure")
+    }
+    const cleanup = installExpertSquadInstallHandoffBridge(host, present)
     await firstAttempt
     failWindowShow = false
     eventHandler?.()

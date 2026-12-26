@@ -1,0 +1,120 @@
+/* Plain-language status & why-it-can-evolve hero card */
+
+.rsi-status-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+  gap: var(--ui-gap-sm);
+  padding: var(--ui-gap-lg);
+  border: 0;
+  border-radius: var(--oc-radius-large);
+  background: var(--subtle-1);
+  box-shadow: none;
+}
+
+.rsi-status-card[data-state="staged"] {
+  background: var(--warn-dim);
+}
+
+.rsi-status-card[data-state="running"] {
+  background: var(--info-dim);
+}
+
+.rsi-status-card[data-state="ready"] {
+  background: var(--good-dim);
+}
+
+.rsi-status-card__head,
+.rsi-settings-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-gap-sm);
+}
+
+.rsi-settings-head {
+  justify-content: space-between;
+}
+
+.rsi-status-dot {
+  width: calc(8px * var(--ui-scale));
+  height: calc(8px * var(--ui-scale));
+  border-radius: var(--oc-radius-pill);
+  background: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.rsi-status-dot[data-state="ready"] {
+  background: var(--good);
+}
+
+.rsi-status-dot[data-state="staged"] {
+  background: var(--warn);
+}
+
+.rsi-status-dot[data-state="running"] {
+  background: var(--info);
+}
+
+.rsi-status-card__title {
+  flex: 1 1 auto;
+  color: var(--text-strong);
+  font-size: var(--ui-font-emphasis);
+  font-weight: var(--ui-font-weight-strong);
+  line-height: var(--ui-line-height-tight);
+}
+
+.rsi-status-card__summary {
+  margin: 0;
+  color: var(--text-soft);
+  font-size: var(--ui-font-secondary);
+  line-height: var(--ui-line-height-normal);
+}
+
+.rsi-status-card__staged {
+  display: grid;
+  gap: var(--ui-gap-xs);
+}
+
+.rsi-status-card__staged-title {
+  color: var(--text-strong);
+  font-size: var(--ui-font-body);
+  font-weight: var(--ui-font-weight-medium);
+  line-height: var(--ui-line-height-tight);
+}
+
+.rsi-reason-list {
+  margin: 0;
+  padding-left: var(--ui-gap-lg);
+  display: grid;
+  gap: var(--ui-gap-xs);
+  color: var(--text);
+  font-size: var(--ui-font-secondary);
+  line-height: var(--ui-line-height-normal);
+}
+
+.rsi-reason-list > li::marker {
+  color: var(--text-muted);
+}
+
+.rsi-status-card__running {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-gap-sm);
+}
+
+.rsi-status-card__running-text {
+  color: var(--text-strong);
+  font-size: var(--ui-font-secondary);
+  line-height: var(--ui-line-height-normal);
+}
+
+.rsi-status-card__actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ui-gap-sm);
+  padding-top: var(--ui-gap-xs);
+}
+

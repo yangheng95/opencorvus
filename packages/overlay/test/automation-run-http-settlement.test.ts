@@ -1,3 +1,4 @@
+import { manualRunStorage } from "./manual-run-storage"
 import { expect, test } from "bun:test"
 import { once } from "node:events"
 import { createServer } from "node:http"
@@ -32,8 +33,7 @@ for (const kind of ["browser", "tauri"] as const) {
       error: null,
     }
     let received: { method?: string; path?: string; requestID: string; pendingIDs: string[] } | undefined
-    const storage = new Map<string, string>()
-    const priorWindow = Object.getOwnPropertyDescriptor(globalThis, "window")
+    const { storage, receipts } = manualRunStorage()
     const server = createServer(async (request, response) => {
       const chunks = []
       for await (const chunk of request) chunks.push(chunk)
@@ -48,27 +48,15 @@ for (const kind of ["browser", "tauri"] as const) {
     const address = server.address()
     if (!address || typeof address === "string") throw new Error("TCP listener receipt required")
     try {
-      Object.defineProperty(globalThis, "window", {
-        configurable: true,
-        value: {
-          sessionStorage: {
-            getItem: (key: string) => storage.get(key) ?? null,
-            setItem: (key: string, value: string) => storage.set(key, value),
-            removeItem: (key: string) => storage.delete(key),
-          },
-        },
-      })
       configure({ serverUrl: `http://127.0.0.1:${address.port}`, directory: "", password: "" })
       __setHostTransportForTest(createTauriTransport(kind))
-      const runs = await runAutomationNow("atm_long")
+      const runs = await runAutomationNow("atm_long", undefined, receipts)
       expect(received).toMatchObject({ method: "POST", path: "/global/automations/atm_long/run" })
       expect(received?.requestID).toMatch(/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i)
       expect(received?.pendingIDs).toEqual([received?.requestID])
       expect(runs).toEqual([receipt])
       expect(Date.now() - startedAt).toBeGreaterThanOrEqual(17_000)
     } finally {
-      if (priorWindow) Object.defineProperty(globalThis, "window", priorWindow)
-      else Reflect.deleteProperty(globalThis, "window")
       __setHostTransportForTest(undefined)
       configure({ serverUrl: "http://127.0.0.1:7878", directory: "", password: "" })
       await new Promise<void>((resolve, reject) => {

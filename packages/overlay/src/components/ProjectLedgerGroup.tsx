@@ -299,7 +299,7 @@ export function ProjectLedgerGroup(props: ProjectLedgerGroupProps) {
             title={t("work_ledger.project_unread")}
           />
         </Show>
-        <div class="project-group-actions">
+        <div class="project-group-actions" role="group" aria-label={projectActionsLabel()}>
           <Show when={canManageProject()}>
             <DropdownMenu.Root
               placement="bottom-start"

@@ -1,0 +1,191 @@
+/* ── RSI Harness Genome & Skill Crystallization Panel ── */
+
+/* ── Self-Evolution Panel (Minimal Corvus Satin) ── */
+
+.rsi-genome-panel {
+  gap: var(--ui-gap-md);
+}
+
+.rsi-genome-panel .oc-button[data-size="sm"] {
+  border-radius: var(--oc-radius-sm);
+  padding-inline: var(--ui-gap-md);
+}
+
+.rsi-topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-gap-sm);
+}
+
+.rsi-topbar__tools {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-gap-3xs);
+}
+
+.rsi-topbar__tools [data-active-dot="true"] {
+  position: relative;
+}
+
+.rsi-topbar__tools [data-active-dot="true"]::after {
+  content: "";
+  position: absolute;
+  inset-block-start: var(--ui-gap-3xs);
+  inset-inline-end: var(--ui-gap-3xs);
+  width: var(--ui-gap-sm);
+  height: var(--ui-gap-sm);
+  border-radius: var(--oc-radius-pill);
+  background: var(--accent);
+}
+
+.rsi-segmented {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  max-width: 100%;
+  justify-self: start;
+  align-self: flex-start;
+  gap: var(--ui-gap-3xs);
+  padding: var(--ui-gap-3xs);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-soft);
+  background: var(--surface-inset);
+}
+
+.rsi-segmented__item {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ui-gap-xs);
+  min-height: calc(26px * var(--ui-scale));
+  padding: 0 var(--ui-gap-md);
+  border: var(--oc-border-width) solid transparent;
+  border-radius: var(--oc-radius-xs);
+  background: transparent;
+  color: var(--text-soft);
+  font-family: var(--font);
+  font-size: var(--ui-font-secondary);
+  font-weight: var(--ui-font-weight-body);
+  line-height: var(--ui-line-height-flat);
+  cursor: pointer;
+  transition:
+    background var(--ui-duration-fast) var(--ui-timing-standard),
+    color var(--ui-duration-fast) var(--ui-timing-standard),
+    border-color var(--ui-duration-fast) var(--ui-timing-standard),
+    box-shadow var(--ui-duration-fast) var(--ui-timing-standard);
+}
+
+.rsi-segmented--compact .rsi-segmented__item {
+  min-height: var(--oc-density-chip-height);
+  padding: 0 var(--ui-gap-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.rsi-segmented__item:hover:not(:disabled) {
+  color: var(--text-strong);
+}
+
+.rsi-segmented__item:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 var(--ui-gap-3xs) var(--accent-ring);
+}
+
+.rsi-segmented__item[data-active="true"] {
+  background: var(--surface-pill-active);
+  border-color: var(--border-strong);
+  color: var(--text-strong);
+  font-weight: var(--ui-font-weight-medium);
+  box-shadow: var(--shadow-pill), var(--surface-highlight-bevel);
+}
+
+.rsi-segmented__item:disabled {
+  opacity: var(--ui-opacity-disabled);
+  cursor: not-allowed;
+}
+
+/* Minimal icon button for hover key-value inspection */
+
+.rsi-info-icon.oc-button[data-size="icon"] {
+  width: calc(24px * var(--ui-scale));
+  height: calc(24px * var(--ui-scale));
+  min-width: calc(24px * var(--ui-scale));
+  min-height: calc(24px * var(--ui-scale));
+  padding: 0;
+  border-radius: var(--oc-radius-xs);
+  color: var(--text-muted);
+}
+
+.rsi-info-icon.oc-button[data-size="icon"]:hover:not(:disabled),
+.rsi-info-icon.oc-button[data-size="icon"]:focus-visible {
+  color: var(--text-strong);
+  background: var(--hover-wash);
+}
+
+.rsi-info-icon.oc-button[data-size="icon"][aria-pressed="true"] {
+  color: var(--accent-fg);
+  background: var(--selected-wash);
+}
+
+.rsi-kv-tooltip {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ui-gap-xs);
+  min-width: calc(220px * var(--ui-scale));
+  max-width: min(calc(340px * var(--ui-scale)), calc(100vw - calc(32px * var(--ui-scale))));
+  padding: var(--ui-gap-md) var(--ui-gap-lg);
+}
+
+.rsi-kv-tooltip__heading {
+  overflow-wrap: anywhere;
+  color: var(--text-strong);
+  font-size: var(--ui-font-secondary);
+  font-weight: var(--ui-font-weight-strong);
+  line-height: var(--ui-line-height-tight);
+}
+
+.rsi-kv-tooltip__rows {
+  display: grid;
+  gap: var(--ui-gap-xs);
+  margin: 0;
+}
+
+.rsi-kv-tooltip__row {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--ui-gap-lg);
+  font-size: var(--ui-font-caption);
+  line-height: var(--ui-line-height-tight);
+}
+
+.rsi-kv-tooltip__row dt,
+.rsi-kv-tooltip__row dd {
+  margin: 0;
+}
+
+.rsi-kv-tooltip__row dt {
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.rsi-kv-tooltip__row dd {
+  color: var(--text-strong);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.rsi-kv-tooltip__row dd[data-mono="true"] {
+  font-family: var(--mono);
+}
+
+.rsi-kv-tooltip__note {
+  margin: var(--ui-gap-3xs) 0 0;
+  color: var(--text-muted);
+  font-size: var(--ui-font-caption);
+  line-height: var(--ui-line-height-normal);
+}
+

@@ -29,7 +29,7 @@ import {
   type TaskCancellationRequestBody as TaskCancellationRequestBodyValue,
 } from "@opencorvus-ai/transport-protocol"
 import { apiJson, ApiError, assertApiAuthorityCurrent, captureApiAuthority, serverSettledRequest, type ApiAuthority } from "./api"
-import { matchesArchiveState, settleArchiveState } from "./archive-state"
+import { matchesArchiveState, settleArchiveState, requestDeletion, type ArchiveDeletionOptions } from "./archive-state"
 import { settleMutationReceipt } from "./mutation-receipt"
 import { loadWorkLedgerSelection, verifyWorkLedgerArchiveState } from "./work-ledger"
 import { projectDirectoryKey } from "../utils/project-directory"
@@ -392,20 +392,14 @@ export async function abortMission(
 }
 
 export async function deleteMission(
-  target: MissionActionTarget & { authority: ApiAuthority },
+  target: MissionActionTarget & ArchiveDeletionOptions & { authority: ApiAuthority },
   provenance: TaskCancellationRequestBodyValue,
 ): Promise<boolean> {
   const body = TaskCancellationRequestBody.parse(provenance)
   try {
-    return (await apiJson(
-      missionActionPath(target),
-      serverSettledRequest({
-        authority: target.authority,
-        method: "DELETE",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      }),
-    )) as boolean
+    const receipt = await requestDeletion(missionActionPath(target), target.authority, target, body)
+    if (receipt !== true) throw new Error("The Mission deletion receipt is invalid.")
+    return receipt
   } catch (error) {
     if (body.surface === "overlay.archive_panel" && error instanceof ApiError && error.status === 404) return true
     throw error

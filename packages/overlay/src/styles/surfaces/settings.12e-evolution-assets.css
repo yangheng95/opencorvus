@@ -1,0 +1,91 @@
+.rsi-genome-item-head,
+.rsi-genome-drawer-head,
+.rsi-genome-asset-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--ui-gap-sm);
+}
+
+.rsi-genome-item-title,
+.rsi-genome-asset-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ui-gap-xs);
+  min-width: 0;
+}
+
+.rsi-genome-item-title > strong,
+.rsi-genome-item-title > code {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.rsi-genome-item-title > strong {
+  color: var(--text-strong);
+  font-size: var(--ui-font-body);
+  font-weight: var(--ui-font-weight-medium);
+}
+
+.rsi-genome-item-summary {
+  margin: 0;
+  color: var(--text-soft);
+  font-size: var(--ui-font-secondary);
+  line-height: var(--ui-line-height-normal);
+  overflow-wrap: anywhere;
+}
+
+.rsi-genome-asset-row .rsi-genome-asset-meta {
+  flex: 1 1 0;
+}
+
+.rsi-assets-toolbar {
+  display: grid;
+  gap: var(--ui-gap-sm);
+}
+
+.rsi-assets-policy-note {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-gap-xs);
+  color: var(--text-muted);
+  font-size: var(--ui-font-caption);
+  line-height: var(--ui-line-height-normal);
+}
+
+.rsi-genome-asset-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  border: 0;
+  border-radius: var(--oc-radius-medium);
+  background: var(--subtle-1);
+  overflow: hidden;
+}
+
+.rsi-genome-asset-row {
+  padding: var(--ui-gap-sm) var(--ui-gap-md);
+  transition: background var(--ui-duration-fast) var(--ui-timing-standard);
+}
+
+.rsi-genome-asset-row + .rsi-genome-asset-row {
+  border-top: var(--oc-border-width) solid var(--divider-soft);
+}
+
+.rsi-genome-asset-row:hover {
+  background: var(--hover-wash);
+}
+
+.rsi-genome-asset-meta > code {
+  color: var(--text-strong);
+  font-family: var(--mono);
+  font-size: var(--ui-font-caption);
+  overflow-wrap: anywhere;
+}
+
+.rsi-genome-filter-bar {
+  max-width: calc(360px * var(--ui-scale));
+}
+
