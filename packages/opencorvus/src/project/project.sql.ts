@@ -1,3 +1,4 @@
+import { RsiCapsuleRunTable } from "../rsi/rsi-replay-run.sql"
 import { sqliteTable, text, integer, uniqueIndex, index, check } from "drizzle-orm/sqlite-core"
 import { isNull, sql,type SQLWrapper } from "drizzle-orm"
 import { Timestamps } from "@/storage/schema.sql"
@@ -8,7 +9,7 @@ export const ProjectTable = sqliteTable(
   {
     id: text().primaryKey(),
     worktree: text().notNull(),
-    replay_run_id: text(),
+    replay_run_id: text().references(() => RsiCapsuleRunTable.id),
     // No cached `vcs` column — the single source of truth for "is this a git
     // repo" is `Project.isGitRepo(directory)` which probes `.git` on disk. The
     // old cache went out of sync the moment `.git` was deleted (cleanup,

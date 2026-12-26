@@ -17,10 +17,11 @@ async function keyFromAuth(dataDirectory: string) {
     const parsed: unknown = JSON.parse(raw)
     const provider = "alibaba-cn"
     if (!isRecord(parsed)) return { key: undefined, path: file, provider }
-    const data = parsed[provider]
-    if (!isRecord(data)) return { key: undefined, path: file, provider }
-    const type = data["type"]
-    const key = data["key"]
+    const entry = parsed[provider]
+    if (!isRecord(entry) || typeof entry.generation !== "string" || !entry.generation.trim() || !isRecord(entry.info)) {
+      return { key: undefined, path: file, provider }
+    }
+    const { type, key } = entry.info
     if (type !== "api" || typeof key !== "string" || !key.trim()) return { key: undefined, path: file, provider }
     return { key: key.trim(), path: file, provider }
   } catch (error) {

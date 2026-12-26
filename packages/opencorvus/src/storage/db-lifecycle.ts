@@ -395,7 +395,7 @@ export function hasActiveTransaction() {
   return active !== undefined && !active.closed && active.transactionDepth > 0
 }
 
-export function assertArchiveComplete(file: string) {
+function assertArchiveComplete(file: string) {
   const pending = path.join(path.dirname(file), "recovery-backups", "pending.json")
   if (lstatSync(pending, { throwIfNoEntry: false })) {
     throw new DatabaseUnavailableError({
@@ -413,6 +413,7 @@ export function acquireDatabaseGuard(file: string, exclusive: boolean) {
   const guard = new SQLite(file + ".lock", { create: true })
   try {
     guard.exec(exclusive ? "BEGIN EXCLUSIVE" : "BEGIN; SELECT count(*) FROM sqlite_schema")
+    assertArchiveComplete(file)
     return guard
   } catch (error) {
     guard.close(true)

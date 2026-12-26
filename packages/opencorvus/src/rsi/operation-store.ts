@@ -11,7 +11,7 @@ import { currentRuntimeOccurrenceID, currentRuntimeProcessOccurrence } from "@/r
 import { Database, eq, sql } from "@/storage/db"
 import { isDeepStrictEqual } from "node:util"
 import { ProjectTable } from "@/project/project.sql"
-import { RsiOperationTable as Ops } from "./rsi.sql"
+import { liveRsiOperation, RsiOperationTable as Ops } from "./rsi.sql"
 import { RsiAuditLog, type RecordRsiAuditInput } from "./audit-log"
 import { RsiConversation } from "./conversation"
 import { projectRsiOperation, projectRsiOperations } from "./operation-view"
@@ -168,7 +168,7 @@ export namespace RsiOperationStore {
         .select()
         .from(Ops)
         .where(
-          sql`scope_key=${key} AND kind NOT IN ('import','observe') AND json_extract(result,'$.retiredProjectGeneration') IS NULL`,
+          sql`scope_key=${key} AND kind NOT IN ('import','observe') AND ${liveRsiOperation()}`,
         )
         .orderBy(sql`updated_ms DESC, id`)
         .limit(12)
@@ -451,7 +451,7 @@ export namespace RsiOperationStore {
         SET idem=${`retired:${generation}:`} || idem,
             result=json_set(coalesce(result,'{}'),'$.retiredProjectGeneration',${generation})
         WHERE scope_key=${liveScopeKey}
-          AND json_extract(result,'$.retiredProjectGeneration') IS NULL`)
+          AND ${liveRsiOperation()}`)
       db.run(sql`DELETE FROM rsi_genome_pointer WHERE scope_key=${liveScopeKey}`)
       // Keep scope_key, audit and event history across the Project foreign key cascade.
       db.run(sql`UPDATE rsi_audit_log SET project_id=NULL WHERE project_id=${deletingProjectID}`)

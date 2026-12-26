@@ -1,3 +1,4 @@
+import { liveRsiOperation } from "./rsi.sql"
 import { currentEvidence } from "./evidence-projection"
 import { Database, sql } from "@/storage/db"
 import { sanitizeMemoryText } from "@/memory/sanitize-text"
@@ -12,7 +13,7 @@ const settledWindow = sql`kind='evolve' AND json_extract(request,'$.automatic')=
 
 export function lastSettledCurationWatermarkMs(db: Database.TxOrDb, scopeKey: string) {
   return db.get<{ lastAt: number | null }>(sql`SELECT max(created_ms) lastAt FROM rsi_operation
-    WHERE scope_key=${scopeKey} AND ${settledWindow} AND json_extract(result,'$.retiredProjectGeneration') IS NULL`)!.lastAt
+    WHERE scope_key=${scopeKey} AND ${settledWindow} AND ${liveRsiOperation()}`)!.lastAt
 }
 
 export type ObservationWindow = { sinceMs: number; throughMs: number; operationID?: string }
@@ -20,7 +21,7 @@ export type ObservationWindow = { sinceMs: number; throughMs: number; operationI
 function scopeObservations(scopeKey: string) {
   return sql`FROM rsi_operation o JOIN project p ON o.scope_key = 'project:' || p.id
     WHERE o.kind='observe' AND o.state='done' AND p.replay_run_id IS NULL
-      AND json_extract(o.result,'$.retiredProjectGeneration') IS NULL
+      AND ${liveRsiOperation(sql`o.result`)}
       ${scopeKey === "global" ? sql.empty() : sql`AND o.scope_key=${scopeKey} AND p.id=${scopeKey.slice("project:".length)}`}`
 }
 

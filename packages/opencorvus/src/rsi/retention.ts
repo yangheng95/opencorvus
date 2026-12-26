@@ -128,11 +128,19 @@ export const retentionDays = Object.freeze({ traces: 30, quarantined: 90, diagno
 export function applyRsiRetention(now = Date.now(), signal?: AbortSignal) {
   if (signal?.aborted) return
   return Database.immediateTransaction((db) => {
-    db.run(sql`DELETE FROM rsi_conversation_message WHERE seq IN (
+    const deleted = db.all<{ correlation_id: string }>(sql`DELETE FROM rsi_conversation_message WHERE seq IN (
       SELECT m.seq FROM rsi_conversation_message m WHERE m.time_updated<${now - retentionDays.diagnostics * day}
       AND NOT EXISTS (SELECT 1 FROM rsi_operation o WHERE o.correlation_id=m.correlation_id
         AND o.state IN ('queued','running','cancelling','reconciling','staged'))
-      ORDER BY m.seq LIMIT 1000)`)
+      ORDER BY m.seq LIMIT 1000) RETURNING correlation_id`)
+    // v27 triggers cover INSERT and UPDATE. Each deletion also invalidates
+    // the cursor, even when the correlation loses its last message.
+    if (deleted.length) {
+      db.run(sql`INSERT INTO rsi_conversation_revision(correlation_id, revision)
+        SELECT value, count(*) FROM json_each(${JSON.stringify(deleted.map((row) => row.correlation_id))})
+        GROUP BY value
+        ON CONFLICT(correlation_id) DO UPDATE SET revision=revision+excluded.revision`)
+    }
     if (signal?.aborted) return
     db.run(sql`UPDATE rsi_capsule_run SET evidence_ref=json_remove(evidence_ref,'$.diff','$.transcriptRef','$.trace')
     WHERE rowid IN (SELECT r.rowid FROM rsi_capsule_run r JOIN rsi_evaluation_plan p ON p.id=r.plan_id

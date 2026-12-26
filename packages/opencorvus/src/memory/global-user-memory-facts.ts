@@ -1,6 +1,5 @@
 import { GlobalMemoryTokenLimit } from "@/config/schema"
 import z from "zod"
-import { EngineTaskTable } from "@/engine/engine.sql"
 import { Identifier } from "@/id/id"
 import { memorySession } from "./global-source"
 import { ProjectTable, registeredProject, belongsToRegisteredProject } from "@/project/project.sql"
@@ -235,19 +234,6 @@ export function diffGlobalSources(
   }
 }
 
-export function resolveFallbackOwnerSessionID(): { sessionID: string; taskID?: string } | undefined {
-  return Database.use((db) => {
-    const latestSession = memorySession(db)
-    if (!latestSession) return undefined
-    const task = db
-      .select({ id: EngineTaskTable.id })
-      .from(EngineTaskTable)
-      .where(eq(EngineTaskTable.session_id, latestSession.id))
-      .get()
-    return { sessionID: latestSession.id, ...(task ? { taskID: task.id } : {}) }
-  })
-}
-
 export const filename = "USER_MEMORY.MD" as const
 
 export const scope = "global" as const
@@ -391,12 +377,14 @@ export function updateContent(input: {
   })
 }
 
+export const globalNoteContent = z.string().trim().min(1).max(4_000)
+
 export function addNote(input: {
   content: string
   sourceProjectID?: string
   sourceSessionID?: string
 }): GlobalNoteRecord {
-  const cleaned = sanitizeMemoryText(input.content).trim()
+  const cleaned = sanitizeMemoryText(globalNoteContent.parse(input.content)).trim()
   if (!cleaned) {
     throw new Error("Global user memory note content must not be empty")
   }

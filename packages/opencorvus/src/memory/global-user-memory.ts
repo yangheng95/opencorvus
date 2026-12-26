@@ -2,7 +2,7 @@ import { ContextBudget } from "@/session/context-budget"
 import { RequestBudget } from "@/session/request-budget"
 import { memoryDeadline } from "./deadline"
 import * as GlobalFacts from "./global-user-memory-facts"
-import { GlobalMemoryTokenLimit } from "@/config/schema"
+import { globalMemoryPolicy } from "./policy"
 import { randomUUID } from "node:crypto"
 import z from "zod"
 import type { ModelMessage } from "ai"
@@ -25,7 +25,6 @@ import {
   writeGlobalEnvelope,
   collectActiveGlobalSources,
   diffGlobalSources,
-  resolveFallbackOwnerSessionID,
 } from "./global-user-memory-facts"
 
 const log = Log.create({ service: "memory.global-user" })
@@ -88,12 +87,9 @@ export namespace GlobalUserMemory {
 
   export async function policy() {
     const { Config } = await import("@/config/config")
-    const memory = (await Config.getGlobal()).experimental?.memory
-    return {
-      enabled: memory?.enabled !== false && memory?.global_enabled !== false,
-      tokenLimit: GlobalMemoryTokenLimit.parse(memory?.global_token_limit),
-    }
+    return globalMemoryPolicy((await Config.getGlobal()).experimental?.memory)
   }
+  export const globalNoteContent = GlobalFacts.globalNoteContent
   export type UpdateConflictError = GlobalFacts.UpdateConflictError
   export const UpdateConflictError = GlobalFacts.UpdateConflictError
   export type CapacityExceededError = GlobalFacts.CapacityExceededError
@@ -110,38 +106,20 @@ export namespace GlobalUserMemory {
     taskID?: string
     abort?: AbortSignal
   }): Promise<{ status: z.infer<typeof GlobalUserMemoryStatusSchema>; revision: number }> {
-    let hasActiveInstance = false
-    try {
-      void Instance.directory
-      hasActiveInstance = true
-    } catch {
-      hasActiveInstance = false
-    }
-    if (!hasActiveInstance) {
-      const directory = memoryDirectory(input?.sessionID)
-      if (!directory) {
-        const snap = read()
-        return { status: snap.pendingChanges > 0 ? "unavailable" : "idle", revision: snap.revision }
-      }
-      return Instance.provide({
-        directory,
-        fn: () =>
-          withKeyedLock(
-            globalOrganizerLocks,
-            GLOBAL_ROW_ID,
-            () => organizeUnlocked(input),
-            5 * 60_000,
-            input?.abort,
-          ),
-      })
-    }
-    return withKeyedLock(
+    // The recovery deadline belongs to a live instance. The model and policy
+    // are global even when a session supplies that lifecycle and attribution.
+    const run = () => withKeyedLock(
       globalOrganizerLocks,
       GLOBAL_ROW_ID,
       () => organizeUnlocked(input),
       5 * 60_000,
       input?.abort,
     )
+    if (Instance.current()) return run()
+    const directory = memoryDirectory(input?.sessionID)
+    if (directory) return Instance.provide({ directory, fn: run })
+    const snapshot = read()
+    return { status: snapshot.pendingChanges > 0 ? "unavailable" : "idle", revision: snapshot.revision }
   }
 
   async function organizeUnlocked(input?: {
@@ -245,27 +223,11 @@ export namespace GlobalUserMemory {
         diff.updated.find((s) => s.sessionID)?.sessionID ??
         sources.find((s) => s.sessionID)?.sessionID
       const hasEvidenceOwner = Boolean(candidateSessionID || input?.taskID)
-      // Only borrow the latest session to resolve an effective model config when
-      // no ambient global config is bound; never attribute unrelated global
-      // preference organization tokens/cost to that borrowed session.
-      const fallbackOwner = !hasEvidenceOwner ? resolveFallbackOwnerSessionID() : undefined
-      const resolvedSessionID = candidateSessionID ?? fallbackOwner?.sessionID
-      const resolvedTaskID = input?.taskID ?? fallbackOwner?.taskID
-
-      const { EffectiveConfig, memoryOrganizer } = await import("./organizer-runtime")
-
-      const { enabled, tokenLimit } = await policy()
-      if (!enabled) return settle("idle")
-      const scope = resolvedTaskID
-        ? { taskID: resolvedTaskID }
-        : resolvedSessionID
-          ? { sessionID: resolvedSessionID }
-          : undefined
-      const config = await EffectiveConfig.effective(scope)
+      const { memoryOrganizer } = await import("./organizer-runtime")
+      if (!(await policy()).enabled) return settle("idle")
       let organizer: Awaited<ReturnType<typeof memoryOrganizer>>
       try {
-        // Attribution selects the provider and model, never document policy.
-        organizer = await memoryOrganizer(config)
+        organizer = await memoryOrganizer(undefined, "global")
       } catch (error) {
         if (error instanceof MissingModelConfigError) {
           return settle("unavailable")
@@ -275,6 +237,9 @@ export namespace GlobalUserMemory {
 
       input?.abort?.throwIfAborted()
 
+      const { config } = organizer
+      const { enabled, tokenLimit } = globalMemoryPolicy(config.experimental?.memory)
+      if (!enabled) return settle("idle")
       const budget = Math.min(config.experimental?.memory?.organizer_input_token_budget ?? 32_000,
         ContextBudget.usable({ config, model: organizer.model }) - 2_000)
       const added = new Set(diff.added)
@@ -365,7 +330,10 @@ export namespace GlobalUserMemory {
       }
 
       const nextTokens = nextMarkdown ? Token.estimate(nextMarkdown) : 0
-      if (nextTokens > tokenLimit) return settle("capacity_reached")
+      const currentPolicy = await policy()
+      input?.abort?.throwIfAborted()
+      if (!currentPolicy.enabled) return settle("idle")
+      if (nextTokens > currentPolicy.tokenLimit) return settle("capacity_reached")
       const result = settle("idle", { markdown: nextMarkdown, tokenCount: nextTokens })
       log.info("Global USER_MEMORY.MD organization settled", {
         ...result, candidateTokens: nextTokens, disposition: candidate.disposition,

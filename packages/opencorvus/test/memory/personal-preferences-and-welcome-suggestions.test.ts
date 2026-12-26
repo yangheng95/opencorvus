@@ -165,11 +165,13 @@ function stubMemoryModel(memory?: { global_enabled: boolean }) {
   const effSpy = spyOn(EffectiveConfig, "effective").mockResolvedValue(cfg)
   const globalCfgSpy = spyOn(Config, "getGlobal").mockResolvedValue(cfg)
   const modelSpy = spyOn(Provider, "getModel").mockResolvedValue(testModel())
+  const globalModelSpy = spyOn(Provider, "getModelGlobal").mockResolvedValue(testModel())
   return () => {
     cfgSpy.mockRestore()
     effSpy.mockRestore()
     globalCfgSpy.mockRestore()
     modelSpy.mockRestore()
+    globalModelSpy.mockRestore()
   }
 }
 

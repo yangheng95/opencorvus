@@ -11,7 +11,7 @@ const inlineCredentials = new RegExp(inlineCredential.source, "g")
 export function sanitizeMemoryText(input: string): string {
   let value = redactInlinePayloads(ProviderError.redactSensitiveProviderText(input))
   value = value.replace(
-    /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/gi,
+    /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/gi,
     "<redacted>",
   )
   value = value.replace(

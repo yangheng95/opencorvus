@@ -35,7 +35,7 @@ import { SessionPromptOwner } from "@/session/prompt/owner"
 import { Database } from "@/storage/db"
 import { memoryProject, memoryDirectory, resetMemoryDatabase } from "./fixture/memory"
 import { resetHookProjects, trustProjectHooks } from "./fixture/hooks"
-import { startControlledStreamingProvider, writeControlledProject } from "./fixture/controlled-streaming-provider"
+import { controlledProviderDefinition, startControlledStreamingProvider, writeControlledProject } from "./fixture/controlled-streaming-provider"
 
 afterEach(resetMemoryDatabase)
 const model = { providerID: "wave38", modelID: "session-prompt-owner-model" }
@@ -705,7 +705,7 @@ test("a peer-owned streamed input holds policy until the exact reply commits", a
   }
 }, 90000)
 
-test("global memory uses the global capacity while the attributed project supplies the streamed model", async () => {
+test("global memory uses the global capacity and model even with project attribution", async () => {
   await using project = await memoryProject("memory-policy")
   const provider = startControlledStreamingProvider({
     autoRelease: true,
@@ -716,9 +716,13 @@ test("global memory uses the global capacity while the attributed project suppli
         markdown: "Prefer reviewed changes. ".repeat(60),
       }),
   })
-  const prior = (await Config.getGlobal()).experimental?.memory?.global_token_limit
+  const prior = await Config.getGlobal()
   try {
-    await Config.updateGlobalPatch({ experimental: { memory: { global_token_limit: 100 } } })
+    await Config.updateGlobalPatch({
+      model: `wave38-global/${model.modelID}`,
+      provider: { "wave38-global": controlledProviderDefinition(model.modelID, provider.apiURL) },
+      experimental: { memory: { global_token_limit: 100 } },
+    })
     const settings = { permission_mode: "ask" as const, experimental: { memory: { global_token_limit: 4000 } } }
     await writeControlledProject(project.path, model, provider.apiURL, settings)
     await Instance.provide({
@@ -736,7 +740,11 @@ test("global memory uses the global capacity while the attributed project suppli
     })
   } finally {
     await provider.server.stop(true)
-    await Config.updateGlobalPatch({ experimental: { memory: { global_token_limit: prior ?? null } } })
+    await Config.updateGlobalPatch({
+      model: prior.model ?? null,
+      provider: { "wave38-global": prior.provider?.["wave38-global"] ?? null },
+      experimental: { memory: { global_token_limit: prior.experimental?.memory?.global_token_limit ?? null } },
+    })
   }
 }, 60000)
 

@@ -3,6 +3,7 @@ import { numericInput } from "@opencorvus-ai/util/fn"
 import { Memory } from "@/memory"
 import { SessionMemory } from "@/memory/session-memory"
 import { ProjectMemory } from "@/memory/project-memory"
+import { memoryPolicy } from "@/memory/policy"
 import { GlobalUserMemory } from "@/memory/global-user-memory"
 import * as SessionRolloutMemory from "@/memory/rollout-summary-facts"
 import { ConversationHistory } from "@/memory/conversation-history"
@@ -42,7 +43,7 @@ export const MemoryTool = Tool.define("memory", {
     RolloutReadInput,
     z.object({
       action: z.literal("global_note"),
-      content: z.string().min(1),
+      content: GlobalUserMemory.globalNoteContent,
     }),
     z.object({
       action: z.literal("search"),
@@ -84,6 +85,15 @@ export const MemoryTool = Tool.define("memory", {
     }),
   ]),
   async execute(params, ctx) {
+    const { config } = await Tool.sessionOptions(ctx)
+    const policy = memoryPolicy(config.experimental?.memory)
+    const global = params.action === "global_read" || params.action === "global_note"
+    const preferences = global ? await GlobalUserMemory.policy() : undefined
+    if (!policy.enabled || (preferences && (!preferences.enabled || !policy.globalEnabled))) {
+      const code = policy.enabled ? "global_memory_disabled" : "memory_disabled"
+      const error = policy.enabled ? "Global memory is disabled" : "Memory is disabled"
+      return { title: error, output: JSON.stringify({ code, error }), metadata: {} }
+    }
     const projectId = Instance.project.id
 
     switch (params.action) {
@@ -160,7 +170,7 @@ export const MemoryTool = Tool.define("memory", {
         return rolloutMemoryResult(projectId, params)
 
       case "global_read": {
-        const document = GlobalUserMemory.read()
+        const document = GlobalUserMemory.read(preferences)
         return {
           title: GlobalUserMemory.filename,
           output: JSON.stringify({ scope: "global", document }),
@@ -169,9 +179,8 @@ export const MemoryTool = Tool.define("memory", {
       }
 
       case "global_note": {
-        const safeContent = redactInlinePayloads(params.content)
         const note = GlobalUserMemory.addNote({
-          content: safeContent,
+          content: params.content,
           sourceProjectID: projectId,
           sourceSessionID: ctx.sessionID,
         })
@@ -183,7 +192,7 @@ export const MemoryTool = Tool.define("memory", {
           output: JSON.stringify({
             scope: "global",
             note,
-            document: GlobalUserMemory.read(),
+            document: GlobalUserMemory.read(preferences),
           }),
           metadata: {},
         }

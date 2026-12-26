@@ -36,7 +36,7 @@ import { SessionRuntimeContext } from "../../src/session/runtime-context"
 import { SystemPrompt } from "../../src/session/system"
 import { MessageTable } from "../../src/session/session.sql"
 import { SessionInboxRunner } from "../../src/session/inbox-runner"
-import { configurePermissionProject, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
+import { configurePermissionProject, controlledProviderDefinition, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
 import type { Message } from "../../src/session/message"
 import { Database, eq, sql } from "../../src/storage/db"
 import { SCHEMA_DDL } from "../../src/storage/ddl"
@@ -50,6 +50,14 @@ import { missionOwner, taskOwner } from "../fixture/continuous-goal-owner"
 import { Token } from "../../src/util/token"
 import { memoryDirectory, memoryProject, resetMemoryDatabase } from "../fixture/memory"
 import { mockPreparedStream } from "../fixture/mock-prepared-stream"
+
+function globalMemoryProvider(apiURL: string) {
+  const modelID = "session-prompt-owner-model"
+  return spyOn(Config, "getGlobal").mockResolvedValue(Config.Info.parse({
+    model: `memory-global/${modelID}`,
+    provider: { "memory-global": controlledProviderDefinition(modelID, apiURL) },
+  }))
+}
 
 const testModelRef = { providerID: "test", modelID: "codex-memory-v2" }
 
@@ -338,6 +346,7 @@ describe("Codex V2 progressive cross-session memory", () => {
         { providerID: "global-recovery", modelID: "session-prompt-owner-model" },
         provider.apiURL,
       )
+      using globalConfig = globalMemoryProvider(provider.apiURL)
       await Instance.provide({
         directory: project.path,
         fn: async () => {
@@ -384,6 +393,7 @@ describe("Codex V2 progressive cross-session memory", () => {
         { providerID: "global-drain", modelID: "session-prompt-owner-model" },
         provider.apiURL,
       )
+      using globalConfig = globalMemoryProvider(provider.apiURL)
       await Instance.provide({
         directory: project.path,
         fn: async () => {
@@ -993,6 +1003,7 @@ describe("Codex V2 progressive cross-session memory", () => {
       }) })
       try {
         await configurePermissionProject(project.path, { providerID: "global-settlement", modelID: "session-prompt-owner-model" }, provider.apiURL)
+        using globalConfig = globalMemoryProvider(provider.apiURL)
         await Instance.provide({
           directory: project.path,
           fn: async () => {
@@ -1155,6 +1166,7 @@ describe("Codex V2 progressive cross-session memory", () => {
     const provider = startControlledStreamingProvider({ autoRelease: true })
     try {
       await configurePermissionProject(project.path, { providerID: "global-selection", modelID: "session-prompt-owner-model" }, provider.apiURL)
+      using globalConfig = globalMemoryProvider(provider.apiURL)
       await Instance.provide({
         directory: project.path,
         fn: async () => {
@@ -1359,6 +1371,8 @@ describe("Codex V2 progressive cross-session memory", () => {
         const configGetSpy = spyOn(Config, "get").mockResolvedValue(config)
         const effectiveSpy = spyOn(EffectiveConfig, "effective").mockResolvedValue(config)
         const baseSpy = spyOn(EffectiveConfig, "base").mockResolvedValue(config)
+        using globalConfig = spyOn(Config, "getGlobal").mockResolvedValue(config)
+        using globalModel = spyOn(Provider, "getModelGlobal").mockResolvedValue(testModel())
         const modelSpy = spyOn(Provider, "getModel").mockResolvedValue(testModel())
 
         const sessionA = await Session.create({ kind: "assistant", title: "Auth token refresh" })
@@ -1630,6 +1644,7 @@ describe("Codex V2 progressive cross-session memory", () => {
         await SessionPrompt.release(id, local.path)
         return messageID
       }
+      using globalConfig = globalMemoryProvider(provider.apiURL)
       const initial = await Instance.provide({ directory: local.path, fn: async () => {
         await Config.updateProjectPatch({ experimental: { memory: { enabled: true, global_enabled: false } } })
         const session = await Session.create({ kind: "assistant", title: "Local preferences only" })
@@ -1671,6 +1686,7 @@ describe("Codex V2 progressive cross-session memory", () => {
       JSON.stringify({ baseRevision: 0, disposition: "organized", markdown }) })
     try {
       await configurePermissionProject(project.path, model, provider.apiURL)
+      using globalConfig = globalMemoryProvider(provider.apiURL)
       await Instance.provide({ directory: project.path, fn: async () => {
         const { id: sessionID } = await Session.create({ kind: "assistant", title: "Memory policy change" })
         GlobalUserMemory.addNote({ content: "List open questions first.", sourceSessionID: sessionID })
@@ -1720,6 +1736,8 @@ describe("Codex V2 progressive cross-session memory", () => {
     const configGetSpy = spyOn(Config, "get").mockResolvedValue(config)
     const effectiveSpy = spyOn(EffectiveConfig, "effective").mockResolvedValue(config)
     const baseSpy = spyOn(EffectiveConfig, "base").mockResolvedValue(config)
+    using globalConfig = spyOn(Config, "getGlobal").mockResolvedValue(config)
+    using globalModel = spyOn(Provider, "getModelGlobal").mockResolvedValue(testModel())
     const modelSpy = spyOn(Provider, "getModel").mockResolvedValue(testModel())
 
     const streamSpy = mockPreparedStream(async (input) => {
@@ -1846,6 +1864,8 @@ describe("Codex V2 progressive cross-session memory", () => {
         const configGetSpy = spyOn(Config, "get").mockResolvedValue(config)
         const effectiveSpy = spyOn(EffectiveConfig, "effective").mockResolvedValue(config)
         const baseSpy = spyOn(EffectiveConfig, "base").mockResolvedValue(config)
+        using globalConfig = spyOn(Config, "getGlobal").mockResolvedValue(config)
+        using globalModel = spyOn(Provider, "getModelGlobal").mockResolvedValue(testModel())
         const modelSpy = spyOn(Provider, "getModel").mockResolvedValue(testModel())
 
         const streamSpy = mockPreparedStream(async (input) => {
@@ -2072,6 +2092,7 @@ test("global consolidation covers only admitted sources and drains both addition
   const provider = startControlledStreamingProvider({ autoRelease: true })
   try {
     await configurePermissionProject(project.path, { providerID: "batch", modelID: "session-prompt-owner-model" }, provider.apiURL)
+    using globalConfig = globalMemoryProvider(provider.apiURL)
     await Instance.provide({ directory: project.path, fn: async () => {
       const sessionID = (await Session.create({ kind: "assistant" })).id
       const ids = Array.from({ length: 130 }, (_, index) =>

@@ -6,6 +6,7 @@ import type { DecisionObserver } from "./decision-stream"
 import { deployment } from "./operator-policy"
 import { projectRsiOperation } from "./operation-view"
 import {
+  liveRsiOperation,
   RsiConversationMessageTable as Messages,
   RsiGenomeGenerationTable as Generations,
   RsiOperationTable as Operations,
@@ -418,12 +419,12 @@ export namespace RsiConversation {
   }
 
   function activity(db: Database.TxOrDb, filter: { correlationID?: string; key?: string; limit: number }) {
-    const where =
-      filter.correlationID !== undefined
-        ? sql`WHERE correlation_id=${filter.correlationID}`
-        : filter.key
-          ? sql`WHERE scope_key=${filter.key}`
-          : sql.empty()
+    const where = filter.correlationID !== undefined
+      ? sql`WHERE m.correlation_id=${filter.correlationID}`
+      : sql`WHERE EXISTS (
+          SELECT 1 FROM rsi_operation o WHERE o.id=m.operation_id AND o.scope_key=m.scope_key
+            AND o.correlation_id=m.correlation_id AND ${liveRsiOperation(sql`o.result`)}
+        ) ${filter.key ? sql`AND m.scope_key=${filter.key}` : sql.empty()}`
     // Include active buffers even if a checkpoint hasn't reached disk yet.
     const live = [...buffers.values()].map(({ message }) => [message.id, message.timeUpdated])
     return db.all<Activity>(sql`WITH live AS (

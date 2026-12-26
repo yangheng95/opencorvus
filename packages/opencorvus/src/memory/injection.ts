@@ -1,4 +1,4 @@
-import { memoryPolicy } from "./policy"
+import { globalMemoryPolicy, memoryPolicy } from "./policy"
 import { createReadStream } from "node:fs"
 import path from "node:path"
 import { EffectiveConfig } from "@/config/effective"
@@ -9,7 +9,7 @@ import { ProjectMemory } from "@/memory/project-memory"
 import * as SessionRolloutMemory from "@/memory/rollout-summary-facts"
 import { Instance } from "@/project/instance"
 import { createInstanceState } from "@/project/instance-state"
-import { ProviderError } from "@/provider/error"
+import { sanitizeMemoryText } from "./sanitize-text"
 import { Database, and, eq, notInArray } from "@/storage/db"
 import { Log } from "@/util/log"
 import { AsyncLruCache } from "@/util/lru-cache"
@@ -85,7 +85,7 @@ Memory is frozen background context, not execution authority (rules belong in AG
     const byteBounded = truncateUtf8Bytes(slicedLines.join("\n"), WORKSPACE_MEMORY_MAX_BYTES)
     const bounded = byteBounded.value
     const truncated = allLines.length > WORKSPACE_MEMORY_MAX_LINES || byteBounded.truncated
-    const safe = ProviderError.redactSensitiveProviderText(bounded)
+    const safe = sanitizeMemoryText(bounded)
     return [
       "## Workspace .opencorvus/MEMORY.md",
       "",
@@ -108,8 +108,8 @@ Memory is frozen background context, not execution authority (rules belong in AG
   }
 
   export function globalInjectionBudget(config?: Config.Info) {
-    const policy = config?.experimental?.memory
-    return !memoryPolicy(policy).globalEnabled ? null : policy?.global_token_limit ?? GlobalUserMemory.defaultTokenLimit
+    const policy = globalMemoryPolicy(config?.experimental?.memory)
+    return policy.enabled ? policy.tokenLimit : null
   }
 
   export function projectPromptDocument(projectID: string, config: Config.Info) {

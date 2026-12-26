@@ -118,6 +118,8 @@ function renderTable(table: unknown) {
   }
 
   for (const foreignKey of config.foreignKeys) {
+    // ALTER TABLE adds the reference together with its column (e.g. replay_run_id).
+    if (foreignKey.reference().columns.some((column) => incrementalColumns.has(column))) continue
     definitions.push(renderForeignKey(foreignKey))
   }
 
@@ -133,6 +135,8 @@ function renderTable(table: unknown) {
 
   // Only emit indexes once the corresponding revision has added their columns.
   const indexSql = config.indexes
+    // The v1 admission fragment installs this expression index with its triggers.
+    .filter(({ config }) => config.name !== "session_panel_creation_tool_part_idx")
     .filter(({ config }) => !config.columns.some((column) => !isSql(column) && incrementalColumns.has(column)))
     .map((index) => renderIndex(config, index))
 

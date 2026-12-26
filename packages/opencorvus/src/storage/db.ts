@@ -269,7 +269,6 @@ export namespace Database {
 
   function openOwnedSqlite(dbPath: string) {
     state.guard = lifecycle.acquireDatabaseGuard(dbPath, !!maintenance)
-    lifecycle.assertArchiveComplete(dbPath)
     const sqlite = new BunDatabase(dbPath, { create: true })
     state.sqlite = sqlite
     state.connectionEpoch += 1
@@ -400,7 +399,6 @@ export namespace Database {
     if (process.platform !== "win32") fsSync.chmodSync(dbDir, 0o700)
 
     try {
-      lifecycle.assertArchiveComplete(dbPath)
       const existed = fsSync.existsSync(dbPath)
       const sqlite = openOwnedSqlite(dbPath)
       state.retentionAfter = 0

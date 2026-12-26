@@ -8,7 +8,7 @@ import {
 import { Global } from "../global"
 import { Database, DatabaseUnavailableError } from "./db"
 import { extractDatabaseFailureDiagnostics, stringField } from "./db-errors"
-import { assertArchiveComplete } from "./db-lifecycle"
+import { acquireDatabaseGuard } from "./db-lifecycle"
 import { SCHEMA_DDL } from "./ddl"
 import { DERIVED_INDEX_DEFINITIONS, inspectDerivedOwnership } from "./derived-index"
 import { DATABASE_MIGRATIONS } from "./migrations"
@@ -280,7 +280,7 @@ export function inspectDatabaseHealth(
     recommendation: { ...recommendations.missing },
   }
   try {
-    assertArchiveComplete(file)
+    using guard = acquireDatabaseGuard(file, false)
     const main = fs.statSync(file, { throwIfNoEntry: false })
     report.exists = !!main
     report.sizeBytes = main?.size ?? 0

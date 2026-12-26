@@ -162,6 +162,9 @@ export const SessionTable = sqliteTable(
     time_pinned: integer(),
   },
   (table) => [
+    uniqueIndex("session_panel_creation_tool_part_idx")
+      .on(sql`json_extract(${table.metadata},'$.panelCreation.tool_part_id')`)
+      .where(sql`json_type(${table.metadata},'$.panelCreation') IS NOT NULL`),
     index("session_project_idx").on(table.project_id),
     index("session_parent_idx").on(table.parent_id, table.time_created, table.id),
     index("session_kind_idx").on(table.kind),

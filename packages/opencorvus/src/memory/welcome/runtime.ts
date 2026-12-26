@@ -18,9 +18,8 @@ import { randomUUID } from "node:crypto"
 import { sliceUtf16 } from "@/util/utf8"
 import { sanitizeMemoryText } from "../sanitize-text"
 import { Config } from "@/config/config"
-import type { Provider } from "@/provider/provider"
+import { memoryPolicy } from "../policy"
 import { MissingModelConfigError } from "@/config/model-resolution-error"
-import type { ModelMessage } from "ai"
 import { Instance } from "@/project/instance"
 import { memoryDirectory } from "../global-source"
 import { ProjectTable } from "@/project/project.sql"
@@ -161,41 +160,26 @@ export async function refresh(input?: {
       }
 
       const runGeneration = async () => {
-        const [
-          { EffectiveConfig },
-          { HelperAgentRegistry },
-          { configuredDefaultModelRef },
-          { sessionRuntimeFromNativeAgent },
-          { Provider },
-          { LLM },
-          { collectLLMText, NonReplayableLLMActivityPolicy },
-        ] = await Promise.all([
-          import("@/config/effective"),
-          import("@/agent/helper-agent-registry"),
-          import("@/agent/model"),
-          import("@/agent/session-agent-runtime"),
-          import("@/provider/provider"),
-          import("@/session/llm"),
+        const [{ EffectiveConfig, memoryOrganizer }, { NonReplayableLLMActivityPolicy }] = await Promise.all([
+          import("../organizer-runtime"),
           import("@/llm/activity"),
         ])
-
-        const generationConfig = () =>
-          resolved.scope === "global" ? Config.getGlobal() : EffectiveConfig.effective(evidence.ownerSessionID ? { sessionID: evidence.ownerSessionID } : undefined)
-        const permitsEvidence = (config: Config.Info) =>
-          config.experimental?.memory?.enabled !== false &&
-          (!policy.globalEnabled || config.experimental?.memory?.global_enabled !== false)
-        let config!: Awaited<ReturnType<typeof EffectiveConfig.effective>>
-        let helper!: Awaited<ReturnType<typeof HelperAgentRegistry.get>>
-        let model!: Provider.Model
+        const projectConfig = () => EffectiveConfig.effective(
+          evidence.ownerSessionID ? { sessionID: evidence.ownerSessionID } : undefined,
+        )
+        const permitsEvidence = (config: Config.Info) => {
+          const current = memoryPolicy(config.experimental?.memory)
+          return current.enabled && (!policy.globalEnabled || current.globalEnabled)
+        }
+        let organizer: Awaited<ReturnType<typeof memoryOrganizer>>
         try {
-          config = await generationConfig()
-          if (!permitsEvidence(config)) {
+          organizer = resolved.scope === "global"
+            ? await memoryOrganizer(undefined, "global")
+            : await memoryOrganizer(await projectConfig(), "project")
+          if (!permitsEvidence(organizer.config)) {
             releaseWithFailure()
             return
           }
-          helper = await HelperAgentRegistry.get("memory", { config })
-          const modelRef = configuredDefaultModelRef(config)
-          model = await Provider.getModel(modelRef.providerID, modelRef.modelID, { config })
         } catch (error) {
           if (error instanceof MissingModelConfigError) {
             releaseWithFailure()
@@ -205,41 +189,19 @@ export async function refresh(input?: {
         }
 
         input?.abort?.throwIfAborted()
-        const messages: ModelMessage[] = [
-          {
-            role: "user",
-            content: evidence.renderedEvidence,
-          },
-        ]
-
-        const attributionSessionID = evidence.ownerSessionID ?? "welcome-suggestions"
-        const external = input?.abort ?? new AbortController().signal
-        const rawText = await collectLLMText({
-          context: { sessionID: attributionSessionID, provider: model.providerID, model: model.id },
+        const rawText = await organizer.stream({
+          sessionID: evidence.ownerSessionID ?? "welcome-suggestions",
+          requestID: `welcome-suggestions:${resolved.scopeKey}:${locale}:${evidence.sourceDigest.slice(0, 12)}`,
+          prompt: WELCOME_SUGGESTIONS_SYSTEM_PROMPT,
+          messages: [{ role: "user", content: evidence.renderedEvidence }],
           policy: { ...NonReplayableLLMActivityPolicy, totalMs: 25_000 },
-          external,
-          start: (run) =>
-            LLM.stream({
-              activity: { id: run.id, attempt: run.attempt },
-              agentID: "memory",
-              agent: sessionRuntimeFromNativeAgent({ ...helper, prompt: WELCOME_SUGGESTIONS_SYSTEM_PROMPT }),
-              requestID: `welcome-suggestions:${resolved.scopeKey}:${locale}:${evidence.sourceDigest.slice(0, 12)}`,
-              system: [],
-              small: true,
-              tools: {},
-              model,
-              abort: run.signal,
-              sessionID: attributionSessionID,
-              config,
-              messages,
-              toolChoice: "none",
-            }),
+          abort: input?.abort,
         })
         input?.abort?.throwIfAborted()
 
         const generated = parseCandidateSuggestions(rawText)
         const currentScope = resolveSuggestionScope(input?.directory)
-        if (currentScope.scopeKey !== resolved.scopeKey || !permitsEvidence(await generationConfig())) {
+        if (currentScope.scopeKey !== resolved.scopeKey || !permitsEvidence(resolved.scope === "global" ? await Config.getGlobal() : await projectConfig())) {
           Database.immediateTransaction((db) => db.delete(table).where(owned).run())
           return
         }

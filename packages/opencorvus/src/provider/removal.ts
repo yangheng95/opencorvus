@@ -1,4 +1,5 @@
-import { activeModelReferences } from "@/config/model-references"
+import { isRecord } from "@opencorvus-ai/util/is-record"
+import { activeModelReferences, detachOverlayModels, providerOverlayPaths } from "@/config/model-references"
 import path from "path"
 import { acquireProcessLock } from "@/util/process-lock"
 import fs from "fs/promises"
@@ -11,7 +12,7 @@ import { Filesystem } from "@/util/filesystem"
 import { withKeyedLock } from "@/util/lock"
 import { Instance } from "@/project/instance"
 import { Database, eq } from "@/storage/db"
-import { ProjectTable } from "@/project/project.sql"
+import { ProjectTable, registeredProject } from "@/project/project.sql"
 import { SessionTable } from "@/session/session.sql"
 
 const removalLocks = new Map<string, Promise<unknown>>()
@@ -47,25 +48,37 @@ function sourceOwnsProvider(current: Config.Source, providerID: string, dependen
   )
 }
 
-async function anotherScopeStillDeclaresProvider(providerID: string, excludedProjectID: string): Promise<boolean> {
-  const globalConfig = await Config.getGlobal().catch(() => undefined)
-  if (globalConfig?.provider && Object.hasOwn(globalConfig.provider, providerID)) return true
-  const otherProjects = Database.use((db) =>
-    db
+async function anotherScopeStillUsesProvider(providerID: string, excludedProjectID?: string): Promise<boolean> {
+  function usesProvider(config: Config.Source) {
+    return Boolean(config.provider && Object.hasOwn(config.provider, providerID)) ||
+      activeModelReferences(config).some((ref) => ref.providerID === providerID)
+  }
+  // The credential is shared. Only a complete inventory can authorize destruction.
+  try {
+    if (usesProvider(await Config.getGlobal())) return true
+    const projects = Database.use((db) => db
       .select({ id: ProjectTable.id, worktree: ProjectTable.worktree })
       .from(ProjectTable)
-      .all()
-      .filter((row) => row.id !== excludedProjectID && Boolean(row.worktree)),
-  )
-  for (const project of otherProjects) {
-    const snapshot = await Config.snapshotForProject(project.worktree).catch(() => undefined)
-    if (snapshot?.provider && Object.hasOwn(snapshot.provider, providerID)) return true
+      .where(registeredProject)
+      .all())
+    for (const project of projects) {
+      if (project.id === excludedProjectID) continue
+      if (!project.worktree || usesProvider(await Config.snapshotForProject(project.worktree))) return true
+      const referenced = Database.use((db) => db
+        .select({ metadata: SessionTable.metadata })
+        .from(SessionTable)
+        .where(eq(SessionTable.project_id, project.id))
+        .all()
+        .some(({ metadata }) => providerOverlayPaths(metadata?.configOverlay, providerID).length > 0))
+      if (referenced) return true
+    }
+    return false
+  } catch {
+    return true
   }
-  return false
 }
 
 function clearRemovedProviderSessionOverlays(projectID: string, providerID: string): string[][] {
-  const prefix = `${providerID}/`
   const detached: string[][] = []
   Database.immediateTransaction((db) => {
     const rows = db
@@ -76,22 +89,16 @@ function clearRemovedProviderSessionOverlays(projectID: string, providerID: stri
     const now = Date.now()
     for (const row of rows) {
       const metadata = row.metadata
-      if (!metadata || typeof metadata !== "object") continue
-      const overlay = (metadata as Record<string, unknown>).configOverlay
-      if (!overlay || typeof overlay !== "object") continue
-      const model = (overlay as Record<string, unknown>).model
-      if (typeof model !== "string" || !model.startsWith(prefix)) continue
-      const nextOverlay = { ...(overlay as Record<string, unknown>) }
-      delete nextOverlay.model
-      delete nextOverlay.variant
-      const nextMetadata = { ...(metadata as Record<string, unknown>) }
-      if (Object.keys(nextOverlay).length === 0) delete nextMetadata.configOverlay
-      else nextMetadata.configOverlay = nextOverlay
+      if (!metadata || !isRecord(metadata.configOverlay)) continue
+      // Drizzle decoded this row inside the write transaction.
+      const paths = detachOverlayModels(metadata.configOverlay, providerID)
+      if (!paths.length) continue
+      if (Object.keys(metadata.configOverlay).length === 0) delete metadata.configOverlay
       db.update(SessionTable)
-        .set({ metadata: nextMetadata, time_updated: now })
+        .set({ metadata, time_updated: now })
         .where(eq(SessionTable.id, row.id))
         .run()
-      detached.push(["session", row.id, "configOverlay", "model"])
+      for (const path of paths) detached.push(["session", row.id, "configOverlay", ...path])
     }
   })
   return detached
@@ -136,20 +143,13 @@ export async function removeProvider(input: {
       if (input.scope === "global") await updateGlobalConfigPatchAtomic(resolve)
       else await Config.updateProjectPatchAtomic(resolve)
 
-      let detachedSessions: string[][] = []
-      let shouldDisconnectCredential = input.scope === "global"
-      if (input.scope === "project") {
-        const currentProjectID = Instance.current()?.project.id
-        if (currentProjectID) {
-          detachedSessions = clearRemovedProviderSessionOverlays(currentProjectID, input.providerID)
-          if (ownedInScope || detachedSessions.length > 0) {
-            shouldDisconnectCredential = !(await anotherScopeStillDeclaresProvider(input.providerID, currentProjectID))
-          }
-        }
+      const currentProjectID = input.scope === "project" ? Instance.current()?.project.id : undefined
+      if (currentProjectID) {
+        removedReferences.push(...clearRemovedProviderSessionOverlays(currentProjectID, input.providerID))
       }
-      if (detachedSessions.length > 0) {
-        removedReferences = [...removedReferences, ...detachedSessions]
-      }
+      const canDisconnect = input.scope === "global" || Boolean(currentProjectID && (ownedInScope || removedReferences.length))
+      const shouldDisconnectCredential = canDisconnect &&
+        !(await anotherScopeStillUsesProvider(input.providerID, currentProjectID))
 
       if (!shouldDisconnectCredential) {
         return ProviderRemovalReceipt.parse({
