@@ -2,9 +2,10 @@
 // Solid.js components for requirements, goals, and acceptance evidence.
 // Data is read from boardStore (store/board.ts).
 
-import { type JSX, createMemo, Match, Show, Switch } from "solid-js"
-import { activeTaskID, boardStore } from "../store/board"
-import { retrySelectedTaskSelection } from "../services/task"
+import { type JSX, createMemo, For, Match, Show, Switch } from "solid-js"
+import { activeSessionID, activeTaskID, boardStore } from "../store/board"
+import { retrySelectedTaskSelection, selectTask } from "../services/task"
+import { workLedgerSessionExecution } from "../services/work-ledger"
 import { localeTag, t } from "../utils/i18n"
 import { restoreRightDockFocus } from "../utils/right-dock-focus"
 import { verdictTone } from "../utils/verdict-tone"
@@ -104,7 +105,19 @@ function TaskScopeReadFeedback(props: { panelID: TaskScopePanelID }) {
   )
 }
 
+function activeMissionContext() {
+  const source = boardStore.selectedSource
+  if (source?.kind !== "session" || source.sessionKind !== "mission") return undefined
+  const row = workLedgerSessionExecution(activeSessionID())
+  if (row?.kind === "mission") return row
+  return {
+    title: "",
+    tasks: [],
+  }
+}
+
 function TaskScopePanelShell(props: TaskScopePanelShellProps) {
+  const missionContext = createMemo(() => activeMissionContext())
   const badge = () => (
     <span
       id={props.badgeId}
@@ -129,16 +142,60 @@ function TaskScopePanelShell(props: TaskScopePanelShellProps) {
         <div class="sections-stack task-scope-section-stack task-scope-panel__stack" data-ui="task-scope-section-stack">
           <Switch fallback={<TaskScopeReadFeedback panelID={props.panelID} />}>
             <Match when={!activeTaskID()}>
-              <div class="right-dock-panel-empty">
-                <span class="right-dock-panel-empty__icon" aria-hidden="true">
-                  <Icon name={props.panelID === "goals" ? "goals" : "spec"} size="medium" />
-                </span>
-                <strong>{t("task_scope.choose_task_title")}</strong>
-                <p>{t("task_scope.choose_task_body")}</p>
-                <p class="right-dock-panel-empty__hint">
-                  {t("task_scope.continuous_goal_hint", { goalControl: t("continuous_goal.title") })}
-                </p>
-              </div>
+              <Show
+                when={missionContext()}
+                fallback={
+                  <div class="right-dock-panel-empty">
+                    <span class="right-dock-panel-empty__icon" aria-hidden="true">
+                      <Icon name={props.panelID === "goals" ? "goals" : "spec"} size="medium" />
+                    </span>
+                    <strong>{t("task_scope.choose_task_title")}</strong>
+                    <p>{t("task_scope.choose_task_body")}</p>
+                    <p class="right-dock-panel-empty__hint">
+                      {t("task_scope.continuous_goal_hint", { goalControl: t("continuous_goal.title") })}
+                    </p>
+                  </div>
+                }
+              >
+                {(mission) => (
+                  <div class="right-dock-panel-empty" data-ui="task-scope-mission-empty">
+                    <span class="right-dock-panel-empty__icon" aria-hidden="true">
+                      <Icon name={props.panelID === "goals" ? "goals" : "spec"} size="medium" />
+                    </span>
+                    <strong>{mission().title || t("task_scope.mission_no_tasks_title")}</strong>
+                    <Show
+                      when={mission().tasks.length > 0}
+                      fallback={<p>{t("task_scope.mission_no_tasks_body")}</p>}
+                    >
+                      <p>{t("task_scope.mission_choose_child_body")}</p>
+                      <div class="task-scope-mission-children" data-ui="task-scope-mission-children">
+                        <For each={mission().tasks}>
+                          {(task) => (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              tone="neutral"
+                              data-ui="task-scope-mission-child"
+                              onClick={() =>
+                                void selectTask(task.id, {
+                                  directory: task.directory,
+                                  selectionEpoch: boardStore.selectEpoch,
+                                })
+                              }
+                            >
+                              {task.title || task.id}
+                            </Button>
+                          )}
+                        </For>
+                      </div>
+                    </Show>
+                    <p class="right-dock-panel-empty__hint">
+                      {t("task_scope.continuous_goal_hint", { goalControl: t("continuous_goal.title") })}
+                    </p>
+                  </div>
+                )}
+              </Show>
             </Match>
             <Match when={selectedTaskScopeBoard()}>{props.children}</Match>
           </Switch>

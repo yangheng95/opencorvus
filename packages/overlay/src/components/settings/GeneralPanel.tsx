@@ -18,6 +18,7 @@ import { Switch } from "../ui/Switch"
 import { SelectControl } from "../ui/SelectControl"
 import { reasoningEffortLabel, variantsForModel } from "../../services/reasoning-effort"
 import { busyEnterBehavior, setBusyEnterBehavior, type BusyEnterBehavior } from "../../store/session-inbox"
+import { openConfigDialog } from "../../services/config-dialog-control"
 import { PermissionsSettingsGroup } from "./PermissionsPanel"
 import { SettingsGroup, SettingsPanel, SettingsRow } from "./layout"
 import { inSecureContext } from "../../utils/secure-context"
@@ -298,18 +299,32 @@ export default function GeneralPanel() {
           align="center"
           interactive
           actions={
-            <SelectControl
-              triggerID="settings-default-reasoning"
-              ariaLabel={t("settings.default_reasoning_label")}
-              options={levels()}
-              value={levels().find(level => level.value === configuredVariant()) ?? null}
-              optionValue={level => `reasoning:${level.value}`}
-              optionTextValue="label"
-              renderValue={level => level?.label}
-              renderOptionLabel={level => level.label}
-              disabled={!appStore.connected || !appStore.config || savingReasoning() || levels().length === 1}
-              onChange={level => { if (level) void changeReasoning(level.value) }}
-            />
+            <>
+              <Show when={!appStore.config?.model}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  tone="neutral"
+                  data-ui="settings-default-reasoning-open-providers"
+                  onClick={() => void openConfigDialog("providers")}
+                >
+                  {t("settings.default_reasoning_open_providers")}
+                </Button>
+              </Show>
+              <SelectControl
+                triggerID="settings-default-reasoning"
+                ariaLabel={t("settings.default_reasoning_label")}
+                options={levels()}
+                value={levels().find(level => level.value === configuredVariant()) ?? null}
+                optionValue={level => `reasoning:${level.value}`}
+                optionTextValue="label"
+                renderValue={level => level?.label}
+                renderOptionLabel={level => level.label}
+                disabled={!appStore.connected || !appStore.config || savingReasoning() || levels().length === 1}
+                onChange={level => { if (level) void changeReasoning(level.value) }}
+              />
+            </>
           }
         />
         <Show when={reasoningError()}>

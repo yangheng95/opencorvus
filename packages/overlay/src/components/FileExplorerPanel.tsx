@@ -12,7 +12,7 @@ import { Virtualizer } from "virtua/solid"
 import {
   fileGitStatusLabelKey, fileGitStatusLetter, lookupExplorerGitStatus, type ResolvedExplorerGitStatus,
 } from "../services/file-git-status"
-import { requestFileExplorerFolder } from "../services/file-workbench"
+import { dirtyOpenFilePathsForDirectory, requestFileExplorerFolder } from "../services/file-workbench"
 import { localeTag, t } from "../utils/i18n"
 import { formatErrorDetails } from "../utils/error-details"
 import { Icon } from "./ui/Icon"
@@ -57,6 +57,27 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
     refs,
   } = model
   const [newMenuOpen, setNewMenuOpen] = createSignal(false)
+  const dirtyFilePathSet = createMemo(() => new Set(dirtyOpenFilePathsForDirectory(directory())))
+  const isPathDirty = (targetPath: string, isDir: boolean) => {
+    const dirtyPaths = dirtyFilePathSet()
+    if (dirtyPaths.size === 0) return false
+    if (!isDir) return dirtyPaths.has(targetPath)
+    const prefix = `${targetPath}/`
+    for (const candidate of dirtyPaths) {
+      if (candidate.startsWith(prefix)) return true
+    }
+    return false
+  }
+  const renderDirtyIndicator = (dirty: () => boolean) => (
+    <Show when={dirty()}>
+      <span
+        class="file-explorer-dirty-dot"
+        data-ui="file-explorer-dirty-dot"
+        title={t("file_editor.unsaved")}
+        aria-hidden="true"
+      />
+    </Show>
+  )
   createEffect(() => {
     if (projectCommandsDisabled() && newMenuOpen()) setNewMenuOpen(false)
   })
@@ -138,9 +159,14 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
       const isSearchRowDragging = () => draggedItems().some((entry) => entry.path === item().path)
       const isSearchRowDropTarget = () => dropTargetRowPath() === item().path
       const rowDropDirectory = () => contextTargetDirectory(item())
+      const isRowDirty = () => isPathDirty(item().path, isDirectory())
       const label = () => isDirectory()
         ? t("explorer.folder_search_result", { path: filePathLabel(item().path) })
         : filePathLabel(item().path)
+      const searchRowTitle = () =>
+        [label(), isRowDirty() ? t("file_editor.unsaved") : undefined, gitStatus() ? gitStatusTooltip(gitStatus()!) : undefined]
+          .filter(Boolean)
+          .join(" · ")
       return (
         <ContextMenu.Root>
           <ContextMenu.Trigger
@@ -160,16 +186,17 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
             data-distinct-location={directoryHint() !== undefined ? "" : undefined}
             data-active={isSearchRowSelected() ? "true" : "false"}
             data-selected={isSearchRowSelected() ? "true" : "false"}
+            data-dirty={isRowDirty() ? "true" : undefined}
             data-dragging={isSearchRowDragging() ? "true" : undefined}
             data-drop-target={isSearchRowDropTarget() ? dropStatus() : undefined}
             data-git-status={gitStatus()?.status}
             data-git-status-scope={gitStatus()?.kind}
             aria-current={isSearchRowCurrent() ? "true" : undefined}
-            aria-label={isSearchRowSelected() ? t("explorer.selected_path_hint", { path: label() }) : label()}
+            aria-label={isSearchRowSelected() ? t("explorer.selected_path_hint", { path: searchRowTitle() }) : searchRowTitle()}
             aria-keyshortcuts={`${EXPLORER_ROW_KEY_SHORTCUTS} Escape`}
             draggable={!commandBusy()}
             style={{ "--file-explorer-row-depth": String(row().depth) }}
-            title={gitStatus() ? `${label()} · ${gitStatusTooltip(gitStatus()!)}` : label()}
+            title={searchRowTitle()}
             onContextMenu={() => prepareContextSelection(item())}
             onDragStart={(event) => beginExplorerRowDrag(event, item())}
             onDragEnd={clearExplorerDrag}
@@ -195,7 +222,14 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
               name={filePathLabel(item().name)}
               icon={isDirectory() ? "folder" : fileIconName(item().name)}
               detail={directoryDetail()}
-              trailing={hasGitStatus() ? renderGitStatusBadge(gitStatus) : undefined}
+              trailing={
+                isRowDirty() || hasGitStatus() ? (
+                  <>
+                    {renderDirtyIndicator(isRowDirty)}
+                    {hasGitStatus() ? renderGitStatusBadge(gitStatus) : undefined}
+                  </>
+                ) : undefined
+              }
             />
           </ContextMenu.Trigger>
           {renderItemContextMenu(item, () => ({ isDirectory: isDirectory(), activate }))}
@@ -208,6 +242,7 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
     const isDirectory = () => node().directoryTarget
     const item = () => selectionFromNode(node())
     const gitStatus = () => lookupExplorerGitStatus(gitStatusIndex(), item().path, isDirectory(), directory())
+    const isRowDirty = () => isPathDirty(item().path, isDirectory())
     const isNodeSelected = () => isSelected(item())
     const readStatus = () => {
       const current = row()
@@ -215,10 +250,18 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
       if (current.error) return t("common.error")
       return current.empty ? t("explorer.folder_empty") : undefined
     }
-    const hasTrailing = createMemo(() => Boolean(readStatus() || gitStatus()))
+    const hasTrailing = createMemo(() => Boolean(readStatus() || isRowDirty() || gitStatus()))
+    const nodeRowTitle = () =>
+      [
+        filePathLabel(node().path),
+        isRowDirty() ? t("file_editor.unsaved") : undefined,
+        gitStatus() ? gitStatusTooltip(gitStatus()!) : undefined,
+      ]
+        .filter(Boolean)
+        .join(" · ")
     const selectedLabel = () => {
-      if (!isNodeSelected()) return undefined
-      const label = t("explorer.selected_path_hint", { path: filePathLabel(node().path) })
+      if (!isNodeSelected()) return isRowDirty() ? nodeRowTitle() : undefined
+      const label = t("explorer.selected_path_hint", { path: nodeRowTitle() })
       const status = readStatus()
       return status ? `${label} · ${status}` : label
     }
@@ -247,6 +290,7 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
           data-kind={node().type}
           data-active={isNodeSelected() ? "true" : "false"}
           data-selected={isNodeSelected() ? "true" : "false"}
+          data-dirty={isRowDirty() ? "true" : undefined}
           data-dragging={isNodeDragging() ? "true" : undefined}
           data-drop-target={isNodeDropTarget() ? dropStatus() : undefined}
           data-ignored={node().ignored ? "true" : "false"}
@@ -258,7 +302,7 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
           aria-keyshortcuts={EXPLORER_ROW_KEY_SHORTCUTS}
           draggable={!commandBusy()}
           style={{ "--file-explorer-row-depth": String(row().depth) }}
-          title={gitStatus() ? `${filePathLabel(node().path)} · ${gitStatusTooltip(gitStatus()!)}` : filePathLabel(node().path)}
+          title={nodeRowTitle()}
           onContextMenu={() => prepareContextSelection(item())}
           onDragStart={(event) => beginExplorerRowDrag(event, item())}
           onDragEnd={clearExplorerDrag}
@@ -289,6 +333,7 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
               hasTrailing() ? (
                 <>
                   <Show when={readStatus()}>{(status) => <span>{status()}</span>}</Show>
+                  {renderDirtyIndicator(isRowDirty)}
                   {renderGitStatusBadge(gitStatus)}
                 </>
               ) : undefined

@@ -217,7 +217,8 @@ export function createFileChangesModel(props: FileChangesViewProps) {
   })
 
   const markAllReviewed = () => {
-    const targets = allRows().map((row) => ({ key: rowReviewKey(row), fingerprint: rowFingerprint(row) }))
+    const scopeRows = filteredRows().length < allRows().length ? filteredRows() : allRows()
+    const targets = scopeRows.map((row) => ({ key: rowReviewKey(row), fingerprint: rowFingerprint(row) }))
     if (targets.length === 0) return
     const nextMap = markAllReviewItemsViewed(reviewedMap(), targets)
     setReviewedMap(nextMap)

@@ -130,6 +130,24 @@ export function createTabAdmission({ openFileTabs, fileEditorOwners, fileTargetF
 
   let fileEditorNavigationGeneration = 0
   const [fileEditorAdmission, setFileEditorAdmission] = createSignal<{ phase: "preparing" | "reserved" }>()
+  const approvedDestructiveDeleteTabs = new Map<string, ApiAuthority>()
+
+  /**
+   * Authorize specific dirty open tabs for a confirmed destructive delete so
+   * `prepareFileTabsAdmission` skips the contradictory "Save and continue"
+   * leave dialog while still reserving those tabs and closing them ONLY if
+   * `DELETE /file/item` commits.
+   */
+  function approveDestructiveDeleteTabs(tabIDs: readonly string[], authority: ApiAuthority): () => void {
+    for (const tabID of tabIDs) approvedDestructiveDeleteTabs.set(tabID, authority)
+    return () => {
+      for (const tabID of tabIDs) {
+        if (approvedDestructiveDeleteTabs.get(tabID) === authority) {
+          approvedDestructiveDeleteTabs.delete(tabID)
+        }
+      }
+    }
+  }
   const fileEditorAdmissionPhase = () => fileEditorAdmission()?.phase ?? "idle"
   const fileEditorReserved = () => fileEditorAdmissionPhase() === "reserved"
 
@@ -196,7 +214,9 @@ export function createTabAdmission({ openFileTabs, fileEditorOwners, fileTargetF
 
     try {
       for (const snap of snapshots) {
-        if (needsDecision && snap.owner) {
+        const deleteApproved =
+          approvedDestructiveDeleteTabs.get(snap.tabID) === authority && isApiAuthorityCurrent(authority)
+        if (needsDecision && snap.owner && !deleteApproved) {
           const revision = await snap.owner.confirmLeave()
           assertApiAuthorityCurrent(authority)
           if (revision === null) return { status: "cancelled" }
@@ -299,6 +319,7 @@ export function createTabAdmission({ openFileTabs, fileEditorOwners, fileTargetF
   return {
     prepareFileTabsAdmission, runTabAdmission, assertFileEditorAvailable, fileEditorReserved,
     fileEditorAdmissionPhase, fileEditorRevealRevision, fileEditorNavigationBlockedTabID, fileEditorNavigationBlocked,
+    approveDestructiveDeleteTabs,
   }
 }
 

@@ -82,13 +82,17 @@ export const CONFIG_SECTIONS: readonly ConfigSection[] = [
   {
     id: "general",
     labelKey: "settings.title",
-    searchTerms: ["approvals", "authorization", "queue", "steer", "predict", "审批", "授权", "权限", "排队"],
+    searchTerms: [
+      "approvals", "authorization", "queue", "steer", "predict", "default model", "reasoning", "reasoning effort",
+      "审批", "授权", "权限", "排队", "默认模型", "推理", "推理强度",
+    ],
     searchLabelKeys: [
       "settings.section.notifications",
       "settings.desktop_notifications_label",
       "permissions.title",
       "settings.git_preferences",
       "settings.offer_git_init",
+      "settings.default_reasoning_label",
       "settings.section.preferences_diagnostics",
       "settings.log_export_label",
     ],

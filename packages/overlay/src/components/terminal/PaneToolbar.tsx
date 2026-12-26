@@ -31,6 +31,8 @@ export function PaneToolbar(input: {
     outputOwner, copyTerminalSelection, startSession, toggleSearch, statusLabel, bindings,
   } = input.controller
 
+  let pendingRenameFocus = false
+
   return (
     <Show when={props.focused}>
       <Portal mount={props.toolbar}>
@@ -356,7 +358,21 @@ export function PaneToolbar(input: {
                 <Icon name="more-horizontal" size="compact" />
               </DropdownMenu.Trigger>
               <DropdownMenu.Portal>
-                <DropdownMenu.Content class="right-dock-menu" data-ui="terminal-more-list">
+                <DropdownMenu.Content
+                  class="right-dock-menu"
+                  data-ui="terminal-more-list"
+                  onCloseAutoFocus={(event) => {
+                    if (!pendingRenameFocus) return
+                    pendingRenameFocus = false
+                    event.preventDefault()
+                    queueMicrotask(() => {
+                      const target = bindings.renameInputRef
+                      if (!target?.isConnected) return
+                      target.focus({ preventScroll: true })
+                      target.select()
+                    })
+                  }}
+                >
                   <DropdownMenu.Item
                     as="button"
                     type="button"
@@ -382,7 +398,10 @@ export function PaneToolbar(input: {
                     type="button"
                     class="right-dock-menu-item"
                     data-ui="terminal-rename"
-                    onSelect={openRename}
+                    onSelect={() => {
+                      pendingRenameFocus = true
+                      openRename()
+                    }}
                   >
                     <Icon name="edit" size="compact" />
                     <span>{t("terminal.rename")}</span>

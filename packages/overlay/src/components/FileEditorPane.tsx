@@ -1,5 +1,5 @@
 import { For, onCleanup, Show } from "solid-js"
-import { fileEditorNavigationBlocked, fileEditorReserved, requestFileExplorerFolder } from "../services/file-workbench"
+import { fileEditorNavigationBlocked, fileEditorReserved, requestFileExplorerFolder, selectFileTab } from "../services/file-workbench"
 import { DocumentSelectionActions } from "./DocumentSelectionActions"
 import { DocumentOutputActions } from "./DocumentOutputActions"
 import { MarkdownWritingToolbar } from "./MarkdownWritingToolbar"
@@ -134,6 +134,12 @@ export function FileEditorPane(props: FileEditorPaneProps) {
       }}
       role={expanded() ? "dialog" : undefined}
       aria-label={expanded() ? fileTitle() : t("file_editor.title")}
+      onPointerDown={() => {
+        if (props.active()) selectFileTab(props.tabID)
+      }}
+      onFocusIn={() => {
+        if (props.active()) selectFileTab(props.tabID)
+      }}
       onKeyDown={(event) => {
         if (event.defaultPrevented || isImeKeyboardEvent(event) || !(event.ctrlKey || event.metaKey)) return
         const key = event.key.toLowerCase()

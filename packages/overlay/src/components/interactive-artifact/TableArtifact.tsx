@@ -277,13 +277,19 @@ export function TableArtifact(props: TableArtifactProps) {
                     {(cell) => {
                       const sourceRecord = row.index + 1
                       const column = cell.column.id
-                      const begin = () => editor()?.begin({ sourceRecord, column, originalValue: String(cell.getValue() ?? "") })
+                      const rawText = String(cell.getValue() ?? "")
+                      const begin = () => editor()?.begin({ sourceRecord, column, originalValue: rawText })
                       return <td data-ui={props.selection ? "table-cell" : undefined}
                         data-source-record={props.selection ? sourceRecord : undefined}
                         data-column-id={props.selection ? column : undefined}
                         data-column={props.selection ? cell.column.getIndex() + 1 : undefined}
                         tabIndex={editor() ? 0 : undefined}
-                        onDblClick={event => { if (event.target === event.currentTarget) begin() }}
+                        onDblClick={event => {
+                          const target = event.target as HTMLElement | null
+                          if (target === event.currentTarget || target?.classList.contains("msg-artifact-table__cell-clamp")) {
+                            begin()
+                          }
+                        }}
                         onKeyDown={event => {
                           if (event.target === event.currentTarget && editor()?.ready && !event.defaultPrevented && isFormSubmitShortcut(event, false)) {
                             event.preventDefault()
@@ -291,7 +297,15 @@ export function TableArtifact(props: TableArtifactProps) {
                           }
                         }}>
                         <Show when={editor()?.active?.sourceRecord === sourceRecord && editor()?.active?.column === column}
-                          fallback={flexRender(cell.column.columnDef.cell, cell.getContext())}>
+                          fallback={
+                            props.embedded ? (
+                              <div class="msg-artifact-table__cell-clamp" title={rawText}>
+                                {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                              </div>
+                            ) : (
+                              flexRender(cell.column.columnDef.cell, cell.getContext())
+                            )
+                          }>
                           {editor()?.render()}
                         </Show>
                       </td>

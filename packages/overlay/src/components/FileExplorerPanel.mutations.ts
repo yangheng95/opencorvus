@@ -3,9 +3,9 @@ import { filePathLabel } from "@opencorvus-ai/util/file-path-label"
 import { createClipboardCopy } from "./ui/clipboard-copy"
 import { showAppDialog } from "../services/app-dialog"
 import {
-  copyFileItem, fileEditorReserved, FileEditorAdmissionError, createFileItem, deleteFileItem,
-  moveFileItem, openFileEditor, requestFileExplorerFolder, uploadDroppedFiles, type FileCopyResult,
-  type FileDeleteResult, type FileMoveResult, type FileNode,
+  approveDestructiveDeleteTabs, copyFileItem, dirtyOpenFileTabsMatchingTargets, fileEditorReserved,
+  FileEditorAdmissionError, createFileItem, deleteFileItem, moveFileItem, openFileEditor, requestFileExplorerFolder,
+  uploadDroppedFiles, type FileCopyResult, type FileDeleteResult, type FileMoveResult, type FileNode,
 } from "../services/file-workbench"
 import { isWindowsPath, normalizeProjectFilePath, projectFileLocation } from "../utils/server-path"
 import { localeTag, t } from "../utils/i18n"
@@ -611,28 +611,48 @@ export function createExplorerMutations(
     }
     const targets = topLevelActionSelections(items)
     await runMutation("delete", scope, async (ownsOperation, outcome) => {
+      const dirtyTabs = dirtyOpenFileTabsMatchingTargets(targets, scope.directory)
+      const hasDirty = dirtyTabs.length > 0
+      const formattedCount = new Intl.NumberFormat(localeTag()).format(items.length)
+      const formattedDirtyCount = new Intl.NumberFormat(localeTag()).format(dirtyTabs.length)
+      const message =
+        items.length === 1
+          ? hasDirty
+            ? t("explorer.delete_dirty_message", { path: filePathLabel(items[0]?.path ?? "") })
+            : t("explorer.delete_message", { path: filePathLabel(items[0]?.path ?? "") })
+          : hasDirty
+            ? t("explorer.delete_many_dirty_message", { count: formattedCount, dirtyCount: formattedDirtyCount })
+            : t("explorer.delete_many_message", { count: formattedCount })
       const result = await showAppDialog({
         kind: "file-delete",
         title: t("explorer.delete"),
-        message:
-          items.length === 1
-            ? t("explorer.delete_message", { path: filePathLabel(items[0]?.path ?? "") })
-            : t("explorer.delete_many_message", { count: new Intl.NumberFormat(localeTag()).format(items.length) }),
-        okLabel: t("explorer.confirm_delete"),
+        message,
+        okLabel: hasDirty ? t("explorer.confirm_delete_discard") : t("explorer.confirm_delete"),
         okTone: "danger",
         cancel: true,
       })
       if (!result.confirmed || !ownsOperation()) return
+      const releaseDeleteApproval =
+        dirtyTabs.length > 0
+          ? approveDestructiveDeleteTabs(
+              dirtyTabs.map((tab) => tab.id),
+              scope.authority,
+            )
+          : undefined
       const deleted: FileDeleteResult[] = []
       outcome.completed = deleted
-      for (const item of targets) {
-        if (!ownsOperation()) return
-        try {
-          deleted.push(await deleteFileItem(item, scope))
-        } catch (error) {
-          recordOperationFailure(outcome, { phase: "member", path: item.path, error })
-          break
+      try {
+        for (const item of targets) {
+          if (!ownsOperation()) return
+          try {
+            deleted.push(await deleteFileItem(item, scope))
+          } catch (error) {
+            recordOperationFailure(outcome, { phase: "member", path: item.path, error })
+            break
+          }
         }
+      } finally {
+        releaseDeleteApproval?.()
       }
       if (deleted.length > 0)
         outcome.refresh = await applyDeleteResults(

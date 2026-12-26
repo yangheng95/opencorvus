@@ -32,6 +32,8 @@ import { batch } from "solid-js"
 import { setRightDockVisible } from "../store/right-dock"
 import type { MissionManualCreateRequest, MissionCreateRequest } from "../components/MissionCreateDialog"
 import { currentOpenCorvusModel, currentOpenCorvusVariant, selectTask } from "../services/task"
+import { loadedConnectedModelIDs } from "../services/composer-model"
+import { settingsStore } from "../store/settings"
 import { reportOverlayRuntimeError } from "./diagnostics"
 import type { WorkLedgerRenamePresentation } from "../components/WorkLedger"
 
@@ -75,11 +77,21 @@ export async function createMissionBoardDraft(input: MissionManualCreateRequest)
   return created
 }
 
+function validExplicitModel(candidate: unknown): string | undefined {
+  if (typeof candidate !== "string") return undefined
+  const trimmed = candidate.trim()
+  if (!trimmed || !trimmed.includes("/") || trimmed !== candidate) return undefined
+  const connected = loadedConnectedModelIDs()
+  if (connected && !connected.has(trimmed)) return undefined
+  return trimmed
+}
+
 function missionComposerSelection(directory: string) {
-  if (!directory.trim() || projectDirectoryKey(directory) !== projectDirectoryKey(activeDirectory())) {
-    return { model: undefined, variant: undefined }
-  }
-  return { model: currentOpenCorvusModel(), variant: currentOpenCorvusVariant() }
+  const sameProject = Boolean(directory.trim() && projectDirectoryKey(directory) === projectDirectoryKey(activeDirectory()))
+  const activeModel = sameProject ? currentOpenCorvusModel() : undefined
+  const model = activeModel ?? validExplicitModel(settingsStore.lastSelectedModel)
+  const variant = sameProject && activeModel ? currentOpenCorvusVariant() : undefined
+  return { model, variant }
 }
 
 export async function createMissionBoardWithAI(input: MissionCreateRequest): Promise<void> {

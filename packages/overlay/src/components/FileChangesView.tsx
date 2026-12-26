@@ -44,6 +44,19 @@ export function FileChangesView(props: FileChangesViewProps) {
     onFilterKeyDown,
   } = createFileChangesModel(props)
 
+  const hasActiveFilter = createMemo(
+    () =>
+      Boolean(filterQuery().trim()) ||
+      statusFilter() !== "all" ||
+      hideNonTextFiles() ||
+      hideReviewed(),
+  )
+  const distinctFileCount = createMemo(() => new Set(allRows().map((row) => row.item.file)).size)
+  const unreviewedTargetCount = createMemo(() => {
+    const scopeRows = hasActiveFilter() ? filteredRows() : allRows()
+    return scopeRows.filter((row) => !isRowViewed(row)).length
+  })
+
   return (
     <div class="file-changes-view">
       <Show when={props.showHeading}>
@@ -62,7 +75,14 @@ export function FileChangesView(props: FileChangesViewProps) {
       </Show>
       <Show when={files().length > 0}>
         <div class="changes-summary">
-          <span>{tc("files.recorded_count", allRows().length, { count: allRows().length.toLocaleString(localeTag()) })}</span>
+          <span data-ui="changes-summary-count">
+            {distinctFileCount() !== allRows().length
+              ? t("files.recorded_files_and_records", {
+                  files: distinctFileCount().toLocaleString(localeTag()),
+                  records: allRows().length.toLocaleString(localeTag()),
+                })
+              : tc("files.recorded_count", allRows().length, { count: allRows().length.toLocaleString(localeTag()) })}
+          </span>
           <span class="changes-total">
             <Show when={summaryCommitRef()}>
               <span class="changes-commit" title={`${t("chat.git.commit")} ${summaryCommitRef()}`}>
@@ -101,17 +121,27 @@ export function FileChangesView(props: FileChangesViewProps) {
               })}
             </span>
           </span>
-          <Show when={allRows().length > 1 && reviewedCount() < allRows().length}>
+          <Show when={allRows().length > 1 && unreviewedTargetCount() > 0}>
             <Button
               type="button"
               variant="ghost"
               size="sm"
               tone="neutral"
               data-ui="changes-mark-all-reviewed"
-              title={t("files.mark_all_reviewed_hint")}
+              title={
+                hasActiveFilter()
+                  ? t("files.mark_visible_reviewed_hint", {
+                      count: filteredRows().length.toLocaleString(localeTag()),
+                    })
+                  : t("files.mark_all_reviewed_hint")
+              }
               onClick={markAllReviewed}
             >
-              {t("files.mark_all_reviewed")}
+              {hasActiveFilter()
+                ? t("files.mark_visible_reviewed", {
+                    count: filteredRows().length.toLocaleString(localeTag()),
+                  })
+                : t("files.mark_all_reviewed")}
             </Button>
           </Show>
           <Show when={reviewedCount() > 0}>
@@ -354,7 +384,20 @@ export function FileChangesView(props: FileChangesViewProps) {
                       return node
                     }
 
-                    return (
+                    const hasActiveFilter = createMemo(
+    () =>
+      Boolean(filterQuery().trim()) ||
+      statusFilter() !== "all" ||
+      hideNonTextFiles() ||
+      hideReviewed(),
+  )
+  const distinctFileCount = createMemo(() => new Set(allRows().map((row) => row.item.file)).size)
+  const unreviewedTargetCount = createMemo(() => {
+    const scopeRows = hasActiveFilter() ? filteredRows() : allRows()
+    return scopeRows.filter((row) => !isRowViewed(row)).length
+  })
+
+  return (
                       <Show
                         when={filteredRows().length > 0}
                         fallback={<p class="empty-hint changes-empty-hint">{t("files.no_matches")}</p>}
@@ -382,26 +425,35 @@ export function FileChangesView(props: FileChangesViewProps) {
                                           </div>
                                         </Show>
                                       }>
-                                        {scope => (
-                                          <div class="git-section-header">
-                                            <button type="button" aria-expanded={!collapsed().has(key)}
-                                              onClick={() => toggleScope(key)} onKeyDown={event => event.stopPropagation()}>
-                                              <Icon name={collapsed().has(key) ? "chevron" : "chevron-down"} size="compact" />
-                                              {t(scope() === "staged" ? "git_review.staged" : "git_review.changes",
-                                                { count: entry().group.changes.length.toLocaleString(localeTag()) })}
-                                            </button>
-                                            <button type="button" disabled={!entry().group.changes.length}
-                                              aria-disabled={props.git?.busy || undefined}
-                                              aria-busy={props.git?.busy || undefined}
-                                              data-ui={scope() === "staged" ? "git-unstage-all" : "git-stage-all"}
-                                              onKeyDown={event => event.stopPropagation()}
-                                              onClick={() => {
-                                                if (!props.git?.busy) props.git?.index(scope(), { paths: entry().group.changes.map(item => item.file) })
-                                              }}>
-                                              {t(scope() === "staged" ? "git_review.unstage_all" : "git_review.stage_all")}
-                                            </button>
-                                          </div>
-                                        )}
+                                        {scope => {
+                                          const visiblePaths = () => entry().rows.map((row) => row.item.file)
+                                          const isFilteredScope = () => entry().rows.length < entry().group.changes.length
+                                          return (
+                                            <div class="git-section-header">
+                                              <button type="button" aria-expanded={!collapsed().has(key)}
+                                                onClick={() => toggleScope(key)} onKeyDown={event => event.stopPropagation()}>
+                                                <Icon name={collapsed().has(key) ? "chevron" : "chevron-down"} size="compact" />
+                                                {t(scope() === "staged" ? "git_review.staged" : "git_review.changes",
+                                                  { count: entry().group.changes.length.toLocaleString(localeTag()) })}
+                                              </button>
+                                              <button type="button" disabled={!visiblePaths().length}
+                                                aria-disabled={props.git?.busy || undefined}
+                                                aria-busy={props.git?.busy || undefined}
+                                                data-ui={scope() === "staged" ? "git-unstage-all" : "git-stage-all"}
+                                                data-scope={isFilteredScope() ? "visible" : "all"}
+                                                onKeyDown={event => event.stopPropagation()}
+                                                onClick={() => {
+                                                  if (!props.git?.busy) props.git?.index(scope(), { paths: visiblePaths() })
+                                                }}>
+                                                {isFilteredScope()
+                                                  ? t(scope() === "staged" ? "git_review.unstage_visible" : "git_review.stage_visible", {
+                                                      count: visiblePaths().length.toLocaleString(localeTag()),
+                                                    })
+                                                  : t(scope() === "staged" ? "git_review.unstage_all" : "git_review.stage_all")}
+                                              </button>
+                                            </div>
+                                          )
+                                        }}
                                       </Show>
                                       <div class="changes-list-chunk" data-group-id={entry().group.id} data-active={String(!collapsed().has(key))}>
                                         <For each={collapsed().has(key) ? [] : entry().rows.map((row) => row.key)}>

@@ -151,6 +151,7 @@ const admission = createTabAdmission(registry)
 const { prepareFileTabsAdmission, runTabAdmission } = admission
 export const {
   fileEditorAdmissionPhase, fileEditorReserved, fileEditorNavigationBlockedTabID, fileEditorNavigationBlocked,
+  approveDestructiveDeleteTabs,
 } = admission
 const { fileEditorRevealRevision } = admission
 export const {
@@ -206,6 +207,26 @@ export function dirtyOpenFilePathsForDirectory(directory: string): string[] {
     if (owners.get(tab.id)?.isDirty()) paths.push(tab.target.path)
   }
   return paths
+}
+
+export function dirtyOpenFileTabsMatchingTargets(
+  targets: readonly { path: string; type?: string }[],
+  directory: string,
+): OpenFileTab[] {
+  const dirKey = projectDirectoryKey(directory.trim())
+  if (!dirKey || targets.length === 0) return []
+  const normalizedTargets = targets
+    .map((item) => normalizeProjectFilePath(item.path, directory))
+    .filter((value) => value.length > 0)
+  if (normalizedTargets.length === 0) return []
+  const owners = fileEditorOwners()
+  return openFileTabs().filter((tab) => {
+    if (tab.target.attachment || tab.target.sourceAbsolutePath) return false
+    if (projectDirectoryKey(tab.target.directory) !== dirKey) return false
+    if (!owners.get(tab.id)?.isDirty()) return false
+    const tabPath = normalizeProjectFilePath(tab.target.path, directory)
+    return normalizedTargets.some((targetPath) => tabPath === targetPath || tabPath.startsWith(`${targetPath}/`))
+  })
 }
 
 export function openFilePathsForDirectory(directory: string): string[] {

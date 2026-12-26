@@ -101,6 +101,11 @@ export function WorkspaceTablePreview(props: {
     return false
   }
 
+  const syncPendingDirty = () => {
+    const cell = editing()
+    props.onPending(cell && buffer !== cell.originalValue ? commit : undefined)
+  }
+
   const editor: TableEditor = {
     get active() { return editing() },
     get ready() { return props.canStart && !editing() },
@@ -111,7 +116,7 @@ export function WorkspaceTablePreview(props: {
       setFailure("")
       buffer = cell.originalValue
       setEditing({ ...cell, owner: props.owner, doc })
-      props.onPending(commit)
+      props.onPending(undefined)
     },
     append() {
       const doc = document()
@@ -145,7 +150,11 @@ export function WorkspaceTablePreview(props: {
             el.value = buffer
             queueMicrotask(() => { if (el === input && el.isConnected) { el.focus(); el.select() } })
           }}
-          onInput={event => { buffer = cellInputValue(buffer, event.currentTarget.value); setFailure("") }}
+          onInput={event => {
+            buffer = cellInputValue(buffer, event.currentTarget.value)
+            syncPendingDirty()
+            setFailure("")
+          }}
           onCompositionStart={() => { composing = true }}
           onCompositionEnd={() => { composing = false; setFailure("") }}
           onKeyDown={event => {
@@ -161,6 +170,7 @@ export function WorkspaceTablePreview(props: {
             if (isNewline) {
               el.setRangeText("\n", el.selectionStart, el.selectionEnd, "end")
               buffer = cellInputValue(buffer, el.value)
+              syncPendingDirty()
               return
             }
             const td = el.closest("td")
