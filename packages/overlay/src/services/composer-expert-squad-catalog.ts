@@ -161,10 +161,18 @@ export function createComposerReferenceCatalogSnapshotFromSettled(
   }
 
   if (results.chatCapability.status === "fulfilled") {
-    chatSkills = results.chatCapability.value.skills.installed.map((skill) => ({
-      name: skill.name,
-      description: skill.description,
-    }))
+    const blockedSources = new Set(["explicit_disabled", "policy_denied", "incompatible"])
+    const blockedRefs = new Set(
+      results.chatCapability.value.skills.items
+        .filter((item) => item.override === "disabled" || blockedSources.has(item.source))
+        .map((item) => item.ref),
+    )
+    chatSkills = results.chatCapability.value.skills.installed
+      .filter((skill) => !blockedRefs.has(skill.name))
+      .map((skill) => ({
+        name: skill.name,
+        description: skill.description,
+      }))
   } else {
     chatSkills = []
     problems.push(requestProblem("chat-skills", results.chatCapability.reason))

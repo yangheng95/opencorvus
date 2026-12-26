@@ -46,6 +46,7 @@ export interface WorkspaceSearchOptions {
   caseSensitive: boolean
   regex: boolean
   wholeWord?: boolean
+  path?: string
   glob?: string
   includeGlob?: string
   excludeGlob?: string
@@ -63,8 +64,10 @@ export interface WorkspaceSearchExternalRequest {
   selectionEpoch: number
   id: number
   directory: string
+  folderPath?: string
   includeGlob?: string
   excludeGlob?: string
+  openEditorsOnly?: boolean
   query?: string
 }
 
@@ -78,8 +81,10 @@ export { workspaceSearchRequest }
 
 export function requestWorkspaceSearch(input: {
   directory: string
+  folderPath?: string
   includeGlob?: string
   excludeGlob?: string
+  openEditorsOnly?: boolean
   query?: string
 }): void {
   const directory = input.directory.trim()
@@ -89,8 +94,10 @@ export function requestWorkspaceSearch(input: {
     authority: captureApiAuthority(),
     selectionEpoch: boardStore.selectEpoch,
     directory,
+    ...(input.folderPath !== undefined ? { folderPath: input.folderPath } : {}),
     ...(input.includeGlob !== undefined ? { includeGlob: input.includeGlob } : {}),
     ...(input.excludeGlob !== undefined ? { excludeGlob: input.excludeGlob } : {}),
+    ...(input.openEditorsOnly !== undefined ? { openEditorsOnly: input.openEditorsOnly } : {}),
     ...(input.query !== undefined ? { query: input.query } : {}),
   })
 }
@@ -273,7 +280,7 @@ export function windowHighlightSegments(
 
 type ReplaceScope = Readonly<{ directory: string; selectionEpoch: number; authority: ApiAuthority }>
 type OwnsPlan = (scope: ReplaceScope) => boolean
-type ReplaceOptions = Pick<WorkspaceSearchOptions, "pattern" | "caseSensitive" | "regex" | "wholeWord" | "glob"> & {
+type ReplaceOptions = Pick<WorkspaceSearchOptions, "pattern" | "caseSensitive" | "regex" | "wholeWord" | "path" | "glob"> & {
   replacement: string
   preserveCase?: boolean
 }
@@ -307,7 +314,8 @@ export async function prepareWorkspaceReplacePlan(
   const { targets, ...options } = input
   const scope = Object.freeze({ ...options, authority: Object.freeze({ ...options.authority }) })
   if (!scope.directory.trim() || !scope.pattern || !currentOwner(scope, ownsPlan)) return
-  const { authority, directory, pattern, caseSensitive, regex, wholeWord, replacement, preserveCase, glob } = scope
+  const { authority, directory, pattern, caseSensitive, regex, wholeWord, replacement, preserveCase, path, glob } = scope
+  const scopedPath = path?.trim()
   const body = {
     scope: "matches",
     pattern,
@@ -316,6 +324,7 @@ export async function prepareWorkspaceReplacePlan(
     wholeWord,
     replacement,
     preserveCase,
+    ...(scopedPath ? { path: scopedPath } : {}),
     glob,
     targets: targets.map(({ path, matches, excludedLines }) => ({
       path, excludedLines: Array.from(excludedLines ?? []),
@@ -440,6 +449,7 @@ export async function searchWorkspaceText(
     return { groups: [], totalMatches: 0, fileCount: 0, truncated: false }
   }
   const limit = Math.max(1, Math.min(499, options.limit ?? DEFAULT_WORKSPACE_SEARCH_LIMIT))
+  const scopedPath = options.path?.trim()
   const glob = options.glob?.trim() || buildWorkspaceSearchGlobParam(options.includeGlob, options.excludeGlob)
   const query: FindTextData["query"] = {
     pattern,
@@ -448,6 +458,7 @@ export async function searchWorkspaceText(
     caseSensitive: options.caseSensitive ? "true" : "false",
     fixedStrings: options.regex ? "false" : "true",
     ...(options.wholeWord ? { wholeWord: "true" } : {}),
+    ...(scopedPath ? { path: scopedPath } : {}),
     ...(glob ? { glob } : {}),
   }
   const params = new URLSearchParams(Object.entries(query).map(([key, value]) => [key, String(value)]))

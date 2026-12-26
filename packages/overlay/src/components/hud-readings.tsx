@@ -12,10 +12,13 @@ import {
   type SessionContextDiagnosticsReport,
 } from "../services/session-context"
 import {
+  cancelSharedDailyUsageRefresh,
   currentDailyUsageReading,
   dailyUsageInvalidationVersion,
-  loadUsageStatistics,
+  loadSessionUsage,
+  refreshSharedDailyUsage,
   userTimeZone,
+  type SessionUsageSummary,
 } from "../services/usage"
 import { activeDirectory } from "../services/workspace"
 import {
@@ -55,11 +58,11 @@ export function createHudReadings(variant: () => HudSurfaceVariant = () => "comp
       : undefined
   }
   const [sessionContext, setSessionContext] = createSignal<SessionContextDiagnosticsReport | null>(null)
+  const [sessionUsage, setSessionUsage] = createSignal<{ sessionID: string; summary: SessionUsageSummary } | null>(null)
   const [sessionContextFetchedAt, setSessionContextFetchedAt] = createSignal(0)
   const [liveClockMs, setLiveClockMs] = createSignal(0)
   const [expandedCategories, setExpandedCategories] = createSignal<Partial<Record<ContextCategoryKey, boolean>>>({})
 
-  let globalController: AbortController | undefined
   let globalDebounceTimer: number | undefined
   let lastContextLoadedKey = ""
   let lastContextLoadedAt = 0
@@ -144,11 +147,16 @@ export function createHudReadings(variant: () => HudSurfaceVariant = () => "comp
 
   const snapshot = createMemo(() => {
     const rtThroughput = targetThroughputState()
+    const target = sessionTarget()
+    const currentUsage = sessionUsage()
+    const authoritativeSessionUsage =
+      target && currentUsage && currentUsage.sessionID === target.sessionID ? currentUsage.summary : null
     return deriveFloatingTelemetrySnapshot({
       preferredScope: preferredScope(),
       hasSelectedConversation: !!selectedSource(),
       sessionUsage: cardTreeStore.usageAggregate,
-      hasTargetSession: !!sessionTarget(),
+      authoritativeSessionUsage,
+      hasTargetSession: !!target,
       targetSessionPrompt: targetSessionPrompt(),
       sessionComposition: sessionContext()?.composition ?? null,
       sessionThroughput: sessionContext()?.throughput ?? null,
@@ -171,8 +179,7 @@ export function createHudReadings(variant: () => HudSurfaceVariant = () => "comp
       window.clearTimeout(globalDebounceTimer)
       globalDebounceTimer = undefined
     }
-    globalController?.abort()
-    globalController = undefined
+    cancelSharedDailyUsageRefresh()
   }
 
   const contextRefresh = createContextRefreshQueue(readSessionContext, SESSION_CONTEXT_LIVE_DEBOUNCE_MS, (run, ms) => {
@@ -180,25 +187,14 @@ export function createHudReadings(variant: () => HudSurfaceVariant = () => "comp
     return () => window.clearTimeout(timer)
   })
 
-  async function refreshGlobalToday(force = false): Promise<void> {
+  async function refreshGlobalToday(force = false, invalidationVersion?: number): Promise<void> {
     if (!appStore.connected) return
-    const cached = globalToday()
-    if (!force && cached && Date.now() - cached.loadedAt < GLOBAL_USAGE_SOFT_DEBOUNCE_MS) return
-    cancelGlobalRefresh()
-    const controller = new AbortController()
-    globalController = controller
-    const authority = captureApiAuthority()
-    try {
-      await loadUsageStatistics({
-        period: "day",
-        signal: controller.signal,
-        authority,
-      })
-    } catch {
-      // Keep previous reading quietly if unavailable.
-    } finally {
-      if (globalController === controller) globalController = undefined
-    }
+    await refreshSharedDailyUsage({
+      force,
+      softDebounceMs: GLOBAL_USAGE_SOFT_DEBOUNCE_MS,
+      invalidationVersion,
+      authority: captureApiAuthority(),
+    })
   }
 
   function refreshSessionContext(force = true) {
@@ -222,28 +218,41 @@ export function createHudReadings(variant: () => HudSurfaceVariant = () => "comp
     const target = sessionTarget()
     if (!appStore.connected || !target) {
       setSessionContext(null)
+      setSessionUsage(null)
       lastContextLoadedKey = ""
       lastContextLoadedAt = 0
       return
     }
     const authority = captureApiAuthority()
     const requestStartedAt = performance.now()
-    try {
-      const report = await loadSessionContextDiagnostics({
+    const [contextResult, usageResult] = await Promise.allSettled([
+      loadSessionContextDiagnostics({
         sessionID: target.sessionID,
         directory: target.directory,
         signal,
         authority,
-      })
-      if (signal.aborted || !isApiAuthorityCurrent(authority)) return
-      setSessionContext(report)
+      }),
+      loadSessionUsage({
+        sessionID: target.sessionID,
+        directory: target.directory,
+        signal,
+        authority,
+      }),
+    ])
+    if (signal.aborted || !isApiAuthorityCurrent(authority)) return
+    if (contextResult.status === "fulfilled") {
+      setSessionContext(contextResult.value)
       setSessionContextFetchedAt(requestStartedAt)
       lastContextLoadedKey = cacheKey
       lastContextLoadedAt = Date.now()
-    } catch {
-      if (signal.aborted || !isApiAuthorityCurrent(authority)) return
+    } else {
       setSessionContext(null)
       setSessionContextFetchedAt(0)
+    }
+    if (usageResult.status === "fulfilled") {
+      setSessionUsage({ sessionID: target.sessionID, summary: usageResult.value })
+    } else if (sessionUsage()?.sessionID !== target.sessionID) {
+      setSessionUsage(null)
     }
   }
 
@@ -256,11 +265,12 @@ export function createHudReadings(variant: () => HudSurfaceVariant = () => "comp
     void refreshGlobalToday(false)
   })
 
-  createEffect(() => {
-    const version = dailyUsageInvalidationVersion()
-    if (!appStore.connected || version === 0) return
-    void refreshGlobalToday(true)
-  })
+  createEffect(
+    on([() => appStore.connected, dailyUsageInvalidationVersion], ([connected, version]) => {
+      if (!connected || version === 0) return
+      void refreshGlobalToday(true, version)
+    }),
+  )
 
   createEffect(() => {
     const tokens = cardTreeStore.usageAggregate.tokens

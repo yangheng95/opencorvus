@@ -73,6 +73,7 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
   const [preserveCase, setPreserveCase] = createSignal(false)
   const [searchHistory, setSearchHistory] = createSignal<string[]>([])
   const [historyCursor, setHistoryCursor] = createSignal(-1)
+  const [folderPath, setFolderPath] = createSignal("")
   const [includeGlob, setIncludeGlob] = createSignal("")
   const [excludeGlob, setExcludeGlob] = createSignal("")
   const [filtersOpen, setFiltersOpen] = createSignal(false)
@@ -125,6 +126,7 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
     selectionEpoch: boardStore.selectEpoch,
     directory: props.directory().trim(), authority: captureApiAuthority(),
     pattern: query(), caseSensitive: caseSensitive(), wholeWord: wholeWord(), regex: regex(),
+    path: folderPath().trim() || undefined,
     glob: buildWorkspaceSearchGlobParam(includeGlob(), excludeGlob()),
   })
   const [accepted, setAccepted] = createSignal<{ query: ReturnType<typeof snapshot>; result: WorkspaceSearchResult }>()
@@ -141,7 +143,9 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
   const currentDirectory = createMemo(() => props.directory().trim())
   const hasQuery = createMemo(() => query().trim().length > 0)
   const regexError = createMemo(() => validateWorkspaceSearchRegex(query(), regex()))
-  const hasFilters = createMemo(() => Boolean(includeGlob().trim() || excludeGlob().trim() || openEditorsOnly()))
+  const hasFilters = createMemo(() =>
+    Boolean(folderPath().trim() || includeGlob().trim() || excludeGlob().trim() || openEditorsOnly()),
+  )
   const combinedGlob = createMemo(() => buildWorkspaceSearchGlobParam(includeGlob(), excludeGlob()))
 
   const visibleGroups = createMemo<WorkspaceSearchFileGroup[]>(() =>
@@ -180,6 +184,7 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
       setReplacing(false)
       setQuery("")
       setReplaceText("")
+      setFolderPath("")
       setIncludeGlob("")
       setExcludeGlob("")
       setOpenEditorsOnly(false)
@@ -195,6 +200,10 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
     if (!req || !props.active()) return
     consumeWorkspaceSearchRequest(req)
     if (!ownsWorkspaceSearchRequest(req, currentDirectory())) return
+    if (req.folderPath !== undefined) {
+      setFolderPath(req.folderPath)
+      if (req.folderPath.trim()) setFiltersOpen(true)
+    }
     if (req.includeGlob !== undefined) {
       setIncludeGlob(req.includeGlob)
       if (req.includeGlob.trim()) setFiltersOpen(true)
@@ -202,6 +211,9 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
     if (req.excludeGlob !== undefined) {
       setExcludeGlob(req.excludeGlob)
       if (req.excludeGlob.trim()) setFiltersOpen(true)
+    }
+    if (req.openEditorsOnly !== undefined) {
+      setOpenEditorsOnly(req.openEditorsOnly)
     }
     if (req.query !== undefined) {
       setQuery(req.query)
@@ -252,7 +264,7 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
         const next = await searchWorkspaceText(
           {
             pattern, caseSensitive: request.caseSensitive, wholeWord: request.wholeWord,
-            regex: request.regex, glob: request.glob,
+            regex: request.regex, path: request.path, glob: request.glob,
             limit: SEARCH_RESULT_LIMIT,
           },
           { directory, authority, signal: controller.signal },
@@ -309,6 +321,7 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
           caseSensitive(),
           wholeWord(),
           regex(),
+          folderPath(),
           combinedGlob(),
           captureApiAuthority().revision,
           boardStore.selectEpoch,
@@ -527,7 +540,8 @@ export function createWorkspaceSearchModel(props: WorkspaceSearchPanelProps) {
   return {
     refs, query, setQuery, replaceText, setReplaceText, replaceOpen, setReplaceOpen, caseSensitive, setCaseSensitive,
     wholeWord, setWholeWord, regex, setRegex, preserveCase, setPreserveCase, searchHistory, setHistoryCursor,
-    includeGlob, setIncludeGlob, excludeGlob, setExcludeGlob, filtersOpen, setFiltersOpen, loading, replacing,
+    folderPath, setFolderPath, includeGlob, setIncludeGlob, excludeGlob, setExcludeGlob, filtersOpen, setFiltersOpen,
+    loading, replacing,
     errorSummary, errorDetails, regexError, replaceFeedback, result, collapsedFiles, openEditorsOnly, setOpenEditorsOnly,
     currentDirectory, hasQuery, hasFilters, visibleGroups, resultsCopy, allCollapsed, runSearch, toggleFileGroup,
     dismissFileGroup, dismissSingleMatch, toggleAllGroups, openMatch, quoteMatch, sendVisibleResultsToChat,

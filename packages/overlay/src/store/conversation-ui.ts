@@ -84,6 +84,11 @@ export type ArtifactTableDisplayState = {
   tableSorting?: { id: string; desc: boolean }[]
   tablePageIndex?: number
 }
+export type ArtifactTreeDisplayState = {
+  query?: string
+  treeNodeID?: string
+  expandedDisclosures?: Record<string, boolean>
+}
 export type ConversationArtifactDisplayState = {
   outputsExpanded?: boolean
   recordsExpanded?: boolean
@@ -132,6 +137,7 @@ const [store, setStore] = createStore({
   artifactModel3dPositions: {} as Record<string, Model3dReadingPosition>,
   artifactNetworkPositions: {} as Record<string, NetworkReadingPosition>,
   artifactTableDisplays: {} as Record<string, ArtifactTableDisplayState>,
+  artifactTreeDisplays: {} as Record<string, ArtifactTreeDisplayState>,
 })
 
 export { store as conversationUiStore }
@@ -167,6 +173,42 @@ export function artifactTableDisplayState(id: string, authority: ApiAuthority): 
 export function setArtifactTableDisplayState(id: string, value: ArtifactTableDisplayState, authority: ApiAuthority): void {
   const key = JSON.stringify([authority.revision, id])
   setStore("artifactTableDisplays", remember(key, { ...store.artifactTableDisplays[key], ...value }))
+}
+
+/** Tree controls belong to the accepted reader, including outside a conversation (`S-07`). */
+export function artifactTreeDisplayState(id: string, authority: ApiAuthority): ArtifactTreeDisplayState | undefined {
+  return store.artifactTreeDisplays[JSON.stringify([authority.revision, id])]
+}
+
+export function setArtifactTreeDisplayState(
+  id: string,
+  value: Pick<ArtifactTreeDisplayState, "query" | "treeNodeID">,
+  authority: ApiAuthority,
+): void {
+  const key = JSON.stringify([authority.revision, id])
+  setStore("artifactTreeDisplays", remember(key, { ...store.artifactTreeDisplays[key], ...value }))
+}
+
+export function artifactTreeDisclosureExpanded(
+  artifactID: string,
+  disclosureKey: string,
+  defaultVal: boolean,
+  authority: ApiAuthority,
+): boolean {
+  const record = store.artifactTreeDisplays[JSON.stringify([authority.revision, artifactID])]
+  return record?.expandedDisclosures?.[disclosureKey] ?? defaultVal
+}
+
+export function setArtifactTreeDisclosureExpanded(
+  artifactID: string,
+  disclosureKey: string,
+  value: boolean,
+  authority: ApiAuthority,
+): void {
+  const key = JSON.stringify([authority.revision, artifactID])
+  const current = store.artifactTreeDisplays[key]
+  const nextDisclosures = { ...(current?.expandedDisclosures ?? {}), [disclosureKey]: value }
+  setStore("artifactTreeDisplays", remember(key, { ...current, expandedDisclosures: nextDisclosures }))
 }
 
 /** Code drafts and their native reading positions retire and expire together. */

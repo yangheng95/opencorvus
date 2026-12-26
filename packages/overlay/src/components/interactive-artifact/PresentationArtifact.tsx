@@ -78,6 +78,53 @@ export function PresentationArtifact(props: {
     localizeDeck()
   }
 
+  const syncHelpOverlayFocus = () => {
+    if (!host) return
+    const helpOverlay = host.querySelector<HTMLElement>(":scope > .r-overlay-help")
+    const helpOpen = Boolean(helpOverlay)
+    for (const child of Array.from(host.children)) {
+      if (!(child instanceof HTMLElement)) continue
+      if (child === helpOverlay) {
+        child.inert = false
+        continue
+      }
+      child.inert = helpOpen
+    }
+    if (helpOverlay) {
+      const viewport = helpOverlay.querySelector<HTMLElement>(".viewport")
+      const closeBtn = helpOverlay.querySelector<HTMLElement>(".r-overlay-close")
+      if (viewport && !viewport.hasAttribute("tabindex")) viewport.setAttribute("tabindex", "0")
+      if (helpOverlay.dataset.helpFocusBound !== "true") {
+        helpOverlay.dataset.helpFocusBound = "true"
+        helpOverlay.addEventListener("keydown", (event) => {
+          if (event.key === "Escape") {
+            event.preventDefault()
+            event.stopPropagation()
+            closeBtn?.click()
+            return
+          }
+          if (event.key !== "Tab") return
+          const focusables = [viewport, closeBtn].filter((node): node is HTMLElement => Boolean(node))
+          if (focusables.length === 0) return
+          event.preventDefault()
+          event.stopPropagation()
+          const currentIndex = focusables.indexOf(host?.ownerDocument.activeElement as HTMLElement)
+          const delta = event.shiftKey ? -1 : 1
+          const nextIndex = currentIndex === -1 ? 0 : (currentIndex + delta + focusables.length) % focusables.length
+          focusables[nextIndex]!.focus({ preventScroll: true })
+        })
+      }
+      if (!helpOverlay.contains(host.ownerDocument.activeElement)) {
+        const focusTarget = viewport ?? closeBtn ?? helpOverlay
+        if (!focusTarget.hasAttribute("tabindex") && focusTarget !== closeBtn) focusTarget.setAttribute("tabindex", "-1")
+        focusTarget.focus({ preventScroll: true })
+      }
+    } else if (host.dataset.helpWasOpen === "true") {
+      host.focus({ preventScroll: true })
+    }
+    host.dataset.helpWasOpen = helpOpen ? "true" : "false"
+  }
+
   const localizeDeck = () => {
     const current = deck
     const element = host
@@ -257,10 +304,14 @@ export function PresentationArtifact(props: {
       syncContent.schedule()
       // Native jump/help panels are appended here; slide navigation replaces
       // only the number link. Descendant text/attribute writes are not watched.
-      labelObserver = new MutationObserver(localizeDeck)
+      labelObserver = new MutationObserver(() => {
+        localizeDeck()
+        syncHelpOverlayFocus()
+      })
       labelObserver.observe(host, { childList: true })
       const counter = host.querySelector(":scope > .slide-number")
       if (counter) labelObserver.observe(counter, { childList: true })
+      syncHelpOverlayFocus()
       scheduleLayout()
     }
   }

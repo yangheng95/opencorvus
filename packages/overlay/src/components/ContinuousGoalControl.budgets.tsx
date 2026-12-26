@@ -203,13 +203,11 @@ export function renderGoalBudgets(form: {
             <TextField.Root as="label" invalid={Boolean(tokenError())}>
               <TextField.Label>{t("continuous_goal.token_budget")}</TextField.Label>
               <TextField.Input
-                type="number"
+                type="text"
+                inputMode="numeric"
                 data-ui="continuous-goal-token-budget"
                 spellcheck={false}
                 autocomplete="off"
-                min="1"
-                max={Number.MAX_SAFE_INTEGER}
-                step="1"
                 required={editing()?.tokenBudget !== undefined}
                 value={tokens()}
                 disabled={readOnly() || editing()?.status === "complete"}
@@ -249,13 +247,11 @@ export function renderGoalBudgets(form: {
             <TextField.Root as="label" invalid={Boolean(turnError())}>
               <TextField.Label>{t("continuous_goal.turn_budget")}</TextField.Label>
               <TextField.Input
-                type="number"
+                type="text"
+                inputMode="numeric"
                 data-ui="continuous-goal-turn-budget"
                 spellcheck={false}
                 autocomplete="off"
-                min="1"
-                max={Number.MAX_SAFE_INTEGER}
-                step="1"
                 required={editing()?.turnBudget !== undefined}
                 value={turns()}
                 disabled={readOnly() || editing()?.status === "complete"}

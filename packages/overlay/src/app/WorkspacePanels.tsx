@@ -377,7 +377,10 @@ export function WorkspacePanels(props: { state: ReturnType<typeof createOverlayS
               const clean = folderPath.replace(/\\/g, "/").replace(/^\/+|\/+$/g, "")
               requestWorkspaceSearch({
                 directory: dir,
-                includeGlob: clean ? `${clean}/**` : "",
+                folderPath: clean,
+                includeGlob: "",
+                excludeGlob: "",
+                openEditorsOnly: false,
               })
               openWorkspaceSearchPanel()
             }}

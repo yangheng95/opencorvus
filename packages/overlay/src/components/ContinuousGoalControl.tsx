@@ -1,4 +1,4 @@
-import { createMemo, Show } from "solid-js"
+import { createMemo, Show, untrack } from "solid-js"
 import { appStore } from "../store/app"
 import { formatErrorDetails } from "../services/diagnostics"
 import { localeTag, t } from "../utils/i18n"
@@ -527,17 +527,21 @@ export function ContinuousGoalControl(props: ContinuousGoalControlProps) {
                 class="oc-goal-popover"
                 data-ui="floating-status-hud-goal-popover"
                 onOpenAutoFocus={(event) => {
+                  const currentMode = untrack(mode)
                   const target =
-                    mode() === "create"
+                    currentMode === "create"
                       ? refs.objectiveField
-                      : mode() === "complete"
+                      : currentMode === "complete"
                         ? refs.completionField
-                        : mode() === "details"
+                        : currentMode === "details"
                           ? refs.detailsObjective
                           : refs.closeControl
                   if (!target?.isConnected || target.matches(':disabled, [aria-disabled="true"]')) return
                   event.preventDefault()
                   target.focus({ preventScroll: true })
+                }}
+                onCloseAutoFocus={(event) => {
+                  if (untrack(mode) !== null) event.preventDefault()
                 }}
               >
                 <div class="oc-goal-popover__header">

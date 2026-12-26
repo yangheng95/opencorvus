@@ -17,7 +17,8 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
   const {
     refs, query, setQuery, replaceText, setReplaceText, replaceOpen, setReplaceOpen, caseSensitive, setCaseSensitive,
     wholeWord, setWholeWord, regex, setRegex, preserveCase, setPreserveCase, searchHistory, setHistoryCursor,
-    includeGlob, setIncludeGlob, excludeGlob, setExcludeGlob, filtersOpen, setFiltersOpen, loading, replacing,
+    folderPath, setFolderPath, includeGlob, setIncludeGlob, excludeGlob, setExcludeGlob, filtersOpen, setFiltersOpen,
+    loading, replacing,
     errorSummary, errorDetails, regexError, replaceFeedback, result, collapsedFiles, openEditorsOnly, setOpenEditorsOnly,
     currentDirectory, hasQuery, hasFilters, visibleGroups, resultsCopy, allCollapsed, runSearch, toggleFileGroup,
     dismissFileGroup, dismissSingleMatch, toggleAllGroups, openMatch, quoteMatch, sendVisibleResultsToChat,
@@ -212,6 +213,31 @@ export function WorkspaceSearchPanel(props: WorkspaceSearchPanelProps) {
 
           <Show when={filtersOpen()}>
             <div class="workspace-search-panel__filters" data-ui="workspace-search-filters">
+              <Show when={folderPath().trim()}>
+                {(scopedFolder) => (
+                  <div class="workspace-search-panel__folder-scope" data-ui="workspace-search-folder-scope">
+                    <Icon name="folder-open" size="compact" />
+                    <span class="workspace-search-panel__folder-scope-path" title={scopedFolder()}>
+                      {scopedFolder()}
+                    </span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      tone="neutral"
+                      data-ui="workspace-search-folder-scope-clear"
+                      title={t("common.clear")}
+                      aria-label={t("common.clear")}
+                      onClick={() => {
+                        setFolderPath("")
+                        focusSearchInput()
+                      }}
+                    >
+                      <Icon name="close" size="compact" />
+                    </Button>
+                  </div>
+                )}
+              </Show>
               <TextField.Root size="sm" class="workspace-search-panel__glob-input">
                 <TextField.Input
                   data-ui="workspace-search-glob"

@@ -23,16 +23,18 @@
 
 .file-editor-header-top {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--ui-gap-sm);
+  column-gap: var(--ui-gap-sm);
+  row-gap: var(--ui-gap-3xs);
   min-width: 0;
   min-height: var(--oc-density-icon-button);
 }
 
 .file-editor-identity {
-  flex: 1 1 auto;
-  min-width: 0;
+  flex: 1 1 calc(110px * var(--ui-scale));
+  min-width: min(100%, calc(110px * var(--ui-scale)));
   display: flex;
   align-items: center;
   gap: var(--ui-gap-xs);
@@ -89,10 +91,11 @@
 }
 
 .file-editor-actions {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
   min-width: 0;
+  max-width: 100%;
   display: inline-flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: var(--ui-gap-3xs);
@@ -108,6 +111,16 @@
   }
 
   .file-editor-revert.oc-button {
+    padding-inline: var(--ui-gap-xs);
+  }
+}
+
+@container file-editor-pane (width < 420px) {
+  .file-editor-add-to-chat > span {
+    display: none;
+  }
+
+  .file-editor-add-to-chat.oc-button {
     padding-inline: var(--ui-gap-xs);
   }
 }
@@ -290,6 +303,10 @@
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
   overflow: hidden;
+}
+
+.file-editor-body[data-md-split="true"]:has(.cm-search) {
+  grid-template-rows: minmax(calc(210px * var(--ui-scale)), 2fr) minmax(calc(72px * var(--ui-scale)), 1fr);
 }
 
 .file-editor-body[data-md-split="true"] > .file-editor-markdown-preview {

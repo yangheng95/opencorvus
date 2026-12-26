@@ -7,11 +7,12 @@ import {
   createArtifactTreeSearch,
   normalizeArtifactTreeQuery,
 } from "../../services/artifact-tree"
+import { captureApiAuthority, type ApiAuthority } from "../../services/api"
 import {
-  conversationArtifactDisplayState,
-  conversationDisclosureExpanded,
-  setConversationArtifactDisplayState,
-  setConversationDisclosureExpanded,
+  artifactTreeDisclosureExpanded,
+  artifactTreeDisplayState,
+  setArtifactTreeDisclosureExpanded,
+  setArtifactTreeDisplayState,
 } from "../../store/conversation-ui"
 import { localeTag, t } from "../../utils/i18n"
 import { isImeKeyboardEvent } from "../../utils/keyboard"
@@ -27,7 +28,7 @@ const branchStateKey = (artifactKey: string, nodeID: string) =>
 const propertiesStateKey = (artifactKey: string, nodeID: string) =>
   JSON.stringify(["artifact-tree-properties", artifactKey, nodeID])
 
-function TreeNodeProperties(props: { node: TreeNode; stateKey: string; query: string }) {
+function TreeNodeProperties(props: { node: TreeNode; stateKey: string; authority: ApiAuthority; query: string }) {
   const entries = createMemo(() => Object.entries(props.node.metadata ?? {}))
   const key = () => propertiesStateKey(props.stateKey, props.node.id)
   const label = () =>
@@ -36,8 +37,8 @@ function TreeNodeProperties(props: { node: TreeNode; stateKey: string; query: st
     <Show when={entries().length}>
       <Disclosure.Root
         class="msg-artifact-tree__properties"
-        open={conversationDisclosureExpanded(key(), Boolean(props.query))}
-        onOpenChange={(open) => setConversationDisclosureExpanded(key(), open)}
+        open={artifactTreeDisclosureExpanded(props.stateKey, key(), Boolean(props.query), props.authority)}
+        onOpenChange={(open) => setArtifactTreeDisclosureExpanded(props.stateKey, key(), open, props.authority)}
       >
         <Disclosure.Trigger
           aria-label={t("artifact.tree.node_properties", {
@@ -76,6 +77,7 @@ function TreeBranch(props: {
   navigate: (event: KeyboardEvent, node: TreeNode, branch: { open: boolean; firstChild?: string; toggle: () => void }) => void
   query: string
   stateKey: string
+  authority: ApiAuthority
 }) {
   let item!: HTMLLIElement
   let trigger: HTMLElement | undefined
@@ -83,7 +85,7 @@ function TreeBranch(props: {
   const descriptionID = createUniqueId()
   const expanded = () => props.isExpanded(props.node.id, props.depth)
   const setExpanded = (open: boolean) =>
-    setConversationDisclosureExpanded(branchStateKey(props.stateKey, props.node.id), open)
+    setArtifactTreeDisclosureExpanded(props.stateKey, branchStateKey(props.stateKey, props.node.id), open, props.authority)
   const children = () => (props.childrenByParent.get(props.node.id) ?? []).filter((node) => props.visible.has(node.id))
   onCleanup(() => props.registerNode(props.node.id, undefined))
   return (
@@ -123,7 +125,7 @@ function TreeBranch(props: {
           <div class="msg-artifact-tree__leaf" ref={leaf}>
             <span>{props.node.label}</span>
             <Show when={props.node.description}>{(description) => <small id={descriptionID}>{description()}</small>}</Show>
-            <TreeNodeProperties node={props.node} stateKey={props.stateKey} query={props.query} />
+            <TreeNodeProperties node={props.node} stateKey={props.stateKey} authority={props.authority} query={props.query} />
           </div>
         }
       >
@@ -133,7 +135,7 @@ function TreeBranch(props: {
             <Show when={props.node.description}>{(description) => <small id={descriptionID}>{description()}</small>}</Show>
           </Disclosure.Trigger>
           <Disclosure.Content>
-            <TreeNodeProperties node={props.node} stateKey={props.stateKey} query={props.query} />
+            <TreeNodeProperties node={props.node} stateKey={props.stateKey} authority={props.authority} query={props.query} />
             <ul role="group">
               <For each={children()}>
                 {(child) => (
@@ -149,6 +151,7 @@ function TreeBranch(props: {
                     navigate={props.navigate}
                     query={props.query}
                     stateKey={props.stateKey}
+                    authority={props.authority}
                   />
                 )}
               </For>
@@ -161,14 +164,15 @@ function TreeBranch(props: {
 }
 
 export function TreeArtifact(props: { payload: TreePayload; stateKey: string; exportFiles?: () => ArtifactExport[]; embedded?: boolean }) {
+  const authority = captureApiAuthority()
   const keyboardHintID = createUniqueId()
   const nodeFocus = new Map<string, () => void>()
   const registerNode = (nodeID: string, focus: (() => void) | undefined) => {
     if (focus) nodeFocus.set(nodeID, focus)
     else nodeFocus.delete(nodeID)
   }
-  const focusNode = (nodeID: string) => setConversationArtifactDisplayState(props.stateKey, { treeNodeID: nodeID })
-  const filter = () => conversationArtifactDisplayState(props.stateKey)?.query ?? ""
+  const focusNode = (nodeID: string) => setArtifactTreeDisplayState(props.stateKey, { treeNodeID: nodeID }, authority)
+  const filter = () => artifactTreeDisplayState(props.stateKey, authority)?.query ?? ""
   const query = createMemo(() => normalizeArtifactTreeQuery(filter()))
   const search = createMemo(() => createArtifactTreeSearch(props.payload.nodes))
   const childrenByParent = createMemo(() => {
@@ -182,13 +186,15 @@ export function TreeArtifact(props: { payload: TreePayload; stateKey: string; ex
   })
   const visible = createMemo(() => search()(query()))
   const roots = createMemo(() => (childrenByParent().get(undefined) ?? []).filter((node) => visible().has(node.id)))
-  const isExpanded = (nodeID: string, depth: number) => conversationDisclosureExpanded(
+  const isExpanded = (nodeID: string, depth: number) => artifactTreeDisclosureExpanded(
+    props.stateKey,
     branchStateKey(props.stateKey, nodeID),
     Boolean(query()) || depth < (props.payload.defaultExpandedDepth ?? 1),
+    authority,
   )
   const navigable = createMemo(() => artifactTreeVisibleNodes(childrenByParent(), visible(), isExpanded))
   const activeID = () => {
-    const current = conversationArtifactDisplayState(props.stateKey)?.treeNodeID
+    const current = artifactTreeDisplayState(props.stateKey, authority)?.treeNodeID
     return navigable().find((node) => node.id === current)?.id ?? navigable()[0]?.id
   }
   const navigate = (event: KeyboardEvent, node: TreeNode, branch: { open: boolean; firstChild?: string; toggle: () => void }) => {
@@ -220,7 +226,7 @@ export function TreeArtifact(props: { payload: TreePayload; stateKey: string; ex
     const next = normalizeArtifactTreeQuery(value)
     const changed = next !== query()
     batch(() => {
-      setConversationArtifactDisplayState(props.stateKey, { query: value })
+      setArtifactTreeDisplayState(props.stateKey, { query: value }, authority)
       // A new query reveals its paths once. Mounting the same query respects
       // the reader's retained branch choices, including a deliberate collapse.
       if (next && changed) {
@@ -228,9 +234,9 @@ export function TreeArtifact(props: { payload: TreePayload; stateKey: string; ex
         for (const node of props.payload.nodes) {
           if (!matching.has(node.id)) continue
           if (childrenByParent().has(node.id))
-            setConversationDisclosureExpanded(branchStateKey(props.stateKey, node.id), true)
+            setArtifactTreeDisclosureExpanded(props.stateKey, branchStateKey(props.stateKey, node.id), true, authority)
           if (Object.keys(node.metadata ?? {}).length)
-            setConversationDisclosureExpanded(propertiesStateKey(props.stateKey, node.id), true)
+            setArtifactTreeDisclosureExpanded(props.stateKey, propertiesStateKey(props.stateKey, node.id), true, authority)
         }
       }
     })
@@ -267,6 +273,7 @@ export function TreeArtifact(props: { payload: TreePayload; stateKey: string; ex
                 navigate={navigate}
                 query={query()}
                 stateKey={props.stateKey}
+                authority={authority}
               />
             )}
           </For>

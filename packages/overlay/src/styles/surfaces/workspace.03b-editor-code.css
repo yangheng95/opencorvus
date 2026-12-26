@@ -14,6 +14,8 @@
 }
 
 .file-editor-view {
+  display: flex;
+  flex-direction: column;
   flex: 1 1 0;
   min-height: 0;
   overflow: hidden;
@@ -200,6 +202,7 @@
 }
 
 .file-editor-code .cm-editor {
+  flex: 1 1 0;
   height: 100%;
   min-height: 0;
   background: var(--chat-canvas);
@@ -217,7 +220,15 @@
 }
 
 .file-editor-code .cm-scroller {
+  flex: 1 1 0;
   line-height: var(--ui-line-height-normal);
+  min-height: calc(72px * var(--ui-scale));
+}
+
+.file-editor-code .cm-panels:has(.cm-search) {
+  flex: 0 1 auto;
+  max-height: min(48%, calc(100% - calc(72px * var(--ui-scale))));
+  overflow-y: auto;
 }
 
 .file-editor-code .cm-content {
