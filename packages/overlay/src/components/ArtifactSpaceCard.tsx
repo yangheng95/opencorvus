@@ -146,8 +146,15 @@ export function ArtifactSpaceCard(props: ArtifactSpaceCardProps) {
 
   const ownerTitle = () => formatLocalizedSessionTitle(props.item.ownerTitle)
 
+  const forkCopyLabel = () => {
+    if (!props.item.isForkCopy) return null
+    return props.item.sessionID && props.item.sessionID !== props.item.ownerID
+      ? t("side_chat.title")
+      : t("chat.git.branch")
+  }
+
   const metaLine = () => {
-    const parts = [props.item.projectName, ownerTitle(), artifactSpaceSubtitle(props.item)]
+    const parts = [props.item.projectName, ownerTitle(), forkCopyLabel(), artifactSpaceSubtitle(props.item)]
     if (props.item.byteSize !== null && props.item.byteSize > 0) {
       parts.push(artifactByteCount(props.item.byteSize))
     }
@@ -165,6 +172,7 @@ export function ArtifactSpaceCard(props: ArtifactSpaceCardProps) {
           data-category={props.item.category}
           data-selected={props.selected ? "true" : undefined}
           data-pinned={props.item.pinned ? "true" : undefined}
+          data-fork-copy={props.item.isForkCopy ? "true" : undefined}
         >
           <div class="artifact-space-card__floating-actions">
             <Button
@@ -204,6 +212,13 @@ export function ArtifactSpaceCard(props: ArtifactSpaceCardProps) {
               </div>
               <div class="artifact-space-card__footer">
                 <span class="artifact-space-badge">{t(artifactSpaceCategoryLabelKey(props.item.category))}</span>
+                <Show when={forkCopyLabel()}>
+                  {(label) => (
+                    <span class="artifact-space-badge artifact-space-badge--muted" data-ui="space-fork-badge">
+                      {label()}
+                    </span>
+                  )}
+                </Show>
                 <Show when={props.item.archived !== null}>
                   <span class="artifact-space-badge artifact-space-badge--muted">{t("space.badge.archived")}</span>
                 </Show>
@@ -241,6 +256,13 @@ export function ArtifactSpaceCard(props: ArtifactSpaceCardProps) {
               <span class="artifact-space-badge">{t(artifactSpaceCategoryLabelKey(props.item.category))}</span>
               <Show when={props.item.sourceKind === "work_office"}>
                 <span class="artifact-space-badge artifact-space-badge--office">{artifactSpaceFormatBadge(props.item)}</span>
+              </Show>
+              <Show when={forkCopyLabel()}>
+                {(label) => (
+                  <span class="artifact-space-badge artifact-space-badge--muted" data-ui="space-fork-badge">
+                    {label()}
+                  </span>
+                )}
               </Show>
               <Show when={props.item.archived !== null}>
                 <span class="artifact-space-badge artifact-space-badge--muted">{t("space.badge.archived")}</span>

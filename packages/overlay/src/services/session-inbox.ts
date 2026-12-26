@@ -15,6 +15,7 @@ import {
   applySessionInboxView,
   isSessionInboxView,
   removePendingInboxSubmission,
+  sessionInboxView,
   type SessionInboxEntry,
   type SessionInboxLane,
   type SessionInboxView,
@@ -52,14 +53,28 @@ export class InboxReceiptError extends Error {
   override readonly name = "InboxReceiptError"
 }
 
-function commitView(sessionID: string, view: SessionInboxView): void {
-  if (!isSessionInboxView(view) || view.sessionID !== sessionID || !applySessionInboxView(view))
+function commitView(sessionID: string, view: SessionInboxView, baselineRevision: number): SessionInboxView {
+  if (!isSessionInboxView(view) || view.sessionID !== sessionID) {
     throw new InboxReceiptError("Invalid or stale Session inbox view")
+  }
+  if (applySessionInboxView(view)) return view
+  const current = sessionInboxView(sessionID)
+  // A live SSE event emitted while the HTTP receipt was in flight can legitimately
+  // advance the local store beyond this response's revision. Only reject responses
+  // that predate the revision already known before the request was issued.
+  if (current && current.revision > view.revision && view.revision >= baselineRevision) {
+    return current
+  }
+  throw new InboxReceiptError("Invalid or stale Session inbox view")
 }
 
-function acceptMutation(sessionID: string, result: { accepted: true; view: SessionInboxView }) {
+function acceptMutation(
+  sessionID: string,
+  result: { accepted: true; view: SessionInboxView },
+  baselineRevision: number,
+): SessionInboxView {
   if (result?.accepted !== true) throw new InboxReceiptError("Missing Session inbox acceptance")
-  commitView(sessionID, result.view)
+  return commitView(sessionID, result.view, baselineRevision)
 }
 
 export async function getSessionInbox(input: {
@@ -69,12 +84,12 @@ export async function getSessionInbox(input: {
 }): Promise<SessionInboxView> {
   const authority = input.authority ?? captureApiAuthority()
   assertApiAuthorityCurrent(authority)
+  const baselineRevision = sessionInboxView(input.sessionID)?.revision ?? 0
   const view = await apiJson<SessionInboxView>(
     directoryScopedPath(`session/${encodeURIComponent(input.sessionID)}/inbox`, input.directory, "get session inbox"),
     { authority },
   )
-  commitView(input.sessionID, view)
-  return view
+  return commitView(input.sessionID, view, baselineRevision)
 }
 
 interface InboxPrompt {
@@ -159,6 +174,7 @@ export async function enqueueSessionInbox(input: InboxPrompt & {
   })
 
   try {
+    const baselineRevision = sessionInboxView(input.sessionID)?.revision ?? 0
     const result = await apiJson<{
       accepted: true
       item: SessionInboxEntry
@@ -174,9 +190,9 @@ export async function enqueueSessionInbox(input: InboxPrompt & {
         body: JSON.stringify({ requestID, ...body }),
       },
     )
-    acceptMutation(input.sessionID, result)
+    const view = acceptMutation(input.sessionID, result, baselineRevision)
     input.onAccepted?.()
-    return result
+    return { ...result, view }
   } finally {
     removePendingInboxSubmission(input.sessionID, requestID)
   }
@@ -195,6 +211,7 @@ async function patchSessionInboxItem(input: {
 }): Promise<SessionInboxView> {
   const authority = input.authority ?? captureApiAuthority()
   assertApiAuthorityCurrent(authority)
+  const baselineRevision = sessionInboxView(input.sessionID)?.revision ?? 0
   const result = await apiJson<{ accepted: true; view: SessionInboxView }>(
     directoryScopedPath(
       `session/${encodeURIComponent(input.sessionID)}/inbox/${encodeURIComponent(input.itemID)}`,
@@ -208,8 +225,7 @@ async function patchSessionInboxItem(input: {
       body: JSON.stringify(input.body),
     },
   )
-  acceptMutation(input.sessionID, result)
-  return result.view
+  return acceptMutation(input.sessionID, result, baselineRevision)
 }
 
 export function editSessionInboxItem(input: {
@@ -263,6 +279,7 @@ export async function removeSessionInboxItem(input: {
 }): Promise<SessionInboxView> {
   const authority = input.authority ?? captureApiAuthority()
   assertApiAuthorityCurrent(authority)
+  const baselineRevision = sessionInboxView(input.sessionID)?.revision ?? 0
   const result = await apiJson<{ accepted: true; view: SessionInboxView }>(
     directoryScopedPath(
       `session/${encodeURIComponent(input.sessionID)}/inbox/${encodeURIComponent(input.itemID)}`,
@@ -274,8 +291,7 @@ export async function removeSessionInboxItem(input: {
       method: "DELETE",
     },
   )
-  acceptMutation(input.sessionID, result)
-  return result.view
+  return acceptMutation(input.sessionID, result, baselineRevision)
 }
 
 export async function clearSessionInbox(input: {
@@ -285,6 +301,7 @@ export async function clearSessionInbox(input: {
 }): Promise<{ removedCount: number; view: SessionInboxView }> {
   const authority = input.authority ?? captureApiAuthority()
   assertApiAuthorityCurrent(authority)
+  const baselineRevision = sessionInboxView(input.sessionID)?.revision ?? 0
   const result = await apiJson<{ accepted: true; removedCount: number; view: SessionInboxView }>(
     directoryScopedPath(`session/${encodeURIComponent(input.sessionID)}/inbox`, input.directory, "clear session inbox"),
     {
@@ -292,8 +309,8 @@ export async function clearSessionInbox(input: {
       method: "DELETE",
     },
   )
-  acceptMutation(input.sessionID, result)
-  return { removedCount: result.removedCount, view: result.view }
+  const view = acceptMutation(input.sessionID, result, baselineRevision)
+  return { removedCount: result.removedCount, view }
 }
 
 export async function resumeSessionInbox(input: {
@@ -303,6 +320,7 @@ export async function resumeSessionInbox(input: {
 }): Promise<{ resumed: boolean; view: SessionInboxView }> {
   const authority = input.authority ?? captureApiAuthority()
   assertApiAuthorityCurrent(authority)
+  const baselineRevision = sessionInboxView(input.sessionID)?.revision ?? 0
   const result = await apiJson<{ accepted: true; resumed: boolean; view: SessionInboxView }>(
     directoryScopedPath(`session/${encodeURIComponent(input.sessionID)}/inbox/resume`, input.directory, "resume session inbox"),
     {
@@ -310,6 +328,6 @@ export async function resumeSessionInbox(input: {
       method: "POST",
     },
   )
-  acceptMutation(input.sessionID, result)
-  return { resumed: result.resumed, view: result.view }
+  const view = acceptMutation(input.sessionID, result, baselineRevision)
+  return { resumed: result.resumed, view }
 }

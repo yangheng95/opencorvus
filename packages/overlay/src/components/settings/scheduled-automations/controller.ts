@@ -5,7 +5,7 @@ import { automationRecurrenceUpdate, buildAutomationRecurrence } from "../../../
 import {
   AutomationWriteUnconfirmedError, AutomationStatusUnconfirmedError, changeAutomationStatus,
   automationDefinitionSubmission, deleteAutomation, hasPendingAutomationRun, automationErrorName, manualRunFailure,
-  runAutomationNow, type AutomationTarget, type AutomationRunSession, type AutomationView,
+  reconcilePendingAutomationRun, runAutomationNow, type AutomationTarget, type AutomationRunSession, type AutomationView,
 } from "../../../services/automations"
 import { createAutomationRefresh } from "../../../services/automation-refresh"
 import { resolveAutomationProjectTargets } from "../../../services/automation-project-targets"
@@ -254,8 +254,27 @@ export function createScheduledAutomationsController(
     }
   }
   createEffect(() => {
-    captureApiAuthority()
-    if (!props.active) untrack(stopWaiting)
+    const authority = captureApiAuthority()
+    if (!props.active) {
+      untrack(stopWaiting)
+      return
+    }
+    const id = selectedID()
+    if (!id || showForm() || busyAction() || !hasUnconfirmedRun(id)) return
+    untrack(() => {
+      const reconciled = reconcilePendingAutomationRun(id)
+      if (!reconciled) return
+      setManualRunRevision((value) => value + 1)
+      const currentError = error()
+      if (
+        currentError?.messageKey === "automations.error.run_unconfirmed" ||
+        currentError?.messageKey === "automations.error.run_pending"
+      ) {
+        setError(null)
+      }
+      void load(id, { background: true, authority })
+      void loadRuns(id)
+    })
     onCleanup(() => untrack(stopWaiting))
   })
 

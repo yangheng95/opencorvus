@@ -80,6 +80,7 @@ export function QueueDock(props: QueueDockProps) {
   }
 
   function renderEntryRow(entry: SessionInboxEntry, index: () => number) {
+    let rowRef: HTMLLIElement | undefined
     const lane = entry.lane
     const editing = () => edits().find((item) => item.id === entry.id)
     const isEditing = () => Boolean(editing())
@@ -89,7 +90,17 @@ export function QueueDock(props: QueueDockProps) {
     })
     const cancelEdit = () => {
       const edit = editing()
-      if (edit) discardInboxEdit(entry.sessionID, edit)
+      if (!edit) return
+      const shouldRestoreFocus = Boolean(
+        rowRef && document.activeElement instanceof HTMLElement && rowRef.contains(document.activeElement),
+      )
+      discardInboxEdit(entry.sessionID, edit)
+      if (shouldRestoreFocus) {
+        queueMicrotask(() => {
+          const target = rowRef?.querySelector<HTMLElement>('[data-ui="queue-dock-edit"]:not(:disabled)')
+          if (target?.isConnected) target.focus()
+        })
+      }
     }
     const showSteerAction = () => lane === "next_turn" && running() && Boolean(view()?.capabilities.steer)
     const showSendNowAction = () => parked()
@@ -139,6 +150,7 @@ export function QueueDock(props: QueueDockProps) {
 
     return (
       <li
+        ref={rowRef}
         class="oc-queue-dock__row"
         data-lane={lane}
         data-editing={isEditing() ? "true" : undefined}

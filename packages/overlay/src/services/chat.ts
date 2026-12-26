@@ -168,8 +168,18 @@ export async function stopChatRequest(): Promise<boolean> {
   if (!request) return false
   assertApiAuthorityCurrent(request.authority)
 
-  abortChatRequest()
+  // Client-side preparation before a remote message ID exists has no remote occurrence yet.
+  if (request.target.kind === "session" && !request.messageID) {
+    abortChatRequest()
+    return true
+  }
+
   await abortChatTargetRemote(request.target, request.authority, request.messageID)
+  if (messageStore.chatRequest?.requestID === request.requestID) {
+    abortChatRequest()
+  } else {
+    request.controller.abort()
+  }
   if (isApiAuthorityCurrent(request.authority) && request.composerDraftKey && request.messageID)
     forgetComposerSubmission(request.composerDraftKey, request.messageID)
   return true

@@ -71,6 +71,7 @@ function SpaceGallery(props: ArtifactSpaceProps & { authority: ReturnType<typeof
   let opener: HTMLElement | undefined
   let queryOwner = new AbortController()
   let consumedIntent: { id: string } | undefined
+  let deepLinkSelectedID: string | null = null
   let consumedRemovalSeq = 0
   const [incoming, setIncoming] = createSignal<{ id: string }>()
   const owns = (owner: AbortController) => !disposed && props.active() && owner === queryOwner &&
@@ -204,6 +205,12 @@ function SpaceGallery(props: ArtifactSpaceProps & { authority: ReturnType<typeof
         setFacets(page.facets)
         setNextCursor(page.nextCursor)
       })
+      if (preserveItems) {
+        const activeID = selectedID()
+        if (activeID && activeID !== deepLinkSelectedID && !page.items.some((row) => row.id === activeID)) {
+          handleCloseInspector()
+        }
+      }
       if (preserveItems && canvas && top !== undefined) canvas.scrollTop = top
     } catch (cause) {
       if (current()) setError(cause)
@@ -269,6 +276,7 @@ function SpaceGallery(props: ArtifactSpaceProps & { authority: ReturnType<typeof
     opener = undefined
     const entry = intent && intent !== consumedIntent ? intent.id : null
     consumedIntent = intent
+    deepLinkSelectedID = entry
     setSelectedID(entry)
     if (active && isApiAuthorityCurrent(authority)) void reload()
   }))
@@ -434,6 +442,7 @@ function SpaceGallery(props: ArtifactSpaceProps & { authority: ReturnType<typeof
   }
 
   const handleSelectItem = (item: ArtifactSpaceItem) => {
+    deepLinkSelectedID = null
     opener = triggerFor(item.id)
     setSelectedID(item.id)
     setDirectSelectedItem(item)
@@ -448,6 +457,7 @@ function SpaceGallery(props: ArtifactSpaceProps & { authority: ReturnType<typeof
     const owner = queryOwner
     const origin = opener
     opener = undefined
+    deepLinkSelectedID = null
     queueMicrotask(() => {
       if (!owns(owner) || selectedID()) return
       const target = origin?.isConnected ? origin : (id && triggerFor(id)) || document.getElementById("artifactSpaceTitle")

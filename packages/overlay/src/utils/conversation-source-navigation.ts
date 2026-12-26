@@ -29,10 +29,21 @@ function expandFoldedTurnProcessIfNeeded(
 /** Resolve original identities within the mounted card, including aggregated runs. */
 export function conversationNavigationTarget(
   container: HTMLElement,
-  request: Pick<ConversationCardScrollRequest, "messageID" | "sourceIdentity" | "payloadIdentity">,
+  request: Pick<ConversationCardScrollRequest, "messageID" | "artifactID" | "sourceIdentity" | "payloadIdentity">,
 ): (() => HTMLElement | null) | null {
   if (!container.isConnected) return null
   expandFoldedTurnProcessIfNeeded(container, request)
+  if (request.artifactID) {
+    const artifactID = request.artifactID
+    return () => {
+      if (!container.isConnected) return null
+      const exact = container.querySelector<HTMLElement>(`[data-artifact-id="${CSS.escape(artifactID)}"]`)
+      if (exact) return exact
+      if (!request.messageID) return container
+      return Array.from(container.querySelectorAll<HTMLElement>("[data-message-ids]"))
+        .find((group) => (JSON.parse(group.dataset.messageIds!) as string[]).includes(request.messageID!)) ?? null
+    }
+  }
   if (request.payloadIdentity) {
     const identity = request.payloadIdentity
     return () => container.isConnected && request.messageID

@@ -34,7 +34,12 @@ export function openArtifactSpace(intent?: ArtifactSpaceNavigationIntent): void 
   queueMicrotask(() => document.getElementById("artifactSpaceTitle")?.focus())
 }
 
-function scheduleMessageAnchorScroll(owns: () => boolean, messageID: string, sessionID?: string | null): void {
+function scheduleMessageAnchorScroll(
+  owns: () => boolean,
+  messageID: string,
+  sessionID?: string | null,
+  artifactID?: string,
+): void {
   if (!messageID) return
   let attempts = 0
   const maxAttempts = 12
@@ -51,6 +56,7 @@ function scheduleMessageAnchorScroll(owns: () => boolean, messageID: string, ses
       void requestConversationCardScroll({
         cardID: card.id,
         messageID,
+        ...(artifactID ? { artifactID } : {}),
         ...(sessionID ? { sessionID } : {}),
         block: "center",
         highlight: true,
@@ -124,7 +130,8 @@ async function navigateToArtifact(item: ArtifactSpaceItem) {
     else if (child.parentID) openSubagentConversation(producer)
     else return
   } else if (item.messageID) {
-    scheduleMessageAnchorScroll(owns, item.messageID, producer)
+    const artifactID = item.locator.kind === "interactive" ? item.locator.artifactID : undefined
+    scheduleMessageAnchorScroll(owns, item.messageID, producer, artifactID)
   }
   return { target, owns }
 }

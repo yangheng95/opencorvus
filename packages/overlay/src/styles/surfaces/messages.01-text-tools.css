@@ -77,11 +77,10 @@
   padding-top: var(--ui-gap-3xs);
 }
 
-/* Zero-rasterization compositor opacity pulse replaces background-clip text loop. */
+/* Keep streaming tool label text at full WCAG AA contrast; pulse only the non-text activity icon. */
 @media (prefers-reduced-motion: no-preference) {
   .msg-work-details[data-active="true"] > [data-ui="work-details-toggle"] .msg-work-details__tool-name {
     color: var(--text-strong);
-    animation: msg-tool-pulse var(--ui-duration-loop-pulse) ease-in-out infinite;
   }
   .msg-work-details[data-active="true"] > [data-ui="work-details-toggle"] .msg-work-details__tool-icon {
     animation: msg-tool-pulse var(--ui-duration-loop-pulse) ease-in-out infinite;

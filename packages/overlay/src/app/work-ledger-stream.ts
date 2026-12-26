@@ -89,13 +89,17 @@ export function handleWorkLedgerStreamEvent(event: WorkLedgerStreamEvent): void 
       event.sourceType === "task.deleted" ||
       event.sourceType === "task.archived" ||
       event.sourceType === "task.restored" ||
-      event.sourceType === "project.updated")
+      event.sourceType === "project.updated" ||
+      event.sourceType === "project.deleted")
   ) {
     bumpArtifactSpaceRefresh(
-      event.sourceType === "session.deleted" || event.sourceType === "task.deleted"
+      event.sourceType === "session.deleted" ||
+        event.sourceType === "task.deleted" ||
+        event.sourceType === "project.deleted"
         ? {
             ...(event.sessionID ? { sessionID: event.sessionID } : {}),
             ...(event.taskID ? { taskID: event.taskID } : {}),
+            ...(event.projectID ? { projectID: event.projectID } : {}),
             ...(event.directory ? { directory: event.directory } : {}),
           }
         : undefined,

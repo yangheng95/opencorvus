@@ -372,12 +372,13 @@
 }
 
 .artifact-space-card__project {
-  flex: 0 1 auto;
+  flex: 0 0 auto;
+  max-width: 55%;
   font-weight: var(--ui-font-weight-medium);
 }
 
 .artifact-space-card__owner {
-  flex: 1 1 auto;
+  flex: 1 1 0;
 }
 
 .artifact-space-card__footer {
@@ -411,7 +412,9 @@
 }
 
 .artifact-space-badge--muted {
-  opacity: 0.78;
+  background: transparent;
+  border: var(--oc-border-width) solid var(--border);
+  color: var(--text-muted);
 }
 
 .artifact-space-badge--archived {

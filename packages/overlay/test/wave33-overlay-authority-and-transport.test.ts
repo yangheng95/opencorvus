@@ -34,7 +34,7 @@ test("caller cancellation and the transport deadline independently settle a read
   expect(server).toBe(caller.signal)
 })
 
-test("a locally cleared request still owns its unconfirmed remote stop until navigation", async () => {
+test("an unconfirmed remote stop retains the active request and owns its error until navigation", async () => {
   await loadLocale("en-US")
   const source = { kind: "session", id: "ses_chat" }
   const scope = () => composerStopScope(captureApiAuthority().revision, "/project", source)
@@ -55,11 +55,12 @@ test("a locally cleared request still owns its unconfirmed remote stop until nav
   const error = await stopChatRequest().catch(error => error)
   expect(error).toBeInstanceOf(Error)
   expect(receipt?.body).toEqual({ kind: "json", value: { expectedInputMessageID: "msg_confirmed" } })
-  expect(messageStore.chatRequest).toBeNull()
+  expect(messageStore.chatRequest?.requestID).toBe("chat")
   expect(operation.owns()).toBe(true)
   source.id = "ses_changed"
   expect(operation.owns()).toBe(false)
   operation.finish()
+  setChatRequest(null)
 })
 
 test("ledger confirmation freezes the stop kind and the observed occurrence", () => {

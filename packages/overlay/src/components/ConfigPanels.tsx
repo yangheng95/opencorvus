@@ -287,6 +287,12 @@ export function createConfigPanels(props: {
                     <SettingsRow align="center" title={t("about.shortcut_zoom_out")} actions={<kbd>Ctrl -</kbd>} />
                     <SettingsRow align="center" title={t("about.shortcut_zoom_reset")} actions={<kbd>Ctrl 0</kbd>} />
                   </Show>
+                  <SettingsRow align="center" title={t("titlebar.file.new_chat")} actions={<kbd>Ctrl+N</kbd>} />
+                  <SettingsRow align="center" title={t("quick_open.title")} actions={<kbd>Ctrl+P</kbd>} />
+                  <SettingsRow align="center" title={t("explorer.browse_project_files")} actions={<kbd>Ctrl+Shift+E</kbd>} />
+                  <SettingsRow align="center" title={t("cmdk.right_dock.search")} actions={<kbd>Ctrl+Shift+F</kbd>} />
+                  <SettingsRow align="center" title={t("cmdk.right_dock.terminal")} actions={<kbd>Ctrl+`</kbd>} />
+                  <SettingsRow align="center" title={t("cmdk.suggested.settings")} actions={<kbd>Ctrl+,</kbd>} />
                   <SettingsRow align="center" title={t("about.shortcut_send")} actions={<kbd>Enter</kbd>} />
                   <SettingsRow align="center" title={t("about.shortcut_newline")} actions={<kbd>Shift+Enter</kbd>} />
                   <SettingsRow align="center" title={t("about.shortcut_close")} actions={<kbd>Esc</kbd>} />
