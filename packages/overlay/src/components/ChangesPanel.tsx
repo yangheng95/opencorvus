@@ -4,6 +4,7 @@
 // FileChangesView renders the result inline below the row.
 
 import { createEffect, createMemo, createResource, createSignal, For, on, onCleanup, Show } from "solid-js"
+import { createSessionChangeGroups } from "./session-change-groups"
 import { GitDrawers, type GitMutation } from "./GitDrawers"
 import { showAppDialog } from "../services/app-dialog"
 import { stageVcs, unstageVcs, discardVcs, createVcsBranch, loadVcsStatus } from "../services/meta"
@@ -20,20 +21,11 @@ import { formatErrorDetails } from "../utils/error-details"
 import { isValidGitBranchName } from "../utils/git"
 import { guardNativeFormEnter, isPlainEscapeKey, shouldStopDropdownFormKeyDown } from "../utils/keyboard"
 import {
-  changeGroupsRevisionKey,
-  currentChangeGroups,
   loadVcsDiffChangeGroups,
   vcsDiffToChangeGroups,
-  resolveCurrentChangeGroups,
   type ChangeGroup,
   type VcsDiffMode,
 } from "../services/diff"
-import {
-  currentConversationFileChangeSource,
-  reduceToolFileChangeGroups,
-  resolveConversationFileChangeSource,
-  mergeChangeGroups,
-} from "../utils/file-change-summary"
 import { FileChangesView } from "./FileChangesView"
 import { ApiError, captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
 import { hasOlderConversationHistory } from "../services/conversation"
@@ -45,7 +37,7 @@ import { Button } from "./ui/Button"
 import { DropdownMenu } from "./ui/DropdownMenu"
 import { Icon } from "./ui/Icon"
 import { SegmentedControl } from "./ui/SegmentedControl"
-import { t } from "../utils/i18n"
+import { feedbackText, t, type LocalizedFeedback } from "../utils/i18n"
 
 export type ReviewScopeMode = "session" | "git" | "branch"
 
@@ -77,11 +69,11 @@ export function ChangesPanel(props: ChangesPanelProps) {
   const [branches, setBranches] = createSignal<VcsBranch[]>([])
   const [branchMenuOpen, setBranchMenuOpen] = createSignal(false)
   const [branchesLoading, setBranchesLoading] = createSignal(false)
-  const [branchesError, setBranchesError] = createSignal<string | null>(null)
+  const [branchesError, setBranchesError] = createSignal<{ details: string } | null>(null)
   const [switchingBranch, setSwitchingBranch] = createSignal(false)
   const [branchFeedback, setBranchFeedback] = createSignal<{
     tone: "success" | "error"
-    message: string
+    message: LocalizedFeedback
     details?: string
   } | null>(null)
   let branchAbortController: AbortController | undefined
@@ -153,44 +145,8 @@ export function ChangesPanel(props: ChangesPanelProps) {
     onCleanup(stop)
   })
 
-  const conversationSource = createMemo(() =>
-    panelActive() && scopeMode() === "session" ? currentConversationFileChangeSource() : undefined,
-  )
-
-  const agentGroups = createMemo<ChangeGroup[]>(() => {
-    const source = conversationSource()
-    return source ? reduceToolFileChangeGroups(source.inputs, source.facts, source.directory) : []
-  })
-
-  const sourceGroups = createMemo<ChangeGroup[]>(() => {
-    if (!panelActive() || scopeMode() !== "session") return []
-    return currentChangeGroups()
-  })
-
-  const sessionRequestKey = createMemo(() => {
-    if (!panelActive() || scopeMode() !== "session") return false
-    const groups = sourceGroups()
-    const agentKey = changeGroupsRevisionKey(agentGroups())
-    return JSON.stringify([
-      captureApiAuthority().revision,
-      boardStore.selectedSource?.kind,
-      boardStore.selectedSource?.id,
-      conversationSource()?.directory,
-      activeTaskID(),
-      agentKey,
-      changeGroupsRevisionKey(groups),
-    ])
-  })
-
-  const [resolvedGroups, { refetch: refetchSession }] = createResource(sessionRequestKey, async (key) => {
-    const source = conversationSource()!
-    const authority = captureApiAuthority()
-    const [agents, persisted] = await Promise.all([
-      resolveConversationFileChangeSource(source, authority),
-      resolveCurrentChangeGroups(),
-    ])
-    return { key, groups: mergeChangeGroups([...agents, ...persisted]) }
-  })
+  const { requestKey: sessionRequestKey, resolved: resolvedGroups, refetch: refetchSession, visible } =
+    createSessionChangeGroups(() => panelActive() && scopeMode() === "session")
 
   const vcsScopeKey = createMemo(() => {
     const mode = scopeMode()
@@ -236,10 +192,7 @@ export function ChangesPanel(props: ChangesPanelProps) {
 
   const groups = createMemo<ChangeGroup[]>(() => {
     if (!panelActive()) return []
-    if (scopeMode() === "session") {
-      const resolved = resolvedGroups.error ? undefined : resolvedGroups.latest
-      return resolved?.key === sessionRequestKey() ? resolved.groups : mergeChangeGroups([...agentGroups(), ...sourceGroups()])
-    }
+    if (scopeMode() === "session") return visible()
     const resolved = resolvedVcsGroups.error ? undefined : resolvedVcsGroups.latest
     return resolved?.scopeKey === vcsScopeKey() ? resolved.groups : []
   })
@@ -316,13 +269,13 @@ export function ChangesPanel(props: ChangesPanelProps) {
         const prereq = error instanceof ApiError && error.status === 412 && error.body && typeof error.body === "object"
           ? error.body as { name?: string; data?: { reason?: string } } : undefined
         if (conflict?.name === "VcsReviewConflictError") {
-          setBranchFeedback({ tone: "error", message: t(conflict.data?.reason === "stash_changed"
-            ? "git_review.stash_changed" : "git_review.file_changed"), details: conflict.data?.target })
+          setBranchFeedback({ tone: "error", message: { key: conflict.data?.reason === "stash_changed"
+            ? "git_review.stash_changed" : "git_review.file_changed" }, details: conflict.data?.target })
         } else if (prereq?.name === "VcsPrerequisiteError" && prereq.data?.reason === "nothing_to_commit") {
-          setBranchFeedback({ tone: "error", message: t("git_review.nothing_to_stash") })
+          setBranchFeedback({ tone: "error", message: { key: "git_review.nothing_to_stash" } })
         } else if (prereq?.name === "VcsPrerequisiteError" && prereq.data?.reason === "invalid_branch") {
-          setBranchFeedback({ tone: "error", message: t("git_review.invalid_branch") })
-        } else setBranchFeedback({ tone: "error", message: t("git_review.failed"), details: formatErrorDetails(error) })
+          setBranchFeedback({ tone: "error", message: { key: "git_review.invalid_branch" } })
+        } else setBranchFeedback({ tone: "error", message: { key: "git_review.failed" }, details: formatErrorDetails(error) })
       }
       return false
     } finally {
@@ -395,7 +348,7 @@ export function ChangesPanel(props: ChangesPanelProps) {
       setBranches(list)
     } catch (error) {
       if (!owns()) return
-      setBranchesError(formatErrorDetails(error) || t("diff.branch.load_failed"))
+      setBranchesError({ details: formatErrorDetails(error) })
     } finally {
       if (!disposed && branchAbortController === controller) {
         setBranchesLoading(false)
@@ -417,14 +370,14 @@ export function ChangesPanel(props: ChangesPanelProps) {
       if (!owns()) return
       setBranchFeedback({
         tone: "success",
-        message: t("diff.branch.switched", { branch }),
+        message: { key: "diff.branch.switched", vars: { branch } },
       })
       setVcsRefreshToken((value) => value + 1)
     } catch (error) {
       if (!owns()) return
       setBranchFeedback({
         tone: "error",
-        message: t("diff.branch.switch_failed", { branch }),
+        message: { key: "diff.branch.switch_failed", vars: { branch } },
         details: formatErrorDetails(error),
       })
     } finally {
@@ -569,7 +522,7 @@ export function ChangesPanel(props: ChangesPanelProps) {
                             data-tone="error"
                             data-ui="changes-branch-error"
                             role="alert"
-                            title={branchesError() ?? undefined}
+                            title={branchesError()?.details || t("diff.branch.load_failed")}
                           >
                             <span>{t("diff.branch.load_failed")}</span>
                             <Button
@@ -687,7 +640,7 @@ export function ChangesPanel(props: ChangesPanelProps) {
               </Button>
             }
           >
-            {feedback().message}
+            {feedbackText(feedback().message)}
           </Feedback>
         )}
       </Show>

@@ -1,5 +1,8 @@
 import { expect, test } from "bun:test"
 import {
+  STREAM_EVENT_MAX_BYTES,
+  STREAM_SOCKET_PROTOCOL,
+  StreamEventOverflowError,
   STREAM_INSTANCE_QUERY_KEY,
   STREAM_SOCKET_METHOD_HEADER,
   STREAM_SOCKET_PATH,
@@ -93,3 +96,43 @@ for (const { name, basePath, input, pathname, query } of cases) {
     }
   })
 }
+
+test("an oversized unfinished event reports its protocol error and closes the live socket", async () => {
+  const original = getServerUrl()
+  const closed = Promise.withResolvers<string>()
+  const events: string[] = []
+  const errors: Error[] = []
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(request, server) {
+      if (request.method === "POST") return Response.json({ ticket: "local-test" })
+      if (server.upgrade(request, { headers: { "Sec-WebSocket-Protocol": STREAM_SOCKET_PROTOCOL } })) return
+      return new Response("Expected WebSocket", { status: 400 })
+    },
+    websocket: {
+      open(socket) {
+        socket.send(JSON.stringify({ type: "response", streaming: true, status: 200, statusText: "OK" }))
+        socket.send(new TextEncoder().encode("data: first\n\ndata: "))
+        const frame = new Uint8Array(STREAM_EVENT_MAX_BYTES / 8).fill(97)
+        for (let i = 0; i < 8; i++) socket.send(frame)
+      },
+      message() {},
+    },
+  })
+  try {
+    configure({ serverUrl: server.url.origin, directory: "" })
+    createTauriTransport("browser").openStream({ path: "work-ledger/events" }, {
+      onEvent: data => events.push(data),
+      onError: error => errors.push(error),
+      onClose: reason => closed.resolve(reason),
+    })
+    expect(await closed.promise).toBe("stream-socket-error")
+    expect(events).toEqual(["first"])
+    expect(errors).toHaveLength(1)
+    expect(errors[0]).toBeInstanceOf(StreamEventOverflowError)
+  } finally {
+    configure({ serverUrl: original, directory: "" })
+    await server.stop(true)
+  }
+})

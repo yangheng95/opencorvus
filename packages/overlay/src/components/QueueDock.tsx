@@ -1,26 +1,10 @@
-import { boardStore } from "../store/board"
-import { createEffect, createMemo, createSignal, createUniqueId, For, onCleanup, Show } from "solid-js"
-import { ApiAuthorityChangedError, ApiError, captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
+import { createMemo, For, Show } from "solid-js"
+import { captureApiAuthority } from "../services/api"
 import {
-  clearSessionInbox,
-  editSessionInboxItem,
-  getSessionInbox,
-  moveSessionInboxItem,
-  promoteSessionInboxItemToSteer,
-  removeSessionInboxItem,
-  resumeSessionInbox,
-  sendNowSessionInboxItem,
+  moveSessionInboxItem, promoteSessionInboxItemToSteer, removeSessionInboxItem, sendNowSessionInboxItem,
 } from "../services/session-inbox"
 import {
-  discardInboxEdit,
-  editInboxDraft,
-  entryEditableText,
-  inboxContent,
-  sessionInboxEdits,
-  sessionInboxView,
-  sessionPendingInboxSubmissions,
-  type InboxEdit,
-  type SessionInboxEntry,
+  discardInboxEdit, editInboxDraft, entryEditableText, inboxContent, type SessionInboxEntry,
 } from "../store/session-inbox"
 import { sizeChat } from "../utils/dom-utils"
 import { isStoredAttachmentUrl } from "../utils/attachment-resource"
@@ -33,231 +17,17 @@ import { Button } from "./ui/Button"
 import { Icon, type IconName } from "./ui/Icon"
 import { createTooltipInputPriority } from "./ui/createTooltipInputPriority"
 import { Tooltip } from "./ui/Tooltip"
+import { createQueueState, type QueueDockProps } from "./QueueDock.state"
 
-export interface QueueDockProps {
-  sessionID: string
-  directory: string
-  busy: boolean
-  parkedEditPending: boolean
-  disabled?: boolean
-}
-
-function inboxConflictName(error: ApiError) {
-  const body = error.body
-  return body && typeof body === "object" && "name" in body ? body.name : undefined
-}
-
-function describeInboxError(error: unknown, fallback: string): string {
-  if (error instanceof ApiError) {
-    if (error.status === 409) {
-      const name = inboxConflictName(error)
-      if (name === "SessionInboxEditConflictError") return t("queue.error_edit_refresh")
-      if (name === "SessionInboxMoveConflictError") return t("queue.error_order_changed")
-      if (name === "SessionInboxItemNotPendingError") return t("queue.error_left")
-      return fallback
-    }
-    if (error.summary) return error.summary
-  }
-  if (error instanceof Error && error.message) return error.message
-  return fallback
-}
+export type { QueueDockProps } from "./QueueDock.state"
 
 export function QueueDock(props: QueueDockProps) {
-  const listID = createUniqueId()
-  let list: HTMLUListElement | undefined
-  const [collapsed, setCollapsed] = createSignal(true)
-  let focusEditorID: string | undefined
-  const [mutatingID, setMutatingID] = createSignal<string | null>(null)
-  const [bulkBusy, setBulkBusy] = createSignal<"resume" | "clear" | null>(null)
-  const [failure, setErrorMessage] = createSignal<{ error: unknown; key: string } | null>(null)
-  const errorMessage = () => {
-    const issue = failure()
-    return issue && describeInboxError(issue.error, t(issue.key))
-  }
-  const occurrence = createMemo(() => JSON.stringify([
-    captureApiAuthority().revision, boardStore.selectEpoch, props.sessionID, props.directory,
-  ]))
-  createEffect(() => {
-    occurrence()
-    setMutatingID(null)
-    setBulkBusy(null)
-    setErrorMessage(null)
-    focusEditorID = undefined
-  })
-  let disposed = false
-  onCleanup(() => {
-    disposed = true
-  })
-
-  const view = createMemo(() => sessionInboxView(props.sessionID))
-  const nextStep = createMemo(() => view()?.nextStep ?? [])
-  const nextTurn = createMemo(() => view()?.nextTurn ?? [])
-  const entries = createMemo(() => {
-    // Reconciliation may detach even a keyed row during a swap. Capture
-    // the focused range before the old order is replaced.
-    onCleanup(preserveEditorSelection)
-    return [...nextStep(), ...nextTurn()]
-  })
-
-  function preserveEditorSelection() {
-    const container = list
-    if (!container) return
-    const doc = container.ownerDocument
-    const editor = doc.activeElement
-    if (!(editor instanceof HTMLTextAreaElement) || !container.contains(editor)) return
-    const { id, selectionStart, selectionEnd, selectionDirection } = editor
-    queueMicrotask(() => {
-      if (!container.isConnected || doc.activeElement !== doc.body) return
-      const current = doc.getElementById(id)
-      if (!(current instanceof HTMLTextAreaElement) || !container.contains(current) || current.disabled) return
-      current.focus({ preventScroll: true })
-      current.setSelectionRange(selectionStart, selectionEnd, selectionDirection)
-    })
-  }
-
-  const edits = () => sessionInboxEdits(props.sessionID)
-  const unsent = createMemo(() => {
-    const pending = new Set(entries().map((entry) => entry.id))
-    return edits().filter((edit) => !pending.has(edit.id))
-  })
-  const pendingSubmissions = createMemo(() => {
-    const admittedRequestIDs = new Set<string>()
-    for (const item of entries()) {
-      if (item.requestID) admittedRequestIDs.add(item.requestID)
-    }
-    return sessionPendingInboxSubmissions(props.sessionID).filter(
-      (submission) => !admittedRequestIDs.has(submission.requestID),
-    )
-  })
-
-  const totalCount = createMemo(() => entries().length + pendingSubmissions().length)
-  const parked = createMemo(() => Boolean(view()?.parked && entries().length))
-  const movable = createMemo(() => parked() ? entries() : nextTurn())
-  const running = createMemo(() => props.busy && !parked())
-  const canMutate = createMemo(() => !props.disabled && Boolean(props.sessionID && props.directory))
-  const anyActionBusy = createMemo(() => mutatingID() !== null || bulkBusy() !== null)
-  const resumeDisabled = () => anyActionBusy() || props.parkedEditPending
-
-  createEffect(() => {
-    if (totalCount() === 0) {
-      setCollapsed(true)
-      setErrorMessage(null)
-    }
-  })
-
-  // Auto-expand whenever the queue becomes parked so the operator immediately sees paused items.
-  createEffect(() => {
-    if (parked()) setCollapsed(false)
-  })
-
-  const interactionActive = createMemo(() => edits().length > 0 || anyActionBusy())
-  const expanded = createMemo(() => !collapsed() || interactionActive())
-  const showHeader = createMemo(() => parked() || totalCount() > 1)
-  const listVisible = createMemo(() => totalCount() === 1 || expanded())
-
-  const formattedCount = createMemo(() => new Intl.NumberFormat(localeTag()).format(totalCount()))
-
-  async function runRowAction(
-    itemID: string,
-    fn: () => Promise<unknown>,
-    fallbackError: string,
-  ): Promise<boolean> {
-    if (!canMutate()) return false
-    const sessionID = props.sessionID
-    const directory = props.directory
-    const authority = captureApiAuthority()
-    const owner = occurrence()
-    const owns = () => !disposed && occurrence() === owner && isApiAuthorityCurrent(authority)
-    setMutatingID(itemID)
-    setErrorMessage(null)
-    try {
-      await fn()
-      return owns()
-    } catch (error) {
-      if (!owns() || error instanceof ApiAuthorityChangedError) return false
-      if (error instanceof ApiError && error.status === 409) {
-        try {
-          await getSessionInbox({ sessionID, directory, authority })
-          // The refreshed row presents the actual versions for comparison.
-          if (inboxConflictName(error) === "SessionInboxEditConflictError") return false
-        } catch {
-          // Keep the draft and report that the latest version could not be read.
-        }
-      }
-      if (owns()) setErrorMessage({ error, key: fallbackError })
-      return false
-    } finally {
-      if (owns()) setMutatingID((current) => (current === itemID ? null : current))
-    }
-  }
-
-  async function saveEdit(current: InboxEdit | undefined, expectedText = current?.original) {
-    if (!current || expectedText === undefined || anyActionBusy()) return
-    const sessionID = props.sessionID
-    const { id, text } = current
-    if (!text.trim()) return
-    const owner = occurrence()
-    const ok = await runRowAction(
-      id,
-      () =>
-        editSessionInboxItem({
-          sessionID,
-          directory: props.directory,
-          itemID: id,
-          expectedText,
-          text,
-          authority: captureApiAuthority(),
-        }),
-      "queue.error_edit_failed",
-    )
-    if (ok && !disposed && owner === occurrence()) discardInboxEdit(sessionID, { id, text })
-  }
-
-  async function handleResumeAll() {
-    if (!canMutate() || resumeDisabled()) return
-    const sessionID = props.sessionID
-    const authority = captureApiAuthority()
-    const owner = occurrence()
-    const owns = () => !disposed && occurrence() === owner && isApiAuthorityCurrent(authority)
-    setBulkBusy("resume")
-    setErrorMessage(null)
-    try {
-      await resumeSessionInbox({
-        sessionID,
-        directory: props.directory,
-        authority,
-      })
-    } catch (error) {
-      if (owns() && !(error instanceof ApiAuthorityChangedError)) {
-        setErrorMessage({ error, key: "queue.error_resume_failed" })
-      }
-    } finally {
-      if (owns()) setBulkBusy((current) => (current === "resume" ? null : current))
-    }
-  }
-
-  async function handleClearAll() {
-    if (!canMutate() || anyActionBusy()) return
-    const sessionID = props.sessionID
-    const authority = captureApiAuthority()
-    const owner = occurrence()
-    const owns = () => !disposed && occurrence() === owner && isApiAuthorityCurrent(authority)
-    setBulkBusy("clear")
-    setErrorMessage(null)
-    try {
-      await clearSessionInbox({
-        sessionID,
-        directory: props.directory,
-        authority,
-      })
-    } catch (error) {
-      if (owns() && !(error instanceof ApiAuthorityChangedError)) {
-        setErrorMessage({ error, key: "queue.error_clear_failed" })
-      }
-    } finally {
-      if (owns()) setBulkBusy((current) => (current === "clear" ? null : current))
-    }
-  }
+  const queue = createQueueState(props)
+  const {
+    listID, setCollapsed, mutatingID, bulkBusy, setErrorMessage, errorMessage, view, nextStep, entries, edits,
+    unsent, pendingSubmissions, totalCount, parked, movable, running, canMutate, anyActionBusy, interactionActive,
+    expanded, showHeader, listVisible, formattedCount, runRowAction, saveEdit, handleResumeAll, handleClearAll,
+  } = queue
 
   const tooltipInput = createTooltipInputPriority()
   function RowAction(action: {
@@ -486,8 +256,8 @@ export function QueueDock(props: QueueDockProps) {
                 queueMicrotask(() => {
                   if (!el.isConnected) return
                   sizeChat(el)
-                  if (focusEditorID === entry.id) {
-                    focusEditorID = undefined
+                  if (queue.focusEditorID === entry.id) {
+                    queue.focusEditorID = undefined
                     el.focus()
                     el.setSelectionRange(el.value.length, el.value.length)
                   }
@@ -546,7 +316,7 @@ export function QueueDock(props: QueueDockProps) {
                       busy={anyActionBusy()}
                       onClick={() => {
                         if (entry.editable) {
-                          focusEditorID = entry.id
+                          queue.focusEditorID = entry.id
                           editInboxDraft(entry)
                         }
                       }}
@@ -753,7 +523,7 @@ export function QueueDock(props: QueueDockProps) {
             )}
           </Show>
 
-          <ul ref={list} id={listID} class="oc-queue-dock__list" hidden={!listVisible()}>
+          <ul ref={queue.list} id={listID} class="oc-queue-dock__list" hidden={!listVisible()}>
             <Show when={listVisible()}>
               <For each={unsent()}>
                 {(edit) => {

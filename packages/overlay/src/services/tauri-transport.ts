@@ -222,9 +222,12 @@ function openSocketStream(input: StreamOpenRequest, handlers: StreamHandlers): S
   let socket: WebSocket | undefined
   let closed = false
   let opened = false
-  let buffer = ""
-  const decoder = new TextDecoder()
-  const decodeFrame = createStreamSocketDecoder()
+  const decodeFrame = createStreamSocketDecoder(data => {
+    if (closed) return
+    try {
+      handlers.onEvent(data)
+    } catch {}
+  })
   const lifecycle = (event: StreamLifecycleDetail) => {
     emitStreamLifecycle({
       ...event,
@@ -261,24 +264,6 @@ function openSocketStream(input: StreamOpenRequest, handlers: StreamHandlers): S
   const timer = setTimeout(() => fail(new Error("stream socket open timeout")), STREAM_SOCKET_OPEN_TIMEOUT_MS)
   ;(timer as { unref?: () => void }).unref?.()
   activeStreamForceClose.add(forceClose)
-  const consume = (chunk: string, flush = false) => {
-    buffer += chunk
-    const blocks = buffer.split(/\r?\n\r?\n/)
-    buffer = flush ? "" : blocks.pop() || ""
-    for (const block of blocks) {
-      if (closed) return
-      const data = block
-        .split(/\r?\n/)
-        .filter((line) => line.startsWith("data:"))
-        .map((line) => line.slice(5).replace(/^ /, ""))
-        .join("\n")
-      if (data) {
-        try {
-          handlers.onEvent(data)
-        } catch {}
-      }
-    }
-  }
   if (input.signal?.aborted) abort()
   else input.signal?.addEventListener("abort", abort, { once: true })
   if (!closed)
@@ -312,10 +297,6 @@ function openSocketStream(input: StreamOpenRequest, handlers: StreamHandlers): S
         if (closed) return
         try {
           const control = decodeFrame(event.data)
-          if (control.type === "data") {
-            consume(decoder.decode(control.bytes, { stream: true }))
-            return
-          }
           if (control.type === "response") {
             if (!control.streaming) return
             opened = true
@@ -326,7 +307,6 @@ function openSocketStream(input: StreamOpenRequest, handlers: StreamHandlers): S
             } catch {}
           } else if (control.type === "error") fail(new Error(control.message))
           else if (control.type === "end") {
-            consume(decoder.decode(), true)
             close("stream-done")
           }
         } catch (error) {

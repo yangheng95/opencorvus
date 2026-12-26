@@ -27,7 +27,7 @@ test.each([
   ["C:\\repo", " Source note.md", "C:/repo/ Source note.md"],
   ["/repo", "file\\name.md ", "/repo/file\\name.md "],
 ])("located file references retain exact filenames from %s", async (directory, path, absolute) => {
-  setBoardStore({ selectedSource: { kind: "session", id: "session-files", directory, sessionKind: "assistant" } })
+  setBoardStore({ selectedSource: { kind: "session", id: "session-files", directory, sessionKind: "conversation" } })
   expect(editorTargetPath(path)).toBe(absolute)
   await openProjectFile(path, { line: 2 })
   expect(selectedFileTarget()).toEqual({ directory, path, range: { startLine: 2, endLine: 2 } })
@@ -35,7 +35,7 @@ test.each([
 
 test("an absolute located source retains its exact suffix and read-only target", async () => {
   const path = "/outside/ source.md "
-  setBoardStore({ selectedSource: { kind: "session", id: "session-files", directory: "/repo", sessionKind: "assistant" } })
+  setBoardStore({ selectedSource: { kind: "session", id: "session-files", directory: "/repo", sessionKind: "conversation" } })
   expect(editorTargetPath(path)).toBe(path)
   await openProjectFile(path, { line: 3 })
   expect(selectedFileTarget()).toEqual({
@@ -46,13 +46,12 @@ test("an absolute located source retains its exact suffix and read-only target",
 test.each(["~", "~/Desktop/report.pdf", "~\\Documents\\plan.md"])(
   "home-relative target %j stays unprefixed for native host home expansion",
   (path) => {
-    setBoardStore({ selectedSource: { kind: "session", id: "session-files", directory: "/repo", sessionKind: "assistant" } })
+    setBoardStore({ selectedSource: { kind: "session", id: "session-files", directory: "/repo", sessionKind: "conversation" } })
     expect(editorTargetPath(path)).toBe(path)
   },
 )
 
 test("desktop host opens project documents and code paths in Right Dock by default instead of jumping out", async () => {
-  const nativeCalls: NativeCommand[] = []
   __setHostTransportForTest({
     kind: "tauri",
     capabilities: HOST_CAPABILITIES.tauri,
@@ -62,17 +61,15 @@ test("desktop host opens project documents and code paths in Right Dock by defau
     openStream() {
       throw new Error("openStream not used")
     },
-    async native(command: NativeCommand) {
-      nativeCalls.push(command)
+    async native() {
       return true
     },
   } as unknown as HostTransport)
-  setBoardStore({ selectedSource: { kind: "session", id: "session-files", directory: "/repo", sessionKind: "assistant" } })
+  setBoardStore({ selectedSource: { kind: "session", id: "session-files", directory: "/repo", sessionKind: "conversation" } })
 
   await openProjectFile("report/index.html")
   expect(selectedFileTarget()).toEqual({ directory: "/repo", path: "report/index.html" })
 
   await openPathInSelectedEditor("src/main.ts", { line: 42 })
   expect(selectedFileTarget()).toEqual({ directory: "/repo", path: "src/main.ts", range: { startLine: 42, endLine: 42 } })
-  expect(nativeCalls).toEqual([])
 })

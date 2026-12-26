@@ -54,6 +54,25 @@ describe("Provider operation scope", () => {
     configure({ directory: "" })
   })
 
+  test("retiring a provider test reaches its transport and a replacement returns the measured model", async () => {
+    const request = new AbortController()
+    const observed = Promise.withResolvers<void>()
+    __setHostTransportForTest({
+      ...transport(),
+      async request<T>({ signal }: TransportRequest): Promise<TransportResponse<T>> {
+        if (!signal) throw new Error("Provider test requires the caller signal")
+        observed.resolve()
+        return new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason)))
+      },
+    })
+    const retired = testProviderConnection("openai", "old", { signal: request.signal })
+    await observed.promise
+    request.abort()
+    await expect(retired).rejects.toMatchObject({ name: "AbortError" })
+    __setHostTransportForTest(transport())
+    await expect(testProviderConnection("openai", "gpt-5")).resolves.toEqual(accepted)
+  })
+
   test("connection test uses the global control plane without an active project", async () => {
     await expect(testProviderConnection("openai", "gpt-5")).resolves.toEqual(accepted)
     expect(requests).toEqual([
@@ -110,7 +129,7 @@ describe("Provider operation scope", () => {
       body: receipt,
     })
     const result = readProviderTestResult((error as ApiError).body)
-    expect(result).toBe((error as ApiError).body)
+    expect((error as ApiError).body).toBe(result)
     expect(result).toEqual(receipt)
   })
 })

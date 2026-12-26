@@ -430,7 +430,7 @@ export function BrowserLiveCanvas(props: { live: Dock }) {
     wheelTimer ??= setTimeout(flushWheel, 50)
   }
   function keydown(event: KeyboardEvent) {
-    if (isImeKeyboardEvent(event) || ["Control", "Meta", "Shift", "Alt", "Dead", "Process"].includes(event.key)) return
+    if (event.key === "Tab" || isImeKeyboardEvent(event) || ["Control", "Meta", "Shift", "Alt", "Dead", "Process"].includes(event.key)) return
     event.preventDefault()
     event.stopPropagation()
     if (tools.inspectMode()) {

@@ -1,4 +1,4 @@
-export function bindTabs(list: HTMLElement) {
+export function bindTabs(list: HTMLElement, onSelect?: (active: HTMLButtonElement) => void) {
   const tabs = [...list.querySelectorAll<HTMLButtonElement>(':scope > [role="tab"]')]
   function select(active: HTMLButtonElement) {
     for (const tab of tabs) {
@@ -9,6 +9,7 @@ export function bindTabs(list: HTMLElement) {
       panel.hidden = !selected
       panel.dataset.active = String(selected)
     }
+    onSelect?.(active)
   }
   tabs.forEach((tab, index) => {
     tab.addEventListener("click", () => select(tab))

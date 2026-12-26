@@ -283,9 +283,6 @@ export function currentChangeGroups(): ChangeGroup[] {
     ? savedSessionChangeGroups(board.changes, board.sessionID)
     : immutableBuildChangeGroups(board)
 }
-export async function resolveCurrentChangeGroups(): Promise<ChangeGroup[]> {
-  return currentChangeGroups()
-}
 export function hasDiffBody(change: FileChange | null | undefined): boolean {
   return (
     !!change &&

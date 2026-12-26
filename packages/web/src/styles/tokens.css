@@ -95,6 +95,8 @@
 
   /* ---- Brand (restrained cobalt precision, zero warm orange clash) ---- */
   --oc-color-brand: #2554e8;
+  --oc-selection-bg: var(--oc-color-brand);
+  --oc-selection-text: var(--oc-color-static-white);
   --oc-color-brand-deep: #173499;
   --oc-color-brand-medium: #3362f0;
   --oc-color-brand-light: #93aef8;
@@ -200,6 +202,8 @@
   --oc-color-text-link: #93b4ff;
 
   --oc-color-brand: #7494ff;
+  --oc-selection-bg: var(--oc-color-brand);
+  --oc-selection-text: var(--oc-color-bg-page);
   --oc-color-brand-deep: #ffffff;
   --oc-color-brand-medium: #ffffff;
   --oc-color-brand-light: #93b4ff;
@@ -265,6 +269,8 @@
     --oc-color-text-link: #93b4ff;
 
     --oc-color-brand: #7494ff;
+    --oc-selection-bg: var(--oc-color-brand);
+    --oc-selection-text: var(--oc-color-bg-page);
     --oc-color-brand-deep: #ffffff;
     --oc-color-brand-medium: #ffffff;
     --oc-color-brand-light: #93b4ff;

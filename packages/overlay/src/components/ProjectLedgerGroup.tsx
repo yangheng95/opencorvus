@@ -242,9 +242,6 @@ export function ProjectLedgerGroup(props: ProjectLedgerGroupProps) {
                 <span class="project-group-parent">{props.directoryHint}</span>
               </Show>
             </span>
-            <span class="project-group-count" aria-label={t("task.project.count", { count: countText() })}>
-              {countText()}
-            </span>
           </Tooltip.Trigger>
           <Show when={hasTooltipSummary()}>
             <Tooltip.Portal>

@@ -1,3 +1,6 @@
+import { createSignal } from "solid-js"
+import { projectDirectoryKey } from "../utils/project-directory"
+import { apiPrincipal, getServerUrl } from "./api-state"
 import { localeTag, t } from "../utils/i18n"
 import {
   ProjectWorktreeDeleteReceipt,
@@ -48,8 +51,9 @@ function projectWorktreesPath(projectDirectory: string): string {
 export async function loadProjectWorktrees(
   projectDirectory: string,
   authority: ApiAuthority = captureApiAuthority(),
+  signal?: AbortSignal,
 ): Promise<ProjectWorktreeInfo[]> {
-  return ProjectWorktreeList.parse(await apiJson<unknown>(projectWorktreesPath(projectDirectory), { authority }))
+  return ProjectWorktreeList.parse(await apiJson<unknown>(projectWorktreesPath(projectDirectory), { authority, signal }))
 }
 
 export async function deleteProjectWorktree(
@@ -88,10 +92,8 @@ export async function deleteProjectWorktrees(
       receipts.push({ directory, occurrenceID, receipt })
     } catch (error) {
       if (error instanceof ApiAuthorityChangedError) {
-        const outcome = error.outcome
-        if (outcome.phase === "response" && outcome.response.ok) {
-          receipts.push({ directory, occurrenceID, receipt: ProjectWorktreeDeleteReceipt.parse(outcome.response.body) })
-        }
+        const accepted = retiredRemoval(error, { directory, occurrenceID })
+        if (accepted) receipts.push(accepted)
         throw Object.assign(error, { receipts, failures })
       }
       failures.push({
@@ -102,4 +104,66 @@ export async function deleteProjectWorktrees(
   }
   if (failures.length > 0) throw new ProjectWorktreeBulkDeleteError({ receipts, failures })
   return receipts
+}
+
+function retiredRemoval(error: ApiAuthorityChangedError, target: Target): WorktreeRemoval | undefined {
+  const outcome = error.outcome
+  if (outcome.phase === "response" && outcome.response.ok) {
+    return { ...target, receipt: ProjectWorktreeDeleteReceipt.parse(outcome.response.body) }
+  }
+}
+
+/** Receipt ownership is fixed at dispatch. Selection only owns presentation. */
+export function createWorktreeCleanupHistory() {
+  type Cleanup = { owner: string; accepted: WorktreeRemoval[]; remaining: string[] }
+  const [cleanups, setCleanups] = createSignal<Cleanup[]>([])
+  function cleanupOwner(directory: string) {
+    captureApiAuthority()
+    const server = new URL(getServerUrl())
+    return JSON.stringify([server.origin, server.pathname, apiPrincipal(), projectDirectoryKey(directory)])
+  }
+
+  async function remove(directory: string, target: Target | Target[], authority: ApiAuthority, owns?: () => boolean) {
+    const owner = cleanupOwner(directory)
+    const targets = Array.isArray(target) ? target : [target]
+    function record(accepted: WorktreeRemoval[]) {
+      const completed = new Set(accepted.map(item => item.occurrenceID))
+      const remaining = targets.filter(item => !completed.has(item.occurrenceID)).map(item => item.directory)
+      if (!accepted.length || (!remaining.length && !accepted.some(item => item.receipt.status === "removed_with_preservation"))) return false
+      setCleanups(previous => [...previous, { owner, accepted, remaining }])
+      return true
+    }
+    try {
+      if (Array.isArray(target)) return record(await deleteProjectWorktrees(directory, target, authority, owns))
+      const receipt = await deleteProjectWorktree(directory, target, authority)
+      return record([{ directory: target.directory, occurrenceID: target.occurrenceID, receipt }])
+    } catch (error) {
+      if (error instanceof ProjectWorktreeBulkDeleteError) record(error.receipts)
+      if (error instanceof ApiAuthorityChangedError) {
+        if (Array.isArray(target)) {
+          if ("receipts" in error) record(error.receipts as WorktreeRemoval[])
+        } else {
+          const accepted = retiredRemoval(error, target)
+          if (accepted) record([accepted])
+        }
+      }
+      throw error
+    }
+  }
+
+  function warning(directory: string) {
+    const owner = cleanupOwner(directory)
+    return cleanups().filter(item => item.owner === owner)
+      .flatMap(({ accepted, remaining }) => [
+        ...(remaining.length ? [t("worktree.cleanup_partial", {
+          accepted: accepted.map(item => item.directory).join(", "), remaining: remaining.join(", "),
+        })] : []),
+        ...accepted.flatMap(({ directory, receipt }) => receipt.status === "removed_with_preservation"
+          ? receipt.preservations.map(({ operation, code, message }) =>
+            t("worktree.preserved", { directory, operation, code, message }))
+          : []),
+      ]).join("\n")
+  }
+
+  return { remove, warning }
 }

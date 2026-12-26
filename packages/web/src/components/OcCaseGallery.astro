@@ -517,7 +517,11 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, "")
   for (const gallery of document.querySelectorAll<HTMLElement>("[data-case-gallery]")) {
     gallery.setAttribute("data-gallery-ready", "")
     const tablist = gallery.querySelector<HTMLElement>('[role="tablist"]')
-    if (tablist) bindTabs(tablist)
+    let pendingSeek: AbortController | undefined
+    function retireSeek() {
+      pendingSeek?.abort()
+      pendingSeek = undefined
+    }
 
     const videos = [...gallery.querySelectorAll<HTMLVideoElement>("[data-demo-video]")]
     const pauseAllExcept = (keep?: HTMLVideoElement) => {
@@ -526,13 +530,10 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, "")
       }
     }
 
-    // Pause inactive players whenever the visitor switches domain tabs.
-    for (const tab of gallery.querySelectorAll<HTMLButtonElement>("[data-case-tab]")) {
-      tab.addEventListener("click", () => pauseAllExcept())
-      tab.addEventListener("keydown", (event) => {
-        if (["ArrowRight", "ArrowLeft", "Home", "End"].includes(event.key)) pauseAllExcept()
-      })
-    }
+    if (tablist) bindTabs(tablist, () => {
+      retireSeek()
+      pauseAllExcept()
+    })
 
     for (const stage of gallery.querySelectorAll<HTMLElement>("[data-demo-player]")) {
       const video = stage.querySelector<HTMLVideoElement>("[data-demo-video]")
@@ -552,14 +553,22 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, "")
         })
       }
 
-      video.addEventListener("play", () => pauseAllExcept(video))
+      const active = () => stage.closest<HTMLElement>("[data-case-panel]")?.dataset.active === "true"
+      video.addEventListener("play", () => {
+        if (!active()) return video.pause()
+        pauseAllExcept(video)
+      })
       video.addEventListener("timeupdate", () => markActiveChapter(video.currentTime))
 
       for (const btn of buttons) {
         btn.addEventListener("click", () => {
+          if (!active()) return
+          retireSeek()
           const target = Number(btn.dataset.seconds || "0")
           pauseAllExcept(video)
           const seekAndPlay = () => {
+            pendingSeek = undefined
+            if (!active()) return
             try {
               video.currentTime = target
             } catch {}
@@ -569,7 +578,8 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, "")
           if (video.readyState >= 1) {
             seekAndPlay()
           } else {
-            video.addEventListener("loadedmetadata", seekAndPlay, { once: true })
+            pendingSeek = new AbortController()
+            video.addEventListener("loadedmetadata", seekAndPlay, { once: true, signal: pendingSeek.signal })
             video.load()
           }
         })

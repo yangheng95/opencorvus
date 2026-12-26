@@ -89,8 +89,8 @@ export const architectureViews: ArchView[] = [
     id: "data",
     title: { en: "Data spine", zh: "数据与证据" },
     summary: {
-      en: "OCV2 SQLite v29 stores execution evidence in engine_artifact and tracks Artifact Space changes across processes.",
-      zh: "OCV2 SQLite v29 通过 engine_artifact 保存执行证据，并跨进程跟踪产物空间的变更。",
+      en: "OCV2 SQLite v30 stores execution evidence in engine_artifact and tracks Artifact Space changes across processes.",
+      zh: "OCV2 SQLite v30 通过 engine_artifact 保存执行证据，并跨进程跟踪产物空间的变更。",
     },
     sequence: ["engine-spine", "a2a-coordination", "worktree-execution", "verification", "overlay-projection", "docs-ops"],
     contracts: [
@@ -232,15 +232,16 @@ export const architectureDomains: ArchDomain[] = [
       "packages/opencorvus/src/storage/schema-migration.ts",
       "packages/opencorvus/src/storage/migrations/index.ts",
       "packages/opencorvus/src/storage/migrations/artifact-space-coherence-v29.ts",
+      "packages/opencorvus/src/storage/migrations/skill-baseline-canonical-v30.ts",
       "packages/opencorvus/src/artifact-space/query.ts",
       "packages/opencorvus/src/server/routes/space.ts",
     ],
     components: [
       {
         id: "sqlite-ocv2",
-        title: { en: "OCV2 SQLite v29", zh: "OCV2 SQLite 第 29 版" },
-        responsibility: { en: "Schema migration v29 adds subtitle metrics and a monotonic Artifact Space change revision. Removing an entry clears its pin.", zh: "第 29 版结构迁移新增副标题指标和单调递增的产物空间变更序号。删除条目时同步清除置顶记录。" },
-        sources: ["packages/opencorvus/src/storage/schema-migration.ts", "packages/opencorvus/src/storage/migrations/index.ts", "packages/opencorvus/src/storage/migrations/artifact-space-coherence-v29.ts"],
+        title: { en: "OCV2 SQLite v30", zh: "OCV2 SQLite 第 30 版" },
+        responsibility: { en: "Migration v30 preserves the order of skills in session events and stores their names and descriptions together in baseline_entries.", zh: "第 30 版迁移保留会话事件中的技能顺序，将技能名称和说明统一存入 baseline_entries。" },
+        sources: ["packages/opencorvus/src/storage/schema-migration.ts", "packages/opencorvus/src/storage/migrations/index.ts", "packages/opencorvus/src/storage/migrations/skill-baseline-canonical-v30.ts"],
       },
       {
         id: "artifact-space",

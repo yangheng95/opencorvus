@@ -1,264 +1,47 @@
 import { projectDirectoryKey } from "../../../utils/project-directory"
 import { createRevision } from "../../../utils/operation-revision"
-import { createStore } from "solid-js/store"
-import { batch, createEffect, createMemo, createSignal, onCleanup, untrack } from "solid-js"
+import { batch, createEffect, createMemo, onCleanup, untrack } from "solid-js"
 import { ApiError, captureApiAuthority, isApiAuthorityCurrent } from "../../../services/api"
-import { activeProjectDirectory } from "../../../services/project-directory"
 import { openRsiGatewayConversation } from "../../../services/rsi-gateway-conversation"
 import { liveProactiveOpportunities } from "../../../services/rsi-proactive-bubbles"
 import { rsiDockNavigation, rsiDockOpen } from "../../../store/rsi-dock"
 import {
-  editRsiAsset,
-  fetchRsiAssetContent,
-  fetchRsiConversations,
-  fetchRsiGenerationDiff,
-  fetchRsiLogs,
-  promoteRsiCommit,
-  RSI_CONVERSATION_HISTORY_LIMIT,
-  type RsiAssetContentResponse,
-  type RsiAssetKind,
-  type RsiAuditAction,
-  type RsiAuditLogItem,
-  type RsiConversationSummary,
-  type RsiEvolveResponse,
-  type RsiScope,
-  type RsiTier,
-  type RsiViewIdentity,
+  editRsiAsset, fetchRsiAssetContent, fetchRsiConversations, fetchRsiGenerationDiff, fetchRsiLogs, promoteRsiCommit,
+  RSI_CONVERSATION_HISTORY_LIMIT, type RsiAssetContentResponse, type RsiEvolveResponse,
 } from "../../../services/rsi-genome"
-import { createRsiControl, pending } from "../rsi-control"
+import { pending } from "../rsi-control"
 import { resolveDockTarget, summarizeRsiReadiness } from "../rsi-presentation"
 import { type RsiInfoEntry } from "../RsiInfoIcon"
 import { matchesSearchTerms } from "../../../services/text-search"
 import { formatErrorSummary } from "../../../utils/error-details"
 import { localeTag, t } from "../../../utils/i18n"
-import {
-  type DiffLoadState,
-  type AssetSubmission,
-  type AssetEditorState,
-  ALL_MODULES,
-  type TriggerKey,
-  isBudgetDraftDirty,
-  isTriggerPolicyDirty,
-} from "./model"
+import { type AssetSubmission, ALL_MODULES } from "./model"
 import { shortSha, formatBytes } from "./presentation"
+import { createGenomeState } from "./state"
 
 export function createGenomeController() {
-  const refs: { panelRoot?: HTMLDivElement } = {}
-  const projectDirectory = createMemo(() => activeProjectDirectory().trim())
+  const genome = createGenomeState()
   const {
-    overviewState,
-    readyData,
-    activePointer,
-    effectiveScope,
-    setScope,
-    refresh,
-    busyAction,
-    actionBanner,
-    setActionBanner,
-    watchOperation,
-    runAction,
-    identity,
-    setLearning,
-    curate,
-  } = createRsiControl(projectDirectory, rsiDockOpen)
-
-  const [conversations, setConversations] = createSignal<RsiConversationSummary[]>([])
-  const [historyError, setHistoryError] = createSignal<unknown>(null)
-  const [settingsOpen, setSettingsOpen] = createSignal(false)
-  const [devOpen, setDevOpen] = createSignal(false)
-  const [operationsOpen, setOperationsOpen] = createSignal(false)
-  const [logsOpen, setLogsOpen] = createSignal(false)
-  const [assetsOpen, setAssetsOpen] = createSignal(false)
-  const [maxTier, setMaxTier] = createSignal<RsiTier>(2)
-  const [selectedModules, setSelectedModules] = createSignal<RsiAssetKind[]>([...ALL_MODULES])
-  const [logActionFilter, setLogActionFilter] = createSignal<RsiAuditAction | "all">("all")
-  const [filteredLogs, setFilteredLogs] = createSignal<RsiAuditLogItem[]>([])
-  const [beforeSeq, setBeforeSeq] = createSignal<number | null>(null)
-  const [logsBusy, setLogsBusy] = createSignal(false)
-  const [logError, setLogError] = createSignal<unknown>(null)
-  const [conflict, setConflict] = createSignal<RsiAssetContentResponse>()
-  const [saving, setSaving] = createSignal<AssetSubmission>()
-  const [earlierSaved, setEarlierSaved] = createSignal(false)
-  let edits = createRevision()
-  let editorView: RsiViewIdentity | undefined
-  let logsSequence = 0
-  let logsController: AbortController | undefined
-  let lastHandledNavNonce = 0
-  const [expandedLogIds, setExpandedLogIds] = createSignal<Record<string, boolean>>({})
-  const [budgets, setBudget] = createStore<Record<string, string | undefined>>({})
-  const budgetKey = () => draftKey(view(0), "dailyBudgetUsd")
-  const [triggerDrafts, setTriggerDrafts] = createStore<
-    Record<string, Partial<Record<TriggerKey, string>> | undefined>
-  >({})
-  const triggerKey = () => draftKey(view(0), "triggerPolicy")
-  const usd = createMemo(
-    () => new Intl.NumberFormat(localeTag(), { style: "currency", currency: "USD", maximumFractionDigits: 6 }),
-  )
-  const [diffState, setDiffState] = createSignal<DiffLoadState>({ status: "idle" })
-  const [assetFilter, setAssetFilter] = createSignal("")
-  const [assetState, setAssetState] = createSignal<AssetEditorState>({ status: "idle" })
-  const [assetDraftContent, setAssetDraftContent] = createSignal("")
-  const [authoredTitle, setAssetCommitTitle] = createSignal<string>()
-  const assetCommitTitle = () => {
-    const state = assetState()
-    return authoredTitle() ?? (state.status === "ready" ? t("rsi.assets.default_commit_title", { path: state.asset.path }) : "")
-  }
-  const drafts = new Map<
-    string,
-    {
-      asset: RsiAssetContentResponse
-      content: string
-      title?: string
-      edits: ReturnType<typeof createRevision>
-      submission?: AssetSubmission
-    }
-  >()
-  function draftKey(owner: RsiViewIdentity, path: string) {
-    return JSON.stringify([owner.gatewayInstanceID, owner.authorityRevision, owner.scopeKey, owner.projectID, path])
-  }
-  function rememberDraft(asset: RsiAssetContentResponse, submission = saving()) {
-    if (!editorView) return
-    const key = draftKey(editorView, asset.path)
-    const content = assetDraftContent()
-    const title = authoredTitle()
-    if (
-      !submission &&
-      !earlierSaved() &&
-      content === asset.content &&
-      title === undefined
-    )
-      drafts.delete(key)
-    else drafts.set(key, { asset, content, title, edits, submission })
-  }
-  let diffRequestSeq = 0
-  let assetRequestSeq = 0
-  let assetRead: AbortController | undefined
-  let diffRead: AbortController | undefined
-  let disposed = false
-
-  function switchScope(next: RsiScope) {
-    if (next === effectiveScope()) return
-    diffRead?.abort()
-    diffRequestSeq++
-    assetRead?.abort()
-    assetRequestSeq++
-    batch(() => {
-      setScope(next)
-      setDiffState({ status: "idle" })
-      setAssetState({ status: "idle" })
-      setAssetDraftContent("")
-      setAssetCommitTitle(undefined)
-    })
-  }
-
-  const toggleTargetModule = (mod: RsiAssetKind) => {
-    setSelectedModules((prev) => {
-      if (prev.includes(mod)) {
-        return prev.length > 1 ? prev.filter((item) => item !== mod) : prev
-      }
-      return [...prev, mod]
-    })
-  }
-
-  onCleanup(() => {
-    disposed = true
-    assetRead?.abort()
-    ++assetRequestSeq
-    diffRead?.abort()
-    ++diffRequestSeq
-    logsController?.abort()
-    ++logsSequence
-  })
-
-  createEffect(() => {
-    projectDirectory()
-    effectiveScope()
-    const revision = captureApiAuthority().revision
-    untrack(() => {
-      const retired = (key: string) => JSON.parse(key)[1] !== revision
-      for (const key of drafts.keys()) if (retired(key)) drafts.delete(key)
-      for (const key of Object.keys(budgets)) if (retired(key)) setBudget(key, undefined)
-      for (const key of Object.keys(triggerDrafts)) if (retired(key)) setTriggerDrafts(key, undefined)
-    })
-    setAssetCommitTitle(undefined)
-    setConversations([])
-    setHistoryError(null)
-    setLogError(null)
-    diffRead?.abort()
-    ++diffRequestSeq
-    ++logsSequence
-    setDiffState({ status: "idle" })
-    setSaving()
-    setConflict()
-    editorView = undefined
-    assetRead?.abort()
-    assetRequestSeq++
-    setAssetState({ status: "idle" })
-  })
-
-  const budgetValue = createMemo(() => {
-    const pointer = activePointer()
-    if (!pointer) return
-    const raw = (budgets[budgetKey()] ?? String(pointer.dailyBudgetUsd)).trim()
-    if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(raw)) return
-    const amount = Number(raw)
-    if (Number.isFinite(amount)) return amount
-  })
-  const budgetDirty = createMemo(() => isBudgetDraftDirty(budgetValue(), activePointer()?.dailyBudgetUsd))
-
-  function triggerText(key: TriggerKey) {
-    return triggerDrafts[triggerKey()]?.[key] ?? String(activePointer()!.triggerPolicy[key])
-  }
-  function triggerAmount(key: TriggerKey) {
-    const bounds = activePointer()!.triggerLimits
-    const raw = triggerText(key).trim()
-    if (!/^\d+$/.test(raw)) return
-    const n = Number(raw)
-    if (Number.isSafeInteger(n) && n >= bounds.minimum[key] && n <= bounds.maximum[key]) return n
-  }
-  const triggerValues = createMemo(() => {
-    if (!activePointer()) return
-    const minOccurrences = triggerAmount("minOccurrences")
-    const minSignals = triggerAmount("minSignals")
-    const cooldownHours = triggerAmount("cooldownHours")
-    if (minOccurrences === undefined || minSignals === undefined || cooldownHours === undefined) return
-    return { minOccurrences, minSignals, cooldownHours }
-  })
-  const triggerDirty = createMemo(() => isTriggerPolicyDirty(triggerValues(), activePointer()?.triggerPolicy))
-
-  function view(requestSequence: number): RsiViewIdentity {
-    const pointer = activePointer()!
-    return {
-      gatewayInstanceID: readyData()!.gatewayInstanceID,
-      authorityRevision: captureApiAuthority().revision,
-      projectID: pointer.projectID,
-      scopeKey: pointer.scopeKey,
-      activationID: pointer.deployment.activationID,
-      revision: pointer.deployment.revision,
-      requestSequence,
-    }
-  }
-  function current(expected: RsiViewIdentity, sequence: number) {
-    if (disposed || !activePointer()) return false
-    const v = view(sequence)
-    return (
-      v.gatewayInstanceID === expected.gatewayInstanceID &&
-      v.authorityRevision === expected.authorityRevision &&
-      v.scopeKey === expected.scopeKey &&
-      v.projectID === expected.projectID &&
-      v.activationID === expected.activationID &&
-      v.revision === expected.revision &&
-      v.requestSequence === expected.requestSequence
-    )
-  }
+    refs, projectDirectory, overviewState, readyData, activePointer, effectiveScope, refresh, busyAction,
+    actionBanner, setActionBanner, watchOperation, runAction, identity, setLearning, curate, conversations,
+    setConversations, historyError, setHistoryError, settingsOpen, setSettingsOpen, devOpen, setDevOpen,
+    operationsOpen, setOperationsOpen, logsOpen, setLogsOpen, assetsOpen, setAssetsOpen, maxTier, setMaxTier,
+    selectedModules, logActionFilter, setLogActionFilter, filteredLogs, setFilteredLogs, beforeSeq, setBeforeSeq,
+    logsBusy, setLogsBusy, logError, setLogError, conflict, setConflict, saving, setSaving, earlierSaved,
+    setEarlierSaved, expandedLogIds, setExpandedLogIds, budgets, setBudget, budgetKey, triggerDrafts,
+    setTriggerDrafts, triggerKey, usd, diffState, setDiffState, assetFilter, setAssetFilter, assetState,
+    setAssetState, assetDraftContent, setAssetDraftContent, setAssetCommitTitle, assetCommitTitle, drafts, draftKey,
+    rememberDraft, switchScope, toggleTargetModule, budgetValue, budgetDirty, triggerText, triggerAmount,
+    triggerValues, triggerDirty, view, current,
+  } = genome
 
   async function loadLogs(cursor?: number) {
     const pointer = activePointer()
     if (!pointer || (cursor !== undefined && logsBusy())) return
     const filter = logActionFilter()
-    logsController?.abort()
-    const controller = (logsController = new AbortController())
-    const request = view(++logsSequence)
+    genome.logsController?.abort()
+    const controller = (genome.logsController = new AbortController())
+    const request = view(++genome.logsSequence)
     setLogsBusy(true)
     setLogError(null)
     try {
@@ -271,21 +54,21 @@ export function createGenomeController() {
         limit: 50,
         authority: { revision: request.authorityRevision },
       })
-      if (!current(request, logsSequence)) return
+      if (!current(request, genome.logsSequence)) return
       setFilteredLogs((previous) => (cursor ? [...previous, ...page.logs] : page.logs))
       setBeforeSeq(page.nextBeforeSeq)
     } catch (cause) {
-      if (current(request, logsSequence)) setLogError(cause)
+      if (current(request, genome.logsSequence)) setLogError(cause)
     } finally {
-      if (!disposed && request.requestSequence === logsSequence) setLogsBusy(false)
+      if (!genome.disposed && request.requestSequence === genome.logsSequence) setLogsBusy(false)
     }
   }
 
   const resourceKey = createMemo(() => activePointer() && JSON.stringify([projectDirectory(), view(0)]))
   createEffect(() => {
     resourceKey()
-    diffRead?.abort()
-    ++diffRequestSeq
+    genome.diffRead?.abort()
+    ++genome.diffRequestSeq
     setDiffState({ status: "idle" })
   })
   const logWindow = createMemo(() =>
@@ -296,8 +79,8 @@ export function createGenomeController() {
   createEffect(() => {
     const key = logWindow()
     onCleanup(() => {
-      ++logsSequence
-      logsController?.abort()
+      ++genome.logsSequence
+      genome.logsController?.abort()
     })
     setLogsBusy(false)
     setLogError(null)
@@ -324,15 +107,15 @@ export function createGenomeController() {
   function inspectGenerationDiff(commitSha: string, baseCommitSha?: string) {
     const activeScope = effectiveScope()
     const authority = captureApiAuthority()
-    diffRead?.abort()
-    const controller = (diffRead = new AbortController())
-    const request = view(++diffRequestSeq)
+    genome.diffRead?.abort()
+    const controller = (genome.diffRead = new AbortController())
+    const request = view(++genome.diffRequestSeq)
     batch(() => {
       setSettingsOpen(false)
       setDiffState({ status: "loading", commitSha })
     })
     queueMicrotask(() => {
-      if (!disposed && !controller.signal.aborted && refs.panelRoot?.isConnected && current(request, diffRequestSeq)) {
+      if (!genome.disposed && !controller.signal.aborted && refs.panelRoot?.isConnected && current(request, genome.diffRequestSeq)) {
         refs.panelRoot.querySelector('[data-ui="rsi-diff-viewer"]')?.scrollIntoView({ block: "start" })
       }
     })
@@ -345,13 +128,13 @@ export function createGenomeController() {
       authority,
     })
       .then((diff) => {
-        if (controller.signal.aborted || request.requestSequence !== diffRequestSeq) return
-        if (!current(request, diffRequestSeq)) return setDiffState({ status: "idle" })
+        if (controller.signal.aborted || request.requestSequence !== genome.diffRequestSeq) return
+        if (!current(request, genome.diffRequestSeq)) return setDiffState({ status: "idle" })
         setDiffState({ status: "ready", diff })
       })
       .catch((error) => {
-        if (controller.signal.aborted || request.requestSequence !== diffRequestSeq) return
-        if (!current(request, diffRequestSeq)) return setDiffState({ status: "idle" })
+        if (controller.signal.aborted || request.requestSequence !== genome.diffRequestSeq) return
+        if (!current(request, genome.diffRequestSeq)) return setDiffState({ status: "idle" })
         setDiffState({ status: "error", commitSha, error })
       })
   }
@@ -362,8 +145,8 @@ export function createGenomeController() {
       const state = assetState()
       if (state.status === "idle") return
       if (!key) {
-        assetRead?.abort()
-        ++assetRequestSeq
+        genome.assetRead?.abort()
+        ++genome.assetRequestSeq
         if (overviewState().status !== "failed") closeEditor()
         return
       }
@@ -374,11 +157,11 @@ export function createGenomeController() {
 
   function openAssetEditor(path: string) {
     if (!activePointer()) return
-    assetRead?.abort()
-    const controller = (assetRead = new AbortController())
+    genome.assetRead?.abort()
+    const controller = (genome.assetRead = new AbortController())
     const activeScope = effectiveScope()
     const authority = captureApiAuthority()
-    const request = view(++assetRequestSeq)
+    const request = view(++genome.assetRequestSeq)
     setConflict()
     setSaving()
     setAssetState({ status: "loading", path })
@@ -390,15 +173,15 @@ export function createGenomeController() {
       signal: controller.signal,
     })
       .then((asset) => {
-        if (controller.signal.aborted || !current(request, assetRequestSeq)) return
+        if (controller.signal.aborted || !current(request, genome.assetRequestSeq)) return
         batch(() => {
-          editorView = request
+          genome.editorView = request
           const draft = drafts.get(draftKey(request, asset.path))
           const original = draft?.asset ?? asset
           setAssetState({ status: "ready", asset: original })
           setAssetDraftContent(draft?.content ?? asset.content)
           setAssetCommitTitle(draft?.title)
-          edits = draft?.edits ?? createRevision()
+          genome.edits = draft?.edits ?? createRevision()
           setEarlierSaved(false)
           setSaving(draft?.submission)
           if (
@@ -409,29 +192,29 @@ export function createGenomeController() {
         })
       })
       .catch((error) => {
-        if (controller.signal.aborted || !current(request, assetRequestSeq)) return
+        if (controller.signal.aborted || !current(request, genome.assetRequestSeq)) return
         setAssetState({ status: "error", path, error })
       })
   }
 
   function closeDiff() {
-    diffRead?.abort()
-    ++diffRequestSeq
+    genome.diffRead?.abort()
+    ++genome.diffRequestSeq
     setDiffState({ status: "idle" })
   }
 
   function editDraft(asset: RsiAssetContentResponse, field: "title" | "content", value: string) {
-    edits.advance()
+    genome.edits.advance()
     if (field === "title") setAssetCommitTitle(value)
     else setAssetDraftContent(value)
     rememberDraft(asset)
   }
 
   function acceptLatest(latest: RsiAssetContentResponse) {
-    assetRead?.abort()
-    edits.advance()
-    editorView = {
-      ...view(++assetRequestSeq),
+    genome.assetRead?.abort()
+    genome.edits.advance()
+    genome.editorView = {
+      ...view(++genome.assetRequestSeq),
       activationID: latest.deployment.activationID,
       revision: latest.deployment.revision,
     }
@@ -441,9 +224,9 @@ export function createGenomeController() {
   }
 
   function closeEditor() {
-    assetRead?.abort()
-    assetRequestSeq++
-    editorView = undefined
+    genome.assetRead?.abort()
+    genome.assetRequestSeq++
+    genome.editorView = undefined
     setSaving()
     setConflict()
     setAssetState({ status: "idle" })
@@ -451,10 +234,10 @@ export function createGenomeController() {
 
   async function reviewLatest(asset: RsiAssetContentResponse) {
     if (!activePointer()) return
-    assetRead?.abort()
-    const controller = (assetRead = new AbortController())
-    const request = view(++assetRequestSeq)
-    const owns = () => !controller.signal.aborted && current(request, assetRequestSeq)
+    genome.assetRead?.abort()
+    const controller = (genome.assetRead = new AbortController())
+    const request = view(++genome.assetRequestSeq)
+    const owns = () => !controller.signal.aborted && current(request, genome.assetRequestSeq)
     try {
       const latest = await fetchRsiAssetContent({
         scope: asset.scope, projectID: asset.projectID, path: asset.path,
@@ -470,7 +253,7 @@ export function createGenomeController() {
   }
 
   async function saveAsset(asset: RsiAssetContentResponse, restore: boolean) {
-    const request = editorView
+    const request = genome.editorView
     if (
       !request ||
       request.scopeKey !== activePointer()?.scopeKey ||
@@ -479,14 +262,14 @@ export function createGenomeController() {
     )
       throw new Error(t("rsi.draft.invalid"))
     if (
-      !current(request, assetRequestSeq) ||
+      !current(request, genome.assetRequestSeq) ||
       request.activationID !== asset.deployment.activationID ||
       request.revision !== asset.deployment.revision
     )
       return reviewLatest(asset)
     if (saving()) return
     const key = draftKey(request, asset.path)
-    const submission: AssetSubmission = edits.snapshot({
+    const submission: AssetSubmission = genome.edits.snapshot({
       title: restore ? t("rsi.assets.default_restore_title", { path: asset.path }) : assetCommitTitle().trim(),
       content: restore ? null : assetDraftContent(),
     })
@@ -533,7 +316,7 @@ export function createGenomeController() {
       return op
     } catch (error) {
       settleDispatch()
-      if (error instanceof ApiError && error.status === 409 && request.requestSequence === assetRequestSeq)
+      if (error instanceof ApiError && error.status === 409 && request.requestSequence === genome.assetRequestSeq)
         return reviewLatest(asset)
       throw error
     }
@@ -548,8 +331,8 @@ export function createGenomeController() {
       rememberDraft(state.asset)
       void reviewLatest(state.asset)
     } else if (["activated", "staged", "promoted"].includes(op.state)) {
-      if (edits.current(submission.revision)) {
-        if (editorView) drafts.delete(draftKey(editorView, state.asset.path))
+      if (genome.edits.current(submission.revision)) {
+        if (genome.editorView) drafts.delete(draftKey(genome.editorView, state.asset.path))
         closeEditor()
       } else {
         setSaving()
@@ -589,11 +372,11 @@ export function createGenomeController() {
 
   createEffect(() => {
     const nav = rsiDockNavigation()
-    if (!nav || nav.nonce === lastHandledNavNonce) return
+    if (!nav || nav.nonce === genome.lastHandledNavNonce) return
     const currentDir = projectDirectory()
     if (nav.scope === "project" && (!currentDir ||
         (nav.projectDirectory && projectDirectoryKey(nav.projectDirectory) !== projectDirectoryKey(currentDir)))) {
-      lastHandledNavNonce = nav.nonce
+      genome.lastHandledNavNonce = nav.nonce
       setActionBanner({ tone: "error", titleKey: "rsi.project_unavailable", detail: nav.projectID ?? nav.projectDirectory })
       return
     }
@@ -602,7 +385,7 @@ export function createGenomeController() {
       return
     }
     if (!activePointer()) return
-    lastHandledNavNonce = nav.nonce
+    genome.lastHandledNavNonce = nav.nonce
     if (nav.scope === "project" && nav.projectID && activePointer()?.projectID !== nav.projectID) {
       setActionBanner({ tone: "error", titleKey: "rsi.project_unavailable", detail: nav.projectID })
       return
@@ -620,7 +403,7 @@ export function createGenomeController() {
     })
     const section = route.view === "main" ? route.section : route.devTool
     queueMicrotask(() => {
-      if (disposed || !refs.panelRoot?.isConnected || rsiDockNavigation() !== nav || !activePointer()) return
+      if (genome.disposed || !refs.panelRoot?.isConnected || rsiDockNavigation() !== nav || !activePointer()) return
       const destination = section ? refs.panelRoot.querySelector(`#rsi-section-${section}`) : null
       const target = destination ?? refs.panelRoot
       target.scrollIntoView({ block: "start" })

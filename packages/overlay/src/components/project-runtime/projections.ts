@@ -4,18 +4,8 @@ import { captureApiAuthority, type ApiAuthority } from "../../services/api"
 import { appStore } from "../../store/app"
 import { formatNumber, localeTag, t } from "../../utils/i18n"
 import { AppLog } from "../../utils/log"
-import {
-  changeGroupsRevisionKey,
-  currentChangeGroups,
-  resolveCurrentChangeGroups,
-  summarizeChangeGroups,
-} from "../../services/diff"
-import {
-  currentConversationFileChangeSource,
-  mergeChangeGroups,
-  reduceToolFileChangeGroups,
-  resolveConversationFileChangeSource,
-} from "../../utils/file-change-summary"
+import { summarizeChangeGroups } from "../../services/diff"
+import { createSessionChangeGroups } from "../session-change-groups"
 import { fileWorkbenchRevision, loadFileDirectory, selectedFileTarget } from "../../services/file-workbench"
 import { cardTreeStore } from "../../store/card-tree"
 import { RIGHT_DOCK_ENVIRONMENT_TOOL_CATALOG, type RightDockPanel } from "../RightDock"
@@ -45,46 +35,7 @@ export function createRuntimeProjections(options: {
     key: string
     count: number
   }>()
-  const conversationSource = createMemo(() => (runtimePanelOpen() ? currentConversationFileChangeSource() : undefined))
-  const agentChangeGroups = createMemo(() => {
-    const source = conversationSource()
-    return source ? reduceToolFileChangeGroups(source.inputs, source.facts, source.directory) : []
-  })
-  const persistedChangeGroups = createMemo(() => (runtimePanelOpen() ? currentChangeGroups() : []))
-  const changeGroups = createMemo(() =>
-    runtimePanelOpen() ? mergeChangeGroups([...agentChangeGroups(), ...persistedChangeGroups()]) : [],
-  )
-  const changeGroupsRequestKey = createMemo(() => {
-    if (!runtimePanelOpen()) return false
-    const groups = changeGroups()
-    if (groups.length === 0) return false
-    return JSON.stringify([
-      captureApiAuthority().revision,
-      boardStore.selectedSource?.kind,
-      boardStore.selectedSource?.id,
-      conversationSource()?.directory,
-      activeTaskID(),
-      changeGroupsRevisionKey(agentChangeGroups()),
-      changeGroupsRevisionKey(persistedChangeGroups()),
-    ])
-  })
-  const [resolvedChangeGroups] = createResource(changeGroupsRequestKey, async (key) => {
-    const source = conversationSource()
-    const authority = captureApiAuthority()
-    const [agents, persisted] = await Promise.all([
-      source ? resolveConversationFileChangeSource(source, authority) : Promise.resolve([]),
-      resolveCurrentChangeGroups(),
-    ])
-    return {
-      key,
-      groups: mergeChangeGroups([...agents, ...persisted]),
-    }
-  })
-  const visibleChangeGroups = createMemo(() => {
-    if (!runtimePanelOpen()) return []
-    const resolved = resolvedChangeGroups()
-    return resolved?.key === changeGroupsRequestKey() ? resolved.groups : changeGroups()
-  })
+  const { visible: visibleChangeGroups } = createSessionChangeGroups(runtimePanelOpen)
   const changeTotals = createMemo(() => summarizeChangeGroups(visibleChangeGroups()))
   const changedFileCount = createMemo(
     () => new Set(visibleChangeGroups().flatMap((group) => group.changes.map((change) => change.file))).size,

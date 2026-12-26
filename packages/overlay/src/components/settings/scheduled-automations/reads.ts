@@ -1,0 +1,310 @@
+import { batch, createMemo, createSignal } from "solid-js"
+import { captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../../../services/api"
+import { formatErrorDetails } from "../../../utils/error-details"
+import { automationTimeZoneOptions, parseAutomationRecurrence } from "../../../services/automation-recurrence"
+import {
+  hasPendingAutomationRun, listAutomationRuns, listAutomations, type AutomationView,
+} from "../../../services/automations"
+import { workLedgerSessionExecution } from "../../../services/work-ledger"
+import {
+  type AutomationError, type AutomationProjectRead, type AutomationMutationOwner, type AutomationRunState,
+  type ScheduledAutomationsPanelProps, type ScheduledAutomationsController, projectOptionLabel, automationFailure,
+} from "./model"
+import { createAutomationDraft, isAutomationEditDirty } from "./draft"
+import { createAutomationListProjection } from "./list-projection"
+
+export function createAutomationReads(
+  props: ScheduledAutomationsPanelProps,
+) {
+  const [automations, setAutomations] = createSignal<AutomationView[]>([])
+  const automationsByID = createMemo(() => new Map(automations().map((automation) => [automation.id, automation])))
+  const [selectedID, setSelectedID] = createSignal("")
+  const [manualRunRevision, setManualRunRevision] = createSignal(0)
+  const hasUnconfirmedRun = (id: string) => {
+    manualRunRevision()
+    return hasPendingAutomationRun(id)
+  }
+  const [runState, setRunState] = createSignal<AutomationRunState>()
+  const [loading, setLoading] = createSignal(false)
+  const [mutationOwner, setMutationOwner] = createSignal<AutomationMutationOwner | null>(null)
+  const activeSurface = createMemo(() => props.active ? { authority: captureApiAuthority() } : undefined)
+  const saving = createMemo(() => mutationOwner()?.kind === "save")
+  const busyAction = createMemo(() => mutationOwner()?.id ?? "")
+  const runningAutomationID = createMemo(() => {
+    const owner = mutationOwner()
+    return owner?.kind === "action" && owner.operation === "run" ? owner.id : ""
+  })
+  const [error, setError] = createSignal<AutomationError | null>(null)
+  const [editOwner, setEditOwner] = createSignal<{ definition: AutomationView } | null>(null)
+  const editing = () => editOwner() !== null
+  const [creating, setCreating] = createSignal(false)
+  const [projectRead, setProjectRead] = createSignal<AutomationProjectRead>({ status: "reading" })
+  const [projectRefreshRequested, setProjectRefreshRequested] = createSignal(false)
+  const projects = () => projectRead().projects ?? []
+  const projectsByID = createMemo(() => {
+    const entries = new Map<string, { name: string; directory: string }>()
+    for (const project of projects()) {
+      if (project.id && !entries.has(project.id)) {
+        entries.set(project.id, { name: projectOptionLabel(project), directory: project.directory })
+      }
+    }
+    return entries
+  })
+  const list = createAutomationListProjection(automations, projectsByID, projectRead)
+  const { setSearch, setFilter, setScopeFilter } = list
+  const projectReadIssue = createMemo(() => {
+    const state = projectRead()
+    return state.status === "failed" || state.status === "retrying" ? state : undefined
+  })
+
+  let listRequest: AbortController | undefined
+  let runRequest: AbortController | undefined
+  let projectRequest: AbortController | undefined
+  let listReturnFocusElement: HTMLElement | undefined
+  let detailReturnFocusElement: HTMLElement | undefined
+  const refs: ScheduledAutomationsController["refs"] = {}
+  const calendarFieldsComplete = () => refs.isStartDateComplete?.() && refs.isTimeComplete?.()
+  const { draftSessionID, snapshot, resetForm, applySuggestion, fields } = createAutomationDraft({
+    projects, calendarFieldsComplete, setError,
+  })
+  let projectLoadSequence = 0
+  let disposed = false
+  let deleteConfirmOpen = false
+  let openingSession = false
+  const selected = createMemo(() => automationsByID().get(selectedID()) ?? null)
+  const selectedRunState = createMemo(() => {
+    const state = runState()
+    return state && state.automationID === selectedID() && isApiAuthorityCurrent(state.authority)
+      ? state
+      : undefined
+  })
+  const initialLoadError = createMemo(() => {
+    const problem = error()
+    return automations().length === 0 && problem?.source === "list-load" ? problem : null
+  })
+  const feedbackRetryPending = () => error()?.source === "delete-retry" ? Boolean(busyAction()) : error()?.source !== undefined && loading()
+  const statusNeedsCheck = () => error()?.source === "status-check"
+  function deletionNeedsRetry(id: string): boolean {
+    const problem = error()
+    return problem?.source === "delete-retry" && problem.automationID === id
+  }
+  const listActionDisabled = (id: string) => loading() || Boolean(busyAction()) || deletionNeedsRetry(id)
+
+  function clearFilters(): void {
+    if (busyAction()) return
+    setSearch("")
+    setFilter("all")
+    setScopeFilter("all")
+    focusAfterRender(() => refs.listSearchInput)
+  }
+  function rememberListFocus(): void {
+    const active = document.activeElement
+    if (active instanceof HTMLElement && refs.listElement?.contains(active)) listReturnFocusElement = active
+  }
+  function focusAfterRender(resolveTarget: () => HTMLElement | undefined): void {
+    queueMicrotask(() => {
+      if (disposed || !props.active) return
+      const target = resolveTarget()
+      if (target?.isConnected) target.focus()
+    })
+  }
+  function showFormError(problem: AutomationError): void {
+    setError(problem)
+    focusAfterRender(() => refs.errorFeedbackElement)
+  }
+  function focusListReturn(): void {
+    focusAfterRender(() => {
+      if (listReturnFocusElement?.isConnected) return listReturnFocusElement
+      return refs.listElement?.querySelector<HTMLElement>(".automation-list-item:not(:disabled), input:not(:disabled)")
+    })
+  }
+
+  const timeZoneOptions = createMemo(() => {
+    const definition = editOwner()?.definition
+    const savedTimeZone = definition ? parseAutomationRecurrence(definition.recurrence).timeZone : undefined
+    return automationTimeZoneOptions(savedTimeZone)
+  })
+  const showForm = createMemo(() => editing() || creating())
+  const editDirty = createMemo(() => {
+    const current = editOwner()?.definition
+    return current ? isAutomationEditDirty(current, snapshot(sessionTargetID())) : true
+  })
+  const [providerError, setProviderError] = createSignal<AutomationError | null>(null)
+  let providerGeneration = 0
+  const displayedError = createMemo((): AutomationError | null => {
+    const reported = error()
+    if (reported) return reported
+    const id = selected()?.id
+    return id && !showForm() && runningAutomationID() !== id && hasUnconfirmedRun(id)
+      ? { messageKey: "automations.error.run_unconfirmed", tone: "warning" }
+      : providerError()
+  })
+  const sessionTargetID = createMemo(() => {
+    const target = editOwner()?.definition.target
+    if (target?.scope === "session") return target.sessionId
+    return draftSessionID()
+  })
+  const openedSessionTarget = createMemo(() => {
+    const opened = editOwner()?.definition
+    if (opened?.target.scope !== "session" || opened.target.sessionId !== sessionTargetID()) return undefined
+    const current = automationsByID().get(opened.id)
+    return current?.target.scope === "session" && current.target.sessionId === opened.target.sessionId ? current : opened
+  })
+  const sessionTargetTitle = createMemo(() => {
+    const opened = openedSessionTarget()
+    return opened ? opened.targetSession?.title : workLedgerSessionExecution(sessionTargetID())?.title
+  })
+  const missingOpenedSession = () => openedSessionTarget()?.targetSession === null
+
+  async function load(
+    preferredID?: string,
+    { background, confirmation, authority, returnFocusID, current }: {
+      current?: () => boolean
+      background?: boolean
+      confirmation?: AutomationError
+      authority?: ApiAuthority
+      returnFocusID?: string
+    } = {},
+  ): Promise<boolean> {
+    listRequest?.abort()
+    const request = new AbortController()
+    listRequest = request
+    const owns = () => !disposed && !request.signal.aborted && (!authority || isApiAuthorityCurrent(authority)) &&
+      (!current || current())
+    const focusInput = returnFocusID ? refs.listSearchInput : undefined
+    const focus = focusInput ? new AbortController() : undefined
+    if (focusInput && focus) {
+      const release = () => focus.abort()
+      request.signal.addEventListener("abort", release, { signal: focus.signal })
+      for (const event of ["keydown", "pointerdown", "input", "blur"]) {
+        focusInput.addEventListener(event, release, { signal: focus.signal })
+      }
+    }
+    if (!background) {
+      setLoading(true)
+      if (!confirmation && error()?.source !== "list-load") setError(null)
+    }
+    try {
+      const items = await listAutomations(request.signal, authority)
+      if (!owns()) return false
+      if (background) {
+        batch(() => {
+          setAutomations(items)
+          if (selectedID() && !selected()) setSelectedID("")
+          if (error()?.source === "list-load") setError(null)
+        })
+      } else {
+        const hadRetryFocus = Boolean(confirmation || initialLoadError()) && document.activeElement === refs.errorRetryButton
+        const nextID = preferredID && items.some((item) => item.id === preferredID) ? preferredID : ""
+        batch(() => {
+          setAutomations(items)
+          setSelectedID(nextID)
+          if (confirmation || error()?.source === "list-load") setError(null)
+          setLoading(false)
+        })
+        if (hadRetryFocus) {
+          focusAfterRender(() => document.activeElement === document.body
+            ? (nextID ? refs.detailBackButton : refs.listSearchInput) : undefined)
+        }
+      }
+      return true
+    } catch (cause) {
+      if (owns()) {
+        if (confirmation) {
+          setError({ ...confirmation, details: [confirmation.details, formatErrorDetails(cause)].filter(Boolean).join("\n\n") })
+        } else if (!background || !error()?.source || error()?.source === "list-load") {
+          setError({
+            ...automationFailure(cause, "automations.error.list_load_failed"),
+            retry: () => void load(preferredID, { authority }),
+            source: "list-load",
+          })
+        }
+      }
+      return false
+    } finally {
+      if (!request.signal.aborted && !background) setLoading(false)
+      if (returnFocusID && focus && !focus.signal.aborted) {
+        focusAfterRender(() => {
+          if (!owns() || document.activeElement !== focusInput) return
+          return refs.listElement?.querySelector<HTMLButtonElement>(
+            `button.automation-list-item[data-automation-id="${CSS.escape(returnFocusID)}"]:enabled`,
+          ) ?? undefined
+        })
+      }
+      focus?.abort()
+    }
+  }
+
+  function invalidateListNavigation(): void {
+    listRequest?.abort()
+    listRequest = undefined
+    setLoading(false)
+  }
+
+  function retireRunHistory(): void {
+    runRequest?.abort()
+    runRequest = undefined
+    setRunState(undefined)
+  }
+
+  async function loadRuns(automationID: string, options: { skipPending?: boolean; refreshSummary?: boolean; current?: () => boolean } = {}): Promise<void> {
+    if (disposed || !automationID || selectedID() !== automationID) return
+    const current = selectedRunState()
+    if (options.skipPending && current?.pending) return
+    runRequest?.abort()
+    const request = new AbortController()
+    runRequest = request
+    const authority = captureApiAuthority()
+    const owns = () => !disposed && runRequest === request && !request.signal.aborted &&
+      selectedID() === automationID && isApiAuthorityCurrent(authority) && (!options.current || options.current())
+    const items = current?.items
+    setRunState({ automationID, authority, pending: true, items, error: current?.error })
+    try {
+      const [history] = await Promise.all([
+        listAutomationRuns(automationID, request.signal),
+        options.refreshSummary ? load(automationID, { background: true, authority }) : undefined,
+      ])
+      if (owns()) setRunState({ automationID, authority, pending: false, items: history })
+    } catch (cause) {
+      if (owns()) {
+        const messageKey = items ? "automations.error.history_refresh_failed" : "automations.error.history_load_failed"
+        setRunState({ automationID, authority, pending: false, items, error: automationFailure(cause, messageKey) })
+      }
+    } finally {
+      if (runRequest === request) {
+        if (!owns()) setRunState(undefined)
+        runRequest = undefined
+      }
+    }
+  }
+
+  return {
+    automations, setAutomations, automationsByID, selectedID, setSelectedID, setManualRunRevision, hasUnconfirmedRun,
+    runState, loading, mutationOwner, setMutationOwner, activeSurface, saving, busyAction, runningAutomationID,
+    error, setError, editOwner, setEditOwner, editing, creating, setCreating, projectRead, setProjectRead,
+    projectRefreshRequested, setProjectRefreshRequested, projectsByID, list, projectReadIssue, refs,
+    calendarFieldsComplete, snapshot, resetForm, applySuggestion, fields, selected, selectedRunState,
+    initialLoadError, feedbackRetryPending, statusNeedsCheck, deletionNeedsRetry, listActionDisabled, clearFilters,
+    rememberListFocus, focusAfterRender, showFormError, focusListReturn, timeZoneOptions, showForm, editDirty,
+    setProviderError, displayedError, sessionTargetID, sessionTargetTitle, missingOpenedSession, load,
+    invalidateListNavigation, retireRunHistory, loadRuns,
+    get listRequest() { return listRequest },
+    get runRequest() { return runRequest },
+    get projectRequest() { return projectRequest },
+    set projectRequest(value: typeof projectRequest) { projectRequest = value },
+    get listReturnFocusElement() { return listReturnFocusElement },
+    set listReturnFocusElement(value: typeof listReturnFocusElement) { listReturnFocusElement = value },
+    get detailReturnFocusElement() { return detailReturnFocusElement },
+    set detailReturnFocusElement(value: typeof detailReturnFocusElement) { detailReturnFocusElement = value },
+    get projectLoadSequence() { return projectLoadSequence },
+    set projectLoadSequence(value: typeof projectLoadSequence) { projectLoadSequence = value },
+    get disposed() { return disposed },
+    set disposed(value: typeof disposed) { disposed = value },
+    get deleteConfirmOpen() { return deleteConfirmOpen },
+    set deleteConfirmOpen(value: typeof deleteConfirmOpen) { deleteConfirmOpen = value },
+    get openingSession() { return openingSession },
+    set openingSession(value: typeof openingSession) { openingSession = value },
+    get providerGeneration() { return providerGeneration },
+    set providerGeneration(value: typeof providerGeneration) { providerGeneration = value },
+  }
+}

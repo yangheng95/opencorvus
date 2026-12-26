@@ -1,9 +1,12 @@
 import { expect, test } from "bun:test"
-import { createStreamSocketDecoder, decodeStreamSocketAdmission, decodeStreamSocketControl } from "../src/stream-socket"
+import {
+  createStreamSocketDecoder, decodeStreamSocketAdmission, decodeStreamSocketControl,
+  STREAM_EVENT_MAX_BYTES, StreamEventOverflowError,
+} from "../src/stream-socket"
 
-const response = { type: "response", status: 200, statusText: "OK", streaming: true }
-const failure = { type: "error", message: "Request failed" }
-const end = { type: "end" }
+const response = { type: "response", status: 200, statusText: "OK", streaming: true } as const
+const failure = { type: "error", message: "Request failed" } as const
+const end = { type: "end" } as const
 
 test("stream admission and control fields retain their wire types", () => {
   expect(decodeStreamSocketAdmission({ ticket: "test-ticket" })).toEqual({ ticket: "test-ticket" })
@@ -19,7 +22,7 @@ test("stream admission and control fields retain their wire types", () => {
 
 test("a streaming response admits binary events until its terminal control", () => {
   const next = createStreamSocketDecoder()
-  const bytes = new TextEncoder().encode("data: hello\n\n").buffer
+  const bytes = new TextEncoder().encode("data: hello\n\n").slice().buffer
   expect(next(JSON.stringify(response))).toEqual(response)
   expect(next(bytes)).toEqual({ type: "data", bytes })
   expect(next(JSON.stringify(end))).toEqual(end)
@@ -45,4 +48,28 @@ test("data, end and repeated response have explicit ordering errors", () => {
   const next = createStreamSocketDecoder()
   next(JSON.stringify(response))
   expect(() => next(JSON.stringify(response))).toThrow("Duplicate stream socket response")
+})
+
+test("fragmented UTF-8, mixed delimiters and an unterminated final event preserve data", () => {
+  const events: string[] = []
+  const next = createStreamSocketDecoder(data => events.push(data))
+  next(JSON.stringify(response))
+  for (const byte of new TextEncoder().encode(": ping\r\ndata: 你好\r\ndata: 🌊\r\n\r\ndata: two\n\ndata:last")) {
+    next(Uint8Array.of(byte).buffer)
+  }
+  expect(next(JSON.stringify(end))).toEqual(end)
+  expect(events).toEqual(["你好\n🌊", "two", "last"])
+})
+
+test("the byte budget resets per event and overflow terminates the socket decoder", () => {
+  const events: string[] = []
+  const next = createStreamSocketDecoder(data => events.push(data))
+  next(JSON.stringify(response))
+  next(new ArrayBuffer(STREAM_EVENT_MAX_BYTES - 2))
+  next(new TextEncoder().encode("\n\ndata: admitted\n\n").buffer)
+  expect(events).toEqual(["admitted"])
+  const chunk = new ArrayBuffer(STREAM_EVENT_MAX_BYTES / 4)
+  for (let i = 0; i < 4; i++) next(chunk)
+  expect(() => next(Uint8Array.of(65).buffer)).toThrow(StreamEventOverflowError)
+  expect(() => next(JSON.stringify(end))).toThrow("after termination")
 })

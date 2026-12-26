@@ -1,83 +1,37 @@
-import { feedbackText, t, type LocalizedFeedback } from "../utils/i18n"
+import { t } from "../utils/i18n"
 import { createEffect, createMemo, createSignal, onCleanup } from "solid-js"
-import { type BrowserPreviewViewportID, type WebEmbedProbeResult } from "../services/browser-preview"
+import { type WebEmbedProbeResult } from "../services/browser-preview"
 import {
-  browserPreviewNativeSurfaceAvailable, browserPreviewNativeUrlNavigationAvailable,
-  navigateBrowserPreviewNativeUrl, normalizeBrowserPreviewNativeUrl,
+  browserPreviewNativeSurfaceAvailable, browserPreviewNativeUrlNavigationAvailable, navigateBrowserPreviewNativeUrl,
+  normalizeBrowserPreviewNativeUrl,
 } from "../services/browser-preview-native"
 import type { BrowserPreviewNativeNavigationAction } from "../services/host-transport"
 import { getHostTransport } from "../services/host-transport-runtime"
 import { detectedPortsForDirectory } from "../services/detected-ports"
 import { captureApiAuthority } from "../services/api"
 import { nativeOpen } from "../utils/native"
-import { createDockBrowser, type BrowserTargetMode } from "./BrowserDockLive"
-import { createBrowserExtensionMonitor, refreshBrowserExtensionTabs } from "./BrowserExtensionFeed"
-import { browserExtensionTabs, isNativeRemoteDebuggingReady } from "../utils/browser-extension"
-import { isBrowserUrlBookmarked, readBrowserBookmarks, removeBrowserBookmark, toggleBrowserBookmark } from "../utils/browser-bookmarks"
 import {
-  resolveDockTargetMode, resolveLiveDockStage,
-  type BrowserDockBucket, type BrowserDockMode, type BrowserRealTransport,
-} from "../utils/browser-dock"
+  isBrowserUrlBookmarked, readBrowserBookmarks, removeBrowserBookmark, toggleBrowserBookmark,
+} from "../utils/browser-bookmarks"
+import { resolveLiveDockStage, type BrowserDockMode } from "../utils/browser-dock"
 import {
   clampCustomBrowserViewport, clampWebEmbedZoom, mergeBrowserQuickUrls, readRecentBrowserUrls,
   recordRecentBrowserUrl, resolveWebEmbedViewportSize, type WebEmbedViewportPresetID,
 } from "../utils/browser-viewport"
 import {
-  canGoBack, canGoForward, createBrowserHistory, currentBrowserHistoryUrl, pushBrowserHistory,
-  stepBrowserHistory, type BrowserHistoryState,
+  canGoBack, canGoForward, currentBrowserHistoryUrl, pushBrowserHistory, stepBrowserHistory,
 } from "../utils/browser-history"
 import { createClipboardCopy } from "./ui/clipboard-copy"
 import {
-  type BrowserPreviewLatestEvidenceResult, type BrowserPreviewAddressFeedback,
-  type BrowserPreviewRenderedEvidence, type BrowserPreviewNativeScope, browserPreviewTabTitle,
-  type BrowserPreviewPanelProps,
+  type BrowserPreviewLatestEvidenceResult, type BrowserPreviewRenderedEvidence, type BrowserPreviewNativeScope,
+  browserPreviewTabTitle, type BrowserPreviewPanelProps,
 } from "./BrowserPreviewPanel.contract"
 import { browserPreviewErrorMessage, browserPreviewNativeOwner } from "./BrowserPreviewPanel.format"
 import type { createBrowserEvidence } from "./BrowserPreviewPanel.evidence"
 import type { createBrowserNativeLease } from "./BrowserPreviewPanel.native-lease"
+import { createDockState, createBrowserNavigationState } from "./BrowserPreviewPanel.dock"
 
-export function createBrowserNavigationState(props: BrowserPreviewPanelProps) {
-  const [viewportID, setViewportID] = createSignal<BrowserPreviewViewportID>("desktop")
-  const [browserMenuOpen, setBrowserMenuOpen] = createSignal(false)
-  const [modeMenuOpen, setModeMenuOpen] = createSignal(false)
-  const [menuFailure, setBrowserMenuError] = createSignal<string | LocalizedFeedback>("")
-  const browserMenuError = () => feedbackText(menuFailure())
-  const browserMenuOwner = `browser-menu:${props.tabID}`
-  const modeMenuOwner = `browser-mode-menu:${props.tabID}`
-  const [browserTabRequested, setBrowserTabRequested] = createSignal(false)
-  const [manualNavigationRequest, setManualNavigationRequest] = createSignal<{
-    id: number; url: string; phase: "mounting" | "navigating" | "settled"
-  }>()
-  const addressSubmitting = () => {
-    const phase = manualNavigationRequest()?.phase
-    return phase === "mounting" || phase === "navigating"
-  }
-  let nextRequestID = 0
-  function beginNavigation(url: string) {
-    setManualNavigationRequest({ id: ++nextRequestID, url, phase: "mounting" })
-  }
-  function dispatchNavigation(id: number) {
-    setManualNavigationRequest(request => request?.id === id && request.phase === "mounting"
-      ? { ...request, phase: "navigating" as const } : request)
-  }
-  function settleNavigation(id?: number, accepted = false) {
-    setManualNavigationRequest(request => {
-      if (id === undefined) return undefined
-      if (!request || request.phase === "settled" || request.id !== id) return request
-      return accepted ? { ...request, phase: "settled" as const } : undefined
-    })
-  }
-  onCleanup(() => settleNavigation())
-  const [webPreviewNonce, setWebPreviewNonce] = createSignal(0)
-  const [webHistory, setWebHistory] = createSignal<BrowserHistoryState>(createBrowserHistory())
-
-  return {
-    setBrowserMenuError, viewportID, browserTabRequested, manualNavigationRequest, webHistory, settleNavigation, addressSubmitting,
-    webPreviewNonce, setWebHistory, setWebPreviewNonce, setBrowserTabRequested, beginNavigation, dispatchNavigation,
-    setViewportID, browserMenuOpen, browserMenuOwner, setBrowserMenuOpen, modeMenuOpen, modeMenuOwner,
-    setModeMenuOpen, browserMenuError,
-  }
-}
+export { createBrowserNavigationState } from "./BrowserPreviewPanel.dock"
 
 export function createBrowserCore(
   props: BrowserPreviewPanelProps,
@@ -86,99 +40,22 @@ export function createBrowserCore(
   native: ReturnType<typeof createBrowserNativeLease>,
   evidenceForDisplay: () => BrowserPreviewRenderedEvidence | undefined,
 ) {
+  const dock = createDockState(props, intent, evidence, native)
   const {
     setBrowserMenuError, setWebHistory, setWebPreviewNonce, setBrowserTabRequested, browserTabRequested,
     settleNavigation, addressSubmitting, beginNavigation, dispatchNavigation, setViewportID, viewportID, webHistory,
-    manualNavigationRequest, modeMenuOpen,
-  } = intent
-  const {
-    configuredBrowserMode, isLive, panelActive, setBrowserEngine, setChosenEngine, acceptedWebProbe,
-    activeWebPreviewUrl, taskMount, webEmbedHostMode, canRetryTarget, targetLoading,
-    currentLatestEvidenceLoading, currentLatestEvidenceError, currentTarget, webPreviewUrl, targetUrl,
-  } = evidence
-  const {
-    setNativeCurrentPage, nativePreviewError, nativePreviewScope, viewports, nativePreviewNavigationReady,
-    navigateNativePreview, currentNativeLease, runNativePreviewNavigation, nativeCurrentPage,
-    clearNodeSelection, setNativePreviewError,
-  } = native
+    manualNavigationRequest, modeMenuOpen, isLive, panelActive, setBrowserEngine, setChosenEngine, acceptedWebProbe,
+    activeWebPreviewUrl, taskMount, webEmbedHostMode, canRetryTarget, targetLoading, currentLatestEvidenceLoading,
+    currentLatestEvidenceError, currentTarget, webPreviewUrl, targetUrl, setNativeCurrentPage, nativePreviewError,
+    nativePreviewScope, viewports, nativePreviewNavigationReady, navigateNativePreview, currentNativeLease,
+    runNativePreviewNavigation, nativeCurrentPage, clearNodeSelection, setNativePreviewError, viewportScopeKey,
+    setViewportScopeKey, addressDraft, setAddressDraft, addressDirty, setAddressDirty, addressExternalOpening,
+    setAddressExternalOpening, addressFeedback, setAddressFeedback, setChosenBucket, setPreferredRealTransport,
+    realSetupMethod, setRealSetupMethod, viewportBarOpen, setViewportBarOpen, lastLiveUrl, setLastLiveUrl,
+    targetBucket, dockMode, extension, nativeBrowserName, live, targetMode, extensionReady, isRealBrowser, realTabs,
+    liveEnabled,
+  } = dock
 
-  const [viewportScopeKey, setViewportScopeKey] = createSignal("")
-  let disposed = false
-  let liveNavigationSequence = 0
-
-  // Codex-style address bar draft. Mirrors the resolved target URL unless the
-  // user is mid-edit (addressDirty), so navigating/refresh updates the field
-  // while typing keeps their in-flight entry.
-  const [addressDraft, setAddressDraft] = createSignal("")
-  const [addressDirty, setAddressDirty] = createSignal(false)
-  const [addressExternalOpening, setAddressExternalOpening] = createSignal(false)
-  const [addressFeedback, setAddressFeedback] = createSignal<BrowserPreviewAddressFeedback>()
-
-  const [chosenBucket, setChosenBucket] = createSignal<BrowserDockBucket>()
-  const [preferredRealTransport, setPreferredRealTransport] = createSignal<BrowserRealTransport>()
-  const [realSetupMethod, setRealSetupMethod] = createSignal<"native" | "extension">()
-  const [viewportBarOpen, setViewportBarOpen] = createSignal(false)
-  const [lastLiveUrl, setLastLiveUrl] = createSignal<string>()
-  const targetBucket = createMemo<BrowserDockBucket>(() => {
-    const explicit = chosenBucket()
-    if (explicit) return explicit
-    const configured = configuredBrowserMode()
-    return configured === "remote_debugging" || configured === "extension" ? "real" : "isolated"
-  })
-  const dockMode = createMemo<BrowserDockMode>(() => (isLive() ? targetBucket() : "embed"))
-  // Pause TCP DevToolsActivePort probing while a live connection handshake is in flight.
-  let pauseExtensionPolling = false
-  const extension = createBrowserExtensionMonitor(
-    () => panelActive(),
-    { pausePolling: () => pauseExtensionPolling },
-  )
-  const extensionConnected = createMemo(() => extension()?.state() === "connected" && !extension()?.failed())
-  const nativeRemoteReady = createMemo(() => isNativeRemoteDebuggingReady(extension()?.status()) && !extension()?.failed())
-  const nativeBrowserName = createMemo(
-    () => extension()?.status()?.nativeRemoteDebugging?.activeBrowser?.name || t("browser.live.browser"),
-  )
-  const resolveMode = (activeMode?: BrowserTargetMode) =>
-    resolveDockTargetMode({
-      activeMode,
-      bucket: targetBucket(),
-      configuredMode: configuredBrowserMode(),
-      preferredReal: preferredRealTransport(),
-      nativeRemoteReady: nativeRemoteReady(),
-      extensionConnected: extensionConnected(),
-    })
-  const live = createDockBrowser({
-    sessionID: props.sessionID, directory: props.directory, active: panelActive, targetMode: () => resolveMode(),
-    onExtensionActivity: refreshBrowserExtensionTabs,
-  })
-  const targetMode = createMemo(() => resolveMode(live.activeMode()))
-  const extensionReady = createMemo(() => live.activeMode() === "extension" || live.activeMode() === "remote_debugging" || extensionConnected() || nativeRemoteReady())
-  const isRealBrowser = () => isLive() && targetBucket() === "real"
-  const realTabs = () => {
-    const status = extension()?.status()
-    return targetMode() === "extension" && extensionConnected() && status ? browserExtensionTabs(status) : []
-  }
-  const liveEnabled = createMemo(() =>
-    isLive() &&
-    (live.activeMode() !== undefined || targetMode() === "isolated" ||
-      (targetMode() === "extension" && extensionConnected()) ||
-      (targetMode() === "remote_debugging" && nativeRemoteReady())),
-  )
-  createEffect(() => {
-    pauseExtensionPolling = live.opening()
-  })
-  // Pausing or replacing the extension ends the relay's existing debugging connection.
-  let connectedAt: number | null = null
-  createEffect(() => {
-    const info = extension()?.status()
-    if (!info || extension()?.failed()) return
-    const replaced = connectedAt !== null && info.connectedAt !== connectedAt
-    if (live.activeMode() === "extension" && (!info.connected || info.paused || replaced)) {
-      // The relay closes its CDP client and the worker retires the session.
-      // Only an operator-initiated disconnect owns a close request here.
-      live.disconnect(false)
-    }
-    connectedAt = info.connectedAt
-  })
   const [bookmarks, setBookmarks] = createSignal(readBrowserBookmarks())
   const bookmarked = () => isBrowserUrlBookmarked(displayedAddress(), bookmarks())
   createEffect(() => {
@@ -459,7 +336,6 @@ export function createBrowserCore(
     | { kind: "web-loading" }
     | { kind: "web-iframe"; probe: WebEmbedProbeResult }
     | { kind: "web-card"; probe: WebEmbedProbeResult }
-    | { kind: "unavailable" }
     | { kind: "empty" }
   const stageView = createMemo<BrowserPreviewStageView>(() => {
     if (isLive()) {
@@ -490,7 +366,6 @@ export function createBrowserCore(
     }
     const evidence = evidenceForDisplay()
     if (evidence) return { kind: "evidence", evidence }
-    if (!browserPreviewNativeSurfaceAvailable()) return { kind: "empty" }
     return { kind: "empty" }
   })
   // Only the discriminant is needed to pick the branch. Driving each <Match>
@@ -569,13 +444,13 @@ export function createBrowserCore(
     dispatchNavigation(request.id)
     void result
       .then(() => {
-        if (disposed || manualNavigationRequest()?.id !== request.id) return
+        if (dock.disposed || manualNavigationRequest()?.id !== request.id) return
         setAddressDraft(request.url)
         setAddressDirty(false)
         settleNavigation(request.id, true)
       })
       .catch((error) => {
-        if (disposed || manualNavigationRequest()?.id !== request.id) return
+        if (dock.disposed || manualNavigationRequest()?.id !== request.id) return
         setAddressFeedback({ key: "navigation_failed", diagnostic: browserPreviewErrorMessage(error) })
         settleNavigation(request.id)
       })
@@ -683,10 +558,10 @@ export function createBrowserCore(
     if (isLive()) {
       settleNavigation()
       setLastLiveUrl(url)
-      const sequence = ++liveNavigationSequence
+      const sequence = ++dock.liveNavigationSequence
       const native = (targetMode() === "extension" || targetMode() === "remote_debugging") && resolvedSize().widthPx === null
       void live.navigate(url, native ? undefined : requestedViewport()).then(() => {
-        if (!disposed && sequence === liveNavigationSequence && isLive() && addressDraft() === url && !live.error()) {
+        if (!dock.disposed && sequence === dock.liveNavigationSequence && isLive() && addressDraft() === url && !live.error()) {
           setAddressDirty(false)
         }
       })
@@ -767,8 +642,8 @@ export function createBrowserCore(
   })
 
   onCleanup(() => {
-    disposed = true
-    liveNavigationSequence += 1
+    dock.disposed = true
+    dock.liveNavigationSequence += 1
   })
 
   const taskScopeKey = createMemo(() => {

@@ -150,7 +150,14 @@ export function createProviderConnections() {
   let providerTestScopeGeneration = 0
   let providerInfoLoadSequence = 0
   let disposed = false
-  const providerTestGenerations = new Map<string, number>()
+  const providerTests = new Map<string, AbortController>()
+
+  function retireAllProviderTests() {
+    for (const request of providerTests.values()) request.abort()
+    providerTests.clear()
+    setTesting(new Map())
+    setTestResults(new Map())
+  }
 
   onCleanup(() => {
     disposed = true
@@ -158,11 +165,12 @@ export function createProviderConnections() {
     providerRefreshSequence += 1
     modelRefreshSequence += 1
     providerInfoLoadSequence += 1
-    providerTestGenerations.clear()
+    retireAllProviderTests()
   })
 
   function retireProviderTest(providerID: string) {
-    providerTestGenerations.set(providerID, (providerTestGenerations.get(providerID) ?? 0) + 1)
+    providerTests.get(providerID)?.abort()
+    providerTests.delete(providerID)
     setTesting((previous) => {
       const next = new Map(previous)
       next.delete(providerID)
@@ -173,10 +181,6 @@ export function createProviderConnections() {
       next.delete(providerID)
       return next
     })
-  }
-
-  function retireAllProviderTests() {
-    for (const providerID of providerTestGenerations.keys()) retireProviderTest(providerID)
   }
 
   onCleanup(
@@ -302,7 +306,7 @@ export function createProviderConnections() {
         providerTestScopeGeneration += 1
         providerRefreshSequence += 1
         modelRefreshSequence += 1
-        providerTestGenerations.clear()
+        retireAllProviderTests()
         setRefreshingProviders(false)
         setRefreshingModels(false)
         setAuthing(new Set<string>())
@@ -312,8 +316,6 @@ export function createProviderConnections() {
         setFormError(null)
         providerEdits.clear()
         setApiKeyInputs(new Map<string, string>())
-        setTesting(new Map())
-        setTestResults(new Map<string, ProviderTestObservation>())
         setLastProvidersRefreshedAt(null)
         setLastModelsRefreshedAt(null)
         setProviderRefreshError(null)
@@ -339,17 +341,17 @@ export function createProviderConnections() {
     if (modelID && editing() !== providerId) return
     const target = modelID ? modelTestTarget(currentFormValues(), modelID) : undefined
     const directory = activeDirectory().trim()
-    const scopeGeneration = providerTestScopeGeneration
     const options = providerLoadOptions(directory)
     retireProviderTest(providerId)
-    const generation = providerTestGenerations.get(providerId)
+    const request = new AbortController()
+    providerTests.set(providerId, request)
     const ownsResult = () =>
-      scopeGeneration === providerTestScopeGeneration &&
-      generation === providerTestGenerations.get(providerId) &&
-      options.isCurrentDirectory(directory)
+      request === providerTests.get(providerId) && options.isCurrentDirectory(directory)
     setTesting((prev) => new Map(prev).set(providerId, modelID))
     try {
-      const result = await testProviderConnection(providerId, target?.modelID, { ...options, protocol: target?.protocol })
+      const result = await testProviderConnection(providerId, target?.modelID, {
+        ...options, protocol: target?.protocol, signal: request.signal,
+      })
       if (!ownsResult()) return
       setTestResults((prev) => {
         const next = new Map(prev)
@@ -365,6 +367,7 @@ export function createProviderConnections() {
       })
     } finally {
       if (!ownsResult()) return
+      providerTests.delete(providerId)
       setTesting((prev) => {
         const next = new Map(prev)
         next.delete(providerId)
@@ -509,9 +512,6 @@ export function createProviderConnections() {
     providerFormTrigger = undefined
     discoveryRequest?.abort()
     discoveryRevision += 1
-    providerTestScopeGeneration += 1
-    providerRefreshSequence += 1
-    modelRefreshSequence += 1
   })
   createEffect(
     on(

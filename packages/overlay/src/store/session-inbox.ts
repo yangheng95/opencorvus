@@ -1,6 +1,7 @@
 import type { SessionInboxEntry } from "@opencorvus-ai/sdk"
-import { batch } from "solid-js"
+import { batch, untrack } from "solid-js"
 import { createStore, produce, reconcile } from "solid-js/store"
+import { activeSessionID, rootTaskSessionID } from "./board"
 import { onAuthChange } from "../services/api-state"
 
 export type SessionInboxLane = "next_turn" | "next_step"
@@ -79,6 +80,20 @@ export const [sessionInboxStore, setSessionInboxStore] = createStore<SessionInbo
 
 onAuthChange(() => clearSessionInboxState())
 
+const INACTIVE_VIEW_LIMIT = 64
+const viewRecency = new Set<string>()
+
+function pruneViews(draft: SessionInboxStoreState) {
+  const selected = untrack(activeSessionID)
+  const root = untrack(rootTaskSessionID)
+  const inactive = [...viewRecency].filter(id =>
+    id !== selected && id !== root && !draft.edits[id]?.length && !draft.pendingSubmissions[id]?.length)
+  for (const id of inactive.slice(0, Math.max(0, inactive.length - INACTIVE_VIEW_LIMIT))) {
+    viewRecency.delete(id)
+    delete draft.views[id]
+  }
+}
+
 export function entryEditableText(entry: SessionInboxEntry): string {
   return entry.parts
     .flatMap((part) => part?.type === "text" && typeof part.text === "string" ? [part.text] : [])
@@ -118,7 +133,7 @@ export function sessionInboxEdits(sessionID: string): readonly InboxEdit[] {
 }
 
 export function editInboxDraft(entry: SessionInboxEntry, text = entryEditableText(entry)): void {
-  setSessionInboxStore(produce((draft) => {
+  setSessionInboxStore(produce<SessionInboxStoreState>((draft) => {
     const list = draft.edits[entry.sessionID] ??= []
     const current = list.find((item) => item.id === entry.id)
     if (current) current.text = text
@@ -127,12 +142,13 @@ export function editInboxDraft(entry: SessionInboxEntry, text = entryEditableTex
 }
 
 export function discardInboxEdit(sessionID: string, edit: Pick<InboxEdit, "id" | "text">): void {
-  setSessionInboxStore(produce((draft) => {
+  setSessionInboxStore(produce<SessionInboxStoreState>((draft) => {
     const edits = draft.edits[sessionID]
     if (!edits) return
     const index = edits.findIndex((item) => item.id === edit.id && item.text === edit.text)
     if (index >= 0) edits.splice(index, 1)
     if (!edits.length) delete draft.edits[sessionID]
+    pruneViews(draft)
   }))
 }
 
@@ -183,7 +199,7 @@ export function applySessionInboxView(view: SessionInboxView): boolean {
       nextStep: view.nextStep.map(copyEntry),
       capabilities: { ...view.capabilities },
     }))
-    setSessionInboxStore(produce((draft) => {
+    setSessionInboxStore(produce<SessionInboxStoreState>((draft) => {
       const edits = draft.edits[view.sessionID]
       if (edits) {
         const present = new Map([...view.nextStep, ...view.nextTurn].map((entry) => [entry.id, entry]))
@@ -203,10 +219,13 @@ export function applySessionInboxView(view: SessionInboxView): boolean {
       }
       const pending = draft.pendingSubmissions[view.sessionID]
       if (pending?.length && admittedRequestIDs.size > 0) {
-        draft.pendingSubmissions[view.sessionID] = pending.filter(
-          (item) => !admittedRequestIDs.has(item.requestID),
-        )
+        const remaining = pending.filter(item => !admittedRequestIDs.has(item.requestID))
+        if (remaining.length) draft.pendingSubmissions[view.sessionID] = remaining
+        else delete draft.pendingSubmissions[view.sessionID]
       }
+      viewRecency.delete(view.sessionID)
+      viewRecency.add(view.sessionID)
+      pruneViews(draft)
     }))
   })
   return true
@@ -214,7 +233,7 @@ export function applySessionInboxView(view: SessionInboxView): boolean {
 
 export function addPendingInboxSubmission(entry: PendingInboxSubmission): void {
   setSessionInboxStore(
-    produce((draft) => {
+    produce<SessionInboxStoreState>((draft) => {
       const list = draft.pendingSubmissions[entry.sessionID] ?? []
       if (list.some((existing) => existing.requestID === entry.requestID)) return
       draft.pendingSubmissions[entry.sessionID] = [...list, entry]
@@ -224,12 +243,13 @@ export function addPendingInboxSubmission(entry: PendingInboxSubmission): void {
 
 export function removePendingInboxSubmission(sessionID: string, requestID: string): void {
   setSessionInboxStore(
-    produce((draft) => {
+    produce<SessionInboxStoreState>((draft) => {
       const list = draft.pendingSubmissions[sessionID]
       if (!list?.length) return
       const next = list.filter((item) => item.requestID !== requestID)
       if (next.length === 0) {
         delete draft.pendingSubmissions[sessionID]
+        pruneViews(draft)
       } else {
         draft.pendingSubmissions[sessionID] = next
       }
@@ -239,13 +259,15 @@ export function removePendingInboxSubmission(sessionID: string, requestID: strin
 
 export function clearSessionInboxState(sessionID?: string): void {
   setSessionInboxStore(
-    produce((draft) => {
+    produce<SessionInboxStoreState>((draft) => {
       if (!sessionID) {
+        viewRecency.clear()
         draft.views = {}
         draft.pendingSubmissions = {}
         draft.edits = {}
         return
       }
+      viewRecency.delete(sessionID)
       delete draft.views[sessionID]
       delete draft.pendingSubmissions[sessionID]
       delete draft.edits[sessionID]

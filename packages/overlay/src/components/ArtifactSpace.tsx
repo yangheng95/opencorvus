@@ -12,6 +12,7 @@ import {
   artifactSpaceCategoryIcon,
   artifactSpaceCategoryLabelKey,
   artifactSpaceRefreshToken,
+  createArtifactSpaceRefresh,
   downloadArtifactSpaceItem,
   getArtifactSpaceEntry,
   listArtifactSpace,
@@ -106,17 +107,20 @@ function SpaceGallery(props: ArtifactSpaceProps & { authority: ReturnType<typeof
   const [downloadBusyID, setDownloadBusyID] = createSignal<string | null>(null)
 
   let searchTimer: number | undefined
-  let sseRefreshTimer: number | undefined
   let activeFetchController: AbortController | undefined
   let activeMoreController: AbortController | undefined
   let fetchSequence = 0
   let disposed = false
+  const background = createArtifactSpaceRefresh(
+    () => Boolean(activeFetchController || activeMoreController),
+    () => { if (owns(queryOwner)) void reload(true) },
+  )
 
   onCleanup(() => {
     disposed = true
     queryOwner.abort()
     if (searchTimer !== undefined) window.clearTimeout(searchTimer)
-    if (sseRefreshTimer !== undefined) window.clearTimeout(sseRefreshTimer)
+    background.reset()
     activeFetchController?.abort()
     activeMoreController?.abort()
   })
@@ -211,6 +215,7 @@ function SpaceGallery(props: ArtifactSpaceProps & { authority: ReturnType<typeof
       if (activeFetchController === controller) {
         activeFetchController = undefined
         if (current()) setLoading(false)
+        background.settle()
       }
     }
   }
@@ -243,6 +248,7 @@ function SpaceGallery(props: ArtifactSpaceProps & { authority: ReturnType<typeof
       if (activeMoreController === controller) {
         activeMoreController = undefined
         if (owns(owner)) setLoadingMore(false)
+        background.settle()
       }
     }
   }
@@ -253,7 +259,7 @@ function SpaceGallery(props: ArtifactSpaceProps & { authority: ReturnType<typeof
     queryOwner = new AbortController()
     activeFetchController?.abort()
     activeMoreController?.abort()
-    if (sseRefreshTimer !== undefined) window.clearTimeout(sseRefreshTimer)
+    background.reset()
     setPinBusyID(null)
     setDownloadBusyID(null)
     setLoadingMore(false)
@@ -293,21 +299,9 @@ function SpaceGallery(props: ArtifactSpaceProps & { authority: ReturnType<typeof
     })
   }))
 
-  // Coalesced background refresh on live SSE `space.artifact-changed` & lifecycle notifications.
-  createEffect(
-    on(
-      artifactSpaceRefreshToken,
-      () => {
-        if (!props.active()) return
-        if (sseRefreshTimer !== undefined) window.clearTimeout(sseRefreshTimer)
-        sseRefreshTimer = window.setTimeout(() => {
-          sseRefreshTimer = undefined
-          if (!disposed && props.active()) void reload(true)
-        }, 250)
-      },
-      { defer: true },
-    ),
-  )
+  createEffect(on(artifactSpaceRefreshToken, () => {
+    if (props.active()) background.invalidate()
+  }, { defer: true }))
 
   const selectedItem = createMemo<ArtifactSpaceItem | null>(() => {
     const id = selectedID()

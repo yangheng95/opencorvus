@@ -1,4 +1,5 @@
 import { commitSelectedLiveCursor, resetSelectedLiveCursor } from "../src/services/selected-stream-cursor"
+import { createSubagentConversationLiveProjection, observeSubagentConversationLiveEvent } from "../src/services/subagent-conversation-live"
 import * as conversation from "../src/services/conversation"
 import { afterEach, expect, spyOn, test } from "bun:test"
 
@@ -79,6 +80,14 @@ test("a live-replay-expired close reopens immediately instead of paying the fail
   retrySelectedStream()
   await waitFor(() => opens.length === 3)
   expect(opens[2]!.request.query).toMatchObject({ after_live: "12", after_live_epoch: "9" })
+  const epoch = Number.MAX_SAFE_INTEGER
+  opens[2]!.handlers.onEvent(JSON.stringify({
+    type: "agent.updated", task_id: TASK_ID, emittedAt: 1200, live_sequence: 1, live_epoch: epoch,
+  }))
+  opens[2]!.handlers.onClose?.("offline")
+  retrySelectedStream()
+  await waitFor(() => opens.length === 4)
+  expect(opens[3]!.request.query).toMatchObject({ after_live: "1", after_live_epoch: String(epoch) })
   // The server directed this reopen and answered us while doing it, so the
   // failure backoff must not apply — waiting it out is what left the live
   // stream dark long enough to paint the disconnected banner.
@@ -229,3 +238,13 @@ for (const source of retrySources) {
     }
   })
 }
+
+test("a reopened task publishes member messages from sequence one in its new incarnation", () => {
+  const info = { sessionID: "member", id: "msg_new", role: "assistant" }
+  const previous = createSubagentConversationLiveProjection(info.sessionID)
+  previous.watermark = { epoch: Number.MAX_SAFE_INTEGER - 1, sequence: 234 }
+  const current = observeSubagentConversationLiveEvent(previous, {
+    type: "message.updated", live_epoch: Number.MAX_SAFE_INTEGER, live_sequence: 1, properties: { info },
+  })
+  expect(current.messageInfos[info.id]).toEqual(info)
+})

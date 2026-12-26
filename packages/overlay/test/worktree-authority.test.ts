@@ -4,18 +4,18 @@ import { afterEach, expect, test } from "bun:test"
 import { captureApiAuthority, renewApiAuthority } from "../src/services/api"
 import { HOST_CAPABILITIES, type HostTransport, type TransportRequest, type TransportResponse } from "../src/services/host-transport"
 import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
-import { deleteProjectWorktree, deleteProjectWorktrees, loadProjectWorktrees } from "../src/services/worktree"
+import { createWorktreeCleanupHistory, deleteProjectWorktree, deleteProjectWorktrees, loadProjectWorktrees } from "../src/services/worktree"
 
 afterEach(() => __setHostTransportForTest(undefined))
 
-function install(reply: (request: TransportRequest) => TransportResponse<unknown>) {
+function install(reply: (request: TransportRequest) => TransportResponse<unknown> | Promise<TransportResponse<unknown>>) {
   const requests: TransportRequest[] = []
   __setHostTransportForTest({
     kind: "browser",
     capabilities: HOST_CAPABILITIES.browser,
     async request<T>(request: TransportRequest): Promise<TransportResponse<T>> {
       requests.push(request)
-      return reply(request) as TransportResponse<T>
+      return await reply(request) as TransportResponse<T>
     },
     openStream() { throw new Error("This fixture only implements HTTP requests") },
     async native() { throw new Error("This fixture only implements HTTP requests") },
@@ -24,7 +24,7 @@ function install(reply: (request: TransportRequest) => TransportResponse<unknown
 }
 
 const target = (directory: string) => ({ directory, occurrenceID: "selected" })
-const removed = { ok: true, status: "removed" }
+const removed = { ok: true, status: "removed" } as const
 const ok = (body: unknown): TransportResponse<unknown> => ({ status: 200, ok: true, headers: {}, body })
 
 test("worktree list projects the canonical public rows from its exact captured project", async () => {
@@ -80,8 +80,8 @@ test("a retained logical authority gets the exact before-dispatch conflict after
 })
 
 test("preserved worktrees carry the exact selection and cleanup operation in single and bulk receipts", async () => {
-  const preserved = { ok: true, status: "removed_with_preservation", preservations: [{
-    operation: "release-project-sandbox", code: "SANDBOX_RELEASE_FAILED", scope: "worktree-cleanup", message: "retained",
+  const preserved = { ok: true as const, status: "removed_with_preservation" as const, preservations: [{
+    operation: "release-project-sandbox", code: "SANDBOX_RELEASE_FAILED", scope: "worktree-cleanup" as const, message: "retained",
   }] }
   const row = target("/a/one")
   const other = target("/a/two")
@@ -96,4 +96,38 @@ test("same-path replacement preserves the server's typed occurrence conflict", a
   const body = { name: "WorktreeOccurrenceChangedError", data: { directory: "/a/one", message: "changed" } }
   install(() => ({ status: 409, ok: false, headers: {}, body }))
   await expect(deleteProjectWorktree("/a", target("/a/one"))).rejects.toMatchObject({ status: 409, body })
+})
+
+test("switching projections retires the old project's read and accepts the replacement list", async () => {
+  const rows = [{ name: "feature", ...target("/b/feature"), status: "managed" as const, removable: true }]
+  const request = new AbortController()
+  const requests = install(() => ok(rows))
+  const authority = captureApiAuthority()
+  const original = loadProjectWorktrees("/a", authority, request.signal)
+  request.abort()
+  expect(requests[0].signal?.reason).toMatchObject({ name: "AbortError" })
+  await original
+  expect(await loadProjectWorktrees("/b", authority, new AbortController().signal)).toEqual(rows)
+  expect(requests[1].query?.directory).toBe("/b")
+})
+
+test("single and bulk cleanup receipts follow their dispatch project across navigation", async () => {
+  const history = createWorktreeCleanupHistory()
+  const authority = captureApiAuthority()
+  const retained = (message: string) => ({ ok: true, status: "removed_with_preservation", preservations: [{
+    operation: "release-project-sandbox", code: "SANDBOX_RELEASE_FAILED", scope: "worktree-cleanup", message,
+  }] })
+  install(() => ok(retained("B warning")))
+  await history.remove("/b", [target("/b/feature")], authority)
+  const response = Promise.withResolvers<TransportResponse<unknown>>()
+  const request = target("/a/feature")
+  install(() => response.promise)
+  let selected = "/a"
+  const pending = history.remove(selected, request, authority)
+  selected = "/b"
+  response.resolve(ok(retained("A warning")))
+  expect(await pending).toBe(true)
+  expect(history.warning(selected)).toBe("Removed /b/feature. Cleanup needs attention (release-project-sandbox, SANDBOX_RELEASE_FAILED) — B warning")
+  selected = "/a"
+  expect(history.warning(selected)).toBe("Removed /a/feature. Cleanup needs attention (release-project-sandbox, SANDBOX_RELEASE_FAILED) — A warning")
 })

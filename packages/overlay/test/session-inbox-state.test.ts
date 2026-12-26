@@ -1,7 +1,9 @@
+import { setBoardStore } from "../src/store/board"
 import { afterEach, expect, test } from "bun:test"
 import { editSessionInboxItem, InboxReceiptError } from "../src/services/session-inbox"
 import { configure, renewApiAuthority } from "../src/services/api-state"
 import {
+  addPendingInboxSubmission, removePendingInboxSubmission, sessionInboxStore,
   applySessionInboxView,
   clearSessionInboxState,
   discardInboxEdit,
@@ -54,7 +56,7 @@ test("shell and child results identify the completed participant and exact statu
     expect(inboxContent({ ...item, sourceKind: "tool_context", author: "process", metadata: { backgroundWakeup: wake } }))
       .toEqual({ kind: "persistent_shell", id: "shell:1", exitCode })
   }
-  for (const status of ["completed", "error"]) {
+  for (const status of ["completed", "error"] as const) {
     const wake = { kind: "subagent", childSessionID: "child", status }
     expect(inboxContent({ ...item, sourceKind: "subagent", author: "subagent", metadata: { backgroundWakeup: wake } }))
       .toEqual({ kind: "subagent", id: "child", status })
@@ -87,7 +89,7 @@ test("peer updates advance untouched and matching drafts while preserving a comp
   editInboxDraft(items[1], "B local")
   editInboxDraft(items[2], "C agreed")
   const changed = [" A\npeer ", "B peer", "C agreed"].map((text, index) => ({
-    ...items[index], parts: [{ type: "text", text }], textPreview: text.trim(),
+    ...items[index], parts: [{ type: "text" as const, text }], textPreview: text.trim(),
   }))
   applySessionInboxView(view("north", 6, changed))
   expect(sessionInboxEdits("north")).toEqual([
@@ -145,5 +147,31 @@ test("only accepted, current edits for the exact Session can settle the local dr
   } finally {
     await server.stop(true)
     configure({ serverUrl: "http://127.0.0.1:7878" })
+  }
+})
+
+test("inbox retention keeps recent revisions, the selected session, drafts and pending receipts", () => {
+  setBoardStore("selectedSource", { kind: "session", id: "selected", sessionKind: "conversation", directory: "/a" })
+  try {
+    const editing = entry("editing", "msg")
+    applySessionInboxView(view("selected", 2, []))
+    applySessionInboxView(view("editing", 4, [editing]))
+    editInboxDraft(editing, "in progress")
+    addPendingInboxSubmission({
+      sessionID: "sending", requestID: "request", lane: "next_turn", createdAt: 1, attachmentCount: 0, textPreview: "hi",
+    })
+    applySessionInboxView(view("sending", 5, []))
+    for (let i = 0; i < 512; i++) applySessionInboxView(view("s" + i, 1, []))
+    applySessionInboxView(view("s448", 8, []))
+    applySessionInboxView(view("s512", 1, []))
+    expect(Object.keys(sessionInboxStore.views)).toHaveLength(67)
+    expect(["selected", "editing", "sending", "s448", "s512"].map(id => sessionInboxView(id)?.revision))
+      .toEqual([2, 4, 5, 8, 1])
+    removePendingInboxSubmission("sending", "request")
+    discardInboxEdit("editing", { id: editing.id, text: "in progress" })
+    expect(Object.keys(sessionInboxStore.views)).toHaveLength(65)
+    expect(sessionInboxView("selected")?.revision).toBe(2)
+  } finally {
+    setBoardStore("selectedSource", null)
   }
 })

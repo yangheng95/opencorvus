@@ -507,6 +507,7 @@ function deferredFileChangeReceipt(part: ChangePart, directory: string): ToolRec
 export async function resolveConversationFileChangeSource(
   source: ReturnType<typeof currentConversationFileChangeSource>,
   authority: ApiAuthority,
+  signal?: AbortSignal,
 ): Promise<ChangeGroup[]> {
   const inputs = await Promise.all(
     source.inputs.map(async (input) => {
@@ -515,7 +516,7 @@ export async function resolveConversationFileChangeSource(
       const loaded = await readToolPart({
         ...receipt,
         directory: source.directory,
-        authority,
+        authority, signal,
         integrity: receipt.deferredState,
       })
       return { ...input, part: loaded }

@@ -1,26 +1,21 @@
 import { createNativeTransitions } from "./BrowserPreviewPanel.commands"
 import { For, Match, Show, Switch } from "solid-js"
 import { t } from "../utils/i18n"
-import { formatErrorDetails } from "../utils/error-details"
 import { guardNativeFormEnter, isFormSubmitShortcut, isPlainEscapeKey } from "../utils/keyboard"
-import { BrowserLiveCanvas, BrowserLiveChrome } from "./BrowserDockLive"
-import { BrowserExtensionCard } from "./BrowserExtensionCard"
+import { BrowserLiveChrome } from "./BrowserDockLive"
 import { BrowserDevToolsDrawer } from "./BrowserDevToolsDrawer"
 import {
   WEB_EMBED_VIEWPORT_PRESETS, WEB_EMBED_ZOOM_MAX, WEB_EMBED_ZOOM_MIN, WEB_EMBED_ZOOM_STEP,
   type WebEmbedViewportPresetID,
 } from "../utils/browser-viewport"
 import { Icon } from "./ui/Icon"
-import { PreviewableImage } from "./ImagePreview"
 import { Button } from "./ui/Button"
 import { SegmentedControl } from "./ui/SegmentedControl"
 import { TextField } from "./ui/TextField"
 import { Feedback } from "./ui/Feedback"
-import {
-  createBrowserPreviewPanelController, type BrowserPreviewPanelController,
-} from "./BrowserPreviewPanel.controller"
-import { evidenceStatusLabel, viewportLabel } from "./BrowserPreviewPanel.format"
+import { createBrowserPreviewPanelController, type BrowserPreviewPanelController } from "./BrowserPreviewPanel.controller"
 import { type BrowserPreviewPanelProps } from "./BrowserPreviewPanel.contract"
+import { renderBrowserStage } from "./BrowserPreviewPanel.stage"
 
 export type { BrowserPreviewPanelProps } from "./BrowserPreviewPanel.contract"
 
@@ -36,34 +31,27 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
 }
 
 function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: ReturnType<typeof createNativeTransitions> }) {
+  const model: BrowserPreviewPanelController = createBrowserPreviewPanelController(props, props.transitions)
   const {
     browser: {
-      nativePreviewError, nativePreviewCleanupError, nativePreviewSyncing, nodeSelectionEnabled, panelActive,
-      isLive, currentTarget, targetLoading, canRetryTarget, retryTarget, targetUrl, addressDraft,
-      setAddressDraft, addressDirty, setAddressDirty, addressSubmitting, addressExternalOpening, setAddressFeedback,
-      addressFeedback, browserMenuOpen, modeMenuOpen, browserMenuError, targetMode, dockMode,
-      nativeBrowserName, extension, extensionReady, isRealBrowser, realTabs, realSetupMethod,
-      viewportBarOpen, setViewportBarOpen, live, bookmarks, updateBookmarks, viewportPreset,
-      viewportRotated, resolvedSize, shownViewport, commitDimension, rotateViewport, switchEngine,
-      attachAgent, connectRealBrowser, connectNativeRemoteBrowser, cancelLiveConnection,
-      retryLiveConnection, fallbackToIsolated, fallbackToExtensionSetup, dismissLiveError,
-      webZoomFactor, activePorts, quickUrlEntries, selectViewportPreset, adjustWebZoom, resetWebZoom,
+      nativePreviewCleanupError, panelActive, isLive, targetLoading, addressDraft, setAddressDraft, addressDirty,
+      setAddressDirty, addressSubmitting, setAddressFeedback, addressFeedback, browserMenuOpen, modeMenuOpen,
+      browserMenuError, targetMode, dockMode, extensionReady, isRealBrowser, realTabs, viewportBarOpen,
+      setViewportBarOpen, live, bookmarks, updateBookmarks, viewportPreset, viewportRotated, resolvedSize,
+      shownViewport, commitDimension, rotateViewport, attachAgent, webZoomFactor, selectViewportPreset,
+      adjustWebZoom, resetWebZoom,
     },
     preview: {
-      webZoomPercentLabel, webEmbedHostMode, activeWebPreviewUrl, refetchWebProbe, acceptedWebProbe, webCardUrlCopy,
-      currentLatestEvidenceError, nativePreviewScope, evidenceForDisplay, stageKind, currentCaptureImage,
-      currentCaptureImageError,
+      webZoomPercentLabel, webEmbedHostMode, activeWebPreviewUrl, stageKind,
     },
     navigation: {
-      unsent, setUnsent, applyGuestNodeComment, nativePreviewNavigationReady, bindNativePreviewElement,
-      clearNodeSelection, canNavigateBack, canNavigateForward, navigatePreview, displayedAddress,
-      chromeUrlCopy, addressNavigationSupported, addressExternalOpenSupported, addressActionBusy,
-      addressInputSupported, addressNavigationAvailable,
-      requestAddressNavigation, openExternalUrl, openModeMenu,
+      unsent, setUnsent, applyGuestNodeComment, nativePreviewNavigationReady, clearNodeSelection, canNavigateBack,
+      canNavigateForward, navigatePreview, displayedAddress, chromeUrlCopy, addressNavigationSupported,
+      addressActionBusy, addressInputSupported, addressNavigationAvailable, requestAddressNavigation, openModeMenu,
       openBrowserMenu,
     },
     refs,
-  }: BrowserPreviewPanelController = createBrowserPreviewPanelController(props, props.transitions)
+  } = model
 
   const modePillLabel = () => {
     const mode = dockMode()
@@ -434,393 +422,7 @@ function BrowserPreviewSurface(props: BrowserPreviewPanelProps & { transitions: 
           </div>
         </div>
       </Show>
-      <div class="browser-preview-stage" ref={refs.stageElement}>
-        <Switch
-          fallback={
-            <div class="browser-preview-new-tab" data-status="missing" data-ui="browser-preview-new-tab">
-              <Show when={isLive() || webEmbedHostMode() || activePorts().length > 0}>
-                <div class="right-dock-panel-empty">
-                  <span class="right-dock-panel-empty__icon" aria-hidden="true">
-                    <Icon name="web-search" size="medium" />
-                  </span>
-                  <strong>{t("right_dock.tool.browser")}</strong>
-                  <p>{t("browser_preview.web.empty_hint")}</p>
-                  <div class="browser-preview-quick-urls" data-ui="browser-preview-quick-urls">
-                    <For each={quickUrlEntries()}>
-                      {(entry) => (
-                        <button
-                          type="button"
-                          class="browser-preview-quick-url-chip"
-                          data-ui="browser-preview-quick-url"
-                          data-live-port={entry.live ? "true" : undefined}
-                          data-recent={entry.recent ? "true" : undefined}
-                          title={entry.url}
-                          disabled={!addressNavigationAvailable()}
-                          onClick={() => requestAddressNavigation(entry.url)}
-                        >
-                          <Show when={entry.live} fallback={<Icon name={entry.recent ? "rewind" : "web-search"} size="compact" />}>
-                            <span class="local-server-dot" aria-hidden="true" />
-                          </Show>
-                          <span>{entry.url.replace(/^https?:\/\//, "")}</span>
-                        </button>
-                      )}
-                    </For>
-                  </div>
-                </div>
-              </Show>
-            </div>
-          }
-        >
-          <Match when={stageKind() === "extension"}>
-            <BrowserExtensionCard
-              variant="dock"
-              hideHeader
-              initialMethod={realSetupMethod()}
-              monitor={extension}
-              onConnect={connectRealBrowser}
-              onConnectNative={() => connectNativeRemoteBrowser()}
-              onConnectTab={(id) => connectRealBrowser(id)}
-              onFallbackIsolated={fallbackToIsolated}
-            />
-          </Match>
-          <Match when={stageKind() === "live-connecting"}>
-            <div class="browser-live-state-card" data-status="loading" data-ui="browser-live-connecting" role="status" aria-live="polite">
-              <span class="card__spinner" aria-hidden="true" />
-              <strong>
-                {isRealBrowser()
-                  ? t("browser_preview.live.connecting_real", { browser: nativeBrowserName() })
-                  : t("browser_preview.live.connecting_isolated")}
-              </strong>
-              <Show when={targetMode() === "remote_debugging"}>
-                <p>{t("browser_preview.live.allow_prompt_hint", { browser: nativeBrowserName() })}</p>
-              </Show>
-              <div class="browser-live-state-card__actions">
-                <Button type="button" size="sm" variant="outline" tone="neutral" data-ui="browser-live-cancel-btn" onClick={cancelLiveConnection}>
-                  {t("common.cancel")}
-                </Button>
-                <Show when={isRealBrowser()}>
-                  <Button type="button" size="sm" variant="ghost" tone="neutral" data-ui="browser-live-connecting-fallback-btn" onClick={fallbackToIsolated}>
-                    {t("browser_extension.fallback_isolated")}
-                  </Button>
-                </Show>
-              </div>
-            </div>
-          </Match>
-          <Match when={stageKind() === "live-error"}>
-            <div class="browser-live-state-card" data-status="failed" data-ui="browser-live-error" role="alert">
-              <Icon name="status-failed" size="medium" />
-              <strong>
-                {t(isRealBrowser() ? "browser_preview.live.error_real_title" : "browser_preview.live.error_isolated_title")}
-              </strong>
-              <code class="browser-live-state-card__detail">{live.error()}</code>
-              <div class="browser-live-state-card__actions">
-                <Button type="button" size="sm" variant="solid" tone="accent" data-ui="browser-live-retry-btn" onClick={retryLiveConnection}>
-                  <Icon name="refresh" size="compact" />
-                  {t("browser_preview.live.retry_connect")}
-                </Button>
-                <Show when={isRealBrowser()}>
-                  <Button type="button" size="sm" variant="outline" tone="neutral" data-ui="browser-live-error-fallback-isolated" onClick={fallbackToIsolated}>
-                    {t("browser_extension.fallback_isolated")}
-                  </Button>
-                </Show>
-                <Show when={targetMode() === "remote_debugging"}>
-                  <Button type="button" size="sm" variant="outline" tone="neutral" data-ui="browser-live-error-fallback-plugin" onClick={fallbackToExtensionSetup}>
-                    {t("browser_preview.live.use_plugin")}
-                  </Button>
-                </Show>
-                <Button type="button" size="sm" variant="ghost" tone="neutral" data-ui="browser-live-error-dismiss" onClick={dismissLiveError}>
-                  {t("browser_preview.live.back_setup")}
-                </Button>
-              </div>
-            </div>
-          </Match>
-          <Match when={stageKind() === "live"}>
-            <BrowserLiveCanvas live={live} />
-          </Match>
-          <Match when={stageKind() === "target-failed"}>
-            <div class="browser-preview-empty browser-preview-target-read" data-status="failed" data-ui="browser-preview-target-failed">
-              <Feedback
-                class="browser-preview-target-feedback"
-                tone="error"
-                details={currentTarget()?.diagnostics.join("\n") ?? formatErrorDetails(props.targetRead?.failure()?.cause)}
-                actions={
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    tone="neutral"
-                    aria-disabled={targetLoading() || undefined}
-                    aria-busy={targetLoading() || undefined}
-                    onBlur={(event) => {
-                      if (canRetryTarget() && refs.retryFocus?.button === event.currentTarget) refs.retryFocus.owned = false
-                    }}
-                    onClick={(event) => void retryTarget(event.currentTarget)}
-                  >
-                    {t(targetLoading() ? "common.retrying" : "common.retry")}
-                  </Button>
-                }
-              >
-                {t(currentTarget() ? "browser_preview.empty.failed" : "browser_preview.target_read_failed")}
-                <Show when={currentTarget()?.url}>{(url) => <code>{url()}</code>}</Show>
-              </Feedback>
-            </div>
-          </Match>
-          <Match when={stageKind() === "target-loading"}>
-            <div class="browser-preview-empty" data-status="loading" role="status" aria-live="polite">
-              <span class="card__spinner" />
-              <p>{t("browser_preview.loading")}</p>
-            </div>
-          </Match>
-          <Match when={stageKind() === "evidence-loading"}>
-            <div class="browser-preview-empty" data-status="loading" data-ui="browser-preview-evidence-loading">
-              <span class="card__spinner" aria-hidden="true" />
-              <p>{t("browser_preview.empty.evidence_loading")}</p>
-            </div>
-          </Match>
-          <Match when={stageKind() === "evidence-load-failed"}>
-            <div class="browser-preview-empty" data-status="failed" data-ui="browser-preview-evidence-load-failed">
-              <Icon name="status-failed" size="medium" />
-              <p>{t("browser_preview.empty.evidence_failed")}</p>
-              <code>{currentLatestEvidenceError()?.evidenceID}</code>
-              <code>{currentLatestEvidenceError()?.message}</code>
-            </div>
-          </Match>
-          <Match when={stageKind() === "native-error"}>
-            <div class="browser-preview-empty" data-status="failed" data-ui="browser-preview-native-error">
-              <Icon name="status-failed" size="medium" />
-              <p>{t("browser_preview.empty.native_failed")}</p>
-              <Show when={targetUrl()}>{(url) => <code>{url()}</code>}</Show>
-              <code>{nativePreviewError()}</code>
-            </div>
-          </Match>
-          <Match when={stageKind() === "web-loading"}>
-            <div class="browser-preview-empty" data-status="loading" data-ui="browser-preview-web-loading" role="status" aria-live="polite">
-              <span class="card__spinner" aria-hidden="true" />
-              <p>{t("browser_preview.web.loading")}</p>
-            </div>
-          </Match>
-          <Match when={stageKind() === "web-iframe"}>
-            <Show when={acceptedWebProbe()}>
-              {(probe) => {
-                const zoomed = () => webZoomFactor() !== 1
-                return (
-                  <section
-                    class="browser-preview-live browser-preview-web-live"
-                    data-ui="browser-preview-web-iframe"
-                    data-viewport-preset={viewportPreset()}
-                    data-rotated={viewportRotated() ? "true" : undefined}
-                  >
-                    <div
-                      class="browser-preview-web-frame-canvas"
-                      data-constrained={resolvedSize().widthPx !== null ? "true" : undefined}
-                    >
-                      <div
-                        class="browser-preview-web-frame-shell"
-                        data-constrained={resolvedSize().widthPx !== null ? "true" : undefined}
-                        style={{
-                          ...(resolvedSize().widthPx !== null
-                            ? { "--browser-viewport-width": `${resolvedSize().widthPx}px` }
-                            : {}),
-                          ...(viewportPreset() === "custom" ? { width: `${resolvedSize().widthPx}px`, height: `${resolvedSize().heightPx}px` } : {}),
-                          ...(zoomed() ? { "--browser-viewport-zoom": String(webZoomFactor()) } : {}),
-                        }}
-                      >
-                        <iframe
-                          class="browser-preview-web-iframe"
-                          data-zoomed={zoomed() ? "true" : undefined}
-                          title={probe().title || probe().finalUrl}
-                          src={probe().finalUrl}
-                          sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-downloads"
-                          referrerPolicy="no-referrer-when-downgrade"
-                        />
-                      </div>
-                    </div>
-                  </section>
-                )
-              }}
-            </Show>
-          </Match>
-          <Match when={stageKind() === "web-card"}>
-            <Show when={acceptedWebProbe()}>
-              {(probe) => {
-                const isUnreachable = () => probe().blockReason === "unreachable"
-                const hostLabel = () => {
-                  try {
-                    return new URL(probe().finalUrl).host
-                  } catch {
-                    return probe().finalUrl
-                  }
-                }
-                return (
-                  <div class="browser-preview-web-card-wrap" data-ui="browser-preview-web-card" data-reason={probe().blockReason ?? "blocked"}>
-                    <article class="browser-preview-web-card">
-                      <header class="browser-preview-web-card__header">
-                        <span class="browser-preview-web-card__icon" aria-hidden="true">
-                          <Icon name="web-search" size="medium" />
-                        </span>
-                        <div class="browser-preview-web-card__identity">
-                          <strong>{probe().title || hostLabel()}</strong>
-                          <span class="browser-preview-web-card__host">{hostLabel()}</span>
-                        </div>
-                      </header>
-                      <Show when={probe().description}>
-                        {(desc) => <p class="browser-preview-web-card__description">{desc()}</p>}
-                      </Show>
-                      <p class="browser-preview-web-card__reason">
-                        {t(isUnreachable() ? "browser_preview.web.unreachable_body" : "browser_preview.web.blocked_body")}
-                      </p>
-                      <Show when={probe().detail}>
-                        {(detail) => <code class="browser-preview-web-card__detail">{detail()}</code>}
-                      </Show>
-                      <div class="browser-preview-web-card__actions">
-                        <Button
-                          type="button"
-                          variant="solid"
-                          size="sm"
-                          tone="accent"
-                          data-ui="browser-preview-open-live"
-                          onClick={() => switchEngine("live", probe().finalUrl)}
-                        >
-                          {t("browser_preview.live.open")}
-                        </Button>
-                        <Button type="button" variant="outline" size="sm" tone="neutral"
-                          data-ui="browser-preview-web-open-new-tab"
-                          disabled={!addressExternalOpenSupported()}
-                          aria-disabled={addressActionBusy() || undefined}
-                          aria-busy={addressExternalOpening() || undefined}
-                          onClick={() => void openExternalUrl(probe().finalUrl)}
-                        >
-                          <Icon name="open-external" size="compact" />
-                          <span>{t("browser_preview.web.open_new_tab")}</span>
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          tone="neutral"
-                          aria-disabled={webCardUrlCopy.pending() || undefined}
-                          aria-busy={webCardUrlCopy.pending() || undefined}
-                          onClick={() => void webCardUrlCopy.copy()}
-                        >
-                          <Icon name={webCardUrlCopy.copied() ? "check" : "copy"} size="compact" />
-                          <span>{t("browser_preview.web.copy_url")}</span>
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          tone="neutral"
-                          onClick={() => void refetchWebProbe()}
-                        >
-                          <Icon name="refresh" size="compact" />
-                          <span>{t("common.retry")}</span>
-                        </Button>
-                      </div>
-                    </article>
-                  </div>
-                )
-              }}
-            </Show>
-          </Match>
-          <Match when={stageKind() === "unavailable"}>
-            <div class="right-dock-panel-empty browser-preview-availability" data-ui="browser-preview-unavailable">
-              <span class="right-dock-panel-empty__icon" aria-hidden="true">
-                <Icon name="web-search" size="medium" />
-              </span>
-              <strong>{t("browser_preview.empty.unavailable_title")}</strong>
-              <p>{t("browser_preview.empty.unavailable_body")}</p>
-            </div>
-          </Match>
-          <Match when={stageKind() === "evidence"}>
-            <Show when={evidenceForDisplay()}>
-              {(evidence) => (
-                <section
-                  class="browser-preview-evidence"
-                  data-status={currentCaptureImageError() ? "failed" : evidence().status}
-                  data-ui="browser-preview-evidence"
-                >
-                  <div class="browser-preview-evidence-header">
-                    <Icon
-                      name={
-                        !currentCaptureImageError() && evidence().status === "passed"
-                          ? "status-completed"
-                          : "status-failed"
-                      }
-                      size="medium"
-                    />
-                    <span>
-                      {currentCaptureImageError()
-                        ? t("browser_preview.evidence.image_failed")
-                        : evidenceStatusLabel(evidence().status)}
-                    </span>
-                    <Show when={evidence().id}>{(id) => <code>{id()}</code>}</Show>
-                  </div>
-                  <p>{evidence().summary}</p>
-                  <Show when={currentCaptureImage()}>
-                    {(image) => (
-                      <PreviewableImage
-                        src={image().url}
-                        resourceUrl={image().resourceUrl}
-                        alt={evidence().summary}
-                        triggerClass="browser-preview-evidence-shot"
-                        imageClass="browser-preview-evidence-image"
-                        imageDataUI="browser-preview-screenshot"
-                        imageAttributes={{
-                          "data-evidence-id": image().evidenceID,
-                          decoding: "async",
-                        }}
-                      />
-                    )}
-                  </Show>
-                  <Show when={currentCaptureImageError()}>
-                    {(error) => (
-                      <code data-ui="browser-preview-capture-image-error" data-status="failed">
-                        {error()}
-                      </code>
-                    )}
-                  </Show>
-                  <dl class="browser-preview-evidence-facts">
-                    <div>
-                      <dt>{t("browser_preview.viewport.label")}</dt>
-                      <dd>{viewportLabel(evidence().viewportID)}</dd>
-                    </div>
-                  </dl>
-                  <For each={evidence().diagnostics}>{(item) => <code>{item}</code>}</For>
-                </section>
-              )}
-            </Show>
-          </Match>
-          <Match when={stageKind() === "native-preview"}>
-            <Show when={nativePreviewScope()}>
-              <section
-                class="browser-preview-live"
-                data-ui="browser-preview-live"
-                data-status={nativePreviewSyncing() ? "loading" : "ready"}
-                data-target-id={currentTarget()?.id}
-              >
-                <div class="browser-preview-native-frame">
-                  <div
-                    ref={bindNativePreviewElement}
-                    class="browser-preview-native-surface"
-                    data-ui="browser-preview-native-surface"
-                    data-selecting={nodeSelectionEnabled() ? "true" : undefined}
-                    role="application"
-                    aria-label={t("browser_preview.title")}
-                  >
-                    <Show when={nativePreviewSyncing()}>
-                      <span class="card__spinner" aria-hidden="true" />
-                    </Show>
-                  </div>
-                  {/* The selection highlight box and comment panel are injected
-                      as DOM overlays INSIDE the native child webview (see main.rs
-                      guest runtime), so the live preview stays visible while the
-                      user comments. The host no longer renders its own popover. */}
-                </div>
-              </section>
-            </Show>
-          </Match>
-        </Switch>
-      </div>
+      {renderBrowserStage(model, props)}
       <Show when={stageKind() === "live" && live.devtools.open()}>
         <BrowserDevToolsDrawer tools={live.devtools} />
       </Show>

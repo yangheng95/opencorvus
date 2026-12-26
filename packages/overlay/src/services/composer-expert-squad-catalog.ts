@@ -1,3 +1,4 @@
+import { t } from "../utils/i18n"
 import type {
   ExpertSquadCatalog,
   ExpertSquadCatalogPage,
@@ -69,17 +70,9 @@ function requestProblem(
 }
 
 export function composerReferenceCatalogError(snapshot: ComposerExpertSquadCatalogSnapshot): string {
-  const labels: Record<ComposerReferenceCatalogProblem["source"], string> = {
-    load: "reference catalog",
-    "expert-squads": "expert squads",
-    "squad-page": "expert squad page",
-    "active-inspection": "active expert squad",
-    skills: "skills",
-    "mission-skills": "mission skills",
-    "chat-skills": "chat skills",
-    "squad-search": "expert squad search",
-  }
-  return snapshot.problems.map((problem) => `${labels[problem.source]}: ${problem.message}`).join("; ")
+  return snapshot.problems.map(({ source, message }) =>
+    t("chat.reference.problem", { source: t(`chat.reference.source.${source}`), message }),
+  ).join("\n")
 }
 
 function activeCatalogFacts(catalog: ExpertSquadCatalog) {

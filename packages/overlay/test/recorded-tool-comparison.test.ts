@@ -20,8 +20,15 @@ const receipt = {
   directory,
   fileIndex: 1,
 }
+const completed = {
+  status: "completed" as const,
+  title: "Recorded file change",
+  input: {},
+  time: { start: 1, end: 2 },
+  output: "",
+}
 const state = {
-  status: "completed",
+  ...completed,
   output: "Updated two files",
   metadata: {
     files: [
@@ -31,7 +38,8 @@ const state = {
   },
 }
 const part = {
-  type: "tool",
+  type: "tool" as const,
+  callID: "call_original",
   id: receipt.partID,
   sessionID: receipt.sessionID,
   messageID: receipt.messageID,
@@ -45,13 +53,13 @@ test("a failed immutable outcome exposes only its producer's completed compariso
     name: "FileWriteConflictError",
     message: "Re-read shared.txt",
     originSite: "apply_patch",
-    classification: "tool-execution",
+    classification: "tool-execution" as const,
     data: { path: `${directory}/shared.txt`, diagnostic: "Recorded original failure\n".repeat(300) },
   }
   const failed = {
     ...part,
     state: {
-      status: "error",
+      status: "error" as const,
       input: {},
       failure,
       time: { start: 1, end: 2 },
@@ -69,8 +77,7 @@ test("a failed immutable outcome exposes only its producer's completed compariso
     ).join(""),
   }
   const bounded = {
-    status: "error",
-    failure,
+    ...failed.state,
     metadata: {
       [CONVERSATION_DEFERRED_TOOL_STATE_METADATA_KEY]: integrity,
       [CONVERSATION_TOOL_FILE_CHANGES_METADATA_KEY]: [
@@ -167,8 +174,8 @@ test("full and bounded rename observations retain the comparison identity and bo
 test("non-composable and conflicting intervals retain their recorded source and canonical destination", () => {
   const source = `${directory}/draft/原始方案.md`, target = `${directory}/deliverables/客户方案（已确认）.md`
   const input = (id: string, file: object) => ({
-    agentID: "work", part: { type: "tool", tool: "apply_patch", id, sessionID: "ses_rename", messageID: `msg_${id}`,
-      state: { status: "completed", metadata: { files: [file] } } },
+    agentID: "work", part: { ...part, callID: id, id, sessionID: "ses_rename", messageID: `msg_${id}`,
+      state: { ...completed, metadata: { files: [file] } } },
   })
   const groups = reduceToolFileChangeGroups([
     input("move", { filePath: source, movePath: target, type: "move", before: "draft\n", after: "confirmed\n" }),
@@ -204,9 +211,16 @@ test("saved session and immutable build observations retain their actual file de
     file, openPath: file, evidence: { kind: "incomplete", reason: "saved_session_flags_missing" },
   })
   expect(immutableBuildChangeGroups({
-    sessionInvocationTopology: { nodes: [{ sessionID: "ses_build", agent: "implementation-engineer" }] },
+    sessionInvocationTopology: {
+      taskID: "tsk_original", topLevelSessionIDs: ["ses_build"], edges: [],
+      nodes: [{
+        sessionID: "ses_build", agent: "implementation-engineer", kind: "build",
+        orderKey: "1", time: { created: 1, updated: 2 },
+      }],
+    },
     buildObservations: [{
       id: "build_original", task_id: "tsk_original", session_id: "ses_build",
+      contribution_commit_ref: null, published_commit_ref: null, diff_base_ref: null, diff_head_ref: null,
       diffs: [{ file, status: "added", is_binary: false,
         before: null, after: { oid: "a".repeat(40), bytes: 1 }, additions: 1, deletions: 0 }],
     }],
@@ -271,7 +285,7 @@ test("verified outcomes retain their exact project-scoped cache entries", async 
   }, originalFetch)
   const loaded = await Promise.all(sources.map(readToolPart))
   expect(sources.map(retainedToolPart)).toEqual(loaded)
-  expect(loaded.map((value) => value.state.output)).toEqual([
+  expect(loaded.map(({ state }) => state.status === "completed" && state.output)).toEqual([
     "Recorded outcome for D:/recorded-first",
     "Recorded outcome for D:/recorded-second",
   ])
@@ -297,7 +311,7 @@ const attachmentSource = {
   size: 5895,
 }
 const attachmentState = {
-  status: "completed",
+  ...completed,
   output: "Created the requested file",
   metadata: {
     filepath: `${directory}/deliverables/issue-register-updated.xlsx`,
@@ -373,22 +387,30 @@ test("a script change set too large for a path list resolves all ordered origina
   const files = Array.from({ length: 80 }, (_, i) => ({
     ...attachmentState.metadata, filepath: `${directory}/pack/record-${i}.xlsx`,
   }))
-  const state = { status: "completed", output: "80", metadata: { files } }
+  const state = { ...completed, output: "80", metadata: { files } }
   const serialized = JSON.stringify(state)
   const integrity = {
     kind: "deferred", outputBytes: 2, stateBytes: new TextEncoder().encode(serialized).byteLength,
     stateSha256: new Bun.CryptoHasher("sha256").update(serialized).digest("hex"),
   }
   const original = { ...part, tool: "run_script", state }
-  const bounded = { ...original, state: { status: "completed", metadata: {
+  const bounded = { ...original, state: { ...completed, metadata: {
     [CONVERSATION_DEFERRED_TOOL_STATE_METADATA_KEY]: integrity, scriptFileChangeCount: files.length,
   } } }
   const inputs = [{ part: bounded, agentID: "chat" }]
   expect(reduceToolFileChangeGroups(inputs, [], directory)[0]).toMatchObject({
     observationKind: "path_coverage", unavailableReceipts: [{ partID: part.id }],
   })
-  globalThis.fetch = Object.assign(async () => Response.json(original), originalFetch)
-  const [group] = await resolveConversationFileChangeSource({ inputs, facts: [], directory }, captureApiAuthority())
+  const response = Promise.withResolvers<Response>()
+  globalThis.fetch = Object.assign(async () => response.promise, originalFetch)
+  const request = new AbortController()
+  const source = { inputs, facts: [], directory }
+  const first = resolveConversationFileChangeSource(source, captureApiAuthority(), request.signal)
+  const second = resolveConversationFileChangeSource(source, captureApiAuthority(), new AbortController().signal)
+  request.abort()
+  await expect(first).rejects.toMatchObject({ name: "AbortError" })
+  response.resolve(Response.json(original))
+  const [group] = await second
   expect(group.changes.length).toBe(files.length)
   expect(group.changes.find(change => change.file === "pack/record-79.xlsx")?.evidence.receipts).toMatchObject([
     { partID: part.id, fileIndex: 79 },
@@ -398,7 +420,7 @@ test("a script change set too large for a path list resolves all ordered origina
 test("large tool changes preserve the recorded line and keep partial comparisons separate", () => {
   const excerpt = { firstLine: 86, beforeLines: 4510, afterLines: 4510, before: "原图核对\n", after: "原件比对\n" }
   const row = { filePath: directory + "/index.html", type: "update", additions: 1, deletions: 1, excerpt }
-  const current = { ...part, tool: "run_script", state: { status: "completed", metadata: { files: [row] } } }
+  const current = { ...part, tool: "run_script", state: { ...completed, metadata: { files: [row] } } }
   const [change] = toolFileChangesFromState(current.state, directory, receipt)
   expect(change).toMatchObject({
     file: "index.html", isText: true, additions: 1, deletions: 1, excerpt, evidence: { kind: "complete" },

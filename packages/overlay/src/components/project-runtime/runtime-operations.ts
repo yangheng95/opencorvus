@@ -1,10 +1,7 @@
 import { batch, createEffect, createMemo, createSignal, onCleanup } from "solid-js"
 import { boardStore, currentProjectMetadata, currentProjectVcs, loadBoard } from "../../store/board"
-import { apiPrincipal } from "../../services/api-state"
 import {
-  ApiAuthorityChangedError,
   captureApiAuthority,
-  getServerUrl,
   isApiAuthorityCurrent,
   type ApiAuthority,
 } from "../../services/api"
@@ -15,10 +12,7 @@ import { AppLog } from "../../utils/log"
 import { canInitGit, initGitCurrent } from "../../utils/git"
 import { projectDirectoryKey } from "../../utils/project-directory"
 import {
-  deleteProjectWorktree,
-  ProjectWorktreeBulkDeleteError,
-  type WorktreeRemoval,
-  deleteProjectWorktrees,
+  createWorktreeCleanupHistory,
   loadProjectWorktrees,
   type ProjectWorktreeInfo,
 } from "../../services/worktree"
@@ -93,39 +87,13 @@ export function createRuntimeOperations(props: ProjectRuntimeStatusPanelProps) {
   })
   let worktreeRefreshButton: HTMLButtonElement | undefined
   let worktreeReadFeedback: HTMLDivElement | undefined
-  type Cleanup = { owner: string; authority: ApiAuthority; accepted: WorktreeRemoval[]; remaining: string[] }
-  const [cleanups, setCleanups] = createSignal<Cleanup[]>([])
-  const cleanupOwner = (directory: string) => {
-    const server = new URL(getServerUrl())
-    return JSON.stringify([server.origin, server.pathname, apiPrincipal(), projectDirectoryKey(directory)])
-  }
-  const currentCleanupOwner = createMemo(() => {
-    captureApiAuthority()
-    return cleanupOwner(dir())
-  })
-  function recordCleanup(owner: string, authority: ApiAuthority, targets: readonly ProjectWorktreeInfo[], accepted: WorktreeRemoval[]) {
-    const completed = new Set(accepted.map(item => item.occurrenceID))
-    const remaining = targets.filter(item => !completed.has(item.occurrenceID)).map(item => item.directory)
-    if (!accepted.length || (!remaining.length && !accepted.some(item => item.receipt.status === "removed_with_preservation"))) return
-    setCleanups(previous => [...previous, { owner, authority, accepted, remaining }])
-    if (isApiAuthorityCurrent(authority) && owner === currentCleanupOwner()) openRuntimePanel()
-  }
-  const cleanupWarning = createMemo(() => cleanups()
-    .filter(item => item.owner === currentCleanupOwner())
-    .flatMap(({ accepted, remaining }) => [
-      ...(remaining.length ? [t("worktree.cleanup_partial", {
-        accepted: accepted.map(item => item.directory).join(", "), remaining: remaining.join(", "),
-      })] : []),
-      ...accepted.flatMap(({ directory, receipt }) => receipt.status === "removed_with_preservation"
-        ? receipt.preservations.map(({ operation, code, message }) =>
-          t("worktree.preserved", { directory, operation, code, message }))
-        : []),
-    ]).join("\n"))
+  const cleanup = createWorktreeCleanupHistory()
+  const cleanupWarning = createMemo(() => cleanup.warning(dir()))
   const [operationError, setOperationError] = createSignal<{ message: string; cause?: unknown } | null>(null)
   const [deletingWorktrees, setDeletingWorktrees] = createSignal(new Set<string>())
   const [bulkDeleteOperationDirectory, setBulkDeleteOperationDirectory] = createSignal("")
   let worktreeProjectionRetryTimer: ReturnType<typeof setTimeout> | undefined
-  let worktreeProjectionGeneration = 0
+  let worktreeProjectionRequest: AbortController | undefined
   const freshness = { worktreeLoadedAt: 0, metaOpenedKey: "", metaOpenedAt: 0 }
   const pendingWorktreeRefresh = new Set<string>()
   const visibleWorktrees = createMemo(() => worktrees().filter((item) => item.status !== "primary"))
@@ -386,11 +354,12 @@ export function createRuntimeOperations(props: ProjectRuntimeStatusPanelProps) {
     }
     clearWorktreeProjectionRetry()
     pendingWorktreeRefresh.clear()
-    const requestGeneration = ++worktreeProjectionGeneration
+    worktreeProjectionRequest?.abort()
+    const request = worktreeProjectionRequest = new AbortController()
     setWorktreeRead((current) => ({ ...current, loading: true }))
     try {
-      const items = await loadProjectWorktrees(projectDirectory, authority)
-      if (!ownsWorktreeProjection(requestGeneration, projectDirectory, authority, selectionEpoch)) return
+      const items = await loadProjectWorktrees(projectDirectory, authority, request.signal)
+      if (!ownsWorktreeProjection(request, projectDirectory, authority, selectionEpoch)) return
       const refresh = [...pendingWorktreeRefresh].some((key) => matchesWorktreeProject(key, projectDirectory, items))
       pendingWorktreeRefresh.clear()
       if (worktreeRead().failure) {
@@ -412,12 +381,12 @@ export function createRuntimeOperations(props: ProjectRuntimeStatusPanelProps) {
       if (
         refresh &&
         runtimePanelOpen() &&
-        ownsWorktreeProjection(requestGeneration, projectDirectory, authority, selectionEpoch)
+        ownsWorktreeProjection(request, projectDirectory, authority, selectionEpoch)
       ) {
         void syncWorktrees({ authority, selectionEpoch })
       }
     } catch (cause) {
-      if (!ownsWorktreeProjection(requestGeneration, projectDirectory, authority, selectionEpoch)) return
+      if (!ownsWorktreeProjection(request, projectDirectory, authority, selectionEpoch)) return
       const message = errorMessage(cause)
       const previous = worktreeRead().failure
       if (!previous || errorMessage(previous.cause) !== message) {
@@ -430,7 +399,7 @@ export function createRuntimeOperations(props: ProjectRuntimeStatusPanelProps) {
         }
         setWorktreeRead({ loading: false, failure: { cause } })
       })
-      scheduleWorktreeProjectionRetry(requestGeneration, projectDirectory, authority, selectionEpoch)
+      scheduleWorktreeProjectionRetry(request, projectDirectory, authority, selectionEpoch)
       if (options.requireFresh) throw cause
     }
   }
@@ -442,7 +411,8 @@ export function createRuntimeOperations(props: ProjectRuntimeStatusPanelProps) {
   }
 
   function invalidateWorktreeProjection(): void {
-    worktreeProjectionGeneration += 1
+    worktreeProjectionRequest?.abort()
+    worktreeProjectionRequest = undefined
     pendingWorktreeRefresh.clear()
     clearWorktreeProjectionRetry()
   }
@@ -458,29 +428,29 @@ export function createRuntimeOperations(props: ProjectRuntimeStatusPanelProps) {
   }
 
   function ownsWorktreeProjection(
-    generation: number,
+    request: AbortController,
     projectDirectory: string,
     authority: ApiAuthority,
     selectionEpoch: number,
   ): boolean {
     return (
-      generation === worktreeProjectionGeneration &&
+      request === worktreeProjectionRequest &&
       appStore.connected &&
       ownsProject(authority, projectDirectory, selectionEpoch)
     )
   }
 
   function scheduleWorktreeProjectionRetry(
-    generation: number,
+    request: AbortController,
     projectDirectory: string,
     authority: ApiAuthority,
     selectionEpoch: number,
   ): void {
-    if (!ownsWorktreeProjection(generation, projectDirectory, authority, selectionEpoch)) return
+    if (!ownsWorktreeProjection(request, projectDirectory, authority, selectionEpoch)) return
     if (worktreeProjectionRetryTimer !== undefined) return
     worktreeProjectionRetryTimer = setTimeout(() => {
       worktreeProjectionRetryTimer = undefined
-      if (!ownsWorktreeProjection(generation, projectDirectory, authority, selectionEpoch)) return
+      if (!ownsWorktreeProjection(request, projectDirectory, authority, selectionEpoch)) return
       void syncWorktrees({ authority, selectionEpoch })
     }, WORKTREE_PROJECTION_RETRY_MS)
   }
@@ -546,9 +516,9 @@ export function createRuntimeOperations(props: ProjectRuntimeStatusPanelProps) {
     setOperationError(null)
     try {
       try {
-        const receipt = await deleteProjectWorktree(projectDirectory, item, authority)
+        const warning = await cleanup.remove(projectDirectory, item, authority)
         if (!ownsWorktreeOperation(projectDirectory, authority, selectionEpoch)) return
-        recordCleanup(cleanupOwner(projectDirectory), authority, [item], [{ ...item, receipt }])
+        if (warning) openRuntimePanel()
         setWorktrees((current) => current.filter((candidate) => candidate.occurrenceID !== item.occurrenceID))
       } catch (err) {
         if (!ownsWorktreeOperation(projectDirectory, authority, selectionEpoch)) return
@@ -596,19 +566,15 @@ export function createRuntimeOperations(props: ProjectRuntimeStatusPanelProps) {
     if (!ownsWorktreeOperation(projectDirectory, authority, selectionEpoch) || !gitMetadataFresh()) return
     const directories = targets.map((item) => item.directory)
     if (!canDeleteAll() || directories.some((directory) => deletingWorktrees().has(directory))) return
-    const receiptOwner = cleanupOwner(projectDirectory)
     setBulkDeleteOperationDirectory(projectDirectory)
     setDeleting(directories, true)
     setOperationError(null)
     try {
       try {
-        const receipts = await deleteProjectWorktrees(projectDirectory, targets, authority,
-          () => ownsWorktreeOperation(projectDirectory, authority, selectionEpoch))
-        recordCleanup(receiptOwner, authority, targets, receipts)
+        const owns = () => ownsWorktreeOperation(projectDirectory, authority, selectionEpoch)
+        const warning = await cleanup.remove(projectDirectory, targets, authority, owns)
+        if (warning && owns()) openRuntimePanel()
       } catch (err) {
-        if (err instanceof ProjectWorktreeBulkDeleteError || (err instanceof ApiAuthorityChangedError && "receipts" in err)) {
-          recordCleanup(receiptOwner, authority, targets, err.receipts as WorktreeRemoval[])
-        }
         if (!ownsWorktreeOperation(projectDirectory, authority, selectionEpoch)) return
         let message = formatErrorSummary(err)
         try {

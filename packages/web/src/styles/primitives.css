@@ -28,8 +28,8 @@
 }
 
 .oc-surface ::selection {
-  background: var(--oc-color-brand);
-  color: #fff;
+  background: var(--oc-selection-bg);
+  color: var(--oc-selection-text);
 }
 
 .oc-surface :focus-visible {

@@ -365,12 +365,13 @@ export async function discoverProviderModels(
 export async function testProviderConnection(
   providerID: string,
   modelID: string | undefined,
-  options: ProviderRequestOptions & { protocol?: LanguageProtocol } = {},
+  options: ProviderRequestOptions & { protocol?: LanguageProtocol; signal?: AbortSignal } = {},
 ): Promise<ProviderTestResult> {
   const authority = options.authority ?? captureApiAuthority()
   assertApiAuthorityCurrent(authority)
   return apiJson(providerAuthPath(encodeURIComponent(providerID), "test", options), {
     authority,
+    signal: options.signal,
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ modelID, protocol: options.protocol } satisfies ProviderTestData["body"]),

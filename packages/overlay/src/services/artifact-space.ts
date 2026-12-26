@@ -69,6 +69,34 @@ export function bumpArtifactSpaceRefresh(): void {
   setArtifactSpaceRefreshToken((value) => value + 1)
 }
 
+/** Notifications share the first deadline. A slow window or page read owns
+ * its result until settlement, then consumes one overdue refresh. */
+export function createArtifactSpaceRefresh(busy: () => boolean, refresh: () => void, delay = 250) {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let due = false
+  function settle() {
+    if (!due || busy()) return
+    due = false
+    refresh()
+  }
+  return {
+    settle,
+    invalidate() {
+      if (timer !== undefined || due) return
+      timer = setTimeout(() => {
+        timer = undefined
+        due = true
+        settle()
+      }, delay)
+    },
+    reset() {
+      clearTimeout(timer)
+      timer = undefined
+      due = false
+    },
+  }
+}
+
 export function buildArtifactSpaceQueryPath(query: ArtifactSpaceQueryParams): string {
   const params = new URLSearchParams()
   if (query.directory?.trim()) params.set("directory", query.directory.trim())

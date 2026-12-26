@@ -5,12 +5,11 @@ import { readToolPart } from "../services/tool-part"
 import { imagePreviewState, openImagePreview } from "../services/image-preview"
 import { isProjectImageRead, readSourceImages } from "../utils/read-source-images"
 import { Match, Show, Switch, createEffect, createSignal, onCleanup, onMount, untrack } from "solid-js"
-import { boardStore, selectedTaskDirectory } from "../store/board"
-import { openFileReference, openSourceFileEditor } from "../services/file-workbench"
+import { boardStore } from "../store/board"
 import { shortRelativePath } from "../utils/tool"
 import { pathWithForwardSeparators } from "../utils/server-path"
 import { localeTag, t } from "../utils/i18n"
-import { Icon, type IconName } from "./ui/Icon"
+import { Icon } from "./ui/Icon"
 import { fileIconName } from "../utils/file-icon"
 import { Tooltip } from "./ui/Tooltip"
 import { Disclosure } from "./ui/Disclosure"
@@ -19,10 +18,7 @@ import { Dialog } from "./ui/Dialog"
 import { Feedback } from "./ui/Feedback"
 import { createClipboardCopy } from "./ui/clipboard-copy"
 import {
-  cardExpanded,
-  setCardExpanded,
-  sourceExcerptReadingPosition,
-  setSourceExcerptReadingPosition,
+  cardExpanded, setCardExpanded, sourceExcerptReadingPosition, setSourceExcerptReadingPosition,
 } from "../store/conversation-ui"
 import { captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
 import { AppLog } from "../utils/log"
@@ -30,156 +26,15 @@ import { pauseAutoScrollForReading } from "../utils/dom-utils"
 import { createAnimationFrameScheduler } from "../utils/animation-frame"
 import { captureTextReadingAnchor, resolveTextReadingTop } from "../utils/conversation-reading-anchor"
 import {
-  type ConversationSourcePart,
-  conversationSourceIdentity as sourceIdentity,
-  conversationSourceExcerptKey,
+  type ConversationSourcePart, conversationSourceIdentity as sourceIdentity, conversationSourceExcerptKey,
   conversationSourceLocation as sourceLocation,
-  fileSourceLocation,
 } from "../utils/conversation-source"
+import {
+  sourceLabel, sourceDetail, sourceWhitespacePath, sourceFileTitle, sourceFileCaption, sourceDirectory, sourceIcon,
+  readableSourceUrlText, createSourceFileAction, repeatsFileDirectory,
+} from "./SourceParts.labels"
 
-function sourceDirectory(): string {
-  const source = boardStore.selectedSource
-  return source?.directory?.trim() || selectedTaskDirectory().trim()
-}
-
-/** Decode visible international URL text without changing encoded ASCII structure. */
-function readableSourceUrlText(value: string): string {
-  return value.replace(/(?:%[89a-f][0-9a-f])+/gi, (encoded) => {
-    try {
-      const decoded = decodeURIComponent(encoded)
-      return /[\p{C}\p{Z}\p{Default_Ignorable_Code_Point}]/u.test(decoded) ? encoded : decoded
-    } catch (error) {
-      // An invalid UTF-8 sequence retains its exact visible URL representation.
-      if (error instanceof URIError) return encoded
-      throw error
-    }
-  })
-}
-
-function sourceFileTitle(source: ConversationSourcePart): string | undefined {
-  if (source.origin === "attachment" && source.title) return source.title
-  const title = source.title || ""
-  const filePath = source.filename || source.path || title
-  const syntax = source.path || sourceDirectory()
-  const filename = pathWithForwardSeparators(filePath, syntax).split("/").filter(Boolean).at(-1)
-  return title && !pathWithForwardSeparators(title, syntax).includes("/") ? title : filename
-}
-
-export function sourceLabel(source: ConversationSourcePart): string {
-  if (source.type === "source-file") {
-    const title = sourceFileTitle(source)
-    if (title) return fileSourceLocation(title, source.range)
-  }
-  if (source.type === "source-url" && source.url) {
-    const title = source.title?.trim() || ""
-    try {
-      const url = new URL(source.url)
-      if (title) {
-        try {
-          if (new URL(title).href !== url.href) return title
-        } catch {
-          return title
-        }
-      }
-      return url.pathname === "/" && !url.search ? url.host : readableSourceUrlText(`${url.pathname}${url.search}`)
-    } catch {
-      return title || source.url
-    }
-  }
-  if (source.title?.trim()) return source.title.trim()
-  return source.filename || source.mediaType || t("chat.source_document")
-}
-
-function sourceDetail(source: ConversationSourcePart): string {
-  if (source.type === "source-url") return source.url || ""
-  if (source.type === "source-file") {
-    if (source.origin === "attachment") return sourceLabel(source)
-    const path = shortRelativePath(source.path || "", sourceDirectory())
-    return fileSourceLocation(path, source.range)
-  }
-  return source.filename || source.mediaType || ""
-}
-
-/** A display annotation; the original path remains the open/copy resource. */
-function sourceWhitespacePath(source: ConversationSourcePart): string {
-  if (source.type !== "source-file") return ""
-  const value =
-    source.origin === "attachment"
-      ? sourceFileTitle(source) || ""
-      : pathWithForwardSeparators(shortRelativePath(source.path || "", sourceDirectory()), source.path || sourceDirectory())
-  let annotated = false
-  const readable = [...value]
-    .map((character) => {
-      if (character === " " || character.trim() !== "") return character
-      annotated = true
-      return `⟦U+${character.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}⟧`
-    })
-    .join("")
-  return annotated ? readable : ""
-}
-
-function sourceFileCaption(source: ConversationSourcePart): { kind: "attachment" | "location" | "directory"; text: string } {
-  if (source.origin === "attachment") return { kind: "attachment", text: t("chat.source_attachment") }
-  const relative = shortRelativePath(source.path || "", sourceDirectory())
-  const location = pathWithForwardSeparators(relative, source.path || sourceDirectory())
-  const separator = location.lastIndexOf("/")
-  const filename = location.slice(separator + 1)
-  // Keep the actual filename visible when a publisher supplies a custom title.
-  if (fileSourceLocation(filename, source.range) !== sourceLabel(source)) {
-    return { kind: "location", text: sourceDetail(source) }
-  }
-  return { kind: "directory", text: location.slice(0, separator + 1) }
-}
-
-function repeatsFileDirectory(source: ConversationSourcePart, previous: ConversationSourcePart | undefined): boolean {
-  if (source.type !== "source-file" || previous?.type !== "source-file" || !source.path || source.path !== previous.path) {
-    return false
-  }
-  const caption = sourceFileCaption(source)
-  const previousCaption = sourceFileCaption(previous)
-  return caption.kind === "directory" && previousCaption.kind === "directory" && caption.text === previousCaption.text
-}
-
-function sourceIcon(source: ConversationSourcePart): IconName {
-  if (source.type === "source-url") return "web-search"
-  if (source.type === "source-file") return fileIconName(source.path || source.filename || source.title, source.mediaType)
-  return "channel-link"
-}
-
-export function SourceSearchContext(props: { source: ConversationSourcePart }) {
-  return (
-    <span class="conversation-search-hit__source">
-      <span class="conversation-search-hit__source-title">
-        <Icon name={sourceIcon(props.source)} size="compact" />
-        <strong>{sourceLabel(props.source)}</strong>
-      </span>
-      <Show when={sourceDetail(props.source) && sourceDetail(props.source) !== sourceLabel(props.source)}>
-        <span class="conversation-search-hit__source-location">{sourceDetail(props.source)}</span>
-      </Show>
-    </span>
-  )
-}
-
-async function openSourceFile(source: ConversationSourcePart): Promise<void> {
-  const authority = captureApiAuthority()
-  const epoch = boardStore.selectEpoch
-  const directory = sourceDirectory()
-  const path = source.path || ""
-  if (!directory || !path) return
-  try {
-    if (source.origin === "attachment") {
-      await openSourceFileEditor(path, { directory, authority }, source.range, source.title)
-      return
-    }
-    await openFileReference(path, { directory, authority }, source.range)
-  } catch (error) {
-    if (!isApiAuthorityCurrent(authority) || boardStore.selectEpoch !== epoch) return
-    if (error instanceof DOMException && error.name === "AbortError") return
-    AppLog.error("source-file", "Opening the file source failed", {
-      error: error instanceof Error ? error.message : String(error),
-    })
-  }
-}
+export { sourceLabel, SourceSearchContext } from "./SourceParts.labels"
 
 /** Preserve the publisher's calendar day; authored date text carries its own precision. */
 function sourcePublishedDate(value: string | undefined): string {
@@ -229,7 +84,7 @@ function SourceTooltipContent(props: { source: ConversationSourcePart; attachmen
   )
 }
 
-function SourceChip(props: { source: ConversationSourcePart; index: number; showIndex: boolean; omitDirectoryCaption: boolean; attachmentCaption: string }) {
+function SourceChip(props: { openFile: () => Promise<void>; source: ConversationSourcePart; index: number; showIndex: boolean; omitDirectoryCaption: boolean; attachmentCaption: string }) {
   const label = () => sourceLabel(props.source)
   const fileTitle = () => sourceFileTitle(props.source) || label()
   const fileRange = () => {
@@ -294,7 +149,7 @@ function SourceChip(props: { source: ConversationSourcePart; index: number; show
             class="msg-source-chip"
             onClick={(event) => {
               pauseAutoScrollForReading(event.currentTarget)
-              void openSourceFile(props.source)
+              void props.openFile()
             }}
             aria-label={`${t(props.source.origin === "attachment" ? "chat.source_open_file" : "chat.source_open_current_file")}: ${[detail(), props.attachmentCaption, whitespacePath() && t("chat.source_whitespace_details", { path: whitespacePath() })].filter(Boolean).join(" · ")}`}
           >
@@ -414,7 +269,16 @@ function SourceExcerptBody(props: { source: ConversationSourcePart }) {
 }
 
 function SavedSourceImage(props: { source: ConversationSourcePart; tool: ToolPart }) {
-  const [pending, setPending] = createSignal(false)
+  const [pending, setPending] = createSignal<AbortController>()
+  createEffect(() => {
+    captureApiAuthority()
+    boardStore.selectEpoch
+    sourceDirectory()
+    sourceIdentity(props.source)
+    props.tool.id
+    imagePreviewState().revision
+    onCleanup(() => untrack(pending)?.abort())
+  })
   const [failed, setFailed] = createSignal(false)
   const label = () => t("chat.source_read_image_label", { source: sourceDetail(props.source) })
   async function open(button: HTMLButtonElement) {
@@ -432,13 +296,14 @@ function SavedSourceImage(props: { source: ConversationSourcePart; tool: ToolPar
     pauseAutoScrollForReading(button)
     button.focus({ preventScroll: true })
     setFailed(false)
-    setPending(true)
+    const request = new AbortController()
+    setPending(request)
     try {
       const integrity = conversationDeferredToolState(tool.state.metadata)
       const receipt = integrity ? await readToolPart({
-        directory, authority, integrity, sessionID: tool.sessionID, messageID: tool.messageID, partID: tool.id,
+        directory, authority, integrity, signal: request.signal, sessionID: tool.sessionID, messageID: tool.messageID, partID: tool.id,
       }) : tool
-      if (!current() || imagePreviewState().revision !== revision || document.activeElement !== button) return
+      if (request.signal.aborted || !current() || imagePreviewState().revision !== revision || document.activeElement !== button) return
       const group = readSourceImages(source, receipt, directory)
       if (!group) return setFailed(true)
       openImagePreview({
@@ -450,17 +315,18 @@ function SavedSourceImage(props: { source: ConversationSourcePart; tool: ToolPar
         returnFocusTarget: () => current() ? button : null,
       })
     } catch (error) {
-      if (!current()) return
+      if (request.signal.aborted || !current()) return
       AppLog.error("source-image", "Reading the saved image failed", { error: String(error) })
       setFailed(true)
     } finally {
-      setPending(false)
+      if (pending() === request) setPending(undefined)
     }
   }
   return (
     <>
       <Button type="button" class="msg-source-excerpt-open" variant="ghost" size="mini" tone="neutral"
-        aria-label={label()} aria-disabled={pending() || undefined} aria-busy={pending() || undefined}
+        aria-label={label()} aria-disabled={!!pending() || undefined} aria-busy={!!pending() || undefined}
+        onBlur={() => pending()?.abort()}
         onClick={event => {
           event.stopPropagation()
           void open(event.currentTarget)
@@ -475,6 +341,7 @@ function SavedSourceImage(props: { source: ConversationSourcePart; tool: ToolPar
 }
 
 function SourceEntry(props: { source: ConversationSourcePart; tool?: ToolPart; index: number; showIndex: boolean; omitDirectoryCaption: boolean; attachmentCaption: string }) {
+  const file = createSourceFileAction(() => props.source)
   const [fileExcerptOpen, setFileExcerptOpen] = createSignal(false)
   let pendingExcerptFileOpen: (() => void) | undefined
   onCleanup(() => { pendingExcerptFileOpen = undefined })
@@ -532,7 +399,7 @@ function SourceEntry(props: { source: ConversationSourcePart; tool?: ToolPart; i
         data-source-identity={sourceIdentity(props.source)}
         data-source-message-id={props.source.messageID}
       >
-        <SourceChip source={props.source} index={props.index} showIndex={props.showIndex} omitDirectoryCaption={props.omitDirectoryCaption} attachmentCaption={props.attachmentCaption} />
+        <SourceChip openFile={file.open} source={props.source} index={props.index} showIndex={props.showIndex} omitDirectoryCaption={props.omitDirectoryCaption} attachmentCaption={props.attachmentCaption} />
         <Show when={isProjectImageRead(props.source) && props.tool}>
           {tool => <SavedSourceImage source={props.source} tool={tool()} />}
         </Show>
@@ -584,7 +451,7 @@ function SourceEntry(props: { source: ConversationSourcePart; tool?: ToolPart; i
                       const directory = sourceDirectory()
                       pendingExcerptFileOpen = () => {
                         if (!isApiAuthorityCurrent(authority) || boardStore.selectEpoch !== epoch || sourceDirectory() !== directory) return
-                        void openSourceFile(source)
+                        if (sourceIdentity(props.source) === sourceIdentity(source)) void file.open()
                       }
                       setFileExcerptOpen(false)
                     }}
@@ -643,6 +510,13 @@ function SourceEntry(props: { source: ConversationSourcePart; tool?: ToolPart; i
       </div>
       <Show when={clipboard.failure()}>
         {(failure) => <Feedback tone="error" title={t("clipboard.copy_failed")} details={failure().details}>{failure().message}</Feedback>}
+      </Show>
+      <Show when={file.failure()}>
+        {failure => <Feedback tone="error" details={failure().details} actions={
+          <Button type="button" variant="ghost" size="mini" tone="neutral" onClick={() => void file.open()}>
+            {t("common.retry")}
+          </Button>
+        }>{t("explorer.open_failed")}</Feedback>}
       </Show>
       <Show when={expandableExcerpt()}>
         <Disclosure.Root
