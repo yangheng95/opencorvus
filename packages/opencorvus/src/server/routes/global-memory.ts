@@ -116,7 +116,16 @@ export function GlobalMemoryRoutes() {
             )
           }
           if (error instanceof GlobalUserMemory.CapacityExceededError) {
-            return c.json(badRequestBody(error.message), 400)
+            return c.json(
+              badRequestBody(error.message, [
+                {
+                  code: "global_user_memory_capacity_exceeded",
+                  path: ["content"],
+                  message: error.message,
+                },
+              ]),
+              400,
+            )
           }
           return c.json(badRequestBody(errorMessage(error)), 400)
         }

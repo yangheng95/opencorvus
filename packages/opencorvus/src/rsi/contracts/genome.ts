@@ -253,6 +253,17 @@ export class GenomeRepositoryCorruptError extends Error {
   }
 }
 
+export class GenomeGitError extends Error {
+  readonly repoPath: string
+  readonly command: string
+  constructor(input: { repoPath: string; command: string; message: string }) {
+    super(input.message)
+    this.name = "GenomeGitError"
+    this.repoPath = input.repoPath
+    this.command = input.command
+  }
+}
+
 export const DeploymentRefSchema = z
   .strictObject({
     scopeKey: z.string(),
@@ -366,6 +377,8 @@ export function domainError(error: unknown) {
   if (error instanceof RsiDomainError) return error
   if (error instanceof GenomeRepositoryCorruptError)
     return new RsiDomainError("genome_corrupt", { scopeKey: error.scopeKey })
+  if (error instanceof GenomeGitError)
+    return new RsiDomainError("genome_corrupt", {}, error.message)
   if (error instanceof z.ZodError) return new RsiDomainError("invalid_request")
   return new RsiDomainError("provider_unavailable")
 }

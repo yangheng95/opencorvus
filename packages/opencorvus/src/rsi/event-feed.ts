@@ -78,7 +78,14 @@ function envelope(row: ReturnType<typeof scan>[number]) {
           commitSha: activation.commit_sha,
           revision: before.revision + 1,
         }
-      : null
+      : a.action === "policy_update" && a.status === "ok" && before
+        ? {
+            scopeKey: before.scopeKey,
+            activationID: before.activationID,
+            commitSha: before.commitSha,
+            revision: before.revision + 1,
+          }
+        : null
   return RsiDurableEventSchema.parse({
     seq,
     auditID: a.id,

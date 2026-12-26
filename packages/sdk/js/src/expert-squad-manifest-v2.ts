@@ -216,7 +216,7 @@ export const ExpertSquadManifestV2Schema: z.ZodType<ExpertSquadManifestV2> = z
     namespace: ExpertSquadNamespaceSchema,
     id: ExpertSquadIDSchema,
     name: z.string().trim().min(1).optional(),
-    label: z.string().min(1),
+    label: NonBlankStringSchema,
     description: z.string().optional(),
     version: ExpertSquadVersionSchema,
     product_pillars: ProductPillarsSchema,
@@ -224,8 +224,8 @@ export const ExpertSquadManifestV2Schema: z.ZodType<ExpertSquadManifestV2> = z
     readme: z.literal("README.md"),
     selector: z
       .object({
-        summary: z.string().min(1),
-        selection_guidance: z.string().min(1),
+        summary: NonBlankStringSchema,
+        selection_guidance: NonBlankStringSchema,
         instructions: z.literal("selector.md", {
           error: "selector instructions must be top-level selector.md",
         }),

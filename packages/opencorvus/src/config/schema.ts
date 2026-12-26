@@ -435,6 +435,9 @@ export const HabitGuardConfigSchema = z
     model: z
       .string()
       .min(1)
+      .refine(isModelReference, {
+        message: 'Model must be in the format "provider/model".',
+      })
       .optional()
       .describe("Optional provider/model override ('provider/model') for the streaming Habit Delivery Guard reviewer."),
   })

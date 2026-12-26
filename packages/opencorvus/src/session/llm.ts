@@ -99,6 +99,10 @@ export namespace LLM {
     capabilitySurface?: ComposeSystemPromptInput["capabilitySurface"]
     /** Resolve provider/language via global scope without requiring an ambient ProjectInstanceContext. */
     globalScope?: boolean
+    /** Override provider usage purpose (defaults to "session"). */
+    usagePurpose?: import("@/usage/usage.sql").UsagePurpose
+    /** Omit session/agent usage attribution for cross-project global helper calls. */
+    omitSessionAttribution?: boolean
   }
 
   export type StreamResult = ReturnType<typeof streamText<ToolSet>>
@@ -503,10 +507,11 @@ export namespace LLM {
           instructions,
           maxOutputTokens: sdkOutput.maxOutputTokens,
           abortSignal: input.abort,
-          usagePurpose: "session",
-          usageAttribution: { sessionID: input.sessionID, agentID: input.agentID },
+          usagePurpose: input.usagePurpose ?? "session",
+          usageAttribution: input.omitSessionAttribution ? undefined : { sessionID: input.sessionID, agentID: input.agentID },
           // Admission and retries can outlive the goal seen during preparation.
-          onUsageRecorded: input.agentID === "prediction" ? undefined : captureSessionUsageHook(input.sessionID),
+          onUsageRecorded:
+            input.omitSessionAttribution || input.agentID === "prediction" ? undefined : captureSessionUsageHook(input.sessionID),
           headers: requestHeaders,
           stopWhen: input.stopWhen,
           messages: requestMessages,

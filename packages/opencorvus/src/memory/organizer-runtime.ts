@@ -22,6 +22,8 @@ export async function memoryOrganizer(config: Awaited<ReturnType<typeof Effectiv
       prompt: string
       messages: ModelMessage[]
       abort?: AbortSignal
+      usagePurpose?: import("@/usage/usage.sql").UsagePurpose
+      omitSessionAttribution?: boolean
     }) {
       return collectLLMText({
         context: { sessionID: input.sessionID, provider: model.providerID, model: model.id },
@@ -41,6 +43,8 @@ export async function memoryOrganizer(config: Awaited<ReturnType<typeof Effectiv
             config,
             messages: input.messages,
             toolChoice: "none",
+            usagePurpose: input.usagePurpose,
+            omitSessionAttribution: input.omitSessionAttribution,
           }),
       })
     },

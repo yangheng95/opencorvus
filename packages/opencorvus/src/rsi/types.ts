@@ -37,6 +37,7 @@ export {
   classifyGenomeAssetPath,
   GenomeRuntimeFault,
   GenomeRepositoryCorruptError,
+  GenomeGitError,
   DeploymentRefSchema,
   type DeploymentRef,
   type ScopeRef,

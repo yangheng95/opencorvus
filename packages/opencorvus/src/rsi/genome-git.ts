@@ -3,7 +3,7 @@ import fsSync from "node:fs"
 import path from "node:path"
 import { type Database, sql } from "@/storage/db"
 import { COMMIT_SHA_REGEX } from "./tree-cache"
-import { GenomeRepositoryCorruptError } from "./types"
+import { GenomeGitError, GenomeRepositoryCorruptError } from "./types"
 
 export function gitEnv(): Record<string, string> {
   return {
@@ -19,16 +19,38 @@ export function gitEnv(): Record<string, string> {
   }
 }
 
+function sanitizeGitErrorMessage(command: string, error: unknown): string {
+  const err = error as { stderr?: string | Buffer; message?: string }
+  const stderr =
+    typeof err?.stderr === "string"
+      ? err.stderr
+      : Buffer.isBuffer(err?.stderr)
+        ? err.stderr.toString("utf8")
+        : ""
+  const detail = (stderr || err?.message || "git command failed").trim().replace(/\s+/g, " ").slice(0, 240)
+  return `Genome git ${command} failed: ${detail}`
+}
+
 export function runGitPlumbingSync(repoDir: string, args: string[], input?: string | Buffer): string {
-  const out = execFileSync("git", args, {
-    cwd: repoDir,
-    env: gitEnv(),
-    input,
-    encoding: "utf8",
-    windowsHide: true,
-    maxBuffer: 32 * 1024 * 1024,
-  })
-  return out.trim()
+  const gitArgs = process.platform === "win32" ? ["-c", "core.longpaths=true", ...args] : args
+  try {
+    const out = execFileSync("git", gitArgs, {
+      cwd: repoDir,
+      env: gitEnv(),
+      input,
+      encoding: "utf8",
+      windowsHide: true,
+      maxBuffer: 32 * 1024 * 1024,
+    })
+    return out.trim()
+  } catch (error) {
+    const command = args.find((arg) => !arg.startsWith("-")) ?? "plumbing"
+    throw new GenomeGitError({
+      repoPath: repoDir,
+      command,
+      message: sanitizeGitErrorMessage(command, error),
+    })
+  }
 }
 
 export interface CandidateRefEntry {

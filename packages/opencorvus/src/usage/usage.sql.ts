@@ -4,6 +4,7 @@ import { Identifier } from "@/id/id"
 
 export type UsagePurpose =
   | "session"
+  | "global-memory"
   | "provider-connectivity"
   | "vcs-commit-message"
   | "metric-judge"

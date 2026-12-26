@@ -276,12 +276,12 @@ export namespace GenomeRepository {
       )
       const budget = RsiBudgetLedger.totals(db, { scopeKey, day: new Date().toISOString().slice(0, 10) })
       const cycle = db.get<{ n: number }>(
-        sql`SELECT count(*) n FROM rsi_operation WHERE scope_key=${scopeKey} AND ${completedEvolutionCycle}`,
+        sql`SELECT count(*) n FROM rsi_operation WHERE scope_key=${scopeKey} AND ${completedEvolutionCycle} AND json_extract(result,'$.retiredProjectGeneration') IS NULL`,
       )!
       const latest = db.get<{ t: number }>(sql`SELECT max(
-        coalesce((SELECT updated_ms FROM rsi_operation WHERE scope_key=${scopeKey} AND kind NOT IN ('import','observe') ORDER BY updated_ms DESC LIMIT 1), 0),
-        coalesce((SELECT updated_ms FROM rsi_operation WHERE scope_key=${scopeKey} AND kind='observe' ORDER BY updated_ms DESC LIMIT 1), 0),
-        coalesce((SELECT updated_ms FROM rsi_operation WHERE scope_key=${scopeKey} AND kind='import' ORDER BY updated_ms DESC LIMIT 1), 0)
+        coalesce((SELECT updated_ms FROM rsi_operation WHERE scope_key=${scopeKey} AND kind NOT IN ('import','observe') AND json_extract(result,'$.retiredProjectGeneration') IS NULL ORDER BY updated_ms DESC LIMIT 1), 0),
+        coalesce((SELECT updated_ms FROM rsi_operation WHERE scope_key=${scopeKey} AND kind='observe' AND json_extract(result,'$.retiredProjectGeneration') IS NULL ORDER BY updated_ms DESC LIMIT 1), 0),
+        coalesce((SELECT updated_ms FROM rsi_operation WHERE scope_key=${scopeKey} AND kind='import' AND json_extract(result,'$.retiredProjectGeneration') IS NULL ORDER BY updated_ms DESC LIMIT 1), 0)
       ) t`)!
       const stats = { n: cycle.n, t: latest.t ?? 0 }
       const health = healthStats(db, current.activationID)

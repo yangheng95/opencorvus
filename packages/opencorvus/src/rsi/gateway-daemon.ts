@@ -409,7 +409,7 @@ export namespace GatewayRsiDaemon {
       eliteCommits: Database.transaction((db) => QualityDiversity.commits(db, key)),
       lineage: Database.use((db) =>
         db.all(
-          querySQL`SELECT a.id,a.prior_id priorID,a.commit_sha commitSha,b.commit_sha priorCommit,o.updated_ms time FROM rsi_activation a JOIN rsi_operation o ON o.id=a.id LEFT JOIN rsi_activation b ON b.id=a.prior_id WHERE a.scope_key=${key} ORDER BY a.rowid DESC LIMIT 200`,
+          querySQL`SELECT a.id,a.prior_id priorID,a.commit_sha commitSha,b.commit_sha priorCommit,o.updated_ms time FROM rsi_activation a JOIN rsi_operation o ON o.id=a.id LEFT JOIN rsi_activation b ON b.id=a.prior_id WHERE a.scope_key=${key} AND json_extract(o.result,'$.retiredProjectGeneration') IS NULL ORDER BY a.rowid DESC LIMIT 200`,
         ),
       ),
       plans: Database.use((db) =>
@@ -434,7 +434,7 @@ export namespace GatewayRsiDaemon {
         AND retry.arm=r.arm AND retry.rep=r.rep AND retry.attempt>r.attempt)) reason,
        json_group_array(distinct json_extract(m.context_ref,'$.verifier.kind')) FILTER(WHERE m.plan_id IS NOT NULL) verifiers
       FROM rsi_evaluation_plan p JOIN rsi_operation o ON p.op_id=o.id LEFT JOIN rsi_plan_member m ON m.plan_id=p.id LEFT JOIN rsi_capsule_run r ON r.plan_id=p.id AND r.pair_id=m.pair_id
-      WHERE o.scope_key=${activeViewScope === "project" ? projectPtr!.scopeKey : "global"} GROUP BY p.id ORDER BY p.rowid DESC LIMIT 12`,
+      WHERE o.scope_key=${activeViewScope === "project" ? projectPtr!.scopeKey : "global"} AND json_extract(o.result,'$.retiredProjectGeneration') IS NULL GROUP BY p.id ORDER BY p.rowid DESC LIMIT 12`,
           )
           .map((p) => ({ ...p, verifiers: JSON.parse(p.verifiers) })),
       ),

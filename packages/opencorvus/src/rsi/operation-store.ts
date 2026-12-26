@@ -10,6 +10,7 @@ import {
 import { currentRuntimeOccurrenceID, currentRuntimeProcessOccurrence } from "@/runtime/process-occurrence"
 import { Database, eq, sql } from "@/storage/db"
 import { isDeepStrictEqual } from "node:util"
+import { ProjectTable } from "@/project/project.sql"
 import { RsiOperationTable as Ops } from "./rsi.sql"
 import { RsiAuditLog, type RecordRsiAuditInput } from "./audit-log"
 import { RsiConversation } from "./conversation"
@@ -166,7 +167,9 @@ export namespace RsiOperationStore {
       const rows = db
         .select()
         .from(Ops)
-        .where(sql`scope_key=${key} AND kind NOT IN ('import','observe')`)
+        .where(
+          sql`scope_key=${key} AND kind NOT IN ('import','observe') AND json_extract(result,'$.retiredProjectGeneration') IS NULL`,
+        )
         .orderBy(sql`updated_ms DESC, id`)
         .limit(12)
         .all()
@@ -434,6 +437,22 @@ export namespace RsiOperationStore {
       Database.effect(() => jobs.get(op.id)?.abort.abort())
     }
     if (deletingProjectID !== undefined) {
+      const liveScopeKey = `project:${deletingProjectID}`
+      const generation =
+        db
+          .select({ generation: ProjectTable.generation })
+          .from(ProjectTable)
+          .where(eq(ProjectTable.id, deletingProjectID))
+          .get()?.generation ?? crypto.randomUUID()
+      // Retire project-scoped RSI operations under the deleted project generation
+      // and namespace their idempotency keys while keeping scope_key intact for
+      // composite foreign keys and historical audit records.
+      db.run(sql`UPDATE rsi_operation
+        SET idem=${`retired:${generation}:`} || idem,
+            result=json_set(coalesce(result,'{}'),'$.retiredProjectGeneration',${generation})
+        WHERE scope_key=${liveScopeKey}
+          AND json_extract(result,'$.retiredProjectGeneration') IS NULL`)
+      db.run(sql`DELETE FROM rsi_genome_pointer WHERE scope_key=${liveScopeKey}`)
       // Keep scope_key, audit and event history across the Project foreign key cascade.
       db.run(sql`UPDATE rsi_audit_log SET project_id=NULL WHERE project_id=${deletingProjectID}`)
     }

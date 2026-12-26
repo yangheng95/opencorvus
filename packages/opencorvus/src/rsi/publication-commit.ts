@@ -17,6 +17,10 @@ import { GenomeRepositoryCorruptError, RsiDomainError, type DeploymentRef, type 
 export function activation(db: Database.TxOrDb, key: string, id: string) {
   const a = db.select().from(Activation).where(eq(Activation.id, id)).get()
   if (!a || a.scope_key !== key) throw new RsiDomainError("generation_never_activated")
+  const activeOp = db.get<{ ok: number }>(
+    sql`SELECT 1 ok FROM rsi_operation WHERE id=${id} AND scope_key=${key} AND json_extract(result,'$.retiredProjectGeneration') IS NULL`,
+  )
+  if (!activeOp) throw new RsiDomainError("generation_never_activated")
   return a
 }
 export function tree(scope: ScopeRef, commitSha: string) {

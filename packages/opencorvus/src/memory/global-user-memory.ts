@@ -244,7 +244,11 @@ export namespace GlobalUserMemory {
         diff.added.find((s) => s.sessionID)?.sessionID ??
         diff.updated.find((s) => s.sessionID)?.sessionID ??
         sources.find((s) => s.sessionID)?.sessionID
-      const fallbackOwner = !candidateSessionID && !input?.taskID ? resolveFallbackOwnerSessionID() : undefined
+      const hasEvidenceOwner = Boolean(candidateSessionID || input?.taskID)
+      // Only borrow the latest session to resolve an effective model config when
+      // no ambient global config is bound; never attribute unrelated global
+      // preference organization tokens/cost to that borrowed session.
+      const fallbackOwner = !hasEvidenceOwner ? resolveFallbackOwnerSessionID() : undefined
       const resolvedSessionID = candidateSessionID ?? fallbackOwner?.sessionID
       const resolvedTaskID = input?.taskID ?? fallbackOwner?.taskID
 
@@ -327,11 +331,13 @@ export namespace GlobalUserMemory {
       admitted = evidence.slice(0, count - removed.length)
       const messages = render(count)
       const rawCandidate = await organizer.stream({
-        sessionID: resolvedSessionID ?? "global",
+        sessionID: candidateSessionID ?? "global",
         requestID: `global-user-memory:${snapshot.revision}`,
         prompt: GLOBAL_CONSOLIDATION_PROMPT,
         messages,
         abort: input?.abort,
+        usagePurpose: hasEvidenceOwner ? "session" : "global-memory",
+        omitSessionAttribution: !hasEvidenceOwner,
       })
       input?.abort?.throwIfAborted()
 

@@ -3,6 +3,7 @@ import { sseEncodingResponses, createSerializedSSEWriter, streamGlobalSSE } from
 import { RsiConversation } from "@/rsi/conversation"
 import { RsiEventFeed } from "@/rsi/event-feed"
 import { Hono, type Context, type Next } from "hono"
+import { HTTPException } from "hono/http-exception"
 import { describeRoute, resolver } from "hono-openapi"
 import z from "zod"
 import { Instance } from "@/project/instance"
@@ -297,6 +298,18 @@ export function createRsiRoutes(surface: "global" | "gateway") {
     content: { "application/json": { schema: resolver(RsiOperationSchema) } },
   }
   const app = new Hono()
+  app.use("*", async (c, next) => {
+    await next()
+    if (!c.error) return
+    const err = c.error
+    if (err instanceof SyntaxError || (err instanceof HTTPException && err.status === 400)) {
+      c.error = undefined
+      c.res = handleRsiDomainError(
+        c,
+        new RsiDomainError("invalid_request", {}, err.message || "Malformed JSON in request body"),
+      )
+    }
+  })
   if (surface === "global") {
     app.get(
       "/conversations/:correlationID/stream",

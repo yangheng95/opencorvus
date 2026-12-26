@@ -1,4 +1,5 @@
 import { dispatchMissionDraft, missionWakePatch } from "@/mission/dispatch"
+import { MissionSessionAuthorityError } from "@/mission/public-session-authority"
 import { Hono, type Context } from "hono"
 import { HTTPException } from "hono/http-exception"
 import { describeRoute, resolver } from "hono-openapi"
@@ -456,21 +457,27 @@ export function MissionRoutes() {
           const closure = archived
             ? await closeMissionExecution(session, "mission.archive", requestID, body, c.req.raw.signal)
             : currentMissionExecutionClosure(session.id)
-          if (!closure || closure.state !== "closed") {
-            throw new Error(`Mission ${missionID} must be closed before its archive projection can be restored`)
+          if (archived && (!closure || closure.state !== "closed")) {
+            throw new MissionSessionAuthorityError({
+              message: `Mission ${missionID} must be closed before its archive projection can be updated.`,
+              operation: "session.archive",
+              canonicalOperation: "mission.setArchived",
+              missionID,
+              sessionID: session.id,
+            })
           }
           // The exact initial archive request commits Session.time_archived in
           // the close terminal transaction. Its route is a reader of that
           // projection, while a later request over an already-closed Mission
           // enters the monotonic retention writer below.
-          if (archived && closure.source === "mission.archive" && closure.requestID === requestID) {
+          if (archived && closure?.source === "mission.archive" && closure.requestID === requestID) {
             updated = await Session.get(session.id)
             continue
           }
           const committed = await commitMissionArchiveRetention({
             missionID,
             sessionID: session.id,
-            expectedClosureEventID: closure.eventID,
+            expectedClosureEventID: closure?.state === "closed" ? closure.eventID : undefined,
             archived,
           })
           if (committed.status === "committed") updated = committed.value

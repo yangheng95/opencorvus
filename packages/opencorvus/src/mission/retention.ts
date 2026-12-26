@@ -21,6 +21,7 @@ import { Database, and, eq, sql } from "@/storage/db"
 import { abortAfterAny } from "@/util/abort"
 import { currentMissionExecutionClosureInTransaction, type MissionExecutionClosure } from "./execution-closure"
 import { MissionID } from "./schema"
+import { MissionSessionAuthorityError } from "./public-session-authority"
 import {
   currentMissionDeleteRetentionIntent,
   currentMissionDeleteRetentionIntentInTransaction,
@@ -91,7 +92,7 @@ export type MissionRetentionCommitResult<T> = { status: "committed"; value: T } 
 export async function commitMissionArchiveRetention(input: {
   missionID: string
   sessionID: string
-  expectedClosureEventID: string
+  expectedClosureEventID?: string
   archived: boolean
 }): Promise<MissionRetentionCommitResult<Session.Info>> {
   const pauseGoal = input.archived ? await sessionExecution.get().archiveGoal() : undefined
@@ -99,11 +100,51 @@ export async function commitMissionArchiveRetention(input: {
     const intent = currentMissionDeleteRetentionIntentInTransaction(db, input.sessionID)
     if (intent) throw deleteRequestedError(intent)
     if (sessionDeletedInTransaction(db, input.sessionID)) {
-      throw new Error(`Mission ${input.missionID} Session ${input.sessionID} is already deleted`)
+      throw new MissionSessionAuthorityError({
+        message: `Mission ${input.missionID} Session ${input.sessionID} is already deleted.`,
+        operation: "session.archive",
+        canonicalOperation: "mission.setArchived",
+        missionID: input.missionID,
+        sessionID: input.sessionID,
+      })
+    }
+    if (!input.archived) {
+      const currentRow = db
+        .select()
+        .from(SessionTable)
+        .where(
+          and(
+            eq(SessionTable.id, input.sessionID),
+            eq(SessionTable.kind, "mission"),
+            sql`json_extract(${SessionTable.metadata}, '$.mission.id') = ${input.missionID}`,
+          ),
+        )
+        .get()
+      if (!currentRow) {
+        throw new MissionSessionAuthorityError({
+          message: `Mission ${input.missionID} Session disappeared during retention update.`,
+          operation: "session.archive",
+          canonicalOperation: "mission.setArchived",
+          missionID: input.missionID,
+          sessionID: input.sessionID,
+        })
+      }
+      if (currentRow.time_archived === null) {
+        return { status: "committed" as const, value: Session.fromRow(currentRow) }
+      }
     }
     const closure = currentMissionExecutionClosureInTransaction(db, input.sessionID)
+    if (!closure || closure.state !== "closed") {
+      throw new MissionSessionAuthorityError({
+        message: `Mission ${input.missionID} must be closed before its archive projection can be updated.`,
+        operation: "session.archive",
+        canonicalOperation: "mission.setArchived",
+        missionID: input.missionID,
+        sessionID: input.sessionID,
+      })
+    }
     assertMissionIdentity(closure, input)
-    if (closure.state !== "closed" || closure.eventID !== input.expectedClosureEventID) {
+    if (!input.expectedClosureEventID || closure.eventID !== input.expectedClosureEventID) {
       return { status: "occurrence_changed" as const }
     }
     pauseGoal?.({ sessionID: input.sessionID })
